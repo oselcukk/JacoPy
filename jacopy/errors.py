@@ -1,8 +1,15 @@
 """
 The JacoPy error hierarchy (one root, one reconstruction contract).
 
-Every exception the library raises derives from :class:`JacoPyError`,
-which inherits the RECONSTRUCTION contract of
+Every exception CLASS the library defines derives from :class:`JacoPyError`
+(enforced by an inventory test), and the contract modules
+(``jacopy.errors``, ``core.{fields,fresh,binding,order}``,
+``central.objects.{operand,probe}``, ``proof.{declarations,validity}``,
+``proof.kernel``) raise ONLY such classes — misuse of an argument is a
+:class:`JacoPyTypeError` / :class:`JacoPyValueError`, still a
+``TypeError`` / ``ValueError`` for callers (an AST test enforces it).
+The older modules still raise some builtins; they move onto the root
+with their J-502 migration. The root inherits the RECONSTRUCTION contract of
 :class:`ReconstructibleError`: an instance survives ``pickle`` (every
 protocol), ``copy.copy`` and ``copy.deepcopy`` with its type, its
 ``args``, its ``str()`` and its attribute payload intact — whatever
@@ -77,13 +84,25 @@ from __future__ import annotations
 from typing import Any, Dict, Tuple
 
 
-def _restore(cls: type, args: Tuple[Any, ...], state: Dict[str, Any]) -> BaseException:
+def _slot_names(cls: type):
+    for klass in cls.__mro__:
+        slots = klass.__dict__.get("__slots__", ())
+        if isinstance(slots, str):
+            slots = (slots,)
+        for name in slots:
+            if name not in ("__dict__", "__weakref__"):
+                yield name
+
+
+def _restore(cls: type, args: Tuple[Any, ...], state: Dict[str, Any], slots: Dict[str, Any] = None) -> BaseException:
     """Rebuild an exception WITHOUT calling ``cls.__init__`` (the
     reconstruction contract of :class:`ReconstructibleError`)."""
     obj = cls.__new__(cls, *args)
     BaseException.__init__(obj, *args)
     if state:
         obj.__dict__.update(state)
+    for name, value in (slots or {}).items():
+        object.__setattr__(obj, name, value)
     return obj
 
 
@@ -97,14 +116,33 @@ class ReconstructibleError(Exception):
     (the stdlib semantics: an exception's chain is a property of the
     raise site, not of the value). Payload attributes are carried by
     value; a payload that does not itself pickle makes the exception
-    unpicklable (honestly — never a silently truncated copy)."""
+    unpicklable (honestly — never a silently truncated copy). A
+    subclass's ``__slots__`` payload is carried like its ``__dict__``."""
 
     def __reduce__(self):
-        return (_restore, (type(self), self.args, dict(self.__dict__)))
+        slots = {}
+        for name in _slot_names(type(self)):
+            try:
+                slots[name] = object.__getattribute__(self, name)
+            except AttributeError:
+                continue  # an unset slot stays unset
+        return (_restore, (type(self), self.args, dict(self.__dict__), slots))
 
 
 class JacoPyError(ReconstructibleError):
     """Root of every exception the library raises."""
+
+
+class JacoPyTypeError(JacoPyError, TypeError):
+    """An argument of the wrong type (misuse of an API)."""
+
+
+class JacoPyValueError(JacoPyError, ValueError):
+    """An argument of the right type but an invalid value."""
+
+
+class JacoPyAttributeError(JacoPyError, AttributeError):
+    """Writing to an immutable library object."""
 
 
 # --------------------------------------------------------------------- #
@@ -159,7 +197,7 @@ class MissingDeclarationError(ProofFailure):
 # --------------------------------------------------------------------- #
 
 
-class OperandTypeError(JacoPyError, TypeError):
+class OperandTypeError(JacoPyTypeError):
     """An operand of the wrong type, bundle or role."""
 
 
@@ -193,7 +231,7 @@ class NonGenericProbeError(OperandTypeError, ValueError):
 # --------------------------------------------------------------------- #
 
 
-class ContractViolationError(JacoPyError, ValueError):
+class ContractViolationError(JacoPyValueError):
     """A construction that contradicts a structural contract."""
 
 
@@ -236,7 +274,7 @@ class PayloadSubstitutionError(ContractViolationError):
 # --------------------------------------------------------------------- #
 
 
-class ProofCheckError(JacoPyError, ValueError):
+class ProofCheckError(JacoPyValueError):
     """The independent checker (or the citation gate) rejected a record."""
 
 
@@ -273,7 +311,10 @@ __all__ = [
     "ForeignOperandError",
     "HandBuiltStepError",
     "InvalidCitationContextError",
+    "JacoPyAttributeError",
     "JacoPyError",
+    "JacoPyTypeError",
+    "JacoPyValueError",
     "LegacyTheoremError",
     "MissingDeclarationError",
     "MultiEvalSlotError",

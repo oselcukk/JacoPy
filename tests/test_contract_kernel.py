@@ -164,7 +164,7 @@ def test_certificates_are_unforgeable_and_rechecked_in_a_citing_context():
     other = PropertyRegistry()
     other.declare(g, Scalar())  # the citing context says g is a constant
     assert recheck(cert, avoid=(claim,), registry=other)
-    assert recheck("not a certificate") == ("not a GenericProbe certificate",)
+    assert recheck("not a certificate", avoid=()) == ("not a GenericProbe certificate",)
     assert recheck(cert, avoid=(Act(X, g),), registry=reg)  # g now occurs in the claim
 
 
@@ -242,7 +242,11 @@ def test_nondegeneracy_needs_a_source():
     r = PropertyRegistry()
     r.declare(gpair, NonDegenerate())
     assert "declared" in nondegeneracy_source(gpair, r)
-    assert "definition" in nondegeneracy_source(_Pair("⟨,⟩"))
+    # a CALLER's class attribute grants nothing (it would be an unrecorded assumption)
+    assert nondegeneracy_source(_Pair("⟨,⟩")) is None
+    E_ = algebroid("Ed", Bundle("Ed"))
+    (s1, s2) = E_.sections("s1 s2")
+    assert "definition" in nondegeneracy_source(E_.metric(s1, s2))  # the library E-metric [MC Def 3.1]
     cert = fresh_generic_section(bundle=E.bundle, avoid=(u,))
     assert nondegeneracy_conditions(gpair, cert, bundle=E.bundle, avoid=(u,), registry=r) == ()
     assert nondegeneracy_conditions(gpair, cert, bundle=E.bundle, avoid=(u,))  # undeclared
@@ -251,7 +255,7 @@ def test_nondegeneracy_needs_a_source():
 
 
 # --------------------------------------------------------------------- #
-# generic pairing-factor cancellation (audit M3 / V2, Ş-5)               #
+# generic pairing-factor cancellation (audit M3 / V2, item S-5)         #
 # --------------------------------------------------------------------- #
 
 from jacopy.core.expr import Power  # noqa: E402
@@ -320,8 +324,10 @@ def test_remainder_must_be_real_polynomial_in_the_probes():
     m = Er.metric(xs, ys)
     assert polynomial_in(Er.metric(zs, ys) * Er.metric(xs, zs), (xs, ys))
     assert not polynomial_in(Power(Er.metric(zs, ys), Integer(-1)), (xs, ys))  # 1/⟨z, y⟩
-    assert not polynomial_in(Interior(ys), (xs, ys))  # an unlisted slot
-    assert polynomial_in(Interior(zs), (xs, ys))  # no occurrence: unconstrained
+    from jacopy.algebra.commutator import Commutator
+
+    assert not polynomial_in(Commutator(ys, zs), (xs, ys))  # an unlisted node
+    assert polynomial_in(Commutator(zs, zs), (xs, ys))  # no occurrence: unconstrained
     assert cancel(m, Power(Er.metric(zs, ys), Integer(-1)), owner=Er, certificates=(cx, cy), avoid=theta)
 
 

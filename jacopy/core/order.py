@@ -42,13 +42,14 @@ from fractions import Fraction
 from typing import Any, Dict, Iterable, List, Tuple
 
 from jacopy.core.expr import Expr, Integer, Rational
-from jacopy.core.fields import edges
+from jacopy.core.fields import edges, payload_view
+from jacopy.errors import JacoPyTypeError
 
 # ranks
 _NUMERAL, _MARKER, _ATOM, _COMPOUND = 0, 1, 2, 3
 
 # payload tags (ints first in every encoded value: no cross-type compare)
-_T_NONE, _T_BOOL, _T_NUM, _T_FLOAT, _T_STR, _T_TUPLE, _T_SET, _T_EXPR, _T_DEGREE, _T_KEYED, _T_ENUM, _T_TYPE, _T_BYTES = range(13)
+_T_NONE, _T_BOOL, _T_NUM, _T_FLOAT, _T_STR, _T_TUPLE, _T_SET, _T_EXPR, _T_DEGREE, _T_KEYED, _T_ENUM, _T_TYPE, _T_BYTES, _T_DICT = range(14)
 
 
 def _family(cls: type) -> str:
@@ -151,22 +152,25 @@ class _Encoder:
             return (_T_BYTES, v)
         if isinstance(v, Expr):
             return (_T_EXPR, self.expr(v, depth, env))
-        if isinstance(v, tuple):
-            return (_T_TUPLE, tuple(self.value(x, depth, env) for x in v))
-        if isinstance(v, (frozenset, set)):
-            return (_T_SET, tuple(sorted(self.value(x, depth, env) for x in v)))
         if isinstance(v, Degree):
             return (_T_DEGREE, self.value(v.terms, depth, env))
         if isinstance(v, enum.Enum):
             return (_T_ENUM, _family(type(v)), v.name)
         if isinstance(v, type):
             return (_T_TYPE, _family(v))
-        keyfn = getattr(v, "_key", None)
-        if not callable(keyfn):
-            keyfn = getattr(v, "_identity_key", None)  # objects whose == is their identity key (brackets)
-        if callable(keyfn):
-            return (_T_KEYED, _family(type(v)), self.value(keyfn(), depth, env))
-        raise TypeError(
+        # containers and keyed objects: THE shared descent of identity payloads
+        view = payload_view(v)
+        if view is not None:
+            kind, parts = view
+            if kind == "tuple":
+                return (_T_TUPLE, tuple(self.value(x, depth, env) for x in parts))
+            if kind == "set":
+                return (_T_SET, tuple(sorted(self.value(x, depth, env) for x in parts)))
+            if kind == "dict":
+                return (_T_DICT, tuple(sorted((self.value(k, depth, env), self.value(x, depth, env)) for k, x in parts)))
+            obj, key = parts
+            return (_T_KEYED, _family(type(obj)), self.value(key, depth, env))
+        raise JacoPyTypeError(
             f"structural_key: cannot encode a payload value of type {type(v).__name__!r} "
             "by value; give it a _key() (or _identity_key()) method"
         )
@@ -175,7 +179,7 @@ class _Encoder:
 def structural_key(expr: Expr) -> Tuple:
     """The structural key of ``expr`` (module docstring)."""
     if not isinstance(expr, Expr):
-        raise TypeError("structural_key expects an Expr")
+        raise JacoPyTypeError("structural_key expects an Expr")
     return _Encoder().expr(expr, 0)
 
 

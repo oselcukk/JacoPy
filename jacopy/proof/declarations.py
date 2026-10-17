@@ -17,9 +17,16 @@ The contract:
   such as ``("r-closure", R)``). Constructing one for an owner that
   does not declare the licence raises
   :class:`~jacopy.errors.MissingDeclarationError`; the engine checks
-  again (:func:`assert_licensed`) when a rule is registered and when a
-  step is classified, so a rule whose owner was swapped after
-  construction is caught too.
+  again (:func:`assert_licensed`) when a rule is registered AND every
+  time it fires (``ExpansionEngine._fire``, the one firing gate), so a
+  rule whose owner was swapped — or whose parameters changed — after
+  construction never fires unlicensed. (Recording the licence on the
+  produced step, for the result's requirements, is the classifier's
+  job in the proof layer's migration.)
+* A structure's ``declarations`` must be a ``frozenset`` (an immutable
+  record): a mutable set could change under a registered rule.
+* Declaration keys match by TYPE and value: ``("r-closure", True)``
+  does not license ``("r-closure", 1)``.
 * A consumer that needs declarations (a prover, an engine builder)
   calls :func:`require_declarations` — the ONE "declaration required"
   check, with one error and one message.
@@ -40,7 +47,7 @@ from __future__ import annotations
 from abc import ABCMeta
 from typing import Any, FrozenSet, Iterable, List, Optional, Tuple
 
-from jacopy.errors import MissingDeclarationError, UnknownDeclarationError
+from jacopy.errors import JacoPyAttributeError, JacoPyTypeError, MissingDeclarationError, UnknownDeclarationError
 from jacopy.proof.expansion import Definition, ExplicitAssumption
 
 #: Class attribute a declaring structure MAY expose: the keys it knows.
@@ -58,14 +65,26 @@ VOCABULARY_ATTR = "DECLARATION_VOCABULARY"
 def declarations_of(owner) -> FrozenSet[Any]:
     """The declaration set of a structure (its ``declarations``)."""
     if owner is None:
-        raise TypeError("declarations are read off a structure; got None")
+        raise JacoPyTypeError("declarations are read off a structure; got None")
     decl = getattr(owner, "declarations", None)
     if decl is None:
-        raise TypeError(
+        raise JacoPyTypeError(
             f"{type(owner).__name__} carries no declaration set; only a structure "
             "with `declarations` (declare=(...) / with_declarations) can license assumptions"
         )
-    return frozenset(decl)
+    if type(decl) is not frozenset:
+        raise JacoPyTypeError(
+            f"{type(owner).__name__}.declarations must be a frozenset (an immutable record), "
+            f"got {type(decl).__name__}"
+        )
+    return decl
+
+
+def _typed(flag) -> Any:
+    """A declaration key compared by type AND value (``True`` ≠ ``1``)."""
+    if isinstance(flag, tuple):
+        return ("tuple", tuple(_typed(x) for x in flag))
+    return (type(flag), flag)
 
 
 def vocabulary_of(owner) -> Optional[Tuple[Any, ...]]:
@@ -92,16 +111,20 @@ def _check_vocabulary(owner, flags: Iterable[Any]) -> None:
 def declares(owner, flag) -> bool:
     """Does ``owner`` declare ``flag``? (The one question.)"""
     _check_vocabulary(owner, (flag,))
-    return flag in declarations_of(owner)
+    want = _typed(flag)
+    return any(_typed(d) == want for d in declarations_of(owner))
 
 
 def missing_declarations(owner, *flags) -> Tuple[Any, ...]:
     """The ``flags`` ``owner`` does not declare, in the order asked."""
     _check_vocabulary(owner, flags)
-    have = declarations_of(owner)
+    have = {_typed(d) for d in declarations_of(owner)}
     out: List[Any] = []
+    seen = set()
     for f in flags:
-        if f not in have and f not in out:
+        t = _typed(f)
+        if t not in have and t not in seen:
+            seen.add(t)
             out.append(f)
     return tuple(out)
 
@@ -115,7 +138,7 @@ def require_declarations(owner, *flags, what: str) -> None:
     ``owner`` declares every flag. ``what`` names the consumer (a
     theorem, rule or engine) for the message."""
     if not isinstance(what, str) or not what:
-        raise TypeError("require_declarations needs `what` (the consumer's name)")
+        raise JacoPyTypeError("require_declarations needs `what` (the consumer's name)")
     missing = missing_declarations(owner, *flags)
     if not missing:
         return
@@ -142,17 +165,17 @@ class Licence:
 
     def __init__(self, owner, flag) -> None:
         if owner is None:
-            raise TypeError("a Licence needs its owner structure")
+            raise JacoPyTypeError("a Licence needs its owner structure")
         object.__setattr__(self, "owner", owner)
         object.__setattr__(self, "flag", flag)
 
     def __setattr__(self, name, value):  # pragma: no cover - immutability guard
-        raise AttributeError("Licence is immutable")
+        raise JacoPyAttributeError("Licence is immutable")
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Licence):
             return NotImplemented
-        return self.flag == other.flag and (self.owner is other.owner or self.owner == other.owner)
+        return _typed(self.flag) == _typed(other.flag) and (self.owner is other.owner or self.owner == other.owner)
 
     def __hash__(self) -> int:
         from jacopy.proof.ownership import owner_name
@@ -183,7 +206,7 @@ class ExplicitLicence:
         object.__setattr__(self, "statement", statement)
 
     def __setattr__(self, name, value):  # pragma: no cover - immutability guard
-        raise AttributeError("ExplicitLicence is immutable")
+        raise JacoPyAttributeError("ExplicitLicence is immutable")
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, ExplicitLicence) and self.statement == other.statement
@@ -223,6 +246,14 @@ class DeclaredRule(Definition, metaclass=_LicensedMeta):
     #: The declaration key of the owner that licenses this rule.
     licence: Optional[str] = None
 
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+        if "licence_key" in cls.__dict__:
+            raise JacoPyTypeError(
+                f"{cls.__name__} overrides licence_key; the key is always (licence, *licence_args()) "
+                "— set `licence` and `licence_args` instead"
+            )
+
     def licence_args(self) -> Tuple[Any, ...]:
         """Parameters of a parametric declaration (``()`` = plain flag):
         the licence key becomes ``(licence, *args)``."""
@@ -233,7 +264,7 @@ class DeclaredRule(Definition, metaclass=_LicensedMeta):
         """The exact key looked up in the owner's declarations."""
         lic = type(self).licence
         if not isinstance(lic, str) or not lic:
-            raise TypeError(f"{type(self).__name__}.licence must name a declaration key")
+            raise JacoPyTypeError(f"{type(self).__name__}.licence must name a declaration key")
         args = tuple(self.licence_args())
         return (lic, *args) if args else lic
 
@@ -258,7 +289,7 @@ def assert_licensed(rule) -> None:
     if isinstance(rule, DeclaredRule):
         owner = getattr(rule, "owner", None)
         if owner is None:
-            raise TypeError(f"{type(rule).__name__} is a declared rule and needs its owner structure")
+            raise JacoPyTypeError(f"{type(rule).__name__} is a declared rule and needs its owner structure")
         require_declarations(owner, rule.licence_key, what=getattr(rule, "name", type(rule).__name__))
 
 

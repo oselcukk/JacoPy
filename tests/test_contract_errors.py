@@ -59,6 +59,9 @@ def _samples():
     return {
         E.ReconstructibleError: lambda: E.ReconstructibleError("m"),
         E.JacoPyError: lambda: E.JacoPyError("m"),
+        E.JacoPyTypeError: lambda: E.JacoPyTypeError("t"),
+        E.JacoPyValueError: lambda: E.JacoPyValueError("v"),
+        E.JacoPyAttributeError: lambda: E.JacoPyAttributeError("a"),
         E.ProofFailure: lambda: E.ProofFailure("no proof", residual=x),
         E.MissingDeclarationError: lambda: E.MissingDeclarationError("missing", owner="S", missing=("a", "b"), what="T"),
         E.OperandTypeError: lambda: E.OperandTypeError("bad"),

@@ -30,6 +30,7 @@ from __future__ import annotations
 import weakref
 from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
+from jacopy.errors import JacoPyAttributeError, JacoPyTypeError, JacoPyValueError
 from jacopy.proof.step import ProofStep, _mint
 
 #: The closed set of inference rule names (default-reject: a producer
@@ -65,29 +66,30 @@ _TOKEN = object()
 class InferenceRecord:
     """One inference (module docstring). Built only by the kernel."""
 
-    __slots__ = ("_name", "_params", "_premises")
+    __slots__ = ("_name", "_params", "_premises", "_token")
 
     def __init__(self, name: str, params: Tuple[Tuple[str, Any], ...], premises: Tuple[ProofStep, ...], *, _token=None) -> None:
         if _token is not _TOKEN:
-            raise TypeError(
+            raise JacoPyTypeError(
                 "InferenceRecord is built by the derivation kernel only "
                 "(jacopy.proof.kernel); a hand-built record is never evidence"
             )
+        object.__setattr__(self, "_token", _token)
         object.__setattr__(self, "_name", name)
         object.__setattr__(self, "_params", params)
         object.__setattr__(self, "_premises", premises)
 
     def __setattr__(self, name, value):
-        raise AttributeError("InferenceRecord is immutable")
+        raise JacoPyAttributeError("InferenceRecord is immutable")
 
     def __reduce__(self):
-        raise TypeError("an InferenceRecord does not pickle or copy: it is evidence only on its own step")
+        raise JacoPyTypeError("an InferenceRecord does not pickle or copy: it is evidence only on its own step")
 
     def __copy__(self):
-        raise TypeError("an InferenceRecord does not copy")
+        raise JacoPyTypeError("an InferenceRecord does not copy")
 
     def __deepcopy__(self, memo):
-        raise TypeError("an InferenceRecord does not copy")
+        raise JacoPyTypeError("an InferenceRecord does not copy")
 
     @property
     def name(self) -> str:
@@ -95,7 +97,7 @@ class InferenceRecord:
 
     @property
     def params(self) -> Dict[str, Any]:
-        """The parameters, as a fresh dict."""
+        """The parameters (deep-frozen values), as a fresh dict."""
         return dict(self._params)
 
     @property
@@ -107,19 +109,44 @@ class InferenceRecord:
         return f"InferenceRecord({self._name}{', ' + ps if ps else ''}; {len(self._premises)} premise(s))"
 
 
+def _freeze(v: Any) -> Any:
+    """A deep-immutable copy of a parameter value: lists become tuples,
+    dicts sorted item tuples, sets frozensets; anything else must be
+    hashable (immutable by contract) or is refused."""
+    if isinstance(v, (list, tuple)):
+        return tuple(_freeze(x) for x in v)
+    if isinstance(v, dict):
+        return tuple(sorted(((k, _freeze(x)) for k, x in v.items()), key=lambda kv: repr(kv[0])))
+    if isinstance(v, (set, frozenset)):
+        return frozenset(_freeze(x) for x in v)
+    try:
+        hash(v)
+    except TypeError:
+        raise JacoPyTypeError(f"inference parameter of type {type(v).__name__} is mutable and unhashable") from None
+    return v
+
+
 def _make_record(name: str, params: Optional[Mapping[str, Any]] = None, premises: Iterable[ProofStep] = ()) -> InferenceRecord:
-    """Kernel-private constructor: validates the name and the premises."""
+    """Kernel-private constructor: validates the name and the premises,
+    deep-freezes the parameters."""
     if name not in INFERENCE_NAMES:
-        raise ValueError(f"unknown inference {name!r}; the kernel knows {sorted(INFERENCE_NAMES)}")
+        raise JacoPyValueError(f"unknown inference {name!r}; the kernel knows {sorted(INFERENCE_NAMES)}")
     prem = tuple(premises)
     for p in prem:
         if type(p) is not ProofStep:
-            raise TypeError("inference premises are ProofSteps")
-    items = tuple(sorted((params or {}).items()))
+            raise JacoPyTypeError("inference premises are ProofSteps")
+    items = tuple(sorted(((k, _freeze(v)) for k, v in (params or {}).items()), key=lambda kv: kv[0] if isinstance(kv[0], str) else ""))
     for k, _ in items:
         if not isinstance(k, str):
-            raise TypeError("inference parameter names are strings")
+            raise JacoPyTypeError("inference parameter names are strings")
     return InferenceRecord(name, items, prem, _token=_TOKEN)
+
+
+def _genuine(record) -> bool:
+    try:
+        return type(record) is InferenceRecord and object.__getattribute__(record, "_token") is _TOKEN
+    except AttributeError:
+        return False
 
 
 #: id(step) -> (weakref to the step, record); identity-checked like
@@ -131,9 +158,11 @@ _INFERENCES: Dict[int, Tuple[Any, InferenceRecord]] = {}
 def _attach(step: ProofStep, record: InferenceRecord) -> ProofStep:
     """Kernel-private: attach ``record`` to the exact ``step``."""
     if type(step) is not ProofStep:
-        raise TypeError("records attach to ProofStep instances only")
-    if not isinstance(record, InferenceRecord):
-        raise TypeError("expected an InferenceRecord")
+        raise JacoPyTypeError("records attach to ProofStep instances only")
+    if not _genuine(record):
+        raise JacoPyTypeError("expected a kernel-built InferenceRecord")
+    if tuple(step.children) != record.premises or any(a is not b for a, b in zip(step.children, record.premises)):
+        raise JacoPyValueError("an inference step's children must be exactly its premises")
     k = id(step)
 
     def _forget(ref, k=k):
@@ -147,13 +176,19 @@ def _attach(step: ProofStep, record: InferenceRecord) -> ProofStep:
 
 def inference_of(step) -> Optional[InferenceRecord]:
     """The kernel's record on ``step`` (``None`` for a rewrite step, a
-    hand-built step, or any copy)."""
+    hand-built step, any copy — and a step whose children were changed
+    after the record was made: the record is valid only while the
+    step's children are exactly its premises)."""
     if type(step) is not ProofStep:
         return None
     hit = _INFERENCES.get(id(step))
     if hit is None or hit[0]() is not step:
         return None
-    return hit[1]
+    rec = hit[1]
+    kids = step.children
+    if len(kids) != len(rec.premises) or any(a is not b for a, b in zip(kids, rec.premises)):
+        return None
+    return rec
 
 
 def is_inference(step) -> bool:

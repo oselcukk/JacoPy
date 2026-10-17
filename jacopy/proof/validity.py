@@ -28,9 +28,17 @@ two tangent vector fields, else the generated subalgebra.
 
 Membership in a :class:`GeneratedSubalgebra` is a whitelist
 (default-reject): generators, numerals, registry-certified
-ℝ-constants, and sums / negations / products / wedges / natural powers
-of members. Anything else — an operator application, a pairing, an
+ℝ-constants, and sums / negations / products / natural powers of
+members. Anything else — an operator application, a pairing, a wedge
+(an ungraded operator agreeing on α, β need not agree on α∧β), an
 opaque atom, ``x**z`` — is not a member.
+
+Agreement on generators is only sound for DERIVATIONS (P = ∂²ₓ agrees
+with 0 on x and y but not on x·x): :func:`generators_validity`
+requires both sides to pass
+:func:`~jacopy.proof.kernel.extensionality.is_derivation_operator`,
+and otherwise concludes NOTHING (:class:`EmptyDomain` — not even the
+constants: a non-derivation linear operator need not vanish on 1).
 """
 
 from __future__ import annotations
@@ -39,6 +47,7 @@ from abc import ABC, abstractmethod
 from typing import Any, FrozenSet, Iterable, Optional, Tuple
 
 from jacopy.core.expr import Expr, Integer, Neg, Power, Product, Rational, Sum
+from jacopy.errors import JacoPyTypeError
 
 
 # --------------------------------------------------------------------- #
@@ -89,7 +98,7 @@ class GeneratedSubalgebra(Domain):
         gens = frozenset(generators)
         for g in gens:
             if not isinstance(g, Expr):
-                raise TypeError("generators must be Exprs")
+                raise JacoPyTypeError("generators must be Exprs")
         self._generators = gens
 
     @property
@@ -98,15 +107,14 @@ class GeneratedSubalgebra(Domain):
 
     def contains(self, expr: Expr, registry=None) -> bool:
         from jacopy.central.calculus.scalars import is_real_constant
-        from jacopy.core.wedge import Wedge
 
         if not isinstance(expr, Expr):
-            raise TypeError("contains expects an Expr")
+            raise JacoPyTypeError("contains expects an Expr")
         if expr in self._generators:
             return True
         if isinstance(expr, (Integer, Rational)):
             return True
-        if isinstance(expr, (Sum, Neg, Product, Wedge)):
+        if isinstance(expr, (Sum, Neg, Product)):
             return all(self.contains(c, registry) for c in expr.children)
         if isinstance(expr, Power):
             exp = expr.exp
@@ -116,8 +124,10 @@ class GeneratedSubalgebra(Domain):
         return False
 
     def meet(self, other: Domain) -> Domain:
+        if isinstance(other, EmptyDomain):
+            return other
         if not isinstance(other, GeneratedSubalgebra):
-            raise TypeError(f"no meet of {type(self).__name__} with {type(other).__name__}")
+            raise JacoPyTypeError(f"no meet of {type(self).__name__} with {type(other).__name__}")
         return GeneratedSubalgebra(self._generators & other._generators)
 
     @property
@@ -129,6 +139,26 @@ class GeneratedSubalgebra(Domain):
 
         gens = sorted_structurally(self._generators)
         return "ℝ[" + ", ".join(g._repr_inner() for g in gens) + "]" if gens else "ℝ (constants)"
+
+
+class EmptyDomain(Domain):
+    """The domain of an equality that holds NOWHERE we can certify (the
+    meet's absorbing element): no site is ever admitted."""
+
+    __slots__ = ()
+
+    def contains(self, expr: Expr, registry=None) -> bool:
+        return False
+
+    def meet(self, other: Domain) -> Domain:
+        return self
+
+    @property
+    def key(self) -> Any:
+        return ()
+
+    def describe(self) -> str:
+        return "∅ (no certified argument)"
 
 
 # --------------------------------------------------------------------- #
@@ -177,7 +207,7 @@ class OnDomain(Validity):
 
     def __init__(self, domain: Domain) -> None:
         if not isinstance(domain, Domain):
-            raise TypeError("OnDomain expects a Domain")
+            raise JacoPyTypeError("OnDomain expects a Domain")
         self._domain = domain
 
     @property
@@ -203,7 +233,7 @@ def meet(a: Validity, b: Validity) -> Validity:
     the unit, two domains meet."""
     for v in (a, b):
         if not isinstance(v, Validity):
-            raise TypeError("meet expects Validity values")
+            raise JacoPyTypeError("meet expects Validity values")
     if isinstance(a, Universal):
         return b
     if isinstance(b, Universal):
@@ -233,7 +263,7 @@ def admits(validity: Validity, lhs: Expr, site: Expr, registry=None) -> Optional
     from jacopy.algebra.derivation import Act
 
     if not isinstance(validity, Validity):
-        raise TypeError("admits expects a Validity")
+        raise JacoPyTypeError("admits expects a Validity")
     if isinstance(validity, Universal):
         return site if site == lhs else None
     if not isinstance(site, Act) or site.op != lhs:
@@ -260,7 +290,7 @@ def step_validity(step) -> Validity:
     if v is None:
         return UNIVERSAL
     if not isinstance(v, Validity):
-        raise TypeError(f"a step's validity must be a Validity, got {type(v).__name__}")
+        raise JacoPyTypeError(f"a step's validity must be a Validity, got {type(v).__name__}")
     return v
 
 
@@ -269,13 +299,17 @@ def derive_validity(steps: Iterable) -> Validity:
     step of the tree (children included — a restricted step under a
     wrapper still restricts the claim), stopping at citation
     boundaries (a cited theorem's restriction was discharged at the
-    citation site)."""
+    citation site — trusted only for a minted citation step)."""
+    from jacopy.proof.step import is_minted
+
     out: Validity = UNIVERSAL
     stack = list(getattr(steps, "steps", steps))
     while stack:
         s = stack.pop()
         out = meet(out, step_validity(s))
-        if getattr(s, "cites", None) is None:
+        # only a library-produced citation discharges its theorem's
+        # restriction; a hand-built step's `cites` hides nothing
+        if getattr(s, "cites", None) is None or not is_minted(s):
             stack.extend(getattr(s, "children", ()))
     return out
 
@@ -294,7 +328,7 @@ class GenericFunctions:
 
     __slots__ = ("_cert",)
 
-    def __init__(self, *, avoid: Iterable[Expr] = (), registry=None, hint: str = "f") -> None:
+    def __init__(self, *, avoid: Iterable[Expr], registry=None, hint: str = "f") -> None:
         from jacopy.proof.kernel.extensionality import fresh_generic_function
 
         self._cert = fresh_generic_function(avoid=tuple(avoid), hint=hint, registry=registry)
@@ -316,14 +350,18 @@ def generators_validity(algebra, lhs: Expr, rhs: Expr, *, registry=None) -> Vali
     is valid for: :data:`UNIVERSAL` only when ``algebra`` is exactly a
     :class:`GenericFunctions` whose certificate still holds for this
     claim and registry and both sides are tangent vector fields;
-    otherwise the subalgebra the generators produce."""
-    from jacopy.proof.kernel.extensionality import is_tangent_vector_field, recheck
+    otherwise the subalgebra the generators produce — and nothing at
+    all (:class:`EmptyDomain`) unless both sides are derivations."""
+    from jacopy.proof.kernel.extensionality import is_derivation_operator, is_tangent_vector_field, recheck
 
+    if not (is_derivation_operator(lhs, registry) and is_derivation_operator(rhs, registry)):
+        return OnDomain(EmptyDomain())  # agreement on generators says nothing about a non-derivation
     gens = tuple(getattr(algebra, "generators", ()))
     if type(algebra) is GenericFunctions:
         cert = algebra.certificate
         if (
-            not recheck(cert, avoid=(lhs, rhs), registry=registry)
+            getattr(cert, "sort", None) == "function"
+            and not recheck(cert, avoid=(lhs, rhs), registry=registry)
             and is_tangent_vector_field(lhs, registry)
             and is_tangent_vector_field(rhs, registry)
         ):
@@ -333,6 +371,7 @@ def generators_validity(algebra, lhs: Expr, rhs: Expr, *, registry=None) -> Vali
 
 __all__ = [
     "Domain",
+    "EmptyDomain",
     "GeneratedSubalgebra",
     "GenericFunctions",
     "OnDomain",

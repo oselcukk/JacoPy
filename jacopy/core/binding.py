@@ -38,7 +38,7 @@ from typing import Any, Callable, Dict, FrozenSet, Iterable, Mapping, Optional, 
 from jacopy.core.expr import Atom, Expr, Symbol
 from jacopy.core.fields import edges, rebuild, slots_of
 from jacopy.core.fresh import fresh_name, names_in
-from jacopy.errors import BinderCaptureError
+from jacopy.errors import BinderCaptureError, JacoPyTypeError, JacoPyValueError
 
 #: Prefix of the nameless index labels used by :func:`canonical_binder_key`.
 RESERVED_PREFIX = "\x00"
@@ -59,11 +59,11 @@ class BoundVar:
 
     def __post_init__(self) -> None:
         if self.sort not in SORTS:
-            raise ValueError(f"BoundVar.sort must be one of {SORTS}, got {self.sort!r}")
+            raise JacoPyValueError(f"BoundVar.sort must be one of {SORTS}, got {self.sort!r}")
         if self.sort == "index" and not isinstance(self.key, str):
-            raise TypeError("an index-sort BoundVar's key is its label string")
+            raise JacoPyTypeError("an index-sort BoundVar's key is its label string")
         if self.sort == "atom" and not (isinstance(self.key, Expr) and self.key.is_atom):
-            raise TypeError("an atom-sort BoundVar's key is a leaf expression (an atom)")
+            raise JacoPyTypeError("an atom-sort BoundVar's key is a leaf expression (an atom)")
 
 
 # --------------------------------------------------------------------- #
@@ -82,7 +82,7 @@ def _make_binder(node: Expr, dummy: Atom, body: Expr) -> Expr:
     from jacopy.core.indexed_sum import IndexedSum
 
     if not isinstance(node, IndexedSum):  # pragma: no cover - guarded by is_binder
-        raise TypeError("not a binder")
+        raise JacoPyTypeError("not a binder")
     return IndexedSum(dummy, node.range_, body)
 
 
@@ -94,14 +94,14 @@ def binds_index_label(atom: Expr) -> bool:
 def _label(atom: Expr) -> str:
     name = getattr(atom, "name", None)
     if not isinstance(name, str) or not name:
-        raise TypeError(f"{type(atom).__name__} binds index labels but has no string name")
+        raise JacoPyTypeError(f"{type(atom).__name__} binds index labels but has no string name")
     return name
 
 
 def binder_var(dummy: Expr) -> BoundVar:
     """The variable a binder with dummy ``dummy`` binds."""
     if not isinstance(dummy, Atom):
-        raise TypeError("a binder dummy must be an Atom")
+        raise JacoPyTypeError("a binder dummy must be an Atom")
     if binds_index_label(dummy):
         return BoundVar("index", _label(dummy))
     return BoundVar("atom", dummy)
@@ -125,7 +125,7 @@ def free_vars(expr: Expr) -> FrozenSet[BoundVar]:
     index-binding atom itself), minus what an enclosing binder binds
     (shadowing respected). Walks children and slots of every node."""
     if not isinstance(expr, Expr):
-        raise TypeError("free_vars expects an Expr")
+        raise JacoPyTypeError("free_vars expects an Expr")
     memo: Dict[int, FrozenSet[BoundVar]] = {}
     return _free(expr, memo)
 
@@ -178,11 +178,11 @@ def renamed_atom(proto: Atom, name: str) -> Atom:
     if callable(with_name):
         out = with_name(name)
         if type(out) is not type(proto):
-            raise TypeError(f"{type(proto).__name__}.with_name returned {type(out).__name__}")
+            raise JacoPyTypeError(f"{type(proto).__name__}.with_name returned {type(out).__name__}")
         return out
     if binds_index_label(proto):
         return type(proto)(name)
-    raise TypeError(
+    raise JacoPyTypeError(
         f"cannot mint a fresh {type(proto).__name__}: give the class a with_name(name) "
         "method or use a Symbol / index dummy"
     )
@@ -221,10 +221,10 @@ def substitute(expr: Expr, var: Atom, value: Expr) -> Expr:
     free in its body) is α-renamed first with a fresh dummy. Returns
     ``expr`` itself when nothing changes."""
     if not isinstance(expr, Expr) or not isinstance(value, Expr):
-        raise TypeError("substitute expects Exprs")
+        raise JacoPyTypeError("substitute expects Exprs")
     bv = binder_var(var)
     if bv.sort == "index" and not binds_index_label(value):
-        raise TypeError(
+        raise JacoPyTypeError(
             f"an index label ({bv.key!r}) can only be renamed to another index "
             f"(an index-binding atom), not to {type(value).__name__}"
         )
@@ -253,7 +253,7 @@ def _subst(node, var, bv, value, value_free, memo):
         new_body = _subst(body, var, bv, value, value_free, {})
         rng = node.range_
         if isinstance(rng, Expr):  # pragma: no cover - ranges are opaque today
-            raise TypeError("an Expr-valued binder range is not supported by substitution")
+            raise JacoPyTypeError("an Expr-valued binder range is not supported by substitution")
         if dummy is node.dummy and new_body is node.body:
             return node
         return _make_binder(node, dummy, new_body)
@@ -282,7 +282,7 @@ def substitute_many(expr: Expr, mapping: Mapping[Atom, Expr]) -> Expr:
         return expr
     keys = [binder_var(v) for v, _ in items]
     if len(set(keys)) != len(keys):
-        raise ValueError("substitute_many: a variable appears twice")
+        raise JacoPyValueError("substitute_many: a variable appears twice")
     everything = (expr,) + tuple(v for v, _ in items) + tuple(t for _, t in items)
     placeholders = []
     taken: set = set()
@@ -310,7 +310,7 @@ def rename_binder(node: Expr, new_dummy: Atom) -> Expr:
     occurs free in the body (renaming would capture it) or is of
     another sort."""
     if not is_binder(node):
-        raise TypeError("rename_binder expects a binder")
+        raise JacoPyTypeError("rename_binder expects a binder")
     old = binder_var(node.dummy)
     new = binder_var(new_dummy)
     if new == old:
@@ -331,7 +331,7 @@ def instantiate_binder(node: Expr, value: Expr) -> Expr:
     """The body with the bound variable replaced by ``value``
     (capture-avoiding) — ``IndexedSum.substitute_dummy_with``."""
     if not is_binder(node):
-        raise TypeError("instantiate_binder expects a binder")
+        raise JacoPyTypeError("instantiate_binder expects a binder")
     return substitute(node.body, node.dummy, value)
 
 
@@ -342,7 +342,7 @@ def push_into_binder(node: Expr, outer: Sequence[Expr], build: Callable[[Expr], 
     any outer operand the binder is first α-renamed to a fresh dummy,
     so the move never captures."""
     if not is_binder(node):
-        raise TypeError("push_into_binder expects a binder")
+        raise JacoPyTypeError("push_into_binder expects a binder")
     outer = tuple(outer)
     dv = binder_var(node.dummy)
     dummy, body = node.dummy, node.body
@@ -352,7 +352,7 @@ def push_into_binder(node: Expr, outer: Sequence[Expr], build: Callable[[Expr], 
         dummy = new_dummy
     new_body = build(body)
     if not isinstance(new_body, Expr):
-        raise TypeError("push_into_binder: build must return an Expr")
+        raise JacoPyTypeError("push_into_binder: build must return an Expr")
     return _make_binder(node, dummy, new_body)
 
 
@@ -367,7 +367,7 @@ def index_marker(dummy: Atom, level: int) -> Atom:
     ``"\\x00b<level>"`` (an atom-sort dummy needs no stand-in: the key
     encoder maps its occurrences to their depth directly)."""
     if not binds_index_label(dummy):
-        raise TypeError("index_marker expects an index-binding dummy")
+        raise JacoPyTypeError("index_marker expects an index-binding dummy")
     return type(dummy)(f"{RESERVED_PREFIX}b{level}")
 
 
@@ -384,7 +384,7 @@ def canonical_body(node: Expr, level: int) -> Expr:
     atom-sort body is returned as is (its occurrences are keyed by
     depth during encoding)."""
     if not is_binder(node):
-        raise TypeError("canonical_body expects a binder")
+        raise JacoPyTypeError("canonical_body expects a binder")
     if binds_index_label(node.dummy):
         return substitute(node.body, node.dummy, index_marker(node.dummy, level))
     return node.body
@@ -400,7 +400,7 @@ def range_key(range_: Any) -> Any:
     try:
         hash(range_)
     except TypeError:
-        raise TypeError(f"a binder range must be hashable, got {type(range_).__name__}") from None
+        raise JacoPyTypeError(f"a binder range must be hashable, got {type(range_).__name__}") from None
     return range_
 
 

@@ -35,7 +35,7 @@ import inspect
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 
 from jacopy.core.expr import Expr
-from jacopy.errors import ForeignOperandError
+from jacopy.errors import ForeignOperandError, JacoPyTypeError, JacoPyValueError
 
 VALID = "valid"
 INVALID = "invalid"
@@ -65,7 +65,7 @@ def combine(verdicts: Iterable[str]) -> str:
     vs = tuple(verdicts)
     for v in vs:
         if v not in VERDICTS:
-            raise ValueError(f"not a verdict: {v!r}")
+            raise JacoPyValueError(f"not a verdict: {v!r}")
     if INVALID in vs:
         return INVALID
     if UNKNOWN in vs:
@@ -97,11 +97,11 @@ def operand_verdict(
     from jacopy.central.objects.kind import kind_of
 
     if not isinstance(expr, Expr):
-        raise TypeError("operand_verdict expects an Expr")
+        raise JacoPyTypeError("operand_verdict expects an Expr")
     if kind not in OPERAND_KINDS:
-        raise ValueError(f"unknown operand kind {kind!r}; expected one of {OPERAND_KINDS}")
+        raise JacoPyValueError(f"unknown operand kind {kind!r}; expected one of {OPERAND_KINDS}")
     if kind == "section" and bundle is None:
-        raise ValueError("a section verdict needs the bundle the section must belong to")
+        raise JacoPyValueError("a section verdict needs the bundle the section must belong to")
     want_bundle = bundle if bundle is not None else TM
     k = kind_of(expr, registry)
     if k.kind == "zero":
@@ -146,7 +146,7 @@ def require_operand(
     — by default — when unknown (``unknown="accept"`` lets an untyped
     operand through, explicitly)."""
     if unknown not in ("refuse", "accept"):
-        raise ValueError("unknown must be 'refuse' or 'accept'")
+        raise JacoPyValueError("unknown must be 'refuse' or 'accept'")
     v = operand_verdict(expr, kind=kind, bundle=bundle, degree=degree, registry=registry)
     if v == VALID or (v == UNKNOWN and unknown == "accept"):
         return expr
@@ -169,7 +169,7 @@ def owner_verdict(structure, node: Expr) -> str:
     names no structure; ``"unknown"`` when the name matches but the
     node carries no bundle to confirm it."""
     if not isinstance(node, Expr):
-        raise TypeError("owner_verdict expects an Expr node")
+        raise JacoPyTypeError("owner_verdict expects an Expr node")
     name = getattr(node, "algebroid_name", None)
     if not isinstance(name, str):
         return INVALID
@@ -201,22 +201,23 @@ def operand_roles(*, owner: Optional[str] = None, probes: Tuple[str, ...] = (), 
     ``forms``, ``functions``, ``multivectors``) lists parameter names.
     ``probes`` are generic-function parameters checked by
     :func:`jacopy.proof.kernel.extensionality.require_generic_function`
-    against every other operand. A parameter whose value is ``None`` is
+    against EVERY other Expr-valued argument (declared in a role or
+    not). A parameter whose value is ``None`` is
     skipped (an optional operand the prover mints itself). The
     declaration is kept on the wrapper as ``__operand_roles__`` for the
     inventory test."""
     for g in groups:
         if g not in ROLE_KINDS:
-            raise ValueError(f"unknown operand role group {g!r}; expected one of {tuple(ROLE_KINDS)}")
+            raise JacoPyValueError(f"unknown operand role group {g!r}; expected one of {tuple(ROLE_KINDS)}")
     if groups.get("sections") and owner is None:
-        raise TypeError("operand_roles: sections need owner= (the structure parameter whose bundle they belong to)")
+        raise JacoPyTypeError("operand_roles: sections need owner= (the structure parameter whose bundle they belong to)")
 
     def deco(fn: Callable) -> Callable:
         sig = inspect.signature(fn)
         named = {registry, *probes, *(n for names in groups.values() for n in names)} | ({owner} if owner else set())
         missing = sorted(n for n in named - {registry} if n not in sig.parameters)
         if missing:
-            raise TypeError(f"{fn.__qualname__}: operand_roles names unknown parameters {missing}")
+            raise JacoPyTypeError(f"{fn.__qualname__}: operand_roles names unknown parameters {missing}")
 
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
@@ -242,7 +243,8 @@ def operand_roles(*, owner: Optional[str] = None, probes: Tuple[str, ...] = (), 
                     v = values[n]
                     if v is None:
                         continue
-                    others = [o for o in operands] + [values[p] for p in probes if p != n and values[p] is not None]
+                    # the probe avoids EVERY other Expr argument, declared or not
+                    others = [val for name, val in values.items() if name != n and isinstance(val, Expr)]
                     require_generic_function(v, avoid=others, registry=reg)
             return fn(*args, **kwargs)
 

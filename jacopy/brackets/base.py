@@ -61,6 +61,11 @@ class BracketApply(Expr):
 
     __slots__ = ("_bracket", "_a", "_b")
 
+    #: field contract (jacopy.core.fields): the bracket object (and the
+    #: Exprs its identity holds, e.g. a derived bracket's generator) is a
+    #: structure REFERENCE — identity, never walked nor substituted
+    reference_fields = ("_bracket",)
+
     def __init__(
         self, bracket: "GradedBracket", a: Expr, b: Expr
     ) -> None:

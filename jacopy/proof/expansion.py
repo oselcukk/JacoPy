@@ -285,6 +285,13 @@ MODES = ("efficient", "foundational")
 _ENGINE_PATH = ("expand_once", "_fire", "_build_step", "_match", "_candidates")
 
 
+def _assert_licensed(d) -> None:
+    """The firing gate of the declaration licence (the declarations
+    module builds on this one; it is bound at the end of the module)."""
+    if isinstance(d, _declarations.DeclaredRule):
+        _declarations.assert_licensed(d)
+
+
 def is_library_engine(engine) -> bool:
     """True when ``engine`` rewrites through the library's own matching
     and rewriting path (none of :data:`_ENGINE_PATH` overridden) — the
@@ -396,9 +403,7 @@ class ExpansionEngine:
         if bind is not None:
             definition = bind(self)
             citable = definition.citable
-        from jacopy.proof.declarations import assert_licensed  # the declaration licence (jacopy.proof.declarations)
-
-        assert_licensed(definition)
+        _assert_licensed(definition)  # the declaration licence, at registration (and at every firing)
         owner = getattr(definition, "owner", None) if citable else None
         if owner is not None:
             from jacopy.proof.ownership import check_owners
@@ -482,6 +487,10 @@ class ExpansionEngine:
             for _, d in candidates:
                 start = len(log)
                 if d.matches(expr):
+                    # the declaration licence is checked every time a rule FIRES
+                    # (jacopy.proof.declarations): an owner swapped or a parameter
+                    # changed after registration never fires unlicensed
+                    _assert_licensed(d)
                     after = d.rewrite(expr)
                     # the STEP's hypotheses: the fired rule's own reads
                     return d, after, facts_from_log(log[start:])
@@ -627,3 +636,7 @@ def default_engine(
     arrive).
     """
     return ExpansionEngine([ActOverSumOpDefinition()], mode=mode)
+
+
+# the declaration licence builds on Definition (imported last: circular by design)
+import jacopy.proof.declarations as _declarations  # noqa: E402

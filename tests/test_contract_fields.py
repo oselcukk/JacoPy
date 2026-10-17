@@ -243,6 +243,13 @@ def _variants():
     out["LieBracketVF[named]"] = LieBracketVF(X, Y, name="B")
     # Expr payload outside children/slots
     out["HodgeStar[metric]"] = HodgeStar(om, 3, metric=Metric("g"))
+    # an Expr held inside a NON-Expr payload object (the derived bracket's generator)
+    from jacopy.brackets.base import BracketApply
+    from jacopy.brackets.derived import DerivedBracket
+    from jacopy.central.tangent.schouten import SN
+    from jacopy.core.expr import Symbol
+
+    out["BracketApply[DerivedBracket]"] = BracketApply(DerivedBracket(SN, Symbol("Q"), degree_Q=1), X, Y)
     return out
 
 

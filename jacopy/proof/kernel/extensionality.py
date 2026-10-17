@@ -43,10 +43,10 @@ from typing import Iterable, Optional, Tuple
 
 from jacopy.central.objects.probe import ProbeFunction
 from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Rational, Sum
-from jacopy.core.fields import iter_edge_nodes
+from jacopy.core.fields import edges, identity_neighbours, iter_identity_nodes
 from jacopy.core.fresh import atom_name, fresh_name, names_in
 from jacopy.core.registry import track_reads
-from jacopy.errors import NonGenericProbeError
+from jacopy.errors import JacoPyAttributeError, JacoPyTypeError, JacoPyValueError, NonGenericProbeError
 
 #: The sorts a probe certificate can have.
 PROBE_SORTS = ("function", "section")
@@ -60,14 +60,15 @@ class GenericProbe:
     claim avoiding ``avoided_names`` (bundle-typed for sections). Built
     only by this module."""
 
-    __slots__ = ("_atom", "_sort", "_bundle", "_avoided", "_facts")
+    __slots__ = ("_atom", "_sort", "_bundle", "_avoided", "_facts", "_token")
 
     def __init__(self, atom, sort, bundle, avoided, facts, *, _token=None) -> None:
         if _token is not _CERT_TOKEN:
-            raise TypeError(
+            raise JacoPyTypeError(
                 "GenericProbe certificates are issued by jacopy.proof.kernel.extensionality "
                 "(require_generic_function / require_generic_section / fresh_generic_*)"
             )
+        object.__setattr__(self, "_token", _token)
         object.__setattr__(self, "_atom", atom)
         object.__setattr__(self, "_sort", sort)
         object.__setattr__(self, "_bundle", bundle)
@@ -75,16 +76,16 @@ class GenericProbe:
         object.__setattr__(self, "_facts", facts)
 
     def __setattr__(self, name, value):
-        raise AttributeError("GenericProbe is immutable")
+        raise JacoPyAttributeError("GenericProbe is immutable")
 
     def __reduce__(self):
-        raise TypeError("a GenericProbe certificate does not pickle or copy; re-certify the atom")
+        raise JacoPyTypeError("a GenericProbe certificate does not pickle or copy; re-certify the atom")
 
     def __copy__(self):
-        raise TypeError("a GenericProbe certificate does not copy")
+        raise JacoPyTypeError("a GenericProbe certificate does not copy")
 
     def __deepcopy__(self, memo):
-        raise TypeError("a GenericProbe certificate does not copy")
+        raise JacoPyTypeError("a GenericProbe certificate does not copy")
 
     @property
     def atom(self) -> Expr:
@@ -113,8 +114,30 @@ class GenericProbe:
 
 
 def is_certificate(obj) -> bool:
-    """Is ``obj`` a genuine certificate (exact type)?"""
-    return type(obj) is GenericProbe
+    """Is ``obj`` a genuine certificate (exact type, issued by this
+    module — an ``object.__new__`` forgery carries no issuing token)?"""
+    if type(obj) is not GenericProbe:
+        return False
+    try:
+        return object.__getattribute__(obj, "_token") is _CERT_TOKEN
+    except AttributeError:
+        return False
+
+
+def is_library_class(cls: type) -> bool:
+    """Is ``cls`` one of the package's own classes? Only those may grant
+    a kernel fact by a class attribute (``acts_as_tangent_vector_field``,
+    ``definitionally_nondegenerate``, ``real_linear_edges``): a caller's
+    class asserting such a property is an ASSUMPTION (J-501 kind 3) and
+    must enter through a recorded channel — a registry declaration
+    (``NonDegenerate``) or an explicit assumption — never silently."""
+    mod = getattr(cls, "__module__", "") or ""
+    return mod == "jacopy" or mod.startswith("jacopy.")
+
+
+def _granted(node, attr: str) -> bool:
+    cls = type(node)
+    return is_library_class(cls) and getattr(cls, attr, False) is True
 
 
 # --------------------------------------------------------------------- #
@@ -123,8 +146,10 @@ def is_certificate(obj) -> bool:
 
 
 def _occurs(atom: Expr, avoid: Tuple[Expr, ...]) -> bool:
+    """Does ``atom`` occur anywhere in the IDENTITY of ``avoid`` (edges,
+    references, identity payload — :func:`jacopy.core.fields.iter_identity_nodes`)?"""
     for e in avoid:
-        for node in iter_edge_nodes(e):
+        for node in iter_identity_nodes(e):
             if node == atom:
                 return True
     return False
@@ -147,7 +172,7 @@ def _common_conditions(probe: Expr, avoid: Tuple[Expr, ...]) -> list:
     return reasons
 
 
-def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr] = (), registry=None) -> Tuple[str, ...]:
+def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) -> Tuple[str, ...]:
     """Every failed condition for ``f`` as a generic FUNCTION probe
     (``()`` when it qualifies). Registry reads are recorded on the
     enclosing read log (they are the certificate's hypotheses)."""
@@ -172,13 +197,13 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr] = (), registry=N
     return tuple(reasons)
 
 
-def section_probe_conditions(w: Expr, *, bundle, avoid: Iterable[Expr] = (), registry=None) -> Tuple[str, ...]:
+def section_probe_conditions(w: Expr, *, bundle, avoid: Iterable[Expr], registry=None) -> Tuple[str, ...]:
     """Every failed condition for ``w`` as a generic SECTION probe of
     ``bundle`` (``()`` when it qualifies)."""
     from jacopy.central.objects.operand import VALID, operand_verdict
 
     if bundle is None:
-        raise ValueError("a section probe needs its bundle")
+        raise JacoPyValueError("a section probe needs its bundle")
     avoid = tuple(avoid)
     reasons = _common_conditions(w, avoid)
     if not isinstance(w, Atom) or isinstance(w, (Integer, Rational)):
@@ -204,7 +229,7 @@ def _refuse(probe, reasons, what) -> NonGenericProbeError:
     )
 
 
-def require_generic_function(f: Expr, *, avoid: Iterable[Expr] = (), registry=None) -> GenericProbe:
+def require_generic_function(f: Expr, *, avoid: Iterable[Expr], registry=None) -> GenericProbe:
     """Certify ``f`` as a generic function probe for a claim built from
     ``avoid``, or raise :class:`~jacopy.errors.NonGenericProbeError`."""
     avoid = tuple(avoid)
@@ -215,7 +240,7 @@ def require_generic_function(f: Expr, *, avoid: Iterable[Expr] = (), registry=No
     return _issue(f, "function", None, avoid, log)
 
 
-def require_generic_section(w: Expr, *, bundle, avoid: Iterable[Expr] = (), registry=None) -> GenericProbe:
+def require_generic_section(w: Expr, *, bundle, avoid: Iterable[Expr], registry=None) -> GenericProbe:
     """Certify ``w`` as a generic section probe of ``bundle``, or raise
     :class:`~jacopy.errors.NonGenericProbeError`."""
     avoid = tuple(avoid)
@@ -226,7 +251,7 @@ def require_generic_section(w: Expr, *, bundle, avoid: Iterable[Expr] = (), regi
     return _issue(w, "section", bundle, avoid, log)
 
 
-def fresh_generic_function(*, avoid: Iterable[Expr] = (), hint: str = "f", registry=None) -> GenericProbe:
+def fresh_generic_function(*, avoid: Iterable[Expr], hint: str = "f", registry=None) -> GenericProbe:
     """Mint and certify a fresh generic function (a :class:`ProbeFunction`
     named by the fresh-name service; nothing is declared anywhere)."""
     avoid = tuple(avoid)
@@ -234,7 +259,7 @@ def fresh_generic_function(*, avoid: Iterable[Expr] = (), hint: str = "f", regis
     return require_generic_function(f, avoid=avoid, registry=registry)
 
 
-def fresh_generic_section(*, bundle, avoid: Iterable[Expr] = (), hint: str = "w", registry=None) -> GenericProbe:
+def fresh_generic_section(*, bundle, avoid: Iterable[Expr], hint: str = "w", registry=None) -> GenericProbe:
     """Mint and certify a fresh generic section of ``bundle``."""
     from jacopy.central.objects.vector_field import VectorField
 
@@ -243,7 +268,7 @@ def fresh_generic_section(*, bundle, avoid: Iterable[Expr] = (), hint: str = "w"
     return require_generic_section(w, bundle=bundle, avoid=avoid, registry=registry)
 
 
-def recheck(cert: GenericProbe, *, avoid: Iterable[Expr] = (), registry=None) -> Tuple[str, ...]:
+def recheck(cert: GenericProbe, *, avoid: Iterable[Expr], registry=None) -> Tuple[str, ...]:
     """Re-run the certificate's conditions for another claim / registry
     (a citing context). ``()`` when it still holds; a forged or copied
     certificate fails outright."""
@@ -271,7 +296,7 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
 
     * a :class:`~jacopy.central.objects.vector_field.VectorField` on a
       tangent bundle;
-    * an atom whose class declares ``acts_as_tangent_vector_field = True``;
+    * an atom whose LIBRARY class declares ``acts_as_tangent_vector_field = True``;
     * the Lie bracket ``[X, Y]_VF`` of two such;
     * ``Neg`` / ``Sum`` of such, and a ``Product`` of exactly one such
       with ℝ-constant coefficients.
@@ -283,11 +308,13 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
     from jacopy.central.objects.vector_field import VectorField
 
     if isinstance(V, VectorField):
+        if not is_library_class(type(V)):
+            return False  # a caller's VectorField subclass may act otherwise
         return _tangent(V.bundle) and getattr(type(V), "acts_as_tangent_vector_field", True) is not False
     if isinstance(V, LieBracketVF):
         return is_tangent_vector_field(V.X, registry) and is_tangent_vector_field(V.Y, registry)
     if isinstance(V, Atom):
-        return getattr(type(V), "acts_as_tangent_vector_field", False) is True
+        return _granted(V, "acts_as_tangent_vector_field")
     if isinstance(V, Neg):
         return is_tangent_vector_field(V.arg, registry)
     if isinstance(V, Sum):
@@ -295,6 +322,37 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
     if isinstance(V, Product):
         fields = [c for c in V.children if not is_real_constant(c, registry)]
         return len(fields) == 1 and is_tangent_vector_field(fields[0], registry)
+    return False
+
+
+def is_derivation_operator(op: Expr, registry=None) -> bool:
+    """Is ``op`` structurally a DERIVATION (Leibniz on products) — the
+    precondition of agreement on generators? Closed allowlist
+    (default-reject): a tangent vector field (:func:`is_tangent_vector_field`);
+    an atom of a LIBRARY ``Derivation`` class that is not section-valued
+    (d, ι_X, L_X, named derivations); the zero operator; a graded
+    commutator of two derivations; ``Neg`` / ``Sum`` of derivations and
+    ℝ-constant multiples of one. A bare symbol, a composition, a power
+    of an operator (∂²) is not."""
+    from jacopy.algebra.commutator import Commutator
+    from jacopy.algebra.derivation import Derivation
+    from jacopy.central.calculus.scalars import is_real_constant
+
+    if isinstance(op, Integer) and op.value == 0:
+        return True
+    if is_tangent_vector_field(op, registry):
+        return True
+    if isinstance(op, Derivation):
+        return is_library_class(type(op)) and getattr(op, "section_value", False) is not True
+    if type(op) is Commutator:
+        return is_derivation_operator(op.a, registry) and is_derivation_operator(op.b, registry)
+    if type(op) is Neg:
+        return is_derivation_operator(op.arg, registry)
+    if type(op) is Sum:
+        return all(is_derivation_operator(c, registry) for c in op.children)
+    if type(op) is Product:
+        ops = [c for c in op.children if not is_real_constant(c, registry)]
+        return len(ops) == 1 and is_derivation_operator(ops[0], registry)
     return False
 
 
@@ -318,18 +376,18 @@ def nondegeneracy_source(pairing: Expr, registry=None) -> Optional[str]:
     """Why the pairing ``pairing`` (a pairing node, or its head) is
     non-degenerate, or ``None`` when nothing says so: a registry
     ``NonDegenerate`` declaration on it (recorded as a hypothesis), or a
-    pairing class that is non-degenerate BY DEFINITION
+    LIBRARY pairing class that is non-degenerate BY DEFINITION
     (``definitionally_nondegenerate = True``). No guess otherwise."""
     from jacopy.core.properties import NonDegenerate
 
-    if getattr(type(pairing), "definitionally_nondegenerate", False) is True:
+    if _granted(pairing, "definitionally_nondegenerate"):
         return f"{type(pairing).__name__} is non-degenerate by definition"
     if registry is not None and registry.get(pairing, NonDegenerate) is not None:
         return f"{pairing!r} is declared NonDegenerate"
     return None
 
 
-def nondegeneracy_conditions(pairing: Expr, cert, *, bundle, avoid: Iterable[Expr] = (), registry=None) -> Tuple[str, ...]:
+def nondegeneracy_conditions(pairing: Expr, cert, *, bundle, avoid: Iterable[Expr], registry=None) -> Tuple[str, ...]:
     """``⟨X, w⟩ = 0`` for the generic section ``w`` ⇒ ``X = 0``: every
     failed precondition (``()`` when sound)."""
     reasons = []
@@ -353,37 +411,68 @@ def nondegeneracy_conditions(pairing: Expr, cert, *, bundle, avoid: Iterable[Exp
 POSITIVE_RANK = "positive-rank"
 
 
-def _real_linear_node(node: Expr) -> bool:
-    """Is every edge of ``node`` an ℝ-(multi)linear slot? A closed
-    allowlist (default-reject): sums, negations, products, operator
-    application, the E-metric, the algebroid bracket and the anchor;
-    plus any class declaring ``real_linear_edges = True``."""
+def _multilinear_classes():
+    """THE table of nodes whose every edge is an ℝ-(multi)linear slot —
+    replacing an edge by ``a + εb`` gives a polynomial in ε:
+
+    * ``Sum``, ``Neg`` (linear), ``Product`` (multilinear), ``Wedge``,
+      ``TensorProduct`` (multilinear over ℝ);
+    * ``Act`` (operator application: linear in the operator, and in the
+      argument — every JacoPy operator is ℝ-linear, the convention
+      ``product_rule`` / the engine distribute by);
+    * ``Pairing``, ``MultiEval`` (evaluation is multilinear);
+    * ``EMetric`` (bilinear), ``AlgebroidBracket`` (ℝ-bilinear),
+      ``AnchoredVF`` (ρ linear), ``Interior`` (ι_X ω bilinear).
+
+    ``Power`` is handled apart (polynomial only with a natural-number
+    exponent the probes do not occur in). Library classes may join with
+    ``real_linear_edges = True``; a caller's class may not (it would
+    grant a kernel fact unrecorded)."""
     from jacopy.algebra.derivation import Act
     from jacopy.central.algebroid.context import AlgebroidBracket, AnchoredVF, EMetric
+    from jacopy.central.objects.interior import Interior
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+    from jacopy.core.tensor_product import TensorProduct
+    from jacopy.core.wedge import Wedge
 
-    if isinstance(node, (Sum, Neg, Product, Act, EMetric, AlgebroidBracket, AnchoredVF)):
+    return (Sum, Neg, Product, Wedge, TensorProduct, Act, Pairing, MultiEval, EMetric, AlgebroidBracket, AnchoredVF, Interior)
+
+
+def _real_linear_node(node: Expr) -> bool:
+    if type(node) in _multilinear_classes():  # exact type: a subclass may redefine the operation
         return True
-    return getattr(type(node), "real_linear_edges", False) is True
+    return _granted(node, "real_linear_edges")
 
 
 def polynomial_in(expr: Expr, atoms: Iterable[Expr]) -> bool:
     """Syntactic check of (P3): every occurrence of ``atoms`` in ``expr``
-    is reached through ℝ-(multi)linear slots only, so ε ↦
-    expr(x + εx′, …)(p) is a real polynomial. A subtree free of the
-    atoms is unconstrained."""
+    is reached through ℝ-(multi)linear slots only (the table
+    :func:`_multilinear_classes`) or through the base of a natural-number
+    power, so ε ↦ expr(x + εx′, …)(p) is a real polynomial. A subtree
+    free of the atoms is unconstrained. Occurrence is decided on the
+    identity graph (a probe hidden in a reference or payload counts)."""
+    from jacopy.core.expr import Power
+
     targets = tuple(atoms)
 
     def mentions(e: Expr) -> bool:
-        return any(n == t for n in iter_edge_nodes(e) for t in targets)
+        return any(n == t for n in iter_identity_nodes(e) for t in targets)
 
     def ok(e: Expr) -> bool:
         if any(e == t for t in targets) or not mentions(e):
             return True
+        if isinstance(e, Power) and type(e) is Power:
+            exp = e.exp
+            return isinstance(exp, Integer) and exp.value >= 0 and not mentions(exp) and ok(e.base)
         if not _real_linear_node(e):
             return False
-        from jacopy.core.fields import edges
-
-        return all(ok(c) for c in edges(e))
+        # an occurrence hidden outside the edges (reference / payload) is not a linear slot
+        own = edges(e)
+        for x in identity_neighbours(e):
+            if mentions(x) and not any(x is y for y in own):
+                return False
+        return all(ok(c) for c in own)
 
     return ok(expr)
 
@@ -394,7 +483,7 @@ def generic_pairing_factor_cancel_conditions(
     *,
     owner,
     certificates,
-    avoid: Iterable[Expr] = (),
+    avoid: Iterable[Expr],
     registry=None,
 ) -> Tuple[str, ...]:
     """``⟨u, v⟩ · Z = 0`` for generic sections ``u, v`` ⇒ ``Z = 0``: every
@@ -465,6 +554,8 @@ __all__ = [
     "fresh_generic_function",
     "fresh_generic_section",
     "is_certificate",
+    "is_derivation_operator",
+    "is_library_class",
     "is_tangent_vector_field",
     "nondegeneracy_conditions",
     "nondegeneracy_source",

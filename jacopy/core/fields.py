@@ -13,12 +13,13 @@ class:
    in ``_key()``) is an edge unless it is declared a reference: a
    metric inside a Hodge star, the operand of a musical map. Edges are
    walked, substituted, bound, ordered.
-2. **References** — an Expr-valued field naming the OWNER structure a
-   node belongs to (the bivector ``π`` of a Poisson sharp, the
-   structure key of a declared structure). Part of identity, never
-   walked nor substituted: substituting inside it would detach the
-   node from its structure. A class declares them by attribute name in
-   ``reference_fields`` (default ``()``).
+2. **References** — a field naming the OWNER structure a node belongs
+   to (the bivector ``π`` of a Poisson sharp, the bracket object of a
+   bracket application). Part of identity, never walked nor
+   substituted: substituting inside it would detach the node from its
+   structure. A class declares them by attribute name in
+   ``reference_fields`` (default ``()``); a reference may be an Expr or
+   a structure object whose own identity holds Exprs.
 3. **Display name** — the string a node prints with. For an opaque
    atom (a Symbol, a Form, a VectorField, a plain Derivation) the name
    IS the identity. For a parametric operator (an interior product
@@ -33,6 +34,15 @@ class:
 No node may carry evaluation context (a property registry): a node is
 a value, the registry is the context it is read in (J-008).
 
+ONE identity scanner (:func:`payload_view`, :func:`key_exprs`,
+:func:`iter_identity_nodes`) decides which Exprs a node's identity
+holds — descending through tuples, lists, sets, dict keys and values
+and through non-Expr objects that expose ``_key()`` /
+``_identity_key()``. The structural order encodes identity with the
+same descent, and every "does X occur / which names are taken"
+question walks the same graph, so nothing that is identity can hide
+from walking.
+
 The CONFORMANCE gate (:func:`check_node`) checks a node instance
 against the contract and returns every violation; the test suite runs
 it over a construction recipe for every library node class.
@@ -46,6 +56,7 @@ from dataclasses import dataclass
 from typing import Any, Iterator, List, Tuple
 
 from jacopy.core.expr import Expr
+from jacopy.errors import JacoPyTypeError, JacoPyValueError
 
 #: Class attribute naming the reference fields (attribute names).
 REFERENCE_FIELDS = "reference_fields"
@@ -78,7 +89,7 @@ def rebuild(node: Expr, new_edges: Tuple[Expr, ...]) -> Expr:
     slots = slots_of(node)
     new_edges = tuple(new_edges)
     if len(new_edges) != len(kids) + len(slots):
-        raise ValueError(
+        raise JacoPyValueError(
             f"rebuild: {type(node).__name__} has {len(kids)} children and "
             f"{len(slots)} slots, got {len(new_edges)} edges"
         )
@@ -95,7 +106,7 @@ def iter_edge_nodes(expr: Expr) -> Iterator[Expr]:
     """Pre-order traversal through every edge of every node (children
     and slots of compound nodes and atoms alike)."""
     if not isinstance(expr, Expr):
-        raise TypeError("iter_edge_nodes expects an Expr")
+        raise JacoPyTypeError("iter_edge_nodes expects an Expr")
     stack = [expr]
     while stack:
         node = stack.pop()
@@ -108,7 +119,7 @@ def reference_field_names(node_or_cls) -> Tuple[str, ...]:
     cls = node_or_cls if isinstance(node_or_cls, type) else type(node_or_cls)
     names = getattr(cls, REFERENCE_FIELDS, ())
     if isinstance(names, str):
-        raise TypeError(f"{cls.__name__}.reference_fields must be a tuple of attribute names")
+        raise JacoPyTypeError(f"{cls.__name__}.reference_fields must be a tuple of attribute names")
     return tuple(names)
 
 
@@ -122,26 +133,127 @@ def display_name_is_identity(node_or_cls) -> bool:
     cls = node_or_cls if isinstance(node_or_cls, type) else type(node_or_cls)
     flag = getattr(cls, DISPLAY_NAME_IS_IDENTITY, True)
     if not isinstance(flag, bool):
-        raise TypeError(f"{cls.__name__}.display_name_is_identity must be a bool")
+        raise JacoPyTypeError(f"{cls.__name__}.display_name_is_identity must be a bool")
     return flag
 
 
-def key_exprs(node: Expr) -> List[Expr]:
-    """Every Expr occurring in ``node._key()`` (depth-first through
-    tuples, lists, frozensets and dict values; an Expr is not entered)."""
+def payload_view(v: Any):
+    """THE descent rule of identity payloads (shared with
+    :mod:`jacopy.core.order`): ``None`` for a leaf value (number,
+    string, Expr, type …), else ``(kind, parts)`` with ``kind`` one of
+    ``"tuple"`` (tuples and lists, ordered), ``"set"`` (sets,
+    frozensets), ``"dict"`` (``parts`` = ``(key, value)`` pairs) or
+    ``"keyed"`` (``parts`` = ``(object, its identity key)``: an object
+    exposing ``_key()`` or ``_identity_key()``)."""
+    if isinstance(v, Expr) or v is None or isinstance(v, (str, bytes, int, float, type)):
+        return None
+    if isinstance(v, (tuple, list)):
+        return ("tuple", tuple(v))
+    if isinstance(v, (frozenset, set)):
+        return ("set", tuple(v))
+    if isinstance(v, dict):
+        return ("dict", tuple(v.items()))
+    keyfn = getattr(v, "_key", None)
+    if not callable(keyfn):
+        keyfn = getattr(v, "_identity_key", None)
+    if callable(keyfn):
+        return ("keyed", (v, keyfn()))
+    return None
+
+
+def value_exprs(v: Any) -> List[Expr]:
+    """Every Expr inside a payload value (an Expr is not entered)."""
     out: List[Expr] = []
+    stack = [v]
+    seen = set()
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, Expr):
+            out.append(cur)
+            continue
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        view = payload_view(cur)
+        if view is None:
+            continue
+        kind, parts = view
+        if kind == "dict":
+            for k, val in parts:
+                stack.extend((k, val))
+        elif kind == "keyed":
+            stack.append(parts[1])
+        else:
+            stack.extend(parts)
+    return out
 
-    def scan(v: Any) -> None:
-        if isinstance(v, Expr):
-            out.append(v)
-        elif isinstance(v, (tuple, list, frozenset, set)):
-            for x in v:
-                scan(x)
-        elif isinstance(v, dict):
-            for x in v.values():
-                scan(x)
 
-    scan(node._key())
+def key_exprs(node: Expr) -> List[Expr]:
+    """Every Expr the identity ``node._key()`` holds (through the shared
+    descent :func:`payload_view`; an Expr is not entered)."""
+    return value_exprs(node._key())
+
+
+def reference_exprs(node: Expr) -> List[Expr]:
+    """Every Expr held by ``node``'s declared references (a reference
+    that is an Expr, or the Exprs inside a referenced structure)."""
+    out: List[Expr] = []
+    for r in references(node):
+        out.extend(value_exprs(r) if not isinstance(r, Expr) else [r])
+    return out
+
+
+def identity_neighbours(node: Expr) -> Tuple[Expr, ...]:
+    """Every Expr directly inside ``node``'s identity: its edges, then
+    any other Expr its ``_key()`` holds (references and — for a
+    non-conforming node — hidden payload)."""
+    out = list(edges(node))
+    for e in key_exprs(node) + reference_exprs(node):
+        if not any(e is x for x in out):
+            out.append(e)
+    return tuple(out)
+
+
+def iter_identity_nodes(expr: Expr) -> Iterator[Expr]:
+    """Pre-order traversal of the IDENTITY graph: every node reachable
+    through edges, references and identity payload. The walk behind
+    "which names are taken" and "does X occur" (a probe must avoid
+    everything that is identity, walked or not)."""
+    if not isinstance(expr, Expr):
+        from jacopy.errors import JacoPyTypeError
+
+        raise JacoPyTypeError("iter_identity_nodes expects an Expr")
+    stack = [expr]
+    seen = set()
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        yield node
+        stack.extend(reversed(identity_neighbours(node)))
+
+
+def field_values(node: Expr) -> List[Tuple[str, Any]]:
+    """Every stored field of ``node``: ``(name, value)`` for each set
+    ``__slots__`` entry along the MRO and each ``__dict__`` entry."""
+    out: List[Tuple[str, Any]] = []
+    seen = set()
+    for klass in type(node).__mro__:
+        slots = klass.__dict__.get("__slots__", ())
+        if isinstance(slots, str):
+            slots = (slots,)
+        for name in slots:
+            if name in seen or name in ("__dict__", "__weakref__"):
+                continue
+            seen.add(name)
+            try:
+                out.append((name, object.__getattribute__(node, name)))
+            except AttributeError:
+                continue
+    d = getattr(node, "__dict__", None)
+    if d:
+        out.extend((k, v) for k, v in d.items() if k not in seen)
     return out
 
 
@@ -152,18 +264,23 @@ def _display_name(node: Expr):
 
 def _key_strings(node: Expr) -> List[str]:
     out: List[str] = []
-
-    def scan(v: Any) -> None:
-        if isinstance(v, str):
-            out.append(v)
-        elif isinstance(v, (tuple, list, frozenset, set)):
-            for x in v:
-                scan(x)
-        elif isinstance(v, dict):
-            for x in v.values():
-                scan(x)
-
-    scan(node._key())
+    stack = [node._key()]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, str):
+            out.append(cur)
+            continue
+        view = payload_view(cur)
+        if view is None:
+            continue
+        kind, parts = view
+        if kind == "dict":
+            for k, val in parts:
+                stack.extend((k, val))
+        elif kind == "keyed":
+            stack.append(parts[1])
+        else:
+            stack.extend(parts)
     return out
 
 
@@ -182,11 +299,12 @@ class Violation:
 #: The violation codes :func:`check_node` reports.
 VIOLATION_CODES = (
     "hidden-payload",      # an Expr in _key() that is neither an edge nor a reference
+    "unkeyed-field",       # an Expr-valued field outside the identity (two unequal nodes would be ==)
     "reference-is-edge",   # a declared reference also exposed as an edge
     "rebuild-children",    # _rebuild(children) is not an equal node with the same display
     "rebuild-slots",       # with_slots(*slots) is not an equal node with the same display
     "name-in-identity",    # display name declared non-identity but present in _key()
-    "registry-field",      # the node stores a property registry
+    "registry-field",      # the node stores a property registry (under any name)
     "pickle",              # pickle round-trip fails or changes the node
     "copy",                # copy / deepcopy round-trip fails or changes the node
 )
@@ -199,37 +317,47 @@ def _is_binder(node: Expr) -> bool:
 
 
 def _stores_registry(node: Expr) -> bool:
+    from jacopy.core.registry import PropertyRegistry
+
     for klass in type(node).__mro__:
         slots = klass.__dict__.get("__slots__", ())
         if isinstance(slots, str):
             slots = (slots,)
         if "_registry" in slots or "registry" in slots:
             return True
-    d = getattr(node, "__dict__", None)
-    return bool(d) and ("_registry" in d or "registry" in d)
+    return any(isinstance(v, PropertyRegistry) for _, v in field_values(node))
 
 
 def check_node(node: Expr) -> Tuple[Violation, ...]:
     """Check one node instance against the field contract; return every
     violation (``()`` when it conforms)."""
     if not isinstance(node, Expr):
-        raise TypeError("check_node expects an Expr")
+        raise JacoPyTypeError("check_node expects an Expr")
     cls = type(node).__name__
     out: List[Violation] = []
     node_edges = edges(node)
     refs = references(node)
 
+    ref_exprs = reference_exprs(node)
+    in_key = key_exprs(node)
     # (1)/(2) every Expr in the identity is an edge or a reference
     if not _is_binder(node):  # a binder's key is the canonical image of its body (jacopy.core.binding)
-        for e in key_exprs(node):
+        for e in in_key:
             if any(e is x or e == x for x in node_edges):
                 continue
-            if any(e is r or e == r for r in refs):
+            if any(e is r or e == r for r in ref_exprs):
                 continue
             out.append(Violation(cls, "hidden-payload", repr(e)))
     for r in refs:
         if isinstance(r, Expr) and any(r is x or r == x for x in node_edges):
             out.append(Violation(cls, "reference-is-edge", repr(r)))
+    # every stored Expr field is part of the identity
+    if not _is_binder(node):
+        known = list(node_edges) + in_key + ref_exprs
+        for name, v in field_values(node):
+            for e in value_exprs(v):
+                if not any(e is k or e == k for k in known):
+                    out.append(Violation(cls, "unkeyed-field", f"{name}={e!r}"))
 
     # rebuild round-trips keep equality AND the display (a custom name survives)
     shown = repr(node)
@@ -281,6 +409,12 @@ def check_node(node: Expr) -> Tuple[Violation, ...]:
 
 __all__ = [
     "DISPLAY_NAME_IS_IDENTITY",
+    "field_values",
+    "identity_neighbours",
+    "iter_identity_nodes",
+    "payload_view",
+    "reference_exprs",
+    "value_exprs",
     "REFERENCE_FIELDS",
     "VIOLATION_CODES",
     "Violation",

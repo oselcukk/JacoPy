@@ -31,6 +31,7 @@ from __future__ import annotations
 from typing import FrozenSet, Iterable, Iterator, Optional, Sequence, Set
 
 from jacopy.core.expr import Expr
+from jacopy.errors import JacoPyTypeError, JacoPyValueError
 
 
 def atom_name(node: Expr) -> Optional[str]:
@@ -55,29 +56,28 @@ def _index_labels(node: Expr) -> Iterable[str]:
 
 
 def names_in(*exprs: Expr) -> FrozenSet[str]:
-    """Every name reachable from ``exprs``: atom names (through children
-    and slots of every node), string index labels (``index_names``),
-    and the dummies of binders."""
-    from jacopy.core.fields import edges
+    """Every name reachable from ``exprs`` through their IDENTITY graph
+    (:func:`jacopy.core.fields.iter_identity_nodes`: children, slots,
+    references and identity payload of every node): atom names, string
+    index labels (``index_names``) and binder dummies."""
+    from jacopy.core.fields import iter_identity_nodes
+    from jacopy.errors import JacoPyTypeError
 
     out: Set[str] = set()
-    stack = [e for e in exprs]
-    seen: Set[int] = set()
-    while stack:
-        node = stack.pop()
-        if not isinstance(node, Expr):
-            raise TypeError(f"names_in expects Exprs, got {type(node).__name__}")
-        if id(node) in seen:
-            continue
-        seen.add(id(node))
-        name = atom_name(node)
-        if name is not None:
-            out.add(name)
-        out.update(_index_labels(node))
-        dummy = getattr(node, "dummy", None)
-        if isinstance(dummy, Expr) and _is_binder(node):
-            stack.append(dummy)
-        stack.extend(edges(node))
+    for e in exprs:
+        if not isinstance(e, Expr):
+            raise JacoPyTypeError(f"names_in expects Exprs, got {type(e).__name__}")
+        for node in iter_identity_nodes(e):
+            name = atom_name(node)
+            if name is not None:
+                out.add(name)
+            out.update(_index_labels(node))
+            dummy = getattr(node, "dummy", None)
+            if isinstance(dummy, Expr) and _is_binder(node):
+                name = atom_name(dummy)
+                if name is not None:
+                    out.add(name)
+                out.update(_index_labels(dummy))
     return frozenset(out)
 
 
@@ -93,11 +93,11 @@ def candidates(hint: Optional[str] = None, pool: Sequence[str] = ()) -> Iterator
     bases = []
     for b in ([hint] if hint else []) + list(pool):
         if not isinstance(b, str) or not b:
-            raise ValueError("fresh-name bases must be non-empty strings")
+            raise JacoPyValueError("fresh-name bases must be non-empty strings")
         if b not in bases:
             bases.append(b)
     if not bases:
-        raise ValueError("fresh_name needs a hint or a non-empty pool")
+        raise JacoPyValueError("fresh_name needs a hint or a non-empty pool")
     yield from bases
     k = 1
     while True:
@@ -118,12 +118,12 @@ def fresh_name(
     taken = set(names_in(*tuple(avoid)))
     for n in avoid_names:
         if not isinstance(n, str):
-            raise TypeError("avoid_names must be strings")
+            raise JacoPyTypeError("avoid_names must be strings")
         taken.add(n)
     for cand in candidates(hint, pool):
         if cand not in taken:
             return cand
-    raise AssertionError("unreachable: the candidate sequence is infinite")  # pragma: no cover
+    raise JacoPyValueError("unreachable: the candidate sequence is infinite")  # pragma: no cover
 
 
 def fresh_names(

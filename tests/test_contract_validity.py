@@ -114,8 +114,9 @@ def test_membership_whitelist():
     reg = PropertyRegistry()
     reg.declare(c, Scalar())
     A = GeneratedSubalgebra([x, y])
-    inside = [x, Integer(2), Rational(1, 2), x * y + Integer(3), Neg(x), Power(x, Integer(2)), Wedge(x, y), Power(Integer(2), Integer(0))]
-    outside = [z, Act(D, x), Power(x, z), Power(x, Integer(-1)), Pairing(x, y), c, Interior(x)]
+    inside = [x, Integer(2), Rational(1, 2), x * y + Integer(3), Neg(x), Power(x, Integer(2)), Power(Integer(2), Integer(0))]
+    # Wedge: an ungraded operator agreeing on α, β need not agree on α∧β (review V9)
+    outside = [z, Act(D, x), Power(x, z), Power(x, Integer(-1)), Pairing(x, y), Wedge(x, y), c, Interior(x)]
     for t in inside:
         assert A.contains(t, reg), t
     for t in outside[:-2]:
@@ -198,8 +199,13 @@ def test_derivation_over_a_chain():
     # a restricted step under a wrapper still restricts the claim
     assert derive_validity([_Step(children=[_Step(children=[_Step(rx)])])]) == rx
     assert derive_validity([_Step(rx), _Step(ry)]) == rx
-    # a citation discharged its theorem's restriction at the citation site
-    assert derive_validity([_Step(cites=object(), children=[_Step(rx)])]) == UNIVERSAL
+    # a HAND-BUILT step's `cites` discharges nothing (review V7): the child still restricts
+    assert derive_validity([_Step(cites=object(), children=[_Step(rx)])]) == rx
+    # only a minted citation step is a boundary (its children are not visited)
+    from jacopy.proof.step import ProofStep, _mint
+
+    cited = _mint(ProofStep(x, y, "cite", cites=object()))
+    assert derive_validity([cited]) == UNIVERSAL
     with pytest.raises(TypeError):
         derive_validity([_Step(validity="everywhere")])
 
