@@ -1,0 +1,250 @@
+"""Contract: the derivation kernel's records and the extensionality
+preconditions (jacopy.proof.kernel).
+
+* InferenceRecord: kernel-only construction, closed name set, identity
+  attachment — every copy / pickle / subclass of a step carries none;
+* GenericProbe: the probe TABLE (constants, composites, wrappers,
+  occurrence in the claim, name collisions, registry facts, wrong
+  kind / bundle) for function and section probes; fresh probes write no
+  registry; certificates are unforgeable and re-checkable in a citing
+  registry;
+* the structural vector-field allowlist and the strip preconditions."""
+
+from __future__ import annotations
+
+import copy
+import gc
+import pickle
+
+import pytest
+
+from jacopy.algebra.derivation import Act
+from jacopy.algebra.lie_bracket_vf import LieBracketVF
+from jacopy.central.algebroid import algebroid
+from jacopy.central.objects import Bundle, Form, forms, functions, vector_fields
+from jacopy.central.objects.interior import Interior
+from jacopy.central.objects.probe import ProbeFunction
+from jacopy.core.expr import Integer, Neg, Product, Rational, Sum, Symbol
+from jacopy.core.properties import Closed, Graded, NonDegenerate, Scalar
+from jacopy.core.registry import PropertyRegistry
+from jacopy.errors import NonGenericProbeError
+from jacopy.proof.kernel import (
+    INFERENCE_NAMES,
+    GenericProbe,
+    InferenceRecord,
+    fresh_generic_function,
+    fresh_generic_section,
+    function_extensionality_conditions,
+    inference_of,
+    is_inference,
+    is_tangent_vector_field,
+    nondegeneracy_conditions,
+    nondegeneracy_source,
+    recheck,
+    require_generic_function,
+    require_generic_section,
+)
+from jacopy.proof.kernel import record as R
+from jacopy.proof.step import ProofStep, is_minted
+
+x, y = Symbol("x"), Symbol("y")
+
+
+# --------------------------------------------------------------------- #
+# inference records                                                      #
+# --------------------------------------------------------------------- #
+
+
+def test_records_are_kernel_only():
+    with pytest.raises(TypeError):
+        InferenceRecord("trans", (), ())
+    with pytest.raises(ValueError):
+        R._make_record("by-hand")  # not in the closed set
+    with pytest.raises(TypeError):
+        R._make_record("trans", premises=("a step",))
+    assert {"trans", "lin", "function_extensionality", "nondegeneracy", "instantiate"} <= INFERENCE_NAMES
+
+
+def test_attachment_is_by_identity_and_copies_carry_nothing():
+    leg = R._infer(x, y, "normalize")
+    step = R._infer(x, y, "trans", params={"via": y}, premises=[leg])
+    rec = inference_of(step)
+    assert rec.name == "trans" and rec.params == {"via": y} and rec.premises == (leg,)
+    assert is_minted(step) and is_inference(step) and step.children == (leg,)
+    for clone in (copy.copy(step), copy.deepcopy(step)):
+        assert inference_of(clone) is None and not is_minted(clone)
+    hand = ProofStep(x, y, "trans")  # same metadata, built by hand
+    assert inference_of(hand) is None
+    with pytest.raises(TypeError):
+        pickle.dumps(rec)
+    with pytest.raises(TypeError):
+        copy.deepcopy(rec)
+    with pytest.raises(AttributeError):
+        rec._name = "lin"
+
+    class Sub(ProofStep):
+        pass
+
+    with pytest.raises(TypeError):
+        R._attach(Sub(x, y, "trans"), rec)
+
+
+def test_a_dead_steps_record_is_forgotten():
+    step = R._infer(x, y, "refl")
+    k = id(step)
+    del step
+    gc.collect()
+    assert k not in R._INFERENCES
+
+
+# --------------------------------------------------------------------- #
+# generic function probes                                                #
+# --------------------------------------------------------------------- #
+
+reg = PropertyRegistry()
+f, g = functions("f g", registry=reg)
+c = Symbol("c")
+reg.declare(c, Scalar())
+k = Symbol("k")
+reg.declare(k, Graded(0))
+reg.declare(k, Closed())
+X, Y, U = vector_fields("X Y U")
+(om,) = forms("ω", degree=1)
+claim = Act(X, f) + Act(Y, f)
+
+FUNCTION_PROBES = [
+    # (label, probe, generic?)
+    ("declared function", g, True),
+    ("fresh probe", ProbeFunction("h"), True),
+    ("integer", Integer(7), False),
+    ("rational", Rational(2, 3), False),
+    ("g - g (composite)", Sum(g, Neg(g)), False),
+    ("g*f (composite)", Product(g, f), False),
+    ("wrapped Neg(Neg(g))", Neg(Neg(g)), False),
+    ("declared Scalar", c, False),
+    ("occurs in the claim", f, False),
+    ("name collision", ProbeFunction("f"), False),
+    ("undeclared symbol", Symbol("q"), False),
+    ("extra property", k, False),
+    ("a vector field", U, False),
+    ("a 1-form", om, False),
+    ("a 0-form called like a claim field", Form("X", degree=0), False),
+]
+
+
+@pytest.mark.parametrize("label,probe,ok", FUNCTION_PROBES, ids=[t[0] for t in FUNCTION_PROBES])
+def test_function_probe_table(label, probe, ok):
+    if ok:
+        cert = require_generic_function(probe, avoid=(claim,), registry=reg)
+        assert type(cert) is GenericProbe and cert.atom == probe and cert.sort == "function"
+    else:
+        with pytest.raises(NonGenericProbeError) as e:
+            require_generic_function(probe, avoid=(claim,), registry=reg)
+        assert e.value.reasons and e.value.probe == probe
+
+
+def test_fresh_probes_write_no_registry_and_are_deterministic():
+    before = len(reg)
+    a = fresh_generic_function(avoid=(claim, ProbeFunction("f1")), registry=reg)
+    b = fresh_generic_function(avoid=(claim, ProbeFunction("f1")), registry=reg)
+    assert len(reg) == before
+    assert a.atom == b.atom and a.atom.name not in {"f", "f1"}
+    assert isinstance(a.atom, ProbeFunction)
+
+
+def test_certificates_are_unforgeable_and_rechecked_in_a_citing_context():
+    cert = require_generic_function(g, avoid=(claim,), registry=reg)
+    with pytest.raises(TypeError):
+        GenericProbe(g, "function", None, frozenset(), ())
+    with pytest.raises(TypeError):
+        copy.copy(cert)
+    with pytest.raises(TypeError):
+        pickle.dumps(cert)
+    assert recheck(cert, avoid=(claim,), registry=reg) == ()
+    other = PropertyRegistry()
+    other.declare(g, Scalar())  # the citing context says g is a constant
+    assert recheck(cert, avoid=(claim,), registry=other)
+    assert recheck("not a certificate") == ("not a GenericProbe certificate",)
+    assert recheck(cert, avoid=(Act(X, g),), registry=reg)  # g now occurs in the claim
+
+
+# --------------------------------------------------------------------- #
+# generic section probes                                                 #
+# --------------------------------------------------------------------- #
+
+E = algebroid("E", Bundle("E"))
+F = algebroid("F", Bundle("F"))
+u, v = E.sections("u v")
+(p,) = F.sections("p")
+(w,) = E.sections("w")
+sclaim = E.bracket(u, v)
+
+
+@pytest.mark.parametrize(
+    "label,probe,ok",
+    [
+        ("own fresh section", w, True),
+        ("operand of the claim", u, False),
+        ("section of another bundle", p, False),
+        ("TM vector field", X, False),
+        ("zero", Integer(0), False),
+        ("composite", u + w, False),
+    ],
+)
+def test_section_probe_table(label, probe, ok):
+    if ok:
+        assert require_generic_section(probe, bundle=E.bundle, avoid=(sclaim,)).sort == "section"
+    else:
+        with pytest.raises(NonGenericProbeError):
+            require_generic_section(probe, bundle=E.bundle, avoid=(sclaim,))
+
+
+def test_fresh_section_avoids_the_claim():
+    cert = fresh_generic_section(bundle=E.bundle, avoid=(sclaim, w))
+    assert cert.atom.bundle == E.bundle and cert.atom.name not in {"u", "v", "w"}
+
+
+# --------------------------------------------------------------------- #
+# what may be stripped                                                   #
+# --------------------------------------------------------------------- #
+
+
+def test_vector_field_allowlist():
+    yes = [X, Neg(X), X + Y, Product(Integer(2), X), LieBracketVF(X, Y), Product(c, X)]
+    no = [u, Interior(X), om, Product(f, X), Act(X, Y), Symbol("V"), Product(Integer(2), X, Y)]
+    for V in yes:
+        assert is_tangent_vector_field(V, reg), V
+    for V in no:
+        assert not is_tangent_vector_field(V, reg), V
+    assert not is_tangent_vector_field(Product(c, X))  # c is a constant only by the registry
+
+
+def test_function_extensionality_preconditions():
+    cert = fresh_generic_function(avoid=(X, Y))
+    assert function_extensionality_conditions(X - Y, cert) == ()
+    assert function_extensionality_conditions(Interior(X), cert)  # not a vector field
+    assert function_extensionality_conditions(X, "a string")  # no certificate
+    assert function_extensionality_conditions(X + Act(X, cert.atom) * Y, cert)  # probe occurs in V
+    scert = fresh_generic_section(bundle=E.bundle, avoid=(u,))
+    assert function_extensionality_conditions(X, scert)  # a section probe is not a function probe
+
+
+class _Pair(Symbol):
+    """A pairing head that is non-degenerate by definition."""
+
+    __slots__ = ()
+    definitionally_nondegenerate = True
+
+
+def test_nondegeneracy_needs_a_source():
+    gpair = Symbol("g_E")
+    assert nondegeneracy_source(gpair) is None
+    r = PropertyRegistry()
+    r.declare(gpair, NonDegenerate())
+    assert "declared" in nondegeneracy_source(gpair, r)
+    assert "definition" in nondegeneracy_source(_Pair("⟨,⟩"))
+    cert = fresh_generic_section(bundle=E.bundle, avoid=(u,))
+    assert nondegeneracy_conditions(gpair, cert, bundle=E.bundle, avoid=(u,), registry=r) == ()
+    assert nondegeneracy_conditions(gpair, cert, bundle=E.bundle, avoid=(u,))  # undeclared
+    assert nondegeneracy_conditions(gpair, cert, bundle=F.bundle, avoid=(u,), registry=r)  # wrong bundle
+    assert nondegeneracy_conditions(gpair, cert, bundle=E.bundle, avoid=(cert.atom,), registry=r)  # occurs

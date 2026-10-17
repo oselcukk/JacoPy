@@ -1,0 +1,442 @@
+"""
+THE binding contract: bound variables, free variables, capture-avoiding
+substitution, α-renaming and the nameless (de Bruijn) binder key.
+
+One definition of binding for the whole library; rules, equality,
+matching, ordering, the oracle and the display ask this module instead
+of re-deciding "which occurrence is bound" by name.
+
+Variable SORTS. A binder (today: :class:`~jacopy.core.indexed_sum.IndexedSum`)
+binds a :class:`BoundVar` of one of two sorts:
+
+* ``"atom"`` — the bound thing is an atom, matched by structural
+  equality (a ``Symbol`` dummy binds exactly that Symbol).
+* ``"index"`` — the bound thing is a string INDEX LABEL: the dummy is
+  an atom whose class sets ``binds_index_label = True`` (a frame
+  index), and it binds the label in every indexed atom's
+  ``index_names`` (``e_a``, ``δ^a_b``, ``Γ^a_bc`` …).
+
+So a ``Symbol("s")`` dummy does NOT bind the label ``s`` of ``e_s``:
+the two sorts never alias.
+
+Edges. Every walk here goes through the node field contract
+(:func:`jacopy.core.fields.edges`): children AND slots of every node.
+
+Fresh names come from the one service, :mod:`jacopy.core.fresh`.
+
+Reserved labels. Index labels starting with :data:`RESERVED_PREFIX`
+are the nameless markers of :func:`canonical_binder_key`; an input
+that already carries one is refused (:class:`~jacopy.errors.BinderCaptureError`)
+instead of risking an alias.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, FrozenSet, Iterable, Mapping, Optional, Sequence, Tuple
+
+from jacopy.core.expr import Atom, Expr, Symbol
+from jacopy.core.fields import edges, rebuild, slots_of
+from jacopy.core.fresh import fresh_name, names_in
+from jacopy.errors import BinderCaptureError
+
+#: Prefix of the nameless index labels used by :func:`canonical_binder_key`.
+RESERVED_PREFIX = "\x00"
+
+#: The default name pool for fresh bound INDEX labels.
+INDEX_POOL = ("s", "t", "u", "v", "w", "x", "y", "z")
+
+SORTS = ("atom", "index")
+
+
+@dataclass(frozen=True)
+class BoundVar:
+    """A variable a binder can bind: ``sort`` is ``"atom"`` (``key`` is
+    the atom) or ``"index"`` (``key`` is the label string)."""
+
+    sort: str
+    key: Any
+
+    def __post_init__(self) -> None:
+        if self.sort not in SORTS:
+            raise ValueError(f"BoundVar.sort must be one of {SORTS}, got {self.sort!r}")
+        if self.sort == "index" and not isinstance(self.key, str):
+            raise TypeError("an index-sort BoundVar's key is its label string")
+        if self.sort == "atom" and not (isinstance(self.key, Expr) and self.key.is_atom):
+            raise TypeError("an atom-sort BoundVar's key is a leaf expression (an atom)")
+
+
+# --------------------------------------------------------------------- #
+# Binders and their variables                                           #
+# --------------------------------------------------------------------- #
+
+
+def is_binder(node: Expr) -> bool:
+    """Is ``node`` a binder? (Today: an IndexedSum.)"""
+    from jacopy.core.indexed_sum import IndexedSum
+
+    return isinstance(node, IndexedSum)
+
+
+def _make_binder(node: Expr, dummy: Atom, body: Expr) -> Expr:
+    from jacopy.core.indexed_sum import IndexedSum
+
+    if not isinstance(node, IndexedSum):  # pragma: no cover - guarded by is_binder
+        raise TypeError("not a binder")
+    return IndexedSum(dummy, node.range_, body)
+
+
+def binds_index_label(atom: Expr) -> bool:
+    """Does ``atom`` bind (and stand for) a string index label?"""
+    return isinstance(atom, Atom) and getattr(type(atom), "binds_index_label", False) is True
+
+
+def _label(atom: Expr) -> str:
+    name = getattr(atom, "name", None)
+    if not isinstance(name, str) or not name:
+        raise TypeError(f"{type(atom).__name__} binds index labels but has no string name")
+    return name
+
+
+def binder_var(dummy: Expr) -> BoundVar:
+    """The variable a binder with dummy ``dummy`` binds."""
+    if not isinstance(dummy, Atom):
+        raise TypeError("a binder dummy must be an Atom")
+    if binds_index_label(dummy):
+        return BoundVar("index", _label(dummy))
+    return BoundVar("atom", dummy)
+
+
+def _index_labels(node: Expr) -> Tuple[str, ...]:
+    labels = getattr(node, "index_names", None)
+    if not labels:
+        return ()
+    return tuple(x for x in labels if isinstance(x, str))
+
+
+# --------------------------------------------------------------------- #
+# Free variables                                                        #
+# --------------------------------------------------------------------- #
+
+
+def free_vars(expr: Expr) -> FrozenSet[BoundVar]:
+    """Every variable occurring FREE in ``expr``: atom-sort for every
+    atom leaf, index-sort for every string label (and for an
+    index-binding atom itself), minus what an enclosing binder binds
+    (shadowing respected). Walks children and slots of every node."""
+    if not isinstance(expr, Expr):
+        raise TypeError("free_vars expects an Expr")
+    memo: Dict[int, FrozenSet[BoundVar]] = {}
+    return _free(expr, memo)
+
+
+def _free(node: Expr, memo: Dict[int, FrozenSet[BoundVar]]) -> FrozenSet[BoundVar]:
+    hit = memo.get(id(node))
+    if hit is not None:
+        return hit
+    if is_binder(node):
+        inner = _free(node.body, memo) - {binder_var(node.dummy)}
+        rng = node.range_
+        if isinstance(rng, Expr):
+            inner = inner | _free(rng, memo)
+        out = inner
+    else:
+        acc = set()
+        if node.is_atom:
+            if binds_index_label(node):
+                acc.add(BoundVar("index", _label(node)))
+            else:
+                acc.add(BoundVar("atom", node))
+        for lab in _index_labels(node):
+            acc.add(BoundVar("index", lab))
+        for e in edges(node):
+            acc |= _free(e, memo)
+        out = frozenset(acc)
+    memo[id(node)] = out
+    return out
+
+
+def occurs_free(var: Expr, expr: Expr) -> bool:
+    """Does the variable ``var`` (an atom; an index-binding atom stands
+    for its label) occur free in ``expr``?"""
+    return binder_var(var) in free_vars(expr)
+
+
+# --------------------------------------------------------------------- #
+# Fresh variables                                                       #
+# --------------------------------------------------------------------- #
+
+
+def renamed_atom(proto: Atom, name: str) -> Atom:
+    """An atom of ``proto``'s class (and metadata) carrying ``name``:
+    a Symbol, an index-binding atom, or any atom offering
+    ``with_name``. Anything else is refused (no guessing at a
+    constructor signature)."""
+    if type(proto) is Symbol:
+        return Symbol(name)
+    with_name = getattr(proto, "with_name", None)
+    if callable(with_name):
+        out = with_name(name)
+        if type(out) is not type(proto):
+            raise TypeError(f"{type(proto).__name__}.with_name returned {type(out).__name__}")
+        return out
+    if binds_index_label(proto):
+        return type(proto)(name)
+    raise TypeError(
+        f"cannot mint a fresh {type(proto).__name__}: give the class a with_name(name) "
+        "method or use a Symbol / index dummy"
+    )
+
+
+def fresh_var(proto: Atom, *, avoid: Iterable[Expr] = (), avoid_names: Iterable[str] = (), hint: Optional[str] = None) -> Atom:
+    """A fresh dummy of ``proto``'s sort and class, named by the one
+    fresh-name service: not occurring (as a name or label) in
+    ``avoid``. Index sort draws from :data:`INDEX_POOL` after the hint."""
+    avoid = tuple(avoid) + (proto,)
+    pool = INDEX_POOL if binds_index_label(proto) else ()
+    base = hint or _label_or_name(proto)
+    name = fresh_name(base, avoid=avoid, avoid_names=avoid_names, pool=pool)
+    return renamed_atom(proto, name)
+
+
+def _label_or_name(atom: Atom) -> str:
+    name = getattr(atom, "name", None)
+    if isinstance(name, str) and name:
+        return name.lstrip(RESERVED_PREFIX) or "v"
+    return "v"
+
+
+# --------------------------------------------------------------------- #
+# Capture-avoiding substitution                                         #
+# --------------------------------------------------------------------- #
+
+
+def substitute(expr: Expr, var: Atom, value: Expr) -> Expr:
+    """``expr[var := value]``, capture-avoiding.
+
+    ``var`` is an atom: atom sort replaces its occurrences; an
+    index-binding atom renames its label, and then ``value`` must be an
+    index-binding atom too. A binder that binds ``var`` shadows it; a
+    binder whose dummy occurs free in ``value`` (while ``var`` occurs
+    free in its body) is α-renamed first with a fresh dummy. Returns
+    ``expr`` itself when nothing changes."""
+    if not isinstance(expr, Expr) or not isinstance(value, Expr):
+        raise TypeError("substitute expects Exprs")
+    bv = binder_var(var)
+    if bv.sort == "index" and not binds_index_label(value):
+        raise TypeError(
+            f"an index label ({bv.key!r}) can only be renamed to another index "
+            f"(an index-binding atom), not to {type(value).__name__}"
+        )
+    value_free = free_vars(value)
+    memo: Dict[int, FrozenSet[BoundVar]] = {}
+    return _subst(expr, var, bv, value, value_free, memo)
+
+
+def _subst(node, var, bv, value, value_free, memo):
+    if bv not in _free(node, memo):
+        return node
+    if bv.sort == "atom" and node == var:
+        return value
+    if bv.sort == "index" and binds_index_label(node) and _label(node) == bv.key:
+        return value
+    if is_binder(node):
+        dummy, body = node.dummy, node.body
+        dv = binder_var(dummy)
+        if dv == bv:
+            return node  # shadowed (unreachable: bv would not be free)
+        if dv in value_free:
+            # α-rename the binder away from the value's free variables
+            new_dummy = fresh_var(dummy, avoid=(body, value, var))
+            body = substitute(body, dummy, new_dummy)
+            dummy = new_dummy
+        new_body = _subst(body, var, bv, value, value_free, {})
+        rng = node.range_
+        if isinstance(rng, Expr):  # pragma: no cover - ranges are opaque today
+            raise TypeError("an Expr-valued binder range is not supported by substitution")
+        if dummy is node.dummy and new_body is node.body:
+            return node
+        return _make_binder(node, dummy, new_body)
+    if node.is_atom:
+        out = node
+        slots = slots_of(node)
+        if slots:
+            new_slots = tuple(_subst(s, var, bv, value, value_free, memo) for s in slots)
+            if any(a is not b for a, b in zip(new_slots, slots)):
+                out = node.with_slots(*new_slots)
+        if bv.sort == "index" and bv.key in _index_labels(out):
+            # the atom's own label renaming (an index -> index rename is
+            # idempotent, so its slot walk repeating the rename is harmless)
+            out = out.substitute_atom(var, value)
+        return out
+    new_edges = tuple(_subst(e, var, bv, value, value_free, memo) for e in edges(node))
+    return rebuild(node, new_edges)
+
+
+def substitute_many(expr: Expr, mapping: Mapping[Atom, Expr]) -> Expr:
+    """Simultaneous capture-avoiding substitution (``a ↔ b`` swaps
+    work): each variable first goes to a fresh placeholder of its
+    class, then each placeholder to its value."""
+    items = list(mapping.items())
+    if not items:
+        return expr
+    keys = [binder_var(v) for v, _ in items]
+    if len(set(keys)) != len(keys):
+        raise ValueError("substitute_many: a variable appears twice")
+    everything = (expr,) + tuple(v for v, _ in items) + tuple(t for _, t in items)
+    placeholders = []
+    taken: set = set()
+    for v, _ in items:
+        p = fresh_var(v, avoid=everything, avoid_names=taken)
+        taken.add(getattr(p, "name"))
+        placeholders.append(p)
+    cur = expr
+    for (v, _), p in zip(items, placeholders):
+        cur = substitute(cur, v, p)
+    for (_, t), p in zip(items, placeholders):
+        cur = substitute(cur, p, t)
+    return cur
+
+
+# --------------------------------------------------------------------- #
+# Binder operations                                                     #
+# --------------------------------------------------------------------- #
+
+
+def rename_binder(node: Expr, new_dummy: Atom) -> Expr:
+    """The α-equivalent binder using ``new_dummy`` (the contract of
+    ``IndexedSum.with_dummy``): refused with
+    :class:`~jacopy.errors.BinderCaptureError` when ``new_dummy``
+    occurs free in the body (renaming would capture it) or is of
+    another sort."""
+    if not is_binder(node):
+        raise TypeError("rename_binder expects a binder")
+    old = binder_var(node.dummy)
+    new = binder_var(new_dummy)
+    if new == old:
+        return node
+    if new.sort != old.sort:
+        raise BinderCaptureError(
+            f"cannot rename a {old.sort}-sort dummy {node.dummy!r} to the {new.sort}-sort {new_dummy!r}"
+        )
+    if new in free_vars(node.body):
+        raise BinderCaptureError(
+            f"renaming the dummy of {node!r} to {new_dummy!r} would capture the free "
+            f"occurrence of {new_dummy!r} in the body; pick a fresh dummy (jacopy.core.binding.fresh_var)"
+        )
+    return _make_binder(node, new_dummy, substitute(node.body, node.dummy, new_dummy))
+
+
+def instantiate_binder(node: Expr, value: Expr) -> Expr:
+    """The body with the bound variable replaced by ``value``
+    (capture-avoiding) — ``IndexedSum.substitute_dummy_with``."""
+    if not is_binder(node):
+        raise TypeError("instantiate_binder expects a binder")
+    return substitute(node.body, node.dummy, value)
+
+
+def push_into_binder(node: Expr, outer: Sequence[Expr], build: Callable[[Expr], Expr]) -> Expr:
+    """Move context INTO a binder: ``C[Σ_d body] → Σ_d C[body]`` where
+    ``build(body)`` produces ``C[body]`` and ``outer`` are the operands
+    of ``C`` outside the binder. When the bound variable occurs free in
+    any outer operand the binder is first α-renamed to a fresh dummy,
+    so the move never captures."""
+    if not is_binder(node):
+        raise TypeError("push_into_binder expects a binder")
+    outer = tuple(outer)
+    dv = binder_var(node.dummy)
+    dummy, body = node.dummy, node.body
+    if any(dv in free_vars(o) for o in outer):
+        new_dummy = fresh_var(dummy, avoid=(body,) + outer)
+        body = substitute(body, dummy, new_dummy)
+        dummy = new_dummy
+    new_body = build(body)
+    if not isinstance(new_body, Expr):
+        raise TypeError("push_into_binder: build must return an Expr")
+    return _make_binder(node, dummy, new_body)
+
+
+# --------------------------------------------------------------------- #
+# Nameless (de Bruijn) markers and the α-canonical key                  #
+# --------------------------------------------------------------------- #
+
+
+def index_marker(dummy: Atom, level: int) -> Atom:
+    """The nameless stand-in for an INDEX-sort dummy bound at depth
+    ``level``: an atom of the dummy's class carrying the reserved label
+    ``"\\x00b<level>"`` (an atom-sort dummy needs no stand-in: the key
+    encoder maps its occurrences to their depth directly)."""
+    if not binds_index_label(dummy):
+        raise TypeError("index_marker expects an index-binding dummy")
+    return type(dummy)(f"{RESERVED_PREFIX}b{level}")
+
+
+def reserved_labels(expr: Expr) -> FrozenSet[str]:
+    """Free index labels of ``expr`` that use the reserved prefix."""
+    return frozenset(
+        v.key for v in free_vars(expr) if v.sort == "index" and v.key.startswith(RESERVED_PREFIX)
+    )
+
+
+def canonical_body(node: Expr, level: int) -> Expr:
+    """The body of binder ``node`` keyed at depth ``level``: an
+    index-sort dummy's label is replaced by its nameless marker; an
+    atom-sort body is returned as is (its occurrences are keyed by
+    depth during encoding)."""
+    if not is_binder(node):
+        raise TypeError("canonical_body expects a binder")
+    if binds_index_label(node.dummy):
+        return substitute(node.body, node.dummy, index_marker(node.dummy, level))
+    return node.body
+
+
+def range_key(range_: Any) -> Any:
+    """The identity of a binder range: the object itself (hashable,
+    with its own ``==``); ``None`` for an unbounded range. An
+    unhashable range is refused — two ranges are never identified by
+    their repr text."""
+    if range_ is None:
+        return None
+    try:
+        hash(range_)
+    except TypeError:
+        raise TypeError(f"a binder range must be hashable, got {type(range_).__name__}") from None
+    return range_
+
+
+def canonical_binder_key(expr: Expr) -> Any:
+    """The α-canonical identity key of ``expr``: equal for α-equivalent
+    expressions whatever names their dummies carry, different whenever
+    the expressions differ otherwise. Bound variables are replaced by
+    nameless depth markers (de Bruijn levels); the walk covers children
+    and slots, so a binder hidden in an operator slot is keyed in scope.
+    This is :func:`jacopy.core.order.structural_key` (one key for
+    identity and order)."""
+    from jacopy.core.order import structural_key
+
+    return structural_key(expr)
+
+
+__all__ = [
+    "BoundVar",
+    "INDEX_POOL",
+    "RESERVED_PREFIX",
+    "SORTS",
+    "binder_var",
+    "binds_index_label",
+    "canonical_binder_key",
+    "canonical_body",
+    "free_vars",
+    "fresh_var",
+    "index_marker",
+    "instantiate_binder",
+    "is_binder",
+    "occurs_free",
+    "push_into_binder",
+    "range_key",
+    "rename_binder",
+    "renamed_atom",
+    "reserved_labels",
+    "substitute",
+    "substitute_many",
+]

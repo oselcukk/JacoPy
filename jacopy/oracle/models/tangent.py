@@ -20,10 +20,12 @@ from typing import Dict, Optional, Tuple
 
 import sympy as sp
 
+from jacopy.errors import JacoPyError
+
 from jacopy.oracle.values import FormV, MultiV, Ring, VecV, schouten
 
 
-class OracleSelfCheckError(AssertionError):
+class OracleSelfCheckError(JacoPyError, AssertionError):
     """A generated model does not satisfy what it claims (oracle bug)."""
 
 

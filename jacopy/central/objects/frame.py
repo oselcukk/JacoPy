@@ -54,6 +54,9 @@ class FrameIndex(Atom):
 
     __slots__ = ("_index_name", "_kind")
 
+    #: binding contract (jacopy.core.binding): a frame index binds a string label
+    binds_index_label = True
+
     def __init__(self, name: str, kind: str = "bound") -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("FrameIndex name must be a non-empty str")

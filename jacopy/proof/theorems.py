@@ -395,9 +395,7 @@ class TheoremBook:
         return f"TheoremBook({len(self)} theorems: {', '.join(self.names())})"
 
 
-class LegacyTheoremError(ValueError):
-    """A record with unverified requirements was used where only a
-    verified theorem is accepted (automatic citation, a TheoremBook)."""
+from jacopy.errors import LegacyTheoremError  # noqa: E402 - the error hierarchy is the single source
 
 
 @dataclass(frozen=True)

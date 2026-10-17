@@ -1,0 +1,203 @@
+"""
+THE structural total order on expressions (J-512 (b)).
+
+:func:`structural_key` maps every expression to a key with two
+properties every sorter, canonicalizer and orientation rule relies on:
+
+* **Total.** Any two keys compare (``<``, ``==``, ``>``) — keys are
+  tagged tuples, so two components of different Python types are
+  never compared directly.
+* **Consistent with equality.** ``structural_key(a) == structural_key(b)``
+  exactly when ``a == b``. The key embeds the node's full identity
+  payload (``type`` + ``_key()``), and binders are keyed nameless
+  (:mod:`jacopy.core.binding`), so α-equivalent sums share a key.
+
+The order is STRUCTURAL; names decide last. The key of a node is
+
+``(rank, family, degree, arity, edge keys, payload)``
+
+1. ``rank`` — numeral < bound marker < atom < compound node;
+2. ``family`` — the node class (module-qualified name, never a display
+   name);
+3. ``degree`` — the node's own degree attribute when it has one
+   (``Degree`` / ``int``), so equally named objects of different
+   degree never order by name;
+4. ``arity`` — number of edges (children + slots);
+5. the keys of the edges, recursively;
+6. the identity payload (``_key()``, Exprs inside replaced by their
+   keys) — the only component in which display names appear, i.e.
+   the final tie-breaker.
+
+Numerals order by value (``-1 < 1/2 < 2``). A payload object that is
+not an Expr is encoded by value: numbers, strings, tuples, frozensets,
+``Degree``, enums, types, and objects exposing ``_key()`` (bundles,
+frames …) or ``_identity_key()`` (brackets). Anything else is refused with ``TypeError`` — an order that
+silently compared ``repr`` text would identify different objects.
+"""
+
+from __future__ import annotations
+
+import enum
+from fractions import Fraction
+from typing import Any, Dict, Iterable, List, Tuple
+
+from jacopy.core.expr import Expr, Integer, Rational
+from jacopy.core.fields import edges
+
+# ranks
+_NUMERAL, _MARKER, _ATOM, _COMPOUND = 0, 1, 2, 3
+
+# payload tags (ints first in every encoded value: no cross-type compare)
+_T_NONE, _T_BOOL, _T_NUM, _T_FLOAT, _T_STR, _T_TUPLE, _T_SET, _T_EXPR, _T_DEGREE, _T_KEYED, _T_ENUM, _T_TYPE, _T_BYTES = range(13)
+
+
+def _family(cls: type) -> str:
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+class _Encoder:
+    """One key computation. ``env`` maps the atom-sort variables bound
+    on the current path to their binder depth; the memo is keyed by
+    node identity, binder depth and that environment."""
+
+    __slots__ = ("memo", "_keep")
+
+    def __init__(self) -> None:
+        self.memo: Dict[Tuple, Tuple] = {}
+        self._keep: List[Expr] = []  # canonical bodies stay alive: their ids stay unique
+
+    def expr(self, node: Expr, depth: int, env: Dict = None) -> Tuple:
+        env = env or {}
+        mk = (id(node), depth, frozenset(env.items()) if env else None)
+        hit = self.memo.get(mk)
+        if hit is not None:
+            return hit
+        out = self._expr(node, depth, env)
+        self.memo[mk] = out
+        return out
+
+    def _expr(self, node: Expr, depth: int, env: Dict) -> Tuple:
+        from jacopy.core.binding import BoundVar, binder_var, binds_index_label, canonical_body, is_binder, range_key, reserved_labels
+
+        if isinstance(node, (Integer, Rational)):
+            value = Fraction(node.value) if isinstance(node, Integer) else Fraction(node.p, node.q)
+            return (_NUMERAL, value)
+        if env and node.is_atom and not binds_index_label(node):
+            level = env.get(BoundVar("atom", node))
+            if level is not None:
+                return (_MARKER, level)
+        if is_binder(node):
+            if depth == 0:
+                bad = reserved_labels(node)
+                if bad:
+                    from jacopy.errors import BinderCaptureError
+
+                    raise BinderCaptureError(
+                        f"index labels {sorted(bad)!r} use the reserved binder-marker prefix"
+                    )
+            bv = binder_var(node.dummy)
+            body = canonical_body(node, depth)
+            self._keep.append(body)
+            inner_env = env
+            if bv.sort == "atom":
+                inner_env = dict(env)
+                inner_env[bv] = depth  # an inner binder of the same variable shadows the outer one
+            return (
+                _COMPOUND,
+                _family(type(node)),
+                (),
+                1,
+                (self.expr(body, depth + 1, inner_env),),
+                (self.value(range_key(node.range_), depth, env),),
+            )
+        node_edges = edges(node)
+        return (
+            _ATOM if node.is_atom else _COMPOUND,
+            _family(type(node)),
+            self.degree(node),
+            len(node_edges),
+            tuple(self.expr(e, depth, env) for e in node_edges),
+            self.value(node._key(), depth, env),
+        )
+
+    def degree(self, node: Expr) -> Tuple:
+        from jacopy.core.symbolic_degree import Degree
+
+        try:
+            d = getattr(node, "degree", None)
+        except Exception:  # noqa: BLE001 - a failing degree accessor carries no ordering information
+            return ()
+        if isinstance(d, Degree):
+            return (self.value(d, 0, {}),)
+        if isinstance(d, int) and not isinstance(d, bool):
+            return ((_T_NUM, d),)
+        return ()
+
+    def value(self, v: Any, depth: int, env: Dict) -> Tuple:
+        from jacopy.core.symbolic_degree import Degree
+
+        if v is None:
+            return (_T_NONE,)
+        if isinstance(v, bool):
+            return (_T_BOOL, int(v))
+        if isinstance(v, (int, Fraction)):
+            return (_T_NUM, v)
+        if isinstance(v, float):
+            return (_T_FLOAT, v)
+        if isinstance(v, str):
+            return (_T_STR, v)
+        if isinstance(v, bytes):
+            return (_T_BYTES, v)
+        if isinstance(v, Expr):
+            return (_T_EXPR, self.expr(v, depth, env))
+        if isinstance(v, tuple):
+            return (_T_TUPLE, tuple(self.value(x, depth, env) for x in v))
+        if isinstance(v, (frozenset, set)):
+            return (_T_SET, tuple(sorted(self.value(x, depth, env) for x in v)))
+        if isinstance(v, Degree):
+            return (_T_DEGREE, self.value(v.terms, depth, env))
+        if isinstance(v, enum.Enum):
+            return (_T_ENUM, _family(type(v)), v.name)
+        if isinstance(v, type):
+            return (_T_TYPE, _family(v))
+        keyfn = getattr(v, "_key", None)
+        if not callable(keyfn):
+            keyfn = getattr(v, "_identity_key", None)  # objects whose == is their identity key (brackets)
+        if callable(keyfn):
+            return (_T_KEYED, _family(type(v)), self.value(keyfn(), depth, env))
+        raise TypeError(
+            f"structural_key: cannot encode a payload value of type {type(v).__name__!r} "
+            "by value; give it a _key() (or _identity_key()) method"
+        )
+
+
+def structural_key(expr: Expr) -> Tuple:
+    """The structural key of ``expr`` (module docstring)."""
+    if not isinstance(expr, Expr):
+        raise TypeError("structural_key expects an Expr")
+    return _Encoder().expr(expr, 0)
+
+
+def structural_order(a: Expr, b: Expr) -> int:
+    """``-1`` / ``0`` / ``1`` as ``a`` sorts before / equal to / after
+    ``b``; ``0`` exactly when ``a == b``."""
+    ka, kb = structural_key(a), structural_key(b)
+    return (ka > kb) - (ka < kb)
+
+
+def sorted_structurally(items: Iterable[Expr]) -> List[Expr]:
+    """``items`` in structural order (stable for equal items)."""
+    items = list(items)
+    enc = _Encoder()
+    return sorted(items, key=lambda e: enc.expr(e, 0))
+
+
+def precedes(a: Expr, b: Expr) -> bool:
+    """``a`` sorts strictly before ``b`` — THE orientation predicate of
+    canonical-direction rules (``[u, v] → −[v, u]`` fires iff
+    ``precedes(v, u)``): exactly one of two different expressions
+    precedes the other, so an orientation never fires both ways."""
+    return structural_order(a, b) < 0
+
+
+__all__ = ["precedes", "sorted_structurally", "structural_key", "structural_order"]

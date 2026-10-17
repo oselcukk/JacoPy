@@ -36,6 +36,8 @@ import os
 import warnings
 from typing import Optional
 
+from jacopy.errors import JacoPyError
+
 MODES = ("off", "warn", "strict")
 _OFF_ALIASES = ("", "0", "false", "no", "none", "off")
 
@@ -55,7 +57,7 @@ class OracleWarning(UserWarning):
     """A closed equation was refuted in a concrete model."""
 
 
-class OracleDisagreement(AssertionError):
+class OracleDisagreement(JacoPyError, AssertionError):
     """Strict mode: a closed equation was refuted in a concrete model."""
 
     def __init__(self, report) -> None:

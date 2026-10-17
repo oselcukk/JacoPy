@@ -33,8 +33,10 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import sympy as sp
 
+from jacopy.errors import JacoPyError
 
-class Unsupported(Exception):
+
+class Unsupported(JacoPyError):
     """Raised when a node or a value combination has no model semantics.
 
     ``kind`` is the histogram key (usually a node type name), ``path`` the
@@ -56,7 +58,7 @@ class DomainError(Unsupported):
     on a test argument where one of them is nonzero are different."""
 
 
-class Budget(Exception):
+class Budget(JacoPyError):
     """The per-check time or size budget ran out."""
 
 

@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from typing import Callable, List, Optional, Sequence, Tuple
 
 from jacopy.core.expr import Expr
+from jacopy.errors import JacoPyError
 from jacopy.proof.step import ProofStep, _mint
 
 STOP_REASONS = ("fixpoint", "rounds", "steps", "target")
@@ -96,7 +97,7 @@ class NormalForm:
         return f"{self.expr._repr_inner()}  [{why}{extra}; {self.rounds} rounds, {self.steps} steps]"
 
 
-class NormalizationBudgetExceeded(RuntimeError):
+class NormalizationBudgetExceeded(JacoPyError, RuntimeError):
     """The raising layer's error: the normalization did not reach a
     fixpoint within its budget. ``normal_form`` is the partial
     result (the expression where it stopped, and why)."""

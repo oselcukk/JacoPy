@@ -396,6 +396,9 @@ class ExpansionEngine:
         if bind is not None:
             definition = bind(self)
             citable = definition.citable
+        from jacopy.proof.declarations import assert_licensed  # the declaration licence (jacopy.proof.declarations)
+
+        assert_licensed(definition)
         owner = getattr(definition, "owner", None) if citable else None
         if owner is not None:
             from jacopy.proof.ownership import check_owners

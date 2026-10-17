@@ -47,10 +47,7 @@ import dataclasses
 from typing import Dict, Iterable, Optional
 
 
-class AmbiguousOwnerError(ValueError):
-    """Two different structures share one tree-visible name in a place
-    where the tree cannot tell them apart (an engine, a scope, a
-    citation)."""
+from jacopy.errors import AmbiguousOwnerError  # noqa: E402 - the error hierarchy is the single source
 
 
 def owner_name(owner) -> str:

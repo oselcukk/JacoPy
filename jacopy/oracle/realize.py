@@ -39,6 +39,7 @@ from jacopy.brackets.base import BracketApply
 from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
 from jacopy.central.objects.bundle import TM
 from jacopy.central.objects.form import Form
+from jacopy.central.objects.probe import ProbeFunction
 from jacopy.central.objects.interior import Interior
 from jacopy.central.objects.multivector import PVector
 from jacopy.central.objects.multivector_interior import MultivectorInterior
@@ -726,6 +727,13 @@ def _form(e, env, path):
     if not _is_tm(e):
         return _eform_atom(e, env, p, path)
     return norm(env.model.form(e.name, p), env.R)
+
+
+@register(ProbeFunction)
+def _probe_function(e, env, path):
+    # a kernel-minted generic function: a function of its own, never a
+    # declared constant, never identified with a user form of its name
+    return norm(env.model.form(f"probe:{e.name}", 0), env.R)
 
 
 @register(PVector)

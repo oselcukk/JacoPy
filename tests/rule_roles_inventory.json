@@ -186,6 +186,7 @@
  "jacopy.packages.poisson.tilde.TildeAnholonomyDefinition": "definition",
  "jacopy.packages.poisson.tilde.TildeInteriorActDefinition": "definition",
  "jacopy.packages.poisson.tilde.TildeInteriorEvalDefinition": "definition",
+ "jacopy.proof.declarations.DeclaredRule": "assumption",
  "jacopy.proof.expansion.ActOverSumOpDefinition": "definition",
  "jacopy.proof.expansion.ExplicitAssumption": "assumption",
  "jacopy.proof.expansion.ScalarConstantContract": "definition",

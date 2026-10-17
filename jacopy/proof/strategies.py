@@ -25,6 +25,7 @@ from jacopy.algorithms.product_rule import product_rule
 from jacopy.algorithms.simplify import simplify
 from jacopy.brackets.derived import DerivedBracket
 from jacopy.core.expr import Expr, Integer, Neg, Sum
+from jacopy.errors import ProofFailure
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.registry_facts import in_registry_context
 from jacopy.core.symbolic_degree import Degree
@@ -34,40 +35,7 @@ from jacopy.proof.expansion import ExpansionEngine, default_engine
 from jacopy.proof.step import ProofStep, _mint
 
 
-class ProofFailure(Exception):
-    """Raised when a strategy cannot close the gap between two expressions.
-
-    The exception message includes the surviving residual, which is
-    usually enough to diagnose whether the mismatch is genuine or
-    whether a missing grading declaration / definition prevented the
-    strategy from closing.
-
-    When the raising strategy has a residual on hand, it may attach a
-    :class:`DiagnosticReport` as the ``report`` kwarg, callers can
-    read ``exc.report`` to get structural hints about which rewrite
-    stalled. A ``report`` is optional; legacy call sites still raise
-    with a bare message and ``report`` defaults to ``None``.
-    """
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        report: Optional[Any] = None,
-        residual: Optional[Expr] = None,
-    ) -> None:
-        super().__init__(message)
-        self.report = report
-        #: The surviving obstruction as an Expr (when the raising
-        #: strategy has it) — machine-readable, so repair loops can
-        #: inspect the exact shape instead of parsing the message.
-        self.residual = residual
-
-    def __str__(self) -> str:
-        base = super().__str__()
-        if self.report is None or not self.report:
-            return base
-        return f"{base}\n\n{self.report.format()}"
+# ProofFailure lives in the error hierarchy (jacopy.errors); re-exported here.
 
 
 class Strategy(ABC):

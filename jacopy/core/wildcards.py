@@ -694,8 +694,7 @@ def _subst(pattern: Expr, bindings: Bindings) -> Expr:
     return rebuilt
 
 
-class PayloadSubstitutionError(ValueError):
-    """A payload wildcard cannot be filled (unbound, or no handler)."""
+from jacopy.errors import PayloadSubstitutionError  # noqa: E402 - the error hierarchy is the single source
 
 
 

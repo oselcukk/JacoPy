@@ -22,6 +22,8 @@ ALLOWED_NON_NODES = {
     ("jacopy.core.properties", "Graded"),
     ("jacopy.core.properties", "NonCommuting"),
     ("jacopy.core.properties", "AntiCommuting"),
+    # the root of the error hierarchy (the oracle's own exceptions derive from it)
+    ("jacopy.errors", "JacoPyError"),
 }
 
 

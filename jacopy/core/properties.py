@@ -109,12 +109,7 @@ class Property:
 # --------------------------------------------------------------------- #
 
 
-class ScalarContractError(ValueError):
-    """A DECLARATION contradicts the :class:`Scalar` contract (a Scalar
-    is an ℝ-constant): an expression whose EFFECTIVE registry answers
-    are ``Scalar`` together with ``Graded(k ≠ 0)``, ``NonCommuting`` or
-    ``AntiCommuting`` (refused by the registry on every declaration
-    path — exact, class, predicate, retract — order-independently)."""
+from jacopy.errors import ScalarContractError  # noqa: E402 - the error hierarchy is the single source
 
 
 @dataclass(frozen=True)

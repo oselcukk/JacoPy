@@ -132,6 +132,7 @@ def _recipes():
     from jacopy.packages.poisson.nambu import nambu_structure
     from jacopy.packages.poisson.symplectic import SymplecticHamiltonianVF
     from jacopy.packages.poisson.tilde import TildeAnholonomyCoefficient
+    from jacopy.central.objects.probe import ProbeFunction
 
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)
@@ -198,6 +199,7 @@ def _recipes():
         "BSymbol": BSymbol(f, om), "BDop": BDop(om), "BLieRE": BLieRE(u, om),
         "BMetric": BMetric(u, v), "BSymbolL": BSymbolL(f, om),
         "ChiSec": ChiSec(om), "PhiSec": PhiSec(X), "PsiSec": PsiSec(u), "PsiInvSec": PsiInvSec(u),
+        "ProbeFunction": ProbeFunction("h"),
     }
 
 
