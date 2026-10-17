@@ -54,6 +54,7 @@ their hierarchy declarations, and fail honestly otherwise:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import List, Optional, Tuple
 
@@ -79,7 +80,7 @@ def algebroid_calculus(alg: Algebroid) -> BracketCalculus:
     """
     if not isinstance(alg, Algebroid):
         raise TypeError("algebroid_calculus expects an Algebroid")
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         from jacopy.central.tangent.exterior import CARTAN_TM
 
         return CARTAN_TM

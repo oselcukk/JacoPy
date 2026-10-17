@@ -38,7 +38,21 @@ from jacopy.proof.step import ProofStep, _mint, classification_label
 # --------------------------------------------------------------------- #
 
 
-class Definition(ABC):
+#: Rule attributes that carry trust and are fixed once construction ends.
+_SEALED_RULE_ATTRS = ("role", "unverified")
+
+
+class _RuleMeta(type(ABC)):
+    """Marks a rule constructed once its whole ``__init__`` chain has run:
+    from then on its trust-carrying attributes cannot be reassigned."""
+
+    def __call__(cls, *args, **kwargs):
+        obj = super().__call__(*args, **kwargs)
+        object.__setattr__(obj, "_constructed", True)
+        return obj
+
+
+class Definition(ABC, metaclass=_RuleMeta):
     """A single rewrite rule keyed to a local pattern.
 
     Subclasses provide :meth:`matches` (does ``expr`` fit the left-hand
@@ -56,6 +70,18 @@ class Definition(ABC):
     """
 
     name: str = "definition"
+
+    def __setattr__(self, name, value):
+        # the trust invariant (jacopy.core.trust): a rule's role and its
+        # "unverified" marker are fixed when it is built; a later
+        # assignment would turn an assumption into a silent definition
+        if name in _SEALED_RULE_ATTRS and getattr(self, "_constructed", False):
+            from jacopy.errors import JacoPyAttributeError
+
+            raise JacoPyAttributeError(
+                f"{type(self).__name__}.{name} is fixed once the rule is constructed (its role comes from its class)"
+            )
+        object.__setattr__(self, name, value)
 
     #: Optional dispatch anchor: the Expr class (or tuple of classes)
     #: this definition's LHS is rooted at. When set, the engine only
@@ -288,7 +314,7 @@ _ENGINE_PATH = ("expand_once", "_fire", "_build_step", "_match", "_candidates")
 def _assert_licensed(d) -> None:
     """The firing gate of the declaration licence (the declarations
     module builds on this one; it is bound at the end of the module)."""
-    _declarations.assert_fire_licensed(d)
+    return _declarations.assert_fire_licensed(d)
 
 
 def is_library_engine(engine) -> bool:
@@ -317,11 +343,12 @@ def effective_role(d) -> Optional[str]:
     the caller's own claim — whatever ``role`` it
     declares (the base default ``"definition"`` included) its rewrites
     are an ``"assumption"``: visible in every result's requirements,
-    never a silent definitional unfolding. (Threat model as in
-    :mod:`jacopy.proof.step`: ordinary use of the public API cannot pass
-    a rule off as a definition; deliberately spoofing ``__module__`` is
-    code inside the trust boundary.)"""
-    return getattr(d, "role", None) if is_library_rule(d) else "assumption"
+    never a silent definitional unfolding. Derived by THE helper
+    :func:`jacopy.core.trust.rule_role` from the library-verified CLASS
+    (an instance's ``role`` attribute is never read)."""
+    from jacopy.core.trust import rule_role
+
+    return rule_role(d)
 
 
 def _step_role(d: Definition, tag: str) -> str:
@@ -469,15 +496,17 @@ class ExpansionEngine:
                 return d
         return None
 
-    def _fire(self, expr: Expr):
-        """``(rule, rewritten, registry facts)`` for the first matching
-        rule at ``expr``, or ``None``. The registry answers the FIRED
+    def _fire(self, expr: Expr, candidates=None):
+        """``(rule, rewritten, registry facts, licence label)`` for the
+        first matching rule at ``expr`` (among ``candidates`` when given,
+        else the engine's own), or ``None``. The registry answers the FIRED
         rule consulted — its match decision and its rewrite — are the
         step's hypotheses; they are recorded during the one ``matches``
         call that decided (no second call: a modulo match is a full
         normalization)."""
-        candidates = self._candidates(expr)
-        if isinstance(expr, Act):
+        own = candidates is None
+        candidates = self._candidates(expr) if own else [(None, d) for d in candidates]
+        if own and isinstance(expr, Act):
             # the Scalar contract precedes every registered rule
             candidates = [(None, _SCALAR_CONTRACT)] + list(candidates)
         if not candidates:
@@ -491,12 +520,12 @@ class ExpansionEngine:
                 start = len(log)
                 if d.matches(expr):
                     # the declaration licence is checked every time a rule FIRES
-                    # (jacopy.proof.declarations): an owner swapped or a parameter
-                    # changed after registration never fires unlicensed
-                    _assert_licensed(d)
+                    # (jacopy.proof.declarations), and the step's licence label is
+                    # computed in the SAME check, before the rule rewrites
+                    label = _assert_licensed(d)
                     after = d.rewrite(expr)
                     # the STEP's hypotheses: the fired rule's own reads
-                    return d, after, facts_from_log(log[start:])
+                    return d, after, facts_from_log(log[start:]), label
             return None
         finally:
             # the WHOLE log reaches an enclosing log: when this engine
@@ -505,18 +534,28 @@ class ExpansionEngine:
             # (proof-trust-2 #1; the earlier r3 #6 slice dropped them)
             end_reads(log)
 
-    def _build_step(self, expr: Expr, after: Expr, d: Definition) -> ProofStep:
+    def _build_step(self, expr: Expr, after: Expr, d: Definition, label=None) -> ProofStep:
         """Create the :class:`ProofStep` for a fired rewrite, with mode-dependent children."""
         tag = "theorem" if d.is_theorem else "axiom"
         role = _step_role(d, tag)
+        if label is None:
+            label = _declarations.rule_licence_label(d)
+        name = d.name
+        if label == "declared":
+            caller = _declarations.caller_declared_rule_classes(d)
+            if caller:
+                # a caller's own DeclaredRule licensed by a structure's flag:
+                # the record names the rule class, so it cannot pass for the
+                # library's rule of the same name (review K-48)
+                name = f"{name} [caller rule {', '.join(caller)}]"
         step = ProofStep(
             expr,
             after,
-            rule=d.name,
+            rule=name,
             # the justification names the step as ProofResult counts it
             # ("apply definition: …", "apply assumption: …"), not by the
             # bare provenance tag
-            justification=f"apply {classification_label(tag, role)}: {d.name}",
+            justification=f"apply {classification_label(tag, role)}: {name}",
             provenance_tag=tag,
             owner=getattr(d, "owner", None),
             # an assumption stays an assumption even when theorem-tagged
@@ -540,12 +579,13 @@ class ExpansionEngine:
                 sub_chain = builder(expr)
                 for sub_step in sub_chain:
                     step.add_child(sub_step)
+        # the licence label from the firing gate (sealed into the step's state)
+        step._licence = label
         if is_library_engine(self):
             # minted only by the library engine's own matching/rewriting
             # path (an engine subclass could hand any ``after``) — and only
             # once its children are attached: a minted step is sealed
             _mint(step)
-        _declarations.record_step_licence(step, d)  # how the rule was licensed (declared / caller)
         return step
 
     def expand_once(self, expr: Expr) -> Tuple[Expr, Optional[ProofStep]]:
@@ -581,14 +621,30 @@ class ExpansionEngine:
                     if step is not None:
                         new_slots = slots[:i] + (new_sub,) + slots[i + 1:]
                         return expr.with_slots(*new_slots), step
-        fired = self._fire(expr)
-        if fired is not None:
-            d, after, facts = fired
-            step = self._build_step(expr, after, d)
-            if facts:
-                step._registry_facts = facts
-            return after, step
+        step = self._fire_and_build(expr)
+        if step is not None:
+            return step.after, step
         return expr, None
+
+    def _fire_and_build(self, expr: Expr, candidates=None) -> Optional[ProofStep]:
+        fired = self._fire(expr, candidates)
+        if fired is None:
+            return None
+        d, after, facts, label = fired
+        step = self._build_step(expr, after, d, label)
+        if facts:
+            step._registry_facts = facts
+        return step
+
+    def fire_at_root(self, rule: Definition, expr: Expr) -> Optional[ProofStep]:
+        """The step of ``rule`` applied at the ROOT of ``expr`` through the
+        engine's one firing gate (licence checked and labelled before the
+        rewrite, step minted by a library engine), or ``None`` when the
+        rule does not match there. A derivation that applies an axiom at
+        a chosen composite site uses this instead of calling ``rewrite``
+        and hand-building the step: a hand-built step carries no licence
+        label and so is never ``"declared"``."""
+        return self._fire_and_build(expr, (rule,))
 
     # -- driver ---------------------------------------------------------- #
 

@@ -268,6 +268,10 @@ def _gauss_solve(rows, target, keys):
 
 
 class _InstanceOf(Definition):
+    #: trust invariant (jacopy.core.trust.rule_role): a restriction has the
+    #: role of the rule it restricts
+    wraps_rule = "_rule"
+
     """``rule`` restricted to ONE node: fires only on ``node`` (and only
     when ``rule`` itself matches it), rewriting as ``rule`` does.
 

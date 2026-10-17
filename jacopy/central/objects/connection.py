@@ -47,6 +47,7 @@ action).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Any, Optional
 
@@ -188,7 +189,7 @@ class Connection:
         return (
             isinstance(other, Connection)
             and self._name == other._name
-            and self._bundle == other._bundle
+            and _same_bundle_id(self._bundle, other._bundle)
         )
 
     def __hash__(self) -> int:

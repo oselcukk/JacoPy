@@ -18,6 +18,8 @@ Conventions (each matched to the library, cited at the realizer):
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from jacopy.central.algebroid.context import (
     AlgebroidBracket,
@@ -58,7 +60,7 @@ from jacopy.oracle.values import EFormV, FormV, SecV, VecV
 def as_sec(v, bundle, path=()):
     """The components of a section of ``bundle`` (0 → zero section)."""
     if isinstance(v, SecV):
-        if v.b != bundle:
+        if not _same_bundle_id(v.b, bundle):
             raise Unsupported("section[bundle mismatch]", path, f"{v.b!r} ≠ {bundle!r}")
         return v.c
     if is_scalar(v) and v.is_zero:
@@ -245,7 +247,7 @@ def _locality(e, env, path):
     v = _sec(env.value(e.rewritable_slots[2], path + ("v",)), env, b, path)
     if is_scalar(om) and om.is_zero:
         return env.R.zero()
-    if not (isinstance(om, EFormV) and om.b == b and om.deg == 1):
+    if not (isinstance(om, EFormV) and _same_bundle_id(om.b, b) and om.deg == 1):
         raise Unsupported(f"LocalityOperator[form slot {kind(om)}]", path)
     return SecV(b, st.locality(_oneform_comps(om, env.R, st.r), u, v))
 
@@ -266,7 +268,7 @@ def _metric_sharp(e, env, path):
     om = env.value(e.form, path + ("form",))
     if is_scalar(om) and om.is_zero:
         return env.R.zero()
-    if not (isinstance(om, EFormV) and om.b == b and om.deg == 1):
+    if not (isinstance(om, EFormV) and _same_bundle_id(om.b, b) and om.deg == 1):
         raise Unsupported(f"MetricSharp[{kind(om)}]", path)
     return SecV(b, st.sharp(_oneform_comps(om, env.R, st.r)))
 
@@ -291,7 +293,7 @@ def e_d(st, b, val, ctx, path=(), deadline=None):
         if f.is_zero:
             return f
         return EFormV(b, 1, lambda args: st.act(args[0], f), alt=True, ctx=ctx, label="d_E f")
-    if not (isinstance(val, EFormV) and val.b == b):
+    if not (isinstance(val, EFormV) and _same_bundle_id(val.b, b)):
         raise DomainError(f"d_E[on {kind(val)}]", path)
     p = val.deg
     om = val.fn
@@ -320,7 +322,7 @@ def _e_exterior_derivative(alg, env, path):
     model = env.model
 
     def d(a):
-        if isinstance(a, (SecV, VecV, FormV, OpV)) or (isinstance(a, EFormV) and a.b != b) or not (
+        if isinstance(a, (SecV, VecV, FormV, OpV)) or (isinstance(a, EFormV) and not _same_bundle_id(a.b, b)) or not (
                 is_scalar(a) or isinstance(a, EFormV)):
             raise DomainError(f"d_E[on {kind(a)}]", path)
         return e_d(st, b, a, model, path, env.deadline)
@@ -332,9 +334,9 @@ def e_lie(st, b, X, val, ctx, path=(), deadline=None):
     R = st.R
     if is_scalar(val):
         return st.act(X, val)
-    if isinstance(val, SecV) and val.b == b:
+    if isinstance(val, SecV) and _same_bundle_id(val.b, b):
         return SecV(b, st.bracket(X, val.c))
-    if isinstance(val, EFormV) and val.b == b:
+    if isinstance(val, EFormV) and _same_bundle_id(val.b, b):
         om, p = val.fn, val.deg
 
         def fn(args):
@@ -365,7 +367,7 @@ def _e_interior(Xv: SecV, env, path):
     def i(a):
         if is_scalar(a):
             return R.zero()
-        if isinstance(a, EFormV) and a.b == Xv.b:
+        if isinstance(a, EFormV) and _same_bundle_id(a.b, Xv.b):
             if a.deg == 1:
                 return a([u])
             om = a.fn
@@ -409,7 +411,7 @@ def _e_wedge(vals, env, path):
 
 def _frame_bundle(e):
     b = e.bundle
-    return None if getattr(b, "is_tangent", False) and b.dim is None else b
+    return None if is_tangent_bundle(b) and b.dim is None else b
 
 
 @register(FrameField)
@@ -417,7 +419,7 @@ def _frame_field(e, env, path):
     """``e_a``: column ``a`` of a random unit upper-triangular frame of
     the bundle (det = 1); ``a`` is the run's value of the index label."""
     b = _frame_bundle(e)
-    if b is not None and getattr(b, "is_tangent", False):
+    if b is not None and is_tangent_bundle(b):
         raise Unsupported("FrameField[TM with fixed dim]", path)
     cols, _ = env.model.frame(e.base_name, b)
     k = _index(env, e.index, path)
@@ -430,7 +432,7 @@ def _frame_field(e, env, path):
 def _coframe_field(e, env, path):
     """``e^a``: the dual coframe, ``⟨e^a, e_b⟩ = δ^a_b``."""
     b = _frame_bundle(e)
-    if b is not None and getattr(b, "is_tangent", False):
+    if b is not None and is_tangent_bundle(b):
         raise Unsupported("CoframeField[TM with fixed dim]", path)
     _, rows = env.model.frame(e.base_name, b)
     k = _index(env, e.index, path)
@@ -473,7 +475,7 @@ def _indexed_sum(e, env, path):
     bundle = getattr(rng, "bundle", None)
     if bundle is None:
         raise Unsupported("IndexedSum[range without bundle]", path)
-    if getattr(bundle, "is_tangent", False):
+    if is_tangent_bundle(bundle):
         if bundle.dim is not None:
             raise Unsupported("IndexedSum[TM with fixed dim]", path)
         dim = env.R.n

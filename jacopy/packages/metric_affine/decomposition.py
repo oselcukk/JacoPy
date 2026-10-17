@@ -29,6 +29,7 @@ bound index).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Optional, Tuple
 
@@ -98,7 +99,7 @@ class ConnectionFrameDecompositionDefinition(Definition):
             and isinstance(arg, FrameField)
             and all(
                 leg.base_name == self._frame.name
-                and leg.bundle == self._frame.bundle
+                and _same_bundle_id(leg.bundle, self._frame.bundle)
                 for leg in (direction, arg)
             )
         )
@@ -147,7 +148,7 @@ class BracketFrameDecompositionDefinition(Definition):
         return all(
             isinstance(leg, FrameField)
             and leg.base_name == self._frame.name
-            and leg.bundle == self._frame.bundle
+            and _same_bundle_id(leg.bundle, self._frame.bundle)
             for leg in legs
         )
 

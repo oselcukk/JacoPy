@@ -247,7 +247,8 @@ def test_courant_locality_is_a_recorded_assumption():
     rhs = Product(E.metric(u, v), E.sharp(E.D(f)))
     r = prove(ExpansionEngine([CourantLocalityDefinition(E)]), lhs, rhs, registry=reg)
     assert r.status == "CLOSED"
-    assert any(k == "declared" and n.startswith("Courant locality (E)") for k, n in _kinds(r))
+    assert any(k == "hypothesis" and n.startswith("Courant locality (E)") for k, n in _kinds(r))
+    assert not any(k == "declared" for k, _ in _kinds(r))
 
 
 def test_severa_library_theorems_record_the_cited_leibniz():

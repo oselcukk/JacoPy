@@ -27,6 +27,7 @@ quiet).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Any, Optional, Tuple
 
@@ -269,7 +270,7 @@ def _is_frame_covariant(node: Expr, alpha: CoframeField):
     ):
         return None
     if not all(
-        leg.base_name == alpha.base_name and leg.bundle == alpha.bundle
+        leg.base_name == alpha.base_name and _same_bundle_id(leg.bundle, alpha.bundle)
         for leg in (direction, arg)
     ):
         return None

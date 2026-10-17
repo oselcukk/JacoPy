@@ -38,6 +38,7 @@ these are only PSEUDO-tensors —
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Optional, Tuple
 
@@ -99,7 +100,7 @@ class EConnectionScalarActionDefinition(Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, CovariantOp)
-            and expr.op.bundle == self._alg.bundle
+            and _same_bundle_id(expr.op.bundle, self._alg.bundle)
             and is_scalar_function(expr.arg, self._registry)
         )
 
@@ -125,7 +126,7 @@ class ETorsionExpansionDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Torsion)
-            and expr.bundle == self._alg.bundle
+            and _same_bundle_id(expr.bundle, self._alg.bundle)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -164,7 +165,7 @@ class ECurvatureExpansionDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Curvature)
-            and expr.bundle == self._alg.bundle
+            and _same_bundle_id(expr.bundle, self._alg.bundle)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

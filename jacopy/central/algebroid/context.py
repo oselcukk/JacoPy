@@ -40,6 +40,8 @@ a parallel code path.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import Any, Optional, Tuple
 
@@ -323,7 +325,7 @@ def locality_term(alg: "Algebroid", f: Expr, u: Expr, v: Expr) -> LocalityOperat
     rule, with the coboundary of ``f`` in the form slot."""
     if not isinstance(alg, Algebroid):
         raise TypeError("locality_term expects an Algebroid")
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         raise ValueError(
             "the tangent algebroid has no locality operator: the Lie "
             "bracket's left-Leibniz rule needs no correction term"
@@ -666,8 +668,9 @@ class Algebroid:
 
     @property
     def is_tangent(self) -> bool:
-        """The ``E = TM, ρ = id, [·,·] = Lie`` reduction."""
-        return isinstance(self._bundle, TangentBundle)
+        """The ``E = TM, ρ = id, [·,·] = Lie`` reduction (decided by the
+        one tangent-bundle test, :func:`jacopy.core.trust.is_tangent_bundle`)."""
+        return is_tangent_bundle(self._bundle)
 
     def engine_rules(self, registry=None, *, phase=None):
         """The rules THIS algebroid contributes to an engine, all
@@ -710,7 +713,7 @@ class Algebroid:
         return (
             isinstance(other, Algebroid)
             and self._name == other._name
-            and self._bundle == other._bundle
+            and _same_bundle_id(self._bundle, other._bundle)
             and self._declarations == other._declarations
         )
 
@@ -736,7 +739,7 @@ class Algebroid:
         """
         if not isinstance(u, Expr):
             raise TypeError("anchor expects an Expr section")
-        if self.is_tangent:
+        if is_tangent_bundle(self._bundle):
             return u
         return AnchoredVF(self._name, u, anchor_name=self._anchor_name)
 
@@ -745,7 +748,7 @@ class Algebroid:
         the opaque :class:`AlgebroidBracket` otherwise."""
         if not isinstance(u, Expr) or not isinstance(v, Expr):
             raise TypeError("bracket expects Expr sections")
-        if self.is_tangent:
+        if is_tangent_bundle(self._bundle):
             from jacopy.central.tangent.lie_bracket import lie_bracket
 
             return lie_bracket(u, v)
@@ -764,7 +767,7 @@ class Algebroid:
         symmetric and non-degenerate BY DEFINITION [MC Def 3.1]."""
         if not isinstance(u, Expr) or not isinstance(v, Expr):
             raise TypeError("metric expects Expr sections")
-        if self.is_tangent:
+        if is_tangent_bundle(self._bundle):
             raise ValueError(
                 "the tangent algebroid carries no fibre E-metric at "
                 "this layer; Riemannian structure is the metric-affine "
@@ -777,7 +780,7 @@ class Algebroid:
         section (well-defined by non-degeneracy)."""
         if not isinstance(form, Expr):
             raise TypeError("sharp expects an Expr form")
-        if self.is_tangent:
+        if is_tangent_bundle(self._bundle):
             raise ValueError(
                 "the tangent algebroid carries no fibre E-metric at "
                 "this layer; musical maps live in the metric-affine and "
@@ -790,7 +793,7 @@ class Algebroid:
         the tangent algebroid."""
         if not isinstance(f, Expr):
             raise TypeError("D expects an Expr function")
-        if self.is_tangent:
+        if is_tangent_bundle(self._bundle):
             from jacopy.central.tangent.exterior import d
 
             return d(f)

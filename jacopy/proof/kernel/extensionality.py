@@ -38,6 +38,7 @@ too.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Iterable, Optional, Tuple
 
@@ -301,19 +302,20 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
     from jacopy.central.calculus.scalars import is_real_constant
     from jacopy.central.objects.vector_field import VectorField
 
+    t = type(V)
+    if not is_library_class(t):
+        return False  # a caller's subclass (of any branch below) may act otherwise (review K-51)
     if isinstance(V, VectorField):
-        if not is_library_class(type(V)):
-            return False  # a caller's VectorField subclass may act otherwise
-        return _tangent(V.bundle) and getattr(type(V), "acts_as_tangent_vector_field", True) is not False
-    if isinstance(V, LieBracketVF):
+        return _tangent(V.bundle) and getattr(t, "acts_as_tangent_vector_field", True) is not False
+    if t is LieBracketVF:
         return is_tangent_vector_field(V.X, registry) and is_tangent_vector_field(V.Y, registry)
     if isinstance(V, Atom):
         return _granted(V, "acts_as_tangent_vector_field")
-    if isinstance(V, Neg):
+    if t is Neg:
         return is_tangent_vector_field(V.arg, registry)
-    if isinstance(V, Sum):
+    if t is Sum:
         return all(is_tangent_vector_field(c, registry) for c in V.children)
-    if isinstance(V, Product):
+    if t is Product:
         fields = [c for c in V.children if not is_real_constant(c, registry)]
         return len(fields) == 1 and is_tangent_vector_field(fields[0], registry)
     return False
@@ -428,9 +430,10 @@ def derivation_signature(op: Expr, registry=None):
       on inhomogeneous elements (review S-9); the domain is "forms" only
       when every summand acts on forms;
     * the graded commutator ``[A, B]`` of two table atoms (or their
-      negatives / numeric multiples): degree ``a + b``, domain "forms"
-      only when both act on forms; a commutator of composites is refused
-      (its sign is not checkable in the model, K-45).
+      negatives / numeric multiples) acting on the SAME domain: degree
+      ``a + b`` on that domain; operands on different domains (K-55) and
+      a commutator of composites (its sign is not checkable in the model,
+      K-45) are refused.
 
     Anything else — a bare symbol, a composition, a power (∂²), a second
     order contraction — is ``None``."""
@@ -469,7 +472,12 @@ def derivation_signature(op: Expr, registry=None):
             return None
         if a == ZERO_SIGNATURE or b == ZERO_SIGNATURE:
             return ZERO_SIGNATURE
-        return (a[0] + b[0], "forms" if a[1] == b[1] == "forms" else "functions")
+        if a[1] != b[1]:
+            # a forms-domain and a functions-domain operand ([d, X] with X a
+            # vector field): the domains do not agree and the model cannot
+            # sample the composite — refused (review K-55)
+            return None
+        return (a[0] + b[0], a[1])
     return None
 
 
@@ -544,7 +552,7 @@ def nondegeneracy_conditions(pairing: Expr, cert, *, bundle, avoid: Iterable[Exp
         return ("the probe carries no GenericProbe certificate",)
     if cert.sort != "section":
         reasons.append("the certificate is not a section probe")
-    elif bundle is not None and cert.bundle != bundle:
+    elif bundle is not None and (not _same_bundle_id(cert.bundle, bundle)):
         reasons.append(f"the probe is a section of {cert.bundle!r}, not of {bundle!r}")
     if nondegeneracy_source(pairing, registry) is None:
         reasons.append(f"nothing declares {pairing!r} non-degenerate")
@@ -691,7 +699,7 @@ def generic_pairing_factor_cancel_conditions(
         if c is None:
             reasons.append(f"the pairing slot {slot!r} is not a certified generic section")
             continue
-        if c.sort != "section" or c.bundle != getattr(owner, "bundle", None):
+        if c.sort != "section" or (not _same_bundle_id(c.bundle, getattr(owner, "bundle", None))):
             reasons.append(f"{slot!r} is not certified as a section of {getattr(owner, 'bundle', None)!r}")
         reasons.extend(f"{slot!r}: {r}" for r in recheck(c, avoid=tuple(avoid), registry=registry))
     if not polynomial_in(remainder, (u, v)):

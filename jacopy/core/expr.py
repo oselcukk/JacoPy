@@ -292,6 +292,11 @@ class Integer(Atom):
         # All state assigned in __new__; avoid clobbering cached instances.
         pass
 
+    def __reduce__(self):
+        # rebuilt through __new__ (the default slot-state protocol calls
+        # __new__ without the value); keeps the -1/0/1 singletons
+        return (type(self), (self._value,))
+
     @property
     def value(self) -> int:
         return self._value
@@ -331,6 +336,9 @@ class Rational(Atom):
 
     def __init__(self, p: int, q: int = 1):
         pass
+
+    def __reduce__(self):
+        return (type(self), (self._p, self._q))
 
     @property
     def p(self) -> int:

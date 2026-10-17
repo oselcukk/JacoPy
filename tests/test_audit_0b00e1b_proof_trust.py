@@ -724,9 +724,9 @@ class TestProofTrust2:
         class Lying(ExpansionEngine):
             __slots__ = ()
 
-            def _fire(self, expr):
-                fired = super()._fire(expr)
-                return None if fired is None else (fired[0], Integer(0), fired[2])
+            def _fire(self, expr, candidates=None):
+                fired = super()._fire(expr, candidates)
+                return None if fired is None else (fired[0], Integer(0), fired[2], fired[3])
 
         eng = Lying([ExplicitAssumption(a, b)])
         assert not is_library_engine(eng) and is_library_engine(ExpansionEngine())
@@ -753,7 +753,15 @@ class TestProofTrust2:
         object.__setattr__(lemma, "requires", (Assumption("structure", "E (older record) declaring []", E),))
         object.__setattr__(lemma, "requires_verified", True)
         cite_step = ProofStep(x, x, rule="cite lemma", provenance_tag="theorem", cites=lemma)
-        axiom = ProofStep(y, Integer(0), rule="E axiom", provenance_tag="axiom", role="assumption", owner=E, key=("k",))
+        # the axiom step comes from the firing gate (a hand-built step is
+        # never "declared" and so never yields a declaration record)
+        from jacopy.central.algebroid.declarations import AntisymmetryDeclaration
+        from jacopy.proof.expansion import ExpansionEngine
+
+        u, v = E.sections("u v")
+        antisym = AntisymmetryDeclaration(E)
+        axiom = ExpansionEngine([antisym]).fire_at_root(antisym, E.bracket(v, u))
+        assert axiom.licence_label == "declared"
         req, _ = _classify((cite_step, axiom))
         names = sorted(a.name for a in req if a.kind == "structure")
         assert len(names) == 2 and any("'jacobi'" in n for n in names)

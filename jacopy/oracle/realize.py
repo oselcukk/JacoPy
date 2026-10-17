@@ -28,6 +28,7 @@ Product has two meanings in the library (``algebra/derivation.py``:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 import time
 from typing import Callable, Dict, Optional, Tuple
@@ -614,7 +615,7 @@ def _pairing(e, env, path):
         a, b = b, a
     if isinstance(a, EFormV) or isinstance(b, SecV):
         # ⟨α, u⟩ = α(u) for an E-1-form and a section of the same bundle
-        if not (isinstance(a, EFormV) and isinstance(b, SecV) and a.b == b.b and a.deg == 1):
+        if not (isinstance(a, EFormV) and isinstance(b, SecV) and _same_bundle_id(a.b, b.b) and a.deg == 1):
             raise Unsupported(f"Pairing[{kind(a)}, {kind(b)}]", path)
         return a([b.c])
     if isinstance(a, (VecV, MultiV)) and isinstance(b, FormV):
@@ -698,13 +699,13 @@ def _partial_eval(e, env, path):
 
 
 def _check_tm(e, path):
-    if getattr(e, "bundle", TM) != TM:
+    if (not _same_bundle_id(getattr(e, "bundle", TM), TM)):
         raise Unsupported(f"{type(e).__name__}[bundle≠TM]", path)
 
 
 def _is_tm(e) -> bool:
     """The symbolic TM (a TM with a fixed dimension is not modeled)."""
-    return getattr(e, "bundle", TM) == TM
+    return _same_bundle_id(getattr(e, "bundle", TM), TM)
 
 
 @register(VectorField)

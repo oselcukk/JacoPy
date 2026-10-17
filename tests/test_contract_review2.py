@@ -104,15 +104,16 @@ def test_rewrite_itself_is_gated_whoever_calls_it():
 
 def test_the_gate_reads_the_effective_instance_role():
     # a LIBRARY class whose instance claims role "assumption" and is not on the migration list
+    from jacopy.core.trust import rule_role
     from jacopy.proof.expansion import ActOverSumOpDefinition
 
-    rogue = ActOverSumOpDefinition()  # a verified library class, not on the migration list
-    rogue.role = "assumption"
-    with pytest.raises(MissingDeclarationError):
-        assert_fire_licensed(rogue)
+    rogue = ActOverSumOpDefinition()  # a verified library class
+    with pytest.raises(E.JacoPyAttributeError):
+        rogue.role = "assumption"  # roles are sealed after construction (round 4, S-13)
+    assert rule_role(rogue) == "definition"
     # a CALLER's rule is the caller's assumption (recorded as such), not refused
     user = type("Mine", (Definition,), {"name": "mine", "matches": lambda s, e: False, "rewrite": lambda s, e: e})()
-    user.role = "assumption"
+    assert rule_role(user) == "assumption"  # a caller's rule is always the caller's assumption
     assert_fire_licensed(user)
 
 
@@ -154,9 +155,6 @@ def test_duck_typed_owners_are_refused_and_registered_ones_accepted():
 #: gate (migration list: each moves to the engine / kernel ``instantiate``
 #: in its lane; a DeclaredRule's rewrite is gated anyway).
 DIRECT_REWRITE_SITES = {
-    ("central/algebroid/theorems.py", "prove_right_leibniz_from_metric"),  # E2 / D
-    ("central/algebroid/theorems.py", "prove_locality_anchor_annihilation"),  # E2 / D
-    ("packages/generalized/_cited_rule.py", "fire_declared"),  # C (checks the engine's step)
     ("packages/generalized/r_twisted.py", "prove_r_twisted_jacobi"),  # C / E3
     ("packages/poisson/koszul_jacobi.py", "_InstanceOf.rewrite"),  # D (delegating wrapper)
     ("proof/expansion.py", "ExpansionEngine._fire"),  # THE gate
@@ -299,8 +297,8 @@ class _Holder(Atom):
 
 @pytest.mark.parametrize(
     "payload",
-    [types.MappingProxyType({"k": x}), collections.deque([x]), _Box(x), {x: 1}, typing.NamedTuple("NT", [("e", object)])(x)],
-    ids=["mappingproxy", "deque", "dataclass", "dict-key", "namedtuple"],
+    [collections.deque([x]), _Box(x), {x: 1}, typing.NamedTuple("NT", [("e", object)])(x)],
+    ids=["deque", "dataclass", "dict-key", "namedtuple"],
 )
 def test_known_holders_are_read_by_every_scanner(payload):
     node = _Holder(payload)

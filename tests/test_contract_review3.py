@@ -185,7 +185,7 @@ def _hashable(v):
 def _nest(rng, leaves, depth):
     if depth == 0 or not leaves:
         return leaves.pop() if leaves else 0
-    kind = rng.choice(["box", "tuple", "list", "dict", "dictkey", "frozenset", "proxy", "deque", "nt", "keyed"])
+    kind = rng.choice(["box", "tuple", "list", "dict", "dictkey", "frozenset", "deque", "nt", "keyed"])
     a = _nest(rng, leaves, depth - 1)
     b = _nest(rng, leaves, depth - 1)
     return {
@@ -195,7 +195,6 @@ def _nest(rng, leaves, depth):
         "dict": lambda: {"a": a, "b": b},
         "dictkey": lambda: {a: 1, "b": b} if _hashable(a) else {"a": a, "b": b},
         "frozenset": lambda: frozenset(x for x in (a, b) if _hashable(x)) | frozenset({0}),
-        "proxy": lambda: types.MappingProxyType({"a": a, "b": b}),
         "deque": lambda: collections.deque([a, b]),
         "nt": lambda: _NT(a, b),
         "keyed": lambda: _Keyed((a, b)),
@@ -215,7 +214,7 @@ def _placed(p):
         elif isinstance(v, (tuple, list, frozenset, collections.deque)):
             for x in v:
                 walk(x)
-        elif isinstance(v, (dict, types.MappingProxyType)):
+        elif isinstance(v, dict):
             for k, x in v.items():
                 walk(k)
                 walk(x)

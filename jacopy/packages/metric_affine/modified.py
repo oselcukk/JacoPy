@@ -34,6 +34,7 @@ slot-walking substitution protocol.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Optional
 
@@ -484,7 +485,7 @@ def modified_torsion(
 ) -> Expr:
     """``ᴸT(u,v) := T⁽⁰⁾(u,v) + Σ_s L(e^s, ∇_{e_s}u, v)``
     [MC Def 3.7 with the canonical representative]."""
-    if fr.bundle != alg.bundle:
+    if (not _same_bundle_id(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )
@@ -521,7 +522,7 @@ def projected_curvature(
         raise TypeError(
             "projected_curvature expects a LocalityProjector"
         )
-    if fr.bundle != alg.bundle:
+    if (not _same_bundle_id(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )

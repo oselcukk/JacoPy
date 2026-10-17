@@ -40,6 +40,8 @@ result directly from an engine.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import same_structure as _same_structure
 
 from dataclasses import dataclass, field
 from typing import Iterable, List, Optional, Sequence, Tuple
@@ -50,7 +52,7 @@ from jacopy.proof.chain import ProofChain
 from jacopy.proof.step import ProofStep, _mint, is_minted
 
 STATUSES = ("CLOSED", "RESIDUAL", "BUDGET", "INVALID")
-ASSUMPTION_KINDS = ("declared", "caller", "structure", "scope", "legacy", "textual", "registry", "unreplayed")
+ASSUMPTION_KINDS = ("declared", "hypothesis", "caller", "structure", "scope", "legacy", "textual", "registry", "unreplayed")
 PROVENANCE_KINDS = ("theorem", "definition", "canonicalization", "engine-step", "computation")
 
 _CANONICAL_RULES = ("simplify", "canonicalize", "normalize", "collect", "sort", "flatten", "distribute")
@@ -163,7 +165,7 @@ def _dominant(owner, candidates):
             continue
         if (
             owner_name(c) == owner_name(owner)
-            and getattr(c, "bundle", None) == getattr(owner, "bundle", None)
+            and _same_bundle_id(getattr(c, "bundle", None), getattr(owner, "bundle", None))
             and set(decl) <= set(cdecl)
             and len(cdecl) >= best_size
         ):
@@ -204,16 +206,19 @@ def _classify(steps: Iterable[ProofStep], principal=None):
         # hand-built assumption step without one cannot be located in
         # another engine and stays a legacy record
         rkey = getattr(s, "key", None)
+        label = getattr(s, "licence_label", None)
         if rkey is None:
             bump(assumptions, "legacy", f"assumption instance without a licensing rule: {s.rule}", owner, s.before)
+        elif label == "declared":
+            # "declared" ONLY where the engine's firing gate found the
+            # owner's declaration (jacopy.core.trust invariant)
+            bump(assumptions, "declared", s.rule, owner, s.before, rkey)
+        elif label in ("caller", "hypothesis"):
+            bump(assumptions, label, s.rule, owner, s.before, rkey)
         else:
-            # "declared" only where a structure's declaration licensed the
-            # rule; the caller's own rule / explicit assumption is reported
-            # as the CALLER's (jacopy.proof.declarations, review S-12)
-            from jacopy.proof.declarations import step_licence_label
-
-            kind = "caller" if step_licence_label(s) == "caller" else "declared"
-            bump(assumptions, kind, s.rule, owner, s.before, rkey)
+            # no gate label (a hand-built step) or an assumption no
+            # declaration licenses: recorded, never "declared"
+            bump(assumptions, "legacy", f"assumption not licensed by a declaration: {s.rule}", owner, s.before, rkey)
 
     def inherit(cited):
         # every requirement kind of the cited record flows to the citing
@@ -319,7 +324,7 @@ def _classify(steps: Iterable[ProofStep], principal=None):
     # the structures behind the declared axioms are assumptions too
     seen_owners: list = []
     for a in req:
-        if a.kind == "declared" and a.owner is not None and not any(a.owner is o or a.owner == o for o in seen_owners):
+        if a.kind == "declared" and a.owner is not None and not any(_same_structure(a.owner, o) for o in seen_owners):
             seen_owners.append(a.owner)
     for o in seen_owners:
         decl = getattr(o, "declarations", None)
@@ -379,6 +384,9 @@ def _whole_step(before: Expr, after: Expr, local: ProofStep, *, at_site: bool = 
     # engine's expand_once / the search's path rewrite): no
     # first-occurrence guess, no extra walk
     if at_site and is_minted(local):
+        # the same gate's step at a larger site: the gate's licence
+        # label travels with it (an unminted wrapper carries none)
+        wrapper._licence = local.licence_label
         _mint(wrapper)
     return wrapper
 
@@ -394,7 +402,10 @@ def _reversed_step(s: ProofStep) -> ProofStep:
         registry_facts=getattr(s, "registry_facts", ()),
         source=getattr(s, "source", None),
     )
-    return _mint(rev) if is_minted(s) else rev
+    if is_minted(s):
+        rev._licence = s.licence_label
+        _mint(rev)
+    return rev
 
 
 # ------------------------------------------------------------------ #

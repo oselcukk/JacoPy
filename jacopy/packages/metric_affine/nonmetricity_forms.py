@@ -36,6 +36,7 @@ not an atom.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import Any, Optional, Tuple
 
@@ -143,7 +144,7 @@ def nonmetricity_form(
     if not isinstance(fr, Frame):
         raise TypeError("nonmetricity_form expects a Frame")
     g = as_metric_context(g)
-    if not (conn.bundle.is_tangent and fr.bundle.is_tangent):
+    if not (is_tangent_bundle(conn.bundle) and is_tangent_bundle(fr.bundle)):
         raise ValueError(
             "nonmetricity_form is built on TM only (the E-non-metricity "
             "1-form is not an atom in this package)"

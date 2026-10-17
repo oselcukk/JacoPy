@@ -35,6 +35,7 @@ to zero (so every ``γ`` collapses).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Any, Optional, Tuple
 
@@ -176,7 +177,7 @@ class FrameBracketCoefficientDefinition(Definition):
             return False
         legs = (X.X, X.Y)
         return all(
-            leg.base_name == alpha.base_name and leg.bundle == alpha.bundle
+            leg.base_name == alpha.base_name and _same_bundle_id(leg.bundle, alpha.bundle)
             for leg in legs
         )
 
@@ -208,7 +209,7 @@ class HolonomicFrameDefinition(Definition):
         return all(
             isinstance(leg, FrameField)
             and leg.base_name == self._frame.name
-            and leg.bundle == self._frame.bundle
+            and _same_bundle_id(leg.bundle, self._frame.bundle)
             for leg in legs
         )
 

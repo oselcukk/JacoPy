@@ -42,6 +42,8 @@ name, bundle and declarations; a Poisson structure by its bivector).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import same_value as _same_value
 
 import dataclasses
 from typing import Dict, Iterable, Optional
@@ -80,7 +82,9 @@ def _describe(owner) -> str:
 
 
 def _same_owner(a, b) -> bool:
-    return a is b or a == b
+    from jacopy.core.trust import same_structure
+
+    return same_structure(a, b)
 
 
 def is_substructure(owner, of) -> bool:
@@ -98,8 +102,8 @@ def is_substructure(owner, of) -> bool:
     return (
         type(owner) is type(of)  # a Poisson π and a Nambu Π of the same name are different structures
         and owner_name(owner) == owner_name(of)
-        and getattr(owner, "bundle", None) == getattr(of, "bundle", None)
-        and getattr(owner, "pi", None) == getattr(of, "pi", None)
+        and _same_bundle_id(getattr(owner, "bundle", None), getattr(of, "bundle", None))
+        and _same_value(getattr(owner, "pi", None), getattr(of, "pi", None))
         and set(d1) <= set(d2)
     )
 

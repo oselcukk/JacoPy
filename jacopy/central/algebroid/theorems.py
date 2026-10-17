@@ -52,6 +52,7 @@ caller and cited via :func:`jacopy.proof.theorems.cite`.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import List, Optional, Tuple
 
@@ -205,7 +206,7 @@ def prove_anchor_morphism(
     """
     if not isinstance(alg, Algebroid):
         raise TypeError("prove_anchor_morphism expects an Algebroid")
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         raise ValueError(
             "on the tangent algebroid the anchor is the identity and the "
             "morphism property is definitional, not a theorem"
@@ -494,7 +495,7 @@ def prove_right_leibniz_from_metric(
         raise TypeError(
             "prove_right_leibniz_from_metric expects an Algebroid"
         )
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         raise ValueError(
             "on the tangent algebroid the right-Leibniz rule is the "
             "Lie bracket's definitional property, not a metric theorem"
@@ -525,18 +526,10 @@ def prove_right_leibniz_from_metric(
             "metric-family derivation: C1 does not apply to "
             f"{start._repr_inner()}"
         )
-    after_c1 = c1.rewrite(start)
-    step_c1 = ProofStep(
-        start,
-        after_c1,
-        rule=c1.name,
-        justification="declared axiom applied at the composite site",
-        provenance_tag="axiom",
-        owner=c1.owner,
-        role=c1.role,
-        key=c1.key,
-        source=c1.source,
-    )
+    # applied at the composite site THROUGH the firing gate (licence
+    # label computed by the gate, step minted), never hand-built
+    step_c1 = ExpansionEngine([c1]).fire_at_root(c1, start)
+    after_c1 = step_c1.after
     n_a, steps_a = _normalize(after_c1, engine, registry)
     step_leg_a = ProofStep(
         after_c1,
@@ -711,7 +704,7 @@ def prove_left_leibniz_from_metric(
         raise TypeError(
             "prove_left_leibniz_from_metric expects an Algebroid"
         )
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         raise ValueError(
             "on the tangent algebroid the left-Leibniz rule is "
             "definitional (antisymmetry + right-Leibniz), not a "
@@ -885,7 +878,7 @@ def prove_locality_anchor_annihilation(
         raise TypeError(
             "prove_locality_anchor_annihilation expects an Algebroid"
         )
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         raise ValueError(
             "the tangent algebroid has no locality operator"
         )
@@ -919,18 +912,10 @@ def prove_locality_anchor_annihilation(
             "locality-annihilation derivation: the anchor-morphism "
             f"rule does not apply to {start._repr_inner()}"
         )
-    after_am = am.rewrite(start)
-    step_am = ProofStep(
-        start,
-        after_am,
-        rule=am.name,
-        justification="declared axiom applied at the composite site",
-        provenance_tag="axiom",
-        owner=am.owner,
-        role=am.role,
-        key=am.key,
-        source=am.source,
-    )
+    # applied at the composite site THROUGH the firing gate (licence
+    # label computed by the gate, step minted), never hand-built
+    step_am = ExpansionEngine([am]).fire_at_root(am, start)
+    after_am = step_am.after
     n_a, steps_a = _normalize(Act(after_am, h), _engine(), registry)
     step_leg_a = ProofStep(
         Act(after_am, h),

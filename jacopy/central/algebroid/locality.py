@@ -28,6 +28,7 @@ machinery, so ``C^∞``-linearity of ``𝒫`` is already definitional.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
 from jacopy.bibliography import cite
 from jacopy.core.expr import Expr, Integer
@@ -70,7 +71,7 @@ class LocalityProjector(SectionMap):
     ) -> None:
         if not isinstance(alg, Algebroid):
             raise TypeError("LocalityProjector expects an Algebroid")
-        if alg.is_tangent:
+        if is_tangent_bundle(alg.bundle):
             raise ValueError(
                 "the tangent algebroid has no locality operator, hence "
                 "no locality projector"

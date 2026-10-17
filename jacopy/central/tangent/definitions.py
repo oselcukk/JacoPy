@@ -37,6 +37,8 @@ connections living on a tangent bundle.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import Optional
 
@@ -78,7 +80,7 @@ class CovariantScalarActionDefinition(Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, CovariantOp)
-            and expr.op.bundle.is_tangent
+            and is_tangent_bundle(expr.op.bundle)
             and is_scalar_function(expr.arg, self._registry)
         )
 
@@ -107,7 +109,7 @@ class FrameDualityDefinition(Definition):
             and isinstance(expr.alpha, CoframeField)
             and isinstance(expr.X, FrameField)
             and expr.alpha.base_name == expr.X.base_name
-            and expr.alpha.bundle == expr.X.bundle
+            and _same_bundle_id(expr.alpha.bundle, expr.X.bundle)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

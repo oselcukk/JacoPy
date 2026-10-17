@@ -47,21 +47,19 @@ OPERAND_KINDS = ("section", "vector", "form", "function", "multivector")
 
 
 def is_tangent_bundle(b) -> bool:
-    """THE tangent-bundle test: the library ``TangentBundle`` class
-    EXACTLY. A caller's Bundle claiming ``is_tangent`` — or subclassing
-    ``TangentBundle`` — is not TM (the same rule as every kernel fact a
-    class could claim: only library classes grant one; review S-11 /
-    K-46)."""
-    from jacopy.central.objects.bundle import TangentBundle
+    """The one tangent-bundle test (:func:`jacopy.core.trust.is_tangent_bundle`)."""
+    from jacopy.core.trust import is_tangent_bundle as _t
 
-    return type(b) is TangentBundle
+    return _t(b)
 
 
 def same_bundle(a, b) -> bool:
     """Bundle identity for typing: equal bundles; the tangent bundle in
     any of its dimension flavours is one bundle (two declared
     dimensions must agree)."""
-    if a == b:
+    from jacopy.core.trust import same_bundle as _identity
+
+    if _identity(a, b):
         return True
     if is_tangent_bundle(a) and is_tangent_bundle(b):
         da, db = getattr(a, "dim", None), getattr(b, "dim", None)

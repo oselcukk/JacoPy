@@ -24,6 +24,9 @@ ALLOWED_NON_NODES = {
     ("jacopy.core.properties", "AntiCommuting"),
     # the root of the error hierarchy (the oracle's own exceptions derive from it)
     ("jacopy.errors", "JacoPyError"),
+    # the trust helpers (pure predicates on bundles: tangency, identity)
+    ("jacopy.core.trust", "is_tangent_bundle"),
+    ("jacopy.core.trust", "same_bundle"),
 }
 
 

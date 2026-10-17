@@ -44,6 +44,12 @@ def _declared(requires):
     return [a.name for a in requires if a.kind == "declared"]
 
 
+def _hypotheses(requires):
+    # a library premise its structure does not declare (symplectic
+    # closedness is the caller's engine option, not a declaration of S)
+    return [a.name for a in requires if a.kind == "hypothesis"]
+
+
 # --------------------------------------------------------------------- #
 # M3-1: SymplecticClosedDeclaration is a statement about d_TM          #
 # --------------------------------------------------------------------- #
@@ -140,7 +146,7 @@ class TestM31ClosedFormScope:
         r = prove(eng, node, Integer(-1), registry=reg)
         assert r.closed
 
-    def test_tm_closedness_still_closes_and_is_declared(self):
+    def test_tm_closedness_still_closes_as_a_recorded_hypothesis(self):
         from jacopy.packages.poisson.symplectic import symplectic_engine
 
         S, _, _, _ = _so3_plus_r()
@@ -150,7 +156,8 @@ class TestM31ClosedFormScope:
         for lhs in (d(S.omega), MultiEval(d(S.omega), X, Y, Z)):
             r = prove(eng, lhs, Integer(0), registry=reg)
             assert r.closed
-            assert any("dω = 0" in n for n in _declared(r.requires))
+            assert any("dω = 0" in n for n in _hypotheses(r.requires))
+            assert not any("dω = 0" in n for n in _declared(r.requires))
 
     def test_every_tm_scoped_rule_refuses_foreign_d(self):
         # root of G10: d∘d = 0, the d-wedge Leibniz and the exactness
@@ -219,7 +226,7 @@ class TestM31ClosedFormScope:
             # the proofs close on the copies
             r = prove(symplectic_engine(S, registry=reg), how(exprs["dom"]),
                       Integer(0), registry=reg)
-            assert r.closed and any("dω = 0" in n for n in _declared(r.requires))
+            assert r.closed and any("dω = 0" in n for n in _hypotheses(r.requires))
             lhs, rhs = how(exprs["Ld"]), d(Act(X, g))
             r2 = prove(ExpansionEngine([LieDCommutationDefinition(reg)]), lhs, rhs, registry=reg)
             assert r2.closed

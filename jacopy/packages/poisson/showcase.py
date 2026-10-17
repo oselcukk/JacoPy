@@ -30,6 +30,7 @@ guarded to exact arguments; the general-1-form version carries extra
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_value as _same_value
 
 from typing import List, Optional, Tuple
 
@@ -100,7 +101,7 @@ class SNBivectorExactEvalDefinition(Definition):
             isinstance(head, BracketApply)
             and head.bracket is SN
             and head.a == self._structure.pi
-            and head.b == self._structure.pi
+            and _same_value(head.b, self._structure.pi)
         ):
             return False
         return expr.arity == 3 and all(
@@ -157,7 +158,7 @@ class SNBivectorGeneralEvalDefinition(Definition):
             isinstance(head, BracketApply)
             and head.bracket is SN
             and head.a == self._structure.pi
-            and head.b == self._structure.pi
+            and _same_value(head.b, self._structure.pi)
         ):
             return False
         return expr.arity == 3 and not all(

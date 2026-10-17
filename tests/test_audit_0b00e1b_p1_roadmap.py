@@ -138,8 +138,11 @@ class TestECartanSecond:
         lhs, rhs, _ = e_cartan_second_sides(E, nabla, fr, P, "a", "b", "c", "d")
         t = _replayed(lhs, rhs, chain)
         assert t.chain_replayed and not t.legacy
-        declared = [a for a in t.requires if a.kind == "declared"]
-        assert declared and all("frame decomposition" in a.name for a in declared)
+        # the frame decompositions are library premises the structure does
+        # not declare (no declaration flag exists for them): hypotheses
+        assert not [a for a in t.requires if a.kind == "declared"]
+        hyps = [a for a in t.requires if a.kind == "hypothesis"]
+        assert hyps and all("frame decomposition" in a.name for a in hyps)
         # every axiom (assumption) step carries an APA source
         assumption_steps = [s for s in chain.steps if s.role == "assumption"]
         assert assumption_steps and all(s.source for s in assumption_steps)

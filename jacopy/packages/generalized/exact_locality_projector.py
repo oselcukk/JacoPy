@@ -59,6 +59,7 @@ an unknown or wrong type is refused, never certified.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import List, Optional, Sequence, Tuple
 
@@ -91,7 +92,7 @@ def _kind(expr: Expr, registry):
 
 
 def _on_tm(k, what: str) -> None:
-    if k.bundle is not None and not getattr(k.bundle, "is_tangent", False):
+    if k.bundle is not None and not is_tangent_bundle(k.bundle):
         raise TypeError(f"{what} lives on the bundle {k.bundle.name!r}, not on TM ⊕ T*M")
 
 

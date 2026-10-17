@@ -113,6 +113,7 @@ class ProofStep:
         "_key",
         "_registry_facts",
         "_source",
+        "_licence",
         "__weakref__",
     )
 
@@ -186,6 +187,10 @@ class ProofStep:
 
             source = as_citations(source)
         self._source = source or None
+        # how the producing rule was licensed ("declared" / "caller" /
+        # "legacy"), set ONLY by the engine at its firing gate; a
+        # hand-built step has none (never "declared": jacopy.core.trust)
+        self._licence = None
         self._children: List[ProofStep] = []
         if children:
             for ch in children:
@@ -261,6 +266,16 @@ class ProofStep:
         this step's computation consulted; ``()`` when it consulted none
         or its producer does not record them."""
         return self._registry_facts
+
+    @property
+    def licence_label(self):
+        """How the engine's firing gate licensed the rule of this step:
+        ``"declared"`` (a structure's declaration), ``"caller"`` (the
+        caller's own assumption) or ``"legacy"`` (an assumption no
+        declaration licenses); ``None`` for a step the engine did not
+        produce through its gate. Part of the step's state: copies and
+        pickles keep it."""
+        return self._licence
 
     @property
     def source(self):

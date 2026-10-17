@@ -32,6 +32,7 @@ inert rule, and ``unknown`` into an explicit "unverified" mark.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from dataclasses import dataclass
 from typing import Optional, Tuple
@@ -90,7 +91,7 @@ class Kind:
             return False
         if self.degree != other.degree:
             return False
-        if self.bundle is not None and other.bundle is not None and self.bundle != other.bundle:
+        if self.bundle is not None and other.bundle is not None and (not _same_bundle_id(self.bundle, other.bundle)):
             return False
         return True
 
@@ -137,7 +138,7 @@ def _merge(kinds) -> Kind:
         degree = merged
         if bundle is None:
             bundle = k.bundle
-        elif k.bundle is not None and k.bundle != bundle:
+        elif k.bundle is not None and (not _same_bundle_id(k.bundle, bundle)):
             return MISMATCH
     return Kind(first.kind, degree, first.signature, bundle)
 
@@ -212,9 +213,9 @@ def is_section_valued(expr: Expr) -> bool:
 
 
 def _is_tangent_bundle(bundle) -> bool:
-    from jacopy.central.objects.bundle import TangentBundle
+    from jacopy.core.trust import is_tangent_bundle
 
-    return isinstance(bundle, TangentBundle)
+    return is_tangent_bundle(bundle)
 
 
 def has_vector_content(expr: Expr, registry=None) -> bool:
@@ -627,7 +628,7 @@ def _common_bundle(parts):
             continue
         if bundle is None:
             bundle = p.bundle
-        elif bundle != p.bundle:
+        elif (not _same_bundle_id(bundle, p.bundle)):
             return None
     return bundle
 
@@ -685,7 +686,7 @@ def _kind_of_act(expr, registry) -> Kind:
             # the vector must be a section of the form's bundle: an
             # E-section (or [u,v]_E) does not contract a TM form
             if vk.bundle is not None and inner.bundle is not None:
-                if vk.bundle != inner.bundle:
+                if (not _same_bundle_id(vk.bundle, inner.bundle)):
                     return UNKNOWN
             elif is_section_valued(op.vector) and (
                 inner.bundle is None or _is_tangent_bundle(inner.bundle)

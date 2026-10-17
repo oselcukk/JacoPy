@@ -15,6 +15,7 @@ a probe function, a ``k``-form on ``k`` vector slots).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
 from dataclasses import dataclass
 from typing import Iterable, Optional, Tuple
@@ -89,7 +90,7 @@ def _same_bundle(a, b) -> bool:
     declared dimension), two declared dimensions must agree."""
     if a == b:
         return True
-    if getattr(a, "is_tangent", False) and getattr(b, "is_tangent", False):
+    if is_tangent_bundle(a) and is_tangent_bundle(b):
         da, db = getattr(a, "dim", None), getattr(b, "dim", None)
         return da is None or db is None or da == db
     return False

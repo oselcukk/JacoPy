@@ -29,6 +29,7 @@ Rules of the game:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Any, Dict, Optional, Tuple
 
@@ -303,8 +304,8 @@ class SubstituteComponentsDefinition(Definition):
                 and isinstance(Y, FrameField)
                 and X.base_name == fr.name
                 and Y.base_name == fr.name
-                and X.bundle == fr.bundle
-                and Y.bundle == fr.bundle
+                and _same_bundle_id(X.bundle, fr.bundle)
+                and _same_bundle_id(Y.bundle, fr.bundle)
             ):
                 return None
             return d.metric_component(
@@ -321,8 +322,8 @@ class SubstituteComponentsDefinition(Definition):
                 and isinstance(b, CoframeField)
                 and a.base_name == fr.name
                 and b.base_name == fr.name
-                and a.bundle == fr.bundle
-                and b.bundle == fr.bundle
+                and _same_bundle_id(a.bundle, fr.bundle)
+                and _same_bundle_id(b.bundle, fr.bundle)
             ):
                 return None
             return d.pi_component(

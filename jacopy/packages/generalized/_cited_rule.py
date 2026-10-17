@@ -96,8 +96,8 @@ def fire_declared(rule, start):
     :class:`ProofFailure` unless the rule fires at the root."""
     from jacopy.proof.expansion import ExpansionEngine
 
-    after, step = ExpansionEngine([rule]).expand_once(start)
-    if step is None or step.before != start or after != rule.rewrite(start):
+    step = ExpansionEngine([rule]).fire_at_root(rule, start)
+    if step is None:
         raise ProofFailure(f"{rule.name} does not fire at the root of {start._repr_inner()[:100]}")
     return step
 

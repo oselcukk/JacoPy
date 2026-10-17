@@ -28,6 +28,7 @@ Model selection:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
 import hashlib
 import itertools
@@ -223,7 +224,7 @@ def poisson_requires(requires=None, chain=None):
             k = getattr(a, "kind", None)
             if k in ("legacy", "textual", "caller"):
                 return None
-            if k == "declared":
+            if k in ("declared", "hypothesis"):
                 n = owner_name(getattr(a, "owner", None))
                 if n:
                     used.add(n)
@@ -237,8 +238,8 @@ def poisson_requires(requires=None, chain=None):
             role = getattr(s, "role", None)
             tag = getattr(s, "provenance_tag", None)
             if role == "assumption":
-                if getattr(s, "key", None) is None:
-                    return False
+                if getattr(s, "key", None) is None or getattr(s, "licence_label", None) not in ("declared", "hypothesis"):
+                    return False  # a caller's / unlicensed assumption: unmodeled (same as the requires path)
                 n = owner_name(getattr(s, "owner", None))
                 if n:
                     used.add(n)
@@ -250,9 +251,9 @@ def poisson_requires(requires=None, chain=None):
                     if getattr(cited, "legacy", True):
                         return False
                     for a in getattr(cited, "requires", ()):
-                        if getattr(a, "kind", None) in ("legacy", "textual"):
+                        if getattr(a, "kind", None) in ("legacy", "textual", "caller"):
                             return False
-                        if getattr(a, "kind", None) == "declared":
+                        if getattr(a, "kind", None) in ("declared", "hypothesis"):
                             n = owner_name(getattr(a, "owner", None))
                             if n:
                                 used.add(n)
@@ -297,7 +298,7 @@ def unmodeled_assumption(requires=None, chain=None):
         for a in requires:
             if getattr(a, "kind", None) == "caller":
                 return "assumption[caller]"  # the caller's own rule: no model satisfies it by construction
-            if getattr(a, "kind", None) == "declared":
+            if getattr(a, "kind", None) in ("declared", "hypothesis"):
                 k = judge(getattr(a, "owner", None), getattr(a, "name", ""))
                 if k:
                     return k
@@ -308,12 +309,16 @@ def unmodeled_assumption(requires=None, chain=None):
     while stack:
         s = stack.pop()
         if getattr(s, "role", None) == "assumption":
+            if getattr(s, "licence_label", None) == "caller":
+                return "assumption[caller]"  # chain path = requires path
             k = judge(getattr(s, "owner", None), getattr(s, "rule", ""))
             if k:
                 return k
         cited = getattr(s, "cites", None)
         for a in getattr(cited, "requires", ()) if cited is not None else ():
-            if getattr(a, "kind", None) == "declared":
+            if getattr(a, "kind", None) == "caller":
+                return "assumption[caller]"
+            if getattr(a, "kind", None) in ("declared", "hypothesis"):
                 k = judge(getattr(a, "owner", None), getattr(a, "name", ""))
                 if k:
                     return k
@@ -437,7 +442,7 @@ def _op_lower(e, ub) -> int:
 
 def _tm_object(e) -> bool:
     b = getattr(e, "bundle", None)
-    return b is None or (getattr(b, "is_tangent", False) and b.dim is None)
+    return b is None or (is_tangent_bundle(b) and b.dim is None)
 
 
 def max_exterior_degree(exprs, assign, tm_only: bool = False) -> int:
@@ -551,7 +556,7 @@ def _make_model(n, seed, s, *, families, assign, label, plan, fams, need):
 def _index_dims(plan, model):
     dims = {}
     for lab, b in (plan.free_labels if plan is not None else {}).items():
-        if b is None or (getattr(b, "is_tangent", False) and b.dim is None):
+        if b is None or (is_tangent_bundle(b) and b.dim is None):
             dims[lab] = model.n
         else:
             dims[lab] = model.rank(b)

@@ -70,8 +70,12 @@ class Bundle:
 
     @property
     def is_tangent(self) -> bool:
-        """Is this bundle ``TM`` (the usual case)?"""
-        return isinstance(self, TangentBundle)
+        """Is this bundle ``TM`` (the usual case)? Decided by the one
+        tangent-bundle test (:func:`jacopy.core.trust.is_tangent_bundle`:
+        the library ``TangentBundle`` class exactly)."""
+        from jacopy.core.trust import is_tangent_bundle
+
+        return is_tangent_bundle(self)
 
     def _key(self) -> Any:
         # the CLASS itself, not its name: a look-alike class called
@@ -79,7 +83,8 @@ class Bundle:
         return (type(self), self._name, self._dim)
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, Bundle) and self._key() == other._key()
+        # the LIBRARY key of both sides: a subclass cannot redefine identity
+        return isinstance(other, Bundle) and Bundle._key(self) == Bundle._key(other)
 
     def __hash__(self) -> int:
         return hash(self._key())

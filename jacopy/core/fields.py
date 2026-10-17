@@ -147,13 +147,45 @@ def _is_leaf(v: Any) -> bool:
 
     from jacopy.core.symbolic_degree import Degree
 
-    if v is None or isinstance(v, Expr) or isinstance(v, type):
+    if v is None or isinstance(v, Expr):
+        return True
+    if isinstance(v, type):
+        # a class object is an identity TAG compared by ``is`` (Bundle keys
+        # hold their class): its attributes are not part of the identity,
+        # exactly like a module global a node's methods read (review K-54,
+        # by design; docs/explanation/trust-model.md)
         return True
     if type(v) in (str, bytes, bool, int, float, Fraction, Degree):
         return True
     if isinstance(v, enum.Enum):
-        return not isinstance(v.value, Expr) and _is_leaf(v.value)  # an Expr value is entered, not hidden
+        val = _enum_value(v)
+        return not isinstance(val, Expr) and _is_leaf(val)  # an Expr value is entered, not hidden
     return False
+
+
+def _stored_field(obj, name):
+    """A dataclass field AS STORED (the instance dict / slot), not an
+    attribute a subclass property could answer instead."""
+    import types
+
+    try:
+        d = object.__getattribute__(obj, "__dict__")
+    except AttributeError:
+        d = None
+    if d is not None and name in d:
+        return d[name]
+    for klass in type(obj).__mro__:
+        slot = klass.__dict__.get(name)
+        if isinstance(slot, types.MemberDescriptorType):
+            return slot.__get__(obj, type(obj))
+    return getattr(obj, name)
+
+
+def _enum_value(member):
+    """The member's REAL value — the enum machinery's own ``_value_``
+    in the member's instance dict, not a ``value`` a caller's Enum may
+    redefine (review K-53)."""
+    return object.__getattribute__(member, "__dict__")["_value_"]
 
 
 def payload_view(v: Any):
@@ -194,9 +226,15 @@ def payload_view(v: Any):
     if t is dict:
         return ("dict", tuple(dict.items(v)))
     if t is types.MappingProxyType:
-        return ("dict", tuple(v.items()))
+        # the proxied mapping cannot be reached by exact type: a caller's
+        # dict subclass behind the proxy could answer items() with
+        # anything (review K-52) — refused like any other unknown holder
+        raise JacoPyTypeError(
+            "identity payload of type 'mappingproxy' is refused: the proxied mapping could hide an Expr "
+            "(hold a plain dict or tuple instead)"
+        )
     if isinstance(v, enum.Enum):
-        return ("keyed", (v, v.value))
+        return ("keyed", (v, _enum_value(v)))
     if isinstance(v, (tuple, list, dict, set, frozenset, int, float, str, bytes)):
         raise JacoPyTypeError(
             f"identity payload of type {t.__name__!r} subclasses a builtin container / value: "
@@ -208,7 +246,7 @@ def payload_view(v: Any):
     if callable(keyfn):
         return ("keyed", (v, keyfn()))
     if dataclasses.is_dataclass(v) and not isinstance(v, type):
-        return ("keyed", (v, tuple((f.name, getattr(v, f.name)) for f in dataclasses.fields(v))))
+        return ("keyed", (v, tuple((f.name, _stored_field(v, f.name)) for f in dataclasses.fields(v))))
     raise JacoPyTypeError(
         f"identity payload of type {t.__name__!r} is opaque: give it _key() / _identity_key() "
         "or hold it in a tuple / dict / dataclass (an unknown holder could hide an Expr)"

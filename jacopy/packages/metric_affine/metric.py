@@ -27,6 +27,7 @@ The metric layer of the metric-affine package.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Any, Optional, Tuple
 
@@ -139,7 +140,7 @@ class Metric:
         return (
             isinstance(other, Metric)
             and self._name == other._name
-            and self._bundle == other._bundle
+            and _same_bundle_id(self._bundle, other._bundle)
         )
 
     def __hash__(self) -> int:
@@ -416,8 +417,8 @@ class MetricInverseContractionDefinition(Definition):
         # bundle must not contract a same-named metric's values on
         # another bundle's frame.
         if (
-            g_inv.bundle != g_val.X.bundle
-            or g_inv.bundle != g_val.Y.bundle
+            (not _same_bundle_id(g_inv.bundle, g_val.X.bundle))
+            or (not _same_bundle_id(g_inv.bundle, g_val.Y.bundle))
         ):
             return None
         up = [n for n in g_inv.index_names if n != dummy]

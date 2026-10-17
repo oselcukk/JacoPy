@@ -84,31 +84,78 @@ class DeclaringStructure(ABC):
     @classmethod
     def register(cls, subclass):
         _check_registrable(subclass)
+        _REGISTERED[id(subclass)] = subclass  # classes are kept alive (process-long, like abc)
         return ABCMeta.register(cls, subclass)
 
 
-def _check_registrable(subclass) -> None:
+#: Classes registered through :meth:`DeclaringStructure.register`, by id
+#: (never by a class's own ``__eq__`` / ``__hash__``).
+_REGISTERED: dict = {}
+
+
+def _module_origin(modname: str):
     import sys
 
+    mod = sys.modules.get(modname)
+    spec = getattr(mod, "__spec__", None) if mod is not None else None
+    origin = getattr(spec, "origin", None) if spec is not None else None
+    if origin is None and mod is not None:
+        origin = getattr(mod, "__file__", None)
+    return origin
+
+
+def _is_stdlib_module(modname: str) -> bool:
+    """Is ``modname`` a builtin or standard-library module — decided by
+    where it was LOADED from (built-in / frozen, or a file under the
+    interpreter's stdlib directories outside site-packages), not by its
+    name: a caller's module that happens to be called ``resource`` is
+    not the standard library (review K-58)."""
+    import os
+    import sysconfig
+
+    if modname in ("builtins", "__builtin__"):
+        return True
+    origin = _module_origin(modname)
+    if origin in ("built-in", "frozen"):
+        return True
+    if not isinstance(origin, str):
+        return False
+    path = os.path.realpath(origin)
+    paths = sysconfig.get_paths()
+    site = [os.path.realpath(paths[k]) for k in ("purelib", "platlib") if k in paths]
+    if any(path.startswith(s + os.sep) for s in site):
+        return False
+    std = {os.path.realpath(paths[k]) for k in ("stdlib", "platstdlib") if k in paths}
+    return any(path.startswith(s + os.sep) for s in std)
+
+
+def _check_registrable(subclass) -> None:
     from jacopy.core.trust import is_library_class
 
     if not isinstance(subclass, type):
         raise JacoPyTypeError("DeclaringStructure.register expects a class")
-    top = (getattr(subclass, "__module__", "") or "").split(".")[0]
-    if top in ("builtins", "__builtin__") or top in getattr(sys, "stdlib_module_names", ()):
+    modname = getattr(subclass, "__module__", "") or ""
+    if _is_stdlib_module(modname):
         raise JacoPyTypeError(
             f"{subclass.__qualname__} is a builtin / standard-library class: register your own structure class"
         )
-    if top == "jacopy" or is_library_class(subclass):
+    if is_library_class(subclass) or modname.split(".")[0] == "jacopy":
         raise JacoPyTypeError(f"{subclass.__qualname__} is a library class: library structures need no registration")
 
 
 def is_declaring_structure(owner) -> bool:
+    """NOMINAL: the owner's class has :class:`DeclaringStructure` or a
+    class registered through :meth:`DeclaringStructure.register` in its
+    MRO, or is a library class with ``declarations``. Never through
+    ``isinstance``, which a ``__subclasshook__`` could answer (review
+    K-57)."""
     from jacopy.core.trust import is_library_class
 
-    return isinstance(owner, DeclaringStructure) or (
-        is_library_class(type(owner)) and hasattr(type(owner), "declarations")
-    )
+    t = type(owner)
+    for klass in t.__mro__:
+        if klass is DeclaringStructure or _REGISTERED.get(id(klass)) is klass:
+            return True
+    return is_library_class(t) and hasattr(t, "declarations")
 
 
 def declarations_of(owner) -> FrozenSet[Any]:
@@ -236,7 +283,9 @@ class Licence:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Licence):
             return NotImplemented
-        return _typed(self.flag) == _typed(other.flag) and (self.owner is other.owner or self.owner == other.owner)
+        from jacopy.core.trust import same_structure
+
+        return _typed(self.flag) == _typed(other.flag) and same_structure(self.owner, other.owner)
 
     def __hash__(self) -> int:
         from jacopy.proof.ownership import owner_name
@@ -290,40 +339,95 @@ class ExplicitLicence:
 _LICENCE_ATTRS = ("licence", "licence_args", "licence_key")
 
 
+class _GatedRewrite:
+    """A declared rule's ``rewrite``: a DATA descriptor holding the raw
+    body in a slot. Being a data descriptor, it wins over anything put in
+    an instance's ``__dict__`` (``vars(rule)["rewrite"] = f`` is never
+    looked up; review K-56); whether a ``rewrite`` is gated is decided by
+    the EXACT type of the class attribute — this library class — never by
+    an attribute the value reports about itself."""
+
+    __slots__ = ("_raw", "_doc")
+
+    def __init__(self, rw):
+        self._raw = rw
+        self._doc = getattr(rw, "__doc__", None)
+
+    def __get__(self, rule, owner=None):
+        raw = self._raw
+        if rule is None:
+            def rewrite(rule, expr):
+                assert_licensed(rule)
+                return raw(rule, expr)
+
+            rewrite.__doc__ = self._doc
+            return rewrite
+
+        def rewrite(expr):
+            assert_licensed(rule)
+            return raw(rule, expr)
+
+        rewrite.__doc__ = self._doc
+        return rewrite
+
+    def __set__(self, rule, value):
+        raise JacoPyAttributeError(
+            f"{type(rule).__name__}: a declared rule's rewrite is defined by its class "
+            "(an instance attribute would bypass the licence)"
+        )
+
+    def __delete__(self, rule):
+        self.__set__(rule, None)
+
+
 def _gate(rw):
-    """``rw`` wrapped so that every call checks the licence first (the
-    raw body is held in a closure, not exposed as a parameter)."""
-    if getattr(rw, "_licence_gated", False):
+    """``rw`` as a :class:`_GatedRewrite` (every call checks the licence
+    first; the raw body is held in a slot, not exposed as a parameter)."""
+    if type(rw) is _GatedRewrite:
         return rw
-
-    def rewrite(self, expr):
-        assert_licensed(self)
-        return rw(self, expr)
-
-    rewrite._licence_gated = True
-    rewrite.__doc__ = getattr(rw, "__doc__", None)
-    rewrite.__name__ = "rewrite"
-    return rewrite
+    return _GatedRewrite(rw)
 
 
-class _LicensedMeta(ABCMeta):
+def _class_rewrite(cls):
+    """The ``rewrite`` the class's MRO resolves to, read off the class
+    dicts (no ``getattr`` a metaclass or the value could answer)."""
+    for klass in cls.__mro__:
+        if "rewrite" in klass.__dict__:
+            return klass, klass.__dict__["rewrite"]
+    return None, None
+
+
+class _LicensedMeta(type(Definition)):
     """The licence is a property of the rule CLASS, fixed when it is
     created, and is checked whenever the rule is built and whenever its
     ``rewrite`` runs — whoever calls it (the engine's firing gate, a
     wrapper, a hand-written prover).
 
     Every way the public API offers to give a declared rule a
-    ``rewrite`` ends at a gated method: defined in the class body,
+    ``rewrite`` ends at a gated method (a :class:`_GatedRewrite` data
+    descriptor, recognised by its exact type): defined in the class body,
     inherited from any base or mixin anywhere in the MRO, or assigned to
     the class after creation. Assigning ``rewrite`` on an INSTANCE is
-    refused (:class:`DeclaredRule.__setattr__`)."""
+    refused (:class:`DeclaredRule.__setattr__`), and one written into the
+    instance ``__dict__`` directly is never looked up (the descriptor is a
+    data descriptor). A rule class (or base) defining ``__getattribute__``
+    is refused at class creation."""
 
     def __new__(mcls, name, bases, ns, **kw):
         if "rewrite" in ns:
             ns["rewrite"] = _gate(ns["rewrite"])
         cls = super().__new__(mcls, name, bases, ns, **kw)
-        resolved = getattr(cls, "rewrite", None)
-        if resolved is not None and not getattr(resolved, "_licence_gated", False):
+        for klass in cls.__mro__:
+            if klass is object:
+                break
+            if "__getattribute__" in klass.__dict__:
+                # a rule class answering attribute reads itself could hand
+                # out an ungated rewrite (review K-56)
+                raise JacoPyTypeError(
+                    f"{name}: a declared rule may not define __getattribute__ (in {klass.__name__})"
+                )
+        _, resolved = _class_rewrite(cls)
+        if resolved is not None and type(resolved) is not _GatedRewrite:
             # inherited from a mixin that is not a DeclaredRule: gate it here
             type.__setattr__(cls, "rewrite", _gate(resolved))
         return cls
@@ -549,14 +653,17 @@ def contained_rules(rule) -> Tuple[Any, ...]:
     return tuple(out)
 
 
-def assert_fire_licensed(rule) -> None:
+def assert_fire_licensed(rule) -> Optional[str]:
     """THE firing gate (``ExpansionEngine._fire`` and every
     :class:`DeclaredRule` ``rewrite``): for ``rule`` and every rule it
-    wraps, an assumption — by the rule's EFFECTIVE role, instance role
-    included — fires only when licensed: a DeclaredRule whose owner
+    wraps, an assumption — by the rule's role as derived from its
+    library-verified CLASS (:func:`jacopy.core.trust.rule_role`) — fires
+    only when licensed: a DeclaredRule whose owner
     declares its licence, an explicit assumption, a caller's own rule
     class (an assumption recorded as the caller's), or a library class
-    on the migration list :data:`LEGACY_ASSUMPTION_RULES`."""
+    on the migration list :data:`LEGACY_ASSUMPTION_RULES`. Returns the
+    step's licence label (:func:`rule_licence_label`), computed here, in
+    the same check, before the rule rewrites."""
     from jacopy.proof.expansion import effective_role, is_library_rule
 
     for r in contained_rules(rule):
@@ -575,70 +682,104 @@ def assert_fire_licensed(rule) -> None:
             owner=getattr(r, "owner", None),
             what=getattr(r, "name", type(r).__name__),
         )
+    return rule_licence_label(rule)
 
 
-#: id(step) -> (weakref to the step, label): how the rule that produced
-#: an ENGINE step is licensed — recorded by the engine when it builds the
-#: step (identity-keyed like the mint table: copies carry nothing).
-_STEP_LICENCES: dict = {}
+#: The labels the firing gate gives an assumption step.
+STEP_LICENCE_LABELS = ("declared", "hypothesis", "caller", "legacy")
 
-#: The labels :func:`record_step_licence` writes.
-STEP_LICENCE_LABELS = ("declared", "caller")
+#: Migration-list rules whose licence IS a declaration of their owner:
+#: qualified class name -> declaration key. A legacy rule counts as
+#: "declared" only when its owner actually declares that key; every
+#: other legacy rule is labelled "legacy" (an assumption no declaration
+#: licenses), never "declared".
+LEGACY_LICENCES = {
+    "jacopy.central.algebroid.declarations.RightLeibnizDeclaration": "right-leibniz",
+    "jacopy.central.algebroid.declarations.LeftLeibnizDeclaration": "left-leibniz",
+    "jacopy.central.algebroid.declarations.AnchorMorphismDeclaration": "anchor-morphism",
+    "jacopy.central.algebroid.declarations.JacobiDeclaration": "jacobi",
+    "jacopy.central.algebroid.declarations.AntisymmetryDeclaration": "antisymmetric",
+    "jacopy.central.algebroid.declarations.MetricInvarianceDeclaration": "metric-invariance",
+    "jacopy.central.algebroid.declarations.SymmetricPartDeclaration": "symmetric-part",
+    "jacopy.packages.poisson.core.PoissonSNDeclaration": "poisson",
+    "jacopy.packages.drinfeld.tilde_calculus.NambuMorphismDeclaration": "fundamental-identity",
+    "jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition": "fundamental-identity",
+    "jacopy.packages.poisson.nambu.NambuFIDeclaration": "fundamental-identity",
+    "jacopy.packages.generalized.bourbaki_structure.BourbakiInvarianceDeclaration": "bourbaki-invariance",
+    "jacopy.packages.generalized.courant_axioms.CourantInvarianceDeclaration": "courant-invariance",
+}
+
+
+def _one_label(r):
+    """The label of ONE rule (not entering wrapped rules)."""
+    from jacopy.core.trust import is_library_class, rule_role
+
+    if isinstance(r, DeclaredRule):
+        return "declared" if is_licensed(r) else None
+    if isinstance(r, ExplicitAssumption):
+        return "caller"
+    if rule_role(r) != "assumption":
+        return "definition"
+    if not is_library_class(type(r)):
+        return "caller"
+    if _qualname(type(r)) not in LEGACY_ASSUMPTION_RULES:
+        return None  # an unlisted library assumption: the gate refuses it
+    flag = LEGACY_LICENCES.get(_qualname(type(r)))
+    owner = getattr(r, "owner", None)
+    if flag is not None and owner is not None:
+        try:
+            if declares(owner, flag):
+                return "declared"
+        except (TypeError, UnknownDeclarationError):
+            pass
+    return "hypothesis"
 
 
 def rule_licence_label(rule) -> Optional[str]:
-    """How an assumption rule (and every rule it wraps) is licensed:
-    ``"declared"`` — a structure declaration holds for it (a licensed
-    DeclaredRule, or a library rule on the migration list, which is
-    built only from its structure's declarations); ``"caller"`` — the
-    caller's own statement (an explicit assumption, a caller-defined
-    rule class). ``None`` for a rule that is not an assumption."""
-    from jacopy.proof.expansion import effective_role, is_library_rule
-
+    """How an assumption rule (and every rule it wraps) is licensed —
+    computed by the firing gate BEFORE the rule rewrites (jacopy.core.trust
+    invariant: from the library-verified type, the owner's declarations
+    and nothing else). ``"declared"`` only when every assumption involved
+    is licensed by its owner's declaration; ``"hypothesis"`` when one is a
+    library premise its owner does not declare (a migration-list rule);
+    ``"caller"`` when one is the caller's own (explicit assumption,
+    caller-defined rule class); ``"legacy"`` when one cannot be licensed
+    at all (an unlicensed declared rule); ``None`` for a
+    rule that is not an assumption at all. An unknown case is never
+    ``"declared"``."""
     labels = []
     for r in contained_rules(rule):
-        if isinstance(r, DeclaredRule):
-            labels.append("declared" if is_licensed(r) else None)
-        elif isinstance(r, ExplicitAssumption):
-            labels.append("caller")
-        elif effective_role(r) == "assumption":
-            if not is_library_rule(r):
-                labels.append("caller")
-            elif _qualname(type(r)) in LEGACY_ASSUMPTION_RULES:
-                labels.append("declared")
-            else:
-                labels.append(None)
+        lab = _one_label(r)
+        if lab == "definition":
+            continue
+        labels.append(lab)
     if not labels:
         return None
-    if None in labels:
-        return None
-    return "caller" if "caller" in labels else "declared"
+    if None in labels or "legacy" in labels:
+        return "legacy"
+    if "caller" in labels:
+        return "caller"
+    if "hypothesis" in labels:
+        return "hypothesis"
+    return "declared"
 
 
-def record_step_licence(step, rule) -> None:
-    """Engine-private: record how ``rule`` licensed ``step``."""
-    import weakref
+def caller_declared_rule_classes(rule) -> Tuple[str, ...]:
+    """Qualified names of the caller-defined (non-library)
+    :class:`DeclaredRule` classes among ``rule`` and the rules it holds."""
+    from jacopy.core.trust import is_library_class
 
-    label = rule_licence_label(rule)
-    if label is None:
-        return
-    k = id(step)
-
-    def _forget(ref, k=k):
-        cur = _STEP_LICENCES.get(k)
-        if cur is not None and cur[0] is ref:
-            del _STEP_LICENCES[k]
-
-    _STEP_LICENCES[k] = (weakref.ref(step, _forget), label)
+    return tuple(
+        _qualname(type(r))
+        for r in contained_rules(rule)
+        if isinstance(r, DeclaredRule) and not is_library_class(type(r))
+    )
 
 
 def step_licence_label(step) -> Optional[str]:
-    """The licence label the engine recorded on ``step`` (``None`` for a
-    step the engine did not build, or any copy)."""
-    hit = _STEP_LICENCES.get(id(step))
-    if hit is None or hit[0]() is not step:
-        return None
-    return hit[1]
+    """The label the engine's firing gate gave ``step`` (its sealed
+    ``licence_label``); ``None`` for a hand-built step."""
+    return getattr(step, "licence_label", None)
 
 
 def is_licensed(rule) -> bool:
@@ -675,7 +816,6 @@ def unlicensed_assumption_classes(classes: Iterable[type]) -> Tuple[type, ...]:
 __all__ = [
     "DeclaredRule",
     "STEP_LICENCE_LABELS",
-    "record_step_licence",
     "rule_licence_label",
     "step_licence_label",
     "DeclaringStructure",

@@ -29,6 +29,8 @@ declared vanishings (``jacobi``) register at higher precedence.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import Any, Optional
 
@@ -306,7 +308,7 @@ def jacobiator(alg: Algebroid, u: Expr, v: Expr, w: Expr) -> Jacobiator:
     """``J^E(u, v, w)`` for the given algebroid context."""
     if not isinstance(alg, Algebroid):
         raise TypeError("jacobiator expects an Algebroid")
-    return Jacobiator(alg.name, u, v, w, tangent=alg.is_tangent)
+    return Jacobiator(alg.name, u, v, w, tangent=is_tangent_bundle(alg.bundle))
 
 
 class JacobiatorExpansionDefinition(Definition):
@@ -433,7 +435,7 @@ def derivator(
         raise TypeError("derivator expects an Algebroid")
     if not isinstance(phi, SectionMap):
         raise TypeError("derivator expects a SectionMap")
-    if phi.source != alg.bundle or phi.target != alg.bundle:
+    if (not _same_bundle_id(phi.source, alg.bundle)) or (not _same_bundle_id(phi.target, alg.bundle)):
         raise ValueError(
             f"derivator needs Φ: E → E on {alg.bundle!r}; got "
             f"{phi.source!r} → {phi.target!r}"
@@ -570,7 +572,7 @@ def predator(
         raise TypeError("predator expects an Algebroid")
     if not isinstance(phi, SectionMap):
         raise TypeError("predator expects a SectionMap")
-    if phi.source != alg.bundle or not phi.targets_tangent:
+    if (not _same_bundle_id(phi.source, alg.bundle)) or not phi.targets_tangent:
         raise ValueError(
             f"predator needs Φ: E → TM; got {phi.source!r} → "
             f"{phi.target!r}"

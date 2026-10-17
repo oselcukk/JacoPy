@@ -20,6 +20,7 @@ compatibility alias that IS this module.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import Optional
 
@@ -73,7 +74,7 @@ def algebroid_engine(
     the same opt-in pattern as ``tangent_engine``'s holonomic frames."""
     if not isinstance(alg, Algebroid):
         raise TypeError("algebroid_engine expects an Algebroid")
-    if alg.is_tangent:
+    if is_tangent_bundle(alg.bundle):
         # The E = TM reduction in code: the TM instantiation is the usual
         # machinery, not a parallel one.
         from jacopy.central.tangent.tangent_expansion import tangent_engine

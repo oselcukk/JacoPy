@@ -72,7 +72,9 @@ of one of the kinds in `jacopy.proof.result.ASSUMPTION_KINDS`:
 
 | Kind | Meaning | Mathematical analogy |
 |---|---|---|
-| `declared` | A declared axiom of a structure that actually fired (owner, number of instances, the rule's structural key). | "we used the Jacobi identity" |
+| `declared` | A declared axiom of a structure that actually fired, licensed by its owner's declaration (owner, number of instances, the rule's structural key). | "we used the Jacobi identity" |
+| `hypothesis` | A library premise that fired although its owner does not declare it (a rule with no declaration flag, or whose flag the owner lacks): recorded, citable by key, never `declared`. | "assume $d\omega = 0$" |
+| `caller` | The caller's own assumption: an `ExplicitAssumption`, or a rule class written outside the library. | "suppose, for this example, $x = y$" |
 | `structure` | The structure object those axioms belong to. | "let $E$ be a Lie algebroid" |
 | `registry` | A registry answer the steps relied on ("$x$ is `Scalar`", "$p$ has `Graded(0)`", "nothing declared", …). | "let $c$ be constant" |
 | `scope` | An instance proof (generality `instance`); never upgraded to a general one. | "for $p=2$" |
@@ -238,8 +240,8 @@ extension points:
   it is recorded as the caller's assumption (requirement kind
   `caller`), never as a structure's declaration;
 * copying, deep-copying and pickling public objects (a copied proof step
-  is never minted evidence; a copied rule is checked like the
-  original).
+  is never minted evidence but keeps its licence label; a copied rule is
+  checked like the original).
 
 The checks behind this line are structural, not conventions: an
 assumption rule fires only while its owner declares its licence (every
@@ -249,6 +251,32 @@ immutable declaration set; a class attribute can grant a kernel fact
 (non-degeneracy, linearity, being a vector field) only to a library
 class, whose identity is verified by import path; identity payloads are
 read by one default-reject scanner.
+
+**One invariant behind all of these checks.** Every trust-relevant fact —
+a rule's role, a step's licence label (`declared` / `hypothesis` /
+`caller` / `legacy`), whether a bundle is the tangent bundle, bundle and
+owner identity, whether a property is declared, whether a class belongs
+to the library — is derived only from
+
+1. the library-verified type (`jacopy.core.trust`: one helper per fact —
+   `rule_role`, `is_tangent_bundle`, `bundle_identity` / `same_bundle`,
+   `same_structure`, `is_library_class`),
+2. the owner's declarations, and
+3. records the library itself sealed (a minted step and the licence
+   label the firing gate computed for it, in the same check, before the
+   rule rewrote).
+
+Never from a mutable instance attribute (a rule's `role` cannot be
+reassigned after construction), never from a dunder or property a
+subclass can override (a `Bundle` subclass's `__eq__` or `is_tangent`
+grants nothing), and never by default: a step without a gate label — a
+hand-built `ProofStep`, or a pickled one — is never `declared`. A copied
+or pickled proof keeps its labels, and its re-derived record is never
+stronger than the original's. The test suite checks the invariant as a
+class: an AST inventory of the library source pins every place such a
+fact is read, and property tests mutate roles and labels, round-trip
+proofs through copy and pickle, and use bundles that lie about their
+equality or tangency.
 
 **Out of scope: modifying JacoPy's internals.** No integrity or
 tamper-detection layer exists, and none is planned. The following void

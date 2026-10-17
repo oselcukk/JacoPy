@@ -38,6 +38,8 @@ Mechanical theorems of this pass:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import is_tangent_bundle
 
 from typing import Optional
 
@@ -98,7 +100,7 @@ def modified_bracket(
 ) -> Expr:
     """``[u,v]^∇ := [u,v]_E − Σ_s L(e^s, ∇_{e_s}u, v)``
     [ADM eq (3.12) with the canonical representative]."""
-    if fr.bundle != alg.bundle:
+    if (not _same_bundle_id(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )
@@ -129,7 +131,7 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
         bound: str = "s",
     ) -> None:
         super().__init__(alg)
-        if fr.bundle != alg.bundle:
+        if (not _same_bundle_id(fr.bundle, alg.bundle)):
             raise ValueError(
                 "the frame must live on the algebroid's bundle"
             )
@@ -249,7 +251,7 @@ class CourantLocalityDefinition(Definition):
     source = cite("DereliDogan2020", "Proposition 4.1, Eq. (4.3)")
 
     def __init__(self, alg: Algebroid) -> None:
-        if alg.is_tangent:
+        if is_tangent_bundle(alg.bundle):
             raise ValueError(
                 "the tangent algebroid carries no E-metric/locality "
                 "layer"

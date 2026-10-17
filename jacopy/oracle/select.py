@@ -23,6 +23,8 @@ This module reads owners and records by duck typing (no engine import).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import is_tangent_bundle
 
 import itertools
 from typing import Dict, List, Optional, Tuple
@@ -131,8 +133,8 @@ def algebroid_owners(owners) -> Optional[Dict[str, dict]]:
         if not is_algebroid(o):
             continue
         info = out.setdefault(o.name, {"bundle": o.bundle, "anchor": getattr(o, "anchor_name", "ρ"),
-                                       "declared": set(), "tangent": bool(getattr(o, "is_tangent", False))})
-        if info["bundle"] != o.bundle:
+                                       "declared": set(), "tangent": bool(is_tangent_bundle(getattr(o, "bundle", None)))})
+        if (not _same_bundle_id(info["bundle"], o.bundle)):
             info["conflict"] = True
         info["declared"] |= set(o.declarations)
     return out
@@ -159,7 +161,7 @@ def algebroid_usage(requires=None, chain=None):
             k = getattr(a, "kind", None)
             if k in ("legacy", "textual", "unreplayed", "caller"):
                 return None
-            if k == "declared":
+            if k in ("declared", "hypothesis"):
                 note(getattr(a, "owner", None), getattr(a, "name", ""))
         return used
     if chain is None:
@@ -170,8 +172,8 @@ def algebroid_usage(requires=None, chain=None):
             role = getattr(s, "role", None)
             tag = getattr(s, "provenance_tag", None)
             if role == "assumption":
-                if getattr(s, "key", None) is None:
-                    return False
+                if getattr(s, "key", None) is None or getattr(s, "licence_label", None) not in ("declared", "hypothesis"):
+                    return False  # a caller's / unlicensed assumption: unmodeled (same as the requires path)
                 note(getattr(s, "owner", None), getattr(s, "rule", ""))
             elif role == "unverified-citation":
                 return False
@@ -181,9 +183,9 @@ def algebroid_usage(requires=None, chain=None):
                     if getattr(cited, "legacy", True):
                         return False
                     for a in getattr(cited, "requires", ()):
-                        if getattr(a, "kind", None) in ("legacy", "textual", "unreplayed"):
+                        if getattr(a, "kind", None) in ("legacy", "textual", "unreplayed", "caller"):
                             return False
-                        if getattr(a, "kind", None) == "declared":
+                        if getattr(a, "kind", None) in ("declared", "hypothesis"):
                             note(getattr(a, "owner", None), getattr(a, "name", ""))
                 elif getattr(s, "key", None) is None and not getattr(s, "children", ()):
                     return False
@@ -252,14 +254,14 @@ def scan_algebroid(*exprs, max_nodes: int = 20_000):
                 names.add(c[len("Cartan-"):])
         if isinstance(e, (VectorField, Form)):
             b = getattr(e, "bundle", None)
-            if b is not None and not (getattr(b, "is_tangent", False) and b.dim is None):
+            if b is not None and not (is_tangent_bundle(b) and b.dim is None):
                 bundles.add(b)
         if isinstance(e, CoboundaryForm):
             bundles.add(e.bundle)
         if isinstance(e, _INDEXED):
             b = getattr(e, "bundle", None) if isinstance(e, (FrameField, CoframeField)) else None
             if isinstance(e, AnholonomyCoefficient) or (
-                    isinstance(e, (FrameField, CoframeField)) and getattr(b, "is_tangent", False)):
+                    isinstance(e, (FrameField, CoframeField)) and is_tangent_bundle(b)):
                 needs.setdefault(None, set()).add("tm-frame")
             for lab in e.index_names:
                 if lab not in bound and free.get(lab) is None:
@@ -268,7 +270,7 @@ def scan_algebroid(*exprs, max_nodes: int = 20_000):
         if isinstance(e, IndexedSum):
             nb = bound | {getattr(e.dummy, "name", None)}
             rb = getattr(e.range_, "bundle", None)
-            if rb is not None and not (getattr(rb, "is_tangent", False) and rb.dim is None):
+            if rb is not None and not (is_tangent_bundle(rb) and rb.dim is None):
                 bundles.add(rb)
             stack.append((e.body, nb))
             continue

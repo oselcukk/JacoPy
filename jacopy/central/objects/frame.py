@@ -27,6 +27,7 @@ rule (definition) in the engine layer, alongside d/L.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Any, Optional, Tuple, Union
 
@@ -235,7 +236,7 @@ class Coframe:
         return (
             isinstance(other, Coframe)
             and self._name == other._name
-            and self._bundle == other._bundle
+            and _same_bundle_id(self._bundle, other._bundle)
         )
 
     def __hash__(self) -> int:
@@ -301,7 +302,7 @@ class Frame:
         return (
             isinstance(other, Frame)
             and self._name == other._name
-            and self._bundle == other._bundle
+            and _same_bundle_id(self._bundle, other._bundle)
         )
 
     def __hash__(self) -> int:

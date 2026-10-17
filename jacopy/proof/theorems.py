@@ -187,8 +187,10 @@ class Theorem:
 
     def __reduce__(self):
         """Copies and pickles are REBUILT: a
-        deep copy's chain holds new step objects, which are not minted,
-        so a copied verdict (``chain_replayed`` …) would be stale. A
+        verdict copied as data (``chain_replayed`` …) could be stale. A deep
+        copy's or a pickle's chain holds new step objects, which are not
+        minted (a copy is no producer's record; the gate's licence label is
+        copied with the step), so the copy re-derives conservatively. A
         record with derived requirements is re-derived from its copied
         chain — consistently requirements-derived / unreplayed / legacy
         as the copy's provenance allows; an underived one keeps its
@@ -360,7 +362,7 @@ class TheoremBook:
         if name not in self._theorems:
             raise KeyError(f"no theorem named {name!r}; known: {self.names()}")
         thm = self._theorems[name]
-        if owner is not None and thm.owner is not None and thm.owner is not owner and thm.owner != owner:
+        if owner is not None and thm.owner is not None and thm.owner is not owner and not _same_structure(thm.owner, owner):
             from jacopy.proof.ownership import AmbiguousOwnerError
 
             raise AmbiguousOwnerError(
@@ -395,7 +397,8 @@ class TheoremBook:
         return f"TheoremBook({len(self)} theorems: {', '.join(self.names())})"
 
 
-from jacopy.errors import LegacyTheoremError  # noqa: E402 - the error hierarchy is the single source
+from jacopy.errors import LegacyTheoremError  # noqa: E402
+from jacopy.core.trust import same_structure as _same_structure  # noqa: E402  # noqa: E402 - the error hierarchy is the single source
 
 
 @dataclass(frozen=True)
@@ -468,7 +471,7 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
     keys = {getattr(r, "key", None) for r in rules if effective_role(r) == "assumption"}
     for a in theorem.requires:
         kind = getattr(a, "kind", None)
-        if kind not in ("declared", "caller", "structure"):
+        if kind not in ("declared", "hypothesis", "caller", "structure"):
             continue
         owner = getattr(a, "owner", None)
         if owner is not None:
@@ -486,7 +489,7 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
                 )
                 missing.append(a)
                 continue
-        if kind in ("declared", "caller"):
+        if kind in ("declared", "hypothesis", "caller"):
             # the owner is necessary, not sufficient: the SAME licensing
             # rule (its structural key — class, structure, parameters such
             # as a connection or a frame) must be registered here

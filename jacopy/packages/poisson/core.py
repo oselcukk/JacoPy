@@ -24,6 +24,7 @@ The Jacobi identity of ``{·,·}`` is NOT free: it is equivalent to
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_value as _same_value
 
 from typing import Any, Optional, Tuple
 
@@ -518,7 +519,7 @@ class PoissonSNDeclaration(Definition):
             isinstance(expr, BracketApply)
             and expr.bracket is SN
             and expr.a == self._structure.pi
-            and expr.b == self._structure.pi
+            and _same_value(expr.b, self._structure.pi)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

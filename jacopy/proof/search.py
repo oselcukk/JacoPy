@@ -131,8 +131,8 @@ def _definition_moves(
             # the engine's own step record (owner, role, citation, key,
             # registry facts) for the
             # local rewrite, carried as the child of the whole step
-            d, after_sub, facts = fired
-            local = engine._build_step(sub, after_sub, d)
+            d, after_sub, facts, label = fired
+            local = engine._build_step(sub, after_sub, d, label)
             if facts:
                 local._registry_facts = facts
             after_root = _rewrite_at(root, path, after_sub)

@@ -259,10 +259,6 @@ def _variants():
 #: names, J-008 the registry inside MultivectorInterior) and the
 #: poisson lane (its owner-referencing atoms).
 KNOWN_VIOLATIONS = {
-    # core lane (B): K1-7 numerals
-    "Integer": {"pickle", "copy"},
-    "Rational": {"pickle", "copy"},
-    "Power": {"pickle", "copy"},  # its recipe holds an Integer exponent
     # core lane (B): K1-16 hidden payload / custom names / names spelled from slots
     "HodgeStar[metric]": {"hidden-payload"},
     "Flat": {"hidden-payload", "derived-name"},

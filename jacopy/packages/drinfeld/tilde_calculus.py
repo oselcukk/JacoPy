@@ -28,6 +28,7 @@ alone — are declaration-free.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import same_value as _same_value
 
 from typing import List, Optional, Tuple
 
@@ -377,7 +378,7 @@ def _fi_key(engine, N):
     record, not a verified assumption."""
     for r in engine.definitions:
         owner = getattr(r, "owner", None)
-        if isinstance(r, NambuMorphismDeclaration) and getattr(owner, "pi", None) == N.pi:
+        if isinstance(r, NambuMorphismDeclaration) and _same_value(getattr(owner, "pi", None), N.pi):
             return r.key
     return None
 
