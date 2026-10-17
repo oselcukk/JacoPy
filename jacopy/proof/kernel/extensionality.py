@@ -47,7 +47,7 @@ from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.fields import edges, identity_neighbours, iter_identity_nodes
 from jacopy.core.fresh import atom_name, fresh_name, names_in
 from jacopy.core.registry import track_reads
-from jacopy.errors import JacoPyAttributeError, JacoPyTypeError, JacoPyValueError, NonGenericProbeError
+from jacopy.errors import JacoPyAttributeError, JacoPyError, JacoPyTypeError, JacoPyValueError, NonGenericProbeError
 
 #: The sorts a probe certificate can have.
 PROBE_SORTS = ("function", "section")
@@ -316,9 +316,24 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
     if t is Sum:
         return all(is_tangent_vector_field(c, registry) for c in V.children)
     if t is Product:
-        fields = [c for c in V.children if not is_real_constant(c, registry)]
+        # f·X for C∞ functions f is a vector field too (vector fields form a
+        # C∞(M)-module; gate 3 K-2): coefficients are ℝ-constants or
+        # certified FUNCTIONS (kind_of), exactly one factor is a field
+        fields = [c for c in V.children if not (is_real_constant(c, registry) or _is_function(c, registry))]
         return len(fields) == 1 and is_tangent_vector_field(fields[0], registry)
     return False
+
+
+def _is_function(c, registry=None) -> bool:
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.trust import is_library_class
+
+    if not is_library_class(type(c)):
+        return False
+    try:
+        return kind_of(c, registry).kind == "function"
+    except JacoPyError:
+        return False
 
 
 def _cartan(calculus_name) -> bool:
@@ -359,7 +374,7 @@ def derivation_table():
     return {
         VectorField: (lambda op, reg: _tangent(op.bundle), 0, "functions", "a vector field on M"),
         LieBracketVF: (lambda op, reg: is_tangent_vector_field(op.X, reg) and is_tangent_vector_field(op.Y, reg), 0, "functions", "a vector field"),
-        AnchoredVF: (lambda op, reg: True, 0, "functions", "ρ(u), a vector field on M"),
+        AnchoredVF: (_anchored_section_ok, 0, "functions", "ρ(u) of a SECTION u, a vector field on M"),
         ExteriorDerivative: (lambda op, reg: _cartan(op.calculus_name), 1, "forms", "d: graded derivation of degree +1"),
         LieDerivative: (lambda op, reg: _cartan(op.calculus_name) and is_tangent_vector_field(op.vector, reg), 0, "forms", "L_X: derivation of degree 0"),
         Interior: (lambda op, reg: is_tangent_vector_field(op.vector, reg), -1, "forms", "ι_X: graded derivation of degree −1"),
@@ -370,6 +385,24 @@ def derivation_table():
             "ι_P for a 1-vector P only",
         ),
     }
+
+
+def _anchored_section_ok(op, registry=None) -> bool:
+    """ρ(u) is a derivation of C∞(M) only for a SECTION u of a bundle other
+    than TM (or the algebroid's own bracket of sections): default-reject a
+    function, a TM vector field, a pairing value, an untyped operand (gate 3
+    K-1). The node records only its algebroid's NAME, not its bundle, so a
+    section of another algebroid's bundle cannot be told apart here — pinned
+    in the migration register (lane D, J-004)."""
+    from jacopy.central.algebroid.context import AlgebroidBracket
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.trust import is_tangent_bundle
+
+    s = op.section
+    if type(s) is AlgebroidBracket:
+        return s.algebroid_name == op.algebroid_name
+    k = kind_of(s, registry)
+    return k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)
 
 
 def non_derivation_table():
@@ -450,7 +483,13 @@ def derivation_signature(op: Expr, registry=None):
         return derivation_signature(op.arg, registry)
     if type(op) is Product:
         ops = [c for c in op.children if not is_real_constant(c, registry)]
-        return derivation_signature(ops[0], registry) if len(ops) == 1 else None
+        if len(ops) == 1:
+            return derivation_signature(ops[0], registry)
+        # f·X: a C∞(M) multiple of a vector field is a vector field, a
+        # derivation of C∞(M) (gate 3 K-2); only on the FUNCTIONS domain
+        if is_tangent_vector_field(op, registry):
+            return (0, "functions")
+        return None
     if type(op) is Sum:
         sigs = [derivation_signature(c, registry) for c in op.children]
         if any(sg is None for sg in sigs):
@@ -465,9 +504,12 @@ def derivation_signature(op: Expr, registry=None):
         # operands: table atoms (or their negatives / ℝ-multiples) only — a
         # commutator of sums is not certified (the model cannot sample it,
         # so its sign is not checked: default-reject, review K-45)
-        if not (_plain_operand(op.a) and _plain_operand(op.b)):
+        a0, b0 = derivation_signature(op.a, registry), derivation_signature(op.b, registry)
+        if ZERO_SIGNATURE in (a0, b0) and None not in (a0, b0):
+            return ZERO_SIGNATURE  # [D, 0] = 0, as in a Sum (gate 3 K-2)
+        if not (_plain_operand(op.a, registry) and _plain_operand(op.b, registry)):
             return None
-        a, b = derivation_signature(op.a, registry), derivation_signature(op.b, registry)
+        a, b = a0, b0
         if a is None or b is None:
             return None
         if a == ZERO_SIGNATURE or b == ZERO_SIGNATURE:
@@ -481,12 +523,16 @@ def derivation_signature(op: Expr, registry=None):
     return None
 
 
-def _plain_operand(op) -> bool:
+def _plain_operand(op, registry=None) -> bool:
+    from jacopy.central.calculus.scalars import is_real_constant
+
     while type(op) in (Neg, Product):
         if type(op) is Neg:
             op = op.arg
         else:
-            rest = [c for c in op.children if not isinstance(c, (Integer, Rational))]
+            # ℝ-constant coefficients: numerals and registry-certified
+            # constants (gate 3 K-2: [c·d, ι_X] with c Scalar)
+            rest = [c for c in op.children if not is_real_constant(c, registry)]
             if len(rest) != 1:
                 return False
             op = rest[0]
@@ -576,7 +622,8 @@ def _multilinear_classes():
       ``TensorProduct`` (multilinear over ℝ);
     * ``Act`` (operator application: linear in the operator, and in the
       argument — every JacoPy operator is ℝ-linear, the convention
-      ``product_rule`` / the engine distribute by);
+      ``product_rule`` / the engine distribute by; ASSUMED, and therefore
+      granted only when the operator head is a library class);
     * ``Pairing``, ``MultiEval`` (evaluation is multilinear);
     * ``EMetric`` (bilinear), ``AlgebroidBracket`` (ℝ-bilinear),
       ``AnchoredVF`` (ρ linear), ``Interior`` (ι_X ω bilinear).
@@ -598,6 +645,14 @@ def _multilinear_classes():
 
 def _real_linear_node(node: Expr) -> bool:
     if type(node) in _multilinear_classes():  # exact type: a subclass may redefine the operation
+        from jacopy.algebra.derivation import Act
+
+        if type(node) is Act:
+            # ℝ-linearity of Act in its argument is the JacoPy operator
+            # contract (the engine distributes Act over sums): it is assumed
+            # for LIBRARY operator heads only — a caller's operator class
+            # could be non-linear (gate 3 K-6)
+            return is_library_class(type(node.op))
         return True
     return _granted(node, "real_linear_edges")
 
@@ -702,6 +757,14 @@ def generic_pairing_factor_cancel_conditions(
         if c.sort != "section" or (not _same_bundle_id(c.bundle, getattr(owner, "bundle", None))):
             reasons.append(f"{slot!r} is not certified as a section of {getattr(owner, 'bundle', None)!r}")
         reasons.extend(f"{slot!r}: {r}" for r in recheck(c, avoid=tuple(avoid), registry=registry))
+        # a DIFFERENT atom spelled like the probe inside Z (or the factor) is a
+        # name clash too, not only one in ``avoid`` (gate 3 K-8; K1-10)
+        name = atom_name(slot)
+        if name is not None:
+            clash = [n for e in (remainder, factor) for n in iter_identity_nodes(e)
+                     if n.is_atom and n != slot and atom_name(n) == name]
+            if clash:
+                reasons.append(f"{slot!r}: its name {name!r} is also used by {clash[0]!r} in the claim")
     if not polynomial_in(remainder, (u, v)):
         reasons.append(f"{remainder!r} is not ℝ-polynomial in {u!r}, {v!r} (they occur under a non-linear slot)")
     if nondegeneracy_source(factor, registry) is None:

@@ -210,8 +210,10 @@ def test_fresh_section_avoids_the_claim():
 
 
 def test_vector_field_allowlist():
-    yes = [X, Neg(X), X + Y, Product(Integer(2), X), LieBracketVF(X, Y), Product(c, X)]
-    no = [u, Interior(X), om, Product(f, X), Act(X, Y), Symbol("V"), Product(Integer(2), X, Y)]
+    # f·X with f a certified function IS a vector field (C∞(M)-module; gate 3 K-2);
+    # a form, an untyped symbol or a second field as "coefficient" is not
+    yes = [X, Neg(X), X + Y, Product(Integer(2), X), LieBracketVF(X, Y), Product(c, X), Product(f, X)]
+    no = [u, Interior(X), om, Product(om, X), Product(Symbol("q"), X), Act(X, Y), Symbol("V"), Product(Integer(2), X, Y)]
     for V in yes:
         assert is_tangent_vector_field(V, reg), V
     for V in no:

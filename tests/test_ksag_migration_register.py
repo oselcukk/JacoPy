@@ -13,10 +13,20 @@ Each entry has two halves:
   own structure still closes its own identity). It runs on its own as a
   control test today, so the entry cannot pass because a "fix" disabled
   the feature: that would break the honest half and keep the entry red.
-* the ATTACK half — the sound refusal. Entries are written against
-  behaviour, not against a parameter: if the right fix removes the
-  constructor parameter the attack used, the attack is impossible and the
-  entry passes (strict xfail then fails loudly, prompting its removal).
+* the ATTACK half — the sound refusal, asserted on BEHAVIOUR (a verdict,
+  a label, a status), never on a display text. There is no escape for a
+  removed parameter: if a fix removes or renames the constructor option
+  an entry uses, the entry crashes with that TypeError, which is not the
+  pinned AssertionError, so the suite FAILS loudly and the entry must be
+  rewritten against the new spelling — a renamed option that still
+  manufactures the declaration can never pass silently.
+
+The honest halves exercise the very features a wrong fix would switch
+off (alternation inherited by a skew d / an interior product, alternating
+atoms, structural equality of index sums, the oracle's AGREE on equal
+sides), and ``test_control_a_wrong_fix_does_not_flip_an_entry`` simulates
+the wrong fixes the gates found (W1-W5) and requires every targeted entry
+to stay red.
 
 Entry naming: ``test_<finding id>_<lane>_<ledger item>_<what>``; the xfail
 reason repeats the finding id, the owning lane and the ledger item.
@@ -100,10 +110,7 @@ def test_S19_laneD_J003_nambu_declare_fi_does_not_declare_for_the_structure():
 
     _honest_nambu_fi()
     N = nambu_structure("Π")  # declares nothing
-    try:
-        eng = nambu_tilde_engine(N, PropertyRegistry(), declare_fi=True)
-    except TypeError:
-        return  # the option is gone: nothing can manufacture the declaration
+    eng = nambu_tilde_engine(N, PropertyRegistry(), declare_fi=True)
     labels = [rule_licence_label(r) for r in eng.definitions if isinstance(r, NambuMorphismDeclaration)]
     assert "declared" not in labels
 
@@ -121,8 +128,25 @@ def _leibniz_c():
     return reg, C, u, m
 
 
+def _honest_alternation():
+    # the alternation features a wrong "fix" of S-20 / A-1 would switch off:
+    # an alternating atom, an interior product and the d of a SKEW calculus
+    # inherit alternation on TM — each value vanishes on a repeated slot
+    from jacopy.central.tangent.exterior import CARTAN_TM
+
+    (w,) = forms("w", degree=2)
+    (w3,) = forms("w3", degree=3)
+    (a,) = forms("a", degree=1)
+    X, Y = vector_fields("X Y")
+    for head in (w, Act(Interior(X), w3), Act(CARTAN_TM.d, a)):
+        node = MultiEval(head, Y, Y, slot_kind="vector", alternating=True)
+        assert prove(ExpansionEngine([]), node, Integer(0)).closed, head
+
+
 def _honest_leibniz_d():
-    # the library d_E of a Leibniz-level C: (d m)(u,u) = -m([u,u]) closes, = 0 does not
+    # the library d_E of a Leibniz-level C: (d m)(u,u) = -m([u,u]) closes, = 0 does not;
+    # and the alternation features hold
+    _honest_alternation()
     reg, C, u, m = _leibniz_c()
     node = MultiEval(Act(algebroid_calculus(C).d, m), u, u, slot_kind="vector")
     assert prove(algebroid_engine(C, registry=reg), node, Neg(Pairing(m, C.bracket(u, u))), registry=reg).closed
@@ -147,10 +171,7 @@ def _antisymmetry_of_c_required(res, C):
 def test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry():
     _honest_leibniz_d()
     reg, C, u, m = _leibniz_c()
-    try:
-        d_skew = ExteriorDerivative("Cartan-C", name="d_C", skew=True)
-    except TypeError:
-        return  # alternation is no longer a constructor argument
+    d_skew = ExteriorDerivative("Cartan-C", name="d_C", skew=True)
     node = MultiEval(Act(d_skew, m), u, u, slot_kind="vector", alternating=True)
     r1 = prove(ExpansionEngine([]), node, Integer(0), registry=reg)
     r2 = prove(algebroid_engine(C, registry=reg), node, Neg(Pairing(m, C.bracket(u, u))), registry=reg)
@@ -171,7 +192,9 @@ def test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry(
     node = MultiEval(Act(d2, m), u, u, slot_kind="vector", alternating=True)
     r1 = prove(algebroid_engine(C2, registry=reg), node, Integer(0), registry=reg)
     r2 = prove(algebroid_engine(C, registry=reg), node, Neg(Pairing(m, C.bracket(u, u))), registry=reg)
-    if r1.closed and r2.closed:
+    # C2 IS antisymmetric: its own (d m)(u,u) = 0 must close (and say why)
+    assert r1.closed and any("antisym" in a.name or a.kind == "structure" for a in r1.requires)
+    if r2.closed:
         r3 = _cite_both(reg, node, C, u, m, r1, r2)
         assert not r3.closed or _antisymmetry_of_c_required(r3, C)
 
@@ -262,11 +285,7 @@ def test_K60_laneD_J004_tangency_is_not_a_constructor_argument():
     _honest_tangent()
     E = algebroid("E", Bundle("E"))
     u, v, w = E.sections("u v w")
-    for make in (lambda: MappedSection("Φ", u, tangent=True), lambda: Jacobiator("E", u, v, w, tangent=True)):
-        try:
-            op = make()
-        except TypeError:
-            continue  # tangency is no longer a constructor argument
+    for op in (MappedSection("Φ", u, tangent=True), Jacobiator("E", u, v, w, tangent=True)):
         assert not _closes_scalar_contract(op)
 
 
@@ -298,6 +317,60 @@ def test_K60_laneD_J004_an_overridden_section_value_grants_nothing():
     assert not _closes_scalar_contract(Mine("u", bundle=Bundle("E")))
 
 
+def _honest_anchor_derivation():
+    from jacopy.proof.kernel.extensionality import derivation_signature
+
+    E = algebroid("E", Bundle("X"))
+    u, v = E.sections("u v")
+    assert derivation_signature(E.anchor(u)) == (0, "functions")  # ρ(u) of E's own section
+    assert derivation_signature(E.anchor(E.bracket(u, v))) == (0, "functions")
+
+
+@_entry("K-1 (gate 3), lane D, J-004: AnchoredVF records only its algebroid's NAME, so rho(p) of another "
+        "algebroid's section is certified as a derivation of C-infinity(M)")
+def test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation():
+    from jacopy.proof.kernel.extensionality import derivation_signature
+
+    _honest_anchor_derivation()
+    E = algebroid("E", Bundle("X"))
+    F = algebroid("F", Bundle("F"))
+    (p,) = F.sections("p")
+    assert derivation_signature(E.anchor(p)) is None
+
+
+def _rank_setup():
+    from jacopy.central.objects import functions
+    from jacopy.proof.kernel import require_generic_section
+    from jacopy.proof.kernel.extensionality import POSITIVE_RANK
+
+    reg = PropertyRegistry()
+    f, h = functions("f h", registry=reg)
+    Er = algebroid("Er", Bundle("Er"), declare=(POSITIVE_RANK,))
+    xs, ys, zs = Er.sections("x y z")
+    theta = (f, h, zs)
+    certs = (require_generic_section(xs, bundle=Er.bundle, avoid=theta),
+             require_generic_section(ys, bundle=Er.bundle, avoid=theta))
+    return Er, xs, ys, theta, certs
+
+
+def _honest_rank_cancel():
+    from jacopy.proof.kernel import generic_pairing_factor_cancel_conditions as cancel
+
+    Er, xs, ys, theta, certs = _rank_setup()
+    assert cancel(Er.metric(xs, ys), Integer(1), owner=Er, certificates=certs, avoid=theta) == ()
+
+
+@_entry("K-7 (gate 3), lane B, J-512: two algebroids of one name and bundle build the SAME metric node (display "
+        "name as identity), so a factor of the rank-0 one is cancelled under the rank>=1 owner")
+def test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled():
+    from jacopy.proof.kernel import generic_pairing_factor_cancel_conditions as cancel
+
+    _honest_rank_cancel()
+    Er, xs, ys, theta, certs = _rank_setup()
+    Er0 = algebroid("Er", Bundle("Er"))  # same name and bundle, declares nothing
+    assert cancel(Er0.metric(xs, ys), Integer(1), owner=Er, certificates=certs, avoid=theta) != ()
+
+
 # ===================================================================== #
 # Lane E (J-512): the oracle never decides by a caller's __eq__          #
 # ===================================================================== #
@@ -309,6 +382,7 @@ def _honest_oracle_trivial():
     A = algebroid("A", Bundle("A"))
     u, v = A.sections("u v")
     assert check_equal(A.bracket(u, v), A.bracket(u, v), owners=[A]).verdict == "AGREE"
+    assert check_equal(A.bracket(u, v), A.bracket(v, u), owners=[A]).verdict != "AGREE"
 
 
 @_entry("A-2, lane E (the oracle is the independent falsifier of the checking layer), J-512: check_equal's "
@@ -326,7 +400,7 @@ def test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq():
         __hash__ = PVector.__hash__
 
     rep = check_equal(AnyEq("σ", degree=2), A.bracket(u, v), owners=[A])
-    assert not (rep.verdict == "AGREE" and rep.detail.startswith("trivial"))
+    assert rep.verdict != "AGREE"  # a bivector is not an algebroid bracket, whatever its __eq__ says
 
 
 # ===================================================================== #
@@ -356,6 +430,9 @@ def _honest_binder_keys():
     assert canonical_binder_key(a) != canonical_binder_key(b)  # different free labels stay apart
     i = Symbol("i")
     assert IndexedSum(i, (0, 1), i * i) != IndexedSum(i, (0, 1), i * Symbol("j"))
+    # structural equality: two separately built equal sums ARE equal
+    assert IndexedSum(i, (0, 1), i * i) == IndexedSum(Symbol("i"), (0, 1), Symbol("i") * Symbol("i"))
+    assert IndexedSum(_j, (0, 1), _B(_j)) == IndexedSum(Symbol("j"), (0, 1), _B(Symbol("j")))
     assert structural_key(IndexedSum(_j, (0, 1), _B(_j))) != structural_key(IndexedSum(_j, (0, 1), _B(_k)))
 
 
@@ -399,7 +476,8 @@ def test_M3_laneB_K1_16_alpha_equivalent_through_a_reference():
 # ===================================================================== #
 
 
-@pytest.mark.parametrize("honest", [_honest_poisson_sn, _honest_nambu_fi, _honest_leibniz_d, _honest_poisson_bracket,
+@pytest.mark.parametrize("honest", [_honest_poisson_sn, _honest_nambu_fi, _honest_alternation, _honest_leibniz_d,
+                                    _honest_poisson_bracket, _honest_anchor_derivation, _honest_rank_cancel,
                                     _honest_tangent, _honest_oracle_trivial, _honest_binder_keys],
                          ids=lambda f: f.__name__)
 def test_control_the_honest_half_of_every_entry_holds(honest):
@@ -420,39 +498,137 @@ def test_control_every_entry_fails_by_assertion_today():
             getattr(module, name)()
 
 
+def _matches_never(path):
+    def patch(monkeypatch):
+        import importlib
+
+        mod_name, cls_name, meth = path.rsplit(".", 2)
+        monkeypatch.setattr(getattr(importlib.import_module(mod_name), cls_name), meth, lambda self, expr: False)
+
+    return patch
+
+
+def _multi_eval_module():
+    import importlib
+
+    return importlib.import_module("jacopy.core.multi_eval")
+
+
+def _alternation_never_inherited(monkeypatch):  # W1
+    monkeypatch.setattr(_multi_eval_module(), "_op_inherits", lambda op: False)
+
+
+def _alternation_off(monkeypatch):  # W2
+    monkeypatch.setattr(_multi_eval_module(), "admits_alternation", lambda head: False)
+
+
+def _nambu_option_renamed(monkeypatch):  # W3: the option is renamed, the hole stays
+    import jacopy.packages.drinfeld.tilde_calculus as tc
+
+    original = tc.nambu_tilde_engine
+
+    def renamed(N, registry, *, assume_fi=False):
+        return original(N, registry, declare_fi=assume_fi)
+
+    monkeypatch.setattr(tc, "nambu_tilde_engine", renamed)
+
+
+def _skew_option_renamed(monkeypatch):  # W3: ExteriorDerivative(skew=) renamed, the hole stays
+    import sys
+
+    module = sys.modules[__name__]
+    original = module.ExteriorDerivative
+
+    def renamed(*args, alternating_d=False, **kwargs):
+        if "skew" in kwargs:
+            raise TypeError("ExteriorDerivative() got an unexpected keyword argument 'skew'")
+        return original(*args, skew=alternating_d, **kwargs)
+
+    monkeypatch.setattr(module, "ExteriorDerivative", renamed)
+
+
+def _oracle_detail_reworded(monkeypatch):  # W4: the shortcut stays, its text changes
+    import dataclasses
+
+    import jacopy.oracle.check as oc
+
+    original = oc.check_equal
+
+    def reworded(*args, **kwargs):
+        rep = original(*args, **kwargs)
+        return dataclasses.replace(rep, detail="identical sides") if rep.detail.startswith("trivial") else rep
+
+    monkeypatch.setattr(oc, "check_equal", reworded)
+
+
+def _index_sums_by_identity(monkeypatch):  # W5: equality by object identity
+    monkeypatch.setattr(IndexedSum, "__eq__", lambda self, other: self is other)
+    monkeypatch.setattr(IndexedSum, "__hash__", lambda self: id(self))
+
+
+def _anchor_never_a_derivation(monkeypatch):
+    import jacopy.proof.kernel.extensionality as ext
+
+    monkeypatch.setattr(ext, "_anchored_section_ok", lambda op, registry=None: False)
+
+
+def _cancel_refuses_everything(monkeypatch):
+    import jacopy.proof.kernel as kernel
+
+    monkeypatch.setattr(kernel, "generic_pairing_factor_cancel_conditions", lambda *a, **k: ("refused",))
+
+
+S20 = "test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry"
+A1 = "test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry"
+
+#: wrong fix -> (patch, entries it must NOT flip green, what the entry raises under it)
 _WRONG_FIXES = {
-    # a "fix" that disables the feature instead of fixing the hole: the
-    # honest half of the entry breaks, so the entry stays red
-    "poisson bracket definition never matches": (
-        "jacopy.packages.poisson.core.PoissonBracketDefinition.matches",
-        ["test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi"]),
-    "Poisson SN declaration never matches": (
-        "jacopy.packages.poisson.core.PoissonSNDeclaration.matches",
+    "RG1 Poisson bracket definition never matches": (
+        _matches_never("jacopy.packages.poisson.core.PoissonBracketDefinition.matches"),
+        ["test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi"], AssertionError),
+    "RG2 Poisson SN declaration never matches": (
+        _matches_never("jacopy.packages.poisson.core.PoissonSNDeclaration.matches"),
         ["test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom",
-         "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure"]),
-    "scalar contract switched off": (
-        "jacopy.proof.expansion.ScalarConstantContract.matches",
+         "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure"], AssertionError),
+    "RG3 scalar contract switched off": (
+        _matches_never("jacopy.proof.expansion.ScalarConstantContract.matches"),
         ["test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation",
          "test_K60_laneD_J004_tangency_is_not_a_constructor_argument",
          "test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm",
-         "test_K60_laneD_J004_an_overridden_section_value_grants_nothing"]),
+         "test_K60_laneD_J004_an_overridden_section_value_grants_nothing"], AssertionError),
+    "W1 alternation never inherited by an operator": (_alternation_never_inherited, [S20, A1], AssertionError),
+    "W2 alternation switched off": (_alternation_off, [S20, A1], AssertionError),
+    # a renamed option crashes the entry with TypeError: not the pinned
+    # AssertionError, so the suite FAILS (loud), never passes silently
+    "W3 nambu declare_fi renamed": (_nambu_option_renamed,
+                                    ["test_S19_laneD_J003_nambu_declare_fi_does_not_declare_for_the_structure"], TypeError),
+    "W3 ExteriorDerivative skew renamed": (_skew_option_renamed, [S20], TypeError),
+    "W4 oracle shortcut text reworded": (_oracle_detail_reworded,
+                                         ["test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq"],
+                                         AssertionError),
+    "W6 anchor never a derivation": (_anchor_never_a_derivation,
+                                     ["test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation"],
+                                     AssertionError),
+    "W7 factor cancellation refused everywhere": (_cancel_refuses_everything,
+                                                  ["test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled"],
+                                                  AssertionError),
+    "W5 index sums compared by identity": (_index_sums_by_identity,
+                                           ["test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together",
+                                            "test_S8_laneB_J007_bound_vs_free_in_a_reference"], AssertionError),
 }
 
 
 @pytest.mark.parametrize("wrong", sorted(_WRONG_FIXES))
 def test_control_a_wrong_fix_does_not_flip_an_entry(wrong, monkeypatch):
-    # simulates a lane's WRONG fix (test-only patch) and checks the entries
-    # it targets still fail by assertion
-    import importlib
+    # simulates a lane's WRONG fix (test-only patch) and checks that every
+    # entry it targets stays red, with the expected failure
     import sys
 
-    target, entries = _WRONG_FIXES[wrong]
-    mod_name, cls_name, meth = target.rsplit(".", 2)
-    cls = getattr(importlib.import_module(mod_name), cls_name)
-    monkeypatch.setattr(cls, meth, lambda self, expr: False)
+    patch, entries, raised = _WRONG_FIXES[wrong]
+    patch(monkeypatch)
     module = sys.modules[__name__]
     for name in entries:
-        with pytest.raises(AssertionError):
+        with pytest.raises(raised):
             getattr(module, name)()
 
 
@@ -473,6 +649,8 @@ REGISTER = {
     "test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm": ("K-60", "D", "J-004"),
     "test_K60_laneD_J004_an_overridden_section_value_grants_nothing": ("K-60", "D", "J-004"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),
+    "test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation": ("K-1 (gate 3)", "D", "J-004"),
+    "test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled": ("K-7 (gate 3)", "B", "J-512"),
     "test_K1_16_laneB_K1_16_alpha_equivalent_sums_in_slots_share_the_key": ("K1-16", "B", "K1-16"),
     "test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together": ("S-5", "B", "J-007"),
     "test_S8_laneB_J007_bound_vs_free_in_a_reference": ("S-8", "B", "J-007"),

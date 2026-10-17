@@ -240,11 +240,18 @@ def _copy_seal(src, dst, memo=None) -> None:
     seal = _seal_of(src)
     if seal is None:
         return
-    owner, key = seal.owner, seal.key
-    if memo is not None:
-        owner = _copy.deepcopy(owner, memo)
-        key = _copy.deepcopy(key, memo)
+    owner = seal.owner if memo is None else _copy.deepcopy(owner_of_seal(seal), memo)
+    # the KEY is never mapped through a caller's memo (gate 2 round 7, X-1):
+    # it is recomputed from the copy's class and its (copied) identity, so
+    # it describes what the copy rewrites; a name-keyed rule keeps the
+    # original's sealed key (a key of strings, copied as a value)
+    ident = getattr(dst, "identity", None)
+    key = _rule_key_of(type(dst), ident, None) if ident is not None else seal.key
     _install_seal(dst, owner, key, seal.unverified, seal.bound)
+
+
+def owner_of_seal(seal):
+    return seal.owner
 
 
 def _seal_state(rule):

@@ -296,7 +296,12 @@ declared axiom); a hypothesis the models cannot satisfy makes the check
 `UNSUPPORTED`, never a `DISAGREE`. Which axiom a hypothesis states is
 read from the licensing rule's sealed key, never from its display name,
 and an `AGREE` under hypotheses lists them (`assumed_hypotheses`): it is
-a conditional verdict.
+a conditional verdict. Requirement records handed to `check_equal`
+(`requires=`) are the CALLER's statements about a proof: the oracle reads
+only library `Assumption` records, and a record built by hand — with a
+`key` naming a library rule — only conditions the counter-models, and the
+condition is listed in the report. The oracle is a falsifier; no record
+passed to it can make anything `PROVED`.
 
 **Out of scope: modifying JacoPy's internals.** No integrity or
 tamper-detection layer exists, and none is planned. The following void
@@ -312,7 +317,12 @@ every guarantee:
   library objects, function dunders such as `__closure__`);
 * re-initialising a constructed object (calling its `__init__` again, or
   any other dunder on a live object). Rules refuse it anyway: a rule is
-  built once, and a second `__init__` raises before any field changes.
+  built once, and a second `__init__` raises before any field changes;
+* deleting or replacing a rule class's constructor after the class was
+  created (`del R.__init__`);
+* numeric objects that misreport their own value (a `Fraction` subclass
+  whose `numerator` / `denominator` lie, an `__index__` that lies):
+  numerals are read through the value the object states.
 
 **Modifying library internals voids all guarantees.** If you change the
 code, a `CLOSED` result may be wrong; JacoPy does not try to detect it.

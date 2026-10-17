@@ -64,11 +64,19 @@ def _family(cls: type) -> tuple:
     name = f"{cls.__module__}.{cls.__qualname__}"
     if is_library_class(cls):
         return (name,)
-    _CALLER_CLASSES.setdefault(id(cls), cls)  # keeps the class alive: its id is never reused
-    return ("caller:" + name, id(cls))
+    serial = _CALLER_SERIALS.get(cls)
+    if serial is None:
+        serial = _CALLER_SERIALS[cls] = next(_SERIAL)
+    return ("caller:" + name, serial)
 
 
-_CALLER_CLASSES: dict = {}
+import itertools as _itertools  # noqa: E402
+import weakref as _weakref  # noqa: E402
+
+#: a caller's class -> a serial number never reused in the process (weak:
+#: the class is not kept alive; gate 1 round 7 note 3)
+_CALLER_SERIALS: "_weakref.WeakKeyDictionary" = _weakref.WeakKeyDictionary()
+_SERIAL = _itertools.count(1)
 
 
 class _Encoder:

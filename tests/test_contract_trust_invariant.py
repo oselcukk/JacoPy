@@ -195,6 +195,26 @@ ALLOWED_NAME_USES = {
     ("proof/theorems.py", "TheoremBook.add", "subscript"): "a theorem book is a catalogue keyed by the theorem's own name",
     ("proof/theorems.py", "TheoremBook.replace", "call:discard"): "a theorem book is a catalogue keyed by the theorem's own name",
     ("proof/theorems.py", "TheoremBook.replace", "call:pop"): "a theorem book is a catalogue keyed by the theorem's own name",
+    # structure / atom / field names (not a rule's or a record's name)
+    ("oracle/hook.py", "_owners_key", "call:isinstance"): "a STRUCTURE name in the oracle's dedup cache key",
+    ("oracle/hook.py", "_owners_key", "compare"): "a STRUCTURE name in the oracle's dedup cache key",
+    ("oracle/realize.py", "_declared_constant", "compare"): "an ATOM's name selects its model value (a model, not a verdict)",
+    ("oracle/realize.py", "_form", "call:form"): "an ATOM's name selects its model value",
+    ("oracle/realize.py", "_pvector", "call:multivector"): "an ATOM's name selects its model value",
+    ("oracle/realize_e.py", "free_index_labels", "Set"): "index LABEL names (the tree identity of an index)",
+    ("oracle/select.py", "algebroid_hypotheses.note", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
+    ("oracle/select.py", "algebroid_owners", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
+    ("oracle/select.py", "algebroid_usage.note", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
+    ("oracle/select.py", "algebroid_usage.note", "subscript"): "a STRUCTURE name: the tree identity of an algebroid",
+    ("oracle/select.py", "scan_algebroid", "Set"): "a STRUCTURE name collected from the equation's nodes",
+    ("proof/kernel/extensionality.py", "_cartan", "compare"):
+        "the RESERVED calculus name Cartan-TM, locked at construction (a caller cannot build a calculus of that name)",
+    ("proof/registry_facts.py", "property_content", "call:getattr"): "a dataclass FIELD's name",
+    ("proof/registry_facts.py", "property_content", "compare"): "a dataclass FIELD's name",
+    ("proof/theorems.py", "Theorem.__post_init__", "UnaryOp"): "validates the theorem's own name field (type check)",
+    ("proof/theorems.py", "Theorem.__post_init__", "call:isinstance"): "validates the theorem's own name field (type check)",
+    ("proof/theorems.py", "Theorem.__reduce__", "DictComp"): "a dataclass FIELD's name (pickling)",
+    ("proof/theorems.py", "Theorem.__reduce__", "call:getattr"): "a dataclass FIELD's name (pickling)",
 }
 
 _S21 = ("a structure's bivector compared with ==: S-21, pinned in tests/test_ksag_migration_register.py "
@@ -254,36 +274,82 @@ _CANON = {
 _TANGENT_NAMES = {"TangentBundle", "TM"}
 
 
+_REFLECTIVE_BUILTINS = ("getattr", "hasattr", "setattr", "delattr", "vars")
+_MODULE_ALIASES = ("builtins", "operator", "inspect", "dataclasses", "copy", "functools")
+
+
 def _aliases(tree):
     """Names a module binds to a reflective builtin or to the tangent
-    bundle class / instance, however spelled (``from builtins import
-    getattr as ga``, ``g = getattr``, ``from …bundle import TangentBundle
-    as T``)."""
+    bundle class / instance, however spelled: ``from builtins import
+    getattr as ga``, ``import builtins as b`` (``b.getattr``), ``g =
+    getattr``, ``g: Any = getattr``, ``(g := getattr)``, ``g, h = getattr,
+    hasattr``, ``def f(r, g=getattr)``, ``self.g = getattr``, ``from
+    …bundle import TangentBundle as T`` (gate 2 round 7, K-76)."""
     out = {}
     tangent = set(_TANGENT_NAMES)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            for a in node.names:
-                canon = _CANON.get((node.module.split(".")[-1], a.name))
-                if canon:
-                    out[a.asname or a.name] = canon
-                if a.name in _TANGENT_NAMES:
-                    tangent.add(a.asname or a.name)
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name) and len(node.targets) == 1:
-            t = node.targets[0]
-            if isinstance(t, ast.Name):
-                if node.value.id in ("getattr", "hasattr", "setattr", "vars") or node.value.id in out:
-                    out[t.id] = out.get(node.value.id, node.value.id)
-                if node.value.id in tangent:
-                    tangent.add(t.id)
-    return out, tangent
+    modules = {m: m for m in _MODULE_ALIASES}
+
+    def canon_of(value):
+        if isinstance(value, ast.Name):
+            if value.id in _REFLECTIVE_BUILTINS:
+                return value.id
+            if value.id in out:
+                return out[value.id]
+        if isinstance(value, ast.Attribute) and isinstance(value.value, ast.Name) and value.value.id in modules:
+            return _CANON.get((modules[value.value.id], value.attr))
+        return None
+
+    def bind(target, value):
+        if isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)):
+            for t, v in zip(target.elts, value.elts):
+                bind(t, v)
+            return
+        name = target.id if isinstance(target, ast.Name) else (target.attr if isinstance(target, ast.Attribute) else None)
+        if name is None:
+            return
+        c = canon_of(value)
+        if c:
+            out[name] = c
+        if isinstance(value, ast.Name) and value.id in tangent:
+            tangent.add(name)
+
+    changed = True
+    while changed:  # aliases of aliases
+        before = (dict(out), set(tangent))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name in _MODULE_ALIASES:
+                        modules[a.asname or a.name] = a.name
+            if isinstance(node, ast.ImportFrom) and node.module:
+                for a in node.names:
+                    canon = _CANON.get((node.module.split(".")[-1], a.name))
+                    if canon:
+                        out[a.asname or a.name] = canon
+                    if a.name in _TANGENT_NAMES:
+                        tangent.add(a.asname or a.name)
+            if isinstance(node, ast.Assign):
+                for t in node.targets:
+                    bind(t, node.value)
+            if isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+                bind(node.target, node.value)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                args = node.args
+                positional = args.posonlyargs + args.args
+                for a, d in zip(positional[len(positional) - len(args.defaults):], args.defaults):
+                    bind(ast.Name(id=a.arg), d)
+                for a, d in zip(args.kwonlyargs, args.kw_defaults):
+                    if d is not None:
+                        bind(ast.Name(id=a.arg), d)
+        changed = (dict(out), set(tangent)) != before
+    return out, tangent, modules
 
 
 def _scoped_nodes():
     for path in sorted(ROOT.rglob("*.py")):
         rel = str(path.relative_to(ROOT))
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        aliases, tangent = _aliases(tree)
+        aliases, tangent, modules = _aliases(tree)
         out = []
 
         def visit(node, stack, parent):
@@ -295,7 +361,7 @@ def _scoped_nodes():
 
         visit(tree, [], None)
         for node, scope in out:
-            yield rel, scope, node, (aliases, tangent)
+            yield rel, scope, node, (aliases, tangent, modules)
 
 
 _INVENTORY = None
@@ -309,13 +375,19 @@ def _inventory():
 
 
 def _callee(func, aliases=None):
-    aliases = aliases or ({}, set())
+    aliases = aliases or ({}, set(), {m: m for m in _MODULE_ALIASES})
+    names, modules = aliases[0], aliases[2]
+    if isinstance(func, ast.NamedExpr):  # (g := getattr)(r, "owner")
+        return _callee(func.value, aliases)
     if isinstance(func, ast.Name):
-        return aliases[0].get(func.id, func.id)
+        return names.get(func.id, func.id)
     if isinstance(func, ast.Attribute):
         base = func.value.id if isinstance(func.value, ast.Name) else ""
-        if base in ("builtins", "operator", "inspect", "dataclasses", "copy", "functools"):
-            return _CANON.get((base, func.attr), f"{base}.{func.attr}")
+        if base in modules:
+            real = modules[base]
+            return _CANON.get((real, func.attr), f"{real}.{func.attr}")
+        if base == "self" and func.attr in names:
+            return names[func.attr]
         return f"{base}.{func.attr}"
     return ""
 
@@ -360,7 +432,7 @@ def _literal_args(node):
 def _scan():
     """Every touch of a trust fact outside jacopy.core.trust, by kind."""
     out = {k: set() for k in ("attr", "literal", "dynamic", "write", "identity", "tangent", "name")}
-    for rel, scope, node, (aliases, tangent) in _inventory():
+    for rel, scope, node, (aliases, tangent, modules) in _inventory():
         parent = getattr(node, "_ratchet_parent", None)
         # -- reads: attribute, match pattern, format field -------------- #
         if isinstance(node, ast.Attribute) and node.attr in TRUST_ATTRS and isinstance(node.ctx, ast.Load):
@@ -388,8 +460,17 @@ def _scan():
                 out["dynamic"].add((rel, scope, "__dict__[]"))
         if isinstance(node, ast.Attribute) and node.attr == "__dict__" and isinstance(node.ctx, ast.Load):
             out["dynamic"].add((rel, scope, ".__dict__"))
+        # a reflective builtin used as a VALUE (passed to reduce / map /
+        # partial, stored, returned) can read anything: listed as dynamic
+        if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(getattr(node, "ctx", None), ast.Load):
+            is_func = isinstance(parent, ast.Call) and parent.func is node
+            assigned_alias = isinstance(parent, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.arguments, ast.Tuple))
+            resolved = _callee(node, (aliases, tangent, modules))
+            if not is_func and not assigned_alias and resolved in _REFLECTIVE_BUILTINS:
+                if not (isinstance(node, ast.Attribute) and node.attr not in _REFLECTIVE_BUILTINS and resolved == node.attr):
+                    out["dynamic"].add((rel, scope, f"value:{resolved}"))
         if isinstance(node, ast.Call):
-            fn = _callee(node.func, (aliases, tangent))
+            fn = _callee(node.func, (aliases, tangent, modules))
             short = fn if not fn.startswith(".") else fn
             lits = _literal_args(node)
             trust_lits = [x for x in lits if x in TRUST_LITERALS]
@@ -402,7 +483,7 @@ def _scan():
                     out["dynamic"].add((rel, scope, fn.split(".")[-1]))
             if fn in _DYNAMIC_ONLY or fn.split(".")[-1] in ("attrgetter", "getattr_static", "getmembers", "asdict", "astuple", "methodcaller"):
                 out["dynamic"].add((rel, scope, fn.split(".")[-1]))
-            if fn == "partial" and node.args and isinstance(node.args[0], ast.Name) and _callee(node.args[0], (aliases, tangent)) in ("getattr", "setattr", "hasattr"):
+            if fn == "partial" and node.args and isinstance(node.args[0], ast.Name) and _callee(node.args[0], (aliases, tangent, modules)) in ("getattr", "setattr", "hasattr"):
                 out["dynamic"].add((rel, scope, "partial(getattr)"))
             if fn in ("replace", "dataclasses.replace", "copy.replace") or fn.endswith("._replace"):
                 for kw in node.keywords:
@@ -451,12 +532,14 @@ _DISPLAY_SINKS = {"bump", "append", "extend", "Assumption", "ProofStep", "Proven
 
 
 def _is_record_name(node):
+    # BY FORM (gate 2 round 7, K-76): every ``.name`` / ``.rule`` load and
+    # every ``getattr(x, "name" | "rule")``, whatever the receiver is called;
+    # structure / atom / field names are listed with their reasons
     if isinstance(node, ast.Attribute) and node.attr in ("name", "rule") and isinstance(node.ctx, ast.Load):
-        return isinstance(node.value, ast.Name) and node.value.id in _RECORD_VARS
+        return True
     if isinstance(node, ast.Call) and _callee(node.func) == "getattr" and len(node.args) >= 2:
-        a0, a1 = node.args[0], node.args[1]
-        return (isinstance(a1, ast.Constant) and a1.value in ("name", "rule")
-                and isinstance(a0, ast.Name) and a0.id in _RECORD_VARS)
+        a1 = node.args[1]
+        return isinstance(a1, ast.Constant) and a1.value in ("name", "rule")
     return False
 
 
@@ -555,6 +638,23 @@ def reads(r, a, b):
     "{0.owner}".format(r); dataclasses.asdict(a); inspect.getmembers(r)
     functools.partial(getattr, r)
     isinstance(b, TB); issubclass(type(b), TM)
+import builtins as bi
+import functools as ft
+def more_reads(r, rs, g2=getattr):
+    bi.getattr(r, "owner"); g2(r, "role")
+    ft.reduce(getattr, ("owner",), r); list(map(getattr, rs, ("owner",)))
+    g3, h3 = getattr, hasattr
+    g3(r, "owner")
+    g4: object = getattr
+    g4(r, "owner")
+    (g5 := getattr)(r, "role")
+class Holder:
+    def __init__(self):
+        self.g = getattr
+    def use(self, r):
+        self.g(r, "owner")
+def more_writes(r, D, s=setattr):
+    s(r, "owner", D)
 def writes(a, D, r):
     dataclasses.replace(a, owner=D)
     setattr(r, "owner", D)
@@ -590,6 +690,12 @@ def writes(a, D, r):
     assert any("owner" in f for f in reads if f.startswith(("getattr", "__getattribute__", "__dict__")))
     assert {"replace:owner", "setattr:owner", "__dict__[owner]", "owner"} <= writes
     assert ("synthetic.py", "reads") in found["tangent"]
+    more = {f for (_, sc, f) in found["literal"] | found["dynamic"] if sc == "more_reads"}
+    assert {"getattr:owner", "getattr:role", "value:getattr"} <= more, more
+    walrus = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.NamedExpr)]
+    assert walrus and _callee(walrus[0].func, aliases) == "getattr"
+    assert any(sc.endswith("use") and f == "getattr:owner" for (_, sc, f) in found["literal"])
+    assert ("synthetic.py", "more_writes", "setattr:owner") in found["write"]
     assert types  # the synthetic module is parsed, never imported
 
 
