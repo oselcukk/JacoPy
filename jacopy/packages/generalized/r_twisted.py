@@ -46,6 +46,7 @@ of the untwisted interior's C∞-linearity and anticommutation.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import key_of as _t_key_of
 
 from typing import List, Optional, Tuple
 
@@ -836,8 +837,8 @@ def prove_r_twisted_jacobi(
         c1_tag, c1_role = "axiom", "assumption"
         # the licensing rules of the two [C'1] instance assumptions: explicit
         # instance hypotheses owned by N (a citing engine registers the same)
-        c1_key_vec = ExplicitAssumption(j0_vec, owner=N, name=assumptions[0] + " — vector component").key
-        c1_key_form = ExplicitAssumption(j0_form, owner=N, name=assumptions[0] + " — form component").key
+        c1_key_vec = _t_key_of(ExplicitAssumption(j0_vec, owner=N, name=assumptions[0] + " — vector component"))
+        c1_key_form = _t_key_of(ExplicitAssumption(j0_form, owner=N, name=assumptions[0] + " — form component"))
     else:
         chain_t, thm_t = prove_theta_jacobi(
             N, U, omega, V, eta, W, zeta, h, X, registry=registry
@@ -863,7 +864,7 @@ def prove_r_twisted_jacobi(
             dtheta, closure.rewrite(dtheta),
             rule="declared closure d_θR = 0 (instance at (ω,η,ζ,dh))",
             justification="axiom instance of the opt-in R-flux closure",
-            provenance_tag="axiom", owner=N, role="assumption", key=closure.key,
+            provenance_tag="axiom", owner=N, role="assumption", key=_t_key_of(closure),
             source=closure.source,
         ),
         ProofStep(

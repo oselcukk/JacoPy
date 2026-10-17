@@ -18,6 +18,7 @@ The protocol is duck-typed: any object with ``name``,
 """
 
 from __future__ import annotations
+from jacopy.core.trust import claimed_declarations as _t_claimed_declarations
 
 from typing import Iterable, List
 
@@ -47,7 +48,7 @@ def structure_rules(structure, registry=None, *, phase=None) -> List[Definition]
 def declared_axioms(structures: Iterable) -> dict:
     """``{structure name: sorted declarations}`` — what each structure
     assumes, for reports."""
-    return {s.name: sorted(s.declarations) for s in structures}
+    return {s.name: sorted(_t_claimed_declarations(s)) for s in structures}
 
 
 __all__ = ["REQUIRED", "is_provider", "require_provider", "structure_rules", "declared_axioms"]

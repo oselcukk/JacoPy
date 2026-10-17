@@ -16,6 +16,8 @@ import pkgutil
 
 import pytest
 
+from jacopy.errors import JacoPyAttributeError
+
 import jacopy
 from jacopy.central.algebroid import algebroid
 from jacopy.central.objects import Bundle
@@ -36,6 +38,16 @@ from jacopy.proof.declarations import (
 )
 from jacopy.proof.expansion import Definition, ExpansionEngine, ExplicitAssumption
 
+
+
+def _unsealed(rule, owner):
+    """The same rule's state in an object that did NOT go through its
+    class's constructor (no sealed licence owner) — the only way left to
+    hold an unlicensed declared rule now that the owner is sealed."""
+    new = object.__new__(type(rule))
+    vars(new).update(vars(rule))
+    vars(new)["owner"] = owner
+    return new
 
 class Invariance(DeclaredRule):
     licence = "courant-invariance"
@@ -111,9 +123,12 @@ def test_construction_needs_the_owners_declaration():
         Invariance(None)
 
 
-def test_owner_swap_is_caught_on_registration():
+def test_owner_swap_is_refused_and_an_unsealed_rule_is_caught_on_registration():
     rule = Invariance(decl)
-    rule.owner = bare  # the bare structure of the same name: the tree cannot tell them apart
+    with pytest.raises(JacoPyAttributeError):
+        rule.owner = bare  # the licence owner is sealed at construction (review S-18)
+    assert is_licensed(rule)
+    rule = _unsealed(rule, bare)
     with pytest.raises(MissingDeclarationError):
         ExpansionEngine().register(rule)
     assert not is_licensed(rule)

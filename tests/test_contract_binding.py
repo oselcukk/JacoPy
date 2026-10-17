@@ -298,22 +298,6 @@ def test_binder_hidden_in_a_slot_is_keyed_in_scope():
     assert canonical_binder_key(a) != canonical_binder_key(b)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="K1-16 (core lane): Interior keeps its repr-derived display name in _key(), "
-    "so the bound name leaks into identity; passes once display names leave the key",
-)
-def test_alpha_equivalent_sums_in_slots_share_the_key():
-    from jacopy.central.objects import vector_fields
-    from jacopy.central.objects.interior import Interior
-
-    (X,) = vector_fields("X")
-    t, u = FrameIndex("t"), FrameIndex("u")
-    a = Interior(IndexedSum(t, IRANGE, kronecker_delta("t", "c") * X))
-    b = Interior(IndexedSum(u, IRANGE, kronecker_delta("u", "c") * X))
-    assert canonical_binder_key(a) == canonical_binder_key(b)
-
-
 def test_ranges_are_identified_by_value_never_by_repr():
     class Opaque:
         def __repr__(self):

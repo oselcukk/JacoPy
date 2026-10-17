@@ -32,6 +32,8 @@ Mechanical theorems (concrete ``p``; checked for p = 2 and p = 3):
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.trust import _bind_structure
 
 from typing import Any, Optional
 
@@ -79,6 +81,7 @@ class NambuPoissonStructure:
     :func:`jacopy.proof.ownership.is_substructure`)."""
 
     __slots__ = ("_pi", "_p", "_declarations")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, pi: PVector, *, declare=()) -> None:
         if not isinstance(pi, PVector):
@@ -162,8 +165,8 @@ class NambuPoissonStructure:
         out = []
         for ph in ([phase] if phase is not None else list(groups)):
             for rule in groups[ph]():
-                rule.owner = self
-                rule.identity = (type(rule).__name__, self.name)
+                # bound to this structure once (the rule's owner and identity are sealed)
+                _bind_structure(rule, self, identity=(type(rule).__name__, self.name))
                 out.append(rule)
         return out
 
@@ -552,6 +555,7 @@ class NambuFIDeclaration(Definition):
     ) -> None:
         self._N = structure
         self._registry = registry
+        self.owner = structure  # the licence owner IS the structure the rule operates on (sealed)
         self.name = (
             f"declared Nambu FI ({structure.pi._repr_inner()}): "
             "Π(L_{Πω}η) = [Πω, Πη] on exact generators"

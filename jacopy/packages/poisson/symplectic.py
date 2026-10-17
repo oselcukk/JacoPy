@@ -37,6 +37,7 @@ Mechanical theorems:
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 
 from typing import Any, Optional, Tuple
 
@@ -112,6 +113,7 @@ class SymplecticStructure:
     (``symplectic_engine(declare_closed=True)``)."""
 
     __slots__ = ("_omega",)
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, omega: Expr) -> None:
         if not isinstance(omega, Expr):

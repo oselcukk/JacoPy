@@ -17,6 +17,7 @@ what lets generic-degree proofs of Cartan-type identities close.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 
 from typing import Dict, Iterable, Mapping, Optional, Tuple, Union
 
@@ -44,6 +45,7 @@ class Degree:
     """
 
     __slots__ = ("_terms",)
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, terms: Mapping[Monomial, int]) -> None:
         items = tuple(

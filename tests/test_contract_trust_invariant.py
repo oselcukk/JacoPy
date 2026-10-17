@@ -53,8 +53,131 @@ ROOT = pathlib.Path(jacopy.__file__).parent
 
 
 # ===================================================================== #
-# 1. AST inventory                                                      #
+# 1. AST inventory: trust facts come only from jacopy.core.trust        #
 # ===================================================================== #
+#
+# Positive design. A trust fact is obtainable only through a
+# jacopy.core.trust accessor (rule_role / rule_owner / rule_key /
+# rule_unverified, step_role / step_owner / step_label, owner_of /
+# key_of / record_kind, structure_declarations / claimed_declarations,
+# is_tangent_bundle, bundle_identity / same_bundle / same_structure /
+# same_value, BundleMap / BundleSet). The scan below asserts that no other
+# module touches the underlying attributes at all, except at the listed
+# sites, each with its reason (a two-way ratchet: a new site fails, and a
+# listed site that disappears must be removed from the list).
+
+
+#: The attributes that CARRY a trust fact (public and storage names).
+TRUST_ATTRS = frozenset({
+    "owner", "role", "unverified", "identity", "licence_label", "declarations", "is_tangent", "wraps_rule",
+    "_owner", "_role", "_licence", "_declarations",
+})
+#: Generic names that carry a trust fact on rules / steps / records; only
+#: their reflective spelling (getattr with the literal) is scanned.
+TRUST_LITERALS = TRUST_ATTRS | {"key", "kind"}
+
+_DEFINES_OWN_STORAGE = "the defining library class reading its own field / slot"
+
+#: (file, scope, attribute) -> reason
+ALLOWED_ATTR_READS = {
+    **{("central/algebroid/context.py", f"Algebroid.{m}", "_declarations"): _DEFINES_OWN_STORAGE
+       for m in ("__eq__", "__hash__", "declarations", "declares", "with_declarations")},
+    **{("packages/poisson/core.py", f"PoissonStructure.{m}", "_declarations"): _DEFINES_OWN_STORAGE
+       for m in ("__eq__", "__hash__", "__repr__", "declarations", "declares", "with_declarations")},
+    **{("packages/poisson/nambu.py", f"NambuPoissonStructure.{m}", "_declarations"): _DEFINES_OWN_STORAGE
+       for m in ("__eq__", "__hash__", "__repr__", "declarations", "declares", "with_declarations")},
+    **{("proof/declarations.py", f"Licence.{m}", "owner"): _DEFINES_OWN_STORAGE
+       for m in ("__eq__", "__hash__", "__repr__", "describe", "holds")},
+    ("proof/expansion.py", "ExplicitAssumption.identity", "owner"):
+        "computes the identity from the rule's own owner; the identity is sealed at construction (trust.rule_key)",
+    ("proof/result.py", "Assumption.__str__", "owner"): _DEFINES_OWN_STORAGE + " (display)",
+    ("proof/step.py", "ProofStep.classification", "_role"): _DEFINES_OWN_STORAGE,
+    ("proof/step.py", "ProofStep.licence_label", "_licence"): _DEFINES_OWN_STORAGE,
+    ("proof/step.py", "ProofStep.owner", "_owner"): _DEFINES_OWN_STORAGE,
+    ("proof/step.py", "ProofStep.role", "_role"): _DEFINES_OWN_STORAGE,
+    ("research/block_matrix.py", "BlockMatrix.inverse", "identity"):
+        "a block matrix's identity matrix: not a rule identity (same word, no trust fact)",
+}
+
+#: (file, scope, "<function>:<literal>") -> reason
+ALLOWED_LITERAL_READS = {
+    ("bibliography.py", "Citation.__post_init__", "__setattr__:key"): "a citation's bibliography key (frozen dataclass init)",
+    ("oracle/check.py", "check_equal", "getattr:kind"): "the kind of an Unsupported exception (display), not a record",
+    ("proof/declarations.py", "Licence.__init__", "__setattr__:owner"): _DEFINES_OWN_STORAGE + " (frozen slots init)",
+    ("proof/declarations.py", "unlicensed_assumption_classes", "getattr:role"):
+        "a CLASS's role in the migration scan (classes, not instances)",
+}
+
+#: (file, scope, form) -> reason: reflective access with a computed name
+#: (or a dict view) can read anything, so every such site is listed.
+_FIELDS = "reads the node's DECLARED field names (identity payload scan), never a trust attribute"
+_SLOT_SCAN = "scans an Expr's named sub-expression slots for the model (pi / form / vector ...)"
+ALLOWED_DYNAMIC = {
+    ("__init__.py", "__getattr__", "getattr"): "lazy re-export of a public name",
+    ("oracle/__init__.py", "__getattr__", "getattr"): "lazy re-export of a public name",
+    ("central/calculus/bracket_calculus.py", "_canonical", "getattr"): "looks up a reserved calculus by module path",
+    ("central/calculus/bracket_calculus.py", "_guard_reserved_name", "getattr"): "looks up a reserved calculus by module path",
+    ("core/fields.py", "_stored_field", ".__dict__"): "a dataclass field as stored (payload scan, K-53/C4)",
+    ("core/fields.py", "_stored_field", "getattr"): "a dataclass field without storage (payload scan)",
+    ("core/fields.py", "_stores_registry", ".__dict__"): "registry-field detection on the node's own storage",
+    ("core/fields.py", "context_field_names", "getattr"): _FIELDS,
+    ("core/fields.py", "display_name_is_identity", "getattr"): "a class flag of the field contract",
+    ("core/fields.py", "field_values", ".__dict__"): _FIELDS,
+    ("core/fields.py", "field_values", "object.__getattribute__"): _FIELDS,
+    ("core/fields.py", "reference_field_names", "getattr"): _FIELDS,
+    ("core/fields.py", "references", "getattr"): _FIELDS,
+    ("core/order.py", "_Encoder._expr", ".__dict__"): "the library numerals' own slot descriptors (K-66)",
+    ("core/order.py", "_Encoder._expr", "__dict__[]"): "the library numerals' own slot descriptors (K-66)",
+    ("errors.py", "ReconstructibleError.__reduce__", ".__dict__"): "pickling an exception's own state",
+    ("errors.py", "ReconstructibleError.__reduce__", "getattr"): "pickling an exception's own slots",
+    ("errors.py", "ReconstructibleError.__reduce__", "object.__getattribute__"): "pickling an exception's own slots",
+    ("errors.py", "_restore", ".__dict__"): "unpickling an exception's own state",
+    ("errors.py", "_slot_names", ".__dict__"): "an exception class's slot names",
+    ("oracle/check.py", "_owner_obstruction", "getattr"): _SLOT_SCAN + " (display ids of an owner)",
+    ("oracle/check.py", "_subexprs", "getattr"): _SLOT_SCAN,
+    ("oracle/realize.py", "_e", "getattr"): _SLOT_SCAN,
+    ("oracle/realize_e.py", "free_index_labels", "getattr"): _SLOT_SCAN,
+    ("oracle/select.py", "_children", "getattr"): _SLOT_SCAN,
+    ("proof/declarations.py", "DeclaredRule.__init_subclass__", ".__dict__"): "class-level licence attributes (MRO dicts)",
+    ("proof/declarations.py", "_LicensedMeta.__new__", ".__dict__"): "class-level __getattribute__ refusal (MRO dicts)",
+    ("proof/declarations.py", "_class_rewrite", ".__dict__"): "the class's resolved rewrite (MRO dicts, K-56)",
+    ("proof/declarations.py", "_class_rewrite", "__dict__[]"): "the class's resolved rewrite (MRO dicts, K-56)",
+    ("proof/declarations.py", "contained_rules", ".__dict__"): "walks a rule's fields to find the rules it holds (K-36)",
+    ("proof/declarations.py", "contained_rules", "object.__getattribute__"): "walks a rule's slots to find the rules it holds",
+    ("proof/declarations.py", "licence_key_of", ".__dict__"): "class-level licence attributes (MRO dicts)",
+    ("proof/declarations.py", "licence_key_of", "__dict__[]"): "class-level licence attributes (MRO dicts)",
+    ("proof/declarations.py", "vocabulary_of", "getattr"): "a structure class's declaration vocabulary constant",
+    ("proof/expansion.py", "is_library_engine", "getattr"): "compares the engine's methods with the library's",
+    ("proof/kernel/extensionality.py", "_granted", "getattr"): "a kernel-fact class flag, granted to library classes only",
+    ("proof/registry_facts.py", "property_content", "getattr"): "a registry property's declared fields",
+    ("proof/theorems.py", "Theorem.__reduce__", "getattr"): "pickling a theorem's own dataclass fields",
+    ("research/providers.py", "is_provider", "hasattr"): "the provider protocol's method names",
+    ("research/providers.py", "require_provider", "hasattr"): "the provider protocol's method names",
+}
+
+#: Tangency still decided outside the one helper: pinned to the migration
+#: register (tests/test_ksag_migration_register.py, K-60, lane D).
+ALLOWED_TANGENT_ISINSTANCE = {
+    ("central/algebroid/operators.py", "SectionMap.targets_tangent"),
+    ("central/objects/vector_field.py", "VectorField.section_value"),
+    ("packages/metric_affine/torsion_curvature.py", "Curvature.section_value"),
+    ("packages/metric_affine/torsion_curvature.py", "CurvatureExpansionDefinition.matches"),
+    ("packages/metric_affine/torsion_curvature.py", "Torsion.section_value"),
+    ("packages/metric_affine/torsion_curvature.py", "TorsionExpansionDefinition.matches"),
+}
+
+#: Identity-keyed containers / parameters that look like bundles/owners.
+ALLOWED_IDENTITY_KEYED = {
+    ("central/objects/operand.py", "operand_roles.deco", "set-display"): "`owner` is a PARAMETER NAME string here",
+    ("central/objects/operand.py", "operand_roles.deco.wrapper", "subscript"): "`owner` is a PARAMETER NAME string here",
+    ("oracle/models/algebroid.py", "AlgebroidModel.bundle_structure", "call:get"): "self.bundles is a trust.BundleMap",
+    ("oracle/models/algebroid.py", "AlgebroidModel.rank", "call:get"): "self.bundles is a trust.BundleMap",
+    ("oracle/select.py", "scan_algebroid", "call:add"): "bundles is a trust.BundleSet",
+    ("oracle/check.py", "_make_model", "compare"): "bundles is a trust.BundleMap (gate 1 round 5: was a dict)",
+    ("oracle/check.py", "_make_model", "subscript"): "bundles is a trust.BundleMap",
+    ("oracle/select.py", "plan_algebroids", "compare"): "by_bundle / plan.bundles are trust.BundleMaps (gate 1 round 5)",
+    ("oracle/select.py", "plan_algebroids", "subscript"): "by_bundle / plan.bundles are trust.BundleMaps",
+}
 
 
 def _scoped_nodes():
@@ -80,78 +203,108 @@ _INVENTORY = None
 def _inventory():
     global _INVENTORY
     if _INVENTORY is None:
-        _INVENTORY = list(_scoped_nodes())
+        _INVENTORY = [x for x in _scoped_nodes() if x[0] != "core/trust.py"]
     return _INVENTORY
 
 
-def _getattr_const(node, names):
-    return (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id in ("getattr", "hasattr")
-        and len(node.args) >= 2
-        and isinstance(node.args[1], ast.Constant)
-        and node.args[1].value in names
-    )
+def _callee(func):
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        base = func.value.id if isinstance(func.value, ast.Name) else ""
+        return f"{base}.{func.attr}"
+    return ""
 
 
-def test_is_tangent_is_read_only_through_the_one_helper():
+_REFLECT = {"getattr", "hasattr", "setattr", "delattr", "builtins.getattr", "builtins.hasattr",
+            "object.__getattribute__", "object.__setattr__", "type.__getattribute__"}
+_DYNAMIC_ONLY = {"vars", "operator.attrgetter", ".attrgetter", "attrgetter", "inspect.getattr_static",
+                 ".getattr_static", "getattr_static", "operator.methodcaller"}
+
+
+def test_trust_attributes_are_read_only_through_core_trust():
+    found = {}
+    for rel, scope, node in _inventory():
+        if isinstance(node, ast.Attribute) and node.attr in TRUST_ATTRS and isinstance(node.ctx, ast.Load):
+            found[(rel, scope, node.attr)] = node.lineno
+    allowed = set(ALLOWED_ATTR_READS)
+    assert set(found) == allowed, (sorted(set(found) - allowed), sorted(allowed - set(found)))
+
+
+def test_reflective_reads_of_trust_attributes_are_listed():
     found = set()
     for rel, scope, node in _inventory():
-        if rel == "core/trust.py":
-            continue
-        if isinstance(node, ast.Attribute) and node.attr == "is_tangent" and isinstance(node.ctx, ast.Load):
-            found.add((rel, scope, "attr"))
-        if _getattr_const(node, ("is_tangent",)):
-            found.add((rel, scope, "getattr"))
-    assert found == set(), sorted(found)
+        if isinstance(node, ast.Call) and _callee(node.func) in _REFLECT and len(node.args) >= 2:
+            a = node.args[1]
+            if isinstance(a, ast.Constant) and a.value in TRUST_LITERALS:
+                found.add((rel, scope, f"{_callee(node.func).split('.')[-1]}:{a.value}"))
+    allowed = set(ALLOWED_LITERAL_READS)
+    assert found == allowed, (sorted(found - allowed), sorted(allowed - found))
 
 
-#: Reads of a ``role`` attribute: all of them read a STEP's role (a
-#: ProofStep slot fixed at construction, set by the engine from
-#: rule_role), or a CLASS's role (the migration scan). A RULE's role is
-#: read only by jacopy.core.trust.rule_role (class MRO dict).
-ROLE_READ_SITES = {
-    ("oracle/check.py", "poisson_requires.visit"),  # step role
-    ("oracle/check.py", "unmodeled_assumption"),  # step role
-    ("oracle/select.py", "algebroid_usage.visit"),  # step role
-    ("proof/declarations.py", "unlicensed_assumption_classes"),  # class role (migration scan)
-    ("proof/result.py", "_classify.visit"),  # step role
-    ("proof/result.py", "_same_event"),  # step role
-    ("proof/result.py", "_whole_step"),  # step role copied to the wrapper
-    ("proof/result.py", "_reversed_step"),  # step role copied to the reversal
-}
-
-
-def test_role_reads_are_only_the_listed_step_and_class_sites():
+def test_reflective_access_with_computed_names_is_listed():
     found = set()
     for rel, scope, node in _inventory():
-        if rel == "core/trust.py":
-            continue
-        if isinstance(node, ast.Attribute) and node.attr == "role" and isinstance(node.ctx, ast.Load):
-            if not (isinstance(node.value, ast.Name) and node.value.id in ("self", "cls")):
-                found.add((rel, scope))
-        if _getattr_const(node, ("role",)):
-            found.add((rel, scope))
-    assert found == ROLE_READ_SITES, (sorted(found - ROLE_READ_SITES), sorted(ROLE_READ_SITES - found))
+        if isinstance(node, ast.Call):
+            fn = _callee(node.func)
+            if fn in _REFLECT and fn not in ("setattr", "object.__setattr__", "delattr") and len(node.args) >= 2:
+                if not isinstance(node.args[1], ast.Constant):
+                    found.add((rel, scope, fn.replace("builtins.", "")))
+            if fn in _DYNAMIC_ONLY:
+                found.add((rel, scope, fn))
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "__dict__":
+            found.add((rel, scope, "__dict__[]"))
+        if isinstance(node, ast.Attribute) and node.attr == "__dict__" and isinstance(node.ctx, ast.Load):
+            found.add((rel, scope, ".__dict__"))
+    allowed = set(ALLOWED_DYNAMIC)
+    assert found == allowed, (sorted(found - allowed), sorted(allowed - found))
 
 
-def _identity_operand(node):
+def _identity_operand(node, rel=""):
     if isinstance(node, ast.Attribute):
         return node.attr in ("bundle", "_bundle", "owner", "_owner")
     if isinstance(node, ast.Name):
-        return node.id in ("bundle", "owner")
+        # in the oracle's model planner a bare ``b`` is a bundle
+        return node.id in ("bundle", "owner") or (rel in ("oracle/check.py", "oracle/select.py") and node.id == "b")
     return False
 
 
-def test_bundle_and_owner_identity_never_uses_eq():
+def test_bundles_and_owners_are_never_compared_hashed_or_used_as_keys_natively():
+    # ==, !=, in, not in, hash(), dict keys, set elements, .get/.add/... —
+    # all call a caller's __eq__ / __hash__: identity goes through
+    # same_bundle / same_structure / bundle_identity / BundleMap
     found = set()
     for rel, scope, node in _inventory():
-        if isinstance(node, ast.Compare) and any(isinstance(o, (ast.Eq, ast.NotEq)) for o in node.ops):
+        if isinstance(node, ast.Compare):
             sides = [node.left, *node.comparators]
-            if any(_identity_operand(s) for s in sides) and not any(isinstance(s, ast.Constant) for s in sides):
-                found.add((rel, scope, ast.unparse(node)))
-    assert found == set(), sorted(found)
+            if any(isinstance(o, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)) for o in node.ops):
+                if any(_identity_operand(x, rel) for x in sides) and not any(isinstance(x, ast.Constant) for x in sides):
+                    found.add((rel, scope, "compare"))
+        if isinstance(node, ast.Call) and node.args and _identity_operand(node.args[0], rel):
+            fn = _callee(node.func)
+            if fn == "hash" or fn.split(".")[-1] in ("get", "add", "setdefault", "pop", "discard", "remove", "count", "index"):
+                found.add((rel, scope, "call:" + fn.split(".")[-1]))
+        if isinstance(node, ast.Subscript) and _identity_operand(node.slice, rel):
+            found.add((rel, scope, "subscript"))
+        if isinstance(node, ast.Dict) and any(k is not None and _identity_operand(k, rel) for k in node.keys):
+            found.add((rel, scope, "dict-display"))
+        if isinstance(node, ast.Set) and any(_identity_operand(k, rel) for k in node.elts):
+            found.add((rel, scope, "set-display"))
+    allowed = set(ALLOWED_IDENTITY_KEYED)
+    assert found == allowed, (sorted(found - allowed), sorted(allowed - found))
+
+
+def test_tangency_is_decided_only_by_the_one_helper():
+    found = set()
+    for rel, scope, node in _inventory():
+        if isinstance(node, ast.Call) and _callee(node.func) == "isinstance" and len(node.args) == 2:
+            if "TangentBundle" in ast.unparse(node.args[1]):
+                found.add((rel, scope))
+        if isinstance(node, ast.Call) and _callee(node.func) == "issubclass" and len(node.args) == 2:
+            if "TangentBundle" in ast.unparse(node.args[1]):
+                found.add((rel, scope))
+    assert found == ALLOWED_TANGENT_ISINSTANCE, (sorted(found - ALLOWED_TANGENT_ISINSTANCE),
+                                                sorted(ALLOWED_TANGENT_ISINSTANCE - found))
 
 
 def test_no_default_accept_of_declared():
@@ -169,10 +322,15 @@ def test_no_default_accept_of_declared():
             ):
                 found.add((rel, scope, "default-declared"))
         if isinstance(node, ast.FunctionDef):
-            for d in node.args.defaults + node.args.kw_defaults:
-                if isinstance(d, ast.Constant) and d.value == "declared":
+            for dflt in node.args.defaults + node.args.kw_defaults:
+                if isinstance(dflt, ast.Constant) and dflt.value == "declared":
                     found.add((rel, scope, f"parameter default in {node.name}"))
     assert found == set(), sorted(found)
+
+
+def test_every_allowed_site_has_a_reason():
+    for table in (ALLOWED_ATTR_READS, ALLOWED_LITERAL_READS, ALLOWED_DYNAMIC, ALLOWED_IDENTITY_KEYED):
+        assert all(isinstance(r, str) and len(r) > 10 for r in table.values())
 
 
 # ===================================================================== #

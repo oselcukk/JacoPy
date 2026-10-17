@@ -33,6 +33,8 @@ procedure itself is TW Eq. (7.3) (arXiv 2409.11973,
 """
 
 from __future__ import annotations
+from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import structure_declarations as _t_structure_declarations
 
 from typing import Any, List, Optional, Tuple
 
@@ -339,7 +341,7 @@ def _cited_transport_theorem(
         # the licensing rule's key: the algebroid's declaration when the
         # caller names one, else the caller's EXPLICIT instance assumption
         # (declare_r_axioms=True) — a citing engine must register the same
-        key=key if key is not None else ExplicitAssumption(instance, owner=owner, name=cite_rule).key,
+        key=key if key is not None else _t_key_of(ExplicitAssumption(instance, owner=owner, name=cite_rule)),
         # the literature source of the declared law the instance is of
         # (copied from its declaration rule — metadata only)
         source=source,
@@ -361,7 +363,7 @@ def _cited_transport_theorem(
 def _require_some_structure(alg: Algebroid) -> None:
     """A Ψ-transport needs SOMETHING declared to transport: a bare
     bracket honest-fails."""
-    if not alg.declarations:
+    if not _t_structure_declarations(alg):
         raise ProofFailure(
             "the Ψ-transport needs a declared algebroid "
             f"structure on {alg.name!r} — nothing is declared, "
@@ -578,7 +580,7 @@ def prove_general_twist_jacobi(
         notes="directive 13j general procedure",
         label=label,
         owner=alg,
-        key=JacobiDeclaration(alg).key,  # licensed by the declared Leibniz-Jacobi of the initial bracket
+        key=_t_key_of(JacobiDeclaration(alg)),  # licensed by the declared Leibniz-Jacobi of the initial bracket
         source=JacobiDeclaration.source,
     )
 

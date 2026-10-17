@@ -52,6 +52,7 @@ caller and cited via :func:`jacopy.proof.theorems.cite`.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import structure_declarations as _t_structure_declarations
 from jacopy.core.trust import is_tangent_bundle
 
 from typing import List, Optional, Tuple
@@ -172,7 +173,7 @@ def _without_jacobi(alg: Algebroid) -> Algebroid:
         alg.name,
         alg.bundle,
         anchor_name=alg.anchor_name,
-        declare=tuple(sorted(alg.declarations - {"jacobi"})),
+        declare=tuple(sorted(_t_structure_declarations(alg) - {"jacobi"})),
     )
 
 

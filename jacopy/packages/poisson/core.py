@@ -24,6 +24,8 @@ The Jacobi identity of ``{·,·}`` is NOT free: it is equivalent to
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.trust import _bind_structure
 from jacopy.core.trust import same_value as _same_value
 
 from typing import Any, Optional, Tuple
@@ -200,6 +202,7 @@ class PoissonStructure:
     """
 
     __slots__ = ("_pi", "_declarations")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, pi: PVector, *, declare=()) -> None:
         if not isinstance(pi, PVector):
@@ -255,8 +258,8 @@ class PoissonStructure:
         out = []
         for ph in ([phase] if phase is not None else list(groups)):
             for rule in groups[ph]():
-                rule.owner = self
-                rule.identity = (type(rule).__name__, self.name)
+                # bound to this structure once (the rule's owner and identity are sealed)
+                _bind_structure(rule, self, identity=(type(rule).__name__, self.name))
                 out.append(rule)
         return out
 
@@ -510,6 +513,7 @@ class PoissonSNDeclaration(Definition):
 
     def __init__(self, structure: PoissonStructure) -> None:
         self._structure = structure
+        self.owner = structure  # the licence owner IS the structure the rule operates on (sealed)
         self.name = (
             f"Poisson ({structure.pi._repr_inner()}): [π, π]_SN = 0"
         )

@@ -20,6 +20,7 @@ Built-in definitions live in this module. More can be plugged in via
 """
 
 from __future__ import annotations
+from jacopy.core.trust import key_of as _t_key_of
 
 from abc import ABC, abstractmethod
 from typing import List, Optional, Tuple
@@ -30,6 +31,7 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.registry_facts import current_context
 from jacopy.proof.step import ProofStep, _mint, classification_label
+from jacopy.core.trust import rule_owner as _trust_rule_owner
 
 
 
@@ -39,7 +41,7 @@ from jacopy.proof.step import ProofStep, _mint, classification_label
 
 
 #: Rule attributes that carry trust and are fixed once construction ends.
-_SEALED_RULE_ATTRS = ("role", "unverified")
+_SEALED_RULE_ATTRS = ("role", "unverified", "owner", "identity")
 
 
 class _RuleMeta(type(ABC)):
@@ -47,9 +49,24 @@ class _RuleMeta(type(ABC)):
     from then on its trust-carrying attributes cannot be reassigned."""
 
     def __call__(cls, *args, **kwargs):
+        from jacopy.core.trust import _seal_rule
+
         obj = super().__call__(*args, **kwargs)
         object.__setattr__(obj, "_constructed", True)
+        # owner, citation key and "unverified" are snapshotted here: every
+        # trust decision reads the snapshot (jacopy.core.trust)
+        _seal_rule(obj)
         return obj
+
+
+def _rebuild_rule(cls, state, seal):
+    """Inverse of :meth:`Definition.__reduce_ex__` (private)."""
+    from jacopy.core.trust import _restore_seal
+
+    new = cls.__new__(cls)
+    object.__getattribute__(new, "__dict__").update(state)
+    _restore_seal(new, seal)
+    return new
 
 
 class Definition(ABC, metaclass=_RuleMeta):
@@ -72,16 +89,50 @@ class Definition(ABC, metaclass=_RuleMeta):
     name: str = "definition"
 
     def __setattr__(self, name, value):
-        # the trust invariant (jacopy.core.trust): a rule's role and its
-        # "unverified" marker are fixed when it is built; a later
-        # assignment would turn an assumption into a silent definition
+        # the trust invariant (jacopy.core.trust): a rule's role, its
+        # "unverified" marker, its licence owner and its identity are fixed
+        # when it is built; a later assignment would turn an assumption
+        # into a silent definition or move its licence to another structure
         if name in _SEALED_RULE_ATTRS and getattr(self, "_constructed", False):
             from jacopy.errors import JacoPyAttributeError
 
             raise JacoPyAttributeError(
-                f"{type(self).__name__}.{name} is fixed once the rule is constructed (its role comes from its class)"
+                f"{type(self).__name__}.{name} is fixed once the rule is constructed "
+                "(its role comes from its class; its owner is the structure it was built for)"
             )
         object.__setattr__(self, name, value)
+
+    # -- copies keep the construction seal (jacopy.core.trust) ---------- #
+    # A copy / deep copy / unpickled copy of a rule is the SAME rule: its
+    # sealed owner, key and "unverified" marker travel with it (read from
+    # the original's seal, never from the copied attributes).
+
+    def __copy__(self):
+        from jacopy.core.trust import _copy_seal
+
+        cls = type(self)
+        new = cls.__new__(cls)
+        object.__getattribute__(new, "__dict__").update(object.__getattribute__(self, "__dict__"))
+        _copy_seal(self, new)
+        return new
+
+    def __deepcopy__(self, memo):
+        import copy as _copy
+
+        from jacopy.core.trust import _copy_seal
+
+        cls = type(self)
+        new = cls.__new__(cls)
+        memo[id(self)] = new
+        state = _copy.deepcopy(object.__getattribute__(self, "__dict__"), memo)
+        object.__getattribute__(new, "__dict__").update(state)
+        _copy_seal(self, new, memo)
+        return new
+
+    def __reduce_ex__(self, protocol):
+        from jacopy.core.trust import _seal_state
+
+        return (_rebuild_rule, (type(self), dict(object.__getattribute__(self, "__dict__")), _seal_state(self)))
 
     #: Optional dispatch anchor: the Expr class (or tuple of classes)
     #: this definition's LHS is rooted at. When set, the engine only
@@ -130,13 +181,16 @@ class Definition(ABC, metaclass=_RuleMeta):
 
     @property
     def key(self):
-        """The rule's structural key: :attr:`identity` when given, else
-        ``(class name, display name)``. Recorded on every fired
+        """The rule's structural key, SEALED when construction ends
+        (:func:`jacopy.core.trust.rule_key`): :attr:`identity` when given,
+        else ``(class name, display name)``; a caller's rule class's key
+        names its class. Recorded on every fired
         :class:`ProofStep` and on the resulting requirement records, so a
         citation can check that the SAME licensing rule is registered in
         the citing engine."""
-        ident = self.identity
-        return ident if ident is not None else (type(self).__name__, self.name)
+        from jacopy.core.trust import rule_key
+
+        return rule_key(self)
 
     @abstractmethod
     def matches(self, expr: Expr) -> bool:
@@ -355,7 +409,9 @@ def _step_role(d: Definition, tag: str) -> str:
     role = effective_role(d)
     if role == "assumption":
         return "assumption"
-    if getattr(d, "unverified", False):
+    from jacopy.core.trust import rule_unverified
+
+    if rule_unverified(d):
         return "unverified-citation"
     return "theorem" if tag == "theorem" else role
 
@@ -434,7 +490,7 @@ class ExpansionEngine:
             definition = bind(self)
             citable = definition.citable
         _assert_licensed(definition)  # the declaration licence, at registration (and at every firing)
-        owner = getattr(definition, "owner", None) if citable else None
+        owner = _trust_rule_owner(definition) if citable else None
         if owner is not None:
             from jacopy.proof.ownership import check_owners
 
@@ -557,13 +613,13 @@ class ExpansionEngine:
             # bare provenance tag
             justification=f"apply {classification_label(tag, role)}: {name}",
             provenance_tag=tag,
-            owner=getattr(d, "owner", None),
+            owner=_trust_rule_owner(d),
             # an assumption stays an assumption even when theorem-tagged
             # (a theorem-classified consequence of a declared axiom); an
             # explicitly-unverified citation is marked as such
             role=role,
             cites=(getattr(d, "theorem", None) if tag == "theorem" else None),
-            key=d.key,
+            key=_t_key_of(d),
             source=getattr(d, "source", None),
         )
         # a rule's recorded side derivation (a modulo citation's
@@ -644,6 +700,15 @@ class ExpansionEngine:
         a chosen composite site uses this instead of calling ``rewrite``
         and hand-building the step: a hand-built step carries no licence
         label and so is never ``"declared"``."""
+        bind = getattr(rule, "bound_to", None)
+        if bind is not None:
+            # a theorem citation is checked against THIS engine's
+            # structures exactly as at registration (review K-62): a
+            # blocked citation is inert here too
+            rule = bind(self)
+            if not rule.citable:
+                return None
+        _assert_licensed(rule)
         return self._fire_and_build(expr, (rule,))
 
     # -- driver ---------------------------------------------------------- #

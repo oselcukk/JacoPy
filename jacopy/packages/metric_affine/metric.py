@@ -27,6 +27,7 @@ The metric layer of the metric-affine package.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Any, Optional, Tuple
@@ -112,6 +113,7 @@ class Metric:
     representation loses neither the bundle nor its dimension."""
 
     __slots__ = ("_name", "_bundle")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, name: str = "g", *, bundle=None) -> None:
         from jacopy.central.objects.bundle import TM, Bundle

@@ -29,6 +29,7 @@ declared vanishings (``jacobi``) register at higher precedence.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import is_tangent_bundle
 
@@ -128,6 +129,7 @@ class SectionMap:
     ``E → TM``)."""
 
     __slots__ = ("_name", "_source", "_target")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, name: str, source: Bundle, target: Bundle) -> None:
         if not isinstance(name, str) or not name:
@@ -164,12 +166,14 @@ class SectionMap:
         return (
             isinstance(other, SectionMap)
             and self._name == other._name
-            and self._source == other._source
-            and self._target == other._target
+            and _same_bundle_id(self._source, other._source)
+            and _same_bundle_id(self._target, other._target)
         )
 
     def __hash__(self) -> int:
-        return hash(("section-map", self._name, self._source, self._target))
+        from jacopy.core.trust import bundle_identity
+
+        return hash(("section-map", self._name, bundle_identity(self._source), bundle_identity(self._target)))
 
     def __repr__(self) -> str:
         return (

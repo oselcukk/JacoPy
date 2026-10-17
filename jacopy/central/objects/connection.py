@@ -47,6 +47,7 @@ action).
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Any, Optional
@@ -158,6 +159,7 @@ class Connection:
     """
 
     __slots__ = ("_name", "_bundle")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, name: str = "∇", *, bundle: Optional[Bundle] = None) -> None:
         if not isinstance(name, str) or not name:

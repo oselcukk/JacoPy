@@ -38,6 +38,7 @@ the [C5] declaration each proof stalls with a residual.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import structure_declarations as _t_structure_declarations
 
 from typing import Any, List, Optional, Tuple
 
@@ -1531,7 +1532,7 @@ def prove_bracket_with_d(
         alg.bundle,
         anchor_name=alg.anchor_name,
         declare=tuple(
-            d for d in alg.declarations if d != "anchor-morphism"
+            d for d in _t_structure_declarations(alg) if d != "anchor-morphism"
         ),
     )
     aux = _fresh_section(alg, x, y, f)

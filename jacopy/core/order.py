@@ -53,7 +53,13 @@ _T_NONE, _T_BOOL, _T_NUM, _T_FLOAT, _T_STR, _T_TUPLE, _T_SET, _T_EXPR, _T_DEGREE
 
 
 def _family(cls: type) -> str:
-    return f"{cls.__module__}.{cls.__qualname__}"
+    # a caller's class can never spell a library family (its __module__ /
+    # __qualname__ strings are claims; library-ness is verified by import
+    # path in jacopy.core.trust; review K-66)
+    from jacopy.core.trust import is_library_class
+
+    name = f"{cls.__module__}.{cls.__qualname__}"
+    return name if is_library_class(cls) else "caller:" + name
 
 
 class _Encoder:
@@ -82,8 +88,14 @@ class _Encoder:
     def _expr(self, node: Expr, depth: int, env: Dict) -> Tuple:
         from jacopy.core.binding import BoundVar, binder_var, binds_index_label, canonical_body, is_binder, range_key, reserved_labels
 
-        if isinstance(node, (Integer, Rational)):
-            value = Fraction(node.value) if isinstance(node, Integer) else Fraction(node.p, node.q)
+        if type(node) is Integer or type(node) is Rational:
+            # the library numerals EXACTLY, read from their own slots: a
+            # subclass is not a numeral (it is keyed like any other node,
+            # under its own family), so same_value agrees with == (K-66)
+            if type(node) is Integer:
+                value = Fraction(Integer.__dict__["_value"].__get__(node, Integer))
+            else:
+                value = Fraction(Rational.__dict__["_p"].__get__(node, Rational), Rational.__dict__["_q"].__get__(node, Rational))
             return (_NUMERAL, value)
         if env and node.is_atom and not binds_index_label(node):
             level = env.get(BoundVar("atom", node))

@@ -42,6 +42,7 @@ constants: a non-derivation linear operator need not vanish on 1).
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 
 from abc import ABC, abstractmethod
 from typing import Any, FrozenSet, Iterable, Optional, Tuple
@@ -93,6 +94,7 @@ class GeneratedSubalgebra(Domain):
     constants."""
 
     __slots__ = ("_generators",)
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, generators: Iterable[Expr]) -> None:
         gens = frozenset(generators)
@@ -204,6 +206,7 @@ class OnDomain(Validity):
     """An applied equality ``lhs(a) = rhs(a)`` for ``a`` in ``domain``."""
 
     __slots__ = ("_domain",)
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, domain: Domain) -> None:
         if not isinstance(domain, Domain):
@@ -338,6 +341,7 @@ class GenericFunctions:
     proves an OBJECT equality of vector fields."""
 
     __slots__ = ("_cert",)
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, *, avoid: Iterable[Expr], registry=None, hint: str = "f") -> None:
         from jacopy.proof.kernel.extensionality import fresh_generic_function

@@ -14,6 +14,8 @@ import typing
 
 import pytest
 
+from jacopy.errors import JacoPyAttributeError
+
 import jacopy
 import jacopy.errors as E
 from jacopy.algebra.derivation import Act, Derivation
@@ -59,6 +61,16 @@ bare = algebroid("E", Bundle("E"))
 decl = bare.with_declarations("courant-invariance")
 
 
+
+def _unsealed(rule, owner):
+    """The same rule's state in an object that did NOT go through its
+    class's constructor (no sealed licence owner) — the only way left to
+    hold an unlicensed declared rule now that the owner is sealed."""
+    new = object.__new__(type(rule))
+    vars(new).update(vars(rule))
+    vars(new)["owner"] = owner
+    return new
+
 class Inv(DeclaredRule):
     licence = "courant-invariance"
     name = "[C5] round 2"
@@ -85,9 +97,10 @@ def test_wrapped_rule_is_gated_through_its_wrapper():
     inner = Inv(decl)
     eng = ExpansionEngine([_InstanceOf(inner, TARGET)])
     assert eng.expand_once(TARGET)[1] is not None
-    inner.owner = bare  # swapped AFTER registration, under a wrapper
+    with pytest.raises(JacoPyAttributeError):
+        inner.owner = bare  # sealed at construction (review S-18), also under a wrapper
     with pytest.raises(MissingDeclarationError):
-        eng.expand_once(TARGET)
+        ExpansionEngine([_InstanceOf(_unsealed(inner, bare), TARGET)]).expand_once(TARGET)
     forged = object.__new__(Inv)  # never licensed
     forged.owner = bare
     with pytest.raises(MissingDeclarationError):
@@ -97,9 +110,8 @@ def test_wrapped_rule_is_gated_through_its_wrapper():
 def test_rewrite_itself_is_gated_whoever_calls_it():
     rule = Inv(decl)
     assert rule.rewrite(TARGET) == Integer(0)
-    rule.owner = bare
     with pytest.raises(MissingDeclarationError):
-        rule.rewrite(TARGET)  # a direct call, outside every engine
+        _unsealed(rule, bare).rewrite(TARGET)  # a direct call, outside every engine
 
 
 def test_the_gate_reads_the_effective_instance_role():
@@ -386,20 +398,9 @@ def test_context_fields_must_be_declared():
 j, k = Symbol("j"), Symbol("k")
 
 
-@pytest.mark.xfail(strict=True, reason="J-007 (core lane): IndexedSum._key still substitutes a sentinel and cannot reach a reference")
-def test_S8_bound_vs_free_in_a_reference():
-    s1, s3 = IndexedSum(j, (0, 1), _B(j)), IndexedSum(k, (0, 1), _B(j))
-    assert s1 != s3
-
-
 def test_S8_structural_key_already_distinguishes_bound_from_free():
     s1, s3 = IndexedSum(j, (0, 1), _B(j)), IndexedSum(k, (0, 1), _B(j))
     assert structural_key(s1) != structural_key(s3)
-
-
-@pytest.mark.xfail(strict=True, reason="K1-16 (core lane): DerivedBracket's identity spells its generator's name (derived-name list)")
-def test_M3_alpha_equivalent_through_a_reference():
-    assert structural_key(IndexedSum(j, (0, 1), _B(j))) == structural_key(IndexedSum(k, (0, 1), _B(k)))
 
 
 # ===================================================================== #

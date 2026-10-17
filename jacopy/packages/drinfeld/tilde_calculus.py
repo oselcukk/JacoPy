@@ -28,6 +28,8 @@ alone — are declaration-free.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import owner_of as _t_owner_of
 from jacopy.core.trust import same_value as _same_value
 
 from typing import List, Optional, Tuple
@@ -93,6 +95,7 @@ class NambuMorphismDeclaration(Definition):
 
     def __init__(self, structure) -> None:
         self._N = structure
+        self.owner = structure  # the licence owner IS the structure the rule operates on (sealed)
         self.name = (
             "declared FI (bracket morphism): "
             "[Πω, Πη] = Π[ω,η]_Kos"
@@ -201,6 +204,7 @@ class FISharpPairingSwapDefinition(Definition):
 
     def __init__(self, structure) -> None:
         self._N = structure
+        self.owner = structure  # the licence owner IS the structure the rule operates on (sealed)
         self.name = (
             "theorem (FI consequence): Π(dι_{Πa}b) = −Π(dι_{Πb}a)"
         )
@@ -377,9 +381,9 @@ def _fi_key(engine, N):
     the FI is not declared there — the instance is then a legacy
     record, not a verified assumption."""
     for r in engine.definitions:
-        owner = getattr(r, "owner", None)
+        owner = _t_owner_of(r)
         if isinstance(r, NambuMorphismDeclaration) and _same_value(getattr(owner, "pi", None), N.pi):
-            return r.key
+            return _t_key_of(r)
     return None
 
 

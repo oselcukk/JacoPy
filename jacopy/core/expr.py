@@ -24,6 +24,14 @@ from typing import Any, Iterator, Tuple
 # --------------------------------------------------------------------- #
 
 
+def slots_reduce_ex(obj, protocol):
+    """``__reduce_ex__`` for a slotted library class: pickle protocols 0
+    and 1 cannot carry ``__slots__`` state, so every protocol uses the
+    protocol-2 reduction (a class's own ``__reduce__`` still wins; review
+    K-65)."""
+    return object.__reduce_ex__(obj, max(protocol, 2))
+
+
 class Expr(ABC):
     """Abstract base class for all expressions.
 
@@ -33,6 +41,9 @@ class Expr(ABC):
     """
 
     __slots__ = ()
+
+    def __reduce_ex__(self, protocol):
+        return slots_reduce_ex(self, protocol)
 
     # ---- structural protocol ---------------------------------------- #
 
@@ -265,6 +276,25 @@ class Symbol(Atom):
         return self._name
 
 
+def _exact_int(value, what: str) -> int:
+    """``value`` as an exact Python int: an integer type (``__index__``)
+    or an integral float; a non-integral number is REFUSED, never
+    truncated (review K-64: ``Integer(0.5)`` was ``0``)."""
+    import operator
+
+    try:
+        return operator.index(value)
+    except TypeError:
+        pass
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    from jacopy.errors import JacoPyTypeError, JacoPyValueError
+
+    if isinstance(value, (float, complex)) or hasattr(value, "__float__"):
+        raise JacoPyValueError(f"{what} needs an integer, got {value!r} (not truncated)")
+    raise JacoPyTypeError(f"{what} needs an integer, got {type(value).__name__}")
+
+
 class Integer(Atom):
     """Integer literal.
 
@@ -278,7 +308,7 @@ class Integer(Atom):
     _cache: "dict[int, Integer]" = {}
 
     def __new__(cls, value: int):
-        v = int(value)
+        v = _exact_int(value, "Integer")
         cached = cls._cache.get(v)
         if cached is not None:
             return cached
@@ -318,7 +348,7 @@ class Rational(Atom):
     __slots__ = ("_p", "_q")
 
     def __new__(cls, p: int, q: int = 1):
-        p_i, q_i = int(p), int(q)
+        p_i, q_i = _exact_int(p, "Rational numerator"), _exact_int(q, "Rational denominator")
         if q_i == 0:
             raise ZeroDivisionError("Rational denominator cannot be zero")
         if q_i < 0:

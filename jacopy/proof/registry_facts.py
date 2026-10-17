@@ -37,6 +37,8 @@ same answers reproduces the same step.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import record_kind as _t_record_kind
+from jacopy.core.trust import key_of as _t_key_of
 
 import contextvars
 import dataclasses
@@ -202,9 +204,9 @@ def facts_of(requires) -> Tuple[RegistryFact, ...]:
     """The facts carried by the ``"registry"`` records of ``requires``."""
     out: dict = {}
     for a in requires or ():
-        if getattr(a, "kind", None) != "registry":
+        if _t_record_kind(a) != "registry":
             continue
-        key = getattr(a, "key", None)
+        key = _t_key_of(a)
         if not isinstance(key, tuple) or len(key) != 2:
             continue
         if key[0] == DECLARED_TAG:

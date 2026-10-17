@@ -15,6 +15,7 @@ a probe function, a ``k``-form on ``k`` vector slots).
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 from jacopy.core.trust import is_tangent_bundle
 
 from dataclasses import dataclass
@@ -155,6 +156,7 @@ class GeneralizedSection:
     """``U ⊕ ω₂ ⊕ ω₅`` — a section of ``E`` with one ``Expr`` per slot."""
 
     __slots__ = ("_type", "_components", "_unverified")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, type_: SectionType, *components: Expr) -> None:
         if not isinstance(type_, SectionType):

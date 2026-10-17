@@ -47,12 +47,14 @@ or a structure is in scope; touching library internals is not.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 
 from abc import ABC, ABCMeta
 from typing import Any, FrozenSet, Iterable, List, Optional, Tuple
 
 from jacopy.errors import JacoPyAttributeError, JacoPyTypeError, MissingDeclarationError, UnknownDeclarationError
 from jacopy.proof.expansion import Definition, ExplicitAssumption
+from jacopy.core.trust import _class_has_declarations, _raw_declarations, rule_owner
 
 #: Class attribute a declaring structure MAY expose: the keys it knows.
 #: When present, a key outside it is a typo, refused with
@@ -155,7 +157,7 @@ def is_declaring_structure(owner) -> bool:
     for klass in t.__mro__:
         if klass is DeclaringStructure or _REGISTERED.get(id(klass)) is klass:
             return True
-    return is_library_class(t) and hasattr(t, "declarations")
+    return is_library_class(t) and _class_has_declarations(t)
 
 
 def declarations_of(owner) -> FrozenSet[Any]:
@@ -167,7 +169,7 @@ def declarations_of(owner) -> FrozenSet[Any]:
             f"{type(owner).__name__} is not a declaring structure (a library structure, or a class "
             "registered with jacopy.proof.declarations.DeclaringStructure)"
         )
-    decl = getattr(owner, "declarations", None)
+    decl = _raw_declarations(owner)
     if decl is None:
         raise JacoPyTypeError(
             f"{type(owner).__name__} carries no declaration set; only a structure "
@@ -270,6 +272,7 @@ class Licence:
     """An assumption licensed by ``owner``'s declaration ``flag``."""
 
     __slots__ = ("owner", "flag")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, owner, flag) -> None:
         if owner is None:
@@ -311,6 +314,7 @@ class ExplicitLicence:
     the caller's, even when the rule names an owner."""
 
     __slots__ = ("statement",)
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, statement: str) -> None:
         object.__setattr__(self, "statement", statement)
@@ -515,7 +519,7 @@ def licence_of(rule) -> Optional[object]:
     :class:`~jacopy.proof.expansion.ExplicitAssumption`, ``None``
     otherwise (definitions; legacy assumption rules)."""
     if isinstance(rule, DeclaredRule):
-        return Licence(rule.owner, licence_key_of(rule))
+        return Licence(rule_owner(rule), licence_key_of(rule))
     if isinstance(rule, ExplicitAssumption):
         return ExplicitLicence(f"{rule.instance._repr_inner()} = {rule.target._repr_inner()}")
     return None
@@ -526,7 +530,16 @@ def assert_licensed(rule) -> None:
     licence (or that has no owner). Other rules pass unchanged here; the
     firing gate (:func:`assert_fire_licensed`) handles every rule."""
     if isinstance(rule, DeclaredRule):
-        owner = getattr(rule, "owner", None)
+        from jacopy.core.trust import rule_is_sealed
+
+        if not rule_is_sealed(rule):
+            # built around its class's constructor (type.__call__ /
+            # __new__): no sealed licence owner, so no licence
+            raise MissingDeclarationError(
+                f"{type(rule).__name__} was not constructed through its class: it has no sealed licence owner",
+                what=getattr(rule, "name", type(rule).__name__),
+            )
+        owner = rule_owner(rule)  # sealed at construction (jacopy.core.trust)
         if owner is None:
             raise JacoPyTypeError(f"{type(rule).__name__} is a declared rule and needs its owner structure")
         require_declarations(owner, licence_key_of(rule), what=getattr(rule, "name", type(rule).__name__))
@@ -679,7 +692,7 @@ def assert_fire_licensed(rule) -> Optional[str]:
         raise MissingDeclarationError(
             f"library rule {type(r).__name__} fires as an assumption without a licence: make it a "
             "DeclaredRule of its structure (jacopy.proof.declarations)",
-            owner=getattr(r, "owner", None),
+            owner=rule_owner(r),
             what=getattr(r, "name", type(r).__name__),
         )
     return rule_licence_label(rule)
@@ -725,7 +738,9 @@ def _one_label(r):
     if _qualname(type(r)) not in LEGACY_ASSUMPTION_RULES:
         return None  # an unlisted library assumption: the gate refuses it
     flag = LEGACY_LICENCES.get(_qualname(type(r)))
-    owner = getattr(r, "owner", None)
+    # the structure the rule was BUILT for, sealed at construction (an
+    # owner assigned later is refused; review S-18)
+    owner = rule_owner(r)
     if flag is not None and owner is not None:
         try:
             if declares(owner, flag):
@@ -779,14 +794,19 @@ def caller_declared_rule_classes(rule) -> Tuple[str, ...]:
 def step_licence_label(step) -> Optional[str]:
     """The label the engine's firing gate gave ``step`` (its sealed
     ``licence_label``); ``None`` for a hand-built step."""
-    return getattr(step, "licence_label", None)
+    from jacopy.core.trust import step_label
+
+    return step_label(step)
 
 
 def is_licensed(rule) -> bool:
     """True for a rule that may fire as an assumption: a
     :class:`DeclaredRule` whose owner declares its licence, or an
     explicit assumption."""
-    lic = licence_of(rule)
+    try:
+        lic = licence_of(rule)
+    except TypeError:
+        return False  # no (sealed) owner: no licence
     if lic is None:
         return False
     try:

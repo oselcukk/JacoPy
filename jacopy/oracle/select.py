@@ -23,6 +23,10 @@ This module reads owners and records by duck typing (no engine import).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import BundleMap, BundleSet, is_library_class
+from jacopy.core.trust import record_kind as _t_record_kind
+from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, structure_declarations as _t_structure_declarations
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import is_tangent_bundle
 
@@ -118,7 +122,10 @@ def closure(axioms) -> frozenset:
 
 
 def is_algebroid(o) -> bool:
-    return type(o).__name__ == "Algebroid" and hasattr(o, "declarations") and hasattr(o, "bundle")
+    # the LIBRARY Algebroid class (verified by import path), never a class
+    # that is merely called "Algebroid" (jacopy.core.trust)
+    return (type(o).__name__ == "Algebroid" and is_library_class(type(o))
+            and _t_structure_declarations(o) is not None)
 
 
 def algebroid_owners(owners) -> Optional[Dict[str, dict]]:
@@ -136,7 +143,7 @@ def algebroid_owners(owners) -> Optional[Dict[str, dict]]:
                                        "declared": set(), "tangent": bool(is_tangent_bundle(getattr(o, "bundle", None)))})
         if (not _same_bundle_id(info["bundle"], o.bundle)):
             info["conflict"] = True
-        info["declared"] |= set(o.declarations)
+        info["declared"] |= set(_t_structure_declarations(o))
     return out
 
 
@@ -158,23 +165,23 @@ def algebroid_usage(requires=None, chain=None):
 
     if requires is not None:
         for a in requires:
-            k = getattr(a, "kind", None)
-            if k in ("legacy", "textual", "unreplayed", "caller"):
-                return None
+            k = _t_record_kind(a)
+            if k is None or k in ("legacy", "textual", "unreplayed", "caller"):
+                return None  # not a library record / unverified: the record cannot tell
             if k in ("declared", "hypothesis"):
-                note(getattr(a, "owner", None), getattr(a, "name", ""))
+                note(_t_owner_of(a), getattr(a, "name", ""))
         return used
     if chain is None:
         return None
 
     def visit(steps):
         for s in steps:
-            role = getattr(s, "role", None)
+            role = _t_step_role(s)
             tag = getattr(s, "provenance_tag", None)
             if role == "assumption":
-                if getattr(s, "key", None) is None or getattr(s, "licence_label", None) not in ("declared", "hypothesis"):
+                if _t_key_of(s) is None or _t_step_label(s) not in ("declared", "hypothesis"):
                     return False  # a caller's / unlicensed assumption: unmodeled (same as the requires path)
-                note(getattr(s, "owner", None), getattr(s, "rule", ""))
+                note(_t_owner_of(s), getattr(s, "rule", ""))
             elif role == "unverified-citation":
                 return False
             elif tag == "theorem":
@@ -183,11 +190,11 @@ def algebroid_usage(requires=None, chain=None):
                     if getattr(cited, "legacy", True):
                         return False
                     for a in getattr(cited, "requires", ()):
-                        if getattr(a, "kind", None) in ("legacy", "textual", "unreplayed", "caller"):
+                        if _t_record_kind(a) in ("legacy", "textual", "unreplayed", "caller"):
                             return False
-                        if getattr(a, "kind", None) in ("declared", "hypothesis"):
-                            note(getattr(a, "owner", None), getattr(a, "name", ""))
-                elif getattr(s, "key", None) is None and not getattr(s, "children", ()):
+                        if _t_record_kind(a) in ("declared", "hypothesis"):
+                            note(_t_owner_of(a), getattr(a, "name", ""))
+                elif _t_key_of(s) is None and not getattr(s, "children", ()):
                     return False
             elif tag == "axiom" and role != "definition":
                 return False
@@ -196,6 +203,36 @@ def algebroid_usage(requires=None, chain=None):
         return True
 
     return used if visit(getattr(chain, "steps", chain)) else None
+
+
+def algebroid_hypotheses(requires=None, chain=None) -> Dict[str, set]:
+    """``{algebroid name: axioms}`` the proof used as HYPOTHESES (library
+    premises its structure does not declare). A hypothesis is an explicit
+    precondition of the claim: the D-models must satisfy it, exactly as
+    a declared axiom (an unmodeled one is UNSUPPORTED upstream)."""
+    out: Dict[str, set] = {}
+
+    def note(owner, rule):
+        ax = axiom_of_rule(rule or "")
+        if is_algebroid(owner) and ax is not None:
+            out.setdefault(owner.name, set()).add(ax)
+
+    if requires is not None:
+        for a in requires:
+            if _t_record_kind(a) == "hypothesis":
+                note(_t_owner_of(a), getattr(a, "name", ""))
+        return out
+    stack = list(getattr(chain, "steps", chain) or ()) if chain is not None else []
+    while stack:
+        s = stack.pop()
+        if _t_step_role(s) == "assumption" and _t_step_label(s) == "hypothesis":
+            note(_t_owner_of(s), getattr(s, "rule", ""))
+        cited = getattr(s, "cites", None)
+        for a in getattr(cited, "requires", ()) if cited is not None else ():
+            if _t_record_kind(a) == "hypothesis":
+                note(_t_owner_of(a), getattr(a, "name", ""))
+        stack.extend(getattr(s, "children", ()))
+    return out
 
 
 # --------------------------------------------------------------------- #
@@ -226,7 +263,7 @@ def scan_algebroid(*exprs, max_nodes: int = 20_000):
     needs)`` where ``needs[name]`` ⊆ {"metric", "locality"} lists what
     the equation's nodes require of the structure. Free labels are those
     not bound by an enclosing IndexedSum."""
-    names, bundles = set(), set()
+    names, bundles = set(), BundleSet()  # bundles by library identity, never by a bundle's __eq__/__hash__
     needs: Dict[str, set] = {}
     free: Dict[str, object] = {}
     count = 0
@@ -342,7 +379,7 @@ class AlgebroidPlan:
 
     def __init__(self) -> None:
         self.algebroids: Dict[str, dict] = {}  # name → info + target + plans
-        self.bundles: Dict = {}  # non-TM bundle → algebroid name or None
+        self.bundles = BundleMap()  # non-TM bundle → algebroid name or None (keyed by bundle identity)
         self.free_labels: Dict[str, object] = {}
         self.notes: List[str] = []
 
@@ -390,11 +427,12 @@ def plan_algebroids(lhs, rhs, owners, requires, chain, need: int):
     if infos is None:
         raise Unsupported("owners-unknown", (), f"algebroid structure(s) {sorted(names) or sorted(map(repr, bundles))}")
     usage = algebroid_usage(requires, chain)
+    hypotheses = algebroid_hypotheses(requires, chain)
     # algebroids whose bundle carries sections of the equation
     for name, info in infos.items():
         if info["bundle"] in bundles and not info["tangent"]:
             names.add(name)
-    by_bundle: Dict = {}
+    by_bundle = BundleMap()
     for name in sorted(names):
         info = infos.get(name)
         if info is None:
@@ -407,7 +445,9 @@ def plan_algebroids(lhs, rhs, owners, requires, chain, need: int):
         if b in by_bundle:
             raise Unsupported("algebroid[two structures on one bundle]", (), f"{by_bundle[b]}, {name}")
         by_bundle[b] = name
-        declared = set(info["declared"])
+        # the structure's declarations AND the hypotheses the proof used:
+        # both are preconditions of the claim the models must satisfy
+        declared = set(info["declared"]) | hypotheses.get(name, set())
         unmodeled = sorted(declared - set(MODELED))
         used = None if usage is None else usage.get(name, set())
         if unmodeled:

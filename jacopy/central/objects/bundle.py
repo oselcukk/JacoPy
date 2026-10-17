@@ -26,6 +26,7 @@ same name are considered to belong to the same bundle.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 
 from typing import Any, Optional
 
@@ -51,6 +52,7 @@ class Bundle:
     """
 
     __slots__ = ("_name", "_dim")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, name: str, *, dim: Optional[int] = None) -> None:
         if not isinstance(name, str) or not name:

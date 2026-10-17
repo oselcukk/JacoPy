@@ -444,7 +444,9 @@ $\iota$. The six steps of the chain are:
 
 **A new rule: subclass `Definition`.** Give it `matches` and
 `rewrite`. A rule that is a hypothesis of the user's structure sets
-`role = "assumption"` and an `owner`; it then appears in `requires`.
+`role = "assumption"` and its `owner` in `__init__` (the owner is sealed
+when construction ends and cannot be reassigned); it then appears in
+`requires` as the caller's assumption.
 
 ```python
 import jacopy
@@ -460,6 +462,9 @@ class FluxIsClosed(jacopy.Definition):
     name = "user axiom: dH = 0"
     role = "assumption"
 
+    def __init__(self, owner):
+        self.owner = owner              # set at construction; sealed afterwards
+
     def matches(self, expr):
         return (isinstance(expr, jacopy.Act) and isinstance(expr.arg, Flux)
                 and expr.op == jacopy.exterior_d())
@@ -474,22 +479,19 @@ class HStructure:
 
 reg = jacopy.PropertyRegistry()
 eng = tangent_engine(registry=reg)
-rule = FluxIsClosed()
-rule.owner = HStructure()
-eng.register(rule)
+eng.register(FluxIsClosed(HStructure()))
 
 d = jacopy.exterior_d()
 res = prove_result(eng, d(Flux("H")), jacopy.Integer(0), registry=reg)
 assert res.status == "CLOSED"
-assert {a.kind for a in res.requires} == {"declared", "structure"}
+assert {a.kind for a in res.requires} == {"caller"}  # a caller's rule class: the caller's assumption
 print(res.summary())
 ```
 
 ```text
 CLOSED: d(H) = 0  — under the assumptions below
   generality: generic-function
-  requires declared: user axiom: dH = 0 [HStructure]
-  requires structure: HStructure [HStructure]
+  requires caller: user axiom: dH = 0 [HStructure]
   budget: 1/1024 steps; jacopy 0.1.0
 ```
 
@@ -518,6 +520,8 @@ class FluxVanishes(jacopy.Definition):
     name = "flux vanishes: H = 0"
     role = "assumption"
     anchor = Flux
+    def __init__(self, owner, identity):
+        self.owner, self.identity = owner, identity   # sealed once construction ends
     def matches(self, expr):
         return isinstance(expr, Flux)
     def rewrite(self, expr):
@@ -531,9 +535,7 @@ class FluxStructure:
     def with_declarations(self, *keys):
         return FluxStructure(self.name, self.declarations | set(keys))
     def engine_rules(self, registry=None, *, phase=None):
-        rule = FluxVanishes()
-        rule.owner, rule.identity = self, ("FluxVanishes", self.name)
-        return [rule]
+        return [FluxVanishes(self, ("FluxVanishes", self.name))]
 
 class FluxKind(StructureKind):
     name = "flux"

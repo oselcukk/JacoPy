@@ -40,8 +40,10 @@ a parallel code path.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import is_tangent_bundle
+from jacopy.core.trust import _bind_structure
 
 from typing import Any, Optional, Tuple
 
@@ -617,6 +619,7 @@ class Algebroid:
     """
 
     __slots__ = ("_name", "_bundle", "_anchor_name", "_declarations")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(
         self,
@@ -705,7 +708,7 @@ class Algebroid:
         out = []
         for ph in ([phase] if phase is not None else list(groups)):
             for rule in groups[ph]():
-                rule.owner = self
+                _bind_structure(rule, self)  # the rule's owner is sealed: bound once, never replaced
                 out.append(rule)
         return out
 

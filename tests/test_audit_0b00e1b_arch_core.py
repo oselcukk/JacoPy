@@ -105,6 +105,10 @@ class FluxVanishes(Definition):
     name = "test flux vanishes: H = 0"
     anchor = Flux
 
+    def __init__(self, owner=None, identity=None):
+        # owner and identity are set at construction (sealed afterwards)
+        self.owner, self.identity = owner, identity
+
     def matches(self, expr):
         return isinstance(expr, Flux)
 
@@ -140,10 +144,7 @@ class FluxStructure:
         return FluxStructure(self.name, self.declarations | set(keys))
 
     def engine_rules(self, registry=None, *, phase=None):
-        rule = FluxVanishes()
-        rule.owner = self
-        rule.identity = ("FluxVanishes", self.name)
-        return [rule]
+        return [FluxVanishes(self, ("FluxVanishes", self.name))]
 
 
 @pytest.fixture()

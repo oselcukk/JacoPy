@@ -21,7 +21,7 @@ from jacopy.central.tangent.exterior import CARTAN_TM
 from jacopy.core.expr import Atom, Integer, Neg, Power, Product, Rational, Sum, Symbol
 from jacopy.core.fields import key_exprs
 from jacopy.core.fresh import names_in
-from jacopy.errors import JacoPyError, JacoPyTypeError, MissingDeclarationError
+from jacopy.errors import JacoPyAttributeError, JacoPyError, JacoPyTypeError, MissingDeclarationError
 from jacopy.proof.declarations import DeclaredRule, DeclaringStructure, is_declaring_structure
 from jacopy.proof.expansion import ExpansionEngine
 from jacopy.proof.kernel.extensionality import (
@@ -208,7 +208,12 @@ class _Base(DeclaredRule):
 
 
 def _unlicensed_direct_call_refused(rule):
-    rule.owner = _bare
+    with pytest.raises(JacoPyAttributeError):
+        rule.owner = _bare  # sealed at construction (review S-18)
+    state = dict(vars(rule))
+    rule = object.__new__(type(rule))  # not constructed through its class: no sealed owner
+    vars(rule).update(state)
+    vars(rule)["owner"] = _bare
     with pytest.raises(MissingDeclarationError):
         rule.rewrite(_X)
     with pytest.raises(MissingDeclarationError):

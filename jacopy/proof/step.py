@@ -18,6 +18,7 @@ without coupling.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 
 import weakref
 from typing import List, Optional, Tuple
@@ -116,6 +117,7 @@ class ProofStep:
         "_licence",
         "__weakref__",
     )
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     #: Recognised provenance tags. ``None`` means the step carries no
     #: provenance claim (e.g. a structural rewrite like ``product-rule``).

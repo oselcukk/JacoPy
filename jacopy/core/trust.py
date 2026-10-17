@@ -172,4 +172,408 @@ def same_value(a, b) -> bool:
     return False
 
 
-__all__ = ["bundle_identity", "same_value", "is_library_class", "is_tangent_bundle", "rule_role", "same_bundle", "same_structure"]
+# --------------------------------------------------------------------- #
+# Sealed rule facts: owner, key, unverified                              #
+# --------------------------------------------------------------------- #
+#
+# A rule's licence OWNER, its citation KEY and its "unverified" marker are
+# snapshotted ONCE, when construction ends (``Definition``'s metaclass
+# calls :func:`_seal_rule`); the rule's public attributes cannot be
+# reassigned afterwards (``Definition.__setattr__``), and every trust
+# decision reads the snapshot — never the live attribute.
+
+_RULE_SEALS: dict = {}
+
+
+class _RuleSeal:
+    __slots__ = ("ref", "owner", "key", "unverified")
+
+
+def _rule_key_of(cls, identity, name):
+    key = identity if identity is not None else (cls.__name__, name)
+    if not is_library_class(cls):
+        # a caller's rule cannot carry a library rule's key (review K-61):
+        # its key always names its own class
+        key = ("caller-rule", f"{cls.__module__}.{cls.__qualname__}", key)
+    return key
+
+
+def _seal_rule(rule) -> None:
+    """Snapshot ``rule``'s trust facts at the end of its construction
+    (called once, by the rule metaclass)."""
+    _install_seal(
+        rule,
+        getattr(rule, "owner", None),
+        _rule_key_of(type(rule), getattr(rule, "identity", None), getattr(rule, "name", None)),
+        getattr(rule, "unverified", False) is True,
+    )
+
+
+def _seal_of(rule):
+    seal = _RULE_SEALS.get(id(rule))
+    if seal is not None and seal.ref() is rule:
+        return seal
+    return None
+
+
+def _install_seal(rule, owner, key, unverified) -> None:
+    import weakref
+
+    seal = _RuleSeal()
+    seal.owner, seal.key, seal.unverified = owner, key, unverified
+    k = id(rule)
+
+    def _forget(_ref, k=k):
+        cur = _RULE_SEALS.get(k)
+        if cur is not None and cur.ref is _ref:
+            del _RULE_SEALS[k]
+
+    seal.ref = weakref.ref(rule, _forget)
+    _RULE_SEALS[k] = seal
+
+
+def _copy_seal(src, dst, memo=None) -> None:
+    """A copy of a sealed rule carries the original's seal (a deep copy
+    maps the owner through the same ``memo``)."""
+    import copy as _copy
+
+    seal = _seal_of(src)
+    if seal is None:
+        return
+    owner, key = seal.owner, seal.key
+    if memo is not None:
+        owner = _copy.deepcopy(owner, memo)
+        key = _copy.deepcopy(key, memo)
+    _install_seal(dst, owner, key, seal.unverified)
+
+
+def _seal_state(rule):
+    seal = _seal_of(rule)
+    return None if seal is None else (seal.owner, seal.key, seal.unverified)
+
+
+def _restore_seal(rule, state) -> None:
+    if state is not None:
+        _install_seal(rule, *state)
+
+
+def _bind_structure(rule, owner, identity=None) -> None:
+    """LIBRARY-ONLY: give a constructed rule the structure it belongs to
+    (a structure's ``engine_rules`` builds its rules and then binds them
+    to itself). Allowed only while the rule has no owner yet, or the
+    same one: an owner is never REPLACED."""
+    from jacopy.errors import JacoPyAttributeError
+
+    seal = _seal_of(rule)
+    if seal is None:
+        raise JacoPyAttributeError(f"{type(rule).__name__}: only a constructed rule can be bound to a structure")
+    if seal.owner is not None and seal.owner is not owner:
+        raise JacoPyAttributeError(f"{type(rule).__name__}: a rule's owner is fixed once it is set")
+    seal.owner = owner
+    object.__setattr__(rule, "owner", owner)
+    if identity is not None:
+        object.__setattr__(rule, "identity", identity)
+        seal.key = _rule_key_of(type(rule), identity, getattr(rule, "name", None))
+
+
+def rule_is_sealed(rule) -> bool:
+    """Did ``rule`` complete construction through its class (so that its
+    owner, key and marker are sealed)?"""
+    return _seal_of(rule) is not None
+
+
+def rule_owner(rule):
+    """THE licence owner of a rule: the structure sealed at construction
+    (``None`` for a rule that never completed construction)."""
+    seal = _seal_of(rule)
+    return seal.owner if seal is not None else None
+
+
+def rule_key(rule):
+    """THE citation key of a rule, sealed at construction (a later
+    ``name`` change does not move it; a caller's rule's key names its
+    class)."""
+    seal = _seal_of(rule)
+    if seal is not None:
+        return seal.key
+    return _rule_key_of(type(rule), None, getattr(rule, "name", None))
+
+
+def rule_unverified(rule) -> bool:
+    """The rule's sealed "unverified citation" marker."""
+    seal = _seal_of(rule)
+    return seal.unverified if seal is not None else False
+
+
+# --------------------------------------------------------------------- #
+# Record facts: steps, requirement records, theorems, structures         #
+# --------------------------------------------------------------------- #
+
+
+def _library_field(obj, name):
+    """A field of a LIBRARY record AS STORED (instance dict or slot); a
+    caller's class gets nothing. A library property is the library's own
+    code and is read normally."""
+    import types
+
+    cls = type(obj)
+    if not is_library_class(cls):
+        return None
+    try:
+        d = object.__getattribute__(obj, "__dict__")
+    except AttributeError:
+        d = None
+    if d is not None and name in d:
+        return d[name]
+    for k in cls.__mro__:
+        if name in k.__dict__:
+            attr = k.__dict__[name]
+            if isinstance(attr, types.MemberDescriptorType):
+                try:
+                    return attr.__get__(obj, cls)
+                except AttributeError:
+                    return None
+            if isinstance(attr, property):
+                return attr.__get__(obj, cls)
+            return attr
+    return None
+
+
+def _step_slot(step, slot):
+    from jacopy.proof.step import ProofStep
+
+    if not isinstance(step, ProofStep):
+        return None
+    try:
+        return ProofStep.__dict__[slot].__get__(step, ProofStep)
+    except AttributeError:
+        return None
+
+
+def step_owner(step):
+    """A step's recorded owner (the library slot; a subclass property
+    cannot answer instead)."""
+    return _step_slot(step, "_owner")
+
+
+def step_role(step):
+    """A step's recorded role (the library slot)."""
+    return _step_slot(step, "_role")
+
+
+def step_label(step):
+    """The licence label the firing gate sealed into ``step`` (``None``
+    for a hand-built step)."""
+    return _step_slot(step, "_licence")
+
+
+def owner_of(obj):
+    """THE owner of a rule (sealed), a step (its slot) or a library
+    record (requirement, theorem, licence: the stored field); ``None``
+    for anything else."""
+    from jacopy.proof.expansion import Definition
+    from jacopy.proof.step import ProofStep
+
+    if isinstance(obj, Definition):
+        return rule_owner(obj)
+    if isinstance(obj, ProofStep):
+        return step_owner(obj)
+    return _library_field(obj, "owner")
+
+
+def key_of(obj):
+    """THE structural key of a rule (sealed), a step (its slot) or a
+    library record (its stored field)."""
+    from jacopy.proof.expansion import Definition
+    from jacopy.proof.step import ProofStep
+
+    if isinstance(obj, Definition):
+        return rule_key(obj)
+    if isinstance(obj, ProofStep):
+        return _step_slot(obj, "_key")
+    return _library_field(obj, "key")
+
+
+def record_kind(obj):
+    """The kind of a library requirement record (``Assumption.kind``);
+    ``None`` for anything else (a duck-typed record states nothing)."""
+    from jacopy.proof.result import Assumption
+
+    if type(obj) is not Assumption:
+        return None
+    return _library_field(obj, "kind")
+
+
+def records_owner(obj) -> bool:
+    """Is ``obj`` something that RECORDS an owner (a rule, a step, a
+    library record with an ``owner`` field) rather than a structure?"""
+    from jacopy.proof.expansion import Definition
+    from jacopy.proof.step import ProofStep
+
+    if isinstance(obj, (Definition, ProofStep)):
+        return True
+    return is_library_class(type(obj)) and any("owner" in k.__dict__ or "owner" in getattr(k, "__dataclass_fields__", {}) for k in type(obj).__mro__)
+
+
+def record_unverified(obj) -> bool:
+    """The stored ``unverified`` marker of a library record (a theorem)."""
+    return _library_field(obj, "unverified") is True
+
+
+def _raw_declarations(structure):
+    """THE read of a structure's ``declarations`` attribute (callers have
+    checked that it is a declaring structure)."""
+    return getattr(structure, "declarations", None)
+
+
+def _class_has_declarations(cls) -> bool:
+    return any("declarations" in k.__dict__ for k in cls.__mro__)
+
+
+def structure_declarations(structure):
+    """THE declaration set of a structure: a ``frozenset`` read from a
+    declaring structure (a library structure class, or a class opted in
+    through ``DeclaringStructure``); ``None`` for anything else."""
+    from jacopy.proof.declarations import is_declaring_structure
+
+    if structure is None or not is_declaring_structure(structure):
+        return None
+    decl = _raw_declarations(structure)
+    return decl if type(decl) is frozenset else None
+
+
+def claimed_declarations(obj):
+    """What an object SAYS it declares (its ``declarations`` attribute,
+    whatever the object): for reports, cache keys and assembly displays
+    only — never a licence. A licence reads :func:`structure_declarations`."""
+    return _raw_declarations(obj)
+
+
+def structure_declares(structure, flag) -> bool:
+    """Does the declaring ``structure`` declare ``flag``? ``False`` for
+    anything that is not a declaring structure (never an exception)."""
+    from jacopy.errors import JacoPyError
+    from jacopy.proof.declarations import declares
+
+    if structure_declarations(structure) is None:
+        return False
+    try:
+        return declares(structure, flag)
+    except (JacoPyError, TypeError):
+        return False
+
+
+# --------------------------------------------------------------------- #
+# Identity-keyed containers (never a caller's __eq__ / __hash__)         #
+# --------------------------------------------------------------------- #
+
+
+class BundleMap:
+    """A mapping keyed by :func:`bundle_identity`: membership, lookup and
+    insertion never call a bundle's ``__eq__`` / ``__hash__``. Iteration
+    yields the bundle objects as first inserted."""
+
+    __slots__ = ("_d",)
+
+    def __init__(self, items=()):
+        self._d = {}
+        if isinstance(items, BundleMap):
+            items = items.items()
+        elif isinstance(items, dict):
+            items = items.items()
+        for b, v in items:
+            self[b] = v
+
+    def __setitem__(self, b, v):
+        k = bundle_identity(b)
+        cur = self._d.get(k)
+        self._d[k] = (cur[0] if cur is not None else b, v)
+
+    def __getitem__(self, b):
+        return self._d[bundle_identity(b)][1]
+
+    def get(self, b, default=None):
+        cur = self._d.get(bundle_identity(b))
+        return default if cur is None else cur[1]
+
+    def __contains__(self, b):
+        return bundle_identity(b) in self._d
+
+    def __iter__(self):
+        return iter([b for b, _ in self._d.values()])
+
+    def __len__(self):
+        return len(self._d)
+
+    def __bool__(self):
+        return bool(self._d)
+
+    def items(self):
+        return [(b, v) for b, v in self._d.values()]
+
+    def keys(self):
+        return [b for b, _ in self._d.values()]
+
+    def values(self):
+        return [v for _, v in self._d.values()]
+
+    def __repr__(self):
+        return f"BundleMap({dict((repr(b), v) for b, v in self._d.values())!r})"
+
+
+class BundleSet:
+    """A set of bundles by :func:`bundle_identity` (see :class:`BundleMap`)."""
+
+    __slots__ = ("_m",)
+
+    def __init__(self, items=()):
+        self._m = BundleMap()
+        for b in items:
+            self.add(b)
+
+    def add(self, b):
+        if b not in self._m:
+            self._m[b] = None
+
+    def __contains__(self, b):
+        return b in self._m
+
+    def __iter__(self):
+        return iter(self._m.keys())
+
+    def __len__(self):
+        return len(self._m)
+
+    def __bool__(self):
+        return bool(self._m)
+
+    def __repr__(self):
+        return f"BundleSet({[repr(b) for b in self._m.keys()]!r})"
+
+
+__all__ = [
+    "BundleMap",
+    "BundleSet",
+    "bundle_identity",
+    "claimed_declarations",
+    "is_library_class",
+    "is_tangent_bundle",
+    "key_of",
+    "owner_of",
+    "record_kind",
+    "record_unverified",
+    "records_owner",
+    "rule_is_sealed",
+    "rule_key",
+    "rule_owner",
+    "rule_role",
+    "rule_unverified",
+    "same_bundle",
+    "same_structure",
+    "same_value",
+    "step_label",
+    "step_owner",
+    "step_role",
+    "structure_declarations",
+    "structure_declares",
+]

@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from jacopy.proof.result import Assumption
+
 pytest.importorskip("sympy")
 
 from jacopy.algebra.commutator import Commutator
@@ -164,13 +166,13 @@ def test_assumption_leak_on_unused_poisson_declaration():
     rep = ok(*goal, owners=[P], requires=())
     assert rep.verdict == "ASSUMPTION_LEAK" and rep.leak_structure == "π", str(rep)
     # the record uses the declaration → fine
-    used = (SimpleNamespace(kind="declared", owner=P),)
+    used = (Assumption("declared", '', owner=P),)
     assert ok(*goal, owners=[P], requires=used).verdict == "AGREE"
     # an assumption-free identity stays AGREE in the counter-model too
     rep = ok(d_tilde(P, Wedge(X, Y)), Sum(Wedge(d_tilde(P, X), Y), Neg(Wedge(X, d_tilde(P, Y)))), owners=[P], requires=())
     assert rep.verdict == "AGREE", str(rep)
     # unknown record (legacy) → no leak judgement
-    legacy = (SimpleNamespace(kind="legacy", owner=None),)
+    legacy = (Assumption("legacy", '', owner=None),)
     assert ok(*goal, owners=[P], requires=legacy).verdict == "AGREE"
 
 
@@ -254,11 +256,11 @@ def test_unmodeled_owner_axioms_are_unsupported_not_disagree():
 
 def test_used_unmodeled_assumption_is_unsupported():
     # a proof record that used an axiom the models do not satisfy
-    other = SimpleNamespace(kind="declared", owner=SimpleNamespace(name="E"), name="E: Jacobi")
+    other = Assumption("declared", "E: Jacobi", owner=SimpleNamespace(name="E"))
     l, r = NEGATIVE["Cartan with minus"]
     rep = ok(l, r, requires=(other,))
     assert rep.verdict == "UNSUPPORTED" and rep.unsupported_type == "assumption[SimpleNamespace]"
-    used = (SimpleNamespace(kind="declared", owner=P, name="Poisson"),)
+    used = (Assumption("declared", "Poisson", owner=P),)
     assert ok(l, r, owners=[P], requires=used).verdict == "DISAGREE"
 
 

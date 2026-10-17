@@ -50,6 +50,7 @@ seeds, so their (expensive) self-check is cached per process; the atoms
 """
 
 from __future__ import annotations
+from jacopy.core.trust import BundleMap
 
 import random
 from fractions import Fraction
@@ -711,7 +712,7 @@ class AlgebroidModel(TangentModel):
     def __init__(self, n: int, seed: int, *, structures=None, bundles=None, anchors=None, **kw) -> None:
         super().__init__(n, seed, **kw)
         self.structures: Dict[str, EStructure] = dict(structures or {})
-        self.bundles: Dict = dict(bundles or {})
+        self.bundles = BundleMap(bundles or {})  # keyed by library bundle identity
         self.anchors: Dict[str, str] = dict(anchors or {})
 
     def describe(self) -> str:

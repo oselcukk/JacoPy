@@ -28,6 +28,10 @@ Model selection:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import BundleMap, is_library_class
+from jacopy.core.trust import record_kind as _t_record_kind
+from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, structure_declarations as _t_structure_declarations
 from jacopy.core.trust import is_tangent_bundle
 
 import hashlib
@@ -178,11 +182,11 @@ def _owner_obstruction(owners, atoms, nambu):
             ids.add(nm)
         if not (ids & atoms):
             continue
-        if cls not in _MODELED_OWNERS:
-            return f"owner[{cls}]"
+        if cls not in _MODELED_OWNERS or not is_library_class(type(o)):
+            return f"owner[{cls}]"  # a modeled owner is the LIBRARY class of that name (jacopy.core.trust)
         if cls == "NambuPoissonStructure":
             deg = o.pi.degree.as_int()
-            if deg != 2 and "fundamental-identity" in (getattr(o, "declarations", None) or ()):
+            if deg != 2 and "fundamental-identity" in (_t_structure_declarations(o) or ()):
                 return "NambuPoisson[fundamental-identity]"
     return None
 
@@ -201,7 +205,7 @@ def _structure_info(owners):
         deg = getattr(pi, "degree", None)
         if deg is None or deg.as_int() != 2:
             continue
-        decl = getattr(o, "declarations", None) or ()
+        decl = _t_structure_declarations(o) or ()
         name = pi._repr_inner()
         out[name] = out.get(name, False) or any(k in decl for k in POISSON_KEYS)
     return out
@@ -213,7 +217,7 @@ def poisson_requires(requires=None, chain=None):
 
     def owner_name(o):
         pi = getattr(o, "pi", None)
-        decl = getattr(o, "declarations", None) or ()
+        decl = _t_structure_declarations(o) or ()
         if pi is not None and hasattr(pi, "_repr_inner") and any(k in decl for k in POISSON_KEYS):
             return pi._repr_inner()
         return None
@@ -221,11 +225,11 @@ def poisson_requires(requires=None, chain=None):
     if requires is not None:
         used = set()
         for a in requires:
-            k = getattr(a, "kind", None)
-            if k in ("legacy", "textual", "caller"):
-                return None
+            k = _t_record_kind(a)
+            if k is None or k in ("legacy", "textual", "caller"):
+                return None  # not a library requirement record / unverified: the record cannot tell
             if k in ("declared", "hypothesis"):
-                n = owner_name(getattr(a, "owner", None))
+                n = owner_name(_t_owner_of(a))
                 if n:
                     used.add(n)
         return used
@@ -235,12 +239,12 @@ def poisson_requires(requires=None, chain=None):
 
     def visit(steps):
         for s in steps:
-            role = getattr(s, "role", None)
+            role = _t_step_role(s)
             tag = getattr(s, "provenance_tag", None)
             if role == "assumption":
-                if getattr(s, "key", None) is None or getattr(s, "licence_label", None) not in ("declared", "hypothesis"):
+                if _t_key_of(s) is None or _t_step_label(s) not in ("declared", "hypothesis"):
                     return False  # a caller's / unlicensed assumption: unmodeled (same as the requires path)
-                n = owner_name(getattr(s, "owner", None))
+                n = owner_name(_t_owner_of(s))
                 if n:
                     used.add(n)
             elif role == "unverified-citation":
@@ -251,13 +255,13 @@ def poisson_requires(requires=None, chain=None):
                     if getattr(cited, "legacy", True):
                         return False
                     for a in getattr(cited, "requires", ()):
-                        if getattr(a, "kind", None) in ("legacy", "textual", "caller"):
+                        if _t_record_kind(a) in ("legacy", "textual", "caller"):
                             return False
-                        if getattr(a, "kind", None) in ("declared", "hypothesis"):
-                            n = owner_name(getattr(a, "owner", None))
+                        if _t_record_kind(a) in ("declared", "hypothesis"):
+                            n = owner_name(_t_owner_of(a))
                             if n:
                                 used.add(n)
-                elif getattr(s, "key", None) is None and not getattr(s, "children", ()):
+                elif _t_key_of(s) is None and not getattr(s, "children", ()):
                     return False
             elif tag == "axiom" and role != "definition":
                 return False
@@ -272,7 +276,7 @@ def poisson_requires(requires=None, chain=None):
 def _poisson_bivector_owner(o) -> bool:
     pi = getattr(o, "pi", None)
     deg = getattr(pi, "degree", None)
-    decl = getattr(o, "declarations", None) or ()
+    decl = _t_structure_declarations(o) or ()
     return (type(o).__name__ in ("PoissonStructure", "NambuPoissonStructure") and deg is not None
             and deg.as_int() == 2 and any(k in decl for k in POISSON_KEYS))
 
@@ -296,10 +300,12 @@ def unmodeled_assumption(requires=None, chain=None):
 
     if requires is not None:
         for a in requires:
-            if getattr(a, "kind", None) == "caller":
+            if _t_record_kind(a) is None:
+                return "assumption[unrecognized record]"  # not a library requirement record (jacopy.core.trust)
+            if _t_record_kind(a) == "caller":
                 return "assumption[caller]"  # the caller's own rule: no model satisfies it by construction
-            if getattr(a, "kind", None) in ("declared", "hypothesis"):
-                k = judge(getattr(a, "owner", None), getattr(a, "name", ""))
+            if _t_record_kind(a) in ("declared", "hypothesis"):
+                k = judge(_t_owner_of(a), getattr(a, "name", ""))
                 if k:
                     return k
         return None
@@ -308,18 +314,18 @@ def unmodeled_assumption(requires=None, chain=None):
     stack = list(getattr(chain, "steps", chain))
     while stack:
         s = stack.pop()
-        if getattr(s, "role", None) == "assumption":
-            if getattr(s, "licence_label", None) == "caller":
+        if _t_step_role(s) == "assumption":
+            if _t_step_label(s) == "caller":
                 return "assumption[caller]"  # chain path = requires path
-            k = judge(getattr(s, "owner", None), getattr(s, "rule", ""))
+            k = judge(_t_owner_of(s), getattr(s, "rule", ""))
             if k:
                 return k
         cited = getattr(s, "cites", None)
         for a in getattr(cited, "requires", ()) if cited is not None else ():
-            if getattr(a, "kind", None) == "caller":
+            if _t_record_kind(a) == "caller":
                 return "assumption[caller]"
-            if getattr(a, "kind", None) in ("declared", "hypothesis"):
-                k = judge(getattr(a, "owner", None), getattr(a, "name", ""))
+            if _t_record_kind(a) in ("declared", "hypothesis"):
+                k = judge(_t_owner_of(a), getattr(a, "name", ""))
                 if k:
                     return k
         stack.extend(getattr(s, "children", ()))
@@ -539,7 +545,7 @@ def _make_model(n, seed, s, *, families, assign, label, plan, fams, need):
     """A model of ``R^n`` with the algebroid structures ``fams``
     (``{name: (family, r)}``, structures drawn from the seed pool and
     self-checked) and the plan's other bundles."""
-    structures, bundles, anchors = {}, {}, {}
+    structures, bundles, anchors = {}, BundleMap(), {}  # bundles keyed by library identity
     if plan is not None:
         for name, (fam, r) in fams.items():
             info = plan.algebroids[name]

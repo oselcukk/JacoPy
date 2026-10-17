@@ -37,6 +37,8 @@ hand-built step. Honest-fail without the declaration.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import owner_of as _t_owner_of
 
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -288,9 +290,9 @@ class _InstanceOf(Definition):
         self._node = node
         self.anchor = type(node)
         self.role = effective_role(rule)
-        self.owner = getattr(rule, "owner", None)
+        self.owner = _t_owner_of(rule)
         self.name = f"{rule.name} — at {node._repr_inner()}"
-        self.identity = ("InstanceOf", rule.key, node)
+        self.identity = ("InstanceOf", _t_key_of(rule), node)
 
     def matches(self, expr: Expr) -> bool:
         return expr == self._node and self._rule.matches(expr)

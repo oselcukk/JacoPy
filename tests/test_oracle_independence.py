@@ -27,6 +27,18 @@ ALLOWED_NON_NODES = {
     # the trust helpers (pure predicates on bundles: tangency, identity)
     ("jacopy.core.trust", "is_tangent_bundle"),
     ("jacopy.core.trust", "same_bundle"),
+    # the trust accessors (read-only views of sealed records; no engine)
+    ("jacopy.core.trust", "BundleMap"),
+    ("jacopy.core.trust", "BundleSet"),
+    ("jacopy.core.trust", "claimed_declarations"),
+    ("jacopy.core.trust", "is_library_class"),
+    ("jacopy.core.trust", "key_of"),
+    ("jacopy.core.trust", "owner_of"),
+    ("jacopy.core.trust", "record_kind"),
+    ("jacopy.core.trust", "rule_owner"),
+    ("jacopy.core.trust", "step_label"),
+    ("jacopy.core.trust", "step_role"),
+    ("jacopy.core.trust", "structure_declarations"),
 }
 
 

@@ -27,6 +27,10 @@ extension once the first genuinely schematic theorem needs it.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.trust import record_kind as _t_record_kind
+from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import claimed_declarations as _t_claimed_declarations, owner_of as _t_owner_of
 
 import contextvars
 from dataclasses import dataclass, field
@@ -77,7 +81,7 @@ def _requirement_signature(reqs):
             return repr(x)
 
     return Counter(
-        (a.kind, a.name, norm(a.key), id(a.owner) if a.owner is not None else None,
+        (a.kind, a.name, norm(_t_key_of(a)), id(_t_owner_of(a)) if _t_owner_of(a) is not None else None,
          norm(a.example), a.instances)
         for a in reqs
     )
@@ -245,11 +249,11 @@ class Theorem:
         ``lhs = rhs`` with accountable steps only
         (:func:`jacopy.proof.replay.chain_verdict`)."""
         return self.requires_verified and not any(
-            getattr(a, "kind", None) in ("unreplayed", "legacy") for a in self.requires
+            _t_record_kind(a) in ("unreplayed", "legacy") for a in self.requires
         )
 
     def unreplayed_reasons(self) -> Tuple[str, ...]:
-        return tuple(a.name for a in self.requires if getattr(a, "kind", None) == "unreplayed")
+        return tuple(a.name for a in self.requires if _t_record_kind(a) == "unreplayed")
 
     @property
     def registry_facts(self) -> tuple:
@@ -284,6 +288,7 @@ class TheoremBook:
     """
 
     __slots__ = ("_theorems", "_unverified")
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self) -> None:
         self._theorems: dict = {}
@@ -362,11 +367,11 @@ class TheoremBook:
         if name not in self._theorems:
             raise KeyError(f"no theorem named {name!r}; known: {self.names()}")
         thm = self._theorems[name]
-        if owner is not None and thm.owner is not None and thm.owner is not owner and not _same_structure(thm.owner, owner):
+        if owner is not None and _t_owner_of(thm) is not None and _t_owner_of(thm) is not owner and not _same_structure(_t_owner_of(thm), owner):
             from jacopy.proof.ownership import AmbiguousOwnerError
 
             raise AmbiguousOwnerError(
-                f"theorem {name!r} is owned by {thm.owner!r}, not by {owner!r}; "
+                f"theorem {name!r} is owned by {_t_owner_of(thm)!r}, not by {owner!r}; "
                 "the same-named structures are different — transfer it explicitly"
             )
         return thm
@@ -468,12 +473,12 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
     rules = tuple(getattr(engine, "definitions", ()) or ())
     from jacopy.proof.expansion import effective_role
 
-    keys = {getattr(r, "key", None) for r in rules if effective_role(r) == "assumption"}
+    keys = {_t_key_of(r) for r in rules if effective_role(r) == "assumption"}
     for a in theorem.requires:
-        kind = getattr(a, "kind", None)
+        kind = _t_record_kind(a)
         if kind not in ("declared", "hypothesis", "caller", "structure"):
             continue
-        owner = getattr(a, "owner", None)
+        owner = _t_owner_of(a)
         if owner is not None:
             name = owner_name(owner)
             have = owners.get(name)
@@ -484,7 +489,7 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
             if not is_substructure(owner, have):
                 reasons.append(
                     f"requires {a.name} of {owner!r}; the engine's {name!r} is {have!r}"
-                    + (f" with declarations {sorted(have.declarations)}" if getattr(have, "declarations", None) is not None else "")
+                    + (f" with declarations {sorted(_t_claimed_declarations(have))}" if _t_claimed_declarations(have) is not None else "")
                     + " — the right name on a different or weaker structure does not satisfy it"
                 )
                 missing.append(a)
@@ -493,7 +498,7 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
             # the owner is necessary, not sufficient: the SAME licensing
             # rule (its structural key — class, structure, parameters such
             # as a connection or a frame) must be registered here
-            rkey = getattr(a, "key", None)
+            rkey = _t_key_of(a)
             if rkey is None or rkey not in keys:
                 reasons.append(
                     f"requires the declared rule {a.name!r}"
@@ -594,9 +599,9 @@ class TheoremDefinition(Definition):
         self.name = f"theorem {theorem.name} {direction}: {theorem.statement}"
         if theorem.legacy:
             self.name += "  [LEGACY: unverified requirements]"
-        elif self.unverified:
+        elif unverified:
             self.name += "  [UNVERIFIED: recorded as an assumption]"
-        self.owner = theorem.owner  # a citation is owned by the theorem's structure
+        self.owner = _t_owner_of(theorem)  # a citation is owned by the theorem's structure
         src = theorem.rhs if self._reverse else theorem.lhs
         self.anchor = type(src)
 

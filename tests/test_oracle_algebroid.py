@@ -13,6 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from jacopy.proof.result import Assumption
+
 pytest.importorskip("sympy")
 
 from jacopy.algebra.derivation import Act
@@ -176,7 +178,7 @@ def test_derivator_definition():
 
 
 def _declared(E, *rules):
-    return tuple(SimpleNamespace(kind="declared", owner=E, name=f"{r} ({E.name}): …") for r in rules)
+    return tuple(Assumption("declared", f"{r} ({E.name}): …", owner=E) for r in rules)
 
 
 def test_jacobi_leak_is_reported():
@@ -203,7 +205,7 @@ def test_no_leak_for_definitional_identities():
              requires=_declared(E, "right-Leibniz", "Leibniz-Jacobi"))
     assert rep.verdict == "AGREE", str(rep)
     # unknown record → AGREE with the leak check marked as not done
-    rep = ok(jacobiator(E, u, v, w), Integer(0), E, requires=(SimpleNamespace(kind="legacy", owner=None),))
+    rep = ok(jacobiator(E, u, v, w), Integer(0), E, requires=(Assumption("legacy", '', owner=None),))
     assert rep.verdict == "AGREE" and rep.leak_unchecked, str(rep)
 
 

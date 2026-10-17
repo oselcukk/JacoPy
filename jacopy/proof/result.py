@@ -40,6 +40,9 @@ result directly from an engine.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import record_kind as _t_record_kind
+from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, structure_declarations as _t_structure_declarations
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import same_structure as _same_structure
 
@@ -155,12 +158,12 @@ def _dominant(owner, candidates):
     second same-named owner. ``owner`` itself when none dominates."""
     from jacopy.proof.ownership import owner_name
 
-    decl = getattr(owner, "declarations", None)
+    decl = _t_structure_declarations(owner)
     if decl is None:
         return owner
     best, best_size = owner, len(decl)
     for c in candidates:
-        cdecl = getattr(c, "declarations", None)
+        cdecl = _t_structure_declarations(c)
         if cdecl is None or c is owner:
             continue
         if (
@@ -184,7 +187,7 @@ def _classify(steps: Iterable[ProofStep], principal=None):
 
     def collect(seq):
         for s in seq:
-            o = getattr(s, "owner", None)
+            o = _t_owner_of(s)
             if o is not None and not any(o is x for x in owners_seen):
                 owners_seen.append(o)
             collect(s.children)
@@ -205,8 +208,8 @@ def _classify(steps: Iterable[ProofStep], principal=None):
         # a declared assumption must name its licensing rule (key); a
         # hand-built assumption step without one cannot be located in
         # another engine and stays a legacy record
-        rkey = getattr(s, "key", None)
-        label = getattr(s, "licence_label", None)
+        rkey = _t_key_of(s)
+        label = _t_step_label(s)
         if rkey is None:
             bump(assumptions, "legacy", f"assumption instance without a licensing rule: {s.rule}", owner, s.before)
         elif label == "declared":
@@ -227,17 +230,17 @@ def _classify(steps: Iterable[ProofStep], principal=None):
         # names); an unknown kind
         # is kept as legacy, never dropped
         for a in getattr(cited, "requires", ()) or ():
-            kind = getattr(a, "kind", None)
+            kind = _t_record_kind(a)
             if kind in ASSUMPTION_KINDS:
-                bump(assumptions, kind, a.name, a.owner, a.example, a.key)
+                bump(assumptions, kind, a.name, _t_owner_of(a), a.example, _t_key_of(a))
             else:
                 bump(assumptions, "legacy", f"unrecognized requirement kind {kind!r} of theorem "
-                     f"{getattr(cited, 'name', '?')}: {getattr(a, 'name', a)!r}", getattr(a, "owner", None))
+                     f"{getattr(cited, 'name', '?')}: {getattr(a, 'name', a)!r}", _t_owner_of(a))
 
     def visit(seq):
         for s in seq:
-            tag, role = s.provenance_tag, getattr(s, "role", None)
-            owner = getattr(s, "owner", None)
+            tag, role = s.provenance_tag, _t_step_role(s)
+            owner = _t_owner_of(s)
             if role == "assumption":
                 declared_or_legacy(s, owner)
                 if tag == "theorem":
@@ -256,7 +259,7 @@ def _classify(steps: Iterable[ProofStep], principal=None):
                     # contributes ALL its own requirements; an unverified
                     # (legacy) one is, in addition, a legacy assumption
                     if getattr(cited, "legacy", True):
-                        bump(assumptions, "legacy", f"unverified citation: theorem {cited.name}", getattr(cited, "owner", None), s.before)
+                        bump(assumptions, "legacy", f"unverified citation: theorem {cited.name}", _t_owner_of(cited), s.before)
                     inherit(cited)
                 elif cited is not None:
                     # not an exact Theorem record: its verdict properties
@@ -264,7 +267,7 @@ def _classify(steps: Iterable[ProofStep], principal=None):
                     # requirements still carried
                     bump(assumptions, "legacy", f"unverified citation: {type(cited).__name__} is not a Theorem record: {s.rule}", owner, s.before)
                     inherit(cited)
-                elif getattr(s, "key", None) is None and not s.children:
+                elif _t_key_of(s) is None and not s.children:
                     # a HAND-BUILT theorem claim with neither the cited object
                     # nor an attached derivation: not verifiable here.
                     # A step fired by a registered theorem-
@@ -324,16 +327,16 @@ def _classify(steps: Iterable[ProofStep], principal=None):
     # the structures behind the declared axioms are assumptions too
     seen_owners: list = []
     for a in req:
-        if a.kind == "declared" and a.owner is not None and not any(_same_structure(a.owner, o) for o in seen_owners):
-            seen_owners.append(a.owner)
+        if a.kind == "declared" and _t_owner_of(a) is not None and not any(_same_structure(_t_owner_of(a), o) for o in seen_owners):
+            seen_owners.append(_t_owner_of(a))
     for o in seen_owners:
-        decl = getattr(o, "declarations", None)
+        decl = _t_structure_declarations(o)
         text = f"{o!r}" + (f" declaring {sorted(decl)}" if decl is not None else "")
         # the proof's OWN structure record is always produced; only an
         # exact duplicate (same text, same owner) of an inherited one is
         # dropped (proof-trust-2 #5: an inherited record of the same
         # owner with other declarations no longer suppresses it)
-        if any(a.kind == "structure" and a.name == text and a.owner is o for a in req):
+        if any(a.kind == "structure" and a.name == text and _t_owner_of(a) is o for a in req):
             continue
         req.append(Assumption("structure", text, o))
     return tuple(req), tuple(prov)
@@ -351,9 +354,9 @@ def _same_event(child: ProofStep, parent: ProofStep) -> bool:
     return (
         child.rule == parent.rule
         and child.provenance_tag == parent.provenance_tag
-        and getattr(child, "role", None) == getattr(parent, "role", None)
-        and getattr(child, "key", None) == getattr(parent, "key", None)
-        and getattr(child, "owner", None) is getattr(parent, "owner", None)
+        and _t_step_role(child) == _t_step_role(parent)
+        and _t_key_of(child) == _t_key_of(parent)
+        and _t_owner_of(child) is _t_owner_of(parent)
         and getattr(child, "cites", None) is getattr(parent, "cites", None)
     )
 
@@ -374,8 +377,8 @@ def _whole_step(before: Expr, after: Expr, local: ProofStep, *, at_site: bool = 
         return local
     wrapper = ProofStep(
         before, after, rule=local.rule, justification=local.justification, children=[local],
-        provenance_tag=local.provenance_tag, owner=local.owner, role=getattr(local, "role", None),
-        cites=getattr(local, "cites", None), key=getattr(local, "key", None),
+        provenance_tag=local.provenance_tag, owner=_t_owner_of(local), role=_t_step_role(local),
+        cites=getattr(local, "cites", None), key=_t_key_of(local),
         registry_facts=getattr(local, "registry_facts", ()),
         source=getattr(local, "source", None),
     )
@@ -386,7 +389,7 @@ def _whole_step(before: Expr, after: Expr, local: ProofStep, *, at_site: bool = 
     if at_site and is_minted(local):
         # the same gate's step at a larger site: the gate's licence
         # label travels with it (an unminted wrapper carries none)
-        wrapper._licence = local.licence_label
+        wrapper._licence = _t_step_label(local)
         _mint(wrapper)
     return wrapper
 
@@ -397,13 +400,13 @@ def _reversed_step(s: ProofStep) -> ProofStep:
     drop what it depends on."""
     rev = ProofStep(
         s.after, s.before, rule=s.rule, justification=(s.justification + " (reversed)").strip(),
-        children=list(s.children), provenance_tag=s.provenance_tag, owner=s.owner, role=getattr(s, "role", None),
-        cites=getattr(s, "cites", None), key=getattr(s, "key", None),
+        children=list(s.children), provenance_tag=s.provenance_tag, owner=_t_owner_of(s), role=_t_step_role(s),
+        cites=getattr(s, "cites", None), key=_t_key_of(s),
         registry_facts=getattr(s, "registry_facts", ()),
         source=getattr(s, "source", None),
     )
     if is_minted(s):
-        rev._licence = s.licence_label
+        rev._licence = _t_step_label(s)
         _mint(rev)
     return rev
 
@@ -603,13 +606,13 @@ class ProofResult:
             # owners of its steps); none at all → unknown to the oracle
             from jacopy.proof.ownership import chain_owners
 
-            found = ([theorem.owner] if theorem.owner is not None else []) + [
-                o for o in chain_owners(chain) if o is not theorem.owner]
+            found = ([_t_owner_of(theorem)] if _t_owner_of(theorem) is not None else []) + [
+                o for o in chain_owners(chain) if o is not _t_owner_of(theorem)]
             owners = found or None
         on_closed(theorem.lhs, theorem.rhs, source="from_theorem", registry=registry, owners=owners, requires=req)
         return cls(
             goal=goal, status="CLOSED", requires=req, provenance=prov, chain=chain, residual=None,
-            budget=Budget(len(chain)), generality=theorem.generality, owner=theorem.owner,
+            budget=Budget(len(chain)), generality=theorem.generality, owner=_t_owner_of(theorem),
         )
 
 
@@ -619,22 +622,22 @@ def _theorem_requirements(theorem):
     :meth:`ProofResult.from_theorem`)."""
     from jacopy.proof.replay import chain_verdict
 
-    req, prov = _classify(theorem.proof.steps, principal=theorem.owner)
+    req, prov = _classify(theorem.proof.steps, principal=_t_owner_of(theorem))
     known = {a.name for a in req} | {p.name for p in prov}
     out = list(req)
     for text in theorem.from_axioms:
         if text not in known and not any(text in k for k in known):
-            out.append(Assumption("textual", f"from_axioms: {text}", theorem.owner))
+            out.append(Assumption("textual", f"from_axioms: {text}", _t_owner_of(theorem)))
     if theorem.generality == "instance" and not any(a.kind == "scope" for a in out):
         out.append(Assumption("scope", "instance proof — the certificate is not generalized"))
     verdict = chain_verdict(theorem.lhs, theorem.rhs, theorem.proof)
     if verdict.hard:
-        out.append(Assumption("legacy", f"theorem {theorem.name}: not a proof of its claim — {verdict.hard}", theorem.owner))
+        out.append(Assumption("legacy", f"theorem {theorem.name}: not a proof of its claim — {verdict.hard}", _t_owner_of(theorem)))
     elif not verdict.replayed:
         out.append(Assumption(
             "unreplayed",
             f"theorem {theorem.name}: chain does not replay into its claim — " + "; ".join(verdict.soft),
-            theorem.owner, key=("unreplayed", theorem.name),
+            _t_owner_of(theorem), key=("unreplayed", theorem.name),
         ))
     return tuple(out), prov
 

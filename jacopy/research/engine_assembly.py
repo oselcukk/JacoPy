@@ -22,6 +22,7 @@ in ``examples/bracket_twist_walkthrough.ipynb`` (now library rules):
 """
 
 from __future__ import annotations
+from jacopy.core.trust import key_of as _t_key_of
 
 from typing import Iterable, List, Optional, Sequence, Set
 
@@ -368,17 +369,17 @@ def assemble_engine(
         host, host_kind = structures[0], kinds[0]
         eng = host_kind.host_engine(host, registry)
         report.append(host_kind.host_report(host))
-        registered = {getattr(r, "key", None) for r in eng.definitions}
+        registered = {_t_key_of(r) for r in eng.definitions}
         first = 1 if host_kind.host_includes_rules else 0
         for s, kind in zip(structures[first:], kinds[first:]):
             # every structure contributes ITS OWN rule set — definitional
             # capabilities are symmetric, declared axioms are each
             # structure's own (N₁ with the FI, N₂ without)
             for rule in s.engine_rules(registry):
-                if rule.key in registered:
+                if _t_key_of(rule) in registered:
                     continue
                 eng.register(rule)
-                registered.add(rule.key)
+                registered.add(_t_key_of(rule))
                 report.append(f"+ {rule.name}  [rules of {s.name}]")
             report.append(kind.member_report(s))
     else:
@@ -388,7 +389,7 @@ def assemble_engine(
     def add(rule: Definition, why: str) -> None:
         # deduplicated by the rule's structural KEY (identity or
         # class + name), not by class alone
-        if any(getattr(r, "key", None) == rule.key for r in eng.definitions):
+        if any(_t_key_of(r) == _t_key_of(rule) for r in eng.definitions):
             return
         eng.register(rule)
         report.append(f"+ {rule.name}  [{why}]")

@@ -46,6 +46,7 @@ Nambu-Poisson kind is :mod:`jacopy.research.nambu_kind`.
 """
 
 from __future__ import annotations
+from jacopy.core.trust import claimed_declarations as _t_claimed_declarations
 
 import itertools
 from dataclasses import dataclass, field
@@ -219,7 +220,7 @@ class StructureKind:
         return f"base: tangent (Cartan) engine, first structure {structure.name} [{self.name}]"
 
     def member_report(self, structure) -> str:
-        return f"structure {structure.name}: declarations {sorted(structure.declarations) or 'none'}"
+        return f"structure {structure.name}: declarations {sorted(_t_claimed_declarations(structure)) or 'none'}"
 
 
 def register_structure_kind(kind: StructureKind, *, first: bool = False) -> StructureKind:

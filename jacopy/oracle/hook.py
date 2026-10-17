@@ -28,6 +28,8 @@ This module imports nothing from the engine (independence).
 """
 
 from __future__ import annotations
+from jacopy.core.trust import record_kind as _t_record_kind
+from jacopy.core.trust import claimed_declarations as _t_claimed_declarations, owner_of as _t_owner_of
 
 import collections
 import contextlib
@@ -145,15 +147,15 @@ def _owners_key(owners):
         pi = getattr(o, "pi", None)
         out.append((type(o).__name__, getattr(o, "name", None) if isinstance(getattr(o, "name", None), str) else None,
                     pi._repr_inner() if hasattr(pi, "_repr_inner") else None,
-                    tuple(sorted(getattr(o, "declarations", None) or ()))))
+                    tuple(sorted(_t_claimed_declarations(o) or ()))))
     return tuple(sorted(out, key=repr))
 
 
 def _requires_key(requires):
     if requires is None:
         return None
-    return tuple((getattr(a, "kind", None), getattr(a, "name", None), _owners_key([a.owner])
-                  if getattr(a, "owner", None) is not None else None) for a in requires)
+    return tuple((_t_record_kind(a), getattr(a, "name", None), _owners_key([_t_owner_of(a)])
+                  if _t_owner_of(a) is not None else None) for a in requires)
 
 
 def _react(report, m, *, first: bool):

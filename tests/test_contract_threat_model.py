@@ -29,6 +29,16 @@ bare = algebroid("Etm", Bundle("Etm"))
 decl = bare.with_declarations("courant-invariance")
 
 
+
+def _unsealed(rule, owner):
+    """The same rule's state in an object that did NOT go through its
+    class's constructor (no sealed licence owner) — the only way left to
+    hold an unlicensed declared rule now that the owner is sealed."""
+    new = object.__new__(type(rule))
+    vars(new).update(vars(rule))
+    vars(new)["owner"] = owner
+    return new
+
 def _body(self, expr):
     return Integer(0)
 
@@ -112,18 +122,19 @@ def test_every_way_to_provide_rewrite_is_licence_gated(how):
     rule = R(decl)
     assert rule.rewrite(T) == Integer(0)  # licensed: runs
     assert ExpansionEngine([rule]).expand_once(T)[1] is not None
-    rule.owner = bare  # the owner no longer declares the licence
+    with pytest.raises(E.JacoPyAttributeError):
+        rule.owner = bare  # sealed at construction (review S-18)
     with pytest.raises(E.MissingDeclarationError):
-        rule.rewrite(T)  # a direct call
-    eng = ExpansionEngine([R(decl)])
-    eng.definitions[0].owner = bare
+        _unsealed(rule, bare).rewrite(T)  # a direct call on an unlicensed instance
     with pytest.raises(E.MissingDeclarationError):
-        eng.expand_once(T)  # the engine
-    # copies of a licensed rule are gated the same way
+        ExpansionEngine([_unsealed(rule, bare)])  # the engine
+    # copies of a licensed rule keep the sealed owner and the gate
     for clone in (copy.copy(R(decl)), copy.deepcopy(R(decl))):
-        clone.owner = bare
+        with pytest.raises(E.JacoPyAttributeError):
+            clone.owner = bare
+        assert clone.rewrite(T) == Integer(0)
         with pytest.raises(E.MissingDeclarationError):
-            clone.rewrite(T)
+            _unsealed(clone, bare).rewrite(T)
 
 
 def test_instance_rewrite_attribute_is_refused():
@@ -173,6 +184,8 @@ def test_pickled_and_copied_rules_keep_the_gate():
     R.__qualname__ = "_PickledR"
     rule = R(decl)
     back = pickle.loads(pickle.dumps(rule))
-    back.owner = bare
+    with pytest.raises(E.JacoPyAttributeError):
+        back.owner = bare  # the unpickled rule keeps the sealed owner
+    assert back.rewrite(T) == Integer(0)
     with pytest.raises(E.MissingDeclarationError):
-        back.rewrite(T)
+        _unsealed(back, bare).rewrite(T)

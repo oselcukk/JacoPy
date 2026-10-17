@@ -253,30 +253,46 @@ class, whose identity is verified by import path; identity payloads are
 read by one default-reject scanner.
 
 **One invariant behind all of these checks.** Every trust-relevant fact —
-a rule's role, a step's licence label (`declared` / `hypothesis` /
-`caller` / `legacy`), whether a bundle is the tangent bundle, bundle and
-owner identity, whether a property is declared, whether a class belongs
-to the library — is derived only from
+a rule's role, its licence owner and citation key, a step's licence
+label (`declared` / `hypothesis` / `caller` / `legacy`), whether a
+bundle is the tangent bundle, bundle and owner identity, whether a
+property is declared, whether a class belongs to the library — is
+derived only from
 
-1. the library-verified type (`jacopy.core.trust`: one helper per fact —
-   `rule_role`, `is_tangent_bundle`, `bundle_identity` / `same_bundle`,
-   `same_structure`, `is_library_class`),
+1. the library-verified type (`jacopy.core.trust`: one accessor per
+   fact — `rule_role`, `rule_owner`, `rule_key`, `step_label`,
+   `owner_of`, `key_of`, `structure_declarations`, `is_tangent_bundle`,
+   `bundle_identity` / `same_bundle` / `BundleMap`, `same_structure`,
+   `same_value`, `is_library_class`),
 2. the owner's declarations, and
-3. records the library itself sealed (a minted step and the licence
+3. records the library itself sealed (a rule's owner, key and marker,
+   sealed when its construction ends; a minted step and the licence
    label the firing gate computed for it, in the same check, before the
    rule rewrote).
 
-Never from a mutable instance attribute (a rule's `role` cannot be
-reassigned after construction), never from a dunder or property a
+Never from a mutable instance attribute (a rule's `role`, licence
+`owner`, `identity` and "unverified" marker are sealed when its
+construction ends and cannot be reassigned; its citation key does not
+follow a later `name` change), never from a dunder or property a
 subclass can override (a `Bundle` subclass's `__eq__` or `is_tangent`
 grants nothing), and never by default: a step without a gate label — a
-hand-built `ProofStep`, or a pickled one — is never `declared`. A copied
-or pickled proof keeps its labels, and its re-derived record is never
-stronger than the original's. The test suite checks the invariant as a
-class: an AST inventory of the library source pins every place such a
-fact is read, and property tests mutate roles and labels, round-trip
-proofs through copy and pickle, and use bundles that lie about their
-equality or tangency.
+`ProofStep` built by hand — is never `declared`. A copied or pickled
+step keeps the label the gate gave it, so a copied `declared` step is
+still `declared`; but the copy is not minted (no producer made it), so
+the record re-derived from it also carries a `legacy` entry for the
+hand-built step, and is never stronger than the original's. A copied or
+pickled rule keeps its sealed owner. The test suite checks the invariant
+as a class: an AST inventory of the library source asserts that no
+module outside `jacopy.core.trust` reads a trust-carrying attribute
+except at listed sites (each with its reason), and property tests mutate
+roles, owners and labels, round-trip proofs through copy and every
+pickle protocol, and use bundles that lie about their equality or
+tangency.
+
+The oracle treats a `hypothesis` like the premise it is: a precondition
+of the claim. Its counter-models must satisfy it (as they satisfy a
+declared axiom); a hypothesis the models cannot satisfy makes the check
+`UNSUPPORTED`, never a `DISAGREE`.
 
 **Out of scope: modifying JacoPy's internals.** No integrity or
 tamper-detection layer exists, and none is planned. The following void

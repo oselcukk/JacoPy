@@ -238,7 +238,11 @@ def split_scalar(x):                    # x = g*b  ->  (g, b)
         return x.children
     return None
 
-class RightLeibniz(jacopy.Definition):
+class OwnedRule(jacopy.Definition):     # a rule built FOR a structure: its owner is
+    def __init__(self, owner=None):     # set at construction and sealed (it cannot be
+        self.owner = owner              # reassigned afterwards)
+
+class RightLeibniz(OwnedRule):
     name = "right Leibniz: [a, g·b] = ρ(a)(g)·b + g·[a, b]"
     role = "assumption"
     anchor = AlgebroidBracket
@@ -248,7 +252,7 @@ class RightLeibniz(jacopy.Definition):
         g_, b = split_scalar(e.v)
         return Sum(Product(Act(A.anchor(e.u), g_), b), Product(g_, A.bracket(e.u, b)))
 
-class Antisymmetry(jacopy.Definition):
+class Antisymmetry(OwnedRule):
     name = "antisymmetry: [a, b] = −[b, a]"
     role = "assumption"
     anchor = AlgebroidBracket
@@ -272,9 +276,7 @@ class MyStructure:                      # records which axioms are declared
     def engine_rules(self, registry=None, *, phase=None):
         rules = []
         for k in sorted(self.declarations):
-            r = self.AXIOMS[k]()
-            r.owner = self              # the structure owns its axiom
-            rules.append(r)
+            rules.append(self.AXIOMS[k](owner=self))   # the structure owns its axiom
         return rules
     def __eq__(self, o):
         return isinstance(o, MyStructure) and o.declarations == self.declarations

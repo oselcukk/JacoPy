@@ -5,6 +5,8 @@ import warnings
 
 import pytest
 
+from jacopy.proof.result import Assumption
+
 from jacopy.core.expr import Integer, Neg, Sum
 from jacopy.oracle import hook
 
@@ -149,7 +151,7 @@ def test_dedup_key_includes_owners_requires_and_registry_identity():
     assert hook.on_closed(jac, Integer(0), registry=reg, owners=[P], mode="warn").verdict == "AGREE"
     with pytest.raises(hook.OracleDisagreement):  # different owners: a fresh check
         hook.on_closed(jac, Integer(0), registry=reg, owners=[P0], mode="strict")
-    used = (SimpleNamespace(kind="declared", owner=P, name="Poisson"),)
+    used = (Assumption("declared", "Poisson", owner=P),)
     hook.set_context(nodeid="dedup-requires")
     assert hook.on_closed(jac, Integer(0), registry=reg, owners=[P], requires=used, mode="warn").verdict == "AGREE"
     with pytest.raises(hook.OracleDisagreement):  # different record: ASSUMPTION_LEAK

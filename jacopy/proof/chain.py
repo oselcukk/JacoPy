@@ -16,6 +16,7 @@ should read the chain as data rather than extending this formatter.
 """
 
 from __future__ import annotations
+from jacopy.core.expr import slots_reduce_ex
 
 from typing import Iterable, Iterator, List, Tuple
 
@@ -27,6 +28,7 @@ class ProofChain:
     """Ordered list of :class:`ProofStep` forming a single proof transcript."""
 
     __slots__ = ("_steps",)
+    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, steps: Iterable[ProofStep] = ()) -> None:
         self._steps: List[ProofStep] = []
