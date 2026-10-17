@@ -241,6 +241,10 @@ class Coframe:
     def __hash__(self) -> int:
         return hash(("coframe", self._name, self._bundle))
 
+    def _key(self):
+        """Value identity (the structural order encodes ranges by it)."""
+        return (self._name, self._bundle)
+
     def __repr__(self) -> str:
         return f"Coframe({self._name!r}, bundle={self._bundle!r})"
 
@@ -302,6 +306,10 @@ class Frame:
 
     def __hash__(self) -> int:
         return hash(("frame", self._name, self._bundle))
+
+    def _key(self):
+        """Value identity (the structural order encodes ranges by it)."""
+        return (self._name, self._bundle)
 
     def __repr__(self) -> str:
         return f"Frame({self._name!r}, bundle={self._bundle!r})"

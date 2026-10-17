@@ -198,6 +198,17 @@ def _is_binder(node: Expr) -> bool:
     return isinstance(node, IndexedSum)
 
 
+def _stores_registry(node: Expr) -> bool:
+    for klass in type(node).__mro__:
+        slots = klass.__dict__.get("__slots__", ())
+        if isinstance(slots, str):
+            slots = (slots,)
+        if "_registry" in slots or "registry" in slots:
+            return True
+    d = getattr(node, "__dict__", None)
+    return bool(d) and ("_registry" in d or "registry" in d)
+
+
 def check_node(node: Expr) -> Tuple[Violation, ...]:
     """Check one node instance against the field contract; return every
     violation (``()`` when it conforms)."""
@@ -245,11 +256,9 @@ def check_node(node: Expr) -> Tuple[Violation, ...]:
         if name is not None and name in _key_strings(node):
             out.append(Violation(cls, "name-in-identity", repr(name)))
 
-    # no evaluation context inside a value
-    for attr in ("_registry", "registry"):
-        if getattr(node, attr, None) is not None and not callable(getattr(node, attr)):
-            out.append(Violation(cls, "registry-field", attr))
-            break
+    # no evaluation context inside a value: no registry slot / attribute at all
+    if _stores_registry(node):
+        out.append(Violation(cls, "registry-field", "_registry"))
 
     # value semantics: pickle / copy / deepcopy give an equal node
     try:

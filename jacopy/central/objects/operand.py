@@ -191,11 +191,13 @@ def owns(structure, node: Expr) -> bool:
 ROLE_KINDS = {"sections": "section", "vectors": "vector", "forms": "form", "functions": "function", "multivectors": "multivector"}
 
 
-def operand_roles(*, owner: str, probes: Tuple[str, ...] = (), registry: str = "registry", **groups: Tuple[str, ...]):
+def operand_roles(*, owner: Optional[str] = None, probes: Tuple[str, ...] = (), registry: str = "registry", **groups: Tuple[str, ...]):
     """Declare a prover's operand roles ONCE; every call is checked.
 
     ``owner`` names the parameter holding the structure (its ``bundle``
-    types the ``sections``); each group (``sections``, ``vectors``,
+    types the ``sections``; required exactly when ``sections`` are
+    declared — a tangent-bundle prover with only ``vectors`` / ``forms``
+    / ``functions`` / ``probes`` has none); each group (``sections``, ``vectors``,
     ``forms``, ``functions``, ``multivectors``) lists parameter names.
     ``probes`` are generic-function parameters checked by
     :func:`jacopy.proof.kernel.extensionality.require_generic_function`
@@ -206,10 +208,12 @@ def operand_roles(*, owner: str, probes: Tuple[str, ...] = (), registry: str = "
     for g in groups:
         if g not in ROLE_KINDS:
             raise ValueError(f"unknown operand role group {g!r}; expected one of {tuple(ROLE_KINDS)}")
+    if groups.get("sections") and owner is None:
+        raise TypeError("operand_roles: sections need owner= (the structure parameter whose bundle they belong to)")
 
     def deco(fn: Callable) -> Callable:
         sig = inspect.signature(fn)
-        named = {owner, registry, *probes, *(n for names in groups.values() for n in names)}
+        named = {registry, *probes, *(n for names in groups.values() for n in names)} | ({owner} if owner else set())
         missing = sorted(n for n in named - {registry} if n not in sig.parameters)
         if missing:
             raise TypeError(f"{fn.__qualname__}: operand_roles names unknown parameters {missing}")
@@ -219,7 +223,7 @@ def operand_roles(*, owner: str, probes: Tuple[str, ...] = (), registry: str = "
             bound = sig.bind(*args, **kwargs)
             bound.apply_defaults()
             values: Dict[str, Any] = bound.arguments
-            struct = values[owner]
+            struct = values[owner] if owner else None
             reg = values.get(registry)
             operands = []
             for group, names in groups.items():

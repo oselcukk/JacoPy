@@ -249,7 +249,8 @@ def _variants():
 #: THE MIGRATION LIST (2026-10-17, main 903fe08): every known breach of
 #: the field contract by a library node. Owners: core lane (K1-7
 #: numerals, K1-16 HodgeStar / musical / tilde interior / display
-#: names) and the poisson lane (its owner-referencing atoms).
+#: names, J-008 the registry inside MultivectorInterior) and the
+#: poisson lane (its owner-referencing atoms).
 KNOWN_VIOLATIONS = {
     "Integer": {"pickle", "copy"},
     "Rational": {"pickle", "copy"},
@@ -258,6 +259,7 @@ KNOWN_VIOLATIONS = {
     "Flat": {"hidden-payload"},
     "Sharp": {"hidden-payload"},
     "TildeInterior": {"hidden-payload"},
+    "MultivectorInterior": {"registry-field"},  # J-008
     "Interior[named]": {"rebuild-slots"},
     "LieBracketVF[named]": {"rebuild-slots"},
     "HamiltonianVF": {"hidden-payload"},

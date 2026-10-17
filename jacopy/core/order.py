@@ -64,7 +64,7 @@ class _Encoder:
 
     def __init__(self) -> None:
         self.memo: Dict[Tuple, Tuple] = {}
-        self._keep: List[Expr] = []  # canonical bodies stay alive: their ids stay unique
+        self._keep: List[Expr] = []  # every encoded node stays alive: memo ids stay unique
 
     def expr(self, node: Expr, depth: int, env: Dict = None) -> Tuple:
         env = env or {}
@@ -72,6 +72,7 @@ class _Encoder:
         hit = self.memo.get(mk)
         if hit is not None:
             return hit
+        self._keep.append(node)  # a temporary node built by some _key() keeps its id unique while we run
         out = self._expr(node, depth, env)
         self.memo[mk] = out
         return out

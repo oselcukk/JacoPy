@@ -167,3 +167,22 @@ def test_role_declaration_names_must_exist():
 
     with pytest.raises(ValueError):
         operand_roles(owner="alg", spinors=("a",))
+    with pytest.raises(TypeError):
+        operand_roles(sections=("a",))  # sections need their structure
+
+
+@operand_roles(vectors=("V",), probes=("f",))
+def _tangent_prover(V, f=None, registry=None):
+    return V
+
+
+def test_tangent_provers_declare_probes_without_an_owner():
+    from jacopy.central.objects.probe import ProbeFunction
+
+    assert _tangent_prover(X, ProbeFunction("h")) == X
+    with pytest.raises(NonGenericProbeError):
+        _tangent_prover(X, Integer(7))  # the J-005 repro: a constant "generic" f
+    with pytest.raises(NonGenericProbeError):
+        _tangent_prover(X, Symbol("q"))  # an untyped symbol is not certified generic
+    with pytest.raises(ForeignOperandError):
+        _tangent_prover(u)  # an E-section is not a TM vector field
