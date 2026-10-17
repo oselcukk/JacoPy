@@ -139,46 +139,69 @@ def display_name_is_identity(node_or_cls) -> bool:
 
 #: Value types that hold no Expr and are identity by value (leaves).
 def _is_leaf(v: Any) -> bool:
+    """A value that holds no Expr: decided by EXACT type (a subclass of
+    ``int`` or ``tuple`` may carry anything), an enum member only when
+    its value is a leaf."""
     import enum
     from fractions import Fraction
 
     from jacopy.core.symbolic_degree import Degree
 
-    return (
-        v is None
-        or isinstance(v, (Expr, str, bytes, bool, int, float, Fraction, type, enum.Enum, Degree))
-    )
+    if v is None or isinstance(v, Expr) or isinstance(v, type):
+        return True
+    if type(v) in (str, bytes, bool, int, float, Fraction, Degree):
+        return True
+    if isinstance(v, enum.Enum):
+        return not isinstance(v.value, Expr) and _is_leaf(v.value)  # an Expr value is entered, not hidden
+    return False
 
 
 def payload_view(v: Any):
     """THE descent rule of identity payloads (shared with
-    :mod:`jacopy.core.order`), DEFAULT-REJECT: ``None`` for a leaf
-    (Expr, number, string, ``Degree``, enum, type), else ``(kind,
-    parts)``:
+    :mod:`jacopy.core.order`), DEFAULT-REJECT by EXACT type: ``None`` for
+    a leaf (Expr, ``str``/``bytes``/``bool``/``int``/``float``/
+    ``Fraction``/``Degree``, a type, an enum member with a leaf value),
+    else ``(kind, parts)``:
 
-    * ``"tuple"`` — tuples (namedtuples included), lists, deques;
+    * ``"tuple"`` — tuples, namedtuples (read through ``tuple.__iter__``,
+      so an overridden iteration hides nothing), lists, deques;
     * ``"set"`` — sets, frozensets;
     * ``"dict"`` — dicts and read-only mapping proxies (``parts`` =
-      ``(key, value)`` pairs: keys are scanned too);
+      ``(key, value)`` pairs read through ``dict.items``: keys are
+      scanned too);
     * ``"keyed"`` — ``(object, identity)`` for an object exposing
-      ``_key()`` / ``_identity_key()``, or a dataclass instance (its
-      fields, by name).
+      ``_key()`` / ``_identity_key()``, a dataclass instance (its
+      fields, by name), or an enum member whose value is not a leaf.
 
-    Any other value raises :class:`~jacopy.errors.JacoPyTypeError`: an
-    unknown holder could hide an Expr from walking, so it is refused
-    instead of silently treated as a leaf."""
+    Any other value — a subclass of a container or of a number, an
+    unknown holder — raises :class:`~jacopy.errors.JacoPyTypeError`: it
+    could hide an Expr from walking, so it is refused, never silently a
+    leaf."""
     import collections
     import dataclasses
+    import enum
     import types
 
     if _is_leaf(v):
         return None
-    if isinstance(v, (tuple, list, collections.deque)):
+    t = type(v)
+    if t in (tuple, list, collections.deque):
         return ("tuple", tuple(v))
-    if isinstance(v, (frozenset, set)):
+    if isinstance(v, tuple) and hasattr(t, "_fields") and t.__iter__ is tuple.__iter__:
+        return ("tuple", tuple(tuple.__iter__(v)))
+    if t in (frozenset, set):
         return ("set", tuple(v))
-    if isinstance(v, (dict, types.MappingProxyType)):
+    if t is dict:
+        return ("dict", tuple(dict.items(v)))
+    if t is types.MappingProxyType:
         return ("dict", tuple(v.items()))
+    if isinstance(v, enum.Enum):
+        return ("keyed", (v, v.value))
+    if isinstance(v, (tuple, list, dict, set, frozenset, int, float, str, bytes)):
+        raise JacoPyTypeError(
+            f"identity payload of type {t.__name__!r} subclasses a builtin container / value: "
+            "it could hide an Expr (use the builtin type, or give it _key())"
+        )
     keyfn = getattr(v, "_key", None)
     if not callable(keyfn):
         keyfn = getattr(v, "_identity_key", None)
@@ -187,7 +210,7 @@ def payload_view(v: Any):
     if dataclasses.is_dataclass(v) and not isinstance(v, type):
         return ("keyed", (v, tuple((f.name, getattr(v, f.name)) for f in dataclasses.fields(v))))
     raise JacoPyTypeError(
-        f"identity payload of type {type(v).__name__!r} is opaque: give it _key() / _identity_key() "
+        f"identity payload of type {t.__name__!r} is opaque: give it _key() / _identity_key() "
         "or hold it in a tuple / dict / dataclass (an unknown holder could hide an Expr)"
     )
 
@@ -198,16 +221,24 @@ def iter_payload(v: Any, *, strict: bool = True) -> Iterator[Any]:
     Expr is not), each container visited ONCE — a cyclic payload is
     walked in bounded time. ``strict=False`` skips opaque values instead
     of raising."""
-    stack = [v]
+    limit = _depth_limit()
+    stack = [(v, 0)]
     seen = set()
+    keep = []  # every visited object stays alive: an id in `seen` is never reused (review S-10)
     while stack:
-        cur = stack.pop()
+        cur, depth = stack.pop()
         if isinstance(cur, Expr) or _is_leaf(cur):
             yield cur
             continue
         if id(cur) in seen:
             continue
+        if depth > limit:
+            raise JacoPyValueError(
+                f"identity payload nested deeper than {limit} levels (an unbounded identity graph: "
+                "a _key() that builds a new object on every call?)"
+            )
         seen.add(id(cur))
+        keep.append(cur)
         try:
             view = payload_view(cur)
         except JacoPyTypeError:
@@ -219,11 +250,11 @@ def iter_payload(v: Any, *, strict: bool = True) -> Iterator[Any]:
         kind, parts = view
         if kind == "dict":
             for k, val in parts:
-                stack.extend((k, val))
+                stack.extend(((k, depth + 1), (val, depth + 1)))
         elif kind == "keyed":
-            stack.append(parts[1])
+            stack.append((parts[1], depth + 1))
         else:
-            stack.extend(parts)
+            stack.extend((x, depth + 1) for x in parts)
 
 
 def value_exprs(v: Any) -> List[Expr]:
@@ -259,6 +290,15 @@ def identity_neighbours(node: Expr) -> Tuple[Expr, ...]:
     return tuple(out)
 
 
+def _depth_limit() -> int:
+    """How deep an identity graph may nest before it is called unbounded
+    (the interpreter's recursion limit: every recursive key computation
+    would fail there anyway)."""
+    import sys
+
+    return max(1000, sys.getrecursionlimit())
+
+
 def iter_identity_nodes(expr: Expr) -> Iterator[Expr]:
     """Pre-order traversal of the IDENTITY graph: every node reachable
     through edges, references and identity payload. The walk behind
@@ -268,15 +308,20 @@ def iter_identity_nodes(expr: Expr) -> Iterator[Expr]:
         from jacopy.errors import JacoPyTypeError
 
         raise JacoPyTypeError("iter_identity_nodes expects an Expr")
-    stack = [expr]
+    limit = _depth_limit()
+    stack = [(expr, 0)]
     seen = set()
+    keep = []  # visited nodes stay alive: their ids are never reused within the walk
     while stack:
-        node = stack.pop()
+        node, depth = stack.pop()
         if id(node) in seen:
             continue
+        if depth > limit:
+            raise JacoPyValueError(f"identity graph nested deeper than {limit} levels (unbounded?)")
         seen.add(id(node))
+        keep.append(node)
         yield node
-        stack.extend(reversed(identity_neighbours(node)))
+        stack.extend((n, depth + 1) for n in reversed(identity_neighbours(node)))
 
 
 #: Class attribute naming CONTEXT fields: non-identity back-pointers to
@@ -347,6 +392,7 @@ VIOLATION_CODES = (
     "name-in-identity",    # display name declared non-identity but present in _key()
     "derived-name",        # a key string spelled from an Expr of the identity (renaming cannot reach it)
     "opaque-key",          # _key() holds a value the identity scanner cannot read
+    "unhashable-key",      # _key() is not hashable (the Expr contract requires it)
     "registry-field",      # the node stores a property registry (under any name, at any depth)
     "opaque-field",        # a field holding a value the identity scanner cannot read (not declared context)
     "pickle",              # pickle round-trip fails or changes the node
@@ -392,6 +438,10 @@ def _check_node(node: Expr) -> Tuple[Violation, ...]:
     node_edges = edges(node)
     refs = references(node)
 
+    try:
+        hash(node._key())
+    except TypeError as exc:
+        out.append(Violation(cls, "unhashable-key", str(exc)[:120]))
     try:
         ref_exprs = reference_exprs(node)
         in_key = key_exprs(node)

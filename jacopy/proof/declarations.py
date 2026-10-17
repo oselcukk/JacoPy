@@ -73,7 +73,7 @@ class DeclaringStructure(ABC):
 
 
 def is_declaring_structure(owner) -> bool:
-    from jacopy.proof.kernel.extensionality import is_library_class
+    from jacopy.core.trust import is_library_class
 
     return isinstance(owner, DeclaringStructure) or (
         is_library_class(type(owner)) and hasattr(type(owner), "declarations")
@@ -431,32 +431,62 @@ def _qualname(cls: type) -> str:
 
 
 def contained_rules(rule) -> Tuple[Any, ...]:
-    """``rule`` and every rule it holds (directly or in a tuple / list
-    field, recursively): a delegating wrapper's licence is its wrapped
-    rules' too."""
+    """``rule`` and every rule it holds, however held: in a field (slot
+    or ``__dict__``), at any depth of a tuple / list / set / dict (keys
+    and values), in a ``functools.partial`` (function, arguments,
+    keywords), in a function's closure cells and defaults, in a bound
+    method, or behind an explicit ``wrapped_rules()``. A delegating
+    wrapper's licence is its wrapped rules' too (review K-36). Other
+    objects are not entered: a rule held there would be invisible, so a
+    holder that keeps rules elsewhere must expose them with
+    ``wrapped_rules()``."""
+    import functools
+    import types as _types
+
     out: List[Any] = []
     stack = [rule]
     seen = set()
+    keep = []
     while stack:
         r = stack.pop()
         if id(r) in seen:
             continue
         seen.add(id(r))
-        out.append(r)
-        fields = []
-        for klass in type(r).__mro__:
-            slots = klass.__dict__.get("__slots__", ())
-            for name in (slots,) if isinstance(slots, str) else slots:
+        keep.append(r)
+        if isinstance(r, Definition):
+            out.append(r)
+            values = []
+            for klass in type(r).__mro__:
+                slots = klass.__dict__.get("__slots__", ())
+                for name in (slots,) if isinstance(slots, str) else slots:
+                    try:
+                        values.append(object.__getattribute__(r, name))
+                    except AttributeError:
+                        continue
+            values.extend(getattr(r, "__dict__", {}).values())
+            wrapped = getattr(r, "wrapped_rules", None)
+            if callable(wrapped):
+                values.extend(wrapped())
+            stack.extend(values)
+        elif isinstance(r, (tuple, list, set, frozenset)):
+            stack.extend(r)
+        elif isinstance(r, dict):
+            for k, v in r.items():
+                stack.extend((k, v))
+        elif isinstance(r, functools.partial):
+            stack.append(r.func)
+            stack.extend(r.args)
+            stack.extend((r.keywords or {}).values())
+        elif isinstance(r, _types.MethodType):
+            stack.extend((r.__self__, r.__func__))
+        elif isinstance(r, _types.FunctionType):
+            for cell in r.__closure__ or ():
                 try:
-                    fields.append(object.__getattribute__(r, name))
-                except AttributeError:
+                    stack.append(cell.cell_contents)
+                except ValueError:
                     continue
-        fields.extend(getattr(r, "__dict__", {}).values())
-        for v in fields:
-            if isinstance(v, Definition):
-                stack.append(v)
-            elif isinstance(v, (tuple, list)):
-                stack.extend(x for x in v if isinstance(x, Definition))
+            stack.extend(r.__defaults__ or ())
+            stack.extend((r.__kwdefaults__ or {}).values())
     return tuple(out)
 
 
@@ -486,6 +516,70 @@ def assert_fire_licensed(rule) -> None:
             owner=getattr(r, "owner", None),
             what=getattr(r, "name", type(r).__name__),
         )
+
+
+#: id(step) -> (weakref to the step, label): how the rule that produced
+#: an ENGINE step is licensed — recorded by the engine when it builds the
+#: step (identity-keyed like the mint table: copies carry nothing).
+_STEP_LICENCES: dict = {}
+
+#: The labels :func:`record_step_licence` writes.
+STEP_LICENCE_LABELS = ("declared", "caller")
+
+
+def rule_licence_label(rule) -> Optional[str]:
+    """How an assumption rule (and every rule it wraps) is licensed:
+    ``"declared"`` — a structure declaration holds for it (a licensed
+    DeclaredRule, or a library rule on the migration list, which is
+    built only from its structure's declarations); ``"caller"`` — the
+    caller's own statement (an explicit assumption, a caller-defined
+    rule class). ``None`` for a rule that is not an assumption."""
+    from jacopy.proof.expansion import effective_role, is_library_rule
+
+    labels = []
+    for r in contained_rules(rule):
+        if isinstance(r, DeclaredRule):
+            labels.append("declared" if is_licensed(r) else None)
+        elif isinstance(r, ExplicitAssumption):
+            labels.append("caller")
+        elif effective_role(r) == "assumption":
+            if not is_library_rule(r):
+                labels.append("caller")
+            elif _qualname(type(r)) in LEGACY_ASSUMPTION_RULES:
+                labels.append("declared")
+            else:
+                labels.append(None)
+    if not labels:
+        return None
+    if None in labels:
+        return None
+    return "caller" if "caller" in labels else "declared"
+
+
+def record_step_licence(step, rule) -> None:
+    """Engine-private: record how ``rule`` licensed ``step``."""
+    import weakref
+
+    label = rule_licence_label(rule)
+    if label is None:
+        return
+    k = id(step)
+
+    def _forget(ref, k=k):
+        cur = _STEP_LICENCES.get(k)
+        if cur is not None and cur[0] is ref:
+            del _STEP_LICENCES[k]
+
+    _STEP_LICENCES[k] = (weakref.ref(step, _forget), label)
+
+
+def step_licence_label(step) -> Optional[str]:
+    """The licence label the engine recorded on ``step`` (``None`` for a
+    step the engine did not build, or any copy)."""
+    hit = _STEP_LICENCES.get(id(step))
+    if hit is None or hit[0]() is not step:
+        return None
+    return hit[1]
 
 
 def is_licensed(rule) -> bool:
@@ -521,6 +615,10 @@ def unlicensed_assumption_classes(classes: Iterable[type]) -> Tuple[type, ...]:
 
 __all__ = [
     "DeclaredRule",
+    "STEP_LICENCE_LABELS",
+    "record_step_licence",
+    "rule_licence_label",
+    "step_licence_label",
     "DeclaringStructure",
     "LEGACY_ASSUMPTION_RULES",
     "assert_fire_licensed",

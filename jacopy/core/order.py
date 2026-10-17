@@ -137,8 +137,11 @@ class _Encoder:
         return ()
 
     def value(self, v: Any, depth: int, env: Dict) -> Tuple:
+        from jacopy.core.fields import _is_leaf
         from jacopy.core.symbolic_degree import Degree
 
+        if not _is_leaf(v):  # exact-type leaves only: everything else through the shared descent
+            return self._payload(v, depth, env)
         if v is None:
             return (_T_NONE,)
         if isinstance(v, bool):
@@ -159,6 +162,9 @@ class _Encoder:
             return (_T_ENUM, _family(type(v)), v.name)
         if isinstance(v, type):
             return (_T_TYPE, _family(v))
+        raise JacoPyTypeError(f"structural_key: unexpected leaf of type {type(v).__name__!r}")  # pragma: no cover
+
+    def _payload(self, v: Any, depth: int, env: Dict) -> Tuple:
         # containers and keyed objects: THE shared descent of identity payloads
         view = payload_view(v)  # raises on an opaque holder (default-reject)
         if view is not None:

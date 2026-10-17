@@ -121,7 +121,7 @@ def _freeze(v: Any) -> Any:
     from fractions import Fraction
 
     from jacopy.core.expr import Expr
-    from jacopy.proof.kernel.extensionality import is_library_class
+    from jacopy.core.trust import is_library_class
 
     if v is None or isinstance(v, (Expr, str, bytes, bool, int, float, Fraction, enum.Enum, type)):
         return v
@@ -194,6 +194,31 @@ def inference_of(step) -> Optional[InferenceRecord]:
     step's children are exactly its premises)."""
     if type(step) is not ProofStep:
         return None
+    top = _own_record(step)
+    if top is None:
+        return None
+    # a premise that carried a record must still carry a valid one (a
+    # changed premise voids every conclusion drawn from it) — checked
+    # ITERATIVELY over the whole premise graph (no recursion limit, K-44)
+    stack = list(top.premises)
+    seen = set()
+    while stack:
+        prem = stack.pop()
+        if id(prem) in seen:
+            continue
+        seen.add(id(prem))
+        if id(prem) not in _INFERENCES:
+            continue  # a plain (rewrite) premise
+        rec = _own_record(prem)
+        if rec is None:
+            return None
+        stack.extend(rec.premises)
+    return top
+
+
+def _own_record(step):
+    """The record attached to ``step`` if it is still attached to this
+    very step and its children are exactly its premises."""
     hit = _INFERENCES.get(id(step))
     if hit is None or hit[0]() is not step:
         return None
@@ -201,11 +226,6 @@ def inference_of(step) -> Optional[InferenceRecord]:
     kids = step.children
     if len(kids) != len(rec.premises) or any(a is not b for a, b in zip(kids, rec.premises)):
         return None
-    # a premise that carried a record must still carry a valid one (a
-    # changed premise voids every conclusion drawn from it)
-    for prem in rec.premises:
-        if id(prem) in _INFERENCES and inference_of(prem) is None:
-            return None
     return rec
 
 

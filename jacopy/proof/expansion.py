@@ -302,9 +302,13 @@ def is_library_engine(engine) -> bool:
 
 def is_library_rule(d) -> bool:
     """True when ``d``'s class is one of the package's own rule classes
-    (``jacopy.*`` — the reviewed role inventory, ``tests/test_rule_roles.py``)."""
-    mod = getattr(type(d), "__module__", "") or ""
-    return mod == "jacopy" or mod.startswith("jacopy.")
+    (the reviewed role inventory, ``tests/test_rule_roles.py``) — decided
+    by THE trust helper :func:`jacopy.core.trust.is_library_class`
+    (module identity verified by import path, not by the ``__module__``
+    string)."""
+    from jacopy.core.trust import is_library_class
+
+    return is_library_class(type(d))
 
 
 def effective_role(d) -> Optional[str]:
@@ -523,10 +527,6 @@ class ExpansionEngine:
             key=d.key,
             source=getattr(d, "source", None),
         )
-        if is_library_engine(self):
-            # minted only by the library engine's own matching/rewriting
-            # path (an engine subclass could hand any ``after``)
-            _mint(step)
         # a rule's recorded side derivation (a modulo citation's
         # normalization) is ALWAYS attached:
         # its assumptions are the step's assumptions
@@ -540,6 +540,12 @@ class ExpansionEngine:
                 sub_chain = builder(expr)
                 for sub_step in sub_chain:
                     step.add_child(sub_step)
+        if is_library_engine(self):
+            # minted only by the library engine's own matching/rewriting
+            # path (an engine subclass could hand any ``after``) — and only
+            # once its children are attached: a minted step is sealed
+            _mint(step)
+        _declarations.record_step_licence(step, d)  # how the rule was licensed (declared / caller)
         return step
 
     def expand_once(self, expr: Expr) -> Tuple[Expr, Optional[ProofStep]]:

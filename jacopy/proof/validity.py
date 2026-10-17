@@ -294,12 +294,19 @@ def step_validity(step) -> Validity:
     return v
 
 
+def _theorem_type():
+    from jacopy.proof.theorems import Theorem
+
+    return Theorem
+
+
 def derive_validity(steps: Iterable) -> Validity:
     """The validity of the equality a chain proves: the meet over every
     step of the tree (children included — a restricted step under a
     wrapper still restricts the claim), stopping at citation
     boundaries (a cited theorem's restriction was discharged at the
-    citation site — trusted only for a minted citation step)."""
+    citation site — trusted only for a minted step citing an exact
+    ``Theorem`` record, review K-40)."""
     from jacopy.proof.step import is_minted
 
     out: Validity = UNIVERSAL
@@ -313,7 +320,7 @@ def derive_validity(steps: Iterable) -> Validity:
         out = meet(out, step_validity(s))
         # only a library-produced citation discharges its theorem's
         # restriction; a hand-built step's `cites` hides nothing
-        if getattr(s, "cites", None) is None or not is_minted(s):
+        if not (is_minted(s) and type(getattr(s, "cites", None)) is _theorem_type()):
             stack.extend(getattr(s, "children", ()))
     return out
 
@@ -349,18 +356,39 @@ class GenericFunctions:
         return f"GenericFunctions({self._cert.atom!r})"
 
 
+def _generators_fit(gens, sig, registry) -> bool:
+    """Every generator is HOMOGENEOUS (a known kind of concrete degree —
+    a graded derivation agreeing on f + α need not agree on (f + α)²,
+    review S-9) and, for a derivation of functions only, a function."""
+    from jacopy.central.objects.kind import kind_of
+
+    for g in gens:
+        k = kind_of(g, registry)
+        if k.kind in ("unknown", "mismatch") or k.concrete_degree is None:
+            return False
+        if sig[1] == "functions" and k.kind not in ("function", "zero"):
+            return False
+    return True
+
+
 def generators_validity(algebra, lhs: Expr, rhs: Expr, *, registry=None) -> Validity:
     """What ``lhs = rhs`` proved by agreement on ``algebra.generators``
     is valid for: :data:`UNIVERSAL` only when ``algebra`` is exactly a
     :class:`GenericFunctions` whose certificate still holds for this
     claim and registry and both sides are tangent vector fields;
     otherwise the subalgebra the generators produce — and nothing at
-    all (:class:`EmptyDomain`) unless both sides are derivations."""
-    from jacopy.proof.kernel.extensionality import is_derivation_operator, is_tangent_vector_field, recheck
+    all (:class:`EmptyDomain`) unless both sides are derivations of the
+    same degree (:func:`~jacopy.proof.kernel.extensionality.derivation_signature`)
+    and every generator is homogeneous (a function, for a derivation of
+    functions only)."""
+    from jacopy.proof.kernel.extensionality import compatible_signatures, derivation_signature, is_tangent_vector_field, recheck
 
-    if not (is_derivation_operator(lhs, registry) and is_derivation_operator(rhs, registry)):
+    sig = compatible_signatures(derivation_signature(lhs, registry), derivation_signature(rhs, registry))
+    if sig is None:
         return OnDomain(EmptyDomain())  # agreement on generators says nothing about a non-derivation
     gens = tuple(getattr(algebra, "generators", ()))
+    if not _generators_fit(gens, sig, registry):
+        return OnDomain(EmptyDomain())
     if type(algebra) is GenericFunctions:
         cert = algebra.certificate
         if (

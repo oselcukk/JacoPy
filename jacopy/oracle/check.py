@@ -221,7 +221,7 @@ def poisson_requires(requires=None, chain=None):
         used = set()
         for a in requires:
             k = getattr(a, "kind", None)
-            if k in ("legacy", "textual"):
+            if k in ("legacy", "textual", "caller"):
                 return None
             if k == "declared":
                 n = owner_name(getattr(a, "owner", None))
@@ -295,6 +295,8 @@ def unmodeled_assumption(requires=None, chain=None):
 
     if requires is not None:
         for a in requires:
+            if getattr(a, "kind", None) == "caller":
+                return "assumption[caller]"  # the caller's own rule: no model satisfies it by construction
             if getattr(a, "kind", None) == "declared":
                 k = judge(getattr(a, "owner", None), getattr(a, "name", ""))
                 if k:

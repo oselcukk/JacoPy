@@ -204,7 +204,8 @@ class TestChainReplay:
         assert all(s.before in (a, b) for s in steps)                      # local steps
         assert chain_shape(expr, out, steps).ok
         t = Theorem("abc", "ac + a = cc + c", expr, out, ProofChain(steps)).with_structural_requires()
-        assert t.chain_replayed and len([r for r in t.requires if r.kind == "declared"]) == 2
+        # explicit assumptions are the CALLER's, never a structure's declaration (review S-12)
+        assert t.chain_replayed and len([r for r in t.requires if r.kind == "caller"]) == 2
 
     def test_requires_verified_cannot_be_set_by_hand(self):
         x = Symbol("x")
@@ -221,7 +222,7 @@ class TestChainReplay:
         with pytest.raises(ValueError, match="status"):
             ProofResult.from_chain(ProofChain([s]), Goal(X, Y), status="INVALID")
         ok = ProofResult.from_chain(ProofChain([s]), Goal(X, Y), status="CLOSED")
-        assert ok.closed and not ok.legacy and [a.name for a in ok.declared] == ["explicit assumption: X = Y"]
+        assert ok.closed and not ok.legacy and [a.name for a in ok.caller] == ["explicit assumption: X = Y"]
         assert ProofResult.from_chain(ProofChain([s]), Goal(X, Y), status="RESIDUAL").status == "RESIDUAL"
 
     def test_from_theorem_reports_the_chain_verdict(self):
@@ -291,7 +292,7 @@ class TestModuloRecordsAssumptions:
         assert prove(ExpansionEngine(), Sum(b, c), Integer(0)).status == "RESIDUAL"
         res = prove(outer, Sum(b, c), Integer(0))
         assert res.closed
-        names = {a.name for a in res.declared}
+        names = {a.name for a in res.caller}
         assert "explicit assumption: b = 0" in names and "explicit assumption: c = 0" in names
         assert "assumption-free" not in res.summary()
 
@@ -300,9 +301,9 @@ class TestModuloRecordsAssumptions:
         P, Q = Symbol("P"), Symbol("Q")
         outer = ExpansionEngine([TheoremDefinition(t, modulo=ExpansionEngine([ExplicitAssumption(P, Neg(Q))]))])
         res = prove(outer, Sum(P, Q), Integer(0))
-        assert res.closed and any("P = (-Q)" in a.name for a in res.declared)
+        assert res.closed and any("P = (-Q)" in a.name for a in res.caller)
         thm = Theorem("pq0", "P + Q = 0", Sum(P, Q), Integer(0), res.chain).with_structural_requires()
-        assert any(a.kind == "declared" and "P = (-Q)" in a.name for a in thm.requires)
+        assert any(a.kind == "caller" and "P = (-Q)" in a.name for a in thm.requires)
 
 
 # --------------------------------------------------------------------- #
@@ -328,11 +329,11 @@ class TestReviewProbes:
         goal = Product(z, Sum(b, c)) if shape == "product" else Neg(Sum(b, c))
         res = prove(outer, goal, Integer(0))
         assert res.closed
-        names = {a.name for a in res.declared}
+        names = {a.name for a in res.caller}
         assert {"explicit assumption: b = 0", "explicit assumption: c = 0"} <= names
         assert "assumption-free" not in res.summary()
         thm = Theorem("sub", "z(b+c) = 0", goal, Integer(0), res.chain).with_structural_requires()
-        assert {"explicit assumption: b = 0", "explicit assumption: c = 0"} <= {a.name for a in thm.requires if a.kind == "declared"}
+        assert {"explicit assumption: b = 0", "explicit assumption: c = 0"} <= {a.name for a in thm.requires if a.kind == "caller"}
         assert not check_citation(thm, ExpansionEngine(), registry=None).ok   # the assumptions are not registered there
 
     def test_unreadable_registry_record_is_not_dropped(self):
@@ -523,7 +524,7 @@ class TestReviewRound3:
         assert effective_role(Bogus()) == "assumption"
         res = prove(ExpansionEngine([Bogus()]), y, Integer(0))
         assert res.closed and "assumption-free" not in res.summary()
-        assert [a.name for a in res.declared] == ["bogus: y = 0"]
+        assert [a.name for a in res.caller] == ["bogus: y = 0"]
         thm = Theorem("bogus", "y = 0", y, Integer(0), res.chain).with_structural_requires()
         assert not check_citation(thm, ExpansionEngine(), registry=None).ok
         assert check_citation(thm, ExpansionEngine([Bogus()]), registry=None).ok

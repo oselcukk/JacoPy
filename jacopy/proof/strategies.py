@@ -471,7 +471,8 @@ class AgreementOnGenerators(Strategy):
                 "certifies nothing; declare function generators Graded(0)"
             )
 
-        parent = _mint(ProofStep(
+        # minted AFTER its children are attached (a minted step is sealed)
+        parent = (ProofStep(
             lhs,
             rhs,
             key=("strategy", "agreement-on-generators"),
@@ -506,17 +507,18 @@ class AgreementOnGenerators(Strategy):
                 )
             # Attach the sub-proof under a per-generator child step so
             # the transcript tree reads as "agreement ← on g1, on g2, …".
-            gen_step = _mint(ProofStep(
+            gen_step = ProofStep(
                 lhs_on_g,
                 rhs_on_g,
                 rule="check-on-generator",
                 key=("strategy", "check-on-generator"),
                 justification=f"generator g = {g._repr_inner()}",
-            ))
+            )
             for s in sub_chain:
                 gen_step.add_child(s)
-            parent.add_child(gen_step)
+            parent.add_child(_mint(gen_step))
 
+        _mint(parent)
         chain = ProofChain([parent])
         return chain
 

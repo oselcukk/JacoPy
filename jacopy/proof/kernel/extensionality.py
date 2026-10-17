@@ -124,43 +124,7 @@ def is_certificate(obj) -> bool:
         return False
 
 
-def is_library_class(cls: type) -> bool:
-    """Is ``cls`` one of the package's own classes? Only those may grant
-    a kernel fact by a class attribute (``acts_as_tangent_vector_field``,
-    ``definitionally_nondegenerate``, ``real_linear_edges``) or own
-    declarations without an explicit opt-in: a caller's class asserting
-    such a property is an ASSUMPTION (J-501 kind 3) and must enter
-    through a recorded channel — a registry declaration
-    (``NonDegenerate``) or an explicit assumption — never silently.
-
-    The module identity is verified by the IMPORT PATH, not by the
-    ``__module__`` string alone: the class must be reachable under its
-    ``__qualname__`` from a loaded ``jacopy`` module whose file lies in
-    the installed package. A class that merely claims
-    ``__module__ = "jacopy…"`` is not one (review K-24); injecting a
-    class into a library module's namespace is patching the library
-    (outside the threat model, as everywhere in :mod:`jacopy.proof`)."""
-    import os
-    import sys
-
-    import jacopy
-
-    if not isinstance(cls, type):
-        return False
-    mod = getattr(cls, "__module__", "") or ""
-    if not (mod == "jacopy" or mod.startswith("jacopy.")):
-        return False
-    module = sys.modules.get(mod)
-    path = getattr(module, "__file__", None)
-    root = os.path.dirname(os.path.abspath(jacopy.__file__))
-    if not path or not os.path.abspath(path).startswith(root + os.sep):
-        return False
-    obj = module
-    for part in cls.__qualname__.split("."):
-        obj = getattr(obj, part, None)
-        if obj is None:
-            return False
-    return obj is cls
+from jacopy.core.trust import is_library_class  # noqa: E402 - the one trust helper
 
 
 def _granted(node, attr: str) -> bool:
@@ -314,7 +278,9 @@ def recheck(cert: GenericProbe, *, avoid: Iterable[Expr], registry=None) -> Tupl
 
 
 def _tangent(bundle) -> bool:
-    return getattr(bundle, "is_tangent", False) is True
+    from jacopy.central.objects.operand import is_tangent_bundle
+
+    return is_tangent_bundle(bundle)
 
 
 def is_tangent_vector_field(V: Expr, registry=None) -> bool:
@@ -361,25 +327,26 @@ def _cartan(calculus_name) -> bool:
 
 def derivation_table():
     """THE derivation table: library operator class (exact type) →
-    ``(condition, reason)``. An operator atom is a DERIVATION (Leibniz on
-    products — graded Leibniz on forms) only when its class is listed and
-    the condition holds; every other ``Derivation`` subclass of the
-    library is listed in :func:`non_derivation_table` with the reason it
-    is not certified (an inventory test keeps the two complete).
+    ``(condition, degree, domain, reason)``. An operator atom is a
+    DERIVATION only when its class is listed and the condition holds;
+    ``degree`` is its (graded) degree and ``domain`` what it acts on as a
+    derivation — ``"forms"`` (graded Leibniz on the exterior algebra,
+    sign ``(-1)^degree``) or ``"functions"`` (Leibniz on C∞(M) only).
+    Every other library ``Derivation`` subclass is in
+    :func:`non_derivation_table` with the reason it is not certified (an
+    inventory test keeps the two complete), and every listed class — and
+    every composite :func:`derivation_signature` accepts — is checked
+    against the model oracle.
 
-    * ``VectorField`` (exact class) on a tangent bundle — a vector field
-      is a derivation of C∞(M);
-    * ``LieBracketVF`` of two tangent vector fields — a vector field;
-    * ``AnchoredVF`` — ρ(u) is a vector field on M;
-    * ``ExteriorDerivative`` of the TM Cartan calculus — d is a graded
-      derivation of degree +1;
-    * ``LieDerivative`` of the Cartan calculus along a tangent vector
-      field — L_X is a derivation of degree 0;
-    * ``Interior`` along a tangent vector field — ι_X is a graded
-      derivation of degree −1;
+    * ``VectorField`` (exact class) on a tangent bundle, ``LieBracketVF``
+      of two tangent vector fields, ``AnchoredVF`` (ρ(u)) — degree 0 on
+      functions;
+    * Cartan ``d`` — degree +1 on forms;
+    * Cartan ``L_X`` along a tangent vector field — degree 0 on forms;
+    * ``ι_X`` along a tangent vector field — degree −1 on forms;
     * ``MultivectorInterior`` ONLY by a multivector of degree 1 (then
-      ι_P = ι_X); ι_{X∧Y} = ι_Y ι_X is second order and NOT a
-      derivation (review S-7: it kills α and β but not α∧β)."""
+      ι_P = ι_X) — degree −1 on forms; ι_{X∧Y} = ι_Y ι_X is second order
+      and NOT a derivation (review S-7)."""
     from jacopy.algebra.lie_bracket_vf import LieBracketVF
     from jacopy.central.algebroid.context import AnchoredVF
     from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
@@ -387,18 +354,17 @@ def derivation_table():
     from jacopy.central.objects.multivector_interior import MultivectorInterior
     from jacopy.central.objects.vector_field import VectorField
 
-    def tangent_field(op, reg):
-        return _tangent(op.bundle)
-
     return {
-        VectorField: (tangent_field, "a vector field on M"),
-        LieBracketVF: (lambda op, reg: is_tangent_vector_field(op.X, reg) and is_tangent_vector_field(op.Y, reg), "a vector field"),
-        AnchoredVF: (lambda op, reg: True, "ρ(u), a vector field on M"),
-        ExteriorDerivative: (lambda op, reg: _cartan(op.calculus_name), "d: graded derivation of degree +1"),
-        LieDerivative: (lambda op, reg: _cartan(op.calculus_name) and is_tangent_vector_field(op.vector, reg), "L_X: derivation of degree 0"),
-        Interior: (lambda op, reg: is_tangent_vector_field(op.vector, reg), "ι_X: graded derivation of degree −1"),
+        VectorField: (lambda op, reg: _tangent(op.bundle), 0, "functions", "a vector field on M"),
+        LieBracketVF: (lambda op, reg: is_tangent_vector_field(op.X, reg) and is_tangent_vector_field(op.Y, reg), 0, "functions", "a vector field"),
+        AnchoredVF: (lambda op, reg: True, 0, "functions", "ρ(u), a vector field on M"),
+        ExteriorDerivative: (lambda op, reg: _cartan(op.calculus_name), 1, "forms", "d: graded derivation of degree +1"),
+        LieDerivative: (lambda op, reg: _cartan(op.calculus_name) and is_tangent_vector_field(op.vector, reg), 0, "forms", "L_X: derivation of degree 0"),
+        Interior: (lambda op, reg: is_tangent_vector_field(op.vector, reg), -1, "forms", "ι_X: graded derivation of degree −1"),
         MultivectorInterior: (
             lambda op, reg: op.degree == -1 and is_tangent_vector_field(op.multivector, reg),
+            -1,
+            "forms",
             "ι_P for a 1-vector P only",
         ),
     }
@@ -446,33 +412,97 @@ def non_derivation_table():
     }
 
 
-def is_derivation_operator(op: Expr, registry=None) -> bool:
-    """Is ``op`` structurally a DERIVATION (Leibniz on products) — the
-    precondition of agreement on generators? Closed allowlist
-    (default-reject): an operator atom whose exact LIBRARY class is in
-    :func:`derivation_table` and meets its condition; the zero operator;
-    a graded commutator of two derivations; ``Neg`` / ``Sum`` of
-    derivations and ℝ-constant multiples of one. A bare symbol, a
-    composition, a power of an operator (∂²), a second-order contraction
-    (ι_{X∧Y}) is not."""
+#: The zero operator: a derivation of every degree on every domain.
+ZERO_SIGNATURE = ("zero", "any")
+
+
+def derivation_signature(op: Expr, registry=None):
+    """``(degree, domain)`` when ``op`` is structurally a DERIVATION, else
+    ``None``. Closed rules (default-reject):
+
+    * a table atom (:func:`derivation_table`) meeting its condition;
+    * the zero operator (:data:`ZERO_SIGNATURE`, compatible with all);
+    * ``-D`` and ``c·D`` (ℝ-constant ``c``): the signature of ``D``;
+    * ``D₁ + … + Dₙ``: only when every non-zero summand has the SAME
+      degree — a sum of different degrees (d + L_X) is not a derivation
+      on inhomogeneous elements (review S-9); the domain is "forms" only
+      when every summand acts on forms;
+    * the graded commutator ``[A, B]`` of two table atoms (or their
+      negatives / numeric multiples): degree ``a + b``, domain "forms"
+      only when both act on forms; a commutator of composites is refused
+      (its sign is not checkable in the model, K-45).
+
+    Anything else — a bare symbol, a composition, a power (∂²), a second
+    order contraction — is ``None``."""
     from jacopy.algebra.commutator import Commutator
     from jacopy.central.calculus.scalars import is_real_constant
 
     if isinstance(op, Integer) and op.value == 0:
-        return True
+        return ZERO_SIGNATURE
     entry = derivation_table().get(type(op))
     if entry is not None:
-        return is_library_class(type(op)) and bool(entry[0](op, registry))
-    if type(op) is Commutator:
-        return is_derivation_operator(op.a, registry) and is_derivation_operator(op.b, registry)
+        cond, degree, domain, _ = entry
+        return (degree, domain) if is_library_class(type(op)) and bool(cond(op, registry)) else None
     if type(op) is Neg:
-        return is_derivation_operator(op.arg, registry)
-    if type(op) is Sum:
-        return all(is_derivation_operator(c, registry) for c in op.children)
+        return derivation_signature(op.arg, registry)
     if type(op) is Product:
         ops = [c for c in op.children if not is_real_constant(c, registry)]
-        return len(ops) == 1 and is_derivation_operator(ops[0], registry)
-    return False
+        return derivation_signature(ops[0], registry) if len(ops) == 1 else None
+    if type(op) is Sum:
+        sigs = [derivation_signature(c, registry) for c in op.children]
+        if any(sg is None for sg in sigs):
+            return None
+        real = [sg for sg in sigs if sg != ZERO_SIGNATURE]
+        if not real:
+            return ZERO_SIGNATURE
+        if len({sg[0] for sg in real}) != 1:
+            return None
+        return (real[0][0], "forms" if all(sg[1] == "forms" for sg in real) else "functions")
+    if type(op) is Commutator:
+        # operands: table atoms (or their negatives / ℝ-multiples) only — a
+        # commutator of sums is not certified (the model cannot sample it,
+        # so its sign is not checked: default-reject, review K-45)
+        if not (_plain_operand(op.a) and _plain_operand(op.b)):
+            return None
+        a, b = derivation_signature(op.a, registry), derivation_signature(op.b, registry)
+        if a is None or b is None:
+            return None
+        if a == ZERO_SIGNATURE or b == ZERO_SIGNATURE:
+            return ZERO_SIGNATURE
+        return (a[0] + b[0], "forms" if a[1] == b[1] == "forms" else "functions")
+    return None
+
+
+def _plain_operand(op) -> bool:
+    while type(op) in (Neg, Product):
+        if type(op) is Neg:
+            op = op.arg
+        else:
+            rest = [c for c in op.children if not isinstance(c, (Integer, Rational))]
+            if len(rest) != 1:
+                return False
+            op = rest[0]
+    return type(op) in derivation_table()
+
+
+def compatible_signatures(a, b):
+    """The common signature of two derivations an equality relates, or
+    ``None`` when they differ in degree (their difference is no
+    derivation)."""
+    if a is None or b is None:
+        return None
+    if a == ZERO_SIGNATURE:
+        return b
+    if b == ZERO_SIGNATURE:
+        return a
+    if a[0] != b[0]:
+        return None
+    return (a[0], "forms" if a[1] == b[1] == "forms" else "functions")
+
+
+def is_derivation_operator(op: Expr, registry=None) -> bool:
+    """``derivation_signature(op) is not None``."""
+    return derivation_signature(op, registry) is not None
 
 
 def function_extensionality_conditions(V: Expr, cert, *, registry=None) -> Tuple[str, ...]:
@@ -687,6 +717,9 @@ __all__ = [
     "fresh_generic_function",
     "fresh_generic_section",
     "is_certificate",
+    "ZERO_SIGNATURE",
+    "compatible_signatures",
+    "derivation_signature",
     "derivation_table",
     "is_derivation_operator",
     "non_derivation_table",

@@ -50,7 +50,7 @@ from jacopy.proof.chain import ProofChain
 from jacopy.proof.step import ProofStep, _mint, is_minted
 
 STATUSES = ("CLOSED", "RESIDUAL", "BUDGET", "INVALID")
-ASSUMPTION_KINDS = ("declared", "structure", "scope", "legacy", "textual", "registry", "unreplayed")
+ASSUMPTION_KINDS = ("declared", "caller", "structure", "scope", "legacy", "textual", "registry", "unreplayed")
 PROVENANCE_KINDS = ("theorem", "definition", "canonicalization", "engine-step", "computation")
 
 _CANONICAL_RULES = ("simplify", "canonicalize", "normalize", "collect", "sort", "flatten", "distribute")
@@ -207,7 +207,13 @@ def _classify(steps: Iterable[ProofStep], principal=None):
         if rkey is None:
             bump(assumptions, "legacy", f"assumption instance without a licensing rule: {s.rule}", owner, s.before)
         else:
-            bump(assumptions, "declared", s.rule, owner, s.before, rkey)
+            # "declared" only where a structure's declaration licensed the
+            # rule; the caller's own rule / explicit assumption is reported
+            # as the CALLER's (jacopy.proof.declarations, review S-12)
+            from jacopy.proof.declarations import step_licence_label
+
+            kind = "caller" if step_licence_label(s) == "caller" else "declared"
+            bump(assumptions, kind, s.rule, owner, s.before, rkey)
 
     def inherit(cited):
         # every requirement kind of the cited record flows to the citing
@@ -431,6 +437,12 @@ class ProofResult:
     @property
     def declared(self) -> Tuple[Assumption, ...]:
         return tuple(a for a in self.requires if a.kind == "declared")
+
+    @property
+    def caller(self) -> Tuple[Assumption, ...]:
+        """The assumptions the CALLER stated (explicit assumptions, the
+        caller's own rule classes) — never a structure's declaration."""
+        return tuple(a for a in self.requires if a.kind == "caller")
 
     @property
     def legacy(self) -> Tuple[Assumption, ...]:

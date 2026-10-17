@@ -157,7 +157,7 @@ def algebroid_usage(requires=None, chain=None):
     if requires is not None:
         for a in requires:
             k = getattr(a, "kind", None)
-            if k in ("legacy", "textual", "unreplayed"):
+            if k in ("legacy", "textual", "unreplayed", "caller"):
                 return None
             if k == "declared":
                 note(getattr(a, "owner", None), getattr(a, "name", ""))

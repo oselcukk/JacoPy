@@ -468,7 +468,7 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
     keys = {getattr(r, "key", None) for r in rules if effective_role(r) == "assumption"}
     for a in theorem.requires:
         kind = getattr(a, "kind", None)
-        if kind not in ("declared", "structure"):
+        if kind not in ("declared", "caller", "structure"):
             continue
         owner = getattr(a, "owner", None)
         if owner is not None:
@@ -486,7 +486,7 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
                 )
                 missing.append(a)
                 continue
-        if kind == "declared":
+        if kind in ("declared", "caller"):
             # the owner is necessary, not sufficient: the SAME licensing
             # rule (its structural key — class, structure, parameters such
             # as a connection or a frame) must be registered here

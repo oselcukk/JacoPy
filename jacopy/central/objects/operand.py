@@ -46,13 +46,24 @@ VERDICTS = (VALID, INVALID, UNKNOWN)
 OPERAND_KINDS = ("section", "vector", "form", "function", "multivector")
 
 
+def is_tangent_bundle(b) -> bool:
+    """THE tangent-bundle test: the library ``TangentBundle`` class
+    EXACTLY. A caller's Bundle claiming ``is_tangent`` — or subclassing
+    ``TangentBundle`` — is not TM (the same rule as every kernel fact a
+    class could claim: only library classes grant one; review S-11 /
+    K-46)."""
+    from jacopy.central.objects.bundle import TangentBundle
+
+    return type(b) is TangentBundle
+
+
 def same_bundle(a, b) -> bool:
     """Bundle identity for typing: equal bundles; the tangent bundle in
     any of its dimension flavours is one bundle (two declared
     dimensions must agree)."""
     if a == b:
         return True
-    if getattr(a, "is_tangent", False) and getattr(b, "is_tangent", False):
+    if is_tangent_bundle(a) and is_tangent_bundle(b):
         da, db = getattr(a, "dim", None), getattr(b, "dim", None)
         return da is None or db is None or da == db
     return False
@@ -267,5 +278,6 @@ __all__ = [
     "owner_verdict",
     "owns",
     "require_operand",
+    "is_tangent_bundle",
     "same_bundle",
 ]

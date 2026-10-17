@@ -326,9 +326,24 @@ def test_S4_non_derivations_conclude_nothing():
 
 def test_S4_derivations_keep_the_generated_domain():
     d, iX = CARTAN_TM.d, Interior(X)
-    for lhs, rhs in ((X, Y), (d, d), (Commutator(d, iX), CARTAN_TM.lie(X)), (Neg(X), Product(Integer(2), Y))):
+
+    class FunctionGens:  # homogeneous FUNCTION generators (a vector field acts on functions)
+        generators = (Form("f", degree=0), Form("g", degree=0))
+
+    class FormGens:  # homogeneous 1-form generators
+        generators = tuple(forms("α β", degree=1))
+
+    for lhs, rhs, gens in (
+        (X, Y, FunctionGens),
+        (Neg(X), Product(Integer(2), Y), FunctionGens),
+        (d, d, FormGens),
+        (Commutator(d, iX), CARTAN_TM.lie(X), FormGens),
+    ):
         assert is_derivation_operator(lhs) and is_derivation_operator(rhs), (lhs, rhs)
-        assert not isinstance(generators_validity(_Gens(), lhs, rhs).domain, EmptyDomain)
+        assert not isinstance(generators_validity(gens(), lhs, rhs).domain, EmptyDomain)
+    # untyped / inhomogeneous generators, or form generators for a vector field: nothing
+    assert isinstance(generators_validity(_Gens(), X, Y).domain, EmptyDomain)
+    assert isinstance(generators_validity(FormGens(), X, Y).domain, EmptyDomain)
     assert not is_derivation_operator(Symbol("P"))
     E_ = algebroid("Es", Bundle("Es"))
     (u,) = E_.sections("u")
@@ -403,7 +418,9 @@ def test_K8_children_changed_after_the_record_void_it():
     assert R.inference_of(step) is not None
     from jacopy.proof.step import ProofStep
 
-    step.add_child(ProofStep(x, y, "hand"))
+    with pytest.raises(E.JacoPyValueError):
+        step.add_child(ProofStep(x, y, "hand"))  # a minted step is sealed (K-41)
+    step._children.append(ProofStep(x, y, "hand"))  # a private-field mutation still voids the record
     assert R.inference_of(step) is None
     with pytest.raises(E.JacoPyValueError):
         R._attach(ProofStep(x, y, "lin"), R._make_record("lin", premises=[leg]))

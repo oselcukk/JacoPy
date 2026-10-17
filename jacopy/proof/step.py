@@ -274,6 +274,12 @@ class ProofStep:
         """Nest ``step`` under this one as a sub-proof."""
         if not isinstance(step, ProofStep):
             raise TypeError("ProofStep.add_child expects a ProofStep")
+        if is_minted(self):
+            # a minted step is a producer's sealed record: a child added
+            # afterwards would ride on its provenance (review K-41)
+            from jacopy.errors import JacoPyValueError
+
+            raise JacoPyValueError("a minted step is sealed: build the sub-proof before the step is produced")
         self._children.append(step)
 
     def format(self, indent: int = 0, max_depth: int = 64) -> str:

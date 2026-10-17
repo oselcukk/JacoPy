@@ -104,8 +104,9 @@ def test_rewrite_itself_is_gated_whoever_calls_it():
 
 def test_the_gate_reads_the_effective_instance_role():
     # a LIBRARY class whose instance claims role "assumption" and is not on the migration list
-    Cls = type("Rogue", (Definition,), {"__module__": "jacopy.fake", "name": "rogue", "matches": lambda s, e: e == TARGET, "rewrite": lambda s, e: Integer(0)})
-    rogue = Cls()
+    from jacopy.proof.expansion import ActOverSumOpDefinition
+
+    rogue = ActOverSumOpDefinition()  # a verified library class, not on the migration list
     rogue.role = "assumption"
     with pytest.raises(MissingDeclarationError):
         assert_fire_licensed(rogue)
@@ -423,7 +424,9 @@ def test_K25_a_changed_premise_voids_the_conclusion():
     mid = R._infer(x, y, "sym", premises=[leg])
     top = R._infer(x, y, "trans", premises=[mid])
     assert R.inference_of(top) is not None
-    mid.add_child(ProofStep(x, y, "hand"))
+    with pytest.raises(E.JacoPyValueError):
+        mid.add_child(ProofStep(x, y, "hand"))  # sealed (K-41)
+    mid._children.append(ProofStep(x, y, "hand"))  # a private mutation of a premise
     assert R.inference_of(mid) is None and R.inference_of(top) is None
 
 
@@ -500,6 +503,14 @@ class _Cyc:
         return ("cyc", self)
 
 
+class _Fresh:
+    """A keyed payload whose _key() builds a NEW object on every call
+    (an unbounded identity graph; review round 3, P4)."""
+
+    def _key(self):
+        return ("fresh", _Fresh())
+
+
 class _CycNode(Atom):
     __slots__ = ("_p",)
 
@@ -522,12 +533,12 @@ def _exercise_every_walker():
     from jacopy.proof.step import ProofStep
     from jacopy.proof.validity import derive_validity
 
-    node = _CycNode(_Cyc())
-    for fn in (check_node, names_in, key_exprs, structural_key, free_vars, lambda n: list(iter_identity_nodes(n)), lambda n: substitute(n, x, y)):
-        try:
-            fn(node)
-        except E.JacoPyError:
-            pass
+    for node in (_CycNode(_Cyc()), _CycNode(_Fresh())):
+        for fn in (check_node, names_in, key_exprs, structural_key, free_vars, lambda n: list(iter_identity_nodes(n)), lambda n: substitute(n, x, y)):
+            try:
+                fn(node)
+            except E.JacoPyError:
+                pass
     def nest(n):
         e = x
         for _ in range(n):
@@ -545,6 +556,10 @@ def _exercise_every_walker():
     a = ProofStep(x, y, "a")
     a.add_child(a)  # a cyclic proof tree
     derive_validity([a])
+    step = R._infer(x, y, "normalize")
+    for _ in range(20000):  # a premise chain far beyond the recursion limit (review K-44)
+        step = R._infer(x, y, "sym", premises=[step])
+    assert R.inference_of(step) is not None
 
 
 def test_every_walker_terminates_on_cyclic_and_deep_inputs():
