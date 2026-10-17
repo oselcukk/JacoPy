@@ -233,25 +233,17 @@ def _install_seal(rule, owner, key, unverified, bound=False) -> None:
 
 
 def _copy_seal(src, dst, memo=None) -> None:
-    """A copy of a sealed rule carries the original's seal (a deep copy
-    maps the owner through the same ``memo``)."""
-    import copy as _copy
-
+    """A copy of a sealed rule carries the original's seal BY VALUE —
+    owner, key, marker — never re-derived from the copy's (possibly
+    memo-mapped) fields (gate 2 round 8, X-3 / X-4 / E-2). A copy whose
+    fields a caller's ``memo`` redirected is then visibly inconsistent
+    (``rule_consistent``: its operand or identity no longer matches the
+    seal) and the firing gate refuses it; a copy of an inconsistent rule is
+    exactly as inconsistent."""
     seal = _seal_of(src)
     if seal is None:
         return
-    owner = seal.owner if memo is None else _copy.deepcopy(owner_of_seal(seal), memo)
-    # the KEY is never mapped through a caller's memo (gate 2 round 7, X-1):
-    # it is recomputed from the copy's class and its (copied) identity, so
-    # it describes what the copy rewrites; a name-keyed rule keeps the
-    # original's sealed key (a key of strings, copied as a value)
-    ident = getattr(dst, "identity", None)
-    key = _rule_key_of(type(dst), ident, None) if ident is not None else seal.key
-    _install_seal(dst, owner, key, seal.unverified, seal.bound)
-
-
-def owner_of_seal(seal):
-    return seal.owner
+    _install_seal(dst, seal.owner, seal.key, seal.unverified, seal.bound)
 
 
 def _seal_state(rule):

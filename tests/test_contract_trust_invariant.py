@@ -6,6 +6,14 @@ is derived only from the library-verified type, the owner's declarations
 and kernel-minted sealed records; never from mutable instance attributes,
 never from user-overridable dunders, never by default-accept.
 
+PURPOSE (and its limit). The AST inventory guards LIBRARY code against
+accidental regressions by its maintainers: a new read of a trust fact
+outside jacopy.core.trust, a new name-based decision, a new default. It is
+not, and cannot be, a complete defence against deliberately obfuscated
+code — Python offers unboundedly many spellings, and modifying the
+library is outside the threat model (docs/explanation/trust-model.md).
+New spellings found by review are minor unless the library uses them.
+
 Two layers:
 
 1. an AST inventory of the library source: every place that reads such a
@@ -155,6 +163,9 @@ ALLOWED_DYNAMIC = {
     ("proof/expansion.py", "_RuleMeta.__new__", ".__dict__"): "resolves a rule class's __init__ to guard it (MRO dicts)",
     ("proof/expansion.py", "_RuleMeta.__new__", "__dict__[]"): "resolves a rule class's __init__ to guard it (MRO dicts)",
     ("proof/expansion.py", "_one_shot", "getattr"): "copies the guarded constructor's __doc__ / __name__ metadata",
+    ("__init__.py", "__getattr__", "import:?"): "lazy import of a jacopy submodule for a public name",
+    ("central/calculus/bracket_calculus.py", "_canonical", "import:?"): "imports the jacopy module of a reserved calculus",
+    ("central/calculus/bracket_calculus.py", "_guard_reserved_name", "import:?"): "imports the jacopy module of a reserved calculus",
 }
 
 #: Tangency still decided outside the one helper: pinned to the migration
@@ -190,7 +201,6 @@ ALLOWED_NAME_USES = {
         "a prose from_axioms entry is not repeated when a recorded requirement already carries its text",
     ("proof/theorems.py", "Theorem.unreplayed_reasons", "GeneratorExp"): "collects record names for display",
     ("proof/theorems.py", "Theorem.unverified_reasons", "GeneratorExp"): "collects record names for display",
-    ("proof/theorems.py", "TheoremBook.add", "call:add"): "a theorem book is a catalogue keyed by the theorem's own name",
     ("proof/theorems.py", "TheoremBook.add", "compare"): "a theorem book is a catalogue keyed by the theorem's own name",
     ("proof/theorems.py", "TheoremBook.add", "subscript"): "a theorem book is a catalogue keyed by the theorem's own name",
     ("proof/theorems.py", "TheoremBook.replace", "call:discard"): "a theorem book is a catalogue keyed by the theorem's own name",
@@ -201,12 +211,10 @@ ALLOWED_NAME_USES = {
     ("oracle/realize.py", "_declared_constant", "compare"): "an ATOM's name selects its model value (a model, not a verdict)",
     ("oracle/realize.py", "_form", "call:form"): "an ATOM's name selects its model value",
     ("oracle/realize.py", "_pvector", "call:multivector"): "an ATOM's name selects its model value",
-    ("oracle/realize_e.py", "free_index_labels", "Set"): "index LABEL names (the tree identity of an index)",
     ("oracle/select.py", "algebroid_hypotheses.note", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_owners", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_usage.note", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_usage.note", "subscript"): "a STRUCTURE name: the tree identity of an algebroid",
-    ("oracle/select.py", "scan_algebroid", "Set"): "a STRUCTURE name collected from the equation's nodes",
     ("proof/kernel/extensionality.py", "_cartan", "compare"):
         "the RESERVED calculus name Cartan-TM, locked at construction (a caller cannot build a calculus of that name)",
     ("proof/registry_facts.py", "property_content", "call:getattr"): "a dataclass FIELD's name",
@@ -215,6 +223,29 @@ ALLOWED_NAME_USES = {
     ("proof/theorems.py", "Theorem.__post_init__", "call:isinstance"): "validates the theorem's own name field (type check)",
     ("proof/theorems.py", "Theorem.__reduce__", "DictComp"): "a dataclass FIELD's name (pickling)",
     ("proof/theorems.py", "Theorem.__reduce__", "call:getattr"): "a dataclass FIELD's name (pickling)",
+    # round 8 (K-78): names carried into locals / containers, followed by hand
+    ("oracle/check.py", "_owner_obstruction", "carried:assign"): "a STRUCTURE name: the ids of the owner's atoms",
+    ("oracle/check.py", "check_chain", "carried:assign"): "the first refuted step's rule, kept for the REPORT",
+    ("oracle/hook.py", "_requires_key", "GeneratorExp"): "record names in the oracle's dedup CACHE key (stricter only)",
+    ("oracle/realize.py", "_form", "call:constant"): "an ATOM's name selects its model value",
+    ("oracle/realize.py", "_pvector", "call:constant"): "an ATOM's name selects its model value",
+    ("oracle/realize.py", "_symbol", "call:constant"): "an ATOM's name selects its model value",
+    ("oracle/realize.py", "_symbol", "call:function"): "an ATOM's name selects its model value",
+    ("oracle/realize.py", "_vector_field", "call:vector"): "an ATOM's name selects its model value",
+    ("oracle/realize_e.py", "_eform_atom", "call:eform"): "an ATOM's name selects its model value",
+    ("oracle/realize_e.py", "_indexed_sum", "carried:assign"): "an index LABEL name (the tree identity of an index)",
+    ("oracle/realize_e.py", "_section_atom", "call:section"): "an ATOM's name selects its model value",
+    ("proof/chain.py", "ProofChain.format", "GeneratorExp"): "display of a chain",
+    ("proof/expansion.py", "ExpansionEngine._build_step", "carried:assign"):
+        "the rule's name becomes the step's DISPLAY name (the key is the sealed rule_key)",
+    ("proof/ownership.py", "owner_name", "carried:assign"): "a STRUCTURE name: the tree identity of a structure",
+    ("proof/registry_facts.py", "property_content", "GeneratorExp"): "a dataclass FIELD's name",
+    ("proof/replay.py", "unaccountable_steps.walk", "carried:append"): "rule names listed for the unreplayed REPORT",
+    ("proof/result.py", "_theorem_requirements", "kw:key"): "a THEOREM's own name in its record key (catalogue identity)",
+    ("proof/theorems.py", "TheoremBook.add", "carried:add"): "a theorem book is a catalogue keyed by the theorem's own name",
+    ("proof/theorems.py", "TheoremDefinition.rewrite", "kw:key"): "a THEOREM's own name in its side step's key",
+    ("proof/theorems.py", "_requirement_signature", "GeneratorExp"):
+        "record names in the requirement signature: one more equality, never a licence",
 }
 
 _S21 = ("a structure's bivector compared with ==: S-21, pinned in tests/test_ksag_migration_register.py "
@@ -307,6 +338,8 @@ def _aliases(tree):
         name = target.id if isinstance(target, ast.Name) else (target.attr if isinstance(target, ast.Attribute) else None)
         if name is None:
             return
+        if isinstance(value, ast.Name) and value.id in modules and isinstance(target, ast.Name):
+            modules[name] = modules[value.id]  # b = builtins
         c = canon_of(value)
         if c:
             out[name] = c
@@ -386,8 +419,8 @@ def _callee(func, aliases=None):
         if base in modules:
             real = modules[base]
             return _CANON.get((real, func.attr), f"{real}.{func.attr}")
-        if base == "self" and func.attr in names:
-            return names[func.attr]
+        if func.attr in names and func.attr not in _REFLECTIVE_BUILTINS:
+            return names[func.attr]  # self.g / h.g / cls.g / C.g bound to a reflective builtin
         return f"{base}.{func.attr}"
     return ""
 
@@ -464,13 +497,24 @@ def _scan():
         # partial, stored, returned) can read anything: listed as dynamic
         if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(getattr(node, "ctx", None), ast.Load):
             is_func = isinstance(parent, ast.Call) and parent.func is node
-            assigned_alias = isinstance(parent, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.arguments, ast.Tuple))
+            grand = getattr(parent, "_ratchet_parent", None)
+            assigned_alias = isinstance(parent, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.arguments)) or (
+                isinstance(parent, ast.Tuple) and isinstance(grand, ast.Assign)
+                and all(isinstance(t, (ast.Tuple, ast.List)) for t in grand.targets)
+            )
             resolved = _callee(node, (aliases, tangent, modules))
             if not is_func and not assigned_alias and resolved in _REFLECTIVE_BUILTINS:
                 if not (isinstance(node, ast.Attribute) and node.attr not in _REFLECTIVE_BUILTINS and resolved == node.attr):
                     out["dynamic"].add((rel, scope, f"value:{resolved}"))
+        if isinstance(node, ast.Name) and node.id == "__builtins__":
+            out["dynamic"].add((rel, scope, "__builtins__"))
         if isinstance(node, ast.Call):
             fn = _callee(node.func, (aliases, tangent, modules))
+            if fn in ("__import__", "importlib.import_module", ".import_module", "import_module"):
+                arg = node.args[0] if node.args else None
+                if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                        and arg.value.split(".")[0] not in _MODULE_ALIASES):
+                    out["dynamic"].add((rel, scope, "import:" + (arg.value if isinstance(arg, ast.Constant) else "?")))
             short = fn if not fn.startswith(".") else fn
             lits = _literal_args(node)
             trust_lits = [x for x in lits if x in TRUST_LITERALS]
@@ -516,7 +560,7 @@ def _scan():
         if isinstance(node, ast.Set) and any(_identity_operand(k, rel) for k in node.elts):
             out["identity"].add((rel, scope, "set-display"))
         # -- a rule's / record's NAME deciding something -------------------- #
-        if rel.startswith(("oracle/", "proof/")) and _is_record_name(node) and parent is not None:
+        if rel.startswith(("oracle/", "proof/", "synthetic")) and _is_record_name(node) and parent is not None:
             use = _name_use(node, parent)
             if use is not None:
                 out["name"].add((rel, scope, use))
@@ -543,18 +587,37 @@ def _is_record_name(node):
     return False
 
 
-def _name_use(node, parent):
-    """``None`` when a record name is only DISPLAYED (formatted, passed to
-    a display / record constructor, stored as a record's own name); else
-    the kind of decision it reaches."""
-    if isinstance(parent, (ast.FormattedValue, ast.JoinedStr)):
-        return None
+_STRING_DECISIONS = {"startswith", "endswith", "split", "rsplit", "partition", "find", "index", "count", "lower",
+                     "upper", "strip", "casefold", "replace", "__contains__", "__eq__"}
+
+
+def _name_use(node, parent, depth=0):
+    """``None`` when a record name is only DISPLAYED; else the kind of
+    decision it reaches. A value CARRIED on — through ``str()`` / ``repr()``
+    / ``format()``, an f-string, a tuple / list — is followed to where it
+    is consumed; one stored in a local or appended to a container cannot be
+    followed syntactically and is LISTED (gate 2 round 8, K-78)."""
+    grand = getattr(parent, "_ratchet_parent", None)
+    if depth > 6:
+        return "deep"
+    if isinstance(parent, ast.FormattedValue):
+        return _name_use(parent, grand, depth + 1)
+    if isinstance(parent, ast.JoinedStr):
+        # a formatted MESSAGE: displayed, appended to a report, returned —
+        # unless the formatted text itself is matched / compared
+        use = _name_use(parent, grand, depth + 1)
+        return None if use is None or use.startswith("carried") or use.startswith("call:") else use
     if isinstance(parent, ast.keyword):
         return None if parent.arg in ("name", "rule", "what", "statement", "justification", "detail") else f"kw:{parent.arg}"
     if isinstance(parent, ast.Call):
         fn = _callee(parent.func).split(".")[-1]
         if node is parent.func:
             return None
+        if fn in ("str", "repr", "format"):
+            use = _name_use(parent, grand, depth + 1)
+            return None if use is None or use.startswith("call:") else use
+        if fn in ("append", "extend", "add", "insert"):
+            return f"carried:{fn}"
         return None if fn in _DISPLAY_SINKS else f"call:{fn}"
     if isinstance(parent, (ast.Compare, ast.BoolOp, ast.If, ast.IfExp)):
         return "compare"
@@ -562,8 +625,14 @@ def _name_use(node, parent):
         return "subscript"
     if isinstance(parent, ast.Attribute):
         return f"method:{parent.attr}"
-    if isinstance(parent, (ast.Tuple, ast.List, ast.Return, ast.Assign, ast.Dict, ast.AnnAssign, ast.BinOp)):
-        return None  # carried along as data; a decision would show where it is consumed
+    if isinstance(parent, (ast.Tuple, ast.List, ast.Set)):
+        return _name_use(parent, grand, depth + 1)
+    if isinstance(parent, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
+        return "carried:assign"
+    if isinstance(parent, (ast.Return, ast.Dict, ast.BinOp)):
+        return None  # returned / built into a display value
+    if isinstance(parent, ast.Expr):
+        return None
     return type(parent).__name__
 
 
@@ -655,6 +724,31 @@ class Holder:
         self.g(r, "owner")
 def more_writes(r, D, s=setattr):
     s(r, "owner", D)
+    for s2 in (setattr,):
+        s2(r, "owner", D)
+import builtins
+bmod = builtins
+def k78(r, h, rs):
+    t = (getattr, 1)
+    t[0](r, "owner")
+    for g in (getattr,):
+        g(r, "owner")
+    h.g = getattr
+    h.g(r, "role")
+    bmod.getattr(r, "owner")
+    __import__("builtins").getattr(r, "owner")
+    __builtins__
+    n = r.name
+    n.startswith("antisymmetry")
+    str(r.name).startswith("x")
+    f"{r.name}".startswith("x")
+    "x" in (r.name,)
+    rs.append(r.name)
+class WithAlias:
+    g = getattr
+    @classmethod
+    def use(cls, r):
+        cls.g(r, "owner")
 def writes(a, D, r):
     dataclasses.replace(a, owner=D)
     setattr(r, "owner", D)
@@ -692,6 +786,12 @@ def writes(a, D, r):
     assert ("synthetic.py", "reads") in found["tangent"]
     more = {f for (_, sc, f) in found["literal"] | found["dynamic"] if sc == "more_reads"}
     assert {"getattr:owner", "getattr:role", "value:getattr"} <= more, more
+    k78 = {f for (_, sc, f) in found["dynamic"] | found["literal"] if sc == "k78"}
+    assert {"value:getattr", "getattr:role", "getattr:owner", "import:builtins", "__builtins__"} <= k78, k78
+    assert ("synthetic.py", "more_writes", "value:setattr") in found["dynamic"]
+    assert any(sc.endswith("use") and f == "getattr:owner" for (_, sc, f) in found["literal"])
+    names = {f for (_, sc, f) in found["name"] if sc == "k78"}
+    assert {"carried:assign", "method:startswith", "compare", "carried:append"} <= names, names
     walrus = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.NamedExpr)]
     assert walrus and _callee(walrus[0].func, aliases) == "getattr"
     assert any(sc.endswith("use") and f == "getattr:owner" for (_, sc, f) in found["literal"])

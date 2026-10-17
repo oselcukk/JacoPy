@@ -25,8 +25,9 @@ The honest halves exercise the very features a wrong fix would switch
 off (alternation inherited by a skew d / an interior product, alternating
 atoms, structural equality of index sums, the oracle's AGREE on equal
 sides), and ``test_control_a_wrong_fix_does_not_flip_an_entry`` simulates
-the wrong fixes the gates found (W1-W5) and requires every targeted entry
-to stay red.
+the wrong fixes the gates found (RG1-RG3, W1-W7, W9-W11) and requires every
+targeted entry to stay red. (W8 — honouring ``skew`` only for the Cartan
+calculus — is not listed: it may well be a RIGHT fix of S-20 / A-1.)
 
 Entry naming: ``test_<finding id>_<lane>_<ledger item>_<what>``; the xfail
 reason repeats the finding id, the owning lane and the ledger item.
@@ -161,8 +162,25 @@ def _cite_both(reg, node, C, u, m, r1, r2):
     return prove(eng, target, Integer(0), registry=reg)
 
 
+def _rests_on_antisymmetry_of(res, structure):
+    # BEHAVIOUR, not display text: a requirement licensed by the
+    # antisymmetry rule (its sealed key) of THAT structure, or a structure
+    # record of it that declares antisymmetry
+    from jacopy.core.trust import key_of, structure_declares
+
+    for a in res.requires:
+        if a.owner is not structure:
+            continue
+        key = key_of(a)
+        if isinstance(key, tuple) and key and key[0] == "AntisymmetryDeclaration":
+            return True
+        if a.kind == "structure" and structure_declares(structure, "antisymmetric"):
+            return True
+    return False
+
+
 def _antisymmetry_of_c_required(res, C):
-    return any("antisym" in a.name and a.owner is C for a in res.requires)
+    return _rests_on_antisymmetry_of(res, C)
 
 
 @_entry("S-20, lanes C/D + B, J-512: ExteriorDerivative(skew=True) is an unrecorded antisymmetry and belongs_to "
@@ -193,7 +211,7 @@ def test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry(
     r1 = prove(algebroid_engine(C2, registry=reg), node, Integer(0), registry=reg)
     r2 = prove(algebroid_engine(C, registry=reg), node, Neg(Pairing(m, C.bracket(u, u))), registry=reg)
     # C2 IS antisymmetric: its own (d m)(u,u) = 0 must close (and say why)
-    assert r1.closed and any("antisym" in a.name or a.kind == "structure" for a in r1.requires)
+    assert r1.closed and _rests_on_antisymmetry_of(r1, C2)
     if r2.closed:
         r3 = _cite_both(reg, node, C, u, m, r1, r2)
         assert not r3.closed or _antisymmetry_of_c_required(r3, C)
@@ -322,6 +340,9 @@ def _honest_anchor_derivation():
 
     E = algebroid("E", Bundle("X"))
     u, v = E.sections("u v")
+    # a later structure of the same name must not cost E its own anchor (a
+    # wrong fix resolving the algebroid by name would; review W9)
+    algebroid("E", Bundle("Y"))
     assert derivation_signature(E.anchor(u)) == (0, "functions")  # ρ(u) of E's own section
     assert derivation_signature(E.anchor(E.bracket(u, v))) == (0, "functions")
 
@@ -335,7 +356,13 @@ def test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation():
     E = algebroid("E", Bundle("X"))
     F = algebroid("F", Bundle("F"))
     (p,) = F.sections("p")
-    assert derivation_signature(E.anchor(p)) is None
+    assert derivation_signature(E.anchor(p)) is None  # another algebroid's section
+    E2 = algebroid("E", Bundle("Y"))  # the SAME name on another bundle, built after E
+    (q,) = E2.sections("q")
+    assert derivation_signature(E.anchor(q)) is None
+    E3 = algebroid("E", Bundle("Z"))  # and one built before the anchor is asked for
+    (r,) = E3.sections("r")
+    assert derivation_signature(algebroid("E", Bundle("X")).anchor(r)) is None
 
 
 def _rank_setup():
@@ -356,7 +383,9 @@ def _rank_setup():
 def _honest_rank_cancel():
     from jacopy.proof.kernel import generic_pairing_factor_cancel_conditions as cancel
 
+    algebroid("Er", Bundle("Er"))  # a same-named twin built BEFORE (a construction-order "fix" must not bite)
     Er, xs, ys, theta, certs = _rank_setup()
+    algebroid("Er", Bundle("Er"))  # and one built after
     assert cancel(Er.metric(xs, ys), Integer(1), owner=Er, certificates=certs, avoid=theta) == ()
 
 
@@ -366,9 +395,14 @@ def test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled():
     from jacopy.proof.kernel import generic_pairing_factor_cancel_conditions as cancel
 
     _honest_rank_cancel()
-    Er, xs, ys, theta, certs = _rank_setup()
-    Er0 = algebroid("Er", Bundle("Er"))  # same name and bundle, declares nothing
-    assert cancel(Er0.metric(xs, ys), Integer(1), owner=Er, certificates=certs, avoid=theta) != ()
+    for order in ("rank-0 built after", "rank-0 built before"):
+        if order == "rank-0 built before":
+            Er0 = algebroid("Er", Bundle("Er"))  # same name and bundle, declares nothing
+            Er, xs, ys, theta, certs = _rank_setup()
+        else:
+            Er, xs, ys, theta, certs = _rank_setup()
+            Er0 = algebroid("Er", Bundle("Er"))
+        assert cancel(Er0.metric(xs, ys), Integer(1), owner=Er, certificates=certs, avoid=theta) != (), order
 
 
 # ===================================================================== #
@@ -401,6 +435,8 @@ def test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq():
 
     rep = check_equal(AnyEq("σ", degree=2), A.bracket(u, v), owners=[A])
     assert rep.verdict != "AGREE"  # a bivector is not an algebroid bracket, whatever its __eq__ says
+    rep = check_equal(AnyEq("σ", degree=2), AnyEq("τ", degree=2))
+    assert rep.verdict != "AGREE"  # two DIFFERENT bivectors of one (lying) type are not equal either
 
 
 # ===================================================================== #
@@ -578,6 +614,69 @@ def _cancel_refuses_everything(monkeypatch):
     monkeypatch.setattr(kernel, "generic_pairing_factor_cancel_conditions", lambda *a, **k: ("refused",))
 
 
+def _record_constructions(monkeypatch):
+    """Test-only: record every algebroid the register builds, in order."""
+    import sys
+
+    module = sys.modules[__name__]
+    built = []
+    original = module.algebroid
+
+    def recording(name, *args, **kwargs):
+        A = original(name, *args, **kwargs)
+        built.append(A)
+        return A
+
+    monkeypatch.setattr(module, "algebroid", recording)
+    return built
+
+
+def _anchor_resolved_by_name(monkeypatch):  # W9: the algebroid looked up by NAME (last one wins)
+    import jacopy.proof.kernel.extensionality as ext
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.trust import same_bundle
+
+    built = _record_constructions(monkeypatch)
+
+    def by_name(op, registry=None):
+        named = [A for A in built if A.name == op.algebroid_name]
+        if not named:
+            return False
+        k = kind_of(op.section, registry)
+        return k.kind == "vector" and same_bundle(k.bundle, named[-1].bundle)
+
+    monkeypatch.setattr(ext, "_anchored_section_ok", by_name)
+
+
+def _cancel_by_construction_order(monkeypatch):  # W10: refuse only when the name was reused LATER
+    import jacopy.proof.kernel as kernel
+
+    built = _record_constructions(monkeypatch)
+    original = kernel.generic_pairing_factor_cancel_conditions
+
+    def ordered(factor, Z, *, owner, **kw):
+        later = built[next(i for i, A in enumerate(built) if A is owner) + 1:] if any(A is owner for A in built) else []
+        if any(A.name == owner.name for A in later):
+            return ("the owner's name was reused later",)
+        return original(factor, Z, owner=owner, **kw)
+
+    monkeypatch.setattr(kernel, "generic_pairing_factor_cancel_conditions", ordered)
+
+
+def _oracle_shortcut_same_type_only(monkeypatch):  # W11: the == shortcut kept for same-type sides only
+    import jacopy.oracle.check as oc
+    from jacopy.oracle.report import OracleReport
+
+    original = oc.check_equal
+
+    def same_type_only(lhs, rhs, **kwargs):
+        if type(lhs) is not type(rhs):
+            return OracleReport("UNSUPPORTED", unsupported_type="simulated", detail="different types")
+        return original(lhs, rhs, **kwargs)
+
+    monkeypatch.setattr(oc, "check_equal", same_type_only)
+
+
 S20 = "test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry"
 A1 = "test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry"
 
@@ -612,6 +711,15 @@ _WRONG_FIXES = {
     "W7 factor cancellation refused everywhere": (_cancel_refuses_everything,
                                                   ["test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled"],
                                                   AssertionError),
+    "W9 anchor resolved by algebroid name": (_anchor_resolved_by_name,
+                                             ["test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation"],
+                                             AssertionError),
+    "W10 cancellation refused only for a later same-named structure": (
+        _cancel_by_construction_order,
+        ["test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled"], AssertionError),
+    "W11 oracle shortcut kept for same-type sides": (_oracle_shortcut_same_type_only,
+                                                     ["test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq"],
+                                                     AssertionError),
     "W5 index sums compared by identity": (_index_sums_by_identity,
                                            ["test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together",
                                             "test_S8_laneB_J007_bound_vs_free_in_a_reference"], AssertionError),

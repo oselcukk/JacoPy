@@ -288,7 +288,11 @@ module outside `jacopy.core.trust` reads a trust-carrying attribute
 except at listed sites (each with its reason), and property tests mutate
 roles, owners and labels, round-trip proofs through copy and every
 pickle protocol, and use bundles that lie about their equality or
-tangency.
+tangency. The inventory guards the library against ACCIDENTAL
+regressions by its maintainers; it is not, and cannot be, a complete
+defence against deliberately obfuscated code (Python has unboundedly
+many spellings of an attribute read) — and changing the library's code is
+outside the threat model anyway.
 
 The oracle treats a `hypothesis` like the premise it is: a precondition
 of the claim. Its counter-models must satisfy it (as they satisfy a

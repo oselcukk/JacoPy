@@ -316,12 +316,37 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
     if t is Sum:
         return all(is_tangent_vector_field(c, registry) for c in V.children)
     if t is Product:
-        # f·X for C∞ functions f is a vector field too (vector fields form a
-        # C∞(M)-module; gate 3 K-2): coefficients are ℝ-constants or
-        # certified FUNCTIONS (kind_of), exactly one factor is a field
-        fields = [c for c in V.children if not (is_real_constant(c, registry) or _is_function(c, registry))]
-        return len(fields) == 1 and is_tangent_vector_field(fields[0], registry)
+        field = scaled_operator(V, registry)
+        return field is not None and is_tangent_vector_field(field, registry)
     return False
+
+
+def scaled_operator(op, registry=None):
+    """THE reading of an operator ``Product`` as ``(coefficients)·D``: the
+    one non-coefficient factor ``D``, or ``None``.
+
+    In operator position a ``Product`` is a COMPOSITION in the order of
+    its children (``algebra.derivation.compose``): ``Product(h, X)`` is
+    ``(h·)∘X = h·X``, but ``Product(X, h)`` is ``X∘(h·)``, whose value on
+    ``f`` is ``X(h)f + hX(f)`` — not a derivation (gate 3 round 8, S-1).
+    So an ℝ-constant (it commutes with every operator) may stand anywhere,
+    while a FUNCTION coefficient is accepted only to the LEFT of ``D``.
+    Shared by :func:`is_tangent_vector_field` (hence ι, L, ι_P, [·,·]_VF)
+    and :func:`derivation_signature`."""
+    from jacopy.central.calculus.scalars import is_real_constant
+
+    if type(op) is not Product:
+        return None
+    field_at = None
+    for i, c in enumerate(op.children):
+        if is_real_constant(c, registry):
+            continue
+        if field_at is None and _is_function(c, registry):
+            continue  # a function coefficient, still LEFT of the operator
+        if field_at is not None:
+            return None  # a second operator, or a function to the RIGHT of it
+        field_at = i
+    return op.children[field_at] if field_at is not None else None
 
 
 def _is_function(c, registry=None) -> bool:
@@ -398,11 +423,15 @@ def _anchored_section_ok(op, registry=None) -> bool:
     from jacopy.central.objects.kind import kind_of
     from jacopy.core.trust import is_tangent_bundle
 
-    s = op.section
-    if type(s) is AlgebroidBracket:
-        return s.algebroid_name == op.algebroid_name
-    k = kind_of(s, registry)
-    return k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)
+    def section_ok(s) -> bool:
+        if type(s) is AlgebroidBracket:
+            # the algebroid's own bracket OF SECTIONS (both operands checked;
+            # gate 3 round 8 K-1: [f, g]_E or [X, Y]_E is not a section)
+            return s.algebroid_name == op.algebroid_name and section_ok(s.u) and section_ok(s.v)
+        k = kind_of(s, registry)
+        return k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)
+
+    return section_ok(op.section)
 
 
 def non_derivation_table():
@@ -484,9 +513,9 @@ def derivation_signature(op: Expr, registry=None):
     if type(op) is Product:
         ops = [c for c in op.children if not is_real_constant(c, registry)]
         if len(ops) == 1:
-            return derivation_signature(ops[0], registry)
-        # f·X: a C∞(M) multiple of a vector field is a vector field, a
-        # derivation of C∞(M) (gate 3 K-2); only on the FUNCTIONS domain
+            return derivation_signature(ops[0], registry)  # ℝ-constants commute: c·D = D∘c
+        # h·X (function coefficient LEFT of a vector field): a vector field, a
+        # derivation of C∞(M) on the FUNCTIONS domain (gate 3 K-2; order: S-1)
         if is_tangent_vector_field(op, registry):
             return (0, "functions")
         return None
@@ -796,6 +825,7 @@ __all__ = [
     "non_derivation_table",
     "is_library_class",
     "is_tangent_vector_field",
+    "scaled_operator",
     "nondegeneracy_conditions",
     "nondegeneracy_source",
     "recheck",

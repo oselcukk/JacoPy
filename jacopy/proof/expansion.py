@@ -178,12 +178,20 @@ class Definition(ABC, metaclass=_RuleMeta):
 
         from jacopy.core.trust import _copy_seal
 
+        from jacopy.core.trust import rule_owner
+
         cls = type(self)
         new = cls.__new__(cls)
         memo[id(self)] = new
+        # a rule's copy is the SAME rule of the SAME structure: its owner is
+        # shared, not duplicated (the seal is copied by value; a caller's memo
+        # that redirects the owner makes the copy inconsistent, hence refused)
+        owner = rule_owner(self)
+        if owner is not None:
+            memo.setdefault(id(owner), owner)
         state = _copy.deepcopy(object.__getattribute__(self, "__dict__"), memo)
         object.__getattribute__(new, "__dict__").update(state)
-        _copy_seal(self, new, memo)
+        _copy_seal(self, new)
         return new
 
     def __reduce_ex__(self, protocol):

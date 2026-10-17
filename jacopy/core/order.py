@@ -64,19 +64,34 @@ def _family(cls: type) -> tuple:
     name = f"{cls.__module__}.{cls.__qualname__}"
     if is_library_class(cls):
         return (name,)
-    serial = _CALLER_SERIALS.get(cls)
-    if serial is None:
-        serial = _CALLER_SERIALS[cls] = next(_SERIAL)
-    return ("caller:" + name, serial)
+    return ("caller:" + name, _caller_serial(cls))
 
 
 import itertools as _itertools  # noqa: E402
 import weakref as _weakref  # noqa: E402
 
-#: a caller's class -> a serial number never reused in the process (weak:
-#: the class is not kept alive; gate 1 round 7 note 3)
-_CALLER_SERIALS: "_weakref.WeakKeyDictionary" = _weakref.WeakKeyDictionary()
+#: id(caller class) -> (weak reference to it, serial). Keyed by IDENTITY:
+#: a class's (or its metaclass's) ``__eq__`` / ``__hash__`` is never asked
+#: (gate 2 round 8, X-5); weak: the class is not kept alive (round 7 note
+#: 3); a serial is never reused, so a dead class's id cannot alias a new one.
+_CALLER_SERIALS: dict = {}
 _SERIAL = _itertools.count(1)
+
+
+def _caller_serial(cls) -> int:
+    k = id(cls)
+    entry = _CALLER_SERIALS.get(k)
+    if entry is not None and entry[0]() is cls:
+        return entry[1]
+
+    def _forget(ref, k=k):
+        cur = _CALLER_SERIALS.get(k)
+        if cur is not None and cur[0] is ref:
+            del _CALLER_SERIALS[k]
+
+    serial = next(_SERIAL)
+    _CALLER_SERIALS[k] = (_weakref.ref(cls, _forget), serial)
+    return serial
 
 
 class _Encoder:

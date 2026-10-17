@@ -90,17 +90,40 @@ class Domain(ABC):
 
 
 def _is_positive_form(expr, registry=None) -> bool:
-    """A form of non-zero degree (or of unknown degree) — a factor whose
-    product with another such is a wedge in disguise."""
+    """Does ``expr`` HOLD a form of non-zero degree anywhere inside it
+    (``β``, ``β**1``, ``f + β``, ``−β``)? Default-reject: a node that
+    cannot be typed counts as one (gate 3 round 8, K-2: an ``unknown`` /
+    ``mismatch`` kind is not taken as "no form")."""
     from jacopy.central.objects.kind import kind_of
 
-    if isinstance(expr, (Integer, Rational)):
-        return False
-    try:
-        k = kind_of(expr, registry)
-    except JacoPyError:
-        return True  # default-reject: an untypable factor counts as a form
-    return k.kind == "form" and k.concrete_degree != 0
+    stack = [expr]
+    while stack:
+        e = stack.pop()
+        if isinstance(e, (Integer, Rational)):
+            continue
+        try:
+            k = kind_of(e, registry)
+        except JacoPyError:
+            return True
+        if k.kind == "form" and k.concrete_degree != 0:
+            return True
+        if k.kind == "mismatch":
+            return True
+        stack.extend(e.children)
+    return False
+
+
+def wedge_in_disguise(expr, registry=None) -> bool:
+    """A ``Product`` with two factors holding positive-degree forms, or a
+    ``Power`` (exponent ≥ 2) of one: an exterior product written as an
+    ordered product — typed inconsistently and not modelled by the oracle
+    (gate 3 K-4). Refused as a member AND as a generator (K-3)."""
+    if type(expr) is Product:
+        return sum(1 for c in expr.children if _is_positive_form(c, registry)) > 1
+    if type(expr) is Power:
+        exp = expr.exp
+        return not (isinstance(exp, Integer) and exp.value <= 1) and _is_positive_form(expr.base, registry)
+    return False
 
 
 class GeneratedSubalgebra(Domain):
@@ -134,17 +157,14 @@ class GeneratedSubalgebra(Domain):
         if isinstance(expr, (Sum, Neg)):
             return all(self.contains(c, registry) for c in expr.children)
         if isinstance(expr, Product):
-            # at most one factor that is a form of positive degree: a product
-            # of two such forms is a wedge in disguise — typed inconsistently
-            # (Product(α, β) is ordered, kind_of calls it a 2-form) and not
-            # modelled by the oracle; outside the whitelist like Wedge (gate 3 K-4)
-            if sum(1 for c in expr.children if _is_positive_form(c, registry)) > 1:
+            # a product holding two positive-degree forms is a wedge in
+            # disguise: outside the whitelist like Wedge (gate 3 K-4, round 8 K-2)
+            if wedge_in_disguise(expr, registry):
                 return False
             return all(self.contains(c, registry) for c in expr.children)
         if isinstance(expr, Power):
             exp = expr.exp
-            return (isinstance(exp, Integer) and exp.value >= 0
-                    and (exp.value <= 1 or not _is_positive_form(expr.base, registry))
+            return (isinstance(exp, Integer) and exp.value >= 0 and not wedge_in_disguise(expr, registry)
                     and self.contains(expr.base, registry))
         if expr.is_atom:
             return is_real_constant(expr, registry)
@@ -397,6 +417,8 @@ def _generators_fit(gens, sig, registry) -> bool:
             return False
         if sig[1] == "functions" and k.kind not in ("function", "zero"):
             return False
+        if wedge_in_disguise(g, registry):
+            return False  # α·β as a generator: the same refusal as for a member (round 8 K-3)
         if sig[1] == "forms" and k.kind not in ("form", "function", "zero"):
             # a derivation of the exterior algebra agrees on FORMS: a vector
             # field or a section is not a generator there (gate 3 K-3)
