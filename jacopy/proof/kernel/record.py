@@ -19,7 +19,9 @@ Trust model — the same as minting (:mod:`jacopy.proof.step`):
   pickled or subclassed step carries NO record, exactly as it carries
   no mint (a copied chain is not trusted evidence);
 * patching module internals or importing the private producers on
-  purpose is outside the model (the Python limit).
+  purpose is outside the model (the Python limit): see
+  ``docs/explanation/trust-model.md`` — modifying library internals
+  voids all guarantees.
 
 Records are immutable; they do not pickle or copy (a record outside
 its step is meaningless and must not be re-attachable).

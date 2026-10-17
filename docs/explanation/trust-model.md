@@ -216,6 +216,56 @@ False
 citable
 ```
 
+## What is and is not defended
+
+JacoPy draws one line around its guarantees.
+
+**In scope: everything done through the public API.** An honest user —
+building expressions, structures and engines, running proofs, citing
+theorems — must never obtain a false `CLOSED` result whose recorded
+requirements do not account for it. This includes the documented
+extension points:
+
+* subclassing the public classes (defining your own rules as
+  `Definition` subclasses, your own declared assumptions as
+  `jacopy.proof.declarations.DeclaredRule` subclasses — mixins and
+  methods assigned to your own class included);
+* defining your own structures and opting them in with
+  `jacopy.proof.declarations.DeclaringStructure.register(MyStructure)`
+  (or by subclassing it), declaring with `declare=(...)` /
+  `with_declarations(...)`;
+* stating an assumption for one instance with `ExplicitAssumption` —
+  it is recorded as the caller's assumption (requirement kind
+  `caller`), never as a structure's declaration;
+* copying, deep-copying and pickling public objects (a copied proof step
+  is never minted evidence; a copied rule is checked like the
+  original).
+
+The checks behind this line are structural, not conventions: an
+assumption rule fires only while its owner declares its licence (every
+`rewrite` of a declared rule checks it, however the method was provided);
+an owner must be a library structure or a registered one, with an
+immutable declaration set; a class attribute can grant a kernel fact
+(non-degeneracy, linearity, being a vector field) only to a library
+class, whose identity is verified by import path; identity payloads are
+read by one default-reject scanner.
+
+**Out of scope: modifying JacoPy's internals.** No integrity or
+tamper-detection layer exists, and none is planned. The following void
+every guarantee:
+
+* reading or writing `_`-prefixed attributes, or calling `_`-prefixed
+  functions;
+* monkeypatching library classes or modules after import, or editing
+  `sys.modules`;
+* replacing the engine, the minting or the verification code;
+* reaching objects through Python internals (`gc`, frame inspection,
+  `ctypes`, `object.__setattr__` / `object.__getstate__` on sealed
+  library objects, function dunders such as `__closure__`).
+
+**Modifying library internals voids all guarantees.** If you change the
+code, a `CLOSED` result may be wrong; JacoPy does not try to detect it.
+
 ## Proof search and soundness
 
 `jacopy.prove(..., prefer=...)` and the strategy classes in `jacopy.proof` (see

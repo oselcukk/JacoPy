@@ -77,6 +77,11 @@ oracle's reports) stay in their modules and derive from this root.
 
 The module imports nothing from :mod:`jacopy` — it is the leaf every
 layer (core included) may import.
+
+What the library defends (and what it does not) is stated in
+``docs/explanation/trust-model.md`` ("What is and is not defended"):
+the public API is in scope; modifying library internals voids all
+guarantees.
 """
 
 from __future__ import annotations

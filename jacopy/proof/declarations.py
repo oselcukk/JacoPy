@@ -40,6 +40,10 @@ an owner), an :class:`ExplicitLicence` (the caller's assumption), or
 ``None`` (a definition — or a legacy assumption rule that does not yet
 follow the contract; :func:`unlicensed_assumption_classes` lists those
 for the migration gate).
+
+Threat model: ``docs/explanation/trust-model.md`` ("What is and is not
+defended") — every public way to define, register, copy or wrap a rule
+or a structure is in scope; touching library internals is not.
 """
 
 from __future__ import annotations
@@ -69,7 +73,34 @@ class DeclaringStructure(ABC):
     opts in explicitly — ``DeclaringStructure.register(MyStructure)`` or
     by subclassing. Any other object carrying a ``declarations``
     attribute (a namespace, a look-alike) is refused: a licence is a
-    statement OF A STRUCTURE, not of whatever has the attribute."""
+    statement OF A STRUCTURE, not of whatever has the attribute.
+
+    Registration is for the caller's OWN structure classes: a builtin or
+    standard-library class (``types.SimpleNamespace``, ``dict`` …) or a
+    library class is refused (:class:`~jacopy.errors.JacoPyTypeError`). A registration
+    lasts for the process (the ``abc`` semantics). See
+    ``docs/explanation/trust-model.md`` for what is and is not defended."""
+
+    @classmethod
+    def register(cls, subclass):
+        _check_registrable(subclass)
+        return ABCMeta.register(cls, subclass)
+
+
+def _check_registrable(subclass) -> None:
+    import sys
+
+    from jacopy.core.trust import is_library_class
+
+    if not isinstance(subclass, type):
+        raise JacoPyTypeError("DeclaringStructure.register expects a class")
+    top = (getattr(subclass, "__module__", "") or "").split(".")[0]
+    if top in ("builtins", "__builtin__") or top in getattr(sys, "stdlib_module_names", ()):
+        raise JacoPyTypeError(
+            f"{subclass.__qualname__} is a builtin / standard-library class: register your own structure class"
+        )
+    if top == "jacopy" or is_library_class(subclass):
+        raise JacoPyTypeError(f"{subclass.__qualname__} is a library class: library structures need no registration")
 
 
 def is_declaring_structure(owner) -> bool:
@@ -259,25 +290,43 @@ class ExplicitLicence:
 _LICENCE_ATTRS = ("licence", "licence_args", "licence_key")
 
 
+def _gate(rw):
+    """``rw`` wrapped so that every call checks the licence first (the
+    raw body is held in a closure, not exposed as a parameter)."""
+    if getattr(rw, "_licence_gated", False):
+        return rw
+
+    def rewrite(self, expr):
+        assert_licensed(self)
+        return rw(self, expr)
+
+    rewrite._licence_gated = True
+    rewrite.__doc__ = getattr(rw, "__doc__", None)
+    rewrite.__name__ = "rewrite"
+    return rewrite
+
+
 class _LicensedMeta(ABCMeta):
     """The licence is a property of the rule CLASS, fixed when it is
     created, and is checked whenever the rule is built and whenever its
     ``rewrite`` runs — whoever calls it (the engine's firing gate, a
-    wrapper, a hand-written prover)."""
+    wrapper, a hand-written prover).
+
+    Every way the public API offers to give a declared rule a
+    ``rewrite`` ends at a gated method: defined in the class body,
+    inherited from any base or mixin anywhere in the MRO, or assigned to
+    the class after creation. Assigning ``rewrite`` on an INSTANCE is
+    refused (:class:`DeclaredRule.__setattr__`)."""
 
     def __new__(mcls, name, bases, ns, **kw):
-        rw = ns.get("rewrite")
-        if rw is not None and not getattr(rw, "_licence_gated", False):
-
-            def rewrite(self, expr, _rw=rw):
-                assert_licensed(self)
-                return _rw(self, expr)
-
-            rewrite._licence_gated = True
-            rewrite.__doc__ = rw.__doc__
-            rewrite.__name__ = "rewrite"
-            ns["rewrite"] = rewrite
-        return super().__new__(mcls, name, bases, ns, **kw)
+        if "rewrite" in ns:
+            ns["rewrite"] = _gate(ns["rewrite"])
+        cls = super().__new__(mcls, name, bases, ns, **kw)
+        resolved = getattr(cls, "rewrite", None)
+        if resolved is not None and not getattr(resolved, "_licence_gated", False):
+            # inherited from a mixin that is not a DeclaredRule: gate it here
+            type.__setattr__(cls, "rewrite", _gate(resolved))
+        return cls
 
     def __call__(cls, *args, **kwargs):
         obj = super().__call__(*args, **kwargs)
@@ -287,6 +336,8 @@ class _LicensedMeta(ABCMeta):
     def __setattr__(cls, name, value):
         if name in _LICENCE_ATTRS:
             raise JacoPyAttributeError(f"{cls.__name__}.{name} is fixed at class creation")
+        if name == "rewrite":
+            value = _gate(value)
         super().__setattr__(name, value)
 
 
@@ -313,6 +364,14 @@ class DeclaredRule(Definition, metaclass=_LicensedMeta):
                     f"{cls.__name__} overrides licence_key (in {klass.__name__}); the key is always "
                     "(licence, *licence_args()) — set `licence` and `licence_args` instead"
                 )
+
+    def __setattr__(self, name, value):
+        if name == "rewrite":
+            raise JacoPyAttributeError(
+                f"{type(self).__name__}: a declared rule's rewrite is defined by its class "
+                "(an instance attribute would bypass the licence)"
+            )
+        super().__setattr__(name, value)
 
     def licence_args(self) -> Tuple[Any, ...]:
         """Parameters of a parametric declaration (``()`` = plain flag):
