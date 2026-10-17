@@ -55,7 +55,7 @@ INFERENCE_NAMES = frozenset(
         "nondegeneracy",
         "function_extensionality",
         "agreement_on_generators",
-        "generic_factor_cancel",
+        "generic_pairing_factor_cancel",
     }
 )
 

@@ -248,3 +248,97 @@ def test_nondegeneracy_needs_a_source():
     assert nondegeneracy_conditions(gpair, cert, bundle=E.bundle, avoid=(u,))  # undeclared
     assert nondegeneracy_conditions(gpair, cert, bundle=F.bundle, avoid=(u,), registry=r)  # wrong bundle
     assert nondegeneracy_conditions(gpair, cert, bundle=E.bundle, avoid=(cert.atom,), registry=r)  # occurs
+
+
+# --------------------------------------------------------------------- #
+# generic pairing-factor cancellation (audit M3 / V2, Ş-5)               #
+# --------------------------------------------------------------------- #
+
+from jacopy.core.expr import Power  # noqa: E402
+from jacopy.proof.kernel import generic_pairing_factor_cancel_conditions as cancel  # noqa: E402
+from jacopy.proof.kernel.extensionality import POSITIVE_RANK, polynomial_in  # noqa: E402
+
+Er = algebroid("Er", Bundle("Er"), declare=(POSITIVE_RANK,))
+Er0 = algebroid("Er", Bundle("Er"))  # same name, rank ≥ 1 NOT declared
+xs, ys, zs = Er.sections("x y z")
+(hf,) = functions("h", registry=reg)
+theta = (f, hf, zs)  # the claim's other parameters
+cx = require_generic_section(xs, bundle=Er.bundle, avoid=theta)
+cy = require_generic_section(ys, bundle=Er.bundle, avoid=theta)
+
+# the three Uchino site shapes (courant_axioms.py :1006, :1145, :1416)
+SITE_Z = {
+    "2.1(ii): Z free of x, y": Act(Er.anchor(zs), hf),
+    "2.2: Z linear in y (metric + anchor slots)": Integer(4) * Er.metric(zs, ys) + Neg(Integer(2) * Act(Er.anchor(ys), f)),
+    "Rem 2.1: section-valued Z free of x, y": zs + Neg(f * zs),
+}
+
+
+@pytest.mark.parametrize("label", sorted(SITE_Z))
+def test_cancellation_is_admitted_at_the_three_sites(label):
+    assert cancel(Er.metric(xs, ys), SITE_Z[label], owner=Er, certificates=(cx, cy), avoid=theta) == ()
+
+
+def test_u_equals_v_and_either_slot_order():
+    assert cancel(Er.metric(xs, xs), SITE_Z["2.1(ii): Z free of x, y"], owner=Er, certificates=(cx,), avoid=theta) == ()
+    assert cancel(Er.metric(ys, xs), SITE_Z["2.2: Z linear in y (metric + anchor slots)"], owner=Er, certificates=(cy, cx), avoid=theta) == ()
+
+
+def test_counterexample_1_the_factor_is_not_a_pairing():
+    # E = M × V, bracket = ρ = D = 0 is a Courant model where ρ(x)(f) ≡ 0: no such factor cancels
+    Z = Integer(1)
+    for factor in (Act(Er.anchor(xs), f), Er.metric(Er.bracket(xs, ys), zs), f, Integer(3), Neg(Er.metric(xs, ys))):
+        assert cancel(factor, Z, owner=Er, certificates=(cx, cy), avoid=theta), factor
+
+
+def test_counterexample_2_rank_zero_is_not_excluded_without_the_declaration():
+    # on the rank-0 bundle every ⟨x, y⟩·Z = 0 holds vacuously
+    reasons = cancel(Er0.metric(xs, ys), Integer(1), owner=Er0, certificates=(cx, cy), avoid=theta)
+    assert any("positive-rank" in r for r in reasons)
+
+
+def test_counterexample_3_non_generic_sections():
+    (p_other,) = algebroid("F", Bundle("F")).sections("p")
+    Z = Integer(1)
+    # not certified at all
+    assert cancel(Er.metric(xs, zs), Z, owner=Er, certificates=(cx,), avoid=theta)
+    # certified for another claim: z is one of the claim's parameters
+    assert cancel(Er.metric(xs, ys), Z, owner=Er, certificates=(cx, cy), avoid=theta + (ys,))
+    # the citing registry says something about y
+    r = PropertyRegistry()
+    r.declare(ys, Closed())
+    assert cancel(Er.metric(xs, ys), Z, owner=Er, certificates=(cx, cy), avoid=theta, registry=r)
+    # sections of another bundle / composites / zero cannot be certified
+    for bad in (p_other, xs + zs, Integer(0), X):
+        with pytest.raises(NonGenericProbeError):
+            require_generic_section(bad, bundle=Er.bundle, avoid=theta)
+    # a forged certificate
+    assert cancel(Er.metric(xs, ys), Z, owner=Er, certificates=("cert", cy), avoid=theta)
+
+
+def test_remainder_must_be_real_polynomial_in_the_probes():
+    m = Er.metric(xs, ys)
+    assert polynomial_in(Er.metric(zs, ys) * Er.metric(xs, zs), (xs, ys))
+    assert not polynomial_in(Power(Er.metric(zs, ys), Integer(-1)), (xs, ys))  # 1/⟨z, y⟩
+    assert not polynomial_in(Interior(ys), (xs, ys))  # an unlisted slot
+    assert polynomial_in(Interior(zs), (xs, ys))  # no occurrence: unconstrained
+    assert cancel(m, Power(Er.metric(zs, ys), Integer(-1)), owner=Er, certificates=(cx, cy), avoid=theta)
+
+
+def test_wrappers_and_renaming():
+    m = Er.metric(xs, ys)
+    Z = SITE_Z["2.2: Z linear in y (metric + anchor slots)"]
+    # wrapped factors are not the pairing itself
+    for wrapped in (Neg(Neg(m)), Product(Integer(1), m), Sum(m, Integer(0))):
+        assert cancel(wrapped, Z, owner=Er, certificates=(cx, cy), avoid=theta), wrapped
+    # a pairing slot holding a composite is not a generic atom
+    assert cancel(Er.metric(xs + zs, ys), Z, owner=Er, certificates=(cx, cy), avoid=theta)
+    # renaming the probes changes nothing
+    a, b = Er.sections("a b")
+    ca = require_generic_section(a, bundle=Er.bundle, avoid=theta)
+    cb = require_generic_section(b, bundle=Er.bundle, avoid=theta)
+    Zr = Integer(4) * Er.metric(zs, b) + Neg(Integer(2) * Act(Er.anchor(b), f))
+    assert cancel(Er.metric(a, b), Zr, owner=Er, certificates=(cb, ca), avoid=theta) == ()
+    # the factor of another algebroid (same section atoms) does not cancel here
+    Eother = algebroid("G", Bundle("Er"), declare=(POSITIVE_RANK,))
+    assert cancel(Eother.metric(xs, ys), Z, owner=Er, certificates=(cx, cy), avoid=theta)

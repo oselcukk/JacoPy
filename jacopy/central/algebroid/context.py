@@ -346,6 +346,9 @@ class EMetric(Atom):
 
     __slots__ = ("_algebroid_name", "_metric_name", "_u", "_v")
 
+    #: non-degenerate by definition [MC Def 3.1] (jacopy.proof.kernel.extensionality)
+    definitionally_nondegenerate = True
+
     def __init__(
         self,
         algebroid_name: str,
@@ -519,6 +522,11 @@ class MetricSharp(Derivation):
 #:   [Uchino Section 1, axiom [C5]; original definition LWX 1997].
 #: * ``exact``: the sequence 0 → Z → E → TM → 0 is exact, i.e.
 #:   ker ρ = im χ [B Definition 8.1, Eq. (8.5)].
+#: * ``positive-rank``: E has rank ≥ 1 (every fibre E_p ≠ 0). Implicit in
+#:   the LWX / Uchino definitions, never written there; it licenses the
+#:   kernel's generic pairing-factor cancellation (the ε-perturbation
+#:   argument needs a fibre pairing ⟨v, w⟩ ≠ 0; on the rank-0 bundle
+#:   every identity ⟨x, y⟩·Z = 0 holds vacuously).
 DECLARATIONS = (
     "right-leibniz",
     "left-leibniz",
@@ -531,6 +539,7 @@ DECLARATIONS = (
     "bourbaki-invariance",
     "courant-invariance",
     "exact",
+    "positive-rank",
 )
 
 #: Hierarchy levels bundling their axioms [B §4, MC §3]. Derivable

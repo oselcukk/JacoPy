@@ -186,6 +186,9 @@ def section_probe_conditions(w: Expr, *, bundle, avoid: Iterable[Expr] = (), reg
     v = operand_verdict(w, kind="section", bundle=bundle, registry=registry)
     if v != VALID:
         reasons.append(f"not a section of {bundle!r} ({v})")
+    if registry is not None:
+        for prop in registry.all_for(w):
+            reasons.append(f"the registry declares {prop!r} on it (a generic section carries no property)")
     return tuple(reasons)
 
 
@@ -339,6 +342,117 @@ def nondegeneracy_conditions(pairing: Expr, cert, *, bundle, avoid: Iterable[Exp
     if nondegeneracy_source(pairing, registry) is None:
         reasons.append(f"nothing declares {pairing!r} non-degenerate")
     reasons.extend(recheck(cert, avoid=tuple(avoid), registry=registry))
+    return tuple(reasons)
+
+
+# --------------------------------------------------------------------- #
+# Generic pairing-factor cancellation                                   #
+# --------------------------------------------------------------------- #
+
+#: The declaration of the owning structure the cancellation needs.
+POSITIVE_RANK = "positive-rank"
+
+
+def _real_linear_node(node: Expr) -> bool:
+    """Is every edge of ``node`` an ℝ-(multi)linear slot? A closed
+    allowlist (default-reject): sums, negations, products, operator
+    application, the E-metric, the algebroid bracket and the anchor;
+    plus any class declaring ``real_linear_edges = True``."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.algebroid.context import AlgebroidBracket, AnchoredVF, EMetric
+
+    if isinstance(node, (Sum, Neg, Product, Act, EMetric, AlgebroidBracket, AnchoredVF)):
+        return True
+    return getattr(type(node), "real_linear_edges", False) is True
+
+
+def polynomial_in(expr: Expr, atoms: Iterable[Expr]) -> bool:
+    """Syntactic check of (P3): every occurrence of ``atoms`` in ``expr``
+    is reached through ℝ-(multi)linear slots only, so ε ↦
+    expr(x + εx′, …)(p) is a real polynomial. A subtree free of the
+    atoms is unconstrained."""
+    targets = tuple(atoms)
+
+    def mentions(e: Expr) -> bool:
+        return any(n == t for n in iter_edge_nodes(e) for t in targets)
+
+    def ok(e: Expr) -> bool:
+        if any(e == t for t in targets) or not mentions(e):
+            return True
+        if not _real_linear_node(e):
+            return False
+        from jacopy.core.fields import edges
+
+        return all(ok(c) for c in edges(e))
+
+    return ok(expr)
+
+
+def generic_pairing_factor_cancel_conditions(
+    factor: Expr,
+    remainder: Expr,
+    *,
+    owner,
+    certificates,
+    avoid: Iterable[Expr] = (),
+    registry=None,
+) -> Tuple[str, ...]:
+    """``⟨u, v⟩ · Z = 0`` for generic sections ``u, v`` ⇒ ``Z = 0``: every
+    failed precondition (``()`` when the cancellation is sound).
+
+    The justification is the ε-perturbation argument (audit M3, T1):
+    with u, v universally quantified, a fibre pairing ⟨v′, w′⟩ ≠ 0 at p
+    (non-degeneracy, rank ≥ 1) makes P(ε) = ⟨u+εu′, v+εv′⟩(p) a non-zero
+    real polynomial; Z ℝ-polynomial in u, v makes Q(ε) one too; P·Q = 0
+    in ℝ[ε], which has no zero divisors, so Q(0) = Z(p) = 0. It is NOT a
+    zero-divisor property of C^∞(M) (which has zero divisors).
+
+    Preconditions checked:
+
+    1. ``factor`` is the E-metric of ``owner`` on two section ATOMS
+       ``u, v`` (``u = v`` allowed; either slot order) — no other factor
+       (an anchor action, a bracket pairing, a generic function, a
+       constant) cancels;
+    2. ``certificates`` certify ``u`` and ``v`` as generic sections of
+       the owner's bundle, re-checked here against ``avoid`` (the
+       claim's other parameters) and ``registry``;
+    3. ``remainder`` (Z) is ℝ-polynomial in ``u, v``
+       (:func:`polynomial_in`);
+    4. the pairing is non-degenerate (:func:`nondegeneracy_source`) and
+       ``owner`` declares ``positive-rank`` (rank ≥ 1)."""
+    from jacopy.central.algebroid.context import EMetric
+    from jacopy.proof.declarations import declares
+
+    reasons = []
+    if not isinstance(factor, EMetric):
+        return (f"the factor {factor!r} is not an E-metric pairing ⟨u, v⟩",)
+    if factor.algebroid_name != getattr(owner, "name", None):
+        reasons.append(f"the factor pairs in {factor.algebroid_name!r}, not in {getattr(owner, 'name', None)!r}")
+    u, v = factor.u, factor.v
+    certs = tuple(certificates)
+    for c in certs:
+        if not is_certificate(c):
+            return ("a probe carries no GenericProbe certificate",)
+    certified = {c.atom: c for c in certs}
+    for slot in (u, v):
+        c = certified.get(slot)
+        if c is None:
+            reasons.append(f"the pairing slot {slot!r} is not a certified generic section")
+            continue
+        if c.sort != "section" or c.bundle != getattr(owner, "bundle", None):
+            reasons.append(f"{slot!r} is not certified as a section of {getattr(owner, 'bundle', None)!r}")
+        reasons.extend(f"{slot!r}: {r}" for r in recheck(c, avoid=tuple(avoid), registry=registry))
+    if not polynomial_in(remainder, (u, v)):
+        reasons.append(f"{remainder!r} is not ℝ-polynomial in {u!r}, {v!r} (they occur under a non-linear slot)")
+    if nondegeneracy_source(factor, registry) is None:
+        reasons.append(f"nothing declares {factor!r} non-degenerate")
+    try:
+        ranked = declares(owner, POSITIVE_RANK)
+    except Exception as exc:  # noqa: BLE001 - a structure without declarations licenses nothing
+        reasons.append(f"{owner!r} cannot declare {POSITIVE_RANK!r}: {exc}")
+    else:
+        if not ranked:
+            reasons.append(f"{owner!r} does not declare {POSITIVE_RANK!r} (rank ≥ 1)")
     return tuple(reasons)
 
 
