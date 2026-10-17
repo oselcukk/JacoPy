@@ -113,16 +113,32 @@ class Flip(DeclaredRule):
 
 def test_K3_parameters_changed_after_the_checks_are_refused_at_firing():
     Rr, Ss = Symbol("R"), Symbol("S")
-    owner = types.SimpleNamespace(name="N", declarations=frozenset({("r-closure", Rr)}))
+    owner = _Owner("N", frozenset({("r-closure", Rr)}))
     eng = ExpansionEngine([Flip(owner, Rr, Ss)])  # construction + registration see R
     with pytest.raises(MissingDeclarationError):
         eng.expand_once(TARGET)  # firing sees S
 
 
+class _Owner:
+    """A caller's structure, opted in nominally."""
+
+    def __init__(self, name, declarations):
+        self.name, self.declarations = name, declarations
+
+
+from jacopy.proof.declarations import DeclaringStructure  # noqa: E402
+
+DeclaringStructure.register(_Owner)
+
+
 def test_K1_mutable_declaration_sets_are_refused():
-    owner = types.SimpleNamespace(name="N", declarations={"courant-invariance"})
     with pytest.raises(JacoPyTypeError):
-        Inv(owner)
+        Inv(_Owner("N", {"courant-invariance"}))
+
+
+def test_K20_duck_typed_owners_are_refused():
+    with pytest.raises(JacoPyTypeError):
+        Inv(types.SimpleNamespace(name="E", declarations=frozenset({"courant-invariance"})))
 
 
 def test_K2_licence_key_is_final():
@@ -135,7 +151,7 @@ def test_K2_licence_key_is_final():
 
 
 def test_K4_declaration_keys_match_by_type():
-    owner = types.SimpleNamespace(name="N", declarations=frozenset({("r-closure", True)}))
+    owner = _Owner("N", frozenset({("r-closure", True)}))
     assert declares(owner, ("r-closure", True))
     assert not declares(owner, ("r-closure", 1))
 
@@ -153,7 +169,7 @@ def test_S2_probe_hidden_in_a_derived_bracket_is_seen():
     with pytest.raises(NonGenericProbeError):
         require_generic_function(g, avoid=(claim,), registry=reg)
     assert fresh_generic_function(avoid=(claim,), hint="g").atom.name != "g"
-    assert check_node(claim) == ()  # the bracket is a declared reference
+    assert {v.code for v in check_node(claim)} == {"derived-name"}  # a declared reference (no hidden payload); its name spells g (K1-16 list)
     Q2 = Symbol("Q2")
     assert structural_key(claim) != structural_key(BracketApply(DerivedBracket(SN, Q2, degree_Q=1), X, Y))
 

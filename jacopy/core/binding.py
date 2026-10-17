@@ -36,9 +36,9 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, Iterable, Mapping, Optional, Sequence, Tuple
 
 from jacopy.core.expr import Atom, Expr, Symbol
-from jacopy.core.fields import edges, rebuild, slots_of
+from jacopy.core.fields import edges, identity_neighbours, rebuild, slots_of
 from jacopy.core.fresh import fresh_name, names_in
-from jacopy.errors import BinderCaptureError, JacoPyTypeError, JacoPyValueError
+from jacopy.errors import BinderCaptureError, PayloadSubstitutionError, JacoPyTypeError, JacoPyValueError
 
 #: Prefix of the nameless index labels used by :func:`canonical_binder_key`.
 RESERVED_PREFIX = "\x00"
@@ -127,13 +127,22 @@ def free_vars(expr: Expr) -> FrozenSet[BoundVar]:
     if not isinstance(expr, Expr):
         raise JacoPyTypeError("free_vars expects an Expr")
     memo: Dict[int, FrozenSet[BoundVar]] = {}
-    return _free(expr, memo)
+    try:
+        return _free(expr, memo)
+    except RecursionError:
+        raise JacoPyValueError("free_vars: expression nested too deeply for the recursion limit") from None
+
+
+_IN_PROGRESS = frozenset({None})  # sentinel: a node whose free variables are being computed
 
 
 def _free(node: Expr, memo: Dict[int, FrozenSet[BoundVar]]) -> FrozenSet[BoundVar]:
     hit = memo.get(id(node))
+    if hit is _IN_PROGRESS:
+        raise JacoPyValueError(f"cyclic identity graph through {type(node).__name__}")
     if hit is not None:
         return hit
+    memo[id(node)] = _IN_PROGRESS
     if is_binder(node):
         inner = _free(node.body, memo) - {binder_var(node.dummy)}
         rng = node.range_
@@ -149,7 +158,8 @@ def _free(node: Expr, memo: Dict[int, FrozenSet[BoundVar]]) -> FrozenSet[BoundVa
                 acc.add(BoundVar("atom", node))
         for lab in _index_labels(node):
             acc.add(BoundVar("index", lab))
-        for e in edges(node):
+        # the whole IDENTITY: edges, and Exprs held by references / payload
+        for e in identity_neighbours(node):
             acc |= _free(e, memo)
         out = frozenset(acc)
     memo[id(node)] = out
@@ -230,12 +240,24 @@ def substitute(expr: Expr, var: Atom, value: Expr) -> Expr:
         )
     value_free = free_vars(value)
     memo: Dict[int, FrozenSet[BoundVar]] = {}
-    return _subst(expr, var, bv, value, value_free, memo)
+    try:
+        return _subst(expr, var, bv, value, value_free, memo)
+    except RecursionError:
+        raise JacoPyValueError("substitute: expression nested too deeply for the recursion limit") from None
 
 
 def _subst(node, var, bv, value, value_free, memo):
     if bv not in _free(node, memo):
         return node
+    if not is_binder(node):
+        own = edges(node)
+        for e in identity_neighbours(node):
+            if not any(e is x for x in own) and bv in _free(e, memo):
+                raise PayloadSubstitutionError(
+                    f"{var!r} occurs in the non-edge identity of {node!r} (a structure reference or "
+                    "hidden payload): substitution cannot reach it, and a silent no-op would change "
+                    "nothing while claiming to"
+                )
     if bv.sort == "atom" and node == var:
         return value
     if bv.sort == "index" and binds_index_label(node) and _label(node) == bv.key:

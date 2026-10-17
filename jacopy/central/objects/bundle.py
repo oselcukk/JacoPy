@@ -74,7 +74,9 @@ class Bundle:
         return isinstance(self, TangentBundle)
 
     def _key(self) -> Any:
-        return (type(self).__name__, self._name, self._dim)
+        # the CLASS itself, not its name: a look-alike class called
+        # "TangentBundle" is not the tangent bundle
+        return (type(self), self._name, self._dim)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Bundle) and self._key() == other._key()

@@ -304,8 +304,12 @@ def derive_validity(steps: Iterable) -> Validity:
 
     out: Validity = UNIVERSAL
     stack = list(getattr(steps, "steps", steps))
+    seen = set()
     while stack:
         s = stack.pop()
+        if id(s) in seen:
+            continue  # a step reachable twice (or a cycle) contributes once
+        seen.add(id(s))
         out = meet(out, step_validity(s))
         # only a library-produced citation discharges its theorem's
         # restriction; a hand-built step's `cites` hides nothing

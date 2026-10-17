@@ -70,6 +70,10 @@ class ExteriorDerivative(Derivation):
 
     __slots__ = ("_calculus_name", "_skew", "_calculus")
 
+    #: field contract (jacopy.core.fields): the owning calculus is a CONTEXT
+    #: back-pointer, not identity — the key carries the calculus NAME
+    context_fields = ("_calculus",)
+
     def __init__(
         self,
         calculus_name: str,
@@ -128,6 +132,10 @@ class LieDerivative(Derivation):
     """
 
     __slots__ = ("_calculus_name", "_vector", "_op_name", "_calculus")
+
+    #: field contract (jacopy.core.fields): the owning calculus is a CONTEXT
+    #: back-pointer, not identity — the key carries the calculus NAME
+    context_fields = ("_calculus",)
 
     #: ``L_X`` preserves alternation: for an alternating ω,
     #: ``(L_Xω)(Y,Y) = ρ(X)ω(Y,Y) − ω([X,Y],Y) − ω(Y,[X,Y]) = 0`` for

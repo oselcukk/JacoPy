@@ -259,22 +259,43 @@ def _variants():
 #: names, J-008 the registry inside MultivectorInterior) and the
 #: poisson lane (its owner-referencing atoms).
 KNOWN_VIOLATIONS = {
+    # core lane (B): K1-7 numerals
     "Integer": {"pickle", "copy"},
     "Rational": {"pickle", "copy"},
     "Power": {"pickle", "copy"},  # its recipe holds an Integer exponent
+    # core lane (B): K1-16 hidden payload / custom names / names spelled from slots
     "HodgeStar[metric]": {"hidden-payload"},
-    "Flat": {"hidden-payload"},
-    "Sharp": {"hidden-payload"},
-    "TildeInterior": {"hidden-payload"},
-    "MultivectorInterior": {"registry-field"},  # J-008
+    "Flat": {"hidden-payload", "derived-name"},
+    "Sharp": {"hidden-payload", "derived-name"},
+    "TildeInterior": {"hidden-payload", "derived-name"},
+    "Interior": {"derived-name"},
     "Interior[named]": {"rebuild-slots"},
+    "LieBracketVF": {"derived-name"},
     "LieBracketVF[named]": {"rebuild-slots"},
-    "HamiltonianVF": {"hidden-payload"},
-    "SharpVF": {"hidden-payload"},
-    "NambuSharpVF": {"hidden-payload"},
+    "LieDerivative": {"derived-name"},
+    "CovariantOp": {"derived-name"},
+    "EndoVF": {"derived-name"},
+    "BracketApply[DerivedBracket]": {"derived-name"},  # DerivedBracket's identity spells its generator
+    "MultivectorInterior": {"registry-field", "derived-name"},  # + J-008
+    # algebroid / generalized / metric_affine atoms (D, C; metric_affine with B)
+    "AlgebroidBracket": {"derived-name"},
+    "AnchoredVF": {"derived-name"},
+    "Derivator": {"derived-name"},
+    "Jacobiator": {"derived-name"},
+    "LocalityOperator": {"derived-name"},
+    "MappedSection": {"derived-name"},
+    "MetricSharp": {"derived-name"},
+    "Predator": {"derived-name"},
+    "CourantD": {"derived-name"},
+    "Curvature": {"derived-name"},
+    "Torsion": {"derived-name"},
+    # poisson lane (D): owner-referencing atoms
+    "HamiltonianVF": {"hidden-payload", "derived-name"},
+    "SharpVF": {"hidden-payload", "derived-name"},
+    "NambuSharpVF": {"hidden-payload", "derived-name"},
     "PoissonBracketValue": {"hidden-payload"},
     "KoszulBracket": {"hidden-payload"},
-    "SymplecticHamiltonianVF": {"hidden-payload"},
+    "SymplecticHamiltonianVF": {"hidden-payload", "derived-name"},
     "TildeAnholonomyCoefficient": {"hidden-payload"},
 }
 

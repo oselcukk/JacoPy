@@ -44,7 +44,7 @@ for the migration gate).
 
 from __future__ import annotations
 
-from abc import ABCMeta
+from abc import ABC, ABCMeta
 from typing import Any, FrozenSet, Iterable, List, Optional, Tuple
 
 from jacopy.errors import JacoPyAttributeError, JacoPyTypeError, MissingDeclarationError, UnknownDeclarationError
@@ -62,10 +62,33 @@ VOCABULARY_ATTR = "DECLARATION_VOCABULARY"
 # --------------------------------------------------------------------- #
 
 
+class DeclaringStructure(ABC):
+    """NOMINAL marker of a structure that may license assumptions. The
+    library's structure classes qualify by being library classes (their
+    module identity verified by import path); a caller's structure class
+    opts in explicitly — ``DeclaringStructure.register(MyStructure)`` or
+    by subclassing. Any other object carrying a ``declarations``
+    attribute (a namespace, a look-alike) is refused: a licence is a
+    statement OF A STRUCTURE, not of whatever has the attribute."""
+
+
+def is_declaring_structure(owner) -> bool:
+    from jacopy.proof.kernel.extensionality import is_library_class
+
+    return isinstance(owner, DeclaringStructure) or (
+        is_library_class(type(owner)) and hasattr(type(owner), "declarations")
+    )
+
+
 def declarations_of(owner) -> FrozenSet[Any]:
     """The declaration set of a structure (its ``declarations``)."""
     if owner is None:
         raise JacoPyTypeError("declarations are read off a structure; got None")
+    if not is_declaring_structure(owner):
+        raise JacoPyTypeError(
+            f"{type(owner).__name__} is not a declaring structure (a library structure, or a class "
+            "registered with jacopy.proof.declarations.DeclaringStructure)"
+        )
     decl = getattr(owner, "declarations", None)
     if decl is None:
         raise JacoPyTypeError(
@@ -81,9 +104,16 @@ def declarations_of(owner) -> FrozenSet[Any]:
 
 
 def _typed(flag) -> Any:
-    """A declaration key compared by type AND value (``True`` ≠ ``1``)."""
+    """A declaration key compared by type AND value (``True`` ≠ ``1``);
+    an Expr parameter by its structural key (never by an ``==`` a node
+    class might get wrong)."""
+    from jacopy.core.expr import Expr
+    from jacopy.core.order import structural_key
+
     if isinstance(flag, tuple):
         return ("tuple", tuple(_typed(x) for x in flag))
+    if isinstance(flag, Expr):
+        return ("expr", structural_key(flag))
     return (type(flag), flag)
 
 
@@ -224,14 +254,40 @@ class ExplicitLicence:
         return f"ExplicitLicence({self.statement!r})"
 
 
+#: Class attributes that define a rule's licence: fixed at class
+#: creation (no later assignment, no override anywhere in the MRO).
+_LICENCE_ATTRS = ("licence", "licence_args", "licence_key")
+
+
 class _LicensedMeta(ABCMeta):
-    """Checks the licence after the WHOLE constructor chain has run
-    (subclasses set ``owner`` in their own ``__init__``)."""
+    """The licence is a property of the rule CLASS, fixed when it is
+    created, and is checked whenever the rule is built and whenever its
+    ``rewrite`` runs — whoever calls it (the engine's firing gate, a
+    wrapper, a hand-written prover)."""
+
+    def __new__(mcls, name, bases, ns, **kw):
+        rw = ns.get("rewrite")
+        if rw is not None and not getattr(rw, "_licence_gated", False):
+
+            def rewrite(self, expr, _rw=rw):
+                assert_licensed(self)
+                return _rw(self, expr)
+
+            rewrite._licence_gated = True
+            rewrite.__doc__ = rw.__doc__
+            rewrite.__name__ = "rewrite"
+            ns["rewrite"] = rewrite
+        return super().__new__(mcls, name, bases, ns, **kw)
 
     def __call__(cls, *args, **kwargs):
         obj = super().__call__(*args, **kwargs)
         assert_licensed(obj)
         return obj
+
+    def __setattr__(cls, name, value):
+        if name in _LICENCE_ATTRS:
+            raise JacoPyAttributeError(f"{cls.__name__}.{name} is fixed at class creation")
+        super().__setattr__(name, value)
 
 
 class DeclaredRule(Definition, metaclass=_LicensedMeta):
@@ -239,7 +295,8 @@ class DeclaredRule(Definition, metaclass=_LicensedMeta):
     declaration (module docstring). Subclasses set :attr:`licence` and
     an ``owner`` (in ``__init__``); construction for an owner that does
     not declare the licence raises
-    :class:`~jacopy.errors.MissingDeclarationError`."""
+    :class:`~jacopy.errors.MissingDeclarationError`, and so does every
+    ``rewrite`` call made while the licence does not hold."""
 
     role = "assumption"
 
@@ -248,11 +305,14 @@ class DeclaredRule(Definition, metaclass=_LicensedMeta):
 
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
-        if "licence_key" in cls.__dict__:
-            raise JacoPyTypeError(
-                f"{cls.__name__} overrides licence_key; the key is always (licence, *licence_args()) "
-                "— set `licence` and `licence_args` instead"
-            )
+        for klass in cls.__mro__:
+            if klass is DeclaredRule:
+                break
+            if "licence_key" in klass.__dict__:
+                raise JacoPyTypeError(
+                    f"{cls.__name__} overrides licence_key (in {klass.__name__}); the key is always "
+                    "(licence, *licence_args()) — set `licence` and `licence_args` instead"
+                )
 
     def licence_args(self) -> Tuple[Any, ...]:
         """Parameters of a parametric declaration (``()`` = plain flag):
@@ -261,12 +321,29 @@ class DeclaredRule(Definition, metaclass=_LicensedMeta):
 
     @property
     def licence_key(self):
-        """The exact key looked up in the owner's declarations."""
-        lic = type(self).licence
-        if not isinstance(lic, str) or not lic:
-            raise JacoPyTypeError(f"{type(self).__name__}.licence must name a declaration key")
-        args = tuple(self.licence_args())
-        return (lic, *args) if args else lic
+        """The exact key looked up in the owner's declarations (read-only
+        view of :func:`licence_key_of`)."""
+        return licence_key_of(self)
+
+
+def licence_key_of(rule) -> Any:
+    """THE licence key of a declared rule, computed from its CLASS — the
+    class's ``licence`` and ``licence_args`` — never from an instance or
+    subclass override."""
+    cls = type(rule)
+    lic = None
+    args_fn = None
+    for klass in cls.__mro__:
+        if lic is None and "licence" in klass.__dict__:
+            lic = klass.__dict__["licence"]
+        if args_fn is None and "licence_args" in klass.__dict__:
+            args_fn = klass.__dict__["licence_args"]
+        if klass is DeclaredRule:
+            break
+    if not isinstance(lic, str) or not lic:
+        raise JacoPyTypeError(f"{cls.__name__}.licence must name a declaration key")
+    args = tuple(args_fn(rule)) if args_fn is not None else ()
+    return (lic, *args) if args else lic
 
 
 def licence_of(rule) -> Optional[object]:
@@ -275,7 +352,7 @@ def licence_of(rule) -> Optional[object]:
     :class:`~jacopy.proof.expansion.ExplicitAssumption`, ``None``
     otherwise (definitions; legacy assumption rules)."""
     if isinstance(rule, DeclaredRule):
-        return Licence(rule.owner, rule.licence_key)
+        return Licence(rule.owner, licence_key_of(rule))
     if isinstance(rule, ExplicitAssumption):
         return ExplicitLicence(f"{rule.instance._repr_inner()} = {rule.target._repr_inner()}")
     return None
@@ -283,14 +360,132 @@ def licence_of(rule) -> Optional[object]:
 
 def assert_licensed(rule) -> None:
     """Refuse a :class:`DeclaredRule` whose owner does not declare its
-    licence (or that has no owner). Other rules pass unchanged — the
-    legacy assumption classes are tracked by
-    :func:`unlicensed_assumption_classes`."""
+    licence (or that has no owner). Other rules pass unchanged here; the
+    firing gate (:func:`assert_fire_licensed`) handles every rule."""
     if isinstance(rule, DeclaredRule):
         owner = getattr(rule, "owner", None)
         if owner is None:
             raise JacoPyTypeError(f"{type(rule).__name__} is a declared rule and needs its owner structure")
-        require_declarations(owner, rule.licence_key, what=getattr(rule, "name", type(rule).__name__))
+        require_declarations(owner, licence_key_of(rule), what=getattr(rule, "name", type(rule).__name__))
+
+
+#: THE MIGRATION LIST (2026-10-17, main 903fe08): library rule classes
+#: whose instances fire as assumptions without following the licence
+#: contract yet. Each becomes a DeclaredRule (or is shown to be a
+#: definition / a cited theorem) in its lane; the list must be empty at
+#: the tour's end. ``_InstanceOf`` is a delegating wrapper: its licence
+#: is its wrapped rule's (the gate checks both) and it must expose the
+#: wrapped rule explicitly (poisson lane, phase 3).
+LEGACY_ASSUMPTION_RULES = frozenset(
+    {
+        "jacopy.central.algebroid.declarations.AnchorMorphismDeclaration",
+        "jacopy.central.algebroid.declarations.AntisymmetryDeclaration",
+        "jacopy.central.algebroid.declarations.JacobiDeclaration",
+        "jacopy.central.algebroid.declarations.LeftLeibnizDeclaration",
+        "jacopy.central.algebroid.declarations.MetricInvarianceDeclaration",
+        "jacopy.central.algebroid.declarations.RightLeibnizDeclaration",
+        "jacopy.central.algebroid.declarations.SymmetricPartDeclaration",
+        "jacopy.central.tangent.anholonomy.HolonomicFrameDefinition",
+        "jacopy.packages.drinfeld.roytenberg.PsiTwistedFIDeclaration",
+        "jacopy.packages.drinfeld.roytenberg.TwistedFIDeclaration",
+        "jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition",
+        "jacopy.packages.drinfeld.tilde_calculus.NambuMorphismDeclaration",
+        "jacopy.packages.generalized.bourbaki_exact.IsotropyDeclaration",
+        "jacopy.packages.generalized.bourbaki_exact.SymPartChiSwapDeclaration",
+        "jacopy.packages.generalized.bourbaki_precalculus.Axiom914Declaration",
+        "jacopy.packages.generalized.bourbaki_severa.PhiIsotropyDeclaration",
+        "jacopy.packages.generalized.bourbaki_severa.SymPartCollectDeclaration",
+        "jacopy.packages.generalized.bourbaki_structure.BourbakiInvarianceDeclaration",
+        "jacopy.packages.generalized.courant_axioms.C3IdentityDeclaration",
+        "jacopy.packages.generalized.courant_axioms.CourantInvarianceDeclaration",
+        "jacopy.packages.generalized.courant_axioms.DLeibnizDefinition",
+        "jacopy.packages.generalized.courant_axioms.DNumericHomogeneityDeclaration",
+        "jacopy.packages.generalized.courant_axioms.SkewSwapCompositeDefinition",
+        "jacopy.packages.generalized.exact_locality_projector.ProjectorAbsorbsExactFormsDefinition",
+        "jacopy.packages.generalized.r_twisted.RFluxClosureDeclaration",
+        "jacopy.packages.metric_affine.admissible.AdmissibilityDeclaration",
+        "jacopy.packages.metric_affine.admissible.CourantLocalityDefinition",
+        "jacopy.packages.metric_affine.admissible.MetricCompatibilityCollection",
+        "jacopy.packages.metric_affine.admissible.ModifiedTorsionFreeDeclaration",
+        "jacopy.packages.metric_affine.component_workflow.ConcreteDeltaDefinition",
+        "jacopy.packages.metric_affine.component_workflow.IndexedSumUnrollDefinition",
+        "jacopy.packages.metric_affine.decomposition.BracketFrameDecompositionDefinition",
+        "jacopy.packages.metric_affine.decomposition.ConnectionFrameDecompositionDefinition",
+        "jacopy.packages.metric_affine.e_koszul.AdmissibilityMetricPairCollection",
+        "jacopy.packages.metric_affine.e_koszul.EKoszulDeclaration",
+        "jacopy.packages.metric_affine.e_koszul.NullLocalityDefinition",
+        "jacopy.packages.metric_affine.metric.MetricCompatibilityDefinition",
+        "jacopy.packages.metric_affine.metric.TorsionFreeDefinition",
+        "jacopy.packages.poisson.core.PoissonSNDeclaration",
+        "jacopy.packages.poisson.koszul_jacobi._InstanceOf",
+        "jacopy.packages.poisson.nambu.NambuFIDeclaration",
+        "jacopy.packages.poisson.symplectic.PoissonOmegaBridgeDeclaration",
+        "jacopy.packages.poisson.symplectic.SharpFlatIdentityDeclaration",
+        "jacopy.packages.poisson.symplectic.SymplecticClosedDeclaration",
+    }
+)
+
+
+def _qualname(cls: type) -> str:
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def contained_rules(rule) -> Tuple[Any, ...]:
+    """``rule`` and every rule it holds (directly or in a tuple / list
+    field, recursively): a delegating wrapper's licence is its wrapped
+    rules' too."""
+    out: List[Any] = []
+    stack = [rule]
+    seen = set()
+    while stack:
+        r = stack.pop()
+        if id(r) in seen:
+            continue
+        seen.add(id(r))
+        out.append(r)
+        fields = []
+        for klass in type(r).__mro__:
+            slots = klass.__dict__.get("__slots__", ())
+            for name in (slots,) if isinstance(slots, str) else slots:
+                try:
+                    fields.append(object.__getattribute__(r, name))
+                except AttributeError:
+                    continue
+        fields.extend(getattr(r, "__dict__", {}).values())
+        for v in fields:
+            if isinstance(v, Definition):
+                stack.append(v)
+            elif isinstance(v, (tuple, list)):
+                stack.extend(x for x in v if isinstance(x, Definition))
+    return tuple(out)
+
+
+def assert_fire_licensed(rule) -> None:
+    """THE firing gate (``ExpansionEngine._fire`` and every
+    :class:`DeclaredRule` ``rewrite``): for ``rule`` and every rule it
+    wraps, an assumption — by the rule's EFFECTIVE role, instance role
+    included — fires only when licensed: a DeclaredRule whose owner
+    declares its licence, an explicit assumption, a caller's own rule
+    class (an assumption recorded as the caller's), or a library class
+    on the migration list :data:`LEGACY_ASSUMPTION_RULES`."""
+    from jacopy.proof.expansion import effective_role, is_library_rule
+
+    for r in contained_rules(rule):
+        if isinstance(r, DeclaredRule):
+            assert_licensed(r)
+            continue
+        if effective_role(r) != "assumption" or isinstance(r, ExplicitAssumption):
+            continue
+        if not is_library_rule(r):
+            continue  # the caller's own rule: classified as the caller's assumption
+        if _qualname(type(r)) in LEGACY_ASSUMPTION_RULES:
+            continue
+        raise MissingDeclarationError(
+            f"library rule {type(r).__name__} fires as an assumption without a licence: make it a "
+            "DeclaredRule of its structure (jacopy.proof.declarations)",
+            owner=getattr(r, "owner", None),
+            what=getattr(r, "name", type(r).__name__),
+        )
 
 
 def is_licensed(rule) -> bool:
@@ -309,7 +504,9 @@ def is_licensed(rule) -> bool:
 def unlicensed_assumption_classes(classes: Iterable[type]) -> Tuple[type, ...]:
     """The assumption-role rule classes among ``classes`` that do not
     follow the contract (neither :class:`DeclaredRule` nor
-    :class:`~jacopy.proof.expansion.ExplicitAssumption`)."""
+    :class:`~jacopy.proof.expansion.ExplicitAssumption`) — by CLASS role;
+    instance roles are caught by the firing gate (the migration test
+    also scans for classes that assign ``self.role``)."""
     out = []
     for c in classes:
         if not isinstance(c, type) or not issubclass(c, Definition):
@@ -324,6 +521,12 @@ def unlicensed_assumption_classes(classes: Iterable[type]) -> Tuple[type, ...]:
 
 __all__ = [
     "DeclaredRule",
+    "DeclaringStructure",
+    "LEGACY_ASSUMPTION_RULES",
+    "assert_fire_licensed",
+    "contained_rules",
+    "is_declaring_structure",
+    "licence_key_of",
     "ExplicitLicence",
     "Licence",
     "VOCABULARY_ATTR",

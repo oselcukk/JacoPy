@@ -288,8 +288,7 @@ _ENGINE_PATH = ("expand_once", "_fire", "_build_step", "_match", "_candidates")
 def _assert_licensed(d) -> None:
     """The firing gate of the declaration licence (the declarations
     module builds on this one; it is bound at the end of the module)."""
-    if isinstance(d, _declarations.DeclaredRule):
-        _declarations.assert_licensed(d)
+    _declarations.assert_fire_licensed(d)
 
 
 def is_library_engine(engine) -> bool:

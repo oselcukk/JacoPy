@@ -84,6 +84,10 @@ from __future__ import annotations
 from typing import Any, Dict, Tuple
 
 
+#: Fields builtin exception bases keep outside ``__dict__`` / ``args``.
+_BUILTIN_FIELDS = ("name", "obj")
+
+
 def _slot_names(cls: type):
     for klass in cls.__mro__:
         slots = klass.__dict__.get("__slots__", ())
@@ -102,7 +106,10 @@ def _restore(cls: type, args: Tuple[Any, ...], state: Dict[str, Any], slots: Dic
     if state:
         obj.__dict__.update(state)
     for name, value in (slots or {}).items():
-        object.__setattr__(obj, name, value)
+        try:
+            object.__setattr__(obj, name, value)
+        except AttributeError:
+            setattr(obj, name, value)
     return obj
 
 
@@ -126,6 +133,12 @@ class ReconstructibleError(Exception):
                 slots[name] = object.__getattribute__(self, name)
             except AttributeError:
                 continue  # an unset slot stays unset
+        for name in _BUILTIN_FIELDS if isinstance(self, AttributeError) else ():  # AttributeError.name / .obj (C-level)
+            if name not in slots and name not in self.__dict__:
+                try:
+                    slots[name] = getattr(self, name)
+                except AttributeError:
+                    continue
         return (_restore, (type(self), self.args, dict(self.__dict__), slots))
 
 

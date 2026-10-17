@@ -72,7 +72,8 @@ class Closure(DeclaredRule):
 
 
 class Struct:
-    """A minimal declaring structure with a vocabulary."""
+    """A minimal declaring structure with a vocabulary (a caller's
+    structure opts in nominally: DeclaringStructure.register below)."""
 
     DECLARATION_VOCABULARY = ("fundamental-identity", "r-closure")
 
@@ -87,6 +88,10 @@ class Struct:
     def __repr__(self):
         return f"Struct({self.name!r})"
 
+
+from jacopy.proof.declarations import DeclaringStructure  # noqa: E402
+
+DeclaringStructure.register(Struct)
 
 bare = algebroid("E", Bundle("E"))
 decl = bare.with_declarations("courant-invariance")
@@ -184,60 +189,37 @@ def _library_definition_classes():
     return out
 
 
-#: THE MIGRATION LIST (2026-10-17, main 903fe08): assumption-role rule
-#: classes that are not yet DeclaredRule (each becomes a DeclaredRule
-#: with its licence, or is shown to be a definition / a cited theorem
-#: and changes role). Owners: generalized lane (C), algebroid / poisson
-#: / drinfeld / metric_affine lane (D). Must be empty at the tour's end.
-LEGACY_ASSUMPTION_RULES = {
-    "jacopy.central.algebroid.declarations.AnchorMorphismDeclaration",
-    "jacopy.central.algebroid.declarations.AntisymmetryDeclaration",
-    "jacopy.central.algebroid.declarations.JacobiDeclaration",
-    "jacopy.central.algebroid.declarations.LeftLeibnizDeclaration",
-    "jacopy.central.algebroid.declarations.MetricInvarianceDeclaration",
-    "jacopy.central.algebroid.declarations.RightLeibnizDeclaration",
-    "jacopy.central.algebroid.declarations.SymmetricPartDeclaration",
-    "jacopy.central.tangent.anholonomy.HolonomicFrameDefinition",
-    "jacopy.packages.drinfeld.roytenberg.PsiTwistedFIDeclaration",
-    "jacopy.packages.drinfeld.roytenberg.TwistedFIDeclaration",
-    "jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition",
-    "jacopy.packages.drinfeld.tilde_calculus.NambuMorphismDeclaration",
-    "jacopy.packages.generalized.bourbaki_exact.IsotropyDeclaration",
-    "jacopy.packages.generalized.bourbaki_exact.SymPartChiSwapDeclaration",
-    "jacopy.packages.generalized.bourbaki_precalculus.Axiom914Declaration",
-    "jacopy.packages.generalized.bourbaki_severa.PhiIsotropyDeclaration",
-    "jacopy.packages.generalized.bourbaki_severa.SymPartCollectDeclaration",
-    "jacopy.packages.generalized.bourbaki_structure.BourbakiInvarianceDeclaration",
-    "jacopy.packages.generalized.courant_axioms.C3IdentityDeclaration",
-    "jacopy.packages.generalized.courant_axioms.CourantInvarianceDeclaration",
-    "jacopy.packages.generalized.courant_axioms.DLeibnizDefinition",
-    "jacopy.packages.generalized.courant_axioms.DNumericHomogeneityDeclaration",
-    "jacopy.packages.generalized.courant_axioms.SkewSwapCompositeDefinition",
-    "jacopy.packages.generalized.exact_locality_projector.ProjectorAbsorbsExactFormsDefinition",
-    "jacopy.packages.generalized.r_twisted.RFluxClosureDeclaration",
-    "jacopy.packages.metric_affine.admissible.AdmissibilityDeclaration",
-    "jacopy.packages.metric_affine.admissible.CourantLocalityDefinition",
-    "jacopy.packages.metric_affine.admissible.MetricCompatibilityCollection",
-    "jacopy.packages.metric_affine.admissible.ModifiedTorsionFreeDeclaration",
-    "jacopy.packages.metric_affine.component_workflow.ConcreteDeltaDefinition",
-    "jacopy.packages.metric_affine.component_workflow.IndexedSumUnrollDefinition",
-    "jacopy.packages.metric_affine.decomposition.BracketFrameDecompositionDefinition",
-    "jacopy.packages.metric_affine.decomposition.ConnectionFrameDecompositionDefinition",
-    "jacopy.packages.metric_affine.e_koszul.AdmissibilityMetricPairCollection",
-    "jacopy.packages.metric_affine.e_koszul.EKoszulDeclaration",
-    "jacopy.packages.metric_affine.e_koszul.NullLocalityDefinition",
-    "jacopy.packages.metric_affine.metric.MetricCompatibilityDefinition",
-    "jacopy.packages.metric_affine.metric.TorsionFreeDefinition",
-    "jacopy.packages.poisson.core.PoissonSNDeclaration",
-    "jacopy.packages.poisson.nambu.NambuFIDeclaration",
-    "jacopy.packages.poisson.symplectic.PoissonOmegaBridgeDeclaration",
-    "jacopy.packages.poisson.symplectic.SharpFlatIdentityDeclaration",
-    "jacopy.packages.poisson.symplectic.SymplecticClosedDeclaration",
-}
+#: THE MIGRATION LIST lives in the library (single source):
+#: jacopy.proof.declarations.LEGACY_ASSUMPTION_RULES.
+from jacopy.proof.declarations import LEGACY_ASSUMPTION_RULES  # noqa: E402
+
+
+def _instance_role_classes():
+    """Library rule classes that assign ``self.role`` (an instance role
+    the class attribute does not show)."""
+    import ast
+    import pathlib
+
+    out = set()
+    root = pathlib.Path(jacopy.__file__).parent
+    for path in root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        mod = "jacopy." + ".".join(path.relative_to(root).with_suffix("").parts)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Assign) and any(
+                        isinstance(t, ast.Attribute) and t.attr == "role" and isinstance(t.value, ast.Name) and t.value.id == "self"
+                        for t in sub.targets
+                    ):
+                        out.add(f"{mod}.{node.name}")
+    return out
 
 
 def test_assumption_rules_follow_the_contract_or_are_on_the_migration_list():
     found = {f"{c.__module__}.{c.__qualname__}" for c in unlicensed_assumption_classes(_library_definition_classes())}
+    defs = {f"{c.__module__}.{c.__qualname__}" for c in _library_definition_classes()}
+    found |= {n for n in _instance_role_classes() if n in defs}  # instance roles (a delegating wrapper)
     new = sorted(found - LEGACY_ASSUMPTION_RULES)
     stale = sorted(LEGACY_ASSUMPTION_RULES - found)
     assert not new, f"assumption rules outside the licence contract: {new} (make them DeclaredRule)"

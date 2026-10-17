@@ -61,9 +61,10 @@ class _Encoder:
     on the current path to their binder depth; the memo is keyed by
     node identity, binder depth and that environment."""
 
-    __slots__ = ("memo", "_keep")
+    __slots__ = ("memo", "_keep", "_active")
 
     def __init__(self) -> None:
+        self._active: set = set()
         self.memo: Dict[Tuple, Tuple] = {}
         self._keep: List[Expr] = []  # every encoded node stays alive: memo ids stay unique
 
@@ -159,28 +160,43 @@ class _Encoder:
         if isinstance(v, type):
             return (_T_TYPE, _family(v))
         # containers and keyed objects: THE shared descent of identity payloads
-        view = payload_view(v)
+        view = payload_view(v)  # raises on an opaque holder (default-reject)
         if view is not None:
-            kind, parts = view
-            if kind == "tuple":
-                return (_T_TUPLE, tuple(self.value(x, depth, env) for x in parts))
-            if kind == "set":
-                return (_T_SET, tuple(sorted(self.value(x, depth, env) for x in parts)))
-            if kind == "dict":
-                return (_T_DICT, tuple(sorted((self.value(k, depth, env), self.value(x, depth, env)) for k, x in parts)))
-            obj, key = parts
-            return (_T_KEYED, _family(type(obj)), self.value(key, depth, env))
-        raise JacoPyTypeError(
-            f"structural_key: cannot encode a payload value of type {type(v).__name__!r} "
-            "by value; give it a _key() (or _identity_key()) method"
+            if id(v) in self._active:
+                from jacopy.errors import JacoPyValueError
+
+                raise JacoPyValueError(f"cyclic identity payload through a {type(v).__name__}")
+            self._active.add(id(v))
+            try:
+                return self._container(view, depth, env)
+            finally:
+                self._active.discard(id(v))
+        raise JacoPyTypeError(  # pragma: no cover - payload_view raised already
+            f"structural_key: cannot encode a payload value of type {type(v).__name__!r}"
         )
+
+    def _container(self, view, depth: int, env: Dict) -> Tuple:
+        kind, parts = view
+        if kind == "tuple":
+            return (_T_TUPLE, tuple(self.value(x, depth, env) for x in parts))
+        if kind == "set":
+            return (_T_SET, tuple(sorted(self.value(x, depth, env) for x in parts)))
+        if kind == "dict":
+            return (_T_DICT, tuple(sorted((self.value(k, depth, env), self.value(x, depth, env)) for k, x in parts)))
+        obj, key = parts
+        return (_T_KEYED, _family(type(obj)), self.value(key, depth, env))
 
 
 def structural_key(expr: Expr) -> Tuple:
     """The structural key of ``expr`` (module docstring)."""
     if not isinstance(expr, Expr):
         raise JacoPyTypeError("structural_key expects an Expr")
-    return _Encoder().expr(expr, 0)
+    try:
+        return _Encoder().expr(expr, 0)
+    except RecursionError:
+        from jacopy.errors import JacoPyValueError
+
+        raise JacoPyValueError("structural_key: expression nested too deeply for the recursion limit") from None
 
 
 def structural_order(a: Expr, b: Expr) -> int:

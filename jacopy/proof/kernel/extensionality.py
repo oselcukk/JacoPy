@@ -127,12 +127,40 @@ def is_certificate(obj) -> bool:
 def is_library_class(cls: type) -> bool:
     """Is ``cls`` one of the package's own classes? Only those may grant
     a kernel fact by a class attribute (``acts_as_tangent_vector_field``,
-    ``definitionally_nondegenerate``, ``real_linear_edges``): a caller's
-    class asserting such a property is an ASSUMPTION (J-501 kind 3) and
-    must enter through a recorded channel — a registry declaration
-    (``NonDegenerate``) or an explicit assumption — never silently."""
+    ``definitionally_nondegenerate``, ``real_linear_edges``) or own
+    declarations without an explicit opt-in: a caller's class asserting
+    such a property is an ASSUMPTION (J-501 kind 3) and must enter
+    through a recorded channel — a registry declaration
+    (``NonDegenerate``) or an explicit assumption — never silently.
+
+    The module identity is verified by the IMPORT PATH, not by the
+    ``__module__`` string alone: the class must be reachable under its
+    ``__qualname__`` from a loaded ``jacopy`` module whose file lies in
+    the installed package. A class that merely claims
+    ``__module__ = "jacopy…"`` is not one (review K-24); injecting a
+    class into a library module's namespace is patching the library
+    (outside the threat model, as everywhere in :mod:`jacopy.proof`)."""
+    import os
+    import sys
+
+    import jacopy
+
+    if not isinstance(cls, type):
+        return False
     mod = getattr(cls, "__module__", "") or ""
-    return mod == "jacopy" or mod.startswith("jacopy.")
+    if not (mod == "jacopy" or mod.startswith("jacopy.")):
+        return False
+    module = sys.modules.get(mod)
+    path = getattr(module, "__file__", None)
+    root = os.path.dirname(os.path.abspath(jacopy.__file__))
+    if not path or not os.path.abspath(path).startswith(root + os.sep):
+        return False
+    obj = module
+    for part in cls.__qualname__.split("."):
+        obj = getattr(obj, part, None)
+        if obj is None:
+            return False
+    return obj is cls
 
 
 def _granted(node, attr: str) -> bool:
@@ -325,25 +353,116 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
     return False
 
 
+def _cartan(calculus_name) -> bool:
+    from jacopy.central.tangent.exterior import CARTAN_TM
+
+    return calculus_name == CARTAN_TM.name
+
+
+def derivation_table():
+    """THE derivation table: library operator class (exact type) →
+    ``(condition, reason)``. An operator atom is a DERIVATION (Leibniz on
+    products — graded Leibniz on forms) only when its class is listed and
+    the condition holds; every other ``Derivation`` subclass of the
+    library is listed in :func:`non_derivation_table` with the reason it
+    is not certified (an inventory test keeps the two complete).
+
+    * ``VectorField`` (exact class) on a tangent bundle — a vector field
+      is a derivation of C∞(M);
+    * ``LieBracketVF`` of two tangent vector fields — a vector field;
+    * ``AnchoredVF`` — ρ(u) is a vector field on M;
+    * ``ExteriorDerivative`` of the TM Cartan calculus — d is a graded
+      derivation of degree +1;
+    * ``LieDerivative`` of the Cartan calculus along a tangent vector
+      field — L_X is a derivation of degree 0;
+    * ``Interior`` along a tangent vector field — ι_X is a graded
+      derivation of degree −1;
+    * ``MultivectorInterior`` ONLY by a multivector of degree 1 (then
+      ι_P = ι_X); ι_{X∧Y} = ι_Y ι_X is second order and NOT a
+      derivation (review S-7: it kills α and β but not α∧β)."""
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.algebroid.context import AnchoredVF
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.central.objects.vector_field import VectorField
+
+    def tangent_field(op, reg):
+        return _tangent(op.bundle)
+
+    return {
+        VectorField: (tangent_field, "a vector field on M"),
+        LieBracketVF: (lambda op, reg: is_tangent_vector_field(op.X, reg) and is_tangent_vector_field(op.Y, reg), "a vector field"),
+        AnchoredVF: (lambda op, reg: True, "ρ(u), a vector field on M"),
+        ExteriorDerivative: (lambda op, reg: _cartan(op.calculus_name), "d: graded derivation of degree +1"),
+        LieDerivative: (lambda op, reg: _cartan(op.calculus_name) and is_tangent_vector_field(op.vector, reg), "L_X: derivation of degree 0"),
+        Interior: (lambda op, reg: is_tangent_vector_field(op.vector, reg), "ι_X: graded derivation of degree −1"),
+        MultivectorInterior: (
+            lambda op, reg: op.degree == -1 and is_tangent_vector_field(op.multivector, reg),
+            "ι_P for a 1-vector P only",
+        ),
+    }
+
+
+def non_derivation_table():
+    """The library ``Derivation`` subclasses that are NOT certified as
+    derivations, with the reason (module docstring of
+    :func:`derivation_table`). Qualified names, so the table needs no
+    import of the packages layer."""
+    sec = "a section value (no action on functions as a derivation)"
+    return {
+        "jacopy.central.algebroid.context.AlgebroidBracket": sec,
+        "jacopy.central.algebroid.context.LocalityOperator": sec,
+        "jacopy.central.algebroid.context.MetricSharp": sec,
+        "jacopy.central.algebroid.operators.Derivator": sec,
+        "jacopy.central.algebroid.operators.Jacobiator": sec,
+        "jacopy.central.algebroid.operators.MappedSection": sec,
+        "jacopy.central.algebroid.operators.Predator": sec,
+        "jacopy.central.objects.connection.CovariantOp": "∇_X: certified only through the connection's own rules, not here",
+        "jacopy.central.objects.endomorphism.EndoVF": "an endomorphism image, not certified",
+        "jacopy.central.objects.frame.FrameField": "a frame field: the model oracle cannot sample it, so it is not certified here",
+        "jacopy.central.objects.tilde_interior.TildeInterior": "contraction in the multivector algebra: not certified here",
+        "jacopy.packages.generalized.bourbaki_exact.ChiSec": sec,
+        "jacopy.packages.generalized.bourbaki_exact.PhiSec": sec,
+        "jacopy.packages.generalized.bourbaki_precalculus.BD": "Bourbaki symbol: not certified",
+        "jacopy.packages.generalized.bourbaki_precalculus.BIota": "Bourbaki symbol: not certified",
+        "jacopy.packages.generalized.bourbaki_precalculus.BLieR": "Bourbaki symbol: not certified",
+        "jacopy.packages.generalized.bourbaki_precalculus.BLieZ": "Bourbaki symbol: not certified",
+        "jacopy.packages.generalized.bourbaki_precalculus.BSymbol": "Bourbaki symbol: not certified",
+        "jacopy.packages.generalized.bourbaki_precalculus._SlotAtom": "internal slot atom",
+        "jacopy.packages.generalized.bourbaki_structure.BDop": "Bourbaki symbol: not certified",
+        "jacopy.packages.generalized.bourbaki_structure.BLieRE": "Bourbaki symbol: not certified",
+        "jacopy.packages.generalized.bourbaki_structure.BMetric": "Bourbaki symbol: not certified",
+        "jacopy.packages.generalized.bourbaki_structure.BSymbolL": "Bourbaki symbol: not certified",
+        "jacopy.packages.generalized.courant_axioms.CourantD": "D: C∞(M) → ΓE, a module-valued map",
+        "jacopy.packages.generalized.general_twist.PsiInvSec": sec,
+        "jacopy.packages.generalized.general_twist.PsiSec": sec,
+        "jacopy.packages.metric_affine.torsion_curvature.Curvature": "a tensor, not a derivation",
+        "jacopy.packages.metric_affine.torsion_curvature.Torsion": "a tensor, not a derivation",
+        "jacopy.packages.poisson.core.HamiltonianVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
+        "jacopy.packages.poisson.core.SharpVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
+        "jacopy.packages.poisson.nambu.NambuSharpVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
+        "jacopy.packages.poisson.symplectic.SymplecticHamiltonianVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
+    }
+
+
 def is_derivation_operator(op: Expr, registry=None) -> bool:
     """Is ``op`` structurally a DERIVATION (Leibniz on products) — the
     precondition of agreement on generators? Closed allowlist
-    (default-reject): a tangent vector field (:func:`is_tangent_vector_field`);
-    an atom of a LIBRARY ``Derivation`` class that is not section-valued
-    (d, ι_X, L_X, named derivations); the zero operator; a graded
-    commutator of two derivations; ``Neg`` / ``Sum`` of derivations and
-    ℝ-constant multiples of one. A bare symbol, a composition, a power
-    of an operator (∂²) is not."""
+    (default-reject): an operator atom whose exact LIBRARY class is in
+    :func:`derivation_table` and meets its condition; the zero operator;
+    a graded commutator of two derivations; ``Neg`` / ``Sum`` of
+    derivations and ℝ-constant multiples of one. A bare symbol, a
+    composition, a power of an operator (∂²), a second-order contraction
+    (ι_{X∧Y}) is not."""
     from jacopy.algebra.commutator import Commutator
-    from jacopy.algebra.derivation import Derivation
     from jacopy.central.calculus.scalars import is_real_constant
 
     if isinstance(op, Integer) and op.value == 0:
         return True
-    if is_tangent_vector_field(op, registry):
-        return True
-    if isinstance(op, Derivation):
-        return is_library_class(type(op)) and getattr(op, "section_value", False) is not True
+    entry = derivation_table().get(type(op))
+    if entry is not None:
+        return is_library_class(type(op)) and bool(entry[0](op, registry))
     if type(op) is Commutator:
         return is_derivation_operator(op.a, registry) and is_derivation_operator(op.b, registry)
     if type(op) is Neg:
@@ -477,6 +596,16 @@ def polynomial_in(expr: Expr, atoms: Iterable[Expr]) -> bool:
     return ok(expr)
 
 
+def generic_pairing_factor_cancel_licences(owner) -> tuple:
+    """The declarations the cancellation USES, for the producer to record
+    as the step's requirements (``declared`` entries): today the owner's
+    ``positive-rank``. (The E-metric's non-degeneracy is definitional,
+    [MC Def 3.1], and assumes nothing.)"""
+    from jacopy.proof.declarations import Licence
+
+    return (Licence(owner, POSITIVE_RANK),)
+
+
 def generic_pairing_factor_cancel_conditions(
     factor: Expr,
     remainder: Expr,
@@ -515,9 +644,13 @@ def generic_pairing_factor_cancel_conditions(
     reasons = []
     if not isinstance(factor, EMetric):
         return (f"the factor {factor!r} is not an E-metric pairing ⟨u, v⟩",)
-    if factor.algebroid_name != getattr(owner, "name", None):
-        reasons.append(f"the factor pairs in {factor.algebroid_name!r}, not in {getattr(owner, 'name', None)!r}")
     u, v = factor.u, factor.v
+    try:
+        own = owner.metric(u, v)  # the owner's OWN pairing (algebroid and metric name)
+    except Exception:  # noqa: BLE001 - not an algebroid with a fibre metric
+        own = None
+    if own is None or factor != own:
+        reasons.append(f"the factor {factor!r} is not the E-metric of {owner!r}")
     certs = tuple(certificates)
     for c in certs:
         if not is_certificate(c):
@@ -554,7 +687,9 @@ __all__ = [
     "fresh_generic_function",
     "fresh_generic_section",
     "is_certificate",
+    "derivation_table",
     "is_derivation_operator",
+    "non_derivation_table",
     "is_library_class",
     "is_tangent_vector_field",
     "nondegeneracy_conditions",

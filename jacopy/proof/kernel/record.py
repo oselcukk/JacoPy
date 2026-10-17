@@ -110,20 +110,33 @@ class InferenceRecord:
 
 
 def _freeze(v: Any) -> Any:
-    """A deep-immutable copy of a parameter value: lists become tuples,
-    dicts sorted item tuples, sets frozensets; anything else must be
-    hashable (immutable by contract) or is refused."""
-    if isinstance(v, (list, tuple)):
+    """A deep-immutable copy of a parameter value. Allowed: Exprs (immutable
+    by contract), numbers, strings, bytes, ``None``, enums, types, and
+    objects of verified LIBRARY classes (immutable records such as
+    structures); tuples (a namedtuple keeps its type), lists (→ tuple),
+    dicts (→ sorted item tuple), sets (→ frozenset) are frozen element by
+    element. Anything else — a caller's object, even a hashable one — is
+    refused: it could change after the record was made."""
+    import enum
+    from fractions import Fraction
+
+    from jacopy.core.expr import Expr
+    from jacopy.proof.kernel.extensionality import is_library_class
+
+    if v is None or isinstance(v, (Expr, str, bytes, bool, int, float, Fraction, enum.Enum, type)):
+        return v
+    if isinstance(v, tuple):
+        items = tuple(_freeze(x) for x in v)
+        return type(v)._make(items) if hasattr(type(v), "_make") else items
+    if isinstance(v, list):
         return tuple(_freeze(x) for x in v)
     if isinstance(v, dict):
         return tuple(sorted(((k, _freeze(x)) for k, x in v.items()), key=lambda kv: repr(kv[0])))
     if isinstance(v, (set, frozenset)):
         return frozenset(_freeze(x) for x in v)
-    try:
-        hash(v)
-    except TypeError:
-        raise JacoPyTypeError(f"inference parameter of type {type(v).__name__} is mutable and unhashable") from None
-    return v
+    if is_library_class(type(v)):
+        return v
+    raise JacoPyTypeError(f"inference parameter of type {type(v).__name__} is not known to be immutable")
 
 
 def _make_record(name: str, params: Optional[Mapping[str, Any]] = None, premises: Iterable[ProofStep] = ()) -> InferenceRecord:
@@ -188,6 +201,11 @@ def inference_of(step) -> Optional[InferenceRecord]:
     kids = step.children
     if len(kids) != len(rec.premises) or any(a is not b for a, b in zip(kids, rec.premises)):
         return None
+    # a premise that carried a record must still carry a valid one (a
+    # changed premise voids every conclusion drawn from it)
+    for prem in rec.premises:
+        if id(prem) in _INFERENCES and inference_of(prem) is None:
+            return None
     return rec
 
 
