@@ -50,7 +50,7 @@ from jacopy.central.objects.multivector import PVector
 from jacopy.central.objects.vector_field import VectorField
 from jacopy.central.tangent.schouten import SN
 from jacopy.core.binding import canonical_binder_key
-from jacopy.core.expr import Integer, Neg, Symbol
+from jacopy.core.expr import Integer, Neg, Sum, Symbol
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.order import precedes, structural_key
@@ -363,6 +363,32 @@ def test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation():
     E3 = algebroid("E", Bundle("Z"))  # and one built before the anchor is asked for
     (r,) = E3.sections("r")
     assert derivation_signature(algebroid("E", Bundle("X")).anchor(r)) is None
+    (u,) = E.sections("u")
+    assert derivation_signature(E.anchor(E.bracket(u, p))) is None  # a mixed-bundle bracket (gate 3 round 9)
+
+
+def _honest_kind_merge():
+    from jacopy.central.objects.kind import kind_of
+
+    E = algebroid("E", Bundle("E"))
+    u, v = E.sections("u v")
+    assert kind_of(Sum(u, v)).bundle == E.bundle and kind_of(Sum(u, v)).kind == "vector"
+
+
+@_entry("K-1 (gate 3 round 9), lane D, J-004: kind._merge lets a known bundle overwrite an UNKNOWN one, so a Sum "
+        "of a section and a non-section is typed as a section of the known bundle")
+def test_K1g3r9_laneD_J004_merging_an_unknown_bundle_stays_unknown():
+    from jacopy.central.algebroid.context import AlgebroidBracket
+    from jacopy.central.objects import functions
+    from jacopy.central.objects.kind import kind_of
+
+    _honest_kind_merge()
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    E = algebroid("E", Bundle("E"))
+    (u,) = E.sections("u")
+    k = kind_of(Sum(u, AlgebroidBracket("E", f, g)), reg)
+    assert not (k.kind == "vector" and k.bundle == E.bundle)
 
 
 def _rank_setup():
@@ -514,6 +540,7 @@ def test_M3_laneB_K1_16_alpha_equivalent_through_a_reference():
 
 @pytest.mark.parametrize("honest", [_honest_poisson_sn, _honest_nambu_fi, _honest_alternation, _honest_leibniz_d,
                                     _honest_poisson_bracket, _honest_anchor_derivation, _honest_rank_cancel,
+                                    _honest_kind_merge,
                                     _honest_tangent, _honest_oracle_trivial, _honest_binder_keys],
                          ids=lambda f: f.__name__)
 def test_control_the_honest_half_of_every_entry_holds(honest):
@@ -759,6 +786,7 @@ REGISTER = {
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),
     "test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation": ("K-1 (gate 3)", "D", "J-004"),
     "test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled": ("K-7 (gate 3)", "B", "J-512"),
+    "test_K1g3r9_laneD_J004_merging_an_unknown_bundle_stays_unknown": ("K-1 (gate 3 round 9)", "D", "J-004"),
     "test_K1_16_laneB_K1_16_alpha_equivalent_sums_in_slots_share_the_key": ("K1-16", "B", "K1-16"),
     "test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together": ("S-5", "B", "J-007"),
     "test_S8_laneB_J007_bound_vs_free_in_a_reference": ("S-8", "B", "J-007"),

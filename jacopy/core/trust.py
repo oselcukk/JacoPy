@@ -186,7 +186,7 @@ _RULE_SEALS: dict = {}
 
 
 class _RuleSeal:
-    __slots__ = ("ref", "owner", "key", "unverified", "bound")
+    __slots__ = ("ref", "owner", "key", "unverified", "bound", "ctor", "bind")
 
 
 def _rule_key_of(cls, identity, name):
@@ -198,15 +198,46 @@ def _rule_key_of(cls, identity, name):
     return key
 
 
-def _seal_rule(rule) -> None:
-    """Snapshot ``rule``'s trust facts at the end of its construction
-    (called once, by the rule metaclass)."""
-    _install_seal(
+#: the field each migration-list rule operates on: its licence owner IS
+#: that structure (ONE source: the seal's owner is read from it at
+#: construction, and both are fixed from then on)
+_OPERAND_FIELDS = ("_alg", "_structure", "_N")
+
+
+def _operand_structure(rule):
+    from jacopy.proof.declarations import LEGACY_LICENCES, _qualname
+
+    if _qualname(type(rule)) not in LEGACY_LICENCES:
+        return None, False
+    d = object.__getattribute__(rule, "__dict__")
+    for f in _OPERAND_FIELDS:
+        if f in d:
+            return d[f], True
+    return None, False
+
+
+def _seal_rule(rule, args=(), kwargs=None) -> None:
+    """Seal ``rule`` at the end of its (one-shot) construction: its owner
+    (for a migration-list rule: the structure it OPERATES on), its key,
+    its marker, and the constructor arguments it was built from (the
+    only way a rule is ever rebuilt — by its public constructor)."""
+    from jacopy.errors import JacoPyValueError
+
+    owner = getattr(rule, "owner", None)
+    operand, has_operand = _operand_structure(rule)
+    if has_operand:
+        if owner is not None and owner is not operand:
+            raise JacoPyValueError(
+                f"{type(rule).__name__}: its owner must be the structure it operates on"
+            )
+        owner = operand
+    seal = _install_seal(
         rule,
-        getattr(rule, "owner", None),
+        owner,
         _rule_key_of(type(rule), getattr(rule, "identity", None), getattr(rule, "name", None)),
         getattr(rule, "unverified", False) is True,
     )
+    seal.ctor = (tuple(args), dict(kwargs or {}))
 
 
 def _seal_of(rule):
@@ -216,11 +247,12 @@ def _seal_of(rule):
     return None
 
 
-def _install_seal(rule, owner, key, unverified, bound=False) -> None:
+def _install_seal(rule, owner, key, unverified):
     import weakref
 
     seal = _RuleSeal()
-    seal.owner, seal.key, seal.unverified, seal.bound = owner, key, unverified, bound
+    seal.owner, seal.key, seal.unverified, seal.bound = owner, key, unverified, False
+    seal.ctor, seal.bind = None, None
     k = id(rule)
 
     def _forget(_ref, k=k):
@@ -230,37 +262,32 @@ def _install_seal(rule, owner, key, unverified, bound=False) -> None:
 
     seal.ref = weakref.ref(rule, _forget)
     _RULE_SEALS[k] = seal
+    return seal
 
 
-def _copy_seal(src, dst, memo=None) -> None:
-    """A copy of a sealed rule carries the original's seal BY VALUE —
-    owner, key, marker — never re-derived from the copy's (possibly
-    memo-mapped) fields (gate 2 round 8, X-3 / X-4 / E-2). A copy whose
-    fields a caller's ``memo`` redirected is then visibly inconsistent
-    (``rule_consistent``: its operand or identity no longer matches the
-    seal) and the firing gate refuses it; a copy of an inconsistent rule is
-    exactly as inconsistent."""
-    seal = _seal_of(src)
-    if seal is None:
-        return
-    _install_seal(dst, seal.owner, seal.key, seal.unverified, seal.bound)
-
-
-def _seal_state(rule):
+def _rule_recipe(rule):
+    """``(class, args, kwargs, binding)`` a sealed rule was built from, or
+    ``None`` for an unsealed one. Pickling a rule REBUILDS it through its
+    public constructor (and its structure's one-shot binding): the seal is
+    minted again, never transported."""
     seal = _seal_of(rule)
-    return None if seal is None else (seal.owner, seal.key, seal.unverified, seal.bound)
+    if seal is None or seal.ctor is None:
+        return None
+    return type(rule), seal.ctor[0], seal.ctor[1], seal.bind
 
 
-def _restore_seal(rule, state) -> None:
-    if state is not None:
-        _install_seal(rule, *state)
+def _rebuild_from_recipe(cls, args, kwargs, bind):
+    rule = cls(*args, **kwargs)
+    if bind is not None:
+        _bind_structure(rule, *bind)
+    return rule
 
 
 def _bind_structure(rule, owner, identity=None) -> None:
     """LIBRARY-ONLY: give a constructed rule the structure it belongs to
     (a structure's ``engine_rules`` builds its rules and then binds them
-    to itself). Allowed only while the rule has no owner yet, or the
-    same one: an owner is never REPLACED."""
+    to itself). Allowed once, and only while the rule has no owner yet or
+    the same one: an owner is never REPLACED."""
     from jacopy.errors import JacoPyAttributeError
 
     seal = _seal_of(rule)
@@ -273,6 +300,7 @@ def _bind_structure(rule, owner, identity=None) -> None:
     if seal.owner is not None and seal.owner is not owner:
         raise JacoPyAttributeError(f"{type(rule).__name__}: a rule's owner is fixed once it is set")
     seal.bound = True
+    seal.bind = (owner, identity)
     seal.owner = owner
     object.__setattr__(rule, "owner", owner)
     if identity is not None:
@@ -286,17 +314,13 @@ def rule_is_sealed(rule) -> bool:
     return _seal_of(rule) is not None
 
 
-#: the field each migration-list rule operates on (its licence owner IS
-#: that structure); checked against the seal at every firing
-_OPERAND_FIELDS = ("_alg", "_structure", "_N")
-
-
 def rule_consistent(rule) -> bool:
-    """Does ``rule`` still rewrite exactly what its sealed record says?
-    Its live identity (when it has one) must give the sealed key, and a
-    migration-list rule's operand structure must be the sealed owner
-    (defence in depth: construction is one-shot, the operand fields are
-    private)."""
+    """An internal ASSERTION: ``rule`` rewrites exactly what its sealed
+    record says. True by construction — the seal is taken from the
+    operand structure when construction ends, construction is one-shot,
+    a copy is the rule itself and a pickle rebuilds it through its
+    constructor — so only tampering with private fields can make it fail
+    (the firing gate then refuses the rule)."""
     seal = _seal_of(rule)
     if seal is None:
         return True  # unsealed: owns nothing, licenses nothing (checked by the gate)

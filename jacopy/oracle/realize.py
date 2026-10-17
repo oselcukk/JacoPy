@@ -733,8 +733,10 @@ def _form(e, env, path):
 @register(ProbeFunction)
 def _probe_function(e, env, path):
     # a kernel-minted generic function: a function of its own, never a
-    # declared constant, never identified with a user form of its name
-    return norm(env.model.form(f"probe:{e.name}", 0), env.R)
+    # declared constant, never identified with a user form — its model key
+    # is STRUCTURAL (a tagged tuple), so no form name can collide with it
+    # (round 9: a 0-form named "probe:f" used to share the probe's value)
+    return norm(env.model.form(("ProbeFunction", e.name), 0), env.R)
 
 
 @register(PVector)

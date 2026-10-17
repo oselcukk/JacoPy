@@ -90,10 +90,18 @@ class Domain(ABC):
 
 
 def _is_positive_form(expr, registry=None) -> bool:
-    """Does ``expr`` HOLD a form of non-zero degree anywhere inside it
-    (``β``, ``β**1``, ``f + β``, ``−β``)? Default-reject: a node that
-    cannot be typed counts as one (gate 3 round 8, K-2: an ``unknown`` /
-    ``mismatch`` kind is not taken as "no form")."""
+    """Is ``expr``, as a VALUE, a form of non-zero degree — or could it
+    be one? Type-directed walk (gate 3 round 9, M-1):
+
+    * a node whose kind is ``function`` / ``zero`` of degree 0 is NOT one,
+      and the walk does not enter it (``α(X)``, ``ι_X α``, ``ι_X dh`` are
+      functions, whatever forms they are built from);
+    * a node whose kind is a form of non-zero degree IS one;
+    * an untypable node (``mismatch``, a typing error) counts as one
+      (default-reject);
+    * any other node (``unknown`` kind — ``β**1``, an abstract symbol) is
+      one exactly when one of its children is (``β**1`` and ``f + β``
+      are; a symbol ``x`` is not)."""
     from jacopy.central.objects.kind import kind_of
 
     stack = [expr]
@@ -105,6 +113,8 @@ def _is_positive_form(expr, registry=None) -> bool:
             k = kind_of(e, registry)
         except JacoPyError:
             return True
+        if k.kind in ("function", "zero") and k.concrete_degree == 0:
+            continue  # a function value: no exterior product hides in it
         if k.kind == "form" and k.concrete_degree != 0:
             return True
         if k.kind == "mismatch":

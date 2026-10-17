@@ -622,7 +622,12 @@ class TheoremDefinition(Definition):
         engine's ``assembly_report`` says why."""
         import copy
 
-        bound = copy.copy(self)
+        from jacopy.core.trust import _rebuild_from_recipe, _rule_recipe
+
+        # a NEW citation built by the public constructor from the same
+        # arguments (a rule is an immutable value: copying it gives itself)
+        recipe = _rule_recipe(self)
+        bound = _rebuild_from_recipe(*recipe) if recipe is not None else copy.copy(self)
         bound._engine = engine
         bound._check = None
         bound._checked_against = None

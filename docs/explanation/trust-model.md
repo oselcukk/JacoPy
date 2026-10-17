@@ -281,8 +281,14 @@ grants nothing), and never by default: a step without a gate label — a
 step keeps the label the gate gave it, so a copied `declared` step is
 still `declared`; but the copy is not minted (no producer made it), so
 the record re-derived from it also carries a `legacy` entry for the
-hand-built step, and is never stronger than the original's. A copied or
-pickled rule keeps its sealed owner. The test suite checks the invariant
+hand-built step, and is never stronger than the original's. A rule is an
+immutable value: the structure it operates on IS its sealed owner,
+`copy` / `deepcopy` return the rule itself, and unpickling rebuilds it
+through its public constructor (its seal is minted again, never
+transported). Copying a container that holds structures and their rules
+therefore copies the structures and shares the rules; a rule built for
+`A` works with a copy `A2` of `A` because the two are the same structure
+(`same_structure`). The test suite checks the invariant
 as a class: an AST inventory of the library source asserts that no
 module outside `jacopy.core.trust` reads a trust-carrying attribute
 except at listed sites (each with its reason), and property tests mutate

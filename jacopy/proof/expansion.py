@@ -112,17 +112,15 @@ class _RuleMeta(type(ABC)):
         object.__setattr__(obj, "_constructed", True)
         # owner, citation key and "unverified" are snapshotted here: every
         # trust decision reads the snapshot (jacopy.core.trust)
-        _seal_rule(obj)
+        _seal_rule(obj, args, kwargs)
         return obj
 
 
-def _rebuild_rule(cls, state, seal):
-    """Inverse of :meth:`Definition.__reduce_ex__` (private)."""
-    from jacopy.core.trust import _restore_seal
-
+def _rebuild_unsealed(cls, state):
+    """Inverse of :meth:`Definition.__reduce_ex__` for a rule that never
+    completed construction (it stays unsealed: no licence)."""
     new = cls.__new__(cls)
     object.__getattribute__(new, "__dict__").update(state)
-    _restore_seal(new, seal)
     return new
 
 
@@ -159,45 +157,44 @@ class Definition(ABC, metaclass=_RuleMeta):
             )
         object.__setattr__(self, name, value)
 
-    # -- copies keep the construction seal (jacopy.core.trust) ---------- #
-    # A copy / deep copy / unpickled copy of a rule is the SAME rule: its
-    # sealed owner, key and "unverified" marker travel with it (read from
-    # the original's seal, never from the copied attributes).
+    # -- a constructed rule is an immutable VALUE (jacopy.core.trust) --- #
+    # copy / deepcopy return the rule itself (they never consult a memo);
+    # pickling rebuilds it through its public constructor, so its seal is
+    # minted again, never transported (gate rounds 8-9: memo redirection
+    # is no longer a concept).
 
     def __copy__(self):
-        from jacopy.core.trust import _copy_seal
+        from jacopy.core.trust import rule_is_sealed
 
+        if rule_is_sealed(self):
+            return self
         cls = type(self)
         new = cls.__new__(cls)
         object.__getattribute__(new, "__dict__").update(object.__getattribute__(self, "__dict__"))
-        _copy_seal(self, new)
         return new
 
     def __deepcopy__(self, memo):
         import copy as _copy
 
-        from jacopy.core.trust import _copy_seal
+        from jacopy.core.trust import rule_is_sealed
 
-        from jacopy.core.trust import rule_owner
-
+        if rule_is_sealed(self):
+            return self
         cls = type(self)
         new = cls.__new__(cls)
         memo[id(self)] = new
-        # a rule's copy is the SAME rule of the SAME structure: its owner is
-        # shared, not duplicated (the seal is copied by value; a caller's memo
-        # that redirects the owner makes the copy inconsistent, hence refused)
-        owner = rule_owner(self)
-        if owner is not None:
-            memo.setdefault(id(owner), owner)
-        state = _copy.deepcopy(object.__getattribute__(self, "__dict__"), memo)
-        object.__getattribute__(new, "__dict__").update(state)
-        _copy_seal(self, new)
+        object.__getattribute__(new, "__dict__").update(
+            _copy.deepcopy(object.__getattribute__(self, "__dict__"), memo)
+        )
         return new
 
     def __reduce_ex__(self, protocol):
-        from jacopy.core.trust import _seal_state
+        from jacopy.core.trust import _rebuild_from_recipe, _rule_recipe
 
-        return (_rebuild_rule, (type(self), dict(object.__getattribute__(self, "__dict__")), _seal_state(self)))
+        recipe = _rule_recipe(self)
+        if recipe is not None:
+            return (_rebuild_from_recipe, recipe)
+        return (_rebuild_unsealed, (type(self), dict(object.__getattribute__(self, "__dict__"))))
 
     #: Optional dispatch anchor: the Expr class (or tuple of classes)
     #: this definition's LHS is rooted at. When set, the engine only
@@ -541,6 +538,27 @@ class ExpansionEngine:
         for d in definitions or []:
             self.register(d)
 
+    # -- copies / pickles: the SAME rules re-registered on a new engine --- #
+    # Rules are immutable values (shared); a theorem citation re-binds to
+    # the new engine (its verdict follows the new engine's structures).
+
+    def __deepcopy__(self, memo):
+        import copy as _copy
+
+        if type(self).__slots__ != ExpansionEngine.__slots__ and type(self) is not ExpansionEngine:
+            # a subclass with its own state: field-wise copy, rules shared
+            new = type(self).__new__(type(self))
+            memo[id(self)] = new
+            for slot in ExpansionEngine.__slots__:
+                object.__setattr__(new, slot, _copy.deepcopy(getattr(self, slot), memo))
+            return new
+        new = _rebuild_engine(type(self), self._mode, list(self._definitions), _copy.deepcopy(self.assembly_report, memo))
+        memo[id(self)] = new
+        return new
+
+    def __reduce_ex__(self, protocol):
+        return (_rebuild_engine, (type(self), self._mode, list(self._definitions), list(self.assembly_report)))
+
     def register(self, definition: Definition) -> None:
         """Append ``definition`` to the rule list (and dispatch index)."""
         if not isinstance(definition, Definition):
@@ -804,6 +822,17 @@ class ExpansionEngine:
         )
 
 
+
+
+def _rebuild_engine(cls, mode, definitions, report):
+    """A fresh engine of ``cls`` with ``definitions`` registered again in
+    order (a bound theorem citation binds to the NEW engine)."""
+    eng = cls.__new__(cls)
+    ExpansionEngine.__init__(eng, mode=mode)
+    for d in definitions:
+        eng.register(d)
+    eng.assembly_report = list(report)
+    return eng
 
 
 def default_engine(

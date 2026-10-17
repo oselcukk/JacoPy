@@ -164,6 +164,13 @@ ALLOWED_DYNAMIC = {
     ("proof/expansion.py", "_RuleMeta.__new__", "__dict__[]"): "resolves a rule class's __init__ to guard it (MRO dicts)",
     ("proof/expansion.py", "_one_shot", "getattr"): "copies the guarded constructor's __doc__ / __name__ metadata",
     ("__init__.py", "__getattr__", "import:?"): "lazy import of a jacopy submodule for a public name",
+    **{(f, "", "sys.modules"): "a deprecated module path aliases its new module (module-level, jacopy only)"
+       for f in ("central/algebroid/engine.py", "central/tangent/engine.py", "packages/metric_affine/engine.py",
+                 "packages/metric_affine/koszul.py", "packages/poisson/koszul.py")},
+    ("proof/declarations.py", "_module_origin", "sys.modules"):
+        "where a class's module was LOADED from (the stdlib refusal of DeclaringStructure.register)",
+    ("proof/expansion.py", "ExpansionEngine.__deepcopy__", "getattr"):
+        "a subclass engine's own slots, copied field by field (rules shared)",
     ("central/calculus/bracket_calculus.py", "_canonical", "import:?"): "imports the jacopy module of a reserved calculus",
     ("central/calculus/bracket_calculus.py", "_guard_reserved_name", "import:?"): "imports the jacopy module of a reserved calculus",
 }
@@ -244,6 +251,10 @@ ALLOWED_NAME_USES = {
     ("proof/result.py", "_theorem_requirements", "kw:key"): "a THEOREM's own name in its record key (catalogue identity)",
     ("proof/theorems.py", "TheoremBook.add", "carried:add"): "a theorem book is a catalogue keyed by the theorem's own name",
     ("proof/theorems.py", "TheoremDefinition.rewrite", "kw:key"): "a THEOREM's own name in its side step's key",
+    ("oracle/realize.py", "_probe_function", "call:form"):
+        "an ATOM's name in its model key (the key is a tagged tuple: no user form can collide)",
+    ("oracle/realize_e.py", "free_index_labels", "carried:assign"): "index LABEL names (the tree identity of an index)",
+    ("oracle/select.py", "scan_algebroid", "carried:assign"): "a STRUCTURE name collected from the equation's nodes",
     ("proof/theorems.py", "_requirement_signature", "GeneratorExp"):
         "record names in the requirement signature: one more equality, never a licence",
 }
@@ -301,12 +312,14 @@ _CANON = {
     ("inspect", "getattr_static"): "getattr_static", ("inspect", "getmembers"): "getmembers",
     ("dataclasses", "replace"): "replace", ("dataclasses", "asdict"): "asdict", ("dataclasses", "astuple"): "astuple",
     ("copy", "replace"): "replace", ("functools", "partial"): "partial",
+    ("importlib", "import_module"): "import_module", ("importlib", "__import__"): "__import__",
+    ("builtins", "eval"): "eval", ("builtins", "exec"): "exec", ("builtins", "__import__"): "__import__",
 }
 _TANGENT_NAMES = {"TangentBundle", "TM"}
 
 
 _REFLECTIVE_BUILTINS = ("getattr", "hasattr", "setattr", "delattr", "vars")
-_MODULE_ALIASES = ("builtins", "operator", "inspect", "dataclasses", "copy", "functools")
+_MODULE_ALIASES = ("builtins", "operator", "inspect", "dataclasses", "copy", "functools", "importlib", "sys")
 
 
 def _aliases(tree):
@@ -415,7 +428,8 @@ def _callee(func, aliases=None):
     if isinstance(func, ast.Name):
         return names.get(func.id, func.id)
     if isinstance(func, ast.Attribute):
-        base = func.value.id if isinstance(func.value, ast.Name) else ""
+        value = func.value.value if isinstance(func.value, ast.NamedExpr) else func.value  # (b := builtins).getattr
+        base = value.id if isinstance(value, ast.Name) else ""
         if base in modules:
             real = modules[base]
             return _CANON.get((real, func.attr), f"{real}.{func.attr}")
@@ -508,9 +522,15 @@ def _scan():
                     out["dynamic"].add((rel, scope, f"value:{resolved}"))
         if isinstance(node, ast.Name) and node.id == "__builtins__":
             out["dynamic"].add((rel, scope, "__builtins__"))
+        if isinstance(node, ast.Attribute) and node.attr == "modules" and isinstance(node.ctx, ast.Load):
+            base = node.value
+            if isinstance(base, ast.Name) and modules.get(base.id) == "sys":
+                out["dynamic"].add((rel, scope, "sys.modules"))
+        if isinstance(node, ast.Call) and _callee(node.func, (aliases, tangent, modules)) in ("eval", "exec", "compile"):
+            out["dynamic"].add((rel, scope, _callee(node.func, (aliases, tangent, modules))))
         if isinstance(node, ast.Call):
             fn = _callee(node.func, (aliases, tangent, modules))
-            if fn in ("__import__", "importlib.import_module", ".import_module", "import_module"):
+            if fn in ("__import__", "importlib.import_module", ".import_module", "import_module", "importlib.__import__"):
                 arg = node.args[0] if node.args else None
                 if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)
                         and arg.value.split(".")[0] not in _MODULE_ALIASES):
@@ -604,18 +624,23 @@ def _name_use(node, parent, depth=0):
         return _name_use(parent, grand, depth + 1)
     if isinstance(parent, ast.JoinedStr):
         # a formatted MESSAGE: displayed, appended to a report, returned —
-        # unless the formatted text itself is matched / compared
+        # unless the formatted text itself is matched, compared or handed
+        # to a non-display call (round 9, K-80)
         use = _name_use(parent, grand, depth + 1)
-        return None if use is None or use.startswith("carried") or use.startswith("call:") else use
+        return None if use is None or use.startswith("carried") else use
     if isinstance(parent, ast.keyword):
-        return None if parent.arg in ("name", "rule", "what", "statement", "justification", "detail") else f"kw:{parent.arg}"
+        call = grand
+        display = isinstance(call, ast.Call) and _callee(call.func).split(".")[-1] in _DISPLAY_SINKS
+        if display and parent.arg in ("name", "rule", "what", "statement", "justification", "detail"):
+            return None
+        return f"kw:{parent.arg}"
     if isinstance(parent, ast.Call):
         fn = _callee(parent.func).split(".")[-1]
         if node is parent.func:
             return None
-        if fn in ("str", "repr", "format"):
+        if fn in ("str", "repr", "format", "join"):
             use = _name_use(parent, grand, depth + 1)
-            return None if use is None or use.startswith("call:") else use
+            return None if use is None or use.startswith("carried") else use
         if fn in ("append", "extend", "add", "insert"):
             return f"carried:{fn}"
         return None if fn in _DISPLAY_SINKS else f"call:{fn}"
@@ -629,8 +654,10 @@ def _name_use(node, parent, depth=0):
         return _name_use(parent, grand, depth + 1)
     if isinstance(parent, (ast.Assign, ast.AnnAssign, ast.NamedExpr)):
         return "carried:assign"
-    if isinstance(parent, (ast.Return, ast.Dict, ast.BinOp)):
-        return None  # returned / built into a display value
+    if isinstance(parent, (ast.BinOp, ast.Dict)):
+        return _name_use(parent, grand, depth + 1)  # carried: '%s' % n, n + '', {n: …}
+    if isinstance(parent, ast.Return):
+        return "carried:return"
     if isinstance(parent, ast.Expr):
         return None
     return type(parent).__name__
@@ -744,6 +771,24 @@ def k78(r, h, rs):
     f"{r.name}".startswith("x")
     "x" in (r.name,)
     rs.append(r.name)
+import importlib
+import sys
+from importlib import import_module as im
+def k80(a, pick, re):
+    re.match("x", str(a.name))
+    pick(f"{a.name}")
+    "".join([a.name]).startswith("x")
+    ("%s" % a.name).startswith("x")
+    (a.name + "").startswith("x")
+    "x" in {a.name: 1}
+    pick(rule=a.name)
+    return a.name
+def k80_reads(r):
+    im("builtins")
+    importlib.__import__("builtins")
+    sys.modules["builtins"]
+    (b2 := builtins).getattr(r, "owner")
+    eval("getattr")
 class WithAlias:
     g = getattr
     @classmethod
@@ -790,6 +835,10 @@ def writes(a, D, r):
     assert {"value:getattr", "getattr:role", "getattr:owner", "import:builtins", "__builtins__"} <= k78, k78
     assert ("synthetic.py", "more_writes", "value:setattr") in found["dynamic"]
     assert any(sc.endswith("use") and f == "getattr:owner" for (_, sc, f) in found["literal"])
+    k80 = {f for (_, sc, f) in found["name"] if sc == "k80"}
+    assert {"call:match", "call:pick", "method:startswith", "compare", "kw:rule", "carried:return"} <= k80, k80
+    k80r = {f for (_, sc, f) in found["dynamic"] | found["literal"] if sc == "k80_reads"}
+    assert {"import:builtins", "sys.modules", "getattr:owner", "eval"} <= k80r, k80r
     names = {f for (_, sc, f) in found["name"] if sc == "k78"}
     assert {"carried:assign", "method:startswith", "compare", "carried:append"} <= names, names
     walrus = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.NamedExpr)]

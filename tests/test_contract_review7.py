@@ -343,28 +343,20 @@ def test_wedges_in_disguise_are_refused_however_spelled():
     assert isinstance(generators_validity(G(), d, d).domain, EmptyDomain)  # round 8 K-3
 
 
-def test_a_deep_copy_seal_is_taken_by_value():
+def test_a_rule_is_an_immutable_value_under_copy():
     import copy as _copy
+    import pickle
 
     from jacopy.core.trust import rule_owner
-    from jacopy.packages.poisson.core import PoissonSNDeclaration, poisson_structure
 
-    P = poisson_structure("π", declare=("poisson",))
-    Q = poisson_structure("σ", declare=("poisson",))
-    r = [x for x in P.engine_rules(phase="declared") if isinstance(x, PoissonSNDeclaration)][0]
-    # X-3: a memo that redirects the identity cannot give the copy another key
-    r2 = _copy.deepcopy(r, {id(r.identity): ("PoissonSNDeclaration", "σ")})
-    assert rule_key(r2) == rule_key(r)
-    assert not rule_consistent(r2)  # its identity no longer gives its sealed key: refused at the gate
-    # E-2: a memo that redirects the OWNER leaves the copy visibly inconsistent
-    A, B = algebroid("A", Bundle("A")), algebroid("B", Bundle("B"))
+    A = algebroid("A", Bundle("A"))
     ra = AntisymmetryDeclaration(A)
-    rb = _copy.deepcopy(ra, {id(A): B})
-    assert rule_owner(rb) is A and rule_key(rb) == rule_key(ra) and not rule_consistent(rb)
-    # a plain deep copy shares the owner and is consistent
-    rc = _copy.deepcopy(ra)
-    assert rule_owner(rc) is A and rule_consistent(rc)
-    assert Q  # a second declaring structure exists; the copy still names P's key
+    assert _copy.copy(ra) is ra and _copy.deepcopy(ra) is ra
+    # a caller memo is never consulted: it cannot redirect owner, identity or key
+    assert _copy.deepcopy(ra, {id(A): algebroid("B", Bundle("B"))}) is ra
+    back = pickle.loads(pickle.dumps(ra))  # rebuilt through the constructor
+    assert back is not ra and rule_key(back) == rule_key(ra) and rule_consistent(back)
+    assert type(rule_owner(back)) is type(A) and rule_owner(back) == A
 
 
 def test_a_lying_metaclass_does_not_merge_caller_families():

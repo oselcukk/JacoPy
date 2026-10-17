@@ -423,11 +423,33 @@ def _anchored_section_ok(op, registry=None) -> bool:
     from jacopy.central.objects.kind import kind_of
     from jacopy.core.trust import is_tangent_bundle
 
+    from jacopy.central.calculus.scalars import is_real_constant
+
+    def function_like(c) -> bool:
+        if is_real_constant(c, registry):
+            return True
+        try:
+            k = kind_of(c, registry)
+        except JacoPyError:
+            return False
+        return k.kind in ("function", "zero") and k.concrete_degree == 0
+
     def section_ok(s) -> bool:
-        if type(s) is AlgebroidBracket:
-            # the algebroid's own bracket OF SECTIONS (both operands checked;
-            # gate 3 round 8 K-1: [f, g]_E or [X, Y]_E is not a section)
+        # STRUCTURAL (gate 3 round 9 K-1): sums, negations and function
+        # multiples are entered, so a non-section hidden in a Sum is seen —
+        # never the merged kind of a Sum (kind._merge lets a known bundle
+        # overwrite an unknown one; pinned in the migration register)
+        t = type(s)
+        if t is AlgebroidBracket:
+            # the algebroid's own bracket OF SECTIONS (gate 3 round 8 K-1)
             return s.algebroid_name == op.algebroid_name and section_ok(s.u) and section_ok(s.v)
+        if t is Sum:
+            return all(section_ok(c) for c in s.children)
+        if t is Neg:
+            return section_ok(s.arg)
+        if t is Product:
+            parts = [c for c in s.children if not function_like(c)]
+            return len(parts) == 1 and section_ok(parts[0])
         k = kind_of(s, registry)
         return k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)
 
