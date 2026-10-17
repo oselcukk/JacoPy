@@ -52,14 +52,23 @@ _NUMERAL, _MARKER, _ATOM, _COMPOUND = 0, 1, 2, 3
 _T_NONE, _T_BOOL, _T_NUM, _T_FLOAT, _T_STR, _T_TUPLE, _T_SET, _T_EXPR, _T_DEGREE, _T_KEYED, _T_ENUM, _T_TYPE, _T_BYTES, _T_DICT = range(14)
 
 
-def _family(cls: type) -> str:
+def _family(cls: type) -> tuple:
     # a caller's class can never spell a library family (its __module__ /
     # __qualname__ strings are claims; library-ness is verified by import
-    # path in jacopy.core.trust; review K-66)
+    # path in jacopy.core.trust; review K-66), and two DIFFERENT caller
+    # classes with the same spelled name are different families: the class
+    # object itself identifies a caller's class (review K-72; ``==`` of
+    # nodes compares types too). Library families stay deterministic.
     from jacopy.core.trust import is_library_class
 
     name = f"{cls.__module__}.{cls.__qualname__}"
-    return name if is_library_class(cls) else "caller:" + name
+    if is_library_class(cls):
+        return (name,)
+    _CALLER_CLASSES.setdefault(id(cls), cls)  # keeps the class alive: its id is never reused
+    return ("caller:" + name, id(cls))
+
+
+_CALLER_CLASSES: dict = {}
 
 
 class _Encoder:

@@ -177,8 +177,25 @@ def test_derivator_definition():
 # ---- ASSUMPTION_LEAK ------------------------------------------------- #
 
 
+_RULE_CLASS = {
+    "right-Leibniz": "RightLeibnizDeclaration",
+    "left-Leibniz": "LeftLeibnizDeclaration",
+    "anchor morphism": "AnchorMorphismDeclaration",
+    "Leibniz-Jacobi": "JacobiDeclaration",
+    "antisymmetry": "AntisymmetryDeclaration",
+    "metric invariance": "MetricInvarianceDeclaration",
+    "symmetric part": "SymmetricPartDeclaration",
+}
+
+
 def _declared(E, *rules):
-    return tuple(Assumption("declared", f"{r} ({E.name}): …", owner=E) for r in rules)
+    # a requirement names its axiom by the licensing rule's KEY (class, name);
+    # the display name decides nothing (review M-4)
+    out = []
+    for r in rules:
+        name = f"{r} ({E.name}): …"
+        out.append(Assumption("declared", name, owner=E, key=(_RULE_CLASS[r], name)))
+    return tuple(out)
 
 
 def test_jacobi_leak_is_reported():

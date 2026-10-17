@@ -270,8 +270,9 @@ derived only from
    label the firing gate computed for it, in the same check, before the
    rule rewrote).
 
-Never from a mutable instance attribute (a rule's `role`, licence
-`owner`, `identity` and "unverified" marker are sealed when its
+Never from a mutable instance attribute (a rule is constructed once —
+what it rewrites and its sealed record are fixed together; its `role`,
+licence `owner`, `identity` and "unverified" marker are sealed when its
 construction ends and cannot be reassigned; its citation key does not
 follow a later `name` change), never from a dunder or property a
 subclass can override (a `Bundle` subclass's `__eq__` or `is_tangent`
@@ -292,7 +293,10 @@ tangency.
 The oracle treats a `hypothesis` like the premise it is: a precondition
 of the claim. Its counter-models must satisfy it (as they satisfy a
 declared axiom); a hypothesis the models cannot satisfy makes the check
-`UNSUPPORTED`, never a `DISAGREE`.
+`UNSUPPORTED`, never a `DISAGREE`. Which axiom a hypothesis states is
+read from the licensing rule's sealed key, never from its display name,
+and an `AGREE` under hypotheses lists them (`assumed_hypotheses`): it is
+a conditional verdict.
 
 **Out of scope: modifying JacoPy's internals.** No integrity or
 tamper-detection layer exists, and none is planned. The following void
@@ -305,7 +309,10 @@ every guarantee:
 * replacing the engine, the minting or the verification code;
 * reaching objects through Python internals (`gc`, frame inspection,
   `ctypes`, `object.__setattr__` / `object.__getstate__` on sealed
-  library objects, function dunders such as `__closure__`).
+  library objects, function dunders such as `__closure__`);
+* re-initialising a constructed object (calling its `__init__` again, or
+  any other dunder on a live object). Rules refuse it anyway: a rule is
+  built once, and a second `__init__` raises before any field changes.
 
 **Modifying library internals voids all guarantees.** If you change the
 code, a `CLOSED` result may be wrong; JacoPy does not try to detect it.

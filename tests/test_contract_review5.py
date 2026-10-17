@@ -273,8 +273,7 @@ def test_a_hypothesis_premise_constrains_the_models():
     assert [a.kind for a in res.requires] == ["hypothesis"]
     for kw in (dict(requires=res.requires), dict(chain=res.chain)):
         rep = check_equal(lhs, Integer(0), owners=[A], **kw)
-        assert rep.verdict in ("AGREE", "UNSUPPORTED"), (kw, str(rep))
-        assert rep.verdict != "DISAGREE"
+        assert rep.verdict == "AGREE", (kw, str(rep))  # the models satisfy the hypothesis
 
 
 def test_an_unmodelled_hypothesis_is_unsupported():

@@ -54,6 +54,9 @@ class OracleReport:
     #: the ASSUMPTION_LEAK counter-model could not be evaluated (AGREE is
     #: then NOT a leak-free certificate; strict mode reports it)
     leak_unchecked: Optional[str] = None
+    #: hypotheses (library premises the structure does not declare) the
+    #: models were made to satisfy: an AGREE is CONDITIONAL on them
+    assumed_hypotheses: List[str] = field(default_factory=list)
     source: str = ""
     nodeid: str = ""
     elapsed: float = 0.0
@@ -75,7 +78,8 @@ class OracleReport:
                 return f"oracle: AGREE ({self.detail})"
             extra = f"; {', '.join(self.degree_assignments)} checked" if self.degree_assignments else ""
             leak = f"; assumption-leak check NOT done ({self.leak_unchecked})" if self.leak_unchecked else ""
-            return f"oracle: AGREE ({self.samples} model(s), seed {self.seed}{extra}{leak})"
+            hyp = f"; assuming the hypotheses {', '.join(self.assumed_hypotheses)}" if self.assumed_hypotheses else ""
+            return f"oracle: AGREE ({self.samples} model(s), seed {self.seed}{extra}{leak}{hyp})"
         if self.verdict == UNSUPPORTED:
             return f"oracle: UNSUPPORTED ({self.unsupported_type} at {self.unsupported_path})"
         return f"oracle: {self.verdict} ({self.detail})"

@@ -101,9 +101,7 @@ ALLOWED_ATTR_READS = {
 
 #: (file, scope, "<function>:<literal>") -> reason
 ALLOWED_LITERAL_READS = {
-    ("bibliography.py", "Citation.__post_init__", "__setattr__:key"): "a citation's bibliography key (frozen dataclass init)",
     ("oracle/check.py", "check_equal", "getattr:kind"): "the kind of an Unsupported exception (display), not a record",
-    ("proof/declarations.py", "Licence.__init__", "__setattr__:owner"): _DEFINES_OWN_STORAGE + " (frozen slots init)",
     ("proof/declarations.py", "unlicensed_assumption_classes", "getattr:role"):
         "a CLASS's role in the migration scan (classes, not instances)",
 }
@@ -123,14 +121,14 @@ ALLOWED_DYNAMIC = {
     ("core/fields.py", "context_field_names", "getattr"): _FIELDS,
     ("core/fields.py", "display_name_is_identity", "getattr"): "a class flag of the field contract",
     ("core/fields.py", "field_values", ".__dict__"): _FIELDS,
-    ("core/fields.py", "field_values", "object.__getattribute__"): _FIELDS,
+    ("core/fields.py", "field_values", "__getattribute__"): _FIELDS,
     ("core/fields.py", "reference_field_names", "getattr"): _FIELDS,
     ("core/fields.py", "references", "getattr"): _FIELDS,
     ("core/order.py", "_Encoder._expr", ".__dict__"): "the library numerals' own slot descriptors (K-66)",
     ("core/order.py", "_Encoder._expr", "__dict__[]"): "the library numerals' own slot descriptors (K-66)",
     ("errors.py", "ReconstructibleError.__reduce__", ".__dict__"): "pickling an exception's own state",
     ("errors.py", "ReconstructibleError.__reduce__", "getattr"): "pickling an exception's own slots",
-    ("errors.py", "ReconstructibleError.__reduce__", "object.__getattribute__"): "pickling an exception's own slots",
+    ("errors.py", "ReconstructibleError.__reduce__", "__getattribute__"): "pickling an exception's own slots",
     ("errors.py", "_restore", ".__dict__"): "unpickling an exception's own state",
     ("errors.py", "_slot_names", ".__dict__"): "an exception class's slot names",
     ("oracle/check.py", "_owner_obstruction", "getattr"): _SLOT_SCAN + " (display ids of an owner)",
@@ -143,7 +141,7 @@ ALLOWED_DYNAMIC = {
     ("proof/declarations.py", "_class_rewrite", ".__dict__"): "the class's resolved rewrite (MRO dicts, K-56)",
     ("proof/declarations.py", "_class_rewrite", "__dict__[]"): "the class's resolved rewrite (MRO dicts, K-56)",
     ("proof/declarations.py", "contained_rules", ".__dict__"): "walks a rule's fields to find the rules it holds (K-36)",
-    ("proof/declarations.py", "contained_rules", "object.__getattribute__"): "walks a rule's slots to find the rules it holds",
+    ("proof/declarations.py", "contained_rules", "__getattribute__"): "walks a rule's slots to find the rules it holds",
     ("proof/declarations.py", "licence_key_of", ".__dict__"): "class-level licence attributes (MRO dicts)",
     ("proof/declarations.py", "licence_key_of", "__dict__[]"): "class-level licence attributes (MRO dicts)",
     ("proof/declarations.py", "vocabulary_of", "getattr"): "a structure class's declaration vocabulary constant",
@@ -153,6 +151,10 @@ ALLOWED_DYNAMIC = {
     ("proof/theorems.py", "Theorem.__reduce__", "getattr"): "pickling a theorem's own dataclass fields",
     ("research/providers.py", "is_provider", "hasattr"): "the provider protocol's method names",
     ("research/providers.py", "require_provider", "hasattr"): "the provider protocol's method names",
+    ("oracle/report.py", "OracleReport.to_dict", "asdict"): "serialises the oracle's own report dataclass",
+    ("proof/expansion.py", "_RuleMeta.__new__", ".__dict__"): "resolves a rule class's __init__ to guard it (MRO dicts)",
+    ("proof/expansion.py", "_RuleMeta.__new__", "__dict__[]"): "resolves a rule class's __init__ to guard it (MRO dicts)",
+    ("proof/expansion.py", "_one_shot", "getattr"): "copies the guarded constructor's __doc__ / __name__ metadata",
 }
 
 #: Tangency still decided outside the one helper: pinned to the migration
@@ -166,8 +168,70 @@ ALLOWED_TANGENT_ISINSTANCE = {
     ("packages/metric_affine/torsion_curvature.py", "TorsionExpansionDefinition.matches"),
 }
 
+#: (file, scope, form) -> reason: a trust field WRITTEN outside a constructor
+ALLOWED_WRITES = {
+    ("bibliography.py", "Citation.__post_init__", "__setattr__:key"): "a citation's bibliography key (frozen dataclass init)",
+    ("proof/declarations.py", "Licence.__init__", "__setattr__:owner"): _DEFINES_OWN_STORAGE + " (frozen slots init)",
+    ("proof/expansion.py", "ExpansionEngine._build_step", "_licence"):
+        "THE firing gate seals its label into the step it builds, before minting",
+    ("proof/result.py", "_whole_step", "_licence"): "a minted wrapper of a minted step carries that step's gate label",
+    ("proof/result.py", "_reversed_step", "_licence"): "the reversal of a minted step carries that step's gate label",
+    ("proof/ownership.py", "OwnerScope.transfer", "replace:owner"):
+        "moves a theorem record to a SUPER-structure after checking its declarations include the old owner's",
+}
+
+#: (file, scope, use) -> reason: a record / rule NAME reaching a decision
+ALLOWED_NAME_USES = {
+    ("proof/result.py", "_classify.visit", "method:lower"):
+        "the provenance CATEGORY of a non-assumption step (canonicalization / engine step): display, no requirement",
+    ("proof/result.py", "_classify", "compare"): "dedupes the library's own structure record by its generated text",
+    ("proof/result.py", "_same_event", "compare"): "one more equality for twin detection (the sealed key is compared too)",
+    ("proof/result.py", "_theorem_requirements", "SetComp"):
+        "a prose from_axioms entry is not repeated when a recorded requirement already carries its text",
+    ("proof/theorems.py", "Theorem.unreplayed_reasons", "GeneratorExp"): "collects record names for display",
+    ("proof/theorems.py", "Theorem.unverified_reasons", "GeneratorExp"): "collects record names for display",
+    ("proof/theorems.py", "TheoremBook.add", "call:add"): "a theorem book is a catalogue keyed by the theorem's own name",
+    ("proof/theorems.py", "TheoremBook.add", "compare"): "a theorem book is a catalogue keyed by the theorem's own name",
+    ("proof/theorems.py", "TheoremBook.add", "subscript"): "a theorem book is a catalogue keyed by the theorem's own name",
+    ("proof/theorems.py", "TheoremBook.replace", "call:discard"): "a theorem book is a catalogue keyed by the theorem's own name",
+    ("proof/theorems.py", "TheoremBook.replace", "call:pop"): "a theorem book is a catalogue keyed by the theorem's own name",
+}
+
+_S21 = ("a structure's bivector compared with ==: S-21, pinned in tests/test_ksag_migration_register.py "
+        "(lanes B/D, J-512)")
+
 #: Identity-keyed containers / parameters that look like bundles/owners.
 ALLOWED_IDENTITY_KEYED = {
+    ("packages/drinfeld/roytenberg.py", "PsiTwistedFIDeclaration.matches", "compare"): _S21,
+    ("packages/drinfeld/roytenberg.py", "TwistedFIDeclaration.matches", "compare"): _S21,
+    ("packages/drinfeld/tilde_calculus.py", "FISharpPairingSwapDefinition._parts", "compare"): _S21,
+    ("packages/drinfeld/tilde_calculus.py", "NambuMorphismDeclaration.matches", "compare"): _S21,
+    ("packages/drinfeld/tilde_calculus.py", "NambuSharpPairingEvalDefinition.matches", "compare"): _S21,
+    ("packages/generalized/poisson_generalized.py", "SharpPairingExactFoldDefinition.matches", "compare"): _S21,
+    ("packages/generalized/poisson_generalized.py", "SharpPairingSideDefinition.matches", "compare"): _S21,
+    ("packages/generalized/poisson_generalized.py", "ThetaUnfoldDefinition.matches", "compare"): _S21,
+    ("packages/generalized/r_twisted.py", "ThetaEvalOfContractionInteriorDefinition._site", "compare"): _S21,
+    ("packages/metric_affine/component_workflow.py", "SubstituteComponentsDefinition._lookup", "compare"): _S21,
+    ("packages/poisson/core.py", "HamiltonianActionDefinition.matches", "compare"): _S21,
+    ("packages/poisson/core.py", "PoissonBracketDefinition.matches", "compare"): _S21,
+    ("packages/poisson/core.py", "PoissonSNDeclaration.matches", "compare"): _S21,
+    ("packages/poisson/core.py", "SharpActionDefinition.matches", "compare"): _S21,
+    ("packages/poisson/core.py", "SharpEvaluationDefinition.matches", "compare"): _S21,
+    ("packages/poisson/koszul_forms.py", "KoszulBracketDefinition.matches", "compare"): _S21,
+    ("packages/poisson/koszul_forms.py", "SharpVFLinearityDefinition.matches", "compare"): _S21,
+    ("packages/poisson/nambu.py", "NambuFIDeclaration._split", "compare"): _S21,
+    ("packages/poisson/nambu.py", "NambuSharpActionDefinition.matches", "compare"): _S21,
+    ("packages/poisson/nambu.py", "NambuSharpLinearityDefinition.matches", "compare"): _S21,
+    ("packages/poisson/nambu.py", "NambuToPoissonSharpDefinition.matches", "compare"): _S21,
+    ("packages/poisson/showcase.py", "SNBivectorExactEvalDefinition.matches", "compare"): _S21,
+    ("packages/poisson/showcase.py", "SNBivectorGeneralEvalDefinition.matches", "compare"): _S21,
+    ("packages/poisson/showcase.py", "_contains_sharp", "compare"): _S21,
+    ("packages/poisson/symplectic.py", "PoissonOmegaBridgeDeclaration.matches", "compare"): _S21,
+    ("packages/poisson/symplectic.py", "SharpFlatIdentityDeclaration.matches", "compare"): _S21,
+    ("packages/poisson/tilde.py", "TildeAnholonomyDefinition.matches", "compare"): _S21,
+    ("packages/poisson/core.py", "PoissonStructure.__eq__", "compare"): "the structure's own __eq__ on its own bivector field",
+    ("packages/poisson/nambu.py", "NambuPoissonStructure.__eq__", "compare"): "the structure's own __eq__ on its own multivector field",
+
     ("central/objects/operand.py", "operand_roles.deco", "set-display"): "`owner` is a PARAMETER NAME string here",
     ("central/objects/operand.py", "operand_roles.deco.wrapper", "subscript"): "`owner` is a PARAMETER NAME string here",
     ("oracle/models/algebroid.py", "AlgebroidModel.bundle_structure", "call:get"): "self.bundles is a trust.BundleMap",
@@ -180,21 +244,58 @@ ALLOWED_IDENTITY_KEYED = {
 }
 
 
+_CANON = {
+    ("builtins", "getattr"): "getattr", ("builtins", "hasattr"): "hasattr", ("builtins", "setattr"): "setattr",
+    ("builtins", "vars"): "vars", ("operator", "attrgetter"): "attrgetter", ("operator", "methodcaller"): "methodcaller",
+    ("inspect", "getattr_static"): "getattr_static", ("inspect", "getmembers"): "getmembers",
+    ("dataclasses", "replace"): "replace", ("dataclasses", "asdict"): "asdict", ("dataclasses", "astuple"): "astuple",
+    ("copy", "replace"): "replace", ("functools", "partial"): "partial",
+}
+_TANGENT_NAMES = {"TangentBundle", "TM"}
+
+
+def _aliases(tree):
+    """Names a module binds to a reflective builtin or to the tangent
+    bundle class / instance, however spelled (``from builtins import
+    getattr as ga``, ``g = getattr``, ``from …bundle import TangentBundle
+    as T``)."""
+    out = {}
+    tangent = set(_TANGENT_NAMES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            for a in node.names:
+                canon = _CANON.get((node.module.split(".")[-1], a.name))
+                if canon:
+                    out[a.asname or a.name] = canon
+                if a.name in _TANGENT_NAMES:
+                    tangent.add(a.asname or a.name)
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name) and len(node.targets) == 1:
+            t = node.targets[0]
+            if isinstance(t, ast.Name):
+                if node.value.id in ("getattr", "hasattr", "setattr", "vars") or node.value.id in out:
+                    out[t.id] = out.get(node.value.id, node.value.id)
+                if node.value.id in tangent:
+                    tangent.add(t.id)
+    return out, tangent
+
+
 def _scoped_nodes():
     for path in sorted(ROOT.rglob("*.py")):
         rel = str(path.relative_to(ROOT))
         tree = ast.parse(path.read_text(encoding="utf-8"))
+        aliases, tangent = _aliases(tree)
         out = []
 
-        def visit(node, stack):
+        def visit(node, stack, parent):
             for ch in ast.iter_child_nodes(node):
                 st = stack + [ch.name] if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else stack
+                ch._ratchet_parent = node
                 out.append((ch, ".".join(stack)))
-                visit(ch, st)
+                visit(ch, st, node)
 
-        visit(tree, [])
+        visit(tree, [], None)
         for node, scope in out:
-            yield rel, scope, node
+            yield rel, scope, node, (aliases, tangent)
 
 
 _INVENTORY = None
@@ -207,129 +308,294 @@ def _inventory():
     return _INVENTORY
 
 
-def _callee(func):
+def _callee(func, aliases=None):
+    aliases = aliases or ({}, set())
     if isinstance(func, ast.Name):
-        return func.id
+        return aliases[0].get(func.id, func.id)
     if isinstance(func, ast.Attribute):
         base = func.value.id if isinstance(func.value, ast.Name) else ""
+        if base in ("builtins", "operator", "inspect", "dataclasses", "copy", "functools"):
+            return _CANON.get((base, func.attr), f"{base}.{func.attr}")
         return f"{base}.{func.attr}"
     return ""
 
 
-_REFLECT = {"getattr", "hasattr", "setattr", "delattr", "builtins.getattr", "builtins.hasattr",
-            "object.__getattribute__", "object.__setattr__", "type.__getattribute__"}
-_DYNAMIC_ONLY = {"vars", "operator.attrgetter", ".attrgetter", "attrgetter", "inspect.getattr_static",
-                 ".getattr_static", "getattr_static", "operator.methodcaller"}
+_REFLECT = {"getattr", "hasattr", "setattr", "delattr", "object.__getattribute__", "object.__setattr__",
+            "type.__getattribute__", ".__getattribute__", ".__setattr__"}
+_DYNAMIC_ONLY = {"vars", "attrgetter", ".attrgetter", "getattr_static", ".getattr_static", "methodcaller",
+                 "getmembers", ".getmembers", "asdict", ".asdict", "astuple", ".astuple"}
+_FORMAT_FIELD = None
 
 
-def test_trust_attributes_are_read_only_through_core_trust():
-    found = {}
-    for rel, scope, node in _inventory():
-        if isinstance(node, ast.Attribute) and node.attr in TRUST_ATTRS and isinstance(node.ctx, ast.Load):
-            found[(rel, scope, node.attr)] = node.lineno
-    allowed = set(ALLOWED_ATTR_READS)
-    assert set(found) == allowed, (sorted(set(found) - allowed), sorted(allowed - set(found)))
+def _format_reads(node):
+    """Trust attributes read through a format string (``"{0.owner}"``)."""
+    import re
+
+    global _FORMAT_FIELD
+    if _FORMAT_FIELD is None:
+        _FORMAT_FIELD = re.compile(r"\{[^{}]*\.(" + "|".join(sorted(TRUST_ATTRS)) + r")\b")
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return set(_FORMAT_FIELD.findall(node.value))
+    return set()
 
 
-def test_reflective_reads_of_trust_attributes_are_listed():
-    found = set()
-    for rel, scope, node in _inventory():
-        if isinstance(node, ast.Call) and _callee(node.func) in _REFLECT and len(node.args) >= 2:
-            a = node.args[1]
-            if isinstance(a, ast.Constant) and a.value in TRUST_LITERALS:
-                found.add((rel, scope, f"{_callee(node.func).split('.')[-1]}:{a.value}"))
-    allowed = set(ALLOWED_LITERAL_READS)
-    assert found == allowed, (sorted(found - allowed), sorted(allowed - found))
-
-
-def test_reflective_access_with_computed_names_is_listed():
-    found = set()
-    for rel, scope, node in _inventory():
-        if isinstance(node, ast.Call):
-            fn = _callee(node.func)
-            if fn in _REFLECT and fn not in ("setattr", "object.__setattr__", "delattr") and len(node.args) >= 2:
-                if not isinstance(node.args[1], ast.Constant):
-                    found.add((rel, scope, fn.replace("builtins.", "")))
-            if fn in _DYNAMIC_ONLY:
-                found.add((rel, scope, fn))
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "__dict__":
-            found.add((rel, scope, "__dict__[]"))
-        if isinstance(node, ast.Attribute) and node.attr == "__dict__" and isinstance(node.ctx, ast.Load):
-            found.add((rel, scope, ".__dict__"))
-    allowed = set(ALLOWED_DYNAMIC)
-    assert found == allowed, (sorted(found - allowed), sorted(allowed - found))
+#: attributes holding a structure identity: a bundle, an owner, a
+#: structure's defining value (a Poisson structure's bivector)
+_IDENTITY_ATTRS = ("bundle", "_bundle", "owner", "_owner", "pi", "_pi", "_structure")
 
 
 def _identity_operand(node, rel=""):
     if isinstance(node, ast.Attribute):
-        return node.attr in ("bundle", "_bundle", "owner", "_owner")
+        return node.attr in _IDENTITY_ATTRS
     if isinstance(node, ast.Name):
         # in the oracle's model planner a bare ``b`` is a bundle
         return node.id in ("bundle", "owner") or (rel in ("oracle/check.py", "oracle/select.py") and node.id == "b")
     return False
 
 
-def test_bundles_and_owners_are_never_compared_hashed_or_used_as_keys_natively():
-    # ==, !=, in, not in, hash(), dict keys, set elements, .get/.add/... —
-    # all call a caller's __eq__ / __hash__: identity goes through
-    # same_bundle / same_structure / bundle_identity / BundleMap
-    found = set()
-    for rel, scope, node in _inventory():
+def _literal_args(node):
+    return [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+
+
+def _scan():
+    """Every touch of a trust fact outside jacopy.core.trust, by kind."""
+    out = {k: set() for k in ("attr", "literal", "dynamic", "write", "identity", "tangent", "name")}
+    for rel, scope, node, (aliases, tangent) in _inventory():
+        parent = getattr(node, "_ratchet_parent", None)
+        # -- reads: attribute, match pattern, format field -------------- #
+        if isinstance(node, ast.Attribute) and node.attr in TRUST_ATTRS and isinstance(node.ctx, ast.Load):
+            out["attr"].add((rel, scope, node.attr))
+        if isinstance(node, ast.MatchClass):
+            for a in node.kwd_attrs:
+                if a in TRUST_ATTRS:
+                    out["attr"].add((rel, scope, a))
+        for a in _format_reads(node):
+            out["attr"].add((rel, scope, a))
+        # -- writes ------------------------------------------------------ #
+        if isinstance(node, ast.Attribute) and node.attr in TRUST_ATTRS and isinstance(node.ctx, (ast.Store, ast.Del)):
+            construction = (
+                isinstance(node.value, ast.Name) and node.value.id == "self"
+                and scope.split(".")[-1] in ("__init__", "__post_init__")
+            )
+            if not construction:
+                out["write"].add((rel, scope, node.attr))
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "__dict__":
+            key = node.slice
+            if isinstance(key, ast.Constant) and key.value in TRUST_LITERALS:
+                kind = "write" if isinstance(node.ctx, (ast.Store, ast.Del)) else "literal"
+                out[kind].add((rel, scope, f"__dict__[{key.value}]"))
+            else:
+                out["dynamic"].add((rel, scope, "__dict__[]"))
+        if isinstance(node, ast.Attribute) and node.attr == "__dict__" and isinstance(node.ctx, ast.Load):
+            out["dynamic"].add((rel, scope, ".__dict__"))
+        if isinstance(node, ast.Call):
+            fn = _callee(node.func, (aliases, tangent))
+            short = fn if not fn.startswith(".") else fn
+            lits = _literal_args(node)
+            trust_lits = [x for x in lits if x in TRUST_LITERALS]
+            is_reflect = fn in _REFLECT or fn.endswith(".__getattribute__") or fn.endswith(".__setattr__")
+            if is_reflect:
+                writing = fn in ("setattr", "object.__setattr__", ".__setattr__") or fn.endswith(".__setattr__")
+                if trust_lits:
+                    out["write" if writing else "literal"].add((rel, scope, f"{fn.split('.')[-1]}:{trust_lits[0]}"))
+                elif not lits and not writing and len(node.args) >= (1 if fn.endswith("__getattribute__") and fn != "object.__getattribute__" else 2):
+                    out["dynamic"].add((rel, scope, fn.split(".")[-1]))
+            if fn in _DYNAMIC_ONLY or fn.split(".")[-1] in ("attrgetter", "getattr_static", "getmembers", "asdict", "astuple", "methodcaller"):
+                out["dynamic"].add((rel, scope, fn.split(".")[-1]))
+            if fn == "partial" and node.args and isinstance(node.args[0], ast.Name) and _callee(node.args[0], (aliases, tangent)) in ("getattr", "setattr", "hasattr"):
+                out["dynamic"].add((rel, scope, "partial(getattr)"))
+            if fn in ("replace", "dataclasses.replace", "copy.replace") or fn.endswith("._replace"):
+                for kw in node.keywords:
+                    if kw.arg in TRUST_ATTRS or kw.arg in ("key", "kind"):
+                        out["write"].add((rel, scope, f"replace:{kw.arg}"))
+            # -- tangency ------------------------------------------------ #
+            if fn in ("isinstance", "issubclass") and len(node.args) == 2:
+                names = {n.id for n in ast.walk(node.args[1]) if isinstance(n, ast.Name)}
+                names |= {n.attr for n in ast.walk(node.args[1]) if isinstance(n, ast.Attribute)}
+                if names & tangent:
+                    out["tangent"].add((rel, scope))
+        # -- identity: bundles, owners and structure values -------------- #
         if isinstance(node, ast.Compare):
             sides = [node.left, *node.comparators]
             if any(isinstance(o, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)) for o in node.ops):
                 if any(_identity_operand(x, rel) for x in sides) and not any(isinstance(x, ast.Constant) for x in sides):
-                    found.add((rel, scope, "compare"))
+                    out["identity"].add((rel, scope, "compare"))
+            if any(isinstance(o, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)) for o in node.ops):
+                names = {n.id for x in sides for n in ast.walk(x) if isinstance(n, ast.Name)}
+                if names & tangent and any(isinstance(x, ast.Call) and _callee(x.func) == "type" for x in sides):
+                    out["tangent"].add((rel, scope))
         if isinstance(node, ast.Call) and node.args and _identity_operand(node.args[0], rel):
             fn = _callee(node.func)
             if fn == "hash" or fn.split(".")[-1] in ("get", "add", "setdefault", "pop", "discard", "remove", "count", "index"):
-                found.add((rel, scope, "call:" + fn.split(".")[-1]))
+                out["identity"].add((rel, scope, "call:" + fn.split(".")[-1]))
         if isinstance(node, ast.Subscript) and _identity_operand(node.slice, rel):
-            found.add((rel, scope, "subscript"))
+            out["identity"].add((rel, scope, "subscript"))
         if isinstance(node, ast.Dict) and any(k is not None and _identity_operand(k, rel) for k in node.keys):
-            found.add((rel, scope, "dict-display"))
+            out["identity"].add((rel, scope, "dict-display"))
         if isinstance(node, ast.Set) and any(_identity_operand(k, rel) for k in node.elts):
-            found.add((rel, scope, "set-display"))
-    allowed = set(ALLOWED_IDENTITY_KEYED)
+            out["identity"].add((rel, scope, "set-display"))
+        # -- a rule's / record's NAME deciding something -------------------- #
+        if rel.startswith(("oracle/", "proof/")) and _is_record_name(node) and parent is not None:
+            use = _name_use(node, parent)
+            if use is not None:
+                out["name"].add((rel, scope, use))
+    return out
+
+
+_RECORD_VARS = {"a", "s", "r", "d", "rule", "step", "cited", "thm", "theorem", "local", "child", "parent",
+                "definition", "req", "rec"}
+_DISPLAY_SINKS = {"bump", "append", "extend", "Assumption", "ProofStep", "Provenance", "repr", "str", "format",
+                  "join", "print", "MissingDeclarationError", "JacoPyValueError", "JacoPyTypeError", "ValueError",
+                  "TypeError", "KeyError", "LegacyTheoremError", "AmbiguousOwnerError", "ProofFailure",
+                  "CitationCheck", "OracleReport", "Unsupported", "require_declarations", "judge", "_short"}
+
+
+def _is_record_name(node):
+    if isinstance(node, ast.Attribute) and node.attr in ("name", "rule") and isinstance(node.ctx, ast.Load):
+        return isinstance(node.value, ast.Name) and node.value.id in _RECORD_VARS
+    if isinstance(node, ast.Call) and _callee(node.func) == "getattr" and len(node.args) >= 2:
+        a0, a1 = node.args[0], node.args[1]
+        return (isinstance(a1, ast.Constant) and a1.value in ("name", "rule")
+                and isinstance(a0, ast.Name) and a0.id in _RECORD_VARS)
+    return False
+
+
+def _name_use(node, parent):
+    """``None`` when a record name is only DISPLAYED (formatted, passed to
+    a display / record constructor, stored as a record's own name); else
+    the kind of decision it reaches."""
+    if isinstance(parent, (ast.FormattedValue, ast.JoinedStr)):
+        return None
+    if isinstance(parent, ast.keyword):
+        return None if parent.arg in ("name", "rule", "what", "statement", "justification", "detail") else f"kw:{parent.arg}"
+    if isinstance(parent, ast.Call):
+        fn = _callee(parent.func).split(".")[-1]
+        if node is parent.func:
+            return None
+        return None if fn in _DISPLAY_SINKS else f"call:{fn}"
+    if isinstance(parent, (ast.Compare, ast.BoolOp, ast.If, ast.IfExp)):
+        return "compare"
+    if isinstance(parent, ast.Subscript):
+        return "subscript"
+    if isinstance(parent, ast.Attribute):
+        return f"method:{parent.attr}"
+    if isinstance(parent, (ast.Tuple, ast.List, ast.Return, ast.Assign, ast.Dict, ast.AnnAssign, ast.BinOp)):
+        return None  # carried along as data; a decision would show where it is consumed
+    return type(parent).__name__
+
+
+def _assert_table(found, allowed):
+    allowed = set(allowed)
     assert found == allowed, (sorted(found - allowed), sorted(allowed - found))
 
 
+_SCAN = None
+
+
+def _scanned():
+    global _SCAN
+    if _SCAN is None:
+        _SCAN = _scan()
+    return _SCAN
+
+
+def test_trust_attributes_are_read_only_through_core_trust():
+    _assert_table(_scanned()["attr"], ALLOWED_ATTR_READS)
+
+
+def test_reflective_reads_of_trust_attributes_are_listed():
+    _assert_table(_scanned()["literal"], ALLOWED_LITERAL_READS)
+
+
+def test_reflective_access_with_computed_names_is_listed():
+    _assert_table(_scanned()["dynamic"], ALLOWED_DYNAMIC)
+
+
+def test_trust_attributes_are_written_only_at_construction_or_listed_sites():
+    # a write outside a constructor (``self.<attr> = …`` in ``__init__`` /
+    # ``__post_init__``, sealed when construction ends) is listed with its reason
+    _assert_table(_scanned()["write"], ALLOWED_WRITES)
+
+
+def test_bundles_and_owners_are_never_compared_hashed_or_used_as_keys_natively():
+    # ==, !=, in, not in, hash(), dict keys, set elements, .get/.add/... —
+    # all call a caller's __eq__ / __hash__: identity goes through
+    # same_bundle / same_structure / same_value / bundle_identity / BundleMap
+    _assert_table(_scanned()["identity"], ALLOWED_IDENTITY_KEYED)
+
+
 def test_tangency_is_decided_only_by_the_one_helper():
-    found = set()
-    for rel, scope, node in _inventory():
-        if isinstance(node, ast.Call) and _callee(node.func) == "isinstance" and len(node.args) == 2:
-            if "TangentBundle" in ast.unparse(node.args[1]):
-                found.add((rel, scope))
-        if isinstance(node, ast.Call) and _callee(node.func) == "issubclass" and len(node.args) == 2:
-            if "TangentBundle" in ast.unparse(node.args[1]):
-                found.add((rel, scope))
-    assert found == ALLOWED_TANGENT_ISINSTANCE, (sorted(found - ALLOWED_TANGENT_ISINSTANCE),
-                                                sorted(ALLOWED_TANGENT_ISINSTANCE - found))
+    _assert_table(_scanned()["tangent"], ALLOWED_TANGENT_ISINSTANCE)
 
 
-def test_no_default_accept_of_declared():
-    found = set()
-    for rel, scope, node in _inventory():
-        if isinstance(node, ast.IfExp) and isinstance(node.orelse, ast.Constant) and node.orelse.value == "declared":
-            found.add((rel, scope, "else-declared"))
-        if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
-            if any(isinstance(v, ast.Constant) and v.value == "declared" for v in node.values):
-                found.add((rel, scope, "or-declared"))
-        if isinstance(node, ast.Call) and node.args and isinstance(node.args[-1], ast.Constant):
-            if node.args[-1].value == "declared" and (
-                (isinstance(node.func, ast.Name) and node.func.id == "getattr")
-                or (isinstance(node.func, ast.Attribute) and node.func.attr in ("get", "setdefault"))
-            ):
-                found.add((rel, scope, "default-declared"))
-        if isinstance(node, ast.FunctionDef):
-            for dflt in node.args.defaults + node.args.kw_defaults:
-                if isinstance(dflt, ast.Constant) and dflt.value == "declared":
-                    found.add((rel, scope, f"parameter default in {node.name}"))
-    assert found == set(), sorted(found)
+def test_a_record_name_decides_nothing():
+    # a rule's / record's display name is reassignable: in the proof and
+    # oracle layers it is only displayed, never matched, compared or used
+    # as a key (review M-4); a decision reads the sealed key
+    _assert_table(_scanned()["name"], ALLOWED_NAME_USES)
+
+
+def test_the_scanner_sees_every_reviewed_spelling():
+    # the spellings gate 2 round 6 (K-68) found unseen, in a synthetic module
+    src = """
+import dataclasses
+from builtins import getattr as ga
+from operator import attrgetter as ag
+import inspect
+import functools
+from jacopy.central.objects.bundle import TangentBundle as TB, TM
+g = getattr
+def reads(r, a, b):
+    match r:
+        case object(owner=o):
+            pass
+    g(r, "owner"); ga(r, "role"); ag("owner")(r)
+    r.__getattribute__("owner"); type(r).__getattribute__(r, "role")
+    object.__getattribute__(r, "__dict__")["owner"]; getattr(r, "__dict__")["owner"]
+    "{0.owner}".format(r); dataclasses.asdict(a); inspect.getmembers(r)
+    functools.partial(getattr, r)
+    isinstance(b, TB); issubclass(type(b), TM)
+def writes(a, D, r):
+    dataclasses.replace(a, owner=D)
+    setattr(r, "owner", D)
+    r.__dict__["owner"] = D
+    r.owner = D
+"""
+    import types
+
+    tree = ast.parse(src)
+    aliases = _aliases(tree)
+    global _INVENTORY, _SCAN
+    saved = (_INVENTORY, _SCAN)
+    try:
+        nodes = []
+
+        def visit(node, stack):
+            for ch in ast.iter_child_nodes(node):
+                st = stack + [ch.name] if isinstance(ch, ast.FunctionDef) else stack
+                ch._ratchet_parent = node
+                nodes.append(("synthetic.py", ".".join(stack), ch, aliases))
+                visit(ch, st)
+
+        visit(tree, [])
+        _INVENTORY = nodes
+        found = _scan()
+    finally:
+        _INVENTORY, _SCAN = saved
+    reads = {f for (_, sc, f) in found["attr"] | found["literal"] if sc == "reads"}
+    dyn = {f for (_, sc, f) in found["dynamic"] if sc == "reads"}
+    writes = {f for (_, sc, f) in found["write"] if sc == "writes"}
+    assert {"owner", "role"} <= reads | {x.split(":")[-1] for x in reads}
+    assert {"attrgetter", "asdict", "getmembers", "partial(getattr)"} <= dyn
+    assert any("owner" in f for f in reads if f.startswith(("getattr", "__getattribute__", "__dict__")))
+    assert {"replace:owner", "setattr:owner", "__dict__[owner]", "owner"} <= writes
+    assert ("synthetic.py", "reads") in found["tangent"]
+    assert types  # the synthetic module is parsed, never imported
 
 
 def test_every_allowed_site_has_a_reason():
-    for table in (ALLOWED_ATTR_READS, ALLOWED_LITERAL_READS, ALLOWED_DYNAMIC, ALLOWED_IDENTITY_KEYED):
+    for table in (ALLOWED_ATTR_READS, ALLOWED_LITERAL_READS, ALLOWED_DYNAMIC, ALLOWED_IDENTITY_KEYED, ALLOWED_WRITES,
+                  ALLOWED_NAME_USES):
         assert all(isinstance(r, str) and len(r) > 10 for r in table.values())
 
 

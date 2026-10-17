@@ -277,20 +277,44 @@ class Symbol(Atom):
 
 
 def _exact_int(value, what: str) -> int:
-    """``value`` as an exact Python int: an integer type (``__index__``)
-    or an integral float; a non-integral number is REFUSED, never
-    truncated (review K-64: ``Integer(0.5)`` was ``0``)."""
+    """``value`` as an exact Python int when it is an exactly integral
+    number — an integer type (``__index__``), an integral float, a
+    ``numbers.Rational`` with denominator 1 (``Fraction(4, 2)``), a finite
+    integral ``Decimal`` — read by EXACT conversion (the builtin types'
+    own methods, never a subclass's). Anything non-integral is REFUSED,
+    never truncated (reviews K-64, K-71)."""
+    import decimal
+    import numbers
     import operator
 
-    try:
-        return operator.index(value)
-    except TypeError:
-        pass
-    if isinstance(value, float) and value.is_integer():
-        return int(value)
     from jacopy.errors import JacoPyTypeError, JacoPyValueError
 
-    if isinstance(value, (float, complex)) or hasattr(value, "__float__"):
+    if isinstance(value, bool):
+        return int.__index__(value)
+    if isinstance(value, int):
+        return int.__index__(value)  # the int's own value (a subclass cannot answer instead)
+    if isinstance(value, float):
+        f = float.__float__(value)  # the float's own value
+        if f == f and f not in (float("inf"), float("-inf")) and float.is_integer(f):
+            return int(f)
+        raise JacoPyValueError(f"{what} needs an integer, got {value!r} (not truncated)")
+    if isinstance(value, decimal.Decimal):
+        d = decimal.Decimal(value)  # an exact copy as the library Decimal
+        if d.is_finite() and d == d.to_integral_value():
+            return int(d)
+        raise JacoPyValueError(f"{what} needs an integer, got {value!r} (not truncated)")
+    if isinstance(value, numbers.Rational):
+        num, den = _exact_int(value.numerator, what), _exact_int(value.denominator, what)
+        if den != 0 and num % den == 0:
+            return num // den
+        raise JacoPyValueError(f"{what} needs an integer, got {value!r} (not truncated)")
+    try:
+        idx = operator.index(value)
+    except TypeError:
+        idx = None
+    if idx is not None:
+        return int.__index__(idx)
+    if isinstance(value, (complex, numbers.Number)) or hasattr(value, "__float__"):
         raise JacoPyValueError(f"{what} needs an integer, got {value!r} (not truncated)")
     raise JacoPyTypeError(f"{what} needs an integer, got {type(value).__name__}")
 

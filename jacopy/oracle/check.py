@@ -287,14 +287,14 @@ def unmodeled_assumption(requires=None, chain=None):
     UNSUPPORTED kind — a D-model must satisfy every used axiom, else a
     DISAGREE would be the model's fault. ``None`` when all are modeled."""
 
-    def judge(owner, rule):
+    def judge(owner, key, rule=""):
         if owner is not None and _poisson_bivector_owner(owner):
             return None
         if owner is not None and SEL.is_algebroid(owner):
             # the hierarchy axioms are modeled (select.py); any other
             # algebroid-owned assumption (package rules citing
             # bourbaki/courant theorems, projectors) is not
-            ax = SEL.axiom_of_rule(rule or "")
+            ax = SEL.axiom_of_key(key)  # the sealed key, never the display name (review M-4)
             return None if ax is not None else f"assumption[Algebroid:{(rule or '?').split(' (')[0][:40]}]"
         return f"assumption[{type(owner).__name__ if owner is not None else 'unowned'}]"
 
@@ -305,7 +305,7 @@ def unmodeled_assumption(requires=None, chain=None):
             if _t_record_kind(a) == "caller":
                 return "assumption[caller]"  # the caller's own rule: no model satisfies it by construction
             if _t_record_kind(a) in ("declared", "hypothesis"):
-                k = judge(_t_owner_of(a), getattr(a, "name", ""))
+                k = judge(_t_owner_of(a), _t_key_of(a), getattr(a, "name", ""))
                 if k:
                     return k
         return None
@@ -317,7 +317,7 @@ def unmodeled_assumption(requires=None, chain=None):
         if _t_step_role(s) == "assumption":
             if _t_step_label(s) == "caller":
                 return "assumption[caller]"  # chain path = requires path
-            k = judge(_t_owner_of(s), getattr(s, "rule", ""))
+            k = judge(_t_owner_of(s), _t_key_of(s), getattr(s, "rule", ""))
             if k:
                 return k
         cited = getattr(s, "cites", None)
@@ -325,7 +325,7 @@ def unmodeled_assumption(requires=None, chain=None):
             if _t_record_kind(a) == "caller":
                 return "assumption[caller]"
             if _t_record_kind(a) in ("declared", "hypothesis"):
-                k = judge(_t_owner_of(a), getattr(a, "name", ""))
+                k = judge(_t_owner_of(a), _t_key_of(a), getattr(a, "name", ""))
                 if k:
                     return k
         stack.extend(getattr(s, "children", ()))
@@ -635,7 +635,10 @@ def check_equal(lhs, rhs, *, registry=None, owners=None, samples: int = 2, seed:
     t0 = time.monotonic()
     deadline = t0 + timeout
     goal = f"{lhs._repr_inner()} = {rhs._repr_inner()}"
-    base = dict(lhs=lhs._repr_inner(), rhs=rhs._repr_inner(), seed=seed, source=source, nodeid=nodeid)
+    hyps = SEL.algebroid_hypotheses(requires, chain)
+    base = dict(lhs=lhs._repr_inner(), rhs=rhs._repr_inner(), seed=seed, source=source, nodeid=nodeid,
+                # an AGREE under hypotheses is conditional on them (review K-67)
+                assumed_hypotheses=sorted(f"{ax} ({name})" for name, axs in hyps.items() for ax in axs))
     if lhs == rhs:
         return OracleReport(AGREE, detail="trivial (syntactically identical)", elapsed=time.monotonic() - t0, **base)
     names, nambu, dvars, atoms, lowering, count = scan(lhs, rhs)

@@ -44,9 +44,66 @@ from jacopy.core.trust import rule_owner as _trust_rule_owner
 _SEALED_RULE_ATTRS = ("role", "unverified", "owner", "identity")
 
 
+def _one_shot(init):
+    """``init`` guarded so that it runs only while the rule is being
+    BUILT: calling ``__init__`` again on a constructed rule (or a copy of
+    one) raises, before any field changes — what a rule rewrites and the
+    record sealed for it at construction are one thing (review S-22/S-23)."""
+
+    def __init__(self, *args, **kwargs):
+        from jacopy.core.trust import rule_is_sealed
+
+        if rule_is_sealed(self):
+            from jacopy.errors import JacoPyAttributeError
+
+            raise JacoPyAttributeError(
+                f"{type(self).__name__} is already constructed: a rule is built once (re-initialising it "
+                "would change what it rewrites while its sealed record stays)"
+            )
+        return init(self, *args, **kwargs)
+
+    for attr in ("__doc__", "__name__", "__qualname__", "__module__"):
+        try:
+            setattr(__init__, attr, getattr(init, attr))
+        except (AttributeError, TypeError):
+            pass
+    _ONE_SHOT_INITS.add(__init__)
+    return __init__
+
+
+#: the guarded constructors (identity, never an attribute the function reports)
+import weakref as _weakref  # noqa: E402
+
+_ONE_SHOT_INITS: "_weakref.WeakSet" = _weakref.WeakSet()
+
+
+def is_one_shot_init(fn) -> bool:
+    return fn in _ONE_SHOT_INITS
+
+
 class _RuleMeta(type(ABC)):
     """Marks a rule constructed once its whole ``__init__`` chain has run:
-    from then on its trust-carrying attributes cannot be reassigned."""
+    from then on its trust-carrying attributes cannot be reassigned, and
+    its ``__init__`` cannot run again."""
+
+    def __new__(mcls, name, bases, ns, **kw):
+        init = ns.get("__init__")
+        if init is not None and not is_one_shot_init(init):
+            ns["__init__"] = _one_shot(init)
+        cls = super().__new__(mcls, name, bases, ns, **kw)
+        # an __init__ inherited from a mixin that is not a rule: guard it here
+        for klass in cls.__mro__:
+            if "__init__" in klass.__dict__:
+                resolved = klass.__dict__["__init__"]
+                if klass is not object and not is_one_shot_init(resolved):
+                    type.__setattr__(cls, "__init__", _one_shot(resolved))
+                break
+        return cls
+
+    def __setattr__(cls, name, value):
+        if name == "__init__" and not is_one_shot_init(value):
+            value = _one_shot(value)
+        super().__setattr__(name, value)
 
     def __call__(cls, *args, **kwargs):
         from jacopy.core.trust import _seal_rule

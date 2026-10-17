@@ -55,17 +55,19 @@ from jacopy.oracle.models.algebroid import (
 )
 from jacopy.oracle.values import Unsupported
 
-#: rule-name prefix → declared axiom (declarations.py ``self.name``)
-RULE_PREFIXES = (
-    ("right-Leibniz", RL),
-    ("left-Leibniz", LL),
-    ("anchor morphism", AM),
-    ("Leibniz-Jacobi", J),
-    ("antisymmetry", AS),
-    ("metric invariance", MI),
-    ("symmetric part", SP),
-    ("[C5] invariance", CI),
-)
+#: licensing rule CLASS (the first entry of its sealed key) → the
+#: declared axiom it states. Never the rule's display name (review M-4:
+#: a name is reassignable and decides nothing).
+RULE_CLASSES = {
+    "RightLeibnizDeclaration": RL,
+    "LeftLeibnizDeclaration": LL,
+    "AnchorMorphismDeclaration": AM,
+    "JacobiDeclaration": J,
+    "AntisymmetryDeclaration": AS,
+    "MetricInvarianceDeclaration": MI,
+    "SymmetricPartDeclaration": SP,
+    "CourantInvarianceDeclaration": CI,
+}
 
 #: (premises, conclusion): theorems of the library's hierarchy
 #: (context.py LEVELS comments): leibniz ⇒ anchor-morphism;
@@ -102,10 +104,12 @@ MAX_INDEX_ASSIGNMENTS = 81
 FALSIFIABLE = tuple(a for a in MODELED if a != REG)
 
 
-def axiom_of_rule(name: str) -> Optional[str]:
-    for pre, ax in RULE_PREFIXES:
-        if name.startswith(pre):
-            return ax
+def axiom_of_key(key) -> Optional[str]:
+    """The axiom a requirement / step states, from its SEALED key
+    (``(rule class name, …)`` for a library rule; a caller's rule's key
+    starts with ``"caller-rule"`` and states no library axiom)."""
+    if isinstance(key, tuple) and key and isinstance(key[0], str):
+        return RULE_CLASSES.get(key[0])
     return None
 
 
@@ -153,10 +157,10 @@ def algebroid_usage(requires=None, chain=None):
     textual entries, unknown citations)."""
     used: Dict[str, Optional[set]] = {}
 
-    def note(owner, rule):
+    def note(owner, key):
         if not is_algebroid(owner):
             return
-        ax = axiom_of_rule(rule or "")
+        ax = axiom_of_key(key)
         cur = used.setdefault(owner.name, set())
         if ax is None or cur is None:
             used[owner.name] = None
@@ -169,7 +173,7 @@ def algebroid_usage(requires=None, chain=None):
             if k is None or k in ("legacy", "textual", "unreplayed", "caller"):
                 return None  # not a library record / unverified: the record cannot tell
             if k in ("declared", "hypothesis"):
-                note(_t_owner_of(a), getattr(a, "name", ""))
+                note(_t_owner_of(a), _t_key_of(a))
         return used
     if chain is None:
         return None
@@ -181,7 +185,7 @@ def algebroid_usage(requires=None, chain=None):
             if role == "assumption":
                 if _t_key_of(s) is None or _t_step_label(s) not in ("declared", "hypothesis"):
                     return False  # a caller's / unlicensed assumption: unmodeled (same as the requires path)
-                note(_t_owner_of(s), getattr(s, "rule", ""))
+                note(_t_owner_of(s), _t_key_of(s))
             elif role == "unverified-citation":
                 return False
             elif tag == "theorem":
@@ -193,7 +197,7 @@ def algebroid_usage(requires=None, chain=None):
                         if _t_record_kind(a) in ("legacy", "textual", "unreplayed", "caller"):
                             return False
                         if _t_record_kind(a) in ("declared", "hypothesis"):
-                            note(_t_owner_of(a), getattr(a, "name", ""))
+                            note(_t_owner_of(a), _t_key_of(a))
                 elif _t_key_of(s) is None and not getattr(s, "children", ()):
                     return False
             elif tag == "axiom" and role != "definition":
@@ -212,25 +216,25 @@ def algebroid_hypotheses(requires=None, chain=None) -> Dict[str, set]:
     a declared axiom (an unmodeled one is UNSUPPORTED upstream)."""
     out: Dict[str, set] = {}
 
-    def note(owner, rule):
-        ax = axiom_of_rule(rule or "")
+    def note(owner, key):
+        ax = axiom_of_key(key)
         if is_algebroid(owner) and ax is not None:
             out.setdefault(owner.name, set()).add(ax)
 
     if requires is not None:
         for a in requires:
             if _t_record_kind(a) == "hypothesis":
-                note(_t_owner_of(a), getattr(a, "name", ""))
+                note(_t_owner_of(a), _t_key_of(a))
         return out
     stack = list(getattr(chain, "steps", chain) or ()) if chain is not None else []
     while stack:
         s = stack.pop()
         if _t_step_role(s) == "assumption" and _t_step_label(s) == "hypothesis":
-            note(_t_owner_of(s), getattr(s, "rule", ""))
+            note(_t_owner_of(s), _t_key_of(s))
         cited = getattr(s, "cites", None)
         for a in getattr(cited, "requires", ()) if cited is not None else ():
             if _t_record_kind(a) == "hypothesis":
-                note(_t_owner_of(a), getattr(a, "name", ""))
+                note(_t_owner_of(a), _t_key_of(a))
         stack.extend(getattr(s, "children", ()))
     return out
 

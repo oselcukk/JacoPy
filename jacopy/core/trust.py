@@ -186,7 +186,7 @@ _RULE_SEALS: dict = {}
 
 
 class _RuleSeal:
-    __slots__ = ("ref", "owner", "key", "unverified")
+    __slots__ = ("ref", "owner", "key", "unverified", "bound")
 
 
 def _rule_key_of(cls, identity, name):
@@ -216,11 +216,11 @@ def _seal_of(rule):
     return None
 
 
-def _install_seal(rule, owner, key, unverified) -> None:
+def _install_seal(rule, owner, key, unverified, bound=False) -> None:
     import weakref
 
     seal = _RuleSeal()
-    seal.owner, seal.key, seal.unverified = owner, key, unverified
+    seal.owner, seal.key, seal.unverified, seal.bound = owner, key, unverified, bound
     k = id(rule)
 
     def _forget(_ref, k=k):
@@ -244,12 +244,12 @@ def _copy_seal(src, dst, memo=None) -> None:
     if memo is not None:
         owner = _copy.deepcopy(owner, memo)
         key = _copy.deepcopy(key, memo)
-    _install_seal(dst, owner, key, seal.unverified)
+    _install_seal(dst, owner, key, seal.unverified, seal.bound)
 
 
 def _seal_state(rule):
     seal = _seal_of(rule)
-    return None if seal is None else (seal.owner, seal.key, seal.unverified)
+    return None if seal is None else (seal.owner, seal.key, seal.unverified, seal.bound)
 
 
 def _restore_seal(rule, state) -> None:
@@ -267,8 +267,13 @@ def _bind_structure(rule, owner, identity=None) -> None:
     seal = _seal_of(rule)
     if seal is None:
         raise JacoPyAttributeError(f"{type(rule).__name__}: only a constructed rule can be bound to a structure")
+    if seal.bound:
+        # binding is one-shot like construction: neither the owner nor the
+        # identity / citation key moves afterwards (gate 1 round 6, note 2)
+        raise JacoPyAttributeError(f"{type(rule).__name__}: a rule is bound to its structure once")
     if seal.owner is not None and seal.owner is not owner:
         raise JacoPyAttributeError(f"{type(rule).__name__}: a rule's owner is fixed once it is set")
+    seal.bound = True
     seal.owner = owner
     object.__setattr__(rule, "owner", owner)
     if identity is not None:
@@ -280,6 +285,33 @@ def rule_is_sealed(rule) -> bool:
     """Did ``rule`` complete construction through its class (so that its
     owner, key and marker are sealed)?"""
     return _seal_of(rule) is not None
+
+
+#: the field each migration-list rule operates on (its licence owner IS
+#: that structure); checked against the seal at every firing
+_OPERAND_FIELDS = ("_alg", "_structure", "_N")
+
+
+def rule_consistent(rule) -> bool:
+    """Does ``rule`` still rewrite exactly what its sealed record says?
+    Its live identity (when it has one) must give the sealed key, and a
+    migration-list rule's operand structure must be the sealed owner
+    (defence in depth: construction is one-shot, the operand fields are
+    private)."""
+    seal = _seal_of(rule)
+    if seal is None:
+        return True  # unsealed: owns nothing, licenses nothing (checked by the gate)
+    ident = getattr(rule, "identity", None)
+    if ident is not None and _rule_key_of(type(rule), ident, None) != seal.key:
+        return False
+    from jacopy.proof.declarations import LEGACY_LICENCES, _qualname
+
+    if _qualname(type(rule)) in LEGACY_LICENCES:
+        d = object.__getattribute__(rule, "__dict__")
+        for f in _OPERAND_FIELDS:
+            if f in d and d[f] is not seal.owner:
+                return False
+    return True
 
 
 def rule_owner(rule):
@@ -563,6 +595,7 @@ __all__ = [
     "record_kind",
     "record_unverified",
     "records_owner",
+    "rule_consistent",
     "rule_is_sealed",
     "rule_key",
     "rule_owner",

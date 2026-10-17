@@ -52,7 +52,7 @@ from jacopy.core.expr import slots_reduce_ex
 from abc import ABC, ABCMeta
 from typing import Any, FrozenSet, Iterable, List, Optional, Tuple
 
-from jacopy.errors import JacoPyAttributeError, JacoPyTypeError, MissingDeclarationError, UnknownDeclarationError
+from jacopy.errors import JacoPyAttributeError, JacoPyTypeError, JacoPyValueError, MissingDeclarationError, UnknownDeclarationError
 from jacopy.proof.expansion import Definition, ExplicitAssumption
 from jacopy.core.trust import _class_has_declarations, _raw_declarations, rule_owner
 
@@ -679,7 +679,22 @@ def assert_fire_licensed(rule) -> Optional[str]:
     the same check, before the rule rewrites."""
     from jacopy.proof.expansion import effective_role, is_library_rule
 
+    from jacopy.core.trust import rule_consistent, rule_is_sealed
+
     for r in contained_rules(rule):
+        if not rule_is_sealed(r) and (isinstance(r, DeclaredRule) or (is_library_rule(r) and effective_role(r) == "assumption")):
+            # built around its class's constructor: no sealed owner / key,
+            # so no licence — refused like an unsealed DeclaredRule (gate 1
+            # round 6, note 3)
+            raise MissingDeclarationError(
+                f"{type(r).__name__} was not constructed through its class: it has no sealed licence owner",
+                what=getattr(r, "name", type(r).__name__),
+            )
+        if not rule_consistent(r):
+            raise JacoPyValueError(
+                f"{type(r).__name__} no longer rewrites what its sealed record describes "
+                "(a rule is built once; its operand and its record are one thing)"
+            )
         if isinstance(r, DeclaredRule):
             assert_licensed(r)
             continue
