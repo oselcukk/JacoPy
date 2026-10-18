@@ -10,7 +10,9 @@ Three independent checks of the same kernel:
   (an independent implementation of the same algorithm; BSD) on thousands
   of random cases with free indices, dummies of one or two types, with and
   without metric, Riemann-type and (anti)commuting-factor symmetries;
-  skipped when SymPy is not installed (it is in the ``dev`` extras);
+  only these two tests skip when SymPy is not installed (it is in the
+  ``dev`` extras); everything else in this file runs in a SymPy-free
+  install;
 * properties -- idempotence, invariance under declared symmetries and
   dummy renamings, sign consistency, and that every zero verdict is
   witnessed by an actual sign-reversing symmetry.
@@ -32,6 +34,7 @@ from jacopy.algorithms._perm.arrays import compose, invert, signed
 from jacopy.algorithms._perm.bsgs import StabilizerChain
 from jacopy.algorithms._perm.double_coset import DummyRanks, dummy_generators
 from jacopy.algorithms.perm_canon import (
+    DEFAULT_TABLE_BUDGET,
     CanonicalForm,
     DummySet,
     SlotGroup,
@@ -296,11 +299,9 @@ def _sympy_canonicalize(indices, gens, sets, free):
     return CanonicalForm(tuple(order[r] for r in result[:n]), 1 if result[n] == n else -1)
 
 
-sympy = pytest.importorskip("sympy", reason="SymPy differential oracle (dev extras)")
-
-
 @pytest.mark.parametrize("seed", range(1500 if not SLOW else 10_000))
 def test_sympy_differential(seed):
+    pytest.importorskip("sympy", reason="SymPy differential oracle (dev extras)")
     rng = random.Random(20_000 + seed)
     indices, gens, sets, free = random_case(rng, n_max=12, pairs_max=6)
     group = SlotGroup(len(indices), gens)
@@ -317,6 +318,7 @@ def test_sympy_differential(seed):
 @pytest.mark.parametrize("seed", range(200 if not SLOW else 2000))
 def test_sympy_differential_riemann_products(seed):
     """Products of Riemann tensors with up to 6 contractions (typical worst case)."""
+    pytest.importorskip("sympy", reason="SymPy differential oracle (dev extras)")
     rng = random.Random(30_000 + seed)
     factors = rng.randint(1, 3)
     n = 4 * factors
@@ -362,7 +364,7 @@ def test_properties(seed):
         # witnessed: some product of generators (found by search) is a
         # sign-reversing symmetry of the index sequence modulo dummies
         assert r.indices is None
-        assert _zero_witness(indices, gens, sets, free)
+        assert _zero_witness(indices, gens, sets, free, group)
         return
     # idempotence
     again = canonicalize_indices(r.indices, group, sets, free)
@@ -391,21 +393,28 @@ def test_properties(seed):
             assert r3.sign == r.sign * ds.metric
 
 
-def _zero_witness(indices, gens, sets, free):
-    """Search D g S by closure for an element equal to g up to sign."""
+def _zero_witness(indices, gens, sets, free, group):
+    """Whether D g S contains -g: some d in D has (-g)^-1 d g in S.
+
+    D is enumerated by closure (at most 2^k k! elements for k pairs); the
+    S-membership of each candidate is decided by the kernel's own
+    stabilizer chain (tested against closure above), and, whenever S is
+    small enough to enumerate, independently by closure as well.
+    """
     n = len(indices)
     order, groups = ranks_of(indices, sets, free)
     rank = {label: r for r, label in enumerate(order)}
     g = tuple(signed([rank[x] for x in indices], 1))
-    slot_arrays = [signed(s.perm, s.sign) for s in gens]
-    try:
-        S = closure(n + 2, slot_arrays, limit=200_000)
-        D = closure(n + 2, dummy_generators(n, groups), limit=200_000)
-    except RuntimeError:
-        pytest.skip("zero witness search too large")
-    # -g in D g S  <=>  some d in D has (-g)^-1 d g in S
+    D = closure(n + 2, dummy_generators(n, groups), limit=200_000)
     minus_g_inv = invert(list(g[:n]) + [n + 1, n])
-    return any(tuple(compose(minus_g_inv, compose(d, g))) in S for d in D)
+    candidates = [compose(minus_g_inv, compose(d, g)) for d in D]
+    via_chain = any(c in group.chain for c in candidates)
+    try:
+        S = closure(n + 2, [signed(s.perm, s.sign) for s in gens], limit=200_000)
+    except RuntimeError:
+        return via_chain
+    assert via_chain == any(tuple(c) in S for c in candidates)
+    return via_chain
 
 
 def test_zero_verdicts_are_witnessed_riemann():
@@ -496,6 +505,9 @@ def test_generator_direction_does_not_matter():
         lambda: SlotGroup(3, [SlotSymmetry((1, 0))]),
         lambda: block_exchange(4, (0, 1), (1, 2)),
         lambda: block_exchange(4, (0,), (1, 2)),
+        lambda: DummySet((("a", "b", "c"),), 1),
+        lambda: DummySet((("a",),), 1),
+        lambda: canonicalize_indices(["a", "b"], SlotGroup(2), table_budget=0),
     ],
 )
 def test_value_errors(call):
@@ -511,11 +523,134 @@ def test_value_errors(call):
         lambda: canonicalize_indices(["a", "b"], SlotGroup(2), [("a", "b")]),
         lambda: SlotGroup(2, [(1, 0)]),
         lambda: SlotGroup("2"),
+        lambda: SlotGroup(True),
+        lambda: SlotSymmetry((1, 0), True),
+        lambda: SlotSymmetry((True, False), 1),
+        lambda: SlotSymmetry(3, 1),
+        lambda: DummySet((("a", "b"),), True),
+        lambda: DummySet((("a", "b"),), False),
+        lambda: DummySet(5, 1),
+        lambda: DummySet(((["a"], "b"),), 1),
+        lambda: canonicalize_indices(["a", "b"], SlotGroup(2), 7),
+        lambda: canonicalize_indices(["a", "b"], SlotGroup(2), free=[["a"], "b"]),
+        lambda: canonicalize_indices(["a", "b"], SlotGroup(2), free=5),
+        lambda: canonicalize_indices(5, SlotGroup(2)),
+        lambda: canonicalize_indices(["a", "b"], SlotGroup(2), table_budget=True),
+        lambda: canonicalize_indices(["a", "b"], SlotGroup(2), table_budget="10"),
     ],
 )
 def test_type_errors(call):
     with pytest.raises(JacoPyTypeError):
         call()
+
+
+def test_bool_is_not_a_sign_or_metric_anywhere():
+    # a bool would silently pass an `in (1, -1)` test; it is rejected as a type error
+    for bad in (True, False):
+        with pytest.raises(JacoPyTypeError):
+            SlotSymmetry((1, 0), bad)
+        with pytest.raises(JacoPyTypeError):
+            DummySet((("a", "b"),), bad)
+        with pytest.raises(JacoPyTypeError):
+            block_exchange(2, (0,), (1,), bad)
+
+
+# --------------------------------------------------------------------------
+# resource budget
+# --------------------------------------------------------------------------
+
+
+def _physical_families_20_slots():
+    n = 20
+    families = {}
+    families["antisymmetric 20"] = antisymmetric_slots(n, range(n))
+    families["symmetric 20"] = symmetric_slots(n, range(n))
+    riemann = []
+    blocks = [list(range(4 * f, 4 * f + 4)) for f in range(5)]
+    for blk in blocks:
+        riemann += antisymmetric_slots(n, blk[:2]) + antisymmetric_slots(n, blk[2:])
+        riemann.append(block_exchange(n, blk[:2], blk[2:]))
+    for x, y in zip(blocks, blocks[1:]):
+        riemann.append(block_exchange(n, x, y))
+    families["Riemann^5 commuting"] = riemann
+    families["20 anticommuting 1-forms"] = [block_exchange(n, [i], [i + 1], -1) for i in range(n - 1)]
+    sym2 = []
+    for f in range(10):
+        sym2 += symmetric_slots(n, (2 * f, 2 * f + 1))
+    for f in range(9):
+        sym2.append(block_exchange(n, (2 * f, 2 * f + 1), (2 * f + 2, 2 * f + 3)))
+    families["10 commuting symmetric 2-tensors"] = sym2
+    forms4 = []
+    for f in range(5):
+        forms4 += antisymmetric_slots(n, range(4 * f, 4 * f + 4))
+    for f in range(4):
+        forms4.append(block_exchange(n, range(4 * f, 4 * f + 4), range(4 * f + 4, 4 * f + 8)))
+    families["5 commuting 4-forms"] = forms4
+    return families
+
+
+@pytest.mark.parametrize("family", sorted(_physical_families_20_slots()))
+@pytest.mark.parametrize("metric", [None, 1, -1])
+def test_physical_families_stay_far_below_the_default_budget(family, metric):
+    """Every regular family at 20 slots with 10 contractions fits in a tenth of the default."""
+    from jacopy.algorithms._perm.arrays import signed as _signed
+    from jacopy.algorithms._perm.double_coset import double_coset_min_rep
+
+    n = 20
+    gens = _physical_families_20_slots()[family]
+    group = SlotGroup(n, gens)
+    for seed in range(3):
+        rng = random.Random(seed)
+        labels = list(range(n))
+        rng.shuffle(labels)
+        pairs = tuple((labels[2 * i], labels[2 * i + 1]) for i in range(10))
+        sets = [DummySet(pairs, metric)]
+        indices = list(range(n))
+        rng.shuffle(indices)
+        small = DEFAULT_TABLE_BUDGET // 10
+        r = canonicalize_indices(indices, group, sets, table_budget=small)
+        assert r == canonicalize_indices(indices, group, sets, table_budget=None)
+        # measured peak, for the record: far below even the reduced budget
+        order, groups = ranks_of(indices, sets, [])
+        rank = {label: k for k, label in enumerate(order)}
+        stats = {}
+        double_coset_min_rep(n, group.chain, groups, _signed([rank[x] for x in indices], 1), stats=stats)
+        assert stats["peak_candidates"] <= small // 4, (family, metric, stats)
+
+
+def test_irregular_group_hits_the_budget_with_a_clear_error():
+    """Two random signed generators on 20 slots with 10 metric contractions (gate 3 K1)."""
+    n = 20
+    rng = random.Random(5)
+    gens = []
+    for _ in range(2):
+        perm = list(range(n))
+        rng.shuffle(perm)
+        gens.append(SlotSymmetry(tuple(perm), rng.choice([1, -1])))
+    group = SlotGroup(n, gens)
+    assert not group.is_zero
+    labels = list(range(n))
+    rng.shuffle(labels)
+    sets = [DummySet(tuple((labels[2 * i], labels[2 * i + 1]) for i in range(10)), 1)]
+    indices = list(range(n))
+    rng.shuffle(indices)
+    with pytest.raises(JacoPyValueError) as info:
+        canonicalize_indices(indices, group, sets, table_budget=2000)
+    message = str(info.value)
+    assert "table_budget=2000" in message and " of 20 (10 dummy pairs)" in message
+    # the default budget is also exceeded by this family (so the guard is not vacuous)
+    with pytest.raises(JacoPyValueError):
+        canonicalize_indices(indices, group, sets)
+
+
+def test_budget_none_disables_the_guard_on_a_small_case():
+    group = SlotGroup(4, symmetric_slots(4, (0, 1, 2, 3)))
+    sets = [DummySet((("a", "a'"), ("b", "b'")), 1)]
+    seq = ["a", "b", "a'", "b'"]
+    with pytest.raises(JacoPyValueError, match="table_budget=1 "):
+        canonicalize_indices(seq, group, sets, table_budget=1)
+    assert canonicalize_indices(seq, group, sets, table_budget=None) == CanonicalForm(("a", "a'", "b", "b'"), 1)
+    assert canonicalize_indices(seq, group, sets) == CanonicalForm(("a", "a'", "b", "b'"), 1)
 
 
 def test_errors_are_jacopy_errors():

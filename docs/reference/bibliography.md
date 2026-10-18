@@ -57,7 +57,7 @@ Butler, G. (1991). *Fundamental algorithms for permutation groups* (Lecture Note
 
 Manssur, L. R. U., Portugal, R., & Svaiter, B. F. (2002). Group-theoretic approach for symbolic tensor manipulation. *International Journal of Modern Physics C*, *13*(7), 859–879. https://doi.org/10.1142/S0129183102004571
 
-Martín-García, J. M. (2008). xPerm: Fast index canonicalization for tensor computer algebra. *Computer Physics Communications*, *179*, 597–603. [issue not in source] https://doi.org/10.1016/j.cpc.2008.05.009
+Martín-García, J. M. (2008). xPerm: Fast index canonicalization for tensor computer algebra. *Computer Physics Communications*, *179*(8), 597–603. https://doi.org/10.1016/j.cpc.2008.05.009
 
 SymPy's `sympy.combinatorics.tensor_can` (BSD licence, Copyright (c)
 2006-2023 SymPy Development Team) was read for the conventions and the

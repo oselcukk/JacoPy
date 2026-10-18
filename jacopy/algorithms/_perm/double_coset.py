@@ -49,6 +49,7 @@ from jacopy.algorithms._perm.arrays import (
     signed,
 )
 from jacopy.algorithms._perm.bsgs import StabilizerChain
+from jacopy.errors import JacoPyValueError
 
 
 @dataclass(frozen=True)
@@ -104,17 +105,30 @@ def double_coset_min_rep(
     slot_chain: StabilizerChain,
     dummies: Sequence[DummyRanks],
     g: Sequence[int],
+    table_budget: int | None = None,
+    stats: dict | None = None,
 ) -> Array | None:
     """Least element of ``D g S`` on the slot entries, or ``None`` if zero.
 
     ``slot_chain`` must be built on base ``(0, 1, ..., n)`` over ``n + 2``
     points; ``g`` is a signed permutation of ``n + 2`` points.
+
+    ``table_budget`` bounds the number of candidate entries produced in one
+    slot step (before merging); exceeding it raises
+    :class:`jacopy.errors.JacoPyValueError` naming the limit.  The table after step ``i`` is the set of
+    double-coset elements sharing the fixed prefix ``p_0 .. p_i``, so on
+    irregular slot groups it can grow combinatorially before it collapses;
+    the budget turns such a runaway into an error.  ``stats`` (when given)
+    receives ``peak_candidates`` and ``peak_table``.
     """
     m = n + 2
+    peak_candidates = peak_table = 1
     if slot_chain.degree != m or tuple(slot_chain.base) != tuple(range(n + 1)):
         raise ValueError("slot chain must have base 0..n on n + 2 points")
     g = list(g)
     ident = identity(m)
+    if stats is not None:
+        stats["peak_candidates"] = stats["peak_table"] = 1
     # the slot group contains -identity: every tensor with this symmetry is zero
     if len(slot_chain.levels[n].transversal) == 2:
         return None
@@ -146,6 +160,15 @@ def double_coset_min_rep(
                 d1 = compose(v, d)
                 h1 = compose(d1, compose(g, s1))
                 new_table.append((s1, d1, h1))
+                if table_budget is not None and len(new_table) > table_budget:
+                    pairs = sum(len(group.pairs) for group in dummies)
+                    raise JacoPyValueError(
+                        f"index canonicalization exceeded table_budget={table_budget} candidate "
+                        f"entries at slot {i} of {n} ({pairs} dummy pairs): the slot symmetry is "
+                        f"too irregular for this budget; pass a larger table_budget (or None to "
+                        f"disable the bound)"
+                    )
+        peak_candidates = max(peak_candidates, len(new_table))
         # merge equal h; equal up to sign means the tensor vanishes
         new_table.sort(key=lambda entry: entry[2])
         table = []
@@ -154,11 +177,18 @@ def double_coset_min_rep(
             h = entry[2]
             if previous is not None and previous[:n] == h[:n]:
                 if previous[n] != h[n]:
+                    if stats is not None:
+                        stats["peak_candidates"] = peak_candidates
+                        stats["peak_table"] = peak_table
                     return None
                 continue
             table.append(entry)
             previous = h
+        peak_table = max(peak_table, len(table))
         groups = _without_rank(groups, p_i)
+    if stats is not None:
+        stats["peak_candidates"] = peak_candidates
+        stats["peak_table"] = peak_table
     if len(table) != 1:  # pragma: no cover - every slot is fixed by now
         raise AssertionError("double coset table did not collapse")
     return table[0][2]
