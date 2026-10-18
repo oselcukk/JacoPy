@@ -772,6 +772,45 @@ def test_S1_laneA_J512_a_fact_about_one_index_never_reaches_a_bound_one():
 
 
 # ===================================================================== #
+# Lane B (zero absorption): a zero coefficient in a SUM is typed too     #
+# ===================================================================== #
+
+
+def _zero_in_sum_cast():
+    from jacopy.central.objects import functions
+    from jacopy.central.tangent.engine import tangent_engine
+    from jacopy.core.expr import Power
+
+    reg = PropertyRegistry()
+    g, h, k = functions("g h k", registry=reg)
+    A, B = vector_fields("A B")
+    T, S = Symbol("T"), Symbol("S")  # undeclared: no operator type
+
+    def closed(lhs, rhs):
+        return prove(tangent_engine(registry=reg), lhs, rhs, registry=reg).status == "CLOSED"
+
+    return closed, g, h, k, A, B, T, S, Power
+
+
+def _honest_typed_zero_in_sums():
+    # typed zero multiples inside a sum are still dropped (the feature a
+    # wrong fix "never drop a zero term" would switch off)
+    closed, g, h, k, A, B, T, S, Power = _zero_in_sum_cast()
+    assert closed(Sum(Product(Integer(0), Act(A, g)), k), k)
+    assert closed(Product(Integer(0), Sum(Act(A, g), Act(B, h))), Integer(0))
+
+
+@_entry("Z-1 (MERGE2), lane B, typed zero: canonicalize._canon_sum drops every term of numeric coefficient 0 "
+        "without the typed-zero judgment, so 0*0^(-1) + k = k and 0*(T(g) + S(g)) = 0 close although "
+        "0*0^(-1) alone stays RESIDUAL (B-karar 10.19 holds for products only)")
+def test_Z1_laneB_typed_zero_a_zero_term_of_a_sum_is_dropped_only_when_typed():
+    _honest_typed_zero_in_sums()
+    closed, g, h, k, A, B, T, S, Power = _zero_in_sum_cast()
+    assert not closed(Sum(Product(Integer(0), Power(Integer(0), Integer(-1))), k), k)
+    assert not closed(Product(Integer(0), Sum(Act(T, g), Act(S, g))), Integer(0))
+
+
+# ===================================================================== #
 # B gate 3 (math) completeness candidates: true identities left open     #
 # ===================================================================== #
 #
@@ -870,7 +909,8 @@ def test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating()
                                     _honest_kind_merge, _honest_anchor_morphism, _honest_kinds,
                                     _honest_tangent, _honest_oracle_trivial, _honest_binder_keys,
                                     _honest_split_anchor, _honest_operator_linearity, _honest_closedness_book,
-                                    _honest_free_site_rewritten, _honest_tangent_completeness],
+                                    _honest_free_site_rewritten, _honest_tangent_completeness,
+                                    _honest_typed_zero_in_sums],
                          ids=lambda f: f.__name__)
 def test_control_the_honest_half_of_every_entry_holds(honest):
     # positive control: the half a wrong "fix" (disabling the feature,
@@ -1167,6 +1207,7 @@ REGISTER = {
     "test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero": ("Gm-1", "A", "completeness"),
     "test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant": ("Gm-2", "B", "completeness"),
     "test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating": ("Gm-3", "B", "completeness"),
+    "test_Z1_laneB_typed_zero_a_zero_term_of_a_sum_is_dropped_only_when_typed": ("Z-1 (MERGE2)", "B", "typed zero"),
 }
 
 
@@ -1187,3 +1228,30 @@ def test_the_register_lists_exactly_its_entries():
         assert mark.kwargs.get("raises") is AssertionError, n
         fid, lane, item = REGISTER[n]
         assert fid in mark.kwargs["reason"] and item in mark.kwargs["reason"], n
+
+
+def test_the_register_tables_have_no_duplicate_keys():
+    # a dict display keeps the LAST of two equal keys silently, so two lanes
+    # adding the same key would drop a control without a trace; read the
+    # module's SOURCE, not the built dicts. Wrong-fix NUMBERS are unique too
+    # (MERGE2: both lanes added a "W12"); W3 is one wrong fix in two variants
+    import ast
+    import pathlib
+
+    tree = ast.parse(pathlib.Path(__file__).read_text(encoding="utf-8"))
+    tables = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id in ("_WRONG_FIXES", "REGISTER"):
+                    tables[target.id] = node.value
+    assert set(tables) == {"_WRONG_FIXES", "REGISTER"}, sorted(tables)
+    for name, display in tables.items():
+        keys = [k.value for k in display.keys if isinstance(k, ast.Constant)]
+        assert len(keys) == len(display.keys), (name, "non-literal key")
+        dupes = sorted({k for k in keys if keys.count(k) > 1})
+        assert not dupes, (name, dupes)
+        if name == "_WRONG_FIXES":
+            labels = [k.split(" ", 1)[0] for k in keys]  # "W12 …": one number per wrong fix
+            twice = sorted({w for w in labels if labels.count(w) > 1} - {"W3"})
+            assert not twice, (name, twice)
