@@ -84,3 +84,99 @@ def test_the_simplifier_absorbs_exactly_the_typed_zeros(name):
 def test_zero_absorption_on_the_proof_path(lhs, closes):
     r = prove(tangent_engine(registry=reg), lhs, Integer(0), registry=reg)
     assert (r.status == "CLOSED") is closes, (lhs, r.status)
+
+
+# --------------------------------------------------------------------- #
+# An application D(x) in value position (K-SAG MERGE2): a function by    #
+# its typing when D is a degree-0 derivation and x a function            #
+# --------------------------------------------------------------------- #
+
+
+def _application_cast():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle
+    from jacopy.central.objects.vector_field import VectorField
+    from jacopy.central.tangent.cartan import lie_derivative
+    from jacopy.core.expr import Neg, Sum
+    from jacopy.core.properties import Graded
+
+    r = PropertyRegistry()
+    g, h, k = functions("g h k", registry=r)
+    A, B = vector_fields("A B")
+    al, be = forms("al be", degree=1)
+    S = Symbol("S")
+    r.declare(S, Graded(1))
+    E = algebroid("E")
+    (u,) = E.sections("u")
+    W = VectorField("W", bundle=Bundle("F"))
+    closes = {
+        "0·A(g)": Product(Z, Act(A, g)),
+        "A(g)·0": Product(Act(A, g), Z),
+        "0·A(B(g))": Product(Z, Act(A, Act(B, g))),
+        "0·(A(g)+B(h))": Product(Z, Sum(Act(A, g), Act(B, h))),
+        "0·k·A(g)": Product(Z, k, Act(A, g)),
+        "0·(k·A)(g)": Product(Z, Act(Product(k, A), g)),
+        "0·(A+B)(g)": Product(Z, Act(Sum(A, B), g)),
+        "0·L_A(g)": Product(Z, Act(lie_derivative(A), g)),
+        "0·rho(u)(g)": Product(Z, Act(E.anchor(u), g)),
+        "0·A(<al,B>)": Product(Z, Act(A, Pairing(al, B))),
+        "0·-A(g)": Product(Z, Neg(Act(A, g))),
+    }
+    stays_open = {
+        "0·T(g) undeclared operator": Product(Z, Act(Symbol("T"), g)),
+        "0·S(g) Graded(1) symbol": Product(Z, Act(S, g)),
+        "0·W(g) vector of a bundle F": Product(Z, Act(W, g)),
+        "0·u(g) section of E": Product(Z, Act(u, g)),
+        "0·(<al,be>·A)(g) untyped coefficient": Product(Z, Act(Product(Pairing(al, be), A), g)),
+        "0·A(<al,be>) untyped argument": Product(Z, Act(A, Pairing(al, be))),
+        "0·A(al) a form argument": Product(Z, Act(A, al)),
+        "0·A(T) undeclared argument": Product(Z, Act(A, Symbol("T"))),
+        "0·A(0^-1) undefined argument": Product(Z, Act(A, Power(Z, Integer(-1)))),
+    }
+    return r, closes, stays_open
+
+
+_R, _CLOSES, _OPEN = _application_cast()
+
+
+def _closed(e):
+    return prove(tangent_engine(registry=_R), e, Z, registry=_R).status == "CLOSED"
+
+
+@pytest.mark.parametrize("name", sorted(_CLOSES))
+def test_a_typed_application_in_value_position_is_a_function(name):
+    e = _CLOSES[name]
+    assert simplify(e, _R) == Z, name
+    assert _closed(e), name
+
+
+@pytest.mark.parametrize("name", sorted(_OPEN))
+def test_an_untyped_application_stays_as_written(name):
+    e = _OPEN[name]
+    assert simplify(e, _R) != Z, name
+    assert not _closed(e), name
+
+
+def test_wrong_fix_without_the_application_typing_reopens_the_value_zeros(monkeypatch):
+    # the closing half is due to the application rule: switch it off and
+    # every case is RESIDUAL again — except the two whose zero multiple is
+    # distributed over a SUM, where like-term collection drops a zero
+    # coefficient without asking the judgment (migration register,
+    # test_Z1_laneB_..., MERGE2)
+    from jacopy.proof.kernel import extensionality as K
+
+    monkeypatch.setattr(K, "_typed_application", lambda c, reg: False)
+    reopened = {n for n, e in _CLOSES.items() if not _closed(e) and simplify(e, _R) != Z}
+    assert reopened == set(_CLOSES) - {"0·(A(g)+B(h))", "0·(A+B)(g)"}, sorted(reopened)
+
+
+def test_wrong_fix_typing_by_the_signature_alone_types_an_ill_typed_application(monkeypatch):
+    # the _typed_operator guard keeps an evaluation coefficient (whose kind
+    # is not checked: J-004) out of the operator: without it the derivation
+    # signature alone would type (⟨α,β⟩·A)(g) as a function
+    from jacopy.proof.kernel import extensionality as K
+
+    e = _OPEN["0·(<al,be>·A)(g) untyped coefficient"]
+    assert not structurally_zero(e, _R, "function")
+    monkeypatch.setattr(K, "_typed_operator", lambda c, reg: True)
+    assert structurally_zero(e, _R, "function")

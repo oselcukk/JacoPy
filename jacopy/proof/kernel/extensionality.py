@@ -717,7 +717,8 @@ def structurally_zero(e, registry=None, slot: str = "operator") -> bool:
     ``"multivector"``; the VALUE slots ``"form"`` (a differential form of
     positive degree) and ``"function"`` (a function: ``0·f`` as a value is
     the zero function; an evaluation counts as a function only when its
-    arguments are typed for its head) and ``"vector_field"`` (a vector
+    arguments are typed for its head, an application ``D(x)`` only when
+    ``D`` is a degree-0 derivation and ``x`` a function) and ``"vector_field"`` (a vector
     field on M by its TYPE, certified as a derivation or not — ``0·Π♯α``)
     — the simplifier's zero absorption asks every slot for a value and
     ``"operator"`` / ``"vector_field"`` for the operator of an ``Act``.
@@ -875,7 +876,7 @@ def _typed(c, slot, reg) -> bool:
     if slot == "function":
         # function atoms and their algebra, or an evaluation whose arguments
         # fit its head (kind_of alone calls every evaluation a function)
-        return _coefficient(c, reg) or _typed_evaluation(c, reg)
+        return _coefficient(c, reg) or _typed_evaluation(c, reg) or _typed_application(c, reg)
     if not is_library_class(t):
         return False
     try:
@@ -891,6 +892,35 @@ def _typed(c, slot, reg) -> bool:
     if slot == "vector_field":
         return k.kind == "vector" and (k.bundle is None or is_tangent_bundle(k.bundle))
     return False
+
+
+def _typed_application(c, reg) -> bool:
+    """``D(x)`` is a FUNCTION by its typing: ``D`` is an operator whose
+    action is declared — a derivation of degree 0 by the one derivation
+    judgment (:func:`derivation_signature`: a tangent vector field, ``h·X``,
+    ``ρ(u)``, ``L_X``, their sums and ℝ-multiples, a class-granted vector
+    field …), on functions or on forms — built from table operators,
+    ℝ-constants and function coefficients only (:func:`_typed_operator`: no
+    evaluation such as ⟨α,β⟩ standing as a coefficient, whose kind is not
+    checked), applied to a value typed for the ``"function"`` slot. A
+    degree-0 derivation maps C∞(M) to C∞(M) (on forms: a 0-form to a
+    0-form). Any other operator — undeclared, of another degree, a section
+    of a bundle other than TM, a composition — leaves the application
+    untyped (conservative)."""
+    from jacopy.algebra.derivation import Act
+
+    if type(c) is not Act:
+        return False
+    try:
+        sig = derivation_signature(c.op, reg)
+    except JacoPyError:
+        return False
+    if sig is None or sig == ZERO_SIGNATURE:
+        return False
+    degree, domain = sig
+    if not (type(degree) is int and degree == 0 and domain in ("functions", "forms")):
+        return False
+    return _typed_operator(c.op, reg) and _typed(c.arg, "function", reg)
 
 
 def _typed_evaluation(c, reg) -> bool:
