@@ -766,7 +766,7 @@ def _zero_kind(e, slot, reg):
                 typed += k == "typed"
             elif is_real_constant(c, reg) and _defined(c):
                 constants += 1
-            elif _coefficient(c, reg):
+            elif _coefficient(c, reg) or (slot not in ("operator", "function") and _function_value(c, reg)):
                 coeffs += 1
             elif slot == "operator" and derivation_signature(c, reg) is not None and _typed_operator(c, reg):
                 typed += 1
@@ -823,6 +823,16 @@ def _typed_operator(c, reg) -> bool:
     return t in derivation_table() or _zero_kind(c, "operator", reg) is not None
 
 
+def is_defined(c) -> bool:
+    """THE definedness reading of the typed zero judgment, registry-free:
+    no power of a structural zero with a non-positive or symbolic exponent
+    anywhere in ``c`` (``0^(−1)`` is undefined). The registry-free layers
+    (canonicalization, the zero operator's application) drop a term only
+    when it is defined by this test; whether ``0·x`` is a zero is decided by
+    :func:`structurally_zero` in the registry-aware layer (K-SAG MERGE2)."""
+    return _defined(c)
+
+
 def _defined(c) -> bool:
     """No power of a structural zero with a non-positive or symbolic
     exponent anywhere in ``c``: ``0^(−1)`` is undefined, and ``0^0`` (= 1 by
@@ -857,32 +867,82 @@ def _coefficient(c, reg) -> bool:
 
 
 def _typed(c, slot, reg) -> bool:
-    """``c`` is (structurally) an element of ``slot``."""
+    """``c`` is (structurally) an element of ``slot``. A slot is a name of
+    :data:`TYPED_SLOTS` or ``(name, bundle)``: the element is moreover
+    of that bundle (``("section", E.bundle)``: a section of E, not of
+    another bundle — ``[X, 0]_E`` needs ``X ∈ Γ(E)``)."""
     from jacopy.central.objects.kind import kind_of
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
     from jacopy.core.trust import is_tangent_bundle
 
+    if isinstance(slot, tuple):
+        name, bundle = slot
+        return _typed(c, name, reg) and _of_bundle(c, bundle, reg)
+    if slot == "any":
+        # an operand whose slot the rule does not declare: a typed value of SOME slot
+        return any(_typed(c, s, reg) for s in TYPED_SLOTS)
+    if slot == "operator":
+        # an operator by THE derivation judgment, built from typed parts; or a
+        # library LINEAR operator (kind "operator": ι_P, a sharp, …) whose
+        # parameter slots are typed; or a vector field acting by its type
+        try:
+            if derivation_signature(c, reg) is not None and _typed_operator(c, reg):
+                return True
+        except JacoPyError:
+            return False
+        if is_library_class(type(c)):
+            from jacopy.central.objects.kind import kind_of
+            from jacopy.core.fields import slots_of
+
+            try:
+                k = kind_of(c, reg)
+            except JacoPyError:
+                return False
+            if k.kind == "operator":
+                return all(_typed(x, "any", reg) for x in slots_of(c))
+        return _typed(c, "vector_field", reg)
     t = type(c)
     if t is Neg:
         return _typed(c.arg, slot, reg)
     if t is Sum:
         return bool(c.children) and all(_typed(x, slot, reg) for x in c.children)
     if t is Product:
-        inner = [x for x in c.children if not _coefficient(x, reg)]
-        return len(inner) == 1 and _typed(inner[0], slot, reg)
+        # function values (C∞(M)) multiply every slot's elements
+        rest = [x for x in c.children if not _function_value(x, reg)]
+        if slot == "function":
+            return bool(c.children) and not rest
+        if slot == "form" and len(rest) > 1:
+            return all(_typed(x, "form", reg) for x in rest)  # the graded product of forms
+        return len(rest) == 1 and _typed(rest[0], slot, reg)
     if _zero_kind(c, slot, reg) is not None:
         return True
     if slot == "tangent":
         return is_tangent_vector_field(c, reg)
+    if t in (Pairing, MultiEval):
+        # an evaluation by the kinds of its head and arguments
+        # (kind_of alone calls every evaluation a function)
+        value = _evaluation_value(c, reg)
+        if value is None:
+            return False
+        if slot == "function":
+            return value == ("function", 0)
+        if slot in ("form", "multivector", "tensor"):
+            return value[0] == slot and value[1] > 0
+        return False
     if slot == "function":
-        # function atoms and their algebra, or an evaluation whose arguments
-        # fit its head (kind_of alone calls every evaluation a function)
-        return _coefficient(c, reg) or _typed_evaluation(c, reg) or _typed_application(c, reg)
+        # function atoms and their algebra, or an application D(x)
+        return _coefficient(c, reg) or _typed_application(c, reg)
     if not is_library_class(t):
         return False
     try:
         k = kind_of(c, reg)
     except JacoPyError:
         return False
+    if slot == "vector":
+        return k.kind == "vector"
+    if slot == "tensor":
+        return k.kind == "tensor"
     if slot == "section":
         return k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)
     if slot == "multivector":
@@ -911,6 +971,8 @@ def _typed_application(c, reg) -> bool:
 
     if type(c) is not Act:
         return False
+    if _typed(c.op, "vector_field", reg) and _typed(c.arg, "function", reg):
+        return True  # a vector field on M by its TYPE (Π♯α, a sharp image) maps C∞(M) to C∞(M)
     try:
         sig = derivation_signature(c.op, reg)
     except JacoPyError:
@@ -924,10 +986,31 @@ def _typed_application(c, reg) -> bool:
 
 
 def _typed_evaluation(c, reg) -> bool:
-    """``⟨α, X⟩`` with ``α`` a 1-form and ``X`` a vector of the same bundle,
-    or an evaluation ``h(a₁, …, aₙ)`` whose head takes exactly ``n``
-    slots of the arguments' kind (a p-form on vectors, a p-vector on
-    1-forms): a FUNCTION by its typing."""
+    """A full evaluation: a FUNCTION by its typing (:func:`_evaluation_value`)."""
+    return _evaluation_value(c, reg) == ("function", 0)
+
+
+def _value_kind(x, reg):
+    """``(kind, concrete degree)`` of a value: an evaluation by
+    :func:`_evaluation_value`, anything else by ``kind_of`` (``None`` when
+    unknown)."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+
+    if type(x) in (Pairing, MultiEval):
+        return _evaluation_value(x, reg)
+    k = kind_of(x, reg)
+    return (k.kind, k.concrete_degree)
+
+
+def _evaluation_value(c, reg):
+    """The value of an evaluation by its TYPING: ``⟨α, X⟩`` with ``α`` a
+    1-form and ``X`` a vector of the same bundle is a function; ``h(a₁, …,
+    a_k)`` with ``h`` a p-form on ``k ≤ p`` vectors (a p-vector on ``k ≤ p``
+    1-forms) is a function for ``k = p`` and a (p−k)-form ((p−k)-vector)
+    otherwise. ``(kind, degree)`` with kind ``"function"`` / ``"form"`` /
+    ``"multivector"``, or ``None`` (ill-typed or unknown: not a value)."""
     from jacopy.central.objects.kind import kind_of
     from jacopy.core.multi_eval import MultiEval
     from jacopy.core.pairing import Pairing
@@ -935,18 +1018,164 @@ def _typed_evaluation(c, reg) -> bool:
     try:
         if type(c) is Pairing:
             ka, kx = kind_of(c.alpha, reg), kind_of(c.X, reg)
-            return (ka.kind == "form" and ka.concrete_degree == 1 and kx.kind == "vector"
-                    and (ka.bundle is None or kx.bundle is None or _same_bundle_id(ka.bundle, kx.bundle)))
+            if (ka.kind == "form" and _value_kind(c.alpha, reg) == ("form", 1) and kx.kind == "vector"
+                    and (ka.bundle is None or kx.bundle is None or _same_bundle_id(ka.bundle, kx.bundle))):
+                return ("function", 0)
+            return None
         if type(c) is MultiEval:
-            kh = kind_of(c.head, reg)
-            ks = [kind_of(x, reg) for x in c.args]
-            if kh.kind == "form" and kh.concrete_degree == len(ks):
-                return all(k.kind == "vector" for k in ks)
-            if kh.kind == "multivector" and kh.concrete_degree == len(ks):
-                return all(k.kind == "form" and k.concrete_degree == 1 for k in ks)
+            head = _value_kind(c.head, reg)
+            if head is None or head[1] is None:
+                return None
+            kind, p = head
+            k = len(c.args)
+            if kind == "tensor":
+                return _tensor_evaluation(c, reg)
+            if kind not in ("form", "multivector") or not 1 <= k <= p:
+                return None
+            want = "vector" if kind == "form" else "form"
+            for x in c.args:
+                kx = _value_kind(x, reg)
+                if kx is None or kx[0] != want or (want == "form" and kx[1] != 1):
+                    return None
+            return ("function", 0) if k == p else (kind, p - k)
+    except JacoPyError:
+        return None
+    return None
+
+
+def _tensor_evaluation(c, reg):
+    """A ``(0, r)``-tensor on ``k ≤ r`` vectors (a ``(q, 0)``-tensor on ``k ≤
+    q`` 1-forms): a function for ``k = r`` (``q``), a tensor otherwise."""
+    from jacopy.central.objects.kind import kind_of
+
+    sig = kind_of(c.head, reg).signature
+    if not sig or len(sig) != 2:
+        return None
+    q, r = sig
+    k = len(c.args)
+    if q == 0 and 1 <= k <= r:
+        want, rest = ("vector", None), r - k
+    elif r == 0 and 1 <= k <= q:
+        want, rest = ("form", 1), q - k
+    else:
+        return None
+    for x in c.args:
+        kx = _value_kind(x, reg)
+        if kx is None or kx[0] != want[0] or (want[1] is not None and kx[1] != want[1]):
+            return None
+    return ("function", 0) if rest == 0 else ("tensor", rest)
+
+
+def _function_value(x, reg) -> bool:
+    """``x`` is a function value (an element of C∞(M) by its typing): THE
+    ``"function"`` slot of the judgment."""
+    return _typed(x, "function", reg)
+
+
+def _of_bundle(c, bundle, reg) -> bool:
+    """Every typed element of ``c`` lives in ``bundle`` (a numeral zero
+    lives in every bundle)."""
+    from jacopy.central.objects.kind import kind_of
+
+    t = type(c)
+    if t is Integer:
+        return c.value == 0
+    if t is Neg:
+        return _of_bundle(c.arg, bundle, reg)
+    if t is Sum:
+        return all(_of_bundle(x, bundle, reg) for x in c.children)
+    if t is Product:
+        rest = [x for x in c.children if not _function_value(x, reg) and not (type(x) is Integer and x.value == 0)]
+        return all(_of_bundle(x, bundle, reg) for x in rest)
+    try:
+        k = kind_of(c, reg)
     except JacoPyError:
         return False
+    return k.bundle is not None and _same_bundle_id(k.bundle, bundle)
+
+
+#: the slot names the typed judgment answers (a slot may also be
+#: ``(name, bundle)``); ``"vector"``: a vector of any bundle
+TYPED_SLOTS = ZERO_SLOTS + ("vector", "tensor")
+
+
+def zero_by_linearity(zero, slot, others=(), registry=None) -> bool:
+    """THE multilinear zero (K-SAG MERGE2): a map LINEAR in the operand
+    ``zero`` vanishes when ``zero`` is a structural zero of its ``slot``
+    (:func:`structurally_zero`; the numeral 0 is the zero of every slot)
+    and every other operand ``(x, its slot)`` in ``others`` — which the
+    rewrite drops — is TYPED for its slot by the same judgment
+    (:func:`_typed`: ``[X, 0]_E`` needs ``X`` a section of E, ``⟨0, X⟩`` a
+    vector ``X``). A slot is a :data:`TYPED_SLOTS` name or ``(name,
+    bundle)``, or ``"any"`` for an operand whose slot the rule does not
+    declare (a typed value of some slot). Unknown typing: not zero
+    (conservative). Every rule that
+    rewrites a node with a zero operand to 0 asks this (the ratchet
+    ``tests/test_contract_zero_drop.py``)."""
+    reg = registry
+    if reg is None:
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        reg = ctx[0] if ctx is not None else None
+    if not _is_zero_of(zero, slot, reg):
+        return False
+    return all(_is_zero_of(x, s, reg) or _typed(x, s, reg) for x, s in others)
+
+
+def typed_value(x, slot, registry=None) -> bool:
+    """``x`` is TYPED for ``slot`` by THE slot typing of the zero judgment
+    (:func:`_typed`; a slot name of :data:`TYPED_SLOTS`, ``"any"`` or
+    ``(name, bundle)``): what a rule that DROPS ``x`` must know (``ι_X f
+    = 0`` drops ``f``: ``f`` a function — not ``0^(−1)``, not ``0·⟨α,β⟩``)."""
+    reg = registry
+    if reg is None:
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        reg = ctx[0] if ctx is not None else None
+    return _typed(x, slot, reg)
+
+
+def multilinear_zero(operands, registry=None, slots=None) -> bool:
+    """A map multilinear in ``operands`` with a NUMERAL 0 among them is 0
+    by :func:`zero_by_linearity`: the other operands typed for their
+    ``slots`` (default ``"any"`` each — a typed value of some slot)."""
+    operands = tuple(operands)
+    slots = tuple(slots) if slots is not None else ("any",) * len(operands)
+    for i, x in enumerate(operands):
+        if type(x) is Integer and x.value == 0:
+            others = tuple((y, slots[j]) for j, y in enumerate(operands) if j != i)
+            return zero_by_linearity(x, slots[i], others, registry)
     return False
+
+
+def zero_node(expr, registry=None) -> bool:
+    """A library node of the zero table (:func:`_zero_operands`) with a zero
+    operand and every other operand typed for its slot is THE zero of the
+    node's slot (``[0, u]_E`` with ``u`` a section, ``g(u, 0)``, ``L(0, u,
+    v)``): the multilinear zero of a rule that rewrites the NODE, read from
+    the same table as :func:`structurally_zero`."""
+    reg = registry
+    if reg is None:
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        reg = ctx[0] if ctx is not None else None
+    entry = _zero_operands().get(type(expr))
+    if entry is None:
+        return False
+    return any(_zero_kind(expr, s, reg) is not None for s in entry[2])
+
+
+def _is_zero_of(x, slot, reg) -> bool:
+    if isinstance(slot, tuple):
+        return _zero_kind(x, slot[0], reg) is not None and _of_bundle(x, slot[1], reg)
+    if slot == "vector":
+        return any(_zero_kind(x, s, reg) is not None for s in ("section", "vector_field", "tangent"))
+    if slot == "any":
+        return any(_zero_kind(x, s, reg) is not None for s in ZERO_SLOTS)
+    return _zero_kind(x, slot, reg) is not None
 
 
 @_functools.cache
@@ -956,7 +1185,7 @@ def _zero_operands():
     of its slot (and the others typed) the node IS zero: ρ(0), ι_0, L_0
     (Cartan), ι_P for P = 0, [0, Y]_VF, [0, u]_E."""
     from jacopy.algebra.lie_bracket_vf import LieBracketVF
-    from jacopy.central.algebroid.context import AlgebroidBracket, AnchoredVF
+    from jacopy.central.algebroid.context import AlgebroidBracket, AnchoredVF, EMetric, LocalityOperator
     from jacopy.central.calculus.bracket_calculus import LieDerivative
     from jacopy.central.objects.interior import Interior
     from jacopy.central.objects.multivector_interior import MultivectorInterior
@@ -969,6 +1198,9 @@ def _zero_operands():
         MultivectorInterior: (lambda n: (n.multivector,), ("multivector",), op, None),
         LieBracketVF: (lambda n: (n.X, n.Y), ("tangent", "tangent"), ("operator", "tangent"), None),
         AlgebroidBracket: (lambda n: (n.u, n.v), ("section", "section"), ("section",), None),
+        # K-SAG MERGE2: the multilinear zero of the rule families reads THIS table
+        EMetric: (lambda n: (n.u, n.v), ("section", "section"), ("function",), None),
+        LocalityOperator: (lambda n: tuple(n.rewritable_slots), ("form", "section", "section"), ("section",), None),
     }
 
 
@@ -1335,7 +1567,13 @@ __all__ = [
     "is_certificate",
     "ZERO_SIGNATURE",
     "is_zero_operator",
+    "is_defined",
     "structurally_zero",
+    "zero_by_linearity",
+    "zero_node",
+    "multilinear_zero",
+    "typed_value",
+    "TYPED_SLOTS",
     "compatible_signatures",
     "derivation_signature",
     "derivation_table",
