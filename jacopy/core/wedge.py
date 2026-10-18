@@ -74,8 +74,10 @@ class Wedge(Expr):
         """Smart constructor.
 
         * Flattens nested wedges (associativity).
-        * Returns :data:`~jacopy.core.expr.Zero` if any factor is the
-          integer ``0``.
+        * A factor equal to the integer ``0`` is pulled out as the
+          coefficient ``0`` (multilinearity): ``0·(the other factors)``,
+          kept for THE typed zero judgment (``a ∧ 0`` is the zero form
+          only for a defined, typed ``a``; the simplifier absorbs it).
         * Drops integer-``1`` factors (the wedge unit).
         * Collapses an empty wedge to :data:`~jacopy.core.expr.One`
           and a one-factor wedge to that factor.
@@ -86,9 +88,13 @@ class Wedge(Expr):
                 flat.extend(a._children)
             else:
                 flat.append(a)
-        for x in flat:
-            if _is_integer_value(x, 0):
+        if any(_is_integer_value(x, 0) for x in flat):
+            rest = [x for x in flat if not _is_integer_value(x, 0) and not _is_integer_value(x, 1)]
+            if not rest:
                 return Zero
+            from jacopy.core.expr import Product
+
+            return Product(Zero, rest[0] if len(rest) == 1 else cls(*rest))
         flat = [x for x in flat if not _is_integer_value(x, 1)]
         if not flat:
             return One

@@ -577,7 +577,12 @@ class ActOverSumOpDefinition(Definition):
         if not isinstance(expr, Act):
             return False
         op = expr.op
-        return isinstance(op, (Sum, Neg)) or op == Integer(0) or self._split(op) is not None
+        if op == Integer(0):
+            from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+            # 0(x) = 0 drops x: THE multilinear zero (x typed; K-SAG MERGE2)
+            return zero_by_linearity(op, "operator", ((expr.arg, "any"),))
+        return isinstance(op, (Sum, Neg)) or self._split(op) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
         op = expr.op

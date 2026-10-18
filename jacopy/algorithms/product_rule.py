@@ -115,8 +115,16 @@ def _expand_act(
             *(_expand_act(o, arg, registry) for o in op.children)
         )
     if isinstance(op, Integer) and op == Integer(0):
-        return Integer(0)
+        from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
+
+        # the zero operator: 0(x) = 0 by THE multilinear zero (x typed:
+        # 0(0^(−1)) is not 0; K-SAG MERGE2)
+        return Integer(0) if zero_by_linearity(op, "operator", ((arg, "any"),), registry) else Act(op, arg)
     if isinstance(arg, Integer) and arg == Integer(0):
+        from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
+
+        if not zero_by_linearity(arg, "any", ((op, "operator"),), registry):
+            return Act(op, arg)  # D(0) drops D: only for a typed operator (K-SAG MERGE2)
         # Every graded derivation is linear, so D(0) = 0 regardless of
         # the specific operator. Dropping this eagerly keeps axiom
         # residues like Act(d, Act(d², x))=Act(d, 0) from surviving into

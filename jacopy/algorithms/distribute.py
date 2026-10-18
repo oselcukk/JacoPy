@@ -69,9 +69,11 @@ def _distribute_wedge(factors: Tuple[Expr, ...]) -> Expr:
                 )
                 terms.append(distribute(sub))
             if not terms:
+                # an empty Sum factor (the numeral 0): kept for the typed zero
+                # judgment, as in a product (see _distribute_product)
                 from jacopy.core.expr import Zero
 
-                return Zero
+                return Wedge(*left, Zero, *right)
             if len(terms) == 1:
                 return terms[0]
             return Sum.make(*terms)
@@ -96,11 +98,12 @@ def _distribute_product(factors: Tuple[Expr, ...]) -> Expr:
                 # benefits from a second sweep.
                 terms.append(distribute(sub))
             if not terms:
-                # f was an empty Sum, algebraically zero, so the whole
-                # product is zero. Empty sums shouldn't normally reach
-                # here (smart-ctor collapses them), but handle defensively.
+                # f was an empty Sum (the numeral 0). Empty sums shouldn't
+                # normally reach here (smart-ctor collapses them); the product
+                # is kept with a 0 factor: whether it is the zero is THE typed
+                # zero judgment's decision (simplify.absorb_zero_products)
                 from jacopy.core.expr import Zero
-                return Zero
+                return Product(*left, Zero, *right)
             if len(terms) == 1:
                 return terms[0]
             # Use Sum.make so nested Sums produced by the recursive

@@ -7,24 +7,16 @@ combined coefficient: ``x + x → 2*x``, ``2*x + 3*x → 5*x``,
 :func:`jacopy.algorithms.canonicalize.canonicalize` does, the rest
 (numeric folding in Products, Power rules, sorting) lives elsewhere.
 
-The shared helpers ``_coeff_and_core`` and ``_combine_coeff`` are
-reused from :mod:`canonicalize`: duplicating them would mean
-maintaining two parallel implementations of a subtle sign/coefficient
-split.
+The collection itself is :func:`jacopy.algorithms.canonicalize.like_terms_sum`
+(one implementation: a zero multiple ``0·x`` is kept for the typed zero
+judgment, ``x − x`` vanishes for a defined ``x`` only).
 """
 
 from __future__ import annotations
 
-from fractions import Fraction
-from typing import Dict, List
-
 from jacopy.algorithms.base import Algorithm
-from jacopy.algorithms.canonicalize import (
-    _coeff_and_core,
-    _combine_coeff,
-    _from_fraction,
-)
-from jacopy.core.expr import Expr, One, Sum, Zero
+from jacopy.algorithms.canonicalize import like_terms_sum
+from jacopy.core.expr import Expr, Sum
 
 
 def collect_terms(expr: Expr) -> Expr:
@@ -44,42 +36,8 @@ def collect_terms(expr: Expr) -> Expr:
 
 
 def _collect_sum(children) -> Expr:
-    # Flatten one level so like terms across nested Sums still merge.
-    flat: List[Expr] = []
-    for c in children:
-        if isinstance(c, Sum):
-            flat.extend(c.children)
-        else:
-            flat.append(c)
-
-    groups: Dict[Expr, Fraction] = {}
-    order: List[Expr] = []
-    for t in flat:
-        coeff, core = _coeff_and_core(t)
-        if core in groups:
-            groups[core] = groups[core] + coeff
-        else:
-            groups[core] = coeff
-            order.append(core)
-
-    const = groups.pop(One, Fraction(0))
-
-    terms: List[Expr] = []
-    for core in order:
-        if core == One:
-            continue
-        coeff = groups[core]
-        if coeff == 0:
-            continue
-        terms.append(_combine_coeff(coeff, core))
-    if const != 0:
-        terms.append(_from_fraction(const))
-
-    if not terms:
-        return Zero
-    if len(terms) == 1:
-        return terms[0]
-    return Sum(*terms)
+    # THE like-term collection (canonicalize's, without the structural sort)
+    return like_terms_sum(children, sort=False)
 
 
 class CollectTerms(Algorithm):

@@ -136,4 +136,6 @@ def test_simplify_of_a_power_times_its_base_does_not_crash(cast):
 
     reg, f, g, a, w, X = cast
     simplify(Power(f, Integer(2)) * f, reg)  # main: "Factor (x**2) is neither Scalar nor Graded"
-    assert Zero * Power(f, Integer(2)) == Zero
+    # the constructor keeps 0·f² (K-SAG MERGE2); the typed zero judgment absorbs it
+    assert Zero * Power(f, Integer(2)) == Product(Zero, Power(f, Integer(2)))
+    assert simplify(Zero * Power(f, Integer(2)), reg) == Zero

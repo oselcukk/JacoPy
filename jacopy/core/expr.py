@@ -524,9 +524,13 @@ class Product(Expr):
     def make(cls, *args: Expr) -> Expr:
         """Smart constructor.
 
-        Flattens nested products, absorbs zero (any zero factor yields
-        ``0``), drops integer ones, and collapses trivial cases.
-        Preserves factor order.
+        Flattens nested products, drops integer ones, and collapses
+        trivial cases. Preserves factor order. A zero factor is kept as the
+        leading ``0`` of ``0·(the other factors)``: whether that is the
+        zero (the factors defined and typed) is THE typed zero judgment's
+        decision, made where the registry is known
+        (``algorithms.simplify.absorb_zero_products``); a product of
+        numerals only is ``0``.
         """
         flat: list[Expr] = []
         for a in args:
@@ -534,9 +538,11 @@ class Product(Expr):
                 flat.extend(a._children)
             else:
                 flat.append(a)
-        for x in flat:
-            if _is_integer_value(x, 0):
+        if any(_is_integer_value(x, 0) for x in flat):
+            rest = [x for x in flat if not _is_integer_value(x, 0) and not _is_integer_value(x, 1)]
+            if not rest or all(isinstance(x, (Integer, Rational)) for x in rest):
                 return Zero
+            return cls(Zero, *rest)
         flat = [x for x in flat if not _is_integer_value(x, 1)]
         if not flat:
             return One

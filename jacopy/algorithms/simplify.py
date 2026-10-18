@@ -142,9 +142,12 @@ def absorb_zero_products(expr: Expr, registry: Optional[PropertyRegistry] = None
 
     if isinstance(expr, Act):
         op = absorb_zero_products(expr.op, registry, operator=True)
-        if op == Integer(0):
-            return Integer(0)  # the zero operator (as in algorithms.product_rule)
         arg = absorb_zero_products(expr.arg, registry)
+        if op == Integer(0):
+            from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
+
+            if zero_by_linearity(op, "operator", ((arg, "any"),), registry):
+                return Integer(0)  # the zero operator on a typed argument (as in algorithms.product_rule)
         return expr if (op is expr.op and arg is expr.arg) else expr._rebuild((op, arg))
     kids = tuple(absorb_zero_products(c, registry) for c in expr.children)
     out = expr if all(a is b for a, b in zip(kids, expr.children)) else expr._rebuild(kids)

@@ -47,8 +47,18 @@ class TestWedge:
         assert len(w.children) == 3
 
     def test_wedge_absorbs_zero(self):
+        # the constructor keeps the zero as the coefficient 0 (K-SAG MERGE2:
+        # whether α ∧ 0 is 0 is the typed zero judgment's decision); the
+        # simplifier absorbs it for a typed form, and a numeral-only wedge is 0
+        from jacopy.algorithms.simplify import simplify
+        from jacopy.core.expr import Integer, Power, Product
+        from jacopy.core.registry import PropertyRegistry
+
         (a,) = forms("α", degree=1)
-        assert wedge(a, Zero) == Zero
+        assert wedge(a, Zero) == Product(Zero, a)
+        assert simplify(wedge(a, Zero), PropertyRegistry()) == Zero
+        undefined = Power(Zero, Integer(-1))
+        assert simplify(wedge(undefined, Zero), PropertyRegistry()) != Zero
 
     def test_wedge_repr(self):
         a, b = forms("α β", degree=1)

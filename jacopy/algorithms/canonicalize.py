@@ -182,9 +182,35 @@ def _combine_coeff(coeff: Fraction, core: Expr) -> Expr:
     return Product(c_expr, core)
 
 
+def _is_defined(e: Expr) -> bool:
+    """THE definedness test of the typed zero judgment
+    (:func:`jacopy.proof.kernel.extensionality.is_defined`)."""
+    from jacopy.proof.kernel.extensionality import is_defined  # noqa: WPS433 - the judgment sits above algorithms
+
+    return is_defined(e)
+
+
 def _canon_sum(children: Tuple[Expr, ...]) -> Expr:
     """Collect like terms, fold constants, sort structurally."""
-    # Flatten nested Sums (defensive; smart-ctor usually does this).
+    return like_terms_sum(children, sort=True)
+
+
+def like_terms_sum(children, *, sort: bool) -> Expr:
+    """THE like-term collection of a sum (``canonicalize`` with ``sort``,
+    :func:`jacopy.algorithms.collect_terms.collect_terms` without): nested
+    sums flattened one level, equal cores merged with their numeric
+    coefficients, numerals folded into one constant.
+
+    No term is dropped on a registry-free judgment of its own:
+
+    * a term WRITTEN with the coefficient 0 (``0·x``) is kept as ``0·x``,
+      as in a product — whether it is the zero (``x`` defined and typed) is
+      THE typed zero judgment's decision, made where the registry is known
+      (:func:`jacopy.algorithms.simplify.absorb_zero_products`); a numeral
+      0 (core ``1``) is the zero of every slot;
+    * terms that CANCEL (``x − x``) vanish for a DEFINED ``x`` (the additive
+      inverse; :func:`jacopy.proof.kernel.extensionality.is_defined`), an
+      undefined core (``0^(−1) − 0^(−1)``) is left as ``0·x``."""
     flat: List[Expr] = []
     for c in children:
         if isinstance(c, Sum):
@@ -194,8 +220,13 @@ def _canon_sum(children: Tuple[Expr, ...]) -> Expr:
 
     groups: Dict[Expr, Fraction] = {}
     order: List[Expr] = []
+    zero_terms: List[Expr] = []  # cores whose zero multiple is the judgment's
     for t in flat:
         coeff, core = _coeff_and_core(t)
+        if coeff == 0 and core != One:
+            if core not in zero_terms:
+                zero_terms.append(core)
+            continue
         if core in groups:
             groups[core] = groups[core] + coeff
         else:
@@ -203,18 +234,26 @@ def _canon_sum(children: Tuple[Expr, ...]) -> Expr:
             order.append(core)
 
     const = groups.pop(One, Fraction(0))
-
     non_const = [c for c in order if c != One]
-    from jacopy.core.order import sorted_structurally
+    if sort:
+        from jacopy.core.order import sorted_structurally
 
-    non_const = sorted_structurally(non_const)
+        non_const = sorted_structurally(non_const)
 
     terms: List[Expr] = []
     for core in non_const:
         coeff = groups[core]
         if coeff == 0:
+            if not _is_defined(core) and core not in zero_terms:
+                zero_terms.append(core)
             continue
         terms.append(_combine_coeff(coeff, core))
+    if sort:
+        from jacopy.core.order import sorted_structurally
+
+        zero_terms = sorted_structurally(zero_terms)
+    for core in zero_terms:
+        terms.append(_canon_product((Zero, core)))
     if const != 0:
         terms.append(_from_fraction(const))
 
@@ -282,8 +321,8 @@ def _canon_product(children: Tuple[Expr, ...]) -> Expr:
 def _canon_power(base: Expr, exp: Expr) -> Expr:
     """Fold trivial powers and concrete numeric powers with small exponents."""
     if isinstance(exp, Integer):
-        if exp.value == 0:
-            return One
+        if exp.value == 0 and _is_defined(base):
+            return One  # x^0 = 1 for a defined x (0^0 = 1 by convention; (0^(−1))^0 is not 1)
         if exp.value == 1:
             return base
     if base == One:

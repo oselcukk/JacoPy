@@ -49,7 +49,9 @@ TABLE = {
     "0·ω(X,Y)": (Product(Z, MultiEval(w, X, Y)), {"function"}),
     "0·0^(−1)": (Product(Z, Power(Z, Integer(-1))), set()),
     "0·⟨α,β⟩": (Product(Z, Pairing(a, b)), set()),
-    "0·ω(X)": (Product(Z, MultiEval(w, X)), set()),
+    # a partial evaluation is typed by its head (K-SAG MERGE2): ω(X) = ι_X ω, a 1-form
+    "0·ω(X)": (Product(Z, MultiEval(w, X)), {"form"}),
+    "0·ω(X,Y,X)": (Product(Z, MultiEval(w, X, Y, X)), set()),  # more arguments than slots: ill-typed
     "hsym·0": (Product(Symbol("hsym"), Z), set()),
 }
 
@@ -159,15 +161,13 @@ def test_an_untyped_application_stays_as_written(name):
 
 def test_wrong_fix_without_the_application_typing_reopens_the_value_zeros(monkeypatch):
     # the closing half is due to the application rule: switch it off and
-    # every case is RESIDUAL again — except the two whose zero multiple is
-    # distributed over a SUM, where like-term collection drops a zero
-    # coefficient without asking the judgment (migration register,
-    # test_Z1_laneB_..., MERGE2)
+    # every case is RESIDUAL again (a zero term of a sum is no longer
+    # dropped without the judgment either: MERGE2 §9)
     from jacopy.proof.kernel import extensionality as K
 
     monkeypatch.setattr(K, "_typed_application", lambda c, reg: False)
     reopened = {n for n, e in _CLOSES.items() if not _closed(e) and simplify(e, _R) != Z}
-    assert reopened == set(_CLOSES) - {"0·(A(g)+B(h))", "0·(A+B)(g)"}, sorted(reopened)
+    assert reopened == set(_CLOSES), sorted(set(_CLOSES) - reopened)
 
 
 def test_wrong_fix_typing_by_the_signature_alone_types_an_ill_typed_application(monkeypatch):

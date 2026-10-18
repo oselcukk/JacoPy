@@ -84,8 +84,11 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
             flattened_nested = True
             continue
         if c == Integer(0):
-            # Multilinearity: a zero factor kills the wedge.
-            return Integer(0)
+            # Multilinearity: a zero factor is the scalar 0 pulled out,
+            # 0·(the other factors) — whether that is the zero is THE typed
+            # zero judgment's decision (simplify.absorb_zero_products)
+            scalars.append(c)
+            continue
         if _certainly_scalar(c, registry):
             scalars.append(c)
             continue
