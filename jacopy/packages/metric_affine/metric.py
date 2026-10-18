@@ -27,6 +27,7 @@ The metric layer of the metric-affine package.
 """
 
 from __future__ import annotations
+from jacopy.core.order import precedes
 from jacopy.core.expr import slots_reduce_ex
 from jacopy.core.trust import same_bundle as _same_bundle_id
 
@@ -78,6 +79,14 @@ class MetricValue(Atom):
     @property
     def rewritable_slots(self):
         return (self._X, self._Y)
+
+    def slot_symmetry(self, registry=None):
+        """THE slot-symmetry declaration (:mod:`jacopy.core.symmetry`):
+        a metric is symmetric BY DEFINITION."""
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        slots = tuple(self.rewritable_slots)
+        return SymmetryView(SlotSymmetry("symmetric", 2), slots, lambda items: self.with_slots(*items))
 
     def with_slots(self, X: Expr, Y: Expr) -> "MetricValue":
         return MetricValue(self._metric_name, X, Y)
@@ -200,7 +209,7 @@ class MetricValueSymmetryDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, MetricValue)
-            and expr.X._repr_inner() > expr.Y._repr_inner()
+            and precedes(expr.Y, expr.X)  # THE structural order (jacopy.core.order)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

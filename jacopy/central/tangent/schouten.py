@@ -354,7 +354,7 @@ class SNOrientationDefinition(Definition):
     """Canonical slot order for the SN bracket, with the GRADED sign:
 
         [a, b]_SN → −(−1)^{(p−1)(q−1)} [b, a]_SN
-                                    when repr(a) > repr(b),
+                                    when b precedes a structurally,
 
     for determinable multivector degrees ``p, q``. The sign is the
     graded antisymmetry of the Schouten-Nijenhuis bracket — VERIFIED
@@ -382,7 +382,9 @@ class SNOrientationDefinition(Definition):
         a, b = expr.a, expr.b
         if a == b:
             return False
-        if a._repr_inner() <= b._repr_inner():
+        from jacopy.core.order import precedes
+
+        if not precedes(b, a):  # THE structural order (jacopy.core.order)
             return False
         return (
             multivector_degree(a, self._registry) is not None

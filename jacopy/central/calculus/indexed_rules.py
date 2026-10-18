@@ -175,7 +175,7 @@ class IndexedSumEvalPushInDefinition(Definition):
                 return MultiEval(
                     body,
                     *expr.args,
-                    alternating=expr.alternating,
+                    alternating=expr.alternation_claim,
                     slot_kind=expr.slot_kind,
                 )
 
@@ -239,12 +239,13 @@ class WedgeEvalDefinition(Definition):
         def eval_factor(factor: Expr, slots) -> Expr:
             if len(slots) == 1:
                 return Pairing(factor, slots[0])
-            from jacopy.core.multi_eval import admits_alternation
-
+            # a wedge factor is evaluated with the permission to alternate;
+            # THE judgment (core.multi_eval.alternation) certifies it where
+            # used, in the caller's registry (J-006)
             return MultiEval(
                 factor,
                 *slots,
-                alternating=admits_alternation(factor),
+                alternating=expr.alternation_claim,
                 slot_kind=expr.slot_kind,
             )
 

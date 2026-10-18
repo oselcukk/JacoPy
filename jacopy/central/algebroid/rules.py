@@ -33,6 +33,7 @@ from typing import Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.bibliography import cite
+from jacopy.core.order import precedes as _precedes
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
@@ -333,7 +334,7 @@ class MetricSymmetryDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, EMetric)
-            and expr.u._repr_inner() > expr.v._repr_inner()
+            and _precedes(expr.v, expr.u)  # THE structural order (jacopy.core.order)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -521,10 +522,11 @@ class CoboundaryLinearityDefinition(Definition):
             from jacopy.proof.strategies import ExpandAndSimplify
 
             after = self.rewrite(matched)
-            taken = matched._repr_inner()
-            name = next(
-                n for n in ("s", "r", "q", "z", "w") if n not in taken
-            )
+            # the one fresh-name service (jacopy.core.fresh): a name taken
+            # by nothing reachable from the matched node or its rewrite
+            from jacopy.core.fresh import fresh_name
+
+            name = fresh_name("s", avoid=(matched, after), pool=("r", "q", "z", "w"))
             (s,) = alg.sections(name)
             sub = ExpandAndSimplify().prove(
                 Pairing(matched, s),

@@ -75,7 +75,7 @@ E_N  = nambu_engine(N, registry=reg)                            # Nambu sharp ru
 | Math | In code | Arguments | Result | Note |
 |---|---|---|---|---|
 | $\{f,g\}$ | `P.bracket(f, g)` | f, g: functions | $\{f,\, g\}$ | `E_P.expand(P.bracket(f, g))[0]` gives $\pi(d(f),\, d(g))$ |
-| $\pi(\alpha,\beta)$ | `multi_eval(P.pi, alpha, beta, slot_kind="covector")` | alpha, beta: 1-forms | $\pi(\alpha,\, \beta)$ | The bivector is evaluated on 1-forms; `slot_kind="covector"` is required |
+| $\pi(\alpha,\beta)$ | `multi_eval(P.pi, alpha, beta, slot_kind="covector")` | alpha, beta: 1-forms | $\pi(\alpha,\, \beta)$ | The bivector is evaluated on 1-forms; the slot kind is read from the bivector (`slot_kind="covector"` may be written; a contradicting one raises `MultiEvalSlotError`) |
 | $X_f$ | `P.hamiltonian(f)` | f: function | $X_{f}$ | A vector field |
 | $X_f(g)$ | `Act(P.hamiltonian(f), g)` | f, g: functions | $X_{f}(g)$ | Expands to $\pi(d(f),\, d(g))$, i.e. $X_f(g)=\{f,g\}$ |
 | $\pi^\sharp$ (operator) | `P.sharp()` | | $\pi^{\sharp}$ | Musical operator on forms |

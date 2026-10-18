@@ -99,5 +99,5 @@ Pass your function explicitly: `ag.prove_locality_anchor_annihilation(Lp, l1, l2
 - `registry=` is required by {py:func}`jacopy.functions` but not by
   {py:func}`jacopy.vector_fields`, {py:func}`jacopy.forms` or {py:func}`jacopy.tensors`.
 - `ExpansionEngine.expand` does not simplify; `0 + Y` stays as it is.
-- `reg.declare` raises `ValueError` if the same property is declared twice on the same
-  object.
+- `reg.declare` of the SAME property (equal value, provenance and proof) twice on the
+  same object is a no-op; a conflicting second declaration raises `ValueError` (retract first).

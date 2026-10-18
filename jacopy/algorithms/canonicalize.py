@@ -10,8 +10,9 @@ small, conservative set of identities:
 * Like terms in a Sum merge: ``x + x → 2*x``, ``2*x + 3*x → 5*x``.
 * Numeric factors in a Product move to the front and merge.
 * Trivial powers collapse: ``x**0 → 1``, ``x**1 → x``, ``2**3 → 8``.
-* Sum children are sorted by a stable repr-based key for deterministic
-  output.
+* Sum children are sorted by THE structural order
+  (:func:`jacopy.core.order.structural_key`: total, consistent with
+  ``==``, names decide last) — the canonical term order.
 
 Non-commutative reordering of *non-numeric* Product factors is
 deliberately not performed here, that lives in
@@ -180,7 +181,7 @@ def _combine_coeff(coeff: Fraction, core: Expr) -> Expr:
 
 
 def _canon_sum(children: Tuple[Expr, ...]) -> Expr:
-    """Collect like terms, fold constants, sort by stable repr key."""
+    """Collect like terms, fold constants, sort structurally."""
     # Flatten nested Sums (defensive; smart-ctor usually does this).
     flat: List[Expr] = []
     for c in children:
@@ -202,7 +203,9 @@ def _canon_sum(children: Tuple[Expr, ...]) -> Expr:
     const = groups.pop(One, Fraction(0))
 
     non_const = [c for c in order if c != One]
-    non_const.sort(key=lambda e: repr(e))
+    from jacopy.core.order import sorted_structurally
+
+    non_const = sorted_structurally(non_const)
 
     terms: List[Expr] = []
     for core in non_const:

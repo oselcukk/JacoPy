@@ -96,6 +96,21 @@ class Wedge(Expr):
             return flat[0]
         return cls(*flat)
 
+    def slot_symmetry(self, registry=None):
+        """THE slot-symmetry declaration of the wedge
+        (:mod:`jacopy.core.symmetry`): graded-commutative,
+        ``α ∧ β = (−1)^{|α||β|} β ∧ α``, with the factors' exterior
+        degree parities (:func:`jacopy.algebra.grading.exterior_parity`;
+        an unknown parity leaves the order as it is)."""
+        from jacopy.algebra.grading import exterior_parity  # noqa: WPS433 - grading sits above core
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        n = len(self._children)
+        parities = tuple(exterior_parity(c, registry) for c in self._children)
+        return SymmetryView(
+            SlotSymmetry("graded", n), self._children, lambda items: Wedge(*items), parities
+        )
+
     def _key(self) -> Any:
         return self._children
 

@@ -157,9 +157,10 @@ class BracketOrientationDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, LieBracketVF):
             return False
-        return expr.X == expr.Y or (
-            expr.X._repr_inner() > expr.Y._repr_inner()
-        )
+        from jacopy.core.order import precedes
+
+        # THE structural order (jacopy.core.order; names decide last)
+        return expr.X == expr.Y or precedes(expr.Y, expr.X)
 
     def rewrite(self, expr: Expr) -> Expr:
         if expr.X == expr.Y:

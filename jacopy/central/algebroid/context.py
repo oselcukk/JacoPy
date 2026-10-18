@@ -380,6 +380,14 @@ class EMetric(Atom):
     def rewritable_slots(self):
         return (self._u, self._v)
 
+    def slot_symmetry(self, registry=None):
+        """THE slot-symmetry declaration (:mod:`jacopy.core.symmetry`):
+        a metric is symmetric BY DEFINITION."""
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        slots = tuple(self.rewritable_slots)
+        return SymmetryView(SlotSymmetry("symmetric", 2), slots, lambda items: self.with_slots(*items))
+
     def with_slots(self, u: Expr, v: Expr) -> "EMetric":
         return EMetric(
             self._algebroid_name, u, v, metric_name=self._metric_name

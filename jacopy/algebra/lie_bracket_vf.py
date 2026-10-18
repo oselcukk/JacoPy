@@ -104,6 +104,13 @@ class LieBracketVF(Derivation):
         operand slots (see ExpansionEngine.expand_once)."""
         return (self._X, self._Y)
 
+    def slot_symmetry(self, registry=None):
+        """THE slot-symmetry declaration (:mod:`jacopy.core.symmetry`):
+        the Lie bracket of vector fields is alternating."""
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        return SymmetryView(SlotSymmetry("alternating", 2), (self._X, self._Y), lambda items: self.with_slots(*items))
+
     def with_slots(self, X: Expr, Y: Expr) -> "LieBracketVF":
         return LieBracketVF(X, Y, name=self.custom_name)
 

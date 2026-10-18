@@ -273,6 +273,17 @@ def test_degree_is_derived_from_the_open_slots_for_any_head(cast):
     assert signature_of(q) == (1, 0) and _wedge_degree(q, reg) == 1
     assert degree_of(musical_view(Tensor("C", upper=0, lower=2), X)) == Degree.const(1)
     a = PartialEval(Symbol("A"), 3, {0: X}, alternating=True, slot_kind="vector")
-    assert signature_of(a) == (0, 2) and degree_of(a) == Degree.const(2)
+    # the node's claim alone certifies nothing for an UNTYPED head (K-SAG
+    # phase 2, J-006: a plain Symbol may be any tensor): only a declared
+    # Antisymmetric head makes the open map a form
+    assert signature_of(a) == (0, 2) and getattr(a, "degree", None) is None
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.properties import Antisymmetric
+
+    reg.declare(Symbol("A"), Antisymmetric())
+    assert kind_of(a, reg).kind == "form" and kind_of(a, reg).degree == Degree.const(2)
+    (om3,) = forms("ω3", degree=3)
+    b = PartialEval(om3, 3, {0: X}, alternating=True, slot_kind="vector")
+    assert degree_of(b) == Degree.const(2)
     # still no false form for a symmetric multi-open map
     assert getattr(musical_view(Tensor("R", upper=0, lower=3), X), "degree", None) is None

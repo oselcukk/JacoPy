@@ -36,7 +36,7 @@ def _tensor_head(expr: Expr, op_type) -> Optional[tuple]:
     ``op``-applied registered Tensor with matching arity."""
     if not isinstance(expr, MultiEval):
         return None
-    if expr.alternating or expr.slot_kind != "mixed":
+    if expr.alternation_claim or expr.slot_kind != "mixed":
         return None
     head = expr.head
     if not (

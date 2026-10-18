@@ -575,9 +575,10 @@ def _evaluate(
         return omega
     if len(args) == 1:
         return Pairing(omega, args[0])
-    # Never upgrade: a head that is not an alternating form (the d of a
-    # non-skew calculus) is evaluated plain-multilinear.
-    alternating = alternating and admits_alternation(omega)
+    # the claim is forwarded; whether ω(args) alternates is decided by
+    # THE judgment (core.multi_eval.alternation) where it is used — a
+    # head that is not an alternating form (the d of a non-skew
+    # calculus) is never upgraded by it
     return MultiEval(
         omega, *args, alternating=alternating, slot_kind=slot_kind
     )
@@ -668,9 +669,10 @@ class IntrinsicDDefinition(Definition):
         # CERTIFIED (a Form yes, a Tensor no — ``admits_alternation``
         # rejects by default).
         forced = getattr(expr.head.op, "alternating_values", None) is False
-        inner_alt = expr.alternating or (
-            forced and admits_alternation(omega)
-        )
+        # the inner claim: the node's own, or — under a non-skew d, whose
+        # node never alternates — permission for ω itself; THE judgment
+        # (alternation) certifies ω where the claim is used
+        inner_alt = expr.alternation_claim or forced
         terms = []
         for i, Xi in enumerate(args):
             rest = args[:i] + args[i + 1:]
@@ -811,7 +813,7 @@ class IntrinsicLDefinition(Definition):
                 _evaluate(
                     omega,
                     args,
-                    alternating=expr.alternating,
+                    alternating=expr.alternation_claim,
                     slot_kind=expr.slot_kind,
                 ),
             )
@@ -825,7 +827,7 @@ class IntrinsicLDefinition(Definition):
                     _evaluate(
                         omega,
                         replaced,
-                        alternating=expr.alternating,
+                        alternating=expr.alternation_claim,
                         slot_kind=expr.slot_kind,
                     )
                 )
@@ -865,7 +867,7 @@ class HeadSumDefinition(Definition):
                 MultiEval(
                     term,
                     *expr.args,
-                    alternating=expr.alternating,
+                    alternating=expr.alternation_claim,
                     slot_kind=expr.slot_kind,
                 )
                 for term in expr.head.children
@@ -919,7 +921,7 @@ class HeadScalarDefinition(Definition):
             MultiEval(
                 core,
                 *expr.args,
-                alternating=expr.alternating,
+                alternating=expr.alternation_claim,
                 slot_kind=expr.slot_kind,
             ),
         )
@@ -971,7 +973,7 @@ class SlotNegDefinition(Definition):
             args.append(a)
         node = MultiEval(
             head, *args,
-            alternating=expr.alternating, slot_kind=expr.slot_kind,
+            alternating=expr.alternation_claim, slot_kind=expr.slot_kind,
         )
         return Neg(node) if sign else node
 
@@ -1237,7 +1239,7 @@ class HeadFormProductLiftDefinition(Definition):
         return MultiEval(
             _Wedge(*factors),
             *expr.args,
-            alternating=expr.alternating,
+            alternating=expr.alternation_claim,
             slot_kind=expr.slot_kind,
         )
 

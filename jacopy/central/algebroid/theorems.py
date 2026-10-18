@@ -117,6 +117,49 @@ def _strip_sign(term: Expr) -> Tuple[int, Expr]:
     return sign, term
 
 
+def _solve_identity_for(
+    target: Expr,
+    identity: Expr,
+    engine: ExpansionEngine,
+    registry: Optional[PropertyRegistry],
+    *,
+    what: str,
+) -> Tuple[Expr, List[ProofStep], Optional[Expr]]:
+    """Solve the vanishing ``identity`` (``Σ ±terms = 0``) for
+    ``target``, ORDER-INDEPENDENTLY: the target is first brought to the
+    engine's normal form (the same canonical slot order and sign the
+    identity's terms carry, :mod:`jacopy.core.order`), and the solve
+    runs on that form. Returns ``(target_nf, steps, solved)`` —
+    ``steps`` is the recorded ``target → target_nf`` step (empty when
+    the target is already normal), ``solved`` the value of the target
+    (``None`` when the identity does not contain it). The caller's
+    statement keeps the ORIGINAL target."""
+    target_nf, nf_steps = _normalize(target, engine, registry)
+    t_sign, t_core = _strip_sign(target_nf)
+    recorded: List[ProofStep] = []
+    if target_nf != target:
+        step = ProofStep(
+            target,
+            target_nf,
+            rule=f"normalize the target {what} (canonical slot order)",
+            justification="engine normal form of the target",
+        )
+        for s in nf_steps:
+            step.add_child(s)
+        recorded.append(step)
+    terms = list(_terms(identity))
+    for i, term in enumerate(terms):
+        sign, core = _strip_sign(term)
+        if core == t_core:
+            rest = terms[:i] + terms[i + 1 :]
+            rest_sum: Expr = (
+                Integer(0) if not rest else (rest[0] if len(rest) == 1 else Sum(*rest))
+            )
+            core_value = Neg(rest_sum) if sign > 0 else rest_sum
+            return target_nf, recorded, simplify(core_value if t_sign > 0 else Neg(core_value), registry)
+    return target_nf, recorded, None
+
+
 def _coefficient_of_generic_section(
     expr: Expr, w: Expr
 ) -> Tuple[Expr, ...]:
@@ -309,21 +352,9 @@ def prove_anchor_morphism(
 
     # Solve A = 0 for the ρ([u,v])(f) term.
     target = Act(alg.anchor(alg.bracket(u, v)), f)
-    solved: Optional[Expr] = None
-    a_terms = list(_terms(A))
-    for i, term in enumerate(a_terms):
-        sign, core = _strip_sign(term)
-        if core == target:
-            rest = a_terms[:i] + a_terms[i + 1 :]
-            rest_sum: Expr = (
-                Integer(0)
-                if not rest
-                else (rest[0] if len(rest) == 1 else Sum(*rest))
-            )
-            solved = simplify(
-                Neg(rest_sum) if sign > 0 else rest_sum, registry
-            )
-            break
+    target_nf, target_steps, solved = _solve_identity_for(
+        target, A, noJ, registry, what="ρ([u,v])(f)"
+    )
     if solved is None:
         raise ProofFailure(
             "anchor-morphism derivation: the coefficient identity "
@@ -331,7 +362,7 @@ def prove_anchor_morphism(
             f"{target._repr_inner()}"
         )
     step_solve = ProofStep(
-        target,
+        target_nf,
         solved,
         rule="solve A = 0 for ρ([u,v])(f)",
         justification="rearrange the vanishing coefficient identity",
@@ -376,6 +407,7 @@ def prove_anchor_morphism(
             step_fj,
             step_collect,
             step_cancel_w,
+            *target_steps,
             step_solve,
             step_commutator,
             step_cancel_f,
@@ -589,21 +621,9 @@ def prove_right_leibniz_from_metric(
 
     # Solve X = 0 for the [u, f·v] term.
     target = alg.bracket(u, Product(f, v))
-    solved: Optional[Expr] = None
-    x_terms = list(_terms(X))
-    for i, term in enumerate(x_terms):
-        sign, core = _strip_sign(term)
-        if core == target:
-            rest = x_terms[:i] + x_terms[i + 1 :]
-            rest_sum: Expr = (
-                Integer(0)
-                if not rest
-                else (rest[0] if len(rest) == 1 else Sum(*rest))
-            )
-            solved = simplify(
-                Neg(rest_sum) if sign > 0 else rest_sum, registry
-            )
-            break
+    target_nf, target_steps, solved = _solve_identity_for(
+        target, X, engine, registry, what="[u, f·v]"
+    )
     if solved is None:
         raise ProofFailure(
             "metric-family derivation: the section identity "
@@ -611,7 +631,7 @@ def prove_right_leibniz_from_metric(
             f"term {target._repr_inner()}"
         )
     step_solve = ProofStep(
-        target,
+        target_nf,
         solved,
         rule="solve X = 0 for [u, f·v]",
         justification="rearrange the vanishing section identity",
@@ -638,6 +658,7 @@ def prove_right_leibniz_from_metric(
             step_leg_b,
             step_diff,
             step_nondeg,
+            *target_steps,
             step_solve,
             step_recog,
         ]

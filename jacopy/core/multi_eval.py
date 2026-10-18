@@ -25,19 +25,26 @@ Slot semantics
   vector fields; ``head`` is a (q, r)-type tensor. Used with
   ``alternating=False`` for plain multilinear tensor evaluation.
 
-The slot kind is purely declarative, it documents the user's intent
-and lets renderers decide on bracket conventions, but the structural
-algebra (antisymmetry, linearity) is identical in both cases.
+The slot kind is CHECKED against the head: when it is omitted it is
+read from the head's signature (a form takes vectors, a p-vector
+covectors, a (q, r)-tensor mixed slots); an explicit value
+contradicting a determinable signature raises
+:class:`~jacopy.errors.MultiEvalSlotError`.
 
 Antisymmetry
 ------------
 
-When ``alternating=True`` (the default) the node is graded-antisymmetric
-in its argument slots: swapping two args picks up a sign of ``-1``;
-two identical args force the whole expression to ``0``. When
-``alternating=False`` the slots are treated as plain multilinear with
-no symmetry, useful for pedagogical demonstrations or for evaluation
-contracts that aren't antisymmetric (rare; included for completeness).
+``alternating`` is a PERMISSION (the caller's claim), never a
+certificate. Whether the node is antisymmetric in its slots — swapping
+two args picks up ``-1``, two identical args give ``0`` — is decided
+by ONE judgment, :func:`alternation` ``(node, registry)``: the claim,
+AND a head certified alternating (its class protocol, or an
+``Antisymmetric`` declaration of an opaque head in the registry — an
+assumption the step then requires), AND scalar coefficients certified
+by the registry (a plain ``Symbol`` is never assumed scalar), AND slot
+kinds and arity agreeing with the head's signature when it is known.
+Over mixed slots alternation is undefined: ``alternating=True`` with
+``slot_kind="mixed"`` raises :class:`~jacopy.errors.MultiEvalSlotError`.
 
 Arity
 -----
@@ -74,14 +81,13 @@ class MultiEval(Expr):
         a zero-arg "evaluation" is just ``head`` itself; constructing
         a :class:`MultiEval` with no args is a category error.
     alternating:
-        When ``True`` (default), the node is graded-antisymmetric in
-        its argument slots. The :mod:`jacopy.calculus.multi_eval_axioms`
-        engine rules use this flag to decide whether repeat-arg
-        zeroing fires.
+        The caller's PERMISSION to use alternation (omitted: granted
+        unless the slots are mixed); the decision is
+        :func:`alternation`.
     slot_kind:
-        ``"vector"`` (default) when args are vector fields, or
-        ``"covector"`` when args are 1-forms. Documentation only,
-        does not affect structural algebra.
+        ``"vector"`` / ``"covector"`` / ``"mixed"``; omitted, it is read
+        from the head's signature (``"vector"`` when unknown). Checked
+        against a known signature.
     """
 
     __slots__ = ("_head", "_args", "_alternating", "_slot_kind")
@@ -90,8 +96,8 @@ class MultiEval(Expr):
         self,
         head: Expr,
         *args: Expr,
-        alternating: bool = True,
-        slot_kind: str = "vector",
+        alternating: Optional[bool] = None,
+        slot_kind: Optional[str] = None,
     ) -> None:
         if not isinstance(head, Expr):
             raise TypeError("MultiEval head must be an Expr")
@@ -103,20 +109,45 @@ class MultiEval(Expr):
         for a in args:
             if not isinstance(a, Expr):
                 raise TypeError("MultiEval arguments must be Expr")
-        if not isinstance(alternating, bool):
+        from jacopy.errors import MultiEvalSlotError
+
+        if alternating is not None and not isinstance(alternating, bool):
             raise TypeError("alternating must be a bool")
+        # the constructor reads only a TYPED ATOM's signature (a form, a
+        # p-vector, a tensor — its class says what it takes); a compound
+        # head's slot kind stays the caller's, and THE judgment
+        # (alternation) refuses a misfit at use time
+        sig = head_signature(head) if head.is_atom else None
+        if slot_kind is None:
+            slot_kind = sig[0] if sig is not None else "vector"
+        if sig is not None and sig[0] == "mixed" and slot_kind == "mixed":
+            # ONE spelling per signature: a (0, r)-tensor takes vector
+            # slots, a (q, 0)-tensor covector slots
+            q, r = sig[2], sig[3]
+            slot_kind = "vector" if q == 0 else "covector" if r == 0 else "mixed"
         if slot_kind not in _ALLOWED_SLOT_KINDS:
             raise ValueError(
                 f"slot_kind must be one of {_ALLOWED_SLOT_KINDS}, "
                 f"got {slot_kind!r}"
             )
-        if alternating and len(args) >= 2 and not admits_alternation(head):
-            # The flag is a CLAIM about the head; a head that is not an
-            # alternating form (d of a bracket that is not declared
+        if sig is not None and not _slot_kind_fits(sig, slot_kind):
+            raise MultiEvalSlotError(
+                f"{head!r} takes {sig[0]} slots, not {slot_kind!r} ones"
+            )
+        if alternating is None:
+            alternating = slot_kind != "mixed"
+        elif alternating and slot_kind == "mixed" and len(args) >= 2:
+            raise MultiEvalSlotError(
+                "alternation over mixed (covector and vector) slots is undefined; "
+                "pass alternating=False"
+            )
+        if alternating and len(args) >= 2 and not admits_alternation(head, optimistic=True):
+            # The flag is a CLAIM about the head; a head that can never be
+            # an alternating form (d of a bracket that is not declared
             # skew-symmetric — d_E on a Leibniz/Courant level, where
-            # dα(u,u) = −α([u,u]) ≠ 0) cannot honour it, so the node is
-            # normalized to a plain multilinear evaluation instead of
-            # licensing ω(u,u) = 0.
+            # dα(u,u) = −α([u,u]) ≠ 0) cannot honour it, so the claim is
+            # dropped (one canonical node). A head a registry may still
+            # certify keeps the claim; :func:`alternation` decides.
             alternating = False
         self._head = head
         self._args = tuple(args)
@@ -139,6 +170,14 @@ class MultiEval(Expr):
 
     @property
     def alternating(self) -> bool:
+        """The registry-free answer of THE judgment :func:`alternation`
+        (a consumer holding a registry calls ``alternation(node, registry)``)."""
+        return alternation(self, None)
+
+    @property
+    def alternation_claim(self) -> bool:
+        """The caller's permission as stored (identity data, forwarded by
+        every rebuild); not a certificate — see :func:`alternation`."""
         return self._alternating
 
     @property
@@ -183,6 +222,33 @@ class MultiEval(Expr):
             slot_kind=self._slot_kind,
         )
 
+    def slot_symmetry(self, registry: Optional[PropertyRegistry] = None):
+        """THE slot-symmetry declaration of an evaluation
+        (:mod:`jacopy.core.symmetry`): alternating in all arguments when
+        :func:`alternation` certifies it; else, for an opaque head, the
+        registry's ``Symmetric`` / ``SlotSymmetries`` declaration (an
+        assumption the step requires); else none."""
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        n = len(self._args)
+        if n < 2:
+            return None
+
+        def rebuild(items):
+            return self.with_args(*items)
+
+        if alternation(self, registry):
+            return SymmetryView(SlotSymmetry("alternating", n), self._args, rebuild)
+        if registry is not None and self._head.is_atom:
+            from jacopy.core.properties import SlotSymmetries, Symmetric
+
+            if registry.get(self._head, Symmetric) is not None:
+                return SymmetryView(SlotSymmetry("symmetric", n), self._args, rebuild)
+            decl = registry.get(self._head, SlotSymmetries)
+            if decl is not None and decl.n == n:
+                return SymmetryView(SlotSymmetry("group", n, generators=decl.generators), self._args, rebuild)
+        return None
+
     def swapped(self, i: int, j: int) -> Tuple["MultiEval", int]:
         """Return ``(new_node, sign)`` for a swap of args ``i`` and ``j``.
 
@@ -200,7 +266,7 @@ class MultiEval(Expr):
             )
         new_args = list(self._args)
         new_args[i], new_args[j] = new_args[j], new_args[i]
-        sign = -1 if (self._alternating and i != j) else 1
+        sign = -1 if (self.alternating and i != j) else 1
         return self.with_args(*new_args), sign
 
 
@@ -209,64 +275,108 @@ class MultiEval(Expr):
 # --------------------------------------------------------------------- #
 
 
-def admits_alternation(head: Expr) -> bool:
+def admits_alternation(head: Expr, registry: Optional[PropertyRegistry] = None, *, optimistic: bool = False) -> bool:
     """May ``head`` be evaluated as an ALTERNATING multilinear map?
 
-    DEFAULT REJECT: only an
-    explicitly certified head is alternating —
+    DEFAULT REJECT: only an explicitly certified head is alternating —
 
     * an atom whose CLASS declares ``alternating_values = True``
       (forms, multivectors, vector fields as 1-vectors) — never by
-      degree alone (``g♭`` has degree 1 but two slots) and never a
-      plain ``Symbol`` (it may stand for any tensor);
+      degree alone (``g♭`` has degree 1 but two slots);
+    * an untyped ``Symbol`` head DECLARED ``Antisymmetric`` in
+      ``registry`` (an assumption: the read is recorded, the step
+      requires it);
     * ``Integer(0)`` (the zero map);
     * ``Act(op, arg)`` whose operator declares ``"inherit"`` (interior
       products, Lie derivatives, the ``d`` of a SKEW calculus) with a
-      certified or scalar ``arg``; the ``d`` of a non-skew calculus
+      certified or SCALAR ``arg``; the ``d`` of a non-skew calculus
       declares ``False`` (``dα(u,u) = −α([u,u])``). An operator
-      ``Sum``/``Neg`` (``(L_U + L_V)α`` from vector-slot linearity)
-      inherits when EVERY summand does: ``(A + B)α = Aα + Bα`` and a
-      sum of alternating values is alternating;
+      combination ``Σ cᵢ·opᵢ`` (``Sum``/``Neg``/``Product`` with scalar
+      coefficients, or ``0``) inherits when every operator does;
     * ``Sum``/``Neg``/``Wedge`` when every child is certified;
       ``Product`` when every factor is certified or a scalar
-      coefficient (number, plain symbol, pairing/evaluation value,
-      degree-0 derivation of a scalar) and at least one is certified.
+      coefficient and at least one is certified.
 
-    Anything else — tensors, scalars used as heads, operators outside
-    the protocol, unknown nodes — is evaluated plain-multilinearly.
-    The per-node cost is a class-attribute lookup; no tree cache."""
+    A SCALAR coefficient is certified by the one type source
+    (:func:`~jacopy.central.calculus.scalars.is_scalar_function` with
+    ``registry``): numerals, evaluations, declared functions — a plain
+    ``Symbol`` is never assumed scalar (it may stand for any tensor).
+
+    ``optimistic=True`` answers "could a registry certify it?" — the
+    constructor's test for keeping the caller's claim (a plain Symbol
+    may be a declared function, an opaque head may be declared
+    Antisymmetric)."""
     from jacopy.core.wedge import Wedge
 
     if isinstance(head, Integer):
         return head == Integer(0)
     if isinstance(head, (Sum, Neg, Wedge)):
-        return all(admits_alternation(c) for c in head.children)
+        return all(admits_alternation(c, registry, optimistic=optimistic) for c in head.children)
     if isinstance(head, Product):
-        certified = [admits_alternation(c) for c in head.children]
+        certified = [admits_alternation(c, registry, optimistic=optimistic) for c in head.children]
         return any(certified) and all(
-            ok or _is_scalar(c) for ok, c in zip(certified, head.children)
+            ok or _is_scalar(c, registry, optimistic) for ok, c in zip(certified, head.children)
         )
     op = getattr(head, "op", None)
     arg = getattr(head, "arg", None)
     if op is not None and isinstance(arg, Expr):
-        if _op_inherits(op):
-            return _is_scalar(arg) or admits_alternation(arg)
+        if _op_inherits(op, registry, optimistic):
+            return _is_scalar(arg, registry, optimistic) or admits_alternation(arg, registry, optimistic=optimistic)
         return False
     if head.is_atom:
-        return getattr(type(head), "alternating_values", False) is True
+        if getattr(type(head), "alternating_values", False) is True:
+            return True
+        if optimistic:
+            return _opaque(head)
+        if registry is not None and _opaque(head):
+            from jacopy.core.properties import Antisymmetric
+
+            return registry.get(head, Antisymmetric) is not None
     return False
 
 
-def _op_inherits(op) -> bool:
-    """``op`` declares ``alternating_values = "inherit"``, or is an
-    operator ``Sum``/``Neg`` all of whose summands do."""
+def _opaque(head: Expr) -> bool:
+    """An UNTYPED placeholder head (a plain ``Symbol``): only a registry
+    declaration (``Antisymmetric``) can make it alternating. A typed
+    atom (a tensor, a metric) says by its class what it is."""
+    from jacopy.core.expr import Symbol
+
+    return type(head) is Symbol
+
+
+def _op_inherits(op, registry=None, optimistic: bool = False) -> bool:
+    """``op`` declares ``alternating_values = "inherit"``, or is a
+    scalar-linear combination of operators that all do (``Sum``,
+    ``Neg``, ``Product`` of scalar coefficients and one operator, the
+    zero operator) — ``(f·L_X + L_Y)ω`` inherits for a certified
+    function ``f``."""
+    if isinstance(op, Integer):
+        return op == Integer(0)
     if isinstance(op, (Sum, Neg)):
-        return all(_op_inherits(c) for c in op.children)
+        return all(_op_inherits(c, registry, optimistic) for c in op.children)
+    if isinstance(op, Product):
+        ops = [c for c in op.children if not _is_scalar(c, registry, optimistic)]
+        return len(ops) == 1 and _op_inherits(ops[0], registry, optimistic)
     return getattr(op, "alternating_values", False) == "inherit"
 
 
-def _is_scalar(h: Expr) -> bool:
-    """A scalar COEFFICIENT (never a head of ≥ 2 slots on its own)."""
+def _is_scalar(h: Expr, registry=None, optimistic: bool = False) -> bool:
+    """A scalar COEFFICIENT: THE type source
+    (:func:`~jacopy.central.calculus.scalars.is_scalar_function`) in
+    ``registry``; optimistically also a plain ``Symbol`` (a registry
+    may declare it a function)."""
+    if optimistic:
+        return _maybe_scalar(h)
+    from jacopy.central.calculus.scalars import is_scalar_function  # noqa: WPS433 - the type source sits above core
+
+    return is_scalar_function(h, registry)
+
+
+def _maybe_scalar(h: Expr) -> bool:
+    """Could ``h`` be a scalar coefficient (in some registry)? Numerals,
+    evaluations, untyped Symbols (a registry may declare them
+    functions), a degree-0 operator applied to such, and sums /
+    products / negations of these."""
     from jacopy.core.expr import Rational, Symbol
     from jacopy.core.pairing import Pairing
 
@@ -275,25 +385,93 @@ def _is_scalar(h: Expr) -> bool:
     if type(h) is Symbol:
         return True
     if isinstance(h, Neg):
-        return _is_scalar(h.arg)
+        return _maybe_scalar(h.arg)
     if isinstance(h, (Sum, Product)):
-        return all(_is_scalar(c) for c in h.children)
+        return all(_maybe_scalar(c) for c in h.children)
     op = getattr(h, "op", None)
     arg = getattr(h, "arg", None)
     if op is not None and isinstance(arg, Expr):
         from jacopy.core.symbolic_degree import Degree
 
-        return getattr(op, "degree", None) == Degree.const(0) and _is_scalar(
-            arg
-        )
-    return False
+        return getattr(op, "degree", None) == Degree.const(0) and _maybe_scalar(arg)
+    from jacopy.central.calculus.scalars import is_scalar_function  # noqa: WPS433
+
+    return is_scalar_function(h, None)
+
+
+def head_signature(head: Expr, registry: Optional[PropertyRegistry] = None) -> Optional[tuple]:
+    """``(slot kind, number of slots[, q, r])`` of an evaluated head when its type
+    is known (:func:`~jacopy.central.objects.kind.kind_of`): a p-form
+    takes ``p`` vectors, a p-vector ``p`` covectors, a ``(q, r)``-tensor
+    ``q + r`` mixed slots; ``None`` when unknown (the caller's slot kind
+    stands). The number is ``None`` for a symbolic degree."""
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+
+    try:
+        k = kind_of(head, registry)
+    except Exception:  # noqa: BLE001 - an untypable head has no signature
+        return None
+    if k.kind == "form":
+        return ("vector", k.concrete_degree)
+    if k.kind in ("multivector", "vector"):
+        return ("covector", k.concrete_degree)
+    if k.kind == "tensor" and k.signature is not None:
+        q, r = k.signature
+        return ("mixed", q + r, q, r)
+    return None
+
+
+def _slot_kind_fits(sig, slot_kind: str) -> bool:
+    """Does ``slot_kind`` fit the head signature ``sig``? A (q, r)-tensor
+    takes mixed slots, and pure vector (q = 0) / covector (r = 0) slots
+    may also be called by their name."""
+    if sig[0] != "mixed":
+        return sig[0] == slot_kind
+    q, r = sig[2], sig[3]
+    return slot_kind == "mixed" or (slot_kind == "vector" and q == 0) or (slot_kind == "covector" and r == 0)
+
+
+def alternation(node: "MultiEval", registry: Optional[PropertyRegistry] = None) -> bool:
+    """THE alternation judgment of an evaluation (J-006): is ``node``
+    antisymmetric in its slots? The caller's claim
+    (:attr:`MultiEval.alternation_claim`), AND a head certified
+    alternating in ``registry`` (:func:`admits_alternation`), AND —
+    when the head's signature is known — matching slot kind and arity.
+    Every consumer (the canonical argument sort, repeated-argument
+    zero, the intrinsic ``d``, the partial evaluation, the type of the
+    node) asks here."""
+    if isinstance(node, MultiEval):
+        claim, head, arity, kind = node._alternating, node._head, len(node._args), node._slot_kind
+    else:
+        # a PARTIAL evaluation (central.objects.partial_eval): the same
+        # judgment over the head's full arity
+        claim = getattr(node, "alternation_claim", None)
+        head = getattr(node, "head", None)
+        arity = getattr(node, "arity", None)
+        kind = getattr(node, "slot_kind", None)
+        if not isinstance(claim, bool) or not isinstance(head, Expr) or not isinstance(arity, int):
+            raise TypeError("alternation expects a MultiEval or a PartialEval")
+    if not claim:
+        return False
+    if arity < 2:
+        return True
+    if not admits_alternation(head, registry):
+        return False
+    sig = head_signature(head, registry)
+    if sig is not None:
+        if sig[0] == "mixed" or not _slot_kind_fits(sig, kind):
+            return False  # a tensor's slots carry no alternation; a misfit slot kind none either
+        n = sig[1]
+        if n is not None and n != arity:
+            return False
+    return True
 
 
 def multi_eval(
     head: Expr,
     *args: Expr,
-    alternating: bool = True,
-    slot_kind: str = "vector",
+    alternating: Optional[bool] = None,
+    slot_kind: Optional[str] = None,
 ) -> MultiEval:
     """Functional constructor for :class:`MultiEval`.
 

@@ -109,6 +109,30 @@ class BracketApply(Expr):
         a, b = new_children
         return BracketApply(self._bracket, a, b)
 
+    def slot_symmetry(self, registry: Optional[PropertyRegistry] = None):
+        """THE slot-symmetry declaration of a bracket value
+        (:mod:`jacopy.core.symmetry`): for a bracket ASSERTED graded
+        antisymmetric, ``[a, b] = −(−1)^{s(a)s(b)}[b, a]`` with the
+        shifted degrees ``s`` (:meth:`GradedBracket.operand_degree`);
+        an undeterminable or symbolic parity leaves the order."""
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        if not self._bracket.is_graded_antisymmetric:
+            return None
+
+        def parity(x):
+            try:
+                return self._bracket.operand_degree(x, registry).parity()
+            except ValueError:
+                return None
+
+        return SymmetryView(
+            SlotSymmetry("graded", 2, epsilon=-1),
+            (self._a, self._b),
+            lambda items: BracketApply(self._bracket, *items),
+            (parity(self._a), parity(self._b)),
+        )
+
     def _key(self) -> Any:
         return (self._bracket, self._a, self._b)
 

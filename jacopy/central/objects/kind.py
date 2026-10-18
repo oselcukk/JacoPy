@@ -425,9 +425,11 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     if isinstance(expr, PartialEval):
         head = kind_of(expr.head, registry)
         bundle = head.bundle
-        if expr.alternating and expr.slot_kind == "vector":
+        from jacopy.core.multi_eval import alternation as _alternation
+
+        if _alternation(expr, registry) and expr.slot_kind == "vector":
             return Kind("form", expr.n_open, bundle=bundle)
-        if expr.alternating and expr.slot_kind == "covector":
+        if _alternation(expr, registry) and expr.slot_kind == "covector":
             return Kind("multivector", expr.n_open, bundle=bundle)
         from jacopy.central.objects.tensor import signature_of
 

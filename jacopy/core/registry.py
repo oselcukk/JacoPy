@@ -187,8 +187,11 @@ class PropertyRegistry:
             raise TypeError("Can only declare Property instances")
         bucket = self._props[expr]
         if type(prop) in bucket:
+            if bucket[type(prop)] == prop:
+                return  # the SAME declaration again: a no-op (J-013; re-run cells, retried loads)
             raise ValueError(
-                f"{type(prop).__name__} already declared on {expr!r}"
+                f"conflicting {type(prop).__name__} already declared on {expr!r}: "
+                f"{bucket[type(prop)]!r} vs {prop!r}; retract first"
             )
         bucket[type(prop)] = prop
         if self._contract_relevant(prop):
@@ -372,9 +375,11 @@ class PropertyRegistry:
             raise TypeError("declare_for_class: `prop` must be a Property")
         bucket = self._by_class[cls]
         if type(prop) in bucket:
+            if bucket[type(prop)] == prop:
+                return  # the SAME declaration again: a no-op (J-013)
             raise ValueError(
-                f"{type(prop).__name__} already declared for class "
-                f"{cls.__name__}"
+                f"conflicting {type(prop).__name__} already declared for class "
+                f"{cls.__name__}: {bucket[type(prop)]!r} vs {prop!r}; retract_for_class first"
             )
         bucket[type(prop)] = prop
         if self._contract_relevant(prop):
@@ -422,6 +427,8 @@ class PropertyRegistry:
             raise TypeError(
                 "declare_for_predicate: `prop` must be a Property"
             )
+        if any(p is predicate and q == prop for p, q in self._by_predicate):
+            return  # the SAME predicate declaring the same property again: a no-op (J-013)
         self._by_predicate.append((predicate, prop))
         if self._contract_relevant(prop):
             # the effective answers of every exact-declared expression

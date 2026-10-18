@@ -95,13 +95,15 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
     and ``Σ sᵢ η(Y…, Vᵢ) → η(Y…, Σ sᵢVᵢ)`` (last slot).
 
     Multilinearity of the pairing / evaluation primitives, applied in
-    the collecting direction. This is what turns a residual like
+    the collecting direction, on VECTOR slots (a Pairing's vector, a
+    vector-slot evaluation). This is what turns a residual like
     ``⟨ω,[[X,Y],Z]⟩ − ⟨ω,[[X,Z],Y]⟩ + ⟨ω,[[Y,Z],X]⟩`` into
     ``⟨ω, (Jacobi sum)⟩`` — a shape a cited vector-level bracket
     identity can then rewrite away. MultiEval terms group by
     ``(head, all-but-last args)`` — after the alternating canonical
-    sort, compound (bracket) slots land last, so the varying slot is
-    the last one. Like :func:`factor_common` it runs in simplify's
+    sort (:func:`jacopy.core.order.structural_key`: a leaf before a node
+    with edges), compound (bracket) slots land last, so the varying slot
+    is the last one. Like :func:`factor_common` it runs in simplify's
     *final phase* with a smaller-or-zero acceptance criterion.
 
     A coefficient ``s`` is folded into the slot ONLY when it is a
@@ -166,12 +168,20 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
         if isinstance(core, Pairing):
             key = ("pairing", core.alpha)
             varying = core.X
-        elif isinstance(core, MultiEval) and core.arity >= 1:
+        elif isinstance(core, MultiEval) and core.arity >= 1 and core.slot_kind == "vector":
+            # VECTOR slots only: the collected slot is a vector-level
+            # combination a cited bracket identity can rewrite (the
+            # purpose of this pass); collecting a covector / mixed slot
+            # builds a form combination no identity targets, which the
+            # engine's slot linearity immediately splits again — the
+            # collected shape would then hide an exact-form citation
+            # from the engine (K1-10: the structural order may put a
+            # common compound argument first)
             key = (
                 "multieval",
                 core.head,
                 core.args[:-1],
-                core.alternating,
+                core.alternation_claim,
                 core.slot_kind,
             )
             varying = core.args[-1]

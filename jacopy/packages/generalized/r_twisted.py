@@ -168,7 +168,9 @@ class TildeInteriorAnticommuteDefinition(Definition):
             return None
         a = expr.op.form
         b = inner.op.form
-        if a._repr_inner() <= b._repr_inner():
+        from jacopy.core.order import precedes
+
+        if not precedes(b, a):  # THE structural order (jacopy.core.order)
             return None
         return a, b, inner.arg, sign
 

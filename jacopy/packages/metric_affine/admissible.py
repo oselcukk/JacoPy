@@ -38,6 +38,7 @@ Mechanical theorems of this pass:
 """
 
 from __future__ import annotations
+from jacopy.core.order import precedes, structural_key
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import is_tangent_bundle
 
@@ -148,7 +149,7 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
             expr
         )
         a, b = br.u, br.v
-        if a._repr_inner() > b._repr_inner():
+        if precedes(b, a):  # THE structural order (jacopy.core.order)
             a, b = b, a
         correction: Expr = Sum(
             _locality_sum(
@@ -373,7 +374,10 @@ class MetricCompatibilityCollection(Definition):
 
     @staticmethod
     def _cofactor_key(cofactors):
-        return tuple(sorted(c._repr_inner() for c in cofactors))
+        # a multiset of cofactors identified by STRUCTURAL keys (equal keys
+        # exactly for equal nodes; two different cofactors with one display
+        # text are never identified)
+        return tuple(sorted(structural_key(c) for c in cofactors))
 
     def _find_pair(self, expr: Sum):
         terms = expr.children
@@ -407,7 +411,7 @@ class MetricCompatibilityCollection(Definition):
         )
         from jacopy.central.objects.frame import FrameIndex
 
-        if a._repr_inner() > b._repr_inner():
+        if precedes(b, a):  # THE structural order (jacopy.core.order)
             a, b = b, a
         body: Expr = Act(
             self._alg.anchor(x), self._alg.metric(a, b)

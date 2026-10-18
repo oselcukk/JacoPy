@@ -156,10 +156,8 @@ def test_kind_keeps_the_symbolic_degree(cast):
 
 
 def test_former_copies_agree_with_the_contract(cast):
-    from jacopy.algorithms.normalize_alternating import (
-        _certainly_scalar,
-        _odd_wedge_degree,
-    )
+    from jacopy.algorithms.normalize_alternating import _certainly_scalar
+    from jacopy.core.wedge import Wedge as _W
     from jacopy.central.objects.multivector_interior import _multivector_degree
     from jacopy.research.engine_assembly import _wedge_degree
 
@@ -174,7 +172,8 @@ def test_former_copies_agree_with_the_contract(cast):
     for e in samples:
         want = exterior_degree(e, reg)
         assert _wedge_degree(e, reg) == as_concrete(want), e
-        assert _odd_wedge_degree(e, reg) == (exterior_parity(e, reg) == 1), e
+        # the wedge's declared parities (Wedge.slot_symmetry) are the contract's
+        assert _W(e, e).slot_symmetry(reg).parities[0] == exterior_parity(e, reg), e
         assert _certainly_scalar(e, reg) == (want == Degree.const(0)), e
         if is_unknown(want):
             with pytest.raises(ValueError):
@@ -203,7 +202,11 @@ def test_wedge_normalizer_sorts_vector_sums_and_indexed_sums(cast):
 
     reg, f, g, X, Y, Z, om, et, B, om_p, om_q = cast
     S = Sum(X, Y)
-    assert normalize_alternating(Wedge(Z, S), reg) == Neg(Wedge(S, Z))
+    # sorted by THE structural order (whichever comes first, the two
+    # orientations meet with the antisymmetry sign)
+    one, two = normalize_alternating(Wedge(Z, S), reg), normalize_alternating(Wedge(S, Z), reg)
+    assert {one, two} in ({Wedge(Z, S), Neg(Wedge(Z, S))}, {Wedge(S, Z), Neg(Wedge(S, Z))})
+    assert one != two
     assert normalize_alternating(Wedge(S, S), reg) == Integer(0)
     # never sorts a symbolic-parity factor: soundness over completeness
     assert normalize_alternating(Wedge(om_p, om), reg) == Wedge(om_p, om)

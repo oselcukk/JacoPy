@@ -105,7 +105,7 @@ class PartialEval(Expr):
                 raise ValueError(
                     f"the inner map has {head.n_open} open slot(s), got arity {arity}"
                 )
-            if alternating != head.alternating or slot_kind != head.slot_kind:
+            if alternating != head.alternation_claim or slot_kind != head.slot_kind:
                 raise ValueError(
                     "nested partial evaluation must keep the inner map's "
                     "alternating / slot_kind flags"
@@ -170,6 +170,16 @@ class PartialEval(Expr):
 
     @property
     def alternating(self) -> bool:
+        """THE alternation judgment (:func:`jacopy.core.multi_eval.alternation`),
+        registry-free: the claim AND a certified alternating head of
+        the matching slot kind and arity (J-006)."""
+        from jacopy.core.multi_eval import alternation
+
+        return alternation(self, None)
+
+    @property
+    def alternation_claim(self) -> bool:
+        """The caller's permission as stored (identity data)."""
         return self._alternating
 
     @property
@@ -190,7 +200,7 @@ class PartialEval(Expr):
         A non-alternating map with several open slots is a covariant
         tensor, not a form: the attribute is absent (``AttributeError``,
         so ``getattr(…, None)`` protocols pass over it)."""
-        if self._alternating and self._slot_kind == "vector":
+        if self.alternating and self._slot_kind == "vector":
             return Degree.const(self.n_open)
         if self._open_signature() == (0, 1):
             return Degree.const(1)
@@ -201,7 +211,7 @@ class PartialEval(Expr):
         """Multivector degree of the OPEN map: an alternating map on
         covector slots with ``k − j`` open slots is a ``(k − j)``-vector;
         any map with open signature ``(1, 0)`` is a vector."""
-        if self._alternating and self._slot_kind == "covector":
+        if self.alternating and self._slot_kind == "covector":
             return Degree.const(self.n_open)
         if self._open_signature() == (1, 0):
             return Degree.const(1)
@@ -318,7 +328,7 @@ def _flags_for(head: Expr, alternating: Optional[bool], slot_kind: Optional[str]
     from jacopy.central.objects.tensor import Tensor
 
     if isinstance(head, PartialEval):
-        alternating = head.alternating if alternating is None else alternating
+        alternating = head.alternation_claim if alternating is None else alternating
         slot_kind = head.slot_kind if slot_kind is None else slot_kind
         return alternating, slot_kind
     if alternating is None:

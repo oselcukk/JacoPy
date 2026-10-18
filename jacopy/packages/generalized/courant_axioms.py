@@ -70,6 +70,7 @@ from jacopy.central.algebroid.theorems import (
     _fresh_section,
     _metric_coefficient_of,
     _normalize,
+    _solve_identity_for,
     _strip_sign,
     _terms,
 )
@@ -818,21 +819,9 @@ def prove_left_leibniz_c3(
     )
 
     target = alg.bracket(x, Product(f, y))
-    solved: Optional[Expr] = None
-    x_terms = list(_terms(X))
-    for i, term in enumerate(x_terms):
-        sign, core = _strip_sign(term)
-        if core == target:
-            rest = x_terms[:i] + x_terms[i + 1 :]
-            rest_sum: Expr = (
-                Integer(0)
-                if not rest
-                else (rest[0] if len(rest) == 1 else Sum(*rest))
-            )
-            solved = simplify(
-                Neg(rest_sum) if sign > 0 else rest_sum, registry
-            )
-            break
+    target_nf, target_steps, solved = _solve_identity_for(
+        target, X, engine, registry, what="[x, f·y]"
+    )
     if solved is None:
         raise ProofFailure(
             "Uchino 2.1(i): the section identity "
@@ -840,7 +829,7 @@ def prove_left_leibniz_c3(
             f"{target._repr_inner()}"
         )
     step_solve = ProofStep(
-        target,
+        target_nf,
         solved,
         rule="solve X = 0 for [x, f·y]",
         justification="rearrange the vanishing section identity",
@@ -873,6 +862,7 @@ def prove_left_leibniz_c3(
             step_leg_b,
             step_diff,
             step_nondeg,
+            *target_steps,
             step_solve,
             step_recog,
         ]
@@ -1157,6 +1147,11 @@ def prove_d_pairing_formula(
     rhs = Product(
         Rational(1, 2), Act(alg.anchor(y), f)
     )
+    # the target as the engine writes it (THE canonical slot order of
+    # the symmetric metric, jacopy.core.order): searched for below and
+    # RECORDED as a step target → normal form; the theorem keeps the
+    # original statement (K-SAG phase 2, K1-10)
+    target_nf, target_steps = _normalize(target, engine, registry)
     zero_check, _ = _normalize(
         Sum(stripped), engine, registry
     )
@@ -1169,7 +1164,7 @@ def prove_d_pairing_formula(
             if isinstance(core, Product)
             else [core]
         )
-        if target in factors:
+        if target_nf in factors:
             num = [
                 c for c in factors
                 if isinstance(c, (Integer, Rational))
@@ -1217,8 +1212,17 @@ def prove_d_pairing_formula(
             "½ρ(y)(f); got residual "
             + solved_minus_rhs._repr_inner()[:140]
         )
+    step_target = None
+    if target_nf != target:
+        step_target = ProofStep(
+            target, target_nf,
+            rule="normalize the target (canonical slot order)",
+            justification="engine normal form of (Df, y)",
+        )
+        for s_ in target_steps:
+            step_target.add_child(s_)
     step_solve = ProofStep(
-        target,
+        target_nf,
         rhs,
         rule="solve the stripped identity for (Df, y)",
         justification=(
@@ -1234,8 +1238,9 @@ def prove_d_pairing_formula(
             step_leg_b,
             step_diff,
             step_strip,
-            step_solve,
         ]
+        + ([step_target] if step_target is not None else [])
+        + [step_solve]
     )
     fn, yn = f._repr_inner(), y._repr_inner()
     theorem = Theorem(

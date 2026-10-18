@@ -109,7 +109,7 @@ class PartialEvalLinearityDefinition(Definition):
             fixed[pos] = value
             return PE(
                 expr.head, expr.arity, fixed,
-                alternating=expr.alternating, slot_kind=expr.slot_kind,
+                alternating=expr.alternation_claim, slot_kind=expr.slot_kind,
             )
 
         for pos, value in expr.fixed:

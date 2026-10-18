@@ -617,6 +617,80 @@ def test_M3_laneB_K1_16_alpha_equivalent_through_a_reference():
 
 
 # ===================================================================== #
+# Lane A (J-512 f): application is linear in the operator on every path #
+# ===================================================================== #
+
+
+def _bracket_action_result(names):
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.objects import functions
+    from jacopy.central.tangent.engine import tangent_engine
+
+    reg = PropertyRegistry()
+    (g,) = functions("g", registry=reg)
+    A, B = vector_fields(names)
+    lhs = Act(LieBracketVF(A, B), g)
+    rhs = Sum(Act(A, Act(B, g)), Neg(Act(B, Act(A, g))))
+    return prove(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+
+
+def _honest_operator_linearity():
+    # the bracket definition closes, and the orientation rule (the feature
+    # a wrong "fix" would switch off) still identifies [B,A] with −[A,B]
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.objects import functions
+    from jacopy.central.tangent.engine import tangent_engine
+
+    assert _bracket_action_result("X Y").closed
+    reg = PropertyRegistry()
+    (g,) = functions("g", registry=reg)
+    A, B = vector_fields("Y1 Y")
+    both = Sum(LieBracketVF(A, B), LieBracketVF(B, A))
+    assert prove(tangent_engine(registry=reg), both, Integer(0), registry=reg).closed
+
+
+@_entry("G-1 (B permutation gate), lane A, J-512: proof.result.prove has no Act(-A, x) = -A(x) rule, so the "
+        "bracket definition closes for [X,Y](g) but not for the renamed [Y1,Y](g) (orientation leaves -[Y,Y1])")
+def test_G1_laneA_J512_operator_negation_is_applied_on_every_path():
+    _honest_operator_linearity()
+    for names in ("Y1 Y", "Y X", "B A"):
+        assert _bracket_action_result(names).closed, names
+
+
+# ===================================================================== #
+# Lane D (J-010): a theorem book keyed by display names                  #
+# ===================================================================== #
+
+
+def _closedness_citations(triples):
+    from jacopy.packages.poisson.symplectic import _cite_closedness_instances, symplectic_engine, symplectic_structure
+
+    reg = PropertyRegistry()
+    S = symplectic_structure("ω")
+    eng = symplectic_engine(S, registry=reg)
+    n0 = len(eng.definitions)
+    _cite_closedness_instances(eng, S, triples, reg)
+    return len(eng.definitions) - n0
+
+
+def _honest_closedness_book():
+    A, B, V, W = vector_fields("A B V W")
+    assert _closedness_citations(((A, V, W), (B, V, W))) == 4  # two triples, ± each
+
+
+@_entry("C-1 (B census), lane D, J-010: _cite_closedness_instances names theorems from display text and skips "
+        "'if name in book', so a second triple with the same display (a distinct node) is never cited")
+def test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited():
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+
+    _honest_closedness_book()
+    A, B, C, V, W = vector_fields("A B C V W")
+    U1, U2 = LieBracketVF(A, B, name="X"), LieBracketVF(A, C, name="X")  # different vector fields, one display
+    assert U1 != U2
+    assert _closedness_citations(((U1, V, W), (U2, V, W))) == 4
+
+
+# ===================================================================== #
 # Controls                                                               #
 # ===================================================================== #
 
@@ -624,7 +698,8 @@ def test_M3_laneB_K1_16_alpha_equivalent_through_a_reference():
 @pytest.mark.parametrize("honest", [_honest_poisson_sn, _honest_nambu_fi, _honest_alternation, _honest_leibniz_d,
                                     _honest_poisson_bracket, _honest_anchor_derivation, _honest_rank_cancel,
                                     _honest_kind_merge, _honest_anchor_morphism, _honest_kinds,
-                                    _honest_tangent, _honest_oracle_trivial, _honest_binder_keys],
+                                    _honest_tangent, _honest_oracle_trivial, _honest_binder_keys,
+                                    _honest_operator_linearity, _honest_closedness_book],
                          ids=lambda f: f.__name__)
 def test_control_the_honest_half_of_every_entry_holds(honest):
     # positive control: the half a wrong "fix" (disabling the feature,
@@ -661,11 +736,11 @@ def _multi_eval_module():
 
 
 def _alternation_never_inherited(monkeypatch):  # W1
-    monkeypatch.setattr(_multi_eval_module(), "_op_inherits", lambda op: False)
+    monkeypatch.setattr(_multi_eval_module(), "_op_inherits", lambda op, *a, **k: False)
 
 
 def _alternation_off(monkeypatch):  # W2
-    monkeypatch.setattr(_multi_eval_module(), "admits_alternation", lambda head: False)
+    monkeypatch.setattr(_multi_eval_module(), "admits_alternation", lambda head, *a, **k: False)
 
 
 def _nambu_option_renamed(monkeypatch):  # W3: the option is renamed, the hole stays
@@ -710,6 +785,12 @@ def _oracle_detail_reworded(monkeypatch):  # W4: the shortcut stays, its text ch
 def _index_sums_by_identity(monkeypatch):  # W5: equality by object identity
     monkeypatch.setattr(IndexedSum, "__eq__", lambda self, other: self is other)
     monkeypatch.setattr(IndexedSum, "__hash__", lambda self: id(self))
+
+
+def _orientation_off(monkeypatch):  # W12: the orientation rule switched off
+    from jacopy.central.tangent.lie_bracket import BracketOrientationDefinition
+
+    monkeypatch.setattr(BracketOrientationDefinition, "matches", lambda self, expr: False)
 
 
 def _anchor_never_a_derivation(monkeypatch):
@@ -830,6 +911,9 @@ _WRONG_FIXES = {
     "W11 oracle shortcut kept for same-type sides": (_oracle_shortcut_same_type_only,
                                                      ["test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq"],
                                                      AssertionError),
+    "W12 bracket orientation switched off": (_orientation_off,
+                                             ["test_G1_laneA_J512_operator_negation_is_applied_on_every_path"],
+                                             AssertionError),
     "W5 index sums compared by identity": (_index_sums_by_identity,
                                            ["test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together",
                                             "test_S8_laneB_J007_bound_vs_free_in_a_reference"], AssertionError),
@@ -874,6 +958,8 @@ REGISTER = {
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512"),
     "test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function": ("K-1 (gate 3 round 10)", "D", "J-004"),
     "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004"),
+    "test_G1_laneA_J512_operator_negation_is_applied_on_every_path": ("G-1", "A", "J-512"),
+    "test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited": ("C-1", "D", "J-010"),
 }
 
 

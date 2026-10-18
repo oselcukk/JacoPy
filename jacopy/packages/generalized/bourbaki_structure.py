@@ -34,6 +34,7 @@ from __future__ import annotations
 from typing import Any, List, Optional, Tuple
 
 from jacopy.algebra.derivation import Act, Derivation
+from jacopy.core.order import precedes
 from jacopy.core.expr import (
     Expr,
     Integer,
@@ -81,6 +82,14 @@ class BMetric(_SlotAtom):
     @property
     def v(self) -> Expr:
         return self._slots[1]
+
+    def slot_symmetry(self, registry=None):
+        """THE slot-symmetry declaration (:mod:`jacopy.core.symmetry`):
+        a metric is symmetric BY DEFINITION."""
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        slots = tuple(self.rewritable_slots)
+        return SymmetryView(SlotSymmetry("symmetric", 2), slots, lambda items: self.with_slots(*items))
 
     def with_slots(self, u: Expr, v: Expr) -> "BMetric":
         return BMetric(u, v)
@@ -192,7 +201,7 @@ class BMetricBilinearityDefinition(Definition):
 
 
 class BMetricSymmetryDefinition(Definition):
-    """``g(v, u) → g(u, v)`` (canonical slot order by repr)."""
+    """``g(v, u) → g(u, v)`` (canonical slot order: the structural order)."""
 
     name = "R-valued metric symmetry: g(v,u) = g(u,v)"
     source = cite("CatalOzerDereliDogan2022", "Section 3, definition of an R-valued E-metric")
@@ -206,7 +215,7 @@ class BMetricSymmetryDefinition(Definition):
             v, (Sum, Neg, Product)
         ):
             return False
-        return u._repr_inner() > v._repr_inner()
+        return precedes(v, u)  # THE structural order (jacopy.core.order)
 
     def rewrite(self, expr: Expr) -> Expr:
         return BMetric(expr.v, expr.u)

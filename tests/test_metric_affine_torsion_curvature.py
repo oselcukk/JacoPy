@@ -112,11 +112,16 @@ class TestBracketModuleStructure:
         reg, f, X, Y, *_ = setup
         eng = metric_affine_engine(registry=reg, mode="foundational")
         out, steps = eng.expand(LieBracketVF(Product(f, X), Y))
-        assert out == Sum(
+        # the same value whatever slot order THE structural order makes
+        # canonical (K-SAG phase 2, K1-10: the orientation rule may turn
+        # [fX, Y] into −[Y, fX] first)
+        from jacopy.algorithms import simplify
+
+        assert simplify(Sum(out, Neg(Sum(
             Product(f, LieBracketVF(X, Y)),
             Neg(Product(Act(Y, f), X)),
-        )
-        step = steps[0]
+        ))), reg) == Integer(0)
+        step = next(s for s in steps if "module structure" in s.rule)
         assert step.provenance_tag == "theorem"
 
         def walk(s):
@@ -136,7 +141,10 @@ class TestBracketModuleStructure:
         eng = tangent_engine(registry=reg)
         node = LieBracketVF(Product(f, X), Y)
         out, steps = eng.expand(node)
-        assert out == node and not steps
+        # no module-structure step (orientation by the structural order may fire)
+        assert not any("module structure" in s.rule for s in steps)
+        assert Product(f, X) in (getattr(out, "X", None), getattr(out, "Y", None),
+                                 getattr(getattr(out, "arg", None), "X", None), getattr(getattr(out, "arg", None), "Y", None))
 
 
 class TestHonesty:

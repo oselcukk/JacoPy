@@ -134,21 +134,33 @@ def _degree_of(factor: Expr, registry: PropertyRegistry) -> Degree:
 
 
 def _factor_key(
-    factor: Expr, registry: PropertyRegistry, constants=None
-) -> Tuple[int, str]:
+    factor: Expr, registry: PropertyRegistry, constants=None, cache=None
+) -> Tuple[int, tuple]:
     """Ordering key: ℝ-constants first (bucket 0, the SAME predicate as
-    the free swap — :func:`_is_real_constant`), others by repr."""
+    the free swap — :func:`_is_real_constant`), then THE structural
+    order (:func:`jacopy.core.order.structural_key`: consistent with
+    ``==``, names decide last; K1-10). ``cache`` maps ``id(factor)`` to
+    its key within one sort."""
+    from jacopy.core.order import structural_key
+
+    if cache is not None:
+        hit = cache.get(id(factor))
+        if hit is not None:
+            return hit[1]
     if constants is None:
         const = _is_real_constant(factor, registry)
     else:
         const = factor in constants
-    return (0 if const else 1, repr(factor))
+    key = (0 if const else 1, structural_key(factor))
+    if cache is not None:
+        cache[id(factor)] = (factor, key)  # the factor stays alive: its id is not reused
+    return key
 
 
 def _should_swap(
-    a: Expr, b: Expr, registry: PropertyRegistry, constants=None
+    a: Expr, b: Expr, registry: PropertyRegistry, constants=None, cache=None
 ) -> bool:
-    return _factor_key(a, registry, constants) > _factor_key(b, registry, constants)
+    return _factor_key(a, registry, constants, cache) > _factor_key(b, registry, constants, cache)
 
 
 def _swap_behavior(
@@ -303,6 +315,7 @@ def sort_product(
     constants = {f for f in set(factors) if _is_real_constant(f, registry)}
     sign_exp = Degree.const(neg_parity)
     n = len(factors)
+    keys: dict = {}
     # Bubble sort: stable enough for our size, and each swap's sign
     # contribution is easy to track. A NonCommuting pair blocks the
     # swap entirely, the factors stay adjacent in whatever order they
@@ -311,7 +324,7 @@ def sort_product(
     for i in range(n):
         for j in range(n - 1 - i):
             a, b = factors[j], factors[j + 1]
-            if not _should_swap(a, b, registry, constants):
+            if not _should_swap(a, b, registry, constants, keys):
                 continue
             can_swap, delta = _swap_behavior(a, b, registry, constants)
             if not can_swap:
