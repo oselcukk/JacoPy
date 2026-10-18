@@ -334,10 +334,17 @@ class EMetric(Atom):
     the metric-family tactics (it is never a rewrite).
     """
 
-    __slots__ = ("_algebroid_name", "_metric_name", "_u", "_v")
+    __slots__ = ("_algebroid_name", "_metric_name", "_u", "_v", "_algebroid")
 
     #: non-degenerate by definition [MC Def 3.1] (jacopy.proof.kernel.extensionality)
     definitionally_nondegenerate = True
+
+    #: the structure (the algebroid whose fibre metric this is) is
+    #: identity: two algebroids of one name and bundle that differ in what
+    #: they declare (a rank-0 and a rank ≥ 1 one) have different metrics
+    #: (field contract reference: identity, never walked nor substituted;
+    #: J-512 / K-7 gate 3)
+    reference_fields = ("_algebroid",)
 
     def __init__(
         self,
@@ -346,14 +353,23 @@ class EMetric(Atom):
         v: Expr,
         *,
         metric_name: str = "g",
+        algebroid: Optional["Algebroid"] = None,
     ) -> None:
         for s in (u, v):
             if not isinstance(s, Expr):
                 raise TypeError("EMetric requires Expr sections")
+        if algebroid is not None and getattr(algebroid, "name", None) != algebroid_name:
+            raise ValueError("EMetric: the algebroid's name must be algebroid_name")
         self._algebroid_name = algebroid_name
         self._metric_name = metric_name
         self._u = u
         self._v = v
+        self._algebroid = algebroid
+
+    @property
+    def algebroid(self) -> Optional["Algebroid"]:
+        """The algebroid this metric belongs to (``None`` for a bare node)."""
+        return self._algebroid
 
     @property
     def algebroid_name(self) -> str:
@@ -390,7 +406,7 @@ class EMetric(Atom):
 
     def with_slots(self, u: Expr, v: Expr) -> "EMetric":
         return EMetric(
-            self._algebroid_name, u, v, metric_name=self._metric_name
+            self._algebroid_name, u, v, metric_name=self._metric_name, algebroid=self._algebroid
         )
 
     def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
@@ -410,6 +426,7 @@ class EMetric(Atom):
             self._metric_name,
             self._u,
             self._v,
+            self._algebroid,
         )
 
     def _repr_inner(self) -> str:
@@ -693,6 +710,14 @@ class Algebroid:
                 out.append(rule)
         return out
 
+    def _identity_key(self) -> Any:
+        """The structure's identity (the same data as ``==``): name,
+        bundle, anchor, declarations — read by the node field contract
+        when a node references this algebroid."""
+        from jacopy.core.trust import structure_declarations
+
+        return ("algebroid", self._name, self._bundle, self._anchor_name, structure_declarations(self))
+
     def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, Algebroid)
@@ -760,7 +785,7 @@ class Algebroid:
                 "this layer; Riemannian structure is the metric-affine "
                 "package"
             )
-        return EMetric(self._name, u, v)
+        return EMetric(self._name, u, v, algebroid=self)
 
     def sharp(self, form: Expr) -> MetricSharp:
         """``g⁻¹(ω)`` — the inverse-metric image of an E-1-form, a

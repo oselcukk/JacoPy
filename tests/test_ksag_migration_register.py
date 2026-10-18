@@ -185,7 +185,8 @@ def _antisymmetry_of_c_required(res, C):
 
 @_entry("S-20, lanes C/D + B, J-512: ExteriorDerivative(skew=True) is an unrecorded antisymmetry and belongs_to "
         "identifies calculi by name, so m([u,u]_C) = 0 closes for a Leibniz-level C without an antisymmetry "
-        "requirement")
+        "requirement; B half ready (belongs_to by calculus identity, B-karar 'Faz 3 devri'), D half needed "
+        "(the bare-copy d-squared proofs unroll the declared d by name)")
 def test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry():
     _honest_leibniz_d()
     reg, C, u, m = _leibniz_c()
@@ -201,7 +202,8 @@ def test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry():
 
 @_entry("A-1 (S-20 without the flag), lanes C/D + B, J-512: the alternation of a with_declarations twin's d is not "
         "recorded and C's engine takes that d as its own by calculus name, so m([u,u]_C) = 0 closes for a "
-        "Leibniz-level C")
+        "Leibniz-level C; B half ready (belongs_to by calculus identity, B-karar 'Faz 3 devri'), D half needed "
+        "(the bare-copy d-squared proofs unroll the declared d by name)")
 def test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry():
     _honest_leibniz_d()
     reg, C, u, m = _leibniz_c()
@@ -501,8 +503,7 @@ def _honest_rank_cancel():
     assert cancel(Er.metric(xs, ys), Integer(1), owner=Er, certificates=certs, avoid=theta) == ()
 
 
-@_entry("K-7 (gate 3), lane B, J-512: two algebroids of one name and bundle build the SAME metric node (display "
-        "name as identity), so a factor of the rank-0 one is cancelled under the rank>=1 owner")
+# closed in K-SAG phase 2 (lane B): EMetric references its owner algebroid (a regular test now)
 def test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled():
     from jacopy.proof.kernel import generic_pairing_factor_cancel_conditions as cancel
 
@@ -952,7 +953,6 @@ REGISTER = {
     "test_K60_laneD_J004_an_overridden_section_value_grants_nothing": ("K-60", "D", "J-004"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),
     "test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation": ("K-1 (gate 3)", "D", "J-004"),
-    "test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled": ("K-7 (gate 3)", "B", "J-512"),
     "test_K1g3r9_laneD_J004_merging_an_unknown_bundle_stays_unknown": ("K-1 (gate 3 round 9)", "D", "J-004"),
     "test_A1r10_lanesCB_J512_another_anchor_is_not_the_declared_one": ("A-1 (gate 2 round 10)", "C/B", "J-512"),
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512"),

@@ -108,6 +108,15 @@ FAMILIES = {
 }
 
 
+def _emetric(owner_decl, u, v):
+    from jacopy.central.algebroid import algebroid
+
+    return algebroid("E", E, declare=owner_decl).metric(u, v)
+
+
+FAMILIES["EMetric"] = (_emetric, dict(owner_decl=(), u=u, v=v), dict(owner_decl=("positive-rank",), u=w2, v=w2), None)
+
+
 @pytest.mark.parametrize("family", sorted(FAMILIES))
 def test_every_identity_field_is_identity(family):
     make, base, alts, _ = FAMILIES[family]
