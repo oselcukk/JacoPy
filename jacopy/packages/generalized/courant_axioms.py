@@ -1173,7 +1173,7 @@ def prove_d_pairing_formula(
         if target in factors:
             num = [
                 c for c in factors
-                if isinstance(c, (Integer, Rational))
+                if type(c) in (Integer, Rational)   # exact numerals: one test for filter and value
             ]
             if len(factors) - len(num) == 1:
                 from fractions import Fraction

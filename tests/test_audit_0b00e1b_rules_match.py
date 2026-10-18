@@ -324,7 +324,12 @@ def test_liez_definition_rule_cites_lemma_91():
     # both proof paths agree (K-SAG A, J-512 (f): result.prove used to stall
     # on the zero operator 0(h) that ExpandAndSimplify already reduced)
     r_p = prove(exact_bourbaki_engine(P, reg), lhs_p, Integer(0), registry=reg)
-    assert not any("(9.7)" in s.rule for s in r_p.chain.steps)
+    def all_rules(steps):
+        for s in steps:
+            yield s.rule
+            yield from all_rules(s.children)
+
+    assert not any("(9.7)" in rule for rule in all_rules(r_p.chain.steps))   # nested sub-steps too
     ExpandAndSimplify().prove(lhs_p, Integer(0), registry=reg, engine=exact_bourbaki_engine(P, reg))
     assert r_p.status == "CLOSED"
     assert any(kd == "declared" and n.startswith("anchor morphism (P)") for kd, n in _kinds(r_p))

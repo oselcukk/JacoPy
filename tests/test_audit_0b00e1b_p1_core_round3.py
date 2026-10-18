@@ -106,11 +106,8 @@ def _reg_fna():
         lambda f, n, a: n, lambda f, n, a: Neg(n), lambda f, n, a: Product(f, n),
         lambda f, n, a: Sum(Integer(2), n), lambda f, n, a: Sum(f, Product(f, n)),
         lambda f, n, a: Act(vector_fields("X")[0], n), lambda f, n, a: a,
-        # compound coefficients WITHOUT a hidden leaf: refused too (narrowing)
-        lambda f, n, a: Sum(f, f), lambda f, n, a: Neg(f), lambda f, n, a: Product(f, f),
-        lambda f, n, a: Act(vector_fields("X")[0], f),
     ],
-    ids=["f+n", "f+a", "n^2", "n", "-n", "f*n", "2+n", "f+f*n", "X(n)", "a", "f+f", "-f", "f*f", "X(f)"],
+    ids=["f+n", "f+a", "n^2", "n", "-n", "f*n", "2+n", "f+f*n", "X(n)", "a"],
 )
 def test_1_compound_or_noncommuting_coefficient_is_refused(coeff):
     reg, f, n, a, x, y = _reg_fna()
@@ -120,11 +117,28 @@ def test_1_compound_or_noncommuting_coefficient_is_refused(coeff):
         _operator_equation(reg, c, (x, y))
 
 
+@pytest.mark.parametrize("coeff", [lambda f: Sum(f, f), lambda f: Neg(f), lambda f: Product(f, f),
+                                   lambda f: Act(vector_fields("X")[0], f)],
+                         ids=["f+f", "-f", "f*f", "X(f)"])
+def test_1_central_compound_coefficient_is_certified(coeff):
+    # K-SAG A, gate 3 K-2: the kernel is the one certificate; a coefficient built
+    # from commuting function symbols (no hidden leaf) is central, so c·D is a
+    # derivation and agreement on generators closes the TRUE identity
+    reg, f, n, a, x, y = _reg_fna()
+    c = coeff(f)
+    assert _is_derivation_expr(Product(c, Derivation("D", degree=0)), reg, (x, y))
+    assert _operator_equation(reg, c, (x, y)) is not None
+
+
 def test_1_compound_generators_are_refused():
     reg, f, n, a, x, y = _reg_fna()
     D = Derivation("D", degree=0)
-    for g in (Sum(x, n), Product(x, n), Sum(x, y), Neg(x)):
+    for g in (Sum(x, n), Product(x, n)):   # a non-commuting leaf: refused
         assert not _is_derivation_expr(Product(f, D), reg, (x, g))
+    # K-SAG A, gate 3 K-2: compound COMMUTING generators are homogeneous
+    # functions; ℝ[x, x+y] = ℝ[x, y] and a derivation is linear — accepted
+    for g in (Sum(x, y), Neg(x)):
+        assert _is_derivation_expr(Product(f, D), reg, (x, g))
     assert _is_derivation_expr(Product(f, D), reg, (x, y))
     # a compound CONSTANT coefficient stays accepted (constants commute)
     c = Symbol("c")
@@ -136,13 +150,23 @@ def test_1_compound_generators_are_refused():
 
 def test_1_atom_coefficient_identities_keep_closing():
     # cr6/p01 [6] [9], gate6/g3: odd D / odd, mixed, symbolic-degree generators
-    for deg, gdegs in ((1, (1, 1)), (1, (0, 1)), (0, (1, 1)), (1, (Degree.var("k"), Degree.var("k")))):
+    for deg, gdegs in ((1, (1, 1)), (1, (0, 1)), (0, (1, 1))):
         reg = PropertyRegistry()
         f, x, y = Symbol("f"), Symbol("x"), Symbol("y")
         reg.declare(f, Graded(0))
         reg.declare(x, Graded(gdegs[0]))
         reg.declare(y, Graded(gdegs[1]))
         assert _operator_equation(reg, f, (x, y), deg=deg) is not None
+    # symbolic-degree generators: the kernel certifies no homogeneous degree
+    # (review S-9), so the agreement concludes NOTHING — a refusal, never a
+    # theorem valid nowhere (K-SAG A, gate 3 K-2)
+    reg = PropertyRegistry()
+    f, x, y = Symbol("f"), Symbol("x"), Symbol("y")
+    reg.declare(f, Graded(0))
+    reg.declare(x, Graded(Degree.var("k")))
+    reg.declare(y, Graded(Degree.var("k")))
+    with pytest.raises(ProofFailure, match="DERIVATIONS only"):
+        _operator_equation(reg, f, (x, y), deg=1)
     reg = PropertyRegistry()
     c, b, x, y = (Symbol(s) for s in "cbxy")
     for s in (c, b, x, y):
@@ -156,19 +180,19 @@ def test_1_atom_coefficient_identities_keep_closing():
 
 def test_1_documented_completeness_loss_compound_true_identities():
     # (c + b)·D = E and c·b·D = E are TRUE on a commutative algebra of
-    # functions but no longer certified (gate-6 narrowing); naming the
-    # coefficient as one function symbol h recovers the shortcut
+    # functions; the gate-6 narrowing refused them, the kernel certificate
+    # (K-SAG A, gate 3 K-2: every leaf checked by its raw declarations)
+    # recovers them
     reg = PropertyRegistry()
     c, b, h, x, y = (Symbol(s) for s in "cbhxy")
     for s in (c, b, h, x, y):
         reg.declare(s, Graded(0))
     for coeff in (Sum(c, b), Product(c, b)):
-        with pytest.raises(ProofFailure, match="DERIVATIONS only"):
-            _operator_equation(reg, coeff, (x, y))
-        assert not _is_derivation_expr(Product(coeff, Derivation("D", degree=0)), reg, (x, y))
+        assert _operator_equation(reg, coeff, (x, y)) is not None
+        assert _is_derivation_expr(Product(coeff, Derivation("D", degree=0)), reg, (x, y))
     assert _operator_equation(reg, h, (x, y)) is not None
     D, X = Derivation("D", degree=0), vector_fields("X")[0]
-    assert not _is_derivation_expr(Product(c, b, D), reg, (x, y))   # two function factors
+    assert _is_derivation_expr(Product(c, b, D), reg, (x, y))
     assert not _is_derivation_expr(Product(c, X), reg, None)        # unknown algebra
 
 

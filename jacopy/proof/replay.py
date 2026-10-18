@@ -73,13 +73,18 @@ def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None):
     """``expr`` with the first site of ``old`` (engine traversal order)
     rewritten to ``new``; ``None`` when there is none. ``validity`` (the
     step's; ``None`` = an object equality) decides what a site is
-    (:func:`jacopy.proof.validity.apply_at`)."""
+    (:func:`jacopy.proof.validity.apply_at`), membership read in the
+    current proof's registry context (unknown → none: registry-free
+    members only)."""
     from jacopy.core.traverse import iter_sites
+    from jacopy.proof.registry_facts import current_context
     from jacopy.proof.validity import UNIVERSAL, apply_at
 
     v = UNIVERSAL if validity is None else validity
+    ctx = current_context()
+    registry = ctx[0] if ctx is not None else None
     for site, rebuild in iter_sites(expr):
-        hit = apply_at(v, old, new, site)
+        hit = apply_at(v, old, new, site, registry)
         if hit is not None:
             return rebuild(hit)
     return None

@@ -173,10 +173,13 @@ subalgebra they generate, here $\mathbb R[f]$: a theorem built from `ch`
 rewrites $\mathcal L_X(a)$ for $a \in \mathbb R[f]$ only. For an
 identity of two vector fields on all functions, pass a certified generic
 function instead, `jacopy.proof.GenericFunctions(avoid=(lhs, rhs), registry=reg)`.
-`jacopy.normalize` reports why it stopped (`nf.stopped_by`); the
-normal-form helpers of the packages (`normalized_by` …) raise
-`NormalizationBudgetExceeded`, a `ProofFailure`, when the result is not
-a fixpoint.
+`jacopy.normalize` reports why it stopped (`nf.stopped_by`, a
+`StopReason`: `"fixpoint"`, `"target"`, `"rounds"`, `"inner-rounds"` —
+the inner expansion/product-rule loop did not settle — or `"steps"`);
+`nf.converged` is the one test (`NormalForm.exhausted` is gone), and
+`nf.require(what)` raises when it is false. The normal-form helpers of
+the packages (`normalized_by` …) raise `NormalizationBudgetExceeded`, a
+`ProofFailure`, when the result is not a fixpoint.
 
 **Bracket Jacobi, equivalence, provenance of a declaration, explicit assumptions.**
 `ExplicitAssumption(expr, target)` adds a single rewrite $\text{expr}\to\text{target}$ to an

@@ -303,7 +303,9 @@ def test_5_function_times_derivation_is_a_derivation():
     reg.declare(x, NonCommuting())
     gens = (g,)                                              # a commutative algebra of functions
     assert _is_derivation_expr(Product(f, X), reg, gens)
-    assert not _is_derivation_expr(Product(f, g, X), reg, gens)  # gate 6: ONE atom coefficient
+    # K-SAG A, gate 3 K-2: the kernel certifies a central coefficient built from
+    # commuting function symbols (f·g), not only one atom (gate 6 narrowing lifted)
+    assert _is_derivation_expr(Product(f, g, X), reg, gens)
     assert _is_derivation_expr(Product(c, X, c), reg)        # constants need no algebra
     assert _is_derivation_expr(Product(Integer(2), f, X), reg, gens)
     assert not _is_derivation_expr(Product(f, X), reg)        # unknown algebra: refused

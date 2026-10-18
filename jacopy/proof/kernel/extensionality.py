@@ -148,20 +148,51 @@ def _granted(node, attr: str, registry=None) -> bool:
 
 def _bivector_sharp_on_tm(node, registry=None) -> bool:
     """``π♯(α)`` is a vector field on M exactly when ``π`` is a BIVECTOR on
-    TM and ``α`` a 1-form: ``(π♯α)(g) = π(α, dg)`` is then a derivation of
-    C∞(M). A multivector of another degree or of another bundle (an
-    algebroid's), or an argument that is not typed a 1-form, is refused."""
-    from jacopy.central.objects.kind import kind_of
+    TM and ``α`` a 1-form ON TM (a section of T*M): ``(π♯α)(g) = π(α, dg)``
+    is then a derivation of C∞(M). A multivector of another degree or of
+    another bundle (an algebroid's), or an argument that is not a T*M
+    1-form (:func:`_tm_covector`), is refused."""
     from jacopy.central.objects.multivector import PVector
 
     pi, alpha = node.pi, node.alpha
     if type(pi) is not PVector or not _tangent(pi.bundle) or pi.degree.as_int() != 2:
         return False
+    return _tm_covector(alpha, registry)
+
+
+def _tm_covector(a, registry=None) -> bool:
+    """Is ``a`` structurally a 1-form on TM? Read part by part (never the
+    merged kind of a sum, which lets a known bundle overwrite an unknown
+    one): a sum / negation of such, a function multiple ``h·a`` (function
+    coefficient, :func:`scaled_operator` reading), ``d(h)`` of a function
+    under the TM Cartan calculus, or an atom-level value whose ``kind_of``
+    is a 1-form of a TANGENT bundle. A 1-form of another bundle, of no
+    known bundle (a ``Graded(1)`` symbol — default reject: gate 2 / gate 3
+    K-1) or anything else is not."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
+    from jacopy.central.objects.kind import kind_of
+
+    t = type(a)
+    if t is Sum:
+        return bool(a.children) and all(_tm_covector(c, registry) for c in a.children)
+    if t is Neg:
+        return _tm_covector(a.arg, registry)
+    if t is Product:
+        field = scaled_operator(a, registry)
+        return field is not None and _tm_covector(field, registry) and all(
+            commuting_function(c, registry) for c in a.children if c is not field)
+    if t is Act and type(a.op) is ExteriorDerivative and _cartan(a.op.calculus_name):
+        try:
+            k = kind_of(a.arg, registry)
+        except JacoPyError:
+            return False
+        return k.kind == "function" and k.concrete_degree == 0
     try:
-        k = kind_of(alpha, registry)
+        k = kind_of(a, registry)
     except JacoPyError:
         return False
-    return k.kind == "form" and k.concrete_degree == 1
+    return k.kind == "form" and k.concrete_degree == 1 and k.bundle is not None and _tangent(k.bundle)
 
 
 #: The reviewed conditional grants: ``(attribute, condition name)`` → the
@@ -357,7 +388,14 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
         return all(is_tangent_vector_field(c, registry) for c in V.children)
     if t is Product:
         field = scaled_operator(V, registry)
-        return field is not None and is_tangent_vector_field(field, registry)
+        if field is None or not is_tangent_vector_field(field, registry):
+            return False
+        # every function coefficient COMMUTES (raw declarations; the same
+        # certificate as derivation_signature — one source)
+        from jacopy.central.calculus.scalars import is_real_constant
+
+        return all(commuting_function(c, registry) for c in V.children
+                   if c is not field and not is_real_constant(c, registry))
     return False
 
 
@@ -399,6 +437,104 @@ def _is_function(c, registry=None) -> bool:
         return kind_of(c, registry).kind == "function"
     except JacoPyError:
         return False
+
+
+def symbol_atom(e) -> bool:
+    """An EXPLICIT type allow-list of leaf symbols: any ``Symbol`` and EXACT
+    ``Form`` / ``PVector`` — an opaque atom (a musical map, an endomorphism
+    image, a bracket value) keeps operands outside its children, where a
+    non-commuting leaf can hide."""
+    from jacopy.central.objects.form import Form
+    from jacopy.central.objects.multivector import PVector
+    from jacopy.core.expr import Symbol
+
+    return isinstance(e, Symbol) or type(e) in (Form, PVector)
+
+
+def plain_symbol(e, registry, kinds) -> bool:
+    """A single symbol (:func:`symbol_atom`) of one of ``kinds`` that is
+    PLAIN by its RAW declarations (no ``NonCommuting`` / ``AntiCommuting``;
+    ``Graded`` absent or the constant 0 — for a form its degree is its
+    kind): it commutes with every graded-commutative value. Raw reads,
+    recorded as hypotheses."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, plain_degree_zero
+
+    if not symbol_atom(e):
+        return False
+    k = kind_of(e, registry)
+    if k.kind not in kinds:
+        return False
+    if registry is None:
+        return True  # nothing declared: plain
+    graded = registry.lookup(e, Graded, record=True).prop
+    if k.kind == "form":
+        graded = None
+    return plain_degree_zero(
+        graded,
+        registry.lookup(e, NonCommuting, record=True).prop,
+        registry.lookup(e, AntiCommuting, record=True).prop,
+    )
+
+
+def declared_noncommuting(e, registry=None) -> bool:
+    """Does any atom of ``e``'s identity graph (children, slots, references,
+    payload — a leaf hidden in an opaque atom included) carry a RAW
+    ``NonCommuting`` / ``AntiCommuting`` declaration? Reads recorded."""
+    from jacopy.core.fields import iter_identity_nodes
+    from jacopy.core.properties import AntiCommuting, NonCommuting
+
+    if registry is None:
+        return False
+    for node in iter_identity_nodes(e):
+        if not node.is_atom:
+            continue
+        if (registry.lookup(node, NonCommuting, record=True).prop is not None
+                or registry.lookup(node, AntiCommuting, record=True).prop is not None):
+            return True
+    return False
+
+
+def commuting_function(c, registry=None) -> bool:
+    """A function coefficient that commutes with every graded-commutative
+    value: an ℝ-constant, or a library value of FUNCTION kind (a symbol, a
+    function value such as ``X(f)`` or ``α(X)``, sums / products of such)
+    none of whose leaves is declared non-commuting
+    (:func:`declared_noncommuting`)."""
+    from jacopy.central.calculus.scalars import is_real_constant
+    from jacopy.central.objects.kind import kind_of
+
+    if is_real_constant(c, registry):
+        return True
+    if not is_library_class(type(c)):
+        return False
+    try:
+        k = kind_of(c, registry)
+    except JacoPyError:
+        return False
+    return k.kind == "function" and not declared_noncommuting(c, registry)
+
+
+def function_coefficients(op, registry=None) -> list:
+    """The non-constant function coefficients of the scaled operators inside
+    ``op`` (through Sum / Neg / Product / Commutator)."""
+    from jacopy.algebra.commutator import Commutator
+    from jacopy.central.calculus.scalars import is_real_constant
+
+    out, stack = [], [op]
+    while stack:
+        e = stack.pop()
+        t = type(e)
+        if t in (Sum, Neg):
+            stack.extend(e.children)
+        elif t is Commutator:
+            stack.extend((e.a, e.b))
+        elif t is Product:
+            field = scaled_operator(e, registry)
+            if field is not None:
+                out.extend(c for c in e.children if c is not field and not is_real_constant(c, registry))
+                stack.append(field)
+    return out
 
 
 def _cartan(calculus_name) -> bool:
@@ -814,6 +950,16 @@ def derivation_signature(op: Expr, registry=None):
         # derivation of C∞(M) on the FUNCTIONS domain (gate 3 K-2; order: S-1)
         if is_tangent_vector_field(op, registry):
             return (0, "functions")
+        # f·D for any derivation D: f a COMMUTING degree-0 function symbol to
+        # the LEFT (f·D(ab) = f·D(a)·b ± a·f·D(b) needs f central); the
+        # commutation with the ALGEBRA's elements is checked where the
+        # algebra is known (generators_validity). K-SAG A, gate 3 K-2: the
+        # one source of "is a derivation" for agreement on generators.
+        field = scaled_operator(op, registry)
+        if field is not None:
+            coeffs = [c for c in op.children if c is not field and not is_real_constant(c, registry)]
+            if all(commuting_function(c, registry) for c in coeffs):
+                return derivation_signature(field, registry)
         return None
     if type(op) is Sum:
         sigs = [derivation_signature(c, registry) for c in op.children]

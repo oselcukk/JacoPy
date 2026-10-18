@@ -353,7 +353,24 @@ def _classify(steps: Iterable[ProofStep], principal=None):
         if any(a.kind == "structure" and a.name == text and _t_owner_of(a) is o for a in req):
             continue
         req.append(Assumption("structure", text, o))
+    # WHERE the chain's equality may be used is part of what it proves
+    # (J-002): every result / record built from a chain carries it
+    req.extend(domain_requirements(steps, principal))
     return tuple(req), tuple(prov)
+
+
+def domain_requirements(steps, owner=None) -> Tuple[Assumption, ...]:
+    """THE domain record of a chain: an applied (restricted) equality —
+    the meet of the chain's step validities is ``OnDomain`` — is stated
+    as a ``"domain"`` requirement. One helper for every constructor that
+    derives requirements from a chain (``ProofResult.from_chain``,
+    ``ProofResult.from_theorem``, ``Theorem.with_structural_requires``,
+    ``prove`` …, all through :func:`_classify`)."""
+    validity = derive_validity(steps)
+    if isinstance(validity, OnDomain):
+        return (Assumption("domain", f"applied equality: {validity.describe()} only", owner,
+                           key=("domain", validity.key)),)
+    return ()
 
 
 def _theorem_class():
@@ -639,12 +656,6 @@ def _theorem_requirements(theorem):
             out.append(Assumption("textual", f"from_axioms: {text}", _t_owner_of(theorem)))
     if theorem.generality == "instance" and not any(a.kind == "scope" for a in out):
         out.append(Assumption("scope", "instance proof — the certificate is not generalized"))
-    validity = derive_validity(theorem.proof)
-    if isinstance(validity, OnDomain):
-        # the claim is an APPLIED equality: where it may be substituted is
-        # part of what it says (derived from the chain, never supplied)
-        out.append(Assumption("domain", f"theorem {theorem.name}: {validity.describe()} only",
-                              _t_owner_of(theorem), key=("domain", validity.key)))
     verdict = chain_verdict(theorem.lhs, theorem.rhs, theorem.proof)
     if verdict.hard:
         out.append(Assumption("legacy", f"theorem {theorem.name}: not a proof of its claim — {verdict.hard}", _t_owner_of(theorem)))

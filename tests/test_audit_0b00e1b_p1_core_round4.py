@@ -110,13 +110,11 @@ PI = PVector("pi", degree=2)
         lambda f, n, a, r: n,                                     # [6]
         lambda f, n, a, r: EndoForm("m", _nc_form(r)),            # [9]
         lambda f, n, a, r: _nc_form(r),                           # [10]
-        lambda f, n, a, r: EndoForm("m", f),                      # opaque, even with a plain operand
-        lambda f, n, a, r: Act(vector_fields("X")[0], f),         # q1 a3
         lambda f, n, a, r: Form("hk", degree=Degree.var("k")),
         lambda f, n, a, r: Symbol("undeclared"),
         lambda f, n, a, r: _sym(r, "t", Graded(Degree.var("k"))),
     ],
-    ids=["m(n)", "m(f+n)", "m(a)", "{n,f}", "n", "m(nw)", "nw", "m(f)", "X(f)", "Form(k)", "undeclared", "t:Gk"],
+    ids=["m(n)", "m(f+n)", "m(a)", "{n,f}", "n", "m(nw)", "nw", "Form(k)", "undeclared", "t:Gk"],
 )
 def test_1_opaque_or_unplain_coefficient_is_refused(mk):
     reg, f, n, a, x, y = _reg()
@@ -124,6 +122,15 @@ def test_1_opaque_or_unplain_coefficient_is_refused(mk):
     assert not _is_derivation_expr(Product(c, Derivation("D", degree=0)), reg, (x, y))
     with pytest.raises(ProofFailure, match="DERIVATIONS only"):
         _cD_eq_E(reg, c, (x, y))
+
+
+def test_1_function_values_with_commuting_leaves_are_central_coefficients():
+    # K-SAG A, gate 3 K-2 (one source: the kernel): a library value of
+    # FUNCTION kind none of whose identity leaves (a leaf inside an opaque
+    # atom included) is declared non-commuting is central — m(f), X(f)
+    reg, f, n, a, x, y = _reg()
+    for c in (EndoForm("m", f), Act(vector_fields("X")[0], f)):
+        assert _is_derivation_expr(Product(c, Derivation("D", degree=0)), reg, (x, y)), c
 
 
 def _nc_form(r):
@@ -153,14 +160,11 @@ def test_1_plain_symbol_coefficients_close():
     [
         lambda f, n, r: (EndoForm("m", n), Symbol("y")),                     # [7]
         lambda f, n, r: (PoissonBracketValue(PI, n, Symbol("y")), Symbol("y")),  # [8]
-        lambda f, n, r: (Symbol("x"), Sharp(PI)),                            # q5
-        lambda f, n, r: (Symbol("x"), Flat(f)),
         lambda f, n, r: (Symbol("x"), Derivation("X", degree=0)),            # q1 a4
-        lambda f, n, r: (Symbol("x"), Act(Derivation("X", degree=0), Symbol("y"))),
         lambda f, n, r: (Symbol("x"), Symbol("z")),                          # undeclared
         lambda f, n, r: (Symbol("x"), _nc_1form(r)),
     ],
-    ids=["m(n)", "{n,y}", "pi#", "flat", "X", "X(y)", "undeclared", "w1+NC"],
+    ids=["m(n)", "{n,y}", "X", "undeclared", "w1+NC"],
 )
 def test_1_opaque_or_unplain_generator_is_refused(mk):
     reg, f, n, a, x, y = _reg()
@@ -168,6 +172,17 @@ def test_1_opaque_or_unplain_generator_is_refused(mk):
     assert not _is_derivation_expr(Product(f, Derivation("D", degree=0)), reg, gens)
     with pytest.raises(ProofFailure):
         _cD_eq_E(reg, f, gens)
+
+
+def test_1_generators_follow_the_kernel_rule():
+    # K-SAG A, gate 3 K-2: generators are judged by the kernel alone
+    # (generators_validity: a homogeneous KNOWN kind of the derivation's
+    # domain, no leaf declared non-commuting) — π♯, ♭f (typed forms by
+    # kind_of; their typing is lane D/B's kind.py) and the function value
+    # X(y) pass; an operator, an untyped symbol, a non-commuting leaf do not
+    reg, f, n, a, x, y = _reg()
+    for g in (Sharp(PI), Flat(f), Act(Derivation("X", degree=0), Symbol("y"))):
+        assert _is_derivation_expr(Product(f, Derivation("D", degree=0)), reg, (Symbol("x"), g)), g
 
 
 def _nc_1form(r):
@@ -199,13 +214,19 @@ def test_1_one_function_symbol_per_term_through_nested_shapes():
         Sum(Product(k, D), Product(D, k)), Neg(Product(f, D)), Product(f, Neg(D)),
         Product(k, f, D), Product(f, k, D), Product(f, D, k), Product(D, Sum(k, m)),
         Product(f, Sum(D, Product(k, D2))),
+        # K-SAG A, gate 3 K-2 (one source: the kernel): a coefficient built
+        # from COMMUTING function symbols on the left is central — f·g, −f,
+        # nested f·(g·D) — so the product is again a derivation (the old
+        # "one function symbol per term" was a narrowing of the certificate)
+        Product(Neg(f), D), Product(f, Product(g, D)), Product(f, Sum(D, Product(g, D2))),
+        Product(f, g, D), Product(Product(f, g), D),
     ]
     refused = [
-        Sum(Product(f, D), Product(D, f)), Product(Neg(f), D), Product(f, Product(g, D)),
+        Sum(Product(f, D), Product(D, f)),
         Product(f, Product(n, D)), Product(n, Product(f, D)), Product(f, Neg(Product(n, D))),
-        Product(f, Sum(D, Product(g, D2))), Product(f, Sum(D, Product(n, D2))),
+        Product(f, Sum(D, Product(n, D2))),
         Product(f, Sum(D, Product(D2, g))), Product(f, D, g), Product(Product(f, D), g),
-        Product(f, g, D), Product(Product(f, g), D), Product(D, D2), Product(f, D, f),
+        Product(D, D2), Product(f, D, f),
         Sum(Product(f, D), Product(n, D)),
     ]
     for e in accepted:

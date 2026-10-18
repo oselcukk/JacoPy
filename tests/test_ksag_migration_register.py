@@ -620,6 +620,50 @@ def test_M3_laneB_K1_16_alpha_equivalent_through_a_reference():
 
 
 # ===================================================================== #
+# Lane C (J-001): the exact splitting is a structure's declaration       #
+# ===================================================================== #
+
+
+def _split_anchor_case(A):
+    """ρ(χV)(h) = 0 on ``A`` under the exact Bourbaki engine: ``(status,
+    declared requirement names)`` (a refusal by a missing declaration is
+    reported as ``"refused"``)."""
+    from jacopy.central.objects import functions
+    from jacopy.errors import ProofFailure
+    from jacopy.packages.generalized.bourbaki_exact import ChiSec, exact_bourbaki_engine
+
+    reg = PropertyRegistry()
+    (h,) = functions("h", registry=reg)
+    (V,) = vector_fields("V")
+    try:
+        r = prove(exact_bourbaki_engine(A, reg), Act(A.anchor(ChiSec(V)), h), Integer(0), registry=reg)
+    except ProofFailure:
+        return "refused", []
+    return r.status, [a.name for a in r.requires if a.kind in ("declared", "hypothesis")]
+
+
+def _honest_split_anchor():
+    # the half a wrong fix (switching the splitting rule off) would break:
+    # on a structure DECLARING exactness (8.5) ρ∘χ = 0 still closes
+    from jacopy.packages.generalized.bourbaki_exact import exact_bourbaki_context
+
+    assert _split_anchor_case(exact_bourbaki_context("X"))[0] == "CLOSED"
+
+
+@_entry("K-4 (gate 3, lane A review), lane C, J-001 (S-candidate): SplitAnchorDefinition is an undeclared "
+        "DEFINITION, so rho(chi V) = 0 closes with no requirement on a bare algebroid (rho o chi = 0 is the "
+        "exactness (8.5), a declaration of the structure)")
+def test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement():
+    from jacopy.packages.generalized.bourbaki_exact import exact_bourbaki_context
+
+    _honest_split_anchor()
+    status, declared = _split_anchor_case(exact_bourbaki_context("X"))
+    assert any("8.5" in n or "exact" in n for n in declared), declared    # the exactness is SHOWN
+    bare_status, bare_declared = _split_anchor_case(algebroid("E"))
+    assert bare_status != "CLOSED" or any("8.5" in n or "exact" in n for n in bare_declared), bare_status
+
+
+# ===================================================================== #
 # Controls                                                               #
 # ===================================================================== #
 
@@ -627,7 +671,8 @@ def test_M3_laneB_K1_16_alpha_equivalent_through_a_reference():
 @pytest.mark.parametrize("honest", [_honest_poisson_sn, _honest_nambu_fi, _honest_alternation, _honest_leibniz_d,
                                     _honest_poisson_bracket, _honest_anchor_derivation, _honest_rank_cancel,
                                     _honest_kind_merge, _honest_anchor_morphism, _honest_kinds,
-                                    _honest_tangent, _honest_oracle_trivial, _honest_binder_keys],
+                                    _honest_tangent, _honest_oracle_trivial, _honest_binder_keys,
+                                    _honest_split_anchor],
                          ids=lambda f: f.__name__)
 def test_control_the_honest_half_of_every_entry_holds(honest):
     # positive control: the half a wrong "fix" (disabling the feature,
@@ -713,6 +758,12 @@ def _oracle_detail_reworded(monkeypatch):  # W4: the shortcut stays, its text ch
 def _index_sums_by_identity(monkeypatch):  # W5: equality by object identity
     monkeypatch.setattr(IndexedSum, "__eq__", lambda self, other: self is other)
     monkeypatch.setattr(IndexedSum, "__hash__", lambda self: id(self))
+
+
+def _split_anchor_off(monkeypatch):  # W12: the splitting rule switched off
+    from jacopy.packages.generalized.bourbaki_exact import SplitAnchorDefinition
+
+    monkeypatch.setattr(SplitAnchorDefinition, "matches", lambda self, expr: False)
 
 
 def _anchor_never_a_derivation(monkeypatch):
@@ -833,6 +884,9 @@ _WRONG_FIXES = {
     "W11 oracle shortcut kept for same-type sides": (_oracle_shortcut_same_type_only,
                                                      ["test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq"],
                                                      AssertionError),
+    "W12 the splitting rule switched off": (_split_anchor_off,
+                                            ["test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement"],
+                                            AssertionError),
     "W5 index sums compared by identity": (_index_sums_by_identity,
                                            ["test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together",
                                             "test_S8_laneB_J007_bound_vs_free_in_a_reference"], AssertionError),
@@ -881,6 +935,7 @@ REGISTER = {
     "test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together": ("S-5", "B", "J-007"),
     "test_S8_laneB_J007_bound_vs_free_in_a_reference": ("S-8", "B", "J-007"),
     "test_M3_laneB_K1_16_alpha_equivalent_through_a_reference": ("M-3", "B", "K1-16"),
+    "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001"),
 }
 
 

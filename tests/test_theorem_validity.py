@@ -483,12 +483,24 @@ def test_a_sharp_is_a_vector_field_only_for_a_bivector_on_tm_and_a_one_form():
     (w,) = forms("ω", degree=2)
     P = bivector("P")
     assert is_tangent_vector_field(SharpVF(P, a), reg)
+    from jacopy.central.tangent.exterior import d
+    from jacopy.core.expr import Symbol as _Sym
+    from jacopy.core.properties import Graded as _Graded
+
+    (aA,) = forms("aA", degree=1, bundle=Bundle("A"))
+    odd = _Sym("θodd")
+    reg.declare(odd, _Graded(1))
     refused = [
         SharpVF(PVector("Q", degree=3), a),                       # not a bivector
         SharpVF(PVector("R", degree=2, bundle=Bundle("E")), a),   # a bivector of another bundle
         SharpVF(P, w),                                           # not a 1-form
         SharpVF(P, h),                                           # a function
+        SharpVF(P, aA),                                          # a 1-form of another bundle (gate 2 K-1)
+        SharpVF(P, odd),                                         # a 1-form of no known bundle (default reject)
+        SharpVF(P, Sum(aA, d(h))),                               # read part by part, not by the merged kind
     ]
+    for ok in (SharpVF(P, d(h)), SharpVF(P, Sum(a, d(h))), SharpVF(P, Product(h, a)), SharpVF(P, Neg(a))):
+        assert is_tangent_vector_field(ok, reg), ok
     for s in refused:
         assert not is_tangent_vector_field(s, reg), s
         assert derivation_signature(s, reg) is None, s
@@ -520,3 +532,127 @@ def test_a_granted_sharp_satisfies_leibniz_in_the_model():
 
     assert check_equal(value, pi(a, d(Product(f, g))), registry=reg).verdict == "AGREE"
     assert check_equal(value, pi(a, Product(d(f), g)), registry=reg).verdict == "DISAGREE"
+
+
+def test_every_constructor_from_a_chain_carries_the_domain():
+    """Gate 2 S-1: ``ProofResult.from_chain`` built a result over an
+    agreement chain WITHOUT the domain record. Every public road from a
+    chain to a result / record derives requirements through ONE function
+    (``result._classify``), which states the domain."""
+    import inspect
+
+    from jacopy.proof.result import Goal, ProofResult, structural_requires
+
+    x, y, z, u, c, reg, thm = _setup()
+    chain = thm.proof
+    built = {}
+    for name, member in inspect.getmembers(ProofResult):
+        if not name.startswith("from_"):
+            continue
+        if name == "from_chain":
+            built[name] = member(chain, Goal(D, E))
+        elif name == "from_theorem":
+            built[name] = member(thm)
+        else:  # a new constructor must be listed here
+            pytest.fail(f"unlisted ProofResult constructor {name}: add it to this test")
+    assert set(built) == {"from_chain", "from_theorem"}
+    records = {n: r.requires for n, r in built.items()}
+    records["structural_requires"] = structural_requires(thm)
+    records["with_structural_requires"] = Theorem("t", "t", D, E, chain).with_structural_requires().requires
+    for name, req in records.items():
+        doms = [a for a in req if a.kind == "domain"]
+        assert len(doms) == 1 and "ℝ[x]" in doms[0].name, (name, [a.kind for a in req])
+    # the one deriver: no other code builds requirement records from steps
+    root = pathlib.Path(jacopy.__file__).parent
+    callers = set()
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for n in ast.walk(fn):
+                    if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "_classify" and path.name == "result.py":
+                        callers.add(fn.name)
+    assert callers == {"from_chain", "_theorem_requirements"}, callers
+
+
+def test_an_ill_typed_sharp_jacobi_is_not_an_object_equality():
+    """Gate 2 K-1 (C2): with α, β 1-forms of ANOTHER bundle the Jacobi
+    combination of X, π♯α, π♯β is ill-typed; it must not become Universal
+    nor be cited inside a pairing."""
+    from jacopy.central.objects import Bundle, Pairing, bivector, forms, vector_fields
+    from jacopy.central.tangent.lie_bracket import lie_bracket
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.packages.poisson.core import SharpVF
+
+    reg = PropertyRegistry()
+    (X,) = vector_fields("X")
+    P = bivector("P")
+    a, b = forms("αA βA", degree=1, bundle=Bundle("A"))
+    (c,) = forms("γ", degree=1)
+    S, T = SharpVF(P, a), SharpVF(P, b)
+    J = Sum(lie_bracket(X, lie_bracket(S, T)), lie_bracket(S, lie_bracket(T, X)), lie_bracket(T, lie_bracket(X, S)))
+    eng = tangent_engine(registry=reg)
+    try:
+        chain = prove_operator_equation(J, Integer(0), GenericFunctions(avoid=(J,), registry=reg), registry=reg, engine=eng)
+    except ProofFailure:
+        return  # refused outright: no theorem at all
+    thm = Theorem("jacA", "ill-typed", J, Integer(0), chain).with_structural_requires()
+    assert not isinstance(thm.validity, Universal)
+    assert not prove(ExpansionEngine([TheoremDefinition(thm)]), Pairing(c, J), Pairing(c, Integer(0)), registry=reg).closed
+
+
+@pytest.mark.parametrize("which", ["h·d", "h·ι_X", "h·L_X"])
+def test_a_function_multiple_of_a_forms_derivation_satisfies_leibniz_in_the_model(which):
+    """Gate 3 K-2 made the kernel the one certificate and it now certifies a
+    central function multiple of a forms-domain derivation (M-F1-r4 K-4 list).
+    Each is checked in the model oracle: graded Leibniz on α∧β with the
+    derivation's sign, and a wrong sign refuted."""
+    from jacopy.central.objects import Wedge, forms, functions, vector_fields
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.oracle import check_equal
+    from jacopy.proof.kernel.extensionality import derivation_signature
+
+    reg = PropertyRegistry()
+    (h,) = functions("h", registry=reg)
+    (X,) = vector_fields("X")
+    a, b = forms("α β", degree=1)
+    op, sign = {"h·d": (Product(h, CARTAN_TM.d), -1), "h·ι_X": (Product(h, Interior(X)), -1),
+                "h·L_X": (Product(h, CARTAN_TM.lie(X)), 1)}[which]
+    assert derivation_signature(op, reg) is not None
+    lhs = Act(op, Wedge(a, b))
+    good = Sum(Wedge(Act(op, a), b), Product(Integer(sign), Wedge(a, Act(op, b))))
+    bad = Sum(Wedge(Act(op, a), b), Product(Integer(-sign), Wedge(a, Act(op, b))))
+    assert check_equal(lhs, good, registry=reg).verdict == "AGREE"
+    assert check_equal(lhs, bad, registry=reg).verdict == "DISAGREE"
+
+
+def test_an_agreement_that_concludes_nothing_is_a_refusal():
+    """Gate 3 K-2: a caller's Derivation subclass passed the strategy's own
+    certificate while the kernel concluded OnDomain(∅) — a "proved" theorem
+    valid nowhere. One source now: the agreement refuses."""
+
+    class U(Derivation):
+        __slots__ = ()
+
+    x, y, z, u, c, reg, _ = _setup()
+    Ux = U("U", degree=0)
+    with pytest.raises(ProofFailure, match="DERIVATIONS only"):
+        prove_operator_equation(Ux, D, _Alg((x,)), registry=reg,
+                                engine=ExpansionEngine([_table({(Ux, x): u, (D, x): u})]))
+
+
+def test_replay_reads_membership_in_the_proof_registry():
+    """Gate 1 note 4: replay decided OnDomain membership with no registry —
+    a registry-certified constant was refused. It reads the current
+    proof's registry context now."""
+    from jacopy.proof.replay import chain_shape
+
+    x, y, z, u, c, reg, thm = _setup()
+    reg2 = _reg(x, u)
+    reg2.declare(c, Scalar())
+    parent = thm.proof.steps[0]
+    site_lhs, site_rhs = Act(D, Product(c, x)), Act(E, Product(c, x))
+    assert not chain_shape(site_lhs, site_rhs, [parent]).ok          # c undeclared: not a member
+    with registry_context(reg2):
+        assert chain_shape(site_lhs, site_rhs, [parent]).ok          # c a certified constant: c·x ∈ ℝ[x]

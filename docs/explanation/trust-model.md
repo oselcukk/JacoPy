@@ -212,6 +212,17 @@ function kills every function.
   a step of an engine SUBCLASS (only the exact `ExpansionEngine` is
   the library's engine). Minting certifies the **origin** of a step,
   not its mathematical correctness.
+* **Registry answers.** The answers a step's own rule consulted are its
+  hypotheses. A rule that runs a recorded sub-proof inside its decision
+  (a modulo citation's normalization, a cited theorem's lazy proof)
+  keeps that sub-proof's answers on the sub-proof's record
+  (`jacopy.core.registry.evidence_reads`), so an answer that only
+  steered it (a candidate that did not fire) is not a requirement of
+  the citing proof.
+* **Kernel facts granted by a class.** A library class may grant a
+  kernel fact (for example "is a tangent vector field") outright, or
+  only under a reviewed condition the kernel checks on each node: `π♯α`
+  is a vector field only for a bivector on TM and a 1-form on TM.
 * **Replay.** `jacopy.proof.replay.chain_verdict` checks that a
   theorem's chain is connected and runs between the two sides of the
   claim. `Theorem.chain_replayed` is true only when the requirements

@@ -98,13 +98,15 @@ def test_a_commutator_with_zero_is_zero_like_a_sum():
 
 
 def test_what_stays_uncertified_at_this_layer():
-    # justified in F-karar section 25: a function multiple of a FORMS-domain
-    # derivation (k·d, f·ι_X) is certified only for an ℝ-constant (declare
-    # the coefficient Scalar); a commutator of composites ([[d, ι_X], ι_Y],
-    # K-45) and a composition (d∘d) are not derivations by structure here
+    # a function multiple of a FORMS-domain derivation (k·d, f·ι_X) IS a graded
+    # derivation (k of degree 0 is central): certified since K-SAG A, gate 3 K-2
+    # (one source; oracle Leibniz check in tests/test_theorem_validity.py); a
+    # function to the RIGHT is a composition. A commutator of composites
+    # ([[d, ι_X], ι_Y], K-45) and a composition (d∘d) are not derivations here
     k = Form("k", degree=0)
     reg = _registry()
-    assert derivation_signature(Product(k, d), reg) is None
+    assert derivation_signature(Product(k, d), reg) == (1, "forms")
+    assert derivation_signature(Product(d, k), reg) is None
     assert derivation_signature(Product(_c, d), reg) == (1, "forms")
     assert derivation_signature(Commutator(Commutator(d, Interior(X)), Interior(Y)), reg) is None
 

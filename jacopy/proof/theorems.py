@@ -419,6 +419,32 @@ class TheoremBook:
 from jacopy.errors import JacoPyError, JacoPyValueError, LegacyTheoremError  # noqa: E402
 
 
+#: Per-call state of a citation (a modulo match's normalization between
+#: ``matches`` and ``rewrite``, the side derivation between ``rewrite`` and
+#: ``side_steps``): never on the rule — a rule is an immutable value shared
+#: by every thread and task — but in the CALLER's context, an immutable
+#: mapping replaced on write (a copied context, e.g. an asyncio task, never
+#: shares a mutation). Gate 2 S-2: threads sharing one engine overwrote
+#: instance state and lost a step's recorded children.
+_PENDING = contextvars.ContextVar("jacopy_theorem_pending", default=None)
+
+
+def _pending_put(key, value) -> None:
+    new = dict(_PENDING.get() or {})
+    new[key] = value
+    _PENDING.set(new)
+
+
+def _pending_take(key):
+    current = _PENDING.get()
+    if not current or key not in current:
+        return None
+    new = dict(current)
+    value = new.pop(key)
+    _PENDING.set(new)
+    return value
+
+
 def _context_registry():
     """The citing registry of the current proof context (``None`` when
     unknown or empty: membership then admits only registry-free members)."""
@@ -615,7 +641,6 @@ class TheoremDefinition(Definition):
         self._reverse = bool(reverse)
         self._modulo = modulo
         self._modulo_max_steps = modulo_max_steps
-        self._modulo_cache = None
         self._allow_legacy = bool(allow_legacy)
         # the record was taken from a TheoremBook under its explicit
         # ``unverified`` flag: the citation is a legacy assumption of the
@@ -624,8 +649,10 @@ class TheoremDefinition(Definition):
         # citation check: None = not bound to an engine
         # yet — only the legacy rule applies; a bound copy carries the
         # engine's verdict
-        self._check: Optional[CitationCheck] = None
-        self._checked_against = None
+        # the engine-bound verdict memo: ONE value ``(key, CitationCheck)``
+        # replaced atomically (a reader never sees one verdict with another
+        # engine state's key)
+        self._verdict = None
         self._engine = None
         direction = "⇐" if self._reverse else "⇒"
         self.name = f"theorem {theorem.name} {direction}: {theorem.statement}"
@@ -669,9 +696,7 @@ class TheoremDefinition(Definition):
         recipe = _rule_recipe(self)
         bound = _rebuild_from_recipe(*recipe) if recipe is not None else copy.copy(self)
         bound._engine = engine
-        bound._check = None
-        bound._checked_against = None
-        bound._modulo_cache = None
+        bound._verdict = None
         bound._recheck()
         return bound
 
@@ -683,19 +708,20 @@ class TheoremDefinition(Definition):
         engine = self._engine
         owners = getattr(engine, "owners", {}) or {}
         key = (getattr(engine, "version", None), tuple((n, id(o)) for n, o in owners.items()))
-        if self._check is not None and key == self._checked_against:
-            return self._check
-        self._check = check_citation(self._theorem, engine, allow_legacy=self._allow_legacy, registry=REGISTRY_SKIP)
-        self._checked_against = key
+        memo = self._verdict
+        if memo is not None and memo[0] == key:
+            return memo[1]
+        check = check_citation(self._theorem, engine, allow_legacy=self._allow_legacy, registry=REGISTRY_SKIP)
+        self._verdict = (key, check)
         report = getattr(engine, "assembly_report", None)
         if report is not None:
-            if not self._check.ok:
-                report.append(f"theorem {self._theorem.name!r}: NOT citable here — " + "; ".join(self._check.reasons))
-            elif self._check.legacy:
+            if not check.ok:
+                report.append(f"theorem {self._theorem.name!r}: NOT citable here — " + "; ".join(check.reasons))
+            elif check.legacy:
                 report.append(f"theorem {self._theorem.name!r}: LEGACY citation allowed explicitly (unverified requirements)")
             else:
                 report.append(f"theorem {self._theorem.name!r}: citable (requirements met)")
-        return self._check
+        return check
 
     @property
     def check(self) -> CitationCheck:
@@ -743,7 +769,7 @@ class TheoremDefinition(Definition):
         # citing registry context: a theorem
         # proved with ``x`` Scalar does not fire where ``x`` is not
         if _registry_reasons(self._theorem):
-            self._modulo_cache = None
+            _pending_take(("modulo", id(self), expr))
             return False
         return True
 
@@ -854,7 +880,7 @@ class TheoremDefinition(Definition):
             >= len(expr.children)
         ):
             return False
-        self._modulo_cache = (expr, diff, diff_seed, tuple(recorded))
+        _pending_put(("modulo", id(self), expr), (diff, diff_seed, tuple(recorded)))
         return True
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -868,15 +894,12 @@ class TheoremDefinition(Definition):
             return out
         if expr == self._source():
             return self._target()
-        if (
-            self._modulo_cache is not None
-            and self._modulo_cache[0] == expr
-        ):
-            _, diff, seed, recorded = self._modulo_cache
-            self._modulo_cache = None
+        pending = _pending_take(("modulo", id(self), expr))
+        if pending is not None:
+            diff, seed, recorded = pending
             from jacopy.proof.step import ProofStep, _mint
 
-            self._side = (expr, (_mint(ProofStep(
+            _pending_put(("side", id(self), expr), (_mint(ProofStep(
                 seed, diff, rule=f"modulo normalization for theorem {self._theorem.name}",
                 justification="NF(expr − lhs) by the modulo engine; expr = NF(expr − lhs) + rhs",
                 children=list(recorded), key=("theorem-modulo", self._theorem.name),
@@ -892,6 +915,11 @@ class TheoremDefinition(Definition):
                     else [piece]
                 )
             return Sum.make(*parts)
+        if not self._matches_sum_subset(expr):
+            # no match decided here: never guess a branch (gate 2 S-2)
+            raise JacoPyValueError(
+                f"theorem {self._theorem.name!r}: rewrite at {expr._repr_inner()[:120]} without a matching site"
+            )
         remaining = list(expr.children)
         for t in self._source().children:
             remaining.remove(t)
@@ -905,17 +933,11 @@ class TheoremDefinition(Definition):
         )
         return Sum.make(*remaining, *extra)
 
-    #: the side derivation of the last modulo rewrite (consumed by
-    #: :meth:`side_steps`)
-    _side = None
-
     def side_steps(self, expr: Expr):
         """The recorded modulo normalization of the rewrite just made at
         ``expr`` (attached under the citation step by the engine)."""
-        side, self._side = self._side, None
-        if side is not None and side[0] == expr:
-            return side[1]
-        return ()
+        side = _pending_take(("side", id(self), expr))
+        return side if side is not None else ()
 
     def theorem_proof_builder(self):
         chain = self._theorem.proof

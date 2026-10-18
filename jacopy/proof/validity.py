@@ -451,7 +451,9 @@ def generators_validity(algebra, lhs: Expr, rhs: Expr, *, registry=None) -> Vali
     functions only)."""
     from jacopy.proof.kernel.extensionality import (
         compatible_signatures,
+        declared_noncommuting,
         derivation_signature,
+        function_coefficients,
         is_tangent_vector_field,
         is_zero_operator,
         recheck,
@@ -465,6 +467,12 @@ def generators_validity(algebra, lhs: Expr, rhs: Expr, *, registry=None) -> Vali
         return OnDomain(EmptyDomain())  # agreement on generators says nothing about a non-derivation
     gens = tuple(getattr(algebra, "generators", ()))
     if not _generators_fit(gens, sig, registry):
+        return OnDomain(EmptyDomain())
+    if (function_coefficients(lhs, registry) or function_coefficients(rhs, registry)) and any(
+        declared_noncommuting(g, registry) for g in gens
+    ):
+        # f·D is a derivation of the algebra only when f commutes with its
+        # elements: no generator declared non-commuting (raw reads recorded)
         return OnDomain(EmptyDomain())
     if type(algebra) is GenericFunctions:
         cert = algebra.certificate

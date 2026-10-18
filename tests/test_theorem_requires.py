@@ -171,7 +171,7 @@ def test_legacy_records_are_never_cited_silently(world):
     e_ok, e_no = algebroid_engine(E_lie, registry=reg), algebroid_engine(E_sub, registry=reg)
     e_ok.register(td2)
     e_no.register(td2)
-    assert e_ok.definitions[-1].citable and not e_no.definitions[-1].citable and td2._check is None
+    assert e_ok.definitions[-1].citable and not e_no.definitions[-1].citable and td2._verdict is None
 
 
 def test_theorem_book_refuses_unverified_records_as_theorems(world):

@@ -142,9 +142,12 @@ def test_1_correct_fD_identities_keep_closing():
     assert product_rule(Act(Product(f, X), Product(g, h)), reg) == Product(
         f, Sum(Product(Act(X, g), h), Product(g, Act(X, h)))
     )
-    # generators of form kind: a degree-0 function commutes with them
+    # K-SAG A, gate 3 K-2 (one source: the kernel): a VECTOR FIELD acts on
+    # functions, so a 1-form generator lies outside its domain (Faz 1 kernel
+    # K-3) — refused for that reason, not for commutation
     (w,) = forms("w", degree=1)
-    assert _is_derivation_expr(Product(f, X), reg, (g, w))
+    assert not _is_derivation_expr(Product(f, X), reg, (g, w))
+    assert _is_derivation_expr(Product(f, X), reg, (g,))
     # a vector-field generator (operator kind): unknown commutation, refused
     assert not _is_derivation_expr(Product(f, X), reg, (g, Y))
 
