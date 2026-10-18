@@ -129,9 +129,46 @@ def is_certificate(obj) -> bool:
 from jacopy.core.trust import is_library_class  # noqa: E402 - the one trust helper
 
 
-def _granted(node, attr: str) -> bool:
+def _granted(node, attr: str, registry=None) -> bool:
+    """Does ``node``'s LIBRARY class grant the kernel fact ``attr``? The
+    class attribute is ``True`` (unconditional), or the NAME of a reviewed
+    condition of :data:`GRANT_CONDITIONS` that the node must meet (a
+    conditional grant: the class declares what makes it so, the kernel
+    checks it — K-SAG lane A, J-002). Anything else grants nothing."""
     cls = type(node)
-    return is_library_class(cls) and getattr(cls, attr, False) is True
+    if not is_library_class(cls):
+        return False
+    value = getattr(cls, attr, False)
+    if value is True:
+        return True
+    if isinstance(value, str) and (attr, value) in GRANT_CONDITIONS:
+        return bool(GRANT_CONDITIONS[(attr, value)](node, registry))
+    return False
+
+
+def _bivector_sharp_on_tm(node, registry=None) -> bool:
+    """``π♯(α)`` is a vector field on M exactly when ``π`` is a BIVECTOR on
+    TM and ``α`` a 1-form: ``(π♯α)(g) = π(α, dg)`` is then a derivation of
+    C∞(M). A multivector of another degree or of another bundle (an
+    algebroid's), or an argument that is not typed a 1-form, is refused."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.central.objects.multivector import PVector
+
+    pi, alpha = node.pi, node.alpha
+    if type(pi) is not PVector or not _tangent(pi.bundle) or pi.degree.as_int() != 2:
+        return False
+    try:
+        k = kind_of(alpha, registry)
+    except JacoPyError:
+        return False
+    return k.kind == "form" and k.concrete_degree == 1
+
+
+#: The reviewed conditional grants: ``(attribute, condition name)`` → the
+#: condition a node of a class declaring ``attribute = "<name>"`` must meet.
+GRANT_CONDITIONS = {
+    ("acts_as_tangent_vector_field", "bivector-sharp"): _bivector_sharp_on_tm,
+}
 
 
 # --------------------------------------------------------------------- #
@@ -292,7 +329,9 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
 
     * a :class:`~jacopy.central.objects.vector_field.VectorField` on a
       tangent bundle;
-    * an atom whose LIBRARY class declares ``acts_as_tangent_vector_field = True``;
+    * an atom whose LIBRARY class declares ``acts_as_tangent_vector_field = True``,
+      or names a reviewed condition the atom meets (:data:`GRANT_CONDITIONS`:
+      ``"bivector-sharp"`` — ``π♯(α)`` of a bivector on TM and a 1-form);
     * the Lie bracket ``[X, Y]_VF`` of two such;
     * ``Neg`` / ``Sum`` of such, and a ``Product`` of exactly one such
       with ℝ-constant coefficients.
@@ -311,7 +350,7 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
     if t is LieBracketVF:
         return is_tangent_vector_field(V.X, registry) and is_tangent_vector_field(V.Y, registry)
     if isinstance(V, Atom):
-        return _granted(V, "acts_as_tangent_vector_field")
+        return _granted(V, "acts_as_tangent_vector_field", registry)
     if t is Neg:
         return is_tangent_vector_field(V.arg, registry)
     if t is Sum:
@@ -389,7 +428,20 @@ def derivation_table():
     * ``ι_X`` along a tangent vector field — degree −1 on forms;
     * ``MultivectorInterior`` ONLY by a multivector of degree 1 (then
       ι_P = ι_X) — degree −1 on forms; ι_{X∧Y} = ι_Y ι_X is second order
-      and NOT a derivation (review S-7)."""
+      and NOT a derivation (review S-7);
+    * the abstract ``Derivation`` (EXACT class: a named graded derivation
+      by its class contract, ``D(ab) = D(a)b + (−1)^{|D||a|} a D(b)``, the
+      Koszul convention the product rule implements) of a CONCRETE degree
+      — its own degree on the graded-commutative algebra its generators
+      produce (domain ``"forms"``: graded Leibniz). Its subclasses are
+      decided one by one (they subclass it for slot plumbing). K-SAG
+      lane A, J-002: agreement on generators of user-defined derivations;
+      checked against an independent Leibniz evaluator (sympy) in
+      ``tests/test_theorem_validity.py``.
+
+    ``degree`` is an int, or a callable ``op -> int`` for a class whose
+    instances carry their degree."""
+    from jacopy.algebra.derivation import Derivation
     from jacopy.algebra.lie_bracket_vf import LieBracketVF
     from jacopy.central.algebroid.context import AnchoredVF
     from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
@@ -409,6 +461,12 @@ def derivation_table():
             -1,
             "forms",
             "ι_P for a 1-vector P only",
+        ),
+        Derivation: (
+            lambda op, reg: op.degree.as_int() is not None and op.leibniz is not False,
+            lambda op: op.degree.as_int(),
+            "forms",
+            "an abstract graded derivation of concrete degree (the Derivation class contract)",
         ),
     }
 
@@ -501,7 +559,7 @@ def non_derivation_table():
         "jacopy.packages.metric_affine.torsion_curvature.Curvature": "a tensor, not a derivation",
         "jacopy.packages.metric_affine.torsion_curvature.Torsion": "a tensor, not a derivation",
         "jacopy.packages.poisson.core.HamiltonianVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
-        "jacopy.packages.poisson.core.SharpVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
+        "jacopy.packages.poisson.core.SharpVF": "not a table atom: a vector field by its class's conditional grant (GRANT_CONDITIONS 'bivector-sharp')",
         "jacopy.packages.poisson.nambu.NambuSharpVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
         "jacopy.packages.poisson.symplectic.SymplecticHamiltonianVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
     }
@@ -714,6 +772,8 @@ def derivation_signature(op: Expr, registry=None):
     ``None``. Closed rules (default-reject):
 
     * a table atom (:func:`derivation_table`) meeting its condition;
+    * a library atom whose class declares ``acts_as_tangent_vector_field``
+      (degree 0 on functions, as :func:`is_tangent_vector_field` reads it);
     * the zero operator (:data:`ZERO_SIGNATURE`, compatible with all);
     * ``-D`` and ``c·D`` (ℝ-constant ``c``): the signature of ``D``;
     * ``D₁ + … + Dₙ``: only when every non-zero summand has the SAME
@@ -736,7 +796,14 @@ def derivation_signature(op: Expr, registry=None):
     entry = derivation_table().get(type(op))
     if entry is not None:
         cond, degree, domain, _ = entry
-        return (degree, domain) if is_library_class(type(op)) and bool(cond(op, registry)) else None
+        if not (is_library_class(type(op)) and bool(cond(op, registry))):
+            return None
+        return (degree(op) if callable(degree) else degree, domain)
+    if isinstance(op, Atom) and _granted(op, "acts_as_tangent_vector_field", registry):
+        # a library atom DECLARED a tangent vector field by its class (the
+        # same grant :func:`is_tangent_vector_field` reads): a derivation of
+        # C∞(M) — one source for both readings (K-SAG lane A, J-002)
+        return (0, "functions")
     if type(op) is Neg:
         return derivation_signature(op.arg, registry)
     if type(op) is Product:

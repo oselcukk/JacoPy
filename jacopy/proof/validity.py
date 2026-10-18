@@ -440,13 +440,25 @@ def generators_validity(algebra, lhs: Expr, rhs: Expr, *, registry=None) -> Vali
     """What ``lhs = rhs`` proved by agreement on ``algebra.generators``
     is valid for: :data:`UNIVERSAL` only when ``algebra`` is exactly a
     :class:`GenericFunctions` whose certificate still holds for this
-    claim and registry and both sides are tangent vector fields;
+    claim and registry and each side is a tangent vector field or the
+    structural zero operator (a vector field killing the generic
+    function kills every function: ``J = 0`` is an object equality —
+    K-SAG lane A, J-002);
     otherwise the subalgebra the generators produce — and nothing at
     all (:class:`EmptyDomain`) unless both sides are derivations of the
     same degree (:func:`~jacopy.proof.kernel.extensionality.derivation_signature`)
     and every generator is homogeneous (a function, for a derivation of
     functions only)."""
-    from jacopy.proof.kernel.extensionality import compatible_signatures, derivation_signature, is_tangent_vector_field, recheck
+    from jacopy.proof.kernel.extensionality import (
+        compatible_signatures,
+        derivation_signature,
+        is_tangent_vector_field,
+        is_zero_operator,
+        recheck,
+    )
+
+    def vector_field_or_zero(side) -> bool:
+        return is_tangent_vector_field(side, registry) or is_zero_operator(side, registry)
 
     sig = compatible_signatures(derivation_signature(lhs, registry), derivation_signature(rhs, registry))
     if sig is None:
@@ -459,8 +471,8 @@ def generators_validity(algebra, lhs: Expr, rhs: Expr, *, registry=None) -> Vali
         if (
             getattr(cert, "sort", None) == "function"
             and not recheck(cert, avoid=(lhs, rhs), registry=registry)
-            and is_tangent_vector_field(lhs, registry)
-            and is_tangent_vector_field(rhs, registry)
+            and vector_field_or_zero(lhs)
+            and vector_field_or_zero(rhs)
         ):
             return UNIVERSAL
     return OnDomain(GeneratedSubalgebra(gens))

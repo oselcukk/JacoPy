@@ -88,20 +88,14 @@ def _normalize(
     :class:`ExpandAndSimplify` reduction loop (expand + product-rule
     fix-point, then canonical simplification, repeated): an adapter
     over :func:`jacopy.proof.normalize.normalize` with
-    this prover's defaults (8 outer rounds, 64 inner, 1024 steps);
-    an inner loop that does not settle raises :class:`ProofFailure`
-    as before, a step-budget exhaustion raises ``RuntimeError`` as
-    ``engine.expand`` did."""
+    this prover's defaults (8 outer rounds, 64 inner, 1024 steps) and
+    the one convergence policy: a result that is not a fixpoint raises
+    :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded` (a
+    :class:`ProofFailure` and a ``RuntimeError``)."""
     from jacopy.proof.normalize import normalize
 
     nf = normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=1024, record=True)
-    if nf.stopped_by == "steps":
-        raise RuntimeError(f"ExpansionEngine did not converge within 1024 steps; {nf.detail}")
-    if nf.stopped_by == "rounds" and nf.detail.startswith("inner loop"):
-        raise ProofFailure(
-            "anchor-morphism derivation: expansion did not converge "
-            f"on {expr._repr_inner()}"
-        )
+    nf.require("anchor-morphism derivation")
     return nf.expr, list(nf.chain)
 
 
@@ -154,14 +148,12 @@ def _coefficient_of_generic_section(
 
 
 def _fresh_section(alg: Algebroid, *taken: Expr) -> Expr:
-    """A generic auxiliary section whose name collides with none of
-    ``taken``."""
-    used = {t._repr_inner() for t in taken}
-    for name in ("w", "z", "s", "r", "q", "t"):
-        if name not in used:
-            (sec,) = alg.sections(name)
-            return sec
-    (sec,) = alg.sections("w_aux")  # pragma: no cover - 6 collisions
+    """A generic auxiliary section whose name occurs nowhere in ``taken``
+    (every name reachable through their identity, not their printed
+    form): THE fresh-name service :func:`jacopy.core.fresh.fresh_name`."""
+    from jacopy.core.fresh import fresh_name
+
+    (sec,) = alg.sections(fresh_name("w", avoid=taken, pool=("z", "s", "r", "q", "t")))
     return sec
 
 
@@ -228,7 +220,7 @@ def prove_anchor_morphism(
         )
 
     if w is None:
-        w = _fresh_section(alg, u, v)
+        w = _fresh_section(alg, u, v, f)
 
     full = algebroid_engine(alg, registry=registry)
     noJ = algebroid_engine(_without_jacobi(alg), registry=registry)

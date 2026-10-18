@@ -618,14 +618,15 @@ def prove_lie_tilde_iota_commutator_on_vectors(
 def _normalized_by(engine, seed: Expr, registry) -> Expr:
     """Engine normal form: an adapter over
     :func:`jacopy.proof.normalize.normalize` with THIS helper's historical
-    defaults (10 rounds, 1024 steps per expansion pass). A step-budget
-    exhaustion raises as ``engine.expand`` used to; a round exhaustion
-    returns the last expression (historical behaviour — callers that need
-    the guarantee use ``require_normal_form``)."""
+    defaults (10 rounds, 1024 steps per expansion pass). A result that is
+    not a fixpoint (step or round budget) raises
+    :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded` (a
+    ``ProofFailure`` and a ``RuntimeError``); a caller that wants the
+    partial result calls :func:`~jacopy.proof.normalize.normalize`."""
     return _normal_form(engine, seed, registry).expr
 
 
-#: Public name of :func:`_normalized_by` — engine normal form with this helper's defaults (10 rounds, 1024 steps; a step-budget exhaustion raises)
+#: Public name of :func:`_normalized_by` — engine normal form with this helper's defaults (10 rounds, 1024 steps; a budget overrun raises)
 #: (used across packages and by the
 #: example notebooks). Same function object; the private name stays.
 normalized_by = _normalized_by
@@ -634,13 +635,11 @@ normalized_by = _normalized_by
 def _normal_form(engine, seed: Expr, registry, *, record: bool = False):
     """The :class:`~jacopy.proof.normalize.NormalForm` behind
     :func:`_normalized_by` (same defaults); ``record=True`` keeps the
-    minted chain. A step-budget exhaustion raises."""
+    minted chain. A budget overrun raises
+    :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded`."""
     from jacopy.proof.normalize import normalize
 
-    nf = normalize(engine, seed, registry, rounds=10, max_steps=1024, record=record)
-    if nf.stopped_by == "steps":
-        raise RuntimeError(f"ExpansionEngine did not converge within 1024 steps; {nf.detail}")
-    return nf
+    return normalize(engine, seed, registry, rounds=10, max_steps=1024, record=record).require("normalized_by")
 
 
 def _cite_jacobi_instances(engine, P, triples, registry) -> None:

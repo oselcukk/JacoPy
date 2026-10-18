@@ -43,10 +43,14 @@ itself. Planned work is collected in the [roadmap](roadmap.md).
   `allow_legacy=True`, and pass the marker on to every citing result.
   The Nambu double Jacobi chain obtained through a twist is not fully
   replayed either. See [Trust model](trust-model.md).
-* **Known open issue: agreement on generators.** An identity proved by
-  `AgreementOnGenerators` can still be cited outside its own algebra.
-  The five tests that describe the correct behavior are strict expected
-  failures in the test suite until the fix lands.
+* **Agreement on generators is cited conservatively.** An identity
+  proved by `AgreementOnGenerators` rewrites only an application to an
+  element of the generated subalgebra (see [Trust model](trust-model.md)).
+  Membership is a whitelist: a product of two forms of positive degree,
+  a wedge, an operator application or an opaque atom is not a member,
+  even when it lies in the subalgebra. A chain combining two agreements
+  is valid on the subalgebra of the COMMON generators, which can be
+  smaller than the true intersection.
 * **Oracle coverage.** The model oracle has no concrete model for about
   one third of the closures (`UNSUPPORTED`); abstract structures defined
   by the user belong to this group. For those closures the correct

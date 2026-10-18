@@ -269,12 +269,13 @@ class AxiomSuite:
         library default of 1024 rewrites is too small for the
         rotated exceptional 4-form checks; a true cycle still trips
         the bound, just later). Adapter over
-        :func:`jacopy.proof.normalize.normalize` (12 rounds)."""
+        :func:`jacopy.proof.normalize.normalize` (12 rounds); a result
+        that is not a fixpoint raises
+        :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded`."""
         from jacopy.proof.normalize import normalize
 
         nf = normalize(engine, node, self.registry, rounds=12, max_steps=self.expand_max_steps)
-        if nf.stopped_by == "steps":
-            raise RuntimeError(f"ExpansionEngine did not converge within {self.expand_max_steps} steps; {nf.detail}")
+        nf.require("axiom suite normal form")
         if nf.expr == Integer(0):
             # a CLOSED component: model-oracle falsifier (default off)
             on_closed(node, Integer(0), registry=self.registry, source="axiom_suite", engine=engine)
@@ -288,24 +289,21 @@ class AxiomSuite:
         slots included) — the set the evaluation symbols must avoid
         (a user vector named ``X₁`` colliding with the evaluation slot
         ``X₁`` could make a non-zero symmetric defect evaluate to 0 by
-        repeated contraction)."""
-        from jacopy.research.engine_assembly import _walk
+        repeated contraction). Every name reachable through the IDENTITY
+        of the expressions (THE fresh-name service's view,
+        :func:`jacopy.core.fresh.names_in`), not their printed form."""
+        from jacopy.core.fresh import names_in
 
-        nodes: List[Expr] = []
-        seen: set = set()
-        for e in exprs:
-            _walk(e, seen, nodes)
-        return {n._repr_inner() for n in nodes if n.is_atom}
+        return set(names_in(*exprs))
 
     def _fresh_vectors(self, k: int, avoid: set):
         from jacopy.central.objects import vector_fields
+        from jacopy.core.fresh import fresh_names
 
-        base, suffix = "ξ", ""
-        while True:
-            names = [f"{base}{_sub(i)}{suffix}" for i in range(1, k + 1)]
-            if not any(n in avoid for n in names):
-                return vector_fields(" ".join(names)) if k else ()
-            suffix += "′"
+        if not k:
+            return ()
+        names = fresh_names([f"ξ{_sub(i)}" for i in range(1, k + 1)], avoid_names=avoid)
+        return vector_fields(" ".join(names))
 
     def _fresh_probe(self, avoid: set) -> Expr:
         from jacopy.central.objects import functions
@@ -325,7 +323,9 @@ class AxiomSuite:
                     "symbol (a composite such as f·g can be killed by "
                     "a non-zero vector field); pass an atomic probe"
                 )
-            if self.probe._repr_inner() in avoid:
+            from jacopy.core.fresh import atom_name
+
+            if atom_name(self.probe) in avoid:
                 raise ValueError(
                     f"the probe function {self.probe._repr_inner()!r} "
                     "occurs in the expression being checked — a "
@@ -343,17 +343,16 @@ class AxiomSuite:
                     "declared degree-0 scalar function on this registry"
                 )
             return self.probe
-        name, suffix = "ħ", ""
+        from jacopy.core.fresh import candidates
+
         # skip names in the expression AND names the registry already
         # grades as something other than a scalar function (a user's
         # 2-form generator called ħ must be neither reused nor
-        # re-declared)
-        while (
-            f"{name}{suffix}" in avoid
-            or self._scalar_degree(Symbol(f"{name}{suffix}")) not in (0, None)
-        ):
-            suffix += "′"
-        full = f"{name}{suffix}"
+        # re-declared); the candidates are THE fresh-name sequence
+        full = next(
+            c for c in candidates("ħ")
+            if c not in avoid and self._scalar_degree(Symbol(c)) in (0, None)
+        )
         # one declaration per name and REGISTRY: a symbol already
         # declared on this registry (by an earlier suite sharing it)
         # is reused rather than re-declared

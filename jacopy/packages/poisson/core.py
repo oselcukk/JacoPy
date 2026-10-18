@@ -153,6 +153,7 @@ class SharpVF(Derivation):
     """
 
     __slots__ = ("_pi", "_alpha")
+    acts_as_tangent_vector_field = "bivector-sharp"  # a vector field when π is a bivector on TM, α a 1-form (kernel condition)
 
     def __init__(
         self, pi: PVector, alpha: Expr, *, name: Optional[str] = None

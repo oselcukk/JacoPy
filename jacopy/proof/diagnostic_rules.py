@@ -302,7 +302,7 @@ def symbol_vector_field(
         seen_offenders: set = set()
         unique_offenders: list = []
         for o in offenders:
-            key = o._repr_inner()
+            key = o  # structural identity: two offenders that print alike are two
             if key in seen_offenders:
                 continue
             seen_offenders.add(key)

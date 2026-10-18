@@ -169,7 +169,7 @@ def test_duck_typed_owners_are_refused_and_registered_ones_accepted():
 DIRECT_REWRITE_SITES = {
     ("packages/generalized/r_twisted.py", "prove_r_twisted_jacobi"),  # C / E3
     ("packages/poisson/koszul_jacobi.py", "_InstanceOf.rewrite"),  # D (delegating wrapper)
-    ("proof/expansion.py", "ExpansionEngine._fire"),  # THE gate
+    ("proof/expansion.py", "ExpansionEngine._firings"),  # THE gate (J-015: _fire is its first firing)
 }
 
 
@@ -214,7 +214,7 @@ def _library_derivation_classes():
                 walk(s)
 
     walk(Derivation)
-    return out
+    return [Derivation] + out  # the abstract class itself is decided too (K-SAG A, J-002)
 
 
 def test_every_library_derivation_class_is_decided():
@@ -259,8 +259,24 @@ def _samples():
     }
 
 
+#: listed classes the model oracle cannot realize, each with the independent
+#: check that stands in for the model one
+_NOT_MODELLED = {
+    # an abstract graded derivation has no model value; its Leibniz rule
+    # (Koszul sign) is checked against an independent sympy evaluator
+    Derivation: "tests/test_theorem_validity.py::test_abstract_derivation_leibniz_against_an_independent_evaluator",
+}
+
+
 @pytest.mark.parametrize("cls", sorted(derivation_table(), key=lambda c: c.__name__), ids=lambda c: c.__name__)
 def test_every_listed_derivation_satisfies_leibniz_in_the_model(cls):
+    if cls in _NOT_MODELLED:
+        import pathlib
+
+        path, name = _NOT_MODELLED[cls].split("::")
+        src = (pathlib.Path(__file__).resolve().parent.parent / path).read_text(encoding="utf-8")
+        assert f"def {name}(" in src
+        return
     samples = _samples()
     assert cls in samples, f"add a Leibniz sample for {cls.__name__}"
     D, owners, sign = samples[cls]

@@ -122,9 +122,8 @@ branch and compare the results with the same commands on `main`:
 4. the notebook smoke run (section 4);
 5. for packaging changes, the wheel run (section 1).
 
-Known bugs are kept visible as strict `xfail` tests (for example the
-AgreementOnGenerators domain cases in
-`tests/test_audit_0b00e1b_p1_core_round4.py`); a strict `xfail` that
+Known bugs are kept visible as strict `xfail` tests (the migration
+register `tests/test_ksag_migration_register.py`); a strict `xfail` that
 starts passing fails the run, so the fix must remove the marker.
 
 ## Optional dependencies

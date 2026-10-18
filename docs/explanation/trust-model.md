@@ -185,14 +185,33 @@ citable
 The rejection message (not printed above) names each unmet requirement
 and the structure that fails to provide it.
 
+**Where a theorem may be used.** A theorem $\text{lhs} = \text{rhs}$
+proved as an equality of objects may replace $\text{lhs}$ anywhere. A
+theorem proved by `AgreementOnGenerators` is weaker: two derivations
+that agree on the generators agree on the subalgebra the generators
+produce, so the theorem says $\text{lhs}(a) = \text{rhs}(a)$ for $a$ in
+that subalgebra and nothing more. This **validity** is derived from
+the chain (`Theorem.validity`, `jacopy.proof.validity`), never supplied
+by the caller, and the record carries a `domain` requirement that says
+it. A citation of such a theorem rewrites only an application
+$\text{lhs}(a)$ with $a$ built from the generators, numerals and
+registry-certified constants by sums, negations, products and natural
+powers; the bare operator, a pairing, a commutator or a composition is
+never rewritten. A chain that combines two such agreements is valid on
+the subalgebra of the common generators. An object equality of vector
+fields comes only from agreement on a certified generic function
+(`jacopy.proof.GenericFunctions`): a vector field killing a generic
+function kills every function.
+
 ## Minting and replay
 
 * **Minting.** Only the library's own producers (the engine, the
   normalization passes, the strategies) mark a `ProofStep` as minted
   (`jacopy.proof.step.is_minted`). A step built by hand through the
-  public API is never minted, whatever metadata it carries. Minting
-  certifies the **origin** of a step, not its mathematical
-  correctness.
+  public API is never minted, whatever metadata it carries; neither is
+  a step of an engine SUBCLASS (only the exact `ExpansionEngine` is
+  the library's engine). Minting certifies the **origin** of a step,
+  not its mathematical correctness.
 * **Replay.** `jacopy.proof.replay.chain_verdict` checks that a
   theorem's chain is connected and runs between the two sides of the
   claim. `Theorem.chain_replayed` is true only when the requirements
@@ -503,10 +522,6 @@ dimension cap.
 * **Automated tests.** 122 test files run on every change on Python
   3.10–3.14, and again with the oracle in strict mode as a separate
   job; slow tests and the example notebooks run weekly.
-* **Known open issue.** An identity proved by agreement on generators
-  can still be cited outside its own algebra. Five tests that describe
-  the correct behavior are marked as strict expected failures until the
-  fix lands; see [Limitations](limitations.md).
 
 ## References
 

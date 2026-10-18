@@ -452,17 +452,10 @@ def prove_poisson_jacobi(
     names = tuple(x._repr_inner() for x in (f, g, h))
     # The citable lhs must match the CITING engine's normal form
     # (the π-evaluation shape), not the pretty bracket-value nodes.
-    from jacopy.algorithms.product_rule import product_rule
-    from jacopy.algorithms.simplify import simplify
+    from jacopy.proof.normalize import normalize
 
-    normalized = _cyclic_jacobi_sum(P, f, g, h)
-    for _ in range(8):
-        expanded, _steps = eng_no_decl.expand(normalized)
-        after = product_rule(expanded, registry)
-        reduced = simplify(after, registry)
-        if reduced == normalized:
-            break
-        normalized = reduced
+    normalized = normalize(eng_no_decl, _cyclic_jacobi_sum(P, f, g, h), registry, rounds=8).require(
+        "poisson Jacobi theorem lhs").expr
     theorem = Theorem(
         name="poisson_jacobi_"
         + P.pi._repr_inner()

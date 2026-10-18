@@ -10,8 +10,8 @@ as a permanent test.
    (cr7/p02, gate7/q1 a5, F9).
 2. AoG-domain (cr7/p06, cr8/p02): an AgreementOnGenerators identity
    carries its algebra; a citation applies it to elements of that algebra
-   only.  KNOWN MAIN BUG, strict-xfail: the fix moved to its own lane
-   (gate 8: multi-domain first-wins, Koszul zero_pair regression).
+   only (K-SAG lane A, J-002: the validity is derived from the chain,
+   jacopy.proof.validity; two domains meet).
 3. Oracle corners (cr7/p04, gate7/q2 corners, q3, F5).
 4. Raw facts under citation (cr7/p03, gate7/q1 a2, q1b, q4).
 """
@@ -224,10 +224,6 @@ def test_1_one_function_symbol_per_term_through_nested_shapes():
 # --------------------------------------------------------------------- #
 
 
-_AOG_XFAIL = pytest.mark.xfail(strict=True, reason="AoG-domain moved to its own lane; known main bug cr7/p06")
-
-
-@_AOG_XFAIL
 @pytest.mark.parametrize("order", ["theorem first", "rules first"])
 def test_2_aog_theorem_applies_on_its_algebra_only(order):
     x, z, u = Symbol("x"), Symbol("z"), Symbol("u")
@@ -266,9 +262,8 @@ def test_2_aog_theorem_applies_on_its_algebra_only(order):
     assert prove(eng2, D, E, registry=reg).status == "RESIDUAL"
 
 
-@_AOG_XFAIL
 @pytest.mark.parametrize("order", ["theorem first", "rules first"])
-def test_2_known_bug_cr7_p06_aog_cited_outside_its_algebra(order):
+def test_2_cr7_p06_aog_cited_outside_its_algebra(order):
     # D(x) = E(x) = u on ℝ[x]; z ∉ ℝ[x] with D(z) = 1, E(z) = 0: D(z) = 0 is FALSE.
     x, z, u = Symbol("x"), Symbol("z"), Symbol("u")
     D, E = Derivation("D", degree=0), Derivation("E", degree=0)
@@ -288,8 +283,7 @@ def test_2_known_bug_cr7_p06_aog_cited_outside_its_algebra(order):
     assert not prove(ExpansionEngine(defs), Act(D, z), Integer(0), registry=reg).closed
 
 
-@pytest.mark.xfail(strict=True, reason="AoG-domain moved to its own lane; known main bug cr8/p02")
-def test_2_known_bug_cr8_p02_two_aog_domains_in_one_chain():
+def test_2_cr8_p02_two_aog_domains_in_one_chain():
     # D = E on ℝ[x], E = G on ℝ[y], G(x) = 0: D = G holds on ℝ only; D(x) = u, so D(x) = 0 is FALSE.
     from jacopy.proof.chain import ProofChain
 

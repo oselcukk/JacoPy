@@ -112,15 +112,15 @@ print(result.summary())
 ```text
 CLOSED: [X,Y]_phi(h) = (-[Y,X]_phi(h))  — under the assumptions below
   generality: generic-function
-  requires declared: definition: [A,B]_φ = [A,B] + φ(A)·B − φ(B)·A ×2
+  requires caller: definition: [A,B]_φ = [A,B] + φ(A)·B − φ(B)·A ×2
   requires registry: registry declaration: Graded(degree=0) on h
   requires registry: registry: relies on undeclared properties (⟨phi, X⟩ has no Graded declared; Y(h) has no Graded declared; ⟨phi, X⟩ has no NonCommuting declared; … (12 in all))
-  via definition: Act linearity: (A + B)(x) = A(x) + B(x) ×2
+  via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x) ×5
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×2
-  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×5
+  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×4
   via canonicalization: simplify ×2
   via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
-  budget: 14/1024 steps; jacopy 0.1.0
+  budget: 16/1024 steps; jacopy 0.1.0
 ```
 
 Note the first `requires` line. JacoPy cannot check a rule written outside the
@@ -140,7 +140,7 @@ print(result_jacobi.status, len(result_jacobi.chain.steps), "steps")
 ```
 
 ```text
-RESIDUAL 65 steps
+RESIDUAL 74 steps
 ```
 
 The residual is long. By hand, the cyclic sum reduces to two kinds of terms,

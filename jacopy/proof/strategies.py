@@ -107,9 +107,10 @@ class ExpandAndSimplify(Strategy):
             return chain
 
         obstruction: Expr = Sum(lhs, Neg(rhs))
-        # the common normalization contract with this
-        # strategy's shape (8 outer rounds, 64 inner, early stop at 0);
-        # the historical failure modes are preserved
+        # the common normalization contract with this strategy's shape
+        # (8 outer rounds, 64 inner, early stop at 0) and its one
+        # convergence policy: a budget overrun of any kind raises
+        # NormalizationBudgetExceeded (a ProofFailure)
         from jacopy.proof.normalize import normalize
 
         nf = normalize(
@@ -117,12 +118,12 @@ class ExpandAndSimplify(Strategy):
             record=True, stop_when=lambda e: e == Integer(0),
         )
         chain.extend(nf.chain)
-        if nf.stopped_by == "steps":
-            raise RuntimeError(f"ExpansionEngine did not converge within {max_steps} steps; {nf.detail}")
-        if nf.stopped_by == "rounds" and nf.detail.startswith("inner loop"):
-            raise ProofFailure(
-                "ExpandAndSimplify expand/product-rule loop did not "
-                f"converge on {lhs._repr_inner()} == {rhs._repr_inner()}"
+        if not nf.converged:
+            from jacopy.proof.diagnostics import diagnose
+
+            nf.require(
+                f"ExpandAndSimplify on {lhs._repr_inner()[:200]} == {rhs._repr_inner()[:200]}",
+                report=diagnose(nf.expr, registry=registry, engine=eng),
             )
         reduced = nf.expr
         if reduced != Integer(0):
@@ -461,8 +462,21 @@ class AgreementOnGenerators(Strategy):
         with track_reads() as _log:
             for g in generators:  # one pass
                 (constant if is_real_constant(g, registry) else kept).append(g)
-        drop_facts = tuple(dict.fromkeys(cert_facts + facts_from_log(_log)))
         generators = tuple(kept)
+        # WHERE the conclusion may be substituted (J-002): agreement on
+        # generators proves the APPLIED equality lhs(a) = rhs(a) for a in
+        # the subalgebra the (kept) generators produce — an object
+        # equality only for a certified generic function and two tangent
+        # vector fields (jacopy.proof.validity.generators_validity, whose
+        # reads are hypotheses too); the constants dropped above lie in
+        # every subalgebra
+        from jacopy.proof.validity import GeneratedSubalgebra, OnDomain, generators_validity
+
+        with track_reads() as _vlog:
+            validity = generators_validity(self._algebra, lhs, rhs, registry=registry)
+        if isinstance(validity, OnDomain) and isinstance(validity.domain, GeneratedSubalgebra):
+            validity = OnDomain(GeneratedSubalgebra(generators))
+        drop_facts = tuple(dict.fromkeys(cert_facts + facts_from_log(_log) + facts_from_log(_vlog)))
         if not generators:
             raise ProofFailure(
                 "AgreementOnGenerators: every generator is an ℝ-constant "
@@ -477,6 +491,7 @@ class AgreementOnGenerators(Strategy):
             rhs,
             key=("strategy", "agreement-on-generators"),
             registry_facts=drop_facts,
+            validity=validity,
             rule=self.name,
             justification=(
                 f"both of degree {deg_for_step}; agree on "

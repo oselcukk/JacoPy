@@ -1,8 +1,8 @@
 """Phase 8 step 4b — the common normalization contract: one loop,
-``NormalForm(expr, stopped_by ∈ {fixpoint, rounds, steps, target})``,
-``converged`` = a fixpoint of the pipeline (not a unique canonical
-form), a raising layer on top, and the old helpers as adapters that
-keep their own defaults and failure modes."""
+``NormalForm(expr, stopped_by ∈ StopReason)``, ``converged`` = a
+fixpoint of the pipeline (not a unique canonical form), ONE convergence
+policy (``NormalForm.require``) on top, and the old helpers as adapters
+that keep their own defaults and use that policy."""
 
 import pytest
 
@@ -62,7 +62,7 @@ def test_fixpoint_is_a_fixpoint_of_the_pipeline_not_a_canonical_form():
 
     e = Act(lie_bracket(X, Y), f)
     nf = normalize(tangent_engine(registry=reg), e, reg)
-    assert isinstance(nf, NormalForm) and nf.stopped_by == "fixpoint" and nf.converged and not nf.exhausted
+    assert isinstance(nf, NormalForm) and nf.stopped_by == "fixpoint" and nf.converged
     assert nf.rounds >= 1 and nf.steps >= 1
     # a fixpoint: running the pipeline again changes nothing and costs no step
     again = normalize(tangent_engine(registry=reg), nf.expr, reg)
@@ -71,7 +71,7 @@ def test_fixpoint_is_a_fixpoint_of_the_pipeline_not_a_canonical_form():
     bare = normalize(tangent_engine(registry=reg), e, reg, passes=())
     assert bare.converged
     assert "fixpoint of the pipeline" in str(nf)
-    assert STOP_REASONS == ("fixpoint", "rounds", "steps", "target") and set(PASSES) == {"product_rule", "simplify"}
+    assert STOP_REASONS == ("fixpoint", "target", "rounds", "inner-rounds", "steps") and set(PASSES) == {"product_rule", "simplify"}
 
 
 def test_round_budget_exhaustion_is_reported_not_raised():
@@ -81,7 +81,7 @@ def test_round_budget_exhaustion_is_reported_not_raised():
     assert nf.stopped_by == "fixpoint" and nf.expr == Symbol("a")
     # a pass that keeps growing the expression never settles: the round budget runs out
     nf = normalize(ExpansionEngine([]), Symbol("a"), passes=(_grow,), rounds=3)
-    assert nf.stopped_by == "rounds" and nf.exhausted and not nf.converged and nf.rounds == 3
+    assert nf.stopped_by == "rounds" and not nf.converged and nf.rounds == 3
     assert nf.expr == Sum(Sum(Sum(Symbol("a"), Integer(1)), Integer(1)), Integer(1))
     assert "still changing" in nf.detail and "round budget exhausted" in str(nf)
     with pytest.raises(NormalizationBudgetExceeded) as info:
@@ -96,7 +96,7 @@ def test_step_budget_exhaustion_keeps_the_partial_expression():
     assert len(nf.chain) == 5 and nf.chain[0].before == Symbol("a")
     with pytest.raises(NormalizationBudgetExceeded):
         require_normal_form(eng, Symbol("a"), max_steps=5)
-    # the old helpers keep raising as engine.expand did
+    # the helpers raise through the one policy (still a RuntimeError, as engine.expand)
     from jacopy.packages.poisson.tilde import _normalized_by
 
     with pytest.raises(RuntimeError):
@@ -125,7 +125,7 @@ def test_nested_shape_records_the_strategy_steps():
     # the adapter of the algebroid provers returns exactly the contract's answer
     out, steps = _algebroid_normalize(expr, eng, reg)
     assert out == nf.expr and [s.rule for s in steps] == rules
-    # inner-loop exhaustion keeps the prover's historical ProofFailure
+    # inner-loop exhaustion: the one policy's error, a ProofFailure
     with pytest.raises(ProofFailure):
         _algebroid_normalize(Symbol("a"), _PingPongEngine(), reg)
 
@@ -156,7 +156,7 @@ class _PingPongEngine:
 
 def test_inner_loop_exhaustion_is_reported_with_its_detail():
     nf = normalize(_PingPongEngine(), Symbol("a"), rounds=2, inner_rounds=3, max_steps=10)
-    assert nf.stopped_by == "rounds" and nf.detail.startswith("inner loop")
+    assert nf.stopped_by == "inner-rounds" and not nf.converged
 
 
 def test_adapters_keep_their_defaults_and_agree_with_the_contract():

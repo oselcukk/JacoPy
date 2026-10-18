@@ -157,13 +157,12 @@ def _normalize(expr: Expr, engine, registry) -> Expr:
     """Engine normal form, nested shape (8 outer rounds of: expansion +
     product rule to their fixpoint in at most 64 inner rounds, then the
     simplifier). An adapter over
-    :func:`jacopy.proof.normalize.normalize`."""
+    :func:`jacopy.proof.normalize.normalize`; a result that is not a
+    fixpoint raises
+    :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded`."""
     from jacopy.proof.normalize import normalize
 
-    nf = normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=1024)
-    if nf.stopped_by == "steps":
-        raise RuntimeError(f"ExpansionEngine did not converge within 1024 steps; {nf.detail}")
-    return nf.expr
+    return normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=1024).require("bianchi normal form").expr
 
 
 def covariant_jacobi_theorems(

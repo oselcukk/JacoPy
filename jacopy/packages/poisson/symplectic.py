@@ -392,16 +392,12 @@ def symplectic_engine(
 def _normalized_by(engine, seed: Expr, registry) -> Expr:
     """Engine normal form: an adapter over
     :func:`jacopy.proof.normalize.normalize` with THIS helper's historical
-    defaults (10 rounds, 1024 steps per expansion pass). A step-budget
-    exhaustion raises as ``engine.expand`` used to; a round exhaustion
-    returns the last expression (historical behaviour — callers that need
-    the guarantee use ``require_normal_form``)."""
+    defaults (10 rounds, 1024 steps per expansion pass). A result that is
+    not a fixpoint raises
+    :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded`."""
     from jacopy.proof.normalize import normalize
 
-    nf = normalize(engine, seed, registry, rounds=10, max_steps=1024)
-    if nf.stopped_by == "steps":
-        raise RuntimeError(f"ExpansionEngine did not converge within 1024 steps; {nf.detail}")
-    return nf.expr
+    return normalize(engine, seed, registry, rounds=10, max_steps=1024).require("symplectic normal form").expr
 
 
 def _cite_closedness_instances(

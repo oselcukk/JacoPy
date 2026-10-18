@@ -153,7 +153,6 @@ ALLOWED_DYNAMIC = {
     ("proof/declarations.py", "licence_key_of", ".__dict__"): "class-level licence attributes (MRO dicts)",
     ("proof/declarations.py", "licence_key_of", "__dict__[]"): "class-level licence attributes (MRO dicts)",
     ("proof/declarations.py", "vocabulary_of", "getattr"): "a structure class's declaration vocabulary constant",
-    ("proof/expansion.py", "is_library_engine", "getattr"): "compares the engine's methods with the library's",
     ("proof/kernel/extensionality.py", "_granted", "getattr"): "a kernel-fact class flag, granted to library classes only",
     ("proof/registry_facts.py", "property_content", "getattr"): "a registry property's declared fields",
     ("proof/theorems.py", "Theorem.__reduce__", "getattr"): "pickling a theorem's own dataclass fields",

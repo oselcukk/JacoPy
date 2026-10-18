@@ -539,7 +539,7 @@ def _dd_zero_theorem(alg: Algebroid) -> Theorem:
     run = normalize(
         courant_engine(alg, reg, theorems=(t22, t21)), lhs, reg,
         rounds=10, max_steps=1024, record=True,
-    )
+    ).require("(Da, Db) = 0")
     if run.expr != Integer(0):
         raise ProofFailure(
             "(Da, Db) = 0: the cited Prop 2.2 / 2.1(ii) did not close — "
@@ -1180,7 +1180,7 @@ def prove_d_pairing_formula(
 
                 val = Fraction(1)
                 for c in num:
-                    val *= Fraction(c._repr_inner())
+                    val *= Fraction(c.value) if type(c) is Integer else Fraction(c.p, c.q)
                 coeff = val if sign > 0 else -val
                 continue
         rest_terms.append(term)

@@ -318,7 +318,16 @@ def test_liez_definition_rule_cites_lemma_91():
     assert any(kd == "textual" and "exactness (8.5) (X, declared)" in n for kd, n in _kinds(r))
     P = algebroid("P", declare=("anchor-morphism",))
     lhs_p = Act(P.anchor(P.bracket(PhiSec(V), ChiSec(BD(k)))), h)
-    assert prove(exact_bourbaki_engine(P, reg), lhs_p, Integer(0), registry=reg).status == "RESIDUAL"
+    # without exactness the (9.7) citation never fires on P. The goal itself
+    # is TRUE there by another route — the declared anchor morphism and the
+    # splitting ρ∘χ = 0 (χ includes ker ρ): ρ([φV, χz]) = [V, 0] = 0 — and
+    # both proof paths agree (K-SAG A, J-512 (f): result.prove used to stall
+    # on the zero operator 0(h) that ExpandAndSimplify already reduced)
+    r_p = prove(exact_bourbaki_engine(P, reg), lhs_p, Integer(0), registry=reg)
+    assert not any("(9.7)" in s.rule for s in r_p.chain.steps)
+    ExpandAndSimplify().prove(lhs_p, Integer(0), registry=reg, engine=exact_bourbaki_engine(P, reg))
+    assert r_p.status == "CLOSED"
+    assert any(kd == "declared" and n.startswith("anchor morphism (P)") for kd, n in _kinds(r_p))
 
 
 # --------------------------------------------------------------------- #

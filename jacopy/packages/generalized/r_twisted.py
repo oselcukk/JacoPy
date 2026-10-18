@@ -526,7 +526,8 @@ class RFluxClosureDeclaration(Definition):
 
     @property
     def identity(self):
-        return ("RFluxClosureDeclaration", self._N.pi._repr_inner(), self._R)
+        # the bivector ITSELF (structural identity), not its display name
+        return ("RFluxClosureDeclaration", self._N.pi, self._R)
 
     def matches(self, expr: Expr) -> bool:
         from jacopy.core.multi_eval import MultiEval
@@ -722,17 +723,10 @@ def prove_r_twisted_jacobi_defect_is_dtheta_r(
     engine = _lichnerowicz_engine(N, registry)
 
     def nf(node):
-        from jacopy.algorithms.product_rule import product_rule
-        from jacopy.algorithms.simplify import simplify
+        from jacopy.proof.normalize import normalize
 
-        cur = node
-        for _ in range(14):
-            expanded, _s = engine.expand(cur, max_steps=max_steps)
-            reduced = simplify(product_rule(expanded, registry), registry)
-            if reduced == cur:
-                break
-            cur = reduced
-        return cur
+        return normalize(engine, node, registry, rounds=14, max_steps=max_steps).require(
+            "r_twisted_jacobi_defect").expr
 
     steps: List[ProofStep] = []
     for label, node in (

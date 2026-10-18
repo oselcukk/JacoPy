@@ -45,8 +45,17 @@ class CitedTheoremMixin:
 
     def _cited(self):
         if self._cited_theorem is _UNBUILT:
+            from jacopy.core.registry import evidence_reads
+
             try:
-                self._cited_theorem = self._prove_cited()
+                # an EVIDENCE read scope (J-012): the registry answers the
+                # lazy proof consults are the cited THEOREM's requirements
+                # (its chain records them; every citing step inherits
+                # them through ``cites``), not hypotheses of whichever
+                # step first asked for the theorem — so the steps' records
+                # do not depend on the order the rule is consulted in
+                with evidence_reads():
+                    self._cited_theorem = self._prove_cited()
             except (NotImplementedError, RecursionError):
                 # programming errors (both are RuntimeError subclasses):
                 # never swallowed into an inert rule
@@ -60,7 +69,17 @@ class CitedTheoremMixin:
         return self._cited_theorem
 
     def _licensed(self) -> bool:
-        return self._cited() is not None
+        """The rule may fire: the cited theorem was proved on this
+        structure AND is an object equality. A mixin rule rewrites by its
+        own ``matches`` / ``rewrite``, which no validity check governs, so
+        a theorem whose validity is restricted (an applied equality,
+        :mod:`jacopy.proof.validity`) keeps the rule inert (default
+        reject); such a theorem is cited through ``TheoremDefinition``,
+        which decides each site."""
+        from jacopy.proof.validity import Universal
+
+        t = self._cited()
+        return t is not None and isinstance(t.validity, Universal)
 
     @property
     def theorem(self):

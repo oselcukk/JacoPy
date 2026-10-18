@@ -49,13 +49,22 @@ from jacopy.core.trust import same_structure as _same_structure
 from dataclasses import dataclass, field
 from typing import Iterable, List, Optional, Sequence, Tuple
 
-from jacopy.core.expr import Expr, Integer
+from jacopy.algorithms.simplify import simplify
+from jacopy.central.objects.kind import kind_of
+from jacopy.core.expr import Expr, Integer, Neg, Sum
+from jacopy.core.registry import track_reads
+from jacopy.proof.expansion import is_library_engine
+from jacopy.proof.ownership import chain_owners, owner_name
+from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
+from jacopy.proof.replay import chain_verdict, replay, unaccountable_steps
+from jacopy.proof.theorems import GENERALITY_TAGS, Theorem
+from jacopy.proof.validity import OnDomain, derive_validity
 from jacopy.oracle.hook import on_closed
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.step import ProofStep, _mint, is_minted
 
 STATUSES = ("CLOSED", "RESIDUAL", "BUDGET", "INVALID")
-ASSUMPTION_KINDS = ("declared", "hypothesis", "caller", "structure", "scope", "legacy", "textual", "registry", "unreplayed")
+ASSUMPTION_KINDS = ("declared", "hypothesis", "caller", "structure", "scope", "legacy", "textual", "registry", "unreplayed", "domain")
 PROVENANCE_KINDS = ("theorem", "definition", "canonicalization", "engine-step", "computation")
 
 _CANONICAL_RULES = ("simplify", "canonicalize", "normalize", "collect", "sort", "flatten", "distribute")
@@ -156,7 +165,6 @@ def _dominant(owner, candidates):
     run under fewer axioms of the same structure (the provers' reduced
     twins, e.g. "E without jacobi") depends on that structure, not on a
     second same-named owner. ``owner`` itself when none dominates."""
-    from jacopy.proof.ownership import owner_name
 
     decl = _t_structure_declarations(owner)
     if decl is None:
@@ -231,6 +239,13 @@ def _classify(steps: Iterable[ProofStep], principal=None):
         # is kept as legacy, never dropped
         for a in getattr(cited, "requires", ()) or ():
             kind = _t_record_kind(a)
+            if kind == "domain":
+                # NOT inherited: a restricted theorem is cited only at a
+                # site ``Act(lhs, a)`` with ``a`` in its domain, and the
+                # citing step's claim ``Act(lhs, a) = Act(rhs, a)`` is an
+                # object equality — the restriction is discharged at the
+                # citation (jacopy.proof.validity.admits)
+                continue
             if kind in ASSUMPTION_KINDS:
                 bump(assumptions, kind, a.name, _t_owner_of(a), a.example, _t_key_of(a))
             else:
@@ -306,7 +321,6 @@ def _classify(steps: Iterable[ProofStep], principal=None):
     # registry answers the steps relied on:
     # recorded on the steps by their producers; a cited theorem's own
     # registry records arrived through its requires above
-    from jacopy.proof.registry_facts import facts_of, requirement_records, step_facts
 
     cited_registry = []
     for key in [k for k in assumptions if k[0] == "registry"]:
@@ -343,7 +357,6 @@ def _classify(steps: Iterable[ProofStep], principal=None):
 
 
 def _theorem_class():
-    from jacopy.proof.theorems import Theorem
 
     return Theorem
 
@@ -381,6 +394,7 @@ def _whole_step(before: Expr, after: Expr, local: ProofStep, *, at_site: bool = 
         cites=getattr(local, "cites", None), key=_t_key_of(local),
         registry_facts=getattr(local, "registry_facts", ()),
         source=getattr(local, "source", None),
+        validity=local.validity,
     )
     # minted only when the local step is AND the caller's own rewrite
     # produced ``after`` at the local step's site (``at_site``: the
@@ -404,6 +418,7 @@ def _reversed_step(s: ProofStep) -> ProofStep:
         cites=getattr(s, "cites", None), key=_t_key_of(s),
         registry_facts=getattr(s, "registry_facts", ()),
         source=getattr(s, "source", None),
+        validity=s.validity,
     )
     if is_minted(s):
         rev._licence = _t_step_label(s)
@@ -433,7 +448,6 @@ class ProofResult:
     def __post_init__(self) -> None:
         if self.status not in STATUSES:
             raise ValueError(f"ProofResult.status must be one of {STATUSES}, got {self.status!r}")
-        from jacopy.proof.theorems import GENERALITY_TAGS
 
         if self.generality not in GENERALITY_TAGS:
             raise ValueError(f"ProofResult.generality must be one of {GENERALITY_TAGS}, got {self.generality!r}")
@@ -544,7 +558,6 @@ class ProofResult:
         # the transcript must be CONNECTED: every step rewrites what the
         # previous one left (a
         # whole-expression step, or a local step at its first site)
-        from jacopy.proof.replay import replay
 
         replayed, why = replay(goal.lhs, chain.steps)
         if replayed is None:
@@ -561,7 +574,6 @@ class ProofResult:
         # a hand-built step (not minted by a library producer) is the
         # author's word, not a licensed rewrite: a legacy assumption
         # never silent provenance
-        from jacopy.proof.replay import unaccountable_steps
 
         hand: dict = {}
         for rule in unaccountable_steps(tuple(chain.steps) + tuple(side_steps)):
@@ -590,7 +602,6 @@ class ProofResult:
         accounts for, and a chain that does not literally run
         ``lhs → rhs``, are kept as ``legacy`` assumptions. ``registry`` /
         ``owners`` only inform the model oracle (default off)."""
-        from jacopy.proof.theorems import Theorem
 
         if not isinstance(theorem, Theorem):
             raise TypeError("from_theorem expects a Theorem")
@@ -604,7 +615,6 @@ class ProofResult:
         if owners is None:
             # the structures the record itself names (its owner and the
             # owners of its steps); none at all → unknown to the oracle
-            from jacopy.proof.ownership import chain_owners
 
             found = ([_t_owner_of(theorem)] if _t_owner_of(theorem) is not None else []) + [
                 o for o in chain_owners(chain) if o is not _t_owner_of(theorem)]
@@ -620,7 +630,6 @@ def _theorem_requirements(theorem):
     """``(requires, provenance)`` of a theorem record derived from its
     OWN chain (shared by :func:`structural_requires` and
     :meth:`ProofResult.from_theorem`)."""
-    from jacopy.proof.replay import chain_verdict
 
     req, prov = _classify(theorem.proof.steps, principal=_t_owner_of(theorem))
     known = {a.name for a in req} | {p.name for p in prov}
@@ -630,6 +639,12 @@ def _theorem_requirements(theorem):
             out.append(Assumption("textual", f"from_axioms: {text}", _t_owner_of(theorem)))
     if theorem.generality == "instance" and not any(a.kind == "scope" for a in out):
         out.append(Assumption("scope", "instance proof — the certificate is not generalized"))
+    validity = derive_validity(theorem.proof)
+    if isinstance(validity, OnDomain):
+        # the claim is an APPLIED equality: where it may be substituted is
+        # part of what it says (derived from the chain, never supplied)
+        out.append(Assumption("domain", f"theorem {theorem.name}: {validity.describe()} only",
+                              _t_owner_of(theorem), key=("domain", validity.key)))
     verdict = chain_verdict(theorem.lhs, theorem.rhs, theorem.proof)
     if verdict.hard:
         out.append(Assumption("legacy", f"theorem {theorem.name}: not a proof of its claim — {verdict.hard}", _t_owner_of(theorem)))
@@ -664,7 +679,6 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     """The reason a goal is ill-typed, or ``None`` when its two sides
     have compatible kinds (:func:`~jacopy.central.objects.kind.kind_of`;
     zero fits every kind, unknown is not judged)."""
-    from jacopy.central.objects.kind import kind_of
 
     a, b = kind_of(lhs, registry), kind_of(rhs, registry)
     for side, k in (("left", a), ("right", b)):
@@ -708,7 +722,6 @@ def prove(
         return ProofResult.invalid(goal, reason, generality=generality, owner=owner)
     # the citing registry context: a cited
     # theorem's registry requirements are checked against ``registry``
-    from jacopy.proof.registry_facts import registry_context
 
     with registry_context(registry):
         return _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle)
@@ -716,9 +729,6 @@ def prove(
 
 def _tracked_simplify(expr: Expr, registry):
     """``simplify(expr, registry)`` and the registry facts it consulted."""
-    from jacopy.algorithms.simplify import simplify
-    from jacopy.core.registry import track_reads
-    from jacopy.proof.registry_facts import facts_from_log
 
     with track_reads() as log:
         out = simplify(expr, registry)
@@ -727,7 +737,6 @@ def _tracked_simplify(expr: Expr, registry):
 
 def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle):
 
-    from jacopy.proof.expansion import is_library_engine
 
     # the library engine returns the whole expression rewritten at the
     # step's site; an engine overriding its path is not trusted to (the
@@ -778,7 +787,6 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         result = ProofResult.from_chain(chain, goal, status="CLOSED", max_steps=max_steps, generality=generality, owner=owner)
         on_closed(lhs, rhs, registry=registry, source="prove", engine=engine, requires=result.requires, mode=oracle)
         return result
-    from jacopy.core.expr import Neg, Sum
 
     diff = Sum(left, Neg(right)) if right != Integer(0) else left
     facts = ()

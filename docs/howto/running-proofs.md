@@ -168,6 +168,16 @@ L_X = X on functions: 1 step(s)
 stalled-d-squared
 ```
 
+Agreement on the generators of `Functions()` proves the identity on the
+subalgebra they generate, here $\mathbb R[f]$: a theorem built from `ch`
+rewrites $\mathcal L_X(a)$ for $a \in \mathbb R[f]$ only. For an
+identity of two vector fields on all functions, pass a certified generic
+function instead, `jacopy.proof.GenericFunctions(avoid=(lhs, rhs), registry=reg)`.
+`jacopy.normalize` reports why it stopped (`nf.stopped_by`); the
+normal-form helpers of the packages (`normalized_by` …) raise
+`NormalizationBudgetExceeded`, a `ProofFailure`, when the result is not
+a fixpoint.
+
 **Bracket Jacobi, equivalence, provenance of a declaration, explicit assumptions.**
 `ExplicitAssumption(expr, target)` adds a single rewrite $\text{expr}\to\text{target}$ to an
 engine; it is recorded as an assumption.

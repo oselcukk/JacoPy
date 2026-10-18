@@ -120,7 +120,9 @@ def _normalize(engine, seed: Expr, registry) -> Expr:
 
 
 def _to_vec(expr: Expr, acc=None, coeff=Fraction(1)):
-    """Monomial vectorization with multilinearity bookkeeping."""
+    """Monomial vectorization with multilinearity bookkeeping. A monomial
+    is keyed by its STRUCTURAL identity (``core.order.structural_key``):
+    two different terms that print alike are two unknowns."""
     if acc is None:
         acc = {}
     if expr == Integer(0):
@@ -134,10 +136,10 @@ def _to_vec(expr: Expr, acc=None, coeff=Fraction(1)):
     if isinstance(expr, Product) and expr.children:
         head = expr.children[0]
         num = None
-        if isinstance(head, Integer):
-            num = Fraction(int(head._repr_inner()))
-        elif isinstance(head, Rational):
-            num = Fraction(head._repr_inner())
+        if type(head) is Integer:
+            num = Fraction(head.value)
+        elif type(head) is Rational:
+            num = Fraction(head.p, head.q)
         if num is not None:
             rest = expr.children[1:]
             core = (
@@ -220,7 +222,9 @@ def _to_vec(expr: Expr, acc=None, coeff=Fraction(1)):
             return _to_vec(
                 Act(expr.op, expr.arg.arg), acc, -coeff
             )
-    key = expr._repr_inner()
+    from jacopy.core.order import structural_key
+
+    key = structural_key(expr)
     acc[key] = acc.get(key, Fraction(0)) + coeff
     return acc
 
@@ -299,40 +303,6 @@ class _InstanceOf(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         return self._rule.rewrite(expr)
-
-
-class _GenericFunction:
-    """The generating set ``{f}`` of a GENERIC function (``generic-
-    function`` generality): a vector field killing the generic ``f``
-    kills every function, hence is zero.
-
-    ``f`` is MINTED here, never taken from the caller: a fresh symbol
-    (absent from ``avoid`` and unknown to the registry) declared
-    ``Graded(0)`` only — not Scalar, not a constant — so agreement on it
-    is agreement on an arbitrary function (a constant such as ``1``
-    would make every vector field "vanish")."""
-
-    def __init__(self, avoid: Expr, registry) -> None:
-        from jacopy.core.expr import Symbol
-        from jacopy.core.properties import Graded
-        from jacopy.central.calculus.scalars import is_real_constant
-
-        text = avoid._repr_inner()
-        k = 0
-        while True:
-            f = Symbol(f"𝔣{k}")
-            if f._repr_inner() not in text and not any(registry.all_for(f)):
-                break
-            k += 1
-        registry.declare(f, Graded(degree=0))
-        props = list(registry.all_for(f))
-        if is_real_constant(f, registry) or len(props) != 1:
-            raise ProofFailure(
-                f"generic function {f._repr_inner()} is not unconstrained "
-                f"in this registry: {props}"
-            )
-        self.f = f
-        self.generators = (f,)
 
 
 #: Only the library's seed space mints :class:`ZeroSeed` records
@@ -661,28 +631,28 @@ class _SeedProvers:
 
     def zero_vf_jacobi(self, J) -> Theorem:
         """``J = 0`` for a vector-field combination, by agreement on a
-        FRESH generic function (:class:`_GenericFunction`)."""
+        certified generic function
+        (:class:`~jacopy.proof.validity.GenericFunctions`): a vector field
+        killing the generic function kills every function, so the
+        theorem is an OBJECT equality (validity ``Universal``) and is
+        cited inside a pairing (``zero_pair``)."""
         def build():
             from jacopy.central.tangent.tangent_expansion import tangent_engine
-            from jacopy.core.registry import PropertyRegistry
             from jacopy.proof.strategies import AgreementOnGenerators
+            from jacopy.proof.validity import GenericFunctions
 
             reg = self._registry
-            if reg is None:
-                reg = PropertyRegistry()
-            # the generic function lives only inside this proof: its
-            # declaration is rolled back (the caller's registry keeps
-            # its fingerprint, also when the proof fails)
-            with reg.scope():
-                chain = AgreementOnGenerators(_GenericFunction(J, reg)).prove(
-                    J, Integer(0), registry=reg,
-                    engine=tangent_engine(registry=reg),
-                )
-                return Theorem(
-                    name="koszul seed jac: vector-field Jacobi combination = 0",
-                    statement=f"{J._repr_inner()[:200]} = 0",
-                    lhs=J, rhs=Integer(0), proof=chain,
-                ).with_structural_requires()
+            # the probe is an intrinsic generic function: nothing is
+            # written to the caller's registry
+            chain = AgreementOnGenerators(GenericFunctions(avoid=(J,), registry=reg)).prove(
+                J, Integer(0), registry=reg,
+                engine=tangent_engine(registry=reg),
+            )
+            return Theorem(
+                name="koszul seed jac: vector-field Jacobi combination = 0",
+                statement=f"{J._repr_inner()[:200]} = 0",
+                lhs=J, rhs=Integer(0), proof=chain,
+            ).with_structural_requires()
 
         return self._memoized(("jac", J), build)
 
@@ -812,7 +782,9 @@ def _seed_records(
         for sign, nf in nfs.items():
             if nf == Integer(0):
                 continue
-            k = nf._repr_inner()
+            from jacopy.core.order import structural_key
+
+            k = structural_key(nf)
             if k in seen:
                 continue
             seen.add(k)

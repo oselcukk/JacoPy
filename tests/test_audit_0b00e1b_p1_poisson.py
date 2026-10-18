@@ -411,23 +411,26 @@ class TestM33SeedRecords:
         # gate probe: agreement on a CONSTANT "generator" made [X,Y] = 0
         from jacopy.central.tangent.lie_bracket import lie_bracket
         from jacopy.packages.poisson.koszul_jacobi import (
-            _GenericFunction,
             _SeedProvers,
             _rich_engine,
         )
-        from jacopy.core.expr import Symbol
         from jacopy.core.properties import Scalar
+        from jacopy.proof.validity import GenericFunctions
 
         reg, f, a, b, c, X, P = poisson_setup
         (Y,) = vector_fields("Y")
         pv = _SeedProvers(P, _rich_engine(P, reg, declare=True), reg)
         with pytest.raises(ProofFailure):
             pv.zero_vf_jacobi(lie_bracket(X, Y))
-        # the generic function is fresh: it avoids the names in the
-        # claim and anything the registry already constrains
-        reg.declare(Symbol("𝔣0"), Scalar())
-        g = _GenericFunction(lie_bracket(X, Y), reg).f
-        assert g != Symbol("𝔣0") and not reg.has(g, Scalar)
+        # the generic function is fresh (K-SAG A, J-002: the certified
+        # GenericFunctions probe): it avoids the names in the claim, the
+        # registry says nothing about it, and nothing is written there
+        before = reg.fingerprint() if hasattr(reg, "fingerprint") else None
+        (g,) = GenericFunctions(avoid=(lie_bracket(X, Y),), registry=reg).generators
+        assert g._repr_inner() not in lie_bracket(X, Y)._repr_inner() and not reg.has(g, Scalar)
+        assert not any(reg.all_for(g))
+        if before is not None:
+            assert reg.fingerprint() == before
 
     def test_instance_of_keeps_the_wrapped_rule_role(self, poisson_setup):
         # the inventory lists _InstanceOf's CLASS default; each instance

@@ -115,6 +115,7 @@ class ProofStep:
         "_registry_facts",
         "_source",
         "_licence",
+        "_validity",
         "__weakref__",
     )
     __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
@@ -146,6 +147,7 @@ class ProofStep:
         key=None,
         registry_facts=(),
         source=None,
+        validity=None,
     ) -> None:
         if not isinstance(before, Expr):
             raise TypeError("ProofStep.before must be an Expr")
@@ -193,6 +195,17 @@ class ProofStep:
         # "legacy"), set ONLY by the engine at its firing gate; a
         # hand-built step has none (never "declared": jacopy.core.trust)
         self._licence = None
+        # where the step's equality may be substituted
+        # (:mod:`jacopy.proof.validity`): ``None`` = an object equality
+        # (Universal); a restricted (applied) equality is an ``OnDomain``
+        if validity is not None:
+            from jacopy.proof.validity import Universal, Validity
+
+            if not isinstance(validity, Validity):
+                raise TypeError("ProofStep.validity must be a Validity")
+            if isinstance(validity, Universal):
+                validity = None
+        self._validity = validity
         self._children: List[ProofStep] = []
         if children:
             for ch in children:
@@ -278,6 +291,19 @@ class ProofStep:
         produce through its gate. Part of the step's state: copies and
         pickles keep it."""
         return self._licence
+
+    @property
+    def validity(self):
+        """Where this step's equality may be substituted: ``Universal``
+        (an object equality, the default) or ``OnDomain`` (an applied
+        equality ``before(a) = after(a)`` for ``a`` in a domain — agreement
+        on generators). Copied by every producer that re-states the
+        step (whole-step wrappers, reversals); a theorem's
+        :attr:`~jacopy.proof.theorems.Theorem.validity` is derived from it."""
+        from jacopy.proof.validity import UNIVERSAL
+
+        v = getattr(self, "_validity", None)  # a step unpickled from an older layout has none
+        return UNIVERSAL if v is None else v
 
     @property
     def source(self):

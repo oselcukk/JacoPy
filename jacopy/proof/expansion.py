@@ -26,6 +26,7 @@ from abc import ABC, abstractmethod
 from typing import List, Optional, Tuple
 
 from jacopy.algebra.derivation import Act, Derivation, compose, degree_of
+from jacopy.core.traverse import iter_sites
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
@@ -520,26 +521,64 @@ def _is_degree_zero(expr: Expr, registry: Optional[PropertyRegistry]) -> bool:
 
 
 class ActOverSumOpDefinition(Definition):
-    """``Act(A + B, x) → Act(A, x) + Act(B, x)``, linearity in the operator.
+    """Linearity of application in the OPERATOR — the one definitional
+    rule for operator-space linear combinations:
 
-    ``product_rule`` distributes an operator across a sum in its
-    operand (``D(a+b) → D(a) + D(b)``) but not across a sum in its
-    operator position. The agreement-on-generators strategy routinely
-    builds :class:`Act` nodes whose operator is a :class:`Sum` of
-    compositions (the Cartan magic formula RHS is the canonical
-    example), so this rewrite is what lets such proofs close via a
-    structural cancellation.
+    * ``(A + B)(x) → A(x) + B(x)``;
+    * ``(−A)(x) → −A(x)``;
+    * ``0(x) → 0`` (the zero operator);
+    * ``(c·A)(x) → c·A(x)`` for ℝ-constant factors ``c``
+      (:func:`~jacopy.central.calculus.scalars.is_real_constant` in the
+      citing registry context — its reads are the step's hypotheses),
+      wherever they stand in the operator product (an ℝ-constant commutes
+      with every ℝ-linear operator).
+
+    ``product_rule`` peels the same shapes; the rule makes every proof
+    path (``jacopy.proof.result.prove``, the strategies, the search) see
+    them, so a proof does not depend on whether a sign or a constant sits
+    in operator position — e.g. the bracket-orientation rule turning
+    ``[Y1, Y]`` into ``−[Y, Y1]`` (K-SAG lane A, J-512 (f): renaming
+    must not change a verdict). A composition of operators (a product
+    with two non-constant factors) is not linearity and is left to
+    ``product_rule``.
     """
 
-    name = "Act linearity: (A + B)(x) = A(x) + B(x)"
+    name = "Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x)"
     anchor = Act
 
+    @staticmethod
+    def _split(op: Expr):
+        """``(constants, operator)`` of an ℝ-constant multiple, or ``None``."""
+        from jacopy.central.calculus.scalars import is_real_constant
+        from jacopy.proof.registry_facts import current_context
+
+        if not isinstance(op, Product):
+            return None
+        ctx = current_context()
+        registry = ctx[0] if ctx is not None else None
+        consts, rest = [], []
+        for c in op.children:
+            (consts if is_real_constant(c, registry) else rest).append(c)
+        if len(rest) != 1 or not consts:
+            return None
+        return consts, rest[0]
+
     def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, Act) and isinstance(expr.op, Sum)
+        if not isinstance(expr, Act):
+            return False
+        op = expr.op
+        return isinstance(op, (Sum, Neg)) or op == Integer(0) or self._split(op) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        ops = expr.op.children
-        return Sum(*(Act(op, expr.arg) for op in ops))
+        op = expr.op
+        if isinstance(op, Sum):
+            return Sum(*(Act(o, expr.arg) for o in op.children))
+        if isinstance(op, Neg):
+            return Neg(Act(op.arg, expr.arg))
+        if op == Integer(0):
+            return Integer(0)
+        consts, inner = self._split(op)
+        return Product(*consts, Act(inner, expr.arg))
 
 
 #: The two classifications a :class:`DSquaredZeroDefinition` can carry.
@@ -571,9 +610,6 @@ D_SQUARED_CLASSIFICATIONS = ("axiom", "theorem")
 MODES = ("efficient", "foundational")
 
 
-_ENGINE_PATH = ("expand_once", "_fire", "_build_step", "_match", "_candidates")
-
-
 def _assert_licensed(d) -> None:
     """The firing gate of the declaration licence (the declarations
     module builds on this one; it is bound at the end of the module)."""
@@ -581,12 +617,15 @@ def _assert_licensed(d) -> None:
 
 
 def is_library_engine(engine) -> bool:
-    """True when ``engine`` rewrites through the library's own matching
-    and rewriting path (none of :data:`_ENGINE_PATH` overridden) — the
-    single minting gate for engine-produced steps and the whole-step
-    wrappers built around them (proof-trust-2 #4)."""
-    cls = type(engine)
-    return all(getattr(cls, n, None) is getattr(ExpansionEngine, n) for n in _ENGINE_PATH)
+    """True when ``engine`` is the library's own engine — EXACTLY
+    :class:`ExpansionEngine` (default reject): the single minting gate
+    for engine-produced steps and the whole-step wrappers built around
+    them (proof-trust-2 #4). A subclass may override any part of the
+    matching / rewriting / step-building path (a list of method names
+    is never complete: ``_fire_and_build`` was missing from the old
+    one, J-012), so its steps are the caller's word — recorded, not
+    minted; a chain built from them is not replayed."""
+    return type(engine) is ExpansionEngine
 
 
 def is_library_rule(d) -> bool:
@@ -837,30 +876,39 @@ class ExpansionEngine:
         candidates.sort(key=lambda pair: pair[0])
         return candidates
 
-    def _match(self, expr: Expr) -> Optional[Definition]:
-        for _, d in self._candidates(expr):
-            if d.matches(expr):
-                return d
-        return None
-
     def _fire(self, expr: Expr, candidates=None):
         """``(rule, rewritten, registry facts, licence label)`` for the
         first matching rule at ``expr`` (among ``candidates`` when given,
-        else the engine's own), or ``None``. The registry answers the FIRED
-        rule consulted — its match decision and its rewrite — are the
-        step's hypotheses; they are recorded during the one ``matches``
-        call that decided (no second call: a modulo match is a full
-        normalization)."""
+        else the engine's own), or ``None`` — the first of
+        :meth:`_firings`."""
+        fired = self._firings(expr, candidates, first_only=True)
+        return fired[0] if fired else None
+
+    def _firings(self, expr: Expr, candidates=None, *, first_only: bool = False):
+        """Every matching rule at ``expr`` in candidate order, as
+        ``(rule, rewritten, registry facts, licence label)`` — THE firing
+        gate (the expansion engine takes the first, the proof search all
+        of them; J-015). The registry answers each FIRED rule consulted —
+        its match decision and its rewrite — are that firing's
+        hypotheses, recorded during the one ``matches`` call that decided
+        (no second call: a modulo match is a full normalization). Every
+        rule is an equality on its own: a firing never depends on an
+        earlier candidate NOT having matched (a rule whose truth would is
+        a rule bug; its own ``matches`` must say so). With every firing
+        requested, a candidate the declaration gate refuses is not a move
+        (its error is raised only for the first-match engine)."""
         own = candidates is None
         candidates = self._candidates(expr) if own else [(None, d) for d in candidates]
         if own and isinstance(expr, Act):
             # the Scalar contract precedes every registered rule
             candidates = [(None, _SCALAR_CONTRACT)] + list(candidates)
         if not candidates:
-            return None
+            return []
         from jacopy.core.registry import begin_reads, end_reads
+        from jacopy.errors import MissingDeclarationError
         from jacopy.proof.registry_facts import facts_from_log
 
+        out = []
         log = begin_reads()
         try:
             for _, d in candidates:
@@ -869,11 +917,18 @@ class ExpansionEngine:
                     # the declaration licence is checked every time a rule FIRES
                     # (jacopy.proof.declarations), and the step's licence label is
                     # computed in the SAME check, before the rule rewrites
-                    label = _assert_licensed(d)
+                    try:
+                        label = _assert_licensed(d)
+                    except MissingDeclarationError:
+                        if first_only:
+                            raise
+                        continue
                     after = d.rewrite(expr)
                     # the STEP's hypotheses: the fired rule's own reads
-                    return d, after, facts_from_log(log[start:]), label
-            return None
+                    out.append((d, after, facts_from_log(log[start:]), label))
+                    if first_only:
+                        break
+            return out
         finally:
             # the WHOLE log reaches an enclosing log: when this engine
             # runs inside another rule's decision, that decision also
@@ -950,27 +1005,14 @@ class ExpansionEngine:
         rebuilder. The engine recurses into those slots exactly like
         children, so rules fire *inside* opaque atoms — the structural
         fix for the slot-opacity limitation that would otherwise need
-        targeted pre-passes.
+        targeted pre-passes. The site order is THE traversal
+        :func:`jacopy.core.traverse.iter_sites` (shared with the proof
+        search and the chain replay).
         """
-        if not expr.is_atom:
-            children = list(expr.children)
-            for i, c in enumerate(children):
-                new_c, step = self.expand_once(c)
-                if step is not None:
-                    children[i] = new_c
-                    return expr._rebuild(tuple(children)), step
-        else:
-            slots = getattr(expr, "rewritable_slots", None)
-            if slots:
-                slots = tuple(slots)
-                for i, sub in enumerate(slots):
-                    new_sub, step = self.expand_once(sub)
-                    if step is not None:
-                        new_slots = slots[:i] + (new_sub,) + slots[i + 1:]
-                        return expr.with_slots(*new_slots), step
-        step = self._fire_and_build(expr)
-        if step is not None:
-            return step.after, step
+        for site, rebuild in iter_sites(expr):
+            step = self._fire_and_build(site)
+            if step is not None:
+                return rebuild(step.after), step
         return expr, None
 
     def _fire_and_build(self, expr: Expr, candidates=None) -> Optional[ProofStep]:

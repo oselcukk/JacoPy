@@ -10,20 +10,34 @@ out (a silent return, a ``RuntimeError``, a ``ProofFailure``).
 This module is the ONE loop; the old helpers are adapters that keep
 their own defaults (documented at each) and delegate here.
 
-Two layers:
+Two layers, ONE convergence policy:
 
 * :func:`normalize` never raises for a budget: it returns a
-  :class:`NormalForm` that says what it reached and WHY it stopped —
-  ``"fixpoint"`` (one more round changes nothing), ``"rounds"`` (the
-  round budget ran out while the expression was still changing),
-  ``"steps"`` (an expansion pass ran out of rewrite steps), or
-  ``"target"`` (the caller's early-stop predicate held). ``converged``
-  means a FIXPOINT OF THIS PIPELINE — not a unique canonical form and
-  not a proof that nothing else would reduce it.
-* :func:`require_normal_form` is the raising layer: a result that is
-  not a fixpoint (or the target) raises
-  :class:`NormalizationBudgetExceeded`, which carries the partial
-  :class:`NormalForm`.
+  :class:`NormalForm` that says what it reached and WHY it stopped — a
+  :class:`StopReason`: ``FIXPOINT`` (one more round provably changes
+  nothing), ``TARGET`` (the caller's early-stop predicate held),
+  ``ROUNDS`` (the outer round budget ran out while the expression was
+  still changing), ``INNER_ROUNDS`` (the inner expansion/product-rule
+  loop of the nested shape did not settle) or ``STEPS`` (an expansion
+  pass ran out of rewrite steps). The reason is STRUCTURAL; ``detail``
+  is human text only and no code reads it. ``converged`` means a
+  FIXPOINT OF THIS PIPELINE — not a unique canonical form and not a
+  proof that nothing else would reduce it — and it is always honest:
+  a round budget that runs out without a fixpoint witness is followed
+  by one unrecorded verification round (same step budget), so a
+  fixpoint reached in the last round is labelled ``FIXPOINT``, never
+  ``ROUNDS``.
+* :meth:`NormalForm.require` (and :func:`require_normal_form`, its
+  one-call form) is the policy every library normal-form helper uses: a
+  result that did not converge raises
+  :class:`NormalizationBudgetExceeded` (a :class:`ProofFailure` and a
+  ``RuntimeError``), which carries the partial :class:`NormalForm`.
+  Using a partial result is an explicit choice of the caller
+  (:func:`normalize`), never a helper's silent default.
+
+The pipeline is assumed to be a FUNCTION of the expression (the
+library engines and passes are): the fixpoint witnesses below rely on
+it.
 
 Two loop shapes cover the package: the FLAT loop (each round is one
 expansion pass, then the passes), and the NESTED loop
@@ -38,13 +52,46 @@ old loops did.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional, Sequence, Tuple
+from enum import Enum
+from typing import Any, Callable, List, Optional, Sequence, Tuple
 
 from jacopy.core.expr import Expr
-from jacopy.errors import JacoPyError
+from jacopy.errors import JacoPyTypeError, JacoPyValueError, ProofFailure
 from jacopy.proof.step import ProofStep, _mint
 
-STOP_REASONS = ("fixpoint", "rounds", "steps", "target")
+
+class StopReason(str, Enum):
+    """Why a normalization stopped (a ``str`` enum: a reason compares
+    equal to its value, e.g. ``StopReason.ROUNDS == "rounds"``)."""
+
+    FIXPOINT = "fixpoint"
+    TARGET = "target"
+    ROUNDS = "rounds"
+    INNER_ROUNDS = "inner-rounds"
+    STEPS = "steps"
+
+    @property
+    def converged(self) -> bool:
+        return self in (StopReason.FIXPOINT, StopReason.TARGET)
+
+    @property
+    def label(self) -> str:
+        return _LABELS[self]
+
+    def __str__(self) -> str:
+        return self.value
+
+
+_LABELS = {
+    StopReason.FIXPOINT: "fixpoint of the pipeline",
+    StopReason.TARGET: "target reached",
+    StopReason.ROUNDS: "round budget exhausted",
+    StopReason.INNER_ROUNDS: "inner loop did not settle",
+    StopReason.STEPS: "step budget exhausted",
+}
+
+#: The stop reasons by value.
+STOP_REASONS = tuple(r.value for r in StopReason)
 
 Pass = Callable[[Expr, object], Expr]
 
@@ -71,41 +118,56 @@ class NormalForm:
     """What a normalization reached and why it stopped."""
 
     expr: Expr
-    stopped_by: str
+    stopped_by: StopReason
     rounds: int
     steps: int
     chain: Tuple[ProofStep, ...] = field(default=(), compare=False)
     detail: str = ""
 
     def __post_init__(self) -> None:
-        if self.stopped_by not in STOP_REASONS:
-            raise ValueError(f"stopped_by must be one of {STOP_REASONS}, got {self.stopped_by!r}")
+        try:
+            reason = StopReason(self.stopped_by)
+        except ValueError:
+            raise JacoPyValueError(f"stopped_by must be one of {STOP_REASONS}, got {self.stopped_by!r}") from None
+        object.__setattr__(self, "stopped_by", reason)
 
     @property
     def converged(self) -> bool:
         """A fixpoint of the pipeline (or the caller's target) — NOT a
         claim of a unique canonical form."""
-        return self.stopped_by in ("fixpoint", "target")
+        return self.stopped_by.converged
 
-    @property
-    def exhausted(self) -> bool:
-        return self.stopped_by in ("rounds", "steps")
+    def require(self, what: str = "", *, report: Any = None) -> "NormalForm":
+        """The convergence policy: ``self`` when it converged, else
+        :class:`NormalizationBudgetExceeded` carrying ``self``
+        (``report``: an optional diagnostic attached to the error)."""
+        if not self.converged:
+            raise NormalizationBudgetExceeded(self, what, report=report)
+        return self
 
     def __str__(self) -> str:
-        why = {"fixpoint": "fixpoint of the pipeline", "rounds": "round budget exhausted", "steps": "step budget exhausted", "target": "target reached"}[self.stopped_by]
         extra = f" ({self.detail})" if self.detail else ""
-        return f"{self.expr._repr_inner()}  [{why}{extra}; {self.rounds} rounds, {self.steps} steps]"
+        return f"{self.expr._repr_inner()}  [{self.stopped_by.label}{extra}; {self.rounds} rounds, {self.steps} steps]"
 
 
-class NormalizationBudgetExceeded(JacoPyError, RuntimeError):
-    """The raising layer's error: the normalization did not reach a
-    fixpoint within its budget. ``normal_form`` is the partial
-    result (the expression where it stopped, and why)."""
+class NormalizationBudgetExceeded(ProofFailure, RuntimeError):
+    """The convergence policy's error: the normalization did not reach a
+    fixpoint within its budget. ``normal_form`` is the partial result
+    (the expression where it stopped, and why); ``residual`` is that
+    expression. A :class:`ProofFailure` (a proof that cannot be closed
+    under the budget) and a ``RuntimeError`` (what ``engine.expand``
+    raises for its step budget). The carried chain is diagnostic, not
+    evidence: after a copy or a pickle round trip its steps are not
+    minted."""
 
-    def __init__(self, normal_form: NormalForm, what: str = "") -> None:
-        self.normal_form = normal_form
+    def __init__(self, normal_form: NormalForm, what: str = "", *, report: Any = None) -> None:
         head = f"{what}: " if what else ""
-        super().__init__(f"{head}normalization stopped by {normal_form.stopped_by} at {normal_form.expr._repr_inner()[:200]}")
+        super().__init__(
+            f"{head}normalization stopped by {normal_form.stopped_by.value} at {normal_form.expr._repr_inner()[:200]}",
+            report=report,
+            residual=normal_form.expr,
+        )
+        self.normal_form = normal_form
 
 
 def _expand(engine, expr: Expr, max_steps: int, record: bool):
@@ -155,19 +217,19 @@ def normalize(
 
     Never raises for a budget; see :func:`require_normal_form`."""
     if not isinstance(expr, Expr):
-        raise TypeError("normalize expects an Expr")
+        raise JacoPyTypeError("normalize expects an Expr")
     if rounds < 1 or max_steps < 1 or (inner_rounds is not None and inner_rounds < 1):
-        raise ValueError("rounds, max_steps and inner_rounds must be positive")
+        raise JacoPyValueError("rounds, max_steps and inner_rounds must be positive")
     fns = []
     for p in passes:
         if isinstance(p, str):
             if p not in PASSES:
-                raise ValueError(f"unknown pass {p!r}; known: {tuple(PASSES)}")
+                raise JacoPyValueError(f"unknown pass {p!r}; known: {tuple(PASSES)}")
             fns.append((p, PASSES[p]))
         elif callable(p):
             fns.append((getattr(p, "__name__", "pass"), p))
         else:
-            raise TypeError("passes must be names or callables")
+            raise JacoPyTypeError("passes must be names or callables")
 
     from jacopy.proof.registry_facts import registry_context
 
@@ -177,11 +239,10 @@ def normalize(
 
 def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, record, stop_when) -> NormalForm:
     chain: List[ProofStep] = []
-    total_steps = 0
-    cur = expr
+    total = [0]
 
-    def apply(name, fn, before):
-        if not record:
+    def apply(name, fn, before, rec):
+        if not rec:
             return fn(before, registry)
         from jacopy.core.registry import track_reads
         from jacopy.proof.registry_facts import facts_from_log
@@ -201,62 +262,85 @@ def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, rec
                                        registry_facts=facts_from_log(log)))
         return after
 
-    def done(stopped_by, used_rounds, detail=""):
-        return NormalForm(cur, stopped_by, used_rounds, total_steps, tuple(chain), detail)
-
-    for r in range(1, rounds + 1):
-        if inner_rounds is None:
-            expanded, steps, n, exhausted = _expand(engine, cur, max_steps, record)
+    def expand(cur, rec, live):
+        expanded, steps, n, exhausted = _expand(engine, cur, max_steps, rec)
+        if live:  # a verification round is neither recorded nor counted
             chain.extend(steps)
-            total_steps += n
+            total[0] += n
+        return expanded, n, exhausted
+
+    def one_round(cur, r, live):
+        """One outer round from ``cur``: ``(after, reason, fixpoint, detail)``;
+        ``reason`` is ``STEPS`` / ``INNER_ROUNDS`` when the round itself
+        stopped, else None; ``fixpoint`` is a WITNESS that one more
+        round would change nothing."""
+        rec = record and live
+        if inner_rounds is None:
+            expanded, n, exhausted = expand(cur, rec, live)
             if exhausted:
-                cur = expanded
-                return done("steps", r, f"expansion pass of round {r} used all {max_steps} steps")
+                return expanded, StopReason.STEPS, False, f"expansion pass of round {r} used all {max_steps} steps"
             after = expanded
             for name, fn in fns:
-                after = apply(name, fn, after)
-        else:
-            inner = cur
-            settled = False
-            for i in range(inner_rounds):
-                expanded, steps, n, exhausted = _expand(engine, inner, max_steps, record)
-                chain.extend(steps)
-                total_steps += n
-                if exhausted:
-                    cur = expanded
-                    return done("steps", r, f"expansion pass of round {r}.{i + 1} used all {max_steps} steps")
-                after_first = apply(*fns[0], expanded) if fns else expanded
-                if after_first == inner:
-                    settled = True
+                after = apply(name, fn, after, rec)
+            # ``expanded`` admits no rewrite (the pass did not run out) and
+            # the passes fix it: the next round is the identity
+            return after, None, after == cur or after == expanded, ""
+        inner = cur
+        settled = False
+        for i in range(inner_rounds + 1):
+            verify = i == inner_rounds  # one unrecorded check of the last inner value
+            expanded, n, exhausted = expand(inner, rec and not verify, live and not verify)
+            if exhausted:
+                if verify:
                     break
-                inner = after_first
-            if not settled:
-                cur = inner
-                return done("rounds", r, f"inner loop of round {r} did not settle in {inner_rounds} rounds")
-            after = inner
-            for name, fn in fns[1:]:
-                after = apply(name, fn, after)
+                return expanded, StopReason.STEPS, False, f"expansion pass of round {r}.{i + 1} used all {max_steps} steps"
+            after_first = apply(*fns[0], expanded, rec and not verify) if fns else expanded
+            if after_first == inner:
+                settled = True
+                break
+            if verify:
+                break
+            inner = after_first
+        if not settled:
+            return inner, StopReason.INNER_ROUNDS, False, f"inner loop of round {r} did not settle in {inner_rounds} rounds"
+        after = inner
+        for name, fn in fns[1:]:
+            after = apply(name, fn, after, rec)
+        # the inner loop settled on ``inner`` and the remaining passes fix
+        # it: the next round settles at once and returns it again
+        return after, None, after == inner, ""
+
+    def done(cur, stopped_by, used_rounds, detail=""):
+        return NormalForm(cur, stopped_by, used_rounds, total[0], tuple(chain), detail)
+
+    cur = expr
+    for r in range(1, rounds + 1):
+        after, reason, fixpoint, detail = one_round(cur, r, True)
+        if reason is not None:
+            return done(after, reason, r, detail)
         if stop_when is not None and stop_when(after):
-            cur = after
-            return done("target", r)
-        if after == cur:
-            return done("fixpoint", r)
+            return done(after, StopReason.TARGET, r)
+        if fixpoint:
+            return done(after, StopReason.FIXPOINT, r)
         cur = after
-    return done("rounds", rounds, f"still changing after {rounds} rounds")
+    # the round budget ran out without a witness: one unrecorded
+    # verification round decides whether ``cur`` is a fixpoint
+    again, reason, _, _ = one_round(cur, rounds + 1, False)
+    if reason is None and again == cur:
+        return done(cur, StopReason.FIXPOINT, rounds, "fixpoint confirmed by a verification round")
+    return done(cur, StopReason.ROUNDS, rounds, f"still changing after {rounds} rounds")
 
 
 def require_normal_form(engine, expr: Expr, registry=None, *, what: str = "", **kw) -> NormalForm:
     """:func:`normalize`, raising :class:`NormalizationBudgetExceeded`
     unless the result converged (a fixpoint, or the target)."""
-    nf = normalize(engine, expr, registry, **kw)
-    if not nf.converged:
-        raise NormalizationBudgetExceeded(nf, what)
-    return nf
+    return normalize(engine, expr, registry, **kw).require(what)
 
 
 __all__ = [
     "PASSES",
     "STOP_REASONS",
+    "StopReason",
     "NormalForm",
     "NormalizationBudgetExceeded",
     "normalize",

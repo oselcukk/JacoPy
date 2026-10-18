@@ -421,31 +421,36 @@ class TestReviewProbes:
         lib = normalize(ExpansionEngine(), Sum(x, Neg(x)), passes=("simplify",), record=True)
         assert all(accountable(s) for s in lib.chain) and lib.chain[0].key == ("pass", "simplify")
 
-    def test_modulo_match_is_normalized_once_per_firing(self):
+    def test_modulo_match_is_normalized_once_per_firing(self, monkeypatch):
         # 967f8f3: the engine re-ran matches under the read recorder, so a
-        # modulo match (a full normalization) ran twice per firing
+        # modulo match (a full normalization) ran twice per firing. The
+        # modulo match runs the ONE normalization loop (J-012): count its
+        # calls on the modulo engine.
+        import importlib
+
+        N = importlib.import_module("jacopy.proof.normalize")   # the module (the package exports the function)
         y = Symbol("y")
         r = prove(ExpansionEngine(), Sum(y, Neg(y)), Integer(0))
         t = Theorem("ysub", "y - y = 0", Sum(y, Neg(y)), Integer(0), r.chain).with_structural_requires()
         b, c = Symbol("b"), Symbol("c")
         calls = []
+        modeng = ExpansionEngine([ExplicitAssumption(b), ExplicitAssumption(c)])
+        real = N.normalize
 
-        class Counting(ExpansionEngine):
-            __slots__ = ()
-
-            def expand(self, expr, **kw):
+        def counting(engine, expr, *args, **kw):
+            if engine is modeng:
                 calls.append(expr)
-                return super().expand(expr, **kw)
+            return real(engine, expr, *args, **kw)
 
-        modeng = Counting([ExplicitAssumption(b), ExplicitAssumption(c)])
+        monkeypatch.setattr(N, "normalize", counting)
         outer = ExpansionEngine([TheoremDefinition(t, modulo=modeng)])
         _, step = outer.expand_once(Sum(b, c))
-        assert step is not None and len(calls) == 2      # one normalization: 2 rounds (change, fix-point)
+        assert step is not None and len(calls) == 1      # one normalization per firing
         calls.clear()
         from jacopy.proof.search import _definition_moves
 
         moves = _definition_moves(outer, Sum(b, c))
-        assert moves and len(calls) == 2
+        assert moves and len(calls) == 1
 
     def test_cited_textual_requirements_flow_to_the_citing_proof(self):
         # 4b1cff9: _classify passed only declared/legacy/scope/registry/

@@ -89,15 +89,15 @@ Proof (6 steps)
 ├── [bracket orientation: [B, A] = −[A, B], [A, A] = 0] (theorem) [X,(f * Y)]_VF
 │   → -[(f * Y),X]_VF , apply theorem: bracket orientation: [B, A] = −[A, B], 
 │   [A, A] = 0
-├── [Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))] (definition) 
-│   [X,Y]_VF(g) → X(Y(g)) - Y(X(g)) , apply definition: Lie bracket definition: 
-│   [X, Y](f) = X(Y(f)) - Y(X(f))
-├── [product-rule] (-[(f * Y),X]_VF)(g) - (X(f) * Y(g) + f * (X(Y(g)) - 
-│   Y(X(g)))) → -[(f * Y),X]_VF(g) - (X(f) * Y(g) + f * (X(Y(g)) - Y(X(g)))) , 
-│   graded Leibniz + linearity
+├── [Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x)] (definition) 
+│   (-[(f * Y),X]_VF)(g) → -[(f * Y),X]_VF(g) , apply definition: Act linearity 
+│   in the operator: (A + B)(x), (−A)(x), (c·A)(x)
 ├── [Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))] (definition) [(f * 
 │   Y),X]_VF(g) → (f * Y)(X(g)) - X((f * Y)(g)) , apply definition: Lie bracket 
 │   definition: [X, Y](f) = X(Y(f)) - Y(X(f))
+├── [Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))] (definition) 
+│   [X,Y]_VF(g) → X(Y(g)) - Y(X(g)) , apply definition: Lie bracket definition: 
+│   [X, Y](f) = X(Y(f)) - Y(X(f))
 ├── [product-rule] -((f * Y)(X(g)) - X((f * Y)(g))) - (X(f) * Y(g) + f * 
 │   (X(Y(g)) - Y(X(g)))) → -(f * Y(X(g)) - (X(f) * Y(g) + f * X(Y(g)))) - (X(f) 
 │   * Y(g) + f * (X(Y(g)) - Y(X(g)))) , graded Leibniz + linearity
@@ -105,8 +105,9 @@ Proof (6 steps)
     (X(Y(g)) - Y(X(g)))) → 0 , canonical-form pipeline
 ```
 
-The proof expands the bracket with its definition $[A,B](h) = A(B(h)) - B(A(h))$,
-distributes the derivatives with the product rule, and the final `simplify` step
+The proof turns the bracket around (orientation), pulls the sign out of the operator
+(application is linear in the operator), expands the bracket with its definition
+$[A,B](h) = A(B(h)) - B(A(h))$, distributes the derivatives with the product rule, and the final `simplify` step
 cancels the remaining terms. Each step also carries a *role*, which records what
 kind of justification it uses:
 
@@ -117,8 +118,8 @@ for i, step in enumerate(chain.steps, 1):
 
 ```text
 1 theorem | bracket orientation: [B, A] = −[A, B], [A, A] = 0
-2 definition | Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))
-3 None | product-rule
+2 definition | Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x)
+3 definition | Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))
 4 definition | Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))
 5 None | product-rule
 6 None | simplify
@@ -157,8 +158,9 @@ CLOSED: [X,(f * Y)]_VF(g) = ((X(f) * Y(g)) + (f * [X,Y]_VF(g)))  — under the a
   requires registry: registry declaration: Graded(degree=0) on g
   requires registry: registry: relies on undeclared properties (X(f) has no Graded declared; Y(g) has no Graded declared; X(Y(g)) has no Graded declared; … (9 in all))
   via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
-  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×4
+  via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x)
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×2
+  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×3
   via canonicalization: simplify ×2
   budget: 9/1024 steps; jacopy 0.1.0
 ```
@@ -189,8 +191,9 @@ print(prove(engine(), jacobi, jacopy.Zero, registry=reg).summary())
 CLOSED: ([X,[Y,Z]_VF]_VF(h) + [Y,[Z,X]_VF]_VF(h) + [Z,[X,Y]_VF]_VF(h)) = 0  — assumption-free
   generality: generic-function
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×9
-  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×6
+  via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×3
   via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0 ×2
+  via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x) ×3
   via canonicalization: simplify
   budget: 18/1024 steps; jacopy 0.1.0
 ```

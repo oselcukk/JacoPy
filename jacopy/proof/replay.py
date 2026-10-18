@@ -23,8 +23,14 @@ form (below). Each top-level step either
   ``step.after``, rebuilt with the node's own ``_rebuild`` /
   ``with_slots``. Replacing an occurrence of ``b`` by ``a`` is a
   congruence step for the local equation ``b = a`` whichever
-  occurrence is chosen; the engine's order is used so the replay
-  tracks the recorded transcript.
+  occurrence is chosen — for an OBJECT equality. A step whose equality
+  is APPLIED (``validity`` ``OnDomain``: agreement on generators) is
+  replayed locally only at an occurrence ``Act(b, x)`` with ``x`` in its
+  domain, as ``Act(a, x)`` (:func:`jacopy.proof.validity.apply_at`, the
+  one substitution decision); a whole-expression step states the
+  (restricted) claim itself, and the record's validity is the meet of
+  its steps' (:func:`jacopy.proof.validity.derive_validity`). The
+  engine's order is used so the replay tracks the recorded transcript.
 
 Accepted endpoint forms (:data:`ENDPOINT_FORMS`):
 
@@ -63,26 +69,19 @@ class ChainShape:
         return f"connected ({self.form})" if self.ok else f"not a proof of the claim: {self.reason}"
 
 
-def _replace_first(expr: Expr, old: Expr, new: Expr):
-    """``expr`` with the first occurrence of ``old`` (engine traversal
-    order) replaced by ``new``; ``None`` when ``old`` does not occur."""
-    if not expr.is_atom:
-        children = list(expr.children)
-        for i, c in enumerate(children):
-            r = _replace_first(c, old, new)
-            if r is not None:
-                children[i] = r
-                return expr._rebuild(tuple(children))
-    else:
-        slots = getattr(expr, "rewritable_slots", None)
-        if slots:
-            slots = tuple(slots)
-            for i, sub in enumerate(slots):
-                r = _replace_first(sub, old, new)
-                if r is not None:
-                    return expr.with_slots(*(slots[:i] + (r,) + slots[i + 1:]))
-    if expr == old:
-        return new
+def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None):
+    """``expr`` with the first site of ``old`` (engine traversal order)
+    rewritten to ``new``; ``None`` when there is none. ``validity`` (the
+    step's; ``None`` = an object equality) decides what a site is
+    (:func:`jacopy.proof.validity.apply_at`)."""
+    from jacopy.core.traverse import iter_sites
+    from jacopy.proof.validity import UNIVERSAL, apply_at
+
+    v = UNIVERSAL if validity is None else validity
+    for site, rebuild in iter_sites(expr):
+        hit = apply_at(v, old, new, site)
+        if hit is not None:
+            return rebuild(hit)
     return None
 
 
@@ -94,7 +93,7 @@ def replay(start: Expr, steps) -> Tuple[Optional[Expr], str]:
             cur = s.after
             continue
         try:
-            nxt = _replace_first(cur, s.before, s.after)
+            nxt = _replace_first(cur, s.before, s.after, s.validity)
         except Exception as exc:  # a rebuild refused the substitution
             return None, f"step {i} [{s.rule}] could not be replayed: {type(exc).__name__}: {exc}"
         if nxt is None:
@@ -122,7 +121,7 @@ def chain_shape(lhs: Expr, rhs: Expr, chain) -> ChainShape:
     )
     first_reason = ""
     for form, start, end in candidates:
-        if steps[0].before != start and _replace_first(start, steps[0].before, steps[0].after) is None:
+        if steps[0].before != start and _replace_first(start, steps[0].before, steps[0].after, steps[0].validity) is None:
             continue
         final, reason = replay(start, steps)
         if final is None:

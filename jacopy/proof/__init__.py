@@ -21,9 +21,11 @@ from jacopy.proof.result import (
 from jacopy.proof.normalize import (
     NormalForm,
     NormalizationBudgetExceeded,
+    StopReason,
     normalize,
     require_normal_form,
 )
+from jacopy.proof.validity import GenericFunctions
 from jacopy.proof.ownership import (
     AmbiguousOwnerError,
     OwnerScope,
@@ -78,6 +80,8 @@ from jacopy.proof.verifier import (
 __all__ = [
     "NormalForm",
     "NormalizationBudgetExceeded",
+    "StopReason",
+    "GenericFunctions",
     "normalize",
     "require_normal_form",
     "Assumption",

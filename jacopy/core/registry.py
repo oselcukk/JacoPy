@@ -71,13 +71,7 @@ def begin_reads() -> list:
     return log
 
 
-def end_reads(log: list, keep=None) -> None:
-    """Close the log opened by :func:`begin_reads` and hand the reads
-    that COUNT — ``keep`` (default: the whole log) — to the enclosing
-    log. A read is appended only to the innermost open log; a consumer
-    that discards part of its log (the engine drops the reads of the
-    candidate rules that did not fire) keeps them out of every outer
-    log too."""
+def _close(log: list, hand_over: bool) -> None:
     stack = getattr(_READS, "stack", None) or []
     # find THIS log by identity (list.remove compares by value — an
     # equal, e.g. empty, log would go); a log that is not open (never
@@ -85,10 +79,19 @@ def end_reads(log: list, keep=None) -> None:
     for i in range(len(stack) - 1, -1, -1):
         if stack[i] is log:
             del stack[i]
-            if i > 0:
+            if hand_over and i > 0:
                 # the log it was opened INSIDE — not a later-opened one
-                stack[i - 1].extend(log if keep is None else keep)
+                stack[i - 1].extend(log)
             return
+
+
+def end_reads(log: list) -> None:
+    """Close the log opened by :func:`begin_reads` and hand its reads to
+    the enclosing log (a DECISION scope: the enclosing computation's
+    result may depend on every answer given inside, including the
+    answers of candidates that did not fire). A read is appended only
+    to the innermost open log."""
+    _close(log, True)
 
 
 @contextmanager
@@ -96,12 +99,40 @@ def track_reads():
     """Record every :meth:`PropertyRegistry.get` answer given inside the
     block (on this thread, any registry); yields the log list. On exit
     the block's reads are handed to the enclosing log, so nested blocks
-    are seen by the outer ones."""
+    are seen by the outer ones (a DECISION scope)."""
     log = begin_reads()
     try:
         yield log
     finally:
         end_reads(log)
+
+
+@contextmanager
+def evidence_reads():
+    """An EVIDENCE scope: record the reads given inside the block (yields
+    the log) and, on exit, do NOT hand them to the enclosing log. The
+    block runs a computation whose result is justified by a RECORDED
+    sub-proof — steps that carry their own registry facts, or a theorem
+    whose requirements carry them — so the enclosing decision depends
+    on that record, not on these answers. The caller must put every
+    answer the record's correctness depends on into the record; an
+    answer that only steered the search (a candidate rule that did not
+    fire) is dropped. Opened only by the library callers listed in
+    :data:`EVIDENCE_SCOPE_CALLERS` (enforced by a test)."""
+    log = begin_reads()
+    try:
+        yield log
+    finally:
+        _close(log, False)
+
+
+#: The library functions that open an :func:`evidence_reads` scope (a
+#: test checks the package against this list): each records the
+#: sub-proof whose answers it keeps out of the enclosing log.
+EVIDENCE_SCOPE_CALLERS = (
+    "jacopy.proof.theorems.TheoremDefinition._matches_modulo",
+    "jacopy.packages.generalized._cited_rule.CitedTheoremMixin._cited",
+)
 
 Predicate = Callable[[Expr], bool]
 

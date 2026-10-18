@@ -121,13 +121,12 @@ def _normalize(
     """Engine normal form with a LARGE expansion budget — the bridged
     3-form Jacobiator needs a few thousand definitional steps in its
     first pass (size, not a cycle). An adapter over
-    :func:`jacopy.proof.normalize.normalize` (12 rounds, this budget)."""
+    :func:`jacopy.proof.normalize.normalize` (12 rounds, this budget); a
+    result that is not a fixpoint raises
+    :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded`."""
     from jacopy.proof.normalize import normalize
 
-    nf = normalize(engine, expr, registry, rounds=12, max_steps=max_steps)
-    if nf.stopped_by == "steps":
-        raise RuntimeError(f"ExpansionEngine did not converge within {max_steps} steps; {nf.detail}")
-    return nf.expr
+    return normalize(engine, expr, registry, rounds=12, max_steps=max_steps).require("dialect bridge normal form").expr
 
 
 def _poisson_jacobiator(pi, a: Expr, b: Expr, c: Expr, X: Expr) -> Expr:

@@ -104,18 +104,21 @@ None | simplify
 |---|---|---|
 | `prefer` | `"shortest"` (on `SearchStrategy`) | the scorer, as above |
 | `max_depth` | `12` | the largest number of moves in a proof |
-| `max_states` | `5000` | the number of distinct expressions explored before the search gives up the exhaustive phase |
+| `max_states` | `5000` | the number of search labels (an expression together with the cost of a route to it) created before the search gives up the exhaustive phase |
 | `beam_width` | `32` | the number of candidates kept per level by the fallback search |
-| `max_solutions` | `16` | the search stops after this many proofs and returns the best of them |
+| `max_solutions` | `16` | at most this many equally good, non-dominated proofs are kept in `last_solutions` |
 
 The search works on the expression $\text{lhs}-\text{rhs}$ and looks for a sequence of moves
-that reaches $0$. A move is one rule applied at one position, one product-rule pass or one
-simplification pass. Expressions reached along different routes are merged, so the search
-counts distinct expressions, not routes. The first phase is a breadth-first search that
-collects proofs up to `max_depth` and returns the best under the scorer. If it explores more
-than `max_states` expressions without finding a proof, a beam search takes over: at each
-level it keeps the `beam_width` smallest expressions and returns the first proof it reaches.
-A beam proof is not compared with other proofs, so `prefer` has no effect on it.
+that reaches $0$. A move is one rule applied at one position (every rule that matches at every
+position, rewritable slots of operator atoms included — the positions the engine itself
+visits), one product-rule pass or one simplification pass. The scorer is a cost of the route
+that never decreases along it; the search always continues the cheapest route first and keeps,
+for each expression, every route that is not worse in every component of the cost than another
+one. The first proof it reaches is therefore the best under the scorer among all proofs of at
+most `max_depth` moves (`last_stats["optimal"]` is `True`). If it creates more than
+`max_states` labels without finding a proof, a beam search takes over: at each level it keeps
+the `beam_width` smallest expressions and returns the first proof it reaches. A beam proof is
+not compared with other proofs, so `prefer` has no effect on it.
 
 After a run, `strategy.last_stats` records what happened:
 
@@ -129,15 +132,16 @@ print(len(s.last_solutions), "proofs found")
 ```
 
 ```text
-bfs 294 16 3
-[3, 3, 4, 4, 4, 4, 5, 5, 6, 6, 6, 6, 6, 6, 7, 8]
-16 proofs found
+label-setting 98 1 3
+[3]
+1 proofs found
 ```
 
-The search explored 294 distinct expressions and stopped at the default `max_solutions=16`;
-the lengths of the proofs it found range from 3 to 8, and the best one under `"shortest"` has
-3 steps. `last_stats["engine"]` is `"bfs"` or `"beam"`, and `last_solutions` holds the step
-lists of all proofs found.
+The search expanded 98 expressions and stopped at the first proof it reached, which is a
+shortest one: 3 steps. `last_stats["engine"]` is `"label-setting"` or `"beam"`, and
+`last_solutions` holds the step lists of the equally good proofs found, best first.
+`last_stats` and `last_solutions` are reset at the start of every call; after a failed call
+`last_stats["error"]` says why.
 
 A small state budget sends the search to the beam fallback, which still finds a proof here:
 
@@ -164,11 +168,11 @@ for opts in ({"max_depth": 2}, {"max_depth": 1, "max_states": 5}):
 ```
 
 ```text
-depth 2 / 5000 states | residual: None
-depth 1 / 5 states (beam fallback also failed) | residual: None
+depth 2 / 5000 labels | residual: None
+depth 1 / 5 labels (beam fallback also failed) | residual: None
 ```
 
-`max_solutions=1` returns the first proof the breadth-first search finds, which is also a
+`max_solutions=1` returns the first proof the search finds, which is also a
 shortest one. An unknown `prefer` value raises `ValueError`:
 
 ```python
@@ -217,22 +221,23 @@ it cannot close. A strategy object can be passed to {py:func}`jacopy.show_equal`
 | `Strategy` | The abstract base class. | Writing a strategy of your own. |
 
 **`ExpandAndSimplify` and its step budget.** `ExpandAndSimplify().prove` takes
-`max_steps=1024`, the number of rule applications allowed per expansion pass. When it runs
-out the strategy raises `RuntimeError`, not `ProofFailure`, because an exhausted budget says
-nothing about the identity. `show_equal` and `jacopy.prove` do not take `max_steps`; construct
-the strategy to change it.
+`max_steps=1024`, the number of rule applications allowed per expansion pass. When any budget
+runs out before a fixpoint the strategy raises `NormalizationBudgetExceeded`, a
+`ProofFailure` that is also a `RuntimeError`; `normal_form.stopped_by` says which budget, and
+an exhausted budget says nothing about the identity. `show_equal` and `jacopy.prove` do not
+take `max_steps`; construct the strategy to change it.
 
 ```python
 try:
     ExpandAndSimplify().prove(lhs, rhs, registry=reg, engine=eng, max_steps=2)
-except RuntimeError as err:
-    print(err)
+except jacopy.ProofFailure as err:
+    print(type(err).__name__, isinstance(err, RuntimeError), err.normal_form.stopped_by.value)
 print(len(jacopy.show_equal(lhs, rhs, registry=reg, engine=eng,
                             strategy=SearchStrategy(prefer="readable")).steps))
 ```
 
 ```text
-ExpansionEngine did not converge within 2 steps; expansion pass of round 1.1 used all 2 steps
+NormalizationBudgetExceeded True steps
 4
 ```
 
@@ -280,6 +285,10 @@ efficient
 
 **`AgreementOnGenerators`.** The algebra argument is any object with a `generators`
 attribute. Here $\mathcal L_X$ and $X$ are compared on functions, with the generator $f$.
+The conclusion holds on the subalgebra the generators produce: a theorem built from the
+chain is cited only at $\mathcal L_X(a)$ with $a \in \mathbb R[f]$
+(`Theorem.validity`); `jacopy.proof.GenericFunctions` is the generator set of an identity
+of vector fields on all functions.
 
 ```python
 class Functions:

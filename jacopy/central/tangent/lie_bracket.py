@@ -401,8 +401,8 @@ def jacobi_combination_theorems(
     theorem's left-hand side matches that engine's normal form
     structurally. The proof leg is always tangent-pure.
     """
-    from jacopy.algorithms.product_rule import product_rule
     from jacopy.algorithms.simplify import simplify
+    from jacopy.proof.normalize import normalize
     from jacopy.proof.step import ProofStep
     from jacopy.proof.theorems import Theorem
 
@@ -414,13 +414,7 @@ def jacobi_combination_theorems(
     # Normalize to the engine's canonical form (orientation sort) so
     # the cited rule matches residuals structurally.
     eng = engine if engine is not None else _engine(registry)
-    current = combination
-    for _ in range(16):
-        nxt, step = eng.expand_once(current)
-        if step is None:
-            break
-        current = nxt
-    normalized = simplify(product_rule(current, registry), registry)
+    normalized = normalize(eng, combination, registry).require("lie_jacobi theorem lhs").expr
 
     sub = prove_jacobi(X, Y, Z, f, registry=registry)
     step = ProofStep(

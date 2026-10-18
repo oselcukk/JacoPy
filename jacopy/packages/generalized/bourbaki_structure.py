@@ -417,11 +417,7 @@ def _normalize(engine, expr: Expr, registry, *, record: bool = False):
         return normalized_by(engine, expr, registry)
     from jacopy.proof.normalize import normalize
 
-    run = normalize(engine, expr, registry, rounds=10, max_steps=1024, record=True)
-    if run.stopped_by == "steps":
-        raise RuntimeError(
-            f"ExpansionEngine did not converge within 1024 steps; {run.detail}"
-        )
+    run = normalize(engine, expr, registry, rounds=10, max_steps=1024, record=True).require("bourbaki normal form")
     return run.expr, list(run.chain)
 
 
