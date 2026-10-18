@@ -169,14 +169,10 @@ ALLOWED_DYNAMIC = {
                  "packages/metric_affine/koszul.py", "packages/poisson/koszul.py")},
     ("proof/declarations.py", "_module_origin", "sys.modules"):
         "where a class's module was LOADED from (the stdlib refusal of DeclaringStructure.register)",
-    ("proof/expansion.py", "ExpansionEngine.__getstate__", ".__dict__"):
-        "an engine's own state (every slot / __dict__ entry) for its ONE copy / pickle path",
     ("proof/expansion.py", "ExpansionEngine.__getstate__", "__getattribute__"):
         "an engine's own state (every slot / __dict__ entry) for its ONE copy / pickle path",
     ("proof/expansion.py", "_engine_defaults", "__getattribute__"):
         "an engine's own rule tables, filled when missing (round 11: copy / unpickle protocol)",
-    ("proof/expansion.py", "_freeze_public_state", ".__dict__"):
-        "freezes a constructed rule's own public containers (round 11: a rule is an immutable value)",
     ("proof/expansion.py", "_freeze_public_state", "__getattribute__"):
         "freezes a constructed rule's own public containers (round 11: a rule is an immutable value)",
     ("central/calculus/bracket_calculus.py", "_canonical", "import:?"): "imports the jacopy module of a reserved calculus",

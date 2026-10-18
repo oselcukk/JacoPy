@@ -440,7 +440,7 @@ def _anchored_section_ok(op, registry=None) -> bool:
         # multiples are entered, so a non-section hidden in a Sum is seen —
         # never the merged kind of a Sum (kind._merge lets a known bundle
         # overwrite an unknown one; pinned in the migration register)
-        if structurally_zero(s):
+        if structurally_zero(s, registry, "section"):
             return True  # the zero section, of every bundle, in every spelling (rounds 10-11, K-3 / K-1)
         t = type(s)
         if t is AlgebroidBracket:
@@ -505,54 +505,181 @@ def non_derivation_table():
 ZERO_SIGNATURE = ("zero", "any")
 
 
-def structurally_zero(e) -> bool:
-    """``e`` is zero by its STRUCTURE alone — THE zero test of the
-    derivation table (round 11, gate 3 K-1/K-2): the numeral 0, ``-z``, a
-    sum of zeros (the empty sum included), a product (or composition) with a
-    zero factor, and a library operator one of whose linear operands is
-    structurally zero (ρ(0), ι_0, Cartan L_0, ι_P for P = 0, [0, Y]_VF)."""
+#: the slots a structural zero is typed for (round 12)
+ZERO_SLOTS = ("operator", "section", "tangent", "multivector")
+
+
+def structurally_zero(e, registry=None, slot: str = "operator") -> bool:
+    """``e`` is the zero of ``slot`` by its STRUCTURE alone — THE zero test
+    of the derivation table (rounds 11-12). ``slot``: ``"operator"`` (an
+    operator acting on functions / forms), ``"section"`` (a section of a
+    bundle other than TM), ``"tangent"`` (a vector field on M) or
+    ``"multivector"``.
+
+    * the numeral 0 is the zero of every slot; ``-z`` and a sum of zeros
+      (the empty sum included) are zero;
+    * a product (in operator position: a composition) with a zero factor is
+      zero only when every other factor is DEFINED and the product is TYPED
+      for the slot (gate 3 round 12, K-1): in operator position the others
+      are ℝ-constants, function coefficients or certified operators; in a
+      value slot the others are ℝ-constants and function coefficients
+      around at most ONE factor of the slot's type, and with function
+      coefficients that factor must be there (``0·h`` is the zero FUNCTION,
+      not a section: ``ι_(0·h)``, ``ρ(0·X)`` with X on TM, ``0·⟨α,β⟩``,
+      ``0·0^(−1)`` are not zero);
+    * a library operator linear in an operand that is the zero of the
+      operand's slot (the other operands typed): ρ(0), ι_0, Cartan L_0,
+      ι_P for P = 0, [0, Y]_VF, and [0, u]_E among sections (K-3).
+
+    Cancellation (``u − u``) is NOT seen: the test is structural (K-2)."""
+    return _zero_kind(e, slot, registry) is not None
+
+
+def _zero_kind(e, slot, reg):
+    """``None`` (not a structural zero of ``slot``), ``"numeral"`` (an
+    ℝ-zero: the zero of any slot) or ``"typed"``."""
+    from jacopy.central.calculus.scalars import is_real_constant
+
     t = type(e)
     if t is Integer:
-        return e.value == 0
+        return "numeral" if e.value == 0 else None
     if t is Neg:
-        return structurally_zero(e.arg)
+        return _zero_kind(e.arg, slot, reg)
     if t is Sum:
-        return all(structurally_zero(c) for c in e.children)
+        kinds = [_zero_kind(c, slot, reg) for c in e.children]
+        if any(k is None for k in kinds):
+            return None
+        return "typed" if "typed" in kinds else "numeral"
     if t is Product:
-        return any(structurally_zero(c) for c in e.children)
+        zeros, typed, coeffs, constants = 0, 0, 0, 0
+        for c in e.children:
+            k = _zero_kind(c, slot, reg)
+            if k is not None:
+                zeros += 1
+                typed += k == "typed"
+            elif is_real_constant(c, reg) and _defined(c):
+                constants += 1
+            elif _coefficient(c, reg):
+                coeffs += 1
+            elif slot == "operator" and derivation_signature(c, reg) is not None:
+                typed += 1
+            elif slot != "operator" and _typed(c, slot, reg):
+                typed += 1
+            else:
+                return None  # an undefined / untyped factor (0·0^(−1), 0·⟨α,β⟩, 0·X in a section slot)
+        if not zeros:
+            return None
+        if slot == "operator":
+            return "typed" if (typed or coeffs) else "numeral"
+        if typed > 1:
+            return None  # a product of two slot elements is not one
+        if typed == 0:
+            return "numeral" if coeffs == 0 else None  # 0·h is the zero FUNCTION
+        return "typed"
     entry = _zero_operands().get(t)
     if entry is None or not is_library_class(t):
+        return None
+    operands, slots, valid_in, cond = entry
+    if slot not in valid_in or (cond is not None and not cond(e)):
+        return None
+    ops = operands(e)
+    kinds = [_zero_kind(x, sl, reg) for x, sl in zip(ops, slots)]
+    if all(k is None for k in kinds):
+        return None
+    # the other operands must be elements of their slots ([0, X]_E with X on TM is not a bracket of sections)
+    if not all(k is not None or _typed(x, sl, reg) for x, sl, k in zip(ops, slots, kinds)):
+        return None
+    return "typed"
+
+
+def _defined(c) -> bool:
+    """No power of a structural zero with a non-positive or symbolic
+    exponent (``0^(−1)``) anywhere in ``c``."""
+    from jacopy.core.expr import Power
+
+    if type(c) is Power:
+        if _zero_kind(c.base, "operator", None) is not None and not (type(c.exp) is Integer and c.exp.value >= 1):
+            return False
+        return _defined(c.base) and _defined(c.exp)
+    return all(_defined(x) for x in getattr(c, "children", ()) if isinstance(x, Expr))
+
+
+def _coefficient(c, reg) -> bool:
+    """A function coefficient: a library function ATOM (not an evaluation
+    like ⟨α,β⟩, whose kind is not checked: migration register, lane D),
+    ℝ-constants, and their sums / negatives / products / positive integer
+    powers."""
+    from jacopy.central.calculus.scalars import is_real_constant
+    from jacopy.core.expr import Power
+
+    t = type(c)
+    if is_real_constant(c, reg):
+        return _defined(c)
+    if t in (Sum, Product):
+        return all(_coefficient(x, reg) for x in c.children)
+    if t is Neg:
+        return _coefficient(c.arg, reg)
+    if t is Power:
+        return type(c.exp) is Integer and c.exp.value >= 1 and _coefficient(c.base, reg)
+    return isinstance(c, Atom) and _is_function(c, reg)
+
+
+def _typed(c, slot, reg) -> bool:
+    """``c`` is (structurally) an element of ``slot``."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.trust import is_tangent_bundle
+
+    t = type(c)
+    if t is Neg:
+        return _typed(c.arg, slot, reg)
+    if t is Sum:
+        return bool(c.children) and all(_typed(x, slot, reg) for x in c.children)
+    if t is Product:
+        inner = [x for x in c.children if not _coefficient(x, reg)]
+        return len(inner) == 1 and _typed(inner[0], slot, reg)
+    if _zero_kind(c, slot, reg) is not None:
+        return True
+    if slot == "tangent":
+        return is_tangent_vector_field(c, reg)
+    if not is_library_class(t):
         return False
-    operands, cond = entry
-    if cond is not None and not cond(e):
+    try:
+        k = kind_of(c, reg)
+    except JacoPyError:
         return False
-    return any(structurally_zero(x) for x in operands(e))
+    if slot == "section":
+        return k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)
+    if slot == "multivector":
+        return k.kind == "multivector"
+    return False
 
 
 @_functools.cache
 def _zero_operands():
-    """Library operator class -> (its operands it is linear in, an
-    extra condition). With one of those operands structurally zero the
-    operator IS the zero operator: ρ(0), ι_0, L_0 (Cartan), ι_P for P = 0,
-    [0, Y]_VF."""
+    """Library class -> (its linear operands, their slots, the slots the
+    node is an element of, an extra condition). With one operand the zero
+    of its slot (and the others typed) the node IS zero: ρ(0), ι_0, L_0
+    (Cartan), ι_P for P = 0, [0, Y]_VF, [0, u]_E."""
     from jacopy.algebra.lie_bracket_vf import LieBracketVF
-    from jacopy.central.algebroid.context import AnchoredVF
+    from jacopy.central.algebroid.context import AlgebroidBracket, AnchoredVF
     from jacopy.central.calculus.bracket_calculus import LieDerivative
     from jacopy.central.objects.interior import Interior
     from jacopy.central.objects.multivector_interior import MultivectorInterior
 
+    op = ("operator",)
     return {
-        AnchoredVF: (lambda op: (op.section,), None),
-        Interior: (lambda op: (op.vector,), None),
-        LieDerivative: (lambda op: (op.vector,), lambda op: _cartan(op.calculus_name)),
-        MultivectorInterior: (lambda op: (op.multivector,), None),
-        LieBracketVF: (lambda op: (op.X, op.Y), None),
+        AnchoredVF: (lambda n: (n.section,), ("section",), ("operator", "tangent"), None),
+        Interior: (lambda n: (n.vector,), ("tangent",), op, None),
+        LieDerivative: (lambda n: (n.vector,), ("tangent",), op, lambda n: _cartan(n.calculus_name)),
+        MultivectorInterior: (lambda n: (n.multivector,), ("multivector",), op, None),
+        LieBracketVF: (lambda n: (n.X, n.Y), ("tangent", "tangent"), ("operator", "tangent"), None),
+        AlgebroidBracket: (lambda n: (n.u, n.v), ("section", "section"), ("section",), None),
     }
 
 
 def is_zero_operator(op, registry=None) -> bool:
     """``op`` is the zero operator by structure (:func:`structurally_zero`)."""
-    return structurally_zero(op)
+    return structurally_zero(op, registry, "operator")
 
 
 def derivation_signature(op: Expr, registry=None):

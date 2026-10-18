@@ -160,17 +160,19 @@ class KeepRule(Definition):
 
 
 def test_public_containers_are_frozen_at_construction():
+    # round 12 (M-13): the frozen containers keep their builtin type for reads
+    from jacopy.core.frozen import FrozenList, FrozenSet
+
     a, b, c = Symbol("a"), Symbol("b"), Symbol("c")
     t = [a, [b]]
     r = KeepRule(t, table={"k": [a]}, tags={a})
-    assert r.targets == (a, (b,)) and r.table == {"k": (a,)} and r.tags == frozenset({a})
-    assert isinstance(r.table, FrozenDict)
-    with pytest.raises(AttributeError):
-        r.targets.append(c)
-    with pytest.raises(JacoPyAttributeError):
-        r.table["x"] = 1
-    with pytest.raises(JacoPyAttributeError):
-        r.table.update(x=1)
+    assert r.targets == [a, [b]] and r.table == {"k": [a]} and r.tags == {a}
+    assert isinstance(r.targets, list) and isinstance(r.tags, set) and isinstance(r.table, dict)
+    assert (type(r.targets), type(r.targets[1]), type(r.table), type(r.tags)) == (FrozenList, FrozenList, FrozenDict, FrozenSet)
+    for mutate in (lambda: r.targets.append(c), lambda: r.table.__setitem__("x", 1), lambda: r.table.update(x=1),
+                   lambda: r.tags.add(c), lambda: r.targets[1].extend([c])):
+        with pytest.raises(JacoPyAttributeError, match="frozen at construction"):
+            mutate()
     # the caller's list stays the caller's: the live rule equals its pickle
     t.append(c)
     back = pickle.loads(pickle.dumps(r))
@@ -188,11 +190,15 @@ def test_deleting_a_public_attribute_is_refused():
     del r._cache  # private caches stay internal
 
 
-def test_a_self_containing_public_container_is_refused_clearly():
+def test_a_self_containing_public_list_is_frozen_and_a_self_containing_tuple_refused():
     t = [Symbol("a")]
     t.append(t)
-    with pytest.raises(JacoPyValueError):
-        KeepRule(t)
+    r = KeepRule(t)
+    assert r.targets[1] is r.targets  # round 12: the memo keeps the cycle
+    u = ([],)
+    u[0].append(u)
+    with pytest.raises(JacoPyValueError, match="frozen at construction"):
+        KeepRule(u)
 
 
 # --------------------------------------------------------------------- #
@@ -281,8 +287,12 @@ def test_every_spelling_of_zero_is_the_zero_operator():
     (u,) = E.sections("u")
     Z = Integer(0)
     rho = E.anchor
-    zeros = [rho(Z), rho(Neg(Z)), rho(Sum()), rho(Product(h, Z)), rho(Product(Z, Z)), rho(Product(Z, X)),
+    zeros = [rho(Z), rho(Neg(Z)), rho(Sum()), rho(Product(Z, Z)), rho(Product(h, Z, u)),
              rho(Product(Z, u)), Interior(Z), Product(h, Z), Product(h, rho(Z))]
+    # round 12 (gate 3 K-1): a zero product must be TYPED for its slot — h·0 is
+    # the zero function and 0·X a TM field, neither a section of E
+    for op in (rho(Product(h, Z)), rho(Product(Z, X))):
+        assert derivation_signature(op, reg) is None, op
     for op in zeros:
         assert derivation_signature(op, reg) == ZERO_SIGNATURE, op
     # a real section is not zero
@@ -292,7 +302,7 @@ def test_every_spelling_of_zero_is_the_zero_operator():
     assert derivation_signature(Sum(d, rho(Z)), reg) == (1, "forms")
     assert derivation_signature(Sum(iX, rho(Z)), reg) == (-1, "forms")
     assert derivation_signature(Commutator(d, rho(Z)), reg) == ZERO_SIGNATURE
-    # the oracle agrees: ρ(h·0) and ρ(0·u) act as zero
+    # the oracle agrees: ρ(h·0·u) and ρ(0·u) act as zero
     f0 = Form("p0", degree=0)
-    for op in (rho(Product(h, Z)), rho(Product(Z, u))):
+    for op in (rho(Product(h, Z, u)), rho(Product(Z, u))):
         assert check_equal(Act(op, f0), Z, registry=reg, owners=(E,), timeout=20).verdict == "AGREE"

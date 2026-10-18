@@ -160,74 +160,84 @@ def _snapshot(value, memo):
     return new
 
 
-class FrozenDict(dict):
-    """The read-only mapping a constructed rule's public ``dict`` becomes:
-    still a ``dict`` for reading, every mutator refused."""
-
-    __slots__ = ()
-
-    def _refuse(self, *a, **k):
-        from jacopy.errors import JacoPyAttributeError
-
-        raise JacoPyAttributeError("a constructed rule's mapping is read-only (build it in the constructor)")
-
-    __setitem__ = __delitem__ = _refuse
-    clear = pop = popitem = setdefault = update = __ior__ = _refuse
-
-    def __reduce__(self):
-        return (FrozenDict, (dict(self),))
-
-    def __copy__(self):
-        return self
-
-    def __deepcopy__(self, memo):
-        return self
+from jacopy.core.frozen import FrozenDict, FrozenList, FrozenSet  # noqa: E402 - the frozen containers
 
 
-def _freeze(value, active):
-    """``value`` with its builtin containers made immutable (exact types).
-    A container that contains itself cannot become an immutable value:
-    refused with a clear error."""
+def slot_names(cls) -> tuple:
+    """THE slot names of ``cls`` along its MRO, as stored on the instance:
+    a string ``__slots__`` is one name, a private ``__x`` slot is its
+    mangled ``_Class__x`` (``copyreg._slotnames``, the names pickle uses);
+    ``__dict__`` / ``__weakref__`` are not state (round 12, M-12 / K-92)."""
+    import copyreg
+
+    return tuple(n for n in copyreg._slotnames(cls) if n not in ("__dict__", "__weakref__"))
+
+
+def _freeze(value, memo, active):
+    """``value`` with its builtin containers made read-only (exact types):
+    ``list`` -> :class:`FrozenList`, ``set`` -> :class:`FrozenSet`, ``dict``
+    -> :class:`FrozenDict`, tuples rebuilt around frozen items; ``memo``
+    (id -> frozen) makes a shared DAG linear and keeps a list / dict that
+    contains itself (round 12, M-13 / K-94). A tuple on its own cycle cannot
+    be rebuilt: refused, naming the freeze (K-95)."""
     t = type(value)
     if t not in (list, tuple, dict, set):
         return value
     key = id(value)
+    if key in memo:
+        return memo[key]
+    if t is list:
+        new = FrozenList.__new__(FrozenList)
+        memo[key] = new
+        list.extend(new, [_freeze(v, memo, active) for v in value])
+        object.__setattr__(new, "_sealed", True)
+        return new
+    if t is dict:
+        new = FrozenDict.__new__(FrozenDict)
+        memo[key] = new
+        dict.update(new, [(k, _freeze(v, memo, active)) for k, v in value.items()])
+        object.__setattr__(new, "_sealed", True)
+        return new
     if key in active:
         from jacopy.errors import JacoPyValueError
 
-        raise JacoPyValueError("a rule's public state cannot hold a container that contains itself")
+        raise JacoPyValueError(
+            "a rule's public containers are frozen at construction: a tuple that contains itself "
+            "cannot be frozen (hold a list instead)"
+        )
     active.add(key)
     try:
-        if t is dict:
-            return FrozenDict({k: _freeze(v, active) for k, v in value.items()})
         if t is set:
-            return frozenset(_freeze(v, active) for v in value)
-        return tuple(_freeze(v, active) for v in value)
+            new = FrozenSet(_freeze(v, memo, active) for v in value)
+        else:
+            new = tuple(_freeze(v, memo, active) for v in value)
     finally:
         active.discard(key)
+    memo[key] = new
+    return new
 
 
 def _freeze_public_state(obj) -> None:
+    memo, active = {}, set()
     try:
         d = object.__getattribute__(obj, "__dict__")
     except AttributeError:
         d = {}
     for k, v in list(d.items()):
         if not k.startswith("_"):
-            frozen = _freeze(v, set())
+            frozen = _freeze(v, memo, active)
             if frozen is not v:
                 d[k] = frozen
-    for klass in type(obj).__mro__:
-        for slot in klass.__dict__.get("__slots__", ()):
-            if slot.startswith("_") or slot in d:
-                continue
-            try:
-                v = object.__getattribute__(obj, slot)
-            except AttributeError:
-                continue
-            frozen = _freeze(v, set())
-            if frozen is not v:
-                object.__setattr__(obj, slot, frozen)
+    for slot in slot_names(type(obj)):
+        if slot.startswith("_") or slot in d:
+            continue  # a private (or name-mangled) slot is internal
+        try:
+            v = object.__getattribute__(obj, slot)
+        except AttributeError:
+            continue
+        frozen = _freeze(v, memo, active)
+        if frozen is not v:
+            object.__setattr__(obj, slot, frozen)
 
 
 def _rebuild_unsealed(cls, state):
@@ -686,14 +696,13 @@ class ExpansionEngine:
         """Every slot along the MRO and every ``__dict__`` entry except the
         rule tables (rebuilt by registration, never copied as data)."""
         state = {}
-        for klass in type(self).__mro__:
-            for slot in klass.__dict__.get("__slots__", ()):
-                if slot in ("__dict__", "__weakref__") or slot in _ENGINE_TABLES or slot in state:
-                    continue
-                try:
-                    state[slot] = object.__getattribute__(self, slot)
-                except AttributeError:
-                    continue
+        for slot in slot_names(type(self)):
+            if slot in _ENGINE_TABLES or slot in state:
+                continue
+            try:
+                state[slot] = object.__getattribute__(self, slot)
+            except AttributeError:
+                continue
         try:
             for k, v in object.__getattribute__(self, "__dict__").items():
                 if k not in _ENGINE_TABLES:
@@ -713,9 +722,12 @@ class ExpansionEngine:
 
     def __copy__(self):
         state = self.__getstate__()
-        if isinstance(state, dict) and isinstance(state.get("assembly_report"), list):
-            # a diagnostic of THIS engine: the copy gets its own (K-84)
-            state = {**state, "assembly_report": list(state["assembly_report"])}
+        if isinstance(state, dict):
+            # a shallow copy gets its OWN top-level containers (the items are
+            # shared): the engine's report (K-84) and a subclass's own lists /
+            # dicts / sets kept in step with its rules (round 12, K-90) — so a
+            # registration in the copy never changes the original
+            state = {k: (type(v)(v) if type(v) in (list, dict, set) else v) for k, v in state.items()}
         return _engine_restore(_engine_new(type(self)), (list(self._definitions), state))
 
     def __deepcopy__(self, memo):
@@ -727,7 +739,12 @@ class ExpansionEngine:
         return _engine_restore(new, (list(self._definitions), state))
 
     def __reduce_ex__(self, protocol):
-        return (_engine_new, (type(self),), (list(self._definitions), self.__getstate__()), None, None, _engine_restore)
+        # each rule travels as its constructor RECIPE and is rebuilt when its
+        # turn comes in _engine_restore — after the state and the rules before
+        # it are in place — so a rule whose constructor reads the engine sees
+        # the restored engine, never a half-built one (round 12, K-91)
+        return (_engine_new, (type(self),), ([_deferred(d) for d in self._definitions], self.__getstate__()),
+                None, None, _engine_restore)
 
     def register(self, definition: Definition) -> None:
         """Append ``definition`` to the rule list (and dispatch index)."""
@@ -1016,6 +1033,31 @@ def _engine_new(cls):
     return eng
 
 
+class _DeferredRule:
+    """A rule in an engine's pickle: its constructor recipe, built when the
+    restored engine registers it (round 12, K-91)."""
+
+    __slots__ = ("recipe",)
+
+    def __init__(self, recipe):
+        self.recipe = recipe
+
+    def __reduce__(self):
+        return (_DeferredRule, (self.recipe,))
+
+    def build(self):
+        from jacopy.core.trust import _rebuild_from_recipe
+
+        return _rebuild_from_recipe(*self.recipe)
+
+
+def _deferred(rule):
+    from jacopy.core.trust import _rule_recipe
+
+    recipe = _rule_recipe(rule)
+    return _DeferredRule(recipe) if recipe is not None else rule
+
+
 def _engine_restore(eng, payload):
     """THE way a copied / unpickled engine gets its content: ALL state
     first (the class's ``__setstate__``), then the rules re-registered in
@@ -1024,6 +1066,7 @@ def _engine_restore(eng, payload):
     the restored report is the original's."""
     definitions, state = payload
     eng.__setstate__(state)
+    definitions = list(definitions)
     try:
         report = object.__getattribute__(eng, "assembly_report")
     except AttributeError:
@@ -1031,6 +1074,8 @@ def _engine_restore(eng, payload):
     object.__setattr__(eng, "assembly_report", [])
     try:
         for d in definitions:
+            if type(d) is _DeferredRule:
+                d = d.build()
             ExpansionEngine.register(eng, d)
     finally:
         if report is None:

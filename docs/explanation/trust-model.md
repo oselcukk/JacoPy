@@ -288,25 +288,40 @@ through its public constructor (its seal is minted again, never
 transported). A rule's public attributes cannot be assigned or deleted
 once it is constructed (set them in its constructor; private `_` caches
 are internal and are not carried), and its public containers are frozen
-when construction ends: a `list` becomes a `tuple`, a `set` a
-`frozenset`, a `dict` a read-only `FrozenDict`, recursively (exact
-builtin types only; a public container that contains itself is
-refused). So nothing — neither the caller who passed the list nor code
-holding the rule — can change a rule in place, and a live rule always
-equals its pickle. A rule pickles as its constructor call: the builtin
+when construction ends: a `list` becomes a `FrozenList`, a `set` a
+`FrozenSet`, a `dict` a `FrozenDict` (`jacopy.core.frozen`), recursively
+and for exact builtin types only. They are still a `list` / `set` /
+`dict` for every read — `==` with a plain container, `isinstance`,
+`x + [y]` — but every mutator raises, naming the freeze; `copy.copy`
+returns the frozen value itself, `copy.deepcopy` a new frozen value of
+deep-copied items, and pickling round-trips to the frozen type. So no
+public ATTRIBUTE VALUE of a rule — neither the list the caller passed nor
+a container reached through the attribute — can change in place, and the
+public attribute values of a live rule equal those of its pickle. Private
+`_` fields are not frozen: a rule that keeps the caller's object in a
+private field (or exposes one through a property) shares it, and a later
+change by the caller is seen by the live rule but not by its pickle. A
+rule pickles as its constructor call: the builtin
 containers among its arguments are snapshotted BEFORE construction (a
 constructor that consumes its list still rebuilds the same rule; shared
 and self-containing containers are kept), while iterators and
 user-defined objects are stored as given and never consumed — pickling
 such a rule works or fails on that object's own terms. An engine copies
 and pickles by the standard protocol: a new instance, ALL of its state
-restored through `__setstate__` (a subclass's own `__getstate__` /
-`__setstate__` are honoured; a state that refers back to the engine
-round-trips), then the same rules re-registered through the base
-`ExpansionEngine.register`, so a theorem citation is bound to — and
-checked against — the copy's own structures. A subclass's `register`
-override is not re-run on a copy (its effects are in the restored
-state), and a shallow copy gets its own `assembly_report`. Copying a container that holds structures and their rules
+restored through `__setstate__` (every slot — string `__slots__` and
+private, name-mangled slots included — and every `__dict__` entry; a
+subclass's own `__getstate__` / `__setstate__` are honoured; a state that
+refers back to the engine round-trips), then the same rules re-registered
+in order through the base `ExpansionEngine.register`, so a theorem
+citation is bound to — and checked against — the copy's own structures.
+A subclass's `register` override is not re-run on a copy (its effects are
+in the restored state). A shallow copy gets its own top-level containers
+(its `assembly_report` and a subclass's own lists, dicts and sets; their
+items are shared), so registering in the copy never changes the original.
+In an engine's pickle each rule is rebuilt from its constructor call when
+its turn comes, after the engine's state and the rules before it: a rule
+whose constructor reads the engine sees the restored engine with those
+rules. Copying a container that holds structures and their rules
 therefore copies the structures and shares the rules; a rule built for
 `A` works with a copy `A2` of `A` because the two are the same structure
 (`same_structure`). The test suite checks the invariant
@@ -354,6 +369,13 @@ every guarantee:
 * numeric objects that misreport their own value (a `Fraction` subclass
   whose `numerator` / `denominator` lie, an `__index__` that lies):
   numerals are read through the value the object states.
+* calling a builtin base method unbound on a frozen container
+  (`dict.__setitem__(rule.table, …)`, `list.append(rule.targets, …)`);
+* an engine subclass whose `__setstate__` registers rules itself (they are
+  registered again by the copy protocol), whose `__getstate__` /
+  `__setstate__` skip `super()` (the engine's own slots, such as its proof
+  mode, are then not carried), or which replaces `__reduce_ex__` (its
+  pickle then carries no rules); calling `__setstate__` on a live engine.
 
 **Modifying library internals voids all guarantees.** If you change the
 code, a `CLOSED` result may be wrong; JacoPy does not try to detect it.

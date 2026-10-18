@@ -196,9 +196,10 @@ def payload_view(v: Any):
     else ``(kind, parts)``:
 
     * ``"tuple"`` — tuples, namedtuples (read through ``tuple.__iter__``,
-      so an overridden iteration hides nothing), lists, deques;
-    * ``"set"`` — sets, frozensets;
-    * ``"dict"`` — dicts and read-only mapping proxies (``parts`` =
+      so an overridden iteration hides nothing), lists, deques, the
+      library's ``FrozenList``;
+    * ``"set"`` — sets, frozensets, ``FrozenSet``;
+    * ``"dict"`` — dicts, ``FrozenDict`` and read-only mapping proxies (``parts`` =
       ``(key, value)`` pairs read through ``dict.items``: keys are
       scanned too);
     * ``"keyed"`` — ``(object, identity)`` for an object exposing
@@ -224,6 +225,16 @@ def payload_view(v: Any):
     if t in (frozenset, set):
         return ("set", tuple(v))
     if t is dict:
+        return ("dict", tuple(dict.items(v)))
+    from jacopy.core.frozen import FrozenDict, FrozenList, FrozenSet
+
+    # the library's read-only containers (a constructed rule's frozen public
+    # state, round 12): exact library types, read through the BASE methods
+    if t is FrozenList:
+        return ("tuple", tuple(list.__iter__(v)))
+    if t is FrozenSet:
+        return ("set", tuple(set.__iter__(v)))
+    if t is FrozenDict:
         return ("dict", tuple(dict.items(v)))
     if t is types.MappingProxyType:
         # the proxied mapping cannot be reached by exact type: a caller's
