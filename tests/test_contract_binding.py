@@ -223,7 +223,16 @@ def test_sentinel_named_user_atoms_do_not_alias():
 
 
 def test_reserved_index_labels_are_refused():
-    S = IndexedSum(FrameIndex("a"), IRANGE, kronecker_delta("a", "\x00b0"))
+    # refused where a caller's label is made (phase 2: FrameIndex /
+    # frame_index_str ask binding.check_label) ...
+    with pytest.raises(BinderCaptureError):
+        kronecker_delta("a", "\x00b0")
+    with pytest.raises(BinderCaptureError):
+        FrameIndex("\x00b0")
+    # ... and, for an atom built around the label constructors, where it is keyed
+    from jacopy.central.objects.frame import KroneckerDelta
+
+    S = IndexedSum(FrameIndex("a"), IRANGE, KroneckerDelta("a", "\x00b0") * kronecker_delta("a", "c"))
     with pytest.raises(BinderCaptureError):
         canonical_binder_key(S)
 

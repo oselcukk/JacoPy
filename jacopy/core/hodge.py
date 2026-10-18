@@ -83,6 +83,21 @@ class HodgeStar(Expr):
         (arg,) = new_children
         return HodgeStar(arg, self._dim, metric=self._metric)
 
+    @property
+    def rewritable_slots(self) -> Tuple[Expr, ...]:
+        """The metric is an EDGE of the node (field contract, K1-16):
+        walked and substituted like the argument (``⋆_g ω[g := h] =
+        ⋆_h ω``); none for the bare star."""
+        return () if self._metric is None else (self._metric,)
+
+    def with_slots(self, *slots: Expr) -> "HodgeStar":
+        if self._metric is None:
+            if slots:
+                raise ValueError("a HodgeStar without a metric has no slots")
+            return self
+        (metric,) = slots
+        return HodgeStar(self._arg, self._dim, metric=metric)
+
     def _key(self) -> Any:
         return (self._arg, self._dim, self._metric)
 

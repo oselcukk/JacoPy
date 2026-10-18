@@ -198,9 +198,19 @@ def test_a_record_named_like_another_axiom_is_not_that_axiom():
 # --------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize("value", [2, True, 2.0, Fraction(4, 2), Decimal("2"), Decimal("2.000")])
+@pytest.mark.parametrize("value", [2, 2.0, Fraction(4, 2), Decimal("2"), Decimal("2.000")])
 def test_exact_integral_values_are_accepted(value):
     assert Integer(value) == Integer(int(value))
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_a_bool_is_not_a_numeral(value):
+    # a truth value is not a number literal (K-SAG phase 2, K1-13; the
+    # coercion of Expr arithmetic refused bool already)
+    with pytest.raises(JacoPyError):
+        Integer(value)
+    with pytest.raises(JacoPyError):
+        Rational(1, value)
 
 
 class _LyingFloat(float):

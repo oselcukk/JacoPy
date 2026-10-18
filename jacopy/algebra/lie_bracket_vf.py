@@ -37,13 +37,17 @@ class LieBracketVF(Derivation):
     """``[X, Y]_VF``, vector-field Lie bracket as a Derivation atom.
 
     A degree-0 named derivation parametric in the two vector fields.
-    Equality / hash are structural over ``(name, degree, X, Y)`` so
+    Equality / hash are structural over ``(degree, X, Y)`` (the
+    display name is presentation only and survives every rebuild) so
     two brackets built from the same arguments compare equal even
     when separately constructed; brackets over different fields
     remain distinct.
     """
 
     __slots__ = ("_X", "_Y")
+
+    #: Parametric operator: ``(X, Y)`` is the identity, the name only displays it (K1-16).
+    display_name_is_identity = False
 
     def __init__(
         self,
@@ -56,12 +60,8 @@ class LieBracketVF(Derivation):
             raise TypeError("LieBracketVF first argument must be an Expr")
         if not isinstance(Y, Expr):
             raise TypeError("LieBracketVF second argument must be an Expr")
-        display = (
-            name
-            if name is not None
-            else f"[{X._repr_inner()},{Y._repr_inner()}]_VF"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("[,]_VF", degree=0)
+        self._init_display(name, f"[{X._repr_inner()},{Y._repr_inner()}]_VF")
         self._X = X
         self._Y = Y
 
@@ -105,10 +105,10 @@ class LieBracketVF(Derivation):
         return (self._X, self._Y)
 
     def with_slots(self, X: Expr, Y: Expr) -> "LieBracketVF":
-        return LieBracketVF(X, Y)
+        return LieBracketVF(X, Y, name=self.custom_name)
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._X, self._Y)
+        return (self._degree, self._X, self._Y)
 
 
 def lie_bracket_vf(

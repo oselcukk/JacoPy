@@ -584,8 +584,7 @@ def _honest_binder_keys():
     assert structural_key(IndexedSum(_j, (0, 1), _B(_j))) != structural_key(IndexedSum(_j, (0, 1), _B(_k)))
 
 
-@_entry("K1-16, lane B, K1-16: Interior keeps its repr-derived display name in _key(), so the bound name leaks into "
-        "identity; passes once display names leave the key")
+# closed in K-SAG phase 2 (lane B): a regular regression test now
 def test_K1_16_laneB_K1_16_alpha_equivalent_sums_in_slots_share_the_key():
     _honest_binder_keys()
     (X,) = vector_fields("X")
@@ -595,8 +594,7 @@ def test_K1_16_laneB_K1_16_alpha_equivalent_sums_in_slots_share_the_key():
     assert canonical_binder_key(a) == canonical_binder_key(b)
 
 
-@_entry("S-5, lane B, J-007: IndexedSum._key still uses the $bound_<depth> sentinel, so a sentinel-named atom makes "
-        "== disagree with structural_key; passes once _key = canonical_binder_key")
+# closed in K-SAG phase 2 (lane B): a regular regression test now
 def test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together():
     _honest_binder_keys()
     i = Symbol("i")
@@ -606,14 +604,13 @@ def test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together():
     assert not (a == b and precedes(a, b))
 
 
-@_entry("S-8, lane B, J-007: IndexedSum._key still substitutes a sentinel and cannot reach a reference, so bound "
-        "and free j coincide")
+# closed in K-SAG phase 2 (lane B): a regular regression test now
 def test_S8_laneB_J007_bound_vs_free_in_a_reference():
     _honest_binder_keys()
     assert IndexedSum(_j, (0, 1), _B(_j)) != IndexedSum(_k, (0, 1), _B(_j))
 
 
-@_entry("M-3, lane B, K1-16: alpha-equivalence through a reference needs identity keys without derived names")
+# closed in K-SAG phase 2 (lane B): a regular regression test now
 def test_M3_laneB_K1_16_alpha_equivalent_through_a_reference():
     _honest_binder_keys()
     assert structural_key(IndexedSum(_j, (0, 1), _B(_j))) == structural_key(IndexedSum(_k, (0, 1), _B(_k)))
@@ -877,10 +874,6 @@ REGISTER = {
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512"),
     "test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function": ("K-1 (gate 3 round 10)", "D", "J-004"),
     "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004"),
-    "test_K1_16_laneB_K1_16_alpha_equivalent_sums_in_slots_share_the_key": ("K1-16", "B", "K1-16"),
-    "test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together": ("S-5", "B", "J-007"),
-    "test_S8_laneB_J007_bound_vs_free_in_a_reference": ("S-8", "B", "J-007"),
-    "test_M3_laneB_K1_16_alpha_equivalent_through_a_reference": ("M-3", "B", "K1-16"),
 }
 
 

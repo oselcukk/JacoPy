@@ -160,6 +160,10 @@ class DerivedBracket(GradedBracket):
             q_deg = base.grading_degree(Q, None)
         except (ValueError, TypeError):
             q_deg = None
+        # identity of the generator's degree: a stated or determinable
+        # degree is data; the symbolic default |Q| is a function of Q
+        # (already in the identity) — never its display text (K1-16)
+        self._degree_Q_symbolic = degree_Q is None and q_deg is None
         if degree_Q is None:
             # derived from the base grading (DerivedBracket(SN,
             # π) must not need an explicit |π|). Undeterminable (needs a
@@ -494,10 +498,16 @@ class DerivedBracket(GradedBracket):
         # brackets with identical parameters compare equal and hash
         # alike. ``acting_on`` + Cartan overrides also participate,
         # two derived brackets with different anchors are distinct.
-        return super()._identity_key() + (
+        # A PARAMETRIC bracket: the parameters are the identity; the
+        # display name (default spelled from Q) and the degree (a
+        # function of the parameters) are not (K1-16)
+        return (
+            self._is_graded_antisymmetric,
+            self._satisfies_leibniz,
+            self._satisfies_graded_jacobi,
             self._base,
             self._Q,
-            self._degree_Q,
+            None if self._degree_Q_symbolic else self._degree_Q,
             self._acting_on,
             self._d_override,
             self._lie_derivative_override,

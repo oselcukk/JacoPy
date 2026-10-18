@@ -68,6 +68,10 @@ class AnchoredVF(Derivation):
     # A derivation: ρ(u) is a genuine vector field on M (Leibniz on C∞(M)).
     __slots__ = ("_algebroid_name", "_section", "_anchor_name")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         algebroid_name: str,
@@ -78,12 +82,8 @@ class AnchoredVF(Derivation):
     ) -> None:
         if not isinstance(section, Expr):
             raise TypeError("AnchoredVF requires an Expr section")
-        display = (
-            name
-            if name is not None
-            else f"{anchor_name}({section._repr_inner()})"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("AnchoredVF", degree=0)
+        self._init_display(name, f"{anchor_name}({section._repr_inner()})")
         self._algebroid_name = algebroid_name
         self._section = section
         self._anchor_name = anchor_name
@@ -107,11 +107,12 @@ class AnchoredVF(Derivation):
 
     def with_slots(self, section: Expr) -> "AnchoredVF":
         return AnchoredVF(
-            self._algebroid_name, section, anchor_name=self._anchor_name
-        )
+            self._algebroid_name, section, anchor_name=self._anchor_name, name=self.custom_name)
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._algebroid_name, self._section)
+        # the ANCHOR MAP is identity data (ρ(u) and σ(u) of two anchors are
+        # different vector fields); only the display string is not
+        return (self._degree, self._algebroid_name, self._anchor_name, self._section)
 
 
 class AlgebroidBracket(Derivation):
@@ -129,6 +130,10 @@ class AlgebroidBracket(Derivation):
 
     __slots__ = ("_algebroid_name", "_u", "_v")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         algebroid_name: str,
@@ -139,12 +144,8 @@ class AlgebroidBracket(Derivation):
     ) -> None:
         if not isinstance(u, Expr) or not isinstance(v, Expr):
             raise TypeError("AlgebroidBracket requires Expr sections")
-        display = (
-            name
-            if name is not None
-            else f"[{u._repr_inner()},{v._repr_inner()}]_{algebroid_name}"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("AlgebroidBracket", degree=0)
+        self._init_display(name, f"[{u._repr_inner()},{v._repr_inner()}]_{algebroid_name}")
         self._algebroid_name = algebroid_name
         self._u = u
         self._v = v
@@ -171,11 +172,10 @@ class AlgebroidBracket(Derivation):
         return (self._u, self._v)
 
     def with_slots(self, u: Expr, v: Expr) -> "AlgebroidBracket":
-        return AlgebroidBracket(self._algebroid_name, u, v)
+        return AlgebroidBracket(self._algebroid_name, u, v, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._algebroid_name,
             self._u,
@@ -253,6 +253,10 @@ LocalityMultilinearityDefinition`. The locality *structure* (the
 
     __slots__ = ("_algebroid_name", "_form", "_u", "_v")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         algebroid_name: str,
@@ -265,15 +269,11 @@ LocalityMultilinearityDefinition`. The locality *structure* (the
         for s in (form, u, v):
             if not isinstance(s, Expr):
                 raise TypeError("LocalityOperator requires Expr arguments")
-        display = (
-            name
-            if name is not None
-            else (
+        super().__init__("LocalityOperator", degree=0)
+        self._init_display(name, (
                 f"L({form._repr_inner()},{u._repr_inner()},"
                 f"{v._repr_inner()})"
-            )
-        )
-        super().__init__(display, degree=0)
+            ))
         self._algebroid_name = algebroid_name
         self._form = form
         self._u = u
@@ -296,24 +296,10 @@ LocalityMultilinearityDefinition`. The locality *structure* (the
         return (self._form, self._u, self._v)
 
     def with_slots(self, form: Expr, u: Expr, v: Expr) -> "LocalityOperator":
-        return LocalityOperator(self._algebroid_name, form, u, v)
-
-    def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
-        """Slot-walking substitution (coframe recombination reaches
-        the form slot)."""
-        if self == dummy:
-            return target
-        new = tuple(
-            s.substitute_atom(dummy, target)
-            for s in (self._form, self._u, self._v)
-        )
-        if new == (self._form, self._u, self._v):
-            return self
-        return LocalityOperator(self._algebroid_name, *new)
+        return LocalityOperator(self._algebroid_name, form, u, v, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._algebroid_name,
             self._form,
@@ -441,6 +427,10 @@ class MetricSharp(Derivation):
 
     __slots__ = ("_algebroid_name", "_metric_name", "_form")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         algebroid_name: str,
@@ -451,12 +441,8 @@ class MetricSharp(Derivation):
     ) -> None:
         if not isinstance(form, Expr):
             raise TypeError("MetricSharp requires an Expr form")
-        display = (
-            name
-            if name is not None
-            else f"{metric_name}⁻¹({form._repr_inner()})"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("MetricSharp", degree=0)
+        self._init_display(name, f"{metric_name}⁻¹({form._repr_inner()})")
         self._algebroid_name = algebroid_name
         self._metric_name = metric_name
         self._form = form
@@ -485,23 +471,10 @@ class MetricSharp(Derivation):
         return MetricSharp(
             self._algebroid_name,
             form,
-            metric_name=self._metric_name,
-        )
-
-    def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
-        """Slot-walking substitution (the coframe
-        recombination reaches ``g⁻¹(e^s)``'s form slot — the
-        ``E = g⁻¹`` instance of the recombination pattern)."""
-        if self == dummy:
-            return target
-        new_form = self._form.substitute_atom(dummy, target)
-        if new_form is self._form:
-            return self
-        return self.with_slots(new_form)
+            metric_name=self._metric_name, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._algebroid_name,
             self._metric_name,
@@ -717,12 +690,15 @@ class Algebroid:
             isinstance(other, Algebroid)
             and self._name == other._name
             and _same_bundle_id(self._bundle, other._bundle)
+            and self._anchor_name == other._anchor_name
             and self._declarations == other._declarations
         )
 
     def __hash__(self) -> int:
+        # the anchor is part of the structure (A-1 gate 2 round 10, J-512):
+        # two algebroids differing only in their anchor are different
         return hash(
-            ("algebroid", self._name, self._bundle, self._declarations)
+            ("algebroid", self._name, self._bundle, self._anchor_name, self._declarations)
         )
 
     def __repr__(self) -> str:

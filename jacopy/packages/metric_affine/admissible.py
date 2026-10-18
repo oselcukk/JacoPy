@@ -320,7 +320,12 @@ class MetricCompatibilityCollection(Definition):
             sign = -1
             core = core.arg
         if isinstance(core, IndexedSum):
-            dummy = core.dummy._repr_inner()
+            from jacopy.core.binding import binder_var
+
+            bv = binder_var(core.dummy)
+            if bv.sort != "index":
+                return None  # a Symbol dummy binds no frame label (jacopy.core.binding)
+            dummy = bv.key
             range_ = core.range_
             body = core.body
         else:

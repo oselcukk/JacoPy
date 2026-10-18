@@ -45,6 +45,10 @@ class Torsion(Derivation):
 
     __slots__ = ("_connection_name", "_bundle", "_X", "_Y")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         connection_name: str,
@@ -57,12 +61,8 @@ class Torsion(Derivation):
         for s in (X, Y):
             if not isinstance(s, Expr):
                 raise TypeError("Torsion requires Expr arguments")
-        display = (
-            name
-            if name is not None
-            else f"T({X._repr_inner()},{Y._repr_inner()})"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("Torsion", degree=0)
+        self._init_display(name, f"T({X._repr_inner()},{Y._repr_inner()})")
         self._connection_name = connection_name
         self._bundle = bundle if bundle is not None else TM
         self._X = X
@@ -97,12 +97,10 @@ class Torsion(Derivation):
 
     def with_slots(self, X: Expr, Y: Expr) -> "Torsion":
         return Torsion(
-            self._connection_name, X, Y, bundle=self._bundle
-        )
+            self._connection_name, X, Y, bundle=self._bundle, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._connection_name,
             self._bundle,
@@ -117,6 +115,10 @@ class Curvature(Derivation):
 
     __slots__ = ("_connection_name", "_bundle", "_X", "_Y", "_Z")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         connection_name: str,
@@ -130,15 +132,11 @@ class Curvature(Derivation):
         for s in (X, Y, Z):
             if not isinstance(s, Expr):
                 raise TypeError("Curvature requires Expr arguments")
-        display = (
-            name
-            if name is not None
-            else (
+        super().__init__("Curvature", degree=0)
+        self._init_display(name, (
                 f"R({X._repr_inner()},{Y._repr_inner()})"
                 f"{Z._repr_inner()}"
-            )
-        )
-        super().__init__(display, degree=0)
+            ))
         self._connection_name = connection_name
         self._bundle = bundle if bundle is not None else TM
         self._X = X
@@ -174,12 +172,10 @@ class Curvature(Derivation):
 
     def with_slots(self, X: Expr, Y: Expr, Z: Expr) -> "Curvature":
         return Curvature(
-            self._connection_name, X, Y, Z, bundle=self._bundle
-        )
+            self._connection_name, X, Y, Z, bundle=self._bundle, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._connection_name,
             self._bundle,

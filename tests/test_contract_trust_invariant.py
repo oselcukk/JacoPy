@@ -257,8 +257,8 @@ ALLOWED_NAME_USES = {
     ("proof/theorems.py", "TheoremDefinition.rewrite", "kw:key"): "a THEOREM's own name in its side step's key",
     ("oracle/realize.py", "_probe_function", "call:form"):
         "an ATOM's name in its model key (the key is a tagged tuple: no user form can collide)",
-    ("oracle/realize_e.py", "free_index_labels", "carried:assign"): "index LABEL names (the tree identity of an index)",
-    ("oracle/select.py", "scan_algebroid", "carried:assign"): "a STRUCTURE name collected from the equation's nodes",
+    ("oracle/realize_e.py", "free_index_labels", "compare"): "the index LABEL a frame-index dummy binds (labels are the tree identity of an index; phase 2 binding contract)",
+    ("oracle/select.py", "scan_algebroid", "compare"): "the index LABEL a frame-index dummy binds, and a STRUCTURE name collected from the equation's nodes",
     ("proof/theorems.py", "_requirement_signature", "GeneratorExp"):
         "record names in the requirement signature: one more equality, never a licence",
 }

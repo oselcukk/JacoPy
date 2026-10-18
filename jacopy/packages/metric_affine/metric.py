@@ -383,7 +383,12 @@ class MetricInverseContractionDefinition(Definition):
 
         if not isinstance(expr, IndexedSum):
             return None
-        dummy = expr.dummy._repr_inner()
+        from jacopy.core.binding import binder_var
+
+        bv = binder_var(expr.dummy)
+        if bv.sort != "index":
+            return None  # a Symbol dummy binds no index label (jacopy.core.binding)
+        dummy = bv.key
         body = expr.body
         sign = False
         if isinstance(body, Neg):

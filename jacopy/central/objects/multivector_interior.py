@@ -60,9 +60,29 @@ def _multivector_degree(P: Expr, registry: Optional[PropertyRegistry] = None) ->
 
 class MultivectorInterior(Derivation):
     """``ι_P`` — interior product by the multivector ``P``; a graded
-    derivation-slot operator of degree ``−p``."""
+    derivation-slot operator of degree ``−p``.
 
-    __slots__ = ("_multivector", "_registry")
+    The node is a VALUE: it carries no evaluation context (J-008). The
+    multivector degree ``p`` is part of its identity data, stored
+    explicitly (as a Hodge star stores its dimension):
+
+    * ``MultivectorInterior(P)`` derives ``p`` from ``P`` without a
+      registry (a wedge of vectors, a p-vector atom, ``3·Π``) and
+      raises :class:`ValueError` when it cannot;
+    * ``MultivectorInterior(P, multivector_degree=p)`` states it; it is
+      checked against ``P`` whenever ``P``'s degree is known without a
+      registry;
+    * :meth:`of` computes it ONCE in a registry (``f·Π₃`` grades like
+      ``Π₃`` when ``f`` is a declared function there).
+
+    Every rebuild (:meth:`with_slots`, substitution) keeps ``p``; the
+    display name is presentation only (K1-16).
+    """
+
+    __slots__ = ("_multivector",)
+
+    #: Parametric operator: (p, P) is the identity, the name only displays it (K1-16).
+    display_name_is_identity = False
 
     #: ``ι_P ω`` fills ω's leading slots: alternating iff ω is
     #: (:func:`~jacopy.core.multi_eval.admits_alternation`).
@@ -73,23 +93,44 @@ class MultivectorInterior(Derivation):
         P: Expr,
         *,
         name: Optional[str] = None,
-        registry: Optional[PropertyRegistry] = None,
+        multivector_degree=None,
     ) -> None:
+        from jacopy.algebra.grading import exterior_degree, is_unknown
+        from jacopy.core.symbolic_degree import as_degree
+
         if not isinstance(P, Expr):
             raise TypeError(
                 "MultivectorInterior requires an Expr multivector"
             )
-        display = (
-            name
-            if name is not None
-            else f"ι_{P._repr_inner()}"
-        )
-        # ``registry`` only grades scalar coefficients of ``P`` (it is
-        # not part of the node's identity)
-        k = _multivector_degree(P, registry)
-        super().__init__(display, degree=Degree.const(0) - k)
+        known = exterior_degree(P, None)
+        if multivector_degree is None:
+            if is_unknown(known):
+                raise ValueError(
+                    f"multivector degree of {P!r} is unknown without a registry; pass "
+                    "multivector_degree=... or build it with MultivectorInterior.of(P, registry)"
+                )
+            k = known
+        else:
+            k = as_degree(multivector_degree)
+            if not is_unknown(known) and known != k:
+                raise ValueError(
+                    f"multivector_degree={k!r} contradicts the degree {known!r} of {P!r}"
+                )
+        super().__init__("ι", degree=Degree.const(0) - k)
+        self._init_display(name, f"ι_{P._repr_inner()}")
         self._multivector = P
-        self._registry = registry
+
+    @classmethod
+    def of(
+        cls,
+        P: Expr,
+        registry: Optional[PropertyRegistry] = None,
+        *,
+        name: Optional[str] = None,
+    ) -> "MultivectorInterior":
+        """``ι_P`` with the multivector degree of ``P`` read ONCE in
+        ``registry`` (the registry is not stored)."""
+        return cls(P, name=name, multivector_degree=_multivector_degree(P, registry))
 
     #: NOT a derivation: ι_P for a p-vector is a COMPOSITION of p
     #: odd derivations — Leibniz-splitting it over products is
@@ -102,14 +143,21 @@ class MultivectorInterior(Derivation):
         return self._multivector
 
     @property
+    def multivector_degree(self) -> Degree:
+        """``p`` (the node's degree is ``−p``)."""
+        return Degree.const(0) - self._degree
+
+    @property
     def rewritable_slots(self):
         return (self._multivector,)
 
     def with_slots(self, P: Expr) -> "MultivectorInterior":
-        return MultivectorInterior(P, registry=self._registry)
+        return MultivectorInterior(
+            P, name=self.custom_name, multivector_degree=self.multivector_degree
+        )
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._multivector)
+        return (self._degree, self._multivector)
 
 
 class MultivectorInteriorLinearityDefinition(Definition):
@@ -124,45 +172,59 @@ class MultivectorInteriorLinearityDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def _splits(self, P: Expr) -> bool:
+    def _pieces(self, P: Expr):
+        """The multivector pieces a split produces (each must keep the
+        operator's degree), or ``None`` when ``P`` does not split."""
         from jacopy.central.calculus.scalars import (
             is_scalar_function,
         )
 
-        if isinstance(P, (Sum, Neg)) or P == Integer(0):
-            return True
+        if P == Integer(0):
+            return ()
+        if isinstance(P, Sum):
+            return tuple(P.children)
+        if isinstance(P, Neg):
+            return (P.arg,)
         if isinstance(P, Product) and len(P.children) >= 2:
-            return any(
-                is_scalar_function(c, self._registry)
-                for c in P.children
-            )
-        return False
+            rest = [c for c in P.children if not is_scalar_function(c, self._registry)]
+            if len(rest) == len(P.children) or not rest:
+                return None
+            return (rest[0] if len(rest) == 1 else Product(*rest),)
+        return None
+
+    def _homogeneous(self, op: "MultivectorInterior", pieces) -> bool:
+        # every piece has the operator's multivector degree (read in the
+        # rule's registry); an inhomogeneous or ungradable piece leaves
+        # the node inert
+        p = op.multivector_degree
+        for c in pieces:
+            try:
+                if _multivector_degree(c, self._registry) != p:
+                    return False
+            except ValueError:
+                return False
+        return True
 
     def matches(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, Act)
-            and isinstance(expr.op, MultivectorInterior)
-            and self._splits(expr.op.multivector)
-        )
+        if not (isinstance(expr, Act) and isinstance(expr.op, MultivectorInterior)):
+            return False
+        pieces = self._pieces(expr.op.multivector)
+        return pieces is not None and self._homogeneous(expr.op, pieces)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.central.calculus.scalars import (
             is_scalar_function,
         )
 
-        P = expr.op.multivector
+        op = expr.op
+        P = op.multivector
         x = expr.arg
         if P == Integer(0):
             return Integer(0)
         if isinstance(P, Sum):
-            return Sum(
-                *(
-                    Act(MultivectorInterior(c), x)
-                    for c in P.children
-                )
-            )
+            return Sum(*(Act(op.with_slots(c), x) for c in P.children))
         if isinstance(P, Neg):
-            return Neg(Act(MultivectorInterior(P.arg), x))
+            return Neg(Act(op.with_slots(P.arg), x))
         scalars = [
             c
             for c in P.children
@@ -174,9 +236,7 @@ class MultivectorInteriorLinearityDefinition(Definition):
             if not is_scalar_function(c, self._registry)
         ]
         core = rest[0] if len(rest) == 1 else Product(*rest)
-        return Product(
-            *scalars, Act(MultivectorInterior(core), x)
-        )
+        return Product(*scalars, Act(op.with_slots(core), x))
 
 
 class MultivectorInteriorDecomposableDefinition(Definition):
@@ -283,10 +343,7 @@ class MultivectorInteriorDecomposableFormDefinition(Definition):
         ):
             return None
         P = expr.op.multivector
-        try:
-            p = _multivector_degree(P, self._registry).as_int()
-        except ValueError:
-            return None
+        p = expr.op.multivector_degree.as_int()  # the node's own identity data (J-008)
         if p is None or p < 2:
             return None  # p = 1 is the ordinary interior's territory
         factors = _one_form_factors(expr.arg, self._registry)

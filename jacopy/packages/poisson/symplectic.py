@@ -68,6 +68,12 @@ class SymplecticHamiltonianVF(Derivation):
 
     __slots__ = ("_omega", "_f")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+    #: The owner structure data: identity, never walked nor substituted.
+    reference_fields = ('_omega',)
+
     def __init__(
         self, omega: Expr, f: Expr, *, name: Optional[str] = None
     ) -> None:
@@ -75,10 +81,8 @@ class SymplecticHamiltonianVF(Derivation):
             raise TypeError(
                 "SymplecticHamiltonianVF requires Expr omega and f"
             )
-        display = (
-            name if name is not None else f"X^ω_{f._repr_inner()}"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("SymplecticHamiltonianVF", degree=0)
+        self._init_display(name, f"X^ω_{f._repr_inner()}")
         self._omega = omega
         self._f = f
 
@@ -99,10 +103,10 @@ class SymplecticHamiltonianVF(Derivation):
         return (self._f,)
 
     def with_slots(self, f: Expr) -> "SymplecticHamiltonianVF":
-        return SymplecticHamiltonianVF(self._omega, f)
+        return SymplecticHamiltonianVF(self._omega, f, name=self.custom_name)
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._omega, self._f)
+        return (self._degree, self._omega, self._f)
 
 
 class SymplecticStructure:

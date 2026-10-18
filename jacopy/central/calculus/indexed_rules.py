@@ -19,14 +19,15 @@ these are their definitional semantics:
   t(c)`` (and ``Σ_s δ^s_c → 1``): the bound index contracts against a
   Kronecker delta via the name-based substitution protocol.
 
-Index occurrence is detected through the ``index_names`` protocol on
-indexed atoms (frame fields, coefficients, deltas), walking children
-AND operator-atom slots (``rewritable_slots``).
+Which occurrence is bound is decided ONCE, by
+:mod:`jacopy.core.binding` (free variables, capture-avoiding
+substitution, α-renaming before a push-in): no rule here re-decides
+binding by a dummy's display name.
 """
 
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from typing import Optional
 
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.indexed_sum import IndexedSum
@@ -38,62 +39,16 @@ from jacopy.core.wedge import Wedge
 from jacopy.proof.expansion import Definition
 
 
-BOUND_CANDIDATES = ("s", "t", "u", "v", "w", "x", "y", "z")
-
-
-def collect_index_names(expr: Expr, into=None) -> set:
-    """All index names mentioned anywhere in ``expr`` (via the
-    ``index_names`` protocol; children, operator-atom slots and
-    operator heads included)."""
-    if into is None:
-        into = set()
-    names = getattr(expr, "index_names", None)
-    if names is not None:
-        into.update(names)
-    for c in expr.children:
-        collect_index_names(c, into)
-    slots = getattr(expr, "rewritable_slots", None)
-    if slots:
-        for s in slots:
-            collect_index_names(s, into)
-    op = getattr(expr, "op", None)
-    if isinstance(op, Expr):
-        collect_index_names(op, into)
-    return into
-
-
-def fresh_bound_name(*taken_exprs: Expr, extra=()) -> str:
-    """A bound-index name free in all the given expressions."""
-    taken = set(extra)
-    for e in taken_exprs:
-        collect_index_names(e, taken)
-    for name in BOUND_CANDIDATES:
-        if name not in taken:
-            return name
-    raise ValueError(
-        "no fresh bound-index name available; rename the free indices"
-    )
-
-
 def contains_index(expr: Expr, name: str) -> bool:
-    """Does ``expr`` mention the index ``name`` (via the
-    ``index_names`` protocol), anywhere — children and operator-atom
-    slots included?"""
-    names = getattr(expr, "index_names", None)
-    if names is not None and name in names:
-        return True
-    for c in expr.children:
-        if contains_index(c, name):
-            return True
-    slots = getattr(expr, "rewritable_slots", None)
-    if slots:
-        for s in slots:
-            if contains_index(s, name):
-                return True
-    op = getattr(expr, "op", None)
-    if isinstance(op, Expr) and contains_index(op, name):
-        return True
-    return False
+    """Does the index LABEL ``name`` occur FREE in ``expr``? The one
+    binding definition (:func:`jacopy.core.binding.free_vars`): every
+    edge of every node, a binder of that label shadows it. A rule that
+    asks about a binder's own dummy uses
+    :func:`jacopy.core.binding.occurs_free` instead (a Symbol dummy is
+    not an index label)."""
+    from jacopy.core.binding import BoundVar, free_vars
+
+    return BoundVar("index", name) in free_vars(expr)
 
 
 class IndexedSumLinearityDefinition(Definition):
@@ -129,9 +84,10 @@ class IndexedSumLinearityDefinition(Definition):
         ``(Σ_s ⟨e^s,v⟩ ρ(e_s))(g)·h`` as a product."""
         if self._memo is not None and self._memo[0] is expr:
             return self._memo[1]
-        dummy_name = expr.dummy._repr_inner()
+        from jacopy.core.binding import occurs_free
+
         kids = list(expr.body.children)
-        free = [not contains_index(c, dummy_name) for c in kids]
+        free = [not occurs_free(expr.dummy, c) for c in kids]
         if all(free) or not any(free):
             # all-free needs the symbolic dimension (stays inert)
             return None
@@ -205,35 +161,27 @@ class IndexedSumEvalPushInDefinition(Definition):
         return isinstance(head, IndexedSum)
 
     def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.central.objects.frame import FrameIndex
+        from jacopy.core.binding import push_into_binder
 
         if isinstance(expr, Pairing):
             head, args = expr.alpha, (expr.X,)
+
+            def build(body: Expr) -> Expr:
+                return Pairing(body, expr.X)
         else:
             head, args = expr.head, expr.args
-        dummy_name = head.dummy._repr_inner()
-        if any(contains_index(a, dummy_name) for a in args):
-            # α-convert first: the arguments mention the bound name.
-            fresh = fresh_bound_name(head.body, *args)
-            head = head.with_dummy(FrameIndex(fresh))
-            if isinstance(expr, Pairing):
-                return Pairing(head, expr.X)
-            return MultiEval(
-                head,
-                *expr.args,
-                alternating=expr.alternating,
-                slot_kind=expr.slot_kind,
-            )
-        if isinstance(expr, Pairing):
-            new_body = Pairing(head.body, expr.X)
-        else:
-            new_body = MultiEval(
-                head.body,
-                *expr.args,
-                alternating=expr.alternating,
-                slot_kind=expr.slot_kind,
-            )
-        return IndexedSum(head.dummy, head.range_, new_body)
+
+            def build(body: Expr) -> Expr:
+                return MultiEval(
+                    body,
+                    *expr.args,
+                    alternating=expr.alternating,
+                    slot_kind=expr.slot_kind,
+                )
+
+        # the one push-in of the binding contract: a dummy occurring free
+        # in an argument is α-renamed first (never captured)
+        return push_into_binder(head, args, build)
 
 
 class WedgeEvalDefinition(Definition):
@@ -344,7 +292,12 @@ class KroneckerContractionDefinition(Definition):
     def _delta_split(self, expr: "IndexedSum"):
         from jacopy.central.objects.frame import KroneckerDelta
 
-        dummy_name = expr.dummy._repr_inner()
+        from jacopy.core.binding import binder_var
+
+        bv = binder_var(expr.dummy)
+        if bv.sort != "index":
+            return None  # a Symbol dummy binds no index label (jacopy.core.binding)
+        dummy_name = bv.key
         body = expr.body
         sign = False
         if isinstance(body, Neg):

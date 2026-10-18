@@ -271,17 +271,12 @@ class MetricBilinearityDefinition(Definition):
 
     @staticmethod
     def _is_pushable_indexed_sum(slot: Expr, other: Expr) -> bool:
-        # g(x, Σ_s b) = Σ_s g(x, b) — additivity over an indexed sum,
-        # sound only when the OTHER slot is free of the bound index
-        # (capture guard).
+        # g(x, Σ_s b) = Σ_s g(x, b) — additivity over an indexed sum;
+        # a bound index occurring free in the OTHER slot is α-renamed by
+        # the push (jacopy.core.binding.push_into_binder), never captured
         from jacopy.core.indexed_sum import IndexedSum
-        from jacopy.central.calculus.indexed_rules import (
-            contains_index,
-        )
 
-        return isinstance(slot, IndexedSum) and not contains_index(
-            other, slot.dummy._repr_inner()
-        )
+        return isinstance(slot, IndexedSum)
 
     def _splittable(self, slot: Expr) -> bool:
         if isinstance(slot, (Sum, Neg)) or slot == Integer(0):
@@ -310,9 +305,9 @@ class MetricBilinearityDefinition(Definition):
                 return expr.with_slots(*new)
 
             if self._is_pushable_indexed_sum(slot, other):
-                return IndexedSum(
-                    slot.dummy, slot.range_, rebuild(slot.body)
-                )
+                from jacopy.core.binding import push_into_binder
+
+                return push_into_binder(slot, (other,), rebuild)
             if not self._splittable(slot):
                 continue
             if slot == Integer(0):

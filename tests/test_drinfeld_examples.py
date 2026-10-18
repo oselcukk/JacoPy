@@ -130,7 +130,7 @@ class TestMultivectorInterior:
         # ι_{fΠ}: the coefficient is graded through the registry (Phase 8
         # 2a — an undeclared symbol is no longer guessed to be a scalar)
         node = Act(
-            MultivectorInterior(Product(f, N3.pi), registry=reg), om5
+            MultivectorInterior.of(Product(f, N3.pi), reg), om5
         )
         assert rule.matches(node)
         assert rule.rewrite(node) == Product(

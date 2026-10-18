@@ -63,7 +63,9 @@ class Degree:
         """Constant degree ``n``."""
         if isinstance(n, bool):
             raise TypeError("Cannot coerce bool to Degree")
-        n = int(n)
+        from jacopy.core.expr import _exact_int
+
+        n = _exact_int(n, "Degree.const")  # exact integers only, never truncated (K1-13)
         if n == 0:
             return cls({})
         return cls({_CONST_MONO: n})
@@ -196,6 +198,11 @@ class Degree:
         return NotImplemented
 
     def __hash__(self) -> int:
+        # a concrete degree equals its int, so it hashes like it (the
+        # Fraction model; K1-14): a == b implies hash(a) == hash(b)
+        n = self.as_int()
+        if n is not None:
+            return hash(n)
         return hash(self._terms)
 
     # ---- repr ------------------------------------------------------ #

@@ -69,6 +69,7 @@ from jacopy.core.indexed_sum import (
     dummy_in,
     indexed_sum,
 )
+from jacopy.core.binding import free_vars, fresh_var, occurs_free
 from jacopy.core.wedge import Wedge
 
 __all__ = [
@@ -130,6 +131,10 @@ __all__ = [
     "IndexedSum",
     "indexed_sum",
     "dummy_in",
+    # binding (the one bound-variable contract)
+    "free_vars",
+    "fresh_var",
+    "occurs_free",
     # wedge product
     "Wedge",
 ]

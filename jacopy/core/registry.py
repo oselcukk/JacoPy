@@ -207,26 +207,37 @@ class PropertyRegistry:
     def _contract_relevant(prop) -> bool:
         return isinstance(prop, _contract_types())
 
-    def _raw(self, expr, prop_cls, mro=None):
-        """``(property, level)`` of the UNFILTERED declaration that
-        :meth:`get` would use for ``expr`` (or for a generic instance of
-        the class whose ``mro`` is given when ``expr`` is ``None`` —
-        predicates cannot be evaluated then). ``(None, None)`` when
-        nothing is declared."""
+    def _cascade(self, expr, prop_cls, mro=None):
+        """THE lookup cascade: every declaration of EXACTLY type
+        ``prop_cls`` that answers for ``expr`` (or for a generic
+        instance of the class whose ``mro`` is given when ``expr`` is
+        ``None`` — predicates cannot be evaluated then), as
+        ``(property, level)`` in specificity order: exact → class
+        (MRO order) → predicate (registration order). Every level
+        matches the property type exactly (a subclass of ``prop_cls``
+        is another property, at every level alike; K1-11)."""
         if expr is not None:
             prop = self._props.get(expr, {}).get(prop_cls)
             if prop is not None:
-                return prop, _EXACT
+                yield prop, _EXACT
             if mro is None:
                 mro = type(expr).__mro__
         for i, cls in enumerate(mro):
             prop = self._by_class.get(cls, {}).get(prop_cls)
             if prop is not None:
-                return prop, (1, i)
+                yield prop, (1, i)
         if expr is not None:
             for pred, p in self._by_predicate:
-                if isinstance(p, prop_cls) and pred(expr):
-                    return p, _PREDICATE
+                if type(p) is prop_cls and pred(expr):
+                    yield p, _PREDICATE
+
+    def _raw(self, expr, prop_cls, mro=None):
+        """``(property, level)`` of the most specific UNFILTERED
+        declaration (the head of :meth:`_cascade`), ``(None, None)``
+        when nothing is declared — the raw data the Scalar contract is
+        decided on."""
+        for hit in self._cascade(expr, prop_cls, mro):
+            return hit
         return None, None
 
     def lookup(self, expr: Expr, prop_cls: Type[P], *, record: bool = False):
@@ -251,6 +262,15 @@ class PropertyRegistry:
         if prop is None:
             return Declaration(None, None, None)
         return Declaration(prop, ("exact", "class", "predicate")[rank[0]], rank)
+
+    def lookup_all(self, expr: Expr, prop_cls: Type[P]) -> Tuple["Declaration", ...]:
+        """Every RAW declaration of exactly ``prop_cls`` answering for
+        ``expr``, in cascade order (exact → class by MRO → predicate),
+        as :class:`Declaration` triples — public read access for an
+        independent restatement of :meth:`get`'s cascade (the model
+        oracle); not recorded as a read."""
+        names = ("exact", "class", "predicate")
+        return tuple(Declaration(p, names[rank[0]], rank) for p, rank in self._cascade(expr, prop_cls))
 
     def _scalar_shadowed(self, expr, mro, level) -> bool:
         """Is a Scalar found at ``level`` shadowed by a STRICTLY more
@@ -446,26 +466,33 @@ class PropertyRegistry:
     ) -> Optional[P]:
         """Return the property of type ``prop_cls`` on ``expr``, or ``None``.
 
-        Lookup cascades: exact → class (MRO) → predicate. The first
-        hit, after applying visibility filters, is returned — except
+        Lookup cascades: exact → class (MRO) → predicate, each level
+        matching the property type exactly. The first VISIBLE hit
+        (strict mode, :meth:`axioms` whitelist) is returned — a hidden
+        declaration does not hide a less specific visible one, so
+        adding a fact never makes a visible axiom disappear (K1-11) —
+        except
         that a class/predicate-level :class:`~jacopy.core.properties.Scalar`
         shadowed by a strictly more specific ``Graded`` / ``NonCommuting``
         / ``AntiCommuting`` declaration answers ``None`` (the Scalar
         contract's specificity rule).
         """
-        prop, level = self._raw(expr, prop_cls)
-        if (
-            prop is not None
-            and level != _EXACT
-            and isinstance(prop, _contract_types()[0])
-            and self._scalar_shadowed(expr, None, level)
-        ):
-            # Scalar contract: a generic-level Scalar is shadowed
-            # by a strictly more specific Graded / NonCommuting /
-            # AntiCommuting declaration — the expression is a graded
-            # element (a function for Graded(0)), not a constant
-            prop = None
-        visible = self._filter(prop)
+        visible = None
+        for prop, level in self._cascade(expr, prop_cls):
+            if (
+                level != _EXACT
+                and isinstance(prop, _contract_types()[0])
+                and self._scalar_shadowed(expr, None, level)
+            ):
+                # Scalar contract: a generic-level Scalar is shadowed
+                # by a strictly more specific Graded / NonCommuting /
+                # AntiCommuting declaration — the expression is a graded
+                # element (a function for Graded(0)), not a constant;
+                # the shadow is decided on RAW data and stops the cascade
+                break
+            visible = self._filter(prop)
+            if visible is not None:
+                break
         stack = getattr(_READS, "stack", None)
         if stack:
             stack[-1].append((expr, prop_cls, visible))
@@ -581,17 +608,13 @@ class PropertyRegistry:
         )
 
     def __contains__(self, expr: object) -> bool:
+        """Does ``expr`` have any VISIBLE property (the answer of
+        :meth:`all_for`, with the same filters and shadowing; not
+        recorded as a read)?"""
         if not isinstance(expr, Expr):
             return False
-        if self._props.get(expr):
-            return True
-        for cls in type(expr).__mro__:
-            if self._by_class.get(cls):
-                return True
-        for pred, _ in self._by_predicate:
-            if pred(expr):
-                return True
-        return False
+        with self.untracked():
+            return any(True for _ in self.all_for(expr))
 
 
 # --------------------------------------------------------------------- #

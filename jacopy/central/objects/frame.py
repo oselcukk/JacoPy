@@ -48,10 +48,10 @@ class FrameIndex(Atom):
     ``substitute_atom`` overrides rename a slot whose string equals
     the dummy's name. ``FrameIndex`` therefore never needs to be
     STORED inside those atoms — it exists as the binder and as the
-    substitution carrier (including the α-equivalence sentinels of
-    ``IndexedSum``). Pick bound names that do not collide with free
-    index labels in scope (variable capture is the caller's to avoid,
-    as usual with named binders).
+    substitution carrier. Binding is the library's, not the caller's:
+    :mod:`jacopy.core.binding` α-renames a binder before a substitution
+    or a push-in would capture a free label, and a label starting with
+    the reserved marker prefix ``"\x00"`` is refused.
     """
 
     __slots__ = ("_index_name", "_kind")
@@ -60,9 +60,11 @@ class FrameIndex(Atom):
     binds_index_label = True
 
     def __init__(self, name: str, kind: str = "bound") -> None:
+        from jacopy.core.binding import check_label
+
         if not isinstance(name, str) or not name:
             raise ValueError("FrameIndex name must be a non-empty str")
-        self._index_name = name
+        self._index_name = check_label(name)
         self._kind = kind
 
     @property
@@ -91,7 +93,9 @@ def _index_str(index: IndexLike) -> str:
     s = str(index)
     if not s:
         raise ValueError("frame index must be non-empty")
-    return s
+    from jacopy.core.binding import check_label
+
+    return check_label(s)
 
 
 #: Public name of :func:`_index_str` — the string name of a frame index
@@ -381,6 +385,19 @@ class KroneckerDelta(Atom):
         if renamed is None:
             return self
         return kronecker_delta(renamed[0], renamed[1])
+
+
+def frame_sum(fr: "Frame", label: IndexLike, body: Expr) -> Expr:
+    """``Σ_label body`` over the frame ``fr`` — the public way to build
+    an index sum whose dummy binds the index LABEL ``label`` (every
+    ``e_label``, ``e^label``, ``δ^label_b`` … in ``body``)."""
+    from jacopy.core.indexed_sum import IndexedSum
+
+    if not isinstance(fr, (Frame, Coframe)):
+        raise TypeError("frame_sum expects a Frame or Coframe")
+    if not isinstance(body, Expr):
+        raise TypeError("frame_sum body must be an Expr")
+    return IndexedSum(FrameIndex(_index_str(label)), fr, body)
 
 
 def kronecker_delta(upper: IndexLike, lower: IndexLike) -> Expr:

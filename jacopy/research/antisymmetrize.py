@@ -32,16 +32,15 @@ def permutation_sign(perm: Sequence[int]) -> int:
 
 
 def rename_indices(expr: Expr, mapping: Dict[str, str]) -> Expr:
-    """Simultaneous renaming of frame-index names."""
+    """Simultaneous, capture-avoiding renaming of FREE frame-index
+    labels (``a ↔ b`` swaps work) — the binding service's
+    :func:`~jacopy.core.binding.substitute_many` (fresh placeholders
+    from the one fresh-name service, no ad-hoc temporary names)."""
     from jacopy.central.objects.frame import FrameIndex
+    from jacopy.core.binding import substitute_many
 
-    temps = {a: f"§{k}§" for k, a in enumerate(mapping)}
-    out = expr
-    for a, t in temps.items():
-        out = out.substitute_atom(FrameIndex(a), FrameIndex(t))
-    for a, t in temps.items():
-        out = out.substitute_atom(FrameIndex(t), FrameIndex(mapping[a]))
-    return out
+    moves = {FrameIndex(a): FrameIndex(t) for a, t in mapping.items() if a != t}
+    return substitute_many(expr, moves) if moves else expr
 
 
 def antisymmetrize(

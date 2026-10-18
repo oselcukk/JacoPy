@@ -168,6 +168,16 @@ def _expand_act(
     if isinstance(arg, Neg):
         inner = _expand_act(op, arg.arg, registry)
         return Neg(inner)
+    from jacopy.core.expr import Power as _Power
+
+    if isinstance(arg, _Power):
+        # a natural power IS its n-fold product (Power.natural_expansion,
+        # K1-8): D(f**n) is D of that product (Leibniz then applies
+        # exactly as to f·…·f); any other exponent stays inert
+        expansion = arg.natural_expansion()
+        if expansion is not None:
+            return _expand_act(op, expansion, registry)
+        return Act(op, arg)
     from jacopy.core.wedge import Wedge as _Wedge
 
     if isinstance(arg, (Product, _Wedge)):
@@ -203,7 +213,7 @@ def _expand_act(
         # "blocked" (the operator declined via splits_over_product),
         # or a Wedge under a non-Leibniz operator: inert.
         return Act(op, arg)
-    # Atom or other compound (Power, Act, Commutator, ...): leave inert.
+    # Atom or other compound (Act, Commutator, ...): leave inert.
     return Act(op, arg)
 
 

@@ -54,6 +54,10 @@ class PoissonBracketValue(Atom):
 
     __slots__ = ("_pi", "_f", "_g")
 
+    #: The owner structure's bivector: identity, never walked nor
+    #: substituted (field contract, K1-16).
+    reference_fields = ("_pi",)
+
     def __init__(self, pi: PVector, f: Expr, g: Expr) -> None:
         if not isinstance(pi, PVector):
             raise TypeError("PoissonBracketValue requires a PVector")
@@ -104,6 +108,12 @@ class HamiltonianVF(Derivation):
 
     __slots__ = ("_pi", "_f")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+    #: The owner structure data: identity, never walked nor substituted.
+    reference_fields = ('_pi',)
+
     def __init__(
         self, pi: PVector, f: Expr, *, name: Optional[str] = None
     ) -> None:
@@ -111,10 +121,8 @@ class HamiltonianVF(Derivation):
             raise TypeError("HamiltonianVF requires a PVector")
         if not isinstance(f, Expr):
             raise TypeError("HamiltonianVF requires an Expr function")
-        display = (
-            name if name is not None else f"X_{f._repr_inner()}"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("HamiltonianVF", degree=0)
+        self._init_display(name, f"X_{f._repr_inner()}")
         self._pi = pi
         self._f = f
 
@@ -135,10 +143,10 @@ class HamiltonianVF(Derivation):
         return (self._f,)
 
     def with_slots(self, f: Expr) -> "HamiltonianVF":
-        return HamiltonianVF(self._pi, f)
+        return HamiltonianVF(self._pi, f, name=self.custom_name)
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._pi, self._f)
+        return (self._degree, self._pi, self._f)
 
 
 class SharpVF(Derivation):
@@ -154,6 +162,12 @@ class SharpVF(Derivation):
 
     __slots__ = ("_pi", "_alpha")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+    #: The owner structure data: identity, never walked nor substituted.
+    reference_fields = ('_pi',)
+
     def __init__(
         self, pi: PVector, alpha: Expr, *, name: Optional[str] = None
     ) -> None:
@@ -161,12 +175,8 @@ class SharpVF(Derivation):
             raise TypeError("SharpVF requires a PVector")
         if not isinstance(alpha, Expr):
             raise TypeError("SharpVF requires an Expr 1-form")
-        display = (
-            name
-            if name is not None
-            else f"{pi._repr_inner()}♯({alpha._repr_inner()})"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("SharpVF", degree=0)
+        self._init_display(name, f"{pi._repr_inner()}♯({alpha._repr_inner()})")
         self._pi = pi
         self._alpha = alpha
 
@@ -187,10 +197,10 @@ class SharpVF(Derivation):
         return (self._alpha,)
 
     def with_slots(self, alpha: Expr) -> "SharpVF":
-        return SharpVF(self._pi, alpha)
+        return SharpVF(self._pi, alpha, name=self.custom_name)
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._pi, self._alpha)
+        return (self._degree, self._pi, self._alpha)
 
 
 class PoissonStructure:

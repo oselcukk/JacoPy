@@ -40,7 +40,6 @@ from jacopy.core.expr import Expr, Product
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.pairing import Pairing
 from jacopy.proof.expansion import Definition
-from jacopy.central.calculus.indexed_rules import contains_index
 from jacopy.central.objects.connection import Connection, CovariantOp
 from jacopy.central.objects.frame import Frame, FrameField, FrameIndex
 from jacopy.central.tangent.anholonomy import AnholonomyCoefficient
@@ -49,16 +48,14 @@ from jacopy.packages.metric_affine.frame_components import (
     ConnectionCoefficient,
 )
 
-_BOUND_CANDIDATES = ("s", "t", "u", "v", "w", "x")
+def _fresh_label(*exprs: Expr) -> str:
+    """A bound index label free in ``exprs`` — THE fresh-name service
+    (:mod:`jacopy.core.fresh`; index pool ``s, t, u, …``, never
+    exhausted)."""
+    from jacopy.core.binding import INDEX_POOL
+    from jacopy.core.fresh import fresh_name
 
-
-def _fresh_bound(*taken: str) -> str:
-    for name in _BOUND_CANDIDATES:
-        if name not in taken:
-            return name
-    raise ValueError(
-        "no fresh bound-index name available; rename the free indices"
-    )
+    return fresh_name("s", avoid=exprs, pool=INDEX_POOL)
 
 
 class ConnectionFrameDecompositionDefinition(Definition):
@@ -107,7 +104,7 @@ class ConnectionFrameDecompositionDefinition(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         b = expr.op.vector.index
         c = expr.arg.index
-        s = _fresh_bound(b, c)
+        s = _fresh_label(expr)
         return IndexedSum(
             FrameIndex(s),
             self._frame,
@@ -155,7 +152,7 @@ class BracketFrameDecompositionDefinition(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         a = expr.X.index
         b = expr.Y.index
-        s = _fresh_bound(a, b)
+        s = _fresh_label(expr)
         return IndexedSum(
             FrameIndex(s),
             self._frame,
@@ -198,79 +195,22 @@ class IndexedSumOperatorPushDefinition(Definition):
             )
         return False
 
-    @staticmethod
-    def _renamed_on_capture(inner: IndexedSum, *others: Expr):
-        """α-convert ``inner`` when the surrounding operands mention
-        its bound name; ``None`` when no capture."""
-        from jacopy.central.calculus.indexed_rules import (
-            contains_index,
-            fresh_bound_name,
-        )
-
-        dummy = inner.dummy._repr_inner()
-        if not any(contains_index(o, dummy) for o in others):
-            return None
-        fresh = fresh_bound_name(inner.body, *others)
-        return inner.with_dummy(FrameIndex(fresh))
-
     def rewrite(self, expr: Expr) -> Expr:
+        # THE push-in of the binding contract (jacopy.core.binding):
+        # a bound index occurring free in the outer operands is α-renamed
+        # first, never captured
+        from jacopy.core.binding import push_into_binder
+
         if isinstance(expr, Pairing):
-            inner = expr.X
-            renamed = self._renamed_on_capture(inner, expr.alpha)
-            if renamed is not None:
-                return Pairing(expr.alpha, renamed)
-            return IndexedSum(
-                inner.dummy,
-                inner.range_,
-                Pairing(expr.alpha, inner.body),
-            )
+            return push_into_binder(expr.X, (expr.alpha,), lambda b: Pairing(expr.alpha, b))
         if isinstance(expr.arg, IndexedSum):
-            inner = expr.arg
-            renamed = self._renamed_on_capture(inner, expr.op)
-            if renamed is not None:
-                return Act(expr.op, renamed)
-            return IndexedSum(
-                inner.dummy,
-                inner.range_,
-                Act(expr.op, inner.body),
-            )
+            return push_into_binder(expr.arg, (expr.op,), lambda b: Act(expr.op, b))
         from jacopy.central.algebroid.context import AnchoredVF
 
         op = expr.op
         if isinstance(op, AnchoredVF):
-            inner = op.section
-            renamed = self._renamed_on_capture(inner, expr.arg)
-            if renamed is not None:
-                return Act(
-                    AnchoredVF(op.algebroid_name, renamed), expr.arg
-                )
-            return IndexedSum(
-                inner.dummy,
-                inner.range_,
-                Act(
-                    AnchoredVF(op.algebroid_name, inner.body),
-                    expr.arg,
-                ),
-            )
-        inner = op.vector
-        renamed = self._renamed_on_capture(inner, expr.arg)
-        if renamed is not None:
-            return Act(
-                CovariantOp(
-                    op.connection_name, renamed, bundle=op.bundle
-                ),
-                expr.arg,
-            )
-        return IndexedSum(
-            inner.dummy,
-            inner.range_,
-            Act(
-                CovariantOp(
-                    op.connection_name, inner.body, bundle=op.bundle
-                ),
-                expr.arg,
-            ),
-        )
+            return push_into_binder(op.section, (expr.arg,), lambda b: Act(op.with_slots(b), expr.arg))
+        return push_into_binder(op.vector, (expr.arg,), lambda b: Act(op.with_slots(b), expr.arg))
 
 
 class MetricIndexedSumPushDefinition(Definition):
@@ -290,26 +230,13 @@ class MetricIndexedSumPushDefinition(Definition):
         )
 
     def rewrite(self, expr: Expr) -> Expr:
+        from jacopy.core.binding import push_into_binder
         from jacopy.core.indexed_sum import IndexedSum
-        from jacopy.central.calculus.indexed_rules import (
-            contains_index,
-            fresh_bound_name,
-        )
-        from jacopy.central.objects.frame import FrameIndex
 
         first = isinstance(expr.X, IndexedSum)
         inner, other = (expr.X, expr.Y) if first else (expr.Y, expr.X)
-        if contains_index(other, inner.dummy._repr_inner()):
-            fresh = fresh_bound_name(inner.body, other)
-            renamed = inner.with_dummy(FrameIndex(fresh))
-            return (
-                expr.with_slots(renamed, other)
-                if first
-                else expr.with_slots(other, renamed)
-            )
-        body = (
-            expr.with_slots(inner.body, other)
-            if first
-            else expr.with_slots(other, inner.body)
+        return push_into_binder(
+            inner,
+            (other,),
+            lambda b: expr.with_slots(b, other) if first else expr.with_slots(other, b),
         )
-        return IndexedSum(inner.dummy, inner.range_, body)

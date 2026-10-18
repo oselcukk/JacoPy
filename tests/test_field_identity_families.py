@@ -1,0 +1,146 @@
+"""K1-16 audit gate: for EVERY parametric node family, every identity
+field is identity and only presentation is display.
+
+Each row builds the family from keyword parameters. Changing any one
+IDENTITY parameter gives a node that is ``!=`` and has another
+structural key; changing only the display name gives an ``==`` node
+with the same key and hash (and the custom name survives a rebuild).
+The table is the per-family audit of the K1-16 conversion (phase 2):
+an identity datum that used to live only in a display string (the
+anchor of an anchored vector field) must appear here as an identity
+parameter.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from jacopy.algebra.lie_bracket_vf import LieBracketVF
+from jacopy.brackets.base import BracketApply
+from jacopy.brackets.derived import DerivedBracket
+from jacopy.central.algebroid.context import AlgebroidBracket, AnchoredVF, LocalityOperator, MetricSharp
+from jacopy.central.algebroid.operators import Derivator, Jacobiator, MappedSection, Predator
+from jacopy.central.calculus.bracket_calculus import LieDerivative
+from jacopy.central.objects import Bundle, PVector, forms, functions, vector_fields
+from jacopy.central.objects.bundle import TM
+from jacopy.central.objects.connection import CovariantOp
+from jacopy.central.objects.endomorphism import EndoVF
+from jacopy.central.objects.interior import Interior
+from jacopy.central.objects.metric import Metric
+from jacopy.central.objects.multivector_interior import MultivectorInterior
+from jacopy.central.objects.musical import Flat, Sharp
+from jacopy.central.objects.tilde_interior import TildeInterior
+from jacopy.central.tangent.schouten import SN
+from jacopy.core.expr import Symbol
+from jacopy.core.hodge import HodgeStar
+from jacopy.core.order import structural_key
+from jacopy.core.registry import PropertyRegistry
+from jacopy.core.wedge import Wedge
+from jacopy.packages.generalized.courant_axioms import CourantD
+from jacopy.packages.metric_affine.torsion_curvature import Curvature, Torsion
+from jacopy.packages.poisson.core import HamiltonianVF, PoissonBracketValue, SharpVF
+from jacopy.packages.poisson.koszul_forms import KoszulBracket
+from jacopy.packages.poisson.nambu import NambuSharpVF
+from jacopy.packages.poisson.symplectic import SymplecticHamiltonianVF
+from jacopy.packages.poisson.tilde import TildeAnholonomyCoefficient
+
+X, Y, Z, W = vector_fields("X Y Z W")
+u, v, w2 = Symbol("u"), Symbol("v"), Symbol("w")
+f, g = functions("f g", registry=PropertyRegistry())
+(a1, b1) = forms("α β", degree=1)
+(om2,) = forms("ω", degree=2)
+P2, Q2 = PVector("π", degree=2), PVector("ρπ", degree=2)
+P3, Q3 = PVector("Π", degree=3), PVector("Ξ", degree=3)
+E, F = Bundle("E"), Bundle("F")
+
+#: family -> (builder, base kwargs, {identity param: alternative}, display param or None)
+FAMILIES = {
+    "Interior": (lambda X, name=None: Interior(X, name=name), dict(X=X), dict(X=Y), "name"),
+    "LieBracketVF": (lambda X, Y, name=None: LieBracketVF(X, Y, name=name), dict(X=X, Y=Y), dict(X=Z, Y=Z), "name"),
+    "TildeInterior": (lambda a, name=None: TildeInterior(a, name=name), dict(a=a1), dict(a=b1), "name"),
+    "Flat": (lambda g, name=None: Flat(g, name=name), dict(g=Metric("g")), dict(g=Metric("h")), "name"),
+    "Sharp": (lambda p, name=None: Sharp(p, name=name), dict(p=P2), dict(p=Q2), "name"),
+    "MultivectorInterior": (lambda P, name=None: MultivectorInterior(P, name=name), dict(P=Wedge(X, Y)),
+                            dict(P=Wedge(X, Z)), "name"),
+    "HodgeStar": (lambda arg, dim, metric: HodgeStar(arg, dim, metric=metric), dict(arg=a1, dim=3, metric=Metric("g")),
+                  dict(arg=b1, dim=4, metric=Metric("h")), None),
+    "CovariantOp": (lambda c, X, bundle=None, name=None: CovariantOp(c, X, bundle=bundle, name=name),
+                    dict(c="∇", X=X, bundle=TM), dict(c="D", X=Y, bundle=E), "name"),
+    "LieDerivative": (lambda c, X, op_name="L", name=None: LieDerivative(c, X, op_name=op_name, name=name),
+                      dict(c="Cartan-A", X=X), dict(c="Cartan-B", X=Y), "name"),
+    "EndoVF": (lambda e, X, inverted=False: EndoVF(e, X, inverted=inverted), dict(e="A", X=X, inverted=False),
+               dict(e="B", X=Y, inverted=True), None),
+    "BracketApply[DerivedBracket]": (
+        lambda Q, a, b, degree_Q=1, name=None: BracketApply(DerivedBracket(SN, Q, degree_Q=degree_Q, name=name), a, b),
+        dict(Q=Symbol("Q"), a=X, b=Y), dict(Q=Symbol("R"), a=Z, b=W, degree_Q=3), "name"),
+    "AnchoredVF": (lambda alg, s, anchor_name="ρ", name=None: AnchoredVF(alg, s, anchor_name=anchor_name, name=name),
+                   dict(alg="E", s=u, anchor_name="ρ"), dict(alg="F", s=v, anchor_name="σ"), "name"),
+    "AlgebroidBracket": (lambda alg, a, b, name=None: AlgebroidBracket(alg, a, b, name=name), dict(alg="E", a=u, b=v),
+                         dict(alg="F", a=v, b=u), "name"),
+    "LocalityOperator": (lambda alg, form, a, b, name=None: LocalityOperator(alg, form, a, b, name=name),
+                         dict(alg="E", form=a1, a=u, b=v), dict(alg="F", form=b1, a=v, b=u), "name"),
+    "MetricSharp": (lambda alg, form, metric_name="g", name=None: MetricSharp(alg, form, metric_name=metric_name, name=name),
+                    dict(alg="E", form=a1, metric_name="g"), dict(alg="F", form=b1, metric_name="h"), "name"),
+    "MappedSection": (lambda m, s, tangent=False, name=None: MappedSection(m, s, tangent=tangent, name=name),
+                      dict(m="Φ", s=u, tangent=False), dict(m="Ψ", s=v, tangent=True), "name"),
+    "Jacobiator": (lambda alg, a, b, c, tangent=False, name=None: Jacobiator(alg, a, b, c, tangent=tangent, name=name),
+                   dict(alg="E", a=u, b=v, c=w2, tangent=False), dict(alg="F", a=v, b=w2, c=u, tangent=True), "name"),
+    "Derivator": (lambda alg, m, a, b, tangent=False, name=None: Derivator(alg, m, a, b, tangent=tangent, name=name),
+                  dict(alg="E", m="Φ", a=u, b=v, tangent=False), dict(alg="F", m="Ψ", a=v, b=u, tangent=True), "name"),
+    "Predator": (lambda alg, m, a, b, tangent=False, name=None: Predator(alg, m, a, b, tangent=tangent, name=name),
+                 dict(alg="E", m="Φ", a=u, b=v, tangent=False), dict(alg="F", m="Ψ", a=v, b=u, tangent=True), "name"),
+    "CourantD": (lambda alg, f, name=None: CourantD(alg, f, name=name), dict(alg="E", f=f), dict(alg="F", f=g), "name"),
+    "Torsion": (lambda c, X, Y, bundle=None, name=None: Torsion(c, X, Y, bundle=bundle, name=name),
+                dict(c="∇", X=X, Y=Y, bundle=TM), dict(c="D", X=Y, Y=X, bundle=E), "name"),
+    "Curvature": (lambda c, X, Y, Z, bundle=None, name=None: Curvature(c, X, Y, Z, bundle=bundle, name=name),
+                  dict(c="∇", X=X, Y=Y, Z=Z, bundle=TM), dict(c="D", X=Y, Y=X, Z=W, bundle=E), "name"),
+    "HamiltonianVF": (lambda pi, f, name=None: HamiltonianVF(pi, f, name=name), dict(pi=P2, f=f), dict(pi=Q2, f=g), "name"),
+    "SharpVF": (lambda pi, a, name=None: SharpVF(pi, a, name=name), dict(pi=P2, a=a1), dict(pi=Q2, a=b1), "name"),
+    "NambuSharpVF": (lambda pi, om, name=None: NambuSharpVF(pi, om, name=name), dict(pi=P3, om=om2),
+                     dict(pi=Q3, om=forms("η", degree=2)[0]), "name"),
+    "SymplecticHamiltonianVF": (lambda om, f, name=None: SymplecticHamiltonianVF(om, f, name=name), dict(om=om2, f=f),
+                                dict(om=forms("η", degree=2)[0], f=g), "name"),
+    "PoissonBracketValue": (lambda pi, a, b: PoissonBracketValue(pi, a, b), dict(pi=P2, a=f, b=g), dict(pi=Q2, a=g, b=f), None),
+    "KoszulBracket": (lambda pi, a, b: KoszulBracket(pi, a, b), dict(pi=P2, a=a1, b=b1), dict(pi=Q2, a=b1, b=a1), None),
+    "TildeAnholonomyCoefficient": (lambda pi, fr, x, y, z: TildeAnholonomyCoefficient(pi, fr, x, y, z),
+                                   dict(pi=P2, fr="e", x="a", y="b", z="c"),
+                                   dict(pi=Q2, fr="f", x="b", y="a", z="d"), None),
+}
+
+
+@pytest.mark.parametrize("family", sorted(FAMILIES))
+def test_every_identity_field_is_identity(family):
+    make, base, alts, _ = FAMILIES[family]
+    node = make(**base)
+    for field, alt in alts.items():
+        other = make(**dict(base, **{field: alt}))
+        assert other != node, (family, field)
+        assert structural_key(other) != structural_key(node), (family, field)
+
+
+@pytest.mark.parametrize("family", sorted(k for k, row in FAMILIES.items() if row[3]))
+def test_display_is_presentation_only(family):
+    make, base, _, disp = FAMILIES[family]
+    node = make(**base)
+    named = make(**dict(base, **{disp: "custom"}))
+    assert named == node and hash(named) == hash(node) and structural_key(named) == structural_key(node)
+    assert "custom" in repr(named) and "custom" not in repr(node)
+    slots = getattr(named, "rewritable_slots", ())
+    if slots and not isinstance(named, BracketApply):
+        assert repr(named.with_slots(*slots)) == repr(named)
+
+
+def test_every_parametric_library_family_is_audited():
+    # every class the conformance gate knows as parametric (display not
+    # identity) or owner-referencing has a row here
+    import sys
+
+    sys.path.insert(0, "tests")
+    from test_contract_fields import _variants
+
+    from jacopy.core.fields import display_name_is_identity, reference_field_names
+
+    have = {k.split("[")[0] for k in FAMILIES} | {"BracketApply"}
+    need = {type(n).__name__ for n in _variants().values()
+            if not display_name_is_identity(n) or reference_field_names(n)}
+    assert need <= have, sorted(need - have)

@@ -349,7 +349,7 @@ class TestAlternationDefaultReject:
         (mu3,) = forms("μ3", degree=3, bundle=C.bundle)
         (P,) = p_vectors("P", degree=2, bundle=C.bundle)
         node = MultiEval(
-            Act(MultivectorInterior(P, registry=reg), d_E(C, mu3)), a, a
+            Act(MultivectorInterior.of(P, reg), d_E(C, mu3)), a, a
         )
         assert not node.alternating
         assert simplify(node, reg) != Integer(0)

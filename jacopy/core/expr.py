@@ -141,8 +141,9 @@ class Expr(ABC):
         """Return ``self`` with every occurrence of ``dummy`` replaced by ``target``.
 
         ``dummy`` must be an :class:`Atom`. The default implementation
-        does the obvious top-level match, then recurses through
-        :meth:`children`. Atoms that hide a sub-atom inside a private
+        does the obvious top-level match, then recurses through every
+        edge (:func:`jacopy.core.fields.edges`: children and
+        ``rewritable_slots``, for every node). Atoms that hide a sub-atom inside a private
         slot (e.g. a frame vector field carrying a ``FrameIndex``)
         override this method to expose that hidden state for
         substitution. Binders that introduce their own dummy (notably
@@ -151,26 +152,18 @@ class Expr(ABC):
         """
         if self == dummy:
             return target
-        if self.is_atom:
-            # Slot protocol: an operator-like atom that
-            # exposes ``rewritable_slots`` / ``with_slots`` is substituted
-            # inside its slots, so ``ι_X[X ↦ Y] = ι_Y`` without a
-            # per-class override (atoms hiding STRING indices still
-            # override, see the frame atoms).
-            slots = getattr(self, "rewritable_slots", None)
-            if not slots:
-                return self
-            slots = tuple(slots)
-            new_slots = tuple(s.substitute_atom(dummy, target) for s in slots)
-            if all(a is b for a, b in zip(new_slots, slots)):
-                return self
-            return self.with_slots(*new_slots)
-        new_children = tuple(
-            c.substitute_atom(dummy, target) for c in self.children
-        )
-        if all(a is b for a, b in zip(new_children, self.children)):
+        # every EDGE of the node field contract (children and slots of
+        # atoms and compound nodes alike; K1-16): a metric inside a
+        # Hodge star is substituted like the form it stars
+        from jacopy.core.fields import edges, rebuild
+
+        own = edges(self)
+        if not own:
             return self
-        return self._rebuild(new_children)
+        new = tuple(e.substitute_atom(dummy, target) for e in own)
+        if all(a is b for a, b in zip(new, own)):
+            return self
+        return rebuild(self, new)
 
     # ---- operator overloading --------------------------------------- #
 
@@ -181,13 +174,13 @@ class Expr(ABC):
         return Sum.make(_wrap(other), self)
 
     def __sub__(self, other):
-        return Sum.make(self, Neg(_wrap(other)))
+        return Sum.make(self, Neg.make(_wrap(other)))
 
     def __rsub__(self, other):
-        return Sum.make(_wrap(other), Neg(self))
+        return Sum.make(_wrap(other), Neg.make(self))
 
     def __neg__(self):
-        return Neg(self)
+        return Neg.make(self)
 
     def __pos__(self):
         return self
@@ -290,7 +283,8 @@ def _exact_int(value, what: str) -> int:
     from jacopy.errors import JacoPyTypeError, JacoPyValueError
 
     if isinstance(value, bool):
-        return int.__index__(value)
+        # a bool is a truth value, not a number literal (K1-13)
+        raise JacoPyTypeError(f"{what} needs an integer, got bool")
     if isinstance(value, int):
         return int.__index__(value)  # the int's own value (a subclass cannot answer instead)
     if isinstance(value, float):
@@ -433,6 +427,21 @@ class Neg(Expr):
     def arg(self) -> Expr:
         return self._arg
 
+    @classmethod
+    def make(cls, arg: Expr) -> Expr:
+        """Smart constructor: the negation of a numeral literal is the
+        signed literal (``-Integer(3)`` is ``Integer(-3)``, ``-0`` is
+        ``0``), so ``x - 0`` drops the zero; any other argument gets a
+        ``Neg`` node (the raw constructor stays a first-class node for
+        rules). K1-13."""
+        if not isinstance(arg, Expr):
+            raise TypeError("Neg argument must be an Expr")
+        if type(arg) is Integer:
+            return Integer(-arg.value)
+        if type(arg) is Rational:
+            return Rational(-arg.p, arg.q)
+        return cls(arg)
+
     @property
     def children(self) -> Tuple[Expr, ...]:
         return (self._arg,)
@@ -568,6 +577,22 @@ class Power(Expr):
     @property
     def children(self) -> Tuple[Expr, ...]:
         return (self._base, self._exp)
+
+    def natural_expansion(self) -> "Expr | None":
+        """THE definition of a natural power: ``b**n`` for a natural
+        number literal ``n`` IS the ``n``-fold product ``b·…·b``
+        (``b**0 = 1``, ``b**1 = b``); ``None`` for any other exponent.
+        Every degree / kind / Leibniz law of :class:`Power` is read off
+        this expansion (K1-8), so no dispatch table re-decides it."""
+        e = self._exp
+        if type(e) is not Integer or e.value < 0:
+            return None
+        n = e.value
+        if n == 0:
+            return One
+        if n == 1:
+            return self._base
+        return Product(*([self._base] * n))
 
     def _key(self) -> Any:
         return (self._base, self._exp)

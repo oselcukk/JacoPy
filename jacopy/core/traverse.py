@@ -6,13 +6,13 @@ An expression tree has two kinds of edges:
 * ``children`` — the structural edges every node exposes
   (:attr:`~jacopy.core.expr.Expr.children`, rebuilt with
   :meth:`~jacopy.core.expr.Expr._rebuild`);
-* ``rewritable_slots`` — the expressions an operator-like ATOM carries
-  in private slots (the vector of ``ι_X``, the multivector of ``ι_P``,
-  the sections of an algebroid bracket, …), rebuilt with
-  ``with_slots(*subs)``. An atom has no children, so without the slot
-  edges a walk stops at the operator and never sees ``X`` inside
-  ``ι_X`` — the "operator-atom index opacity" every targeted pre-pass
-  used to work around.
+* ``rewritable_slots`` — the expressions a node carries in private
+  slots (the vector of ``ι_X``, the multivector of ``ι_P``, the
+  sections of an algebroid bracket, the metric of a Hodge star …),
+  rebuilt with ``with_slots(*subs)``. Atoms and compound nodes alike
+  may carry slots (the node field contract,
+  :mod:`jacopy.core.fields`); without the slot edges a walk stops at
+  the operator and never sees ``X`` inside ``ι_X``.
 
 :func:`iter_nodes` walks both (slots optional), pre-order, lazily, and
 never rebuilds anything. It yields nodes only: a binder's bound dummy
@@ -20,8 +20,9 @@ never rebuilds anything. It yields nodes only: a binder's bound dummy
 node, exactly as in :meth:`~jacopy.core.expr.Expr.walk`.
 
 Substitution is a SEPARATE operation and stays one:
-:meth:`~jacopy.core.expr.Expr.substitute_atom` is capture-avoiding
-(a binder shadows its dummy) and rebuilds; the walker only reads. The
+:meth:`~jacopy.core.expr.Expr.substitute_atom` walks the same edges and
+rebuilds; inside a binder it is capture-avoiding
+(:func:`jacopy.core.binding.substitute`); the walker only reads. The
 conformance test (``tests/test_traverse.py``) checks every node class
 by protocol: ``_rebuild(children)`` and ``with_slots(*slots)`` return
 an equal node with the same metadata, and a renamed leaf is reached
@@ -30,32 +31,25 @@ through children and slots alike.
 
 from __future__ import annotations
 
-from typing import Iterator, Tuple
+from typing import Iterator
 
 from jacopy.core.expr import Expr
-
-
-def slots_of(expr: Expr) -> Tuple[Expr, ...]:
-    """The ``rewritable_slots`` of ``expr`` as a tuple (``()`` when the
-    node exposes none)."""
-    slots = getattr(expr, "rewritable_slots", None)
-    return tuple(slots) if slots else ()
+from jacopy.core.fields import edges as _edges, slots_of  # one definition of a node's edges
 
 
 def iter_nodes(expr: Expr, *, slots: bool = True) -> Iterator[Expr]:
     """Pre-order, lazy, read-only traversal: ``expr`` itself, then
     every descendant through ``children`` and — with ``slots=True``
-    (the default) — through the ``rewritable_slots`` of atoms."""
+    (the default) — through the ``rewritable_slots`` of every node
+    (:func:`jacopy.core.fields.edges`)."""
     if not isinstance(expr, Expr):
         raise TypeError("iter_nodes expects an Expr")
     stack = [expr]
     while stack:
         node = stack.pop()
         yield node
-        edges = list(node.children)
-        if slots and not edges:
-            edges = list(slots_of(node))
-        stack.extend(reversed(edges))
+        out = _edges(node) if slots else tuple(node.children)
+        stack.extend(reversed(out))
 
 
 def iter_atoms(expr: Expr, *, slots: bool = True) -> Iterator[Expr]:

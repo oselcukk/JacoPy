@@ -119,16 +119,10 @@ def _degree_of(factor: Expr, registry: PropertyRegistry) -> Degree:
     that still can't be classified raises with a hint about the
     missing declaration.
     """
-    if _is_real_constant(factor, registry):
-        return Degree.const(0)
-    if isinstance(factor, Derivation):
-        return factor.degree
-    prop = registry.get(factor, Graded)
-    if prop is not None:
-        return prop.degree
-    # Compound factor, delegate to the algebra-layer walker. It
-    # handles Act / Product / Neg / Pairing / BracketApply by
-    # recursing into children and summing degrees.
+    # THE degree law (one source, K1-8): the algebra-layer walker
+    # (own degree of a Derivation / graded atom, Act / Product / Neg /
+    # Power / Pairing / BracketApply recursion, registry constants and
+    # Graded declarations); only the error text is the sorter's
     from jacopy.algebra.derivation import degree_of
     try:
         return degree_of(factor, registry)

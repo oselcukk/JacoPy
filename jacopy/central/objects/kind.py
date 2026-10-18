@@ -327,8 +327,10 @@ def _certified_wedge_shift(op, registry):
         return Degree.const(0) if kind_of(op.vector, registry).kind == "vector" else None
     if isinstance(op, MultivectorInterior):
         p = kind_of(op.multivector, registry)
-        if p.kind in ("vector", "multivector") and isinstance(p.degree, Degree):
-            return Degree.const(0) - p.degree
+        # the shift is the node's own degree (J-008: one source); the
+        # registry only certifies that P IS a p-vector of that degree
+        if p.kind in ("vector", "multivector") and isinstance(p.degree, Degree) and p.degree == op.multivector_degree:
+            return op.degree
     return None
 
 
@@ -376,16 +378,13 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             return Kind("form", total, bundle=_common_bundle(rest))
         return UNKNOWN
     if isinstance(expr, Power):
-        # f^n: a C∞ function only for a function base and a
-        # NON-NEGATIVE integer exponent (f⁻¹, f^½ are not smooth in
-        # general; 0⁻¹ is undefined)
-        if (
-            isinstance(expr.exp, Integer)
-            and expr.exp.value >= 0
-            and kind_of(expr.base, registry).kind in ("function", "zero")
-        ):
-            return FUNCTION
-        return UNKNOWN
+        # a natural power IS its n-fold product (Power.natural_expansion,
+        # K1-8): f^n a function, ω^n the product of forms; f⁻¹, f^½ are
+        # not smooth in general (0⁻¹ is undefined) — unknown
+        expansion = expr.natural_expansion()
+        if expansion is None:
+            return UNKNOWN
+        return kind_of(expansion, registry)
 
     # --- the central objects ----------------------------------------
     from jacopy.central.objects.endomorphism import EndoForm
@@ -696,6 +695,8 @@ def _kind_of_act(expr, registry) -> Kind:
         return UNKNOWN
     if isinstance(op, MultivectorInterior):
         p = kind_of(op.multivector, registry)
+        if p.kind in ("vector", "multivector") and not is_unknown(p.degree) and p.degree != op.multivector_degree:
+            return UNKNOWN  # the registry contradicts the node's stated degree
         p_ok = (
             p.kind in ("vector", "multivector")
             and as_concrete(p.degree) is not None

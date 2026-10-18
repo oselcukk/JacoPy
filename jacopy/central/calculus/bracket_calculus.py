@@ -137,6 +137,10 @@ class LieDerivative(Derivation):
     #: back-pointer, not identity — the key carries the calculus NAME
     context_fields = ("_calculus",)
 
+    #: Parametric operator: (calculus, X) is the identity; the display
+    #: (``op_name`` / a custom name) is presentation only (K1-16).
+    display_name_is_identity = False
+
     #: ``L_X`` preserves alternation: for an alternating ω,
     #: ``(L_Xω)(Y,Y) = ρ(X)ω(Y,Y) − ω([X,Y],Y) − ω(Y,[X,Y]) = 0`` for
     #: ANY bracket; on a non-alternating argument it stays so.
@@ -153,11 +157,9 @@ class LieDerivative(Derivation):
     ) -> None:
         if not isinstance(X, Expr):
             raise TypeError("LieDerivative requires an Expr direction")
-        display = (
-            name if name is not None else f"{op_name}_{X._repr_inner()}"
-        )
         _check_owner(calculus_name, calculus)
-        super().__init__(display, degree=0)
+        super().__init__(op_name or "L", degree=0)
+        self._init_display(name, f"{op_name}_{X._repr_inner()}")
         self._calculus_name = calculus_name
         self._vector = X
         self._op_name = op_name
@@ -210,6 +212,7 @@ class LieDerivative(Derivation):
             self._calculus_name,
             X,
             op_name=self._op_name,
+            name=self.custom_name,
             calculus=self._calculus,
         )
 
@@ -221,9 +224,7 @@ class LieDerivative(Derivation):
         # the product-rule answer depends on the calculus' right-Leibniz
         # flag, so it is part of the identity
         rl = None if self._calculus is None else self._calculus.right_leibniz
-        return (
-            self._name, self._degree, self._calculus_name, self._vector, rl
-        )
+        return (self._degree, self._calculus_name, self._vector, rl)
 
 
 def _is_certified_form(expr: Expr, registry=None) -> bool:

@@ -91,6 +91,10 @@ class CourantD(Derivation):
 
     __slots__ = ("_algebroid_name", "_function")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         algebroid_name: str,
@@ -100,12 +104,8 @@ class CourantD(Derivation):
     ) -> None:
         if not isinstance(f, Expr):
             raise TypeError("CourantD requires an Expr function")
-        display = (
-            name
-            if name is not None
-            else f"D({f._repr_inner()})"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("CourantD", degree=0)
+        self._init_display(name, f"D({f._repr_inner()})")
         self._algebroid_name = algebroid_name
         self._function = f
 
@@ -127,11 +127,10 @@ class CourantD(Derivation):
         return (self._function,)
 
     def with_slots(self, f: Expr) -> "CourantD":
-        return CourantD(self._algebroid_name, f)
+        return CourantD(self._algebroid_name, f, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._algebroid_name,
             self._function,

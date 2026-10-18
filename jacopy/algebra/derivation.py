@@ -42,7 +42,7 @@ class Derivation(Atom):
     ``D(a*b) = D(a)*b + (-1)^{d*|a|} a*D(b)``.
     """
 
-    __slots__ = ("_name", "_degree")
+    __slots__ = ("_name", "_degree", "_custom_name")
 
     def __init__(self, name: str, degree: DegreeLike = 0) -> None:
         if not isinstance(name, str):
@@ -51,10 +51,37 @@ class Derivation(Atom):
             raise ValueError("Derivation name must be non-empty")
         self._name = name
         self._degree = as_degree(degree)
+        self._custom_name = None
 
     @property
     def name(self) -> str:
         return self._name
+
+    @property
+    def custom_name(self) -> Optional[str]:
+        """The caller-chosen display name of a PARAMETRIC operator
+        (``None`` when the default display, spelled from the
+        parameters, is used). A parametric operator class sets
+        ``display_name_is_identity = False``: its parameters are its
+        identity, the name is presentation only and every rebuild
+        (``with_slots``, substitution) keeps a custom name
+        (:mod:`jacopy.core.fields`, K1-16)."""
+        try:
+            return self._custom_name
+        except AttributeError:
+            return None
+
+    def _init_display(self, name: Optional[str], default: str) -> None:
+        """Parametric-operator display: ``name`` when given (kept as
+        the custom name), else ``default`` (derived from the
+        parameters, re-derived on every rebuild)."""
+        if name is not None:
+            if not isinstance(name, str) or not name:
+                raise TypeError("a display name must be a non-empty str")
+            self._name = name
+        else:
+            self._name = default
+        self._custom_name = name
 
     @property
     def degree(self) -> Degree:
@@ -147,6 +174,9 @@ def degree_of(
       composition ``|D1∘D2| = |D1|+|D2|`` (the two are represented by
       the same ``Product`` node).
     * :class:`Neg`, same as its argument; negation is a scalar sign.
+    * :class:`~jacopy.core.expr.Power`: a natural power ``b**n`` grades
+      as its ``n``-fold product (:meth:`~jacopy.core.expr.Power.natural_expansion`);
+      another exponent only with a degree-0 base and exponent (degree 0).
     * :class:`Act`, ``|D(x)| = |D| + |x|``.
     * :class:`~jacopy.algebra.commutator.Commutator`,
       ``|[A, B]| = |A| + |B|``.
@@ -238,6 +268,19 @@ def degree_of(
         return expr.dim - degree_of(expr.arg, registry)
     if isinstance(expr, Neg):
         return degree_of(expr.arg, registry)
+    # Power: a natural power IS its n-fold product (Power.natural_expansion,
+    # K1-8); any other exponent grades only a degree-0 base and exponent
+    from jacopy.core.expr import Power  # noqa: WPS433
+    if isinstance(expr, Power):
+        expansion = expr.natural_expansion()
+        if expansion is not None:
+            return degree_of(expansion, registry)
+        if degree_of(expr.base, registry) == 0 and degree_of(expr.exp, registry) == 0:
+            return Degree.const(0)
+        raise ValueError(
+            f"Degree of {expr!r} is not determined: a non-natural power "
+            "grades only a degree-0 base and exponent"
+        )
     if isinstance(expr, Act):
         return degree_of(expr.op, registry) + degree_of(
             expr.arg, registry
