@@ -108,44 +108,126 @@ class _RuleMeta(type(ABC)):
     def __call__(cls, *args, **kwargs):
         from jacopy.core.trust import _seal_rule
 
-        # the arguments a rule is built from are its pickle recipe: an
-        # iterator is materialised BEFORE construction (the rule and its
-        # recipe see the same values), and the recipe keeps a snapshot of
-        # every plain container, so a later mutation of the caller's list
-        # is not reflected (round 10, K-83)
-        args = tuple(_materialise(a) for a in args)
-        kwargs = {k: _materialise(v) for k, v in kwargs.items()}
+        # the arguments a rule is built from are its pickle recipe. The
+        # recipe is a snapshot of the builtin containers among them, taken
+        # BEFORE construction (a constructor that consumes its list still
+        # rebuilds the same rule); everything else — iterators and
+        # user-defined iterables included — is kept as given and never
+        # consumed (round 11, K-86/K-87/C6: pickling then works or fails on
+        # that object's own terms)
+        recipe = (_snapshot(args, {}), _snapshot(kwargs, {}))
         obj = super().__call__(*args, **kwargs)
+        # a constructed rule is an immutable VALUE: its public containers
+        # are frozen (list -> tuple, set -> frozenset, dict -> read-only
+        # mapping, recursively), so neither the caller nor anyone else can
+        # change it in place, and the live rule always equals its pickle
+        # (round 11, K-88)
+        _freeze_public_state(obj)
         object.__setattr__(obj, "_constructed", True)
         # owner, citation key and "unverified" are snapshotted here: every
         # trust decision reads the snapshot (jacopy.core.trust)
-        _seal_rule(obj, _snapshot(args), _snapshot(kwargs))
+        _seal_rule(obj, *recipe)
         return obj
 
 
-def _materialise(value):
-    """An iterator / generator argument becomes a tuple of its items."""
-    import collections.abc as _abc
-
-    if isinstance(value, _abc.Iterator):
-        return tuple(value)
-    return value
-
-
-def _snapshot(value):
-    """A copy of the plain containers in ``value`` (list / tuple / dict /
-    set, recursively, same types); every other object is kept as is — the
-    structures, Exprs and theorems a rule is built from are values."""
+def _snapshot(value, memo):
+    """A copy of the BUILTIN containers in ``value`` (list / tuple / dict /
+    set / frozenset, recursively, same types, exact types only); every other
+    object is kept as is — the structures, Exprs and theorems a rule is
+    built from are values, and an iterator or a user iterable is never
+    consumed. ``memo`` keeps shared and self-containing containers."""
     t = type(value)
+    if t not in (list, tuple, dict, set, frozenset):
+        return value
+    key = id(value)
+    if key in memo:
+        return memo[key]
     if t is list:
-        return [_snapshot(v) for v in value]
-    if t is tuple:
-        return tuple(_snapshot(v) for v in value)
+        new = []
+        memo[key] = new
+        new.extend(_snapshot(v, memo) for v in value)
+        return new
     if t is dict:
-        return {k: _snapshot(v) for k, v in value.items()}
-    if t is set:
-        return {_snapshot(v) for v in value}
-    return value
+        new = {}
+        memo[key] = new
+        for k, v in value.items():
+            new[k] = _snapshot(v, memo)
+        return new
+    # tuple / set / frozenset: their items cannot contain the container itself
+    # except through a list or dict, which the memo already holds
+    new = t(_snapshot(v, memo) for v in value)
+    memo[key] = new
+    return new
+
+
+class FrozenDict(dict):
+    """The read-only mapping a constructed rule's public ``dict`` becomes:
+    still a ``dict`` for reading, every mutator refused."""
+
+    __slots__ = ()
+
+    def _refuse(self, *a, **k):
+        from jacopy.errors import JacoPyAttributeError
+
+        raise JacoPyAttributeError("a constructed rule's mapping is read-only (build it in the constructor)")
+
+    __setitem__ = __delitem__ = _refuse
+    clear = pop = popitem = setdefault = update = __ior__ = _refuse
+
+    def __reduce__(self):
+        return (FrozenDict, (dict(self),))
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+def _freeze(value, active):
+    """``value`` with its builtin containers made immutable (exact types).
+    A container that contains itself cannot become an immutable value:
+    refused with a clear error."""
+    t = type(value)
+    if t not in (list, tuple, dict, set):
+        return value
+    key = id(value)
+    if key in active:
+        from jacopy.errors import JacoPyValueError
+
+        raise JacoPyValueError("a rule's public state cannot hold a container that contains itself")
+    active.add(key)
+    try:
+        if t is dict:
+            return FrozenDict({k: _freeze(v, active) for k, v in value.items()})
+        if t is set:
+            return frozenset(_freeze(v, active) for v in value)
+        return tuple(_freeze(v, active) for v in value)
+    finally:
+        active.discard(key)
+
+
+def _freeze_public_state(obj) -> None:
+    try:
+        d = object.__getattribute__(obj, "__dict__")
+    except AttributeError:
+        d = {}
+    for k, v in list(d.items()):
+        if not k.startswith("_"):
+            frozen = _freeze(v, set())
+            if frozen is not v:
+                d[k] = frozen
+    for klass in type(obj).__mro__:
+        for slot in klass.__dict__.get("__slots__", ()):
+            if slot.startswith("_") or slot in d:
+                continue
+            try:
+                v = object.__getattribute__(obj, slot)
+            except AttributeError:
+                continue
+            frozen = _freeze(v, set())
+            if frozen is not v:
+                object.__setattr__(obj, slot, frozen)
 
 
 def _rebuild_unsealed(cls, state):
@@ -196,6 +278,16 @@ class Definition(ABC, metaclass=_RuleMeta):
                 "(set it in the constructor)"
             )
         object.__setattr__(self, name, value)
+
+    def __delattr__(self, name):
+        # deleting is changing (gate 2 round 11, K-89): the same gate as an assignment
+        if getattr(self, "_constructed", False) and (name in _SEALED_RULE_ATTRS or not name.startswith("_")):
+            from jacopy.errors import JacoPyAttributeError
+
+            raise JacoPyAttributeError(
+                f"{type(self).__name__}.{name}: a constructed rule is an immutable value (it cannot be deleted)"
+            )
+        object.__delattr__(self, name)
 
     # -- a constructed rule is an immutable VALUE (jacopy.core.trust) --- #
     # copy / deepcopy return the rule itself (they never consult a memo);
@@ -579,13 +671,20 @@ class ExpansionEngine:
             self.register(d)
 
     # -- copies / pickles: ONE path for every engine class ----------------- #
-    # A new instance (cls.__new__), ALL of the engine's state copied (every
-    # slot along the MRO and every __dict__ entry) except the rule tables,
-    # which are rebuilt by REGISTERING the same (immutable) rules again —
-    # the path a fresh registration takes, so a theorem citation is bound to
-    # the NEW engine and checked against its structures (round 10, K-81/K-82).
+    # The standard protocol, shared by copy, deepcopy and pickle:
+    # construct (cls.__new__ with empty rule tables) -> restore ALL the
+    # engine's state through ``__setstate__`` (a subclass's own
+    # ``__getstate__`` / ``__setstate__`` are honoured) -> re-register the
+    # same immutable rules through the BASE ``ExpansionEngine.register``, so
+    # a theorem citation is bound to the NEW engine and checked against its
+    # structures (rounds 10-11: K-81, K-82, M-11, K-85, E-1). A subclass's
+    # own ``register`` override is not re-run: its effects are part of the
+    # state just restored. Pickle memoizes the new engine before its state
+    # is loaded, so a state that refers back to the engine round-trips.
 
-    def _engine_state(self) -> dict:
+    def __getstate__(self) -> dict:
+        """Every slot along the MRO and every ``__dict__`` entry except the
+        rule tables (rebuilt by registration, never copied as data)."""
         state = {}
         for klass in type(self).__mro__:
             for slot in klass.__dict__.get("__slots__", ()):
@@ -597,25 +696,38 @@ class ExpansionEngine:
                     continue
         try:
             for k, v in object.__getattribute__(self, "__dict__").items():
-                state.setdefault(k, v)
+                if k not in _ENGINE_TABLES:
+                    state.setdefault(k, v)
         except AttributeError:
             pass
         return state
 
+    def __setstate__(self, state) -> None:
+        # an instance rebuilt WITHOUT _engine_new (a subclass that replaced
+        # the reduce protocol, gate 2 round 11 G7) still gets its empty rule
+        # tables: it is an engine with no rules, never a broken one
+        _engine_defaults(self)
+        for k, v in state.items():
+            if k not in _ENGINE_TABLES:
+                object.__setattr__(self, k, v)
+
     def __copy__(self):
-        return _engine_from_state(type(self), list(self._definitions), self._engine_state())
+        state = self.__getstate__()
+        if isinstance(state, dict) and isinstance(state.get("assembly_report"), list):
+            # a diagnostic of THIS engine: the copy gets its own (K-84)
+            state = {**state, "assembly_report": list(state["assembly_report"])}
+        return _engine_restore(_engine_new(type(self)), (list(self._definitions), state))
 
     def __deepcopy__(self, memo):
         import copy as _copy
 
-        new = _engine_from_state(type(self), list(self._definitions), {}, memo=None)
-        memo[id(self)] = new
-        for k, v in self._engine_state().items():
-            object.__setattr__(new, k, _copy.deepcopy(v, memo))
-        return new
+        new = _engine_new(type(self))
+        memo[id(self)] = new  # a state that refers back to the engine
+        state = _copy.deepcopy(self.__getstate__(), memo)
+        return _engine_restore(new, (list(self._definitions), state))
 
     def __reduce_ex__(self, protocol):
-        return (_engine_from_state, (type(self), list(self._definitions), self._engine_state()))
+        return (_engine_new, (type(self),), (list(self._definitions), self.__getstate__()), None, None, _engine_restore)
 
     def register(self, definition: Definition) -> None:
         """Append ``definition`` to the rule list (and dispatch index)."""
@@ -886,19 +998,45 @@ class ExpansionEngine:
 _ENGINE_TABLES = ("_definitions", "_index", "_unanchored", "_owners", "_version")
 
 
-def _engine_from_state(cls, definitions, state, memo=None):
-    """THE way an engine is copied or unpickled: a new ``cls`` instance,
-    the rule tables rebuilt by registering ``definitions`` in order (a bound
-    citation re-binds to the new engine), then every other piece of state
-    restored (``state`` may be empty, filled by the caller)."""
+def _engine_defaults(eng) -> None:
+    """Empty rule tables and default state for every piece ``eng`` lacks."""
+    for slot, make in (("_definitions", list), ("_index", dict), ("_unanchored", list), ("_owners", dict),
+                       ("_version", int), ("_mode", lambda: "efficient"), ("assembly_report", list)):
+        try:
+            object.__getattribute__(eng, slot)
+        except AttributeError:
+            object.__setattr__(eng, slot, make())
+
+
+def _engine_new(cls):
+    """An engine of class ``cls`` with empty rule tables and default state,
+    not yet restored (first step of every copy and unpickle)."""
     eng = cls.__new__(cls)
-    for slot, value in (("_definitions", []), ("_index", {}), ("_unanchored", []), ("_owners", {}),
-                        ("_version", 0), ("_mode", state.get("_mode", "efficient")), ("assembly_report", [])):
-        object.__setattr__(eng, slot, value)
-    for d in definitions:
-        eng.register(d)
-    for k, v in state.items():
-        object.__setattr__(eng, k, v)  # the original's report replaces the re-registration lines
+    _engine_defaults(eng)
+    return eng
+
+
+def _engine_restore(eng, payload):
+    """THE way a copied / unpickled engine gets its content: ALL state
+    first (the class's ``__setstate__``), then the rules re-registered in
+    order through the base ``ExpansionEngine.register`` (a bound citation
+    re-binds to ``eng``). The re-registration's report lines are not kept:
+    the restored report is the original's."""
+    definitions, state = payload
+    eng.__setstate__(state)
+    try:
+        report = object.__getattribute__(eng, "assembly_report")
+    except AttributeError:
+        report = None
+    object.__setattr__(eng, "assembly_report", [])
+    try:
+        for d in definitions:
+            ExpansionEngine.register(eng, d)
+    finally:
+        if report is None:
+            object.__delattr__(eng, "assembly_report")
+        else:
+            object.__setattr__(eng, "assembly_report", report)
     return eng
 
 

@@ -285,14 +285,28 @@ hand-built step, and is never stronger than the original's. A rule is an
 immutable value: the structure it operates on IS its sealed owner,
 `copy` / `deepcopy` return the rule itself, and unpickling rebuilds it
 through its public constructor (its seal is minted again, never
-transported). A rule's public attributes cannot be assigned once it is
-constructed (set them in its constructor; private `_` caches are internal
-and are not carried), and a rule pickles as its constructor call: its
-arguments are snapshotted when it is built (a later change to the
-caller's list is not reflected; an iterator argument is materialised).
-An engine copies and pickles as its state plus the same rules registered
-again, so a theorem citation is bound to — and checked against — the
-copy's own structures. Copying a container that holds structures and their rules
+transported). A rule's public attributes cannot be assigned or deleted
+once it is constructed (set them in its constructor; private `_` caches
+are internal and are not carried), and its public containers are frozen
+when construction ends: a `list` becomes a `tuple`, a `set` a
+`frozenset`, a `dict` a read-only `FrozenDict`, recursively (exact
+builtin types only; a public container that contains itself is
+refused). So nothing — neither the caller who passed the list nor code
+holding the rule — can change a rule in place, and a live rule always
+equals its pickle. A rule pickles as its constructor call: the builtin
+containers among its arguments are snapshotted BEFORE construction (a
+constructor that consumes its list still rebuilds the same rule; shared
+and self-containing containers are kept), while iterators and
+user-defined objects are stored as given and never consumed — pickling
+such a rule works or fails on that object's own terms. An engine copies
+and pickles by the standard protocol: a new instance, ALL of its state
+restored through `__setstate__` (a subclass's own `__getstate__` /
+`__setstate__` are honoured; a state that refers back to the engine
+round-trips), then the same rules re-registered through the base
+`ExpansionEngine.register`, so a theorem citation is bound to — and
+checked against — the copy's own structures. A subclass's `register`
+override is not re-run on a copy (its effects are in the restored
+state), and a shallow copy gets its own `assembly_report`. Copying a container that holds structures and their rules
 therefore copies the structures and shares the rules; a rule built for
 `A` works with a copy `A2` of `A` because the two are the same structure
 (`same_structure`). The test suite checks the invariant

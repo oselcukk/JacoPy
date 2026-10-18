@@ -104,9 +104,12 @@ def test_a_rule_recipe_snapshots_its_arguments():
     targets[0] = b  # the caller mutates their list afterwards
     back = pickle.loads(pickle.dumps(r))
     assert back._targets == (a,)
-    it = ListRule(x for x in (a, b))  # an iterator argument is materialised
-    back = pickle.loads(pickle.dumps(it))
-    assert back._targets == (a, b) == it._targets
+    # an iterator argument is never consumed by the recipe (round 11, K-86/K-87):
+    # the rule sees it as given, and pickling fails on the generator's own terms
+    it = ListRule(x for x in (a, b))
+    assert it._targets == (a, b)
+    with pytest.raises(TypeError):
+        pickle.dumps(it)
 
 
 def test_a_constructed_rules_public_state_is_immutable():
@@ -124,5 +127,8 @@ def test_zero_is_a_section_in_every_spelling():
 
     E = algebroid("E", Bundle("E"))
     (u,) = E.sections("u")
-    sigs = {derivation_signature(E.anchor(s)) for s in (Sum(u, Integer(0)), Product(Integer(0), u), Integer(0))}
-    assert sigs == {(0, "functions")}
+    from jacopy.proof.kernel.extensionality import ZERO_SIGNATURE
+
+    assert derivation_signature(E.anchor(Sum(u, Integer(0)))) == (0, "functions")
+    # round 11 (gate 3 K-1/K-2): ρ of a structurally zero section IS the zero operator
+    assert {derivation_signature(E.anchor(s)) for s in (Product(Integer(0), u), Integer(0))} == {ZERO_SIGNATURE}

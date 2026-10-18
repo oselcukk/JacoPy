@@ -40,6 +40,7 @@ too.
 from __future__ import annotations
 from jacopy.core.trust import same_bundle as _same_bundle_id
 
+import functools as _functools
 from typing import Iterable, Optional, Tuple
 
 from jacopy.central.objects.probe import ProbeFunction
@@ -439,9 +440,9 @@ def _anchored_section_ok(op, registry=None) -> bool:
         # multiples are entered, so a non-section hidden in a Sum is seen —
         # never the merged kind of a Sum (kind._merge lets a known bundle
         # overwrite an unknown one; pinned in the migration register)
+        if structurally_zero(s):
+            return True  # the zero section, of every bundle, in every spelling (rounds 10-11, K-3 / K-1)
         t = type(s)
-        if t is Integer and s.value == 0:
-            return True  # the zero section, of every bundle (round 10 K-3: u + 0 like 0·u)
         if t is AlgebroidBracket:
             # the algebroid's own bracket OF SECTIONS (gate 3 round 8 K-1)
             return s.algebroid_name == op.algebroid_name and section_ok(s.u) and section_ok(s.v)
@@ -504,6 +505,56 @@ def non_derivation_table():
 ZERO_SIGNATURE = ("zero", "any")
 
 
+def structurally_zero(e) -> bool:
+    """``e`` is zero by its STRUCTURE alone — THE zero test of the
+    derivation table (round 11, gate 3 K-1/K-2): the numeral 0, ``-z``, a
+    sum of zeros (the empty sum included), a product (or composition) with a
+    zero factor, and a library operator one of whose linear operands is
+    structurally zero (ρ(0), ι_0, Cartan L_0, ι_P for P = 0, [0, Y]_VF)."""
+    t = type(e)
+    if t is Integer:
+        return e.value == 0
+    if t is Neg:
+        return structurally_zero(e.arg)
+    if t is Sum:
+        return all(structurally_zero(c) for c in e.children)
+    if t is Product:
+        return any(structurally_zero(c) for c in e.children)
+    entry = _zero_operands().get(t)
+    if entry is None or not is_library_class(t):
+        return False
+    operands, cond = entry
+    if cond is not None and not cond(e):
+        return False
+    return any(structurally_zero(x) for x in operands(e))
+
+
+@_functools.cache
+def _zero_operands():
+    """Library operator class -> (its operands it is linear in, an
+    extra condition). With one of those operands structurally zero the
+    operator IS the zero operator: ρ(0), ι_0, L_0 (Cartan), ι_P for P = 0,
+    [0, Y]_VF."""
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.algebroid.context import AnchoredVF
+    from jacopy.central.calculus.bracket_calculus import LieDerivative
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+
+    return {
+        AnchoredVF: (lambda op: (op.section,), None),
+        Interior: (lambda op: (op.vector,), None),
+        LieDerivative: (lambda op: (op.vector,), lambda op: _cartan(op.calculus_name)),
+        MultivectorInterior: (lambda op: (op.multivector,), None),
+        LieBracketVF: (lambda op: (op.X, op.Y), None),
+    }
+
+
+def is_zero_operator(op, registry=None) -> bool:
+    """``op`` is the zero operator by structure (:func:`structurally_zero`)."""
+    return structurally_zero(op)
+
+
 def derivation_signature(op: Expr, registry=None):
     """``(degree, domain)`` when ``op`` is structurally a DERIVATION, else
     ``None``. Closed rules (default-reject):
@@ -526,7 +577,7 @@ def derivation_signature(op: Expr, registry=None):
     from jacopy.algebra.commutator import Commutator
     from jacopy.central.calculus.scalars import is_real_constant
 
-    if isinstance(op, Integer) and op.value == 0:
+    if is_zero_operator(op, registry):
         return ZERO_SIGNATURE
     entry = derivation_table().get(type(op))
     if entry is not None:
@@ -842,6 +893,8 @@ __all__ = [
     "fresh_generic_section",
     "is_certificate",
     "ZERO_SIGNATURE",
+    "is_zero_operator",
+    "structurally_zero",
     "compatible_signatures",
     "derivation_signature",
     "derivation_table",

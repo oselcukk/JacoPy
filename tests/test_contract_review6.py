@@ -131,7 +131,7 @@ def test_an_explicit_assumption_rewrites_exactly_what_its_record_says():
     assert res2.closed and [a.name for a in res2.requires] == ["explicit assumption: x = 0"]
 
 
-def test_any_public_change_leaves_record_and_rewrite_consistent():
+def test_assigning_a_trust_or_public_attribute_is_refused_and_the_step_key_is_the_sealed_key():
     # name: display only (the key and the rewrite do not move); owner /
     # identity: refused; __init__: refused; copies: the same rule
     D = algebroid("D", Bundle("D"), declare=("antisymmetric",))
