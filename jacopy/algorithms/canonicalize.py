@@ -8,7 +8,9 @@ small, conservative set of identities:
 * Constants fold: ``2 + 3 → 5``, ``2 * 3 → 6``, ``(2/3) + (1/6) → 5/6``.
 * Negation normalizes: ``-(-x) → x``, ``Neg(Integer(3)) → Integer(-3)``.
 * Like terms in a Sum merge: ``x + x → 2*x``, ``2*x + 3*x → 5*x``.
-* Numeric factors in a Product move to the front and merge.
+* Numeric factors in a Product move to the front and merge; a zero
+  numeric factor is kept in front (``0·x``): absorbing it needs the
+  typed zero judgment (:func:`jacopy.algorithms.simplify.absorb_zero_products`).
 * Trivial powers collapse: ``x**0 → 1``, ``x**1 → x``, ``2**3 → 8``.
 * Sum children are sorted by THE structural order
   (:func:`jacopy.core.order.structural_key`: total, consistent with
@@ -256,7 +258,12 @@ def _canon_product(children: Tuple[Expr, ...]) -> Expr:
         rest.append(c)
 
     if coeff == 0:
-        return Zero
+        # ``0·x`` is NOT absorbed here: whether it is the zero depends on
+        # x being defined and typed (``0·0^(−1)``, ``0·⟨α,β⟩`` are not
+        # zero). The registry-aware absorption lives in
+        # :func:`jacopy.algorithms.simplify.absorb_zero_products` (THE
+        # structural zero judgment of the kernel).
+        return Product(Zero, *rest) if rest else Zero
     if not rest:
         return _from_fraction(coeff)
     if coeff == 1:

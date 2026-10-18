@@ -181,7 +181,6 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
                 "multieval",
                 core.head,
                 core.args[:-1],
-                core.alternation_claim,
                 core.slot_kind,
             )
             varying = core.args[-1]

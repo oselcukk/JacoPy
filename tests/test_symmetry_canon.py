@@ -93,7 +93,29 @@ def test_graded_wedge_signs():
     assert r[0] == 1
     assert canonical_slots([a, a], SlotSymmetry("graded", 2), parities=(1, 1)) == ZERO
     assert canonical_slots([w, w], SlotSymmetry("graded", 2), parities=(0, 0))[0] == 1
-    assert canonical_slots([a, w], SlotSymmetry("graded", 2), parities=(1, None)) is None
+    # an unknown degree blocks only the swaps it takes part in
+    in_order = sorted([a, w], key=structural_key)
+    assert canonical_slots(in_order, SlotSymmetry("graded", 2), parities=(1, None)) == (1, in_order)
+    assert canonical_slots(in_order[::-1], SlotSymmetry("graded", 2), parities=(None, 1)) is None
+
+
+def test_graded_sign_needs_one_factor_of_known_even_degree():
+    # K-SAG gate 3 M-3: (-1)^{|e||b|} = +1 when |e| = 2p, whatever |b| is
+    from jacopy.core.symbolic_degree import Degree
+
+    p, q = Degree.var("p"), Degree.var("q")
+    (x, y) = forms("x y", degree=1)
+    lo, hi = sorted([x, y], key=structural_key)
+    sym = SlotSymmetry("graded", 2)
+    assert canonical_slots([hi, lo], sym, parities=(2 * p, q)) == (1, [lo, hi])
+    assert canonical_slots([hi, lo], sym, parities=(q, 2 * p + 1)) is None  # (-1)^{q(2p+1)} = (-1)^q
+    assert canonical_slots([hi, lo], sym, parities=(2 * p + 1, 2 * q + 1)) == (-1, [lo, hi])
+    assert canonical_slots([lo, lo], sym, parities=(2 * p + 1, 2 * p + 1)) == ZERO
+    assert canonical_slots([lo, lo], sym, parities=(p, p)) == (1, [lo, lo])  # no zero claimed
+    assert canonical_slots([lo, lo], sym, parities=(2 * p, 2 * p)) == (1, [lo, lo])
+    # the parity of a polynomial reduces x^k to x mod 2
+    assert (p * p + p).parity() == 0 and (p * q).parity() is None and (2 * p * q).parity() == 0
+    assert (p * p).parity() is None and (p * p * q + p * q + 1).parity() == 1
 
 
 def test_multievaluation_declarations():
@@ -202,3 +224,98 @@ def test_a_budget_overflow_means_no_canonical_form_never_an_equality(monkeypatch
     other = MultiEval(R, C, D, A, B, alternating=False)
     with pytest.warns(RuntimeWarning):
         assert simplify(Sum(lhs, Neg(other)), reg) != Integer(0)  # no equality from an unavailable form
+
+
+# --- K-SAG gate 3, M-4: repeated items in the general (Butler-Portugal) path
+
+
+def _group_elements(n, gens):
+    """All signed permutations of the group, closed independently with
+    SymPy's permutation groups (the sign rides on two extra points)."""
+    sympy_comb = pytest.importorskip("sympy.combinatorics")
+    Permutation, PermutationGroup = sympy_comb.Permutation, sympy_comb.PermutationGroup
+    lifted = []
+    for perm, sign in gens:
+        tail = [n, n + 1] if sign == 1 else [n + 1, n]
+        lifted.append(Permutation(list(perm) + tail))
+    out = set()
+    for el in PermutationGroup(lifted).generate():
+        arr = el.array_form
+        out.add((tuple(arr[:n]), 1 if arr[n] == n else -1))
+    return out
+
+
+def _brute(word, elements):
+    """The least orbit word (by item rank) and its sign, or 'zero'."""
+    n = len(word)
+    best = None
+    for perm, sign in elements:
+        image = tuple(word[perm[i]] for i in range(n))
+        if image == tuple(word) and sign == -1:
+            return "zero"
+        if best is None or image < best[1]:
+            best = (sign, image)
+    return best
+
+
+GROUPS = {
+    "riemann": tuple((g.perm, g.sign) for g in antisymmetric_slots(4, (0, 1)) + antisymmetric_slots(4, (2, 3)))
+    + ((block_exchange(4, (0, 1), (2, 3)).perm, 1),),
+    "alternating": tuple((g.perm, g.sign) for g in antisymmetric_slots(4, (0, 1, 2, 3))),
+    "sym01_anti23": tuple((g.perm, g.sign) for g in symmetric_slots(4, (0, 1)) + antisymmetric_slots(4, (2, 3))),
+    "cyclic_odd": (((1, 2, 3, 0), -1),),
+    "anti_block": (((2, 3, 0, 1), -1),),
+}
+
+
+@pytest.mark.parametrize("name", sorted(GROUPS))
+def test_repeated_items_in_the_general_path_match_brute_force(name):
+    gens = GROUPS[name]
+    elements = _group_elements(4, gens)
+    sym = SlotSymmetry("group", 4, generators=gens)
+    pool = sorted(vector_fields("A B C D"), key=structural_key)  # rank = position in pool
+    for word in itertools.product(range(4), repeat=4):
+        items = [pool[i] for i in word]
+        want = _brute(word, elements)
+        got = canonical_slots(items, sym)
+        if want == "zero":
+            assert got == ZERO, (name, word)
+        else:
+            sign, image = want
+            assert got == (sign, [pool[i] for i in image]), (name, word, got, want)
+
+
+def test_riemann_with_repeated_labels_closes():
+    from jacopy.algorithms import simplify
+
+    reg = PropertyRegistry()
+    R = Symbol("R")
+    reg.declare(R, SlotSymmetries(4, GROUPS["riemann"]))
+    A, B, C, D = vector_fields("A B C D")
+
+    def ev(*xs):
+        return MultiEval(R, *xs)
+
+    assert simplify(ev(A, A, C, D), reg) == Integer(0)
+    assert simplify(Sum(ev(A, B, A, B), Neg(ev(B, A, B, A))), reg) == Integer(0)
+    assert simplify(Sum(ev(A, B, B, A), ev(A, B, A, B)), reg) == Integer(0)
+    assert simplify(Sum(ev(A, B, A, B), ev(B, A, B, A)), reg) != Integer(0)  # wrong sign
+    assert simplify(ev(A, B, A, B), reg) != Integer(0)  # R(A,B,A,B) is not zero by symmetry
+
+
+def test_a_leaf_precedes_every_node_with_edges():
+    # the structural order's rank rule (core.order): numeral < marker <
+    # leaf < node with edges, whatever the names; consistent with == and
+    # with the lazy comparison
+    from jacopy.core.expr import Product
+    from jacopy.core.order import precedes, structural_order
+
+    leaves = [Symbol("zzz"), Symbol("a"), *vector_fields("Z")]
+    nodes = [Sum(Symbol("a"), Symbol("b")), Product(Symbol("a"), Symbol("a")), Neg(Symbol("a")),
+             LieBracketVF(*vector_fields("A B"))]
+    for leaf in leaves:
+        for node in nodes:
+            assert structural_key(leaf) < structural_key(node), (leaf, node)
+            assert precedes(leaf, node) and not precedes(node, leaf)
+            assert structural_order(leaf, node) < 0 < structural_order(node, leaf)
+    assert structural_key(Integer(5)) < structural_key(Symbol("a"))

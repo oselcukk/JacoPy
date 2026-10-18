@@ -173,7 +173,9 @@ def test_former_copies_agree_with_the_contract(cast):
         want = exterior_degree(e, reg)
         assert _wedge_degree(e, reg) == as_concrete(want), e
         # the wedge's declared parities (Wedge.slot_symmetry) are the contract's
-        assert _W(e, e).slot_symmetry(reg).parities[0] == exterior_parity(e, reg), e
+        # (the wedge's declared degrees, Wedge.slot_symmetry, are the contract's)
+        declared = _W(e, e).slot_symmetry(reg).parities[0]
+        assert (None if declared is None else declared.parity()) == exterior_parity(e, reg), e
         assert _certainly_scalar(e, reg) == (want == Degree.const(0)), e
         if is_unknown(want):
             with pytest.raises(ValueError):

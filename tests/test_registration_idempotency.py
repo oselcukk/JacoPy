@@ -69,6 +69,51 @@ def test_a_failed_builtin_load_rolls_back_and_the_retry_is_clean(fail_at, monkey
         sk._FAMILIES[:], sk._FAMILY_RULES[:], sk._KINDS[:] = saved
 
 
+_CONCURRENT_FIRST_LOAD = r"""
+import threading, time
+import jacopy.research.engine_assembly as ea
+import jacopy.research.structure_kinds as sk
+
+orig = ea._register_central_builtins
+def slow():  # widen the window in which a second thread could read
+    time.sleep(0.3)
+    orig()
+ea._register_central_builtins = slow
+
+barrier = threading.Barrier(6)
+seen = []
+def reader():
+    barrier.wait()
+    seen.append(len(sk.family_rules()))
+threads = [threading.Thread(target=reader) for _ in range(6)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+print(sorted(seen), len(sk.family_rules()))
+"""
+
+
+def test_concurrent_first_loads_all_see_the_full_registries():
+    # K-SAG gate 2 K-1: a thread that is not running the built-in load
+    # waits for it; none returns early and reads partly loaded registries
+    import os
+    import subprocess
+    import sys
+
+    out = subprocess.run(
+        [sys.executable, "-c", _CONCURRENT_FIRST_LOAD],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env=dict(os.environ),
+    )
+    assert out.returncode == 0, out.stderr
+    seen, total = out.stdout.strip().rsplit(" ", 1)
+    counts = eval(seen)  # a printed list of ints
+    assert int(total) > 0 and counts == [int(total)] * 6
+
+
 PROPS = [Graded(0), Graded(1), Symmetric(), Scalar(), Symmetric(provenance=PropertyProvenance.DERIVED, proof=ProofRef("t"))]
 
 

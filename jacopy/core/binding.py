@@ -144,7 +144,8 @@ def _free(node: Expr, memo: Dict[int, FrozenSet[BoundVar]]) -> FrozenSet[BoundVa
         return hit
     memo[id(node)] = _IN_PROGRESS
     if is_binder(node):
-        inner = _free(node.body, memo) - {binder_var(node.dummy)}
+        bv = binder_var(node.dummy)
+        inner = frozenset(x for x in _free(node.body, memo) if not _bound_by(x, bv))
         rng = node.range_
         if isinstance(rng, Expr):
             inner = inner | _free(rng, memo)
@@ -164,6 +165,37 @@ def _free(node: Expr, memo: Dict[int, FrozenSet[BoundVar]]) -> FrozenSet[BoundVa
         out = frozenset(acc)
     memo[id(node)] = out
     return out
+
+
+def _bound_by(x: BoundVar, bv: BoundVar) -> bool:
+    """Does a binder of ``bv`` bind the occurrence ``x``? Its own
+    variable, and — for an INDEX binder — every atom that carries the
+    bound label (``e_a`` inside ``Σ_a`` is a function of the bound
+    index, not a free atom: a fact about the one atom ``e_a`` outside
+    says nothing about it; review S-1)."""
+    if x == bv:
+        return True
+    return bv.sort == "index" and x.sort == "atom" and bv.key in _index_labels(x.key)
+
+
+def bound_by(node: Expr, binders: Sequence[Expr]) -> bool:
+    """THE binder query for a rewrite site: does any of ``binders`` (the
+    binders enclosing a site, outermost first) bind a variable that
+    occurs free in ``node`` — i.e. is ``node``, at that site, a BOUND
+    occurrence that a rule stated for the free ``node`` must not
+    rewrite? (``e_a`` under ``Σ_a``, ``i`` under ``Σ_i``; an inner binder
+    of the same variable shadows nothing outward.) For an engine that
+    descends into binder bodies (review S-1, lane A)."""
+    if not isinstance(node, Expr):
+        raise JacoPyTypeError("bound_by expects an Expr")
+    fv = free_vars(node)
+    for b in binders:
+        if not is_binder(b):
+            raise JacoPyTypeError("bound_by expects binders (IndexedSum nodes)")
+        bv = binder_var(b.dummy)
+        if any(_bound_by(x, bv) for x in fv):
+            return True
+    return False
 
 
 def occurs_free(var: Expr, expr: Expr) -> bool:
@@ -475,6 +507,7 @@ __all__ = [
     "SORTS",
     "binder_var",
     "binds_index_label",
+    "bound_by",
     "canonical_binder_key",
     "check_label",
     "canonical_body",

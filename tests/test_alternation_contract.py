@@ -53,6 +53,18 @@ GRID = {
     "0 operator": (Act(Integer(0), w2), "vector", True),
     "f·f (no form)": (Product(f, f), "vector", False),
     "undeclared u": (u, "vector", False),
+    # Product: one certified factor times scalars, or forms only (their
+    # graded product); never a vector / multivector beside another factor
+    # (K-SAG gate 2 K-4, gate 3 K-1)
+    "P·α (bivector times 1-form)": (Product(P, a), "vector", False),
+    "X·α": (Product(X, a), "vector", False),
+    "X·Y": (Product(X, Y), "covector", False),
+    "α·β (graded product of forms)": (Product(a, b), "vector", True),
+    "f·α·β": (Product(f, a, b), "vector", True),
+    "f·P (declared f)": (Product(f, P), "covector", True),
+    "X∧Y (covector slots)": (Wedge(X, Y), "covector", True),
+    "X∧α (mixed kinds)": (Wedge(X, a), "vector", False),
+    "ω + P (mixed kinds)": (Sum(w2, P), "vector", False),
 }
 
 
@@ -133,3 +145,130 @@ def test_non_skew_d_plus_lie_derivative_does_not_vanish():
         node = MultiEval(Act(op, m), s, s, slot_kind="vector")
         assert not alternation(node, r)
         assert not prove(algebroid_engine(C, registry=r), node, Integer(0), registry=r).closed
+
+
+# --- K-SAG gate 2, M-1: the alternating keyword is not identity data ------
+
+
+def test_the_alternating_keyword_does_not_split_a_value():
+    from jacopy.central.tangent.engine import tangent_engine
+    from jacopy.proof.result import prove
+
+    r = PropertyRegistry()
+    eng = tangent_engine(registry=r)
+    A, B = MultiEval(w2, X, Y), MultiEval(w2, X, Y, alternating=False)
+    assert A == B and hash(A) == hash(B)
+    assert prove(eng, A, B, registry=r).status == "CLOSED"
+    swapped = MultiEval(w2, Y, X, alternating=False)
+    assert prove(eng, Sum(A, swapped), Integer(0), registry=r).status == "CLOSED"
+    # the base-CLOSED case: an opaque head declared antisymmetric
+    s = Symbol("s")
+    r.declare(s, Antisymmetric())
+    n1, n2 = MultiEval(s, X, Y), MultiEval(s, X, Y, alternating=False)
+    assert n1 == n2
+    assert prove(tangent_engine(registry=r), n1, n2, registry=r).status == "CLOSED"
+    res = prove(tangent_engine(registry=r), Sum(n1, MultiEval(s, Y, X, alternating=False)), Integer(0), registry=r)
+    assert res.status == "CLOSED"
+    # alternating=True still refuses mixed slots
+    with pytest.raises(MultiEvalSlotError):
+        MultiEval(Tensor("M", upper=1, lower=1), a, X, alternating=True)
+
+
+# --- K-SAG gate 2, S-2: a caller class grants no symmetry ------------------
+
+
+def test_a_caller_class_claim_grants_no_alternation():
+    from jacopy.algebra.derivation import Derivation
+    from jacopy.central.tangent.engine import tangent_engine
+    from jacopy.core.symmetry import symmetry_of
+    from jacopy.proof.result import prove
+
+    class Fake(Symbol):
+        alternating_values = True  # a caller class's claim, not a declaration
+
+    class FakeOp(Derivation):
+        alternating_values = "inherit"
+
+    r = PropertyRegistry()
+    T = Fake("T")
+    node = MultiEval(T, X, X)
+    assert not alternation(node, r) and simplify(node, r) == node
+    assert prove(tangent_engine(registry=r), node, Integer(0), registry=r).status != "CLOSED"
+    D = FakeOp("D", 0)
+    n2 = MultiEval(Act(D, Tensor("T2", upper=0, lower=2)), X, X)
+    assert not alternation(n2, r) and simplify(n2, r) == n2
+    # the registry is the channel: declared, it closes with the declaration required
+    r.declare(T, Antisymmetric())
+    res = prove(tangent_engine(registry=r), node, Integer(0), registry=r)
+    assert res.status == "CLOSED"
+    assert any("ntisym" in str(q) for q in res.requires)
+
+    class FakeSym(Symbol):
+        slot_symmetry = "anything"  # a caller-class symmetry grant is never read
+
+    assert symmetry_of(FakeSym("U"), PropertyRegistry()) is None
+
+
+# --- K-SAG gate 3, S-1: Antisymmetric is a BINARY declaration --------------
+
+
+@pytest.mark.parametrize("n", [2, 3, 4])
+def test_antisymmetric_declares_two_slots_only(n):
+    from jacopy.algorithms.perm_canon import antisymmetric_slots
+    from jacopy.core.properties import SlotSymmetries
+
+    r = PropertyRegistry()
+    T = Symbol("T")
+    r.declare(T, Antisymmetric())
+    vs = vector_fields(" ".join(f"V{i}" for i in range(n)))
+    rep = MultiEval(T, vs[0], vs[0], *vs[2:])
+    if n == 2:
+        assert alternation(rep, r) and simplify(rep, r) == Integer(0)
+    else:
+        with pytest.raises(MultiEvalSlotError, match="SlotSymmetries"):
+            alternation(rep, r)
+        with pytest.raises(MultiEvalSlotError):
+            simplify(rep, r)
+        # the explicit declaration of the n-slot symmetry is the channel
+        U = Symbol("U")
+        r.declare(U, SlotSymmetries(n, tuple((q.perm, q.sign) for q in antisymmetric_slots(n, tuple(range(n))))))
+        assert simplify(MultiEval(U, vs[0], vs[0], *vs[2:]), r) == Integer(0)
+    # under an operator the slot count is shifted by its degree: (ι_X T)
+    # on n - 1 slots evaluates T on n
+    node = MultiEval(Act(Interior(X), T), *vs[1:]) if n > 2 else None
+    if node is not None and n - 1 >= 2:
+        with pytest.raises(MultiEvalSlotError):
+            alternation(node, r)
+    # inside a wedge the factor's slot count is unknown: no alternation from it
+    assert not alternation(MultiEval(Wedge(T, a), *vs[:2]), r) if n == 2 else True
+
+
+# --- K-SAG gate 3, M-1: a compound head's slot kind comes from its signature
+
+
+def test_a_compound_heads_slot_kind_is_read_from_its_signature():
+    from jacopy.central.tangent.engine import tangent_engine
+    from jacopy.proof.result import prove
+
+    r = PropertyRegistry()
+    n = MultiEval(Wedge(X, Y), a, b)
+    assert n.slot_kind == "covector" and n == MultiEval(Wedge(X, Y), a, b, slot_kind="covector")
+    assert alternation(n, r)
+    eng = tangent_engine(registry=r)
+    assert prove(eng, Sum(n, MultiEval(Wedge(X, Y), b, a)), Integer(0), registry=r).status == "CLOSED"
+    assert prove(eng, MultiEval(Wedge(X, Y), a, a), Integer(0), registry=r).status == "CLOSED"
+    assert MultiEval(Wedge(a, b), X, Y).slot_kind == "vector"
+    # an untypable compound head keeps the default; an explicit kind stands
+    assert MultiEval(Product(u, w2), X, Y).slot_kind == "vector"
+    assert not alternation(MultiEval(Wedge(X, Y), Z, Z, slot_kind="vector"), r)
+
+
+def test_an_odd_square_in_a_product_is_zero():
+    # K-SAG gate 2 K-5: a·a = −a·a for a 1-form (as a·b + b·a = 0 already)
+    r = PropertyRegistry()
+    (g,) = functions("g", registry=r)
+    assert simplify(Product(a, a), r) == Integer(0)
+    assert simplify(Product(a, b, a), r) == Integer(0)
+    assert simplify(Product(g, a, a), r) == Integer(0)
+    assert simplify(Product(w2, w2), r) != Integer(0)  # an even square stays
+    assert simplify(Product(X, X), r) != Integer(0)  # operator composition never swaps

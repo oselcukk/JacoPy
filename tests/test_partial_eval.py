@@ -251,9 +251,9 @@ def test_nested_partial_maps_flatten_and_keep_their_type(cast):
     assert _prove(
         Pairing(nested, Z), MultiEval(s3, X, Y, Z, alternating=True, slot_kind="vector"), reg
     ).steps
-    # nesting must not change the flags or claim more open slots
-    with pytest.raises(ValueError):
-        PartialEval(musical_view(s3, X), 2, {0: Y}, alternating=False, slot_kind="vector")
+    # nesting must not claim more open slots; the alternating keyword is
+    # not identity data (K-SAG gate 2 M-1), so it cannot split the node
+    assert PartialEval(musical_view(s3, X), 2, {0: Y}, alternating=False, slot_kind="vector") == nested
     with pytest.raises(ValueError):
         PartialEval(musical_view(s3, X), 3, {0: Y}, alternating=True, slot_kind="vector")
 
@@ -280,7 +280,17 @@ def test_degree_is_derived_from_the_open_slots_for_any_head(cast):
     from jacopy.central.objects.kind import kind_of
     from jacopy.core.properties import Antisymmetric
 
-    reg.declare(Symbol("A"), Antisymmetric())
+    # Antisymmetric is a BINARY declaration (K-SAG gate 3 S-1): on three
+    # slots it is refused; the full alternation is declared explicitly
+    from jacopy.algorithms.perm_canon import antisymmetric_slots
+    from jacopy.core.properties import SlotSymmetries
+    from jacopy.errors import MultiEvalSlotError
+
+    reg2 = PropertyRegistry()
+    reg2.declare(Symbol("A"), Antisymmetric())
+    with pytest.raises(MultiEvalSlotError, match="SlotSymmetries"):
+        kind_of(a, reg2)
+    reg.declare(Symbol("A"), SlotSymmetries(3, tuple((q.perm, q.sign) for q in antisymmetric_slots(3, (0, 1, 2)))))
     assert kind_of(a, reg).kind == "form" and kind_of(a, reg).degree == Degree.const(2)
     (om3,) = forms("ω3", degree=3)
     b = PartialEval(om3, 3, {0: X}, alternating=True, slot_kind="vector")

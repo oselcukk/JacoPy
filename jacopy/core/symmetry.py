@@ -83,14 +83,15 @@ class SlotSymmetry:
 @dataclass(frozen=True)
 class SymmetryView:
     """A node's slot symmetry in use: the declaration, the slot items,
-    their degree parities (``graded`` only; ``None`` entries when
-    unknown), and ``rebuild(items) -> Expr`` (the node with the items in
+    their degrees or degree parities (``graded`` only: an int parity or
+    a possibly symbolic :class:`~jacopy.core.symbolic_degree.Degree`;
+    ``None`` entries when unknown), and ``rebuild(items) -> Expr`` (the node with the items in
     a new order)."""
 
     symmetry: SlotSymmetry
     items: Tuple[Expr, ...]
     rebuild: Callable[[Tuple[Expr, ...]], Expr]
-    parities: Optional[Tuple[Optional[int], ...]] = field(default=None)
+    parities: Optional[Tuple[Any, ...]] = field(default=None)
 
 
 def symmetry_of(node: Expr, registry: Any = None) -> Optional[SymmetryView]:
@@ -99,7 +100,13 @@ def symmetry_of(node: Expr, registry: Any = None) -> Optional[SymmetryView]:
     none or the node, in this registry, has no slot symmetry)."""
     if not isinstance(node, Expr):
         raise JacoPyTypeError("symmetry_of expects an Expr")
-    proto = getattr(type(node), "slot_symmetry", None)
+    from jacopy.core.trust import class_grant
+
+    # a LIBRARY family's declaration only: a caller's class claiming a
+    # symmetry grants nothing (review S-2 / E-2; the caller declares a
+    # symmetry through the registry — Symmetric / Antisymmetric /
+    # SlotSymmetries — an assumption the step then requires)
+    proto = class_grant(node, "slot_symmetry")
     if proto is None or not callable(proto):
         return None
     view = proto(node, registry)

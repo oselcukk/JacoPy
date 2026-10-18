@@ -502,7 +502,6 @@ class PVectorEvalLinearityDefinition(Definition):
                 return MultiEval(
                     expr.head,
                     *new,
-                    alternating=expr.alternation_claim,
                     slot_kind=expr.slot_kind,
                 )
 

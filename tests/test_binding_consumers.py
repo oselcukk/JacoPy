@@ -269,3 +269,28 @@ def test_the_anchor_is_identity_not_display():
     assert Ar.anchor(u) != As.anchor(u)
     assert not same_structure(Ar, As) and same_structure(Ar, algebroid("A", B))
     assert check_node(Ar.anchor(u)) == ()
+
+
+def test_label_bound_atoms_are_bound_and_substitution_is_alpha_invariant():
+    # review S-1: e_a inside Σ_a is a function of the bound index, never the
+    # free atom e_a; substitution respects == (α-equal sums stay equal)
+    from jacopy.core.binding import bound_by
+
+    co = FR.dual()
+    (Yv,) = vector_fields("Yv")
+    rng = random.Random(5)
+    labels = ["a", "b", "c", "s", "t"]
+    for _ in range(60):
+        x, y, z = rng.sample(labels, 3)
+        S1 = frame_sum(FR, x, co.field(x) * FR.field(x) * FR.field(z))
+        S2 = frame_sum(FR, y, co.field(y) * FR.field(y) * FR.field(z)) if y != z else S1
+        assert S1 == S2
+        for target in (FR.field(x), FR.field(y), FR.field(z), co.field(x)):
+            assert S1.substitute_atom(target, Yv) == S2.substitute_atom(target, Yv)
+        assert all(v.sort != "atom" or z in getattr(v.key, "index_names", ()) for v in free_vars(S1))
+    S = frame_sum(FR, "a", co.field("a") * FR.field("a"))
+    assert free_vars(S) == frozenset()
+    assert S.substitute_atom(FR.field("a"), Yv) == S
+    assert bound_by(FR.field("a"), (S,)) and not bound_by(FR.field("b"), (S,))
+    i = Symbol("i")
+    assert bound_by(i, (IndexedSum(i, (0, 1), i),)) and not bound_by(Symbol("k"), (IndexedSum(i, (0, 1), i),))

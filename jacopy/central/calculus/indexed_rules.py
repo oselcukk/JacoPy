@@ -175,7 +175,6 @@ class IndexedSumEvalPushInDefinition(Definition):
                 return MultiEval(
                     body,
                     *expr.args,
-                    alternating=expr.alternation_claim,
                     slot_kind=expr.slot_kind,
                 )
 
@@ -245,7 +244,6 @@ class WedgeEvalDefinition(Definition):
             return MultiEval(
                 factor,
                 *slots,
-                alternating=expr.alternation_claim,
                 slot_kind=expr.slot_kind,
             )
 

@@ -116,14 +116,18 @@ class SchoutenBracket(GradedBracket):
     def grading_degree(
         self, x: Expr, registry: Optional[PropertyRegistry] = None
     ) -> Degree:
-        """The multivector degree ``m(x)`` (raises when undeterminable)."""
+        """The multivector degree ``m(x)``, symbolic for a p-vector of
+        symbolic degree (raises when undeterminable)."""
         m = multivector_degree(x, registry)
-        if m is None:
+        if m is not None:
+            return Degree.const(m)
+        sym = _symbolic_multivector_degree(x, registry)
+        if sym is None:
             raise ValueError(
                 f"SN bracket: multivector degree of {x!r} is not "
                 "determinable"
             )
-        return Degree.const(m)
+        return sym
 
     @property
     def operand_shift(self) -> Degree:
@@ -147,6 +151,29 @@ def sn_bracket(a: Expr, b: Expr) -> BracketApply:
     if not isinstance(a, Expr) or not isinstance(b, Expr):
         raise TypeError("sn_bracket expects Expr arguments")
     return BracketApply(SN, a, b)
+
+
+def _symbolic_multivector_degree(expr: Expr, registry: Optional[PropertyRegistry] = None) -> Optional[Degree]:
+    """:func:`multivector_degree` allowing a :class:`PVector`'s SYMBOLIC
+    degree (``Neg`` passes through, a :class:`Wedge` adds); ``None``
+    when undeterminable. Only signs are read from it (the graded
+    antisymmetry); the expansion keeps the concrete degree."""
+    m = multivector_degree(expr, registry)
+    if m is not None:
+        return Degree.const(m)
+    if isinstance(expr, Neg):
+        return _symbolic_multivector_degree(expr.arg, registry)
+    if isinstance(expr, PVector):
+        return expr.degree
+    if isinstance(expr, Wedge):
+        total = Degree.const(0)
+        for c in expr.children:
+            d = _symbolic_multivector_degree(c, registry)
+            if d is None:
+                return None
+            total = total + d
+        return total
+    return None
 
 
 def multivector_degree(
@@ -361,9 +388,14 @@ class SNOrientationDefinition(Definition):
     mechanically on decomposables at (1,1), (2,1), (2,2), (3,2),
     (3,3) before this rule was admitted (the rule is the
     normal-form orientation of that theorem, the BracketOrientation
-    pattern of the Lie bracket). Fires at most once per node (the rewrite is
-    order-canonical); inert on equal slots and undeterminable
-    degrees."""
+    pattern of the Lie bracket). The rule is the bracket's declared slot
+    symmetry applied (:meth:`BracketApply.slot_symmetry` through
+    :func:`~jacopy.algorithms.symmetry_canon.canonicalize_by_symmetry`,
+    one source): on EQUAL slots it gives ``0`` when the graded sign is
+    ``−1`` (``[P, P]_SN = 0`` for odd ``p``), and a symbolic degree of
+    known parity decides the sign. Fires at most once per node (the
+    rewrite is order-canonical); inert when the degrees do not decide
+    the sign."""
 
     anchor = BracketApply
 
@@ -374,31 +406,18 @@ class SNOrientationDefinition(Definition):
             "(canonical order)"
         )
 
-    def matches(self, expr: Expr) -> bool:
-        if not (
-            isinstance(expr, BracketApply) and expr.bracket is SN
-        ):
-            return False
-        a, b = expr.a, expr.b
-        if a == b:
-            return False
-        from jacopy.core.order import precedes
+    def _canonical(self, expr: Expr) -> Expr:
+        from jacopy.algorithms.symmetry_canon import canonicalize_by_symmetry
 
-        if not precedes(b, a):  # THE structural order (jacopy.core.order)
+        return canonicalize_by_symmetry(expr, self._registry)
+
+    def matches(self, expr: Expr) -> bool:
+        if not (isinstance(expr, BracketApply) and expr.bracket is SN):
             return False
-        return (
-            multivector_degree(a, self._registry) is not None
-            and multivector_degree(b, self._registry) is not None
-        )
+        return self._canonical(expr) is not expr
 
     def rewrite(self, expr: Expr) -> Expr:
-        a, b = expr.a, expr.b
-        p = multivector_degree(a, self._registry)
-        q = multivector_degree(b, self._registry)
-        swapped = BracketApply(SN, b, a)
-        if (p - 1) * (q - 1) % 2 == 0:
-            return Neg(swapped)
-        return swapped
+        return self._canonical(expr)
 
 
 class LieOnMultivectorDefinition(Definition):

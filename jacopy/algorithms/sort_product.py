@@ -286,7 +286,9 @@ def sort_product(
     like ``|α|*|β|`` survive intact.
 
     Non-:class:`Product` inputs pass through unchanged with exponent
-    ``0``. Single-factor products collapse to the lone factor.
+    ``0``. Single-factor products collapse to the lone factor. Two equal
+    adjacent factors with an odd self-swap sign (``a·a`` for a 1-form)
+    make the product ``Integer(0)``.
     """
     if not isinstance(expr, Product):
         return (expr, Degree.const(0))
@@ -332,6 +334,15 @@ def sort_product(
             factors[j], factors[j + 1] = b, a
             sign_exp = sign_exp + delta
 
+    # two equal adjacent factors whose swap sign is odd: x·x = −x·x, so
+    # the product is zero (K-SAG gate 2 K-5: a·a = 0 for a 1-form, as
+    # a·b + b·a already is)
+    for j in range(len(factors) - 1):
+        a, b = factors[j], factors[j + 1]
+        if a == b:
+            can_swap, delta = _swap_behavior(a, b, registry, constants)
+            if can_swap and delta.parity() == 1:
+                return (Integer(0), Degree.const(0))
     if not factors:
         return (expr, sign_exp)
     if len(factors) == 1:

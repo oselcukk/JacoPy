@@ -103,7 +103,9 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
         # by exterior parity) and THE canonical slot order
         from jacopy.algorithms.symmetry_canon import ZERO, canonical_slots
 
-        view = Wedge(*children).slot_symmetry(registry)
+        from jacopy.core.symmetry import symmetry_of
+
+        view = symmetry_of(Wedge(*children), registry)
         r = canonical_slots(view.items, view.symmetry, parities=view.parities)
         if r == ZERO:
             return Integer(0)

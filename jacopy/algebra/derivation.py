@@ -190,7 +190,8 @@ def degree_of(
 
     :class:`Sum` is graded only when HOMOGENEOUS: every term must
     share one degree (else :class:`ValueError`), since collected scalar
-    Sums appear as Product factors under the sorting pass.
+    Sums appear as Product factors under the sorting pass; a literal
+    ``0`` term lies in every degree and is skipped.
     """
     # Atoms that carry their own degree on the instance: Derivation
     # (and its subclass VectorField), Form, later PVector / Tensor …
@@ -217,9 +218,11 @@ def degree_of(
     # Homogeneous Sum: all terms share one degree (the
     # 5-slot exceptional evaluations leave scalar Sums as collected
     # Product factors, and the sorting pass must grade them).
+    # A literal 0 term lies in every degree and does not decide it.
     if isinstance(expr, Sum) and expr.children:
-        first = degree_of(expr.children[0], registry)
-        for c in expr.children[1:]:
+        terms = [c for c in expr.children if c != Integer(0)] or [Integer(0)]
+        first = degree_of(terms[0], registry)
+        for c in terms[1:]:
             if degree_of(c, registry) != first:
                 raise ValueError(
                     f"Sum {expr!r} is not degree-homogeneous"

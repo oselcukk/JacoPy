@@ -18,6 +18,7 @@ from jacopy.central.objects import (
     bivector,
     forms,
     functions,
+    p_vectors,
     symmetrize,
     tensors,
     vector_fields,
@@ -28,6 +29,7 @@ from jacopy.central.tangent.lie_bracket import BracketOrientationDefinition
 from jacopy.central.tangent.schouten import (
     SN,
     SNExpansionDefinition,
+    SNOrientationDefinition,
     multivector_degree,
     prove_reduces_to_lie,
     prove_sn_graded_antisymmetry,
@@ -368,3 +370,35 @@ class TestItem8wGeneralization:
             contract_all(w)
         with pytest.raises(TypeError):
             contract_all(w, "not expr")
+
+
+# --- K-SAG gate 3, M-2: the SN orientation is the declared symmetry, equal slots included
+
+
+@pytest.mark.parametrize("p", [1, 2, 3])
+@pytest.mark.parametrize("q", [1, 2, 3])
+def test_sn_orientation_parity_table_with_equal_slots(p, q):
+    from jacopy.proof.result import prove
+
+    reg = PropertyRegistry()
+    eng = tangent_engine(registry=reg)
+    (P,) = p_vectors(f"P{p}", degree=p)
+    (Q,) = p_vectors(f"Q{q}", degree=q)
+    eps = -((-1) ** ((p - 1) * (q - 1)))  # [P, Q] = eps [Q, P]
+    lhs, rhs = BracketApply(SN, P, Q), BracketApply(SN, Q, P)
+    good = Sum(lhs, Neg(rhs)) if eps == 1 else Sum(lhs, rhs)
+    bad = Sum(lhs, rhs) if eps == 1 else Sum(lhs, Neg(rhs))
+    assert prove(eng, good, Integer(0), registry=reg).status == "CLOSED"
+    assert prove(eng, bad, Integer(0), registry=reg).status != "CLOSED"
+    # equal slots: [P, P] = -(-1)^{(p-1)^2}[P, P], zero exactly for odd p
+    same = prove(eng, BracketApply(SN, P, P), Integer(0), registry=reg).status == "CLOSED"
+    assert same is (p % 2 == 1)
+
+
+def test_sn_orientation_symbolic_degree_of_known_parity():
+    k = Degree.var("k")
+    rule = SNOrientationDefinition(PropertyRegistry())
+    for degree, zero in ((2 * k + 1, True), (2 * k, False), (k, False)):
+        (Q,) = p_vectors("Q", degree=degree)
+        e = BracketApply(SN, Q, Q)
+        assert (rule.matches(e) and rule.rewrite(e) == Integer(0)) is zero, degree

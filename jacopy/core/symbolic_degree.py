@@ -116,20 +116,23 @@ class Degree:
         """Parity of the degree, 0 (even), 1 (odd), or ``None``.
 
         Returns ``None`` when parity depends on the unknown values of
-        the free variables. A symbolic term contributes 0 mod 2 iff
-        its coefficient is even, regardless of variable values, so
-        the parity is *decidable* whenever every symbolic term has
-        an even coefficient. This is exactly the case that matters
-        for Koszul-sign cancellation.
+        the free (integer) variables. Mod 2 every integer satisfies
+        ``x^k ≡ x`` (``k ≥ 1``), so each monomial reduces to the product
+        of its variables; the parity is *decidable* exactly when, after
+        that reduction, every non-constant monomial has an even
+        coefficient (a nonzero multilinear polynomial over GF(2) is a
+        nonconstant function). So ``2pq``, ``p² + p`` and ``(2p)·q``
+        are even, ``p`` and ``pq`` undecided. This is the case that
+        matters for Koszul-sign cancellation.
         """
-        const_parity = 0
+        reduced: Dict[Tuple[str, ...], int] = {}
         for mono, c in self._terms:
-            if mono == _CONST_MONO:
-                const_parity = (const_parity + c) % 2
-            else:
-                if c % 2 != 0:
-                    return None
-        return const_parity
+            support = tuple(v for v, _e in mono)
+            reduced[support] = (reduced.get(support, 0) + c) % 2
+        for support, c in reduced.items():
+            if support and c:
+                return None
+        return reduced.get((), 0)
 
     # ---- arithmetic ------------------------------------------------ #
 

@@ -37,7 +37,7 @@ from jacopy.algorithms.factor_terms import collect_pairings, factor_common
 from jacopy.algorithms.flatten import flatten
 from jacopy.algorithms.normalize_alternating import normalize_alternating
 from jacopy.algorithms.sort_product import apply_sign, sort_product
-from jacopy.core.expr import Expr, Product
+from jacopy.core.expr import Expr, Integer, Product
 from jacopy.core.registry import PropertyRegistry
 
 
@@ -86,6 +86,7 @@ def simplify(
         #    associative chains (a * (b*c) branches that were behind
         #    a Sum) that would confuse sort_product.
         step = flatten(step)
+        step = absorb_zero_products(step, registry)
         if registry is not None:
             step = _sort_all_products(step, registry)
         step = collect_terms(step)
@@ -113,6 +114,45 @@ def simplify(
     return current
 
 
+def is_zero_product(expr: Expr, registry: Optional[PropertyRegistry] = None, *, operator: bool = False) -> bool:
+    """Is ``expr``, a :class:`Product` with a zero factor, the zero? THE
+    typed structural zero judgment
+    (:func:`jacopy.proof.kernel.extensionality.structurally_zero`): in
+    OPERATOR position (the operator of an ``Act``) the slots
+    ``"operator"`` and ``"vector_field"``; in value position the zero of
+    ANY slot. ``0·x``
+    with ``x`` undefined or untyped (``0·0^(−1)``, ``0·⟨α,β⟩``, an
+    undeclared ``h·0``) is not."""
+    from jacopy.proof.kernel.extensionality import ZERO_SLOTS, structurally_zero  # noqa: WPS433 - the judgment sits above algorithms
+
+    slots = ("operator", "vector_field") if operator else ZERO_SLOTS
+    return any(structurally_zero(expr, registry, s) for s in slots)
+
+
+def _has_zero_factor(expr: Expr) -> bool:
+    return isinstance(expr, Product) and any(c == Integer(0) for c in expr.children)
+
+
+def absorb_zero_products(expr: Expr, registry: Optional[PropertyRegistry] = None, *, operator: bool = False) -> Expr:
+    """``0·x → 0`` wherever :func:`is_zero_product` holds (bottom-up; the
+    operator of an ``Act`` is judged in operator position)."""
+    if expr.is_atom:
+        return expr
+    from jacopy.algebra.derivation import Act  # noqa: WPS433
+
+    if isinstance(expr, Act):
+        op = absorb_zero_products(expr.op, registry, operator=True)
+        if op == Integer(0):
+            return Integer(0)  # the zero operator (as in algorithms.product_rule)
+        arg = absorb_zero_products(expr.arg, registry)
+        return expr if (op is expr.op and arg is expr.arg) else expr._rebuild((op, arg))
+    kids = tuple(absorb_zero_products(c, registry) for c in expr.children)
+    out = expr if all(a is b for a, b in zip(kids, expr.children)) else expr._rebuild(kids)
+    if _has_zero_factor(out) and is_zero_product(out, registry, operator=operator):
+        return Integer(0)
+    return out
+
+
 def _sort_all_products(expr: Expr, registry: PropertyRegistry) -> Expr:
     """Apply :func:`sort_product` recursively, folding decidable signs.
 
@@ -128,6 +168,8 @@ def _sort_all_products(expr: Expr, registry: PropertyRegistry) -> Expr:
         _sort_all_products(c, registry) for c in expr.children
     )
     rebuilt = expr._rebuild(new_children) if new_children else expr
+    if isinstance(rebuilt, Product) and _has_zero_factor(rebuilt):
+        return rebuilt  # a zero product the typed zero judgment did not absorb: left inert
     if isinstance(rebuilt, Product):
         sorted_expr, sign_exp = sort_product(rebuilt, registry)
         parity = sign_exp.parity()

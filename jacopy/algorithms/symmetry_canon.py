@@ -20,8 +20,8 @@ applies it to a node through the family's declaration
 (:func:`jacopy.core.symmetry.symmetry_of`).
 
 Contract: with ``r = canonical_slots(items, sym)``, ``r`` is ``None``
-(nothing decidable: an unknown parity, repeated items in a general
-group), ``ZERO`` (the node is zero by its symmetry), or
+(nothing decidable: an unknown parity, a canonical form beyond the
+budgets), ``ZERO`` (the node is zero by its symmetry), or
 ``(sign, new_items)`` with ``node(items) == sign · node(new_items)``.
 """
 
@@ -37,16 +37,19 @@ from jacopy.core.symmetry import SlotSymmetry, SymmetryView, symmetry_of
 ZERO = "zero"
 
 
-def _sort_signed(items: List[Expr], keys: List[tuple], swap_sign) -> Tuple[int, List[Expr], bool]:
+def _sort_signed(items: List[Expr], keys: List[tuple], swap_sign) -> Optional[Tuple[int, List[int]]]:
     """Stable insertion sort by ``keys`` with a sign per adjacent swap
-    (``swap_sign(i_item, j_item) -> ±1``); also reports whether two
-    equal items meet with a self-swap sign of −1 (zero)."""
+    (``swap_sign(i_item, j_item) -> ±1``, or ``0`` when the sign is not
+    decidable: then ``None``)."""
     order = list(range(len(items)))
     sign = 1
     for i in range(1, len(order)):
         j = i
         while j > 0 and keys[order[j - 1]] > keys[order[j]]:
-            sign *= swap_sign(order[j - 1], order[j])
+            s = swap_sign(order[j - 1], order[j])
+            if s == 0:
+                return None
+            sign *= s
             order[j - 1], order[j] = order[j], order[j - 1]
             j -= 1
     return sign, order
@@ -56,7 +59,7 @@ def canonical_slots(
     items: Sequence[Expr],
     symmetry: SlotSymmetry,
     *,
-    parities: Optional[Sequence[Optional[int]]] = None,
+    parities: Optional[Sequence[Any]] = None,
     table_budget: Optional[int] = None,
 ) -> Any:
     """The canonical order of ``items`` under ``symmetry`` (module docstring).
@@ -65,7 +68,11 @@ def canonical_slots(
     (default :data:`jacopy.algorithms.perm_canon.DEFAULT_TABLE_BUDGET`);
     an overflow means "canonical form unavailable": ``None`` (the node
     is left as it is — never an equality concluded from it) and a
-    :class:`RuntimeWarning` naming the limit."""
+    :class:`RuntimeWarning` naming the limit.
+
+    ``parities`` (``graded`` only): per slot an int parity, a
+    :class:`~jacopy.core.symbolic_degree.Degree`, or ``None`` (unknown);
+    a swap is performed only when its sign is decidable."""
     items = list(items)
     if len(items) != symmetry.n:
         raise ValueError(f"{len(items)} items for a {symmetry.n}-slot symmetry")
@@ -78,18 +85,37 @@ def canonical_slots(
     if kind == "graded":
         if parities is None or len(parities) != symmetry.n:
             return None
-        par = [parities[p] for p in pos]
-        if any(p is None for p in par):
-            return None
+        from jacopy.core.symbolic_degree import Degree
+
+        # a degree per slot: an int parity or a (symbolic) Degree; the
+        # sign of a swap needs only the PRODUCT's parity, so one factor
+        # of known even degree decides it (K-SAG gate 3 M-3)
+        degs = [None if parities[p] is None else Degree.const(0) + parities[p] for p in pos]
         s = symmetry.shift
 
+        def exponent(a: int, b: int) -> Optional[int]:
+            if degs[a] is None or degs[b] is None:
+                return None
+            return ((degs[a] + s) * (degs[b] + s)).parity()
+
         def swap(a: int, b: int) -> int:
-            return symmetry.epsilon * (-1 if ((par[a] + s) * (par[b] + s)) % 2 else 1)
+            e = exponent(a, b)
+            if e is None:
+                return 0  # not decidable: the sort gives up
+            return symmetry.epsilon * (-1 if e else 1)
 
         for a in range(len(sub)):
             for b in range(a + 1, len(sub)):
-                if keys[a] == keys[b] and swap(a, a) == -1:
+                if keys[a] == keys[b] and exponent(a, a) is not None and swap(a, a) == -1:
                     return ZERO
+        r = _sort_signed(sub, keys, swap)
+        if r is None:
+            return None  # a swap whose sign is not decidable: left as it is
+        sign, order = r
+        out = list(items)
+        for p, k in zip(pos, order):
+            out[p] = sub[k]
+        return sign, out
     elif kind == "alternating":
         if len(set(keys)) != len(keys):
             return ZERO
@@ -108,21 +134,64 @@ def canonical_slots(
     return sign, out
 
 
+#: bound on the copy permutations tried for the zero test of repeated
+#: items in the general path (beyond it: no canonical form, ``None``)
+REPEAT_BUDGET = 5040
+
+
 def _general(items: List[Expr], symmetry: SlotSymmetry, table_budget: Optional[int] = None) -> Any:
     """The Butler–Portugal path: labels are the item positions, ranked by
-    the structural order of the items (free labels, no dummies)."""
+    the structural order of the items (free labels, no dummies).
+
+    Repeated items (K-SAG gate 3 M-4): the copies of one item get
+    CONSECUTIVE ranks and every permutation ``d`` of the copies is tried
+    (at most :data:`REPEAT_BUDGET`; beyond it the node is left as it
+    is). For the ``d`` whose copies appear in increasing rank order in
+    the least item sequence, the kernel's least labelling IS that
+    sequence, so the least read-back over all ``d`` is the canonical
+    item sequence. The node is zero exactly when a slot symmetry of sign
+    −1 fixes the item sequence; such a symmetry shows up as two ``d``
+    reaching the same item sequence with opposite signs (and every such
+    pair proves ``T = −T``)."""
+    import itertools
+    import math
+
     from jacopy.algorithms.perm_canon import DEFAULT_TABLE_BUDGET, SlotGroup, SlotSymmetry as _Gen, canonicalize_indices
     from jacopy.errors import JacoPyValueError
 
     keys = [structural_key(x) for x in items]
-    if len(set(keys)) != len(keys):
-        return None  # repeated items: the kernel needs distinct labels (left as is: sound)
     n = len(items)
     group = SlotGroup(n, [_Gen(perm, sign) for perm, sign in symmetry.generators])
-    free = sorted(range(n), key=lambda i: keys[i])
+    free = sorted(range(n), key=lambda i: (keys[i], i))
     budget = DEFAULT_TABLE_BUDGET if table_budget is None else table_budget
+
+    def canon(labels):
+        return canonicalize_indices(list(labels), group, free=free, table_budget=budget)
+
+    classes: dict = {}
+    for i, k in enumerate(keys):
+        classes.setdefault(k, []).append(i)
+    copies = [c for c in classes.values() if len(c) > 1]
+    if copies and math.prod(math.factorial(len(c)) for c in copies) > REPEAT_BUDGET:
+        return None  # too many copy permutations to decide: left as it is
+    choices = itertools.product(*(itertools.permutations(c) for c in copies)) if copies else [()]
+    seen: dict = {}
+    best = None
     try:
-        r = canonicalize_indices(list(range(n)), group, free=free, table_budget=budget)
+        for choice in choices:
+            labels = list(range(n))
+            for c, perm in zip(copies, choice):
+                for slot, label in zip(c, perm):
+                    labels[slot] = label
+            rd = canon(labels)
+            if rd.sign == 0:
+                return ZERO
+            word = tuple(keys[i] for i in rd.indices)
+            if seen.setdefault(word, rd.sign) != rd.sign:
+                return ZERO  # T(items) = -T(items)
+            if best is None or word < best[0]:
+                best = (word, rd)
+        r = best[1]
     except JacoPyValueError as exc:
         if "budget" not in str(exc):
             raise
@@ -132,8 +201,6 @@ def _general(items: List[Expr], symmetry: SlotSymmetry, table_budget: Optional[i
         # is concluded from it); the overflow is reported, never hidden
         warnings.warn(f"slot canonicalization skipped: {exc}", RuntimeWarning, stacklevel=3)
         return None
-    if r.sign == 0:
-        return ZERO
     return r.sign, [items[i] for i in r.indices]
 
 
@@ -160,4 +227,4 @@ def apply_view(node: Expr, view: SymmetryView, *, table_budget: Optional[int] = 
     return out if sign == 1 else Neg(out)
 
 
-__all__ = ["ZERO", "apply_view", "canonical_slots", "canonicalize_by_symmetry"]
+__all__ = ["REPEAT_BUDGET", "ZERO", "apply_view", "canonical_slots", "canonicalize_by_symmetry"]

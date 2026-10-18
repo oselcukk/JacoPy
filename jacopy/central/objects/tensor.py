@@ -69,9 +69,9 @@ class Tensor(Atom):
     ) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("Tensor name must be a non-empty str")
-        if not isinstance(upper, int) or upper < 0:
+        if type(upper) is bool or not isinstance(upper, int) or upper < 0:
             raise ValueError("upper (q) must be a non-negative int")
-        if not isinstance(lower, int) or lower < 0:
+        if type(lower) is bool or not isinstance(lower, int) or lower < 0:
             raise ValueError("lower (r) must be a non-negative int")
         if bundle is not None and not isinstance(bundle, Bundle):
             raise TypeError("bundle must be a Bundle instance")

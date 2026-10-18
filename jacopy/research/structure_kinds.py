@@ -159,11 +159,14 @@ def register_family_rule(
     NAMED ``build`` (and of a named predicate). A lambda or closure has
     no stable name, so it needs ``key=`` (``TypeError`` otherwise).
     Registering the same identity again with the same ``build`` object,
-    ``why`` and ``order`` returns the existing entry (re-running a
-    notebook cell, a retried import adds nothing); the same identity
-    with a different ``build`` / ``why`` / ``order`` is a conflicting
-    re-registration (``ValueError``: :func:`unregister` the old one
-    first). The library's own rules are always loaded first
+    ``why`` and ``order`` returns the existing entry (a retried import,
+    or a second registration of a function object defined once, adds
+    nothing). The same identity with a different ``build`` / ``why`` /
+    ``order`` is a conflicting re-registration (``ValueError``:
+    :func:`unregister` the old one first). Re-running a notebook cell
+    that DEFINES ``build`` creates a new function object, so it is such
+    a conflict, with or without ``key=``: a rule is never replaced
+    silently. The library's own rules are always loaded first
     (:func:`ensure_builtin_kinds`)."""
     ensure_builtin_kinds()
     if key is not None and (not isinstance(key, str) or not key):
@@ -304,7 +307,12 @@ def structure_kind_of(structure) -> StructureKind:
 # ------------------------------------------------------------------ #
 
 _BUILTINS_LOADED = False
-_BUILTINS_LOADING = False
+# The ident of the thread running the load (None when idle). Only THAT
+# thread's re-entrant calls (the built-ins' own registrations) return
+# early; every other thread waits on the lock until the load is done
+# (K-SAG gate 2 K-1: a process-wide "loading" flag let a second thread
+# return at once and read empty registries).
+_BUILTINS_LOADER = None
 
 
 import threading as _threading  # noqa: E402
@@ -322,16 +330,17 @@ def ensure_builtin_kinds() -> None:
 
     The load is a TRANSACTION (J-013): a failure part-way restores the
     three registries to their state before the attempt, so a retry
-    starts clean (no doubled entries); concurrent first loads are
-    serialized."""
-    global _BUILTINS_LOADED, _BUILTINS_LOADING
-    if _BUILTINS_LOADED or _BUILTINS_LOADING:
+    starts clean (no doubled entries). Concurrent first loads are
+    serialized: a thread that is not running the load blocks until it
+    has finished, so no caller ever sees partly loaded registries."""
+    global _BUILTINS_LOADED, _BUILTINS_LOADER
+    if _BUILTINS_LOADED:
         return
     with _LOAD_LOCK:
-        if _BUILTINS_LOADED or _BUILTINS_LOADING:
+        if _BUILTINS_LOADED or _BUILTINS_LOADER == _threading.get_ident():
             return
         snapshot = (list(_FAMILIES), list(_FAMILY_RULES), list(_KINDS))
-        _BUILTINS_LOADING = True
+        _BUILTINS_LOADER = _threading.get_ident()
         try:
             from jacopy.research import engine_assembly, nambu_kind
 
@@ -342,7 +351,7 @@ def ensure_builtin_kinds() -> None:
             _FAMILIES[:], _FAMILY_RULES[:], _KINDS[:] = snapshot
             raise
         finally:
-            _BUILTINS_LOADING = False
+            _BUILTINS_LOADER = None
 
 
 __all__ = [

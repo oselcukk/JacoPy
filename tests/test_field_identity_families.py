@@ -153,3 +153,78 @@ def test_every_parametric_library_family_is_audited():
     need = {type(n).__name__ for n in _variants().values()
             if not display_name_is_identity(n) or reference_field_names(n)}
     assert need <= have, sorted(need - have)
+
+
+@pytest.mark.parametrize("bad", [True, False])
+def test_tensor_index_counts_reject_bool(bad):
+    # K-SAG gate 2 K-3: a bool is not an index count (True == 1 but its
+    # structural key differs, breaking "key equal <=> ==")
+    from jacopy.central.objects import Tensor
+
+    with pytest.raises(ValueError):
+        Tensor("T", upper=bad, lower=1)
+    with pytest.raises(ValueError):
+        Tensor("T", upper=1, lower=bad)
+
+
+# --- K-SAG gate 1: identity fields of section 1.1 not covered by a row above
+
+
+def _distinct(a, b):
+    return a != b and structural_key(a) != structural_key(b)
+
+
+def _same(a, b):
+    return a == b and hash(a) == hash(b) and structural_key(a) == structural_key(b)
+
+
+def test_lie_derivative_right_leibniz_is_identity_and_op_name_is_not():
+    from jacopy.central.calculus.bracket_calculus import BracketCalculus
+    from jacopy.central.tangent.exterior import lie_bracket
+
+    kw = dict(anchor=lambda v: v, bracket=lie_bracket, skew=True)
+    right = BracketCalculus("Cx", right_leibniz=True, **kw)
+    left = BracketCalculus("Cx", right_leibniz=False, **kw)
+    assert _distinct(LieDerivative("Cx", X, calculus=right), LieDerivative("Cx", X, calculus=left))
+    assert _same(LieDerivative("Cx", X, op_name="L"), LieDerivative("Cx", X, op_name="M"))
+
+
+def test_derived_bracket_base_acting_on_d_and_lie_derivative_are_identity():
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
+    from jacopy.central.tangent.schouten import SchoutenBracket
+
+    class OtherSN(SchoutenBracket):
+        pass
+
+    Q = Symbol("Q")
+
+    def db(**kw):
+        return BracketApply(DerivedBracket(kw.pop("base", SN), kw.pop("Q", Q), **kw), X, Y)
+
+    assert _distinct(db(degree_Q=1), db(base=OtherSN(), degree_Q=1))
+    assert _same(db(degree_Q=1, name="A"), db(degree_Q=1, name="B"))
+    k = dict(Q=P2, acting_on=Interior(Z))  # any Derivation: identity is what is tested
+    assert _distinct(db(**k), db(Q=P2, acting_on=Interior(W)))
+    assert _distinct(db(**k), db(**k, d=ExteriorDerivative("C")))
+    assert _distinct(db(**k, d=ExteriorDerivative("C")), db(**k, d=ExteriorDerivative("C2")))
+
+    def lie_a(X):
+        return LieDerivative("A", X)
+
+    def lie_b(X):
+        return LieDerivative("B", X)
+
+    # a plain function factory is identity by object; it has no structural
+    # key, and the order refuses it loudly instead of conflating two
+    from jacopy.errors import JacoPyTypeError
+
+    assert db(**k, lie_derivative=lie_a) != db(**k, lie_derivative=lie_b)
+    assert db(**k, lie_derivative=lie_a) == db(**k, lie_derivative=lie_a)
+    with pytest.raises(JacoPyTypeError, match="opaque"):
+        structural_key(db(**k, lie_derivative=lie_a))
+
+
+def test_multivector_interior_degree_is_identity():
+    P = Symbol("P")
+    assert _distinct(MultivectorInterior(P, multivector_degree=2), MultivectorInterior(P, multivector_degree=3))
+    assert _same(MultivectorInterior(P, multivector_degree=2), MultivectorInterior(P, multivector_degree=2))

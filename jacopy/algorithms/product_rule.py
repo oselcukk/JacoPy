@@ -144,6 +144,13 @@ def _expand_act(
         # what closes frame identities like de^c(e_a, e_b) = -γ^c_ab,
         # whose Palais unroll produces e_a(δ^c_b) terms.
         return Integer(0)
+    if isinstance(op, Product) and any(c == Integer(0) for c in op.children):
+        # a composition with a zero factor is the zero operator only when
+        # THE typed structural zero judgment says so (0·0^(−1), h·0 for
+        # an undeclared h are not); otherwise it stays inert
+        from jacopy.algorithms.simplify import is_zero_product  # noqa: WPS433
+
+        return Integer(0) if is_zero_product(op, registry, operator=True) else Act(op, arg)
     if isinstance(op, Product) and op.children:
         result = arg
         for d in reversed(op.children):

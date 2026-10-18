@@ -117,12 +117,14 @@ class BracketApply(Expr):
         an undeterminable or symbolic parity leaves the order."""
         from jacopy.core.symmetry import SlotSymmetry, SymmetryView
 
-        if not self._bracket.is_graded_antisymmetric:
-            return None
+        from jacopy.core.trust import is_library_class
 
-        def parity(x):
+        if not is_library_class(type(self._bracket)) or not self._bracket.is_graded_antisymmetric:
+            return None  # a caller's bracket class grants no symmetry (review E-2)
+
+        def parity(x):  # the (possibly symbolic) degree: canonical_slots decides each swap
             try:
-                return self._bracket.operand_degree(x, registry).parity()
+                return self._bracket.operand_degree(x, registry)
             except ValueError:
                 return None
 

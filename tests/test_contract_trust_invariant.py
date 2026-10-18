@@ -79,6 +79,8 @@ ROOT = pathlib.Path(jacopy.__file__).parent
 TRUST_ATTRS = frozenset({
     "owner", "role", "unverified", "identity", "licence_label", "declarations", "is_tangent", "wraps_rule",
     "_owner", "_role", "_licence", "_declarations",
+    # class-granted symmetry facts (review S-2 / E-2): read only through core.trust.class_grant
+    "alternating_values", "slot_symmetry",
 })
 #: Generic names that carry a trust fact on rules / steps / records; only
 #: their reflective spelling (getattr with the literal) is scanned.
