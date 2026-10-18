@@ -455,7 +455,9 @@ def _anchored_section_ok(op, registry=None) -> bool:
         if t is Neg:
             return section_ok(s.arg)
         if t is Product:
-            parts = [c for c in s.children if not function_like(c)]
+            # a nested TYPED zero section (0·u, kind "zero") is a section
+            # factor, not a coefficient (round 14, gate 3 M-1)
+            parts = [c for c in s.children if not function_like(c) or _zero_kind(c, "section", registry) == "typed"]
             return len(parts) == 1 and section_ok(parts[0])
         k = kind_of(s, registry)
         return k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)
@@ -599,7 +601,10 @@ def _zero_kind(e, slot, reg):
 def _typed_operator(c, reg) -> bool:
     """``c`` is built from table operators, ℝ-constants and function
     coefficients only — no evaluation node such as ⟨α,β⟩ standing as a
-    coefficient, at any depth (round 13 K-1: ``0·(⟨α,β⟩·X)`` like ``0·⟨α,β⟩``)."""
+    coefficient anywhere in the sums / products / negations / commutators
+    around the operators (round 13 K-1: ``0·(⟨α,β⟩·X)`` like ``0·⟨α,β⟩``).
+    A table operator's own operands are NOT re-checked here: they are its
+    table condition's business (``0·ι_(⟨α,β⟩·X)`` reads like ``ι_(⟨α,β⟩·X)``)."""
     from jacopy.algebra.commutator import Commutator
     from jacopy.central.calculus.scalars import is_real_constant
 

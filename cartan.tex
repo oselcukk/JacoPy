@@ -1,0 +1,60 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[margin=2.5cm]{geometry}
+\title{cartan\_magic\_on\_functions}
+\author{A. Author}
+\begin{document}
+\maketitle
+\paragraph{Theorem (cartan\_magic\_on\_functions).} L\_X f = \ensuremath{\iota}\_X(df) + d(\ensuremath{\iota}\_X f)
+\begin{align*}
+&\mathcal{L}_{X}\!\left(f\right) \\
+&= \iota_{X}\!\left(d\!\left(f\right)\right) + d\!\left(\iota_{X}\!\left(f\right)\right)
+\end{align*}
+\noindent\textit{Generality:} generic-function.
+\noindent\textit{Depends on:}
+\begin{itemize}
+\item intrinsic d (Cartan-TM)
+\item interior product
+\end{itemize}
+\noindent\textit{Proof.}
+{\allowdisplaybreaks\small
+\begin{gather*}
+\text{\textbf{(1)}}\ \begin{aligned}[t]
+&\text{[intrinsic L (Cartan-TM): L\_X f = \ensuremath{\rho}(X)(f), L\_X Y = [X,Y], (L\_X \ensuremath{\omega})(Y\ensuremath{\dots}) =} \\
+&\text{\ensuremath{\rho}(X)(\ensuremath{\omega}(Y\ensuremath{\dots})) \ensuremath{-} \ensuremath{\Sigma} \ensuremath{\omega}(\ensuremath{\dots},[X,Y\_i],\ensuremath{\dots})] (definition)} \\
+&\quad \mathcal{L}_{X}\!\left(f\right) \\
+&\to X\!\left(f\right)
+\end{aligned} \\[1ex]
+\text{\textbf{(2)}}\ \begin{aligned}[t]
+&\text{[interior product: \ensuremath{\iota}\_X f = 0, \ensuremath{\iota}\_X \ensuremath{\omega} = \ensuremath{\langle}\ensuremath{\omega}, X\ensuremath{\rangle} (deg 0 / 1)] (definition)} \\
+&\quad \iota_{X}\!\left(d\!\left(f\right)\right) \\
+&\to \langle d\!\left(f\right),\, X \rangle
+\end{aligned} \\[1ex]
+\text{\textbf{(3)}}\ \begin{aligned}[t]
+&\text{[intrinsic d (Cartan-TM): Palais formula d\ensuremath{\omega}(X\_0,\ensuremath{\dots},X\_p) = \ensuremath{\Sigma}(\ensuremath{-}1)\^{}i \ensuremath{\rho}(X\_i)(\ensuremath{\omega}(\ensuremath{\dots}))} \\
+&\text{+ \ensuremath{\Sigma}(\ensuremath{-}1)\^{}\{i+j\} \ensuremath{\omega}([X\_i,X\_j],\ensuremath{\dots})] (definition)} \\
+&\quad \langle d\!\left(f\right),\, X \rangle \\
+&\to X\!\left(f\right)
+\end{aligned} \\[1ex]
+\text{\textbf{(4)}}\ \begin{aligned}[t]
+&\text{[interior product: \ensuremath{\iota}\_X f = 0, \ensuremath{\iota}\_X \ensuremath{\omega} = \ensuremath{\langle}\ensuremath{\omega}, X\ensuremath{\rangle} (deg 0 / 1)] (definition)} \\
+&\quad \iota_{X}\!\left(f\right) \\
+&\to 0
+\end{aligned} \\[1ex]
+\text{\textbf{(5)}}\ \begin{aligned}[t]
+&\text{[Scalar contract: D(c)=0 (c declared \ensuremath{\mathbb{R}}-constant)] (definition)} \\
+&\quad d\!\left(0\right) \\
+&\to 0
+\end{aligned} \\[1ex]
+\text{\textbf{(6)}}\ \begin{aligned}[t]
+&\text{[simplify]} \\
+&\quad X\!\left(f\right) - \left(X\!\left(f\right) + 0\right) \\
+&\to 0 \\
+&\textit{--- canonical-form pipeline}
+\end{aligned}
+\end{gather*}
+}
+\end{document}

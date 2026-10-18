@@ -323,17 +323,18 @@ items, and containers nested inside them, are shared as in any Python
 shallow copy (use `deepcopy` for independent nested state). In a pickle
 each rule is ONE record, rebuilt once from its constructor call, so a rule
 held in the engine's state, registered twice, or pickled alongside the
-engine is still one object afterwards. A rule first met in the engine's
-rule list is rebuilt when its turn comes, after the engine's state and the
-rules registered before it; a rule the pickle meets first elsewhere (in the
-engine's state, or outside the engine) is rebuilt there, before the engine
-is restored. So a rule whose constructor READS the engine (its rule count,
+engine is still one object afterwards. A rule the pickle first meets as an
+entry of the engine's rule list is rebuilt when its turn comes, after the
+engine's state and the rules registered before it. A rule the pickle first
+meets elsewhere is rebuilt there, before the engine is restored: a rule
+also held in the engine's state is rebuilt when that state is loaded, and a
+rule pickled outside the engine where the outer object is loaded. So a rule whose constructor READS the engine (its rule count,
 say) is rebuilt against the engine as it stands at that point — which can
 differ from the engine it was originally built against (a rule built
 before later registrations, then registered): such a rule may decide
 differently after a pickle. Library rules do not read an engine in their
-constructors (a theorem citation's `modulo` engine is read lazily). Copying a container that holds structures and their rules
-therefore copies the structures and shares the rules; a rule built for
+constructors (a theorem citation's `modulo` engine is read lazily).
+Copying a container that holds structures and their rules therefore copies the structures and shares the rules; a rule built for
 `A` works with a copy `A2` of `A` because the two are the same structure
 (`same_structure`). The test suite checks the invariant
 as a class: an AST inventory of the library source asserts that no

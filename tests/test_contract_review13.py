@@ -138,3 +138,41 @@ def test_the_zero_reading_of_an_anchor_operand_is_checked_like_the_operand():
     a, b = forms("α β", degree=1)
     assert derivation_signature(Product(Z, Product(Pairing(a, b), X))) != ZERO_SIGNATURE
     assert derivation_signature(Product(Z, Pairing(a, b))) is None
+
+
+def test_a_nested_zero_section_is_a_section_factor():
+    # round 14 (gate 3 M-1): 0·u inside a product is the zero SECTION, not a coefficient
+    from jacopy.algebra.commutator import Commutator
+    from jacopy.central.objects import functions
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.core.expr import Neg, Sum
+    from jacopy.core.registry import PropertyRegistry
+    from jacopy.proof.validity import GeneratedSubalgebra, OnDomain, generators_validity
+
+    reg = PropertyRegistry()
+    (h,) = functions("h", registry=reg)
+    E = algebroid("E", Bundle("E"), declare=("lie",))
+    u, v = E.sections("u v")
+    Z = Integer(0)
+    zu = Product(Z, u)
+    rho = E.anchor
+    spellings = [Product(h, zu), Product(zu, h), Product(Z, zu), Product(Sum(Z, zu), h),
+                 Product(Sum(zu, Product(Z, v)), h), Product(Neg(zu), h), Product(zu, Z),
+                 E.bracket(Product(zu, h), v), E.bracket(Product(Z, zu), v)]
+    for s in spellings:
+        assert derivation_signature(rho(s), reg) == ZERO_SIGNATURE, s
+    op = rho(Product(h, zu))
+    d = CARTAN_TM.d
+    assert derivation_signature(Sum(d, op), reg) == (1, "forms")
+    assert derivation_signature(Commutator(d, op), reg) == ZERO_SIGNATURE
+    assert derivation_signature(Interior(op), reg) == ZERO_SIGNATURE
+    a, b = forms("α β", degree=1)
+    G = GeneratedSubalgebra((a, b))
+    assert isinstance(generators_validity(G, Sum(d, op), d, registry=reg), OnDomain)
+    assert generators_validity(G, Sum(d, op), d, registry=reg) == generators_validity(G, d, d, registry=reg)
+    # the round-13 closures hold
+    F = algebroid("F", Bundle("F"), declare=("lie",))
+    (w,) = F.sections("w")
+    assert derivation_signature(rho(F.bracket(Z, w)), reg) is None
+    assert derivation_signature(rho(Product(h, F.bracket(Z, w))), reg) is None
