@@ -7,14 +7,15 @@ An alternating :class:`~jacopy.core.multi_eval.MultiEval` satisfies
     ω(…, Y, …, Y, …) = 0,
 
 so every such node has a canonical representative: arguments sorted by
-a stable structural key, with the permutation's parity folded out as an
+THE structural order (:func:`jacopy.core.order.structural_key`), with the permutation's parity folded out as an
 overall sign, and a structural zero whenever two arguments coincide.
 Normalizing to that representative makes term cancellation *free* in
 ``collect_terms`` — ``ω(X, Y) + ω(Y, X)`` becomes
 ``ω(X, Y) − ω(X, Y)`` and dies — instead of requiring a dedicated
 engine rule per orientation.
 
-Only ``alternating=True`` nodes are touched. ``alternating=False``
+Only nodes the ONE judgment :func:`~jacopy.core.multi_eval.alternation`
+certifies (in the caller's registry) are touched. ``alternating=False``
 declares *no* symmetry (a symmetric evaluation like a metric is merely
 not anti-symmetric), so reordering those arguments would assert an
 equation nobody stated.
@@ -23,49 +24,24 @@ equation nobody stated.
 from __future__ import annotations
 
 from jacopy.core.expr import Expr, Integer, Neg
-from jacopy.core.multi_eval import MultiEval, has_repeated_arg
+from jacopy.core.multi_eval import MultiEval
 
 
-def _sort_key(expr: Expr) -> str:
-    """Stable structural key for argument ordering."""
-    return expr._repr_inner()
+def _sort_key(expr: Expr):
+    """THE structural ordering key (:func:`jacopy.core.order.structural_key`):
+    a total order consistent with ``==``; display names decide last
+    (K1-10)."""
+    from jacopy.core.order import structural_key
+
+    return structural_key(expr)
 
 
-#: Public name of :func:`_sort_key` — the simplifier's stable structural ordering key
-#: (used across packages and by the
-#: example notebooks). Same function object; the private name stays.
+#: Public name of :func:`_sort_key` — the simplifier's structural ordering key
+#: (used across packages and by the example notebooks); it IS
+#: :func:`jacopy.core.order.structural_key`.
 structural_sort_key = _sort_key
 
 
-def _permutation_parity(before, after) -> int:
-    """Parity (0 even / 1 odd) of the permutation taking ``before`` to
-    ``after``. Assumes ``after`` is a rearrangement of ``before`` with
-    no structurally equal duplicates (the repeated-argument case is
-    zeroed before this runs)."""
-    remaining = list(after)
-    swaps = 0
-    for i, item in enumerate(before):
-        j = remaining.index(item)
-        if j != i:
-            remaining[i], remaining[j] = remaining[j], remaining[i]
-            swaps += 1
-    # ``remaining.index`` over the prefix already fixed never fires
-    # because each fixed slot holds the matched element.
-    return swaps % 2
-
-
-def _odd_wedge_degree(child: Expr, registry=None) -> bool:
-    """True when ``child`` certainly has odd EXTERIOR degree — the
-    parity of the single contract
-    :func:`jacopy.algebra.grading.exterior_degree` (reading only the
-    node's own ``wedge_degree`` / ``degree`` attribute would leave a
-    vector sum or an indexed sum unsorted). Unknown or symbolically
-    undecidable parity returns False
-    — the Wedge is then left unsorted (soundness over
-    completeness)."""
-    from jacopy.algebra.grading import exterior_parity
-
-    return exterior_parity(child, registry) == 1
 
 
 def _certainly_scalar(child: Expr, registry) -> bool:
@@ -122,17 +98,24 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
         or any(isinstance(c0, Neg) for c0 in node.children)
     )
 
-    if all(_odd_wedge_degree(c, registry) for c in children):
-        seen = []
-        for c in children:
-            if any(c == s for s in seen):
-                return Integer(0)
-            seen.append(c)
-        sorted_children = sorted(children, key=_sort_key)
-        if sorted_children != children:
-            sign ^= _permutation_parity(children, sorted_children)
-            children = sorted_children
-            changed_neg = True
+    if len(children) >= 2:
+        # THE wedge declaration (Wedge.slot_symmetry: graded-commutative
+        # by exterior parity) and THE canonical slot order
+        from jacopy.algorithms.symmetry_canon import ZERO, canonical_slots
+
+        from jacopy.core.symmetry import symmetry_of
+
+        view = symmetry_of(Wedge(*children), registry)
+        r = canonical_slots(view.items, view.symmetry, parities=view.parities)
+        if r == ZERO:
+            return Integer(0)
+        if r is not None:
+            s, ordered = r
+            if any(a is not b for a, b in zip(ordered, children)):
+                children = list(ordered)
+                changed_neg = True
+            if s == -1:
+                sign ^= 1
 
     if not changed_neg:
         return node
@@ -147,9 +130,10 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
 
 
 def normalize_alternating(expr: Expr, registry=None) -> Expr:
-    """Rewrite every alternating :class:`MultiEval` (and every
-    :class:`~jacopy.core.wedge.Wedge` of odd-degree factors) to
-    canonical form.
+    """Rewrite every :class:`MultiEval` with a declared slot symmetry
+    (:func:`jacopy.core.symmetry.symmetry_of`) and every
+    :class:`~jacopy.core.wedge.Wedge` (graded-commutative by exterior
+    parity) to canonical slot order.
 
     Bottom-up: children first, so nested evaluations are canonical
     before their parents are inspected. ``registry`` (optional) only
@@ -165,14 +149,13 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     rebuilt = expr._rebuild(new_children)
     if isinstance(rebuilt, Wedge):
         return _normalize_wedge(rebuilt, registry)
-    if not isinstance(rebuilt, MultiEval) or not rebuilt.alternating:
+    if not isinstance(rebuilt, MultiEval):
         return rebuilt
-    if has_repeated_arg(rebuilt):
-        return Integer(0)
-    args = list(rebuilt.args)
-    sorted_args = sorted(args, key=_sort_key)
-    if sorted_args == args:
-        return rebuilt
-    parity = _permutation_parity(args, sorted_args)
-    canonical = rebuilt.with_args(*sorted_args)
-    return Neg(canonical) if parity == 1 else canonical
+    # THE declaration (MultiEval.slot_symmetry: alternating by THE
+    # judgment ``alternation`` in this registry, or a declared
+    # Symmetric / SlotSymmetries head) and THE canonical slot order
+    # (algorithms.symmetry_canon): sorted arguments with the sign of the
+    # symmetry, zero on a repeated argument of an alternating evaluation
+    from jacopy.algorithms.symmetry_canon import canonicalize_by_symmetry
+
+    return canonicalize_by_symmetry(rebuilt, registry)

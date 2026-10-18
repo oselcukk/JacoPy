@@ -77,6 +77,9 @@ class CovariantOp(Derivation):
 
     __slots__ = ("_connection_name", "_vector", "_bundle")
 
+    #: Parametric operator: (connection, X, bundle) is the identity, the name only displays it (K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         connection_name: str,
@@ -89,12 +92,8 @@ class CovariantOp(Derivation):
             raise TypeError("CovariantOp requires an Expr direction vector")
         if bundle is not None and not isinstance(bundle, Bundle):
             raise TypeError("bundle must be a Bundle instance")
-        display = (
-            name
-            if name is not None
-            else f"{connection_name}_{X._repr_inner()}"
-        )
-        super().__init__(display, degree=0)
+        super().__init__(connection_name or "∇", degree=0)
+        self._init_display(name, f"{connection_name}_{X._repr_inner()}")
         self._connection_name = connection_name
         self._vector = X
         self._bundle = bundle if bundle is not None else TM
@@ -119,24 +118,11 @@ class CovariantOp(Derivation):
 
     def with_slots(self, X: Expr) -> "CovariantOp":
         return CovariantOp(
-            self._connection_name, X, bundle=self._bundle
-        )
-
-    def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
-        """Slot-walking substitution: the direction lives in a slot,
-        not in children (needed for coframe recombination)."""
-        if self == dummy:
-            return target
-        new_vector = self._vector.substitute_atom(dummy, target)
-        if new_vector is self._vector:
-            return self
-        return CovariantOp(
-            self._connection_name, new_vector, bundle=self._bundle
+            self._connection_name, X, bundle=self._bundle, name=self.custom_name
         )
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._connection_name,
             self._vector,

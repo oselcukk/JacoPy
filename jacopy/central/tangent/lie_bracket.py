@@ -157,9 +157,10 @@ class BracketOrientationDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, LieBracketVF):
             return False
-        return expr.X == expr.Y or (
-            expr.X._repr_inner() > expr.Y._repr_inner()
-        )
+        from jacopy.core.order import precedes
+
+        # THE structural order (jacopy.core.order; names decide last)
+        return expr.X == expr.Y or precedes(expr.Y, expr.X)
 
     def rewrite(self, expr: Expr) -> Expr:
         if expr.X == expr.Y:
@@ -268,7 +269,11 @@ class LieBracketLeibnizDefinition(Definition):
 
             after = self.rewrite(matched)
             reg = registry if registry is not None else PropertyRegistry()
-            aux = Symbol("h_aux")
+            # a FRESH generic function: never a symbol of the claim nor one
+            # the caller's registry declares (J-013 / K3-1: no aliasing)
+            from jacopy.core.fresh import fresh_unclaimed_name
+
+            aux = Symbol(fresh_unclaimed_name("h_aux", avoid=(matched, after), registry=reg))
             reg.declare(aux, Graded(degree=0))
             bare = ExpansionEngine(
                 [

@@ -52,6 +52,10 @@ class KoszulBracket(Atom):
 
     __slots__ = ("_pi", "_alpha", "_beta")
 
+    #: The owner structure's bivector: identity, never walked nor
+    #: substituted (field contract, K1-16).
+    reference_fields = ("_pi",)
+
     def __init__(self, pi, alpha: Expr, beta: Expr) -> None:
         for s in (alpha, beta):
             if not isinstance(s, Expr):

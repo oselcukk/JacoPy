@@ -64,7 +64,7 @@ class PartialEval(Expr):
         (the same flags the head's own evaluation carries).
     """
 
-    __slots__ = ("_head", "_arity", "_fixed", "_alternating", "_slot_kind")
+    __slots__ = ("_head", "_arity", "_fixed", "_slot_kind")
 
     def __init__(
         self,
@@ -72,15 +72,18 @@ class PartialEval(Expr):
         arity: int,
         fixed: Mapping[int, Expr],
         *,
-        alternating: bool = False,
+        alternating: Optional[bool] = None,
         slot_kind: str = "vector",
     ) -> None:
         if not isinstance(head, Expr):
             raise TypeError("PartialEval head must be an Expr")
         if not isinstance(arity, int) or arity < 2:
             raise ValueError("PartialEval arity must be an int ≥ 2")
-        if not isinstance(alternating, bool):
+        if alternating is not None and not isinstance(alternating, bool):
             raise TypeError("alternating must be a bool")
+        # ``alternating`` is NOT identity data (review M-1): the open map's
+        # alternation is a property of the head, decided by THE judgment
+        # (jacopy.core.multi_eval.alternation)
         if slot_kind not in _ALLOWED_SLOT_KINDS:
             raise ValueError(
                 f"slot_kind must be one of {_ALLOWED_SLOT_KINDS}, got {slot_kind!r}"
@@ -105,10 +108,9 @@ class PartialEval(Expr):
                 raise ValueError(
                     f"the inner map has {head.n_open} open slot(s), got arity {arity}"
                 )
-            if alternating != head.alternating or slot_kind != head.slot_kind:
+            if slot_kind != head.slot_kind:
                 raise ValueError(
-                    "nested partial evaluation must keep the inner map's "
-                    "alternating / slot_kind flags"
+                    "nested partial evaluation must keep the inner map's slot_kind"
                 )
             inner_open = head.open_positions
             merged = dict(head.fixed)
@@ -133,7 +135,6 @@ class PartialEval(Expr):
         self._head = head
         self._arity = arity
         self._fixed: Tuple[Tuple[int, Expr], ...] = tuple(items)
-        self._alternating = alternating
         self._slot_kind = slot_kind
 
     # ---- accessors -------------------------------------------------- #
@@ -170,7 +171,12 @@ class PartialEval(Expr):
 
     @property
     def alternating(self) -> bool:
-        return self._alternating
+        """THE alternation judgment (:func:`jacopy.core.multi_eval.alternation`),
+        registry-free: a certified alternating head of the matching slot
+        kind and arity (J-006; the flag is not identity, review M-1)."""
+        from jacopy.core.multi_eval import alternation
+
+        return alternation(self, None)
 
     @property
     def slot_kind(self) -> str:
@@ -190,7 +196,7 @@ class PartialEval(Expr):
         A non-alternating map with several open slots is a covariant
         tensor, not a form: the attribute is absent (``AttributeError``,
         so ``getattr(…, None)`` protocols pass over it)."""
-        if self._alternating and self._slot_kind == "vector":
+        if self.alternating and self._slot_kind == "vector":
             return Degree.const(self.n_open)
         if self._open_signature() == (0, 1):
             return Degree.const(1)
@@ -201,7 +207,7 @@ class PartialEval(Expr):
         """Multivector degree of the OPEN map: an alternating map on
         covector slots with ``k − j`` open slots is a ``(k − j)``-vector;
         any map with open signature ``(1, 0)`` is a vector."""
-        if self._alternating and self._slot_kind == "covector":
+        if self.alternating and self._slot_kind == "covector":
             return Degree.const(self.n_open)
         if self._open_signature() == (1, 0):
             return Degree.const(1)
@@ -229,7 +235,6 @@ class PartialEval(Expr):
             head,
             self._arity,
             {p: v for (p, _), v in zip(self._fixed, values)},
-            alternating=self._alternating,
             slot_kind=self._slot_kind,
         )
 
@@ -239,7 +244,6 @@ class PartialEval(Expr):
             self._head,
             self._arity,
             self._fixed,
-            self._alternating,
             self._slot_kind,
         )
 
@@ -271,7 +275,6 @@ class PartialEval(Expr):
         return MultiEval(
             self._head,
             *self.merge(*rest),
-            alternating=self._alternating,
             slot_kind=self._slot_kind,
         )
 
@@ -286,7 +289,6 @@ class PartialEval(Expr):
             self._head,
             self._arity,
             merged,
-            alternating=self._alternating,
             slot_kind=self._slot_kind,
         )
 

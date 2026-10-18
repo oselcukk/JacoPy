@@ -38,6 +38,10 @@ class EndoVF(Derivation):
 
     __slots__ = ("_endo_name", "_arg", "_inverted")
 
+    #: Parametric value: (endomorphism, X, inverted) is the identity, the
+    #: display is spelled from it (K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self, name: str, X: Expr, *, inverted: bool = False
     ) -> None:
@@ -74,7 +78,6 @@ class EndoVF(Derivation):
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._endo_name,
             self._arg,

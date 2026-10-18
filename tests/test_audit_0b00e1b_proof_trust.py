@@ -325,7 +325,9 @@ class TestReviewProbes:
         # 8b498a2: prove(outer, z·(b+c), 0) closed "assumption-free" with
         # requires == () and the record was chain_replayed / citable
         b, c, outer = self._modulo_engine()
-        z = Symbol("z")
+        from jacopy.central.objects import vector_fields
+
+        (z,) = vector_fields("z")  # typed: z·0 is the zero vector field (an untyped z·0 is not absorbed)
         goal = Product(z, Sum(b, c)) if shape == "product" else Neg(Sum(b, c))
         res = prove(outer, goal, Integer(0))
         assert res.closed

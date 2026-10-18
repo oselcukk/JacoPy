@@ -324,11 +324,10 @@ class TestNonMetricityForms:
         s = FrameIndex("s")
         node = MetricValue(g.name, IndexedSum(s, fr, fr.field("s")), fr.field("s"))
         out = rule.rewrite(node)
-        # the bound index is renamed, never captured by the free e_s
-        assert isinstance(out, MetricValue) and out.Y == fr.field("s")
-        assert out.X != IndexedSum(s, fr, fr.field("s")) or out.X.dummy != s
-        pushed = rule.rewrite(out)
-        assert isinstance(pushed, IndexedSum) and pushed.dummy != s
+        # one push (jacopy.core.binding.push_into_binder): the bound index
+        # is renamed, never captured by the free e_s
+        assert isinstance(out, IndexedSum) and out.dummy != s
+        assert out.body == MetricValue(g.name, fr.field(out.dummy.name), fr.field("s"))
 
 
 # --------------------------------------------------------------------- #

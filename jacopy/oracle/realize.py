@@ -441,20 +441,26 @@ def _declared_constant(e, env) -> bool:
     own = getattr(e, "degree", None)
     if own is not None and own.as_int() != 0:
         return False  # a form / multivector symbol of non-zero or symbolic degree
-    scalar, _, rank = reg.lookup(e, Scalar)
-    if scalar is None:
-        return False
     graded, _, g_rank = reg.lookup(e, Graded)
     nc, _, nc_rank = reg.lookup(e, NonCommuting)
     ac, _, ac_rank = reg.lookup(e, AntiCommuting)
-    for other, other_rank in ((graded, g_rank), (nc, nc_rank), (ac, ac_rank)):
-        if other is not None and other_rank < rank:
-            return False  # shadowed: a graded element, not a constant
-    if reg.strict_axioms_only and scalar.provenance.name == "DERIVED":
-        return False
     wl = reg.axiom_whitelist
-    if wl is not None and type(scalar) not in wl:
-        return False  # the registry filters by the EXACT property type (a Scalar subclass)
+    scalar = None
+    # walk the Scalar declarations most specific first: a shadowed one
+    # stops the walk (raw data), a hidden one gives way to the next
+    # (visibility is monotone: K1-11)
+    for cand, _, rank in reg.lookup_all(e, Scalar):
+        if any(other is not None and other_rank < rank
+               for other, other_rank in ((graded, g_rank), (nc, nc_rank), (ac, ac_rank))):
+            return False  # shadowed: a graded element, not a constant
+        if reg.strict_axioms_only and cand.provenance.name == "DERIVED":
+            continue
+        if wl is not None and type(cand) not in wl:
+            continue  # the registry filters by the EXACT property type (a Scalar subclass)
+        scalar = cand
+        break
+    if scalar is None:
+        return False
     if nc is not None or ac is not None:
         return False
     return graded is None or graded.degree.as_int() == 0

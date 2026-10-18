@@ -183,7 +183,7 @@ def test_S2_probe_hidden_in_a_derived_bracket_is_seen():
     with pytest.raises(NonGenericProbeError):
         require_generic_function(g, avoid=(claim,), registry=reg)
     assert fresh_generic_function(avoid=(claim,), hint="g").atom.name != "g"
-    assert {v.code for v in check_node(claim)} == {"derived-name"}  # a declared reference (no hidden payload); its name spells g (K1-16 list)
+    assert {v.code for v in check_node(claim)} == set()  # a declared reference (no hidden payload); the parametric name is not identity (K1-16, phase 2)
     Q2 = Symbol("Q2")
     assert structural_key(claim) != structural_key(BracketApply(DerivedBracket(SN, Q2, degree_Q=1), X, Y))
 

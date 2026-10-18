@@ -53,9 +53,10 @@ is given; sections of another algebroid are accepted. Always pass sections creat
 
 ## Auxiliary function names inside builders
 
-`ag.prove_locality_anchor_annihilation` declares an auxiliary function named `h`. If your
-registry already contains a function `h`, the call raises "Graded already declared on h".
-Pass your function explicitly: `ag.prove_locality_anchor_annihilation(Lp, l1, l2, f, h=h, registry=reg)`.
+Builders that need an auxiliary generic function (`ag.prove_locality_anchor_annihilation`'s `h`,
+probe functions) pick a FRESH name: never a symbol of your claim nor one your registry declares
+anything about (`jacopy.core.fresh.fresh_unclaimed_name`). Your own `h` is never used as the
+auxiliary; pass one explicitly with `h=` to choose it.
 
 ## Argument orders and return types vary
 
@@ -99,5 +100,5 @@ Pass your function explicitly: `ag.prove_locality_anchor_annihilation(Lp, l1, l2
 - `registry=` is required by {py:func}`jacopy.functions` but not by
   {py:func}`jacopy.vector_fields`, {py:func}`jacopy.forms` or {py:func}`jacopy.tensors`.
 - `ExpansionEngine.expand` does not simplify; `0 + Y` stays as it is.
-- `reg.declare` raises `ValueError` if the same property is declared twice on the same
-  object.
+- `reg.declare` of the SAME property (equal value, provenance and proof) twice on the
+  same object is a no-op; a conflicting second declaration raises `ValueError` (retract first).

@@ -44,7 +44,7 @@ from jacopy.central.algebroid.context import (
 from jacopy.central.algebroid.operators import Derivator, Jacobiator, Predator
 from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
 from jacopy.central.objects.form import Form
-from jacopy.central.objects.frame import CoframeField, FrameField, KroneckerDelta
+from jacopy.central.objects.frame import CoframeField, FrameField, FrameIndex, KroneckerDelta
 from jacopy.central.objects.vector_field import VectorField
 from jacopy.central.tangent.anholonomy import AnholonomyCoefficient
 from jacopy.core.expr import Expr
@@ -309,7 +309,7 @@ def scan_algebroid(*exprs, max_nodes: int = 20_000):
                     # a label seen on an E-frame ranges over rank(E)
                     free[lab] = b
         if isinstance(e, IndexedSum):
-            nb = bound | {getattr(e.dummy, "name", None)}
+            nb = bound | ({e.dummy.name} if type(e.dummy) is FrameIndex else set())
             rb = getattr(e.range_, "bundle", None)
             if rb is not None and not (is_tangent_bundle(rb) and rb.dim is None):
                 bundles.add(rb)

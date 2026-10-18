@@ -346,6 +346,10 @@ class TildeAnholonomyCoefficient(Atom):
 
     __slots__ = ("_pi", "_frame_name", "_first", "_second", "_lower")
 
+    #: The owner structure's bivector: identity, never walked nor
+    #: substituted (field contract, K1-16).
+    reference_fields = ("_pi",)
+
     def __init__(
         self, pi, frame_name: str, first: str, second: str, lower: str
     ) -> None:

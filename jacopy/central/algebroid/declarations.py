@@ -41,6 +41,7 @@ from typing import Optional
 from jacopy.algebra.derivation import Act
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.bibliography import cite
+from jacopy.core.order import precedes, structural_key
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.expansion import Definition
@@ -235,7 +236,9 @@ class AntisymmetryDeclaration(Definition):
             return False
         if not (self._plain(expr.u) and self._plain(expr.v)):
             return False
-        return expr.u._repr_inner() >= expr.v._repr_inner()
+        # orient by THE structural order: exactly one of two different
+        # slots precedes the other, so the rule never fires both ways
+        return expr.u == expr.v or precedes(expr.v, expr.u)
 
     def rewrite(self, expr: Expr) -> Expr:
         if expr.u == expr.v:
@@ -351,7 +354,10 @@ class SymmetricPartDeclaration(Definition):
 
     @staticmethod
     def _cofactor_key(cofactors):
-        return tuple(sorted(c._repr_inner() for c in cofactors))
+        # a multiset of cofactors identified by STRUCTURAL keys (equal keys
+        # exactly for equal nodes; two different cofactors with one display
+        # text are never identified)
+        return tuple(sorted(structural_key(c) for c in cofactors))
 
     def _find_collection(self, expr: Sum):
         """``(indices, sign, cofactors, bracket, half)`` for the first
@@ -393,7 +399,7 @@ class SymmetricPartDeclaration(Definition):
         indices, sign, cofactors, br, half = self._find_collection(expr)
         alg = self._alg
         a, b = br.u, br.v
-        if a._repr_inner() > b._repr_inner():
+        if precedes(b, a):  # THE structural order (jacopy.core.order)
             a, b = b, a
         correction: Expr = alg.sharp(alg.D(alg.metric(a, b)))
         factors = ((Rational(1, 2),) if half else ()) + tuple(cofactors)

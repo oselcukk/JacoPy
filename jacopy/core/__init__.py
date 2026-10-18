@@ -29,6 +29,7 @@ from jacopy.core.properties import (
     Symmetric,
     Antisymmetric,
     GradedAntisymmetric,
+    SlotSymmetries,
     Closed,
     NonDegenerate,
     Poisson,
@@ -54,6 +55,7 @@ from jacopy.core.equality import (
 )
 from jacopy.core.multi_eval import (
     MultiEval,
+    alternation,
     has_repeated_arg,
     multi_eval,
     validate_arity,
@@ -69,6 +71,7 @@ from jacopy.core.indexed_sum import (
     dummy_in,
     indexed_sum,
 )
+from jacopy.core.binding import free_vars, fresh_var, occurs_free
 from jacopy.core.wedge import Wedge
 
 __all__ = [
@@ -102,6 +105,7 @@ __all__ = [
     "Symmetric",
     "Antisymmetric",
     "GradedAntisymmetric",
+    "SlotSymmetries",
     "Closed",
     "NonDegenerate",
     "Poisson",
@@ -125,11 +129,16 @@ __all__ = [
     "MultiEval",
     "multi_eval",
     "has_repeated_arg",
+    "alternation",
     "validate_arity",
     # indexed sum
     "IndexedSum",
     "indexed_sum",
     "dummy_in",
+    # binding (the one bound-variable contract)
+    "free_vars",
+    "fresh_var",
+    "occurs_free",
     # wedge product
     "Wedge",
 ]

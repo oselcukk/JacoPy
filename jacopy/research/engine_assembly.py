@@ -279,10 +279,12 @@ def _register_central_builtins() -> None:
     register_family(MultivectorInterior, "multivector_interior")
 
     rule = register_family_rule
-    rule(lambda fam: True, lambda r: ZeroProductDefinition(), "always: zero products inside operator slots", order=10)
+    rule(lambda fam: True, lambda r: ZeroProductDefinition(), "always: zero products inside operator slots", order=10,
+         key="central.zero-products")
     mi = "multivector interiors present"
     rule("multivector_interior", MultivectorInteriorLinearityDefinition, mi, order=20)
-    rule("multivector_interior", lambda r: MultivectorInteriorDecomposableDefinition(), mi, order=21)
+    rule("multivector_interior", lambda r: MultivectorInteriorDecomposableDefinition(), mi, order=21,
+         key="central.multivector-interior-decomposable")
     rule("multivector_interior", MultivectorInteriorDecomposableFormDefinition, mi, order=22)
     rule("wedge", WedgeSumScalarDefinition, "wedges present", order=30)
     rule("wedge", FormProductToWedgeDefinition, "wedges present", order=31)
@@ -295,6 +297,7 @@ def _register_central_builtins() -> None:
         lambda r: OperatorSlotAdditivityDefinition(),
         "operators with additive direction slots",
         order=70,
+        key="central.operator-slot-additivity",
     )
     rule("lie_bracket", LieBracketLeibnizDefinition, "Lie brackets of vector fields present", order=80)
 

@@ -33,6 +33,7 @@ from typing import Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.bibliography import cite
+from jacopy.core.order import precedes as _precedes
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
@@ -271,17 +272,12 @@ class MetricBilinearityDefinition(Definition):
 
     @staticmethod
     def _is_pushable_indexed_sum(slot: Expr, other: Expr) -> bool:
-        # g(x, Σ_s b) = Σ_s g(x, b) — additivity over an indexed sum,
-        # sound only when the OTHER slot is free of the bound index
-        # (capture guard).
+        # g(x, Σ_s b) = Σ_s g(x, b) — additivity over an indexed sum;
+        # a bound index occurring free in the OTHER slot is α-renamed by
+        # the push (jacopy.core.binding.push_into_binder), never captured
         from jacopy.core.indexed_sum import IndexedSum
-        from jacopy.central.calculus.indexed_rules import (
-            contains_index,
-        )
 
-        return isinstance(slot, IndexedSum) and not contains_index(
-            other, slot.dummy._repr_inner()
-        )
+        return isinstance(slot, IndexedSum)
 
     def _splittable(self, slot: Expr) -> bool:
         if isinstance(slot, (Sum, Neg)) or slot == Integer(0):
@@ -310,9 +306,9 @@ class MetricBilinearityDefinition(Definition):
                 return expr.with_slots(*new)
 
             if self._is_pushable_indexed_sum(slot, other):
-                return IndexedSum(
-                    slot.dummy, slot.range_, rebuild(slot.body)
-                )
+                from jacopy.core.binding import push_into_binder
+
+                return push_into_binder(slot, (other,), rebuild)
             if not self._splittable(slot):
                 continue
             if slot == Integer(0):
@@ -338,7 +334,7 @@ class MetricSymmetryDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, EMetric)
-            and expr.u._repr_inner() > expr.v._repr_inner()
+            and _precedes(expr.v, expr.u)  # THE structural order (jacopy.core.order)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -526,10 +522,11 @@ class CoboundaryLinearityDefinition(Definition):
             from jacopy.proof.strategies import ExpandAndSimplify
 
             after = self.rewrite(matched)
-            taken = matched._repr_inner()
-            name = next(
-                n for n in ("s", "r", "q", "z", "w") if n not in taken
-            )
+            # the one fresh-name service (jacopy.core.fresh): a name taken
+            # by nothing reachable from the matched node or its rewrite
+            from jacopy.core.fresh import fresh_name
+
+            name = fresh_name("s", avoid=(matched, after), pool=("r", "q", "z", "w"))
             (s,) = alg.sections(name)
             sub = ExpandAndSimplify().prove(
                 Pairing(matched, s),

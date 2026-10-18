@@ -50,6 +50,7 @@ from __future__ import annotations
 from typing import List, Optional, Tuple
 
 from jacopy.algebra.derivation import Act
+from jacopy.core.order import precedes
 from jacopy.core.expr import (
     Expr,
     Integer,
@@ -811,8 +812,7 @@ class SharpPairingSideDefinition(Definition):
             and expr.X.pi == self._N.pi
             and not is_exact_form(expr.X.omega)
             and not is_exact_form(expr.alpha)
-            and expr.X.omega._repr_inner()
-            > expr.alpha._repr_inner()
+            and precedes(expr.alpha, expr.X.omega)  # THE structural order (jacopy.core.order)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

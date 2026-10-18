@@ -16,7 +16,9 @@ The order is STRUCTURAL; names decide last. The key of a node is
 
 ``(rank, family, degree, arity, edge keys, payload)``
 
-1. ``rank`` — numeral < bound marker < atom < compound node;
+1. ``rank`` — numeral < bound marker < leaf (a node without edges) <
+   node with edges (a compound node, or an operator atom carrying
+   slots such as ``ι_X`` or ``[X, Y]_VF``) — simpler first;
 2. ``family`` — the node class (module-qualified name, never a display
    name);
 3. ``degree`` — the node's own degree attribute when it has one
@@ -159,7 +161,10 @@ class _Encoder:
             )
         node_edges = edges(node)
         return (
-            _ATOM if node.is_atom else _COMPOUND,
+            # a LEAF (no edges) before any node with edges — a parametric
+            # operator atom (ι_X, [X,Y]_VF) ranks with the compound nodes:
+            # simpler first, by structure, never by module spelling
+            _COMPOUND if node_edges else _ATOM,
             _family(type(node)),
             self.degree(node),
             len(node_edges),
@@ -249,11 +254,52 @@ def structural_key(expr: Expr) -> Tuple:
         raise JacoPyValueError("structural_key: expression nested too deeply for the recursion limit") from None
 
 
+def _cmp(x, y) -> int:
+    return (x > y) - (x < y)
+
+
+def _lazy_order(a: Expr, b: Expr, enc: "_Encoder") -> int:
+    """The order of ``structural_key(a)`` vs ``structural_key(b)``,
+    computed LAZILY: the key's components are compared in key order
+    (rank, family, degree, arity, edges one by one, payload) and the
+    comparison stops at the first difference, so two nodes that differ
+    near the root are ordered without encoding their whole subtrees.
+    Exactly the order of the full keys (numerals, binders and bound
+    markers are compared through their full keys)."""
+    if a is b:
+        return 0
+    from jacopy.core.binding import is_binder
+
+    if (
+        type(a) in (Integer, Rational) or type(b) in (Integer, Rational)
+        or is_binder(a) or is_binder(b)
+    ):
+        return _cmp(enc.expr(a, 0), enc.expr(b, 0))
+    ea, eb = edges(a), edges(b)
+    ha = (_COMPOUND if ea else _ATOM, _family(type(a)), enc.degree(a), len(ea))
+    hb = (_COMPOUND if eb else _ATOM, _family(type(b)), enc.degree(b), len(eb))
+    c = _cmp(ha, hb)
+    if c:
+        return c
+    for x, y in zip(ea, eb):
+        c = _lazy_order(x, y, enc)
+        if c:
+            return c
+    return _cmp(enc.value(a._key(), 0, {}), enc.value(b._key(), 0, {}))
+
+
 def structural_order(a: Expr, b: Expr) -> int:
     """``-1`` / ``0`` / ``1`` as ``a`` sorts before / equal to / after
-    ``b``; ``0`` exactly when ``a == b``."""
-    ka, kb = structural_key(a), structural_key(b)
-    return (ka > kb) - (ka < kb)
+    ``b``; ``0`` exactly when ``a == b`` (the order of the full keys,
+    compared lazily: :func:`_lazy_order`)."""
+    if not isinstance(a, Expr) or not isinstance(b, Expr):
+        raise JacoPyTypeError("structural_order expects Exprs")
+    try:
+        return _lazy_order(a, b, _Encoder())
+    except RecursionError:
+        from jacopy.errors import JacoPyValueError
+
+        raise JacoPyValueError("structural_order: expression nested too deeply for the recursion limit") from None
 
 
 def sorted_structurally(items: Iterable[Expr]) -> List[Expr]:

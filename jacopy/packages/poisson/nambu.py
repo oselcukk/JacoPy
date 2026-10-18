@@ -201,6 +201,12 @@ class NambuSharpVF(Derivation):
 
     __slots__ = ("_pi", "_omega")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+    #: The owner structure data: identity, never walked nor substituted.
+    reference_fields = ('_pi',)
+
     def __init__(
         self, pi: PVector, omega: Expr, *, name: Optional[str] = None
     ) -> None:
@@ -208,12 +214,8 @@ class NambuSharpVF(Derivation):
             raise TypeError("NambuSharpVF requires a PVector")
         if not isinstance(omega, Expr):
             raise TypeError("NambuSharpVF requires an Expr form")
-        display = (
-            name
-            if name is not None
-            else f"{pi._repr_inner()}({omega._repr_inner()})"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("NambuSharpVF", degree=0)
+        self._init_display(name, f"{pi._repr_inner()}({omega._repr_inner()})")
         self._pi = pi
         self._omega = omega
 
@@ -234,10 +236,10 @@ class NambuSharpVF(Derivation):
         return (self._omega,)
 
     def with_slots(self, omega: Expr) -> "NambuSharpVF":
-        return NambuSharpVF(self._pi, omega)
+        return NambuSharpVF(self._pi, omega, name=self.custom_name)
 
     def _key(self) -> Any:
-        return (self._name, self._degree, self._pi, self._omega)
+        return (self._degree, self._pi, self._omega)
 
 
 class NambuSharpActionDefinition(Definition):

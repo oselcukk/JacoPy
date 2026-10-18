@@ -108,12 +108,17 @@ When a concrete dimension is needed (for example $n=3$ in the Hodge star), creat
 ## Property declarations
 
 Declarations are written `reg.declare(object, Property())`. The central engines and the
-simplifier read `Scalar`, `Graded`, `AntiCommuting` and `GradedCommutative`. The other
-properties are recorded in the registry and can be queried, but no engine currently acts on
-them: declaring `Closed`, for example, does not make the tangent engine reduce $d\omega$ to
-zero. Package axioms such as $[\pi,\pi]_{SN}=0$ are declared on the package structures
-instead (see [Poisson](poisson.md)). Declaring the same property twice on the same object
-raises `ValueError`.
+simplifier read `Scalar`, `Graded`, `AntiCommuting` and `GradedCommutative`, and the slot
+symmetries `Symmetric`, `Antisymmetric` and `SlotSymmetries` of an untyped evaluated head
+(`MultiEval(Q, X, Y)`; an assumption the proof then requires). `Antisymmetric` is a
+statement about a map of TWO slots; evaluating such a head on more slots raises
+`MultiEvalSlotError`, and a symmetry of more slots is declared with
+`SlotSymmetries(n, generators)`. The other properties are recorded in the registry and can
+be queried, but no engine currently acts on them: declaring `Closed`, for example, does not
+make the tangent engine reduce $d\omega$ to zero. Package axioms such as
+$[\pi,\pi]_{SN}=0$ are declared on the package structures instead (see
+[Poisson](poisson.md)). Declaring an equal property a second time is a no-op; declaring a
+conflicting one on the same object raises `ValueError`.
 
 | Mathematics | In code | Meaning | Read by the engines |
 |---|---|---|---|
@@ -122,8 +127,8 @@ raises `ValueError`.
 | $d\omega=0$ | `reg.declare(omega, Closed())` | closed form | recorded only |
 | $\omega$ non-degenerate | `reg.declare(omega, NonDegenerate())` | $X\mapsto\iota_X\omega$ is injective | recorded only |
 | $[\pi,\pi]_{SN}=0$ | `reg.declare(pi, Poisson())` | Poisson bivector | recorded only |
-| $B(a,b)=B(b,a)$ | `reg.declare(P, Symmetric())` | symmetry | recorded only |
-| $B(a,b)=-B(b,a)$ | `reg.declare(Q, Antisymmetric())` | antisymmetry | recorded only |
+| $B(a,b)=B(b,a)$ | `reg.declare(P, Symmetric())` | symmetry | yes: slot order of `MultiEval(P, a, b)` |
+| $B(a,b)=-B(b,a)$ | `reg.declare(Q, Antisymmetric())` | antisymmetry of a two-slot map | yes: slot order and repeated-slot zero of `MultiEval(Q, a, b)` |
 | $B(a,b)=-(-1)^{\lvert a\rvert\lvert b\rvert}B(b,a)$ | `reg.declare(T, GradedAntisymmetric())` | graded antisymmetry | recorded only |
 | $ab=-ba$ | `reg.declare(jacopy.Symbol("theta"), AntiCommuting())` | ungraded anticommutation | yes: product sorting in the simplifier |
 | $ab=(-1)^{\lvert a\rvert\lvert b\rvert}ba$ | `reg.declare(jacopy.Symbol("xi"), GradedCommutative())` | graded commutativity | yes: product sorting in the simplifier |

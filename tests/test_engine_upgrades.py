@@ -22,7 +22,7 @@ from jacopy.proof import (
     cite,
     prove,
 )
-from jacopy.central.objects import forms, functions, vector_fields
+from jacopy.central.objects import Tensor, forms, functions, vector_fields
 from jacopy.central.tangent import lie_bracket, tangent_engine
 
 
@@ -106,9 +106,9 @@ class TestSimplifyUpgrades:
         assert simplify(MultiEval(w, X, X)) == Integer(0)
 
     def test_symmetric_untouched(self, setup):
-        """alternating=False declares no symmetry — args stay put."""
+        """A head with no declared symmetry — args stay put."""
         _, X, Y, *_ = setup
-        (w,) = forms("g", degree=2)
+        w = Tensor("g", upper=0, lower=2)
         e = MultiEval(w, Y, X, alternating=False)
         assert simplify(e) == e
 

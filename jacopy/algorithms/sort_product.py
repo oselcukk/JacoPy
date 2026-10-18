@@ -119,16 +119,10 @@ def _degree_of(factor: Expr, registry: PropertyRegistry) -> Degree:
     that still can't be classified raises with a hint about the
     missing declaration.
     """
-    if _is_real_constant(factor, registry):
-        return Degree.const(0)
-    if isinstance(factor, Derivation):
-        return factor.degree
-    prop = registry.get(factor, Graded)
-    if prop is not None:
-        return prop.degree
-    # Compound factor, delegate to the algebra-layer walker. It
-    # handles Act / Product / Neg / Pairing / BracketApply by
-    # recursing into children and summing degrees.
+    # THE degree law (one source, K1-8): the algebra-layer walker
+    # (own degree of a Derivation / graded atom, Act / Product / Neg /
+    # Power / Pairing / BracketApply recursion, registry constants and
+    # Graded declarations); only the error text is the sorter's
     from jacopy.algebra.derivation import degree_of
     try:
         return degree_of(factor, registry)
@@ -140,21 +134,33 @@ def _degree_of(factor: Expr, registry: PropertyRegistry) -> Degree:
 
 
 def _factor_key(
-    factor: Expr, registry: PropertyRegistry, constants=None
-) -> Tuple[int, str]:
+    factor: Expr, registry: PropertyRegistry, constants=None, cache=None
+) -> Tuple[int, tuple]:
     """Ordering key: ℝ-constants first (bucket 0, the SAME predicate as
-    the free swap — :func:`_is_real_constant`), others by repr."""
+    the free swap — :func:`_is_real_constant`), then THE structural
+    order (:func:`jacopy.core.order.structural_key`: consistent with
+    ``==``, names decide last; K1-10). ``cache`` maps ``id(factor)`` to
+    its key within one sort."""
+    from jacopy.core.order import structural_key
+
+    if cache is not None:
+        hit = cache.get(id(factor))
+        if hit is not None:
+            return hit[1]
     if constants is None:
         const = _is_real_constant(factor, registry)
     else:
         const = factor in constants
-    return (0 if const else 1, repr(factor))
+    key = (0 if const else 1, structural_key(factor))
+    if cache is not None:
+        cache[id(factor)] = (factor, key)  # the factor stays alive: its id is not reused
+    return key
 
 
 def _should_swap(
-    a: Expr, b: Expr, registry: PropertyRegistry, constants=None
+    a: Expr, b: Expr, registry: PropertyRegistry, constants=None, cache=None
 ) -> bool:
-    return _factor_key(a, registry, constants) > _factor_key(b, registry, constants)
+    return _factor_key(a, registry, constants, cache) > _factor_key(b, registry, constants, cache)
 
 
 def _swap_behavior(
@@ -280,7 +286,9 @@ def sort_product(
     like ``|α|*|β|`` survive intact.
 
     Non-:class:`Product` inputs pass through unchanged with exponent
-    ``0``. Single-factor products collapse to the lone factor.
+    ``0``. Single-factor products collapse to the lone factor. Two equal
+    adjacent factors with an odd self-swap sign (``a·a`` for a 1-form)
+    make the product ``Integer(0)``.
     """
     if not isinstance(expr, Product):
         return (expr, Degree.const(0))
@@ -309,6 +317,7 @@ def sort_product(
     constants = {f for f in set(factors) if _is_real_constant(f, registry)}
     sign_exp = Degree.const(neg_parity)
     n = len(factors)
+    keys: dict = {}
     # Bubble sort: stable enough for our size, and each swap's sign
     # contribution is easy to track. A NonCommuting pair blocks the
     # swap entirely, the factors stay adjacent in whatever order they
@@ -317,7 +326,7 @@ def sort_product(
     for i in range(n):
         for j in range(n - 1 - i):
             a, b = factors[j], factors[j + 1]
-            if not _should_swap(a, b, registry, constants):
+            if not _should_swap(a, b, registry, constants, keys):
                 continue
             can_swap, delta = _swap_behavior(a, b, registry, constants)
             if not can_swap:
@@ -325,6 +334,15 @@ def sort_product(
             factors[j], factors[j + 1] = b, a
             sign_exp = sign_exp + delta
 
+    # two equal adjacent factors whose swap sign is odd: x·x = −x·x, so
+    # the product is zero (K-SAG gate 2 K-5: a·a = 0 for a 1-form, as
+    # a·b + b·a already is)
+    for j in range(len(factors) - 1):
+        a, b = factors[j], factors[j + 1]
+        if a == b:
+            can_swap, delta = _swap_behavior(a, b, registry, constants)
+            if can_swap and delta.parity() == 1:
+                return (Integer(0), Degree.const(0))
     if not factors:
         return (expr, sign_exp)
     if len(factors) == 1:

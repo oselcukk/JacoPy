@@ -37,6 +37,7 @@ from typing import Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.bibliography import cite
+from jacopy.core.order import precedes, structural_key
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
@@ -253,7 +254,10 @@ class AdmissibilityMetricPairCollection(Definition):
 
     @staticmethod
     def _cofactor_key(cofactors):
-        return tuple(sorted(c._repr_inner() for c in cofactors))
+        # a multiset of cofactors identified by STRUCTURAL keys (equal keys
+        # exactly for equal nodes; two different cofactors with one display
+        # text are never identified)
+        return tuple(sorted(structural_key(c) for c in cofactors))
 
     def _find_pair(self, expr: Sum):
         terms = expr.children
@@ -284,7 +288,7 @@ class AdmissibilityMetricPairCollection(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         (i, j), (sign, cofactors, a, b, x) = self._find_pair(expr)
-        if a._repr_inner() > b._repr_inner():
+        if precedes(b, a):  # THE structural order (jacopy.core.order)
             a, b = b, a
         g = self._alg.metric
         collected: Expr = Sum(

@@ -63,7 +63,9 @@ class Degree:
         """Constant degree ``n``."""
         if isinstance(n, bool):
             raise TypeError("Cannot coerce bool to Degree")
-        n = int(n)
+        from jacopy.core.expr import _exact_int
+
+        n = _exact_int(n, "Degree.const")  # exact integers only, never truncated (K1-13)
         if n == 0:
             return cls({})
         return cls({_CONST_MONO: n})
@@ -114,20 +116,23 @@ class Degree:
         """Parity of the degree, 0 (even), 1 (odd), or ``None``.
 
         Returns ``None`` when parity depends on the unknown values of
-        the free variables. A symbolic term contributes 0 mod 2 iff
-        its coefficient is even, regardless of variable values, so
-        the parity is *decidable* whenever every symbolic term has
-        an even coefficient. This is exactly the case that matters
-        for Koszul-sign cancellation.
+        the free (integer) variables. Mod 2 every integer satisfies
+        ``x^k ≡ x`` (``k ≥ 1``), so each monomial reduces to the product
+        of its variables; the parity is *decidable* exactly when, after
+        that reduction, every non-constant monomial has an even
+        coefficient (a nonzero multilinear polynomial over GF(2) is a
+        nonconstant function). So ``2pq``, ``p² + p`` and ``(2p)·q``
+        are even, ``p`` and ``pq`` undecided. This is the case that
+        matters for Koszul-sign cancellation.
         """
-        const_parity = 0
+        reduced: Dict[Tuple[str, ...], int] = {}
         for mono, c in self._terms:
-            if mono == _CONST_MONO:
-                const_parity = (const_parity + c) % 2
-            else:
-                if c % 2 != 0:
-                    return None
-        return const_parity
+            support = tuple(v for v, _e in mono)
+            reduced[support] = (reduced.get(support, 0) + c) % 2
+        for support, c in reduced.items():
+            if support and c:
+                return None
+        return reduced.get((), 0)
 
     # ---- arithmetic ------------------------------------------------ #
 
@@ -196,6 +201,11 @@ class Degree:
         return NotImplemented
 
     def __hash__(self) -> int:
+        # a concrete degree equals its int, so it hashes like it (the
+        # Fraction model; K1-14): a == b implies hash(a) == hash(b)
+        n = self.as_int()
+        if n is not None:
+            return hash(n)
         return hash(self._terms)
 
     # ---- repr ------------------------------------------------------ #

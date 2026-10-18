@@ -100,15 +100,18 @@ def test_bracket_payload_blocks_wrong_rule():
     assert alpha_equal(zero(X, Y), zero(Y, X))
 
 
-def test_multieval_alternating_flag_is_identity():
+def test_multieval_alternating_flag_is_not_identity():
+    # K-SAG gate 2 M-1: alternation is a property of the head (one
+    # judgment), so the compatibility keyword does not split the node.
     (w,) = forms("w", degree=2)
     (V,) = vector_fields("V")
     alt = MultiEval(w, V, V, alternating=True)
     plain = MultiEval(w, V, V, alternating=False)
-    assert alt.alternating and not plain.alternating
+    assert alt == plain and hash(alt) == hash(plain)
+    assert alt.alternating and plain.alternating
     pat = MultiEval(w, Wildcard("X"), Wildcard("X"), alternating=True)
-    assert match(pat, plain) is None
-    assert not alpha_equal(alt, plain)
+    assert alpha_equal(alt, plain)
+    assert match(pat, plain) == {"X": V}
     assert match(pat, alt) == {"X": V}
 
 

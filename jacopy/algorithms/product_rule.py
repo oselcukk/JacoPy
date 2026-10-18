@@ -144,6 +144,13 @@ def _expand_act(
         # what closes frame identities like de^c(e_a, e_b) = -γ^c_ab,
         # whose Palais unroll produces e_a(δ^c_b) terms.
         return Integer(0)
+    if isinstance(op, Product) and any(c == Integer(0) for c in op.children):
+        # a composition with a zero factor is the zero operator only when
+        # THE typed structural zero judgment says so (0·0^(−1), h·0 for
+        # an undeclared h are not); otherwise it stays inert
+        from jacopy.algorithms.simplify import is_zero_product  # noqa: WPS433
+
+        return Integer(0) if is_zero_product(op, registry, operator=True) else Act(op, arg)
     if isinstance(op, Product) and op.children:
         result = arg
         for d in reversed(op.children):
@@ -168,6 +175,16 @@ def _expand_act(
     if isinstance(arg, Neg):
         inner = _expand_act(op, arg.arg, registry)
         return Neg(inner)
+    from jacopy.core.expr import Power as _Power
+
+    if isinstance(arg, _Power):
+        # a natural power IS its n-fold product (Power.natural_expansion,
+        # K1-8): D(f**n) is D of that product (Leibniz then applies
+        # exactly as to f·…·f); any other exponent stays inert
+        expansion = arg.natural_expansion()
+        if expansion is not None:
+            return _expand_act(op, expansion, registry)
+        return Act(op, arg)
     from jacopy.core.wedge import Wedge as _Wedge
 
     if isinstance(arg, (Product, _Wedge)):
@@ -203,7 +220,7 @@ def _expand_act(
         # "blocked" (the operator declined via splits_over_product),
         # or a Wedge under a non-Leibniz operator: inert.
         return Act(op, arg)
-    # Atom or other compound (Power, Act, Commutator, ...): leave inert.
+    # Atom or other compound (Act, Commutator, ...): leave inert.
     return Act(op, arg)
 
 

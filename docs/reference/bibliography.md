@@ -44,6 +44,27 @@ Gupta, H., Vats, S., Johansson, F., Pedregosa, F., … Scopatz, A.
 (2017). SymPy: Symbolic computing in Python. *PeerJ Computer Science*,
 *3*, e103. https://doi.org/10.7717/peerj-cs.103
 
+## Algorithms
+
+The index canonicalization kernel `jacopy/algorithms/perm_canon.py`
+(slot and dummy symmetries; Schreier–Sims stabilizer chains and the
+Butler–Portugal double-coset representative) was written from these
+works. They are cited in the module docstrings only and are not in the
+reference table of `jacopy/bibliography.py`, so they are not rendered
+under proofs.
+
+Butler, G. (1991). *Fundamental algorithms for permutation groups* (Lecture Notes in Computer Science, Vol. 559). Springer. https://doi.org/10.1007/3-540-54955-2
+
+Manssur, L. R. U., Portugal, R., & Svaiter, B. F. (2002). Group-theoretic approach for symbolic tensor manipulation. *International Journal of Modern Physics C*, *13*(7), 859–879. https://doi.org/10.1142/S0129183102004571
+
+Martín-García, J. M. (2008). xPerm: Fast index canonicalization for tensor computer algebra. *Computer Physics Communications*, *179*(8), 597–603. https://doi.org/10.1016/j.cpc.2008.05.009
+
+SymPy's `sympy.combinatorics.tensor_can` (BSD licence, Copyright (c)
+2006-2023 SymPy Development Team) was read for the conventions and the
+variant of the double-coset algorithm it documents; JacoPy's kernel does
+not import SymPy, and the tests use it only as an independent oracle
+(see the SymPy entry under "Software").
+
 ## Abbreviations used in the code
 
 Docstrings and step sources refer to the works by short aliases:

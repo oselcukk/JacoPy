@@ -404,7 +404,12 @@ class CoframeRecombinationDefinition(Definition):
     def _split(self, expr):
         if not isinstance(expr, IndexedSum):
             return None
-        dummy = expr.dummy._repr_inner()
+        from jacopy.core.binding import binder_var
+
+        bv = binder_var(expr.dummy)
+        if bv.sort != "index":
+            return None  # a Symbol dummy binds no index label (jacopy.core.binding)
+        dummy = bv.key
         body = expr.body
         sign = False
         if isinstance(body, Neg):
@@ -443,7 +448,7 @@ class CoframeRecombinationDefinition(Definition):
         if split is None:
             return False
         sign, f, rest, coframe_atom, factors, k = split
-        dummy = expr.dummy._repr_inner()
+        dummy = expr.dummy.name  # an index-sort dummy (checked by _split)
         substituted = [
             r.substitute_atom(coframe_atom, self._alg.D(f))
             for r in rest

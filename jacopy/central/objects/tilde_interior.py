@@ -53,6 +53,9 @@ class TildeInterior(Derivation):
 
     __slots__ = ("_form",)
 
+    #: Parametric operator: the 1-form is the identity, the name only displays it (K1-16).
+    display_name_is_identity = False
+
     #: ``ι̃_α V`` fills a slot of the multivector V: alternating iff V
     #: is (:func:`~jacopy.core.multi_eval.admits_alternation`).
     alternating_values = "inherit"
@@ -60,16 +63,24 @@ class TildeInterior(Derivation):
     def __init__(self, omega: Expr, *, name: Optional[str] = None) -> None:
         if not isinstance(omega, Expr):
             raise TypeError("TildeInterior requires an Expr 1-form")
-        display = name if name is not None else f"ι̃_{omega._repr_inner()}"
-        super().__init__(display, degree=-1)
+        super().__init__("ι̃", degree=-1)
+        self._init_display(name, f"ι̃_{omega._repr_inner()}")
         self._form = omega
 
     @property
     def form(self) -> Expr:
         return self._form
 
+    @property
+    def rewritable_slots(self):
+        """The contracting 1-form is an edge (walked, substituted)."""
+        return (self._form,)
+
+    def with_slots(self, omega: Expr) -> "TildeInterior":
+        return TildeInterior(omega, name=self.custom_name)
+
     def _key(self) -> Any:
-        return (self._name, self._degree, self._form)
+        return (self._degree, self._form)
 
     def __call__(self, arg: Expr) -> Union[Act, Pairing]:
         """``ι̃_ω(π)`` — route a plain vector field to the pairing.

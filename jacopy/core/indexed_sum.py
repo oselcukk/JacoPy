@@ -10,23 +10,27 @@ the range is an opaque domain object (typically a
 :class:`Expr` referring to the dummy via the standard
 ``substitute_atom`` protocol.
 
-Two principles drive the design:
+Binding is defined ONCE, in :mod:`jacopy.core.binding`; this class
+only stores the binder and delegates to it:
 
 1. **α-equivalence as ``==``**. Two :class:`IndexedSum`'s are equal
-   when their ranges match and their bodies become structurally
-   identical after a dummy renaming. Hash/equality use a depth-aware
-   sentinel so nested binders whose original dummies happen to share
-   a name still distinguish correctly. (The sentinel name lives in
-   ``$bound_<depth>``.)
-2. **No engine semantics here.** Σ-distribute, Wedge/Pairing pull-out,
-   Kronecker contraction, and frame decomposition all live in the
-   companion :mod:`jacopy.calculus.indexed_sum_axioms` module. This
-   class is the inert structural container only.
+   when their ranges match and their bodies agree up to a renaming of
+   the bound variable. The identity key is the nameless (de Bruijn)
+   structural key :func:`jacopy.core.binding.canonical_binder_key`
+   (= :func:`jacopy.core.order.structural_key`): no sentinel name a
+   user atom could spell, slots and references of every node are
+   keyed in scope.
+2. **Capture-avoiding substitution.** :meth:`substitute_atom` is
+   :func:`jacopy.core.binding.substitute` (a binder whose dummy occurs
+   free in the value is α-renamed first); :meth:`with_dummy` refuses a
+   capturing rename (:class:`~jacopy.errors.BinderCaptureError`).
+3. **No engine semantics here.** Σ-distribute, Wedge/Pairing pull-out,
+   Kronecker contraction, and frame decomposition live in the rule
+   modules.
 
-The type carried in the ``range`` slot is opaque: this module never
-dispatches on it. Callers may pass a :class:`LocalFrame`, a tuple of
-basis indices, or anything else hashable. The default
-:meth:`_repr_inner` consults a ``name`` attribute when present.
+The range is an identity value: hashable, with its own ``==`` (a
+frame, a coframe, a tuple of indices); an unhashable range is refused
+(two ranges are never identified by their repr text).
 """
 
 from __future__ import annotations
@@ -44,18 +48,27 @@ from jacopy.core.expr import Atom, Expr
 class IndexedSum(Expr):
     r"""Bound-index summation :math:`\Sigma_d \, \mathrm{body}`."""
 
-    __slots__ = ("_dummy", "_range", "_body")
+    __slots__ = ("_dummy", "_range", "_body", "_canon")
 
     def __init__(self, dummy: Atom, range_: Any, body: Expr) -> None:
+        from jacopy.core.binding import range_key
+
         if not isinstance(dummy, Atom):
             raise TypeError(
                 "IndexedSum dummy must be an Atom (typically a FrameIndex)"
             )
         if not isinstance(body, Expr):
             raise TypeError("IndexedSum body must be an Expr")
+        range_key(range_)  # an unhashable range is refused (no repr identity)
         self._dummy = dummy
         self._range = range_
         self._body = body
+        self._canon = None
+
+    def __reduce__(self):
+        # the cached key is process-local (caller classes key by serial):
+        # never pickled, recomputed on demand
+        return (type(self), (self._dummy, self._range, self._body))
 
     # ---- accessors -------------------------------------------------- #
 
@@ -88,7 +101,14 @@ class IndexedSum(Expr):
         return IndexedSum(self._dummy, self._range, new_children[0])
 
     def _key(self) -> Any:
-        return _alpha_canonical_key(self, 0)
+        # THE α-canonical key (jacopy.core.binding): nameless, scoped
+        canon = self._canon
+        if canon is None:
+            from jacopy.core.binding import canonical_binder_key
+
+            canon = canonical_binder_key(self)
+            self._canon = canon
+        return canon
 
     def _repr_inner(self) -> str:
         return (
@@ -104,30 +124,38 @@ class IndexedSum(Expr):
             return f"∈{name}"
         return ""
 
-    # ---- substitution + α-renaming --------------------------------- #
+    # ---- substitution + α-renaming (jacopy.core.binding) ------------ #
 
     def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
+        """Capture-avoiding ``self[dummy := target]``
+        (:func:`jacopy.core.binding.substitute`): the bound variable
+        shadows ``dummy``; a dummy that occurs free in ``target`` is
+        α-renamed first."""
         if self == dummy:
             return target
-        if self._dummy == dummy:
-            # Shadowing: the inner binder hides the outer name.
-            return self
-        new_body = self._body.substitute_atom(dummy, target)
-        if new_body is self._body:
-            return self
-        return IndexedSum(self._dummy, self._range, new_body)
+        if not isinstance(dummy, Atom):
+            from jacopy.core.fields import edges, rebuild
+
+            new = tuple(e.substitute_atom(dummy, target) for e in edges(self))
+            return rebuild(self, new)
+        from jacopy.core.binding import substitute
+
+        return substitute(self, dummy, target)
 
     def with_dummy(self, new_dummy: Atom) -> "IndexedSum":
-        """Return an α-equivalent :class:`IndexedSum` using ``new_dummy``."""
+        """The α-equivalent :class:`IndexedSum` using ``new_dummy``;
+        :class:`~jacopy.errors.BinderCaptureError` when ``new_dummy``
+        occurs free in the body (the rename would capture it) or is of
+        another sort (:func:`jacopy.core.binding.rename_binder`)."""
         if not isinstance(new_dummy, Atom):
             raise TypeError("new_dummy must be an Atom")
-        if new_dummy == self._dummy:
-            return self
-        new_body = self._body.substitute_atom(self._dummy, new_dummy)
-        return IndexedSum(new_dummy, self._range, new_body)
+        from jacopy.core.binding import rename_binder
+
+        return rename_binder(self, new_dummy)
 
     def substitute_dummy_with(self, target: Expr) -> Expr:
-        """Return ``body[dummy ↦ target]``.
+        """Return ``body[dummy ↦ target]`` (capture-avoiding;
+        :func:`jacopy.core.binding.instantiate_binder`).
 
         Used by the Kronecker-contraction rewrite, once the engine
         decides ``Σ_b δ(a, b) · f(b) → f(a)``, it asks for the body
@@ -135,109 +163,9 @@ class IndexedSum(Expr):
         """
         if not isinstance(target, Expr):
             raise TypeError("target must be an Expr")
-        return self._body.substitute_atom(self._dummy, target)
+        from jacopy.core.binding import instantiate_binder
 
-
-# --------------------------------------------------------------------- #
-# α-canonical hashing / equality                                        #
-# --------------------------------------------------------------------- #
-
-
-_SENTINEL_PREFIX = "$bound"
-
-
-def _make_sentinel(prototype: Atom, depth: int) -> Atom:
-    """Mint a fresh bound-style dummy of the same class as ``prototype``.
-
-    Uses depth-keyed naming so nested binders whose originals shared a
-    name still get distinct sentinels.
-    """
-    name = f"{_SENTINEL_PREFIX}_{depth}"
-    cls = type(prototype)
-    # FrameIndex-style atoms accept (name, "bound"); plain Symbol-style
-    # atoms accept just (name,). Try the richer form first.
-    try:
-        return cls(name, "bound")
-    except TypeError:
-        return cls(name)
-
-
-def _alpha_canonical_key(node: IndexedSum, depth: int) -> Any:
-    sentinel = _make_sentinel(node._dummy, depth)
-    canon_body = _alpha_normalized(
-        node._body.substitute_atom(node._dummy, sentinel),
-        depth + 1,
-    )
-    return (
-        "IndexedSum",
-        _range_key(node._range),
-        canon_body,
-    )
-
-
-def _range_key(range_: Any) -> Any:
-    if range_ is None:
-        return ("None",)
-    name = getattr(range_, "name", None)
-    if name is not None:
-        return ("named", type(range_).__name__, name)
-    # Fall back to repr, keeps the key hashable for anything Python
-    # callers throw at us, at the cost of distinguishing two equal
-    # ranges only by their repr() text.
-    return ("opaque", type(range_).__name__, repr(range_))
-
-
-class _BoundSumToken(Atom):
-    """Opaque stand-in for a NESTED IndexedSum inside an
-    α-normalized key.
-
-    Carries the nested sum's fully SCOPED canonical key, computed at
-    the correct depth by the enclosing normalization. Embedding the
-    real ``IndexedSum`` node instead would let its own ``_key()``
-    restart the depth counter at 0, aliasing an inner ``$bound_0``
-    with the OUTER binder's sentinel, so that ``Σᵢ Σⱼ i`` (= 6) would
-    compare equal to ``Σᵢ Σⱼ j`` (= 14)."""
-
-    __slots__ = ("_scoped_key",)
-
-    def __init__(self, scoped_key: Any) -> None:
-        self._scoped_key = scoped_key
-
-    def _key(self) -> Any:
-        return self._scoped_key
-
-    def _repr_inner(self) -> str:  # pragma: no cover - debug only
-        return "⟨Σ-key⟩"
-
-
-def _alpha_normalized(expr: Expr, depth: int) -> Expr:
-    """α-normalize nested IndexedSum dummies while PRESERVING every
-    node's full semantic identity.
-
-    The key embeds real Expr nodes (whose own ``_key()`` carries all
-    metadata), so e.g. ``Σᵢ [A,B]_bracket`` and ``Σᵢ 0_bracket`` can
-    never collide (comparing compound nodes by class name + children
-    only would identify them). Nested sums become :class:`_BoundSumToken`
-    atoms whose
-    key was computed IN THIS SCOPE at the correct depth — never a
-    live ``IndexedSum`` whose own ``_key()`` would restart the depth
-    counter."""
-    if isinstance(expr, IndexedSum):
-        sentinel = _make_sentinel(expr._dummy, depth)
-        body = _alpha_normalized(
-            expr._body.substitute_atom(expr._dummy, sentinel),
-            depth + 1,
-        )
-        return _BoundSumToken(
-            ("IndexedSum", _range_key(expr._range), body)
-        )
-    if expr.is_atom:
-        return expr
-    return expr._rebuild(
-        tuple(
-            _alpha_normalized(c, depth) for c in expr.children
-        )
-    )
+        return instantiate_binder(self, target)
 
 
 # --------------------------------------------------------------------- #
@@ -256,46 +184,13 @@ def indexed_sum(dummy: Atom, range_: Any, body: Expr) -> IndexedSum:
 
 
 def dummy_in(expr: Expr, dummy: Atom) -> bool:
-    """True when ``dummy`` occurs (free) in ``expr``.
-
-    Respects :class:`IndexedSum` shadowing: an inner binder using the
-    same dummy hides the outer occurrence. Detects hidden occurrences
-    inside frame-aware atoms (e.g. a :class:`~jacopy.calculus.local_frame.FrameVectorField`
-    whose private ``_idx`` slot equals ``dummy``) by probing with a
-    distinct sentinel atom of the same class via the
-    :meth:`Expr.substitute_atom` protocol.
-    """
+    """True when ``dummy`` occurs FREE in ``expr``
+    (:func:`jacopy.core.binding.occurs_free`): an inner binder of the
+    same variable shadows it; an index-binding dummy (a frame index)
+    stands for its label, wherever an indexed atom carries it; a
+    Symbol dummy is never an index label."""
     if not isinstance(dummy, Atom):
         raise TypeError("dummy must be an Atom")
-    return _dummy_appears(expr, dummy)
+    from jacopy.core.binding import occurs_free
 
-
-def _dummy_appears(expr: Expr, dummy: Atom) -> bool:
-    if expr == dummy:
-        return True
-    if isinstance(expr, IndexedSum):
-        if expr._dummy == dummy:
-            return False  # shadowed
-        return _dummy_appears(expr._body, dummy)
-    if expr.is_atom:
-        probe = _make_distinct_probe(dummy)
-        if probe is None:
-            return False
-        return expr.substitute_atom(dummy, probe) is not expr
-    return any(_dummy_appears(c, dummy) for c in expr.children)
-
-
-def _make_distinct_probe(dummy: Atom) -> Atom:
-    """Build an Atom of the same class as ``dummy`` but with a fresh name."""
-    cls = type(dummy)
-    for name in ("$_probe_", "$_probe2_", "$_probe3_"):
-        try:
-            probe = cls(name, "bound")
-        except TypeError:
-            try:
-                probe = cls(name)
-            except TypeError:
-                return None
-        if probe != dummy:
-            return probe
-    return None
+    return occurs_free(dummy, expr)

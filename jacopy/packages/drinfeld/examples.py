@@ -533,7 +533,7 @@ def prove_top_slot_jacobi(
         assumptions = ("Dorfman Leibniz-Jacobi on the top slot (CITED, 6.C degree-general)",)
     else:
         chain_d, used = prove_dorfman_jacobi_form(
-            U, om5, V, et5, W, ze5, _probe(registry), slots_top,
+            U, om5, V, et5, W, ze5, _probe(registry, U, om5, V, et5, W, ze5, *slots_top), slots_top,
             registry=registry, max_steps=max_steps,
         )
         steps.extend(chain_d.steps)
@@ -548,10 +548,13 @@ def prove_exceptional_jacobi_five(*args, **kwargs):
     return prove_top_slot_jacobi(*args, **kwargs)
 
 
-def _probe(registry):
+def _probe(registry, *avoid):
+    """A fresh generic probe function: never one of the claim's symbols
+    nor one the caller's registry declares (J-013 / K3-1)."""
     from jacopy.central.objects import functions
+    from jacopy.core.fresh import fresh_unclaimed_name
 
-    (f,) = functions("f_probe", registry=registry)
+    (f,) = functions(fresh_unclaimed_name("f_probe", avoid=avoid, registry=registry), registry=registry)
     return f
 
 

@@ -802,7 +802,7 @@ def test_review3_multivector_interior_on_function_needs_certified_p():
     # ι_P f is not certified zero (7212be6: "zero")
     P = Symbol("P")
     reg.declare(P, Graded(2))
-    op = MultivectorInterior(P, registry=reg)
+    op = MultivectorInterior.of(P, reg)
     assert kind_of(Act(op, f), reg).kind == "unknown"
 
 

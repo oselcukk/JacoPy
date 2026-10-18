@@ -481,9 +481,12 @@ def _indexed_sum(e, env, path):
         dim = env.R.n
     else:
         dim = env.model.rank(bundle, path)
-    name = getattr(e.dummy, "name", None)
-    if not isinstance(name, str):
+    if type(e.dummy) is not FrameIndex:
+        # only a frame index binds index labels; a Symbol dummy binds
+        # itself (an atom), not the labels of e_s (the binding contract,
+        # restated independently): not modelled
         raise Unsupported("IndexedSum[dummy]", path)
+    name = e.dummy.name
     saved = env.indices.get(name)
     vals = []
     try:
@@ -508,7 +511,8 @@ def free_index_labels(expr, cache) -> frozenset:
     if hit is not None:
         return hit[1]
     if isinstance(expr, IndexedSum):
-        out = free_index_labels(expr.body, cache) - {getattr(expr.dummy, "name", None)}
+        bound = {expr.dummy.name} if type(expr.dummy) is FrameIndex else set()
+        out = free_index_labels(expr.body, cache) - bound
     else:
         out = set(getattr(expr, "index_names", ()) or ()) if isinstance(
             expr, (FrameField, CoframeField, KroneckerDelta, AnholonomyCoefficient)) else set()

@@ -97,7 +97,7 @@ The rules specific to the geometry packages are listed on the package pages:
 | Name | Mathematics / function | File |
 |---|---|---|
 | `swapped(i,j)` | transposition, sign $-1$ | `core/multi_eval.py` |
-| `with_dummy` | renaming a dummy index ($\sum_a=\sum_b$) | `core/indexed_sum.py` |
+| `with_dummy` | renaming a dummy index ($\sum_a=\sum_b$); a rename that would capture a free index raises `BinderCaptureError` | `core/indexed_sum.py` (binding contract: `core/binding.py`) |
 | `substitute_dummy_with` | $\text{body}[d\mapsto t]$ (for the Kronecker contraction $\sum_b\delta_{ab}f(b)=f(a)$; the rule itself lives in the `central` layer) | `core/indexed_sum.py` |
 | `flatten` | associative normal form for sums and products | `algorithms/flatten.py` |
 | `distribute` | distribution of a product over a sum (two-sided) | `algorithms/distribute.py` |

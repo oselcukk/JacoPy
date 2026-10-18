@@ -349,11 +349,14 @@ def test_3_oracle_scalar_subclass_filters_by_exact_type():
     w = Symbol("w")
     r = PropertyRegistry()
     r.declare_for_predicate(lambda e: e == w, _MyScalar())
-    assert _declared_constant(w, _Env(r)) == is_real_constant(w, r) is True
+    # a Scalar SUBCLASS is another property at every level (exact type,
+    # K-SAG phase 2 K1-11): it never answers the Scalar query, whatever
+    # the whitelist — exactly as at the exact level below
+    assert _declared_constant(w, _Env(r)) == is_real_constant(w, r) is False
     with r.axioms([Scalar]):
         assert _declared_constant(w, _Env(r)) == is_real_constant(w, r) is False
     with r.axioms([_MyScalar]):
-        assert _declared_constant(w, _Env(r)) == is_real_constant(w, r) is True
+        assert _declared_constant(w, _Env(r)) == is_real_constant(w, r) is False
     r2 = PropertyRegistry()
     r2.declare(w, _MyScalar())
     assert _declared_constant(w, _Env(r2)) == is_real_constant(w, r2)

@@ -366,7 +366,8 @@ class ZeroBracketDefinition(jacopy.Definition):    # [a, 0] = 0
 
 fam = register_family(AlgebroidBracket, "user_bracket")
 frule = register_family_rule("user_bracket", lambda r: ZeroBracketDefinition(),
-                             "user brackets present", order=90)
+                             "user brackets present", order=90,
+                             key="user.zero-bracket")   # a lambda needs a stable key
 zb = A.bracket(p, Integer(0))
 print(Scan([zb]))
 print(prove(assemble_engine(zb, registry=reg, structures=(S_full,)), zb, Integer(0), registry=reg).status)

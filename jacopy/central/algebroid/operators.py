@@ -55,6 +55,10 @@ class MappedSection(Derivation):
 
     __slots__ = ("_map_name", "_section", "_tangent")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         map_name: str,
@@ -65,12 +69,8 @@ class MappedSection(Derivation):
     ) -> None:
         if not isinstance(section, Expr):
             raise TypeError("MappedSection requires an Expr section")
-        display = (
-            name
-            if name is not None
-            else f"{map_name}({section._repr_inner()})"
-        )
-        super().__init__(display, degree=0)
+        super().__init__("MappedSection", degree=0)
+        self._init_display(name, f"{map_name}({section._repr_inner()})")
         self._map_name = map_name
         self._section = section
         self._tangent = bool(tangent)
@@ -103,22 +103,11 @@ class MappedSection(Derivation):
         return (self._section,)
 
     def with_slots(self, section: Expr) -> "MappedSection":
-        return MappedSection(self._map_name, section, tangent=self._tangent)
-
-    def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
-        """Slot-walking substitution."""
-        if self == dummy:
-            return target
-        new_section = self._section.substitute_atom(dummy, target)
-        if new_section is self._section:
-            return self
-        return MappedSection(
-            self._map_name, new_section, tangent=self._tangent
-        )
+        return MappedSection(self._map_name, section, tangent=self._tangent, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
-            self._name, self._degree, self._map_name, self._section,
+            self._degree, self._map_name, self._section,
             self._tangent,
         )
 
@@ -239,6 +228,10 @@ class Jacobiator(Derivation):
     # through ρ. ``tangent`` comes from the algebroid (jacobiator()).
     __slots__ = ("_algebroid_name", "_u", "_v", "_w", "_tangent")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         algebroid_name: str,
@@ -252,15 +245,11 @@ class Jacobiator(Derivation):
         for s in (u, v, w):
             if not isinstance(s, Expr):
                 raise TypeError("Jacobiator requires Expr sections")
-        display = (
-            name
-            if name is not None
-            else (
+        super().__init__("Jacobiator", degree=0)
+        self._init_display(name, (
                 f"J_{algebroid_name}({u._repr_inner()},"
                 f"{v._repr_inner()},{w._repr_inner()})"
-            )
-        )
-        super().__init__(display, degree=0)
+            ))
         self._algebroid_name = algebroid_name
         self._u = u
         self._v = v
@@ -293,12 +282,10 @@ class Jacobiator(Derivation):
 
     def with_slots(self, u: Expr, v: Expr, w: Expr) -> "Jacobiator":
         return Jacobiator(
-            self._algebroid_name, u, v, w, tangent=self._tangent
-        )
+            self._algebroid_name, u, v, w, tangent=self._tangent, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._algebroid_name,
             self._u,
@@ -359,6 +346,10 @@ class Derivator(Derivation):
     # the SectionMap (derivator()), the one source of Φ's target.
     __slots__ = ("_algebroid_name", "_map_name", "_u", "_v", "_tangent")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         algebroid_name: str,
@@ -372,14 +363,10 @@ class Derivator(Derivation):
         for s in (u, v):
             if not isinstance(s, Expr):
                 raise TypeError("Derivator requires Expr sections")
-        display = (
-            name
-            if name is not None
-            else (
+        super().__init__("Derivator", degree=0)
+        self._init_display(name, (
                 f"D_{map_name}({u._repr_inner()},{v._repr_inner()})"
-            )
-        )
-        super().__init__(display, degree=0)
+            ))
         self._algebroid_name = algebroid_name
         self._map_name = map_name
         self._u = u
@@ -416,12 +403,10 @@ class Derivator(Derivation):
 
     def with_slots(self, u: Expr, v: Expr) -> "Derivator":
         return Derivator(
-            self._algebroid_name, self._map_name, u, v, tangent=self._tangent
-        )
+            self._algebroid_name, self._map_name, u, v, tangent=self._tangent, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._algebroid_name,
             self._map_name,
@@ -496,6 +481,10 @@ class Predator(Derivation):
     # reject): then P_Φ(u,v) is a vector field.
     __slots__ = ("_algebroid_name", "_map_name", "_u", "_v", "_tangent")
 
+    #: Parametric operator: its parameters are the identity, the name only
+    #: displays them (field contract, K1-16).
+    display_name_is_identity = False
+
     def __init__(
         self,
         algebroid_name: str,
@@ -509,14 +498,10 @@ class Predator(Derivation):
         for s in (u, v):
             if not isinstance(s, Expr):
                 raise TypeError("Predator requires Expr sections")
-        display = (
-            name
-            if name is not None
-            else (
+        super().__init__("Predator", degree=0)
+        self._init_display(name, (
                 f"P_{map_name}({u._repr_inner()},{v._repr_inner()})"
-            )
-        )
-        super().__init__(display, degree=0)
+            ))
         self._algebroid_name = algebroid_name
         self._map_name = map_name
         self._u = u
@@ -553,12 +538,10 @@ class Predator(Derivation):
 
     def with_slots(self, u: Expr, v: Expr) -> "Predator":
         return Predator(
-            self._algebroid_name, self._map_name, u, v, tangent=self._tangent
-        )
+            self._algebroid_name, self._map_name, u, v, tangent=self._tangent, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
-            self._name,
             self._degree,
             self._algebroid_name,
             self._map_name,

@@ -350,19 +350,25 @@ def test_l3_registering_the_same_family_rule_twice_is_idempotent():
         "before = len(family_rules()); r0 = rules()\n"
         "nambu_kind.register(); nambu_kind.register()\n"
         "same_engine = rules() == r0; mid = len(family_rules())\n"
-        "build = lambda registry: None\n"
+        "def build(registry):\n    return None\n"
         "a = register_family_rule({'wedge', 'act'}, build, 'probe rule', order=99)\n"
         "b = register_family_rule({'act', 'wedge'}, build, 'probe rule', order=99)\n"
-        "c = register_family_rule({'act', 'wedge'}, build, 'probe rule', order=98)\n"
-        "print(before, mid, len(family_rules()), a is b, a is c, same_engine)\n"
+        "try:\n    register_family_rule({'act', 'wedge'}, build, 'probe rule', order=98); conflict = False\n"
+        "except ValueError:\n    conflict = True\n"
+        "c = register_family_rule({'act', 'wedge'}, build, 'probe rule', order=98, key='probe.other')\n"
+        "print(before, mid, len(family_rules()), a is b, a is c, same_engine, conflict)\n"
     )
-    before, mid, after, same, other, same_engine = out.split()
+    before, mid, after, same, other, same_engine, conflict = out.split()
     assert mid == before and same_engine == "True"  # re-registering the built-ins adds nothing
-    assert int(after) == int(before) + 2  # the probe rule a(=b) and c only
+    assert int(after) == int(before) + 2  # the probe rule a(=b) and c (another key) only
     assert same == "True" and other == "False"
+    assert conflict == "True"  # one identity, another order: a conflicting re-registration
 
 
-def test_l3_a_distinct_predicate_or_build_is_a_new_rule():
+def test_l3_rule_identity_is_declarative():
+    # K-SAG phase 2 (J-013): a rule is identified by its key (or a named
+    # build's qualified name) and its condition — never by object id; an
+    # anonymous build / predicate needs key=
     from jacopy.research.structure_kinds import family_rules, register_family_rule, unregister
 
     def build(registry):
@@ -372,13 +378,19 @@ def test_l3_a_distinct_predicate_or_build_is_a_new_rule():
         return None
 
     n = len(family_rules())
-    a = register_family_rule(lambda fam: False, build, "probe", order=99)
-    b = register_family_rule(lambda fam: False, build, "probe", order=99)
+    with pytest.raises(TypeError):
+        register_family_rule(lambda fam: False, build, "probe", order=99)
+    with pytest.raises(TypeError):
+        register_family_rule("never-a-tag", lambda r: None, "probe", order=99)
+    a = register_family_rule(lambda fam: False, build, "probe", order=99, key="probe.a")
+    b = register_family_rule(lambda fam: False, build, "probe", order=99, key="probe.a")  # a new lambda, same key
     c = register_family_rule("never-a-tag", build2, "probe", order=99)
     try:
-        assert a is not b and len(family_rules()) == n + 3
+        assert a is b and len(family_rules()) == n + 2
         assert register_family_rule("never-a-tag", build2, "probe", order=99) is c
+        with pytest.raises(ValueError):
+            register_family_rule("never-a-tag", build2, "probe", order=98)  # same identity, other order
     finally:
-        for r in (a, b, c):
+        for r in (a, c):
             unregister(r)
     assert len(family_rules()) == n

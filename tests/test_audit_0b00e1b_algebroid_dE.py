@@ -20,7 +20,7 @@ from jacopy.algebra.derivation import Act
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.algorithms.simplify import simplify
 from jacopy.core.expr import Integer, Neg, Product, Sum
-from jacopy.core.multi_eval import MultiEval, admits_alternation
+from jacopy.core.multi_eval import MultiEval, admits_alternation, alternation
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.expansion import ExpansionEngine
@@ -349,7 +349,7 @@ class TestAlternationDefaultReject:
         (mu3,) = forms("μ3", degree=3, bundle=C.bundle)
         (P,) = p_vectors("P", degree=2, bundle=C.bundle)
         node = MultiEval(
-            Act(MultivectorInterior(P, registry=reg), d_E(C, mu3)), a, a
+            Act(MultivectorInterior.of(P, reg), d_E(C, mu3)), a, a
         )
         assert not node.alternating
         assert simplify(node, reg) != Integer(0)
@@ -588,10 +588,14 @@ class TestCertificationByTypeOnly:
 
         (a, b) = forms("a b", degree=1)
         (X,) = vector_fields("X")
-        (f,) = functions("f", registry=PropertyRegistry())
+        reg = PropertyRegistry()
+        (f,) = functions("f", registry=reg)
         assert MultiEval(Wedge(a, b), X, X).alternating
-        assert MultiEval(Product(f, Wedge(a, b)), X, X).alternating
-        assert not MultiEval(Product(f, f), X, X).alternating
+        # a Symbol coefficient is a scalar only by the registry's word
+        # (K-SAG phase 2, J-006): certified in reg, not without it
+        node = MultiEval(Product(f, Wedge(a, b)), X, X)
+        assert alternation(node, reg) and not node.alternating
+        assert not alternation(MultiEval(Product(f, f), X, X), reg)
 
 
 class TestProductProtocolByType:

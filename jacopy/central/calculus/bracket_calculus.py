@@ -137,6 +137,10 @@ class LieDerivative(Derivation):
     #: back-pointer, not identity — the key carries the calculus NAME
     context_fields = ("_calculus",)
 
+    #: Parametric operator: (calculus, X) is the identity; the display
+    #: (``op_name`` / a custom name) is presentation only (K1-16).
+    display_name_is_identity = False
+
     #: ``L_X`` preserves alternation: for an alternating ω,
     #: ``(L_Xω)(Y,Y) = ρ(X)ω(Y,Y) − ω([X,Y],Y) − ω(Y,[X,Y]) = 0`` for
     #: ANY bracket; on a non-alternating argument it stays so.
@@ -153,11 +157,9 @@ class LieDerivative(Derivation):
     ) -> None:
         if not isinstance(X, Expr):
             raise TypeError("LieDerivative requires an Expr direction")
-        display = (
-            name if name is not None else f"{op_name}_{X._repr_inner()}"
-        )
         _check_owner(calculus_name, calculus)
-        super().__init__(display, degree=0)
+        super().__init__(op_name or "L", degree=0)
+        self._init_display(name, f"{op_name}_{X._repr_inner()}")
         self._calculus_name = calculus_name
         self._vector = X
         self._op_name = op_name
@@ -210,6 +212,7 @@ class LieDerivative(Derivation):
             self._calculus_name,
             X,
             op_name=self._op_name,
+            name=self.custom_name,
             calculus=self._calculus,
         )
 
@@ -221,9 +224,7 @@ class LieDerivative(Derivation):
         # the product-rule answer depends on the calculus' right-Leibniz
         # flag, so it is part of the identity
         rl = None if self._calculus is None else self._calculus.right_leibniz
-        return (
-            self._name, self._degree, self._calculus_name, self._vector, rl
-        )
+        return (self._degree, self._calculus_name, self._vector, rl)
 
 
 def _is_certified_form(expr: Expr, registry=None) -> bool:
@@ -559,27 +560,19 @@ def _evaluate(
     omega: Expr,
     args: Tuple[Expr, ...],
     *,
-    alternating: bool = True,
     slot_kind: str = "vector",
 ) -> Expr:
     """``ω(args)`` in node form: 0 args → ``ω`` itself, 1 arg → the
-    canonical pairing, ≥2 args → a MultiEval INHERITING the source
-    node's ``alternating``/``slot_kind``.
-
-    The flags must always be forwarded from the MultiEval being
-    unrolled — hard-coding ``alternating=True`` silently turned a
-    general covariant tensor into an alternating one, "proving"
-    ``(L_X T)(Y,Y) = 0`` for non-alternating ``T``."""
+    canonical pairing, ≥2 args → a MultiEval with the source node's
+    ``slot_kind``. Whether it alternates is a property of ``ω``, decided
+    by THE judgment (:func:`jacopy.core.multi_eval.alternation`) where it
+    is used — never a flag carried along (a general covariant tensor is
+    never made alternating: ``(L_X T)(Y,Y) = 0`` stays unprovable)."""
     if not args:
         return omega
     if len(args) == 1:
         return Pairing(omega, args[0])
-    # Never upgrade: a head that is not an alternating form (the d of a
-    # non-skew calculus) is evaluated plain-multilinear.
-    alternating = alternating and admits_alternation(omega)
-    return MultiEval(
-        omega, *args, alternating=alternating, slot_kind=slot_kind
-    )
+    return MultiEval(omega, *args, slot_kind=slot_kind)
 
 
 class IntrinsicDDefinition(Definition):
@@ -659,24 +652,15 @@ class IntrinsicDDefinition(Definition):
             return Act(self._calc.anchor(expr.X), omega)
         omega = expr.head.arg
         args = expr.args
-        # Inner flag: INHERITED from the node being unrolled. The one
-        # exception is decided by the node's OWN operator: the d of a
-        # non-skew calculus forces its node plain multilinear
-        # (``alternating_values is False``), so that flag says nothing
-        # about ω; ω is then evaluated alternating only if it is itself
-        # CERTIFIED (a Form yes, a Tensor no — ``admits_alternation``
-        # rejects by default).
-        forced = getattr(expr.head.op, "alternating_values", None) is False
-        inner_alt = expr.alternating or (
-            forced and admits_alternation(omega)
-        )
+        # whether ω(args) alternates is a property of ω, decided where it
+        # is used by THE judgment (core.multi_eval.alternation): never a
+        # flag carried from the node being unrolled (review M-1)
         terms = []
         for i, Xi in enumerate(args):
             rest = args[:i] + args[i + 1:]
             inner = _evaluate(
                 omega,
                 rest,
-                alternating=inner_alt,
                 slot_kind=expr.slot_kind,
             )
             term: Expr = Act(self._calc.anchor(Xi), inner)
@@ -690,8 +674,7 @@ class IntrinsicDDefinition(Definition):
                 inner = _evaluate(
                     omega,
                     (br,) + rest,
-                    alternating=inner_alt,
-                    slot_kind=expr.slot_kind,
+                        slot_kind=expr.slot_kind,
                 )
                 terms.append(Neg(inner) if (i + j) % 2 else inner)
         return Sum(*terms)
@@ -810,7 +793,6 @@ class IntrinsicLDefinition(Definition):
                 _evaluate(
                     omega,
                     args,
-                    alternating=expr.alternating,
                     slot_kind=expr.slot_kind,
                 ),
             )
@@ -824,7 +806,6 @@ class IntrinsicLDefinition(Definition):
                     _evaluate(
                         omega,
                         replaced,
-                        alternating=expr.alternating,
                         slot_kind=expr.slot_kind,
                     )
                 )
@@ -864,7 +845,6 @@ class HeadSumDefinition(Definition):
                 MultiEval(
                     term,
                     *expr.args,
-                    alternating=expr.alternating,
                     slot_kind=expr.slot_kind,
                 )
                 for term in expr.head.children
@@ -918,7 +898,6 @@ class HeadScalarDefinition(Definition):
             MultiEval(
                 core,
                 *expr.args,
-                alternating=expr.alternating,
                 slot_kind=expr.slot_kind,
             ),
         )
@@ -969,8 +948,7 @@ class SlotNegDefinition(Definition):
                 a = a.arg
             args.append(a)
         node = MultiEval(
-            head, *args,
-            alternating=expr.alternating, slot_kind=expr.slot_kind,
+            head, *args, slot_kind=expr.slot_kind,
         )
         return Neg(node) if sign else node
 
@@ -1236,7 +1214,6 @@ class HeadFormProductLiftDefinition(Definition):
         return MultiEval(
             _Wedge(*factors),
             *expr.args,
-            alternating=expr.alternating,
             slot_kind=expr.slot_kind,
         )
 

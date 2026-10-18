@@ -69,7 +69,7 @@ def test_acceptance_table(cast):
         (Act(Interior(X), om), 0),                        # ι_X ω_1: a function
         (Act(Interior(X), om_p), p - 1),                  # ι_X ω_p: p−1 (symbolic)
         (Act(MultivectorInterior(Pi), om_q), q - 2),      # ι_P ω_q: q−p
-        (Act(MultivectorInterior(Pi_r, registry=reg), om_q), q - Degree.var("r")),
+        (Act(MultivectorInterior.of(Pi_r, reg), om_q), q - Degree.var("r")),
         (L(X, B), 2),                                     # ℒ preserves
         (om_p, p),                                        # symbolic p kept
         (Sum(X, Y), 1),                                   # a vector sum is odd
@@ -156,10 +156,8 @@ def test_kind_keeps_the_symbolic_degree(cast):
 
 
 def test_former_copies_agree_with_the_contract(cast):
-    from jacopy.algorithms.normalize_alternating import (
-        _certainly_scalar,
-        _odd_wedge_degree,
-    )
+    from jacopy.algorithms.normalize_alternating import _certainly_scalar
+    from jacopy.core.wedge import Wedge as _W
     from jacopy.central.objects.multivector_interior import _multivector_degree
     from jacopy.research.engine_assembly import _wedge_degree
 
@@ -174,7 +172,10 @@ def test_former_copies_agree_with_the_contract(cast):
     for e in samples:
         want = exterior_degree(e, reg)
         assert _wedge_degree(e, reg) == as_concrete(want), e
-        assert _odd_wedge_degree(e, reg) == (exterior_parity(e, reg) == 1), e
+        # the wedge's declared parities (Wedge.slot_symmetry) are the contract's
+        # (the wedge's declared degrees, Wedge.slot_symmetry, are the contract's)
+        declared = _W(e, e).slot_symmetry(reg).parities[0]
+        assert (None if declared is None else declared.parity()) == exterior_parity(e, reg), e
         assert _certainly_scalar(e, reg) == (want == Degree.const(0)), e
         if is_unknown(want):
             with pytest.raises(ValueError):
@@ -190,7 +191,7 @@ def test_multivector_interior_needs_a_registry_for_a_symbol_coefficient(cast):
     Pi = PVector("Π", degree=2)
     with pytest.raises(ValueError, match="registry"):
         MultivectorInterior(Product(f, Pi))
-    op = MultivectorInterior(Product(f, Pi), registry=reg)
+    op = MultivectorInterior.of(Product(f, Pi), reg)
     assert op.degree == Degree.const(-2)
     assert op.with_slots(Pi).degree == Degree.const(-2)
     assert MultivectorInterior(Product(Integer(3), Pi)).degree == Degree.const(-2)
@@ -203,7 +204,11 @@ def test_wedge_normalizer_sorts_vector_sums_and_indexed_sums(cast):
 
     reg, f, g, X, Y, Z, om, et, B, om_p, om_q = cast
     S = Sum(X, Y)
-    assert normalize_alternating(Wedge(Z, S), reg) == Neg(Wedge(S, Z))
+    # sorted by THE structural order (whichever comes first, the two
+    # orientations meet with the antisymmetry sign)
+    one, two = normalize_alternating(Wedge(Z, S), reg), normalize_alternating(Wedge(S, Z), reg)
+    assert {one, two} in ({Wedge(Z, S), Neg(Wedge(Z, S))}, {Wedge(S, Z), Neg(Wedge(S, Z))})
+    assert one != two
     assert normalize_alternating(Wedge(S, S), reg) == Integer(0)
     # never sorts a symbolic-parity factor: soundness over completeness
     assert normalize_alternating(Wedge(om_p, om), reg) == Wedge(om_p, om)

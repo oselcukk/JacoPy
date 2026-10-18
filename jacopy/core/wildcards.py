@@ -288,7 +288,7 @@ def _match_indexed_sum(pattern, target, bindings, registry) -> bool:
     """Σ_d body: only a SAME-NAMED concrete dummy and an equal range
     match (module docstring); then the bodies match structurally. A
     wildcard dummy is unsupported and never matches."""
-    from jacopy.core.indexed_sum import _range_key
+    from jacopy.core.binding import range_key as _range_key
 
     if isinstance(pattern.dummy, (Wildcard, SeqWildcard)):
         return False
@@ -438,7 +438,8 @@ def node_payload(expr: Expr) -> Any:
     hook = getattr(type(expr), "_payload_key", None)
     if hook is not None:
         return hook(expr)
-    from jacopy.core.indexed_sum import IndexedSum, _range_key
+    from jacopy.core.binding import range_key as _range_key
+    from jacopy.core.indexed_sum import IndexedSum
 
     if isinstance(expr, IndexedSum):
         return (expr.dummy, _range_key(expr.range_))

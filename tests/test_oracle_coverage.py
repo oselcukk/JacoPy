@@ -22,8 +22,6 @@ UNSUPPORTED_ALLOWLIST = {
     "jacopy.core.wildcards.Wildcard",
     "jacopy.packages.generalized.bourbaki_precalculus._SlotAtom",
     "jacopy.proof.verifier._PropertyMarker",
-    # F2: the binder token of α-normalized keys (never in a closed equation)
-    "jacopy.core.indexed_sum._BoundSumToken",
     # F3: Poisson / tilde remainder
     "jacopy.packages.poisson.symplectic.SymplecticHamiltonianVF",
     "jacopy.packages.poisson.tilde.TildeAnholonomyCoefficient",

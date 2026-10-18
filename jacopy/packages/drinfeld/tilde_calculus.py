@@ -28,6 +28,7 @@ alone — are declaration-free.
 """
 
 from __future__ import annotations
+from jacopy.core.order import precedes
 from jacopy.core.trust import key_of as _t_key_of
 from jacopy.core.trust import owner_of as _t_owner_of
 from jacopy.core.trust import same_value as _same_value
@@ -184,8 +185,9 @@ class FISharpPairingSwapDefinition(Definition):
 
         Π( d( ι_{Πa} b ) ) → −Π( d( ι_{Πb} a ) )
 
-    applied as a canonical-ordering rewrite (fires when ``repr(a) >
-    repr(b)``; strictly order-reducing, hence terminating). Scoped to
+    applied as a canonical-ordering rewrite (fires when ``b`` precedes
+    ``a`` in the structural order; strictly order-reducing, hence
+    terminating). Scoped to
     the TM Cartan ``d`` (:func:`_is_cartan_tm_d`): under the ``d`` of
     any other calculus the rewrite is not a consequence of the FI and
     does not fire.
@@ -236,7 +238,7 @@ class FISharpPairingSwapDefinition(Definition):
             return None
         a = inner.op.vector.omega
         b = inner.arg
-        if a._repr_inner() <= b._repr_inner():
+        if not precedes(b, a):  # THE structural order (jacopy.core.order)
             return None
         return a, b
 

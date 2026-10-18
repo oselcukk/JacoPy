@@ -185,7 +185,8 @@ def _antisymmetry_of_c_required(res, C):
 
 @_entry("S-20, lanes C/D + B, J-512: ExteriorDerivative(skew=True) is an unrecorded antisymmetry and belongs_to "
         "identifies calculi by name, so m([u,u]_C) = 0 closes for a Leibniz-level C without an antisymmetry "
-        "requirement")
+        "requirement; B half ready (belongs_to by calculus identity, B-karar 'Faz 3 devri'), D half needed "
+        "(the bare-copy d-squared proofs unroll the declared d by name)")
 def test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry():
     _honest_leibniz_d()
     reg, C, u, m = _leibniz_c()
@@ -201,7 +202,8 @@ def test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry():
 
 @_entry("A-1 (S-20 without the flag), lanes C/D + B, J-512: the alternation of a with_declarations twin's d is not "
         "recorded and C's engine takes that d as its own by calculus name, so m([u,u]_C) = 0 closes for a "
-        "Leibniz-level C")
+        "Leibniz-level C; B half ready (belongs_to by calculus identity, B-karar 'Faz 3 devri'), D half needed "
+        "(the bare-copy d-squared proofs unroll the declared d by name)")
 def test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry():
     _honest_leibniz_d()
     reg, C, u, m = _leibniz_c()
@@ -501,8 +503,7 @@ def _honest_rank_cancel():
     assert cancel(Er.metric(xs, ys), Integer(1), owner=Er, certificates=certs, avoid=theta) == ()
 
 
-@_entry("K-7 (gate 3), lane B, J-512: two algebroids of one name and bundle build the SAME metric node (display "
-        "name as identity), so a factor of the rank-0 one is cancelled under the rank>=1 owner")
+# closed in K-SAG phase 2 (lane B): EMetric references its owner algebroid (a regular test now)
 def test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled():
     from jacopy.proof.kernel import generic_pairing_factor_cancel_conditions as cancel
 
@@ -584,8 +585,7 @@ def _honest_binder_keys():
     assert structural_key(IndexedSum(_j, (0, 1), _B(_j))) != structural_key(IndexedSum(_j, (0, 1), _B(_k)))
 
 
-@_entry("K1-16, lane B, K1-16: Interior keeps its repr-derived display name in _key(), so the bound name leaks into "
-        "identity; passes once display names leave the key")
+# closed in K-SAG phase 2 (lane B): a regular regression test now
 def test_K1_16_laneB_K1_16_alpha_equivalent_sums_in_slots_share_the_key():
     _honest_binder_keys()
     (X,) = vector_fields("X")
@@ -595,8 +595,7 @@ def test_K1_16_laneB_K1_16_alpha_equivalent_sums_in_slots_share_the_key():
     assert canonical_binder_key(a) == canonical_binder_key(b)
 
 
-@_entry("S-5, lane B, J-007: IndexedSum._key still uses the $bound_<depth> sentinel, so a sentinel-named atom makes "
-        "== disagree with structural_key; passes once _key = canonical_binder_key")
+# closed in K-SAG phase 2 (lane B): a regular regression test now
 def test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together():
     _honest_binder_keys()
     i = Symbol("i")
@@ -606,14 +605,13 @@ def test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together():
     assert not (a == b and precedes(a, b))
 
 
-@_entry("S-8, lane B, J-007: IndexedSum._key still substitutes a sentinel and cannot reach a reference, so bound "
-        "and free j coincide")
+# closed in K-SAG phase 2 (lane B): a regular regression test now
 def test_S8_laneB_J007_bound_vs_free_in_a_reference():
     _honest_binder_keys()
     assert IndexedSum(_j, (0, 1), _B(_j)) != IndexedSum(_k, (0, 1), _B(_j))
 
 
-@_entry("M-3, lane B, K1-16: alpha-equivalence through a reference needs identity keys without derived names")
+# closed in K-SAG phase 2 (lane B): a regular regression test now
 def test_M3_laneB_K1_16_alpha_equivalent_through_a_reference():
     _honest_binder_keys()
     assert structural_key(IndexedSum(_j, (0, 1), _B(_j))) == structural_key(IndexedSum(_k, (0, 1), _B(_k)))
@@ -664,6 +662,208 @@ def test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement():
 
 
 # ===================================================================== #
+# Lane A (J-512 f): application is linear in the operator on every path #
+# ===================================================================== #
+
+
+def _bracket_action_result(names):
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.objects import functions
+    from jacopy.central.tangent.engine import tangent_engine
+
+    reg = PropertyRegistry()
+    (g,) = functions("g", registry=reg)
+    A, B = vector_fields(names)
+    lhs = Act(LieBracketVF(A, B), g)
+    rhs = Sum(Act(A, Act(B, g)), Neg(Act(B, Act(A, g))))
+    return prove(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+
+
+def _honest_operator_linearity():
+    # the bracket definition closes, and the orientation rule (the feature
+    # a wrong "fix" would switch off) still identifies [B,A] with −[A,B]
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.objects import functions
+    from jacopy.central.tangent.engine import tangent_engine
+
+    assert _bracket_action_result("X Y").closed
+    reg = PropertyRegistry()
+    (g,) = functions("g", registry=reg)
+    A, B = vector_fields("Y1 Y")
+    both = Sum(LieBracketVF(A, B), LieBracketVF(B, A))
+    assert prove(tangent_engine(registry=reg), both, Integer(0), registry=reg).closed
+
+
+@_entry("G-1 (B permutation gate), lane A, J-512: proof.result.prove has no Act(-A, x) = -A(x) rule, so the "
+        "bracket definition closes for [X,Y](g) but not for the renamed [Y1,Y](g) (orientation leaves -[Y,Y1])")
+def test_G1_laneA_J512_operator_negation_is_applied_on_every_path():
+    _honest_operator_linearity()
+    for names in ("Y1 Y", "Y X", "B A"):
+        assert _bracket_action_result(names).closed, names
+
+
+# ===================================================================== #
+# Lane D (J-010): a theorem book keyed by display names                  #
+# ===================================================================== #
+
+
+def _closedness_citations(triples):
+    from jacopy.packages.poisson.symplectic import _cite_closedness_instances, symplectic_engine, symplectic_structure
+
+    reg = PropertyRegistry()
+    S = symplectic_structure("ω")
+    eng = symplectic_engine(S, registry=reg)
+    n0 = len(eng.definitions)
+    _cite_closedness_instances(eng, S, triples, reg)
+    return len(eng.definitions) - n0
+
+
+def _honest_closedness_book():
+    A, B, V, W = vector_fields("A B V W")
+    assert _closedness_citations(((A, V, W), (B, V, W))) == 4  # two triples, ± each
+
+
+@_entry("C-1 (B census), lane D, J-010: _cite_closedness_instances names theorems from display text and skips "
+        "'if name in book', so a second triple with the same display (a distinct node) is never cited")
+def test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited():
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+
+    _honest_closedness_book()
+    A, B, C, V, W = vector_fields("A B C V W")
+    U1, U2 = LieBracketVF(A, B, name="X"), LieBracketVF(A, C, name="X")  # different vector fields, one display
+    assert U1 != U2
+    assert _closedness_citations(((U1, V, W), (U2, V, W))) == 4
+
+
+# ===================================================================== #
+# Lane A (J-512 c): the engine never rewrites a bound occurrence         #
+# ===================================================================== #
+
+
+def _bound_site_engine():
+    from jacopy.central.objects import frame
+    from jacopy.central.tangent.engine import tangent_engine
+    from jacopy.proof.expansion import ExplicitAssumption
+
+    FR = frame("e")
+    (Yv,) = vector_fields("Yv")
+    reg = PropertyRegistry()
+    eng = tangent_engine(registry=reg)
+    eng.register(ExplicitAssumption(FR.field("a"), Yv))  # a fact about the ONE label a
+    return FR, Yv, reg, eng
+
+
+def _honest_free_site_rewritten():
+    FR, Yv, reg, eng = _bound_site_engine()
+    CO = FR.dual()
+    assert prove(eng, Product(CO.field("b"), FR.field("a")), Product(CO.field("b"), Yv), registry=reg).closed
+
+
+@_entry("S-1 (B gate 2), lane A, J-512: the engine descends into a binder body and fires a rule stated for the "
+        "FREE e_a on the bound e_a of a sum over a (core.binding.bound_by is the query), so Σ_a e^a e_a = Σ_a e^a Y "
+        "closes from e_a = Y while the alpha-equal Σ_c version does not")
+def test_S1_laneA_J512_a_fact_about_one_index_never_reaches_a_bound_one():
+    from jacopy.central.objects import frame_sum
+
+    _honest_free_site_rewritten()
+    FR, Yv, reg, eng = _bound_site_engine()
+    CO = FR.dual()
+    target = frame_sum(FR, "a", Product(CO.field("a"), Yv))
+    for lab in ("a", "c"):
+        lhs = frame_sum(FR, lab, Product(CO.field(lab), FR.field(lab)))
+        assert not prove(eng, lhs, target, registry=reg).closed, lab
+
+
+# ===================================================================== #
+# B gate 3 (math) completeness candidates: true identities left open     #
+# ===================================================================== #
+#
+# Each entry asserts the true identity CLOSES and its wrong-sign twin does
+# NOT, so a fix that closes everything cannot flip it (W14).
+
+
+def _tangent_cast():
+    from jacopy.central.objects import functions
+    from jacopy.central.objects.multivector_interior import (
+        MultivectorInteriorDecomposableDefinition,
+        MultivectorInteriorLinearityDefinition,
+    )
+    from jacopy.central.tangent.engine import tangent_engine
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y, Z = vector_fields("X Y Z")
+    a, b = forms("a b", degree=1)
+    (t3,) = forms("t3", degree=3)
+    eng = tangent_engine(registry=reg)
+    eng.register(MultivectorInteriorLinearityDefinition(reg))  # the J-008 rules
+    eng.register(MultivectorInteriorDecomposableDefinition())
+    return reg, eng, f, X, Y, Z, a, b, t3
+
+
+def _status(eng, lhs, rhs, reg):
+    return prove(eng, lhs, rhs, registry=reg).status
+
+
+def _honest_tangent_completeness():
+    # what closes today and must keep closing: d d f = 0 on functions, the
+    # library's own dd = 0 theorem on 1-forms, (ι_{X∧Y} τ)(Z) = τ(X, Y, Z)
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.central.tangent.exterior import d
+    from jacopy.core.wedge import Wedge
+
+    reg, eng, f, X, Y, Z, a, b, t3 = _tangent_cast()
+    assert _status(eng, MultiEval(d(d(f)), X, Y), Integer(0), reg) == "CLOSED"
+    lhs = MultiEval(Act(MultivectorInterior.of(Wedge(X, Y), reg), t3), Z)
+    assert _status(eng, lhs, MultiEval(t3, X, Y, Z), reg) == "CLOSED"
+
+
+@_entry("Gm-1 (B gate 3), lane A, completeness: the tangent engine has no vector-field Jacobi step, so "
+        "(dd a)(X,Y,Z) = 0 stays RESIDUAL for a 1-form a (the separate theorem "
+        "prove_d_squared_zero_on_one_forms closes it)")
+def test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero():
+    from jacopy.central.tangent.exterior import d
+
+    _honest_tangent_completeness()
+    reg, eng, f, X, Y, Z, a, b, t3 = _tangent_cast()
+    node = MultiEval(d(d(a)), X, Y, Z)
+    assert _status(eng, node, MultiEval(d(a), X, Y), reg) != "CLOSED"  # a false twin stays open
+    assert _status(eng, node, Integer(0), reg) == "CLOSED"
+
+
+@_entry("Gm-2 (B gate 3), lane B, completeness: the tangent engine has no wedge-determinant evaluation, so "
+        "(a^b)(X,Y) = a(X)b(Y) - a(Y)b(X) and (i_X(a^b))(Y) stay RESIDUAL")
+def test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant():
+    from jacopy.core.wedge import Wedge
+
+    _honest_tangent_completeness()
+    reg, eng, f, X, Y, Z, a, b, t3 = _tangent_cast()
+    det = Sum(Product(Pairing(a, X), Pairing(b, Y)), Neg(Product(Pairing(a, Y), Pairing(b, X))))
+    wrong = Sum(Product(Pairing(a, X), Pairing(b, Y)), Product(Pairing(a, Y), Pairing(b, X)))
+    assert _status(eng, MultiEval(Wedge(a, b), X, Y), wrong, reg) != "CLOSED"
+    assert _status(eng, MultiEval(Wedge(a, b), X, Y), det, reg) == "CLOSED"
+    assert _status(eng, MultiEval(Act(Interior(X), Wedge(a, b)), Y), det, reg) == "CLOSED"
+
+
+@_entry("Gm-3 (B gate 3), lane B, completeness: MultivectorInterior has no rule for i_{X^Y}(f t) = f i_{X^Y} t, "
+        "i_{Y^X} = -i_{X^Y} or i_{X^X} = 0 (multivector_interior.py), so these true identities stay RESIDUAL")
+def test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating():
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.core.wedge import Wedge
+
+    _honest_tangent_completeness()
+    reg, eng, f, X, Y, Z, a, b, t3 = _tangent_cast()
+
+    def i_(P, w):
+        return Act(MultivectorInterior.of(P, reg), w)
+
+    assert _status(eng, i_(Wedge(Y, X), t3), i_(Wedge(X, Y), t3), reg) != "CLOSED"  # the wrong sign stays open
+    assert _status(eng, i_(Wedge(X, Y), Product(f, t3)), Product(f, i_(Wedge(X, Y), t3)), reg) == "CLOSED"
+    assert _status(eng, i_(Wedge(Y, X), t3), Neg(i_(Wedge(X, Y), t3)), reg) == "CLOSED"
+    assert _status(eng, i_(Wedge(X, X), t3), Integer(0), reg) == "CLOSED"
+
+
+# ===================================================================== #
 # Controls                                                               #
 # ===================================================================== #
 
@@ -672,7 +872,8 @@ def test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement():
                                     _honest_poisson_bracket, _honest_anchor_derivation, _honest_rank_cancel,
                                     _honest_kind_merge, _honest_anchor_morphism, _honest_kinds,
                                     _honest_tangent, _honest_oracle_trivial, _honest_binder_keys,
-                                    _honest_split_anchor],
+                                    _honest_split_anchor, _honest_operator_linearity, _honest_closedness_book,
+                                    _honest_free_site_rewritten, _honest_tangent_completeness],
                          ids=lambda f: f.__name__)
 def test_control_the_honest_half_of_every_entry_holds(honest):
     # positive control: the half a wrong "fix" (disabling the feature,
@@ -709,11 +910,11 @@ def _multi_eval_module():
 
 
 def _alternation_never_inherited(monkeypatch):  # W1
-    monkeypatch.setattr(_multi_eval_module(), "_op_inherits", lambda op: False)
+    monkeypatch.setattr(_multi_eval_module(), "_op_inherits", lambda op, *a, **k: False)
 
 
 def _alternation_off(monkeypatch):  # W2
-    monkeypatch.setattr(_multi_eval_module(), "admits_alternation", lambda head: False)
+    monkeypatch.setattr(_multi_eval_module(), "admits_alternation", lambda head, *a, **k: False)
 
 
 def _nambu_option_renamed(monkeypatch):  # W3: the option is renamed, the hole stays
@@ -760,10 +961,22 @@ def _index_sums_by_identity(monkeypatch):  # W5: equality by object identity
     monkeypatch.setattr(IndexedSum, "__hash__", lambda self: id(self))
 
 
-def _split_anchor_off(monkeypatch):  # W12: the splitting rule switched off
+def _split_anchor_off(monkeypatch):  # W15: the splitting rule switched off
     from jacopy.packages.generalized.bourbaki_exact import SplitAnchorDefinition
 
     monkeypatch.setattr(SplitAnchorDefinition, "matches", lambda self, expr: False)
+
+
+def _explicit_assumptions_off(monkeypatch):  # W13: explicit assumptions never fire
+    from jacopy.proof.expansion import ExplicitAssumption
+
+    monkeypatch.setattr(ExplicitAssumption, "matches", lambda self, expr: False)
+
+
+def _orientation_off(monkeypatch):  # W12: the orientation rule switched off
+    from jacopy.central.tangent.lie_bracket import BracketOrientationDefinition
+
+    monkeypatch.setattr(BracketOrientationDefinition, "matches", lambda self, expr: False)
 
 
 def _anchor_never_a_derivation(monkeypatch):
@@ -841,6 +1054,17 @@ def _oracle_shortcut_same_type_only(monkeypatch):  # W11: the == shortcut kept f
     monkeypatch.setattr(oc, "check_equal", same_type_only)
 
 
+def _everything_closes(monkeypatch):  # W14: a "fix" that closes every goal
+    import sys
+
+    class _Closed:
+        status = "CLOSED"
+        closed = True
+        requires = ()
+
+    monkeypatch.setattr(sys.modules[__name__], "prove", lambda *a, **k: _Closed())
+
+
 S20 = "test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry"
 A1 = "test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry"
 
@@ -884,9 +1108,20 @@ _WRONG_FIXES = {
     "W11 oracle shortcut kept for same-type sides": (_oracle_shortcut_same_type_only,
                                                      ["test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq"],
                                                      AssertionError),
-    "W12 the splitting rule switched off": (_split_anchor_off,
+    "W15 the splitting rule switched off": (_split_anchor_off,
                                             ["test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement"],
                                             AssertionError),
+    "W13 explicit assumptions switched off": (_explicit_assumptions_off,
+                                              ["test_S1_laneA_J512_a_fact_about_one_index_never_reaches_a_bound_one"],
+                                              AssertionError),
+    "W14 every goal closes": (_everything_closes,
+                              ["test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero",
+                               "test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant",
+                               "test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating"],
+                              AssertionError),
+    "W12 bracket orientation switched off": (_orientation_off,
+                                             ["test_G1_laneA_J512_operator_negation_is_applied_on_every_path"],
+                                             AssertionError),
     "W5 index sums compared by identity": (_index_sums_by_identity,
                                            ["test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together",
                                             "test_S8_laneB_J007_bound_vs_free_in_a_reference"], AssertionError),
@@ -925,17 +1160,18 @@ REGISTER = {
     "test_K60_laneD_J004_an_overridden_section_value_grants_nothing": ("K-60", "D", "J-004"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),
     "test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation": ("K-1 (gate 3)", "D", "J-004"),
-    "test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled": ("K-7 (gate 3)", "B", "J-512"),
     "test_K1g3r9_laneD_J004_merging_an_unknown_bundle_stays_unknown": ("K-1 (gate 3 round 9)", "D", "J-004"),
     "test_A1r10_lanesCB_J512_another_anchor_is_not_the_declared_one": ("A-1 (gate 2 round 10)", "C/B", "J-512"),
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512"),
     "test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function": ("K-1 (gate 3 round 10)", "D", "J-004"),
     "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004"),
-    "test_K1_16_laneB_K1_16_alpha_equivalent_sums_in_slots_share_the_key": ("K1-16", "B", "K1-16"),
-    "test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together": ("S-5", "B", "J-007"),
-    "test_S8_laneB_J007_bound_vs_free_in_a_reference": ("S-8", "B", "J-007"),
-    "test_M3_laneB_K1_16_alpha_equivalent_through_a_reference": ("M-3", "B", "K1-16"),
     "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001"),
+    "test_G1_laneA_J512_operator_negation_is_applied_on_every_path": ("G-1", "A", "J-512"),
+    "test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited": ("C-1", "D", "J-010"),
+    "test_S1_laneA_J512_a_fact_about_one_index_never_reaches_a_bound_one": ("S-1", "A", "J-512"),
+    "test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero": ("Gm-1", "A", "completeness"),
+    "test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant": ("Gm-2", "B", "completeness"),
+    "test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating": ("Gm-3", "B", "completeness"),
 }
 
 

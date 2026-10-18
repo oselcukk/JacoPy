@@ -144,7 +144,8 @@ def _free(node: Expr, memo: Dict[int, FrozenSet[BoundVar]]) -> FrozenSet[BoundVa
         return hit
     memo[id(node)] = _IN_PROGRESS
     if is_binder(node):
-        inner = _free(node.body, memo) - {binder_var(node.dummy)}
+        bv = binder_var(node.dummy)
+        inner = frozenset(x for x in _free(node.body, memo) if not _bound_by(x, bv))
         rng = node.range_
         if isinstance(rng, Expr):
             inner = inner | _free(rng, memo)
@@ -164,6 +165,37 @@ def _free(node: Expr, memo: Dict[int, FrozenSet[BoundVar]]) -> FrozenSet[BoundVa
         out = frozenset(acc)
     memo[id(node)] = out
     return out
+
+
+def _bound_by(x: BoundVar, bv: BoundVar) -> bool:
+    """Does a binder of ``bv`` bind the occurrence ``x``? Its own
+    variable, and — for an INDEX binder — every atom that carries the
+    bound label (``e_a`` inside ``Σ_a`` is a function of the bound
+    index, not a free atom: a fact about the one atom ``e_a`` outside
+    says nothing about it; review S-1)."""
+    if x == bv:
+        return True
+    return bv.sort == "index" and x.sort == "atom" and bv.key in _index_labels(x.key)
+
+
+def bound_by(node: Expr, binders: Sequence[Expr]) -> bool:
+    """THE binder query for a rewrite site: does any of ``binders`` (the
+    binders enclosing a site, outermost first) bind a variable that
+    occurs free in ``node`` — i.e. is ``node``, at that site, a BOUND
+    occurrence that a rule stated for the free ``node`` must not
+    rewrite? (``e_a`` under ``Σ_a``, ``i`` under ``Σ_i``; an inner binder
+    of the same variable shadows nothing outward.) For an engine that
+    descends into binder bodies (review S-1, lane A)."""
+    if not isinstance(node, Expr):
+        raise JacoPyTypeError("bound_by expects an Expr")
+    fv = free_vars(node)
+    for b in binders:
+        if not is_binder(b):
+            raise JacoPyTypeError("bound_by expects binders (IndexedSum nodes)")
+        bv = binder_var(b.dummy)
+        if any(_bound_by(x, bv) for x in fv):
+            return True
+    return False
 
 
 def occurs_free(var: Expr, expr: Expr) -> bool:
@@ -383,6 +415,26 @@ def push_into_binder(node: Expr, outer: Sequence[Expr], build: Callable[[Expr], 
 # --------------------------------------------------------------------- #
 
 
+import contextvars as _contextvars  # noqa: E402
+
+#: set while the binding service itself mints nameless markers
+_MINTING = _contextvars.ContextVar("jacopy_binding_minting_markers", default=False)
+
+
+def check_label(label: str) -> str:
+    """``label`` unchanged, or :class:`~jacopy.errors.BinderCaptureError`
+    when a CALLER's index label uses :data:`RESERVED_PREFIX` — the
+    prefix of the nameless binder markers, which only this module
+    mints (:func:`index_marker`, :func:`canonical_body`). Every
+    index-label constructor (``FrameIndex``, ``frame_index_str``) asks
+    here, so a user label can never alias a marker."""
+    if isinstance(label, str) and label.startswith(RESERVED_PREFIX) and not _MINTING.get():
+        raise BinderCaptureError(
+            f"index label {label!r} uses the reserved binder-marker prefix {RESERVED_PREFIX!r}"
+        )
+    return label
+
+
 def index_marker(dummy: Atom, level: int) -> Atom:
     """The nameless stand-in for an INDEX-sort dummy bound at depth
     ``level``: an atom of the dummy's class carrying the reserved label
@@ -390,7 +442,11 @@ def index_marker(dummy: Atom, level: int) -> Atom:
     encoder maps its occurrences to their depth directly)."""
     if not binds_index_label(dummy):
         raise JacoPyTypeError("index_marker expects an index-binding dummy")
-    return type(dummy)(f"{RESERVED_PREFIX}b{level}")
+    token = _MINTING.set(True)
+    try:
+        return type(dummy)(f"{RESERVED_PREFIX}b{level}")
+    finally:
+        _MINTING.reset(token)
 
 
 def reserved_labels(expr: Expr) -> FrozenSet[str]:
@@ -408,7 +464,12 @@ def canonical_body(node: Expr, level: int) -> Expr:
     if not is_binder(node):
         raise JacoPyTypeError("canonical_body expects a binder")
     if binds_index_label(node.dummy):
-        return substitute(node.body, node.dummy, index_marker(node.dummy, level))
+        marker = index_marker(node.dummy, level)
+        token = _MINTING.set(True)  # the labelled atoms of the body are rebuilt with the marker
+        try:
+            return substitute(node.body, node.dummy, marker)
+        finally:
+            _MINTING.reset(token)
     return node.body
 
 
@@ -446,7 +507,9 @@ __all__ = [
     "SORTS",
     "binder_var",
     "binds_index_label",
+    "bound_by",
     "canonical_binder_key",
+    "check_label",
     "canonical_body",
     "free_vars",
     "fresh_var",

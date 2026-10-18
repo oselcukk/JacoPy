@@ -109,7 +109,6 @@ class InteriorEvalDefinition(Definition):
         return _evaluate(
             omega,
             (X,) + expr.args,
-            alternating=expr.alternating,
             slot_kind=expr.slot_kind,
         )
 

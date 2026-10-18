@@ -706,7 +706,7 @@ ZERO_SIGNATURE = ("zero", "any")
 
 
 #: the slots a structural zero is typed for (round 12)
-ZERO_SLOTS = ("operator", "section", "tangent", "multivector")
+ZERO_SLOTS = ("operator", "section", "tangent", "multivector", "form", "function", "vector_field")
 
 
 def structurally_zero(e, registry=None, slot: str = "operator") -> bool:
@@ -714,7 +714,13 @@ def structurally_zero(e, registry=None, slot: str = "operator") -> bool:
     of the derivation table (rounds 11-12). ``slot``: ``"operator"`` (an
     operator acting on functions / forms), ``"section"`` (a section of a
     bundle other than TM), ``"tangent"`` (a vector field on M) or
-    ``"multivector"``.
+    ``"multivector"``; the VALUE slots ``"form"`` (a differential form of
+    positive degree) and ``"function"`` (a function: ``0·f`` as a value is
+    the zero function; an evaluation counts as a function only when its
+    arguments are typed for its head) and ``"vector_field"`` (a vector
+    field on M by its TYPE, certified as a derivation or not — ``0·Π♯α``)
+    — the simplifier's zero absorption asks every slot for a value and
+    ``"operator"`` / ``"vector_field"`` for the operator of an ``Act``.
 
     * the numeral 0 is the zero of every slot; ``-z`` and a sum of zeros
       (the empty sum included) are zero;
@@ -771,6 +777,10 @@ def _zero_kind(e, slot, reg):
             return None
         if slot == "operator":
             return "typed" if (typed or coeffs) else "numeral"
+        if slot == "function":
+            return "typed" if (typed or coeffs) else "numeral"
+        if slot == "form" and typed:
+            return "typed"  # function coefficients times forms: a form (their graded product)
         if typed > 1:
             return None  # a product of two slot elements is not one
         if typed == 0:
@@ -862,6 +872,10 @@ def _typed(c, slot, reg) -> bool:
         return True
     if slot == "tangent":
         return is_tangent_vector_field(c, reg)
+    if slot == "function":
+        # function atoms and their algebra, or an evaluation whose arguments
+        # fit its head (kind_of alone calls every evaluation a function)
+        return _coefficient(c, reg) or _typed_evaluation(c, reg)
     if not is_library_class(t):
         return False
     try:
@@ -872,6 +886,36 @@ def _typed(c, slot, reg) -> bool:
         return k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)
     if slot == "multivector":
         return k.kind == "multivector"
+    if slot == "form":
+        return k.kind == "form" and k.degree != 0
+    if slot == "vector_field":
+        return k.kind == "vector" and (k.bundle is None or is_tangent_bundle(k.bundle))
+    return False
+
+
+def _typed_evaluation(c, reg) -> bool:
+    """``⟨α, X⟩`` with ``α`` a 1-form and ``X`` a vector of the same bundle,
+    or an evaluation ``h(a₁, …, aₙ)`` whose head takes exactly ``n``
+    slots of the arguments' kind (a p-form on vectors, a p-vector on
+    1-forms): a FUNCTION by its typing."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+
+    try:
+        if type(c) is Pairing:
+            ka, kx = kind_of(c.alpha, reg), kind_of(c.X, reg)
+            return (ka.kind == "form" and ka.concrete_degree == 1 and kx.kind == "vector"
+                    and (ka.bundle is None or kx.bundle is None or _same_bundle_id(ka.bundle, kx.bundle)))
+        if type(c) is MultiEval:
+            kh = kind_of(c.head, reg)
+            ks = [kind_of(x, reg) for x in c.args]
+            if kh.kind == "form" and kh.concrete_degree == len(ks):
+                return all(k.kind == "vector" for k in ks)
+            if kh.kind == "multivector" and kh.concrete_degree == len(ks):
+                return all(k.kind == "form" and k.concrete_degree == 1 for k in ks)
+    except JacoPyError:
+        return False
     return False
 
 

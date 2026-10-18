@@ -168,7 +168,7 @@ def flux_kind():
 
     kind = register_structure_kind(FluxKind())
     fam = register_family(Flux, "flux", owner_key=lambda n: n.name)
-    rule = register_family_rule("flux", lambda registry: FluxMarker(), "flux nodes present", order=90)
+    rule = register_family_rule("flux", lambda registry: FluxMarker(), "flux nodes present", order=90, key="test.flux")
     yield kind
     for entry in (rule, fam, kind):
         unregister(entry)

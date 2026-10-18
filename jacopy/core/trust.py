@@ -394,6 +394,16 @@ def _library_field(obj, name):
     return None
 
 
+def class_grant(obj, name):
+    """A kernel fact a node's CLASS grants by a class attribute or
+    property (``alternating_values``, ``slot_symmetry`` …): read only from
+    a LIBRARY class (verified by import path, :func:`is_library_class`);
+    a caller's class gets ``None`` — its claimed symmetry is not a fact,
+    it enters only as a recorded assumption (a registry declaration such
+    as ``Antisymmetric``; review S-2, trust-model "class attributes")."""
+    return _library_field(obj, name)
+
+
 def _step_slot(step, slot):
     from jacopy.proof.step import ProofStep
 
