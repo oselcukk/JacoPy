@@ -100,8 +100,10 @@ def test_every_operator_wrapper_is_distributed():
         for site, want in cases.items():
             assert rule.matches(site), site
             assert rule.rewrite(site) == want, site
-        # not linearity: a function coefficient, a composition, an undeclared symbol
-        for site in (Act(Product(f, X), f), Act(Product(X, Y), f), Act(Product(k, X), f), Act(X, f)):
+        # not linearity: a function coefficient, a composition, an undeclared symbol;
+        # a zero multiple is the typed-zero judgment's (tests/test_typed_zero_absorption.py)
+        for site in (Act(Product(f, X), f), Act(Product(X, Y), f), Act(Product(k, X), f), Act(X, f),
+                     Act(Product(Integer(0), X), f), Act(Product(X, Integer(0)), f)):
             assert not rule.matches(site), site
 
 

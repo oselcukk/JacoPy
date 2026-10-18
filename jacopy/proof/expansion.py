@@ -531,7 +531,8 @@ class ActOverSumOpDefinition(Definition):
       (:func:`~jacopy.central.calculus.scalars.is_real_constant` in the
       citing registry context — its reads are the step's hypotheses),
       wherever they stand in the operator product (an ℝ-constant commutes
-      with every ℝ-linear operator).
+      with every ℝ-linear operator); a ZERO multiple ``(0·A)(x)`` is left
+      to the typed-zero judgment (zero absorption asks the operator slot).
 
     ``product_rule`` peels the same shapes; the rule makes every proof
     path (``jacopy.proof.result.prove``, the strategies, the search) see
@@ -560,6 +561,15 @@ class ActOverSumOpDefinition(Definition):
         for c in op.children:
             (consts if is_real_constant(c, registry) else rest).append(c)
         if len(rest) != 1 or not consts:
+            return None
+        from jacopy.proof.kernel.extensionality import structurally_zero
+
+        if any(structurally_zero(c, registry, "function") for c in consts):
+            # a ZERO multiple is not pulled out of operator position: whether
+            # (0·A)(x) is 0 is the typed-zero judgment's (the simplifier's
+            # zero absorption / product_rule, which ask the operator slot);
+            # 0·A(x) in value position would hide a typed operator behind an
+            # application the value slots cannot type (K-SAG MERGE2)
             return None
         return consts, rest[0]
 
