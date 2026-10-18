@@ -25,7 +25,7 @@ The honest halves exercise the very features a wrong fix would switch
 off (alternation inherited by a skew d / an interior product, alternating
 atoms, structural equality of index sums, the oracle's AGREE on equal
 sides), and ``test_control_a_wrong_fix_does_not_flip_an_entry`` simulates
-the wrong fixes the gates found (RG1-RG3, W1-W7, W9-W11) and requires every
+the wrong fixes the gates found (RG1-RG3, W1-W7, W9-W15) and requires every
 targeted entry to stay red. (W8 — honouring ``skew`` only for the Cartan
 calculus — is not listed: it may well be a RIGHT fix of S-20 / A-1.)
 
@@ -694,8 +694,7 @@ def _honest_operator_linearity():
     assert prove(tangent_engine(registry=reg), both, Integer(0), registry=reg).closed
 
 
-@_entry("G-1 (B permutation gate), lane A, J-512: proof.result.prove has no Act(-A, x) = -A(x) rule, so the "
-        "bracket definition closes for [X,Y](g) but not for the renamed [Y1,Y](g) (orientation leaves -[Y,Y1])")
+# closed in K-SAG phase 2 (lane A, 6edc8eb; MERGE2): operator linearity on every proof path (a regular test now)
 def test_G1_laneA_J512_operator_negation_is_applied_on_every_path():
     _honest_operator_linearity()
     for names in ("Y1 Y", "Y X", "B A"):
@@ -759,9 +758,7 @@ def _honest_free_site_rewritten():
     assert prove(eng, Product(CO.field("b"), FR.field("a")), Product(CO.field("b"), Yv), registry=reg).closed
 
 
-@_entry("S-1 (B gate 2), lane A, J-512: the engine descends into a binder body and fires a rule stated for the "
-        "FREE e_a on the bound e_a of a sum over a (core.binding.bound_by is the query), so Σ_a e^a e_a = Σ_a e^a Y "
-        "closes from e_a = Y while the alpha-equal Σ_c version does not")
+# closed in K-SAG phase 2 (lane A engine share 6edc8eb + lane B binding share 13fb1a1; MERGE2): a regular test now
 def test_S1_laneA_J512_a_fact_about_one_index_never_reaches_a_bound_one():
     from jacopy.central.objects import frame_sum
 
@@ -1166,9 +1163,7 @@ REGISTER = {
     "test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function": ("K-1 (gate 3 round 10)", "D", "J-004"),
     "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004"),
     "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001"),
-    "test_G1_laneA_J512_operator_negation_is_applied_on_every_path": ("G-1", "A", "J-512"),
     "test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited": ("C-1", "D", "J-010"),
-    "test_S1_laneA_J512_a_fact_about_one_index_never_reaches_a_bound_one": ("S-1", "A", "J-512"),
     "test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero": ("Gm-1", "A", "completeness"),
     "test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant": ("Gm-2", "B", "completeness"),
     "test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating": ("Gm-3", "B", "completeness"),
