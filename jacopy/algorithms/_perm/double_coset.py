@@ -100,6 +100,36 @@ def _without_rank(groups: Sequence[DummyRanks], rank: int) -> list[DummyRanks]:
     return out
 
 
+def right_coset_min(
+    h: Sequence[int], s: Sequence[int], slot_chain: StabilizerChain, start: int, n: int
+) -> tuple[Array, Array]:
+    """Least element of the right coset ``h * S_start`` and the matching ``s``.
+
+    ``S_start`` is the pointwise stabiliser of slots ``0 .. start-1``
+    (level ``start`` of the chain).  Returns ``(s * t, h * t)`` for the
+    ``t`` in ``S_start`` that makes the slot sequence of ``h * t``
+    lexicographically least.  Greedy slot by slot: at slot ``j`` the
+    reachable values are ``(h * t)[x]`` for ``x`` in the basic orbit of
+    ``j`` under ``S_{0..j-1}`` (one transversal element per ``x``), and the
+    choice at ``j`` cannot change slots before ``j``, so the slot-wise
+    minimum is the lexicographic minimum.  Distinct ``x`` give distinct
+    values, so the minimum is unique on the slot part; its sign is that of
+    the product (``-identity`` in ``S`` is excluded by the caller).
+    """
+    hs = list(h)
+    ss = list(s)
+    for j in range(start, n):
+        transversal = slot_chain.levels[j].transversal
+        if len(transversal) == 1:
+            continue
+        best = min(transversal, key=hs.__getitem__)
+        if best != j:
+            u = transversal[best]
+            hs = compose(hs, u)
+            ss = compose(ss, u)
+    return ss, hs
+
+
 def double_coset_min_rep(
     n: int,
     slot_chain: StabilizerChain,
@@ -107,19 +137,38 @@ def double_coset_min_rep(
     g: Sequence[int],
     table_budget: int | None = None,
     stats: dict | None = None,
+    reduce_cosets: bool = True,
 ) -> Array | None:
     """Least element of ``D g S`` on the slot entries, or ``None`` if zero.
 
     ``slot_chain`` must be built on base ``(0, 1, ..., n)`` over ``n + 2``
     points; ``g`` is a signed permutation of ``n + 2`` points.
 
+    Table reduction.  After slot ``i`` an entry ``(s, d, h)`` stands for
+    the set ``D_i h S_i`` of double-coset elements it can still produce
+    (``D_i``, ``S_i`` the stabilisers of the fixed ranks and slots), and
+    that set depends only on the right coset ``h S_i``.  With
+    ``reduce_cosets`` (the default) every entry is replaced by the least
+    element of its coset (:func:`right_coset_min`) before equal entries
+    are merged, so entries that differ only by a symmetry of the remaining
+    slots collapse to one.  This is what keeps products of large fully
+    (anti)symmetric blocks with many contractions polynomial: without it
+    the table holds every ordering of the not yet fixed slots of such a
+    block (``k!`` entries for a ``k``-slot block; ``2 * 9!`` for
+    ``eps_{a1..a9} eps^{a1..a9}``).  Two entries with equal reduced slot
+    sequences and opposite signs put ``h`` and ``-h`` in the same double
+    coset, so the tensor is zero.  ``reduce_cosets=False`` is the plain
+    variant (equal ``h`` merged only), kept for the differential test; the
+    two give identical results.
+
     ``table_budget`` bounds the number of candidate entries produced in one
-    slot step (before merging); exceeding it raises
-    :class:`jacopy.errors.JacoPyValueError` naming the limit.  The table after step ``i`` is the set of
-    double-coset elements sharing the fixed prefix ``p_0 .. p_i``, so on
-    irregular slot groups it can grow combinatorially before it collapses;
-    the budget turns such a runaway into an error.  ``stats`` (when given)
-    receives ``peak_candidates`` and ``peak_table``.
+    slot step (before reduction); exceeding it raises
+    :class:`jacopy.errors.JacoPyValueError` naming the limit.  Reduction
+    removes the block-symmetry blow-up, but the table is still the set of
+    (reduced) double-coset elements sharing the fixed prefix, and for
+    irregular slot groups (arbitrary signed generators) it can grow
+    combinatorially; the budget turns such a runaway into an error.
+    ``stats`` (when given) receives ``peak_candidates`` and ``peak_table``.
     """
     m = n + 2
     peak_candidates = peak_table = 1
@@ -169,6 +218,13 @@ def double_coset_min_rep(
                         f"disable the bound)"
                     )
         peak_candidates = max(peak_candidates, len(new_table))
+        if reduce_cosets:
+            # least element of each right coset h * S_{i+1}; d is unchanged
+            reduced = []
+            for s1, d1, h1 in new_table:
+                s2, h2 = right_coset_min(h1, s1, slot_chain, i + 1, n)
+                reduced.append((s2, d1, h2))
+            new_table = reduced
         # merge equal h; equal up to sign means the tensor vanishes
         new_table.sort(key=lambda entry: entry[2])
         table = []

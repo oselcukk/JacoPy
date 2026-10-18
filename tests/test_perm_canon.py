@@ -508,6 +508,10 @@ def test_generator_direction_does_not_matter():
         lambda: DummySet((("a", "b", "c"),), 1),
         lambda: DummySet((("a",),), 1),
         lambda: canonicalize_indices(["a", "b"], SlotGroup(2), table_budget=0),
+        lambda: symmetric_slots(2, (0, 5)),
+        lambda: antisymmetric_slots(2, (0, -1)),
+        lambda: block_exchange(2, (0,), (5,)),
+        lambda: symmetric_slots(3, (0, 0, 1)),
     ],
 )
 def test_value_errors(call):
@@ -537,6 +541,19 @@ def test_value_errors(call):
         lambda: canonicalize_indices(5, SlotGroup(2)),
         lambda: canonicalize_indices(["a", "b"], SlotGroup(2), table_budget=True),
         lambda: canonicalize_indices(["a", "b"], SlotGroup(2), table_budget="10"),
+        lambda: SlotGroup(2, 5),
+        lambda: SlotGroup(2, "ab"),
+        lambda: canonicalize_indices(["a", "b"], 5),
+        lambda: canonicalize_indices("ab", SlotGroup(2)),
+        lambda: symmetric_slots(2, 5),
+        lambda: symmetric_slots(2, "01"),
+        lambda: symmetric_slots(2, (0, 1.0)),
+        lambda: symmetric_slots("2", (0, 1)),
+        lambda: block_exchange(2, 0, 1),
+        lambda: block_exchange(2, (0,), "1"),
+        lambda: DummySet(("cd",)),
+        lambda: DummySet("cd"),
+        lambda: DummySet((("a", "b"),), 1.0),
     ],
 )
 def test_type_errors(call):
@@ -586,40 +603,150 @@ def _physical_families_20_slots():
     for f in range(4):
         forms4.append(block_exchange(n, range(4 * f, 4 * f + 4), range(4 * f + 4, 4 * f + 8)))
     families["5 commuting 4-forms"] = forms4
+    for sign, name in ((1, "eps eps commuting"), (-1, "eps eps anticommuting")):
+        families[name] = (
+            antisymmetric_slots(n, range(10)) + antisymmetric_slots(n, range(10, 20))
+            + [block_exchange(n, range(10), range(10, 20), sign)]
+        )
+    families["S10 S10 commuting"] = (
+        symmetric_slots(n, range(10)) + symmetric_slots(n, range(10, 20))
+        + [block_exchange(n, range(10), range(10, 20))]
+    )
+    four = []
+    for f in range(4):
+        four += (antisymmetric_slots if f % 2 else symmetric_slots)(n, range(5 * f, 5 * f + 5))
+    four.append(block_exchange(n, range(0, 5), range(10, 15)))
+    four.append(block_exchange(n, range(5, 10), range(15, 20), -1))
+    families["S5 A5 S5 A5 (identical factors exchanged)"] = four
     return families
+
+
+def _contraction_layouts(rng, n, k, cross_blocks):
+    """k contracted pairs on n slots; with ``cross_blocks`` every pair joins the two halves."""
+    if cross_blocks:
+        a = list(range(n // 2))
+        b = list(range(n // 2, n))
+        rng.shuffle(a)
+        rng.shuffle(b)
+        indices = [None] * n
+        pairs = []
+        for i in range(n // 2):
+            if i < k:
+                indices[a[i]], indices[b[i]] = f"d{i}", f"d{i}'"
+                pairs.append((f"d{i}", f"d{i}'"))
+            else:
+                indices[a[i]], indices[b[i]] = f"x{i}", f"y{i}"
+        return indices, tuple(pairs)
+    labels = list(range(n))
+    rng.shuffle(labels)
+    pairs = tuple((labels[2 * i], labels[2 * i + 1]) for i in range(k))
+    indices = list(range(n))
+    rng.shuffle(indices)
+    return indices, pairs
 
 
 @pytest.mark.parametrize("family", sorted(_physical_families_20_slots()))
 @pytest.mark.parametrize("metric", [None, 1, -1])
 def test_physical_families_stay_far_below_the_default_budget(family, metric):
-    """Every regular family at 20 slots with 10 contractions fits in a tenth of the default."""
+    """Regular families at 20 slots, 4 to 10 contractions: peak at most one percent of the default."""
     from jacopy.algorithms._perm.arrays import signed as _signed
     from jacopy.algorithms._perm.double_coset import double_coset_min_rep
 
     n = 20
     gens = _physical_families_20_slots()[family]
     group = SlotGroup(n, gens)
+    worst = 0
     for seed in range(3):
-        rng = random.Random(seed)
-        labels = list(range(n))
-        rng.shuffle(labels)
-        pairs = tuple((labels[2 * i], labels[2 * i + 1]) for i in range(10))
-        sets = [DummySet(pairs, metric)]
-        indices = list(range(n))
-        rng.shuffle(indices)
-        small = DEFAULT_TABLE_BUDGET // 10
-        r = canonicalize_indices(indices, group, sets, table_budget=small)
-        assert r == canonicalize_indices(indices, group, sets, table_budget=None)
-        # measured peak, for the record: far below even the reduced budget
-        order, groups = ranks_of(indices, sets, [])
-        rank = {label: k for k, label in enumerate(order)}
-        stats = {}
-        double_coset_min_rep(n, group.chain, groups, _signed([rank[x] for x in indices], 1), stats=stats)
-        assert stats["peak_candidates"] <= small // 4, (family, metric, stats)
+        for k in (4, 8, 10):
+            rng = random.Random(100 * seed + k)
+            indices, pairs = _contraction_layouts(rng, n, k, cross_blocks="eps" in family or "S10" in family)
+            sets = [DummySet(pairs, metric)]
+            free = [x for x in indices if x not in {y for pair in pairs for y in pair}]
+            small = DEFAULT_TABLE_BUDGET // 100
+            r = canonicalize_indices(indices, group, sets, free, table_budget=small)
+            assert r == canonicalize_indices(indices, group, sets, free, table_budget=None)
+            order, groups = ranks_of(indices, sets, free)
+            rank = {label: j for j, label in enumerate(order)}
+            stats = {}
+            double_coset_min_rep(n, group.chain, groups, _signed([rank[x] for x in indices], 1), stats=stats)
+            worst = max(worst, stats["peak_candidates"])
+    assert worst * 100 <= DEFAULT_TABLE_BUDGET, (family, metric, worst)
 
 
-def test_irregular_group_hits_the_budget_with_a_clear_error():
-    """Two random signed generators on 20 slots with 10 metric contractions (gate 3 K1)."""
+def test_eps_eps_fully_contracted_up_to_20_slots():
+    """eps_{a1..am} eps^{a1..am} for m <= 10 with every metric: tiny tables, correct sign."""
+    from jacopy.algorithms._perm.arrays import signed as _signed
+    from jacopy.algorithms._perm.double_coset import double_coset_min_rep
+
+    for m in range(2, 11):
+        n = 2 * m
+        for sign in (1, -1):
+            group = SlotGroup(
+                n,
+                antisymmetric_slots(n, range(m)) + antisymmetric_slots(n, range(m, n))
+                + [block_exchange(n, range(m), range(m, n), sign)],
+            )
+            for metric in (None, 1, -1):
+                sets = [DummySet(tuple((f"a{i}", f"a{i}'") for i in range(m)), metric)]
+                # aligned: eps_{a1..am} eps^{a1..am}; reversed second factor: sign (-1)^(m(m-1)/2)
+                aligned = [f"a{i}" for i in range(m)] + [f"a{i}'" for i in range(m)]
+                reversed_ = [f"a{i}" for i in range(m)] + [f"a{i}'" for i in reversed(range(m))]
+                r1 = canonicalize_indices(aligned, group, sets, table_budget=4 * n)
+                r2 = canonicalize_indices(reversed_, group, sets, table_budget=4 * n)
+                if m <= 3:
+                    assert r1 == expected_by_brute_force(aligned, group.generators, sets, [])
+                    assert r2 == expected_by_brute_force(reversed_, group.generators, sets, [])
+                if metric is not None and sign * metric**m == -1:
+                    # exchanging the two factors (sign) and flipping every pair (metric^m)
+                    # maps the term to minus itself
+                    assert r1.is_zero and r2.is_zero
+                    continue
+                assert not r1.is_zero and r1.sign == 1
+                assert r2.indices == r1.indices
+                assert r2.sign == (-1) ** (m * (m - 1) // 2)
+                order, groups = ranks_of(aligned, sets, [])
+                rank = {label: j for j, label in enumerate(order)}
+                stats = {}
+                double_coset_min_rep(n, group.chain, groups, _signed([rank[x] for x in aligned], 1), stats=stats)
+                assert stats["peak_candidates"] <= 2 * n, (m, sign, metric, stats)
+
+
+def test_coset_reduction_matches_the_plain_variant():
+    """The reduced search equals the plain one (equal h merged only) on every family."""
+    from jacopy.algorithms._perm.arrays import signed as _signed
+    from jacopy.algorithms._perm.double_coset import double_coset_min_rep
+
+    cases = []
+    for seed in range(400 if not SLOW else 3000):
+        rng = random.Random(50_000 + seed)
+        cases.append(random_case(rng, n_max=12, pairs_max=6))
+    for m in range(2, 8):
+        n = 2 * m
+        for metric in (None, 1, -1):
+            rng = random.Random(m)
+            indices, pairs = _contraction_layouts(rng, n, m, cross_blocks=True)
+            gens = antisymmetric_slots(n, range(m)) + antisymmetric_slots(n, range(m, n))
+            gens.append(block_exchange(n, range(m), range(m, n)))
+            cases.append((indices, gens, [DummySet(pairs, metric)], []))
+    for indices, gens, sets, free in cases:
+        n = len(indices)
+        group = SlotGroup(n, gens)
+        if group.is_zero:
+            continue
+        order, groups = ranks_of(indices, sets, free)
+        rank = {label: j for j, label in enumerate(order)}
+        g = _signed([rank[x] for x in indices], 1)
+        plain = double_coset_min_rep(n, group.chain, groups, g, table_budget=None, reduce_cosets=False)
+        reduced = double_coset_min_rep(n, group.chain, groups, g, table_budget=None, reduce_cosets=True)
+        assert plain == reduced, (indices, gens, sets, free)
+
+
+def test_budget_boundary_on_an_irregular_group():
+    """Two random signed generators on 20 slots with 10 metric contractions (gate 3 K1 family):
+    the budget is exact (peak - 1 raises, peak passes) and the default is far above the peak."""
+    from jacopy.algorithms._perm.arrays import signed as _signed
+    from jacopy.algorithms._perm.double_coset import double_coset_min_rep
+
     n = 20
     rng = random.Random(5)
     gens = []
@@ -634,13 +761,19 @@ def test_irregular_group_hits_the_budget_with_a_clear_error():
     sets = [DummySet(tuple((labels[2 * i], labels[2 * i + 1]) for i in range(10)), 1)]
     indices = list(range(n))
     rng.shuffle(indices)
+    order, groups = ranks_of(indices, sets, [])
+    rank = {label: j for j, label in enumerate(order)}
+    stats = {}
+    expected = double_coset_min_rep(n, group.chain, groups, _signed([rank[x] for x in indices], 1), stats=stats)
+    peak = stats["peak_candidates"]
+    assert 20 <= peak * 100 <= DEFAULT_TABLE_BUDGET, stats
     with pytest.raises(JacoPyValueError) as info:
-        canonicalize_indices(indices, group, sets, table_budget=2000)
+        canonicalize_indices(indices, group, sets, table_budget=peak - 1)
     message = str(info.value)
-    assert "table_budget=2000" in message and " of 20 (10 dummy pairs)" in message
-    # the default budget is also exceeded by this family (so the guard is not vacuous)
-    with pytest.raises(JacoPyValueError):
-        canonicalize_indices(indices, group, sets)
+    assert f"table_budget={peak - 1} " in message and " of 20 (10 dummy pairs)" in message
+    r = canonicalize_indices(indices, group, sets, table_budget=peak)
+    assert r == canonicalize_indices(indices, group, sets)
+    assert not r.is_zero and [rank[x] for x in r.indices] == expected[:n]
 
 
 def test_budget_none_disables_the_guard_on_a_small_case():
