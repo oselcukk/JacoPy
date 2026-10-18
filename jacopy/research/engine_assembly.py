@@ -47,7 +47,7 @@ def _wedge_degree(c: Expr, registry) -> Optional[int]:
 
 
 class ZeroProductDefinition(Definition):
-    """``0 · x → 0`` — slot-reachable: the simplifier does not enter
+    """``0 · x → 0`` for a TYPED zero (the simplifier's judgment) — slot-reachable: the simplifier does not enter
     operator argument slots, so ``Π(0·0)`` would otherwise survive
     there."""
 
@@ -57,9 +57,14 @@ class ZeroProductDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         from jacopy.core.expr import Integer
 
-        return isinstance(expr, Product) and any(
-            c == Integer(0) for c in expr.children
-        )
+        if not (isinstance(expr, Product) and any(c == Integer(0) for c in expr.children)):
+            return False
+        # 0·x is 0 only by THE typed zero judgment (x defined and typed; K-SAG MERGE2)
+        from jacopy.algorithms.simplify import is_zero_product
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        return is_zero_product(expr, ctx[0] if ctx is not None else None)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Integer

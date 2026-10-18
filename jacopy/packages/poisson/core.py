@@ -466,16 +466,13 @@ class PVectorEvalLinearityDefinition(Definition):
     def _scalar_split(self, slot: Expr):
         if not (isinstance(slot, Product) and len(slot.children) >= 2):
             return None
-        scalars = [
-            c
-            for c in slot.children
-            if is_scalar_function(c, self._registry)
-        ]
-        rest = [
-            c
-            for c in slot.children
-            if not is_scalar_function(c, self._registry)
-        ]
+        def pulled(c):
+            # a numeral 0 stays in the slot: the zero slot is THE multilinear
+            # zero's decision, not a scalar pulled out (K-SAG MERGE2)
+            return c != Integer(0) and is_scalar_function(c, self._registry)
+
+        scalars = [c for c in slot.children if pulled(c)]
+        rest = [c for c in slot.children if not pulled(c)]
         if scalars and len(rest) == 1:
             return scalars, rest[0]
         return None

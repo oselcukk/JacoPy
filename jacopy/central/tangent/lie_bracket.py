@@ -221,18 +221,24 @@ class LieBracketLeibnizDefinition(Definition):
         return None
 
     def _splittable(self, slot: Expr) -> bool:
-        if isinstance(slot, (Sum, Neg)) or slot == Integer(0):
+        if isinstance(slot, (Sum, Neg)):
             return True
         return self._scalar_split(slot) is not None
 
+    def _zero(self, expr: Expr) -> bool:
+        # [X, 0] = 0 drops X: THE multilinear zero (X a vector field; K-SAG MERGE2)
+        from jacopy.proof.kernel.extensionality import zero_node
+
+        return (expr.X == Integer(0) or expr.Y == Integer(0)) and zero_node(expr, self._registry)
+
     def matches(self, expr: Expr) -> bool:
         return isinstance(expr, LieBracketVF) and (
-            self._splittable(expr.X) or self._splittable(expr.Y)
+            self._splittable(expr.X) or self._splittable(expr.Y) or self._zero(expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         X, Y = expr.X, expr.Y
-        if X == Integer(0) or Y == Integer(0):
+        if self._zero(expr):
             return Integer(0)
         if isinstance(X, Sum):
             return Sum(*(LieBracketVF(c, Y) for c in X.children))

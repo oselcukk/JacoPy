@@ -117,9 +117,13 @@ def koszul_bracket(
     # ℝ-bilinearity: a zero argument gives the zero bracket (the zero
     # form inhabits every degree, so the degree guard must not reject
     # it).
-    if alpha == Integer(0) or beta == Integer(0):
-        return Integer(0)
+    from jacopy.proof.kernel.extensionality import multilinear_zero
+
+    if multilinear_zero((alpha, beta), slots=("form", "form")):
+        return Integer(0)  # THE multilinear zero: the other leg a typed form (K-SAG MERGE2)
     for leg in (alpha, beta):
+        if leg == Integer(0):
+            continue  # the zero form inhabits every degree (kept: the other leg is not typed)
         try:
             deg = degree_of(leg, None)
         except ValueError:

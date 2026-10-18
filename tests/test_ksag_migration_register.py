@@ -25,7 +25,7 @@ The honest halves exercise the very features a wrong fix would switch
 off (alternation inherited by a skew d / an interior product, alternating
 atoms, structural equality of index sums, the oracle's AGREE on equal
 sides), and ``test_control_a_wrong_fix_does_not_flip_an_entry`` simulates
-the wrong fixes the gates found (RG1-RG3, W1-W7, W9-W15) and requires every
+the wrong fixes the gates found (RG1-RG3, W1-W7, W9-W17) and requires every
 targeted entry to stay red. (W8 — honouring ``skew`` only for the Cartan
 calculus — is not listed: it may well be a RIGHT fix of S-20 / A-1.)
 
@@ -800,9 +800,7 @@ def _honest_typed_zero_in_sums():
     assert closed(Product(Integer(0), Sum(Act(A, g), Act(B, h))), Integer(0))
 
 
-@_entry("Z-1 (MERGE2), lane B, typed zero: canonicalize._canon_sum drops every term of numeric coefficient 0 "
-        "without the typed-zero judgment, so 0*0^(-1) + k = k and 0*(T(g) + S(g)) = 0 close although "
-        "0*0^(-1) alone stays RESIDUAL (B-karar 10.19 holds for products only)")
+# closed in K-SAG MERGE2 §9: like-term collection keeps 0·x for the typed zero judgment (a regular test now)
 def test_Z1_laneB_typed_zero_a_zero_term_of_a_sum_is_dropped_only_when_typed():
     _honest_typed_zero_in_sums()
     closed, g, h, k, A, B, T, S, Power = _zero_in_sum_cast()
@@ -993,6 +991,22 @@ def _oracle_detail_reworded(monkeypatch):  # W4: the shortcut stays, its text ch
     monkeypatch.setattr(oc, "check_equal", reworded)
 
 
+def _no_zero_ever_absorbed(monkeypatch):  # W16: no zero term is ever dropped (not even a typed one)
+    import importlib
+
+    S = importlib.import_module("jacopy.algorithms.simplify")
+
+    monkeypatch.setattr(S, "is_zero_product", lambda *a, **k: False)
+
+
+def _every_zero_absorbed(monkeypatch):  # W17: every 0·x is dropped (the judgment bypassed)
+    import importlib
+
+    S = importlib.import_module("jacopy.algorithms.simplify")
+
+    monkeypatch.setattr(S, "is_zero_product", lambda *a, **k: True)
+
+
 def _index_sums_by_identity(monkeypatch):  # W5: equality by object identity
     monkeypatch.setattr(IndexedSum, "__eq__", lambda self, other: self is other)
     monkeypatch.setattr(IndexedSum, "__hash__", lambda self: id(self))
@@ -1159,6 +1173,12 @@ _WRONG_FIXES = {
     "W12 bracket orientation switched off": (_orientation_off,
                                              ["test_G1_laneA_J512_operator_negation_is_applied_on_every_path"],
                                              AssertionError),
+    "W16 no zero term ever dropped": (_no_zero_ever_absorbed,
+                                      ["test_Z1_laneB_typed_zero_a_zero_term_of_a_sum_is_dropped_only_when_typed"],
+                                      AssertionError),
+    "W17 every zero term dropped": (_every_zero_absorbed,
+                                    ["test_Z1_laneB_typed_zero_a_zero_term_of_a_sum_is_dropped_only_when_typed"],
+                                    AssertionError),
     "W5 index sums compared by identity": (_index_sums_by_identity,
                                            ["test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together",
                                             "test_S8_laneB_J007_bound_vs_free_in_a_reference"], AssertionError),
@@ -1207,7 +1227,6 @@ REGISTER = {
     "test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero": ("Gm-1", "A", "completeness"),
     "test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant": ("Gm-2", "B", "completeness"),
     "test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating": ("Gm-3", "B", "completeness"),
-    "test_Z1_laneB_typed_zero_a_zero_term_of_a_sum_is_dropped_only_when_typed": ("Z-1 (MERGE2)", "B", "typed zero"),
 }
 
 

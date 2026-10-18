@@ -173,22 +173,25 @@ class BMetricBilinearityDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, BMetric):
             return False
-        return any(
+        from jacopy.proof.kernel.extensionality import multilinear_zero
+
+        return multilinear_zero(expr.rewritable_slots, self._registry) or any(
             isinstance(s, (Sum, Neg))
-            or s == Integer(0)
             or _split_scalar(s, self._registry) is not None
             for s in expr.rewritable_slots
         )
 
     def rewrite(self, expr: Expr) -> Expr:
+        from jacopy.proof.kernel.extensionality import multilinear_zero
+
+        if multilinear_zero(expr.rewritable_slots, self._registry):
+            return Integer(0)  # THE multilinear zero (K-SAG MERGE2)
         for i, s in enumerate(expr.rewritable_slots):
             def rebuilt(new_s: Expr) -> Expr:
                 slots = list(expr.rewritable_slots)
                 slots[i] = new_s
                 return expr.with_slots(*slots)
 
-            if s == Integer(0):
-                return Integer(0)
             if isinstance(s, Sum):
                 return Sum(*(rebuilt(c) for c in s.children))
             if isinstance(s, Neg):
@@ -267,19 +270,25 @@ class BSymbolLLinearityDefinition(Definition):
     ) -> None:
         self._registry = registry
 
+    def _zero(self, expr: Expr) -> bool:
+        # a zero R-slot drops the other slot: THE multilinear zero (K-SAG MERGE2)
+        from jacopy.proof.kernel.extensionality import multilinear_zero
+
+        return multilinear_zero(expr.rewritable_slots, self._registry)
+
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, BSymbolL):
             return False
         r = expr.r
         return (
             isinstance(r, (Sum, Neg))
-            or r == Integer(0)
+            or self._zero(expr)
             or _split_scalar(r, self._registry) is not None
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         r = expr.r
-        if r == Integer(0):
+        if self._zero(expr):
             return Integer(0)
         if isinstance(r, Sum):
             return Sum(
@@ -314,19 +323,25 @@ class BLieREDerivationDefinition(Definition):
         self.owner = alg
         self._registry = registry
 
+    def _zero(self, expr: Expr) -> bool:
+        # a zero R-slot drops the other slot: THE multilinear zero (K-SAG MERGE2)
+        from jacopy.proof.kernel.extensionality import multilinear_zero
+
+        return multilinear_zero(expr.rewritable_slots, self._registry)
+
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, BLieRE):
             return False
         r = expr.r
         return (
             isinstance(r, (Sum, Neg))
-            or r == Integer(0)
+            or self._zero(expr)
             or _split_scalar(r, self._registry) is not None
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         r = expr.r
-        if r == Integer(0):
+        if self._zero(expr):
             return Integer(0)
         if isinstance(r, Sum):
             return Sum(

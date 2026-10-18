@@ -37,6 +37,7 @@ from jacopy.core.order import precedes as _precedes
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
+from jacopy.proof.kernel.extensionality import zero_by_linearity, zero_node  # THE multilinear zero
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.step import ProofStep
@@ -137,9 +138,10 @@ class BracketBilinearityDefinition(Definition):
             return False
         for slot in (expr.u, expr.v):
             kind, _ = _split_real_linear(slot)
-            if kind is not None or slot == Integer(0):
+            if kind is not None:
                 return True
-        return False
+        # a zero slot: THE multilinear zero (the other slot a section; K-SAG MERGE2)
+        return (expr.u == Integer(0) or expr.v == Integer(0)) and zero_node(expr)
 
     def rewrite(self, expr: Expr) -> Expr:
         alg_name = expr.algebroid_name
@@ -148,7 +150,7 @@ class BracketBilinearityDefinition(Definition):
             return AlgebroidBracket(alg_name, a, b)
 
         u, v = expr.u, expr.v
-        if u == Integer(0) or v == Integer(0):
+        if (u == Integer(0) or v == Integer(0)) and zero_node(expr):
             return Integer(0)
         kind, payload = _split_real_linear(u)
         if kind == "sum":
@@ -220,17 +222,20 @@ class LocalityMultilinearityDefinition(Definition):
         return None
 
     def _splittable(self, slot: Expr) -> bool:
-        if isinstance(slot, (Sum, Neg)) or slot == Integer(0):
+        if isinstance(slot, (Sum, Neg)):
             return True
         return self._scalar_split(slot) is not None
 
     def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, LocalityOperator) and any(
-            self._splittable(s) for s in expr.rewritable_slots
+        return isinstance(expr, LocalityOperator) and (
+            any(self._splittable(s) for s in expr.rewritable_slots)
+            or (any(s == Integer(0) for s in expr.rewritable_slots) and zero_node(expr, self._registry))
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         slots = tuple(expr.rewritable_slots)
+        if any(s == Integer(0) for s in slots) and zero_node(expr, self._registry):
+            return Integer(0)  # THE multilinear zero (K-SAG MERGE2)
         for i, slot in enumerate(slots):
             if not self._splittable(slot):
                 continue
@@ -239,8 +244,6 @@ class LocalityMultilinearityDefinition(Definition):
                 new = slots[:i] + (sub,) + slots[i + 1 :]
                 return expr.with_slots(*new)
 
-            if slot == Integer(0):
-                return Integer(0)
             if isinstance(slot, Sum):
                 return Sum(*(rebuild(c) for c in slot.children))
             if isinstance(slot, Neg):
@@ -280,7 +283,7 @@ class MetricBilinearityDefinition(Definition):
         return isinstance(slot, IndexedSum)
 
     def _splittable(self, slot: Expr) -> bool:
-        if isinstance(slot, (Sum, Neg)) or slot == Integer(0):
+        if isinstance(slot, (Sum, Neg)):
             return True
         return self._scalar_split(slot) is not None
 
@@ -290,6 +293,8 @@ class MetricBilinearityDefinition(Definition):
         slots = tuple(expr.rewritable_slots)
         if any(self._splittable(s) for s in slots):
             return True
+        if any(s == Integer(0) for s in slots) and zero_node(expr, self._registry):
+            return True
         return self._is_pushable_indexed_sum(
             slots[0], slots[1]
         ) or self._is_pushable_indexed_sum(slots[1], slots[0])
@@ -298,6 +303,8 @@ class MetricBilinearityDefinition(Definition):
         from jacopy.core.indexed_sum import IndexedSum
 
         slots = tuple(expr.rewritable_slots)
+        if any(s == Integer(0) for s in slots) and zero_node(expr, self._registry):
+            return Integer(0)  # THE multilinear zero: g(u, 0) with u a section (K-SAG MERGE2)
         for i, slot in enumerate(slots):
             other = slots[1 - i]
 
@@ -311,8 +318,6 @@ class MetricBilinearityDefinition(Definition):
                 return push_into_binder(slot, (other,), rebuild)
             if not self._splittable(slot):
                 continue
-            if slot == Integer(0):
-                return Integer(0)
             if isinstance(slot, Sum):
                 return Sum(*(rebuild(c) for c in slot.children))
             if isinstance(slot, Neg):

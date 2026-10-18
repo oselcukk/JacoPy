@@ -190,7 +190,14 @@ class TildeInteriorActDefinition(Definition):
             and isinstance(expr.op, TildeInterior)
         ):
             return False
-        return self._tilde_degree(expr.arg) in (0, 1)
+        p = self._tilde_degree(expr.arg)
+        if p == 0:
+            # ι_X f = 0 drops f: only for f TYPED a function by THE slot typing
+            # of the zero judgment (not 0^(−1), not 0·⟨α,β⟩; K-SAG MERGE2)
+            from jacopy.proof.kernel.extensionality import typed_value
+
+            return typed_value(expr.arg, "function", self._registry)
+        return p == 1
 
     def rewrite(self, expr: Expr) -> Expr:
         if self._tilde_degree(expr.arg) == 0:

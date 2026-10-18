@@ -184,21 +184,32 @@ class WedgeZeroNegDefinition(Definition):
     anchor = Wedge
     name = "wedge hygiene: 0∧α = 0, (−α)∧β = −(α∧β)"
 
+    @staticmethod
+    def _zero(expr: Expr) -> bool:
+        # a zero factor kills the wedge only by THE multilinear zero (the
+        # other factors typed; K-SAG MERGE2)
+        from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+        kids = expr.children
+        for i, c in enumerate(kids):
+            if c == Integer(0):
+                return zero_by_linearity(c, "any", tuple((k, "any") for j, k in enumerate(kids) if j != i))
+        return False
+
     def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, Wedge) and any(
-            c == Integer(0) or isinstance(c, Neg)
-            for c in expr.children
+        return isinstance(expr, Wedge) and (
+            any(isinstance(c, Neg) for c in expr.children) or self._zero(expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
+        if self._zero(expr):
+            return Integer(0)
         sign = False
         children = []
         for c in expr.children:
             while isinstance(c, Neg):
                 sign = not sign
                 c = c.arg
-            if c == Integer(0):
-                return Integer(0)
             children.append(c)
         core: Expr = (
             children[0] if len(children) == 1 else Wedge(*children)

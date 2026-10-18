@@ -368,7 +368,14 @@ class IsotropyDeclaration(Definition):
             # (χz, χy, w) case has a generic w whose anchor stays
             # symbolic while ρχz = 0 already decides the product)
             if ru == Integer(0) or rv == Integer(0):
-                return Integer(0)
+                # [0, ρ(w)] = 0 drops the other leg: THE multilinear zero
+                # (that leg a typed section; K-SAG MERGE2)
+                from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+                other = u.v if ru == Integer(0) else u.u
+                if zero_by_linearity(Integer(0), "tangent", ((other, "section"),)):
+                    return Integer(0)
+                return None
             if ru is None or rv is None:
                 return None
             # anchor morphism (pre-Bourbaki level)
@@ -384,7 +391,17 @@ class IsotropyDeclaration(Definition):
         chi, other = pair
         if isinstance(other, PhiSec):
             return False  # (9.9) definitional case handles it
-        return self._rho(other) is not None
+        rho = self._rho(other)
+        if rho == Integer(0):
+            return self._zero(chi)
+        return rho is not None
+
+    @staticmethod
+    def _zero(chi) -> bool:
+        # g(χz, u) = ι_ρ(u) z = ι_0 z = 0 drops z: THE multilinear zero (K-SAG MERGE2)
+        from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+        return zero_by_linearity(Integer(0), "tangent", ((chi.z, "any"),))
 
     def rewrite(self, expr: Expr) -> Expr:
         chi, other = self._chi_other(expr)

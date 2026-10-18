@@ -96,10 +96,23 @@ class PartialEvalLinearityDefinition(Definition):
         return None
 
     def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, _pe_cls()) and any(
-            isinstance(v, (Sum, Neg)) or v == Integer(0) or self._scalar_split(v) is not None
-            for _, v in expr.fixed
+        return isinstance(expr, _pe_cls()) and (
+            any(isinstance(v, (Sum, Neg)) or self._scalar_split(v) is not None for _, v in expr.fixed)
+            or self._zero(expr)
         )
+
+    @staticmethod
+    def _zero(expr: Expr) -> bool:
+        # a fixed zero slot kills the evaluation only by THE multilinear zero
+        # (head and the other fixed values typed; K-SAG MERGE2)
+        from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+        fixed = [v for _, v in expr.fixed]
+        for i, v in enumerate(fixed):
+            if v == Integer(0):
+                others = ((expr.head, "any"),) + tuple((w, "any") for j, w in enumerate(fixed) if j != i)
+                return zero_by_linearity(v, "any", others)
+        return False
 
     def rewrite(self, expr: Expr) -> Expr:
         PE = _pe_cls()
@@ -111,9 +124,9 @@ class PartialEvalLinearityDefinition(Definition):
                 expr.head, expr.arity, fixed, slot_kind=expr.slot_kind,
             )
 
+        if self._zero(expr):
+            return Integer(0)
         for pos, value in expr.fixed:
-            if value == Integer(0):
-                return Integer(0)
             if isinstance(value, Sum):
                 return Sum(*(rebuilt(pos, t) for t in value.children))
             if isinstance(value, Neg):

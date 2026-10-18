@@ -221,8 +221,12 @@ class _BilinearSlots(Definition):
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, self.node_cls):
             return False
+        from jacopy.proof.kernel.extensionality import multilinear_zero
+
+        if multilinear_zero(expr.rewritable_slots, self._registry):
+            return True  # THE multilinear zero (K-SAG MERGE2)
         for i, s in enumerate(expr.rewritable_slots):
-            if isinstance(s, (Sum, Neg)) or s == Integer(0):
+            if isinstance(s, (Sum, Neg)):
                 return True
             if i in self.scalar_slots and _split_scalar(
                 s, self._registry
@@ -231,15 +235,17 @@ class _BilinearSlots(Definition):
         return False
 
     def rewrite(self, expr: Expr) -> Expr:
+        from jacopy.proof.kernel.extensionality import multilinear_zero
+
         slots = list(expr.rewritable_slots)
+        if multilinear_zero(slots, self._registry):
+            return Integer(0)
         for i, s in enumerate(slots):
             def rebuilt(new_s: Expr) -> Expr:
                 new = list(slots)
                 new[i] = new_s
                 return expr.with_slots(*new)
 
-            if s == Integer(0):
-                return Integer(0)
             if isinstance(s, Sum):
                 return Sum(*(rebuilt(c) for c in s.children))
             if isinstance(s, Neg):

@@ -59,9 +59,17 @@ class ConnectionDirectionLinearityDefinition(Definition):
         if not (isinstance(expr, Act) and isinstance(expr.op, CovariantOp)):
             return False
         X = expr.op.vector
-        if isinstance(X, (Sum, Neg)) or X == Integer(0):
+        if isinstance(X, (Sum, Neg)):
             return True
+        if X == Integer(0):
+            return self._zero(expr)
         return self._scalar_split(X) is not None
+
+    def _zero(self, expr: Expr) -> bool:
+        # ∇_0 T = 0 drops T: THE multilinear zero (T typed; K-SAG MERGE2)
+        from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+        return zero_by_linearity(expr.op.vector, "tangent", ((expr.arg, "any"),), self._registry)
 
     def rewrite(self, expr: Expr) -> Expr:
         op = expr.op

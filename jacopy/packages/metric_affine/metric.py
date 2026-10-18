@@ -235,17 +235,25 @@ class MetricValueBilinearityDefinition(Definition):
         return None
 
     def _splittable(self, slot: Expr) -> bool:
-        if isinstance(slot, (Sum, Neg)) or slot == Integer(0):
+        if isinstance(slot, (Sum, Neg)):
             return True
         return self._scalar_split(slot) is not None
 
+    def _zero(self, expr: Expr) -> bool:
+        # THE multilinear zero (the other slot typed; K-SAG MERGE2)
+        from jacopy.proof.kernel.extensionality import multilinear_zero
+
+        return multilinear_zero(expr.rewritable_slots, self._registry)
+
     def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, MetricValue) and any(
-            self._splittable(s) for s in expr.rewritable_slots
+        return isinstance(expr, MetricValue) and (
+            any(self._splittable(s) for s in expr.rewritable_slots) or self._zero(expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         slots = tuple(expr.rewritable_slots)
+        if self._zero(expr):
+            return Integer(0)
         for i, slot in enumerate(slots):
             if not self._splittable(slot):
                 continue
@@ -254,8 +262,6 @@ class MetricValueBilinearityDefinition(Definition):
                 new = slots[:i] + (sub,) + slots[i + 1 :]
                 return expr.with_slots(*new)
 
-            if slot == Integer(0):
-                return Integer(0)
             if isinstance(slot, Sum):
                 return Sum(*(rebuild(c) for c in slot.children))
             if isinstance(slot, Neg):

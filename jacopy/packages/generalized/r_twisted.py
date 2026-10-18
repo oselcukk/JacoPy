@@ -98,7 +98,7 @@ class TildeInteriorFormLinearityDefinition(Definition):
         )
 
     def _split(self, form: Expr):
-        if isinstance(form, (Sum, Neg)) or form == Integer(0):
+        if isinstance(form, (Sum, Neg)):
             return True
         if (
             isinstance(form, Product)
@@ -111,11 +111,14 @@ class TildeInteriorFormLinearityDefinition(Definition):
         return False
 
     def matches(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, Act)
-            and isinstance(expr.op, TildeInterior)
-            and self._split(expr.op.form)
-        )
+        if not (isinstance(expr, Act) and isinstance(expr.op, TildeInterior)):
+            return False
+        if expr.op.form == Integer(0):
+            # ι̃_0 x = 0 drops x: THE multilinear zero (x typed; K-SAG MERGE2)
+            from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+            return zero_by_linearity(expr.op.form, "form", ((expr.arg, "any"),), self._registry)
+        return self._split(expr.op.form)
 
     def rewrite(self, expr: Expr) -> Expr:
         form = expr.op.form

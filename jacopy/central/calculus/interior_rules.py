@@ -55,7 +55,14 @@ class InteriorActDefinition(Definition):
         Interior = _interior_cls()
         if not (isinstance(expr, Act) and isinstance(expr.op, Interior)):
             return False
-        return self._arg_degree(expr.arg) in (0, 1)
+        p = self._arg_degree(expr.arg)
+        if p == 0:
+            # ι_X f = 0 drops f: only for f TYPED a function by THE slot typing
+            # of the zero judgment (not 0^(−1), not 0·⟨α,β⟩; K-SAG MERGE2)
+            from jacopy.proof.kernel.extensionality import typed_value
+
+            return typed_value(expr.arg, "function", self._registry)
+        return p == 1
 
     def rewrite(self, expr: Expr) -> Expr:
         p = self._arg_degree(expr.arg)
@@ -133,23 +140,28 @@ class InteriorVectorLinearityDefinition(Definition):
             is_scalar_function,
         )
 
-        if isinstance(vec, (Sum, Neg)) or vec == Integer(0):
+        if isinstance(vec, (Sum, Neg)):
             return True
         if isinstance(vec, Product) and len(vec.children) >= 2:
-            return any(
-                is_scalar_function(c, self._registry)
-                for c in vec.children
-            )
+            # a numeral 0 stays in the slot (the zero vector, judged by the
+            # multilinear zero), never pulled out as a scalar (K-SAG MERGE2)
+            pulled = [c for c in vec.children if c != Integer(0) and is_scalar_function(c, self._registry)]
+            return bool(pulled) and len(pulled) < len(vec.children)
         return False
 
     def matches(self, expr) -> bool:
+        from jacopy.core.expr import Integer
         from jacopy.central.objects.interior import Interior
 
-        return (
-            isinstance(expr, Act)
-            and isinstance(expr.op, Interior)
-            and self._split(expr.op.vector)
-        )
+        if not (isinstance(expr, Act) and isinstance(expr.op, Interior)):
+            return False
+        vec = expr.op.vector
+        if vec == Integer(0):
+            # ι_0 x = 0 drops x: THE multilinear zero (x typed; K-SAG MERGE2)
+            from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+            return zero_by_linearity(vec, "tangent", ((expr.arg, "any"),), self._registry)
+        return self._split(vec)
 
     def rewrite(self, expr):
         from jacopy.core.expr import Integer, Neg, Product, Sum
@@ -171,15 +183,10 @@ class InteriorVectorLinearityDefinition(Definition):
             )
         if isinstance(vec, Neg):
             return Neg(Act(Interior(vec.arg), arg))
-        scalars = [
-            c
-            for c in vec.children
-            if is_scalar_function(c, self._registry)
-        ]
-        rest = [
-            c
-            for c in vec.children
-            if not is_scalar_function(c, self._registry)
-        ]
+        def pulled(c):
+            return c != Integer(0) and is_scalar_function(c, self._registry)
+
+        scalars = [c for c in vec.children if pulled(c)]
+        rest = [c for c in vec.children if not pulled(c)]
         core = rest[0] if len(rest) == 1 else Product(*rest)
         return Product(*scalars, Act(Interior(core), arg))

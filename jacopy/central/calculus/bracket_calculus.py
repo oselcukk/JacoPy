@@ -879,6 +879,13 @@ class HeadScalarDefinition(Definition):
         scalars = []
         rest = []
         for c in head.children:
+            # a ZERO multiple stays in the head slot: whether ⟨0·α, Y⟩ is 0 is
+            # THE typed zero judgment's (simplifier absorption, then the slot
+            # zero rule) — pulled out, 0·⟨α, Y⟩ would hide a typed form behind
+            # an evaluation (K-SAG MERGE2)
+            if c == Integer(0):
+                rest.append(c)
+                continue
             (scalars if is_scalar_function(c, self._registry) else rest).append(c)
         if not scalars or not rest:
             return None
@@ -966,13 +973,27 @@ class SlotZeroDefinition(Definition):
     anchor = (Pairing, MultiEval)
 
     def matches(self, expr: Expr) -> bool:
+        # THE multilinear zero (K-SAG MERGE2): the zero slot and every other
+        # operand typed for its slot — ⟨0, X⟩ with X a vector, ⟨α, 0⟩ with α
+        # a form, an evaluation with typed head and arguments
         from jacopy.core.expr import Integer as _Int
+        from jacopy.proof.kernel.extensionality import zero_by_linearity
 
         zero = _Int(0)
         if isinstance(expr, Pairing):
-            return expr.alpha == zero or expr.X == zero
+            # the pairing stores its two operands in the caller's order (a
+            # 1-form and a vector, either way round): the other operand is
+            # typed as one of the two
+            for z, other in ((expr.alpha, expr.X), (expr.X, expr.alpha)):
+                if z == zero:
+                    return any(zero_by_linearity(z, "any", ((other, s),)) for s in ("form", "vector"))
+            return False
         if isinstance(expr, MultiEval):
-            return expr.head == zero or any(a == zero for a in expr.args)
+            parts = (expr.head,) + tuple(expr.args)
+            for i, p in enumerate(parts):
+                if p == zero:
+                    others = tuple((q, "any") for j, q in enumerate(parts) if j != i)
+                    return zero_by_linearity(p, "any", others)
         return False
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -1015,16 +1036,13 @@ class MultiEvalArgLinearityDefinition(Definition):
         )
 
         if isinstance(expr, Product) and len(expr.children) >= 2:
-            scalars = [
-                c
-                for c in expr.children
-                if is_scalar_function(c, self._registry)
-            ]
-            rest = [
-                c
-                for c in expr.children
-                if not is_scalar_function(c, self._registry)
-            ]
+            def pulled(c):
+                # a numeral 0 stays in the slot: the zero slot is THE
+                # multilinear zero's decision (K-SAG MERGE2)
+                return c != Integer(0) and is_scalar_function(c, self._registry)
+
+            scalars = [c for c in expr.children if pulled(c)]
+            rest = [c for c in expr.children if not pulled(c)]
             if scalars and len(rest) == 1:
                 return (
                     scalars[0]
@@ -1245,8 +1263,15 @@ class OperatorSlotAdditivityDefinition(Definition):
         slots = tuple(slots)
         for i in idxs:
             s = slots[i]
-            if isinstance(s, (Sum, Neg)) or s == Integer(0):
+            if isinstance(s, (Sum, Neg)):
                 return i, slots
+            if s == Integer(0):
+                # op_0 = 0 drops the other slots: THE multilinear zero (K-SAG MERGE2)
+                from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+                others = tuple((o, "any") for j, o in enumerate(slots) if j != i)
+                if zero_by_linearity(s, "any", others):
+                    return i, slots
         return None
 
     def matches(self, expr: Expr) -> bool:

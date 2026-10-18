@@ -179,8 +179,6 @@ class MultivectorInteriorLinearityDefinition(Definition):
             is_scalar_function,
         )
 
-        if P == Integer(0):
-            return ()
         if isinstance(P, Sum):
             return tuple(P.children)
         if isinstance(P, Neg):
@@ -208,6 +206,11 @@ class MultivectorInteriorLinearityDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         if not (isinstance(expr, Act) and isinstance(expr.op, MultivectorInterior)):
             return False
+        if expr.op.multivector == Integer(0):
+            # ι_0 x = 0 drops x: THE multilinear zero (x typed; K-SAG MERGE2)
+            from jacopy.proof.kernel.extensionality import zero_by_linearity
+
+            return zero_by_linearity(expr.op.multivector, "multivector", ((expr.arg, "any"),), self._registry)
         pieces = self._pieces(expr.op.multivector)
         return pieces is not None and self._homogeneous(expr.op, pieces)
 
