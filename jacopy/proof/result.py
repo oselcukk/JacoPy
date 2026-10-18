@@ -719,8 +719,12 @@ def prove(
     simplify_normal_forms: bool = True,
     oracle: Optional[str] = None,
 ) -> "ProofResult":
-    """Normalize both sides with ``engine`` (optionally followed by the
-    algebraic simplifier) and compare. Returns a :class:`ProofResult`:
+    """Normalize both sides with ``engine`` through THE pipeline every
+    prove entry point shares (expansion and the product rule to their
+    fixpoint, then the algebraic simplifier unless
+    ``simplify_normal_forms=False``; :func:`jacopy.proof.normalize.normalize`,
+    the strategies' shape) and compare — two normal forms whose difference
+    cancels under the canonical form close too. Returns a :class:`ProofResult`:
     ``INVALID`` without running when the goal is ill-typed, ``BUDGET``
     when ``max_steps`` runs out, ``CLOSED`` when the normal forms
     agree, else ``RESIDUAL`` with the surviving difference. The chain
@@ -749,41 +753,28 @@ def _tracked_simplify(expr: Expr, registry):
 def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle):
 
 
-    # the library engine returns the whole expression rewritten at the
-    # step's site; an engine overriding its path is not trusted to (the
-    # wrapper is then not minted) — one gate with the search
-    engine_rewrites_at_site = is_library_engine(engine)
+    # ONE normalization pipeline for every prove entry point (gate 3 K-3):
+    # the strategies' shape — expansion and the product rule to their
+    # fixpoint, then the simplifier, repeated — recorded as a
+    # WHOLE-expression transcript (each engine step wraps its local step,
+    # minted only for the library engine: one gate with the search). Any
+    # budget overrun of a side is the result's BUDGET status.
+    from jacopy.proof.normalize import normalize
+
+    passes = ("product_rule", "simplify") if simplify_normal_forms else ("product_rule",)
 
     def run(expr: Expr, cap: int):
-        steps: List[ProofStep] = []
-        cur = expr
-        for _ in range(cap):
-            nxt, step = engine.expand_once(cur)
-            if step is None:
-                break
-            # the engine's step is LOCAL (the rewritten subterm); the
-            # result's chain is a whole-expression transcript, so wrap it
-            # — the local step rides along as the child that names the site
-            steps.append(_whole_step(cur, nxt, step, at_site=engine_rewrites_at_site))
-            cur = nxt
-        else:
-            nxt, step = engine.expand_once(cur)
-            if step is not None:
-                return cur, steps, True
-        if simplify_normal_forms:
-            simplified, facts = _tracked_simplify(cur, registry)
-            if simplified != cur:
-                steps.append(_mint(ProofStep(cur, simplified, rule="simplify", justification="canonical form",
-                                             key=("pass", "simplify"), registry_facts=facts)))
-                cur = simplified
-        return cur, steps, False
+        nf = normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=cap,
+                       passes=passes, record=True, whole_steps=True)
+        exhausted = not nf.converged or nf.steps > cap
+        return nf.expr, list(nf.chain), exhausted, nf.steps
 
-    left, lsteps, lexh = run(lhs, max_steps)
+    left, lsteps, lexh, lused = run(lhs, max_steps)
     if lexh:
         chain = ProofChain(lsteps)
         return ProofResult.from_chain(chain, goal, status="BUDGET", max_steps=max_steps, generality=generality, owner=owner)
-    remaining = max(max_steps - len(lsteps), 1)
-    right, rsteps, rexh = run(rhs, remaining)
+    remaining = max(max_steps - lused, 1)
+    right, rsteps, rexh, _ = run(rhs, remaining)
     if rexh:
         # the right-hand side ran out of budget: the goal is unchanged, the
         # left computation is the transcript, the right one a side
@@ -803,6 +794,16 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     facts = ()
     if simplify_normal_forms:
         diff, facts = _tracked_simplify(diff, registry)
+    if diff == Integer(0):
+        # the two normal forms differ in shape only: their difference
+        # cancels under the canonical form (the strategies' closing
+        # criterion, lhs − rhs → 0) — a library pass step joins them
+        bridge = _mint(ProofStep(left, right, rule="simplify", justification="lhs − rhs cancels under canonical form",
+                                 key=("pass", "simplify"), registry_facts=facts))
+        chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
+        result = ProofResult.from_chain(chain, goal, status="CLOSED", max_steps=max_steps, generality=generality, owner=owner)
+        on_closed(lhs, rhs, registry=registry, source="prove", engine=engine, requires=result.requires, mode=oracle)
+        return result
     steps = list(lsteps)
     if diff != left:
         # the right-hand side's normalization is attached to the residual

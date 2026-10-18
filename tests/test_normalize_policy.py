@@ -319,12 +319,9 @@ def test_no_library_helper_hand_rolls_an_expansion_loop():
     assert found == _KNOWN_LOOPS, sorted(found)
 
 
-#: expansion loops that are not normal forms, each reviewed:
-#: ``result.prove``'s ``run`` is ONE expansion pass that wraps each local
-#: step into a whole-expression step, with its own BUDGET status (a
-#: reported budget, never a silent return); ``_prove`` is its enclosing
-#: function (ast.walk sees the nested loop from both).
-_KNOWN_LOOPS = {"jacopy/proof/result.py::_prove", "jacopy/proof/result.py::run"}
+#: expansion loops that are not normal forms: none (``result.prove`` runs
+#: the common pipeline since gate 3 K-3)
+_KNOWN_LOOPS: set = set()
 
 
 # --------------------------------------------------------------------- #

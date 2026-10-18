@@ -170,6 +170,7 @@ DIRECT_REWRITE_SITES = {
     ("packages/generalized/r_twisted.py", "prove_r_twisted_jacobi"),  # C / E3
     ("packages/poisson/koszul_jacobi.py", "_InstanceOf.rewrite"),  # D (delegating wrapper)
     ("proof/expansion.py", "ExpansionEngine._firings"),  # THE gate (J-015: _fire is its first firing)
+    ("proof/expansion.py", "_alpha_invariant"),  # THE gate's capture check (lane B gate 2 S-1)
 }
 
 

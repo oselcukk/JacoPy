@@ -77,7 +77,7 @@ def contains(expr: Expr, target: Expr, *, slots: bool = True) -> bool:
 Site = Tuple[Expr, Callable[[Expr], Expr]]
 
 
-def iter_sites(expr: Expr) -> Iterator[Site]:
+def iter_sites(expr: Expr, *, scopes: bool = False) -> Iterator:
     """THE rewrite-site traversal (K-SAG lane A, J-015): every node of
     ``expr`` as a ``(site, rebuild)`` pair, in the expansion engine's
     order — each edge (children left to right, then the
@@ -91,10 +91,16 @@ def iter_sites(expr: Expr) -> Iterator[Site]:
     ``expand_once`` takes the first site a rule fires at, the proof
     search takes every (site, firing) pair, the chain replay the first
     site a recorded step applies at. Lazy and read-only until a
-    ``rebuild`` is called."""
+    ``rebuild`` is called. With ``scopes=True`` each item is
+    ``(site, rebuild, bound)``: ``bound`` the dummies of the binders
+    enclosing the site, innermost last (what a firing there must not
+    capture)."""
     if not isinstance(expr, Expr):
         raise TypeError("iter_sites expects an Expr")
-    return _sites(expr)
+    sites = _sites(expr)
+    if scopes:
+        return sites
+    return ((site, rebuild) for site, rebuild, _ in sites)
 
 
 class _Rebuild:
@@ -116,21 +122,24 @@ class _Rebuild:
         return new
 
 
-def _sites(expr: Expr) -> Iterator[Site]:
+def _sites(expr: Expr):
     # iterative post-order (an explicit stack: no generator chain whose
-    # cost grows with the depth of each yielded site)
+    # cost grows with the depth of each yielded site); ``bound`` is the
+    # tuple of dummies of the binders enclosing the site, innermost last
+    from jacopy.core.binding import is_binder
     from jacopy.core.fields import edges
 
-    stack = [(expr, None, False)]
+    stack = [(expr, None, False, ())]
     while stack:
-        node, frame, done = stack.pop()
+        node, frame, done, bound = stack.pop()
         if done:
-            yield node, _Rebuild(frame)
+            yield node, _Rebuild(frame), bound
             continue
         es = edges(node)
-        stack.append((node, frame, True))
+        stack.append((node, frame, True, bound))
+        inner = bound + (node.dummy,) if is_binder(node) else bound
         for i in range(len(es) - 1, -1, -1):
-            stack.append((es[i], (frame, node, es, i), False))
+            stack.append((es[i], (frame, node, es, i), False, inner))
 
 
 __all__ = ["iter_nodes", "iter_atoms", "contains", "slots_of", "iter_sites", "Site"]

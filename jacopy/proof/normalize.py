@@ -170,10 +170,12 @@ class NormalizationBudgetExceeded(ProofFailure, RuntimeError):
         self.normal_form = normal_form
 
 
-def _expand(engine, expr: Expr, max_steps: int, record: bool):
+def _expand(engine, expr: Expr, max_steps: int, record: bool, wrap=None):
     """One expansion pass keeping its partial steps: ``(expr, steps,
     exhausted)``. Unlike ``engine.expand`` it does not raise on the
-    step budget — the caller decides."""
+    step budget — the caller decides. ``wrap(before, after, local)``
+    turns the engine's LOCAL step into the recorded one (whole-expression
+    transcripts)."""
     steps: List[ProofStep] = []
     cur = expr
     n = 0
@@ -183,7 +185,7 @@ def _expand(engine, expr: Expr, max_steps: int, record: bool):
             return cur, steps, n, False
         n += 1
         if record:
-            steps.append(step)
+            steps.append(step if wrap is None else wrap(cur, nxt, step))
         cur = nxt
     nxt, step = engine.expand_once(cur)
     if step is None:
@@ -202,6 +204,7 @@ def normalize(
     inner_rounds: Optional[int] = None,
     record: bool = False,
     stop_when: Optional[Callable[[Expr], bool]] = None,
+    whole_steps: bool = False,
 ) -> NormalForm:
     """Drive ``expr`` to a fixpoint of ``engine`` + ``passes``.
 
@@ -213,7 +216,10 @@ def normalize(
     expansion + the FIRST pass to a fixpoint (at most ``inner_rounds``
     times) and then applies the remaining passes (the strategies'
     shape); ``record`` — keep the steps; ``stop_when`` — early stop
-    (``stopped_by="target"``).
+    (``stopped_by="target"``); ``whole_steps`` — record every engine
+    step as a WHOLE-expression step carrying the engine's local step as
+    its child (the transcript shape of :func:`jacopy.proof.result.prove`)
+    instead of the local step itself.
 
     Never raises for a budget; see :func:`require_normal_form`."""
     if not isinstance(expr, Expr):
@@ -233,11 +239,21 @@ def normalize(
 
     from jacopy.proof.registry_facts import registry_context
 
+    wrap = None
+    if whole_steps:
+        from jacopy.proof.expansion import is_library_engine
+        from jacopy.proof.result import _whole_step
+
+        at_site = is_library_engine(engine)
+
+        def wrap(before, after, local):
+            return _whole_step(before, after, local, at_site=at_site)
+
     with registry_context(registry):
-        return _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, record, stop_when)
+        return _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, record, stop_when, wrap)
 
 
-def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, record, stop_when) -> NormalForm:
+def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, record, stop_when, wrap=None) -> NormalForm:
     chain: List[ProofStep] = []
     total = [0]
 
@@ -263,7 +279,7 @@ def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, rec
         return after
 
     def expand(cur, rec, live):
-        expanded, steps, n, exhausted = _expand(engine, cur, max_steps, rec)
+        expanded, steps, n, exhausted = _expand(engine, cur, max_steps, rec, wrap)
         if live:  # a verification round is neither recorded nor counted
             chain.extend(steps)
             total[0] += n

@@ -616,6 +616,56 @@ def _assert_licensed(d) -> None:
     return _declarations.assert_fire_licensed(d)
 
 
+def _alpha_invariant(rule, site: Expr, after: Expr, bound) -> bool:
+    """Does ``rule``'s firing at ``site`` not CAPTURE the bound variables
+    ``site`` mentions? Each such variable is renamed fresh and the rule
+    must still match the renamed site: a match that depends on the literal
+    name of a bound variable (``e_a = Y`` at the bound ``e_a``) is a fact
+    about one name, not a congruence under the binder. A caller's rule is
+    also held to its output — the renamed site must rewrite to the renamed
+    result (up to α-equivalence) — since a name-dependent rewrite of
+    unreviewed code could smuggle the capture through a uniform match. A
+    library rule may rewrite differently on different names (a capture
+    guard α-renames only when names clash): both rewrites are equalities,
+    the rule's own responsibility."""
+    from jacopy.core.binding import binder_var, canonical_binder_key, free_vars, fresh_var, substitute
+
+    in_site = free_vars(site)
+    renamed_site, renamed_after = site, after
+    for dummy in bound:
+        if binder_var(dummy) not in in_site:
+            continue
+        fresh = fresh_var(dummy, avoid=(site, after, renamed_site, renamed_after))
+        renamed_site = substitute(renamed_site, dummy, fresh)
+        renamed_after = substitute(renamed_after, dummy, fresh)
+    if renamed_site is site:
+        return True
+    if not rule.matches(renamed_site):
+        return False
+    if is_library_rule(rule):
+        _discard_pending(rule, renamed_site)
+        return True
+    out = rule.rewrite(renamed_site)
+    _discard_side(rule, renamed_site)
+    return out == renamed_after or canonical_binder_key(out) == canonical_binder_key(renamed_after)
+
+
+def _discard_pending(rule, expr: Expr) -> None:
+    """Drop what a rule's ``matches`` kept for a ``rewrite`` that is not made
+    (a modulo citation's normalization)."""
+    from jacopy.proof.theorems import _pending_take
+
+    _pending_take(("modulo", id(rule), expr))
+
+
+def _discard_side(rule, expr: Expr) -> None:
+    """Drop the side derivation a rule recorded for a rewrite that is not
+    used (a rule exposing ``side_steps`` keeps it per call)."""
+    side = getattr(rule, "side_steps", None)
+    if side is not None:
+        side(expr)
+
+
 def is_library_engine(engine) -> bool:
     """True when ``engine`` is the library's own engine — EXACTLY
     :class:`ExpansionEngine` (default reject): the single minting gate
@@ -876,15 +926,15 @@ class ExpansionEngine:
         candidates.sort(key=lambda pair: pair[0])
         return candidates
 
-    def _fire(self, expr: Expr, candidates=None):
+    def _fire(self, expr: Expr, candidates=None, *, bound=()):
         """``(rule, rewritten, registry facts, licence label)`` for the
         first matching rule at ``expr`` (among ``candidates`` when given,
         else the engine's own), or ``None`` — the first of
         :meth:`_firings`."""
-        fired = self._firings(expr, candidates, first_only=True)
+        fired = self._firings(expr, candidates, first_only=True, bound=bound)
         return fired[0] if fired else None
 
-    def _firings(self, expr: Expr, candidates=None, *, first_only: bool = False):
+    def _firings(self, expr: Expr, candidates=None, *, first_only: bool = False, bound=()):
         """Every matching rule at ``expr`` in candidate order, as
         ``(rule, rewritten, registry facts, licence label)`` — THE firing
         gate (the expansion engine takes the first, the proof search all
@@ -896,7 +946,15 @@ class ExpansionEngine:
         earlier candidate NOT having matched (a rule whose truth would is
         a rule bug; its own ``matches`` must say so). With every firing
         requested, a candidate the declaration gate refuses is not a move
-        (its error is raised only for the first-match engine)."""
+        (its error is raised only for the first-match engine).
+
+        ``bound`` — the dummies of the binders enclosing the site
+        (:func:`jacopy.core.traverse.iter_sites` with ``scopes=True``): a
+        firing is a move only when it does not CAPTURE them — when the
+        site mentions a bound variable the rule must fire the same way on
+        the site with that variable renamed fresh (an α-invariant,
+        schematic rewrite); a fact about one literal name (``e_a = Y``)
+        does not reach the bound occurrence of ``a`` (lane B gate 2 S-1)."""
         own = candidates is None
         candidates = self._candidates(expr) if own else [(None, d) for d in candidates]
         if own and isinstance(expr, Act):
@@ -924,6 +982,9 @@ class ExpansionEngine:
                             raise
                         continue
                     after = d.rewrite(expr)
+                    if bound and not _alpha_invariant(d, expr, after, bound):
+                        _discard_side(d, expr)
+                        continue
                     # the STEP's hypotheses: the fired rule's own reads
                     out.append((d, after, facts_from_log(log[start:]), label))
                     if first_only:
@@ -1009,14 +1070,14 @@ class ExpansionEngine:
         :func:`jacopy.core.traverse.iter_sites` (shared with the proof
         search and the chain replay).
         """
-        for site, rebuild in iter_sites(expr):
-            step = self._fire_and_build(site)
+        for site, rebuild, bound in iter_sites(expr, scopes=True):
+            step = self._fire_and_build(site, bound=bound)
             if step is not None:
                 return rebuild(step.after), step
         return expr, None
 
-    def _fire_and_build(self, expr: Expr, candidates=None) -> Optional[ProofStep]:
-        fired = self._fire(expr, candidates)
+    def _fire_and_build(self, expr: Expr, candidates=None, bound=()) -> Optional[ProofStep]:
+        fired = self._fire(expr, candidates, bound=bound) if bound else self._fire(expr, candidates)
         if fired is None:
             return None
         d, after, facts, label = fired

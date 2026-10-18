@@ -118,9 +118,12 @@ CLOSED: [X,Y]_phi(h) = (-[Y,X]_phi(h))  — under the assumptions below
   via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x) ×5
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×2
   via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×4
-  via canonicalization: simplify ×2
+  via canonicalization: simplify ×16
+  via definition: pairing argument additivity: ⟨α, X+Y⟩ = ⟨α,X⟩ + ⟨α,Y⟩ ×14
+  via definition: slot linearity: Neg pulls out of evaluation slots ×14
+  via definition: pairing slot linearity: ⟨α, f·Y⟩ = f·⟨α, Y⟩ ×28
   via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
-  budget: 16/1024 steps; jacopy 0.1.0
+  budget: 86/1024 steps; jacopy 0.1.0
 ```
 
 Note the first `requires` line. JacoPy cannot check a rule written outside the
@@ -140,7 +143,7 @@ print(result_jacobi.status, len(result_jacobi.chain.steps), "steps")
 ```
 
 ```text
-RESIDUAL 74 steps
+RESIDUAL 158 steps
 ```
 
 The residual is long. By hand, the cyclic sum reduces to two kinds of terms,

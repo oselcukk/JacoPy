@@ -153,8 +153,8 @@ def _definition_moves(
     child of the whole-expression step."""
     at_site = is_library_engine(engine)
     moves: List[Tuple[Expr, ProofStep]] = []
-    for site, rebuild in iter_sites(root):
-        for d, after_sub, facts, label in engine._firings(site):
+    for site, rebuild, bound in iter_sites(root, scopes=True):
+        for d, after_sub, facts, label in engine._firings(site, bound=bound):
             local = engine._build_step(site, after_sub, d, label)
             if facts:
                 local._registry_facts = facts

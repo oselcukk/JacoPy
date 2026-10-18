@@ -219,6 +219,14 @@ function kills every function.
   (`jacopy.core.registry.evidence_reads`), so an answer that only
   steered it (a candidate that did not fire) is not a requirement of
   the citing proof.
+* **Bound variables are not captured.** A rule fires inside the body
+  of an indexed sum only when its match does not depend on the name of
+  a variable bound there: `ExplicitAssumption(e_a, Y)` rewrites a free
+  `e_a`, never the bound one in `Σ_a e^a e_a`, so a proof's closure does
+  not change when a bound index is renamed. Every prove entry point
+  (`jacopy.prove`, the strategies, `jacopy.proof.result.prove`) uses the
+  same rules and the same normalization (expansion, product rule,
+  simplifier).
 * **Kernel facts granted by a class.** A library class may grant a
   kernel fact (for example "is a tangent vector field") outright, or
   only under a reviewed condition the kernel checks on each node: `π♯α`

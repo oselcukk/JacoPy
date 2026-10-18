@@ -50,7 +50,7 @@ are read from the source of the current version.
 | `max_steps=`, `max_rounds=` | theorem builders of `jacopy.packages` and `jacopy.research.AxiomSuite` | builder-specific, for example `20000`, `30000`, `60000` | the budget of the expansion inside the builder; raise it only if a builder stops on its budget | [Poisson](../howto/poisson.md), [Generalized geometry](../howto/generalized-geometry.md) |
 | `rounds=`, `passes=`, `inner_rounds=`, `record=`, `stop_when=` | `jacopy.normalize` | `10`, `("product_rule", "simplify")`, `None`, `False`, `None` | outer rounds, the passes run after each expansion, an optional inner fixed point (an inner loop that does not settle stops with `stopped_by == "inner-rounds"`), whether to keep the steps, an early-stop predicate; the result's `converged` (there is no `exhausted`) says whether it is a fixpoint | [Running proofs](../howto/running-proofs.md) |
 | `generality=` | `jacopy.proof.result.prove`, `jacopy.Theorem` | `"generic-function"` | one of `jacopy.proof.GENERALITY_TAGS`: `"operator-level"`, `"generic-function"`, `"symbolic-p"`, `"instance"` | [Running proofs](../howto/running-proofs.md) |
-| `simplify_normal_forms=` | `jacopy.proof.result.prove` | `True` | run the simplifier on each side's normal form before comparing | [Running proofs](../howto/running-proofs.md) |
+| `simplify_normal_forms=` | `jacopy.proof.result.prove` | `True` | run the simplifier in each side's normalization (the product rule always runs: every prove entry point shares one pipeline) | [Running proofs](../howto/running-proofs.md) |
 
 Two cases are easy to miss. `jacopy.prove` without `prefer` runs `ExpandAndSimplify` and
 ignores every other keyword, including the search options and `oracle=`. With `prefer` it

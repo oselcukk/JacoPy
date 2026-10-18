@@ -376,7 +376,13 @@ def test_5_raw_declaration_on_the_compound_node_wins(prop):
     assert prove(tangent_engine(registry=reg), Act(X, ck), Integer(0), registry=reg).status == "CLOSED"
     reg.declare(ck, prop)
     assert not is_real_constant(ck, reg)
-    assert prove(tangent_engine(registry=reg), Act(X, ck), Integer(0), registry=reg).status == "RESIDUAL"
+    # the node is not a constant BY ITS OWN DECLARATION (above); X(c·k) = 0 still
+    # holds through its parts (c, k Scalar, product rule) on every prove path
+    # (K-SAG A, gate 3 K-3: result.prove used to stall without the product rule)
+    res = prove(tangent_engine(registry=reg), Act(X, ck), Integer(0), registry=reg)
+    assert res.status == "CLOSED"
+    names = [a.name for a in res.requires]
+    assert any("Scalar" in n and "on c" in n for n in names) and any("Scalar" in n and "on k" in n for n in names), names
     reg2 = PropertyRegistry()
     reg2.declare(c, Scalar())
     reg2.declare(k, Scalar())

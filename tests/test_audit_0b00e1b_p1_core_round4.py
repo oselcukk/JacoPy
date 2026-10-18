@@ -480,4 +480,10 @@ def test_4_compound_constant_citation_follows_the_node_declaration():
             mut(r)
             assert is_real_constant(node, r) == direct, node
             assert check_citation(thm, eng, registry=r).ok == cite, node
-            assert (prove(eng, Act(X, node), Integer(0), registry=r).status == "CLOSED") == (direct or cite), node
+            # the NODE-level decisions follow the node's declaration (above);
+            # the goal itself is still TRUE through its parts (c, k Scalar),
+            # which every prove path now reaches with the product rule (K-SAG A,
+            # gate 3 K-3) — never through the refused citation
+            res2 = prove(eng, Act(X, node), Integer(0), registry=r)
+            if not cite:
+                assert not any("theorem t" in s.rule for s in res2.chain.steps), node
