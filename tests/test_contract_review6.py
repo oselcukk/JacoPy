@@ -138,8 +138,7 @@ def test_any_public_change_leaves_record_and_rewrite_consistent():
     u, v = D.sections("u v")
     for rule in (AntisymmetryDeclaration(D), ExplicitAssumption(D.bracket(v, u), owner=D)):
         key = rule.key
-        rule.name = "renamed for display"
-        for attr in ("owner", "identity", "role", "unverified"):
+        for attr in ("owner", "identity", "role", "unverified", "name", "anchor"):
             with pytest.raises(JacoPyAttributeError):
                 setattr(rule, attr, None)
         step = ExpansionEngine([rule]).expand_once(D.bracket(v, u))[1]
@@ -166,13 +165,18 @@ def test_renaming_a_hypothesis_rule_changes_neither_the_premise_nor_the_verdict(
     A = algebroid("A", Bundle("A"))
     u, v = A.sections("u v")
     lhs = Sum(A.bracket(v, u), A.bracket(u, v))
+    from dataclasses import replace
+
     r = AntisymmetryDeclaration(A)
-    r.name = new_name
+    with pytest.raises(JacoPyAttributeError):
+        r.name = new_name  # a rule cannot be renamed (round 10: immutable value) ...
     res = prove(ExpansionEngine([r]), lhs, Integer(0))
     assert [a.kind for a in res.requires] == ["hypothesis"]
-    assert algebroid_hypotheses(res.requires) == {"A": {"antisymmetric"}}
+    # ... and a RECORD carrying another axiom's name still states the axiom of its key
+    renamed = tuple(replace(a, name=new_name) for a in res.requires)
+    assert algebroid_hypotheses(renamed) == {"A": {"antisymmetric"}}
     assert algebroid_hypotheses(None, res.chain) == {"A": {"antisymmetric"}}
-    for kw in (dict(requires=res.requires), dict(chain=res.chain)):
+    for kw in (dict(requires=renamed), dict(chain=res.chain)):
         rep = check_equal(lhs, Integer(0), owners=[A], **kw)
         assert rep.verdict == "AGREE", (kw, str(rep))
         assert rep.assumed_hypotheses == ["antisymmetric (A)"]  # K-67: a conditional AGREE says so

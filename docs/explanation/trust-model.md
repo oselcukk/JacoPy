@@ -285,7 +285,14 @@ hand-built step, and is never stronger than the original's. A rule is an
 immutable value: the structure it operates on IS its sealed owner,
 `copy` / `deepcopy` return the rule itself, and unpickling rebuilds it
 through its public constructor (its seal is minted again, never
-transported). Copying a container that holds structures and their rules
+transported). A rule's public attributes cannot be assigned once it is
+constructed (set them in its constructor; private `_` caches are internal
+and are not carried), and a rule pickles as its constructor call: its
+arguments are snapshotted when it is built (a later change to the
+caller's list is not reflected; an iterator argument is materialised).
+An engine copies and pickles as its state plus the same rules registered
+again, so a theorem citation is bound to — and checked against — the
+copy's own structures. Copying a container that holds structures and their rules
 therefore copies the structures and shares the rules; a rule built for
 `A` works with a copy `A2` of `A` because the two are the same structure
 (`same_structure`). The test suite checks the invariant

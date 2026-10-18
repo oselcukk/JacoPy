@@ -314,13 +314,14 @@ def test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm():
     E = algebroid("E", Bundle("E"))
     u, v = E.sections("u v")
     phi = section_map("Φ", E.bundle, _SubTM())
-    assert not _closes_scalar_contract(phi(u))
+    derivation = _closes_scalar_contract(phi(u))
     refused = False
     try:
         predator(E, phi, u, v)
     except Exception:  # noqa: BLE001 - any refusal
         refused = True
-    assert refused
+    # BOTH halves of the sound behaviour are checked on every run (round 10, gate 1 #6)
+    assert not derivation and refused, {"Φ(u) a derivation": derivation, "predator refused": refused}
 
 
 @_entry("K-60, lane D, J-004: a caller's VectorField subclass can override section_value")
@@ -389,6 +390,81 @@ def test_K1g3r9_laneD_J004_merging_an_unknown_bundle_stays_unknown():
     (u,) = E.sections("u")
     k = kind_of(Sum(u, AlgebroidBracket("E", f, g)), reg)
     assert not (k.kind == "vector" and k.bundle == E.bundle)
+
+
+def _honest_anchor_morphism():
+    from jacopy.central.tangent.lie_bracket import lie_bracket
+
+    Ar = algebroid("A", Bundle("A"), declare=("anchor-morphism",))
+    u, v = Ar.sections("u v")
+    res = prove(ExpansionEngine(list(Ar.engine_rules())), Ar.anchor(Ar.bracket(u, v)),
+                lie_bracket(Ar.anchor(u), Ar.anchor(v)))
+    assert res.closed
+
+
+@_entry("A-1 (gate 2 round 10), lanes C/B, J-512: anchor_name is not part of an algebroid's identity and "
+        "AnchorMorphismDeclaration ignores it, so the declared morphism of rho closes sigma([u,v]) = [rho u, rho v]")
+def test_A1r10_lanesCB_J512_another_anchor_is_not_the_declared_one():
+    from jacopy.central.tangent.lie_bracket import lie_bracket
+
+    _honest_anchor_morphism()
+    B = Bundle("A")
+    Ar = algebroid("A", B, declare=("anchor-morphism",))
+    As = algebroid("A", B, anchor_name="σ")
+    u, v = Ar.sections("u v")
+    eng = ExpansionEngine(list(Ar.engine_rules()))
+    res = prove(eng, As.anchor(As.bracket(u, v)), lie_bracket(Ar.anchor(u), Ar.anchor(v)))
+    same = prove(eng, Ar.anchor(u), As.anchor(u))
+    assert not res.closed or same.closed  # either sigma is not rho, or the name is cosmetic everywhere
+
+
+@_entry("A-2 (gate 2 round 10), lane D, J-512: SN is not a singleton under pickle / deepcopy while "
+        "PoissonSNDeclaration matches it by identity, so a copied [pi,pi]_SN = 0 goal no longer closes")
+def test_A2r10_laneD_J512_a_copied_SN_goal_still_closes():
+    import pickle
+
+    from jacopy.packages.poisson.core import poisson_engine, poisson_structure
+
+    _honest_poisson_sn()
+    P = poisson_structure("π", declare=("poisson",))
+    reg = PropertyRegistry()
+    eng = poisson_engine(registry=reg, structures=(P,))
+    goal = pickle.loads(pickle.dumps(SN(P.pi, P.pi)))
+    assert prove(eng, goal, Integer(0), registry=reg).closed
+
+
+def _honest_kinds():
+    from jacopy.central.objects import Form, forms, vector_fields
+    from jacopy.central.objects.kind import kind_of
+
+    (om,) = forms("ω", degree=2)
+    X, Y = vector_fields("X Y")
+    assert kind_of(MultiEval(om, X, Y)).kind == "function"
+    assert kind_of(Form("f", degree=0)).kind == "function"
+
+
+@_entry("K-1 (gate 3 round 10), lane D, J-004: kind_of calls every Pairing / MultiEval a FUNCTION without "
+        "looking at its arguments, so the one-argument value of a 2-form is typed as a function")
+def test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function():
+    from jacopy.central.objects import forms, vector_fields
+    from jacopy.central.objects.kind import kind_of
+
+    _honest_kinds()
+    (om,) = forms("ω", degree=2)
+    (X,) = vector_fields("X")
+    assert kind_of(MultiEval(om, X)).kind != "function"
+
+
+@_entry("K-2 (gate 3 round 10), lanes D/B, J-004: the Hodge star of a top form is typed Kind('form', 0) instead of "
+        "a function, so (*w)^2 is refused as a member")
+def test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function():
+    from jacopy.central.objects import forms
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.hodge import HodgeStar
+
+    _honest_kinds()
+    (om,) = forms("ω", degree=2)
+    assert kind_of(HodgeStar(om, 2)).kind == "function"
 
 
 def _rank_setup():
@@ -540,7 +616,7 @@ def test_M3_laneB_K1_16_alpha_equivalent_through_a_reference():
 
 @pytest.mark.parametrize("honest", [_honest_poisson_sn, _honest_nambu_fi, _honest_alternation, _honest_leibniz_d,
                                     _honest_poisson_bracket, _honest_anchor_derivation, _honest_rank_cancel,
-                                    _honest_kind_merge,
+                                    _honest_kind_merge, _honest_anchor_morphism, _honest_kinds,
                                     _honest_tangent, _honest_oracle_trivial, _honest_binder_keys],
                          ids=lambda f: f.__name__)
 def test_control_the_honest_half_of_every_entry_holds(honest):
@@ -787,6 +863,10 @@ REGISTER = {
     "test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation": ("K-1 (gate 3)", "D", "J-004"),
     "test_K7g3_laneB_J512_a_factor_of_another_structure_is_not_cancelled": ("K-7 (gate 3)", "B", "J-512"),
     "test_K1g3r9_laneD_J004_merging_an_unknown_bundle_stays_unknown": ("K-1 (gate 3 round 9)", "D", "J-004"),
+    "test_A1r10_lanesCB_J512_another_anchor_is_not_the_declared_one": ("A-1 (gate 2 round 10)", "C/B", "J-512"),
+    "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512"),
+    "test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function": ("K-1 (gate 3 round 10)", "D", "J-004"),
+    "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004"),
     "test_K1_16_laneB_K1_16_alpha_equivalent_sums_in_slots_share_the_key": ("K1-16", "B", "K1-16"),
     "test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together": ("S-5", "B", "J-007"),
     "test_S8_laneB_J007_bound_vs_free_in_a_reference": ("S-8", "B", "J-007"),

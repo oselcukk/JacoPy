@@ -46,10 +46,14 @@ class _SpyRule(Definition):
     anchor = Pairing
 
     def __init__(self):
-        self.consulted = 0
+        self._consulted = 0  # private: a constructed rule's public state is immutable
+
+    @property
+    def consulted(self):
+        return self._consulted
 
     def matches(self, expr):
-        self.consulted += 1
+        self._consulted += 1
         return False
 
     def rewrite(self, expr):  # pragma: no cover

@@ -169,8 +169,10 @@ ALLOWED_DYNAMIC = {
                  "packages/metric_affine/koszul.py", "packages/poisson/koszul.py")},
     ("proof/declarations.py", "_module_origin", "sys.modules"):
         "where a class's module was LOADED from (the stdlib refusal of DeclaringStructure.register)",
-    ("proof/expansion.py", "ExpansionEngine.__deepcopy__", "getattr"):
-        "a subclass engine's own slots, copied field by field (rules shared)",
+    ("proof/expansion.py", "ExpansionEngine._engine_state", ".__dict__"):
+        "an engine's own state (every slot / __dict__ entry) for its ONE copy / pickle path",
+    ("proof/expansion.py", "ExpansionEngine._engine_state", "__getattribute__"):
+        "an engine's own state (every slot / __dict__ entry) for its ONE copy / pickle path",
     ("central/calculus/bracket_calculus.py", "_canonical", "import:?"): "imports the jacopy module of a reserved calculus",
     ("central/calculus/bracket_calculus.py", "_guard_reserved_name", "import:?"): "imports the jacopy module of a reserved calculus",
 }

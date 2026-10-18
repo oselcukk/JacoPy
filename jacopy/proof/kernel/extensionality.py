@@ -440,6 +440,8 @@ def _anchored_section_ok(op, registry=None) -> bool:
         # never the merged kind of a Sum (kind._merge lets a known bundle
         # overwrite an unknown one; pinned in the migration register)
         t = type(s)
+        if t is Integer and s.value == 0:
+            return True  # the zero section, of every bundle (round 10 K-3: u + 0 like 0·u)
         if t is AlgebroidBracket:
             # the algebroid's own bracket OF SECTIONS (gate 3 round 8 K-1)
             return s.algebroid_name == op.algebroid_name and section_ok(s.u) and section_ok(s.v)

@@ -114,7 +114,8 @@ def test_the_key_does_not_follow_a_later_name():
     E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
     r = AntisymmetryDeclaration(E)
     key = r.key
-    r.name = "something else entirely"
+    with pytest.raises(JacoPyAttributeError):
+        r.name = "something else entirely"  # a constructed rule is an immutable value (round 10)
     assert r.key == key == rule_key(r)
     with pytest.raises(JacoPyAttributeError):
         r.identity = ("AntisymmetryDeclaration", "spoof")
