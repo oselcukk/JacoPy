@@ -61,13 +61,18 @@ labels, non-iterable ``dummies``, ``bool`` where an int sign or metric is
 expected).
 
 Resource budget.  The double-coset search keeps a table of partial
-solutions; on regular symmetry families (symmetric, antisymmetric,
-Riemann-type blocks, (anti)commuting factors, several dummy types) it
-stays small (peak well below a thousand entries at 20 slots), but for
-arbitrary signed generators with many metric dummies it can grow into the
-millions before collapsing (tens of seconds, hundreds of MB).
-``table_budget`` (default :data:`DEFAULT_TABLE_BUDGET` candidate entries
-per slot step) bounds it: exceeding the budget raises
+solutions.  Entries that differ only by a symmetry of the not yet fixed
+slots are merged (least element of the right coset; see
+``_perm/double_coset.py``), which keeps products of large fully
+(anti)symmetric blocks with many contractions small: measured peaks at
+20 slots with 10 contractions are at most the slot count (``eps eps``
+fully contracted with any metric, symmetric/antisymmetric 20-tensors,
+``R^5``, commuting 4-forms and symmetric 2-tensors, random pairs of
+signed generators: 4-52 candidate entries per step).  No family is known
+to grow beyond that, but the table is in general the set of reduced
+double-coset elements sharing the fixed prefix, so ``table_budget``
+(default :data:`DEFAULT_TABLE_BUDGET` candidate entries per slot step)
+remains as a safety net: exceeding it raises
 :class:`~jacopy.errors.JacoPyValueError` naming the limit instead of
 running away.  Pass a larger int to raise it, or ``None`` to disable.
 
@@ -148,10 +153,7 @@ class SlotSymmetry:
     sign: int = 1
 
     def __post_init__(self) -> None:
-        try:
-            perm = tuple(self.perm)
-        except TypeError:
-            raise JacoPyTypeError(f"perm must be a sequence of slot indices, got {self.perm!r}") from None
+        perm = _items(self.perm, "perm")
         object.__setattr__(self, "perm", perm)
         if not all(_is_int(x) for x in perm):
             raise JacoPyTypeError(f"perm entries must be ints, got {perm!r}")
@@ -165,6 +167,35 @@ class SlotSymmetry:
     @property
     def slots(self) -> int:
         return len(self.perm)
+
+
+def _slot_count(n: object) -> int:
+    if not _is_int(n) or n < 0:
+        raise JacoPyTypeError(f"slot count must be a non-negative int, got {n!r}")
+    return n
+
+
+def _items(value: object, what: str) -> tuple:
+    """``tuple(value)`` for a non-string iterable, else a JacoPy type error."""
+    if isinstance(value, (str, bytes)):
+        raise JacoPyTypeError(f"{what} must be an iterable (not a string), got {value!r}")
+    try:
+        return tuple(value)
+    except TypeError:
+        raise JacoPyTypeError(f"{what} must be an iterable, got {value!r}") from None
+
+
+def _slot_list(n: int, slots: object, what: str) -> list[int]:
+    """Distinct slot indices in ``range(n)``."""
+    items = _items(slots, what)
+    for x in items:
+        if not _is_int(x):
+            raise JacoPyTypeError(f"{what} must contain ints, got {x!r}")
+        if not 0 <= x < n:
+            raise JacoPyValueError(f"{what} must be slots in range({n}), got {x!r}")
+    if len(set(items)) != len(items):
+        raise JacoPyValueError(f"{what} must be distinct, got {items!r}")
+    return list(items)
 
 
 def symmetric_slots(n: int, slots: Sequence[int]) -> list[SlotSymmetry]:
@@ -184,6 +215,9 @@ def block_exchange(n: int, block_a: Sequence[int], block_b: Sequence[int], sign:
     pair symmetry of the Riemann tensor (``block_exchange(4, (0, 1), (2, 3))``),
     (anti)commuting identical factors of a product.
     """
+    n = _slot_count(n)
+    block_a = _slot_list(n, block_a, "block_a")
+    block_b = _slot_list(n, block_b, "block_b")
     if len(block_a) != len(block_b):
         raise JacoPyValueError("blocks must have the same length")
     if set(block_a) & set(block_b):
@@ -195,9 +229,8 @@ def block_exchange(n: int, block_a: Sequence[int], block_b: Sequence[int], sign:
 
 
 def _adjacent_transpositions(n: int, slots: Sequence[int], sign: int) -> list[SlotSymmetry]:
-    slots = list(slots)
-    if len(set(slots)) != len(slots):
-        raise JacoPyValueError("slots must be distinct")
+    n = _slot_count(n)
+    slots = _slot_list(n, slots, "slots")
     gens = []
     for a, b in zip(slots, slots[1:]):
         perm = list(range(n))
@@ -214,9 +247,8 @@ class SlotGroup:
     """
 
     def __init__(self, n: int, generators: Iterable[SlotSymmetry] = ()):
-        if not isinstance(n, int) or isinstance(n, bool) or n < 0:
-            raise JacoPyTypeError(f"slot count must be a non-negative int, got {n!r}")
-        gens = tuple(generators)
+        n = _slot_count(n)
+        gens = _items(generators, "slot generators")
         for g in gens:
             if not isinstance(g, SlotSymmetry):
                 raise JacoPyTypeError(f"slot generators must be SlotSymmetry, got {type(g).__name__}")
@@ -261,10 +293,7 @@ class DummySet:
     metric: int | None = None
 
     def __post_init__(self) -> None:
-        try:
-            raw = tuple(tuple(pair) for pair in self.pairs)
-        except TypeError:
-            raise JacoPyTypeError(f"pairs must be an iterable of (up, down) pairs, got {self.pairs!r}") from None
+        raw = tuple(_items(pair, "a dummy pair") for pair in _items(self.pairs, "pairs"))
         for pair in raw:
             if len(pair) != 2:
                 raise JacoPyValueError(f"a dummy pair has exactly two labels (up, down), got {pair!r}")
@@ -314,19 +343,13 @@ def canonicalize_indices(
     or an iterable of :class:`SlotSymmetry` generators.  ``table_budget``
     bounds the search (module docstring, "Resource budget").
     """
-    try:
-        labels = tuple(indices)
-    except TypeError:
-        raise JacoPyTypeError(f"indices must be an iterable of labels, got {indices!r}") from None
+    labels = _items(indices, "indices")
     n = len(labels)
     if not isinstance(slot_group, SlotGroup):
         slot_group = SlotGroup(n, slot_group)
     if slot_group.n != n:
         raise JacoPyValueError(f"{n} indices given for a {slot_group.n}-slot symmetry group")
-    try:
-        sets = tuple(dummies)
-    except TypeError:
-        raise JacoPyTypeError(f"dummies must be an iterable of DummySet objects, got {dummies!r}") from None
+    sets = _items(dummies, "dummies")
     for ds in sets:
         if not isinstance(ds, DummySet):
             raise JacoPyTypeError(f"dummies must be DummySet objects, got {type(ds).__name__}")
@@ -362,10 +385,7 @@ def canonicalize_indices(
                 "free labels are not mutually comparable; pass their order as `free`"
             ) from None
     else:
-        try:
-            free_order = list(free)
-        except TypeError:
-            raise JacoPyTypeError(f"`free` must be a sequence of labels, got {free!r}") from None
+        free_order = list(_items(free, "`free`"))
         for label in free_order:
             _hashable(label, "`free` labels")
         if len(set(free_order)) != len(free_order):
