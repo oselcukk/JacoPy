@@ -69,6 +69,9 @@ class _Frozen:
     def __setattr__(self, name, value):
         _refuse(self)
 
+    def __delattr__(self, name):
+        _refuse(self)  # gate 2 round 13 X-7: ``del x._sealed`` would reopen __init__
+
     def __copy__(self):
         return self
 

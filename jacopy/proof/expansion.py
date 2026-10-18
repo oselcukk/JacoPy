@@ -118,10 +118,10 @@ class _RuleMeta(type(ABC)):
         recipe = (_snapshot(args, {}), _snapshot(kwargs, {}))
         obj = super().__call__(*args, **kwargs)
         # a constructed rule is an immutable VALUE: its public containers
-        # are frozen (list -> tuple, set -> frozenset, dict -> read-only
-        # mapping, recursively), so neither the caller nor anyone else can
-        # change it in place, and the live rule always equals its pickle
-        # (round 11, K-88)
+        # are frozen (list -> FrozenList, set -> FrozenSet, dict ->
+        # FrozenDict, recursively: still a list / set / dict for reads), so
+        # no public attribute value can change in place, and a live rule's
+        # public attribute values equal its pickle's (rounds 11-12, K-88/M-13)
         _freeze_public_state(obj)
         object.__setattr__(obj, "_constructed", True)
         # owner, citation key and "unverified" are snapshotted here: every
@@ -178,47 +178,51 @@ def _freeze(value, memo, active):
     ``list`` -> :class:`FrozenList`, ``set`` -> :class:`FrozenSet`, ``dict``
     -> :class:`FrozenDict`, tuples rebuilt around frozen items; ``memo``
     (id -> frozen) makes a shared DAG linear and keeps a list / dict that
-    contains itself (round 12, M-13 / K-94). A tuple on its own cycle cannot
-    be rebuilt: refused, naming the freeze (K-95)."""
+    contains itself (round 12, M-13 / K-94). A cycle that passes through a
+    TUPLE cannot be rebuilt (a tuple is built after its items): refused,
+    naming the freeze, whichever container the walk meets first (rounds
+    12-13, K-95 / K-102). ``active``: the containers being frozen, in walk
+    order, as ``[(id, is_tuple)]``."""
     t = type(value)
     if t not in (list, tuple, dict, set):
         return value
     key = id(value)
+    for i, (k, _) in enumerate(active):
+        if k == key:
+            if any(is_tuple for _, is_tuple in active[i:]):
+                from jacopy.errors import JacoPyValueError
+
+                raise JacoPyValueError(
+                    "a rule's public containers are frozen at construction: a cycle through a tuple "
+                    "cannot be frozen (hold lists instead)"
+                )
+            return memo[key]  # a list / dict cycle: the frozen container being filled
     if key in memo:
         return memo[key]
-    if t is list:
-        new = FrozenList.__new__(FrozenList)
-        memo[key] = new
-        list.extend(new, [_freeze(v, memo, active) for v in value])
-        object.__setattr__(new, "_sealed", True)
-        return new
-    if t is dict:
-        new = FrozenDict.__new__(FrozenDict)
-        memo[key] = new
-        dict.update(new, [(k, _freeze(v, memo, active)) for k, v in value.items()])
-        object.__setattr__(new, "_sealed", True)
-        return new
-    if key in active:
-        from jacopy.errors import JacoPyValueError
-
-        raise JacoPyValueError(
-            "a rule's public containers are frozen at construction: a tuple that contains itself "
-            "cannot be frozen (hold a list instead)"
-        )
-    active.add(key)
+    active.append((key, t in (tuple, set)))
     try:
-        if t is set:
+        if t is list:
+            new = FrozenList.__new__(FrozenList)
+            memo[key] = new
+            list.extend(new, [_freeze(v, memo, active) for v in value])
+            object.__setattr__(new, "_sealed", True)
+        elif t is dict:
+            new = FrozenDict.__new__(FrozenDict)
+            memo[key] = new
+            dict.update(new, [(k, _freeze(v, memo, active)) for k, v in value.items()])
+            object.__setattr__(new, "_sealed", True)
+        elif t is set:
             new = FrozenSet(_freeze(v, memo, active) for v in value)
         else:
             new = tuple(_freeze(v, memo, active) for v in value)
     finally:
-        active.discard(key)
+        active.pop()
     memo[key] = new
     return new
 
 
 def _freeze_public_state(obj) -> None:
-    memo, active = {}, set()
+    memo, active = {}, []
     try:
         d = object.__getattribute__(obj, "__dict__")
     except AttributeError:
@@ -331,11 +335,12 @@ class Definition(ABC, metaclass=_RuleMeta):
         return new
 
     def __reduce_ex__(self, protocol):
-        from jacopy.core.trust import _rebuild_from_recipe, _rule_recipe
-
-        recipe = _rule_recipe(self)
-        if recipe is not None:
-            return (_rebuild_from_recipe, recipe)
+        record = _pickle_record(self)
+        if record is not None:
+            # ONE record per rule object (round 13, K-97): every place a pickle
+            # meets this rule — an engine's rule list, its state, outside it —
+            # resolves to the same rebuilt rule
+            return (_build_record, (record,))
         return (_rebuild_unsealed, (type(self), dict(object.__getattribute__(self, "__dict__"))))
 
     #: Optional dispatch anchor: the Expr class (or tuple of classes)
@@ -723,11 +728,27 @@ class ExpansionEngine:
     def __copy__(self):
         state = self.__getstate__()
         if isinstance(state, dict):
-            # a shallow copy gets its OWN top-level containers (the items are
-            # shared): the engine's report (K-84) and a subclass's own lists /
-            # dicts / sets kept in step with its rules (round 12, K-90) — so a
-            # registration in the copy never changes the original
-            state = {k: (type(v)(v) if type(v) in (list, dict, set) else v) for k, v in state.items()}
+            # a shallow copy gets its OWN top-level mutable containers (the
+            # items, and containers nested inside them, are shared): the
+            # engine's report (K-84) and a subclass's own lists / dicts / sets
+            # / deques, defaultdicts, Counters, OrderedDicts … (rounds 12-13,
+            # K-90 / K-100), each copied once so two names for one container
+            # stay one container in the copy (K-101)
+            own = {}
+
+            def _own(v):
+                import collections
+                import copy as _copy
+
+                from jacopy.core.frozen import is_frozen_container
+
+                if is_frozen_container(v) or not isinstance(v, (list, dict, set, collections.deque, bytearray)):
+                    return v
+                if id(v) not in own:
+                    own[id(v)] = _copy.copy(v)
+                return own[id(v)]
+
+            state = {k: _own(v) for k, v in state.items()}
         return _engine_restore(_engine_new(type(self)), (list(self._definitions), state))
 
     def __deepcopy__(self, memo):
@@ -743,7 +764,7 @@ class ExpansionEngine:
         # turn comes in _engine_restore — after the state and the rules before
         # it are in place — so a rule whose constructor reads the engine sees
         # the restored engine, never a half-built one (round 12, K-91)
-        return (_engine_new, (type(self),), ([_deferred(d) for d in self._definitions], self.__getstate__()),
+        return (_engine_new, (type(self),), ([_pickle_record(d) or d for d in self._definitions], self.__getstate__()),
                 None, None, _engine_restore)
 
     def register(self, definition: Definition) -> None:
@@ -1034,28 +1055,47 @@ def _engine_new(cls):
 
 
 class _DeferredRule:
-    """A rule in an engine's pickle: its constructor recipe, built when the
-    restored engine registers it (round 12, K-91)."""
+    """A rule in a pickle: its constructor recipe, built ONCE when first
+    needed — by the restored engine registering it, or where the pickle
+    first meets the rule outside an engine's rule list (rounds 12-13, K-91 /
+    K-97). One record per rule object, so identity is kept across the pickle."""
 
-    __slots__ = ("recipe",)
+    __slots__ = ("recipe", "built")
 
     def __init__(self, recipe):
         self.recipe = recipe
+        self.built = None
 
     def __reduce__(self):
         return (_DeferredRule, (self.recipe,))
 
     def build(self):
-        from jacopy.core.trust import _rebuild_from_recipe
+        if self.built is None:
+            from jacopy.core.trust import _rebuild_from_recipe
 
-        return _rebuild_from_recipe(*self.recipe)
+            self.built = _rebuild_from_recipe(*self.recipe)
+        return self.built
 
 
-def _deferred(rule):
+def _pickle_record(rule):
+    """The rule's one pickle record (cached on the rule; ``None`` for an
+    unsealed rule, which has no recipe)."""
     from jacopy.core.trust import _rule_recipe
 
+    try:
+        return object.__getattribute__(rule, "_pickle_rec")
+    except AttributeError:
+        pass
     recipe = _rule_recipe(rule)
-    return _DeferredRule(recipe) if recipe is not None else rule
+    if recipe is None:
+        return None
+    record = _DeferredRule(recipe)
+    object.__setattr__(rule, "_pickle_rec", record)
+    return record
+
+
+def _build_record(record):
+    return record.build()
 
 
 def _engine_restore(eng, payload):

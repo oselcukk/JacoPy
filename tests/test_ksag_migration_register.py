@@ -50,7 +50,7 @@ from jacopy.central.objects.multivector import PVector
 from jacopy.central.objects.vector_field import VectorField
 from jacopy.central.tangent.schouten import SN
 from jacopy.core.binding import canonical_binder_key
-from jacopy.core.expr import Integer, Neg, Sum, Symbol
+from jacopy.core.expr import Integer, Neg, Product, Sum, Symbol
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.order import precedes, structural_key
@@ -366,6 +366,8 @@ def test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation():
     assert derivation_signature(algebroid("E", Bundle("X")).anchor(r)) is None
     (u,) = E.sections("u")
     assert derivation_signature(E.anchor(E.bracket(u, p))) is None  # a mixed-bundle bracket (gate 3 round 9)
+    # the zero spelling gets the same check (gate 3 round 13 K-1: rho_E(0*p) is not E's zero)
+    assert derivation_signature(E.anchor(Product(Integer(0), p))) is None
 
 
 def _honest_kind_merge():
@@ -453,6 +455,14 @@ def test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function():
     (om,) = forms("ω", degree=2)
     (X,) = vector_fields("X")
     assert kind_of(MultiEval(om, X)).kind != "function"
+    # and an ill-typed pairing standing as a coefficient (gate 3 round 13 K-1: 0*(<a,b>*X))
+    from jacopy.central.objects import Pairing
+    from jacopy.core.expr import Product
+    from jacopy.proof.kernel.extensionality import derivation_signature
+
+    (a, b) = forms("α β", degree=1)
+    assert kind_of(Pairing(a, b)).kind != "function"
+    assert derivation_signature(Product(Integer(0), Product(Pairing(a, b), X))) is None
 
 
 @_entry("K-2 (gate 3 round 10), lanes D/B, J-004: the Hodge star of a top form is typed Kind('form', 0) instead of "

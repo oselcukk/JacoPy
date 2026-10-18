@@ -315,13 +315,24 @@ refers back to the engine round-trips), then the same rules re-registered
 in order through the base `ExpansionEngine.register`, so a theorem
 citation is bound to — and checked against — the copy's own structures.
 A subclass's `register` override is not re-run on a copy (its effects are
-in the restored state). A shallow copy gets its own top-level containers
-(its `assembly_report` and a subclass's own lists, dicts and sets; their
-items are shared), so registering in the copy never changes the original.
-In an engine's pickle each rule is rebuilt from its constructor call when
-its turn comes, after the engine's state and the rules before it: a rule
-whose constructor reads the engine sees the restored engine with those
-rules. Copying a container that holds structures and their rules
+in the restored state). A shallow copy gets its own TOP-LEVEL mutable
+containers — its `assembly_report` and a subclass's own lists, dicts,
+sets, deques, `defaultdict`s, `Counter`s, `OrderedDict`s, each copied once
+so that two names for one container stay one container — while their
+items, and containers nested inside them, are shared as in any Python
+shallow copy (use `deepcopy` for independent nested state). In a pickle
+each rule is ONE record, rebuilt once from its constructor call, so a rule
+held in the engine's state, registered twice, or pickled alongside the
+engine is still one object afterwards. A rule first met in the engine's
+rule list is rebuilt when its turn comes, after the engine's state and the
+rules registered before it; a rule the pickle meets first elsewhere (in the
+engine's state, or outside the engine) is rebuilt there, before the engine
+is restored. So a rule whose constructor READS the engine (its rule count,
+say) is rebuilt against the engine as it stands at that point — which can
+differ from the engine it was originally built against (a rule built
+before later registrations, then registered): such a rule may decide
+differently after a pickle. Library rules do not read an engine in their
+constructors (a theorem citation's `modulo` engine is read lazily). Copying a container that holds structures and their rules
 therefore copies the structures and shares the rules; a rule built for
 `A` works with a copy `A2` of `A` because the two are the same structure
 (`same_structure`). The test suite checks the invariant
@@ -370,7 +381,9 @@ every guarantee:
   whose `numerator` / `denominator` lie, an `__index__` that lies):
   numerals are read through the value the object states.
 * calling a builtin base method unbound on a frozen container
-  (`dict.__setitem__(rule.table, …)`, `list.append(rule.targets, …)`);
+  (`dict.__setitem__(rule.table, …)`, `list.append(rule.targets, …)`,
+  `super(_Frozen, x).append(…)`), or a C function that mutates a list in
+  place (`heapq.heappush(rule.targets, …)`);
 * an engine subclass whose `__setstate__` registers rules itself (they are
   registered again by the copy protocol), whose `__getstate__` /
   `__setstate__` skip `super()` (the engine's own slots, such as its proof

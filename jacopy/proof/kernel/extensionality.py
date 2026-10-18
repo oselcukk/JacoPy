@@ -440,12 +440,16 @@ def _anchored_section_ok(op, registry=None) -> bool:
         # multiples are entered, so a non-section hidden in a Sum is seen —
         # never the merged kind of a Sum (kind._merge lets a known bundle
         # overwrite an unknown one; pinned in the migration register)
-        if structurally_zero(s, registry, "section"):
-            return True  # the zero section, of every bundle, in every spelling (rounds 10-11, K-3 / K-1)
         t = type(s)
         if t is AlgebroidBracket:
-            # the algebroid's own bracket OF SECTIONS (gate 3 round 8 K-1)
+            # the algebroid's own bracket OF SECTIONS (gate 3 round 8 K-1),
+            # checked BEFORE any zero reading: [0, w]_F is not ρ_E's (round 13 K-1)
             return s.algebroid_name == op.algebroid_name and section_ok(s.u) and section_ok(s.v)
+        if _zero_kind(s, "section", registry) == "numeral":
+            # the ℝ-zero is the zero section of every bundle (rounds 10-11); a
+            # zero PRODUCT goes through the Product branch below, so its
+            # section factor gets the same check as a non-zero one (round 13 K-1)
+            return True
         if t is Sum:
             return all(section_ok(c) for c in s.children)
         if t is Neg:
@@ -561,7 +565,7 @@ def _zero_kind(e, slot, reg):
                 constants += 1
             elif _coefficient(c, reg):
                 coeffs += 1
-            elif slot == "operator" and derivation_signature(c, reg) is not None:
+            elif slot == "operator" and derivation_signature(c, reg) is not None and _typed_operator(c, reg):
                 typed += 1
             elif slot != "operator" and _typed(c, slot, reg):
                 typed += 1
@@ -580,7 +584,7 @@ def _zero_kind(e, slot, reg):
     if entry is None or not is_library_class(t):
         return None
     operands, slots, valid_in, cond = entry
-    if slot not in valid_in or (cond is not None and not cond(e)):
+    if slot not in valid_in or (cond is not None and not cond(e, reg)):
         return None
     ops = operands(e)
     kinds = [_zero_kind(x, sl, reg) for x, sl in zip(ops, slots)]
@@ -592,9 +596,27 @@ def _zero_kind(e, slot, reg):
     return "typed"
 
 
+def _typed_operator(c, reg) -> bool:
+    """``c`` is built from table operators, ℝ-constants and function
+    coefficients only — no evaluation node such as ⟨α,β⟩ standing as a
+    coefficient, at any depth (round 13 K-1: ``0·(⟨α,β⟩·X)`` like ``0·⟨α,β⟩``)."""
+    from jacopy.algebra.commutator import Commutator
+    from jacopy.central.calculus.scalars import is_real_constant
+
+    t = type(c)
+    if t is Neg:
+        return _typed_operator(c.arg, reg)
+    if t in (Sum, Product):
+        return all(is_real_constant(x, reg) or _coefficient(x, reg) or _typed_operator(x, reg) for x in c.children)
+    if t is Commutator:
+        return _typed_operator(c.a, reg) and _typed_operator(c.b, reg)
+    return t in derivation_table() or _zero_kind(c, "operator", reg) is not None
+
+
 def _defined(c) -> bool:
     """No power of a structural zero with a non-positive or symbolic
-    exponent (``0^(−1)``) anywhere in ``c``."""
+    exponent anywhere in ``c``: ``0^(−1)`` is undefined, and ``0^0`` (= 1 by
+    convention) is left outside the structural zero test (conservative)."""
     from jacopy.core.expr import Power
 
     if type(c) is Power:
@@ -668,9 +690,9 @@ def _zero_operands():
 
     op = ("operator",)
     return {
-        AnchoredVF: (lambda n: (n.section,), ("section",), ("operator", "tangent"), None),
+        AnchoredVF: (lambda n: (n.section,), ("section",), ("operator", "tangent"), _anchored_section_ok),
         Interior: (lambda n: (n.vector,), ("tangent",), op, None),
-        LieDerivative: (lambda n: (n.vector,), ("tangent",), op, lambda n: _cartan(n.calculus_name)),
+        LieDerivative: (lambda n: (n.vector,), ("tangent",), op, lambda n, reg=None: _cartan(n.calculus_name)),
         MultivectorInterior: (lambda n: (n.multivector,), ("multivector",), op, None),
         LieBracketVF: (lambda n: (n.X, n.Y), ("tangent", "tangent"), ("operator", "tangent"), None),
         AlgebroidBracket: (lambda n: (n.u, n.v), ("section", "section"), ("section",), None),
