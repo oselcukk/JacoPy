@@ -916,9 +916,14 @@ def prove_locality_anchor_annihilation(
         )
 
     if h is None:
+        # a FRESH auxiliary function: never one of the caller's symbols
+        # (used in the claim or declared in the registry) — an equal
+        # re-declaration is a no-op, so a fixed name would alias them
+        # (J-013 / K3-1)
         from jacopy.central.objects import functions
+        from jacopy.core.fresh import fresh_unclaimed_name
 
-        (h,) = functions("h", registry=registry)
+        (h,) = functions(fresh_unclaimed_name("h", avoid=(u, v, f), registry=registry), registry=registry)
 
     def _engine():
         eng = algebroid_engine(alg, registry=registry)

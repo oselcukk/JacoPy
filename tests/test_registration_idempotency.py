@@ -108,3 +108,38 @@ def test_equal_redeclaration_inside_a_scope_rolls_back_cleanly():
         reg.declare(x, Graded(0))
         reg.declare(x, Symmetric())
     assert reg.get(x, Graded) == Graded(0) and reg.get(x, Symmetric) is None
+
+
+# --------------------------------------------------------------------- #
+# K3-1: an idempotent re-declaration never aliases a library helper     #
+# --------------------------------------------------------------------- #
+
+
+def test_fresh_unclaimed_name_avoids_declared_and_used_names():
+    from jacopy.central.objects import functions
+    from jacopy.core.fresh import fresh_unclaimed_name
+
+    reg = PropertyRegistry()
+    (h,) = functions("h", registry=reg)
+    assert fresh_unclaimed_name("h", registry=reg) != "h"  # declared in the registry
+    assert fresh_unclaimed_name("h", avoid=(Symbol("h1"),), registry=reg) not in ("h", "h1")  # used in the claim
+    assert fresh_unclaimed_name("h", registry=PropertyRegistry()) == "h"
+
+
+def test_a_users_h_is_never_the_locality_helpers_probe():
+    # main: prove_locality_anchor_annihilation declared its auxiliary 'h' in
+    # the caller's registry; with an idempotent declare, the user's own h
+    # (here even the claim's f) would silently BE the generic probe
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.algebroid.theorems import prove_locality_anchor_annihilation
+    from jacopy.central.objects import Bundle, functions
+    from jacopy.core.traverse import iter_nodes
+
+    reg = PropertyRegistry()
+    (h,) = functions("h", registry=reg)
+    E = algebroid("E", Bundle("E"), declare=("local", "left-leibniz", "anchor-morphism"))
+    u, v = E.sections("u v")
+    chain, thm = prove_locality_anchor_annihilation(E, u, v, h, registry=reg)
+    probes = {n for s in chain.steps for n in iter_nodes(s.before)
+              if isinstance(n, Symbol) and n != h and str(n).startswith("h")}
+    assert probes and all(p.name != "h" for p in probes)

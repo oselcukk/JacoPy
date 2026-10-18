@@ -269,7 +269,11 @@ class LieBracketLeibnizDefinition(Definition):
 
             after = self.rewrite(matched)
             reg = registry if registry is not None else PropertyRegistry()
-            aux = Symbol("h_aux")
+            # a FRESH generic function: never a symbol of the claim nor one
+            # the caller's registry declares (J-013 / K3-1: no aliasing)
+            from jacopy.core.fresh import fresh_unclaimed_name
+
+            aux = Symbol(fresh_unclaimed_name("h_aux", avoid=(matched, after), registry=reg))
             reg.declare(aux, Graded(degree=0))
             bare = ExpansionEngine(
                 [

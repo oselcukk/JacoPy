@@ -126,6 +126,33 @@ def fresh_name(
     raise JacoPyValueError("unreachable: the candidate sequence is infinite")  # pragma: no cover
 
 
+def fresh_unclaimed_name(
+    hint: Optional[str] = None,
+    *,
+    avoid: Iterable[Expr] = (),
+    registry=None,
+    pool: Sequence[str] = (),
+) -> str:
+    """:func:`fresh_name` that ALSO avoids every name a property
+    registry says anything about (a ``Symbol`` of that name with any
+    declaration — exact, class or predicate). The name of an auxiliary
+    object a library helper declares in a CALLER's registry: it can
+    never be one of the caller's own symbols, declared or used, so an
+    idempotent re-declaration can never alias them (J-013 / K3-1)."""
+    from jacopy.core.expr import Symbol
+
+    taken = set(names_in(*tuple(avoid)))
+    for cand in candidates(hint, pool):
+        if cand in taken:
+            continue
+        if registry is not None:
+            with registry.untracked():
+                if any(True for _ in registry.all_for(Symbol(cand))):
+                    continue
+        return cand
+    raise JacoPyValueError("unreachable: the candidate sequence is infinite")  # pragma: no cover
+
+
 def fresh_names(
     hints: Sequence[str],
     *,
@@ -145,4 +172,4 @@ def fresh_names(
     return tuple(out)
 
 
-__all__ = ["atom_name", "candidates", "fresh_name", "fresh_names", "names_in"]
+__all__ = ["atom_name", "candidates", "fresh_name", "fresh_names", "fresh_unclaimed_name", "names_in"]
