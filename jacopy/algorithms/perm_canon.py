@@ -56,7 +56,20 @@ Validation.  Every label must occur exactly once in ``indices``; both
 members of every dummy pair must occur; a label may not be both free and
 dummy, nor in two pairs; ``len(indices)`` must equal the slot count of
 the slot group.  Violations raise :class:`jacopy.errors.JacoPyValueError`
-(or :class:`~jacopy.errors.JacoPyTypeError` for wrong types).
+(or :class:`~jacopy.errors.JacoPyTypeError` for wrong types: unhashable
+labels, non-iterable ``dummies``, ``bool`` where an int sign or metric is
+expected).
+
+Resource budget.  The double-coset search keeps a table of partial
+solutions; on regular symmetry families (symmetric, antisymmetric,
+Riemann-type blocks, (anti)commuting factors, several dummy types) it
+stays small (peak well below a thousand entries at 20 slots), but for
+arbitrary signed generators with many metric dummies it can grow into the
+millions before collapsing (tens of seconds, hundreds of MB).
+``table_budget`` (default :data:`DEFAULT_TABLE_BUDGET` candidate entries
+per slot step) bounds it: exceeding the budget raises
+:class:`~jacopy.errors.JacoPyValueError` naming the limit instead of
+running away.  Pass a larger int to raise it, or ``None`` to disable.
 
 Sources
 =======
@@ -74,7 +87,14 @@ Sources
 * SymPy (BSD), ``sympy/combinatorics/tensor_can.py`` (read for the
   conventions and the variant of the algorithm; see
   ``jacopy/algorithms/_perm/double_coset.py``).  SymPy is used only by
-  the tests, as an independent oracle.
+  the tests, as an independent oracle.  Two differences to keep in mind
+  when comparing: SymPy's ``double_coset_can_rep`` never stabilises the
+  sign points, so it does not notice a slot group containing
+  ``-identity`` (every such tensor is zero; this kernel reports it, and
+  the tests check those cases by brute force instead); and SymPy's
+  ``canonicalize`` front door orders free indices by their slot positions
+  (``canonical_free``), which is not the lexicographic order on the slot
+  sequence used here and by ``double_coset_can_rep``.
 """
 
 from __future__ import annotations
@@ -93,6 +113,7 @@ from jacopy.algorithms._perm.double_coset import (
 from jacopy.errors import JacoPyTypeError, JacoPyValueError
 
 __all__ = [
+    "DEFAULT_TABLE_BUDGET",
     "CanonicalForm",
     "DummySet",
     "SlotGroup",
@@ -104,6 +125,21 @@ __all__ = [
 ]
 
 
+#: default bound on the candidate table of one slot step (see module docstring)
+DEFAULT_TABLE_BUDGET = 100_000
+
+
+def _is_int(x: object) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _hashable(label: object, what: str) -> None:
+    try:
+        hash(label)
+    except TypeError:
+        raise JacoPyTypeError(f"{what} must be hashable, got {label!r}") from None
+
+
 @dataclass(frozen=True)
 class SlotSymmetry:
     """A generator of the slot symmetry group: ``T(i) == sign * T(i o perm)``."""
@@ -112,10 +148,17 @@ class SlotSymmetry:
     sign: int = 1
 
     def __post_init__(self) -> None:
-        perm = tuple(self.perm)
+        try:
+            perm = tuple(self.perm)
+        except TypeError:
+            raise JacoPyTypeError(f"perm must be a sequence of slot indices, got {self.perm!r}") from None
         object.__setattr__(self, "perm", perm)
+        if not all(_is_int(x) for x in perm):
+            raise JacoPyTypeError(f"perm entries must be ints, got {perm!r}")
         if sorted(perm) != list(range(len(perm))):
             raise JacoPyValueError(f"not a permutation of the slots: {perm!r}")
+        if not _is_int(self.sign):
+            raise JacoPyTypeError(f"sign must be an int (+1 or -1), got {self.sign!r}")
         if self.sign not in (1, -1):
             raise JacoPyValueError(f"sign must be +1 or -1, got {self.sign!r}")
 
@@ -218,8 +261,19 @@ class DummySet:
     metric: int | None = None
 
     def __post_init__(self) -> None:
-        pairs = tuple((up, down) for up, down in self.pairs)
+        try:
+            raw = tuple(tuple(pair) for pair in self.pairs)
+        except TypeError:
+            raise JacoPyTypeError(f"pairs must be an iterable of (up, down) pairs, got {self.pairs!r}") from None
+        for pair in raw:
+            if len(pair) != 2:
+                raise JacoPyValueError(f"a dummy pair has exactly two labels (up, down), got {pair!r}")
+            for label in pair:
+                _hashable(label, "dummy labels")
+        pairs = tuple((up, down) for up, down in raw)
         object.__setattr__(self, "pairs", pairs)
+        if self.metric is not None and not _is_int(self.metric):
+            raise JacoPyTypeError(f"metric must be None, +1 or -1, got {self.metric!r}")
         if self.metric not in (None, 1, -1):
             raise JacoPyValueError(f"metric must be None, +1 or -1, got {self.metric!r}")
         for up, down in pairs:
@@ -251,30 +305,40 @@ def canonicalize_indices(
     slot_group: SlotGroup | Iterable[SlotSymmetry],
     dummies: Iterable[DummySet] = (),
     free: Sequence[Hashable] | None = None,
+    table_budget: int | None = DEFAULT_TABLE_BUDGET,
 ) -> CanonicalForm:
     """Canonical index sequence under slot and dummy symmetries.
 
     See the module docstring for the contract.  ``slot_group`` may be a
     prebuilt :class:`SlotGroup` (preferred: it caches the stabilizer chain)
-    or an iterable of :class:`SlotSymmetry` generators.
+    or an iterable of :class:`SlotSymmetry` generators.  ``table_budget``
+    bounds the search (module docstring, "Resource budget").
     """
-    labels = tuple(indices)
+    try:
+        labels = tuple(indices)
+    except TypeError:
+        raise JacoPyTypeError(f"indices must be an iterable of labels, got {indices!r}") from None
     n = len(labels)
     if not isinstance(slot_group, SlotGroup):
         slot_group = SlotGroup(n, slot_group)
     if slot_group.n != n:
         raise JacoPyValueError(f"{n} indices given for a {slot_group.n}-slot symmetry group")
-    sets = tuple(dummies)
+    try:
+        sets = tuple(dummies)
+    except TypeError:
+        raise JacoPyTypeError(f"dummies must be an iterable of DummySet objects, got {dummies!r}") from None
     for ds in sets:
         if not isinstance(ds, DummySet):
             raise JacoPyTypeError(f"dummies must be DummySet objects, got {type(ds).__name__}")
+    if table_budget is not None:
+        if not _is_int(table_budget):
+            raise JacoPyTypeError(f"table_budget must be an int or None, got {table_budget!r}")
+        if table_budget < 1:
+            raise JacoPyValueError(f"table_budget must be positive, got {table_budget!r}")
 
     position = {}
     for slot, label in enumerate(labels):
-        try:
-            hash(label)
-        except TypeError:
-            raise JacoPyTypeError(f"index labels must be hashable, got {label!r}") from None
+        _hashable(label, "index labels")
         if label in position:
             raise JacoPyValueError(f"index label {label!r} occurs more than once")
         position[label] = slot
@@ -298,7 +362,12 @@ def canonicalize_indices(
                 "free labels are not mutually comparable; pass their order as `free`"
             ) from None
     else:
-        free_order = list(free)
+        try:
+            free_order = list(free)
+        except TypeError:
+            raise JacoPyTypeError(f"`free` must be a sequence of labels, got {free!r}") from None
+        for label in free_order:
+            _hashable(label, "`free` labels")
         if len(set(free_order)) != len(free_order):
             raise JacoPyValueError("`free` lists a label twice")
         if set(free_order) != set(free_labels):
@@ -320,7 +389,7 @@ def canonicalize_indices(
     rank = {label: r for r, label in enumerate(order)}
     g = signed([rank[label] for label in labels], 1)
 
-    h = double_coset_min_rep(n, slot_group.chain, rank_groups, g)
+    h = double_coset_min_rep(n, slot_group.chain, rank_groups, g, table_budget=table_budget)
     if h is None:
         return ZERO
     return CanonicalForm(tuple(order[r] for r in h[:n]), sign_of(h))
