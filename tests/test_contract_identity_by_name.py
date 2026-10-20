@@ -1,0 +1,339 @@
+"""Identity is never decided by a name (K-SAG phase 2.5, root 3), as a ratchet.
+
+Two objects are the same structure only when their IDENTITY FIELDS agree:
+an algebroid's carrier (name, bundle, anchor; ``AlgebroidCarrier``), a
+frame (name, bundle), a connection (name, bundle), a metric (name,
+bundle), a section map (name, source, target). The display name is ONE
+field, never the whole identity (the J-512 (b) principle carried to the
+rule layer). The library decides identity in a few SOURCES, all on the one
+identity-fields core (``jacopy.core.order.same_identity``):
+
+* ``jacopy.central.algebroid.context.owner_resolution`` / ``owned_by`` /
+  ``scope_owns`` / ``resolve_bare_name`` (algebroid nodes; a bare-name
+  node is resolved only by the engine's ``OwnerResolutionDefinition``);
+* ``Frame.owns`` / ``Coframe.owns``, ``Connection.owns``, ``Metric.owns``.
+
+The scans:
+
+1. every comparison of a name field (``algebroid_name``, ``anchor_name``,
+   ``metric_name``, ``map_name``, ``frame_name``, ``base_name``,
+   ``connection_name``, ``endo_name``, ``calculus_name`` …, or two
+   structures' ``name`` attributes) is inside a source, a display method,
+   or listed in :data:`ALLOWED_NAME_COMPARES` with its reason (two-way);
+2. the ORACLE never asks the library's identity predicates — it reads the
+   node's identity fields itself, so a wrong identity decision of the
+   engine is refuted, not mirrored (oracle independence);
+3. no library code builds an algebroid node from a NAME (the first
+   argument of a node constructor is the structure, its carrier, or the
+   matched node's own identity — never ``x.name`` / a string literal);
+4. every rule anchored on an algebroid node either asks an ownership test
+   in ``matches`` or is listed in :data:`OWNERLESS_RULES` (a definitional
+   rule valid for every structure that rebuilds with the matched node's
+   own identity, ``with_slots``).
+
+A synthetic module checks that each scan flags the wrong spelling. Like
+the other ratchets this guards against accidental regressions, not
+deliberately obfuscated spellings (a name read into a local variable first
+is not followed).
+"""
+
+from __future__ import annotations
+
+import ast
+import pathlib
+
+import pytest
+
+import jacopy
+
+ROOT = pathlib.Path(jacopy.__file__).parent
+
+NAME_ATTRS = frozenset({
+    "algebroid_name", "anchor_name", "metric_name", "map_name", "frame_name", "base_name",
+    "connection_name", "endo_name", "calculus_name",
+    "_algebroid_name", "_anchor_name", "_metric_name", "_map_name", "_frame_name",
+    "_connection_name", "_endo_name", "_calculus_name",
+})
+STRUCT_NAME = frozenset({"name", "_name"})
+DISPLAY_SCOPES = frozenset({"_repr_inner", "__repr__", "__str__", "_latex", "describe"})
+
+#: the identity SOURCES (file, scope): they compare the fields themselves
+SOURCES = {
+    ("central/algebroid/context.py", "owner_resolution"),
+    ("central/algebroid/context.py", "AnchoredVF.__init__"),
+}
+
+#: (file, scope, source text) -> reason
+ALLOWED_NAME_COMPARES = {
+    ("central/algebroid/rules.py", "_inverts", "sharp.algebroid_name != metric.algebroid_name"):
+        "a pre-check: the carriers and the referenced structures are compared next (node_carrier, same_structure)",
+    ("central/algebroid/rules.py", "_inverts", "sharp.metric_name != metric.metric_name"):
+        "the metric NAME is an identity field of the metric family, compared together with carrier and structure",
+    ("central/calculus/bracket_calculus.py", "belongs_to", "op.calculus_name != calculus.name"):
+        "calculus identity: lanes C/D + B (register S-20 / A-1, B-karar 'Faz 3 devri'); not an algebroid/frame/connection field",
+    ("central/calculus/tensor_calculus.py", "TensorLieEvalDefinition.matches", "found[0].calculus_name == self._calc.name"):
+        "calculus identity: lanes C/D + B (register S-20 / A-1); not an algebroid/frame/connection field",
+    ("packages/poisson/tilde.py", "tilde_multivector_degree", "op.calculus_name == calc_name"):
+        "calculus identity: lanes C/D + B (register S-20 / A-1); a degree reading, not a rule's ownership",
+    ("central/objects/endomorphism.py", "EndoInverseDefinition.matches", "inner.endo_name == expr.endo_name"):
+        "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K karar, open items)",
+    ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition.matches",
+     "expr.endo_name == self._name"):
+        "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K karar, open items)",
+    ("oracle/realize_e.py", "_node_structure", 'c.anchor_name != env.model.anchors.get(name, "ρ")'):
+        "the ORACLE's own reading of a node's anchor field against its model (independence: no library predicate)",
+    ("oracle/realize_e.py", "_own_metric", 'e.metric_name != "g"'):
+        "the ORACLE's own reading of a metric node's name field (independence)",
+    ("oracle/realize_e.py", "_predator", 'm.anchor_name == env.model.anchors.get(e.algebroid_name, "ρ")'):
+        "the ORACLE's own reading of a predator's anchor map against its model (independence)",
+}
+
+#: the library identity predicates the oracle must not call
+IDENTITY_PREDICATES = frozenset({
+    "owned_by", "owner_resolution", "scope_owns", "resolve_bare_name", "same_identity",
+    "identity_fields_key", "check_owners", "is_substructure", "owns", "structure_carrier",
+})
+
+#: algebroid node constructors (scan 3)
+ALG_NODES = frozenset({
+    "AlgebroidBracket", "AnchoredVF", "CoboundaryForm", "LocalityOperator", "EMetric", "MetricSharp",
+    "Jacobiator", "Derivator", "Predator", "CourantD",
+})
+
+#: rule class -> reason: anchored on an algebroid node, no ownership test
+OWNERLESS_RULES = {
+    ("central/algebroid/rules.py", "AnchorLinearityDefinition"):
+        "definitional C∞-linearity of every anchor; rebuilds with the node's own identity (with_slots)",
+    ("central/algebroid/rules.py", "BracketBilinearityDefinition"):
+        "definitional ℝ-bilinearity of every bracket; rebuilds with the node's own identity (with_slots)",
+    ("central/algebroid/rules.py", "LocalityMultilinearityDefinition"):
+        "definitional multilinearity of every locality operator; with_slots",
+    ("central/algebroid/rules.py", "MetricBilinearityDefinition"):
+        "definitional bilinearity of every fibre metric; with_slots",
+    ("central/algebroid/rules.py", "MetricSymmetryDefinition"):
+        "definitional symmetry of every fibre metric; with_slots",
+    ("central/algebroid/rules.py", "MetricSharpLinearityDefinition"):
+        "definitional linearity of every inverse metric; with_slots",
+}
+
+OWNERSHIP_CALLS = frozenset({"owned_by", "scope_owns", "owns", "resolve_bare_name", "is_map_of", "_inverts"})
+
+
+def _attr(n):
+    return n.attr if isinstance(n, ast.Attribute) else None
+
+
+def _callee(f):
+    return f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else None)
+
+
+def name_compares(src: str):
+    """``[(scope, line, text)]`` of the name-field comparisons in ``src``."""
+    tree = ast.parse(src)
+    out = []
+
+    def visit(node, scope):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            scope = scope + (node.name,)
+        if isinstance(node, ast.Compare) and any(isinstance(o, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)) for o in node.ops):
+            names = [_attr(s) for s in [node.left] + node.comparators]
+            if any(a in NAME_ATTRS for a in names) or sum(1 for a in names if a in STRUCT_NAME) >= 2:
+                if not (set(scope) & DISPLAY_SCOPES):
+                    out.append((".".join(scope), node.lineno, ast.get_source_segment(src, node)))
+        for c in ast.iter_child_nodes(node):
+            visit(c, scope)
+
+    visit(tree, ())
+    return out
+
+
+def predicate_calls(src: str):
+    tree = ast.parse(src)
+    return sorted({_callee(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)} & IDENTITY_PREDICATES)
+
+
+def bare_name_constructions(src: str):
+    """``[(line, text)]``: an algebroid node built from ``x.name`` /
+    ``x.algebroid_name`` / a string literal."""
+    tree = ast.parse(src)
+    out = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and _callee(n.func) in ALG_NODES and n.args:
+            a = n.args[0]
+            if isinstance(a, ast.Attribute) and isinstance(a.value, ast.Name) and a.value.id == "self":
+                continue  # a node rebuilding ITSELF keeps its own (possibly bare) identity
+            if (isinstance(a, ast.Constant) and isinstance(a.value, str)) or _attr(a) in (
+                "name", "_name", "algebroid_name", "_algebroid_name"
+            ):
+                out.append((n.lineno, ast.get_source_segment(src, n)[:80]))
+    return out
+
+
+def ownerless_rules(src: str):
+    """Rule classes anchored on an algebroid node whose ``matches`` asks no
+    ownership test."""
+    tree = ast.parse(src)
+    out = []
+    for c in ast.walk(tree):
+        if not isinstance(c, ast.ClassDef):
+            continue
+        anchors = set()
+        for st in c.body:
+            if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "anchor" for t in st.targets):
+                anchors |= {_callee(x) or getattr(x, "id", None) for x in ast.walk(st.value) if isinstance(x, (ast.Name, ast.Attribute))}
+        if not anchors & ALG_NODES:
+            continue
+        calls = set()
+        for st in c.body:
+            if isinstance(st, ast.FunctionDef) and st.name in ("matches", "_split", "_find_collection", "_signed_bracket",
+                                                                 "_find_pair", "_lookup", "_bracket_metric"):
+                calls |= {_callee(n.func) for n in ast.walk(st) if isinstance(n, ast.Call)}
+        if not calls & OWNERSHIP_CALLS:
+            out.append(c.name)
+    return out
+
+
+def _sources():
+    for p in sorted(ROOT.rglob("*.py")):
+        rel = p.relative_to(ROOT).as_posix()
+        if rel.startswith("display/"):
+            continue
+        yield rel, p.read_text()
+
+
+def test_every_name_comparison_is_a_source_or_listed():
+    found = {}
+    for rel, src in _sources():
+        for scope, line, text in name_compares(src):
+            if (rel, scope) in SOURCES:
+                continue
+            found[(rel, scope, text)] = line
+    unlisted = sorted(set(found) - set(ALLOWED_NAME_COMPARES))
+    stale = sorted(set(ALLOWED_NAME_COMPARES) - set(found))
+    assert not unlisted and not stale, {"unlisted (identity decided by a name)": unlisted, "stale allowance": stale}
+
+
+def test_the_oracle_never_asks_the_library_identity_predicates():
+    hits = {}
+    for p in sorted((ROOT / "oracle").rglob("*.py")):
+        calls = predicate_calls(p.read_text())
+        if calls:
+            hits[p.relative_to(ROOT).as_posix()] = calls
+    assert not hits, hits
+
+
+def test_no_library_code_builds_an_algebroid_node_from_a_name():
+    hits = {}
+    for rel, src in _sources():
+        found = bare_name_constructions(src)
+        if found:
+            hits[rel] = found
+    assert not hits, hits
+
+
+def test_every_rule_on_an_algebroid_node_asks_ownership_or_is_listed():
+    found = set()
+    for rel, src in _sources():
+        for cls in ownerless_rules(src):
+            found.add((rel, cls))
+    unlisted = sorted(found - set(OWNERLESS_RULES))
+    stale = sorted(set(OWNERLESS_RULES) - found)
+    assert not unlisted and not stale, {"unlisted": unlisted, "stale": stale}
+
+
+_WRONG = '''
+class R(Definition):
+    anchor = AlgebroidBracket
+    def matches(self, expr):
+        return isinstance(expr, AlgebroidBracket) and expr.algebroid_name == self._alg.name
+    def rewrite(self, expr):
+        return AlgebroidBracket(self._alg.name, expr.v, expr.u)
+
+def frame_check(leg, fr):
+    return leg.base_name == fr.name
+
+def oracle_side(e, alg):
+    return owned_by(alg, e)
+'''
+
+
+def test_a_wrong_fix_is_flagged_by_every_scan():
+    """Yanlış-düzeltme: the old name-based spellings are seen."""
+    texts = [t for _, _, t in name_compares(_WRONG)]
+    assert "expr.algebroid_name == self._alg.name" in texts and "leg.base_name == fr.name" in texts
+    assert bare_name_constructions(_WRONG)
+    assert ownerless_rules(_WRONG) == ["R"]
+    assert predicate_calls(_WRONG) == ["owned_by"]
+
+
+# --------------------------------------------------------------------- #
+# Behaviour: the identity fields decide                                  #
+# --------------------------------------------------------------------- #
+
+
+def test_a_same_named_structure_of_another_bundle_or_anchor_is_not_owned():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.algebroid.context import owned_by
+    from jacopy.central.objects import Bundle
+
+    E = algebroid("E", Bundle("E1"))
+    others = (algebroid("E", Bundle("E2")), algebroid("E", Bundle("E1"), anchor_name="σ"))
+    u, v = E.sections("u v")
+    mine = (E.bracket(u, v), E.anchor(u), E.D(u), E.sharp(E.D(u)))
+    assert all(owned_by(E, n) for n in mine)
+    for F in others:
+        assert not any(owned_by(F, n) for n in mine), F
+        assert not any(owned_by(E, n) for n in (F.bracket(u, v), F.anchor(u), F.D(u)))
+
+
+@pytest.mark.parametrize("make", ["frame", "connection", "metric"])
+def test_a_bundle_frame_never_owns_a_default_tm_node(make):
+    """Lead's condition: an E-frame (connection, metric) never matches a
+    node recorded with the default bundle TM, and conversely."""
+    from jacopy.central.objects import Bundle
+    from jacopy.central.objects.connection import Connection
+    from jacopy.central.objects.frame import Frame
+    from jacopy.central.tangent.anholonomy import AnholonomyCoefficient
+    from jacopy.packages.metric_affine.frame_components import ConnectionCoefficient, ConnectionForm
+    from jacopy.packages.metric_affine.metric import Metric, MetricValue
+    from jacopy.core.expr import Symbol
+
+    B = Bundle("E")
+    if make == "frame":
+        frE, frTM = Frame("e", bundle=B), Frame("e")
+        default_nodes = (frTM.field("a"), AnholonomyCoefficient("e", "a", "b", "c"),
+                         ConnectionCoefficient("∇", "e", "a", "b", "c"), ConnectionForm("∇", "e", "a", "b"))
+        assert not any(frE.owns(n) for n in default_nodes)
+        assert all(frTM.owns(n) for n in default_nodes)
+        assert not frTM.owns(frE.field("a")) and frE.owns(frE.field("a"))
+    elif make == "connection":
+        cE, cTM = Connection("∇", bundle=B), Connection("∇")
+        default_nodes = (cTM.op(Symbol("X")), ConnectionCoefficient("∇", "e", "a", "b", "c"))
+        assert not any(cE.owns(n) for n in default_nodes)
+        assert all(cTM.owns(n) for n in default_nodes)
+        assert not cTM.owns(cE.op(Symbol("X")))
+    else:
+        gE, gTM = Metric("g", bundle=B), Metric("g")
+        v = MetricValue("g", Symbol("X"), Symbol("Y"))
+        assert gTM.owns(v) and not gE.owns(v)
+        assert gE.owns(gE(Symbol("X"), Symbol("Y"))) and not gTM.owns(gE(Symbol("X"), Symbol("Y")))
+
+
+def test_a_bare_name_node_is_resolved_only_inside_an_engine_and_the_chain_says_so():
+    from jacopy.central.algebroid import algebroid, algebroid_engine
+    from jacopy.central.algebroid.context import AlgebroidBracket, owned_by, section_bundle
+    from jacopy.central.objects import Bundle
+    from jacopy.core.expr import Integer
+    from jacopy.core.registry import PropertyRegistry
+    from jacopy.proof.result import prove
+
+    E = algebroid("E", Bundle("E"))
+    u, = E.sections("u")
+    bare = AlgebroidBracket("E", u, Integer(0))
+    # outside an engine: no identity, nothing decided (default reject)
+    assert section_bundle(bare) is None and not owned_by(E, bare)
+    reg = PropertyRegistry()
+    res = prove(algebroid_engine(E, registry=reg), bare, Integer(0), registry=reg)
+    assert res.closed
+    rules = [s.rule for s in res.chain]
+    assert any(r.startswith("owner resolution: the bare name 'E'") for r in rules), rules
