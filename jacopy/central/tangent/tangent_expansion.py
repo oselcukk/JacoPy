@@ -100,7 +100,7 @@ def tangent_engine(
             SymAltEvalDefinition(),
             # Theorem-backed canonical form (see the class docstring):
             # orientation normalization for Lie-bracket atoms.
-            BracketOrientationDefinition(),
+            BracketOrientationDefinition(registry),
             SNOrientationDefinition(registry),
             SNExpansionDefinition(registry),
             LieOnMultivectorDefinition(registry),

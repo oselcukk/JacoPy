@@ -171,12 +171,18 @@ def test_wrong_fix_without_the_application_typing_reopens_the_value_zeros(monkey
 
 
 def test_wrong_fix_typing_by_the_signature_alone_types_an_ill_typed_application(monkeypatch):
-    # the _typed_operator guard keeps an evaluation coefficient (whose kind
-    # is not checked: J-004) out of the operator: without it the derivation
-    # signature alone would type (⟨α,β⟩·A)(g) as a function
+    # the _typed_operator guard keeps an evaluation coefficient out of the
+    # operator. Since K-SAG F25 the evaluation itself is typed by THE typing
+    # (kind_of: ⟨α,β⟩ of two 1-forms is a MISMATCH), so the coefficient is
+    # refused at the source too: with the guard off the application stays
+    # untyped; with the evaluation typing ALSO reverted to the old reading
+    # (every evaluation a function, J-004) the guard is what refuses it.
+    from jacopy.central.objects import kind as KD
     from jacopy.proof.kernel import extensionality as K
 
     e = _OPEN["0·(<al,be>·A)(g) untyped coefficient"]
     assert not structurally_zero(e, _R, "function")
     monkeypatch.setattr(K, "_typed_operator", lambda c, reg: True)
+    assert not structurally_zero(e, _R, "function")
+    monkeypatch.setattr(KD, "_kind_of_pairing", lambda expr, registry: KD.FUNCTION)
     assert structurally_zero(e, _R, "function")

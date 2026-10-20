@@ -147,21 +147,52 @@ def _has_zero_factor(expr: Expr) -> bool:
 
 def absorb_zero_products(expr: Expr, registry: Optional[PropertyRegistry] = None, *, operator: bool = False) -> Expr:
     """``0·x → 0`` wherever :func:`is_zero_product` holds (bottom-up; the
-    operator of an ``Act`` is judged in operator position)."""
-    if expr.is_atom:
+    operator of an ``Act`` is judged in operator position). A node the
+    typing knows to be ILL-TYPED (``kind_of`` mismatch: ``ω(X, 0·β)`` holds
+    the zero 1-form in a vector slot) is left as it is: absorbing its zero
+    operand into the numeral 0 would make it look typed (K-SAG F25, T2a S6
+    — the position's slot decides, not "a zero of some slot")."""
+    from jacopy.central.objects.kind import kind_cache  # noqa: WPS433
+
+    with kind_cache(registry):
+        return _absorb(expr, registry, operator)
+
+
+def _ill_typed(expr: Expr, registry) -> bool:
+    from jacopy.central.objects.kind import has_typing_contract, kind_of  # noqa: WPS433
+
+    return has_typing_contract(expr, registry) and kind_of(expr, registry).kind == "mismatch"
+
+
+def _absorb(expr: Expr, registry, operator: bool) -> Expr:
+    from jacopy.core.fields import edges, rebuild  # noqa: WPS433
+
+    if expr.is_atom and not getattr(expr, "rewritable_slots", None):
         return expr
+    if _ill_typed(expr, registry):
+        return expr
+    if expr.is_atom:
+        # the operand slots of a parametric node (ρ(0·u), [0·u, v]_E): a
+        # typed zero there is absorbed like a child's — the node is typed, so
+        # the zero fits its slot (K-SAG F25: THE traversal, core.fields.edges)
+        try:
+            old = edges(expr)
+        except Exception:  # noqa: BLE001 - a failing slot accessor: leave the node
+            return expr
+        new = tuple(_absorb(x, registry, False) if isinstance(x, Expr) else x for x in old)
+        return expr if all(a is b for a, b in zip(new, old)) else rebuild(expr, new)
     from jacopy.algebra.derivation import Act  # noqa: WPS433
 
     if isinstance(expr, Act):
-        op = absorb_zero_products(expr.op, registry, operator=True)
-        arg = absorb_zero_products(expr.arg, registry)
+        op = _absorb(expr.op, registry, True)
+        arg = _absorb(expr.arg, registry, False)
         if op == Integer(0):
             from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
 
             if zero_by_linearity(op, "operator", ((arg, "any"),), registry):
                 return Integer(0)  # the zero operator on a typed argument (as in algorithms.product_rule)
         return expr if (op is expr.op and arg is expr.arg) else expr._rebuild((op, arg))
-    kids = tuple(absorb_zero_products(c, registry) for c in expr.children)
+    kids = tuple(_absorb(c, registry, False) for c in expr.children)
     out = expr if all(a is b for a, b in zip(kids, expr.children)) else expr._rebuild(kids)
     if _has_zero_factor(out) and is_zero_product(out, registry, operator=operator):
         return Integer(0)

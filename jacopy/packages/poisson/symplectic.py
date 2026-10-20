@@ -67,6 +67,8 @@ class SymplecticHamiltonianVF(Derivation):
     identify them, definitions stay separate (policy §1)."""
 
     __slots__ = ("_omega", "_f")
+    #: a vector field on M when its value typing says so (kernel grant condition, K-SAG F25)
+    acts_as_tangent_vector_field = "typed-tm-vector"
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -104,6 +106,15 @@ class SymplecticHamiltonianVF(Derivation):
 
     def with_slots(self, f: Expr) -> "SymplecticHamiltonianVF":
         return SymplecticHamiltonianVF(self._omega, f, name=self.custom_name)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``X_f`` of a 2-form and a function is a
+        vector field on the form's bundle."""
+        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
+
+        bundle = kind_of(self._omega, registry).bundle
+        return typed_from_operands(Kind("vector", bundle=bundle),
+                                   ((self._omega, "form", 2), (self._f, "function")), registry)
 
     def _key(self) -> Any:
         return (self._degree, self._omega, self._f)

@@ -127,10 +127,17 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
         # reads a tilde-operator Act as +1 wedge degree and would
         # misclassify ``d̃s`` as an ordinary 1-form, turning
         # ``L̃_β(d̃s)`` into the ill-typed ``[β, d̃s]_π``.
-        if tilde_multivector_degree(calc_name, expr, None) is not None:
+        # the proof's registry (the section test has no registry argument):
+        # THE typing types a pairing value only with its arguments declared
+        # (K-SAG F25), so a registry-free reading would miss d̃⟨X, df⟩
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        reg = ctx[0] if ctx is not None else None
+        if tilde_multivector_degree(calc_name, expr, reg) is not None:
             return False
         try:
-            return degree_of(expr, None) == Degree.const(1)
+            return degree_of(expr, reg) == Degree.const(1)
         except ValueError:
             return False
 

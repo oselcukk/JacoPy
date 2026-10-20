@@ -112,6 +112,12 @@ class BIota(_SlotAtom):
     def with_slots(self, U: Expr, z: Expr) -> "BIota":
         return BIota(U, z)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``ι_U z`` of an M-vector and a Z-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("unknown"), ((self.U, "tangent"), (self.z, "any"),), registry)
+
 
 class BD(_SlotAtom):
     """``d r ∈ 𝔛(Z)`` — the quintet's first-order differential."""
@@ -125,6 +131,12 @@ class BD(_SlotAtom):
 
     def with_slots(self, r: Expr) -> "BD":
         return BD(r)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``d r`` of an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("unknown"), ((self.r, "any"),), registry)
 
 
 class BSymbol(_SlotAtom):
@@ -147,6 +159,12 @@ class BSymbol(_SlotAtom):
     def with_slots(self, f: Expr, r: Expr) -> "BSymbol":
         return BSymbol(f, r)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``l_df r`` of a function and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("unknown"), ((self.f, "function"), (self.r, "any"),), registry)
+
 
 class BLieR(_SlotAtom):
     """``ℒ^R_U r ∈ 𝔛(R)`` — ℝ-bilinear ONLY (no C∞ laws; that is
@@ -168,6 +186,12 @@ class BLieR(_SlotAtom):
     def with_slots(self, U: Expr, r: Expr) -> "BLieR":
         return BLieR(U, r)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``ℒ^R_U r`` of an M-vector and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("unknown"), ((self.U, "tangent"), (self.r, "any"),), registry)
+
 
 class BLieZ(_SlotAtom):
     """``ℒ^Z_V z ∈ 𝔛(Z)`` — first-order, laws (1)-(2) of Def 9.1."""
@@ -187,6 +211,12 @@ class BLieZ(_SlotAtom):
 
     def with_slots(self, V: Expr, z: Expr) -> "BLieZ":
         return BLieZ(V, z)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``ℒ^Z_V z`` of an M-vector and a Z-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("unknown"), ((self.V, "tangent"), (self.z, "any"),), registry)
 
 
 # ------------------------------------------------------------------ #

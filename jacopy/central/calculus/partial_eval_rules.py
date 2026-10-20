@@ -89,8 +89,13 @@ class PartialEvalLinearityDefinition(Definition):
         from jacopy.central.calculus.scalars import is_scalar_function
 
         if isinstance(value, Product) and len(value.children) >= 2:
-            scalars = [c for c in value.children if is_scalar_function(c, self._registry)]
-            rest = [c for c in value.children if not is_scalar_function(c, self._registry)]
+            # a numeral 0 is never pulled out as a scalar (it stays in the
+            # slot for THE multilinear zero; K-SAG F25, T2a S7)
+            def scalar(c):
+                return c != Integer(0) and is_scalar_function(c, self._registry)
+
+            scalars = [c for c in value.children if scalar(c)]
+            rest = [c for c in value.children if not scalar(c)]
             if scalars and len(rest) == 1:
                 return (scalars[0] if len(scalars) == 1 else Product(*scalars)), rest[0]
         return None
@@ -107,11 +112,15 @@ class PartialEvalLinearityDefinition(Definition):
         # (head and the other fixed values typed; K-SAG MERGE2)
         from jacopy.proof.kernel.extensionality import zero_by_linearity
 
+        from jacopy.proof.kernel.extensionality import typed_node
+
         fixed = [v for _, v in expr.fixed]
         for i, v in enumerate(fixed):
             if v == Integer(0):
                 others = ((expr.head, "any"),) + tuple((w, "any") for j, w in enumerate(fixed) if j != i)
-                return zero_by_linearity(v, "any", others)
+                # and the partial map itself typed (THE typing: each fixed
+                # value of the slot kind; K-SAG F25, T2a S7)
+                return zero_by_linearity(v, "any", others) and typed_node(expr)
         return False
 
     def rewrite(self, expr: Expr) -> Expr:

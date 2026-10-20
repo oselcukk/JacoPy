@@ -63,7 +63,10 @@ def _split_real_linear(expr: Expr):
         return "neg", expr.arg
     if isinstance(expr, Product) and len(expr.children) >= 2:
         head = expr.children[0]
-        if isinstance(head, (Integer, Rational)):
+        if isinstance(head, (Integer, Rational)) and head != Integer(0):
+            # a numeral 0 is NOT pulled out: 0·x stays in its slot, where THE
+            # multilinear zero (zero_node) types x for the slot (K-SAG F25,
+            # K3 S-2: [0·0^(−1), u]_E → 0·[0^(−1), u]_E hid the slot typing)
             rest = expr.children[1:]
             rest_expr = rest[0] if len(rest) == 1 else Product(*rest)
             return "num", (head, rest_expr)

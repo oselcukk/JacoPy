@@ -144,8 +144,13 @@ def _old_behaviour(monkeypatch):
     for mod in (K, R):
         monkeypatch.setattr(mod, "zero_node", lambda *a, **kw: True, raising=False)
     monkeypatch.setattr(K, "zero_by_linearity", lambda *a, **kw: True)
+    monkeypatch.setattr(K, "typed_node", lambda *a, **kw: True)  # the node typing of SlotZero (K-SAG F25)
     monkeypatch.setattr(K, "multilinear_zero", lambda operands, *a, **kw: any(x == Z for x in operands))
     monkeypatch.setattr(S, "is_zero_product", lambda *a, **kw: True)
+    # the goal gate (K-SAG F25) refuses an untyped goal independently of the
+    # judgment; it is lifted here so the control isolates the judgment
+    G = importlib.import_module("jacopy.proof.result")
+    monkeypatch.setattr(G, "goal_gate", lambda *a, **kw: None)
 
 
 @pytest.mark.parametrize("family", [f for f in sorted(_FAMILIES) if f not in ("cancellation x − x", "power x^0")])

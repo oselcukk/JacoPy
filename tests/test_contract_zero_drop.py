@@ -42,14 +42,36 @@ EXEMPT_DIRS = {
 
 JUDGMENT = frozenset({
     "structurally_zero", "is_zero_product", "absorb_zero_products", "zero_by_linearity", "zero_node",
-    "multilinear_zero", "typed_value", "is_defined", "_is_defined",
+    "multilinear_zero", "typed_value", "typed_node", "is_defined", "_is_defined",
+    # the repeated-item zero of a slot symmetry asks the judgment inside
+    # (symmetry_canon.zero_admitted: defined and typed items; K-SAG F25)
+    "zero_admitted", "canonical_slots", "canonicalize_by_symmetry", "apply_view",
 })
+
+#: the parameters a "what it asks" check never requires in a judgment call
+#: (context, not an operand that is dropped)
+_CONTEXT_PARAMS = frozenset({"self", "cls", "registry", "reg", "operator", "record", "sort", "strict"})
+
+
+def _module_zero_aliases(tree):
+    """module-level ``NAME = Integer(0)`` aliases (K2 K-1: ``ZERO = Integer(0)``)."""
+    out = set()
+    for st in tree.body:
+        if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name):
+            v = st.value
+            if (isinstance(v, ast.Call) and _name(v.func) in ("Integer",) and len(v.args) == 1
+                    and isinstance(v.args[0], ast.Constant) and v.args[0].value == 0):
+                out.add(st.targets[0].id)
+    return out
+
+
+_ZERO_NAMES = {"Zero", "zero"}
 
 
 def _is_zero(n):
     if isinstance(n, ast.Constant) and n.value == 0 and not isinstance(n.value, bool):
         return True
-    if isinstance(n, ast.Name) and n.id in ("Zero", "zero"):
+    if isinstance(n, ast.Name) and n.id in _ZERO_NAMES:
         return True
     if isinstance(n, ast.Call) and _name(n.func) in ("Integer", "_Int", "Fraction") and len(n.args) == 1:
         return _is_zero(n.args[0])
@@ -61,29 +83,88 @@ def _name(f):
 
 
 def _zero_test(t):
+    """A numeric-zero test: ``== 0`` / ``is 0`` (a module alias included),
+    ``x in (0, …)``, ``_is_integer_value(x, 0)``, a local ``_is_zero(x)`` /
+    ``x.is_zero`` helper, or a truthiness test ``not x`` (K2 K-1)."""
     for n in ast.walk(t):
-        if isinstance(n, ast.Compare) and any(isinstance(o, (ast.Eq, ast.NotEq, ast.Is, ast.IsNot)) for o in n.ops):
-            if any(_is_zero(x) for x in [n.left, *n.comparators]):
-                return True
+        if isinstance(n, ast.Compare):
+            if any(isinstance(o, (ast.Eq, ast.NotEq, ast.Is, ast.IsNot)) for o in n.ops):
+                if any(_is_zero(x) for x in [n.left, *n.comparators]):
+                    return True
+            if any(isinstance(o, (ast.In, ast.NotIn)) for o in n.ops):
+                for c in n.comparators:
+                    if isinstance(c, (ast.Tuple, ast.List, ast.Set)) and any(_is_zero(e) for e in c.elts):
+                        return True
         if isinstance(n, ast.Call) and _name(n.func) == "_is_integer_value" and len(n.args) == 2 and _is_zero(n.args[1]):
+            return True
+        if isinstance(n, ast.Call) and _name(n.func) in ("_is_zero", "is_zero"):
+            return True
+        if isinstance(n, ast.Attribute) and n.attr == "is_zero":
+            return True
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not) and isinstance(n.operand, (ast.Name, ast.Attribute)):
             return True
     return False
 
 
-def _drops(body):
-    """the branch drops: one of its top-level statements is ``continue`` or
-    returns the numeral zero"""
-    return any(isinstance(st, ast.Continue)
-               or (isinstance(st, ast.Return) and st.value is not None and _is_zero(st.value)) for st in body)
+def _returns(body):
+    """every ``return`` in ``body`` at ANY depth (not inside a nested def / class / lambda)."""
+    out, stack = [], list(body)
+    while stack:
+        st = stack.pop()
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(st, ast.Return):
+            out.append(st)
+        stack.extend(ast.iter_child_nodes(st))
+    return out
+
+
+def _drops(body, tested=frozenset()):
+    """the branch drops: a top-level ``continue``, or a ``return`` at any
+    depth of the numeral zero or of the very value the test found zero
+    (``if _is_zero(a): return a`` drops the other operand)."""
+    if any(isinstance(st, ast.Continue) for st in body):
+        return True
+    for r in _returns(body):
+        v = r.value
+        if isinstance(v, ast.IfExp):  # return 0 if <judgment> else … (K2 K-1)
+            v = v.body
+        if v is not None and (_is_zero(v) or (isinstance(v, ast.Name) and v.id in tested)):
+            return True
+    return False
 
 
 def _calls(node):
     return {_name(n.func) for n in ast.walk(node) if isinstance(n, ast.Call)}
 
 
+def _asked(node):
+    """the names that occur in the ARGUMENTS of a judgment call under ``node``."""
+    out = set()
+    for n in ast.walk(node):
+        if isinstance(n, ast.Call) and _name(n.func) in JUDGMENT:
+            for a in list(n.args) + [k.value for k in n.keywords]:
+                out |= {x.id for x in ast.walk(a) if isinstance(x, ast.Name)}
+    return out
+
+
 def zero_drop_sites(source, rel):
-    """(key, judged) for every zero-drop site of a module's source."""
+    """(key, judged) for every zero-drop site of a module's source. A site
+    whose branch asks the judgment itself is judged only when every
+    operand of its function (a parameter other than the context ones) that
+    the branch drops is an ARGUMENT of a judgment call there ("what it
+    asks", K2 K-1: ``is_zero_product(op)`` dropping ``arg`` is not judged)."""
     tree = ast.parse(source)
+    global _ZERO_NAMES
+    saved = _ZERO_NAMES
+    _ZERO_NAMES = {"Zero", "zero"} | _module_zero_aliases(tree)
+    try:
+        return _zero_drop_sites(tree, rel)
+    finally:
+        _ZERO_NAMES = saved
+
+
+def _zero_drop_sites(tree, rel):
     out = []
     counts = {}
 
@@ -105,36 +186,50 @@ def zero_drop_sites(source, rel):
                     changed = True
         return judging
 
-    def visit(node, scope, judging, judged_rule=False):
+    def operands(fn):
+        if fn is None:
+            return set()
+        args = fn.args
+        names = [a.arg for a in args.posonlyargs + args.args]
+        return {n for n in names if n not in _CONTEXT_PARAMS}
+
+    def visit(node, scope, judging, judged_rule=False, fn=None):
         for ch in ast.iter_child_nodes(node):
-            sc, jd, jr = scope, judging, judged_rule
+            sc, jd, jr, f = scope, judging, judged_rule, fn
             if isinstance(ch, ast.ClassDef):
                 sc, jd = scope + [ch.name], judging_methods(ch)
-                ms = {f.name: f for f in ch.body if isinstance(f, ast.FunctionDef)}
+                ms = {f2.name: f2 for f2 in ch.body if isinstance(f2, ast.FunctionDef)}
                 # a rewrite runs only on a node its matches accepted
                 jr = "matches" in ms and bool(_calls(ms["matches"]) & (JUDGMENT | jd))
-                meths = {f.name: f for f in ch.body if isinstance(f, ast.FunctionDef)}
-                if "matches" in meths and "rewrite" in meths and _zero_test(meths["matches"]):
-                    rw = meths["rewrite"]
+                if "matches" in ms and "rewrite" in ms and _zero_test(ms["matches"]):
+                    rw = ms["rewrite"]
                     if any(isinstance(r, ast.Return) and r.value is not None and _is_zero(r.value) for r in ast.walk(rw)):
                         add(".".join(sc), "rule: matches a zero operand, rewrites to 0",
-                            bool(_calls(meths["matches"]) & (JUDGMENT | jd)))
+                            bool(_calls(ms["matches"]) & (JUDGMENT | jd)))
             elif isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 sc = scope + [ch.name]
                 jr = judged_rule and ch.name == "rewrite"
+                f = ch
             j = JUDGMENT | judging
-            if judged_rule and isinstance(node, ast.FunctionDef) and node.name == "rewrite":
-                pass
             in_rw = judged_rule and scope and scope[-1] == "rewrite"
-            if isinstance(ch, ast.If) and _zero_test(ch.test) and _drops(ch.body):
-                add(".".join(scope), "drop: " + ast.unparse(ch.test), in_rw or bool(_calls(ch) & j))
+            if isinstance(ch, ast.If) and _zero_test(ch.test):
+                tested = {n.id for n in ast.walk(ch.test) if isinstance(n, ast.Name)}
+                if _drops(ch.body, tested):
+                    here = _calls(ch) & JUDGMENT
+                    judged = in_rw or bool(_calls(ch) & j)
+                    if judged and here and not in_rw:
+                        # "what it asks": the judgment in the branch must be
+                        # asked about every operand of the function
+                        missing = operands(fn) - _asked(ch)
+                        judged = not missing
+                    add(".".join(scope), "drop: " + ast.unparse(ch.test), judged)
             elif isinstance(ch, ast.IfExp) and _zero_test(ch.test) and _is_zero(ch.body):
                 add(".".join(scope), "drop: " + ast.unparse(ch.test), in_rw or bool(_calls(ch) & j))
             elif isinstance(ch, ast.comprehension):
                 for t in ch.ifs:
                     if _zero_test(t):
                         add(".".join(scope), "filter: " + ast.unparse(t), bool(_calls(t) & j))
-            visit(ch, sc, jd, jr)
+            visit(ch, sc, jd, jr, f)
 
     visit(tree, [], frozenset())
     return out
@@ -146,8 +241,65 @@ _DEGREE = "an integer DEGREE test, not a zero operand"
 _KEPT = "the zero is KEPT (as the coefficient 0 / a factor 0) for the typed zero judgment, not dropped"
 _NUMERAL = "drops numeral zero terms only (the numeral 0 is the zero of every slot)"
 
+_EMPTY = "an EMPTY collection (no term / factor / candidate left): the empty sum is the numeral 0, no operand is dropped"
+_NOT_ZERO = "a truthiness test that is not a numeric-zero test (a flag, a set, a list of offenders): nothing is dropped"
+_RESEARCH = "research layer helper (K-SAG F2B K2 K-2: candidate, owner C/D, Faz 3 principle scan); no ProofResult closes on it"
+
 #: zero-drop sites that do not ask the judgment, each with its reason
 ALLOWED_ZERO_DROPS = {
+    # K-SAG F25 (lane Y): the scan now sees every depth, IfExp bodies, `not x`,
+    # `x in (0, …)`, local `_is_zero` / `.is_zero`, module aliases, a returned
+    # zero-tested variable, and asks WHAT the judgment is asked about
+    ("algorithms/canonicalize.py", "_canon_power", "drop: base == Zero"): _NUMERAL + " (0^n = 0 for a natural n)",
+    ("algorithms/canonicalize.py", "like_terms_sum", "drop: coeff == 0"):
+        "a cancelled core (coefficients summing to 0) is dropped only when THE definedness judgment says it is "
+        "defined (_is_defined(core)); the function's parameter is the term list, not a dropped operand",
+    ("algorithms/canonicalize.py", "like_terms_sum", "drop: not terms"): _EMPTY,
+    ("algorithms/flatten.py", "_flatten_sum", "drop: not flat"): _EMPTY,
+    ("algorithms/product_rule.py", "_expand_leibniz", "drop: not factors"): _EMPTY + " (D(1) of the empty product)",
+    ("algorithms/product_rule.py", "_zero_leibniz_term", "filter: isinstance(x, Integer) and x == Integer(0)"):
+        "locates the zero factor; the drop is decided right after by THE multilinear zero (zero_by_linearity)",
+    ("algorithms/simplify.py", "_absorb", "drop: op == Integer(0)"):
+        "asks zero_by_linearity about the zero operator AND its argument -- the two parts of the Act it drops "
+        "(the function's parameter is the whole node)",
+    ("algorithms/sort_product.py", "sort_product", "drop: not can_swap"): _NOT_ZERO + " (a swap the sign rule refuses)",
+    ("central/algebroid/theorems.py", "_solve_identity_for", "drop: not rest"): _EMPTY,
+    ("core/expr.py", "Product.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
+        _KEPT + " (the numeral Zero only when every other factor is a numeral)",
+    ("core/expr.py", "Product.make", "drop: not rest or all((isinstance(x, (Integer, Rational)) for x in rest))"): _NUMERAL,
+    ("core/expr.py", "Sum.make", "drop: not flat"): _EMPTY,
+    ("core/symbolic_degree.py", "Degree.as_int", "drop: not self._terms"): "integer coefficients of a degree polynomial, not expression terms",
+    ("core/wedge.py", "Wedge.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
+        _KEPT + " (the numeral Zero only when no other factor is left)",
+    ("core/wedge.py", "Wedge.make", "drop: not rest"): _NUMERAL,
+    ("core/wildcards.py", "binder_violation", "drop: not mentioned"): _NOT_ZERO,
+    ("packages/generalized/bourbaki_exact.py", "IsotropyDeclaration._rho", "drop: ru == Integer(0) or rv == Integer(0)"):
+        "asks zero_by_linearity about the zero leg and the other leg of the bracket it drops (the parameter is the node)",
+    ("packages/generalized/bourbaki_structure.py", "prove_left_leibniz_bourbaki", "drop: not vec"): _NOT_ZERO + " (a certificate vector)",
+    ("packages/generalized/courant_axioms.py", "_strip_generic_scalar_factor", "drop: not out"): _EMPTY,
+    ("packages/generalized/courant_axioms.py", "prove_d_pairing_formula", "drop: not rest_terms"): _EMPTY,
+    ("packages/metric_affine/component_workflow.py", "IndexedSumUnrollDefinition", "rule: matches a zero operand, rewrites to 0"):
+        _EMPTY + " (an index range with no label: the unrolled sum is empty)",
+    ("packages/metric_affine/component_workflow.py", "IndexedSumUnrollDefinition.rewrite", "drop: not terms"):
+        _EMPTY + " (an index range with no label: the unrolled sum is empty)",
+    ("packages/metric_affine/modified.py", "CoframeRecombinationDefinition._split", "drop: not rest"): _NOT_ZERO + " (a factor list)",
+    ("packages/poisson/koszul_jacobi.py", "KoszulJacobiCertificate.combination", "drop: not self.terms"): _EMPTY,
+    ("packages/poisson/tilde.py", "_cite_jacobi_instances", "drop: not d_lift"): _CITE,
+    ("proof/diagnostic_rules.py", "symbol_vector_field", "drop: not offenders"): _NOT_ZERO + " (a diagnostic)",
+    ("proof/kernel/extensionality.py", "declared_noncommuting", "drop: not node.is_atom"): _NOT_ZERO,
+    ("proof/registry_facts.py", "requirement_records", "filter: not f.declared"): _NOT_ZERO,
+    ("proof/strategies.py", "AgreementOnGenerators.prove", "filter: not is_zero and (not _is_derivation_expr(side, registry, self._algebra.generators))"):
+        _NOT_ZERO + " (selects the side to name in an error message)",
+    ("research/axiom_suite.py", "AxiomSuite._fresh_probe", "filter: c not in avoid and self._scalar_degree(Symbol(c)) in (0, None)"): _DEGREE,
+    ("research/block_matrix.py", "BlockMatrix.apply", "filter: not op.is_zero"): _RESEARCH,
+    ("research/block_matrix.py", "NegOperator.apply", "drop: out == Integer(0)"): _RESEARCH,
+    ("research/block_matrix.py", "Operator.__neg__", "drop: self.is_zero"): _RESEARCH,
+    ("research/block_matrix.py", "Operator.__rmul__", "drop: self.is_zero"): _RESEARCH,
+    ("research/block_matrix.py", "ScaledOperator.apply", "drop: out == Integer(0)"): _RESEARCH,
+    ("research/sections.py", "_neg", "drop: _is_zero(a)"): _RESEARCH,
+    ("research/sections.py", "_scale", "drop: _is_zero(a)"): _RESEARCH,
+    ("research/sections.py", "sum_components", "drop: not kept"): _RESEARCH,
+    ("research/sections.py", "sum_components", "filter: not _is_zero(t)"): _RESEARCH,
     ("algebra/derivation.py", "degree_of", "filter: c != Integer(0)"):
         "reads a degree: a numeral 0 term has every degree and is skipped when computing it (no rewrite)",
     ("algorithms/canonicalize.py", "_combine_coeff", "drop: coeff == 0"):
@@ -321,3 +473,72 @@ def test_wrong_fix_a_new_shortcut_outside_the_list_is_red():
 def test_the_same_shortcut_asking_the_judgment_passes():
     sites = zero_drop_sites(_SYNTHETIC_JUDGED, "synthetic.py")
     assert sites and all(judged for _, judged in sites), sites
+
+
+_SYNTHETIC_BLIND_SPOTS = """
+from jacopy.core.expr import Integer
+from jacopy.algorithms.simplify import is_zero_product
+
+ZERO = Integer(0)
+
+
+def nested(coeff, x):
+    if coeff == 0:
+        if x is not None:
+            return Integer(0)
+    return x
+
+
+def ifexp(coeff, x):
+    return Integer(0) if coeff == 0 else x
+
+
+def truthy(coeff, x):
+    if not coeff:
+        return ZERO
+    return x
+
+
+def alias(c, x):
+    if c == ZERO:
+        return ZERO
+    return x
+
+
+def membership(c, x):
+    if c in (0, 1):
+        return Integer(0)
+    return x
+
+
+def local_helper(a, f):
+    if _is_zero(a):
+        return a
+    return f
+
+
+def asks_the_wrong_operand(op, arg, registry):
+    if any(c == Integer(0) for c in op.children):
+        return Integer(0) if is_zero_product(op, registry, operator=True) else arg
+    return arg
+"""
+
+
+def test_wrong_fix_the_blind_spots_are_seen():
+    """K2 K-1: every spelling the round-14 scan missed is a site now, and a
+    judgment asked about only SOME of the dropped operands (K2 S-1: the
+    composition, not its argument) does not count as judged."""
+    sites = dict(zero_drop_sites(_SYNTHETIC_BLIND_SPOTS, "synthetic.py"))
+    scopes = {key[1] for key, judged in sites.items() if not judged}
+    assert scopes == {"nested", "ifexp", "truthy", "alias", "membership", "local_helper", "asks_the_wrong_operand"}, sites
+
+
+def test_asking_about_every_dropped_operand_is_judged():
+    src = _SYNTHETIC_BLIND_SPOTS.replace(
+        "is_zero_product(op, registry, operator=True)",
+        "zero_by_linearity(op, 'operator', ((arg, 'any'),), registry)").replace(
+        "from jacopy.algorithms.simplify import is_zero_product",
+        "from jacopy.proof.kernel.extensionality import zero_by_linearity")
+    sites = dict(zero_drop_sites(src, "synthetic.py"))
+    judged = {key[1] for key, j in sites.items() if j}
+    assert "asks_the_wrong_operand" in judged, sites

@@ -93,6 +93,15 @@ class PoissonBracketValue(Atom):
     def with_slots(self, f: Expr, g: Expr) -> "PoissonBracketValue":
         return PoissonBracketValue(self._pi, f, g)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``{f, g}`` of a bivector on two
+        functions is a function."""
+        from jacopy.central.objects.kind import FUNCTION, MISMATCH, typed_from_operands
+
+        if self._pi.degree != Degree.const(2):
+            return MISMATCH
+        return typed_from_operands(FUNCTION, ((self._f, "function"), (self._g, "function")), registry)
+
     def _key(self) -> Any:
         return (self._pi, self._f, self._g)
 
@@ -107,6 +116,8 @@ class HamiltonianVF(Derivation):
     derivation, wedge degree 1); canonical action ``X_f(g) = {f,g}``."""
 
     __slots__ = ("_pi", "_f")
+    #: a vector field on M when its value typing says so (kernel grant condition, K-SAG F25)
+    acts_as_tangent_vector_field = "typed-tm-vector"
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -144,6 +155,15 @@ class HamiltonianVF(Derivation):
 
     def with_slots(self, f: Expr) -> "HamiltonianVF":
         return HamiltonianVF(self._pi, f, name=self.custom_name)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``X_f`` of a bivector and a function is
+        a vector field on the bivector's bundle."""
+        from jacopy.central.objects.kind import Kind, MISMATCH, typed_from_operands
+
+        if self._pi.degree != Degree.const(2):
+            return MISMATCH
+        return typed_from_operands(Kind("vector", bundle=self._pi.bundle), ((self._f, "function"),), registry)
 
     def _key(self) -> Any:
         return (self._degree, self._pi, self._f)
@@ -199,6 +219,28 @@ class SharpVF(Derivation):
 
     def with_slots(self, alpha: Expr) -> "SharpVF":
         return SharpVF(self._pi, alpha, name=self.custom_name)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): a vector field on M exactly when the
+        kernel's vector-field judgment certifies it (the reviewed grant
+        condition ``bivector-sharp``: a bivector on TM, a TM 1-form —
+        one source); a known wrong operand is a mismatch, anything else
+        unknown."""
+        from jacopy.central.objects.bundle import TM
+        from jacopy.central.objects.kind import Kind, MISMATCH, UNKNOWN, typed_from_operands
+        from jacopy.proof.kernel.extensionality import is_tangent_vector_field
+
+        if is_tangent_vector_field(self, registry):
+            return Kind("vector", bundle=TM)
+        if self._pi.degree != Degree.const(2):
+            return MISMATCH
+        # π♯α of a bivector and a 1-form of ONE bundle is a vector of that
+        # bundle (a section, not a vector field on M, off TM)
+        k = typed_from_operands(Kind("vector", bundle=self._pi.bundle),
+                                ((self._alpha, "form", 1), (self._pi, "multivector")), registry, one_bundle=True)
+        from jacopy.core.trust import is_tangent_bundle
+
+        return k if k.kind != "vector" or not (k.bundle is None or is_tangent_bundle(k.bundle)) else UNKNOWN
 
     def _key(self) -> Any:
         return (self._degree, self._pi, self._alpha)

@@ -151,4 +151,4 @@ def annihilates(
     predicate behind product_rule's ``D(c) = 0`` and the engine's
     :class:`~jacopy.proof.expansion.ScalarConstantContract`. The cheap
     structural test runs first."""
-    return is_certified_derivation(op) and is_real_constant(arg, registry)
+    return is_certified_derivation(op, registry) and is_real_constant(arg, registry)

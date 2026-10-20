@@ -87,6 +87,12 @@ class PhiSec(_SlotAtom):
     def with_slots(self, U: Expr) -> "PhiSec":
         return PhiSec(U)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``φ(U)`` of an M-vector is a section (its bundle is not carried by the node)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("vector"), ((self.U, "tangent"),), registry)
+
 
 class ChiSec(_SlotAtom):
     """``χ(z) ∈ 𝔛(E)`` — the inclusion of a Z-section
@@ -101,6 +107,12 @@ class ChiSec(_SlotAtom):
 
     def with_slots(self, z: Expr) -> "ChiSec":
         return ChiSec(z)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``χ(z)`` of a Z-section is a section (its bundle is not carried by the node)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("vector"), ((self.z, "any"),), registry)
 
 
 # ------------------------------------------------------------------ #

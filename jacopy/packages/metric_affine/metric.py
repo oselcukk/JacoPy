@@ -91,6 +91,13 @@ class MetricValue(Atom):
     def with_slots(self, X: Expr, Y: Expr) -> "MetricValue":
         return MetricValue(self._metric_name, X, Y)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``g(X, Y)`` of two vectors of one bundle
+        is a function."""
+        from jacopy.central.objects.kind import FUNCTION, typed_from_operands
+
+        return typed_from_operands(FUNCTION, ((self._X, "vector"), (self._Y, "vector")), registry, one_bundle=True)
+
     def _key(self) -> Any:
         return (self._metric_name, self._X, self._Y)
 
@@ -528,6 +535,13 @@ class NonMetricity(Atom):
             Z,
             bundle=self._bundle,
         )
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``Q(X, Y, Z)`` of three vectors is a
+        function."""
+        from jacopy.central.objects.kind import FUNCTION, typed_from_operands
+
+        return typed_from_operands(FUNCTION, ((self._X, "vector"), (self._Y, "vector"), (self._Z, "vector")), registry)
 
     @property
     def degree(self) -> Degree:

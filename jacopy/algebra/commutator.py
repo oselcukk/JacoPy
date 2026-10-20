@@ -119,26 +119,58 @@ def expand_commutator(
     return Sum(ab, ba)
 
 
-def is_certified_derivation(op: Expr) -> bool:
-    """Leibniz certificate, DEFAULT-REJECT: a
-    :class:`~jacopy.algebra.derivation.Derivation` not marked
-    ``leibniz = False``; any operator declaring ``leibniz = True``
-    explicitly; a :class:`Commutator` of two certified derivations (the
-    graded commutator of graded derivations is one). Nothing else — a
-    public ``Sharp``/Hodge star, a ``Graded(k)`` symbol, an arbitrary
-    operator — is split. A ``section_value`` atom (a Derivation only
-    for slot plumbing) is never one. Lives here, below the algorithms
-    and the calculus layer, so :func:`jacopy.central.calculus.scalars.annihilates`
+def is_certified_derivation(op: Expr, registry=None) -> bool:
+    """Leibniz certificate, DEFAULT-REJECT — ONE judgment with the kernel
+    (K-SAG F25, T1-M1): a LIBRARY operator is certified exactly when THE
+    derivation judgment :func:`jacopy.proof.kernel.extensionality.derivation_signature`
+    certifies it (its table condition — ``ι_X``/``L_X`` along a vector field
+    on M, ``ρ(u)`` of a section, ``h·X``, a granted vector field … — so an
+    operator with an undefined or untyped parameter, ``L_(0^(−1))``, is not
+    one: T2a S1); a library :class:`Commutator` whose two operands are
+    certified (the graded commutator of graded derivations is one; the
+    kernel itself refuses only to SAMPLE composite commutators). A caller's
+    class is decided by its own declaration (``leibniz``; the user
+    declaration path of the trust model). A ``section_value`` atom (a
+    Derivation only for slot plumbing) is never one. ``registry`` ``None``:
+    the proof context's registry. Lives here, below the algorithms and the
+    calculus layer, so :func:`jacopy.central.calculus.scalars.annihilates`
     and :mod:`jacopy.algorithms.product_rule` import it without a cycle."""
     from jacopy.algebra.derivation import Derivation  # noqa: WPS433 - derivation imports this module lazily
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
 
     if getattr(op, "section_value", False):
         return False
+    if is_library_class(type(op)):
+        if isinstance(op, Commutator):
+            return is_certified_derivation(op.a, registry) and is_certified_derivation(op.b, registry)
+        from jacopy.proof.kernel.extensionality import ZERO_SIGNATURE, derivation_signature  # noqa: WPS433
+
+        reg = registry
+        if reg is None:
+            from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+            ctx = current_context()
+            reg = ctx[0] if ctx is not None else None
+        sig = derivation_signature(op, reg)
+        if sig is not None:
+            return sig != ZERO_SIGNATURE
+        # a library Derivation the kernel does not certify (another
+        # calculus' d / L, ι̃_α, ∇_X, a frame field, ρ(D f) of a section the
+        # node does not give a bundle — J-004 …) splits by its CLASS contract,
+        # but only with its parameters TYPED by THE typing (kind_of:
+        # ι_(0^(−1)), L_T, ι_P for a bivector P are not operators; T2a S1)
+        if not isinstance(op, Derivation) or getattr(op, "leibniz", None) is False:
+            return False
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+        try:
+            return kind_of(op, reg).known
+        except Exception:  # noqa: BLE001 - an untypeable operator is not certified
+            return False
     marker = getattr(op, "leibniz", None)
     if isinstance(op, Derivation):
         return marker is not False
     if marker is True:
         return True
-    if isinstance(op, Commutator):
-        return is_certified_derivation(op.a) and is_certified_derivation(op.b)
     return False
+

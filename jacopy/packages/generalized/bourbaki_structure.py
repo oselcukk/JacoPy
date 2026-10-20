@@ -94,6 +94,12 @@ class BMetric(_SlotAtom):
     def with_slots(self, u: Expr, v: Expr) -> "BMetric":
         return BMetric(u, v)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``g(u, v)`` of two E-sections is a value of the abstract bundle R (R-valued: opaque to the typing; only its operands are typed)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("unknown"), ((self.u, "vector"), (self.v, "vector"),), registry)
+
 
 class BDop(_SlotAtom):
     """``𝔻r ∈ 𝔛(E)`` — first-order with symbol ``𝕃`` (6.8)."""
@@ -107,6 +113,12 @@ class BDop(_SlotAtom):
 
     def with_slots(self, r: Expr) -> "BDop":
         return BDop(r)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``𝔻r`` of an R-section is a section (its bundle is not carried by the node)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("vector"), ((self.r, "any"),), registry)
 
 
 class BSymbolL(_SlotAtom):
@@ -128,6 +140,12 @@ class BSymbolL(_SlotAtom):
 
     def with_slots(self, f: Expr, r: Expr) -> "BSymbolL":
         return BSymbolL(f, r)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``𝕃_df r`` of a function and an R-section is a section (its bundle is not carried by the node)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("vector"), ((self.f, "function"), (self.r, "any"),), registry)
 
 
 class BLieRE(_SlotAtom):
@@ -151,6 +169,12 @@ class BLieRE(_SlotAtom):
 
     def with_slots(self, u: Expr, r: Expr) -> "BLieRE":
         return BLieRE(u, r)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``ℒ^R_ρ(u) r`` of an E-section and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("unknown"), ((self.u, "vector"), (self.r, "any"),), registry)
 
 
 # ------------------------------------------------------------------ #

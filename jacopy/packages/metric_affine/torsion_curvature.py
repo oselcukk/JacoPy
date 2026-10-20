@@ -99,6 +99,16 @@ class Torsion(Derivation):
         return Torsion(
             self._connection_name, X, Y, bundle=self._bundle, name=self.custom_name)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``T(X, Y)`` of two sections of the connection's bundle is a section there."""
+        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
+        from jacopy.core.trust import same_bundle
+
+        bs = [kind_of(x, registry).bundle for x in (self._X, self._Y)]
+        if any(b is not None and not same_bundle(b, self._bundle) for b in bs):
+            return Kind("mismatch")
+        return typed_from_operands(Kind("vector", bundle=self._bundle), ((self._X, "vector"), (self._Y, "vector"),), registry)
+
     def _key(self) -> Any:
         return (
             self._degree,
@@ -173,6 +183,16 @@ class Curvature(Derivation):
     def with_slots(self, X: Expr, Y: Expr, Z: Expr) -> "Curvature":
         return Curvature(
             self._connection_name, X, Y, Z, bundle=self._bundle, name=self.custom_name)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``R(X, Y)Z`` of vectors, ``Z`` a section of the connection's bundle, is a section there."""
+        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
+        from jacopy.core.trust import same_bundle
+
+        bs = [kind_of(x, registry).bundle for x in (self._Z,)]
+        if any(b is not None and not same_bundle(b, self._bundle) for b in bs):
+            return Kind("mismatch")
+        return typed_from_operands(Kind("vector", bundle=self._bundle), ((self._X, "vector"), (self._Y, "vector"), (self._Z, "vector"),), registry)
 
     def _key(self) -> Any:
         return (

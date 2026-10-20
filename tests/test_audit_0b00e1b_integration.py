@@ -692,7 +692,9 @@ class TestSectionValuedRoot:
         (al,) = forms("αT", degree=2)
         (aE,) = forms("αE", degree=2, bundle=A.bundle)
         for vec in (A.bracket(u, v), u):
-            assert kind_of(Act(Interior(vec), al), reg).kind == "unknown"
+            # K-SAG F25: a section of A contracting a TM form is a KNOWN
+            # bundle error (both bundles known), not merely unknown
+            assert kind_of(Act(Interior(vec), al), reg).kind == "mismatch"
         assert kind_of(Act(Interior(u), aE), reg) == Kind_form1(A.bundle)
         assert kind_of(Act(Interior(A.bracket(u, v)), aE), reg) == Kind_form1(A.bundle)
         assert kind_of(Act(Interior(X), al), reg).kind == "form"

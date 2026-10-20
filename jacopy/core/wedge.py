@@ -24,7 +24,8 @@ The Expr node itself is purely structural, the action axiom
 ``MultiEval(Wedge(α₁, …, α_p), X_1, …, X_p) → det[α_i(X_j)]`` lives in
 :mod:`jacopy.calculus.wedge_axioms`. Smart-constructor handling here
 covers only the trivial identities a Product would (associativity,
-``0`` absorption, ``1`` removal); graded-antisymmetric reordering and
+a ``0`` factor kept as the coefficient ``0·(the rest)``, ``1`` removal);
+graded-antisymmetric reordering and
 ``α ∧ α = 0`` for degree-1 ``α`` need degree information and live in
 the algorithms layer.
 """
@@ -45,9 +46,10 @@ class Wedge(Expr):
     wedge-sort pass added when needed).
 
     The smart constructor :meth:`make` flattens nested wedges
-    (associativity), absorbs any ``0`` factor, drops integer-``1``
-    factors (the wedge unit), and collapses to a single factor when
-    only one remains. Degree-aware identities such as ``α ∧ α = 0``
+    (associativity), keeps a ``0`` factor as the coefficient
+    ``0·(the other factors)`` (the simplifier's typed zero judgment
+    absorbs it), drops integer-``1`` factors (the wedge unit), and
+    collapses to a single factor when only one remains. Degree-aware identities such as ``α ∧ α = 0``
     for a degree-1 ``α`` are not applied here; a graded-canonicalize
     pass is responsible for those.
     """
@@ -106,15 +108,24 @@ class Wedge(Expr):
         """THE slot-symmetry declaration of the wedge
         (:mod:`jacopy.core.symmetry`): graded-commutative,
         ``α ∧ β = (−1)^{|α||β|} β ∧ α``, with the factors' exterior
-        degrees (:func:`jacopy.algebra.grading.exterior_degree`, possibly
+        degrees (:func:`jacopy.central.objects.kind.wedge_factor_degree`, possibly
         symbolic; a swap whose sign they do not decide leaves the order
         as it is)."""
-        from jacopy.algebra.grading import exterior_degree  # noqa: WPS433 - grading sits above core
+        from jacopy.central.objects.kind import wedge_factor_degree  # noqa: WPS433 - the type source sits above core
         from jacopy.core.symbolic_degree import Degree
         from jacopy.core.symmetry import SlotSymmetry, SymmetryView
 
+        def degree(c):
+            # THE exterior degree of a wedge factor (kind_of's degree, or the
+            # certified shift of an operator applied to a factor: d̃u of
+            # another calculus has degree 1 although its kind is opaque)
+            try:
+                return wedge_factor_degree(c, registry)
+            except (ValueError, TypeError):
+                return None
+
         n = len(self._children)
-        degs = (exterior_degree(c, registry) for c in self._children)
+        degs = (degree(c) for c in self._children)
         parities = tuple(d if isinstance(d, Degree) else None for d in degs)
         return SymmetryView(
             SlotSymmetry("graded", n), self._children, lambda items: Wedge(*items), parities

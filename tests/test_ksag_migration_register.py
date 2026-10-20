@@ -380,8 +380,8 @@ def _honest_kind_merge():
     assert kind_of(Sum(u, v)).bundle == E.bundle and kind_of(Sum(u, v)).kind == "vector"
 
 
-@_entry("K-1 (gate 3 round 9), lane D, J-004: kind._merge lets a known bundle overwrite an UNKNOWN one, so a Sum "
-        "of a section and a non-section is typed as a section of the known bundle")
+# K-1 (gate 3 round 9), lane D, J-004 — CLOSED by K-SAG F25 lane Y (THE typing types the bracket from its
+# operands: [f, g]_E of two functions is a mismatch, so the Sum is no section): a normal test now
 def test_K1g3r9_laneD_J004_merging_an_unknown_bundle_stays_unknown():
     from jacopy.central.algebroid.context import AlgebroidBracket
     from jacopy.central.objects import functions
@@ -447,8 +447,8 @@ def _honest_kinds():
     assert kind_of(Form("f", degree=0)).kind == "function"
 
 
-@_entry("K-1 (gate 3 round 10), lane D, J-004: kind_of calls every Pairing / MultiEval a FUNCTION without "
-        "looking at its arguments, so the one-argument value of a 2-form is typed as a function")
+# K-1 (gate 3 round 10), lane D, J-004 — CLOSED by K-SAG F25 lane Y (kind_of types an evaluation from its head
+# and arguments): a normal test now
 def test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function():
     from jacopy.central.objects import forms, vector_fields
     from jacopy.central.objects.kind import kind_of
@@ -1217,10 +1217,8 @@ REGISTER = {
     "test_K60_laneD_J004_an_overridden_section_value_grants_nothing": ("K-60", "D", "J-004"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),
     "test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation": ("K-1 (gate 3)", "D", "J-004"),
-    "test_K1g3r9_laneD_J004_merging_an_unknown_bundle_stays_unknown": ("K-1 (gate 3 round 9)", "D", "J-004"),
     "test_A1r10_lanesCB_J512_another_anchor_is_not_the_declared_one": ("A-1 (gate 2 round 10)", "C/B", "J-512"),
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512"),
-    "test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function": ("K-1 (gate 3 round 10)", "D", "J-004"),
     "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004"),
     "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001"),
     "test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited": ("C-1", "D", "J-010"),

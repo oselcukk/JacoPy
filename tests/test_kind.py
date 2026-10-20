@@ -61,13 +61,18 @@ def test_bilinear_combinations(cast):
     assert kind_of(Sum(om, B)).kind == "mismatch"           # known, wrong — not unknown
     assert kind_of(Sum(om, Symbol("x"))).kind == "unknown"
     assert kind_of(Sum(U, Neg(U))).kind == "vector"
-    assert kind_of(Product(Integer(0), U)).kind == "zero"
+    # 0·U is the zero OF U's type (K-SAG F25): a typed zero, not a zero of every slot
+    assert kind_of(Product(Integer(0), U)).kind == "vector"
+    assert kind_of(Product(Integer(0), Integer(2))).kind == "zero"
     assert kind_of(Product(f, g), reg).kind == "function"
 
 
 def test_calculus_operators_shift_degrees(cast):
     reg, f, g, U, V, om, et, B = cast
-    assert kind_of(d(f), reg) == kind_of(om).__class__("form", 1)
+    # d of a function in the TM Cartan calculus is a TM 1-form (K-SAG F25)
+    from jacopy.central.objects.bundle import TM
+
+    assert kind_of(d(f), reg) == kind_of(om).__class__("form", 1, bundle=TM)
     assert kind_of(d(om)).degree == 2
     assert kind_of(Act(Interior(U), B)).degree == 1
     assert kind_of(Act(Interior(U), om), reg).kind == "function"

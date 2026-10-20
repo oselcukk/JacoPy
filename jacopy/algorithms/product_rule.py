@@ -131,7 +131,7 @@ def _expand_act(
         # later passes that would otherwise stall waiting for an engine
         # rewrite that never fires on this surviving shape.
         return Integer(0)
-    if isinstance(arg, (Integer, Rational)) and _is_certified_derivation(op):
+    if isinstance(arg, (Integer, Rational)) and _is_certified_derivation(op, registry):
         # Derivations annihilate numeric constants: D(1) = D(1·1) =
         # 2·D(1) forces D(1) = 0, and linearity gives D(c) = 0. This is
         # what makes ℝ-homogeneity [c·X, Y] = c·[X, Y] close — the
@@ -146,19 +146,20 @@ def _expand_act(
         # symbol with a non-zero derivative is a contradiction (use
         # Graded(0) for a function).
         return Integer(0)
-    if getattr(arg, "is_constant", False) and _is_certified_derivation(op):
+    if getattr(arg, "is_constant", False) and _is_certified_derivation(op, registry):
         # The is_constant protocol: atoms marking themselves constant
         # (e.g. the Kronecker delta) are likewise annihilated. This is
         # what closes frame identities like de^c(e_a, e_b) = -γ^c_ab,
         # whose Palais unroll produces e_a(δ^c_b) terms.
         return Integer(0)
     if isinstance(op, Product) and any(c == Integer(0) for c in op.children):
-        # a composition with a zero factor is the zero operator only when
-        # THE typed structural zero judgment says so (0·0^(−1), h·0 for
-        # an undeclared h are not); otherwise it stays inert
-        from jacopy.algorithms.simplify import is_zero_product  # noqa: WPS433
+        # a composition with a zero factor applied to ``arg`` drops BOTH the
+        # composition and ``arg``: THE multilinear zero asks for the zero
+        # operator AND the argument typed (K-SAG F25, K2 S-1: (0·X)(0^(−1))
+        # and (X·0)(T(g)) are not 0); otherwise it stays inert
+        from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
 
-        return Integer(0) if is_zero_product(op, registry, operator=True) else Act(op, arg)
+        return Integer(0) if zero_by_linearity(op, "operator", ((arg, "any"),), registry) else Act(op, arg)
     if isinstance(op, Product) and op.children:
         result = arg
         for d in reversed(op.children):
@@ -292,7 +293,7 @@ def _product_mode(op: Expr, arg: Expr, registry) -> str:
     hook = getattr(op, "splits_over_product", None)
     if callable(hook):
         return "leibniz" if hook(arg, registry) else "blocked"
-    if _is_certified_derivation(op):
+    if _is_certified_derivation(op, registry):
         if not isinstance(op, Derivation):
             # a certified composite (commutator of derivations) splits
             # only when its degree is determinable and when NEITHER
@@ -363,6 +364,10 @@ def _expand_wedge_leibniz(op: Expr, wedge: Expr, registry) -> Expr:
                 )
         new_factors = list(factors)
         new_factors[i] = _expand_act(op, fac, registry)
+        if _zero_leibniz_term(new_factors, i, registry):
+            if not deg_op_is_zero and i + 1 < len(factors):
+                running = running + degrees[i]
+            continue
         term: Expr = (
             _Wedge(*new_factors)
             if len(new_factors) > 1
@@ -373,7 +378,7 @@ def _expand_wedge_leibniz(op: Expr, wedge: Expr, registry) -> Expr:
         terms.append(term)
         if not deg_op_is_zero and i + 1 < len(factors):
             running = running + degrees[i]
-    return Sum.make(*terms)
+    return Sum.make(*terms) if terms else Integer(0)
 
 
 def _wedge_factor_degree(fac: Expr, registry) -> Degree:
@@ -541,6 +546,14 @@ def _expand_leibniz(
         # distribute in the same pass instead of stranding
         # ``D(2)``/``D(a+b)`` nodes into the simplify pipeline.
         new_factors[i] = _expand_act(op, fac, registry)
+        if _zero_leibniz_term(new_factors, i, registry):
+            # D(a_i) = 0: the whole Leibniz term is the zero OF ITS DEGREE
+            # (|D| + Σ|a_j|), not ``0·(the other factors)`` — that product
+            # would carry the degree of the others alone (K-SAG F25: Π(0·dη)
+            # from ι_U(f)·dη with a 3-form dη in a 2-form slot)
+            if not deg_op_is_zero and i + 1 < len(factors):
+                running = running + degrees[i]
+            continue
         term = _leibniz_term(new_factors, i, classes, registry)
         if parity == 1:
             term = Neg(term)
@@ -548,7 +561,24 @@ def _expand_leibniz(
         if not deg_op_is_zero and i + 1 < len(factors):
             running = running + degrees[i]
 
-    return Sum.make(*terms)
+    return Sum.make(*terms) if terms else Integer(0)
+
+
+def _zero_leibniz_term(new_factors: List[Expr], i: int, registry) -> bool:
+    """Is the Leibniz term ``a_1⋯D(a_i)⋯a_n`` the zero? Only when one of
+    its factors is the numeral 0 (``D(a_i) = 0``, or a factor ``0`` of the
+    product itself: ``d(0·η)``) and every other factor is typed — THE
+    multilinear zero (``D(1)·0^(−1)`` is not 0). The term is then the zero
+    OF ITS DEGREE; written as ``0·(the others)`` it would carry the degree of
+    the others alone (``ι_U(f)·dη``)."""
+    zeros = [j for j, x in enumerate(new_factors) if isinstance(x, Integer) and x == Integer(0)]
+    if not zeros:
+        return False
+    from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
+
+    z = zeros[0]
+    others = tuple((x, "any") for j, x in enumerate(new_factors) if j != z)
+    return zero_by_linearity(new_factors[z], "any", others, registry)
 
 
 def _leibniz_term(

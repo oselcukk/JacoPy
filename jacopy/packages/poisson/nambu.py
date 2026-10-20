@@ -200,6 +200,8 @@ class NambuSharpVF(Derivation):
     degree 1 — the SharpVF pattern at arity p)."""
 
     __slots__ = ("_pi", "_omega")
+    #: a vector field on M when its value typing says so (kernel grant condition, K-SAG F25)
+    acts_as_tangent_vector_field = "typed-tm-vector"
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -237,6 +239,17 @@ class NambuSharpVF(Derivation):
 
     def with_slots(self, omega: Expr) -> "NambuSharpVF":
         return NambuSharpVF(self._pi, omega, name=self.custom_name)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``Πω`` of a ``(p+1)``-vector and a
+        ``p``-form of its bundle is a vector field on that bundle."""
+        from jacopy.central.objects.kind import Kind, MISMATCH, typed_from_operands
+
+        n = self._pi.degree.as_int()
+        if n is None or n < 2:
+            return MISMATCH if n is not None else Kind("unknown")
+        return typed_from_operands(Kind("vector", bundle=self._pi.bundle),
+                                   ((self._omega, "form", n - 1), (self._pi, "multivector")), registry, one_bundle=True)
 
     def _key(self) -> Any:
         return (self._degree, self._pi, self._omega)
@@ -327,18 +340,16 @@ class NambuSharpLinearityDefinition(Definition):
             isinstance(a, Product) and len(a.children) >= 2
         ):
             return None
-        scalars = [
-            c
-            for c in a.children
-            if is_scalar_function(c, self._registry)
-        ]
+        # a numeral 0 stays in the slot (THE multilinear zero types it there;
+        # pulled out it would leave Π(x) with x of the slipped degree — K-SAG
+        # F25, the §9.4 rule "numeral 0 is not pulled out")
+        def scalar(c):
+            return c != Integer(0) and is_scalar_function(c, self._registry)
+
+        scalars = [c for c in a.children if scalar(c)]
         if not scalars or len(scalars) == len(a.children):
             return None
-        rest = [
-            c
-            for c in a.children
-            if not is_scalar_function(c, self._registry)
-        ]
+        rest = [c for c in a.children if not scalar(c)]
         core = rest[0] if len(rest) == 1 else Product(*rest)
         return scalars, core
 

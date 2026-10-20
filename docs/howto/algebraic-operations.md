@@ -73,7 +73,7 @@ from jacopy.central.tangent import d
 | $\alpha\wedge\beta$ | `jacopy.wedge(alpha, beta)` | forms of any degree | $(p+q)$-form | `\alpha \wedge \beta` | Several arguments are allowed: `jacopy.wedge(alpha, beta, omega)` |
 | $\alpha\wedge\eta$ | `jacopy.wedge(alpha, eta)` | alpha: 1-form; eta: form of symbolic degree $p$ | $(1+p)$-form | `\alpha \wedge \eta` | |
 | $X\wedge Y$ | `jacopy.wedge(X, Y)` | X, Y: vector fields | 2-vector | `X \wedge Y` | Produces a multivector |
-| $\alpha\wedge 0$ | `jacopy.wedge(alpha, jacopy.Zero)` | | 0 | `0` | 0 absorbs and 1 is the unit |
+| $\alpha\wedge 0$ | `jacopy.wedge(alpha, jacopy.Zero)` | | $0\cdot\alpha$ | `0 \cdot \alpha` | The 0 is kept as the coefficient $0\cdot\alpha$ (1 is the unit); `simplify` absorbs it when $\alpha$ is defined and typed (the typed zero judgment) |
 | $T\otimes\alpha$ | `tensor_product(T, alpha)` | tensors, forms or vectors (any number) | tensor | `T \otimes \alpha` | Non-commutative; the types add up |
 
 See {py:func}`jacopy.wedge`.

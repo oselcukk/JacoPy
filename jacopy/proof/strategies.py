@@ -38,6 +38,30 @@ from jacopy.proof.step import ProofStep, _mint
 # ProofFailure lives in the error hierarchy (jacopy.errors); re-exported here.
 
 
+def gated_prove(method):
+    """THE entry of a strategy's ``prove(self, lhs, rhs, *, registry=…)``:
+    the body runs in its registry context
+    (:func:`~jacopy.proof.registry_facts.in_registry_context`) and only
+    after THE prove gate (:func:`jacopy.proof.result.goal_gate`, shared
+    with :func:`jacopy.proof.result.prove`; K-SAG F25): an ill-typed goal
+    or one that cannot be typed fails with :class:`ProofFailure` (never
+    closes) before any rewrite runs."""
+    import functools
+
+    @functools.wraps(method)
+    def wrapper(self, lhs, rhs, *args, **kwargs):
+        from jacopy.proof.result import goal_gate  # noqa: WPS433 - result imports this module
+
+        gate = goal_gate(lhs, rhs, kwargs.get("registry"))
+        if gate is not None:
+            status, reason = gate
+            residual = lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
+            raise ProofFailure(f"{status}: {reason}", residual=residual)
+        return method(self, lhs, rhs, *args, **kwargs)
+
+    return in_registry_context(wrapper)
+
+
 class Strategy(ABC):
     """Abstract base for equality proof strategies."""
 
@@ -80,7 +104,7 @@ class ExpandAndSimplify(Strategy):
 
     name = "ExpandAndSimplify"
 
-    @in_registry_context
+    @gated_prove
     def prove(
         self,
         lhs: Expr,
@@ -271,7 +295,7 @@ class AgreementOnGenerators(Strategy):
         self._algebra = algebra
         self._sub = sub_strategy if sub_strategy is not None else ExpandAndSimplify()
 
-    @in_registry_context
+    @gated_prove
     def prove(
         self,
         lhs: Expr,
@@ -468,7 +492,7 @@ class UnrollToFoundations(Strategy):
     def inner(self) -> Strategy:
         return self._inner
 
-    @in_registry_context
+    @gated_prove
     def prove(
         self,
         lhs: Expr,
@@ -756,7 +780,7 @@ class PortfolioStrategy(Strategy):
     def strategies(self):
         return tuple(self._strategies)
 
-    @in_registry_context
+    @gated_prove
     def prove(
         self,
         lhs: Expr,

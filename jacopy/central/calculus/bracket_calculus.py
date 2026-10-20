@@ -977,9 +977,14 @@ class SlotZeroDefinition(Definition):
         # operand typed for its slot — ⟨0, X⟩ with X a vector, ⟨α, 0⟩ with α
         # a form, an evaluation with typed head and arguments
         from jacopy.core.expr import Integer as _Int
-        from jacopy.proof.kernel.extensionality import zero_by_linearity
+        from jacopy.proof.kernel.extensionality import typed_node, zero_by_linearity
 
         zero = _Int(0)
+        if not typed_node(expr):
+            # the evaluation itself must be typed by THE typing (kind, arity,
+            # slot kind of each argument, bundle): ω(0, f), ω(0, X, Y) for a
+            # 2-form, ⟨0, ω₂⟩, g(0) are not evaluations (K-SAG F25, T2a S6, K3 K-1)
+            return False
         if isinstance(expr, Pairing):
             # the pairing stores its two operands in the caller's order (a
             # 1-form and a vector, either way round): the other operand is

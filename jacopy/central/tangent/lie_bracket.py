@@ -154,6 +154,11 @@ class BracketOrientationDefinition(Definition):
     anchor = LieBracketVF
     name = "bracket orientation: [B, A] = −[A, B], [A, A] = 0"
 
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        # the caller's registry: the operands' declarations (a coefficient
+        # function f of [fX, Y]) are what types the theorem's goal (K-SAG F25)
+        self._registry = registry
+
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, LieBracketVF):
             return False
@@ -165,21 +170,29 @@ class BracketOrientationDefinition(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.algorithms.symmetry_canon import canonicalize_by_symmetry
 
-        return canonicalize_by_symmetry(expr)
+        return canonicalize_by_symmetry(expr, self._registry)
 
     def theorem_proof_builder(self):
+        registry = self._registry
+
         def _builder(matched: Expr) -> "ProofChain":
             # Antisymmetry proved on a generic auxiliary function
-            # (agreement on generators), for the matched operands.
-            from jacopy.core.properties import Graded
+            # (agreement on generators), for the matched operands, in the
+            # caller's registry (the operands' types) — the auxiliary
+            # declaration rolled back afterwards
             from jacopy.core.expr import Symbol
+            from jacopy.core.fresh import fresh_unclaimed_name
+            from jacopy.core.properties import Graded
 
-            reg = PropertyRegistry()
-            aux = Symbol("f_aux")
-            reg.declare(aux, Graded(degree=0))
-            return prove_antisymmetry(
-                matched.X, matched.Y, aux, registry=reg
-            )
+            if registry is None:
+                reg = PropertyRegistry()
+                aux = Symbol("f_aux")
+                reg.declare(aux, Graded(degree=0))
+                return prove_antisymmetry(matched.X, matched.Y, aux, registry=reg)
+            with registry.scope():
+                aux = Symbol(fresh_unclaimed_name("f_aux", avoid=(matched,), registry=registry))
+                registry.declare(aux, Graded(degree=0))
+                return prove_antisymmetry(matched.X, matched.Y, aux, registry=registry)
 
         return _builder
 

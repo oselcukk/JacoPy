@@ -195,7 +195,7 @@ def test_declared_antisymmetry_zero_asks_the_judgment(env):
     eng = algebroid_engine(E, registry=env["reg"])
     assert prove(eng, E.bracket(U, U), Z, registry=env["reg"]).status == "RESIDUAL"
     X = env["X"]
-    assert prove(eng, E.bracket(X, X), Z, registry=env["reg"]).status != "CLOSED"  # a TM vector is not a section of E
+    assert prove(eng, E.bracket(X, X), Z, registry=env["reg"]).status == "INVALID"  # a TM vector is not a section of E
     assert prove(eng, E.bracket(u, u), Z, registry=env["reg"]).status == "CLOSED"
     assert prove(eng, Sum(E.bracket(u, v), E.bracket(v, u)), Z, registry=env["reg"]).status == "CLOSED"
 
@@ -203,6 +203,7 @@ def test_declared_antisymmetry_zero_asks_the_judgment(env):
 def test_sharp_with_an_undefined_argument_is_undefined(env):
     s = SharpVF(env["P"], Product(U, env["a"]))
     assert is_defined(s, env["reg"]) is False
+    assert simplify(Sum(s, Neg(s)), env["reg"]) != Z
 
 
 # ------------------------------------------------------------------ #

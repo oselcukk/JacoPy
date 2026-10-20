@@ -803,7 +803,9 @@ def test_review3_multivector_interior_on_function_needs_certified_p():
     P = Symbol("P")
     reg.declare(P, Graded(2))
     op = MultivectorInterior.of(P, reg)
-    assert kind_of(Act(op, f), reg).kind == "unknown"
+    # K-SAG F25: a 2-form-typed symbol in the multivector slot of ι_P is a
+    # KNOWN wrong kind (mismatch), not merely unknown
+    assert kind_of(Act(op, f), reg).kind == "mismatch"
 
 
 def test_review3_commutator_on_function_is_a_function():

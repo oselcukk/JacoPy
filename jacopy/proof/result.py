@@ -514,7 +514,7 @@ class ProofResult:
             lines[0] += "  — under the assumptions below" if self.requires else "  — assumption-free"
         if self.status in ("RESIDUAL", "BUDGET"):
             lines.append(f"  residual (unreduced, NOT a disproof): {self.residual._repr_inner()}")
-        if self.status == "INVALID":
+        if self.status == "INVALID" or (self.reason and self.status == "RESIDUAL"):
             lines.append(f"  reason: {self.reason}")
         if self.generality == "instance":
             lines.append("  generality: instance — this certificate is not a general theorem")
@@ -686,17 +686,64 @@ def structural_requires(theorem) -> Tuple[Assumption, ...]:
 # ------------------------------------------------------------------ #
 
 
-def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
-    """The reason a goal is ill-typed, or ``None`` when its two sides
-    have compatible kinds (:func:`~jacopy.central.objects.kind.kind_of`;
-    zero fits every kind, unknown is not judged)."""
+def _walk(e: Expr):
+    """Every node of ``e`` (children and slots: :func:`jacopy.core.fields.edges`),
+    parents before children."""
+    from jacopy.core.fields import edges
 
-    a, b = kind_of(lhs, registry), kind_of(rhs, registry)
-    for side, k in (("left", a), ("right", b)):
-        if k.kind == "mismatch":
-            return f"the {side}-hand side is a sum of different known types"
+    stack, seen = [e], set()
+    while stack:
+        n = stack.pop()
+        if not isinstance(n, Expr) or n in seen:
+            continue
+        seen.add(n)
+        yield n
+        try:
+            stack.extend(reversed(edges(n)))
+        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            pass
+
+
+def _deepest(e: Expr, registry, want) -> Optional[Expr]:
+    """The deepest node of ``e`` whose kind ``want`` accepts (the place to
+    point at in a message), or ``None``."""
+    from jacopy.central.objects.kind import kind_cache
+
+    found = None
+    with kind_cache(registry):
+        for n in _walk(e):
+            if want(n):
+                found = n
+    return found
+
+
+def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
+    """The reason a goal is ILL-TYPED, or ``None``. THE goal typing (K-SAG
+    F25, root 1) judges EVERY node of both sides
+    (:func:`~jacopy.central.objects.kind.kind_of` types a composite node from
+    its operands and carries a known type error up as ``mismatch``): a
+    1-form in a vector slot, a TM vector in an E-section slot, too many
+    arguments, a sum of different known types anywhere make the goal
+    ill-typed; then the two sides must have compatible kinds (zero fits
+    every kind). An UNKNOWN type is not an error here — it is judged by
+    :func:`untyped_goal` (the goal cannot close)."""
+    from jacopy.central.objects.kind import kind_cache
+
+    with kind_cache(registry):
+        a, b = kind_of(lhs, registry), kind_of(rhs, registry)
+        for side, e, k in (("left", lhs, a), ("right", rhs, b)):
+            if k.kind == "mismatch":
+                bad = _deepest(e, registry, lambda n: kind_of(n, registry).kind == "mismatch")
+                where = f" at {bad._repr_inner()}" if bad is not None and bad is not e else ""
+                if isinstance(bad, Sum):
+                    return f"the {side}-hand side is a sum of different known types{where}"
+                return f"the {side}-hand side is ill-typed{where} (an operand of a known wrong kind, degree, bundle or arity)"
     if a.kind == "zero" or b.kind == "zero" or not (a.known and b.known):
         return None
+    from jacopy.central.objects.kind import Kind
+
+    # a 1-vector IS a vector (the multivector grading's degree-1 part)
+    a, b = (Kind("vector", bundle=k.bundle) if k.kind == "multivector" and k.concrete_degree == 1 else k for k in (a, b))
     if a.kind != b.kind:
         return f"the sides have different kinds: {a.kind} vs {b.kind}"
     ca, cb = a.concrete_degree, b.concrete_degree
@@ -704,6 +751,80 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
         return f"the sides have different degrees: {ca} vs {cb}"
     if a.signature is not None and b.signature is not None and a.signature != b.signature:
         return f"the sides have different tensor signatures: {a.signature} vs {b.signature}"
+    if a.bundle is not None and b.bundle is not None and not _same_bundle_id(a.bundle, b.bundle):
+        return f"the sides live in different bundles: {a.bundle!r} vs {b.bundle!r}"
+    return None
+
+
+def _untyped_leaf(n: Expr, registry) -> bool:
+    """A value that has NO type of its own: an undeclared symbol (no
+    registry declaration, no structural kind) or an undefined value
+    (:func:`~jacopy.proof.kernel.extensionality.is_defined`: ``0^(−1)``)."""
+    from jacopy.core.expr import Power, Symbol
+    from jacopy.proof.kernel.extensionality import is_defined
+
+    if type(n) is Power:
+        return not is_defined(n, registry)
+    if not (isinstance(n, Symbol) and kind_of(n, registry).kind == "unknown"):
+        return False
+    # a symbol the caller DECLARED something about (a slot symmetry —
+    # Antisymmetric, SlotSymmetries — that makes it a multilinear map) is
+    # an opaque value of the caller's, recorded as a requirement where it
+    # is used; only a symbol nothing is said about has no type at all
+    return registry is None or not tuple(registry.all_for(n))
+
+
+def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
+    """Why the goal CANNOT be typed (and so cannot close), or ``None``: a
+    node whose library class types its value from its operands
+    (:func:`~jacopy.central.objects.kind.has_typing_contract`) is of
+    UNKNOWN kind BECAUSE an operand holds a value with no type of its own
+    — an undeclared symbol, an undefined value (``ρ(T)``, ``[0^(−1), u]_E``,
+    ``⟨T, X⟩``) — or holds an undefined value anywhere
+    (:func:`~jacopy.proof.kernel.extensionality.is_defined`). Unknown is
+    never "fits" (K-SAG F25, default reject).
+
+    A contract node that is unknown only because an operand is OPAQUE to
+    the typing table — a value of another bracket calculus (``L̃_α X``,
+    ``d̃ f``), an abstract derivation's application, a composition —
+    while every leaf under it is typed, is not refused here: nothing in it
+    lacks a type, the table just does not compute that operator's value
+    (decision D5 of the lane's ledger; a KNOWN wrong kind there is still a
+    mismatch, :func:`check_goal`)."""
+    from jacopy.central.objects.kind import has_typing_contract, kind_cache
+
+    def untyped_under(node) -> bool:
+        return any(_untyped_leaf(x, registry) for x in _walk(node) if x is not node)
+
+    from jacopy.proof.kernel.extensionality import is_defined
+
+    for side, e in (("left", lhs), ("right", rhs)):
+        if not is_defined(e, registry):
+            # an UNDEFINED value anywhere (0^(−1), (0·g)^(−1), a slot holding
+            # one): nothing about it can be shown — not even U = U
+            return f"the {side}-hand side holds an undefined value (a non-natural power of a possible zero)"
+    with kind_cache(registry):
+        for side, e in (("left", lhs), ("right", rhs)):
+            bad = _deepest(e, registry, lambda n: has_typing_contract(n, registry)
+                           and kind_of(n, registry).kind == "unknown" and untyped_under(n))
+            if bad is not None:
+                return (f"the {side}-hand side cannot be typed at {bad._repr_inner()}: an operand has no shown "
+                        "type for its slot (declare it — e.g. functions(..., registry=…), forms(..., degree=…), "
+                        "the bundle of a section)")
+    return None
+
+
+def goal_gate(lhs: Expr, rhs: Expr, registry=None):
+    """THE prove gate (every public prove entry point asks it once):
+    ``("INVALID", reason)`` for an ill-typed goal (:func:`check_goal`),
+    ``("RESIDUAL", reason)`` for a goal that cannot be typed
+    (:func:`untyped_goal`), ``None`` when the goal may run."""
+    reason = check_goal(lhs, rhs, registry)
+    if reason is not None:
+        return ("INVALID", reason)
+    reason = untyped_goal(lhs, rhs, registry)
+    if reason is not None:
+        return ("RESIDUAL", reason)
     return None
 
 
@@ -732,9 +853,15 @@ def prove(
     ``oracle`` overrides ``JACOPY_ORACLE`` for this call (model-oracle
     falsifier on CLOSED results; default off, :mod:`jacopy.oracle`)."""
     goal = Goal(lhs, rhs)
-    reason = check_goal(lhs, rhs, registry)
-    if reason is not None:
-        return ProofResult.invalid(goal, reason, generality=generality, owner=owner)
+    gate = goal_gate(lhs, rhs, registry)
+    if gate is not None:
+        status, reason = gate
+        if status == "INVALID":
+            return ProofResult.invalid(goal, reason, generality=generality, owner=owner)
+        # an untyped goal does not run: it cannot close (K-SAG F25, D1)
+        residual = lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
+        return ProofResult(goal=goal, status="RESIDUAL", residual=residual, reason=reason, chain=ProofChain([]),
+                           budget=Budget(0, max_steps), generality=generality, owner=owner)
     # the citing registry context: a cited
     # theorem's registry requirements are checked against ``registry``
 
@@ -828,7 +955,9 @@ __all__ = [
     "Provenance",
     "STATUSES",
     "check_goal",
+    "goal_gate",
     "package_version",
     "prove",
     "structural_requires",
+    "untyped_goal",
 ]

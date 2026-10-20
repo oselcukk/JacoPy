@@ -34,6 +34,7 @@ inert rule, and ``unknown`` into an explicit "unverified" mark.
 from __future__ import annotations
 from jacopy.core.trust import same_bundle as _same_bundle_id
 
+import functools
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -160,6 +161,8 @@ def kind_of(expr: Expr, registry=None) -> Kind:
         hit = memo.get(expr)
         if hit is None:
             hit = _kind_of_impl(expr, registry)
+            if hit.kind != "mismatch" and _edge_mismatch(expr, registry):
+                hit = MISMATCH  # a known type error inside is carried up (K-SAG F25)
             memo[expr] = hit
         return hit
     _ACTIVE_MEMO = (registry, {})
@@ -167,6 +170,19 @@ def kind_of(expr: Expr, registry=None) -> Kind:
         return kind_of(expr, registry)
     finally:
         _ACTIVE_MEMO = active
+
+
+def _edge_mismatch(expr, registry) -> bool:
+    """Is some EDGE (child or slot) of ``expr`` known ill-typed?"""
+    if not isinstance(expr, Expr):
+        return False
+    from jacopy.core.fields import edges
+
+    try:
+        es = edges(expr)
+    except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+        return False
+    return any(isinstance(x, Expr) and kind_of(x, registry).kind == "mismatch" for x in es)
 
 
 class kind_cache:  # noqa: N801 - used as a context manager
@@ -359,24 +375,30 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         # operator factors are a composition (X∘Y) or have no meaning
         # in the exterior algebra — unknown, not graded
         kinds = [kind_of(c, registry) for c in expr.children]
+        if any(k.kind == "mismatch" for k in kinds):
+            return MISMATCH
         if any(k.kind == "zero" for k in kinds):
-            return ZERO
-        rest = [k for k in kinds if k.kind != "function"]
-        if not rest:
-            return FUNCTION
-        if len(rest) == 1:
-            return rest[0]
-        if all(
-            k.kind == "form" and not is_unknown(k.degree) for k in rest
-        ):
-            # a Product of FORMS is the library's accepted transient
-            # spelling of their wedge (HeadFormProductLiftDefinition):
-            # degrees add, like the Wedge node
-            total = Degree.const(0)
-            for k in rest:
-                total = total + k.degree
-            return Kind("form", total, bundle=_common_bundle(rest))
-        return UNKNOWN
+            # ``0·x`` is a zero OF x's KIND (K-SAG F25: ``0·β`` is a zero form,
+            # not a vector; ``0·h`` a zero function, not a section) — of no
+            # fixed DEGREE: the numeral 0 is the zero of every degree, and a
+            # graded zero folded to it (``ι_X(f)·η`` with ``ι_X f = 0``) keeps
+            # the degree of the whole product, not of ``η``. Numerals and
+            # ℝ-constants only: the zero of every slot.
+            nonzero = [k for k in kinds if k.kind != "zero"]
+            if not nonzero:
+                return ZERO
+            from jacopy.central.calculus.scalars import is_real_constant  # noqa: WPS433
+
+            if all(is_real_constant(c, registry) for c in expr.children
+                   if kind_of(c, registry).kind != "zero"):
+                return ZERO  # 0·c, c an ℝ-constant: the ℝ-zero (zero of every slot)
+            whole = _kind_of_product(nonzero)
+            if whole.kind in ("form", "multivector"):
+                return Kind(whole.kind, Unknown, whole.signature, whole.bundle)
+            if whole.kind == "tensor":
+                return Kind("tensor", Unknown, None, whole.bundle)
+            return whole
+        return _kind_of_product(kinds)
     if isinstance(expr, Power):
         # a natural power IS its n-fold product (Power.natural_expansion,
         # K1-8): f^n a function, ω^n the product of forms; f⁻¹, f^½ are
@@ -385,6 +407,11 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         if expansion is None:
             return UNKNOWN
         return kind_of(expansion, registry)
+
+    # --- composite nodes typed from their operands (K-SAG F25) --------
+    composite = _composite_kind(expr, registry)
+    if composite is not None:
+        return composite
 
     # --- the central objects ----------------------------------------
     from jacopy.central.objects.endomorphism import EndoForm
@@ -425,6 +452,30 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     if isinstance(expr, PartialEval):
         head = kind_of(expr.head, registry)
         bundle = head.bundle
+        # the fixed values fill slots of the head's slot kind (K-SAG F25,
+        # T2a S7: a 1-form fixed in a vector slot is a known error)
+        sk = expr.slot_kind
+        if sk == "mixed" and head.kind == "tensor" and head.signature:
+            # a (0, r) / (q, 0) tensor's slots are all vectors / all 1-forms
+            sk = "vector" if head.signature[0] == 0 else ("covector" if head.signature[1] == 0 else sk)
+        fixed = [kind_of(v, registry) for _, v in expr.fixed]
+        if sk == "vector":
+            v = _worst([_fits(k, "vector") for k in fixed])
+        elif sk == "covector":
+            v = _worst([_fits(k, "form", 1) for k in fixed])
+        else:
+            v = _worst([_BAD if k.kind == "mismatch" else _OK for k in fixed])  # mixed slots: kinds per slot unknown
+        if head.kind in ("form", "multivector") and head.concrete_degree is not None:
+            if head.concrete_degree != expr.arity:
+                v = _BAD
+        elif head.kind in ("function", "vector", "operator"):
+            v = _BAD
+        elif head.kind == "mismatch":
+            v = _BAD
+        if v == _OK:
+            v = _one_bundle([head] + fixed)[0]
+        if v != _OK:
+            return MISMATCH if v == _BAD else UNKNOWN
         from jacopy.core.multi_eval import alternation as _alternation
 
         if _alternation(expr, registry) and expr.slot_kind == "vector":
@@ -449,8 +500,12 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     from jacopy.core.tensor_product import TensorProduct
     from jacopy.core.wedge import Wedge
 
+    if type(expr) is Pairing:
+        return _kind_of_pairing(expr, registry)
+    if type(expr) is MultiEval:
+        return _kind_of_multi_eval(expr, registry)
     if isinstance(expr, (Pairing, MultiEval)):
-        return FUNCTION
+        return UNKNOWN  # a subclass may evaluate otherwise
     if isinstance(expr, IndexedSum):
         return kind_of(expr.body, registry)  # Σ_i body grades like its body; the bound index does not grade
     if isinstance(expr, (Symmetrization, Antisymmetrization)):
@@ -480,8 +535,8 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     from jacopy.algebra.lie_bracket_vf import LieBracketVF
     from jacopy.brackets.base import BracketApply
 
-    if isinstance(expr, LieBracketVF):
-        return Kind("vector", bundle=kind_of(expr.X, registry).bundle)
+    if type(expr) is LieBracketVF:
+        return _kind_of_lie_bracket_vf(expr, registry)
     if isinstance(expr, BracketApply):
         return _kind_of_bracket(expr, registry)
     if isinstance(expr, Commutator):
@@ -506,6 +561,26 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         if deg == Degree.const(0):
             return FUNCTION
         return Kind("form", deg, bundle=getattr(expr, "bundle", None))
+    return UNKNOWN
+
+
+def _kind_of_product(kinds) -> Kind:
+    """Scalars times ONE geometric element keep that element's type (f·X a
+    vector, f·ω_p a p-form); a product of forms is their wedge (degrees
+    add); two or more other geometric or operator factors are a
+    composition — unknown, not graded."""
+    rest = [k for k in kinds if k.kind != "function"]
+    if not rest:
+        return FUNCTION
+    if len(rest) == 1:
+        return rest[0]
+    if all(k.kind == "form" and not is_unknown(k.degree) for k in rest):
+        # a Product of FORMS is the library's accepted transient spelling
+        # of their wedge (HeadFormProductLiftDefinition): degrees add
+        total = Degree.const(0)
+        for k in rest:
+            total = total + k.degree
+        return Kind("form", total, bundle=_common_bundle(rest))
     return UNKNOWN
 
 
@@ -648,7 +723,7 @@ def _form_or_lower(degree: Degree, bundle) -> Kind:
     return Kind("form", degree, bundle=bundle)
 
 
-def _kind_of_act(expr, registry) -> Kind:
+def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     """``degree(Act(D, a)) = action_shift(D, domain(a)) + degree(a)`` —
     only when ``D``'s homogeneous shift on that domain is known:
     ``X(f)`` a function, ``d: +1``, ``ι_X: −1``, ``ι_P: −p``,
@@ -667,9 +742,24 @@ def _kind_of_act(expr, registry) -> Kind:
     inner = kind_of(arg, registry)
     if inner.kind == "zero":
         return ZERO
+    if isinstance(op, (Interior, LieDerivative, CovariantOp)) and kind_of(op.vector, registry).kind == "zero":
+        return ZERO if inner.kind != "unknown" else UNKNOWN  # ι_0, L_0, ∇_0: the zero operator
+    if isinstance(op, MultivectorInterior) and kind_of(op.multivector, registry).kind == "zero":
+        return ZERO if inner.kind != "unknown" else UNKNOWN
     if isinstance(op, ExteriorDerivative):
+        from jacopy.central.tangent.exterior import CARTAN_TM
+
+        if op.calculus_name != CARTAN_TM.name:
+            # another bracket calculus' d acts on THAT calculus' forms (an
+            # algebroid's E*-forms, the tilde calculus' multivectors): not
+            # typed by this table — opaque (K-SAG F25, D5)
+            return UNKNOWN
         if inner.kind == "function":
-            return Kind("form", 1)
+            from jacopy.central.objects.bundle import TM
+
+            return Kind("form", 1, bundle=TM)  # d of a function: a TM 1-form
+        if inner.bundle is not None and not _is_tangent_bundle(inner.bundle):
+            return MISMATCH  # the TM d of a form of another bundle (K-SAG F25, T2a-V)
         if inner.kind == "form" and not is_unknown(inner.degree):
             return Kind("form", inner.degree + 1, bundle=inner.bundle)
         return UNKNOWN
@@ -688,11 +778,9 @@ def _kind_of_act(expr, registry) -> Kind:
             # E-section (or [u,v]_E) does not contract a TM form
             if vk.bundle is not None and inner.bundle is not None:
                 if (not _same_bundle_id(vk.bundle, inner.bundle)):
-                    return UNKNOWN
-            elif is_section_valued(op.vector) and (
-                inner.bundle is None or _is_tangent_bundle(inner.bundle)
-            ):
-                return UNKNOWN
+                    return MISMATCH  # a section of one bundle does not contract a form of another
+            elif is_section_valued(op.vector) and inner.bundle is not None and _is_tangent_bundle(inner.bundle):
+                return MISMATCH
             return _form_or_lower(inner.degree - 1, inner.bundle)
         return UNKNOWN
     if isinstance(op, MultivectorInterior):
@@ -719,6 +807,12 @@ def _kind_of_act(expr, registry) -> Kind:
         # (ℒ_Λ h, ∇_{X∘Y} h, ℒ_W h with W undeclared: unknown)
         if kind_of(op.vector, registry).kind != "vector":
             return UNKNOWN
+        if isinstance(op, LieDerivative):
+            from jacopy.central.tangent.exterior import CARTAN_TM
+
+            if (op.calculus_name == CARTAN_TM.name and inner.bundle is not None
+                    and not _is_tangent_bundle(inner.bundle)):
+                return MISMATCH  # the TM Lie derivative of another bundle's value (T2a-V: L_X u_E)
         return inner
     if isinstance(op, Flat):
         return Kind("form", 1) if inner.kind == "vector" else UNKNOWN
@@ -759,8 +853,401 @@ def _kind_of_act(expr, registry) -> Kind:
     return UNKNOWN
 
 
+
+# --------------------------------------------------------------------- #
+# Operand typing of composite library nodes (K-SAG F25, roots 1 and 4)  #
+# --------------------------------------------------------------------- #
+#
+# A composite node's value type is read from its OPERANDS, never from its
+# class alone: ``[u, v]_E`` is a section of E only for sections u, v of
+# one non-tangent bundle, ``⟨α, X⟩`` a function only for a 1-form α and a
+# vector X of the same bundle. Each operand is checked against its slot:
+#
+# * ``"ok"`` — known to fit (the numeral 0 / a zero fits every slot);
+# * ``"unknown"`` — not known (an undeclared symbol, an unknown bundle):
+#   the node's kind is UNKNOWN, never guessed;
+# * ``"mismatch"`` — known NOT to fit (a 2-form in a 1-form slot, a TM
+#   vector in an E-section slot, too many arguments): the node's kind is
+#   MISMATCH, which every enclosing node carries (a known error).
+#
+# A node with such a typing CONTRACT (:func:`has_typing_contract`) whose
+# kind is unknown is UNTYPED: the prove gate (:func:`jacopy.proof.result.check_goal`)
+# does not let it close, and the typed zero judgment does not drop it.
+
+_OK, _UNK, _BAD = "ok", "unknown", "mismatch"
+
+
+def _worst(verdicts) -> str:
+    verdicts = list(verdicts)
+    if _BAD in verdicts:
+        return _BAD
+    if _UNK in verdicts:
+        return _UNK
+    return _OK
+
+
+def _verdict_kind(verdict: str, value: Kind) -> Kind:
+    if verdict == _BAD:
+        return MISMATCH
+    if verdict == _UNK:
+        return UNKNOWN
+    return value
+
+
+def _same(b1, b2) -> str:
+    """Two bundles: the same (ok), different (mismatch), or one unknown."""
+    if b1 is None or b2 is None:
+        return _UNK
+    return _OK if _same_bundle_id(b1, b2) else _BAD
+
+
+def _fits(k: Kind, want: str, degree=None) -> str:
+    """Does a value of kind ``k`` fit a slot of kind ``want`` (``"vector"``,
+    ``"form"``, ``"multivector"``, ``"function"``, ``"section"`` — a vector
+    of a non-tangent bundle —, ``"tangent"`` — a vector of TM)?"""
+    if k.kind == "zero":
+        return _OK
+    if k.kind == "mismatch":
+        return _BAD
+    if k.kind == "unknown":
+        return _UNK
+    if want == "any":
+        return _OK  # a typed value of some kind (a slot the node does not type further)
+    if want in ("vector", "section", "tangent") and k.kind == "multivector" and k.concrete_degree == 1:
+        k = Kind("vector", bundle=k.bundle)  # a 1-vector is a vector
+    if want in ("section", "tangent"):
+        if k.kind != "vector":
+            return _BAD
+        if k.bundle is None:
+            return _OK  # the node does not carry its bundle: not judged on it (see _one_bundle)
+        tangent = _is_tangent_bundle(k.bundle)
+        return _OK if tangent == (want == "tangent") else _BAD
+    if want == "function":
+        return _OK if k.kind == "function" else _BAD
+    if k.kind != want:
+        return _BAD
+    if degree is not None:
+        c = k.concrete_degree
+        if c is None:
+            return _UNK
+        return _OK if c == degree else _BAD
+    return _OK
+
+
+def _bundles_of(kinds):
+    return [k.bundle for k in kinds if k.kind not in ("zero",)]
+
+
+def _one_bundle(kinds) -> Tuple[str, object]:
+    """``(verdict, bundle)``: the operands' KNOWN bundles agree (a known
+    pair that differs is a mismatch). A value whose node does not carry a
+    bundle (an abstract ``Graded`` symbol, ``d`` of a calculus that does
+    not name its bundle, a section value of a structure that records only
+    its name) is not judged on the bundle — the J-004 boundary: such nodes
+    hold no bundle identity to compare (K-SAG F25 decision D4)."""
+    bundles = [b for b in _bundles_of(kinds) if b is not None]
+    if not bundles:
+        return _OK, None
+    first = bundles[0]
+    for b in bundles[1:]:
+        if not _same_bundle_id(first, b):
+            return _BAD, None
+    return _OK, first
+
+
+def _kind_of_pairing(expr, registry) -> Kind:
+    """``⟨α, X⟩``: a FUNCTION for a 1-form ``α`` and a vector ``X`` of the
+    same bundle (THE evaluation typing; the typed zero judgment reads it)."""
+    ka, kx = kind_of(expr.alpha, registry), kind_of(expr.X, registry)
+    # the node stores the pair symmetrically (core.pairing): the 1-form may
+    # stand in either slot
+    v = _worst([_fits(ka, "form", 1), _fits(kx, "vector")])
+    if v != _OK:
+        swapped = _worst([_fits(kx, "form", 1), _fits(ka, "vector")])
+        if swapped == _OK or (swapped == _UNK and v == _BAD):
+            v = swapped
+    if v == _OK:
+        v = _one_bundle([ka, kx])[0]
+    return _verdict_kind(v, FUNCTION)
+
+
+def _kind_of_multi_eval(expr, registry) -> Kind:
+    """``h(a₁, …, a_k)``: a ``p``-form on ``k ≤ p`` vectors (a ``p``-vector
+    on ``k ≤ p`` 1-forms) of its bundle is a function for ``k = p`` and a
+    ``(p−k)``-form (``(p−k)``-vector) otherwise; a ``(0, r)``-tensor on
+    ``k ≤ r`` vectors (``(q, 0)`` on ``k ≤ q`` 1-forms) a function or a
+    tensor. More arguments than the head takes, an argument of the wrong
+    kind or bundle: a MISMATCH; an untyped head or argument: unknown."""
+    head = kind_of(expr.head, registry)
+    args = [kind_of(a, registry) for a in expr.args]
+    k = len(args)
+    if head.kind == "zero":
+        return ZERO
+    if head.kind == "mismatch" or any(a.kind == "mismatch" for a in args):
+        return MISMATCH
+    if head.kind == "unknown":
+        return UNKNOWN
+    if head.kind == "tensor":
+        sig = head.signature
+        if not sig or len(sig) != 2:
+            return UNKNOWN
+        q, r = sig
+        if q == 0 and 1 <= k <= r:
+            want, deg, rest = "vector", None, r - k
+        elif r == 0 and 1 <= k <= q:
+            want, deg, rest = "form", 1, q - k
+        elif k == 0:
+            return UNKNOWN
+        elif k > q + r:
+            return MISMATCH  # more arguments than slots
+        else:
+            # a MIXED (q, r) tensor: each argument a vector or a 1-form (the
+            # slot order is the tensor's own convention, not judged here)
+            v = _worst(_worst([_fits(a, "vector"), _fits(a, "form", 1)]) if a.kind not in ("vector", "form")
+                       else (_OK if a.kind == "vector" else _fits(a, "form", 1)) for a in args)
+            return _verdict_kind(v, FUNCTION) if (k == q + r or v != _OK) else UNKNOWN
+        v = _worst(_fits(a, want, deg) for a in args)
+        if v == _OK:
+            v = _one_bundle([head] + args)[0] if head.bundle is not None else _worst(
+                [_one_bundle(args)[0]])
+        value = FUNCTION if rest == 0 else Kind("tensor", signature=(0, rest) if q == 0 else (rest, 0), bundle=head.bundle)
+        return _verdict_kind(v, value)
+    if head.kind not in ("form", "multivector"):
+        return MISMATCH  # a function / vector / operator is not evaluated on slots
+    p = head.concrete_degree
+    if p is None:
+        return UNKNOWN
+    if not 1 <= k <= p:
+        return MISMATCH
+    want, deg = ("vector", None) if head.kind == "form" else ("form", 1)
+    v = _worst(_fits(a, want, deg) for a in args)
+    if v == _OK:
+        v = _one_bundle([head] + args)[0]
+    if k == p:
+        return _verdict_kind(v, FUNCTION)
+    return _verdict_kind(v, Kind(head.kind, p - k, bundle=head.bundle))
+
+
+def _kind_of_lie_bracket_vf(expr, registry) -> Kind:
+    """``[X, Y]_VF``: a vector field on M for two vector fields on M."""
+    kx, ky = kind_of(expr.X, registry), kind_of(expr.Y, registry)
+    v = _worst([_fits(kx, "tangent"), _fits(ky, "tangent")])
+    tm = next((k.bundle for k in (kx, ky) if k.kind == "vector" and k.bundle is not None), None)
+    return _verdict_kind(v, Kind("vector", bundle=tm))
+
+
+def _algebroid_kind(expr, registry) -> Optional[Kind]:
+    """The algebroid layer's composite nodes, typed from their operands;
+    ``None`` for any other node."""
+    from jacopy.central.algebroid.context import (
+        AlgebroidBracket,
+        AnchoredVF,
+        CoboundaryForm,
+        EMetric,
+        LocalityOperator,
+        MetricSharp,
+    )
+    from jacopy.central.objects.bundle import TM
+
+    t = type(expr)
+    if t is AlgebroidBracket:
+        ks = [kind_of(expr.u, registry), kind_of(expr.v, registry)]
+        v = _worst(_fits(k, "section") for k in ks)
+        bv, b = _one_bundle(ks)
+        return _verdict_kind(_worst([v, bv]), Kind("vector", bundle=b))
+    if t is EMetric:
+        ks = [kind_of(expr.u, registry), kind_of(expr.v, registry)]
+        v = _worst([_worst(_fits(k, "section") for k in ks), _one_bundle(ks)[0]])
+        return _verdict_kind(v, FUNCTION)
+    if t is AnchoredVF:
+        k = kind_of(expr.section, registry)
+        return _verdict_kind(_fits(k, "section"), Kind("vector", bundle=TM))
+    if t is LocalityOperator:
+        # L(α, u, v): α a 1-form of E (an E*-section), u, v sections of E
+        a, u, w = (kind_of(x, registry) for x in expr.rewritable_slots)
+        v = _worst([_fits(a, "form", 1), _fits(u, "section"), _fits(w, "section")])
+        bv, b = _one_bundle([a, u, w])
+        return _verdict_kind(_worst([v, bv]), Kind("vector", bundle=b))
+    if t is MetricSharp:
+        k = kind_of(expr.form, registry)
+        v = _fits(k, "form", 1)
+        b = k.bundle if k.kind == "form" else None
+        if v == _OK and k.kind == "form":
+            if b is None:
+                v = _UNK
+            elif _is_tangent_bundle(b):
+                v = _BAD
+        return _verdict_kind(v, Kind("vector", bundle=b))
+    if t is CoboundaryForm:
+        k = kind_of(expr.function, registry)
+        return _verdict_kind(_fits(k, "function"), Kind("form", 1, bundle=expr.bundle))
+    from jacopy.central.algebroid.operators import Jacobiator
+
+    if t is Jacobiator:
+        # J(u, v, w) of three sections of the algebroid (TM vectors for the
+        # tangent algebroid): a section of the same bundle (T2a-V: J_E(X,Y,Z)
+        # of TM fields for a non-tangent E is ill-typed)
+        want = "tangent" if expr.tangent else "section"
+        ks = [kind_of(x, registry) for x in expr.sections]
+        bv, b = _one_bundle(ks)
+        return _verdict_kind(_worst([_worst(_fits(k, want) for k in ks), bv]),
+                             Kind("vector", bundle=b if b is not None else (TM if expr.tangent else None)))
+    return None
+
+
+def _operator_kind(expr, registry) -> Optional[Kind]:
+    """The parametric calculus operators, typed from their parameter:
+    ``ι_X``, ``L_X``, ``∇_X`` along a vector, ``ι_P`` by a multivector of
+    the node's degree. ``None`` for any other node."""
+    from jacopy.central.calculus.bracket_calculus import LieDerivative
+    from jacopy.central.objects.connection import CovariantOp
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+
+    t = type(expr)
+    if t is LieDerivative:
+        from jacopy.central.tangent.exterior import CARTAN_TM
+
+        if expr.calculus_name != CARTAN_TM.name:
+            return None  # another calculus' L (L̃_α along a 1-form …): its own typing
+    if t in (Interior, LieDerivative, CovariantOp):
+        return _verdict_kind(_fits(kind_of(expr.vector, registry), "vector"), Kind("operator"))
+    if t is MultivectorInterior:
+        k = kind_of(expr.multivector, registry)
+        if k.kind == "zero":
+            return Kind("operator")
+        if k.kind == "vector":
+            v = _OK if expr.multivector_degree == Degree.const(1) else _BAD
+        elif k.kind == "multivector":
+            v = _OK if k.degree == expr.multivector_degree else (_UNK if is_unknown(k.degree) else _BAD)
+        else:
+            v = _fits(k, "multivector")
+        return _verdict_kind(v, Kind("operator"))
+    return None
+
+
+def typed_from_operands(value: Kind, slots, registry=None, *, one_bundle=False) -> Kind:
+    """THE helper of the ``value_kind`` protocol: ``value`` when every
+    operand fits its slot, else ``MISMATCH`` (an operand known not to
+    fit) or ``UNKNOWN`` (an operand not shown to fit). ``slots``: pairs
+    ``(operand, want)`` or triples ``(operand, want, degree)``; ``want``
+    one of ``"function"``, ``"vector"``, ``"form"``, ``"multivector"``,
+    ``"section"`` (a vector of a non-tangent bundle), ``"tangent"`` (a
+    vector of TM). ``one_bundle``: the operands moreover live in one
+    bundle."""
+    kinds, verdicts = [], []
+    for slot in slots:
+        x, want = slot[0], slot[1]
+        degree = slot[2] if len(slot) > 2 else None
+        k = kind_of(x, registry)
+        kinds.append(k)
+        verdicts.append(_fits(k, want, degree))
+    v = _worst(verdicts)
+    if v == _OK and one_bundle:
+        v = _one_bundle(kinds)[0]
+    return _verdict_kind(v, value)
+
+
+def has_typing_contract(expr, registry=None) -> bool:
+    """Does ``expr``'s (library) class type its value from its operands
+    (the composite typing above, or the ``value_kind`` protocol)? Such a
+    node of UNKNOWN kind is untyped: an operand of it could not be typed
+    for its slot (K-SAG F25). An APPLICATION ``D(x)`` has a contract when
+    its operator's action is declared: a calculus operator (``d``, ``ι``,
+    ``L``, ``ι_P``, ``∇``, ``♯``, ``♭``, an endomorphism, ``ι̃``) or a
+    vector (field); an opaque operator (a symbol, an abstract
+    ``Derivation``, a composition) has none — free algebra."""
+    from jacopy.core.trust import class_grant, is_library_class
+
+    t = type(expr)
+    if not is_library_class(t):
+        return False
+    from jacopy.algebra.derivation import Act
+
+    if t is Act:
+        op = expr.op
+        if type(op) in _typed_operator_classes():
+            # d and L of ANOTHER bracket calculus (an algebroid's, the tilde
+            # / Lichnerowicz calculi) act on that calculus' own forms, which
+            # this table does not type: opaque there
+            calc = getattr(op, "calculus_name", None)
+            if calc is not None:
+                from jacopy.central.tangent.exterior import CARTAN_TM
+
+                return calc == CARTAN_TM.name
+            return True
+        try:
+            return kind_of(op, registry).kind == "vector"
+        except Exception:  # noqa: BLE001 - an untypeable operator declares nothing
+            return False
+    if t in _contract_classes():
+        return True
+    return callable(class_grant(expr, "value_kind"))
+
+
+@functools.cache
+def _typed_operator_classes():
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
+    from jacopy.central.objects.connection import CovariantOp
+    from jacopy.central.objects.endomorphism import EndoVF
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.central.objects.musical import Flat, Sharp
+    return frozenset({ExteriorDerivative, LieDerivative, CovariantOp, EndoVF, Interior, MultivectorInterior,
+                      Flat, Sharp})
+
+
+@functools.cache
+def _contract_classes():
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.algebroid.context import (
+        AlgebroidBracket,
+        AnchoredVF,
+        CoboundaryForm,
+        EMetric,
+        LocalityOperator,
+        MetricSharp,
+    )
+    from jacopy.central.calculus.bracket_calculus import LieDerivative
+    from jacopy.central.objects.connection import CovariantOp
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.central.objects.partial_eval import PartialEval
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+
+    return frozenset({
+        LieBracketVF, AlgebroidBracket, AnchoredVF, CoboundaryForm, EMetric, LocalityOperator,
+        MetricSharp, LieDerivative, CovariantOp, Interior, MultivectorInterior, MultiEval, Pairing, PartialEval,
+    })
+
+
+def _composite_kind(expr, registry) -> Optional[Kind]:
+    """The kind of a composite library node typed from its operands
+    (algebroid nodes, parametric operators, the ``value_kind`` protocol of
+    a LIBRARY class), or ``None`` (not such a node)."""
+    from jacopy.core.trust import class_grant, is_library_class
+
+    if not is_library_class(type(expr)):
+        return None
+    k = _algebroid_kind(expr, registry)
+    if k is None:
+        k = _operator_kind(expr, registry)
+    if k is None:
+        proto = class_grant(expr, "value_kind")
+        if callable(proto):
+            try:
+                k = proto(expr, registry)
+            except Exception:  # noqa: BLE001 - a failing typing types nothing
+                return UNKNOWN
+            if not isinstance(k, Kind):
+                return UNKNOWN
+    return k
+
 __all__ = [
     "Kind",
+    "has_typing_contract",
+    "typed_from_operands",
     "kind_of",
     "kind_cache",
     "has_vector_content",

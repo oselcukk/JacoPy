@@ -87,6 +87,15 @@ class KoszulBracket(Atom):
     def with_slots(self, alpha: Expr, beta: Expr) -> "KoszulBracket":
         return KoszulBracket(self._pi, alpha, beta)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): the Koszul bracket of two 1-forms of one
+        bundle is a 1-form there."""
+        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
+
+        b = kind_of(self._alpha, registry).bundle
+        return typed_from_operands(Kind("form", 1, bundle=b),
+                                   ((self._alpha, "form", 1), (self._beta, "form", 1)), registry, one_bundle=True)
+
     def _key(self) -> Any:
         return (self._pi, self._alpha, self._beta)
 

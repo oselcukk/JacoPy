@@ -130,6 +130,12 @@ class CourantD(Derivation):
     def with_slots(self, f: Expr) -> "CourantD":
         return CourantD(self._algebroid_name, f, name=self.custom_name)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``D(f)`` of a function is a section (its bundle is not carried by the node)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("vector"), ((self.function, "function"),), registry)
+
     def _key(self) -> Any:
         return (
             self._degree,

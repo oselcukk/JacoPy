@@ -136,10 +136,17 @@ def test_k2_4_every_rule_at_a_node_and_every_slot_is_a_move():
     eng = ExpansionEngine([_rule("a->b (dead end)", a, b), _rule("a->0", a, Integer(0))])
     assert SearchStrategy().prove(a, Integer(0), engine=eng)
     P = bivector("P")
+    # {f, c} takes FUNCTIONS: the slot values are declared (K-SAG F25: an
+    # undeclared symbol in a typed slot leaves the goal untyped)
+    from jacopy.central.objects import functions
+    from jacopy.core.registry import PropertyRegistry
+
+    reg = PropertyRegistry()
+    f, g, c = functions("f g c", registry=reg)
     eng2 = ExpansionEngine([_rule("f->g (in slot)", f, g)])
     lhs, rhs = PoissonBracketValue(P, f, c), PoissonBracketValue(P, g, c)
-    ExpandAndSimplify().prove(lhs, rhs, engine=eng2)
-    assert SearchStrategy().prove(lhs, rhs, engine=eng2)
+    ExpandAndSimplify().prove(lhs, rhs, engine=eng2, registry=reg)
+    assert SearchStrategy().prove(lhs, rhs, engine=eng2, registry=reg)
 
 
 def test_k2_5_elementary_prefers_the_theorem_free_route():

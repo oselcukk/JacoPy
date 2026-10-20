@@ -83,6 +83,12 @@ class PsiSec(_SlotAtom):
     def with_slots(self, u: Expr) -> "PsiSec":
         return PsiSec(u)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``Ψ(u)`` of a section is a section (its bundle is not carried by the node)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("vector"), ((self.u, "vector"),), registry)
+
 
 class PsiInvSec(_SlotAtom):
     """``Ψ⁻¹(u) ∈ 𝔛(E)`` — the opaque inverse."""
@@ -96,6 +102,12 @@ class PsiInvSec(_SlotAtom):
 
     def with_slots(self, u: Expr) -> "PsiInvSec":
         return PsiInvSec(u)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25): ``Ψ⁻¹(u)`` of a section is a section (its bundle is not carried by the node)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
+
+        return typed_from_operands(Kind("vector"), ((self.u, "vector"),), registry)
 
 
 class PsiLinearityDefinition(Definition):

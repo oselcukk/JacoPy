@@ -197,8 +197,25 @@ def _tm_covector(a, registry=None) -> bool:
 
 #: The reviewed conditional grants: ``(attribute, condition name)`` → the
 #: condition a node of a class declaring ``attribute = "<name>"`` must meet.
+def _typed_tm_vector(node, registry=None) -> bool:
+    """The node's own value TYPING (THE typing, :func:`~jacopy.central.objects.kind.kind_of`
+    through its class's ``value_kind``, operands checked: ``X_f`` of a
+    bivector and a FUNCTION, ``Πω`` of a (p+1)-vector and a p-FORM) shows a
+    vector field on TM — then it is a derivation of C∞(M) (K-SAG F25: the
+    Hamiltonian / Nambu / symplectic vector fields, one source with the
+    product rule's Leibniz certificate)."""
+    from jacopy.central.objects.kind import kind_of
+
+    try:
+        k = kind_of(node, registry)
+    except JacoPyError:
+        return False
+    return k.kind == "vector" and k.bundle is not None and _tangent(k.bundle)
+
+
 GRANT_CONDITIONS = {
     ("acts_as_tangent_vector_field", "bivector-sharp"): _bivector_sharp_on_tm,
+    ("acts_as_tangent_vector_field", "typed-tm-vector"): _typed_tm_vector,
 }
 
 
@@ -380,6 +397,12 @@ def is_tangent_vector_field(V: Expr, registry=None) -> bool:
         return _tangent(V.bundle) and getattr(t, "acts_as_tangent_vector_field", True) is not False
     if t is LieBracketVF:
         return is_tangent_vector_field(V.X, registry) and is_tangent_vector_field(V.Y, registry)
+    from jacopy.central.algebroid.context import AnchoredVF
+
+    if t is AnchoredVF:
+        # ρ(u) of a SECTION u: a vector field on M (the derivation table's
+        # own condition — one source; K-SAG F25, K3 M-1)
+        return bool(_anchored_section_ok(V, registry))
     if isinstance(V, Atom):
         return _granted(V, "acts_as_tangent_vector_field", registry)
     if t is Neg:
@@ -694,10 +717,10 @@ def non_derivation_table():
         "jacopy.packages.generalized.general_twist.PsiSec": sec,
         "jacopy.packages.metric_affine.torsion_curvature.Curvature": "a tensor, not a derivation",
         "jacopy.packages.metric_affine.torsion_curvature.Torsion": "a tensor, not a derivation",
-        "jacopy.packages.poisson.core.HamiltonianVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
+        "jacopy.packages.poisson.core.HamiltonianVF": "not a table atom: a vector field by its class's conditional grant (GRANT_CONDITIONS 'typed-tm-vector')",
         "jacopy.packages.poisson.core.SharpVF": "not a table atom: a vector field by its class's conditional grant (GRANT_CONDITIONS 'bivector-sharp')",
-        "jacopy.packages.poisson.nambu.NambuSharpVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
-        "jacopy.packages.poisson.symplectic.SymplecticHamiltonianVF": "a vector field, not yet certified here (add with an oracle Leibniz check)",
+        "jacopy.packages.poisson.nambu.NambuSharpVF": "not a table atom: a vector field by its class's conditional grant (GRANT_CONDITIONS 'typed-tm-vector')",
+        "jacopy.packages.poisson.symplectic.SymplecticHamiltonianVF": "not a table atom: a vector field by its class's conditional grant (GRANT_CONDITIONS 'typed-tm-vector')",
     }
 
 
@@ -833,8 +856,8 @@ def is_defined(c, registry=_UNKNOWN_REGISTRY) -> bool:
     symbolic) of a base that MAY be a zero, anywhere among its EDGES
     (:func:`jacopy.core.fields.edges`: children AND rewritable slots —
     ``ι_(0^(−1)·X)`` hides the undefined value in a slot). ``0^(−1)``,
-    ``(0·g)^(−1)``, ``X(1)^(−1)`` are undefined; ``0^0`` itself is kept
-    out (conservative; the canonical form folds it to 1 by convention).
+    ``(0·g)^(−1)``, ``X(1)^(−1)`` are undefined; ``b^0`` is defined for a
+    defined ``b`` (``0^0 = 1`` by convention, as the canonical form folds it).
 
     "May be a zero" (:func:`_maybe_zero`) is an OVER-approximation read
     with the registry: the numeral 0, a product with such a factor, a sum
@@ -866,7 +889,8 @@ def _defined(c, reg=None) -> bool:
 
     if type(c) is Power:
         exp = c.exp
-        if not (type(exp) is Integer and exp.value >= 1) and _maybe_zero(c.base, reg):
+        # a natural exponent (n ≥ 1), or 0 by the convention b^0 = 1 (0^0 = 1)
+        if not (type(exp) is Integer and exp.value >= 0) and _maybe_zero(c.base, reg):
             return False
     return all(_defined(x, reg) for x in edges(c) if isinstance(x, Expr))
 
@@ -997,7 +1021,10 @@ def _typed(c, slot, reg) -> bool:
         return len(rest) == 1 and _typed(rest[0], slot, reg)
     if _zero_kind(c, slot, reg) is not None:
         return True
-    if slot == "tangent":
+    if slot in ("tangent", "vector_field"):
+        # ONE vector-field judgment (K-SAG F25, K2 S-6): the closed
+        # allowlist with the reviewed grant conditions — never a class's
+        # kind alone (π♯α of a 3-vector is not a vector field)
         return is_tangent_vector_field(c, reg)
     if t in (Pairing, MultiEval):
         # an evaluation by the kinds of its head and arguments
@@ -1029,8 +1056,6 @@ def _typed(c, slot, reg) -> bool:
         return k.kind == "multivector"
     if slot == "form":
         return k.kind == "form" and k.degree != 0
-    if slot == "vector_field":
-        return k.kind == "vector" and (k.bundle is None or is_tangent_bundle(k.bundle))
     return False
 
 
@@ -1070,80 +1095,26 @@ def _typed_evaluation(c, reg) -> bool:
     return _evaluation_value(c, reg) == ("function", 0)
 
 
-def _value_kind(x, reg):
-    """``(kind, concrete degree)`` of a value: an evaluation by
-    :func:`_evaluation_value`, anything else by ``kind_of`` (``None`` when
-    unknown)."""
-    from jacopy.central.objects.kind import kind_of
-    from jacopy.core.multi_eval import MultiEval
-    from jacopy.core.pairing import Pairing
-
-    if type(x) in (Pairing, MultiEval):
-        return _evaluation_value(x, reg)
-    k = kind_of(x, reg)
-    return (k.kind, k.concrete_degree)
-
-
 def _evaluation_value(c, reg):
-    """The value of an evaluation by its TYPING: ``⟨α, X⟩`` with ``α`` a
-    1-form and ``X`` a vector of the same bundle is a function; ``h(a₁, …,
-    a_k)`` with ``h`` a p-form on ``k ≤ p`` vectors (a p-vector on ``k ≤ p``
-    1-forms) is a function for ``k = p`` and a (p−k)-form ((p−k)-vector)
-    otherwise. ``(kind, degree)`` with kind ``"function"`` / ``"form"`` /
-    ``"multivector"``, or ``None`` (ill-typed or unknown: not a value)."""
+    """The value of an evaluation by THE typing (:func:`~jacopy.central.objects.kind.kind_of`,
+    which types ``⟨α, X⟩`` and ``h(a₁, …, a_k)`` from their head and
+    arguments — kind, degree, arity and bundle; K-SAG F25: one source):
+    ``(kind, degree)`` with kind ``"function"`` / ``"form"`` /
+    ``"multivector"`` / ``"tensor"``, or ``None`` (ill-typed or unknown:
+    not a value)."""
     from jacopy.central.objects.kind import kind_of
-    from jacopy.core.multi_eval import MultiEval
-    from jacopy.core.pairing import Pairing
 
     try:
-        if type(c) is Pairing:
-            ka, kx = kind_of(c.alpha, reg), kind_of(c.X, reg)
-            if (ka.kind == "form" and _value_kind(c.alpha, reg) == ("form", 1) and kx.kind == "vector"
-                    and (ka.bundle is None or kx.bundle is None or _same_bundle_id(ka.bundle, kx.bundle))):
-                return ("function", 0)
-            return None
-        if type(c) is MultiEval:
-            head = _value_kind(c.head, reg)
-            if head is None or head[1] is None:
-                return None
-            kind, p = head
-            k = len(c.args)
-            if kind == "tensor":
-                return _tensor_evaluation(c, reg)
-            if kind not in ("form", "multivector") or not 1 <= k <= p:
-                return None
-            want = "vector" if kind == "form" else "form"
-            for x in c.args:
-                kx = _value_kind(x, reg)
-                if kx is None or kx[0] != want or (want == "form" and kx[1] != 1):
-                    return None
-            return ("function", 0) if k == p else (kind, p - k)
+        k = kind_of(c, reg)
     except JacoPyError:
         return None
+    if k.kind == "function":
+        return ("function", 0)
+    if k.kind in ("form", "multivector") and k.concrete_degree is not None:
+        return (k.kind, k.concrete_degree)
+    if k.kind == "tensor" and k.signature:
+        return ("tensor", sum(k.signature))
     return None
-
-
-def _tensor_evaluation(c, reg):
-    """A ``(0, r)``-tensor on ``k ≤ r`` vectors (a ``(q, 0)``-tensor on ``k ≤
-    q`` 1-forms): a function for ``k = r`` (``q``), a tensor otherwise."""
-    from jacopy.central.objects.kind import kind_of
-
-    sig = kind_of(c.head, reg).signature
-    if not sig or len(sig) != 2:
-        return None
-    q, r = sig
-    k = len(c.args)
-    if q == 0 and 1 <= k <= r:
-        want, rest = ("vector", None), r - k
-    elif r == 0 and 1 <= k <= q:
-        want, rest = ("form", 1), q - k
-    else:
-        return None
-    for x in c.args:
-        kx = _value_kind(x, reg)
-        if kx is None or kx[0] != want[0] or (want[1] is not None and kx[1] != want[1]):
-            return None
-    return ("function", 0) if rest == 0 else ("tensor", rest)
 
 
 def _function_value(x, reg) -> bool:
@@ -1215,6 +1186,25 @@ def typed_value(x, slot, registry=None) -> bool:
         ctx = current_context()
         reg = ctx[0] if ctx is not None else None
     return _typed(x, slot, reg)
+
+
+def typed_node(expr, registry=None) -> bool:
+    """Is ``expr`` TYPED by THE typing (:func:`~jacopy.central.objects.kind.kind_of`:
+    a known kind — not unknown, not a mismatch)? What a rule that rewrites a
+    whole evaluation node to 0 must know besides the zero slot (``ω(0, f)``
+    is not an evaluation). ``registry`` ``None``: the proof context's."""
+    from jacopy.central.objects.kind import kind_of
+
+    reg = registry
+    if reg is None:
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        reg = ctx[0] if ctx is not None else None
+    try:
+        return kind_of(expr, reg).known
+    except JacoPyError:
+        return False
 
 
 def multilinear_zero(operands, registry=None, slots=None) -> bool:
@@ -1653,6 +1643,7 @@ __all__ = [
     "zero_node",
     "multilinear_zero",
     "typed_value",
+    "typed_node",
     "TYPED_SLOTS",
     "compatible_signatures",
     "derivation_signature",

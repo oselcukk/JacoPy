@@ -21,9 +21,33 @@ The outcome of a proof attempt is one of four states
 | State | Meaning | Reading for a mathematician |
 |---|---|---|
 | `CLOSED` | With the given rules, both sides reduced to the same normal form. | "$A=B$ under these assumptions." The result is always shown together with its list of assumptions. |
-| `RESIDUAL` | The reduction finished, but the difference is not zero; the remaining term is shown. | "No proof found." This is **not a refutation**: there is no `DISPROVED` state. |
+| `RESIDUAL` | The reduction finished, but the difference is not zero; the remaining term is shown. Also: the goal **cannot be typed** (see below) — then nothing is run and `reason` says what has no type. | "No proof found." This is **not a refutation**: there is no `DISPROVED` state. |
 | `BUDGET` | The step budget was exhausted (1,024 steps by default; raised for large proofs). | The computation stopped before it finished. |
-| `INVALID` | The proof record is inconsistent. | The result is not used. |
+| `INVALID` | The goal is **known to be ill-typed** (see below), or the proof record is inconsistent; nothing is run. | The statement has no meaning as written; `reason` points at the node. |
+
+**Typed goals only.** Before any rule runs, every prove entry point
+(`jacopy.proof.result.prove` and every strategy's `prove`) asks one gate,
+`jacopy.proof.result.goal_gate`, which types EVERY node of both sides
+with the one type query (`jacopy.central.objects.kind.kind_of`: a
+composite node is typed from its operands — kind, degree, arity, bundle):
+
+* a **known type error** anywhere — a 1-form in a vector slot, a 2-form
+  where a 1-form belongs, a section of $E$ where a vector field on $M$
+  belongs, three arguments for a 2-form, a sum of a vector and a function
+  — makes the goal **`INVALID`**: there is positive evidence that the
+  statement is ill-typed;
+* an operand with **no shown type** — an undeclared symbol in a typed
+  slot ($\rho(T)$, $\langle T, X\rangle$), an undefined value
+  ($0^{-1}$, $(0\cdot g)^{-1}$) anywhere — makes the goal **`RESIDUAL`**
+  (with `reason`, not run): nothing proves it ill-typed, but an unknown
+  type is never taken as fitting, so it cannot close. Declare the type
+  (`functions(..., registry=…)`, `forms(..., degree=…)`, the bundle of a
+  section) and the goal runs.
+
+Opaque values whose leaves are all typed — an abstract derivation's
+application, a composition, the value of another bracket calculus — are
+not judged by the gate (the type table does not compute those
+operators), so abstract algebra keeps working.
 
 **Honest failure.** When a proof does not close, JacoPy does not guess
 and does not claim falsity; it reports the residual. In the example

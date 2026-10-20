@@ -477,12 +477,16 @@ class HStructure:
     def __repr__(self):
         return "HStructure"
 
+from jacopy.core.properties import Graded
+
 reg = jacopy.PropertyRegistry()
+H = Flux("H")
+reg.declare(H, Graded(3))           # its type: a 3-form (an undeclared atom in d's slot has no type)
 eng = tangent_engine(registry=reg)
 eng.register(FluxIsClosed(HStructure()))
 
 d = jacopy.exterior_d()
-res = prove_result(eng, d(Flux("H")), jacopy.Integer(0), registry=reg)
+res = prove_result(eng, d(H), jacopy.Integer(0), registry=reg)
 assert res.status == "CLOSED"
 assert {a.kind for a in res.requires} == {"caller"}  # a caller's rule class: the caller's assumption
 print(res.summary())
