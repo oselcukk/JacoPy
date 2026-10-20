@@ -339,10 +339,15 @@ class TestSectionValuedAtomsAreNotDerivations:
             assert new.leibniz is False and new.section_value, name
         # the TM flag of a mapped section is identity and survives
         # its linearity rule
-        tm = MappedSection("Φ", Product(f, u), tangent=True)
-        assert tm != MappedSection("Φ", Product(f, u))
+        # (K-SAG 2.5 lane K: tangency is read from the MAP, never passed in)
+        from jacopy.central.algebroid.operators import section_map
+        from jacopy.central.objects.bundle import TM
+
+        phi = section_map("Φ", A.bundle, TM)
+        tm = phi(Product(f, u))
+        assert tm.tangent and tm != MappedSection("Φ", Product(f, u))
         out = MappedSectionLinearityDefinition(reg).rewrite(tm)
-        assert out == Product(f, MappedSection("Φ", u, tangent=True))
+        assert out == Product(f, phi(u))
 
     def test_vector_fields_still_split(self):
         reg, f, g, ops = _vector_fields()
@@ -606,7 +611,7 @@ class TestDefectOperatorTangency:
             Product(Act(good, f), g), Product(f, Act(good, g))
         )
         img = PredatorExpansionDefinition(A).rewrite(good).children[0]
-        assert img == MappedSection("Ψ", A.bracket(u, v), tangent=True)
+        assert img == section_map("Ψ", A.bundle, TM)(A.bracket(u, v)) and img.tangent
         img_bare = PredatorExpansionDefinition(A).rewrite(bare).children[0]
         assert img_bare == MappedSection("Ψ", A.bracket(u, v))
 

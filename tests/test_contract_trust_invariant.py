@@ -183,12 +183,7 @@ ALLOWED_DYNAMIC = {
 #: Tangency still decided outside the one helper: pinned to the migration
 #: register (tests/test_ksag_migration_register.py, K-60, lane D).
 ALLOWED_TANGENT_ISINSTANCE = {
-    ("central/algebroid/operators.py", "SectionMap.targets_tangent"),
     ("central/objects/vector_field.py", "VectorField.section_value"),
-    ("packages/metric_affine/torsion_curvature.py", "Curvature.section_value"),
-    ("packages/metric_affine/torsion_curvature.py", "CurvatureExpansionDefinition.matches"),
-    ("packages/metric_affine/torsion_curvature.py", "Torsion.section_value"),
-    ("packages/metric_affine/torsion_curvature.py", "TorsionExpansionDefinition.matches"),
 }
 
 #: (file, scope, form) -> reason: a trust field WRITTEN outside a constructor
@@ -245,6 +240,8 @@ ALLOWED_NAME_USES = {
     ("oracle/realize.py", "_symbol", "call:function"): "an ATOM's name selects its model value",
     ("oracle/realize.py", "_vector_field", "call:vector"): "an ATOM's name selects its model value",
     ("oracle/realize_e.py", "_eform_atom", "call:eform"): "an ATOM's name selects its model value",
+    ("oracle/realize_e.py", "_map_key", "carried:return"):
+        "a bundle MAP's identity fields (name, source, target) select its random model matrix (lane K 2.5)",
     ("oracle/realize_e.py", "_indexed_sum", "carried:assign"): "an index LABEL name (the tree identity of an index)",
     ("oracle/realize_e.py", "_section_atom", "call:section"): "an ATOM's name selects its model value",
     ("proof/chain.py", "ProofChain.format", "GeneratorExp"): "display of a chain",

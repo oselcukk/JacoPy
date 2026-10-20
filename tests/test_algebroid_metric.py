@@ -119,11 +119,11 @@ class TestMetricDefinitional:
         reg, f, E, u, v, _ = setup
         eng = algebroid_engine(E, registry=reg)
         Df, sharp = E.D(f), E.sharp(E.D(f))
-        out, _ = eng.expand(MetricSharp("E", Product(f, Df)))
+        out, _ = eng.expand(E.sharp(Product(f, Df)))
         assert out == Product(f, sharp)
-        out, _ = eng.expand(MetricSharp("E", Sum(Df, Neg(Df))))
+        out, _ = eng.expand(E.sharp(Sum(Df, Neg(Df))))
         assert out == Sum(sharp, Neg(sharp))
-        out, _ = eng.expand(MetricSharp("E", Integer(0)))
+        out, _ = eng.expand(E.sharp(Integer(0)))
         assert out == Integer(0)
 
 

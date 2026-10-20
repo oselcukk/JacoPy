@@ -95,6 +95,23 @@ class NonMetricityForm(Atom):
     def frame_name(self) -> str:
         return self._frame_name
 
+    # identity of the connection / metric / frame the form is recorded on:
+    # the form is built on TM only (nonmetricity_form refuses another
+    # bundle), so the bundle of all three is TM
+    @property
+    def bundle(self):
+        from jacopy.central.objects.bundle import TM
+
+        return TM
+
+    @property
+    def connection_bundle(self):
+        return self.bundle
+
+    @property
+    def frame_identity(self):
+        return (self._frame_name, self.bundle)
+
     @property
     def lower(self) -> Tuple[str, str]:
         return (self._a, self._b)
@@ -183,9 +200,9 @@ class NonMetricityFormEvaluationDefinition(Definition):
         return (
             isinstance(expr, Pairing)
             and isinstance(expr.alpha, NonMetricityForm)
-            and expr.alpha.connection_name == self._conn.name
-            and expr.alpha.metric_name == self._g.name
-            and expr.alpha.frame_name == self._frame.name
+            and self._conn.owns(expr.alpha)  # THE identity tests: connection, metric, frame
+            and self._g.owns(expr.alpha)  # (each by name AND bundle; K-SAG 2.5 lane K)
+            and self._frame.owns(expr.alpha)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -281,14 +298,14 @@ def nonmetricity_form_component_formula(
     ea, eb, ec, es = (fr.field(i) for i in (a, b, c, bound))
     dummy = FrameIndex(bound)
     return Sum(
-        Act(ec, MetricValue(g.name, ea, eb)),
+        Act(ec, MetricValue(g.name, ea, eb, bundle=g.bundle)),
         Neg(
             IndexedSum(
                 dummy,
                 fr,
                 Product(
                     connection_coefficient(conn, fr, bound, c, a),
-                    MetricValue(g.name, es, eb),
+                    MetricValue(g.name, es, eb, bundle=g.bundle),
                 ),
             )
         ),
@@ -298,7 +315,7 @@ def nonmetricity_form_component_formula(
                 fr,
                 Product(
                     connection_coefficient(conn, fr, bound, c, b),
-                    MetricValue(g.name, ea, es),
+                    MetricValue(g.name, ea, es, bundle=g.bundle),
                 ),
             )
         ),
@@ -353,18 +370,19 @@ def prove_nonmetricity_form_cartan(
     )
 
     check_bound_index(bound, a, b, c)
-    gname = as_metric_context(g).name
+    gctx = as_metric_context(g)
+    gname, gbundle = gctx.name, gctx.bundle
     ea, eb, ec, es = (fr.field(i) for i in (a, b, c, bound))
     dummy = FrameIndex(bound)
     rhs = Sum(
-        Act(ec, MetricValue(gname, ea, eb)),
+        Act(ec, MetricValue(gname, ea, eb, bundle=gbundle)),
         Neg(
             IndexedSum(
                 dummy,
                 fr,
                 Product(
                     Pairing(connection_form(conn, fr, bound, a), ec),
-                    MetricValue(gname, es, eb),
+                    MetricValue(gname, es, eb, bundle=gbundle),
                 ),
             )
         ),
@@ -374,7 +392,7 @@ def prove_nonmetricity_form_cartan(
                 fr,
                 Product(
                     Pairing(connection_form(conn, fr, bound, b), ec),
-                    MetricValue(gname, ea, es),
+                    MetricValue(gname, ea, es, bundle=gbundle),
                 ),
             )
         ),

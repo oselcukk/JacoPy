@@ -545,18 +545,19 @@ def _make_model(n, seed, s, *, families, assign, label, plan, fams, need):
     """A model of ``R^n`` with the algebroid structures ``fams``
     (``{name: (family, r)}``, structures drawn from the seed pool and
     self-checked) and the plan's other bundles."""
-    structures, bundles, anchors = {}, BundleMap(), {}  # bundles keyed by library identity
+    structures, bundles, anchors, declared = {}, BundleMap(), {}, {}  # bundles keyed by library identity
     if plan is not None:
         for name, (fam, r) in fams.items():
             info = plan.algebroids[name]
             structures[name] = build_structure(fam, n, r, seed % POOL)
             bundles[info["bundle"]] = (r, name)
             anchors[name] = info["anchor"]
+            declared[name] = frozenset(info.get("declared", ()))
         for b, name in plan.bundles.items():
             if b not in bundles:
                 bundles[b] = (getattr(b, "dim", None) or max(3, need), None)
     return AlgebroidModel(n, seed, bivectors=families, degrees=assign, label=label, sample=s,
-                          structures=structures, bundles=bundles, anchors=anchors)
+                          structures=structures, bundles=bundles, anchors=anchors, declared=declared)
 
 
 def _index_dims(plan, model):

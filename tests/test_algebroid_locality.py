@@ -80,8 +80,8 @@ class TestLocalityMultilinearity:
         assert out == Product(
             f,
             Sum(
-                LocalityOperator("E", E.D(f), u, v),
-                LocalityOperator("E", E.D(g), u, v),
+                LocalityOperator(E, E.D(f), u, v),
+                LocalityOperator(E, E.D(g), u, v),
             ),
         )
 
@@ -92,15 +92,15 @@ class TestLocalityMultilinearity:
             LocalityOperator("E", E.D(f), Sum(u, w), Product(f, v))
         )
         assert out == Sum(
-            Product(f, LocalityOperator("E", E.D(f), u, v)),
-            Product(f, LocalityOperator("E", E.D(f), w, v)),
+            Product(f, LocalityOperator(E, E.D(f), u, v)),
+            Product(f, LocalityOperator(E, E.D(f), w, v)),
         )
 
     def test_neg_and_zero(self, setup):
         reg, f, _, E, u, v, _ = setup
         eng = algebroid_engine(E, registry=reg)
         out, _ = eng.expand(LocalityOperator("E", E.D(f), Neg(u), v))
-        assert out == Neg(LocalityOperator("E", E.D(f), u, v))
+        assert out == Neg(LocalityOperator(E, E.D(f), u, v))
         out, _ = eng.expand(LocalityOperator("E", E.D(f), u, Integer(0)))
         assert out == Integer(0)
 

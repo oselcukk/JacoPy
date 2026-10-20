@@ -81,7 +81,7 @@ class TestProjectorRules:
         (om,) = forms("ω", degree=1, bundle=E.bundle)
         eng = algebroid_engine(E, registry=reg, projectors=(P,))
         out, steps = eng.expand(
-            E.anchor(P(LocalityOperator("E", om, u, v)))
+            E.anchor(P(LocalityOperator(E, om, u, v)))
         )
         assert out == Integer(0)
         assert any("im(L̂) ⊂ ker ρ" in s.rule for s in steps)
@@ -90,7 +90,7 @@ class TestProjectorRules:
         reg, f, E, u, v, P = setup
         (om,) = forms("ω", degree=1, bundle=E.bundle)
         eng = algebroid_engine(E, registry=reg)  # no projectors kwarg
-        node = E.anchor(P(LocalityOperator("E", om, u, v)))
+        node = E.anchor(P(LocalityOperator(E, om, u, v)))
         out, steps = eng.expand(node)
         assert out == node and not steps
 

@@ -24,6 +24,8 @@ the expansion:
 
 from __future__ import annotations
 
+from jacopy.core.trust import is_tangent_bundle
+
 from typing import Any, Optional, Tuple
 
 from jacopy.algebra.derivation import Act, Derivation
@@ -73,7 +75,7 @@ class Torsion(Derivation):
     # functions (default reject).
     @property
     def section_value(self) -> bool:
-        return not isinstance(self._bundle, TangentBundle)
+        return not is_tangent_bundle(self._bundle)  # THE tangent-bundle test (K-60)
 
     @property
     def connection_name(self) -> str:
@@ -148,7 +150,7 @@ class Curvature(Derivation):
     # functions (default reject).
     @property
     def section_value(self) -> bool:
-        return not isinstance(self._bundle, TangentBundle)
+        return not is_tangent_bundle(self._bundle)  # THE tangent-bundle test (K-60)
 
     @property
     def connection_name(self) -> str:
@@ -219,11 +221,7 @@ ETorsionExpansionDefinition` with the algebroid bracket)."""
     source = cite("DereliDogan2020", "Eq. (2.9)")
 
     def matches(self, expr: Expr) -> bool:
-        from jacopy.central.objects.bundle import TangentBundle
-
-        return isinstance(expr, Torsion) and isinstance(
-            expr.bundle, TangentBundle
-        )
+        return isinstance(expr, Torsion) and is_tangent_bundle(expr.bundle)  # THE tangent-bundle test (K-60)
 
     def rewrite(self, expr: Expr) -> Expr:
         X, Y = expr.arguments
@@ -245,11 +243,7 @@ class CurvatureExpansionDefinition(Definition):
     source = cite("DereliDogan2020", "Eq. (2.12)")
 
     def matches(self, expr: Expr) -> bool:
-        from jacopy.central.objects.bundle import TangentBundle
-
-        return isinstance(expr, Curvature) and isinstance(
-            expr.bundle, TangentBundle
-        )
+        return isinstance(expr, Curvature) and is_tangent_bundle(expr.bundle)  # THE tangent-bundle test (K-60)
 
     def rewrite(self, expr: Expr) -> Expr:
         X, Y, Z = expr.arguments

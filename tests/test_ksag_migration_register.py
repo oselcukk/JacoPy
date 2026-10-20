@@ -299,18 +299,22 @@ def test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation():
     assert not _closes_scalar_contract(VectorField("u", bundle=_SubTM()))
 
 
-@_entry("K-60, lane D, J-004: MappedSection(tangent=True) / Jacobiator(tangent=True) take tangency from a "
-        "constructor argument")
+# K-60 (lane D, J-004) — closed by K-SAG phase 2.5 lane K: tangency is
+# read from the MAP (SectionMap.targets_tangent, THE tangent-bundle test)
+# or from the algebroid's carrier, never passed to a constructor
 def test_K60_laneD_J004_tangency_is_not_a_constructor_argument():
+    import inspect
+
     _honest_tangent()
     E = algebroid("E", Bundle("E"))
     u, v, w = E.sections("u v w")
-    for op in (MappedSection("Φ", u, tangent=True), Jacobiator("E", u, v, w, tangent=True)):
+    for cls in (MappedSection, Jacobiator):
+        assert "tangent" not in inspect.signature(cls.__init__).parameters, cls
+    for op in (MappedSection("Φ", u), Jacobiator("E", u, v, w), Jacobiator(E, u, v, w)):
         assert not _closes_scalar_contract(op)
 
 
-@_entry("K-60, lane D, J-004: SectionMap.targets_tangent uses isinstance(TangentBundle) and predator() accepts a "
-        "map into a TangentBundle subclass")
+# K-60 — closed by K-SAG phase 2.5 lane K (SectionMap.targets_tangent asks THE tangent-bundle test)
 def test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm():
     _honest_tangent()
     E = algebroid("E", Bundle("E"))
@@ -350,8 +354,8 @@ def _honest_anchor_derivation():
     assert derivation_signature(E.anchor(E.bracket(u, v))) == (0, "functions")
 
 
-@_entry("K-1 (gate 3), lane D, J-004: AnchoredVF records only its algebroid's NAME, so rho(p) of another "
-        "algebroid's section is certified as a derivation of C-infinity(M)")
+# K-1 (gate 3, lane D, J-004) — closed by K-SAG phase 2.5 lane K: ρ(u) records
+# its algebroid's CARRIER (name, bundle, anchor); the section must be of that bundle
 def test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation():
     from jacopy.proof.kernel.extensionality import derivation_signature
 
@@ -406,8 +410,8 @@ def _honest_anchor_morphism():
     assert res.closed
 
 
-@_entry("A-1 (gate 2 round 10), lanes C/B, J-512: anchor_name is not part of an algebroid's identity and "
-        "AnchorMorphismDeclaration ignores it, so the declared morphism of rho closes sigma([u,v]) = [rho u, rho v]")
+# A-1 (gate 2 round 10, J-512) — closed by K-SAG phase 2.5 lane K: the anchor is a
+# carrier field and AnchorMorphismDeclaration asks owned_by (carrier + anchor)
 def test_A1r10_lanesCB_J512_another_anchor_is_not_the_declared_one():
     from jacopy.central.tangent.lie_bracket import lie_bracket
 
@@ -1130,9 +1134,9 @@ _WRONG_FIXES = {
          "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure"], AssertionError),
     "RG3 scalar contract switched off": (
         _matches_never("jacopy.proof.expansion.ScalarConstantContract.matches"),
+        # (the two K-60 entries closed by phase 2.5 lane K are normal tests now;
+        # their wrong-fix controls live in tests/test_ksag25_identity.py)
         ["test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation",
-         "test_K60_laneD_J004_tangency_is_not_a_constructor_argument",
-         "test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm",
          "test_K60_laneD_J004_an_overridden_section_value_grants_nothing"], AssertionError),
     "W1 alternation never inherited by an operator": (_alternation_never_inherited, [S20, A1], AssertionError),
     "W2 alternation switched off": (_alternation_off, [S20, A1], AssertionError),
@@ -1212,13 +1216,9 @@ REGISTER = {
     "test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom": ("S-21", "B/D", "J-512"),
     "test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi": ("S-21", "B/D", "J-512"),
     "test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation": ("K-60", "D", "J-004"),
-    "test_K60_laneD_J004_tangency_is_not_a_constructor_argument": ("K-60", "D", "J-004"),
-    "test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm": ("K-60", "D", "J-004"),
     "test_K60_laneD_J004_an_overridden_section_value_grants_nothing": ("K-60", "D", "J-004"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),
-    "test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation": ("K-1 (gate 3)", "D", "J-004"),
     "test_K1g3r9_laneD_J004_merging_an_unknown_bundle_stays_unknown": ("K-1 (gate 3 round 9)", "D", "J-004"),
-    "test_A1r10_lanesCB_J512_another_anchor_is_not_the_declared_one": ("A-1 (gate 2 round 10)", "C/B", "J-512"),
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512"),
     "test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function": ("K-1 (gate 3 round 10)", "D", "J-004"),
     "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004"),

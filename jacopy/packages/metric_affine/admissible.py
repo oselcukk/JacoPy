@@ -38,6 +38,8 @@ Mechanical theorems of this pass:
 """
 
 from __future__ import annotations
+
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
 from jacopy.core.order import precedes, structural_key
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import is_tangent_bundle
@@ -75,14 +77,20 @@ def _locality_sum(
     fr: Frame,
     u: Expr,
     v: Expr,
-    bound: str,
+    bound: Optional[str] = None,
 ) -> Expr:
-    """``Σ_s L(e^s, ∇_{e_s}u, v)`` — the admissibility generator."""
+    """``Σ_s L(e^s, ∇_{e_s}u, v)`` — the admissibility generator. The
+    bound label never captures a free index of ``u`` / ``v`` (THE binding
+    service, :func:`jacopy.core.binding.binder_label`; T2b L4-1): ``None``
+    or a colliding preferred label gives a fresh one (α-equivalent)."""
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (u, v), on_capture="fresh")
     return IndexedSum(
         FrameIndex(bound),
         fr,
         LocalityOperator(
-            alg.name,
+            alg,
             fr.dual().field(bound),
             conn(fr.field(bound), u),
             v,
@@ -97,10 +105,15 @@ def modified_bracket(
     u: Expr,
     v: Expr,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``[u,v]^∇ := [u,v]_E − Σ_s L(e^s, ∇_{e_s}u, v)``
-    [ADM eq (3.12) with the canonical representative]."""
+    [ADM eq (3.12) with the canonical representative]. ``bound``: the
+    summation label (default: fresh); an explicit label free in ``u`` or
+    ``v`` is refused (:class:`~jacopy.errors.BinderCaptureError`)."""
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (u, v))
     if (not _same_bundle_id(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
@@ -129,7 +142,7 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
         conn: Connection,
         fr: Frame,
         *,
-        bound: str = "s",
+        bound: Optional[str] = None,
     ) -> None:
         super().__init__(alg)
         if (not _same_bundle_id(fr.bundle, alg.bundle)):
@@ -200,7 +213,7 @@ class ModifiedTorsionFreeDeclaration(Definition):
         conn: Connection,
         fr: Frame,
         *,
-        bound: str = "s",
+        bound: Optional[str] = None,
     ) -> None:
         self._alg = alg
         self.owner = alg
@@ -215,7 +228,7 @@ class ModifiedTorsionFreeDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -267,7 +280,7 @@ class CourantLocalityDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, LocalityOperator)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -342,7 +355,7 @@ class MetricCompatibilityCollection(Definition):
             (k, c)
             for k, c in enumerate(factors)
             if isinstance(c, EMetric)
-            and c.algebroid_name == self._alg.name
+            and owned_by(self._alg, c)
         ]
         if len(metrics) != 1:
             return None
@@ -355,7 +368,7 @@ class MetricCompatibilityCollection(Definition):
             if not (
                 isinstance(slot_a, Act)
                 and isinstance(slot_a.op, CovariantOp)
-                and slot_a.op.connection_name == self._conn.name
+                and self._conn.owns(slot_a.op)  # THE connection identity test (name + bundle)
             ):
                 return None
             direction = slot_a.op.vector
@@ -457,8 +470,8 @@ def prove_torsion_free_implies_admissible(
     )
     lhs = Sum(alg.bracket(u, v), alg.bracket(v, u))
     rhs = Sum(
-        _locality_sum(alg, conn, fr, u, v, "s"),
-        _locality_sum(alg, conn, fr, v, u, "s"),
+        _locality_sum(alg, conn, fr, u, v),
+        _locality_sum(alg, conn, fr, v, u),
     )
     return ExpandAndSimplify().prove(
         lhs, rhs, registry=registry, engine=engine
@@ -519,7 +532,7 @@ def prove_courant_locality_generator(
     lhs = alg.sharp(alg.D(alg.metric(Product(f, u), v)))
     rhs = Sum(
         Product(f, alg.sharp(alg.D(alg.metric(u, v)))),
-        LocalityOperator(alg.name, alg.D(f), u, v),
+        LocalityOperator(alg, alg.D(f), u, v),
     )
     return ExpandAndSimplify().prove(
         lhs, rhs, registry=registry, engine=engine
@@ -550,8 +563,8 @@ def prove_metric_compatible_implies_admissible(
     engine.register(CourantLocalityDefinition(alg))
     engine.register(MetricCompatibilityCollection(alg, conn))
     lhs = Sum(
-        _locality_sum(alg, conn, fr, u, v, "s"),
-        _locality_sum(alg, conn, fr, v, u, "s"),
+        _locality_sum(alg, conn, fr, u, v),
+        _locality_sum(alg, conn, fr, v, u),
     )
     rhs = alg.sharp(alg.D(alg.metric(u, v)))
     return ExpandAndSimplify().prove(
@@ -592,8 +605,8 @@ def prove_admissible_implies_metric_compatible(
     S = Sum(alg.bracket(u, v), alg.bracket(v, u))
     c2_form = alg.sharp(alg.D(alg.metric(u, v)))
     adm_form = Sum(
-        _locality_sum(alg, conn, fr, u, v, "s"),
-        _locality_sum(alg, conn, fr, v, u, "s"),
+        _locality_sum(alg, conn, fr, u, v),
+        _locality_sum(alg, conn, fr, v, u),
     )
 
     eng1 = _engine(alg, fr, registry)

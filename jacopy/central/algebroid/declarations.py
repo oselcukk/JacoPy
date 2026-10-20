@@ -52,6 +52,7 @@ from jacopy.central.algebroid.context import (
     AnchoredVF,
     EMetric,
     locality_term,
+    owned_by,
 )
 from jacopy.central.algebroid.operators import Jacobiator
 
@@ -89,16 +90,17 @@ class RightLeibnizDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
             and _scalar_split(expr.v, self._registry) is not None
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         f, v = _scalar_split(expr.v, self._registry)
         u = expr.u
         return Sum(
             Product(Act(self._alg.anchor(u), f), v),
-            Product(f, AlgebroidBracket(self._alg.name, u, v)),
+            Product(f, expr.with_slots(u, v)),
         )
 
 
@@ -125,16 +127,17 @@ class LeftLeibnizDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
             and _scalar_split(expr.u, self._registry) is not None
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         f, u = _scalar_split(expr.u, self._registry)
         v = expr.v
         return Sum(
             Neg(Product(Act(self._alg.anchor(v), f), u)),
-            Product(f, AlgebroidBracket(self._alg.name, u, v)),
+            Product(f, expr.with_slots(u, v)),
             locality_term(self._alg, f, u, v),
         )
 
@@ -160,10 +163,11 @@ class AnchorMorphismDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AnchoredVF)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)  # carrier AND anchor (A-1 gate 2 round 10)
             and isinstance(expr.section, AlgebroidBracket)
-            and expr.section.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.section)
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         br = expr.section
@@ -192,8 +196,9 @@ class JacobiDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Jacobiator)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Integer
@@ -231,7 +236,7 @@ class AntisymmetryDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
         ):
             return False
         if not (self._plain(expr.u) and self._plain(expr.v)):
@@ -240,12 +245,11 @@ class AntisymmetryDeclaration(Definition):
         # slots precedes the other, so the rule never fires both ways
         return expr.u == expr.v or precedes(expr.v, expr.u)
 
+
     def rewrite(self, expr: Expr) -> Expr:
         if expr.u == expr.v:
             return Integer(0)
-        return Neg(
-            AlgebroidBracket(self._alg.name, expr.v, expr.u)
-        )
+        return Neg(expr.with_slots(expr.v, expr.u))
 
 
 class MetricInvarianceDeclaration(Definition):
@@ -269,10 +273,11 @@ class MetricInvarianceDeclaration(Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, AnchoredVF)
-            and expr.op.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.op)  # the structure's own anchor (carrier + anchor)
             and isinstance(expr.arg, EMetric)
-            and expr.arg.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.arg)  # its own metric g (carrier, metric name, structure; T2a-S2)
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         u = expr.op.section
@@ -334,7 +339,7 @@ class SymmetricPartDeclaration(Definition):
             core = core.arg
         if (
             isinstance(core, AlgebroidBracket)
-            and core.algebroid_name == self._alg.name
+            and owned_by(self._alg, core)  # THE ownership test (carrier, not name)
         ):
             return sign, (), core
         if isinstance(core, Product):
@@ -342,7 +347,7 @@ class SymmetricPartDeclaration(Definition):
                 (k, c)
                 for k, c in enumerate(core.children)
                 if isinstance(c, AlgebroidBracket)
-                and c.algebroid_name == self._alg.name
+                and owned_by(self._alg, c)
             ]
             if len(brackets) == 1:
                 k, br = brackets[0]
@@ -392,6 +397,7 @@ class SymmetricPartDeclaration(Definition):
             isinstance(expr, Sum)
             and self._find_collection(expr) is not None
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Rational

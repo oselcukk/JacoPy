@@ -35,6 +35,8 @@ exact pre-metric-Bourbaki algebroid induces a Bourbaki pre-calculus.
 
 from __future__ import annotations
 
+from jacopy.central.algebroid.context import scope_owns  # THE scope ownership test (K-SAG 2.5 lane K)
+
 from typing import Any, List, Optional, Tuple
 
 from jacopy.algebra.derivation import Act
@@ -124,11 +126,13 @@ class SplitAnchorDefinition(Definition):
     anchor = AnchoredVF
 
     def __init__(
-        self, algebroid_name: Optional[str] = None
+        self, algebroid_name=None
     ) -> None:
-        self._alg = algebroid_name
+        # an Algebroid (identity), a bare name (legacy: bare-name nodes only) or None (any)
+        self._scope = algebroid_name
+        self._alg = getattr(algebroid_name, "name", algebroid_name)
         scope = (
-            "any" if algebroid_name is None else algebroid_name
+            "any" if algebroid_name is None else self._alg
         )
         self.name = (
             "exact splitting anchors: ρ∘φ = id, ρ∘χ = 0 "
@@ -139,10 +143,7 @@ class SplitAnchorDefinition(Definition):
         return (
             isinstance(expr, AnchoredVF)
             and isinstance(expr.section, (PhiSec, ChiSec))
-            and (
-                self._alg is None
-                or expr.algebroid_name == self._alg
-            )
+            and scope_owns(self._scope, expr)  # identity, not name (K-SAG 2.5 lane K)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -178,6 +179,7 @@ class LieZDefinitionRule(CitedTheoremMixin, Definition):
     anchor = AlgebroidBracket
 
     def __init__(self, alg=None) -> None:
+        self._scope = alg  # an Algebroid (identity), a bare name, or None
         if isinstance(alg, Algebroid):
             self._algebroid = alg
             self._alg = alg.name
@@ -204,10 +206,7 @@ class LieZDefinitionRule(CitedTheoremMixin, Definition):
             isinstance(expr, AlgebroidBracket)
             and isinstance(expr.u, PhiSec)
             and isinstance(expr.v, ChiSec)
-            and (
-                self._alg is None
-                or expr.algebroid_name == self._alg
-            )
+            and scope_owns(self._scope, expr)  # identity, not name (K-SAG 2.5 lane K)
             and self._licensed()
         )
 
@@ -262,9 +261,11 @@ class SymPartChiSwapDeclaration(Definition):
     anchor = AlgebroidBracket
 
     def __init__(
-        self, algebroid_name: Optional[str] = None
+        self, algebroid_name=None
     ) -> None:
-        self._alg = algebroid_name
+        # an Algebroid (identity), a bare name (legacy: bare-name nodes only) or None (any)
+        self._scope = algebroid_name
+        self._alg = getattr(algebroid_name, "name", algebroid_name)
         self.name = (
             "(6.11) at χ-φ: [χz,φU] = −[φU,χz] + 𝔻g(χz,φU)"
         )
@@ -274,18 +275,13 @@ class SymPartChiSwapDeclaration(Definition):
             isinstance(expr, AlgebroidBracket)
             and isinstance(expr.u, ChiSec)
             and isinstance(expr.v, PhiSec)
-            and (
-                self._alg is None
-                or expr.algebroid_name == self._alg
-            )
+            and scope_owns(self._scope, expr)  # identity, not name (K-SAG 2.5 lane K)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         return Sum(
             Neg(
-                AlgebroidBracket(
-                    expr.algebroid_name, expr.v, expr.u
-                )
+                expr.with_slots(expr.v, expr.u)
             ),
             BDop(BMetric(expr.u, expr.v)),
         )
@@ -458,9 +454,9 @@ def exact_bourbaki_engine(
     OFF inside the Prop 9.1 provers, which cite the instance
     manually); ``isotropic`` opts into the declared g-isotropy."""
     rules: List[Definition] = [
-        SplitAnchorDefinition(alg.name),
+        SplitAnchorDefinition(alg),
         BLieREChiDirectionVanishes(),
-        SymPartChiSwapDeclaration(alg.name),
+        SymPartChiSwapDeclaration(alg),
         LieZDefinitionRule(alg),
         DopViaChiDefinition(),
         Iota99Definition(),

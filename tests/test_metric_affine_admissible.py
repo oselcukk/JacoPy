@@ -116,7 +116,7 @@ class TestProjectorDefinitionAudit:
         P = locality_projector(E)
         assert len(P.rules()) == 2
         node = P(
-            P(LocalityOperator(E.name, fr.dual().field("s"), u, v))
+            P(LocalityOperator(E, fr.dual().field("s"), u, v))
         )
         from jacopy.central.algebroid.engine import algebroid_engine
 
@@ -133,7 +133,7 @@ class TestProjectorDefinitionAudit:
         P = locality_projector(E, admissible=True)
         assert len(P.rules()) == 3
         inner = P(
-            LocalityOperator(E.name, fr.dual().field("s"), u, v)
+            LocalityOperator(E, fr.dual().field("s"), u, v)
         )
         eng = algebroid_engine(E, registry=reg, projectors=(P,))
         out, steps = eng.expand(P(inner))

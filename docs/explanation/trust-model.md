@@ -185,6 +185,15 @@ citable
 The rejection message (not printed above) names each unmet requirement
 and the structure that fails to provide it.
 
+`Jacobiator("E", u, v, w)` is built from the algebroid's name only, so the
+node has no identity of its own. The engine of `E` resolves the name to
+`E`, because an engine binds one structure per name and two structures
+of one name in one engine are refused. The resolution is recorded as a
+step of the chain. `jacobiator(E, u, v, w)` or `Jacobiator(E, u, v, w)`
+records `E`'s identity (name, bundle, anchor) in the node directly.
+Outside an engine a name-only node is not resolved, and nothing is
+decided about it.
+
 **Where a theorem may be used.** A theorem $\text{lhs} = \text{rhs}$
 proved as an equality of objects may replace $\text{lhs}$ anywhere. A
 theorem proved by `AgreementOnGenerators` is weaker: two derivations

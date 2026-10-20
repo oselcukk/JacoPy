@@ -33,6 +33,8 @@ locality correction ``K`` [MC eq (3.36)]:
 
 from __future__ import annotations
 
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
+
 from typing import Optional
 
 from jacopy.algebra.derivation import Act
@@ -80,9 +82,9 @@ def koszul_correction(
 ) -> Expr:
     """``K(∇,g,L)(u,v,w)`` [MC eq (3.36)]."""
     return Sum(
-        Neg(alg.metric(_locality_sum(alg, conn, fr, v, w, "s"), u)),
-        Neg(alg.metric(_locality_sum(alg, conn, fr, u, w, "s"), v)),
-        alg.metric(_locality_sum(alg, conn, fr, u, v, "s"), w),
+        Neg(alg.metric(_locality_sum(alg, conn, fr, v, w), u)),
+        Neg(alg.metric(_locality_sum(alg, conn, fr, u, w), v)),
+        alg.metric(_locality_sum(alg, conn, fr, u, v), w),
     )
 
 
@@ -146,14 +148,14 @@ class EKoszulDeclaration(Definition):
 
         if not (
             isinstance(expr, EMetric)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
         ):
             return None
         for slot, other in ((expr.u, expr.v), (expr.v, expr.u)):
             if (
                 isinstance(slot, Act)
                 and isinstance(slot.op, CovariantOp)
-                and slot.op.connection_name == self._conn.name
+                and self._conn.owns(slot.op)  # THE connection identity test (name + bundle)
             ):
                 return slot.op.vector, slot.arg, other
         return None
@@ -203,7 +205,7 @@ class AdmissibilityMetricPairCollection(Definition):
         conn: Connection,
         fr: Frame,
         *,
-        bound: str = "s",
+        bound: Optional[str] = None,
     ) -> None:
         self._alg = alg
         self.owner = alg
@@ -236,7 +238,7 @@ class AdmissibilityMetricPairCollection(Definition):
             (k, c)
             for k, c in enumerate(factors)
             if isinstance(c, EMetric)
-            and c.algebroid_name == self._alg.name
+            and owned_by(self._alg, c)
         ]
         if len(metrics) != 1:
             return None
@@ -247,7 +249,7 @@ class AdmissibilityMetricPairCollection(Definition):
         for slot, other in ((m.u, m.v), (m.v, m.u)):
             if (
                 isinstance(slot, AlgebroidBracket)
-                and slot.algebroid_name == self._alg.name
+                and owned_by(self._alg, slot)
             ):
                 return sign, cofactors, slot.u, slot.v, other
         return None
@@ -556,7 +558,7 @@ class NullLocalityDefinition(Definition):
 
         return (
             isinstance(expr, LocalityOperator)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -630,7 +632,7 @@ def prove_projectors_agree_on_coboundary_values(
 
     P1 = locality_projector(alg, "P1")
     P2 = locality_projector(alg, "P2")
-    L_node = LocalityOperator(alg.name, alg.D(f), u, v)
+    L_node = LocalityOperator(alg, alg.D(f), u, v)
     lhs = Sum(P1(L_node), Neg(P2(L_node)))
     engine = _engine(alg, fr, registry, projectors=(P1, P2))
     return ExpandAndSimplify().prove(

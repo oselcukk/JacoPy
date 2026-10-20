@@ -173,12 +173,31 @@ class Connection:
             raise TypeError("∇(X, T) arguments must be Expr")
         return Act(self.op(X), T)
 
+    def owns(self, node) -> bool:
+        """THE connection identity test: ``node`` is THIS connection's
+        ``∇_X`` (a :class:`CovariantOp`) or a coefficient recorded on it
+        (exposing ``connection_name`` and ``connection_bundle``: Γ, ω …) —
+        the name AND the bundle, by the one identity-fields core
+        (:func:`jacopy.core.order.same_identity`). A same-named connection
+        of another bundle is another connection (K-SAG phase 2.5 lane K)."""
+        from jacopy.core.order import same_identity
+
+        if isinstance(node, CovariantOp):
+            fields = (node.connection_name, node.bundle)
+        else:
+            name = getattr(node, "connection_name", None) if isinstance(node, Expr) else None
+            bundle = getattr(node, "connection_bundle", None)
+            if not isinstance(name, str) or not isinstance(bundle, Bundle):
+                return False
+            fields = (name, bundle)
+        if not isinstance(fields[1], Bundle):
+            return False
+        return same_identity((self._name, self._bundle), fields)
+
     def __eq__(self, other: object) -> bool:
-        return (
-            isinstance(other, Connection)
-            and self._name == other._name
-            and _same_bundle_id(self._bundle, other._bundle)
-        )
+        from jacopy.core.order import same_identity  # THE identity-fields core
+
+        return isinstance(other, Connection) and same_identity((self._name, self._bundle), (other._name, other._bundle))
 
     def __hash__(self) -> int:
         return hash((self._name, self._bundle))

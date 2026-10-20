@@ -435,6 +435,55 @@ def check_label(label: str) -> str:
     return label
 
 
+def binder_label(
+    label: Optional[str],
+    outer: Iterable = (),
+    *,
+    hint: str = "s",
+    on_capture: str = "raise",
+) -> str:
+    """THE label of a NEW index binder whose body will hold ``outer``
+    (Exprs, or free index labels given as strings).
+
+    * ``label is None`` — a fresh label: free in none of ``outer`` and
+      used by none of them (the fresh-name service, pool :data:`INDEX_POOL`);
+    * an explicit ``label`` that occurs FREE in ``outer`` would capture it
+      (``Σ_s L(e^s, ∇_{e_s} u, v)`` with ``u = e_s``): refused with
+      :class:`~jacopy.errors.BinderCaptureError` (``on_capture="raise"``,
+      a caller's explicit choice), or replaced by a fresh label
+      (``on_capture="fresh"``, a rule's preferred label: the binder is the
+      same up to α-renaming, so the choice is never semantic).
+
+    Every library builder of an index sum over caller operands asks here
+    (K-SAG phase 2.5, T2b L4-1); a fixed literal bound label is never
+    used unchecked."""
+    if on_capture not in ("raise", "fresh"):
+        raise JacoPyValueError("on_capture must be 'raise' or 'fresh'")
+    exprs, labels = [], set()
+    for o in outer:
+        if isinstance(o, Expr):
+            exprs.append(o)
+        elif isinstance(o, str):
+            labels.add(o)
+        elif o is not None:
+            raise JacoPyTypeError(f"binder_label: outer items are Exprs or index labels, got {type(o).__name__}")
+    if label is not None:
+        if not isinstance(label, str) or not label:
+            raise JacoPyTypeError("a bound index label is a non-empty str")
+        check_label(label)
+        var = BoundVar("index", label)
+        captured = label in labels or any(var in free_vars(e) for e in exprs)
+        if not captured:
+            return label
+        if on_capture == "raise":
+            raise BinderCaptureError(
+                f"bound index {label!r} occurs free in an operand of the sum; it would capture it "
+                "(pass another label, or none for a fresh one)"
+            )
+        hint = label
+    return fresh_name(hint, avoid=exprs, avoid_names=labels, pool=INDEX_POOL)
+
+
 def index_marker(dummy: Atom, level: int) -> Atom:
     """The nameless stand-in for an INDEX-sort dummy bound at depth
     ``level``: an atom of the dummy's class carrying the reserved label
@@ -505,6 +554,7 @@ __all__ = [
     "INDEX_POOL",
     "RESERVED_PREFIX",
     "SORTS",
+    "binder_label",
     "binder_var",
     "binds_index_label",
     "bound_by",

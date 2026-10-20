@@ -53,6 +53,7 @@ from jacopy.central.calculus.scalars import is_scalar_function  # noqa: F401  (r
 from jacopy.central.objects.connection import CovariantOp
 from jacopy.central.objects.frame import (
     CoframeField,
+    Frame,
     FrameField,
     kronecker_delta,
 )
@@ -108,8 +109,8 @@ class FrameDualityDefinition(Definition):
             isinstance(expr, Pairing)
             and isinstance(expr.alpha, CoframeField)
             and isinstance(expr.X, FrameField)
-            and expr.alpha.base_name == expr.X.base_name
-            and _same_bundle_id(expr.alpha.bundle, expr.X.bundle)
+            # THE frame identity test (name + bundle): e_b of the coframe's own frame
+            and Frame(expr.alpha.base_name, bundle=expr.alpha.bundle).owns(expr.X)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

@@ -317,4 +317,37 @@ def precedes(a: Expr, b: Expr) -> bool:
     return structural_order(a, b) < 0
 
 
-__all__ = ["precedes", "sorted_structurally", "structural_key", "structural_order"]
+def identity_fields_key(*fields) -> Tuple:
+    """THE comparison key of a structure's IDENTITY FIELDS (K-SAG phase 2.5,
+    root 3): an algebroid carrier (name, bundle, anchor), a frame (name,
+    bundle), a connection (name, bundle), a section map (name, source,
+    target). A bundle is keyed by THE bundle identity
+    (:func:`jacopy.core.trust.bundle_identity`, never a caller's ``__eq__``);
+    a string or ``None`` is itself; anything else is refused. A display name
+    is ONE of the fields, never the whole key: two structures are the same
+    only when every field agrees (:func:`same_identity`)."""
+    from jacopy.central.objects.bundle import Bundle
+    from jacopy.core.trust import bundle_identity
+
+    out = []
+    for f in fields:
+        if isinstance(f, Bundle):
+            out.append(bundle_identity(f))
+        elif f is None or isinstance(f, (str, bool, int)):
+            out.append(("value", f))
+        else:
+            from jacopy.errors import JacoPyTypeError
+
+            raise JacoPyTypeError(f"identity_fields_key: not an identity field: {type(f).__name__}")
+    return tuple(out)
+
+
+def same_identity(a: Tuple, b: Tuple) -> bool:
+    """Do two identity-field tuples (same field order) denote one structure?
+    The ONE "identity fields equal" core of ``Algebroid`` carriers,
+    :meth:`~jacopy.central.objects.frame.Frame.owns` and
+    :meth:`~jacopy.central.objects.connection.Connection.owns`."""
+    return len(a) == len(b) and identity_fields_key(*a) == identity_fields_key(*b)
+
+
+__all__ = ["identity_fields_key", "precedes", "same_identity", "sorted_structurally", "structural_key", "structural_order"]

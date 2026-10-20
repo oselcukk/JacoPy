@@ -38,6 +38,8 @@ the [C5] declaration each proof stalls with a residual.
 """
 
 from __future__ import annotations
+
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
 from jacopy.core.trust import structure_declarations as _t_structure_declarations
 
 from typing import Any, List, Optional, Tuple
@@ -90,7 +92,7 @@ class CourantD(Derivation):
     # Not a derivation: D(f) is a section of E; its only law is (L) in f, not Leibniz on an operand.
     section_value = True
 
-    __slots__ = ("_algebroid_name", "_function")
+    __slots__ = ("_algebroid_name", "_function", "_carrier")
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -98,21 +100,30 @@ class CourantD(Derivation):
 
     def __init__(
         self,
-        algebroid_name: str,
+        algebroid,
         f: Expr,
         *,
         name: Optional[str] = None,
     ) -> None:
         if not isinstance(f, Expr):
             raise TypeError("CourantD requires an Expr function")
+        from jacopy.central.algebroid.context import _structure_fields
+
+        # the algebroid (or its carrier): identity; a bare name: none (K-SAG 2.5 lane K)
+        alg_name, carrier, _ = _structure_fields(algebroid)
         super().__init__("CourantD", degree=0)
         self._init_display(name, f"D({f._repr_inner()})")
-        self._algebroid_name = algebroid_name
+        self._algebroid_name = alg_name
         self._function = f
+        self._carrier = carrier
 
     @property
     def algebroid_name(self) -> str:
         return self._algebroid_name
+
+    @property
+    def carrier(self):
+        return self._carrier
 
     @property
     def function(self) -> Expr:
@@ -127,13 +138,18 @@ class CourantD(Derivation):
     def rewritable_slots(self):
         return (self._function,)
 
+    def with_carrier(self, alg) -> "CourantD":
+        """The same node built by ``alg`` (identity resolution)."""
+        return CourantD(alg, self._function, name=self.custom_name)
+
     def with_slots(self, f: Expr) -> "CourantD":
-        return CourantD(self._algebroid_name, f, name=self.custom_name)
+        return CourantD(self._carrier or self._algebroid_name, f, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
             self._degree,
             self._algebroid_name,
+            self._carrier,
             self._function,
         )
 
@@ -182,7 +198,7 @@ class DLeibnizDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, CourantD)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and self._split(expr.function) is not None
         )
 
@@ -225,9 +241,9 @@ class CourantInvarianceDeclaration(Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, AnchoredVF)
-            and expr.op.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.op)
             and isinstance(expr.arg, EMetric)
-            and expr.arg.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.arg)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -235,7 +251,7 @@ class CourantInvarianceDeclaration(Definition):
         y, z = expr.arg.u, expr.arg.v
         g = self._alg.metric
         br = self._alg.bracket
-        D = lambda u, v: CourantD(self._alg.name, g(u, v))
+        D = lambda u, v: CourantD(self._alg, g(u, v))
         return Sum(
             g(br(x, y), z),
             g(D(x, y), z),
@@ -310,7 +326,7 @@ class C3IdentityDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and self._split(expr.v) is not None
         )
 
@@ -323,7 +339,7 @@ class C3IdentityDeclaration(Definition):
             Neg(
                 Product(
                     self._alg.metric(x, R),
-                    CourantD(self._alg.name, f),
+                    CourantD(self._alg, f),
                 )
             ),
         )
@@ -367,7 +383,7 @@ class SkewSwapCompositeDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and self._alg.declares("antisymmetric")
         ):
             return False
@@ -384,9 +400,7 @@ class SkewSwapCompositeDefinition(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         return Neg(
-            AlgebroidBracket(
-                expr.algebroid_name, expr.v, expr.u
-            )
+            expr.with_slots(expr.v, expr.u)
         )
 
 
@@ -431,7 +445,7 @@ class DPairingUnfoldDefinition(CitedTheoremMixin, Definition):
         for a, b in ((expr.u, expr.v), (expr.v, expr.u)):
             if (
                 isinstance(a, CourantD)
-                and a.algebroid_name == self._alg.name
+                and owned_by(self._alg, a)
                 and not isinstance(b, CourantD)
             ):
                 return a, b
@@ -440,7 +454,7 @@ class DPairingUnfoldDefinition(CitedTheoremMixin, Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, EMetric)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and self._split(expr) is not None
             and self._licensed()
         )
@@ -493,7 +507,7 @@ class DDZeroDefinition(CitedTheoremMixin, Definition):
     def matches(self, expr: Expr) -> bool:
         if (
             isinstance(expr, EMetric)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and self._own_d(expr.u)
             and self._own_d(expr.v)
         ):
@@ -501,7 +515,7 @@ class DDZeroDefinition(CitedTheoremMixin, Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, AnchoredVF)
-            and expr.op.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.op)
             and self._own_d(expr.op.section)
             and self._licensed()
         )
@@ -511,7 +525,7 @@ class DDZeroDefinition(CitedTheoremMixin, Definition):
         # algebroid's D_A inside this pairing/anchor is arbitrary
         return (
             isinstance(node, CourantD)
-            and node.algebroid_name == self._alg.name
+            and owned_by(self._alg, node)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -532,7 +546,7 @@ def _dd_zero_theorem(alg: Algebroid) -> Theorem:
 
     (a, b, h), reg = private_function("a b h")
     x, y = alg.sections("x y")
-    Da, Db = CourantD(alg.name, a), CourantD(alg.name, b)
+    Da, Db = CourantD(alg, a), CourantD(alg, b)
     _, t22 = prove_d_pairing_formula(alg, x, Db, a, registry=reg)
     _, t21 = prove_anchor_annihilates_d(alg, x, y, b, a, registry=reg)
     lhs = alg.metric(Da, Db)
@@ -596,7 +610,7 @@ class DNumericHomogeneityDeclaration(Definition):
     def matches(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, CourantD)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
         ):
             return False
         if isinstance(expr.function, (Integer, Rational)):
@@ -838,7 +852,7 @@ def prove_left_leibniz_c3(
     rhs = Sum(
         Product(f, alg.bracket(x, y)),
         Product(Act(alg.anchor(x), f), y),
-        Neg(Product(alg.metric(x, y), CourantD(alg.name, f))),
+        Neg(Product(alg.metric(x, y), CourantD(alg, f))),
     )
     recog = ExpandAndSimplify().prove(
         solved,
@@ -1004,7 +1018,7 @@ def prove_anchor_annihilates_d(
         ),
     )
 
-    target = Act(alg.anchor(CourantD(alg.name, f)), h)
+    target = Act(alg.anchor(CourantD(alg, f)), h)
     sign, core = _strip_sign(stripped)
     if core != target:
         raise ProofFailure(
@@ -1143,7 +1157,7 @@ def prove_d_pairing_formula(
 
     # The stripped identity must be ±(c·(Df,y) − c/2·ρ(y)(f)) = 0;
     # solve it for (Df, y).
-    target = alg.metric(CourantD(alg.name, f), y)
+    target = alg.metric(CourantD(alg, f), y)
     rhs = Product(
         Rational(1, 2), Act(alg.anchor(y), f)
     )
@@ -1291,7 +1305,7 @@ def prove_d_numeric_homogeneity(
         raise TypeError(
             "prove_d_numeric_homogeneity expects a numeric c"
         )
-    D = lambda h: CourantD(alg.name, h)
+    D = lambda h: CourantD(alg, h)
     eng = ExpansionEngine(
         [DPairingUnfoldDefinition(alg)]
     )
@@ -1427,10 +1441,10 @@ def prove_leibniz_from_c3(
         ),
     )
 
-    target = CourantD(alg.name, Product(f, g))
+    target = CourantD(alg, Product(f, g))
     rhs = Sum(
-        Product(f, CourantD(alg.name, g)),
-        Product(g, CourantD(alg.name, f)),
+        Product(f, CourantD(alg, g)),
+        Product(g, CourantD(alg, f)),
     )
     check, _ = _normalize(
         Sum(stripped, Neg(Sum(target, Neg(rhs)))),
@@ -1522,7 +1536,7 @@ def prove_bracket_with_d(
     4. strip ``y`` (non-degeneracy) and read off the section
        identity.
     """
-    D = lambda h: CourantD(alg.name, h)
+    D = lambda h: CourantD(alg, h)
 
     # Cited Prop 2.2 instances: at the composite section [x,y] and
     # at the derived scalar ρ(x)(f). Each is re-PROVEN at its

@@ -608,15 +608,20 @@ def derivation_table():
 
 
 def _anchored_section_ok(op, registry=None) -> bool:
-    """ρ(u) is a derivation of C∞(M) only for a SECTION u of a bundle other
-    than TM (or the algebroid's own bracket of sections): default-reject a
+    """ρ(u) is a derivation of C∞(M) only for a SECTION u of THE ANCHOR'S
+    BUNDLE (or the algebroid's own bracket of sections): default-reject a
     function, a TM vector field, a pairing value, an untyped operand (gate 3
-    K-1). The node records only its algebroid's NAME, not its bundle, so a
-    section of another algebroid's bundle cannot be told apart here — pinned
-    in the migration register (lane D, J-004)."""
-    from jacopy.central.algebroid.context import AlgebroidBracket
+    K-1), a section of another bundle, and a node without identity (its
+    bundle unknown). The bundle is the node's identity
+    (:func:`jacopy.central.algebroid.context.section_bundle`; K-SAG phase 2.5
+    lane K, J-004)."""
+    from jacopy.central.algebroid.context import AlgebroidBracket, node_carrier, section_bundle
     from jacopy.central.objects.kind import kind_of
     from jacopy.core.trust import is_tangent_bundle
+
+    bundle = section_bundle(op, registry)
+    if bundle is None or is_tangent_bundle(bundle):
+        return False  # no identity: the anchor's bundle is unknown (default reject)
 
     from jacopy.central.calculus.scalars import is_real_constant
 
@@ -638,7 +643,7 @@ def _anchored_section_ok(op, registry=None) -> bool:
         if t is AlgebroidBracket:
             # the algebroid's own bracket OF SECTIONS (gate 3 round 8 K-1),
             # checked BEFORE any zero reading: [0, w]_F is not ρ_E's (round 13 K-1)
-            return s.algebroid_name == op.algebroid_name and section_ok(s.u) and section_ok(s.v)
+            return node_carrier(s) == node_carrier(op) and section_ok(s.u) and section_ok(s.v)
         if _zero_kind(s, "section", registry) == "numeral":
             # the ℝ-zero is the zero section of every bundle (rounds 10-11); a
             # zero PRODUCT goes through the Product branch below, so its
@@ -654,9 +659,37 @@ def _anchored_section_ok(op, registry=None) -> bool:
             parts = [c for c in s.children if not function_like(c) or _zero_kind(c, "section", registry) == "typed"]
             return len(parts) == 1 and section_ok(parts[0])
         k = kind_of(s, registry)
-        return k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)
+        return k.kind == "vector" and k.bundle is not None and _same_bundle_id(k.bundle, bundle)
 
     return section_ok(op.section)
+
+
+def _sections_of_node(n, reg=None) -> bool:
+    """Lane K (phase 2.5, J-004): the operands of an algebroid node of the zero
+    table live in THE NODE'S bundle (its identity,
+    :func:`jacopy.central.algebroid.context.section_bundle`): ``[v_F, 0]_E``,
+    ``g_E(v_F, 0)`` are not zeros of E, and a node without identity (bundle
+    unknown) is not either (default reject). The locality operator's form
+    slot takes an E-1-form."""
+    from jacopy.central.algebroid.context import LocalityOperator, section_bundle
+    from jacopy.central.objects.kind import kind_of
+
+    bundle = section_bundle(n, reg)
+    if bundle is None:
+        return False
+    ops = tuple(n.rewritable_slots)
+    if type(n) is LocalityOperator:
+        form, ops = ops[0], ops[1:]
+        if not (type(form) is Integer and form.value == 0):
+            if not _of_bundle(form, bundle, reg):
+                return False
+            try:
+                k = kind_of(form, reg)
+            except JacoPyError:
+                return False
+            if k.kind != "zero" and k.concrete_degree != 1:
+                return False
+    return all(_of_bundle(x, bundle, reg) for x in ops)
 
 
 def non_derivation_table():
@@ -1197,10 +1230,10 @@ def _zero_operands():
         LieDerivative: (lambda n: (n.vector,), ("tangent",), op, lambda n, reg=None: _cartan(n.calculus_name)),
         MultivectorInterior: (lambda n: (n.multivector,), ("multivector",), op, None),
         LieBracketVF: (lambda n: (n.X, n.Y), ("tangent", "tangent"), ("operator", "tangent"), None),
-        AlgebroidBracket: (lambda n: (n.u, n.v), ("section", "section"), ("section",), None),
+        AlgebroidBracket: (lambda n: (n.u, n.v), ("section", "section"), ("section",), _sections_of_node),
         # K-SAG MERGE2: the multilinear zero of the rule families reads THIS table
-        EMetric: (lambda n: (n.u, n.v), ("section", "section"), ("function",), None),
-        LocalityOperator: (lambda n: tuple(n.rewritable_slots), ("form", "section", "section"), ("section",), None),
+        EMetric: (lambda n: (n.u, n.v), ("section", "section"), ("function",), _sections_of_node),
+        LocalityOperator: (lambda n: tuple(n.rewritable_slots), ("form", "section", "section"), ("section",), _sections_of_node),
     }
 
 

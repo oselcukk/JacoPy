@@ -109,6 +109,7 @@ def algebroid_engine(
 
     return ExpansionEngine(
         [
+            *alg.engine_rules(registry, phase="identity"),
             *alg.engine_rules(registry, phase="declared"),
             *projector_rules,
             ActOverSumOpDefinition(),

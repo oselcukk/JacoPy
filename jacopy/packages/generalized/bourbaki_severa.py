@@ -29,6 +29,8 @@ is mechanized here as its own theorem:
 
 from __future__ import annotations
 
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
+
 from typing import List, Optional, Tuple
 
 from jacopy.algebra.derivation import Act
@@ -167,7 +169,7 @@ class RightLeibnizTheoremRule(CitedTheoremMixin, Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and _split_scalar(expr.v, self._registry)
             is not None
             and self._licensed()
@@ -178,9 +180,7 @@ class RightLeibnizTheoremRule(CitedTheoremMixin, Definition):
         return Sum(
             Product(
                 f,
-                AlgebroidBracket(
-                    expr.algebroid_name, expr.u, rest
-                ),
+                expr.with_slots(expr.u, rest),
             ),
             Product(
                 Act(self._alg.anchor(expr.u), f), rest
@@ -238,7 +238,7 @@ class LeftLeibnizTheoremRule(CitedTheoremMixin, Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)
             and _split_scalar(expr.u, self._registry)
             is not None
             and self._licensed()
@@ -249,9 +249,7 @@ class LeftLeibnizTheoremRule(CitedTheoremMixin, Definition):
         return Sum(
             Product(
                 f,
-                AlgebroidBracket(
-                    expr.algebroid_name, rest, expr.v
-                ),
+                expr.with_slots(rest, expr.v),
             ),
             Neg(
                 Product(
@@ -302,8 +300,8 @@ class SymPartCollectDeclaration(Definition):
             sign_i, core_i = (
                 (-1, t.arg) if isinstance(t, Neg) else (1, t)
             )
-            if not isinstance(core_i, AlgebroidBracket):
-                continue
+            if not (isinstance(core_i, AlgebroidBracket) and owned_by(self._alg, core_i)):
+                continue  # only THIS algebroid's brackets (T2b L2-2: not a foreign or mixed pair)
             for j in range(i + 1, len(terms)):
                 s = terms[j]
                 sign_j, core_j = (
@@ -313,6 +311,7 @@ class SymPartCollectDeclaration(Definition):
                 )
                 if (
                     isinstance(core_j, AlgebroidBracket)
+                    and owned_by(self._alg, core_j)
                     and sign_i == sign_j
                     and core_j.u == core_i.v
                     and core_j.v == core_i.u
@@ -326,6 +325,7 @@ class SymPartCollectDeclaration(Definition):
             isinstance(expr, Sum)
             and self._find_pair(expr) is not None
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.packages.generalized.bourbaki_structure import (

@@ -49,19 +49,29 @@ class MetricValue(Atom):
     """``g(X, Y)`` — a metric evaluation, a scalar ``C^∞`` function
     (degree-0 atom, NOT a derivation; slot protocol on ``X, Y``)."""
 
-    __slots__ = ("_metric_name", "_X", "_Y")
+    __slots__ = ("_metric_name", "_X", "_Y", "_bundle")
 
-    def __init__(self, metric_name: str, X: Expr, Y: Expr) -> None:
+    def __init__(self, metric_name: str, X: Expr, Y: Expr, *, bundle: Optional[Bundle] = None) -> None:
         for s in (X, Y):
             if not isinstance(s, Expr):
                 raise TypeError("MetricValue requires Expr arguments")
+        if bundle is not None and not isinstance(bundle, Bundle):
+            raise TypeError("bundle must be a Bundle instance")
         self._metric_name = metric_name
         self._X = X
         self._Y = Y
+        # the FULL metric identity is (name, bundle), as for the Metric
+        # context and the inverse components (K-SAG 2.5 lane K, T2b L4-7)
+        self._bundle = bundle if bundle is not None else TM
 
     @property
     def metric_name(self) -> str:
         return self._metric_name
+
+    @property
+    def bundle(self) -> Bundle:
+        """The metric's bundle (identity)."""
+        return self._bundle
 
     @property
     def X(self) -> Expr:
@@ -89,10 +99,10 @@ class MetricValue(Atom):
         return SymmetryView(SlotSymmetry("symmetric", 2), slots, lambda items: self.with_slots(*items))
 
     def with_slots(self, X: Expr, Y: Expr) -> "MetricValue":
-        return MetricValue(self._metric_name, X, Y)
+        return MetricValue(self._metric_name, X, Y, bundle=self._bundle)
 
     def _key(self) -> Any:
-        return (self._metric_name, self._X, self._Y)
+        return (self._metric_name, self._X, self._Y, self._bundle)
 
     def _repr_inner(self) -> str:
         return (
@@ -110,7 +120,7 @@ class MetricValue(Atom):
         new_Y = self._Y.substitute_atom(dummy, target)
         if new_X is self._X and new_Y is self._Y:
             return self
-        return MetricValue(self._metric_name, new_X, new_Y)
+        return MetricValue(self._metric_name, new_X, new_Y, bundle=self._bundle)
 
 
 class Metric:
@@ -145,14 +155,26 @@ class Metric:
     def __call__(self, X: Expr, Y: Expr) -> MetricValue:
         if not isinstance(X, Expr) or not isinstance(Y, Expr):
             raise TypeError("Metric expects Expr arguments")
-        return MetricValue(self._name, X, Y)
+        return MetricValue(self._name, X, Y, bundle=self._bundle)
+
+    def owns(self, node) -> bool:
+        """THE metric identity test: ``node`` (a value ``g(X,Y)``, an
+        inverse component ``g^{ab}``, a non-metricity datum …, exposing
+        ``metric_name`` and ``bundle``) is of THIS metric — name AND
+        bundle, by the one identity-fields core
+        (:func:`jacopy.core.order.same_identity`)."""
+        from jacopy.core.order import same_identity
+
+        name = getattr(node, "metric_name", None) if isinstance(node, Expr) else None
+        bundle = getattr(node, "bundle", None)
+        if not isinstance(name, str) or not isinstance(bundle, Bundle):
+            return False
+        return same_identity((self._name, self._bundle), (name, bundle))
 
     def __eq__(self, other: object) -> bool:
-        return (
-            isinstance(other, Metric)
-            and self._name == other._name
-            and _same_bundle_id(self._bundle, other._bundle)
-        )
+        from jacopy.core.order import same_identity  # THE identity-fields core
+
+        return isinstance(other, Metric) and same_identity((self._name, self._bundle), (other._name, other._bundle))
 
     def __hash__(self) -> int:
         return hash(("tm-metric", self._name, self._bundle))
@@ -433,7 +455,14 @@ class MetricInverseContractionDefinition(Definition):
             return None
         g_inv = factors[inv]
         g_val = factors[val]
-        if g_inv.metric_name != g_val.metric_name:
+        if not Metric(g_inv.metric_name, bundle=g_inv.bundle).owns(g_val):
+            return None  # one metric: name AND bundle (THE metric identity test)
+        # the summation runs over the FRAME of the legs (T2b L4-3): a sum over
+        # another frame (or another bundle's frame) is not this contraction
+        from jacopy.central.objects.frame import Frame
+
+        rng = expr.range_
+        if not (isinstance(rng, Frame) and rng.owns(g_val.X) and rng.owns(g_val.Y)):
             return None
         # identity check reaches the bundle too: g^{as} of one
         # bundle must not contract a same-named metric's values on
@@ -583,10 +612,11 @@ class NonMetricityExpansionDefinition(Definition):
                 CovariantOp(expr.connection_name, a, bundle=expr.bundle), b
             )
 
+        B = expr.bundle  # the pair's bundle (identity of ∇ and of g)
         return Sum(
-            Act(X, MetricValue(g, Y, Z)),
-            Neg(MetricValue(g, nabla(X, Y), Z)),
-            Neg(MetricValue(g, Y, nabla(X, Z))),
+            Act(X, MetricValue(g, Y, Z, bundle=B)),
+            Neg(MetricValue(g, nabla(X, Y), Z, bundle=B)),
+            Neg(MetricValue(g, Y, nabla(X, Z), bundle=B)),
         )
 
 
@@ -630,7 +660,7 @@ class MetricCompatibilityDefinition(Definition):
             isinstance(expr, Act)
             and _is_vector_direction(expr.op)
             and isinstance(expr.arg, MetricValue)
-            and expr.arg.metric_name == self._g.name
+            and self._g.owns(expr.arg)  # THE metric identity test (name + bundle; T2b L4-7)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

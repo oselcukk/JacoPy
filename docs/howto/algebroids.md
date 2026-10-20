@@ -111,9 +111,9 @@ algebroids.
 | Mathematics | In code | Arguments | Result | LaTeX | Note |
 |---|---|---|---|---|---|
 | $L(Df,u,v)$ | `locality_term(R, f, r1, r2)` | algebroid; f; u, v | section of E | `L\!\left(d_{R}f,\, u,\, v\right)` | The correction term of the left Leibniz rule |
-| $L(\mu,u,v)$ (general form) | `LocalityOperator("R", muR, r1, r2)` | algebroid **name** (str); form; u, v | section of E | `L\!\left(\mu,\, u,\, v\right)` | Takes the name string, not the algebroid object |
+| $L(\mu,u,v)$ (general form) | `LocalityOperator(R, muR, r1, r2)` | algebroid (or its **name**, str); form; u, v | section of E | `L\!\left(\mu,\, u,\, v\right)` | With the algebroid object the node carries its identity (name, bundle, anchor). A name string builds a node without identity; an engine of `R` resolves it to `R` (one structure per name) and records the step |
 | $\mathcal P(L(Df,u,v))$ | `Pr(locality_term(R, f, r1, r2))` | projector; section | section of E | `P\!\left(L\!\left(d_{R}f,\, u,\, v\right)\right)` | The engine with the projector reduces it to $L(Df,u,v)$ |
-| $\rho(\mathcal P L(\mu,u,v))=0$ | `R.anchor(Pr(LocalityOperator("R", muR, r1, r2)))` | | vector field | `\rho\!\left(P\!\left(L\!\left(\mu,\, u,\, v\right)\right)\right)` | Kernel rule of the projector |
+| $\rho(\mathcal P L(\mu,u,v))=0$ | `R.anchor(Pr(LocalityOperator(R, muR, r1, r2)))` | | vector field | `\rho\!\left(P\!\left(L\!\left(\mu,\, u,\, v\right)\right)\right)` | Kernel rule of the projector |
 
 ## Reduction to $TM$
 

@@ -194,24 +194,24 @@ def test_dd_zero_and_pairing_unfold_need_the_courant_data():
     f, k = functions("f k", registry=reg)
     A = algebroid("A")
     (u,) = A.sections("u")
-    act_lhs, act_rhs = Act(A.anchor(CourantD("A", k)), k), Integer(0)
+    act_lhs, act_rhs = Act(A.anchor(CourantD(A, k)), k), Integer(0)
     eng = ExpansionEngine([DDZeroDefinition(A)])
     assert prove(eng, act_lhs, act_rhs, registry=reg).status == "RESIDUAL"
     with pytest.raises(ProofFailure):
         ExpandAndSimplify().prove(act_lhs, act_rhs, registry=reg, engine=eng)
-    mlhs = A.metric(CourantD("A", f), CourantD("A", k))
+    mlhs = A.metric(CourantD(A, f), CourantD(A, k))
     assert prove(eng, mlhs, Integer(0), registry=reg).status == "RESIDUAL"
-    plhs = A.metric(CourantD("A", f), u)
+    plhs = A.metric(CourantD(A, f), u)
     prhs = Product(Rational(1, 2), Act(A.anchor(u), f))
     assert prove(ExpansionEngine([DPairingUnfoldDefinition(A)]), plhs, prhs, registry=reg).status == "RESIDUAL"
 
     # skew + [C2] but [C5] NOT declared: no citation (review of 3a38eb2)
     B = algebroid("B", declare=("anchor-morphism", "antisymmetric"))
     (yb,) = B.sections("y")
-    assert prove(ExpansionEngine([DDZeroDefinition(B)]), Act(B.anchor(CourantD("B", k)), k), Integer(0), registry=reg).status == "RESIDUAL"
+    assert prove(ExpansionEngine([DDZeroDefinition(B)]), Act(B.anchor(CourantD(B, k)), k), Integer(0), registry=reg).status == "RESIDUAL"
     assert prove(
         ExpansionEngine([DPairingUnfoldDefinition(B)]),
-        B.metric(CourantD("B", f), yb),
+        B.metric(CourantD(B, f), yb),
         Product(Rational(1, 2), Act(B.anchor(yb), f)),
         registry=reg,
     ).status == "RESIDUAL"
@@ -219,14 +219,14 @@ def test_dd_zero_and_pairing_unfold_need_the_courant_data():
     # on the LWX data the citations close, carrying [C2] and [C5]
     C = courant_context("C")
     (y,) = C.sections("y")
-    r = prove(ExpansionEngine([DDZeroDefinition(C)]), Act(C.anchor(CourantD("C", k)), k), Integer(0), registry=reg)
+    r = prove(ExpansionEngine([DDZeroDefinition(C)]), Act(C.anchor(CourantD(C, k)), k), Integer(0), registry=reg)
     assert r.status == "CLOSED"
     names = [n for kind, n in _kinds(r) if kind == "declared"]
     assert any(n.startswith("[C5] invariance (C)") for n in names)
     assert any(n.startswith("anchor morphism (C)") for n in names)
     r2 = prove(
         ExpansionEngine([DPairingUnfoldDefinition(C)]),
-        C.metric(CourantD("C", f), y),
+        C.metric(CourantD(C, f), y),
         Product(Rational(1, 2), Act(C.anchor(y), f)),
         registry=reg,
     )
@@ -246,7 +246,7 @@ def test_courant_locality_is_a_recorded_assumption():
     (f,) = functions("f", registry=reg)
     E = algebroid("E", Bundle("E"))
     u, v = E.sections("u v")
-    lhs = LocalityOperator(E.name, E.D(f), u, v)
+    lhs = LocalityOperator(E, E.D(f), u, v)
     rhs = Product(E.metric(u, v), E.sharp(E.D(f)))
     r = prove(ExpansionEngine([CourantLocalityDefinition(E)]), lhs, rhs, registry=reg)
     assert r.status == "CLOSED"
@@ -283,7 +283,7 @@ def test_cited_theorem_does_not_touch_the_callers_registry():
     (k,) = functions("k", registry=reg)
     before = dict(reg._props)
     C = courant_context("C")
-    r = prove(ExpansionEngine([DDZeroDefinition(C)]), Act(C.anchor(CourantD("C", k)), k), Integer(0), registry=reg)
+    r = prove(ExpansionEngine([DDZeroDefinition(C)]), Act(C.anchor(CourantD(C, k)), k), Integer(0), registry=reg)
     assert r.status == "CLOSED"
     assert dict(reg._props) == before
 
@@ -411,7 +411,7 @@ def test_dd_zero_ignores_a_foreign_d():
     act = Act(C.anchor(CourantD("A", k)), k)
     assert prove(eng, act, Integer(0), registry=reg).status == "RESIDUAL"
     # control: C's own D still closes
-    own = Act(C.anchor(CourantD("C", k)), k)
+    own = Act(C.anchor(CourantD(C, k)), k)
     assert prove(eng, own, Integer(0), registry=reg).status == "CLOSED"
 
 

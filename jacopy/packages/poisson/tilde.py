@@ -351,20 +351,40 @@ class TildeAnholonomyCoefficient(Atom):
     bracket of two coframe fields decomposed against the frame
     (a genuine function, degree 0)."""
 
-    __slots__ = ("_pi", "_frame_name", "_first", "_second", "_lower")
+    __slots__ = ("_pi", "_frame_name", "_first", "_second", "_lower", "_bundle")
 
     #: The owner structure's bivector: identity, never walked nor
     #: substituted (field contract, K1-16).
     reference_fields = ("_pi",)
 
     def __init__(
-        self, pi, frame_name: str, first: str, second: str, lower: str
+        self, pi, frame_name: str, first: str, second: str, lower: str, *, bundle=None
     ) -> None:
+        from jacopy.central.objects.bundle import TM, Bundle
+
+        if bundle is not None and not isinstance(bundle, Bundle):
+            raise TypeError("bundle must be a Bundle instance")
         self._pi = pi
         self._frame_name = frame_name
         self._first = first
         self._second = second
         self._lower = lower
+        # the FRAME is (name, bundle) — T2b L1-5: a same-named frame of
+        # another bundle has other coefficients (default TM, as Frame)
+        self._bundle = bundle if bundle is not None else TM
+
+    @property
+    def frame_name(self) -> str:
+        return self._frame_name
+
+    @property
+    def bundle(self):
+        return self._bundle
+
+    @property
+    def frame_identity(self):
+        """``(frame name, bundle)`` — read by :meth:`Frame.owns`."""
+        return (self._frame_name, self._bundle)
 
     @property
     def degree(self) -> Degree:
@@ -389,6 +409,7 @@ class TildeAnholonomyCoefficient(Atom):
             self._first,
             self._second,
             self._lower,
+            self._bundle,
         )
 
     def _repr_inner(self) -> str:
@@ -413,9 +434,9 @@ def tilde_anholonomy_coefficient(
         return Integer(0)
     if a > b:
         return Neg(
-            TildeAnholonomyCoefficient(P.pi, fr.name, b, a, c)
+            TildeAnholonomyCoefficient(P.pi, fr.name, b, a, c, bundle=fr.bundle)
         )
-    return TildeAnholonomyCoefficient(P.pi, fr.name, a, b, c)
+    return TildeAnholonomyCoefficient(P.pi, fr.name, a, b, c, bundle=fr.bundle)
 
 
 class TildeAnholonomyDefinition(Definition):
@@ -446,10 +467,10 @@ class TildeAnholonomyDefinition(Definition):
             and isinstance(X, FrameField)
         ):
             return False
-        return all(
-            leg.base_name == self._frame.name
-            for leg in (kb.alpha, kb.beta, X)
-        )
+        # THE frame identity test (name AND bundle; T2b L1-5): a same-named
+        # frame of another bundle is another frame
+        coframe = self._frame.dual()
+        return coframe.owns(kb.alpha) and coframe.owns(kb.beta) and self._frame.owns(X)
 
     def rewrite(self, expr: Expr) -> Expr:
         kb = expr.alpha
