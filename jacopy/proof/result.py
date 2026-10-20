@@ -56,6 +56,7 @@ from jacopy.core.registry import track_reads
 from jacopy.proof.expansion import is_library_engine
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
+from jacopy.proof.registry_facts import user_facts_of
 from jacopy.proof.replay import chain_verdict, replay, unaccountable_steps
 from jacopy.proof.theorems import GENERALITY_TAGS, Theorem
 from jacopy.proof.validity import OnDomain, derive_validity
@@ -334,6 +335,14 @@ def _classify(steps: Iterable[ProofStep], principal=None):
             # checked at a citation: never dropped silently — legacy
             del assumptions[key]
             bump(assumptions, "legacy", f"unverifiable registry requirement (no readable facts): {n_}", o_, ex_)
+    # caller declarations a cited theorem carries: merged with the
+    # steps' own (one record per declaration)
+    for key in [k for k in assumptions if k[0] == "caller"]:
+        k_, n_, o_, c_, ex_, rk_ = assumptions[key]
+        parsed = user_facts_of([Assumption(k_, n_, o_, c_, ex_, rk_)])
+        if parsed:
+            cited_registry.extend(parsed)
+            del assumptions[key]
     cited_registry = tuple(cited_registry)
     req = [Assumption(k, n, o, c, ex, rk) for (k, n, o, c, ex, rk) in assumptions.values()]
     req.extend(requirement_records(tuple(step_facts(steps)) + cited_registry))

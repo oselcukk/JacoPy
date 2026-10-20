@@ -616,7 +616,199 @@ class BundleSet:
         return f"BundleSet({[repr(b) for b in self._m.keys()]!r})"
 
 
+
+# --------------------------------------------------------------------- #
+# Caller declarations: protocol attributes of a caller's class          #
+# --------------------------------------------------------------------- #
+#
+# The operator / atom PROTOCOL (``leibniz``, ``splits_over_product``,
+# ``is_constant``, ``degree``, ``wedge_degree``, ``apply_degree``,
+# ``function_valued``, ``additive_slots``, ``binds_index_label``,
+# ``section_value`` read as a grant …) is a documented extension point.
+# A LIBRARY class (:func:`is_library_class`) carrying such an attribute
+# states a reviewed fact. A caller's class may use the protocol too, but
+# what its attribute says is the CALLER'S DECLARATION: the fact is used
+# (never silently, never refused) and recorded as a ``caller``
+# requirement of every proof step whose decision read it
+# ("user declaration: D is Leibniz"). The record travels on the same
+# read log as the registry answers (:func:`jacopy.core.registry.track_reads`),
+# so every producer that records a step's registry hypotheses records
+# these too. Every read of a protocol attribute that GRANTS a fact goes
+# through :func:`declared_attr` (or :func:`note_user_declaration` for a
+# fact granted by the caller's class itself, :func:`note_user_assumption`
+# for a property the caller's input fixes without declaring it); a
+# ratchet (tests/test_contract_trust_invariant.py) keeps it so.
+
+#: the tag of a caller-declaration entry on a registry read log
+USER_READ = "user-declaration"
+
+_MISSING = object()
+
+
+def _value_key(v):
+    from jacopy.core.expr import Expr
+    from jacopy.core.order import structural_key
+
+    if isinstance(v, Expr):
+        return ("expr", structural_key(v))
+    if isinstance(v, tuple):
+        return ("tuple",) + tuple(_value_key(x) for x in v)
+    try:
+        hash(v)
+        return ("value", type(v), v)
+    except TypeError:
+        return ("repr", type(v), repr(v))
+
+
+def _show(v) -> str:
+    from jacopy.core.expr import Expr
+
+    if isinstance(v, Expr):
+        return v._repr_inner()
+    if isinstance(v, tuple):
+        return ", ".join(_show(x) for x in v)
+    return repr(v) if not hasattr(v, "as_int") else str(v)
+
+
+class UserDeclaration:
+    """One fact a proof step took from the CALLER (not a library fact):
+
+    * ``attr`` given: the protocol attribute ``attr`` of ``subject``'s
+      caller class had ``value`` (for a hook, ``attr(*args)`` returned
+      ``value``) — re-checkable: :meth:`holds`;
+    * ``attr`` ``None``: an assumption fixed by the caller's input
+      (``statement``), e.g. an undeclared degree read from the arity the
+      caller wrote.
+
+    Immutable and compared by content (the subject by its structural
+    key, never by a caller ``__eq__``)."""
+
+    __slots__ = ("subject", "cls", "attr", "value", "args", "statement", "_k")
+
+    def __init__(self, subject, attr=None, value=None, args=None, statement=None, cls=None):
+        from jacopy.core.expr import Expr
+
+        cls = type(subject) if cls is None else cls
+        if args is not None:
+            # a hook's EXPRESSION arguments name the fact (the registry it
+            # was handed is the context, recorded by its own answers)
+            args = tuple(a for a in args if isinstance(a, Expr))
+        for k, v in (("subject", subject), ("cls", cls), ("attr", attr), ("value", value),
+                     ("args", args), ("statement", statement)):
+            object.__setattr__(self, k, v)
+        object.__setattr__(self, "_k", (
+            _value_key(subject), f"{cls.__module__}.{cls.__qualname__}", attr, _value_key(value),
+            None if args is None else _value_key(tuple(args)), statement if attr is None else None,
+        ))
+
+    def __setattr__(self, name, value):
+        raise AttributeError("a UserDeclaration is immutable")
+
+    def __eq__(self, other):
+        return type(other) is UserDeclaration and self._k == other._k
+
+    def __hash__(self):
+        return hash(self._k)
+
+    def __reduce__(self):
+        return (UserDeclaration, (self.subject, self.attr, self.value, self.args, self.statement, self.cls))
+
+    @property
+    def is_assumption(self) -> bool:
+        return self.attr is None
+
+    def holds(self) -> bool:
+        """Does the caller's class still state this fact? (An assumption
+        holds wherever it is carried: it is inherited, not re-checked.)"""
+        if self.attr is None:
+            return True
+        if type(self.subject) is not self.cls:
+            return False
+        if self.attr.startswith("<class: "):
+            return True  # the class itself is the declaration
+        if self.args is not None:
+            # a hook: the class still provides it (its answer is the
+            # recorded one wherever the same class is asked the same thing)
+            return callable(declared_value(self.subject, self.attr))
+        return _value_key(declared_value(self.subject, self.attr)) == _value_key(self.value)
+
+    def describe(self) -> str:
+        who = _show(self.subject)
+        if self.attr is None:
+            return f"caller assumption: {who} {self.statement}"
+        call = "" if self.args is None else f"({_show(tuple(self.args))})"
+        what = f" — {self.statement}" if self.statement else ""
+        return (f"user declaration: {who}{what} "
+                f"[class {self.cls.__qualname__}.{self.attr}{call} = {_show(self.value)}]")
+
+    __str__ = describe
+
+    def __repr__(self) -> str:
+        return f"UserDeclaration({self.describe()!r})"
+
+
+def _note(fact: UserDeclaration) -> None:
+    from jacopy.core import registry as _registry
+
+    stack = getattr(_registry._READS, "stack", None)
+    if stack:
+        stack[-1].append((fact.subject, UserDeclaration, fact, USER_READ))
+
+
+def declared_value(obj, name, args=None, *, from_class=False, default=None):
+    """The protocol attribute ``name`` of ``obj`` (of its class with
+    ``from_class``), called with ``args`` when it is callable and
+    ``args`` is given. NOT recorded — :func:`declared_attr` is the
+    reading that grants a fact."""
+    value = getattr(type(obj) if from_class else obj, name, default)
+    if args is not None and callable(value):
+        value = value(*args)
+    return value
+
+
+def declared_attr(obj, name, default=None, *, call=None, from_class=False, statement=None):
+    """THE read of a protocol attribute that GRANTS a fact.
+
+    ``obj``'s class is a library class: the value as read (a reviewed
+    library fact). A caller's class: the same value, and — when it says
+    something (not ``None``, not ``default``) — a :class:`UserDeclaration`
+    on the open read log, so the step that relied on it records it as a
+    ``caller`` requirement. ``call=(args…)``: a callable attribute (a
+    hook) is called with them and its RESULT is the value (exceptions
+    propagate to the site). ``statement`` names the fact in plain words
+    for the record ("is Leibniz")."""
+    value = declared_value(obj, name, call, from_class=from_class, default=_MISSING)
+    if value is _MISSING:
+        return default
+    if value is None or value is default or (type(value) is bool and type(default) is bool and value == default):
+        return value
+    if not is_library_class(type(obj)):
+        _note(UserDeclaration(obj, name, value, None if call is None else tuple(call), statement))
+    return value
+
+
+def note_user_declaration(obj, what: str, value=True) -> None:
+    """Record that a decision used a fact the CALLER'S CLASS of ``obj``
+    states by being what it is (a caller subclass of ``Derivation`` is
+    a derivation): nothing for a library class."""
+    if not is_library_class(type(obj)):
+        _note(UserDeclaration(obj, f"<class: {what}>", value, None, what))
+
+
+def note_user_assumption(subject, statement: str) -> None:
+    """Record an assumption the caller's input fixes without a
+    declaration (an undeclared degree read from the arity the caller
+    wrote): a ``caller`` requirement, inherited by every citation."""
+    _note(UserDeclaration(subject, None, None, None, statement, cls=type(subject)))
+
+
 __all__ = [
+    "USER_READ",
+    "UserDeclaration",
+    "declared_attr",
+    "declared_value",
+    "note_user_assumption",
+    "note_user_declaration",
     "BundleMap",
     "BundleSet",
     "bundle_identity",

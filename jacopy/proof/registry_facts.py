@@ -54,6 +54,15 @@ _CONTEXT = contextvars.ContextVar("jacopy_proof_registry_context", default=_UNSE
 #: Assumption key tags for the two record shapes.
 DECLARED_TAG = "registry"
 UNDECLARED_TAG = "registry-undeclared"
+#: key tag of a ``caller`` record carrying a caller declaration
+#: (:class:`jacopy.core.trust.UserDeclaration`)
+USER_TAG = "user-declaration"
+
+
+def _is_user(f) -> bool:
+    from jacopy.core.trust import UserDeclaration
+
+    return type(f) is UserDeclaration
 
 
 def _hashable(x):
@@ -113,8 +122,13 @@ def facts_from_log(log: Iterable[tuple]) -> Tuple[RegistryFact, ...]:
     """Deduplicated facts of a :func:`track_reads` log (first-seen order)."""
     out: dict = {}
     from jacopy.core.registry import RAW_READ
+    from jacopy.core.trust import USER_READ
 
     for entry in log:
+        if len(entry) > 3 and entry[3] == USER_READ:
+            # a caller's declaration the decision used (jacopy.core.trust.declared_attr)
+            out.setdefault(entry[2], None)
+            continue
         expr, prop_cls, visible = entry[:3]
         raw = len(entry) > 3 and entry[3] == RAW_READ
         f = RegistryFact(expr, prop_cls, property_content(visible), raw=raw)
@@ -185,7 +199,16 @@ def requirement_records(facts: Iterable[RegistryFact]):
     from jacopy.proof.result import Assumption
 
     facts = tuple(dict.fromkeys(facts))
+    # caller declarations (a caller class's protocol attribute, an
+    # undeclared degree read from the caller's input): one ``caller``
+    # record each, never a registry record
     out = [
+        Assumption("caller", f.describe(), example=f.subject if hasattr(f.subject, "_repr_inner") else None,
+                   key=(USER_TAG, f))
+        for f in facts if _is_user(f)
+    ]
+    facts = tuple(f for f in facts if not _is_user(f))
+    out += [
         Assumption("registry", f"registry declaration: {f.describe()}", example=f.expr, key=(DECLARED_TAG, f))
         for f in facts if f.declared
     ]
@@ -217,6 +240,19 @@ def facts_of(requires) -> Tuple[RegistryFact, ...]:
     return tuple(out)
 
 
+def user_facts_of(requires) -> tuple:
+    """The caller declarations carried by the ``"caller"`` records of
+    ``requires`` (:data:`USER_TAG` keys)."""
+    out: dict = {}
+    for a in requires or ():
+        if _t_record_kind(a) != "caller":
+            continue
+        key = _t_key_of(a)
+        if isinstance(key, tuple) and len(key) == 2 and key[0] == USER_TAG and _is_user(key[1]):
+            out.setdefault(key[1], None)
+    return tuple(out)
+
+
 def step_facts(steps) -> Tuple[RegistryFact, ...]:
     """Every fact recorded on ``steps`` and their children."""
     out: dict = {}
@@ -242,4 +278,5 @@ __all__ = [
     "requirement_records",
     "step_facts",
     "unmet",
+    "user_facts_of",
 ]
