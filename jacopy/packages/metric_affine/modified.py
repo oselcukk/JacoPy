@@ -98,7 +98,9 @@ _HOLE_PROBE = Symbol("⟪coframe-recombination hole probe⟫")
 #: because it also acts on functions). Followed by another factor, any
 #: Derivation (these included) is an operator acting on what follows.
 def _is_section_value(e: Expr) -> bool:
-    return isinstance(e, VectorField) or getattr(e, "section_value", False) is True
+    from jacopy.core.trust import declared_attr  # noqa: WPS433
+
+    return isinstance(e, VectorField) or declared_attr(e, "section_value", False, statement="is a section value") is True
 
 
 #: Declared tensor ATOMS without slots — sections of a tensor bundle by

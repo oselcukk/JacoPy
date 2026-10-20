@@ -326,8 +326,10 @@ def test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm():
     assert not derivation and refused, {"Φ(u) a derivation": derivation, "predator refused": refused}
 
 
-@_entry("K-60, lane D, J-004: a caller's VectorField subclass can override section_value")
 def test_K60_laneD_J004_an_overridden_section_value_grants_nothing():
+    # closed by F2.5 lane U (trust model: a caller's class states its own
+    # protocol facts): the override is used only as the caller's recorded
+    # declaration, never silently
     _honest_tangent()
 
     class Mine(VectorField):
@@ -336,6 +338,13 @@ def test_K60_laneD_J004_an_overridden_section_value_grants_nothing():
             return False
 
     assert not _closes_scalar_contract(Mine("u", bundle=Bundle("E")))
+    c = Symbol("c")
+    reg = PropertyRegistry()
+    reg.declare(c, Scalar())
+    res = prove(ExpansionEngine([]), Act(Mine("u", bundle=Bundle("E")), c), Integer(0), registry=reg)
+    assert not res.closed or any(
+        a.kind == "caller" and a.name.startswith("user declaration") and "Mine" in a.name for a in res.requires
+    )
 
 
 def _honest_anchor_derivation():
@@ -1132,8 +1141,7 @@ _WRONG_FIXES = {
         _matches_never("jacopy.proof.expansion.ScalarConstantContract.matches"),
         ["test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation",
          "test_K60_laneD_J004_tangency_is_not_a_constructor_argument",
-         "test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm",
-         "test_K60_laneD_J004_an_overridden_section_value_grants_nothing"], AssertionError),
+         "test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm"], AssertionError),
     "W1 alternation never inherited by an operator": (_alternation_never_inherited, [S20, A1], AssertionError),
     "W2 alternation switched off": (_alternation_off, [S20, A1], AssertionError),
     # a renamed option crashes the entry with TypeError: not the pinned
@@ -1214,7 +1222,6 @@ REGISTER = {
     "test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation": ("K-60", "D", "J-004"),
     "test_K60_laneD_J004_tangency_is_not_a_constructor_argument": ("K-60", "D", "J-004"),
     "test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm": ("K-60", "D", "J-004"),
-    "test_K60_laneD_J004_an_overridden_section_value_grants_nothing": ("K-60", "D", "J-004"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),
     "test_K1g3_laneD_J004_anchor_of_a_foreign_section_is_not_a_derivation": ("K-1 (gate 3)", "D", "J-004"),
     "test_K1g3r9_laneD_J004_merging_an_unknown_bundle_stays_unknown": ("K-1 (gate 3 round 9)", "D", "J-004"),

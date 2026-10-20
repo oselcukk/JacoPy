@@ -454,9 +454,11 @@ class BracketCalculus:
 
         if isinstance(expr, (VectorField, LieBracketVF)):
             return True
+        from jacopy.core.trust import declared_attr  # noqa: WPS433
+
         return (
             isinstance(expr, Derivation)
-            and getattr(expr, "wedge_degree", None) == Degree.const(1)
+            and declared_attr(expr, "wedge_degree", statement="is a vector (exterior degree 1)") == Degree.const(1)
         )
 
     @property
@@ -553,6 +555,11 @@ def _slot_ok(
     try:
         return calc.form_degree(slot, registry).as_int() < 1
     except ValueError:
+        # the caller's evaluation puts it in a section slot: recorded as
+        # the caller's assumption (T2a K5), never silent
+        from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+        note_user_assumption(slot, f"is a section of {calc.name} (its form degree is not declared)")
         return True
 
 
@@ -643,6 +650,12 @@ class IntrinsicDDefinition(Definition):
             ):
                 return False
             p = self._degree_of_arg(expr.head.arg)
+            if p is None:
+                # an undeclared / symbolic degree: the caller's arity states
+                # it — recorded as the caller's assumption (T2a K5)
+                from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+                note_user_assumption(expr.head.arg, f"is a {expr.arity - 1}-form (degree read from the evaluation arity)")
             return p is None or p == expr.arity - 1
         return False
 
@@ -765,6 +778,12 @@ class IntrinsicLDefinition(Definition):
             ):
                 return False
             p = self._degree_int(expr.head.arg)
+            if p is None:
+                # an undeclared / symbolic degree: the caller's arity states
+                # it — recorded as the caller's assumption (T2a K5)
+                from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+                note_user_assumption(expr.head.arg, f"is a {expr.arity}-form (degree read from the evaluation arity)")
             return p is None or p == expr.arity
         return False
 
@@ -1256,7 +1275,9 @@ class OperatorSlotAdditivityDefinition(Definition):
     anchor = Derivation
 
     def _split_site(self, expr: Expr):
-        idxs = getattr(expr, "additive_slots", None)
+        from jacopy.core.trust import declared_attr  # noqa: WPS433
+
+        idxs = declared_attr(expr, "additive_slots", statement="is additive in these slots")
         slots = getattr(expr, "rewritable_slots", None)
         if not idxs or slots is None:
             return None

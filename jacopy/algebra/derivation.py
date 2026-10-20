@@ -196,10 +196,15 @@ def degree_of(
     # Atoms that carry their own degree on the instance: Derivation
     # (and its subclass VectorField), Form, later PVector / Tensor …
     # (core.expr.Atom subclasses may carry a Degree ``degree``
-    # attribute). Those that do not carry a degree on the instance,
-    # like Symbol, fall through to the registry path below.
+    # attribute; on a class written outside the library it is the
+    # caller's declaration, recorded as a ``caller`` requirement by
+    # jacopy.core.trust.declared_attr). Those that do not carry a degree
+    # on the instance, like Symbol, fall through to the registry path below.
     if isinstance(expr, Atom):
-        _deg = getattr(expr, "degree", None)
+        from jacopy.core.trust import declared_attr  # noqa: WPS433
+
+        # a caller's Atom subclass grades by ITS declaration: recorded (T1-S1)
+        _deg = declared_attr(expr, "degree", statement="has this degree")
         if isinstance(_deg, Degree):
             return _deg
     if isinstance(expr, (Integer, Rational)):
@@ -303,13 +308,15 @@ def degree_of(
         # counts 1, not its operator degree 0) supplies its own
         # apply_degree hook; the |a| + |b| + bracket.degree default is
         # only correct for brackets graded in the operator grading.
-        hook = getattr(expr.bracket, "apply_degree", None)
-        if hook is not None:
-            return hook(expr.a, expr.b, registry)
+        from jacopy.core.trust import declared_attr, declared_value  # noqa: WPS433
+
+        if declared_value(expr.bracket, "apply_degree") is not None:
+            return declared_attr(expr.bracket, "apply_degree", call=(expr.a, expr.b, registry),
+                                 statement="grades its values")
         return (
             degree_of(expr.a, registry)
             + degree_of(expr.b, registry)
-            + expr.bracket.degree
+            + declared_attr(expr.bracket, "degree", statement="has this degree shift")
         )
     # The canonical pairing ⟨α, X⟩ produces a scalar regardless of its
     # inputs. ``Pairing`` is a core evaluation primitive

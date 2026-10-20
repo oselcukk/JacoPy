@@ -259,8 +259,10 @@ class MultivectorInteriorDecomposableDefinition(Definition):
             isinstance(P, Wedge) and len(P.children) >= 2
         ):
             return None
+        from jacopy.core.trust import declared_attr  # noqa: WPS433
+
         for c in P.children:
-            lift = getattr(c, "wedge_degree", None)
+            lift = declared_attr(c, "wedge_degree", statement="is a vector (exterior degree 1)")
             if not (
                 isinstance(lift, Degree)
                 and lift == Degree.const(1)
@@ -415,8 +417,10 @@ class MultivectorWedgeEvalDefinition(Definition):
         ):
             return None
         vectors = list(expr.head.children)
+        from jacopy.core.trust import declared_attr  # noqa: WPS433
+
         for c in vectors:
-            lift = getattr(c, "wedge_degree", None)
+            lift = declared_attr(c, "wedge_degree", statement="is a vector (exterior degree 1)")
             if not (
                 isinstance(lift, Degree) and lift == Degree.const(1)
             ):

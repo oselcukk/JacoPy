@@ -1064,3 +1064,300 @@ def test_bundle_identity_is_by_library_key_not_by_name():
     # class of the same name is not
     assert same_bundle(Bundle("E"), Bundle("E"))
     assert not same_bundle(Bundle("E"), _LyingEqBundle("E"))
+
+
+# ===================================================================== #
+# 3. Caller declarations: protocol attributes grant only through        #
+#    core.trust.declared_attr (F2.5 lane U, review T1-S1, T2a K5)       #
+# ===================================================================== #
+#
+# A protocol attribute of an expression's class (an operator's
+# ``leibniz``, an atom's ``degree`` …) states a FACT the proof uses. A
+# library class states it as a reviewed fact; a caller's class states it
+# as the caller's declaration, which must reach ``requires`` (kind
+# ``caller``, "user declaration: …"). The one reading that does both is
+# jacopy.core.trust.declared_attr. The scan below asserts that no module
+# outside jacopy.core.trust reads a protocol attribute any other way,
+# except at listed sites, each with its reason (a two-way ratchet). It
+# also asserts WHAT each accessor call asks: a literal protocol name, and
+# an unrecorded ``declared_value`` read only as the presence test of a
+# ``declared_attr`` read of the SAME subject and attribute in the same
+# scope.
+#
+# Limit: the attribute spelling ``x.degree`` is not scanned (``.degree``
+# is read on Degree / Kind values everywhere); ``getattr(x, "degree")``
+# is. The class-level grants of the kernel (``acts_as_tangent_vector_field``
+# …) go through ``_granted`` / ``class_grant`` (library classes only).
+
+PROTOCOL_ATTRS = frozenset({
+    "leibniz", "splits_over_product", "is_constant", "degree", "wedge_degree", "apply_degree",
+    "function_valued", "additive_slots", "binds_index_label", "section_value",
+    "acts_as_tangent_vector_field", "definitionally_nondegenerate", "real_linear_edges",
+    "alternating_values", "slot_symmetry",
+})
+#: attributes also scanned in the ``x.<attr>`` spelling
+PROTOCOL_ATTR_SPELLED = PROTOCOL_ATTRS - {"degree"}
+
+_RESTRICTING = "restricting direction: the attribute only makes the site DECLINE (a value is not an operator); it grants nothing"
+_ORACLE = "the model oracle reads a node's degree to BUILD a model (a falsifier; it certifies nothing)"
+
+#: (file, scope, form) -> reason
+ALLOWED_PROTOCOL_READS = {
+    ("algebra/commutator.py", "is_certified_derivation", "getattr:section_value"): _RESTRICTING,
+    ("algebra/derivation.py", "Derivation.leibniz", "attr:section_value"): "the library class deriving its own marker from its own field",
+    ("algebra/derivation.py", "degree_of", "getattr:degree"): "PartialEval only (exact library type-name test): the library node's own computed degree",
+    ("algorithms/product_rule.py", "_product_mode", "getattr:section_value"): _RESTRICTING,
+    ("central/calculus/slot_rules.py", "FormProductToWedgeDefinition._split", "hasattr:wedge_degree"): _RESTRICTING,
+    ("central/calculus/slot_rules.py", "WedgeSumScalarDefinition._site", "hasattr:wedge_degree"): _RESTRICTING,
+    ("central/objects/kind.py", "is_section_valued", "getattr:section_value"): _RESTRICTING,
+    ("central/tangent/cartan_rules.py", "MagicFormulaDefinition.matches", "hasattr:wedge_degree"): _RESTRICTING,
+    ("core/order.py", "_Encoder.degree", "getattr:degree"): "structural key: a degree only makes keys FINER (distinguishes), never equates",
+    ("oracle/check.py", "_structure_info", "getattr:degree"): _ORACLE,
+    ("oracle/check.py", "_poisson_bivector_owner", "getattr:degree"): _ORACLE,
+    ("oracle/realize.py", "_declared_constant", "getattr:degree"): _ORACLE,
+    ("proof/kernel/extensionality.py", "is_tangent_vector_field", "getattr:acts_as_tangent_vector_field"):
+        "the kernel's class grant: the same scope asks _granted / is_library_class (library classes only)",
+    ("proof/kernel/extensionality.py", "derivation_table", "attr:leibniz"):
+        "a table entry for an exact library Derivation type; derivation_signature gates is_library_class",
+    ("research/structure_kinds.py", "additive_slot_tags", "attr:additive_slots"): "a library table (_FAMILIES), not an expression node",
+}
+
+_ACCESSORS = ("declared_attr", "declared_value")
+
+
+def _accessor(func):
+    name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else "")
+    name = name.lstrip("_")
+    return name if name in _ACCESSORS else None
+
+
+def _protocol_scan(sources):
+    """``(reads, accessor problems)`` over ``sources`` = [(rel, text)]."""
+    reads, problems = set(), []
+    for rel, text in sources:
+        tree = ast.parse(text)
+        calls = []
+
+        def visit(node, stack):
+            for ch in ast.iter_child_nodes(node):
+                st = stack + [ch.name] if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else stack
+                scope = ".".join(stack)
+                if isinstance(ch, ast.Call):
+                    fn = _callee(ch.func)
+                    lits = _literal_args(ch)
+                    if fn in ("getattr", "hasattr", "inspect.getattr_static", "getattr_static") and lits and lits[0] in PROTOCOL_ATTRS:
+                        reads.add((rel, scope, f"{fn}:{lits[0]}"))
+                    acc = _accessor(ch.func)
+                    if acc:
+                        calls.append((scope, acc, ch))
+                if isinstance(ch, ast.Attribute) and ch.attr in PROTOCOL_ATTR_SPELLED and isinstance(ch.ctx, ast.Load):
+                    reads.add((rel, scope, f"attr:{ch.attr}"))
+                visit(ch, st)
+
+        visit(tree, [])
+        asked = {(scope, ast.dump(c.args[0]), c.args[1].value)
+                 for scope, acc, c in calls
+                 if acc == "declared_attr" and len(c.args) >= 2 and isinstance(c.args[1], ast.Constant)}
+        for scope, acc, c in calls:
+            if len(c.args) < 2 or not isinstance(c.args[1], ast.Constant) or c.args[1].value not in PROTOCOL_ATTRS:
+                problems.append((rel, scope, acc, "attribute name is not a literal protocol attribute"))
+                continue
+            if acc == "declared_value" and (scope, ast.dump(c.args[0]), c.args[1].value) not in asked:
+                problems.append((rel, scope, acc, f"unrecorded read of {c.args[1].value!r} with no declared_attr "
+                                                  "of the same subject and attribute in the scope"))
+    return reads, problems
+
+
+def _library_sources():
+    return [(str(p.relative_to(ROOT)), p.read_text(encoding="utf-8"))
+            for p in sorted(ROOT.rglob("*.py")) if str(p.relative_to(ROOT)) != "core/trust.py"]
+
+
+_PROTOCOL = None
+
+
+def _protocol():
+    global _PROTOCOL
+    if _PROTOCOL is None:
+        _PROTOCOL = _protocol_scan(_library_sources())
+    return _PROTOCOL
+
+
+def test_protocol_attributes_grant_only_through_declared_attr():
+    _assert_table(_protocol()[0], ALLOWED_PROTOCOL_READS)
+
+
+def test_every_accessor_call_asks_about_its_own_operand():
+    assert _protocol()[1] == []
+
+
+def test_every_protocol_site_has_a_reason():
+    assert all(isinstance(r, str) and len(r) > 10 for r in ALLOWED_PROTOCOL_READS.values())
+
+
+_SYNTHETIC = '''
+from jacopy.core.trust import declared_attr as _declared_attr, declared_value
+
+def silent(op):
+    return getattr(op, "leibniz", None) is True          # a silent grant
+
+def spelled(op):
+    return op.splits_over_product                          # attribute spelling
+
+def unpaired(op, x):
+    if callable(declared_value(op, "splits_over_product")):
+        return _declared_attr(x, "splits_over_product")    # asks about ANOTHER operand
+
+def computed(op, name):
+    return _declared_attr(op, name)                        # computed name
+
+def fine(op):
+    if callable(declared_value(op, "apply_degree")):
+        return _declared_attr(op, "apply_degree", call=())
+'''
+
+
+def test_the_protocol_scanner_flags_a_silent_read():
+    # wrong-fix check: the scanner must see each of these
+    reads, problems = _protocol_scan([("synthetic.py", _SYNTHETIC)])
+    assert ("synthetic.py", "silent", "getattr:leibniz") in reads
+    assert ("synthetic.py", "spelled", "attr:splits_over_product") in reads
+    assert {p[1] for p in problems} == {"unpaired", "computed"}
+
+
+# --- property tests: a caller's class declaration reaches requires --- #
+
+from jacopy.algebra.derivation import Act  # noqa: E402
+from jacopy.core.properties import Graded  # noqa: E402
+from jacopy.core.symbolic_degree import Degree  # noqa: E402
+from jacopy.core.expr import Neg, Product  # noqa: E402
+
+
+class _LeibnizSym(Symbol):
+    leibniz = True
+
+
+class _SplitSym(Symbol):
+    def splits_over_product(self, arg, registry):
+        return True
+
+
+class _ConstSym(Symbol):
+    is_constant = True
+
+
+class _OddSym(Symbol):
+    degree = Degree.const(1)
+
+
+def _tangent(reg):
+    from jacopy.central.tangent.engine import tangent_engine
+
+    return tangent_engine(registry=reg)
+
+
+def _user_records(res):
+    return [a for a in res.requires if a.kind == "caller" and a.name.startswith("user declaration")]
+
+
+def _cases():
+    from jacopy.central.objects import functions, vector_fields
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    (X,) = vector_fields("X")
+    E = _LeibnizSym("E")
+    reg.declare(E, Graded(1))
+    S = _SplitSym("S")
+    reg.declare(S, Graded(1))
+    p, q = _OddSym("p"), _OddSym("q")
+    return [
+        ("leibniz", reg, Act(_LeibnizSym("D"), Integer(5)), Integer(0), Symbol("D")),
+        ("is_constant", reg, Act(X, _ConstSym("c")), Integer(0), Symbol("c")),
+        ("leibniz-split", reg, Act(E, Product(f, g)), Sum(Product(Act(E, f), g), Product(f, Act(E, g))), None),
+        ("splits_over_product", reg, Act(S, Product(f, g)), Sum(Product(Act(S, f), g), Product(f, Act(S, g))), None),
+        ("degree", PropertyRegistry(), Product(p, p), Integer(0), None),
+        ("degree-swap", PropertyRegistry(), Product(p, q), Neg(Product(q, p)), None),
+    ]
+
+
+@pytest.mark.parametrize("i", range(6))
+def test_a_caller_class_declaration_is_a_recorded_caller_requirement(i):
+    name, reg, lhs, rhs, plain = _cases()[i]
+    res = prove(_tangent(reg), lhs, rhs, registry=reg)
+    assert res.status == "CLOSED", name
+    recs = _user_records(res)
+    assert recs, f"{name}: CLOSED without the caller's declaration in requires"
+    assert all(a.key[0] == "user-declaration" for a in recs)
+
+
+def test_the_same_identities_on_plain_symbols_do_not_close():
+    from jacopy.central.objects import vector_fields
+
+    reg = PropertyRegistry()
+    (X,) = vector_fields("X")
+    assert prove(_tangent(reg), Act(Symbol("D"), Integer(5)), Integer(0), registry=reg).status == "RESIDUAL"
+    assert prove(_tangent(reg), Act(X, Symbol("c")), Integer(0), registry=reg).status == "RESIDUAL"
+
+
+def test_a_library_class_states_a_verified_fact_not_a_caller_one():
+    from jacopy.central.objects import functions, vector_fields
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    (X,) = vector_fields("X")
+    res = prove(_tangent(reg), Act(X, Product(f, g)), Sum(Product(Act(X, f), g), Product(f, Act(X, g))), registry=reg)
+    assert res.status == "CLOSED" and not _user_records(res)
+
+
+def test_a_caller_declaration_is_cited_only_while_the_class_states_it():
+    from jacopy.proof.theorems import check_citation
+
+    reg = PropertyRegistry()
+
+    class Odd(Symbol):
+        degree = Degree.const(1)
+
+    p = Odd("p")
+    res = prove(_tangent(reg), Product(p, p), Integer(0), registry=reg)
+    thm = Theorem(name="pp", statement="p p = 0", lhs=res.goal.lhs, rhs=res.goal.rhs, proof=res.chain).with_structural_requires()
+    assert any(a.kind == "caller" and a.name.startswith("user declaration") for a in thm.requires)
+    assert check_citation(thm, _tangent(reg), registry=reg).ok
+    Odd.degree = Degree.const(2)  # the caller changed its declaration
+    try:
+        chk = check_citation(thm, _tangent(reg), registry=reg)
+        assert not chk.ok and any("no longer states" in r for r in chk.reasons)
+    finally:
+        Odd.degree = Degree.const(1)
+
+
+def _palais(w, X, Y):
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.core.pairing import Pairing
+
+    return Sum(Act(X, Pairing(w, Y)), Neg(Act(Y, Pairing(w, X))), Neg(Pairing(w, LieBracketVF(X, Y))))
+
+
+def _caller_assumptions(res):
+    return [a.name for a in res.requires if a.kind == "caller" and a.name.startswith("caller assumption")]
+
+
+def test_an_undeclared_degree_read_from_the_arity_is_a_recorded_assumption():
+    # T2a K5: (dh)(X,Y) unrolls by Palais only as the caller's assumption
+    # "h is a 1-form"; a declared 1-form needs no such record
+    from jacopy.central.objects import forms, vector_fields
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.tangent.exterior import d
+    from jacopy.core.multi_eval import MultiEval
+
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    (om,) = forms("omega", degree=1)
+    h = Symbol("h")
+    res = prove(_tangent(reg), MultiEval(d(h), X, Y), _palais(h, X, Y), registry=reg)
+    assert res.status == "CLOSED"
+    assert any("h is a 1-form" in n for n in _caller_assumptions(res))
+    ok = prove(_tangent(reg), MultiEval(d(om), X, Y), _palais(om, X, Y), registry=reg)
+    assert ok.status == "CLOSED" and not _caller_assumptions(ok)
+    ie = prove(_tangent(reg), MultiEval(Act(Interior(X), h), Y), MultiEval(h, X, Y), registry=reg)
+    assert ie.status == "CLOSED" and any("h is a 2-form" in n for n in _caller_assumptions(ie))

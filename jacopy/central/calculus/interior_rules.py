@@ -99,6 +99,12 @@ class InteriorEvalDefinition(Definition):
             if not self._is_interior_act(expr.head):
                 return False
             p = self._arg_degree(expr.head.arg)
+            if p is None:
+                # an undeclared / symbolic degree: the caller's arity states
+                # it — recorded as the caller's assumption (T2a K5)
+                from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+                note_user_assumption(expr.head.arg, f"is a {expr.arity + 1}-form (degree read from the evaluation arity)")
             return p is None or p == expr.arity + 1
         return False
 

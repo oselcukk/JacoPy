@@ -511,7 +511,9 @@ def _maybe_scalar(h: Expr) -> bool:
     if op is not None and isinstance(arg, Expr):
         from jacopy.core.symbolic_degree import Degree
 
-        return getattr(op, "degree", None) == Degree.const(0) and _maybe_scalar(arg)
+        from jacopy.core.trust import declared_attr  # noqa: WPS433
+
+        return declared_attr(op, "degree", statement="has this degree") == Degree.const(0) and _maybe_scalar(arg)
     from jacopy.central.calculus.scalars import is_scalar_function  # noqa: WPS433
 
     return is_scalar_function(h, None)

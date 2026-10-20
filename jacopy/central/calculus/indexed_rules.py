@@ -200,7 +200,9 @@ class WedgeEvalDefinition(Definition):
     def _factor_degree(self, factor: Expr):
         from jacopy.algebra.derivation import degree_of
 
-        deg = getattr(factor, "degree", None)
+        from jacopy.core.trust import declared_attr  # noqa: WPS433
+
+        deg = declared_attr(factor, "degree", statement="has this degree")
         if isinstance(deg, Degree):
             k = deg.as_int()
             if k is not None and k >= 1:

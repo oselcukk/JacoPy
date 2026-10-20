@@ -33,6 +33,8 @@ inert rule, and ``unknown`` into an explicit "unverified" mark.
 
 from __future__ import annotations
 from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import declared_attr as _declared_attr
+from jacopy.core.trust import declared_value as _declared_value
 
 from dataclasses import dataclass
 from typing import Optional, Tuple
@@ -232,7 +234,7 @@ def has_vector_content(expr: Expr, registry=None) -> bool:
             if node in seen:
                 continue
             seen.add(node)
-            if isinstance(getattr(node, "wedge_degree", None), Degree):
+            if isinstance(_declared_attr(node, "wedge_degree", statement="has this exterior degree"), Degree):
                 return True
             if kind_of(node, registry).kind in ("vector", "multivector"):
                 return True
@@ -267,7 +269,7 @@ def wedge_factor_degree(fac: Expr, registry=None) -> Degree:
     from jacopy.algebra.derivation import Act, degree_of
     from jacopy.core.wedge import Wedge
 
-    lift = getattr(fac, "wedge_degree", None)
+    lift = _declared_attr(fac, "wedge_degree", statement="has this exterior degree")
     if isinstance(lift, Degree):
         return lift
     k = kind_of(fac, registry)
@@ -493,7 +495,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
 
     # --- derivation atoms: vector-valued ones carry a wedge lift ----
     if isinstance(expr, Derivation):
-        lift = getattr(expr, "wedge_degree", None)
+        lift = _declared_attr(expr, "wedge_degree", statement="has this exterior degree")
         if isinstance(lift, Degree):
             if lift == Degree.const(1):
                 return Kind("vector", bundle=getattr(expr, "bundle", None))
@@ -501,7 +503,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         return Kind("operator")
 
     # --- other atoms: their own degree (0 = function, k = k-form) ---
-    deg = getattr(expr, "degree", None)
+    deg = _declared_attr(expr, "degree", statement="has this degree")
     if isinstance(deg, Degree):
         if deg == Degree.const(0):
             return FUNCTION
@@ -563,12 +565,14 @@ def _declared_function_valued(bracket, a, b, registry) -> bool:
     """``bracket.function_valued`` — a bool, or a callable
     ``(a, b, registry) -> bool``; anything else, or a raising
     callable, is NOT a declaration (default-reject)."""
-    decl = getattr(bracket, "function_valued", False)
-    if callable(decl):
+    if callable(_declared_value(bracket, "function_valued")):
         try:
-            decl = decl(a, b, registry)
+            decl = _declared_attr(bracket, "function_valued", False, call=(a, b, registry),
+                                  statement="is function-valued here")
         except Exception:  # noqa: BLE001 - a broken declaration certifies nothing
             return False
+    else:
+        decl = _declared_attr(bracket, "function_valued", False, statement="is function-valued")
     return decl is True
 
 
@@ -589,16 +593,16 @@ def _kind_of_bracket(expr, registry) -> Kind:
         # functions; its degree alone cannot tell a function from a
         # vector field
         return FUNCTION
-    hook = getattr(expr.bracket, "apply_degree", None)
-    if hook is not None:
+    if _declared_value(expr.bracket, "apply_degree") is not None:
         try:
-            deg = hook(expr.a, expr.b, registry)
+            deg = _declared_attr(expr.bracket, "apply_degree", call=(expr.a, expr.b, registry),
+                                 statement="grades its values")
         except ValueError:
             return UNKNOWN
         if a.kind in ("vector", "multivector") and b.kind in ("vector", "multivector"):
             return Kind("multivector", deg, bundle=_common_bundle([a, b]))
         return UNKNOWN
-    shift = getattr(expr.bracket, "degree", None)
+    shift = _declared_attr(expr.bracket, "degree", statement="has this degree shift")
     if not isinstance(shift, Degree):
         return UNKNOWN
     if a.kind == "form" and b.kind == "form" and not (is_unknown(a.degree) or is_unknown(b.degree)):
@@ -744,13 +748,13 @@ def _kind_of_act(expr, registry) -> Kind:
         ):
             return FUNCTION
     if isinstance(op, Derivation):
-        lift = getattr(op, "wedge_degree", None)
+        lift = _declared_attr(op, "wedge_degree", statement="has this exterior degree")
         if isinstance(lift, Degree) and lift == Degree.const(1):
             # a vector field acting on a function is a function
             return FUNCTION if inner.kind == "function" else UNKNOWN
         if (
             not isinstance(lift, Degree)
-            and op.degree == Degree.const(0)
+            and _declared_attr(op, "degree", statement="has this degree") == Degree.const(0)
             and inner.kind == "function"
         ):
             # a degree-0 derivation of C∞(M) maps functions to

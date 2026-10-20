@@ -88,7 +88,11 @@ def _make_binder(node: Expr, dummy: Atom, body: Expr) -> Expr:
 
 def binds_index_label(atom: Expr) -> bool:
     """Does ``atom`` bind (and stand for) a string index label?"""
-    return isinstance(atom, Atom) and getattr(type(atom), "binds_index_label", False) is True
+    from jacopy.core.trust import declared_attr  # noqa: WPS433
+
+    return isinstance(atom, Atom) and declared_attr(
+        atom, "binds_index_label", False, from_class=True, statement="binds its index label"
+    ) is True
 
 
 def _label(atom: Expr) -> str:

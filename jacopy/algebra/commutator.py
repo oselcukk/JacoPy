@@ -134,8 +134,14 @@ def is_certified_derivation(op: Expr) -> bool:
 
     if getattr(op, "section_value", False):
         return False
-    marker = getattr(op, "leibniz", None)
+    from jacopy.core.trust import declared_attr, note_user_declaration  # noqa: WPS433
+
+    # a caller's class states Leibniz as ITS declaration: used, and
+    # recorded as a caller requirement (jacopy.core.trust, T1-S1)
+    marker = declared_attr(op, "leibniz", statement="is Leibniz")
     if isinstance(op, Derivation):
+        if marker is None:
+            note_user_declaration(op, "a Derivation subclass: a derivation (Leibniz)")
         return marker is not False
     if marker is True:
         return True
