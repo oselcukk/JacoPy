@@ -157,15 +157,15 @@ class BracketOrientationDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, LieBracketVF):
             return False
-        from jacopy.core.order import precedes
-
-        # THE structural order (jacopy.core.order; names decide last)
-        return expr.X == expr.Y or precedes(expr.Y, expr.X)
+        # THE slot symmetry (LieBracketVF.slot_symmetry: alternating) and
+        # THE canonical slot order (algorithms.symmetry_canon): the zero
+        # [A, A] = 0 only for a defined, typed A (K-SAG F25, T1-S2)
+        return self.rewrite(expr) != expr
 
     def rewrite(self, expr: Expr) -> Expr:
-        if expr.X == expr.Y:
-            return Integer(0)
-        return Neg(LieBracketVF(expr.Y, expr.X))
+        from jacopy.algorithms.symmetry_canon import canonicalize_by_symmetry
+
+        return canonicalize_by_symmetry(expr)
 
     def theorem_proof_builder(self):
         def _builder(matched: Expr) -> "ProofChain":

@@ -236,16 +236,31 @@ class AntisymmetryDeclaration(Definition):
             return False
         if not (self._plain(expr.u) and self._plain(expr.v)):
             return False
-        # orient by THE structural order: exactly one of two different
-        # slots precedes the other, so the rule never fires both ways
-        return expr.u == expr.v or precedes(expr.v, expr.u)
+        return self._canonical(expr) is not None
+
+    def _canonical(self, expr: Expr):
+        """THE canonical slot order of the declared alternating symmetry
+        (:func:`jacopy.algorithms.symmetry_canon.canonical_slots`): ``None``
+        when already canonical (or the zero is not admitted), else the
+        rewrite. ``[u, u]_E = 0`` only for ``u`` a defined section of this
+        algebroid's bundle (K-SAG F25, T1-S2)."""
+        from jacopy.algorithms.symmetry_canon import ZERO, canonical_slots
+        from jacopy.core.symmetry import SlotSymmetry
+
+        r = canonical_slots((expr.u, expr.v), SlotSymmetry("alternating", 2),
+                            item_slot=("section", self._alg.bundle))
+        if r is None:
+            return None
+        if r == ZERO:
+            return Integer(0)
+        sign, (u, v) = r
+        if sign == 1:
+            return None
+        return Neg(AlgebroidBracket(self._alg.name, u, v))
 
     def rewrite(self, expr: Expr) -> Expr:
-        if expr.u == expr.v:
-            return Integer(0)
-        return Neg(
-            AlgebroidBracket(self._alg.name, expr.v, expr.u)
-        )
+        out = self._canonical(expr)
+        return expr if out is None else out
 
 
 class MetricInvarianceDeclaration(Definition):

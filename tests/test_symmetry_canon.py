@@ -21,7 +21,11 @@ import pytest
 
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.algorithms.perm_canon import antisymmetric_slots, block_exchange, symmetric_slots
-from jacopy.algorithms.symmetry_canon import ZERO, canonical_slots, canonicalize_by_symmetry
+# the combinatorial canonical form (the zero there is the symmetry's alone;
+# the rewriting entry canonical_slots also asks the definedness / typing
+# judgment before dropping items: tests/test_definedness_judgment.py)
+from jacopy.algorithms.symmetry_canon import ZERO, canonicalize_by_symmetry
+from jacopy.algorithms.symmetry_canon import canonical_order as canonical_slots
 from jacopy.central.objects import forms, functions, vector_fields
 from jacopy.core.expr import Integer, Neg, Symbol, Sum
 from jacopy.core.multi_eval import MultiEval

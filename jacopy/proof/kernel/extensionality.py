@@ -764,7 +764,7 @@ def _zero_kind(e, slot, reg):
             if k is not None:
                 zeros += 1
                 typed += k == "typed"
-            elif is_real_constant(c, reg) and _defined(c):
+            elif is_real_constant(c, reg) and _defined(c, reg):
                 constants += 1
             elif _coefficient(c, reg) or (slot not in ("operator", "function") and _function_value(c, reg)):
                 coeffs += 1
@@ -823,27 +823,107 @@ def _typed_operator(c, reg) -> bool:
     return t in derivation_table() or _zero_kind(c, "operator", reg) is not None
 
 
-def is_defined(c) -> bool:
-    """THE definedness reading of the typed zero judgment, registry-free:
-    no power of a structural zero with a non-positive or symbolic exponent
-    anywhere in ``c`` (``0^(−1)`` is undefined). The registry-free layers
-    (canonicalization, the zero operator's application) drop a term only
-    when it is defined by this test; whether ``0·x`` is a zero is decided by
-    :func:`structurally_zero` in the registry-aware layer (K-SAG MERGE2)."""
-    return _defined(c)
+#: "the registry is not known here" (distinct from ``None``, "nothing declared")
+_UNKNOWN_REGISTRY = object()
 
 
-def _defined(c) -> bool:
-    """No power of a structural zero with a non-positive or symbolic
-    exponent anywhere in ``c``: ``0^(−1)`` is undefined, and ``0^0`` (= 1 by
-    convention) is left outside the structural zero test (conservative)."""
+def is_defined(c, registry=_UNKNOWN_REGISTRY) -> bool:
+    """THE definedness judgment (K-SAG F25, root 2): ``c`` holds no power
+    with a natural-number-free exponent (negative, zero, rational or
+    symbolic) of a base that MAY be a zero, anywhere among its EDGES
+    (:func:`jacopy.core.fields.edges`: children AND rewritable slots —
+    ``ι_(0^(−1)·X)`` hides the undefined value in a slot). ``0^(−1)``,
+    ``(0·g)^(−1)``, ``X(1)^(−1)`` are undefined; ``0^0`` itself is kept
+    out (conservative; the canonical form folds it to 1 by convention).
+
+    "May be a zero" (:func:`_maybe_zero`) is an OVER-approximation read
+    with the registry: the numeral 0, a product with such a factor, a sum
+    of such, a library node with such an edge, an operator on an
+    ℝ-constant (``D(c) = 0``), a repeated item under a declared
+    alternating symmetry, ``d∘d``. Without a known registry (``registry``
+    not given and no proof context, :func:`jacopy.proof.registry_facts.registry_context`)
+    the reading is CONSERVATIVE: an operator on any atom may be a zero
+    (the atom may be a declared constant). Zeros that only an identity
+    reveals (a cancellation not yet carried out, a theorem) are not
+    structural and not seen: the canonical form cancels before it folds
+    powers (bottom-up), so ``(g − g)^(−1)`` is ``0^(−1)``.
+
+    Every layer that DROPS or folds an operand on definedness asks this:
+    cancellation ``x − x``, ``x^0 = 1``, ``1^e = 1``, the natural
+    expansion ``b^0``, the repeated-item zero of a slot symmetry."""
+    if registry is _UNKNOWN_REGISTRY:
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        registry = ctx[0] if ctx is not None else _UNKNOWN_REGISTRY
+    return _defined(c, registry)
+
+
+def _defined(c, reg=None) -> bool:
+    """:func:`is_defined` with ``reg`` a registry, ``None`` (nothing
+    declared) or :data:`_UNKNOWN_REGISTRY`."""
     from jacopy.core.expr import Power
 
     if type(c) is Power:
-        if _zero_kind(c.base, "operator", None) is not None and not (type(c.exp) is Integer and c.exp.value >= 1):
+        exp = c.exp
+        if not (type(exp) is Integer and exp.value >= 1) and _maybe_zero(c.base, reg):
             return False
-        return _defined(c.base) and _defined(c.exp)
-    return all(_defined(x) for x in getattr(c, "children", ()) if isinstance(x, Expr))
+    return all(_defined(x, reg) for x in edges(c) if isinstance(x, Expr))
+
+
+def _maybe_zero(e, reg) -> bool:
+    """``e`` MAY be a zero (the over-approximation :func:`is_defined`
+    reads; module docstring there). ``reg`` a registry, ``None`` or
+    :data:`_UNKNOWN_REGISTRY` (conservative)."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.core.expr import Power
+
+    t = type(e)
+    if t is Integer:
+        return e.value == 0
+    if t is Rational:
+        return e == Integer(0)
+    if t is Neg:
+        return _maybe_zero(e.arg, reg)
+    if t is Sum:
+        return all(_maybe_zero(x, reg) for x in e.children)  # the empty sum is 0
+    if t is Product:
+        return any(_maybe_zero(x, reg) for x in e.children)
+    if t is Power:
+        exp = e.exp
+        if type(exp) is Integer and exp.value >= 1:
+            return _maybe_zero(e.base, reg)
+        return False  # b^0 = 1, or not a zero (undefined at worst: is_defined's business)
+    own = [x for x in edges(e) if isinstance(x, Expr)]
+    if any(_maybe_zero(x, reg) for x in own):
+        return True  # every library operation is linear in its edges
+    if t is Act:
+        arg = e.arg
+        if reg is _UNKNOWN_REGISTRY:
+            if arg.is_atom:
+                return True  # the atom may be a declared ℝ-constant: D(c) = 0
+        else:
+            from jacopy.central.calculus.scalars import is_real_constant
+
+            if is_real_constant(arg, reg):
+                return True  # D(c) = 0
+        from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
+
+        if type(e.op) is ExteriorDerivative and type(arg) is Act and type(arg.op) is ExteriorDerivative:
+            return True  # d∘d
+    if own:
+        from jacopy.core.symmetry import symmetry_of
+        from jacopy.core.order import structural_key
+
+        try:
+            view = symmetry_of(e, None if reg is _UNKNOWN_REGISTRY else reg)
+        except JacoPyError:
+            view = None
+        if view is not None and view.symmetry.kind != "symmetric":
+            keys = [structural_key(x) for x in view.items]
+            if len(set(keys)) != len(keys):
+                return True  # a repeated item under an antisymmetry
+    return False
 
 
 def _coefficient(c, reg) -> bool:
@@ -856,7 +936,7 @@ def _coefficient(c, reg) -> bool:
 
     t = type(c)
     if is_real_constant(c, reg):
-        return _defined(c)
+        return _defined(c, reg)
     if t in (Sum, Product):
         return all(_coefficient(x, reg) for x in c.children)
     if t is Neg:

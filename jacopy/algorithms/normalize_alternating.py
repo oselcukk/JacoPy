@@ -109,7 +109,7 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
         from jacopy.core.symmetry import symmetry_of
 
         view = symmetry_of(Wedge(*children), registry)
-        r = canonical_slots(view.items, view.symmetry, parities=view.parities)
+        r = canonical_slots(view.items, view.symmetry, parities=view.parities, registry=registry)
         if r == ZERO:
             return Integer(0)
         if r is not None:

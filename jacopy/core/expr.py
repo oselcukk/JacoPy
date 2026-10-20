@@ -587,7 +587,8 @@ class Power(Expr):
     def natural_expansion(self) -> "Expr | None":
         """THE definition of a natural power: ``b**n`` for a natural
         number literal ``n`` IS the ``n``-fold product ``b·…·b``
-        (``b**0 = 1``, ``b**1 = b``); ``None`` for any other exponent.
+        (``b**0 = 1`` for a defined ``b`` — ``None`` for an undefined one —,
+        ``b**1 = b``); ``None`` for any other exponent.
         Every degree / kind / Leibniz law of :class:`Power` is read off
         this expansion (K1-8), so no dispatch table re-decides it."""
         e = self._exp
@@ -595,7 +596,11 @@ class Power(Expr):
             return None
         n = e.value
         if n == 0:
-            return One
+            # b**0 = 1 only for a DEFINED base (THE definedness judgment,
+            # which sits above core: ``(0^(−1))**0`` is not 1, K-SAG F25)
+            from jacopy.proof.kernel.extensionality import is_defined  # noqa: WPS433
+
+            return One if is_defined(self._base) else None
         if n == 1:
             return self._base
         return Product(*([self._base] * n))

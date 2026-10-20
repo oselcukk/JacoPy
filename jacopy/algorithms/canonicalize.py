@@ -325,8 +325,8 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
             return One  # x^0 = 1 for a defined x (0^0 = 1 by convention; (0^(−1))^0 is not 1)
         if exp.value == 1:
             return base
-    if base == One:
-        return One
+    if base == One and _is_defined(exp):
+        return One  # 1^e = 1 for a defined exponent (1^(0^(−1)) is not 1)
     if base == Zero:
         if isinstance(exp, Integer) and exp.value > 0:
             return Zero

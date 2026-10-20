@@ -37,6 +37,25 @@ from jacopy.core.symmetry import SlotSymmetry, SymmetryView, symmetry_of
 ZERO = "zero"
 
 
+def zero_admitted(items: Sequence[Expr], registry: Any = None, item_slot: Any = "any") -> bool:
+    """May a slot symmetry DROP ``items`` as a zero (``T(x, x) = 0``)? Only
+    when every REPEATED item is defined
+    (:func:`jacopy.proof.kernel.extensionality.is_defined`) and typed for
+    ``item_slot`` (:func:`~jacopy.proof.kernel.extensionality.typed_value`;
+    default ``"any"``: a typed value of some slot) — the repeated-item
+    zero is an operand drop like ``x − x = 0`` (K-SAG F25, root 2:
+    ``w(0^(−1)·X, 0^(−1)·X)``, ``[T, T]_VF`` with ``T`` untyped are not
+    zero). ``registry`` ``None``: the proof context's registry (or the
+    conservative reading without one)."""
+    from jacopy.proof.kernel.extensionality import is_defined, typed_value  # noqa: WPS433
+
+    keys = [structural_key(x) for x in items]
+    repeated = [x for x, k in zip(items, keys) if keys.count(k) > 1]
+    if registry is None:
+        return all(is_defined(x) and typed_value(x, item_slot) for x in repeated)
+    return all(is_defined(x, registry) and typed_value(x, item_slot, registry) for x in repeated)
+
+
 def _sort_signed(items: List[Expr], keys: List[tuple], swap_sign) -> Optional[Tuple[int, List[int]]]:
     """Stable insertion sort by ``keys`` with a sign per adjacent swap
     (``swap_sign(i_item, j_item) -> ±1``, or ``0`` when the sign is not
@@ -61,6 +80,8 @@ def canonical_slots(
     *,
     parities: Optional[Sequence[Any]] = None,
     table_budget: Optional[int] = None,
+    registry: Any = None,
+    item_slot: Any = "any",
 ) -> Any:
     """The canonical order of ``items`` under ``symmetry`` (module docstring).
 
@@ -72,7 +93,30 @@ def canonical_slots(
 
     ``parities`` (``graded`` only): per slot an int parity, a
     :class:`~jacopy.core.symbolic_degree.Degree`, or ``None`` (unknown);
-    a swap is performed only when its sign is decidable."""
+    a swap is performed only when its sign is decidable.
+
+    A ``ZERO`` answer drops the items: it is given only when
+    :func:`zero_admitted` (``registry``, ``item_slot``) holds for them,
+    otherwise the answer is ``None`` (the node is left as it is)."""
+    items = list(items)
+    r = canonical_order(items, symmetry, parities=parities, table_budget=table_budget)
+    if r == ZERO and not zero_admitted(items, registry, item_slot):
+        return None
+    return r
+
+
+def canonical_order(
+    items: Sequence[Expr],
+    symmetry: SlotSymmetry,
+    *,
+    parities: Optional[Sequence[Any]] = None,
+    table_budget: Optional[int] = None,
+) -> Any:
+    """The COMBINATORIAL canonical form behind :func:`canonical_slots`: the
+    same answer, with ``ZERO`` whenever the symmetry alone forces it
+    (repeated items under a sign −1), whatever the items are. Callers that
+    rewrite a node use :func:`canonical_slots` (the zero there drops the
+    items, so it asks the definedness and typing judgment)."""
     items = list(items)
     if len(items) != symmetry.n:
         raise ValueError(f"{len(items)} items for a {symmetry.n}-slot symmetry")
@@ -211,11 +255,14 @@ def canonicalize_by_symmetry(node: Expr, registry: Any = None, *, table_budget: 
     view = symmetry_of(node, registry)
     if view is None:
         return node
-    return apply_view(node, view, table_budget=table_budget)
+    return apply_view(node, view, table_budget=table_budget, registry=registry)
 
 
-def apply_view(node: Expr, view: SymmetryView, *, table_budget: Optional[int] = None) -> Expr:
-    r = canonical_slots(view.items, view.symmetry, parities=view.parities, table_budget=table_budget)
+def apply_view(node: Expr, view: SymmetryView, *, table_budget: Optional[int] = None, registry: Any = None) -> Expr:
+    """``node`` rewritten by its symmetry view: the canonical order with
+    its sign, or ``Integer(0)`` (only for defined, typed repeated items:
+    :func:`zero_admitted` in ``registry``)."""
+    r = canonical_slots(view.items, view.symmetry, parities=view.parities, table_budget=table_budget, registry=registry)
     if r is None:
         return node
     if r == ZERO:
@@ -227,4 +274,4 @@ def apply_view(node: Expr, view: SymmetryView, *, table_budget: Optional[int] = 
     return out if sign == 1 else Neg(out)
 
 
-__all__ = ["REPEAT_BUDGET", "ZERO", "apply_view", "canonical_slots", "canonicalize_by_symmetry"]
+__all__ = ["REPEAT_BUDGET", "ZERO", "apply_view", "canonical_order", "canonical_slots", "canonicalize_by_symmetry", "zero_admitted"]
