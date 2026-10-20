@@ -689,7 +689,27 @@ def _sections_of_node(n, reg=None) -> bool:
                 return False
             if k.kind != "zero" and k.concrete_degree != 1:
                 return False
-    return all(_of_bundle(x, bundle, reg) for x in ops)
+    return all(_in_node_bundle(x, bundle, reg) for x in ops)
+
+
+def _in_node_bundle(x, bundle, reg) -> bool:
+    """``x`` lives in ``bundle``: a section-valued algebroid node by its
+    identity (its carrier's bundle — ``[0, [0, u]_E]_E``), else by
+    :func:`_of_bundle`; sums, negations and function multiples entered."""
+    from jacopy.central.algebroid.context import AlgebroidBracket, LocalityOperator, MetricSharp, node_carrier
+
+    t = type(x)
+    if t is Neg:
+        return _in_node_bundle(x.arg, bundle, reg)
+    if t is Sum:
+        return all(_in_node_bundle(c, bundle, reg) for c in x.children)
+    if t is Product:
+        # function coefficients are no section factors; a numeral 0 lives in every bundle (_of_bundle)
+        return all(_in_node_bundle(c, bundle, reg) for c in x.children if not _function_value(c, reg))
+    c = node_carrier(x)
+    if c is not None and t in (AlgebroidBracket, LocalityOperator, MetricSharp):  # section-valued by definition
+        return _same_bundle_id(c.bundle, bundle)
+    return _of_bundle(x, bundle, reg)
 
 
 def non_derivation_table():

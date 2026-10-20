@@ -183,7 +183,8 @@ def _j004():
     Z = Integer(0)
     wrong = (E.bracket(vF, Z), E.bracket(Z, vF), E.bracket(XE, Z), E.metric(vF, Z), LocalityOperator(E, w2, u, Z),
              LocalityOperator(E, E.D(u2), vF, Z))
-    right = (E.bracket(u, Z), E.bracket(Z, u2), E.metric(u, Z), LocalityOperator(E, E.D(u2), u, Z))
+    right = (E.bracket(u, Z), E.bracket(Z, u2), E.metric(u, Z), LocalityOperator(E, E.D(u2), u, Z),
+             E.bracket(Z, E.bracket(Z, u)))  # a nested bracket of E is a section of E by its identity
     return E, wrong, right
 
 
@@ -193,7 +194,7 @@ def test_J004_a_foreign_operand_is_not_a_zero_of_the_node(reg, i):
     assert _status(algebroid_engine(E, registry=reg), wrong[i], Integer(0), reg) != "CLOSED", wrong[i]
 
 
-@pytest.mark.parametrize("i", range(4))
+@pytest.mark.parametrize("i", range(5))
 def test_J004_the_nodes_own_sections_still_give_its_zero(reg, i):
     E, _, right = _j004()
     assert _status(algebroid_engine(E, registry=reg), right[i], Integer(0), reg) == "CLOSED", right[i]
