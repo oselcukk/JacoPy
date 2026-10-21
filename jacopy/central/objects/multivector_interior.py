@@ -61,14 +61,18 @@ def _multivector_degree(P: Expr, registry: Optional[PropertyRegistry] = None) ->
 
 def _known_multivector_degree(P: Expr, registry: Optional[PropertyRegistry] = None):
     """THE exterior degree of ``P`` (:func:`jacopy.algebra.grading.exterior_degree`)
-    — :data:`~jacopy.algebra.grading.Unknown` for a bare ZERO (the numeral
-    ``0``, ``0·(X·Y)``): the zero multivector has EVERY degree, so its
-    degree is the caller's to state (``multivector_degree=``), never
-    invented (K-SAG F25-R: ``ι_{0·(X·Y)}`` was built with ``p = 0``)."""
+    — :data:`~jacopy.algebra.grading.Unknown` for a value that is no
+    multivector: a zero OPERATOR (``0·(X·Y)``, ``0·P·Q``, kind ``operator``)
+    has no multivector degree (K-SAG F25-R item 12: ``ι_{0·(X·Y)}`` was
+    built with the made-up ``p = 0``); state it with
+    ``multivector_degree=`` or build no ι of it. The NUMERAL zero keeps
+    the library's convention ``ι_0`` (degree 0; the zero operator, ``ι_0 x
+    = 0`` by THE multilinear zero)."""
     from jacopy.algebra.grading import Unknown, exterior_degree
     from jacopy.central.objects.kind import kind_of
 
-    if kind_of(P, registry).kind == "zero":
+    k = kind_of(P, registry)
+    if k.zero and k.kind not in ("vector", "multivector", "function"):
         return Unknown
     return exterior_degree(P, registry)
 

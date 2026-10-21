@@ -703,13 +703,14 @@ def test_zero_times_a_composition_is_the_zero_operator():
     assert prove(eng, Act(Interior(Z0), a), Integer(0), registry=reg).status == "INVALID"
     # the zero operator on a function is zero
     assert prove(eng, Act(Z0, f), Integer(0), registry=reg).status == "CLOSED"
-    # a multivector slot never invents the degree of a zero: stated, or refused like X·Y
-    for P in (Z0, Integer(0), Product(X, Y)):
+    # a multivector slot never invents a degree for a zero OPERATOR: refused like X·Y
+    for P in (Z0, Product(X, Y)):
         with pytest.raises(JacoPyValueError):
             MultivectorInterior(P)
         with pytest.raises(JacoPyValueError):
             MultivectorInterior.of(P, reg)
-    assert MultivectorInterior(Integer(0), multivector_degree=2).multivector_degree == 2
+    assert MultivectorInterior(Z0, multivector_degree=2).multivector_degree == 2
+    assert MultivectorInterior(Integer(0)).multivector_degree == 0  # the numeral: ι_0, the library's convention
     (P2,) = p_vectors("P", degree=2)
     assert MultivectorInterior(Product(Integer(0), P2)).multivector_degree == 2
 
