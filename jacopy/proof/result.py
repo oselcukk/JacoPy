@@ -614,7 +614,10 @@ class ProofResult:
             Assumption("legacy", f"hand-built step (not produced by a library producer): {rule}", instances=n)
             for rule, n in hand.items()
         )
-        req = req + tuple(extra)
+        # a caller declaration already recorded by a step is one record (its key)
+        have = {(_t_record_kind(a), _t_key_of(a)) for a in req if user_facts_of((a,))}
+        req = req + tuple(a for a in extra
+                          if not (user_facts_of((a,)) and (_t_record_kind(a), _t_key_of(a)) in have))
         if generality == "instance":
             req = req + (Assumption("scope", "instance proof — the certificate is not generalized"),)
         exhausted = status == "BUDGET"
@@ -771,6 +774,27 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     return None
 
 
+def _declares_its_type(n: Expr) -> bool:
+    """A caller's class (outside the library) that STATES a type-giving
+    protocol attribute of its own — ``is_constant``, ``degree``,
+    ``wedge_degree`` — has a type at the goal gate:
+    its declaration, read only through
+    :func:`jacopy.core.trust.declared_attr`, which records it as the
+    caller's ``user declaration`` (K-SAG F25 merge, lead decision (c):
+    lane U's rule holds at the gate too). A library class states nothing
+    here; a plain ``Symbol`` states nothing, and a degree read from an
+    evaluation's arity is no declaration — it stays untyped (lane Y D1)."""
+    from jacopy.core.trust import declared_attr, is_library_class
+
+    if is_library_class(type(n)):
+        return False
+    return any((
+        declared_attr(n, "is_constant", False, statement="is constant") is True,
+        declared_attr(n, "degree", statement="has this degree") is not None,
+        declared_attr(n, "wedge_degree", statement="has this form degree") is not None,
+    ))
+
+
 def _untyped_leaf(n: Expr, registry) -> bool:
     """A value that has NO type of its own: an undeclared symbol (no
     registry declaration, no structural kind) or an undefined value
@@ -781,6 +805,8 @@ def _untyped_leaf(n: Expr, registry) -> bool:
     if type(n) is Power:
         return not is_defined(n, registry)
     if not (isinstance(n, Symbol) and kind_of(n, registry).kind == "unknown"):
+        return False
+    if _declares_its_type(n):
         return False
     # a symbol the caller DECLARED something about (a slot symmetry —
     # Antisymmetric, SlotSymmetries — that makes it a multilinear map) is
@@ -868,7 +894,12 @@ def prove(
     ``oracle`` overrides ``JACOPY_ORACLE`` for this call (model-oracle
     falsifier on CLOSED results; default off, :mod:`jacopy.oracle`)."""
     goal = Goal(lhs, rhs)
-    gate = goal_gate(lhs, rhs, registry)
+    # a decision scope (the reads still reach an enclosing log, as before)
+    with track_reads() as gate_log:
+        gate = goal_gate(lhs, rhs, registry)
+    # a caller class's own declaration the gate typed by (K-SAG F25 merge,
+    # lead decision (c)): a recorded caller requirement of the result
+    gate_records = tuple(requirement_records(f for f in facts_from_log(gate_log) if _is_user_fact(f)))
     if gate is not None:
         status, reason = gate
         if status == "INVALID":
@@ -881,7 +912,14 @@ def prove(
     # theorem's registry requirements are checked against ``registry``
 
     with registry_context(registry):
-        return _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle)
+        return _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle,
+                      gate_records)
+
+
+def _is_user_fact(f) -> bool:
+    from jacopy.core.trust import UserDeclaration  # noqa: WPS433
+
+    return type(f) is UserDeclaration
 
 
 def _tracked_simplify(expr: Expr, registry):
@@ -892,7 +930,8 @@ def _tracked_simplify(expr: Expr, registry):
     return out, facts_from_log(log)
 
 
-def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle):
+def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle,
+           extra=()):
 
 
     # ONE normalization pipeline for every prove entry point (gate 3 K-3):
@@ -914,7 +953,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     left, lsteps, lexh, lused = run(lhs, max_steps)
     if lexh:
         chain = ProofChain(lsteps)
-        return ProofResult.from_chain(chain, goal, status="BUDGET", max_steps=max_steps, generality=generality, owner=owner)
+        return ProofResult.from_chain(chain, goal, status="BUDGET", max_steps=max_steps, generality=generality, owner=owner, extra=extra)
     remaining = max(max_steps - lused, 1)
     right, rsteps, rexh, _ = run(rhs, remaining)
     if rexh:
@@ -923,12 +962,12 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         # computation whose assumptions still count
         chain = ProofChain(lsteps)
         return ProofResult.from_chain(
-            chain, goal, status="BUDGET", max_steps=max_steps, generality=generality, owner=owner,
+            chain, goal, status="BUDGET", max_steps=max_steps, generality=generality, owner=owner, extra=extra,
             side_steps=rsteps, reason=f"the right-hand side's normalization exhausted the budget at {right._repr_inner()}",
         )
     if left == right:
         chain = ProofChain(lsteps + [_reversed_step(s) for s in reversed(rsteps)])
-        result = ProofResult.from_chain(chain, goal, status="CLOSED", max_steps=max_steps, generality=generality, owner=owner)
+        result = ProofResult.from_chain(chain, goal, status="CLOSED", max_steps=max_steps, generality=generality, owner=owner, extra=extra)
         on_closed(lhs, rhs, registry=registry, source="prove", engine=engine, requires=result.requires, mode=oracle)
         return result
 
@@ -943,7 +982,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         bridge = _mint(ProofStep(left, right, rule="simplify", justification="lhs − rhs cancels under canonical form",
                                  key=("pass", "simplify"), registry_facts=facts))
         chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
-        result = ProofResult.from_chain(chain, goal, status="CLOSED", max_steps=max_steps, generality=generality, owner=owner)
+        result = ProofResult.from_chain(chain, goal, status="CLOSED", max_steps=max_steps, generality=generality, owner=owner, extra=extra)
         on_closed(lhs, rhs, registry=registry, source="prove", engine=engine, requires=result.requires, mode=oracle)
         return result
     steps = list(lsteps)
@@ -957,7 +996,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     else:
         rside = tuple(rsteps)
     chain = ProofChain(steps)
-    return ProofResult.from_chain(chain, goal, status="RESIDUAL", max_steps=max_steps, generality=generality, owner=owner, side_steps=rside)
+    return ProofResult.from_chain(chain, goal, status="RESIDUAL", max_steps=max_steps, generality=generality, owner=owner, extra=extra, side_steps=rside)
 
 
 __all__ = [

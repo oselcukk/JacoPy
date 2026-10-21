@@ -42,7 +42,9 @@ composite node is typed from its operands — kind, degree, arity, bundle):
   (with `reason`, not run): nothing proves it ill-typed, but an unknown
   type is never taken as fitting, so it cannot close. Declare the type
   (`functions(..., registry=…)`, `forms(..., degree=…)`, the bundle of a
-  section) and the goal runs.
+  section) and the goal runs. A value of a class you wrote that states
+  its own type (`is_constant`, `degree`, `wedge_degree`) has that type,
+  recorded as your declaration (see "Protocol attributes" below).
 
 Opaque values whose leaves are all typed — an abstract derivation's
 application, a composition, the value of another bracket calculus — are
@@ -98,7 +100,7 @@ of one of the kinds in `jacopy.proof.result.ASSUMPTION_KINDS`:
 |---|---|---|
 | `declared` | A declared axiom of a structure that actually fired, licensed by its owner's declaration (owner, number of instances, the rule's structural key). | "we used the Jacobi identity" |
 | `hypothesis` | A library premise that fired although its owner does not declare it (a rule with no declaration flag, or whose flag the owner lacks): recorded, citable by key, never `declared`. | "assume $d\omega = 0$" |
-| `caller` | The caller's own assumption: an `ExplicitAssumption`, a rule class written outside the library, a protocol attribute of a class written outside the library ("user declaration: D is Leibniz"), or a property the caller's input fixes without declaring it ("caller assumption: h is a 1-form"). | "suppose, for this example, $x = y$" |
+| `caller` | The caller's own assumption: an `ExplicitAssumption`, a rule class written outside the library, a protocol attribute of a class written outside the library ("user declaration: D is Leibniz"), or a property the caller's input fixes where the declaration leaves it open ("caller assumption: h is a 1-form" for an `h` declared with a symbolic degree). | "suppose, for this example, $x = y$" |
 | `structure` | The structure object those axioms belong to. | "let $E$ be a Lie algebroid" |
 | `registry` | A registry answer the steps relied on ("$x$ is `Scalar`", "$p$ has `Graded(0)`", "nothing declared", …). | "let $c$ be constant" |
 | `scope` | An instance proof (generality `instance`); never upgraded to a general one. | "for $p=2$" |
@@ -215,6 +217,9 @@ node has no identity of its own. The engine of `E` resolves the name to
 of one name in one engine are refused. The resolution is recorded as a
 step of the chain. `jacobiator(E, u, v, w)` or `Jacobiator(E, u, v, w)`
 records `E`'s identity (name, bundle, anchor) in the node directly.
+A proof that resolved a name-only node lists the resolution in
+`requires` as a `structure` record ("owner resolution: the bare name
+'E' resolved to the engine's owner …"): the binding was made by name.
 Outside an engine a name-only node is not resolved, and nothing is
 decided about it.
 
@@ -276,13 +281,18 @@ function kills every function.
   `user declaration: D — is Leibniz [class LeibnizOp.leibniz = True]`.
   A subclass of a library class is your class. A theorem carrying such a
   record is citable only while your class still states the same value.
-  In the same way, when an evaluation rule reads an undeclared or
-  symbolic degree from the arity you wrote (`(dh)(X, Y)` with `h`
-  undeclared unrolls as a 1-form), the result records
+  Such a declaration also gives the value a type at the prove gate
+  (see "Typed goals only"), recorded the same way.
+  When an evaluation rule reads a degree the declaration leaves
+  symbolic from the arity you wrote (`(dh)(X, Y)` with
+  `h = forms("h", degree=k)[0]` unrolls as a 1-form), the result records
   `caller assumption: h is a 1-form (degree read from the evaluation
-  arity)`. Declare the degree (`forms("h", degree=1)`, `Graded(1)`) to
-  make it a library or registry fact instead. Every such read goes
-  through one accessor, `jacopy.core.trust.declared_attr`.
+  arity)`. A plain `Symbol("h")` declares nothing: the arity is a use,
+  not a declaration, so `(dh)(X, Y)` with an undeclared `h` cannot be
+  typed and is `RESIDUAL` with a `reason`. Declare the degree
+  (`forms("h", degree=1)`, `Graded(1)`) to make it a library or registry
+  fact instead. Every such read goes through one accessor,
+  `jacopy.core.trust.declared_attr`.
 * **Replay.** `jacopy.proof.replay.chain_verdict` checks that a
   theorem's chain is connected and runs between the two sides of the
   claim. `Theorem.chain_replayed` is true only when the requirements

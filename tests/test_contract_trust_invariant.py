@@ -1339,22 +1339,66 @@ def _caller_assumptions(res):
     return [a.name for a in res.requires if a.kind == "caller" and a.name.startswith("caller assumption")]
 
 
-def test_an_undeclared_degree_read_from_the_arity_is_a_recorded_assumption():
-    # T2a K5: (dh)(X,Y) unrolls by Palais only as the caller's assumption
-    # "h is a 1-form"; a declared 1-form needs no such record
-    from jacopy.central.objects import forms, vector_fields
+def _k5_goals(h):
+    from jacopy.central.objects import vector_fields
     from jacopy.central.objects.interior import Interior
     from jacopy.central.tangent.exterior import d
     from jacopy.core.multi_eval import MultiEval
 
-    reg = PropertyRegistry()
     X, Y = vector_fields("X Y")
+    return ((MultiEval(d(h), X, Y), _palais(h, X, Y)),
+            (MultiEval(Act(Interior(X), h), Y), MultiEval(h, X, Y)))
+
+
+class _SymbolicFormDegree(Symbol):
+    # a caller's class that DECLARES a form degree, symbolic
+    wedge_degree = Degree.var("k")
+
+
+def test_an_undeclared_degree_read_from_the_arity_is_a_recorded_assumption():
+    # T2a K5, narrowed by the MERGE25 lead decision (c): a degree read from the evaluation's arity is no
+    # declaration. A plain Symbol h stays untyped — RESIDUAL with a reason, nothing run (lane Y D1);
+    # a DECLARED h whose degree is symbolic (forms(..., degree=k), a caller class stating
+    # wedge_degree = k) unrolls by the arity as the caller's recorded assumption "h is a p-form";
+    # a declared 1-form needs no such record
+    from jacopy.central.objects import forms
+
+    reg = PropertyRegistry()
+    plain = Symbol("h")
+    for lhs, rhs in _k5_goals(plain):
+        res = prove(_tangent(reg), lhs, rhs, registry=reg)
+        assert res.status == "RESIDUAL" and "cannot be typed" in res.reason, res.reason
+        assert not _caller_assumptions(res)
+    for h in (forms("h", degree=Degree.var("k"))[0], _SymbolicFormDegree("h")):
+        (dpal, ie) = _k5_goals(h)
+        res = prove(_tangent(reg), *dpal, registry=reg)
+        assert res.status == "CLOSED" and any("h is a 1-form" in n for n in _caller_assumptions(res)), h
+        res = prove(_tangent(reg), *ie, registry=reg)
+        assert res.status == "CLOSED" and any("h is a 2-form" in n for n in _caller_assumptions(res)), h
+    # the caller class's own declaration typed it at the gate: recorded too
+    res = prove(_tangent(reg), *_k5_goals(_SymbolicFormDegree("h"))[0], registry=reg)
+    assert any("wedge_degree" in a.name for a in _user_records(res))
     (om,) = forms("omega", degree=1)
-    h = Symbol("h")
-    res = prove(_tangent(reg), MultiEval(d(h), X, Y), _palais(h, X, Y), registry=reg)
-    assert res.status == "CLOSED"
-    assert any("h is a 1-form" in n for n in _caller_assumptions(res))
-    ok = prove(_tangent(reg), MultiEval(d(om), X, Y), _palais(om, X, Y), registry=reg)
+    ok = prove(_tangent(reg), *_k5_goals(om)[0], registry=reg)
     assert ok.status == "CLOSED" and not _caller_assumptions(ok)
-    ie = prove(_tangent(reg), MultiEval(Act(Interior(X), h), Y), MultiEval(h, X, Y), registry=reg)
-    assert ie.status == "CLOSED" and any("h is a 2-form" in n for n in _caller_assumptions(ie))
+
+
+def test_wrong_fix_a_degree_from_the_arity_types_a_plain_symbol(monkeypatch):
+    # the K5 reading at the gate (a plain symbol counts as typed): the plain-Symbol goal closes again
+    import jacopy.proof.result as result
+
+    monkeypatch.setattr(result, "_untyped_leaf", lambda n, registry: False)
+    reg = PropertyRegistry()
+    res = prove(_tangent(reg), *_k5_goals(Symbol("h"))[0], registry=reg)
+    assert res.status == "CLOSED"
+
+
+def test_wrong_fix_a_caller_class_declaration_ignored_at_the_gate(monkeypatch):
+    # lead decision (c): without the gate reading the caller class's own declaration, X(c) with
+    # c.is_constant = True is untyped again (RESIDUAL) — the declaration would be refused, not recorded
+    import jacopy.proof.result as result
+
+    monkeypatch.setattr(result, "_declares_its_type", lambda n: False)
+    name, reg, lhs, rhs, _ = _cases()[1]
+    assert name == "is_constant"
+    assert prove(_tangent(reg), lhs, rhs, registry=reg).status == "RESIDUAL"
