@@ -243,7 +243,7 @@ _NUMERAL = "drops numeral zero terms only (the numeral 0 is the zero of every sl
 
 _EMPTY = "an EMPTY collection (no term / factor / candidate left): the empty sum is the numeral 0, no operand is dropped"
 _NOT_ZERO = "a truthiness test that is not a numeric-zero test (a flag, a set, a list of offenders): nothing is dropped"
-_RESEARCH = "research layer helper (K-SAG F2B K2 K-2: candidate, owner C/D, Faz 3 principle scan); no ProofResult closes on it"
+_RESEARCH = "research layer helper (K-SAG F2B K2 K-2: candidate, owner C/D, phase 3 principle scan); no ProofResult closes on it"
 
 #: zero-drop sites that do not ask the judgment, each with its reason
 ALLOWED_ZERO_DROPS = {

@@ -70,7 +70,7 @@ ALLOWED_NAME_COMPARES = {
     ("central/algebroid/rules.py", "_inverts", "sharp.metric_name != metric.metric_name"):
         "the metric NAME is an identity field of the metric family, compared together with carrier and structure",
     ("central/calculus/bracket_calculus.py", "belongs_to", "op.calculus_name != calculus.name"):
-        "calculus identity: lanes C/D + B (register S-20 / A-1, B-karar 'Faz 3 devri'); not an algebroid/frame/connection field",
+        "calculus identity: lanes C/D + B (register S-20 / A-1, lane B decision log, 'phase 3 hand-over'); not an algebroid/frame/connection field",
     ("central/calculus/tensor_calculus.py", "TensorLieEvalDefinition.matches", "found[0].calculus_name == self._calc.name"):
         "calculus identity: lanes C/D + B (register S-20 / A-1); not an algebroid/frame/connection field",
     ("packages/poisson/tilde.py", "tilde_multivector_degree", "op.calculus_name == calc_name"):
@@ -85,10 +85,10 @@ ALLOWED_NAME_COMPARES = {
         "calculus identity: lanes C/D + B (register S-20 / A-1); THE typing of L of the TM Cartan calculus "
         "(lane Y), not a rule's ownership",
     ("central/objects/endomorphism.py", "EndoInverseDefinition.matches", "inner.endo_name == expr.endo_name"):
-        "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K karar, open items)",
+        "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K decision log, open items)",
     ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition.matches",
      "expr.endo_name == self._name"):
-        "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K karar, open items)",
+        "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K decision log, open items)",
     ("oracle/realize_e.py", "_node_structure", 'c.anchor_name != env.model.anchors.get(name, "ρ")'):
         "the ORACLE's own reading of a node's anchor field against its model (independence: no library predicate)",
     ("oracle/realize_e.py", "_own_metric", 'e.metric_name != "g"'):

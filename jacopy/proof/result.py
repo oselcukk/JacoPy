@@ -296,7 +296,7 @@ def _classify(steps: Iterable[ProofStep], principal=None):
                     bump(provenance, "definition", s.rule, owner)
                     rk = _t_key_of(s)
                     if type(rk) is tuple and rk[:1] == ("OwnerResolutionDefinition",):
-                        # K-SAG 2.5 lane K (karar §6): a bare-name node was bound to this owner by
+                        # K-SAG 2.5 lane K (decision log §6): a bare-name node was bound to this owner by
                         # name — a structure requirement. Decided by the step's SEALED rule key
                         # (a library rule's key names its class), never by the display name (M-4)
                         bump(assumptions, "structure", s.rule, owner, s.before)

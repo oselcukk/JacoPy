@@ -185,7 +185,7 @@ def _antisymmetry_of_c_required(res, C):
 
 @_entry("S-20, lanes C/D + B, J-512: ExteriorDerivative(skew=True) is an unrecorded antisymmetry and belongs_to "
         "identifies calculi by name, so m([u,u]_C) = 0 closes for a Leibniz-level C without an antisymmetry "
-        "requirement; B half ready (belongs_to by calculus identity, B-karar 'Faz 3 devri'), D half needed "
+        "requirement; B half ready (belongs_to by calculus identity, lane B decision log, 'phase 3 hand-over'), D half needed "
         "(the bare-copy d-squared proofs unroll the declared d by name)")
 def test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry():
     _honest_leibniz_d()
@@ -202,7 +202,7 @@ def test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry():
 
 @_entry("A-1 (S-20 without the flag), lanes C/D + B, J-512: the alternation of a with_declarations twin's d is not "
         "recorded and C's engine takes that d as its own by calculus name, so m([u,u]_C) = 0 closes for a "
-        "Leibniz-level C; B half ready (belongs_to by calculus identity, B-karar 'Faz 3 devri'), D half needed "
+        "Leibniz-level C; B half ready (belongs_to by calculus identity, lane B decision log, 'phase 3 hand-over'), D half needed "
         "(the bare-copy d-squared proofs unroll the declared d by name)")
 def test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry():
     _honest_leibniz_d()

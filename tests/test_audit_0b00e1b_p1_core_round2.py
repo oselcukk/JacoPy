@@ -143,7 +143,7 @@ def test_1_correct_fD_identities_keep_closing():
         f, Sum(Product(Act(X, g), h), Product(g, Act(X, h)))
     )
     # K-SAG A, gate 3 K-2 (one source: the kernel): a VECTOR FIELD acts on
-    # functions, so a 1-form generator lies outside its domain (Faz 1 kernel
+    # functions, so a 1-form generator lies outside its domain (phase 1 kernel
     # K-3) — refused for that reason, not for commutation
     (w,) = forms("w", degree=1)
     assert not _is_derivation_expr(Product(f, X), reg, (g, w))
