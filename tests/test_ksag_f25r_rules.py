@@ -111,3 +111,72 @@ def test_wrong_fix_a_multiset_context_reopens_the_odd_pair(monkeypatch):
     reg, f, g, h, k, al, be, M, a, b, eng = _sym_part_setup()
     gi = M.sharp(M.D(M.metric(a, b)))
     assert prove(eng, _odd_pair(M, a, b, h, k), Product(h, k, gi), registry=reg).status == "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# T2a M1: the Cartan magic formula is a statement about FORMS           #
+# --------------------------------------------------------------------- #
+
+
+def _magic_setup():
+    from jacopy.central.tangent.cartan_rules import MagicFormulaDefinition
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y, Z = vector_fields("X Y Z")
+    eng = tangent_engine(registry=reg)
+    eng.register(MagicFormulaDefinition(reg))
+    return reg, f, X, Y, Z, eng, MagicFormulaDefinition(reg)
+
+
+def _lie_of_bivector_goal(f, X, Y, Z):
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF as LB
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.core.wedge import Wedge
+
+    lhs = Act(CARTAN_TM.lie(X), Product(f, Wedge(Y, Z)))
+    rhs = Sum(Product(Act(X, f), Wedge(Y, Z)), Product(f, Wedge(LB(X, Y), Z)), Product(f, Wedge(Y, LB(X, Z))))
+    return lhs, rhs
+
+
+def test_magic_formula_fires_on_forms_only():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import p_vectors
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.tangent.exterior import CARTAN_TM, d
+    from jacopy.core.wedge import Wedge
+
+    reg, f, X, Y, Z, eng, magic = _magic_setup()
+    L = lambda V, x: Act(CARTAN_TM.lie(V), x)  # noqa: E731
+    (P,) = p_vectors("P", degree=2)
+    (al,) = forms("alpha", degree=1)
+    (w,) = forms("w", degree=2)
+    (u,) = algebroid("E").sections("u")
+    assert not magic.matches(L(X, Wedge(Y, Z))) and not magic.matches(L(X, P))
+    assert not magic.matches(L(u, al))  # an E-section is no direction of the TM Cartan calculus
+    assert magic.matches(L(X, al))
+    # the Lie derivative of a bivector is a Schouten bracket: it closes (it raised before)
+    assert prove(eng, *_lie_of_bivector_goal(f, X, Y, Z), registry=reg).status == "CLOSED"
+    twin = Sum(Act(Interior(X), d(w)), d(Act(Interior(X), w)))
+    assert prove(eng, L(X, w), twin, registry=reg).status == "CLOSED"
+
+
+def test_wrong_fix_magic_by_positive_degree_raises_again(monkeypatch):
+    from jacopy.algebra.derivation import degree_of
+    from jacopy.central.calculus.bracket_calculus import LieDerivative
+    from jacopy.central.tangent.cartan_rules import MagicFormulaDefinition
+
+    def old_matches(self, expr):  # the degree test it replaced
+        if not (isinstance(expr, Act) and isinstance(expr.op, LieDerivative)):
+            return False
+        try:
+            k = degree_of(expr.arg, self._registry).as_int()
+        except ValueError:
+            return False
+        return k is not None and k >= 1
+
+    monkeypatch.setattr(MagicFormulaDefinition, "matches", old_matches)
+    reg, f, X, Y, Z, eng, magic = _magic_setup()
+    with pytest.raises(ValueError):
+        prove(eng, *_lie_of_bivector_goal(f, X, Y, Z), registry=reg)

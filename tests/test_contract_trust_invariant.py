@@ -1107,7 +1107,6 @@ ALLOWED_PROTOCOL_READS = {
     ("central/calculus/slot_rules.py", "FormProductToWedgeDefinition._split", "hasattr:wedge_degree"): _RESTRICTING,
     ("central/calculus/slot_rules.py", "WedgeSumScalarDefinition._site", "hasattr:wedge_degree"): _RESTRICTING,
     ("central/objects/kind.py", "is_section_valued", "getattr:section_value"): _RESTRICTING,
-    ("central/tangent/cartan_rules.py", "MagicFormulaDefinition.matches", "hasattr:wedge_degree"): _RESTRICTING,
     ("core/order.py", "_Encoder.degree", "getattr:degree"): "structural key: a degree only makes keys FINER (distinguishes), never equates",
     ("oracle/check.py", "_structure_info", "getattr:degree"): _ORACLE,
     ("oracle/check.py", "_poisson_bivector_owner", "getattr:degree"): _ORACLE,

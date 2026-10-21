@@ -81,25 +81,41 @@ class MagicFormulaDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
-        from jacopy.algebra.derivation import degree_of
         from jacopy.central.calculus.bracket_calculus import (
             LieDerivative,
+            belongs_to,
         )
+        from jacopy.central.objects.kind import is_section_valued, kind_of
+        from jacopy.core.trust import is_tangent_bundle
+        from jacopy.proof.registry_facts import current_context
 
         if not (
             isinstance(expr, Act)
             and isinstance(expr.op, LieDerivative)
-            and __import__("jacopy.central.calculus.bracket_calculus", fromlist=["belongs_to"]).belongs_to(expr.op, CARTAN_TM)
+            and belongs_to(expr.op, CARTAN_TM)
         ):
             return False
-        arg = expr.arg
-        if hasattr(arg, "wedge_degree"):
+        reg = self._registry
+        if reg is None:
+            ctx = current_context()
+            reg = ctx[0] if ctx is not None else None
+        # THE typing, not a degree: a p-VECTOR (a wedge of vector fields, a
+        # PVector) has a positive degree too, and the magic formula is a
+        # statement about FORMS (T2a M1: L_X(Y∧Z) is a Schouten bracket).
+        # The direction is a TM vector by THE typing — any vector field
+        # (f·X, m(X) included: the formula holds for every one), never a
+        # section of another bundle (an E-section is no direction of the
+        # TM Cartan calculus; the same test as ι_X's in kind_of)
+        v = kind_of(expr.op.vector, reg)
+        if v.kind != "vector" or is_section_valued(expr.op.vector):
             return False
-        try:
-            k = degree_of(arg, self._registry).as_int()
-        except ValueError:
+        if v.bundle is not None and not is_tangent_bundle(v.bundle):
             return False
-        return k is not None and k >= 1
+        k = kind_of(expr.arg, reg)
+        if k.kind != "form" or (k.bundle is not None and not is_tangent_bundle(k.bundle)):
+            return False
+        p = k.concrete_degree
+        return p is not None and p >= 1
 
     def rewrite(self, expr: Expr) -> Expr:
         X = expr.op.vector
