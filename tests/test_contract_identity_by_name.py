@@ -75,6 +75,15 @@ ALLOWED_NAME_COMPARES = {
         "calculus identity: lanes C/D + B (register S-20 / A-1); not an algebroid/frame/connection field",
     ("packages/poisson/tilde.py", "tilde_multivector_degree", "op.calculus_name == calc_name"):
         "calculus identity: lanes C/D + B (register S-20 / A-1); a degree reading, not a rule's ownership",
+    ("central/objects/kind.py", "_kind_of_act", "op.calculus_name != CARTAN_TM.name"):
+        "calculus identity: lanes C/D + B (register S-20 / A-1); THE typing types d / L of the TM Cartan calculus "
+        "only (lane Y), not a rule's ownership",
+    ("central/objects/kind.py", "_kind_of_act", "op.calculus_name == CARTAN_TM.name"):
+        "calculus identity: lanes C/D + B (register S-20 / A-1); THE typing of d of the TM Cartan calculus "
+        "(lane Y), not a rule's ownership",
+    ("central/objects/kind.py", "_operator_kind", "expr.calculus_name != CARTAN_TM.name"):
+        "calculus identity: lanes C/D + B (register S-20 / A-1); THE typing of L of the TM Cartan calculus "
+        "(lane Y), not a rule's ownership",
     ("central/objects/endomorphism.py", "EndoInverseDefinition.matches", "inner.endo_name == expr.endo_name"):
         "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K karar, open items)",
     ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition.matches",

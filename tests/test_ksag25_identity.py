@@ -173,39 +173,53 @@ def test_T1K1_wrong_fix_by_name_reopens(reg, monkeypatch):
 # --------------------------------------------------------------------- #
 
 
-def _j004():
+def _j004(reg):
     E = algebroid("E", Bundle("E"), declare=("metric",))
     F = algebroid("F", Bundle("F"))
     u, u2 = E.sections("u u2")
     (vF,) = F.sections("vF")
     (XE,) = vector_fields("XE", bundle=Bundle("XE"))
     (w2,) = forms("w", degree=2)
+    # D takes a FUNCTION (Df, an E-1-form): D of a section is ill-typed, INVALID under THE typing (lane Y)
+    (h,) = functions("h", registry=reg)
     Z = Integer(0)
     wrong = (E.bracket(vF, Z), E.bracket(Z, vF), E.bracket(XE, Z), E.metric(vF, Z), LocalityOperator(E, w2, u, Z),
-             LocalityOperator(E, E.D(u2), vF, Z))
-    right = (E.bracket(u, Z), E.bracket(Z, u2), E.metric(u, Z), LocalityOperator(E, E.D(u2), u, Z),
+             LocalityOperator(E, E.D(h), vF, Z))
+    right = (E.bracket(u, Z), E.bracket(Z, u2), E.metric(u, Z), LocalityOperator(E, E.D(h), u, Z),
              E.bracket(Z, E.bracket(Z, u)))  # a nested bracket of E is a section of E by its identity
     return E, wrong, right
 
 
 @pytest.mark.parametrize("i", range(6))
 def test_J004_a_foreign_operand_is_not_a_zero_of_the_node(reg, i):
-    E, wrong, _ = _j004()
+    E, wrong, _ = _j004(reg)
     assert _status(algebroid_engine(E, registry=reg), wrong[i], Integer(0), reg) != "CLOSED", wrong[i]
 
 
 @pytest.mark.parametrize("i", range(5))
 def test_J004_the_nodes_own_sections_still_give_its_zero(reg, i):
-    E, _, right = _j004()
+    E, _, right = _j004(reg)
     assert _status(algebroid_engine(E, registry=reg), right[i], Integer(0), reg) == "CLOSED", right[i]
+
+
+def test_J004_the_coboundary_of_a_section_is_ill_typed(reg):
+    # merge of lanes K and Y: D takes a function, so L(D u2, u, 0) with u2 a SECTION is a known type error
+    E = algebroid("E", Bundle("E"), declare=("metric",))
+    u, u2 = E.sections("u u2")
+    goal = LocalityOperator(E, E.D(u2), u, Integer(0))
+    assert _status(algebroid_engine(E, registry=reg), goal, Integer(0), reg) == "INVALID"
 
 
 def test_J004_wrong_fix_any_non_tm_section_reopens(reg, monkeypatch):
     import jacopy.proof.kernel.extensionality as ext
 
-    # the old reading: an operand of ANY bundle counts for the node's bundle
+    import jacopy.central.objects.kind as kind
+
+    # the old reading: an operand of ANY bundle counts for the node's bundle — in the zero table and (merge
+    # with lane Y, M-1) in THE typing, which reads the node's bundle from its identity too: two layers
     monkeypatch.setattr(ext, "_of_bundle", lambda c, bundle, reg: True)
-    E, wrong, _ = _j004()
+    monkeypatch.setattr(kind, "_node_section_bundle", lambda node, registry=None: None)
+    E, wrong, _ = _j004(reg)
     assert _status(algebroid_engine(E, registry=reg), wrong[0], Integer(0), reg) == "CLOSED"
 
 

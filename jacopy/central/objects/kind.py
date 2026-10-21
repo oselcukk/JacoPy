@@ -1051,6 +1051,15 @@ def _kind_of_lie_bracket_vf(expr, registry) -> Kind:
     return _verdict_kind(v, Kind("vector", bundle=tm))
 
 
+def _node_section_bundle(expr, registry):
+    """The bundle of an algebroid node's identity (lane K's
+    :func:`jacopy.central.algebroid.context.section_bundle`); ``None`` for
+    a bare-name node."""
+    from jacopy.central.algebroid.context import section_bundle
+
+    return section_bundle(expr, registry)
+
+
 def _algebroid_kind(expr, registry) -> Optional[Kind]:
     """The algebroid layer's composite nodes, typed from their operands;
     ``None`` for any other node."""
@@ -1065,28 +1074,37 @@ def _algebroid_kind(expr, registry) -> Optional[Kind]:
     from jacopy.central.objects.bundle import TM
 
     t = type(expr)
+    # THE node's bundle is its identity (lane K, section_bundle): a node
+    # with a carrier types its operands against the carrier's bundle and
+    # its value is a section of it; a bare-name node (no identity) is typed
+    # from its operands only (decision D4) — K-SAG F25 merge, M-1
+    node_bundle = _node_section_bundle(expr, registry)
+    own = [] if node_bundle is None else [Kind("vector", bundle=node_bundle)]
     if t is AlgebroidBracket:
         ks = [kind_of(expr.u, registry), kind_of(expr.v, registry)]
         v = _worst(_fits(k, "section") for k in ks)
-        bv, b = _one_bundle(ks)
+        bv, b = _one_bundle(own + ks)
         return _verdict_kind(_worst([v, bv]), Kind("vector", bundle=b))
     if t is EMetric:
         ks = [kind_of(expr.u, registry), kind_of(expr.v, registry)]
-        v = _worst([_worst(_fits(k, "section") for k in ks), _one_bundle(ks)[0]])
+        v = _worst([_worst(_fits(k, "section") for k in ks), _one_bundle(own + ks)[0]])
         return _verdict_kind(v, FUNCTION)
     if t is AnchoredVF:
         k = kind_of(expr.section, registry)
-        return _verdict_kind(_fits(k, "section"), Kind("vector", bundle=TM))
+        return _verdict_kind(_worst([_fits(k, "section"), _one_bundle(own + [k])[0]]), Kind("vector", bundle=TM))
     if t is LocalityOperator:
         # L(α, u, v): α a 1-form of E (an E*-section), u, v sections of E
         a, u, w = (kind_of(x, registry) for x in expr.rewritable_slots)
         v = _worst([_fits(a, "form", 1), _fits(u, "section"), _fits(w, "section")])
-        bv, b = _one_bundle([a, u, w])
+        bv, b = _one_bundle(own + [a, u, w])
         return _verdict_kind(_worst([v, bv]), Kind("vector", bundle=b))
     if t is MetricSharp:
         k = kind_of(expr.form, registry)
         v = _fits(k, "form", 1)
         b = k.bundle if k.kind == "form" else None
+        if own:
+            bv, b = _one_bundle(own + [k])
+            v = _worst([v, bv])
         if v == _OK and k.kind == "form":
             if b is None:
                 v = _UNK
@@ -1104,7 +1122,8 @@ def _algebroid_kind(expr, registry) -> Optional[Kind]:
         # of TM fields for a non-tangent E is ill-typed)
         want = "tangent" if expr.tangent else "section"
         ks = [kind_of(x, registry) for x in expr.sections]
-        bv, b = _one_bundle(ks)
+        nb = _node_section_bundle(expr, registry)
+        bv, b = _one_bundle(([] if nb is None else [Kind("vector", bundle=nb)]) + ks)
         return _verdict_kind(_worst([_worst(_fits(k, want) for k in ks), bv]),
                              Kind("vector", bundle=b if b is not None else (TM if expr.tangent else None)))
     return None
