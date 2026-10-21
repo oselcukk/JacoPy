@@ -226,3 +226,26 @@ def test_the_leibniz_certificate_asks_the_derivation_judgment_first(monkeypatch)
     monkeypatch.setattr(K, "derivation_signature", lambda op, reg=None: calls.append(op) or real(op, reg))
     is_certified_derivation(CARTAN_TM.lie(X))
     assert calls, "is_certified_derivation must ask derivation_signature"
+
+
+def test_the_lie_derivative_direction_is_typed_like_the_interior_vector(monkeypatch):
+    # K-SAG F25-R: kind_of types L_u's DIRECTION as it types ι_u's vector (a
+    # section of the calculus' bundle); the magic formula asks that one typing
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import forms, vector_fields
+    from jacopy.central.objects import kind as K
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.tangent.cartan_rules import MagicFormulaDefinition
+    from jacopy.central.tangent.exterior import CARTAN_TM
+
+    (a,) = forms("a", degree=1)
+    (X,) = vector_fields("X")
+    (u,) = algebroid("E").sections("u")
+    assert K.kind_of(Act(CARTAN_TM.lie(u), a)).kind == "mismatch"
+    assert K.kind_of(Act(Interior(u), a)).kind == "mismatch"
+    assert K.kind_of(Act(CARTAN_TM.lie(X), a)).kind == "form"
+    magic = MagicFormulaDefinition()
+    assert not magic.matches(Act(CARTAN_TM.lie(u), a)) and magic.matches(Act(CARTAN_TM.lie(X), a))
+    monkeypatch.setattr(K, "_is_tangent_bundle", lambda b: True)  # wrong fix: the direction's bundle unread
+    assert K.kind_of(Act(CARTAN_TM.lie(u), a)).kind == "form" and magic.matches(Act(CARTAN_TM.lie(u), a))

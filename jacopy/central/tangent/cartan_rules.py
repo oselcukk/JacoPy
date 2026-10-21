@@ -85,7 +85,7 @@ class MagicFormulaDefinition(Definition):
             LieDerivative,
             belongs_to,
         )
-        from jacopy.central.objects.kind import is_section_valued, kind_of
+        from jacopy.central.objects.kind import kind_of
         from jacopy.core.trust import is_tangent_bundle
         from jacopy.proof.registry_facts import current_context
 
@@ -102,14 +102,10 @@ class MagicFormulaDefinition(Definition):
         # THE typing, not a degree: a p-VECTOR (a wedge of vector fields, a
         # PVector) has a positive degree too, and the magic formula is a
         # statement about FORMS (T2a M1: L_X(Y∧Z) is a Schouten bracket).
-        # The direction is a TM vector by THE typing — any vector field
-        # (f·X, m(X) included: the formula holds for every one), never a
-        # section of another bundle (an E-section is no direction of the
-        # TM Cartan calculus; the same test as ι_X's in kind_of)
-        v = kind_of(expr.op.vector, reg)
-        if v.kind != "vector" or is_section_valued(expr.op.vector):
-            return False
-        if v.bundle is not None and not is_tangent_bundle(v.bundle):
+        # The node itself is typed by kind_of, which checks the DIRECTION
+        # (a vector, a section of TM — never an E-section) as it does ι_X's:
+        # one judgment, no second one here
+        if kind_of(expr, reg).kind != "form":
             return False
         k = kind_of(expr.arg, reg)
         if k.kind != "form" or (k.bundle is not None and not is_tangent_bundle(k.bundle)):

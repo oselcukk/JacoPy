@@ -828,14 +828,23 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     if isinstance(op, (LieDerivative, CovariantOp)):
         # type-preserving — along a CERTIFIED vector direction only
         # (ℒ_Λ h, ∇_{X∘Y} h, ℒ_W h with W undeclared: unknown)
-        if kind_of(op.vector, registry).kind != "vector":
+        vk = kind_of(op.vector, registry)
+        if vk.kind != "vector":
             return UNKNOWN
         if isinstance(op, LieDerivative):
             from jacopy.central.tangent.exterior import CARTAN_TM
 
-            if (op.calculus_name == CARTAN_TM.name and inner.bundle is not None
-                    and not _is_tangent_bundle(inner.bundle)):
-                return MISMATCH  # the TM Lie derivative of another bundle's value (T2a-V: L_X u_E)
+            if op.calculus_name == CARTAN_TM.name:
+                if inner.bundle is not None and not _is_tangent_bundle(inner.bundle):
+                    return MISMATCH  # the TM Lie derivative of another bundle's value (T2a-V: L_X u_E)
+                # the DIRECTION is a section of the calculus' bundle, as ι_X's
+                # vector is (K-SAG F25-R: L_u α with u an E-section was a form)
+                if vk.bundle is not None and not _is_tangent_bundle(vk.bundle):
+                    return MISMATCH
+                if vk.bundle is None and is_section_valued(op.vector):
+                    return MISMATCH
+            elif vk.bundle is not None and inner.bundle is not None and not _same_bundle_id(vk.bundle, inner.bundle):
+                return MISMATCH  # a section of one bundle does not differentiate a value of another
         return inner
     if isinstance(op, Flat):
         return Kind("form", 1) if inner.kind == "vector" else UNKNOWN
