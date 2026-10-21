@@ -346,15 +346,28 @@ class Iota99Definition(Definition):
 
 class IsotropyDeclaration(Definition):
     """DECLARED g-isotropy of ``χ`` (beyond the definitional
-    φ-leg): ``g(χz, u) → ι_{ρ(u)} z`` for ``u`` a bracket of
-    φ-sections (resolved through the anchor morphism to a Lie
-    bracket of M-vectors) and ``g(χz, χy) → 0``."""
+    φ-leg): ``g(χz, u) → ι_{ρ(u)} z`` for ``u`` a bracket of THIS
+    algebroid, and ``g(χz, χy) → 0``.
+
+    The rule states the isotropy only. ``ρ(u)`` of a bracket is left to
+    the engine: resolving ``ρ([φU, φV]) = [U, V]`` needs the anchor
+    morphism, a hypothesis of its own — the algebroid's declared
+    ``anchor-morphism`` rule fires (and is recorded) when the algebroid
+    declares it, and nothing resolves it otherwise (K-SAG F25-R, T2b L2-1:
+    the hypothesis was used silently, for an undeclaring algebroid and for
+    a foreign bracket). Built without its algebroid (the legacy
+    signature), the rule has no scope and leaves every bracket alone."""
 
     role = "assumption"  # a declared axiom, not a definition
 
     name = "declared g-isotropy: g(χz, u) = ι_ρ(u) z, g(χz, χy) = 0"
     source = cite("CatalOzerDereliDogan2022", "Proposition 9.1, proof (g-isotropy of χ)")
     anchor = BMetric
+
+    def __init__(self, alg: Optional[Algebroid] = None) -> None:
+        if alg is not None and not isinstance(alg, Algebroid):
+            raise TypeError("IsotropyDeclaration expects an Algebroid (or nothing)")
+        self._alg = alg
 
     def _chi_other(self, expr: Expr):
         if isinstance(expr.u, ChiSec):
@@ -363,32 +376,10 @@ class IsotropyDeclaration(Definition):
             return expr.v, expr.u
         return None
 
-    def _rho(self, u: Expr) -> Optional[Expr]:
-        if isinstance(u, PhiSec):
-            return u.U
-        if isinstance(u, ChiSec):
-            return Integer(0)
-        if isinstance(u, AlgebroidBracket):
-            ru = self._rho(u.u)
-            rv = self._rho(u.v)
-            # a ZERO leg kills the Lie bracket regardless of the
-            # other leg (checked before the None guard — the
-            # (χz, χy, w) case has a generic w whose anchor stays
-            # symbolic while ρχz = 0 already decides the product)
-            if ru == Integer(0) or rv == Integer(0):
-                # [0, ρ(w)] = 0 drops the other leg: THE multilinear zero
-                # (that leg a typed section; K-SAG MERGE2)
-                from jacopy.proof.kernel.extensionality import zero_by_linearity
+    def _own_bracket(self, u: Expr) -> bool:
+        from jacopy.central.algebroid.context import owned_by
 
-                other = u.v if ru == Integer(0) else u.u
-                if zero_by_linearity(Integer(0), "tangent", ((other, "section"),)):
-                    return Integer(0)
-                return None
-            if ru is None or rv is None:
-                return None
-            # anchor morphism (pre-Bourbaki level)
-            return lie_bracket(ru, rv)
-        return None
+        return isinstance(self._alg, Algebroid) and isinstance(u, AlgebroidBracket) and owned_by(self._alg, u)
 
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, BMetric):
@@ -397,26 +388,22 @@ class IsotropyDeclaration(Definition):
         if pair is None:
             return False
         chi, other = pair
-        if isinstance(other, PhiSec):
-            return False  # (9.9) definitional case handles it
-        rho = self._rho(other)
-        if rho == Integer(0):
-            return self._zero(chi)
-        return rho is not None
+        if isinstance(other, ChiSec):
+            return self._zero(chi, other)
+        return self._own_bracket(other)
 
     @staticmethod
-    def _zero(chi) -> bool:
-        # g(χz, u) = ι_ρ(u) z = ι_0 z = 0 drops z: THE multilinear zero (K-SAG MERGE2)
+    def _zero(chi, other) -> bool:
+        # g(χz, χy) = 0 drops z and y: THE multilinear zero (K-SAG MERGE2)
         from jacopy.proof.kernel.extensionality import zero_by_linearity
 
-        return zero_by_linearity(Integer(0), "tangent", ((chi.z, "any"),))
+        return zero_by_linearity(Integer(0), "tangent", ((chi.z, "any"), (other.z, "any")))
 
     def rewrite(self, expr: Expr) -> Expr:
         chi, other = self._chi_other(expr)
-        rho = self._rho(other)
-        if rho == Integer(0):
+        if isinstance(other, ChiSec):
             return Integer(0)
-        return BIota(rho, chi.z)
+        return BIota(self._alg.anchor(other), chi.z)
 
 
 class BLieREChiDirectionVanishes(Definition):
@@ -474,7 +461,7 @@ def exact_bourbaki_engine(
         Iota99Definition(),
     ]
     if isotropic:
-        rules.append(IsotropyDeclaration())
+        rules.append(IsotropyDeclaration(alg))
     eng = ExpansionEngine(rules)
     from jacopy.packages.generalized.bourbaki_precalculus import (
         BDFirstOrderDefinition,

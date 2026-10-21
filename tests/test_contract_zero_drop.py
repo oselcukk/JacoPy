@@ -275,8 +275,6 @@ ALLOWED_ZERO_DROPS = {
         _KEPT + " (the numeral Zero only when no other factor is left)",
     ("core/wedge.py", "Wedge.make", "drop: not rest"): _NUMERAL,
     ("core/wildcards.py", "binder_violation", "drop: not mentioned"): _NOT_ZERO,
-    ("packages/generalized/bourbaki_exact.py", "IsotropyDeclaration._rho", "drop: ru == Integer(0) or rv == Integer(0)"):
-        "asks zero_by_linearity about the zero leg and the other leg of the bracket it drops (the parameter is the node)",
     ("packages/generalized/bourbaki_structure.py", "prove_left_leibniz_bourbaki", "drop: not vec"): _NOT_ZERO + " (a certificate vector)",
     ("packages/generalized/courant_axioms.py", "_strip_generic_scalar_factor", "drop: not out"): _EMPTY,
     ("packages/generalized/courant_axioms.py", "prove_d_pairing_formula", "drop: not rest_terms"): _EMPTY,

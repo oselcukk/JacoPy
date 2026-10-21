@@ -372,3 +372,57 @@ def test_wrong_fix_theta_contraction_on_any_head(monkeypatch):
     monkeypatch.setattr(ThetaEvalOfContractionInteriorDefinition, "_alternating_two_form", lambda self, b: True)
     reg, rule, eng, theta, beta, false = _theta_setup()
     assert prove(eng, *false, registry=reg).status == "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# T2b L2-1: the isotropy rule never uses the anchor morphism silently    #
+# --------------------------------------------------------------------- #
+
+
+def _isotropy_goal(alg_name, engine_alg, bracket_name=None):
+    import jacopy.packages.generalized.bourbaki_exact as BX
+    import jacopy.packages.generalized.bourbaki_precalculus as BP
+    import jacopy.packages.generalized.bourbaki_structure as BS
+    from jacopy.central.algebroid.context import AlgebroidBracket
+
+    reg = PropertyRegistry()
+    U, V = vector_fields("U V")
+    (z,) = BP.BourbakiPreCalculus().z_sections("z")
+    eng = BX.exact_bourbaki_engine(engine_alg, reg, isotropic=True)
+    lhs = BS.BMetric(BX.ChiSec(z), AlgebroidBracket(bracket_name or alg_name, BX.PhiSec(U), BX.PhiSec(V)))
+    return prove(eng, lhs, BP.BIota(BP.lie_bracket(U, V), z), registry=reg)
+
+
+def _rests_on_anchor_morphism(res):
+    from jacopy.core.trust import key_of
+
+    return any(isinstance(key_of(a), tuple) and key_of(a)[:1] == ("AnchorMorphismDeclaration",) for a in res.requires)
+
+
+def test_isotropy_reaches_the_lie_bracket_only_through_the_declared_anchor_morphism():
+    import jacopy.packages.generalized.bourbaki_exact as BX
+    from jacopy.central.algebroid import algebroid
+
+    bare = algebroid("Eb")  # declares nothing: rho([phi U, phi V]) = [U, V] is not available
+    assert _isotropy_goal("Eb", bare).status == "RESIDUAL"
+    E = BX.exact_bourbaki_context("E")
+    assert _isotropy_goal("F", E, bracket_name="F").status != "CLOSED"  # a foreign bracket
+    res = _isotropy_goal("E", E)
+    assert res.status == "CLOSED" and _rests_on_anchor_morphism(res)
+
+
+def test_wrong_fix_isotropy_with_the_lie_bracket_built_in(monkeypatch):
+    import jacopy.packages.generalized.bourbaki_exact as BX
+    from jacopy.central.algebroid import algebroid
+    from jacopy.packages.generalized.bourbaki_precalculus import BIota
+    from jacopy.central.tangent.lie_bracket import lie_bracket
+
+    def silent(self, expr):  # the old shape: rho of a bracket of phi-sections read as the Lie bracket
+        chi, other = self._chi_other(expr)
+        if isinstance(other, BX.ChiSec):
+            return BX.Integer(0)
+        return BIota(lie_bracket(other.u.U, other.v.U), chi.z)
+
+    monkeypatch.setattr(BX.IsotropyDeclaration, "rewrite", silent)
+    monkeypatch.setattr(BX.IsotropyDeclaration, "_own_bracket", lambda self, u: True)
+    assert _isotropy_goal("Eb", algebroid("Eb")).status == "CLOSED"
