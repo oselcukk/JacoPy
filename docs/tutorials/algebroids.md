@@ -71,7 +71,7 @@ print(result.summary())
 CLOSED: d_K(d_K(f))(u, v) = 0  — under the assumptions below
   generality: generic-function
   requires declared: anchor morphism (K): ρ([u,v]) = [ρ(u), ρ(v)] [Algebroid('K', bundle=Bundle('K'))]
-  requires registry: registry declaration: Graded(degree=0) on f
+  requires registry: registry declaration: Graded(degree=0) on f (a function; acts by multiplication)
   requires structure: Algebroid('K', bundle=Bundle('K')) declaring ['anchor-morphism', 'antisymmetric', 'jacobi', 'right-leibniz'] [Algebroid('K', bundle=Bundle('K'))]
   via definition: intrinsic d (Cartan-K): Palais formula dω(X_0,…,X_p) = Σ(−1)^i ρ(X_i)(ω(…)) + Σ(−1)^{i+j} ω([X_i,X_j],…) ×4
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))
@@ -143,7 +143,7 @@ for req in theorem.requires:
 8 steps
 declared | Leibniz-Jacobi (L): J(u,v,w) = 0
 declared | right-Leibniz (L): [u, fv] = ρ(u)(f)v + f[u,v]
-registry | registry declaration: Graded(degree=0) on f
+registry | registry declaration: Graded(degree=0) on f (a function; acts by multiplication)
 registry | registry: relies on undeclared properties (f has no NonCommuting ...
 structure | Algebroid('L', bundle=Bundle('L')) declaring ['jacobi', 'right- ...
 unreplayed | theorem anchor_morphism_L_u_v: chain does not replay into its ...
@@ -196,7 +196,7 @@ declared | Leibniz-Jacobi (L): J(u,v,w) = 0
 declared | right-Leibniz (L): [u, fv] = ρ(u)(f)v + f[u,v]
 structure | Algebroid('L', bundle=Bundle('L')) declaring ['jacobi', 'right- ...
 unreplayed | theorem anchor_morphism_L_u_v: chain does not replay into its ...
-registry | registry declaration: Graded(degree=0) on f
+registry | registry declaration: Graded(degree=0) on f (a function; acts by multiplication)
 registry | registry: relies on undeclared properties (f has no NonCommuting ...
 ```
 

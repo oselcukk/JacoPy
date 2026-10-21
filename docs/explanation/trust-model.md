@@ -281,6 +281,12 @@ function kills every function.
   `user declaration: D — is Leibniz [class LeibnizOp.leibniz = True]`.
   A subclass of a library class is your class. A theorem carrying such a
   record is citable only while your class still states the same value.
+  A symbol declared `Graded(0)` in the registry is a FUNCTION (as
+  `functions(...)` declares it); in operator position a function acts by
+  multiplication, `B(f·g) = f·B(g)`, and the record says so:
+  `registry declaration: Graded(degree=0) on B (a function; acts by
+  multiplication)`. A degree-0 OPERATOR (a derivation that is not a
+  multiplier) is a `Derivation` subclass, never a `Graded(0)` symbol.
   Such a declaration also gives the value a type at the prove gate
   (see "Typed goals only"), recorded the same way: the gate's reads are
   the first step of the transcript (`prove gate: the goal is typed by the

@@ -192,6 +192,19 @@ def current_context():
 # ------------------------------------------------------------------ #
 
 
+def _reading(f) -> str:
+    """What the library READS a declaration as, when it says more than its
+    name: ``Graded(0)`` on a symbol makes it a function, and a function in
+    operator position acts by multiplication (K-SAG F25-R, U open 4 — a
+    degree-0 OPERATOR is a ``Derivation`` subclass)."""
+    from jacopy.core.properties import Graded
+    from jacopy.core.symbolic_degree import Degree
+
+    if f.prop_cls is Graded and dict(f.value[1]).get("degree") in (0, Degree.const(0)):
+        return " (a function; acts by multiplication)"
+    return ""
+
+
 def requirement_records(facts: Iterable[RegistryFact]):
     """The ``"registry"`` :class:`~jacopy.proof.result.Assumption`
     records of a set of facts: one per declared property, one
@@ -209,7 +222,7 @@ def requirement_records(facts: Iterable[RegistryFact]):
     ]
     facts = tuple(f for f in facts if not _is_user(f))
     out += [
-        Assumption("registry", f"registry declaration: {f.describe()}", example=f.expr, key=(DECLARED_TAG, f))
+        Assumption("registry", f"registry declaration: {f.describe()}{_reading(f)}", example=f.expr, key=(DECLARED_TAG, f))
         for f in facts if f.declared
     ]
     undeclared = tuple(f for f in facts if not f.declared)

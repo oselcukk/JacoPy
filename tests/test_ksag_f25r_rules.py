@@ -581,8 +581,10 @@ def _scalar_action(op_decl):
 def _registry_record_on(res, A):
     from jacopy.proof.registry_facts import facts_of
 
-    return any(getattr(fact, "subject", None) == A or A in getattr(fact, "__dict__", {}).values() for fact in facts_of(res.requires)) or any(
-        a.kind == "registry" and f" on {A._repr_inner()}" in a.name for a in res.requires
+    return any(
+        a.kind == "registry" and f" on {A._repr_inner()}" in a.name
+        and (" on {} (a function; acts by multiplication)".format(A._repr_inner()) in a.name or "Scalar" in a.name)
+        for a in res.requires
     )
 
 

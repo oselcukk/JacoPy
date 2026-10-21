@@ -154,8 +154,8 @@ print(result.summary())
 ```text
 CLOSED: [X,(f * Y)]_VF(g) = ((X(f) * Y(g)) + (f * [X,Y]_VF(g)))  — under the assumptions below
   generality: generic-function
-  requires registry: registry declaration: Graded(degree=0) on f
-  requires registry: registry declaration: Graded(degree=0) on g
+  requires registry: registry declaration: Graded(degree=0) on f (a function; acts by multiplication)
+  requires registry: registry declaration: Graded(degree=0) on g (a function; acts by multiplication)
   requires registry: registry: relies on undeclared properties (X(f) has no Graded declared; Y(g) has no Graded declared; X(Y(g)) has no Graded declared; … (9 in all))
   via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
   via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x)

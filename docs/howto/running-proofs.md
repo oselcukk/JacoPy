@@ -118,7 +118,7 @@ CLOSED: L_X(Y) = [X,Y]_VF  — assumption-free
   budget: 1/1024 steps; jacopy 0.1.0
 CLOSED
 CLOSED | residual: None
-['registry: registry declaration: Graded(degree=0) on f', 'registry: registry declaration: Graded(degree=0) on h']
+['registry: registry declaration: Graded(degree=0) on f (a function; acts by multiplication)', 'registry: registry declaration: Graded(degree=0) on h (a function; acts by multiplication)']
 ```
 
 **`jacopy.prove` and proof strategies.**
