@@ -768,3 +768,54 @@ def test_wrong_fix_the_form_degree_ignores_the_declaration(monkeypatch):
     monkeypatch.setattr(BracketCalculus, "form_degree", lambda self, expr, registry: degree_of(expr, registry))
     res, names = _k5_declared()
     assert any("arity" in n for n in names)
+
+
+# --------------------------------------------------------------------- #
+# MERGE25 §8.1: the declaration the prove gate typed by is recorded on   #
+# every prove entry and in every record built from the chain             #
+# --------------------------------------------------------------------- #
+
+
+def _gate_typed_goal():
+    from jacopy.core.expr import Symbol
+    from jacopy.core.pairing import Pairing
+
+    class OneForm(Symbol):
+        wedge_degree = 1
+
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    h = OneForm("h")
+    # no rule reads h's declaration: only the gate does
+    return reg, Sum(Pairing(h, X), Pairing(h, Y)), Sum(Pairing(h, Y), Pairing(h, X))
+
+
+def _caller_records(requires):
+    return [a for a in requires if a.kind == "caller" and a.name.startswith("user declaration")]
+
+
+def _gate_records_everywhere():
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.proof.theorems import Theorem
+    from jacopy.proof.verifier import show_equal
+
+    reg, lhs, rhs = _gate_typed_goal()
+    res = prove(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+    chain = show_equal(lhs, rhs, registry=reg, engine=tangent_engine(registry=reg))
+    return [
+        (res.status == "CLOSED", _caller_records(res.requires)),
+        (True, _caller_records(Theorem("p", "s", lhs, rhs, res.chain).with_structural_requires().requires)),
+        (True, _caller_records(Theorem("s", "s", lhs, rhs, chain).with_structural_requires().requires)),
+    ]
+
+
+def test_the_gates_caller_declaration_reaches_every_record():
+    for ok, records in _gate_records_everywhere():
+        assert ok and records, records
+
+
+def test_wrong_fix_the_gate_step_dropped(monkeypatch):
+    import jacopy.proof.result as result
+
+    monkeypatch.setattr(result, "gate_declarations_step", lambda start, log: None)
+    assert any(not records for _, records in _gate_records_everywhere())

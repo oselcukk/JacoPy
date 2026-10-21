@@ -282,7 +282,13 @@ function kills every function.
   A subclass of a library class is your class. A theorem carrying such a
   record is citable only while your class still states the same value.
   Such a declaration also gives the value a type at the prove gate
-  (see "Typed goals only"), recorded the same way.
+  (see "Typed goals only"), recorded the same way: the gate's reads are
+  the first step of the transcript (`prove gate: the goal is typed by the
+  caller's declarations`, a step that rewrites nothing), on every prove
+  entry — `prove` and every strategy — so a theorem built from the chain
+  carries the record too. A class that states its form degree
+  (`wedge_degree`) is read as that degree by the evaluation rules, as
+  your declaration, not as a degree read from the arity.
   When an evaluation rule reads a degree the declaration leaves
   symbolic from the arity you wrote (`(dh)(X, Y)` with
   `h = forms("h", degree=k)[0]` unrolls as a 1-form), the result records

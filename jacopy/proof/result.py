@@ -898,8 +898,9 @@ def prove(
     with track_reads() as gate_log:
         gate = goal_gate(lhs, rhs, registry)
     # a caller class's own declaration the gate typed by (K-SAG F25 merge,
-    # lead decision (c)): a recorded caller requirement of the result
-    gate_records = tuple(requirement_records(f for f in facts_from_log(gate_log) if _is_user_fact(f)))
+    # lead decision (c)): a step of the transcript (THE gate step), so the
+    # result AND every record built from the chain carry it
+    gate_step = gate_declarations_step(lhs, gate_log)
     if gate is not None:
         status, reason = gate
         if status == "INVALID":
@@ -913,13 +914,35 @@ def prove(
 
     with registry_context(registry):
         return _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle,
-                      gate_records)
+                      gate_step=gate_step)
 
 
 def _is_user_fact(f) -> bool:
     from jacopy.core.trust import UserDeclaration  # noqa: WPS433
 
     return type(f) is UserDeclaration
+
+
+def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
+    """THE gate step (K-SAG F25-R, MERGE25 §8.1): the caller-class
+    declarations the prove gate (:func:`goal_gate`) typed the goal by — read
+    in ``gate_log`` (a :func:`~jacopy.core.registry.track_reads` log) — as
+    a library step ``start → start`` that changes nothing and carries them
+    as its registry facts. Every prove entry (:func:`prove` and the
+    strategies' :func:`~jacopy.proof.strategies.gated_prove`) puts it first
+    in its transcript, so the ONE place requirements are derived from a
+    chain (:func:`_classify`: :meth:`ProofResult.from_chain`,
+    :meth:`~jacopy.proof.theorems.Theorem.with_structural_requires`) records
+    them. The gate itself states no fact; it passes on the declaration it
+    read. ``None`` when the gate read none."""
+    facts = tuple(f for f in facts_from_log(gate_log) if _is_user_fact(f))
+    if not facts:
+        return None
+    return _mint(ProofStep(
+        start, start, rule="prove gate: the goal is typed by the caller's declarations",
+        justification="the caller-class declarations the typing gate read (recorded, not used to rewrite)",
+        key=("pass", "gate"), registry_facts=facts,
+    ))
 
 
 def _tracked_simplify(expr: Expr, registry):
@@ -931,7 +954,8 @@ def _tracked_simplify(expr: Expr, registry):
 
 
 def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle,
-           extra=()):
+           gate_step=None):
+    extra = ()
 
 
     # ONE normalization pipeline for every prove entry point (gate 3 K-3):
@@ -951,6 +975,8 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         return nf.expr, list(nf.chain), exhausted, nf.steps
 
     left, lsteps, lexh, lused = run(lhs, max_steps)
+    if gate_step is not None:
+        lsteps = [gate_step] + lsteps  # the transcript starts with THE gate step
     if lexh:
         chain = ProofChain(lsteps)
         return ProofResult.from_chain(chain, goal, status="BUDGET", max_steps=max_steps, generality=generality, owner=owner, extra=extra)

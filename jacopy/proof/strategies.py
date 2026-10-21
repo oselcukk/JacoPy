@@ -50,14 +50,24 @@ def gated_prove(method):
 
     @functools.wraps(method)
     def wrapper(self, lhs, rhs, *args, **kwargs):
-        from jacopy.proof.result import goal_gate  # noqa: WPS433 - result imports this module
+        from jacopy.core.registry import track_reads  # noqa: WPS433
+        from jacopy.proof.result import gate_declarations_step, goal_gate  # noqa: WPS433 - result imports this module
 
-        gate = goal_gate(lhs, rhs, kwargs.get("registry"))
+        with track_reads() as gate_log:
+            gate = goal_gate(lhs, rhs, kwargs.get("registry"))
         if gate is not None:
             status, reason = gate
             residual = lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
             raise ProofFailure(f"{status}: {reason}", residual=residual)
-        return method(self, lhs, rhs, *args, **kwargs)
+        chain = method(self, lhs, rhs, *args, **kwargs)
+        # the caller declarations the gate typed by: THE gate step first in the
+        # transcript, where every record built from the chain sees it
+        # (K-SAG F25-R, MERGE25 §8.1)
+        start = chain.initial if isinstance(chain, ProofChain) and len(chain) else lhs
+        step = gate_declarations_step(start, gate_log)
+        if step is None or not isinstance(chain, ProofChain):
+            return chain
+        return ProofChain([step, *chain.steps])
 
     return in_registry_context(wrapper)
 
