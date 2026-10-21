@@ -631,3 +631,140 @@ def test_wrong_fix_the_sort_raises_out_of_prove(monkeypatch):
     monkeypatch.setattr(S, "_sort_all_products", raising)
     with pytest.raises(ValueError):
         _scalar_action(None)
+
+
+# --------------------------------------------------------------------- #
+# Y §8.4: no linearity rule pulls a zero out of its slot                 #
+# --------------------------------------------------------------------- #
+
+
+def _sharp_of_a_zero_form():
+    from jacopy.packages.poisson.core import SharpVF, poisson_structure
+    from jacopy.packages.poisson.koszul_forms import SharpVFLinearityDefinition
+    from jacopy.proof.registry_facts import registry_context
+
+    reg = PropertyRegistry()
+    P = poisson_structure("π")
+    (a,) = forms("a", degree=1)
+    rule = SharpVFLinearityDefinition(P, reg)
+    e = SharpVF(P.pi, Product(Integer(0), a))
+    with registry_context(reg):
+        return rule.matches(e), rule, e, reg
+
+
+def test_the_sharp_linearity_keeps_a_zero_in_its_slot():
+    from jacopy.packages.poisson.core import SharpVF, poisson_structure
+    from jacopy.proof.registry_facts import registry_context
+
+    fired, rule, e, reg = _sharp_of_a_zero_form()
+    assert not fired
+    P = poisson_structure("π")
+    (a,) = forms("a", degree=1)
+    (f,) = functions("f", registry=reg)
+    with registry_context(reg):
+        assert rule.matches(SharpVF(P.pi, Product(f, a)))  # a function still pulls out
+
+
+def test_wrong_fix_the_scalar_classifier_pulls_the_zero(monkeypatch):
+    from jacopy.packages.poisson import koszul_forms
+
+    monkeypatch.setattr(koszul_forms, "is_pullable_scalar", koszul_forms.is_scalar_function)
+    fired, rule, e, reg = _sharp_of_a_zero_form()
+    assert fired
+
+
+# --------------------------------------------------------------------- #
+# Item 12: 0·(X·Y) is the zero OPERATOR; a zero multivector's degree is  #
+# stated, never invented                                                 #
+# --------------------------------------------------------------------- #
+
+
+def _zero_composite():
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y = vector_fields("X Y")
+    (a,) = forms("a", degree=1)
+    return reg, f, X, Y, a, Product(Integer(0), Product(X, Y)), tangent_engine(registry=reg)
+
+
+def test_zero_times_a_composition_is_the_zero_operator():
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.errors import JacoPyValueError
+    from jacopy.central.objects import p_vectors
+
+    reg, f, X, Y, a, Z0, eng = _zero_composite()
+    k = kind_of(Z0, reg)
+    assert k.kind == "operator" and k.zero
+    # not the zero of a VECTOR slot: the interior by it is ill-typed
+    assert prove(eng, Act(Interior(Z0), a), Integer(0), registry=reg).status == "INVALID"
+    # the zero operator on a function is zero
+    assert prove(eng, Act(Z0, f), Integer(0), registry=reg).status == "CLOSED"
+    # a multivector slot never invents the degree of a zero: stated, or refused like X·Y
+    for P in (Z0, Integer(0), Product(X, Y)):
+        with pytest.raises(JacoPyValueError):
+            MultivectorInterior(P)
+        with pytest.raises(JacoPyValueError):
+            MultivectorInterior.of(P, reg)
+    assert MultivectorInterior(Integer(0), multivector_degree=2).multivector_degree == 2
+    (P2,) = p_vectors("P", degree=2)
+    assert MultivectorInterior(Product(Integer(0), P2)).multivector_degree == 2
+
+
+def test_wrong_fix_zero_of_every_slot_closes_the_ill_typed_interior(monkeypatch):
+    from jacopy.central.objects import kind as K
+    from jacopy.central.objects.interior import Interior
+
+    real = K._kind_of_impl
+
+    def old(expr, registry=None):  # 0·(typed composite) as the zero of every slot
+        out = real(expr, registry)
+        return K.ZERO if out.kind == "operator" and out.zero else out
+
+    monkeypatch.setattr(K, "_kind_of_impl", old)
+    reg, f, X, Y, a, Z0, eng = _zero_composite()
+    assert prove(eng, Act(Interior(Z0), a), Integer(0), registry=reg).status == "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# MERGE25 §8.2: a declared form degree is a user declaration, not an     #
+# arity reading                                                          #
+# --------------------------------------------------------------------- #
+
+
+def _k5_declared():
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.tangent.exterior import d
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Symbol
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+
+    class OneForm(Symbol):
+        wedge_degree = 1
+
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    h = OneForm("h")
+    pal = Sum(Act(X, Pairing(h, Y)), Neg(Act(Y, Pairing(h, X))), Neg(Pairing(h, LieBracketVF(X, Y))))
+    res = prove(tangent_engine(registry=reg), MultiEval(d(h), X, Y), pal, registry=reg)
+    return res, [a.name for a in res.requires if a.kind == "caller"]
+
+
+def test_a_declared_form_degree_is_recorded_as_the_users_declaration():
+    res, names = _k5_declared()
+    assert res.status == "CLOSED"
+    assert not any("arity" in n for n in names)
+    assert any(n.startswith("user declaration") and "wedge_degree" in n for n in names)
+
+
+def test_wrong_fix_the_form_degree_ignores_the_declaration(monkeypatch):
+    from jacopy.algebra.derivation import degree_of
+    from jacopy.central.calculus.bracket_calculus import BracketCalculus
+
+    monkeypatch.setattr(BracketCalculus, "form_degree", lambda self, expr, registry: degree_of(expr, registry))
+    res, names = _k5_declared()
+    assert any("arity" in n for n in names)

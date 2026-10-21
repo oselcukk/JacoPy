@@ -406,7 +406,11 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             if whole.known:
                 return Kind(whole.kind, whole.degree, whole.signature, whole.bundle, zero=True)
             if all(_typed_parts(c, registry) for c in expr.children):
-                return ZERO  # 0·(a composition of typed factors, X·Y): the zero operator
+                # 0·(a composition of typed factors, X·Y): the zero OPERATOR —
+                # of operator kind, like every other ``0·x`` (it is not the
+                # zero of a vector or form slot: ι_{0·(X·Y)}, [0·(X·Y), Z];
+                # K-SAG F25-R, item 12)
+                return Kind("operator", zero=True)
             return whole
         return _kind_of_product(kinds)
     if isinstance(expr, Power):

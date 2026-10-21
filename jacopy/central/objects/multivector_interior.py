@@ -37,6 +37,7 @@ from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.wedge import Wedge
+from jacopy.errors import JacoPyValueError
 from jacopy.proof.expansion import Definition
 
 
@@ -47,15 +48,29 @@ def _multivector_degree(P: Expr, registry: Optional[PropertyRegistry] = None) ->
     ``f·Π₃`` grades like ``Π₃`` when ``f`` is a declared function of
     ``registry``; an undeclared symbol is NOT assumed to be a scalar
     coefficient."""
-    from jacopy.algebra.grading import exterior_degree, is_unknown
+    from jacopy.algebra.grading import is_unknown
 
-    deg = exterior_degree(P, registry)
+    deg = _known_multivector_degree(P, registry)
     if is_unknown(deg):
-        raise ValueError(
+        raise JacoPyValueError(
             f"multivector degree of {P!r} is unknown; declare its scalar "
             "factors in a registry and pass registry=..."
         )
     return deg
+
+
+def _known_multivector_degree(P: Expr, registry: Optional[PropertyRegistry] = None):
+    """THE exterior degree of ``P`` (:func:`jacopy.algebra.grading.exterior_degree`)
+    — :data:`~jacopy.algebra.grading.Unknown` for a bare ZERO (the numeral
+    ``0``, ``0·(X·Y)``): the zero multivector has EVERY degree, so its
+    degree is the caller's to state (``multivector_degree=``), never
+    invented (K-SAG F25-R: ``ι_{0·(X·Y)}`` was built with ``p = 0``)."""
+    from jacopy.algebra.grading import Unknown, exterior_degree
+    from jacopy.central.objects.kind import kind_of
+
+    if kind_of(P, registry).kind == "zero":
+        return Unknown
+    return exterior_degree(P, registry)
 
 
 class MultivectorInterior(Derivation):
@@ -95,17 +110,17 @@ class MultivectorInterior(Derivation):
         name: Optional[str] = None,
         multivector_degree=None,
     ) -> None:
-        from jacopy.algebra.grading import exterior_degree, is_unknown
+        from jacopy.algebra.grading import is_unknown
         from jacopy.core.symbolic_degree import as_degree
 
         if not isinstance(P, Expr):
             raise TypeError(
                 "MultivectorInterior requires an Expr multivector"
             )
-        known = exterior_degree(P, None)
+        known = _known_multivector_degree(P, None)
         if multivector_degree is None:
             if is_unknown(known):
-                raise ValueError(
+                raise JacoPyValueError(
                     f"multivector degree of {P!r} is unknown without a registry; pass "
                     "multivector_degree=... or build it with MultivectorInterior.of(P, registry)"
                 )
@@ -113,7 +128,7 @@ class MultivectorInterior(Derivation):
         else:
             k = as_degree(multivector_degree)
             if not is_unknown(known) and known != k:
-                raise ValueError(
+                raise JacoPyValueError(
                     f"multivector_degree={k!r} contradicts the degree {known!r} of {P!r}"
                 )
         super().__init__("ι", degree=Degree.const(0) - k)
@@ -176,7 +191,7 @@ class MultivectorInteriorLinearityDefinition(Definition):
         """The multivector pieces a split produces (each must keep the
         operator's degree), or ``None`` when ``P`` does not split."""
         from jacopy.central.calculus.scalars import (
-            is_scalar_function,
+            scalar_split,
         )
 
         if isinstance(P, Sum):
@@ -184,10 +199,8 @@ class MultivectorInteriorLinearityDefinition(Definition):
         if isinstance(P, Neg):
             return (P.arg,)
         if isinstance(P, Product) and len(P.children) >= 2:
-            rest = [c for c in P.children if not is_scalar_function(c, self._registry)]
-            if len(rest) == len(P.children) or not rest:
-                return None
-            return (rest[0] if len(rest) == 1 else Product(*rest),)
+            split = scalar_split(P, self._registry, anywhere=True)  # THE pull-out (a zero stays)
+            return None if split is None else (split[1],)
         return None
 
     def _homogeneous(self, op: "MultivectorInterior", pieces) -> bool:
@@ -216,7 +229,7 @@ class MultivectorInteriorLinearityDefinition(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.central.calculus.scalars import (
-            is_scalar_function,
+            scalar_split,
         )
 
         op = expr.op
@@ -228,18 +241,8 @@ class MultivectorInteriorLinearityDefinition(Definition):
             return Sum(*(Act(op.with_slots(c), x) for c in P.children))
         if isinstance(P, Neg):
             return Neg(Act(op.with_slots(P.arg), x))
-        scalars = [
-            c
-            for c in P.children
-            if is_scalar_function(c, self._registry)
-        ]
-        rest = [
-            c
-            for c in P.children
-            if not is_scalar_function(c, self._registry)
-        ]
-        core = rest[0] if len(rest) == 1 else Product(*rest)
-        return Product(*scalars, Act(op.with_slots(core), x))
+        scalar, core = scalar_split(P, self._registry, anywhere=True)
+        return Product(scalar, Act(op.with_slots(core), x))
 
 
 class MultivectorInteriorDecomposableDefinition(Definition):
