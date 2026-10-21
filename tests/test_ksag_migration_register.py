@@ -346,8 +346,12 @@ def test_K60_laneD_J004_an_overridden_section_value_grants_nothing():
     reg = PropertyRegistry()
     reg.declare(c, Scalar())
     res = prove(ExpansionEngine([]), Act(Mine("u", bundle=Bundle("E")), c), Integer(0), registry=reg)
+    # the RIGHT cause (MERGE25 recheck): the record of the decision that made u a derivation — the
+    # caller's Derivation subclass — not merely some record naming the class (the merged tree also
+    # records Mine.wedge_degree, read by the typing; that one alone would hide a silent grant)
     assert not res.closed or any(
-        a.kind == "caller" and a.name.startswith("user declaration") and "Mine" in a.name for a in res.requires
+        a.kind == "caller" and a.name.startswith("user declaration") and "Mine" in a.name
+        and "Derivation subclass" in a.name for a in res.requires
     )
 
 
