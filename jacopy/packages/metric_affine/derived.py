@@ -78,6 +78,14 @@ class DerivedBracketBridgeDefinition(Definition):
         fr: Frame,
         projector: Optional[LocalityProjector] = None,
     ) -> None:
+        # the bridge is the DEFINITION of a derived context of ``base``: an
+        # unrelated algebroid (another name, another bundle) is refused
+        # here, and the projector must match the context (K-SAG F25-R, T2b L4-6)
+        if derived_is_projected(base, derived) != (projector is not None):
+            raise ValueError(
+                "derived context and projector disagree: E^∇̂ needs the "
+                "projector, E^∇ must not get one"
+            )
         self._base = base
         self._derived = derived
         self._conn = conn
@@ -122,6 +130,7 @@ class DerivedAnchorBridgeDefinition(Definition):
     anchor = AnchoredVF
 
     def __init__(self, base: Algebroid, derived: Algebroid) -> None:
+        derived_is_projected(base, derived)  # a derived context of base, else refused (T2b L4-6)
         self._base = base
         self._derived = derived
         self.name = (

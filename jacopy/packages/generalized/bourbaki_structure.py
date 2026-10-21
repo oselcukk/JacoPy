@@ -279,6 +279,10 @@ class BDopFirstOrderDefinition(Definition):
         if isinstance(r, Neg):
             return Neg(BDop(r.arg))
         f, rest = _split_scalar(r, self._registry)
+        from jacopy.central.calculus.scalars import is_real_constant
+
+        if is_real_constant(f, self._registry):
+            return Product(f, BDop(rest))  # 𝔻 is ℝ-linear: no symbol term 𝕃_{dc} for a constant
         return Sum(Product(f, BDop(rest)), BSymbolL(f, rest))
 
 

@@ -70,6 +70,7 @@ def scalar_split(
     *,
     anywhere: bool = False,
     single_core: bool = False,
+    constants_only: bool = False,
 ):
     """THE scalar pull-out of a product in a ``C^∞``-linear slot:
     ``(scalar, rest)`` with ``expr = scalar · rest``, or ``None``.
@@ -80,6 +81,11 @@ def scalar_split(
       (degree-0 functions are central), ``scalar`` their product in
       order; ``single_core=True`` asks for exactly ONE remaining factor.
 
+    ``constants_only=True`` pulls ℝ-constants only (THE ℝ-constant test
+    :func:`is_real_constant`): the scalar pull-out of a slot that is
+    ℝ-linear but not ``C^∞``-linear (a first-order operator's argument,
+    ``ℒ^R``'s slots).
+
     A product of pullable factors only has nothing to pull out of
     (``None``). One function for every linearity rule: a zero factor is
     never a scalar here (it stays in the slot for THE typed zero
@@ -87,16 +93,28 @@ def scalar_split(
     if not (isinstance(expr, Product) and len(expr.children) >= 2):
         return None
     kids = expr.children
+
+    def pullable(c):
+        return is_pullable_scalar(c, registry) and (not constants_only or is_real_constant(c, registry))
+
     if not anywhere:
-        if not is_pullable_scalar(kids[0], registry):
+        if not pullable(kids[0]):
             return None
         rest = kids[1:]
         return kids[0], (rest[0] if len(rest) == 1 else Product(*rest))
-    flags = [is_pullable_scalar(c, registry) for c in kids]
+    flags = [pullable(c) for c in kids]
     scalars = [c for c, ok in zip(kids, flags) if ok]
     rest = [c for c, ok in zip(kids, flags) if not ok]
     if not scalars or not rest or (single_core and len(rest) != 1):
         return None
+    if not all(flags[: len(scalars)]):
+        # a function factor BEHIND a non-scalar one: it commutes past VALUES
+        # (sections, vectors, forms), not past an operator (``D·f`` is the
+        # composition D∘f) nor past a factor of unknown kind
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+        if not all(kind_of(c, registry).known and kind_of(c, registry).kind != "operator" for c in rest):
+            return None
     scalar = scalars[0] if len(scalars) == 1 else Product(*scalars)
     return scalar, (rest[0] if len(rest) == 1 else Product(*rest))
 

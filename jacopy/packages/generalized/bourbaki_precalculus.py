@@ -224,21 +224,29 @@ class BLieZ(_SlotAtom):
 # ------------------------------------------------------------------ #
 
 
-def _split_scalar(expr: Expr, registry):
-    if isinstance(expr, Product) and len(expr.children) >= 2:
-        head = expr.children[0]
-        if is_scalar_function(head, registry):
-            rest = expr.children[1:]
-            return head, (
-                rest[0] if len(rest) == 1 else Product(*rest)
-            )
-    return None
+def _split_scalar(expr: Expr, registry, *, constants_only: bool = False):
+    """THE scalar pull-out (:func:`~jacopy.central.calculus.scalars.scalar_split`)
+    of the function factors of a product around ONE section / vector
+    value, in any position (``z·f = f·z``; T2b L2-7): ``C^∞``
+    (``constants_only=False``) or ℝ-constant."""
+    from jacopy.central.calculus.scalars import scalar_split
+
+    return scalar_split(expr, registry, anywhere=True, single_core=True, constants_only=constants_only)
+
+
+def _is_constant(f: Expr, registry) -> bool:
+    from jacopy.central.calculus.scalars import is_real_constant
+
+    return is_real_constant(f, registry)
 
 
 class _BilinearSlots(Definition):
     """Shared Sum/Neg/zero/scalar distribution over an atom's slots
-    (which slots admit the SCALAR pull-out is per-node: ℒ^R is only
-    ℝ-bilinear, so its scalar case stays inert)."""
+    (which slots admit the ``C^∞`` SCALAR pull-out is per-node: ℒ^R is
+    only ℝ-bilinear, so its ``C^∞`` case stays inert). Every slot is
+    ℝ-linear: an ℝ-CONSTANT factor pulls out of any slot
+    (K-SAG F25-R, T2b L2-6: ``ℒ^R_U(2r) = 2ℒ^R_U r``, ``l_{d(2f)} r =
+    2 l_{df} r``)."""
 
     node_cls: type = _SlotAtom
     scalar_slots: Tuple[int, ...] = ()
@@ -258,9 +266,7 @@ class _BilinearSlots(Definition):
         for i, s in enumerate(expr.rewritable_slots):
             if isinstance(s, (Sum, Neg)):
                 return True
-            if i in self.scalar_slots and _split_scalar(
-                s, self._registry
-            ):
+            if _split_scalar(s, self._registry, constants_only=i not in self.scalar_slots):
                 return True
         return False
 
@@ -280,11 +286,10 @@ class _BilinearSlots(Definition):
                 return Sum(*(rebuilt(c) for c in s.children))
             if isinstance(s, Neg):
                 return Neg(rebuilt(s.arg))
-            if i in self.scalar_slots:
-                split = _split_scalar(s, self._registry)
-                if split:
-                    f, rest = split
-                    return Product(f, rebuilt(rest))
+            split = _split_scalar(s, self._registry, constants_only=i not in self.scalar_slots)
+            if split:
+                f, rest = split
+                return Product(f, rebuilt(rest))
         raise AssertionError  # pragma: no cover
 
 
@@ -356,6 +361,8 @@ class BDFirstOrderDefinition(Definition):
         if isinstance(r, Neg):
             return Neg(BD(r.arg))
         f, rest = _split_scalar(r, self._registry)
+        if _is_constant(f, self._registry):
+            return Product(f, BD(rest))  # d is ℝ-linear: the symbol term l_{dc} of a constant is absent
         return Sum(Product(f, BD(rest)), BSymbol(f, rest))
 
 
@@ -394,6 +401,8 @@ class BLieZLawsDefinition(Definition):
                 Product(Act(expr.V, f), z),
             )
         f, V = _split_scalar(expr.V, self._registry)
+        if _is_constant(f, self._registry):
+            return Product(f, BLieZ(V, expr.z))  # ℝ-linear in V: no symbol term for a constant
         return Sum(
             Product(f, BLieZ(V, expr.z)),
             BSymbol(f, BIota(V, expr.z)),

@@ -426,3 +426,135 @@ def test_wrong_fix_isotropy_with_the_lie_bracket_built_in(monkeypatch):
     monkeypatch.setattr(BX.IsotropyDeclaration, "rewrite", silent)
     monkeypatch.setattr(BX.IsotropyDeclaration, "_own_bracket", lambda self, u: True)
     assert _isotropy_goal("Eb", algebroid("Eb")).status == "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# T2b L2-3 / L3-2 (closed by lane Y's value typing), L2-6, L2-7, L4-6    #
+# --------------------------------------------------------------------- #
+
+
+def _section_atom_goals():
+    import jacopy.packages.generalized.bourbaki_exact as BX
+    import jacopy.packages.generalized.bourbaki_precalculus as BP
+    import jacopy.packages.generalized.general_twist as GT
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.algebroid.context import AlgebroidBracket
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (U,) = vector_fields("U")
+    (z,) = BP.BourbakiPreCalculus().z_sections("z")
+    E = BX.exact_bourbaki_context("E")
+    Eg = algebroid("G")
+    (u,) = Eg.sections("u")
+    return [
+        (BX.exact_bourbaki_engine(E, reg), AlgebroidBracket("E", BX.PhiSec(U), BX.ChiSec(z)), BX.ChiSec(BP.BLieZ(U, z)), reg),
+        (BP.bourbaki_engine(reg), BP.BLieZ(U, Product(f, z)), Sum(Product(f, BP.BLieZ(U, z)), Product(Act(U, f), z)), reg),
+        (GT.general_twist_engine(Eg, reg), GT.PsiInvSec(GT.PsiSec(u)), u, reg),
+    ]
+
+
+def test_section_atoms_are_typed_as_sections():
+    # T2b L2-3 / L3-2: closed on the merged tree by lane Y's value_kind of the
+    # section atoms (phi, chi, Psi, Psi^-1 type their value from their operand)
+    for eng, lhs, rhs, reg in _section_atom_goals():
+        assert prove(eng, lhs, rhs, registry=reg).status == "CLOSED", lhs
+
+
+def test_wrong_fix_section_atoms_typed_by_their_class(monkeypatch):
+    import jacopy.packages.generalized.bourbaki_exact as BX
+    import jacopy.packages.generalized.general_twist as GT
+    from jacopy.central.objects.kind import Kind
+
+    for cls in (BX.PhiSec, BX.ChiSec, GT.PsiSec, GT.PsiInvSec):
+        monkeypatch.setattr(cls, "value_kind", lambda self, registry=None: Kind("operator"))
+    goals = _section_atom_goals()
+    for e, l, r, g in (goals[0], goals[2]):  # the goals whose sides are section atoms
+        assert prove(e, l, r, registry=g).status != "CLOSED", l
+
+
+def _bourbaki_constants():
+    import jacopy.packages.generalized.bourbaki_exact as BX
+    import jacopy.packages.generalized.bourbaki_precalculus as BP
+    import jacopy.packages.generalized.bourbaki_structure as BS
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (U,) = vector_fields("U")
+    B = BP.BourbakiPreCalculus()
+    (z,) = B.z_sections("z")
+    (r,) = B.r_sections("r")
+    two = Integer(2)
+    eng = BP.bourbaki_engine(reg)
+    true = [
+        (eng, BP.BD(Product(two, r)), Product(two, BP.BD(r))),
+        (eng, BP.BLieR(U, Product(two, r)), Product(two, BP.BLieR(U, r))),
+        (eng, BP.BSymbol(Product(two, f), r), Product(two, BP.BSymbol(f, r))),
+        (eng, BP.BLieZ(Product(two, U), z), Product(two, BP.BLieZ(U, z))),
+        (BS.bourbaki_structure_engine(BX.exact_bourbaki_context("E"), reg), BS.BDop(Product(two, r)), Product(two, BS.BDop(r))),
+        (eng, BP.BLieZ(U, Product(z, f)), Sum(Product(f, BP.BLieZ(U, z)), Product(Act(U, f), z))),
+        (eng, BP.BIota(U, Product(z, f)), Product(f, BP.BIota(U, z))),
+    ]
+    false = [
+        (eng, BP.BD(Product(f, r)), Product(f, BP.BD(r))),
+        (eng, BP.BLieR(U, Product(f, r)), Product(f, BP.BLieR(U, r))),
+    ]
+    return reg, true, false
+
+
+def test_bourbaki_slots_are_real_linear_and_functions_commute_with_values():
+    reg, true, false = _bourbaki_constants()
+    for eng, lhs, rhs in true:
+        assert prove(eng, lhs, rhs, registry=reg).status == "CLOSED", lhs
+    for eng, lhs, rhs in false:
+        assert prove(eng, lhs, rhs, registry=reg).status != "CLOSED", lhs
+
+
+def test_wrong_fix_a_leading_function_only_and_no_constant_law(monkeypatch):
+    from jacopy.central.calculus.scalars import scalar_split
+    from jacopy.packages.generalized import bourbaki_precalculus as BP
+
+    def leading_functions_only(expr, registry, constants_only=False):  # the old pull-out
+        return None if constants_only else scalar_split(expr, registry)
+
+    monkeypatch.setattr(BP, "_split_scalar", leading_functions_only)
+    monkeypatch.setattr(BP, "_is_constant", lambda f, registry: False)
+    reg, true, _ = _bourbaki_constants()
+    assert prove(true[0][0], true[0][1], true[0][2], registry=reg).status != "CLOSED"
+    assert prove(true[5][0], true[5][1], true[5][2], registry=reg).status != "CLOSED"
+
+
+def test_derived_bridges_belong_to_a_derived_context():
+    import importlib
+
+    DER = importlib.import_module("jacopy.packages.metric_affine.derived")
+    from jacopy.central.algebroid import algebroid
+    from jacopy.proof.expansion import ExpansionEngine
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    E = algebroid("E")
+    (u,) = E.sections("u")
+    F = algebroid("F", bundle=E.bundle)  # same bundle, not E's derived context
+    with pytest.raises(ValueError):
+        DER.DerivedAnchorBridgeDefinition(E, F)
+    D = DER.derived_algebroid(E)
+    eng = ExpansionEngine([DER.DerivedAnchorBridgeDefinition(E, D)])
+    assert prove(eng, Act(D.anchor(u), f), Act(E.anchor(u), f), registry=reg).status == "CLOSED"
+
+
+def test_wrong_fix_an_unchecked_bridge_proves_an_unrelated_anchor(monkeypatch):
+    import importlib
+
+    DER = importlib.import_module("jacopy.packages.metric_affine.derived")
+    from jacopy.central.algebroid import algebroid
+    from jacopy.proof.expansion import ExpansionEngine
+
+    monkeypatch.setattr(DER, "derived_is_projected", lambda base, derived: False)
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    E = algebroid("E")
+    (u,) = E.sections("u")
+    F = algebroid("F", bundle=E.bundle)
+    eng = ExpansionEngine([DER.DerivedAnchorBridgeDefinition(E, F)])
+    assert prove(eng, Act(F.anchor(u), f), Act(E.anchor(u), f), registry=reg).status == "CLOSED"
