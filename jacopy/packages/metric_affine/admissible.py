@@ -40,7 +40,7 @@ Mechanical theorems of this pass:
 from __future__ import annotations
 
 from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
-from jacopy.core.order import precedes, structural_key
+from jacopy.core.order import precedes
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import is_tangent_bundle
 
@@ -48,7 +48,7 @@ from typing import Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.bibliography import cite
-from jacopy.core.expr import Expr, Neg, Product, Rational, Sum
+from jacopy.core.expr import Expr, FactorContext, Neg, Product, Rational, Sum
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
@@ -158,7 +158,7 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
         )
 
     def rewrite(self, expr: Expr) -> Expr:
-        indices, sign, cofactors, br, half = self._find_collection(
+        indices, sign, context, br, half = self._find_collection(
             expr
         )
         a, b = br.u, br.v
@@ -172,11 +172,9 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
                 self._alg, self._conn, self._fr, b, a, self._bound
             ),
         )
-        factors = ((Rational(1, 2),) if half else ()) + tuple(
-            cofactors
-        )
-        if factors:
-            correction = Product(*factors, correction)
+        if half:
+            correction = Product(Rational(1, 2), correction)
+        correction = context.fill(correction)  # at the bracket's position (ordered context)
         if sign < 0:
             correction = Neg(correction)
         rest = [
@@ -318,7 +316,7 @@ class MetricCompatibilityCollection(Definition):
         )
 
     def _metric_body(self, term: Expr):
-        """``(sign, dummy, range, cofactors, x, cov_arg, plain)`` for
+        """``(sign, dummy, range, context, x, cov_arg, plain)`` for
         a term carrying exactly one E-metric factor with one
         ``∇_x``-applied slot — either inside an IndexedSum over a
         frame direction (``dummy`` = the bound name) or as a PLAIN
@@ -360,9 +358,9 @@ class MetricCompatibilityCollection(Definition):
         if len(metrics) != 1:
             return None
         k, m = metrics[0]
-        cofactors = tuple(
-            c for j, c in enumerate(factors) if j != k
-        )
+        # the ORDERED rest of the body around the metric (never a multiset:
+        # graded cofactors reorder with a Koszul sign — K-SAG F25-R, T2a S3)
+        context = FactorContext.around(factors, k)
 
         def _cov_split(slot_a: Expr, slot_b: Expr):
             if not (
@@ -383,14 +381,7 @@ class MetricCompatibilityCollection(Definition):
         if split is None:
             return None
         x, cov_arg, plain = split
-        return sign, dummy, range_, cofactors, x, cov_arg, plain
-
-    @staticmethod
-    def _cofactor_key(cofactors):
-        # a multiset of cofactors identified by STRUCTURAL keys (equal keys
-        # exactly for equal nodes; two different cofactors with one display
-        # text are never identified)
-        return tuple(sorted(structural_key(c) for c in cofactors))
+        return sign, dummy, range_, context, x, cov_arg, plain
 
     def _find_pair(self, expr: Sum):
         terms = expr.children
@@ -407,8 +398,7 @@ class MetricCompatibilityCollection(Definition):
                     and si[1] == sj[1]
                     and si[2] == sj[2]
                     and si[4] == sj[4]
-                    and self._cofactor_key(si[3])
-                    == self._cofactor_key(sj[3])
+                    and si[3] == sj[3]  # the same ORDERED context
                     and si[5] == sj[6]
                     and si[6] == sj[5]
                 ):
@@ -419,7 +409,7 @@ class MetricCompatibilityCollection(Definition):
         return isinstance(expr, Sum) and self._find_pair(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        (i, j), (sign, dummy, fr, cofactors, x, a, b) = (
+        (i, j), (sign, dummy, fr, context, x, a, b) = (
             self._find_pair(expr)
         )
         from jacopy.central.objects.frame import FrameIndex
@@ -429,8 +419,7 @@ class MetricCompatibilityCollection(Definition):
         body: Expr = Act(
             self._alg.anchor(x), self._alg.metric(a, b)
         )
-        if cofactors:
-            body = Product(body, *cofactors)
+        body = context.fill(body)  # at the metric's position
         collected: Expr = (
             body
             if dummy is None

@@ -39,8 +39,8 @@ from typing import Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.bibliography import cite
-from jacopy.core.order import precedes, structural_key
-from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
+from jacopy.core.order import precedes
+from jacopy.core.expr import Expr, FactorContext, Integer, Neg, Product, Rational, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
@@ -218,7 +218,10 @@ class AdmissibilityMetricPairCollection(Definition):
         )
 
     def _bracket_metric(self, term: Expr):
-        """``(sign, cofactors, a, b, x)`` for ``±c·g([a,b], x)``."""
+        """``(sign, context, a, b, x)`` for ``±c·g([a,b], x)·d``;
+        ``context`` is the ORDERED rest of the product around the metric
+        (:class:`~jacopy.core.expr.FactorContext`: a reordering of graded
+        cofactors may carry a Koszul sign — K-SAG F25-R, T2a S3)."""
         from jacopy.central.algebroid.context import (
             AlgebroidBracket,
             EMetric,
@@ -243,23 +246,14 @@ class AdmissibilityMetricPairCollection(Definition):
         if len(metrics) != 1:
             return None
         k, m = metrics[0]
-        cofactors = tuple(
-            c for j, c in enumerate(factors) if j != k
-        )
+        context = FactorContext.around(factors, k)
         for slot, other in ((m.u, m.v), (m.v, m.u)):
             if (
                 isinstance(slot, AlgebroidBracket)
                 and owned_by(self._alg, slot)
             ):
-                return sign, cofactors, slot.u, slot.v, other
+                return sign, context, slot.u, slot.v, other
         return None
-
-    @staticmethod
-    def _cofactor_key(cofactors):
-        # a multiset of cofactors identified by STRUCTURAL keys (equal keys
-        # exactly for equal nodes; two different cofactors with one display
-        # text are never identified)
-        return tuple(sorted(structural_key(c) for c in cofactors))
 
     def _find_pair(self, expr: Sum):
         terms = expr.children
@@ -273,8 +267,7 @@ class AdmissibilityMetricPairCollection(Definition):
                     continue
                 if (
                     si[0] == sj[0]
-                    and self._cofactor_key(si[1])
-                    == self._cofactor_key(sj[1])
+                    and si[1] == sj[1]  # the same ORDERED context
                     and si[2] == sj[3]
                     and si[3] == sj[2]
                     and si[4] == sj[4]
@@ -289,7 +282,7 @@ class AdmissibilityMetricPairCollection(Definition):
         )
 
     def rewrite(self, expr: Expr) -> Expr:
-        (i, j), (sign, cofactors, a, b, x) = self._find_pair(expr)
+        (i, j), (sign, context, a, b, x) = self._find_pair(expr)
         if precedes(b, a):  # THE structural order (jacopy.core.order)
             a, b = b, a
         g = self._alg.metric
@@ -307,8 +300,7 @@ class AdmissibilityMetricPairCollection(Definition):
                 x,
             ),
         )
-        if cofactors:
-            collected = Product(*cofactors, collected)
+        collected = context.fill(collected)  # at the metric's position
         if sign < 0:
             collected = Neg(collected)
         rest = [

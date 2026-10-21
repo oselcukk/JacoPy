@@ -41,8 +41,8 @@ from typing import Optional
 from jacopy.algebra.derivation import Act
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.bibliography import cite
-from jacopy.core.order import precedes, structural_key
-from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
+from jacopy.core.order import precedes
+from jacopy.core.expr import Expr, FactorContext, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.expansion import Definition
 from jacopy.central.calculus.scalars import is_scalar_function
@@ -347,11 +347,15 @@ class SymmetricPartDeclaration(Definition):
         )
 
     def _signed_bracket(self, term: Expr):
-        """``(sign, cofactors, bracket)`` for ``±(c₁·…·[a,b]_E·…)``
+        """``(sign, context, bracket)`` for ``±(c₁·…·[a,b]_E·…)``
         terms carrying exactly one bracket of this algebroid as a
-        factor (cofactors may be empty), else ``None``. Pairs with
-        identical cofactors collect by ℝ-bilinearity:
-        ``c·[a,b] + c·[b,a] = c·g⁻¹D g(a,b)``."""
+        factor, else ``None``; ``context`` is the ORDERED rest of the
+        product around the bracket (:class:`~jacopy.core.expr.FactorContext`,
+        empty for a bare bracket). Pairs with the same context collect by
+        ℝ-bilinearity: ``c·[a,b]·d + c·[b,a]·d = c·g⁻¹D g(a,b)·d`` — never
+        up to a reordering of the cofactors, which may carry Koszul signs
+        (K-SAG F25-R, T2a S3: ``h·k·[a,b] + k·h·[b,a]`` for odd ``h, k``
+        is ``h·k·([a,b] − [b,a])``)."""
         sign = 1
         core = term
         if isinstance(core, Neg):
@@ -361,7 +365,7 @@ class SymmetricPartDeclaration(Definition):
             isinstance(core, AlgebroidBracket)
             and owned_by(self._alg, core)  # THE ownership test (carrier, not name)
         ):
-            return sign, (), core
+            return sign, FactorContext(), core
         if isinstance(core, Product):
             brackets = [
                 (k, c)
@@ -371,22 +375,12 @@ class SymmetricPartDeclaration(Definition):
             ]
             if len(brackets) == 1:
                 k, br = brackets[0]
-                cofactors = tuple(
-                    c for m, c in enumerate(core.children) if m != k
-                )
-                return sign, cofactors, br
+                return sign, FactorContext.around(core.children, k), br
         return None
 
-    @staticmethod
-    def _cofactor_key(cofactors):
-        # a multiset of cofactors identified by STRUCTURAL keys (equal keys
-        # exactly for equal nodes; two different cofactors with one display
-        # text are never identified)
-        return tuple(sorted(structural_key(c) for c in cofactors))
-
     def _find_collection(self, expr: Sum):
-        """``(indices, sign, cofactors, bracket, half)`` for the first
-        collectable shape: a transposed same-sign same-cofactor pair,
+        """``(indices, sign, context, bracket, half)`` for the first
+        collectable shape: a transposed same-sign same-context pair,
         else an equal-slot summand (``half=True``)."""
         terms = expr.children
         singleton = None
@@ -404,8 +398,7 @@ class SymmetricPartDeclaration(Definition):
                     sign_i == sign_j
                     and br_i.u == br_j.v
                     and br_i.v == br_j.u
-                    and self._cofactor_key(co_i)
-                    == self._cofactor_key(co_j)
+                    and co_i == co_j  # the same ORDERED context
                 ):
                     return (i, j), sign_i, co_i, br_i, False
             if singleton is None and br_i.u == br_i.v:
@@ -422,15 +415,15 @@ class SymmetricPartDeclaration(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Rational
 
-        indices, sign, cofactors, br, half = self._find_collection(expr)
+        indices, sign, context, br, half = self._find_collection(expr)
         alg = self._alg
         a, b = br.u, br.v
         if precedes(b, a):  # THE structural order (jacopy.core.order)
             a, b = b, a
         correction: Expr = alg.sharp(alg.D(alg.metric(a, b)))
-        factors = ((Rational(1, 2),) if half else ()) + tuple(cofactors)
-        if factors:
-            correction = Product(*factors, correction)
+        if half:
+            correction = Product(Rational(1, 2), correction)
+        correction = context.fill(correction)  # at the bracket's position
         if sign < 0:
             correction = Neg(correction)
         rest = [

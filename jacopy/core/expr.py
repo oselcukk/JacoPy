@@ -557,6 +557,60 @@ class Product(Expr):
         return "(" + " * ".join(c._repr_inner() for c in self._children) + ")"
 
 
+class FactorContext:
+    """The ORDERED rest of a product around one marked factor: ``c₁·…·cₖ``
+    before it and ``d₁·…·dₘ`` after it.
+
+    Two terms ``c·x·d`` and ``c·y·d`` with the SAME context collect as
+    ``c·(x + y)·d`` (distributivity, valid in any ring). A
+    :class:`Product` is non-commutative and its graded (Koszul) signs
+    live in :mod:`jacopy.algorithms.sort_product`, so a context is never
+    a multiset of factors: ``h·k·[a,b]`` and ``k·h·[b,a]`` do not share
+    one (for 1-forms ``k·h = −h·k``). A rule that collects two terms
+    compares their contexts with ``==`` and puts the collected factor
+    back at the SAME position (:meth:`fill`)."""
+
+    __slots__ = ("before", "after")
+
+    def __init__(self, before: Tuple["Expr", ...] = (), after: Tuple["Expr", ...] = ()) -> None:
+        self.before = tuple(before)
+        self.after = tuple(after)
+
+    @classmethod
+    def around(cls, factors, k: int) -> "FactorContext":
+        """The context of ``factors[k]`` in the ordered ``factors``."""
+        factors = tuple(factors)
+        return cls(factors[:k], factors[k + 1:])
+
+    @property
+    def empty(self) -> bool:
+        return not self.before and not self.after
+
+    @property
+    def factors(self) -> Tuple["Expr", ...]:
+        """Every context factor, in order (the marked position removed)."""
+        return self.before + self.after
+
+    def fill(self, x: "Expr") -> "Expr":
+        """``c·x·d`` with ``x`` at the marked position (a Product ``x`` is
+        spliced in, keeping the order)."""
+        if self.empty:
+            return x
+        inner = x.children if isinstance(x, Product) else (x,)
+        return Product(*self.before, *inner, *self.after)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, FactorContext):
+            return NotImplemented
+        return self.before == other.before and self.after == other.after
+
+    def __hash__(self) -> int:
+        return hash((FactorContext, self.before, self.after))
+
+    def __repr__(self) -> str:
+        return f"FactorContext(before={self.before!r}, after={self.after!r})"
+
+
 class Power(Expr):
     """Exponentiation ``base ** exp``.
 
