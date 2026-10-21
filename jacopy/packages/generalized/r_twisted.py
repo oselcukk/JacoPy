@@ -140,6 +140,17 @@ class TildeInteriorFormLinearityDefinition(Definition):
         return Product(scalar, Act(TildeInterior(core), arg))
 
 
+def _one_form(a: Expr) -> bool:
+    """``a`` is a 1-form by THE typing (:func:`~jacopy.central.objects.kind.kind_of`,
+    in the proof context's registry)."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.proof.registry_facts import current_context
+
+    ctx = current_context()
+    k = kind_of(a, ctx[0] if ctx is not None else None)
+    return k.kind == "form" and k.concrete_degree == 1
+
+
 class TildeInteriorAnticommuteDefinition(Definition):
     """``ι̃_ω ι̃_η x → −ι̃_η ι̃_ω x`` when ``(ω, η)`` violates the
     canonical (repr) order — alternation of multivector slots; the
@@ -174,6 +185,11 @@ class TildeInteriorAnticommuteDefinition(Definition):
         from jacopy.core.order import precedes
 
         if not precedes(b, a):  # THE structural order (jacopy.core.order)
+            return None
+        # the anticommutation of two contractions by ODD forms: both are
+        # 1-forms by THE typing (two 2-forms commute, a symbolic degree has no
+        # known parity, a vector is no form — T2b L3-5); otherwise inert
+        if not (_one_form(a) and _one_form(b)):
             return None
         return a, b, inner.arg, sign
 
@@ -644,9 +660,28 @@ class ThetaEvalOfContractionInteriorDefinition(Definition):
                 and isinstance(b.op, Interior)
                 and _peel_tilde_contractions(b.op.vector) is not None
                 and _tilde_multivector_degree(b.op.vector, self._r) == 1
+                and self._alternating_two_form(b.arg)
             ):
                 return i
         return None
+
+    def _alternating_two_form(self, beta: Expr) -> bool:
+        """The step ``β(v, θ♯a) = −β(θ♯a, v)`` swaps β's two slots: β must
+        be an ALTERNATING map (THE alternation judgment,
+        :func:`~jacopy.core.multi_eval.admits_alternation`, on two slots)
+        and a 2-form by THE typing (``ι_v β`` a 1-form in θ's slot). A
+        general (0,2)-tensor is not (T2b L3-1: ``θ(ζ, ι_v g) = −g(θ♯ζ, v)``
+        closed for a non-alternating g), nor a form of symbolic degree."""
+        from jacopy.central.objects.kind import kind_of
+        from jacopy.core.multi_eval import admits_alternation
+        from jacopy.proof.registry_facts import current_context
+
+        reg = self._r
+        if reg is None:
+            ctx = current_context()
+            reg = ctx[0] if ctx is not None else None
+        k = kind_of(beta, reg)
+        return k.kind == "form" and k.concrete_degree == 2 and admits_alternation(beta, reg, arity=2)
 
     def matches(self, e: Expr) -> bool:
         return self._site(e) is not None

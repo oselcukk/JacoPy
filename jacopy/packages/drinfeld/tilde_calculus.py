@@ -119,6 +119,16 @@ class NambuMorphismDeclaration(Definition):
         )
 
 
+def _typed_vector(v: Expr) -> bool:
+    """``v`` is a vector by THE typing (:func:`~jacopy.central.objects.kind.kind_of`,
+    in the proof context's registry)."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.proof.registry_facts import current_context
+
+    ctx = current_context()
+    return kind_of(v, ctx[0] if ctx is not None else None).kind == "vector"
+
+
 class InteriorAnticommuteDefinition(Definition):
     """``ι_X ι_Y x → −ι_Y ι_X x`` when ``(X, Y)`` violates the
     canonical order — alternation of forms, applied as a sorting
@@ -146,6 +156,12 @@ class InteriorAnticommuteDefinition(Definition):
             return None
         X = expr.op.vector
         Y = inner.op.vector
+        # ι_X ι_Y = −ι_Y ι_X is the graded commutation of two DEGREE −1
+        # operators: both subscripts must be vectors by THE typing (a
+        # bivector subscript is even and would commute — T2b L1-1 —, an
+        # undeclared or undefined one has no degree at all)
+        if not (_typed_vector(X) and _typed_vector(Y)):
+            return None
         # Canonical order: SHARP-subscripted interiors outermost
         # (so ι_W ι_{Πω} → −ι_{Πω} ι_W and the FI pairing-swap rule
         # can see the sharp directly under d), then repr order.

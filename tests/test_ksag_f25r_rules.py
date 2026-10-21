@@ -249,3 +249,126 @@ def test_wrong_fix_an_inert_negated_operand_refuses_the_identity(monkeypatch):
     monkeypatch.setattr(schouten, "_sn_expand", inert)
     reg, true, _ = _sn_goals()
     assert prove(tangent_engine(registry=reg), *true[1], registry=reg).status == "RESIDUAL"
+
+
+# --------------------------------------------------------------------- #
+# T2b L1-1 / L3-5: interior (anti)commutation needs ODD subscripts       #
+# --------------------------------------------------------------------- #
+
+
+def _interior_setup():
+    from jacopy.central.objects import p_vectors
+    from jacopy.central.objects.interior import Interior
+    from jacopy.packages.drinfeld import tilde_calculus as tc
+    from jacopy.packages.poisson.nambu import nambu_structure
+
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    (Pq,) = p_vectors("Pq", degree=2)
+    (t,) = forms("t", degree=3)
+    eng = tc.nambu_tilde_engine(nambu_structure("Π", p=1), reg)
+    rule = [r for r in eng.definitions if isinstance(r, tc.InteriorAnticommuteDefinition)][0]
+    i = lambda v, x: Act(Interior(v), x)  # noqa: E731
+    return reg, X, Y, Pq, t, eng, rule, i
+
+
+def test_interior_anticommutation_of_vectors_only():
+    from jacopy.core.expr import Power
+
+    reg, X, Y, Pq, t, eng, rule, i = _interior_setup()
+    # T2b L1-1: closed on the merged tree by lane Y's typing (ι_Pq is ill-typed: INVALID);
+    # the rule itself no longer fires on a non-vector subscript (second layer)
+    assert prove(eng, i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), registry=reg).status == "INVALID"
+    assert not rule.matches(i(Y, i(Pq, t)))
+    assert not rule.matches(i(Y, i(Power(Integer(0), Integer(-1)), t)))
+    assert prove(eng, i(Y, i(X, t)), Neg(i(X, i(Y, t))), registry=reg).status == "CLOSED"
+
+
+def test_wrong_fix_interior_anticommutation_without_both_layers(monkeypatch):
+    import jacopy.proof.result as result
+    from jacopy.packages.drinfeld import tilde_calculus as tc
+
+    monkeypatch.setattr(result, "goal_gate", lambda lhs, rhs, registry=None: None)
+    reg, X, Y, Pq, t, eng, rule, i = _interior_setup()
+    assert prove(eng, i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), registry=reg).status != "CLOSED"  # the rule layer holds
+    monkeypatch.setattr(tc, "_typed_vector", lambda v: True)
+    assert prove(eng, i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), registry=reg).status == "CLOSED"
+
+
+def _tilde_setup():
+    from jacopy.central.objects.multivector import PVector
+    from jacopy.central.objects.tilde_interior import TildeInterior
+    from jacopy.packages.generalized.r_twisted import TildeInteriorAnticommuteDefinition
+    from jacopy.proof.expansion import ExpansionEngine
+
+    reg = PropertyRegistry()
+    A, B = forms("A B", degree=2)
+    om, et = forms("ω η", degree=1)
+    eng = ExpansionEngine([TildeInteriorAnticommuteDefinition()])
+    ti = lambda a, x: Act(TildeInterior(a), x)  # noqa: E731
+    sym = lambda a, b, x: Sum(ti(a, ti(b, x)), ti(b, ti(a, x)))  # noqa: E731
+    return reg, A, B, om, et, PVector("Q", degree=4), PVector("R", degree=3), eng, sym
+
+
+def test_tilde_interior_anticommutation_of_one_forms_only():
+    from jacopy.core.symbolic_degree import Degree
+
+    reg, A, B, om, et, Q, R, eng, sym = _tilde_setup()
+    (ga,) = forms("γ", degree=Degree.var("p"))
+    assert prove(eng, sym(A, B, Q), Integer(0), registry=reg).status != "CLOSED"  # 2-forms commute
+    assert prove(eng, sym(ga, om, R), Integer(0), registry=reg).status != "CLOSED"  # parity unknown
+    assert prove(eng, sym(om, et, R), Integer(0), registry=reg).status == "CLOSED"
+
+
+def test_wrong_fix_tilde_anticommutation_by_order_only(monkeypatch):
+    from jacopy.packages.generalized import r_twisted
+
+    monkeypatch.setattr(r_twisted, "_one_form", lambda a: True)
+    reg, A, B, om, et, Q, R, eng, sym = _tilde_setup()
+    assert prove(eng, sym(A, B, Q), Integer(0), registry=reg).status == "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# T2b L3-1: theta(a, i_v beta) swaps beta's slots — beta alternating     #
+# --------------------------------------------------------------------- #
+
+
+def _theta_setup():
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.multivector import PVector
+    from jacopy.central.objects.tensor import Tensor
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.packages.generalized.poisson_generalized import poisson_base
+    from jacopy.packages.generalized.r_twisted import (
+        ThetaEvalOfContractionInteriorDefinition,
+        TildeContractionAsEvalDefinition,
+        r_term,
+    )
+    from jacopy.proof.expansion import ExpansionEngine
+
+    reg = PropertyRegistry()
+    om, et, ze = forms("ω η ζ", degree=1)
+    N = poisson_base()
+    v = r_term(PVector("R", degree=3), om, et)
+    g = Tensor("g", upper=0, lower=2)
+    (beta,) = forms("β", degree=2)
+    rule = ThetaEvalOfContractionInteriorDefinition(N, reg)
+    eng = ExpansionEngine([rule, TildeContractionAsEvalDefinition(reg)])
+    theta = lambda x: MultiEval(N.pi, ze, Act(Interior(v), x), alternating=True, slot_kind="covector")  # noqa: E731
+    false = (theta(g), Neg(MultiEval(g, N.sharp_vf(ze), v)))
+    return reg, rule, eng, theta, beta, false
+
+
+def test_theta_contraction_swaps_an_alternating_two_form_only():
+    reg, rule, eng, theta, beta, false = _theta_setup()
+    assert prove(eng, *false, registry=reg).status != "CLOSED"
+    assert not rule.matches(false[0])
+    assert prove(eng, theta(beta), rule.rewrite(theta(beta)), registry=reg).status == "CLOSED"
+
+
+def test_wrong_fix_theta_contraction_on_any_head(monkeypatch):
+    from jacopy.packages.generalized.r_twisted import ThetaEvalOfContractionInteriorDefinition
+
+    monkeypatch.setattr(ThetaEvalOfContractionInteriorDefinition, "_alternating_two_form", lambda self, b: True)
+    reg, rule, eng, theta, beta, false = _theta_setup()
+    assert prove(eng, *false, registry=reg).status == "CLOSED"
