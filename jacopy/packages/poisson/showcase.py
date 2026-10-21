@@ -243,7 +243,7 @@ class SharpPairingLinearityDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, term: Expr):
-        from jacopy.central.calculus.scalars import is_scalar_function
+        from jacopy.central.calculus.scalars import is_pullable_scalar
 
         sign = False
         core = term
@@ -254,12 +254,12 @@ class SharpPairingLinearityDefinition(Definition):
             scalars = [
                 c
                 for c in core.children
-                if is_scalar_function(c, self._registry)
+                if is_pullable_scalar(c, self._registry)
             ]
             rest = [
                 c
                 for c in core.children
-                if not is_scalar_function(c, self._registry)
+                if not is_pullable_scalar(c, self._registry)
             ]
             if scalars and len(rest) == 1:
                 return sign, scalars, rest[0]

@@ -41,7 +41,7 @@ from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.strategies import ExpandAndSimplify
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.objects.multivector import PVector, bivector
 from jacopy.central.objects.musical import Sharp
 from jacopy.central.tangent.exterior import d
@@ -511,7 +511,7 @@ class PVectorEvalLinearityDefinition(Definition):
         def pulled(c):
             # a numeral 0 stays in the slot: the zero slot is THE multilinear
             # zero's decision, not a scalar pulled out (K-SAG MERGE2)
-            return c != Integer(0) and is_scalar_function(c, self._registry)
+            return is_pullable_scalar(c, self._registry)  # THE pull-out judgment
 
         scalars = [c for c in slot.children if pulled(c)]
         rest = [c for c in slot.children if not pulled(c)]

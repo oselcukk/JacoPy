@@ -107,10 +107,11 @@ def scalar_split(
     rest = [c for c, ok in zip(kids, flags) if not ok]
     if not scalars or not rest or (single_core and len(rest) != 1):
         return None
-    if not all(flags[: len(scalars)]):
+    if not constants_only and not all(flags[: len(scalars)]):
         # a function factor BEHIND a non-scalar one: it commutes past VALUES
         # (sections, vectors, forms), not past an operator (``D·f`` is the
-        # composition D∘f) nor past a factor of unknown kind
+        # composition D∘f) nor past a factor of unknown kind (an ℝ-constant
+        # commutes with every ℝ-linear operator)
         from jacopy.central.objects.kind import kind_of  # noqa: WPS433
 
         if not all(kind_of(c, registry).known and kind_of(c, registry).kind != "operator" for c in rest):

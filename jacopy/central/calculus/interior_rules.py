@@ -143,7 +143,7 @@ class InteriorVectorLinearityDefinition(Definition):
     def _split(self, vec):
         from jacopy.core.expr import Integer, Neg, Product, Sum
         from jacopy.central.calculus.scalars import (
-            is_scalar_function,
+            is_pullable_scalar,
         )
 
         if isinstance(vec, (Sum, Neg)):
@@ -151,7 +151,7 @@ class InteriorVectorLinearityDefinition(Definition):
         if isinstance(vec, Product) and len(vec.children) >= 2:
             # a numeral 0 stays in the slot (the zero vector, judged by the
             # multilinear zero), never pulled out as a scalar (K-SAG MERGE2)
-            pulled = [c for c in vec.children if c != Integer(0) and is_scalar_function(c, self._registry)]
+            pulled = [c for c in vec.children if is_pullable_scalar(c, self._registry)]
             return bool(pulled) and len(pulled) < len(vec.children)
         return False
 
@@ -172,7 +172,7 @@ class InteriorVectorLinearityDefinition(Definition):
     def rewrite(self, expr):
         from jacopy.core.expr import Integer, Neg, Product, Sum
         from jacopy.central.calculus.scalars import (
-            is_scalar_function,
+            is_pullable_scalar,
         )
         from jacopy.central.objects.interior import Interior
 
@@ -190,7 +190,7 @@ class InteriorVectorLinearityDefinition(Definition):
         if isinstance(vec, Neg):
             return Neg(Act(Interior(vec.arg), arg))
         def pulled(c):
-            return c != Integer(0) and is_scalar_function(c, self._registry)
+            return is_pullable_scalar(c, self._registry)
 
         scalars = [c for c in vec.children if pulled(c)]
         rest = [c for c in vec.children if not pulled(c)]

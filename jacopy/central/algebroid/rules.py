@@ -41,7 +41,7 @@ from jacopy.proof.kernel.extensionality import zero_by_linearity, zero_node  # T
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.step import ProofStep
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.algebroid.context import (
     Algebroid,
     AlgebroidBracket,
@@ -84,15 +84,16 @@ def _split_real_linear(expr: Expr):
         return "sum", expr.children
     if isinstance(expr, Neg):
         return "neg", expr.arg
-    if isinstance(expr, Product) and len(expr.children) >= 2:
-        head = expr.children[0]
-        if isinstance(head, (Integer, Rational)) and head != Integer(0):
-            # a numeral 0 is NOT pulled out: 0·x stays in its slot, where THE
-            # multilinear zero (zero_node) types x for the slot (K-SAG F25,
-            # K3 S-2: [0·0^(−1), u]_E → 0·[0^(−1), u]_E hid the slot typing)
-            rest = expr.children[1:]
-            rest_expr = rest[0] if len(rest) == 1 else Product(*rest)
-            return "num", (head, rest_expr)
+    if isinstance(expr, Product) and len(expr.children) >= 2 and isinstance(expr.children[0], (Integer, Rational)):
+        # a numeral 0 is NOT pulled out: 0·x stays in its slot, where THE
+        # multilinear zero (zero_node) types x for the slot (K-SAG F25,
+        # K3 S-2: [0·0^(−1), u]_E → 0·[0^(−1), u]_E hid the slot typing);
+        # THE pull-out judgment decides (scalar_split, numerals: no registry)
+        from jacopy.central.calculus.scalars import scalar_split
+
+        split = scalar_split(expr, None, constants_only=True)
+        if split is not None:
+            return "num", split
     return None, None
 
 
@@ -152,14 +153,10 @@ class AnchorLinearityDefinition(Definition):
 
     def _scalar_split(self, expr: Expr):
         """``(scalar, rest)`` when ``expr`` is a Product with a
-        certainly-scalar leading factor, else ``None``."""
-        if isinstance(expr, Product) and len(expr.children) >= 2:
-            head = expr.children[0]
-            if is_scalar_function(head, self._registry):
-                rest = expr.children[1:]
-                rest_expr = rest[0] if len(rest) == 1 else Product(*rest)
-                return head, rest_expr
-        return None
+        pullable leading factor (THE scalar_split), else ``None``."""
+        from jacopy.central.calculus.scalars import scalar_split
+
+        return scalar_split(expr, self._registry)
 
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, AnchoredVF):
@@ -279,12 +276,9 @@ class LocalityMultilinearityDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, expr: Expr):
-        if isinstance(expr, Product) and len(expr.children) >= 2:
-            head = expr.children[0]
-            if is_scalar_function(head, self._registry):
-                rest = expr.children[1:]
-                return head, (rest[0] if len(rest) == 1 else Product(*rest))
-        return None
+        from jacopy.central.calculus.scalars import scalar_split
+
+        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
 
     def _splittable(self, slot: Expr) -> bool:
         if isinstance(slot, (Sum, Neg)):
@@ -331,12 +325,9 @@ class MetricBilinearityDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, expr: Expr):
-        if isinstance(expr, Product) and len(expr.children) >= 2:
-            head = expr.children[0]
-            if is_scalar_function(head, self._registry):
-                rest = expr.children[1:]
-                return head, (rest[0] if len(rest) == 1 else Product(*rest))
-        return None
+        from jacopy.central.calculus.scalars import scalar_split
+
+        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
 
     @staticmethod
     def _is_pushable_indexed_sum(slot: Expr, other: Expr) -> bool:
@@ -442,12 +433,9 @@ class MetricSharpLinearityDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, expr: Expr):
-        if isinstance(expr, Product) and len(expr.children) >= 2:
-            head = expr.children[0]
-            if is_scalar_function(head, self._registry):
-                rest = expr.children[1:]
-                return head, (rest[0] if len(rest) == 1 else Product(*rest))
-        return None
+        from jacopy.central.calculus.scalars import scalar_split
+
+        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
 
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, MetricSharp):
@@ -504,7 +492,7 @@ class CoboundaryLinearityDefinition(Definition):
             head = expr.children[0]
             rest = expr.children[1:]
             rest_expr = rest[0] if len(rest) == 1 else Product(*rest)
-            if is_scalar_function(head, self._registry) and is_scalar_function(
+            if is_pullable_scalar(head, self._registry) and is_scalar_function(
                 rest_expr, self._registry
             ):
                 return head, rest_expr

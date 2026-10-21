@@ -46,7 +46,7 @@ from jacopy.core.wedge import Wedge
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.strategies import ExpandAndSimplify
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.objects.interior import Interior
 from jacopy.central.objects.multivector import PVector
 from jacopy.central.tangent.exterior import CARTAN_TM, d
@@ -344,7 +344,7 @@ class NambuSharpLinearityDefinition(Definition):
         # pulled out it would leave Π(x) with x of the slipped degree — K-SAG
         # F25, the §9.4 rule "numeral 0 is not pulled out")
         def scalar(c):
-            return c != Integer(0) and is_scalar_function(c, self._registry)
+            return is_pullable_scalar(c, self._registry)  # THE pull-out judgment
 
         scalars = [c for c in a.children if scalar(c)]
         if not scalars or len(scalars) == len(a.children):

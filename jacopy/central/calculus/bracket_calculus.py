@@ -443,7 +443,19 @@ class BracketCalculus:
         :class:`ValueError` when undetermined)."""
         if self._form_degree is not None:
             return self._form_degree(expr, registry)
-        return degree_of(expr, registry)
+        try:
+            return degree_of(expr, registry)
+        except ValueError:
+            # a caller's class that STATES its form degree (``wedge_degree``):
+            # read through THE accessor, so the proof records it as the
+            # caller's ``user declaration`` — not as a degree guessed from an
+            # evaluation's arity (K-SAG F25-R, MERGE25 §8.2)
+            from jacopy.core.trust import declared_attr  # noqa: WPS433
+
+            w = declared_attr(expr, "wedge_degree", statement="has this form degree")
+            if isinstance(w, bool) or not isinstance(w, (int, Degree)):
+                raise
+            return Degree.const(w) if isinstance(w, int) else w
 
     def is_section(self, expr: Expr) -> bool:
         """Is ``expr`` a section of this calculus' bundle?"""
@@ -891,7 +903,7 @@ class HeadScalarDefinition(Definition):
         self._registry = registry
 
     def _split(self, head: Expr):
-        from jacopy.central.calculus.scalars import is_scalar_function
+        from jacopy.central.calculus.scalars import is_pullable_scalar
 
         if not (isinstance(head, Product) and len(head.children) >= 2):
             return None
@@ -905,7 +917,7 @@ class HeadScalarDefinition(Definition):
             if c == Integer(0):
                 rest.append(c)
                 continue
-            (scalars if is_scalar_function(c, self._registry) else rest).append(c)
+            (scalars if is_pullable_scalar(c, self._registry) else rest).append(c)
         if not scalars or not rest:
             return None
         return scalars, (rest[0] if len(rest) == 1 else Product(*rest))
@@ -1062,26 +1074,11 @@ class MultiEvalArgLinearityDefinition(Definition):
         # Scalars in ANY factor position pull out (the
         # Nambu Jacobi residual carries ``d(Y g)·Π(…)`` slots with
         # the scalar SECOND).
-        from jacopy.core.expr import Product
-        from jacopy.central.calculus.scalars import (
-            is_scalar_function,
-        )
+        from jacopy.central.calculus.scalars import scalar_split
 
-        if isinstance(expr, Product) and len(expr.children) >= 2:
-            def pulled(c):
-                # a numeral 0 stays in the slot: the zero slot is THE
-                # multilinear zero's decision (K-SAG MERGE2)
-                return c != Integer(0) and is_scalar_function(c, self._registry)
-
-            scalars = [c for c in expr.children if pulled(c)]
-            rest = [c for c in expr.children if not pulled(c)]
-            if scalars and len(rest) == 1:
-                return (
-                    scalars[0]
-                    if len(scalars) == 1
-                    else Product(*scalars)
-                ), rest[0]
-        return None
+        # THE pull-out: a zero factor stays in the slot (THE multilinear zero
+        # decides there; K-SAG MERGE2)
+        return scalar_split(expr, self._registry, anywhere=True, single_core=True)
 
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, MultiEval):
@@ -1140,7 +1137,7 @@ class PairingVectorScalarDefinition(Definition):
     def _split(self, expr: Expr):
         from jacopy.core.expr import Product
         from jacopy.central.calculus.scalars import (
-            is_scalar_function,
+            is_pullable_scalar,
         )
 
         v = expr.X
@@ -1151,12 +1148,12 @@ class PairingVectorScalarDefinition(Definition):
         scalars = [
             c
             for c in v.children
-            if is_scalar_function(c, self._registry)
+            if is_pullable_scalar(c, self._registry)
         ]
         rest = [
             c
             for c in v.children
-            if not is_scalar_function(c, self._registry)
+            if not is_pullable_scalar(c, self._registry)
         ]
         if scalars and len(rest) == 1:
             return scalars, rest[0]

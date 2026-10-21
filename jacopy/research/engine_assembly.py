@@ -133,12 +133,12 @@ class WedgeScalarFactorDefinition(Definition):
         self._r = registry
 
     def _site(self, e: Wedge):
-        from jacopy.central.calculus.scalars import is_scalar_function
+        from jacopy.central.calculus.scalars import scalar_split
 
         for i, c in enumerate(e.children):
-            if isinstance(c, Product) and any(
-                is_scalar_function(k, self._r) for k in c.children
-            ):
+            # THE pull-out: a zero stays, and an all-scalar factor has no
+            # core to keep in the wedge (T2b L1-8: it left an empty Product)
+            if scalar_split(c, self._r, anywhere=True) is not None:
                 return i
         return None
 
@@ -146,15 +146,13 @@ class WedgeScalarFactorDefinition(Definition):
         return isinstance(expr, Wedge) and self._site(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.central.calculus.scalars import is_scalar_function
+        from jacopy.central.calculus.scalars import scalar_split
 
         i = self._site(expr)
-        c = expr.children[i]
-        scalars = [k for k in c.children if is_scalar_function(k, self._r)]
-        rest = [k for k in c.children if not is_scalar_function(k, self._r)]
+        scalar, core = scalar_split(expr.children[i], self._r, anywhere=True)
         kids = list(expr.children)
-        kids[i] = rest[0] if len(rest) == 1 else Product(*rest)
-        return Product(*scalars, Wedge(*kids))
+        kids[i] = core
+        return Product(scalar, Wedge(*kids))
 
 
 # ------------------------------------------------------------------ #

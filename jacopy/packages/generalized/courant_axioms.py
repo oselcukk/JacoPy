@@ -54,7 +54,7 @@ from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
 from jacopy.proof.theorems import Theorem
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.algebroid.context import (
     Algebroid,
     AlgebroidBracket,
@@ -195,7 +195,7 @@ class DLeibnizDefinition(Definition):
             rest_expr = (
                 rest[0] if len(rest) == 1 else Product(*rest)
             )
-            if is_scalar_function(
+            if is_pullable_scalar(
                 head, self._registry
             ) and is_scalar_function(rest_expr, self._registry):
                 return head, rest_expr
@@ -399,7 +399,7 @@ class SkewSwapCompositeDefinition(Definition):
         return (
             isinstance(u, Product)
             and len(u.children) >= 2
-            and is_scalar_function(
+            and is_pullable_scalar(
                 u.children[0], self._registry
             )
         )

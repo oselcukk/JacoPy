@@ -38,7 +38,7 @@ from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ExpandAndSimplify
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.packages.poisson.core import (
     PoissonStructure,
@@ -221,12 +221,12 @@ class SharpVFLinearityDefinition(Definition):
             scalars = [
                 c
                 for c in expr.children
-                if is_scalar_function(c, self._registry)
+                if is_pullable_scalar(c, self._registry)
             ]
             rest = [
                 c
                 for c in expr.children
-                if not is_scalar_function(c, self._registry)
+                if not is_pullable_scalar(c, self._registry)
             ]
             if scalars and len(rest) == 1:
                 return scalars, rest[0]

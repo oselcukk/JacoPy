@@ -230,14 +230,9 @@ class LieBracketLeibnizDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, expr: Expr):
-        from jacopy.central.calculus.scalars import is_scalar_function
+        from jacopy.central.calculus.scalars import scalar_split
 
-        if isinstance(expr, Product) and len(expr.children) >= 2:
-            head = expr.children[0]
-            if is_scalar_function(head, self._registry):
-                rest = expr.children[1:]
-                return head, (rest[0] if len(rest) == 1 else Product(*rest))
-        return None
+        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
 
     def _splittable(self, slot: Expr) -> bool:
         if isinstance(slot, (Sum, Neg)):

@@ -550,7 +550,7 @@ class ActOverSumOpDefinition(Definition):
     @staticmethod
     def _split(op: Expr):
         """``(constants, operator)`` of an ℝ-constant multiple, or ``None``."""
-        from jacopy.central.calculus.scalars import is_real_constant
+        from jacopy.central.calculus.scalars import is_pullable_scalar, is_real_constant
         from jacopy.proof.registry_facts import current_context
 
         if not isinstance(op, Product):
@@ -559,7 +559,8 @@ class ActOverSumOpDefinition(Definition):
         registry = ctx[0] if ctx is not None else None
         consts, rest = [], []
         for c in op.children:
-            (consts if is_real_constant(c, registry) else rest).append(c)
+            # THE pull-out judgment (a zero stays) of an ℝ-constant
+            (consts if is_pullable_scalar(c, registry) and is_real_constant(c, registry) else rest).append(c)
         if len(rest) != 1 or not consts:
             return None
         from jacopy.proof.kernel.extensionality import structurally_zero

@@ -58,14 +58,11 @@ from jacopy.central.algebroid.operators import Jacobiator
 
 
 def _scalar_split(expr: Expr, registry) -> Optional[tuple]:
-    """``(f, rest)`` when ``expr = f · rest`` with a certainly-scalar
-    leading factor, else ``None``."""
-    if isinstance(expr, Product) and len(expr.children) >= 2:
-        head = expr.children[0]
-        if is_scalar_function(head, registry):
-            rest = expr.children[1:]
-            return head, (rest[0] if len(rest) == 1 else Product(*rest))
-    return None
+    """``(f, rest)`` when ``expr = f · rest`` with a pullable leading
+    factor (THE scalar_split: a zero stays in the slot), else ``None``."""
+    from jacopy.central.calculus.scalars import scalar_split
+
+    return scalar_split(expr, registry)
 
 
 class RightLeibnizDeclaration(Definition):

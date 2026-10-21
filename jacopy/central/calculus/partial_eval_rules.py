@@ -86,19 +86,11 @@ class PartialEvalLinearityDefinition(Definition):
         self.anchor = _pe_cls()
 
     def _scalar_split(self, value: Expr):
-        from jacopy.central.calculus.scalars import is_scalar_function
+        from jacopy.central.calculus.scalars import scalar_split
 
-        if isinstance(value, Product) and len(value.children) >= 2:
-            # a numeral 0 is never pulled out as a scalar (it stays in the
-            # slot for THE multilinear zero; K-SAG F25, T2a S7)
-            def scalar(c):
-                return c != Integer(0) and is_scalar_function(c, self._registry)
-
-            scalars = [c for c in value.children if scalar(c)]
-            rest = [c for c in value.children if not scalar(c)]
-            if scalars and len(rest) == 1:
-                return (scalars[0] if len(scalars) == 1 else Product(*scalars)), rest[0]
-        return None
+        # a zero is never pulled out as a scalar (it stays in the slot for
+        # THE multilinear zero; K-SAG F25, T2a S7): THE pull-out
+        return scalar_split(value, self._registry, anywhere=True, single_core=True)
 
     def matches(self, expr: Expr) -> bool:
         return isinstance(expr, _pe_cls()) and (

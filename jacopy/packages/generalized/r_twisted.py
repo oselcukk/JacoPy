@@ -65,7 +65,7 @@ from jacopy.proof.expansion import Definition, ExplicitAssumption
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.objects.tilde_interior import TildeInterior
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.packages.drinfeld.double import canonical_pairing
@@ -103,7 +103,7 @@ class TildeInteriorFormLinearityDefinition(Definition):
         if (
             isinstance(form, Product)
             and len(form.children) >= 2
-            and is_scalar_function(
+            and is_pullable_scalar(
                 form.children[0], self._registry
             )
         ):

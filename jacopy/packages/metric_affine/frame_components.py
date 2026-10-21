@@ -427,7 +427,7 @@ def _scalar_core_split(term: Expr, registry=None):
     """``(sign, scalars, core)`` — strip a sign and the certainly-
     scalar factors; ``core`` is the single non-scalar factor (or the
     whole term)."""
-    from jacopy.central.calculus.scalars import is_scalar_function
+    from jacopy.central.calculus.scalars import is_pullable_scalar
 
     sign = False
     core = term
@@ -436,12 +436,12 @@ def _scalar_core_split(term: Expr, registry=None):
         core = core.arg
     if isinstance(core, Product) and len(core.children) >= 2:
         scalars = [
-            c for c in core.children if is_scalar_function(c, registry)
+            c for c in core.children if is_pullable_scalar(c, registry)
         ]
         rest = [
             c
             for c in core.children
-            if not is_scalar_function(c, registry)
+            if not is_pullable_scalar(c, registry)
         ]
         if len(rest) == 1:
             return sign, scalars, rest[0]

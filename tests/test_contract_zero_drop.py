@@ -315,9 +315,6 @@ ALLOWED_ZERO_DROPS = {
     ("central/algebroid/rules.py", "MetricSharpLinearityDefinition", "rule: matches a zero operand, rewrites to 0"): _SINGLE + " (g⁻¹(0))",
     ("central/algebroid/rules.py", "MetricSharpLinearityDefinition.rewrite", "drop: form == Integer(0)"): _SINGLE + " (g⁻¹(0))",
     ("central/calculus/bracket_calculus.py", "HeadScalarDefinition._split", "drop: c == Integer(0)"): _KEPT,
-    ("central/calculus/interior_rules.py", "InteriorVectorLinearityDefinition._split",
-     "filter: c != Integer(0) and is_scalar_function(c, self._registry)"):
-        _KEPT + " (a numeral 0 is never pulled out of the vector slot as a scalar)",
     ("central/calculus/indexed_rules.py", "IndexedSumLinearityDefinition", "rule: matches a zero operand, rewrites to 0"):
         "Σ_a 0 = 0: the body is the numeral 0, only the binder is dropped",
     ("central/calculus/indexed_rules.py", "IndexedSumLinearityDefinition.rewrite", "drop: body == Integer(0)"):
@@ -544,3 +541,149 @@ def test_asking_about_every_dropped_operand_is_judged():
     sites = dict(zero_drop_sites(src, "synthetic.py"))
     judged = {key[1] for key, j in sites.items() if j}
     assert "asks_the_wrong_operand" in judged, sites
+
+
+# ===================================================================== #
+# The scalar PULL-OUT (K-SAG F25 lane R, Y §8.4): a zero is never pulled #
+# ===================================================================== #
+#
+# Why the zero-drop scan above did not see the linearity rules that pulled
+# a numeral 0 out of a slot (π♯(0·a) → 0·π♯(a), [0·u, v] → 0·[u, v]): they
+# contain NO zero test. They classified each factor of the slot's product
+# with ``is_scalar_function`` / ``is_real_constant`` — which answer True for
+# a zero (the zero function is a function) — so the zero passed as a
+# "scalar" and the slot's typed zero judgment was bypassed without any
+# ``== 0`` in sight. The decision "may this FACTOR leave its slot as a
+# coefficient" has ONE judgment, ``central.calculus.scalars.is_pullable_scalar``
+# (a function by kind_of, never a zero), and one pull-out,
+# ``scalar_split``. This scan finds every call of a scalar-CLASSIFICATION
+# predicate whose argument is a factor of a product (a name bound by a loop
+# over ``.children`` / a factor list, or ``….children[k]``) and requires it
+# to be a listed classification site (it pulls nothing out of a slot);
+# every pull-out asks ``is_pullable_scalar`` / ``scalar_split``.
+
+_CLASSIFIERS = frozenset({"is_scalar_function", "is_real_constant", "_is_real_constant"})
+_PULL_OUT_SOURCE = "central/calculus/scalars.py"
+
+
+def _factor_names(fn):
+    names = set()
+    for n in ast.walk(fn):
+        if isinstance(n, (ast.For, ast.comprehension)):
+            src = ast.unparse(n.iter)
+            if any(w in src for w in ("children", "factors", "kids")):
+                names.update(t.id for t in ast.walk(n.target) if isinstance(t, ast.Name))
+        if isinstance(n, ast.Assign) and isinstance(n.value, ast.Subscript) and "children" in ast.unparse(n.value.value):
+            names.update(t.id for t in n.targets if isinstance(t, ast.Name))
+    return names
+
+
+def factor_classification_sites(source, rel):
+    """``(rel, function, "pred(arg)")`` for every classification of a product FACTOR."""
+    tree = ast.parse(source)
+    out = set()
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        names = _factor_names(fn)
+        for c in ast.walk(fn):
+            if isinstance(c, ast.Call) and _name(c.func) in _CLASSIFIERS and c.args:
+                a = c.args[0]
+                text = ast.unparse(a)
+                if (isinstance(a, ast.Name) and a.id in names) or "children[" in text:
+                    out.add((rel, fn.name, f"{_name(c.func)}({text})"))
+    return out
+
+
+_CLASSIFY = "a CLASSIFICATION of the factors (nothing leaves a slot as a coefficient)"
+
+#: (file, function, call) -> reason
+ALLOWED_FACTOR_CLASSIFICATIONS = {
+    ("algorithms/factor_terms.py", "collect_pairings", "is_scalar_function(c)"):
+        "coefficients move INTO a slot (Σ sᵢ⟨α,Vᵢ⟩ → ⟨α, Σ sᵢVᵢ⟩), where the slot's typed zero judgment sees a zero",
+    ("algorithms/sort_product.py", "sort_product", "_is_real_constant(f)"): "the free swap of the graded sort: " + _CLASSIFY,
+    ("central/calculus/bracket_calculus.py", "splits_over_product", "is_scalar_function(c)"): "the Leibniz-applicability test: " + _CLASSIFY,
+    ("central/calculus/bracket_calculus.py", "is_section_valued", "is_scalar_function(c)"): "a typing test: " + _CLASSIFY,
+    ("central/objects/kind.py", "_kind_of_impl", "is_real_constant(c)"): "THE typing itself: " + _CLASSIFY,
+    ("packages/generalized/dorfman_axioms.py", "_unopened", "is_scalar_function(c)"): "a prover's diagnostic scan: " + _CLASSIFY,
+    ("packages/generalized/dorfman_axioms.py", "prove_dorfman_c2_redundant", "is_scalar_function(c)"):
+        "the same diagnostic scan (nested function): " + _CLASSIFY,
+    ("packages/generalized/r_twisted.py", "_tilde_multivector_degree", "is_scalar_function(c)"): "a degree reading: " + _CLASSIFY,
+    ("proof/expansion.py", "_split", "is_real_constant(c)"):
+        "the ℝ-constant half of ActOverSumOp's coefficient test, AND-ed with is_pullable_scalar on the same factor",
+    ("proof/kernel/extensionality.py", "derivation_signature", "is_real_constant(c)"): "THE derivation judgment: " + _CLASSIFY,
+    ("proof/kernel/extensionality.py", "_plain_operand", "is_real_constant(c)"): "the zero judgment's operand reading: " + _CLASSIFY,
+    ("proof/kernel/extensionality.py", "is_tangent_vector_field", "is_real_constant(c)"): "THE vector-field judgment: " + _CLASSIFY,
+    ("proof/kernel/extensionality.py", "scaled_operator", "is_real_constant(c)"): "the kernel's operator reading: " + _CLASSIFY,
+    ("proof/kernel/extensionality.py", "function_coefficients", "is_real_constant(c)"): "the kernel's coefficient reading: " + _CLASSIFY,
+    ("proof/kernel/extensionality.py", "_anchored_section_ok", "is_real_constant(c)"): "a typing test: " + _CLASSIFY,
+    ("proof/kernel/extensionality.py", "_zero_kind", "is_real_constant(c)"): "THE zero judgment itself: " + _CLASSIFY,
+    ("proof/kernel/extensionality.py", "_typed_operator", "is_real_constant(x)"): "the zero judgment's operator typing: " + _CLASSIFY,
+}
+
+
+def _library_factor_classifications():
+    out = set()
+    for path in sorted(ROOT.rglob("*.py")):
+        rel = str(path.relative_to(ROOT))
+        if rel.startswith(tuple(EXEMPT_DIRS)) or rel == _PULL_OUT_SOURCE:
+            continue
+        out |= factor_classification_sites(path.read_text(encoding="utf-8"), rel)
+    return out
+
+
+def test_every_scalar_pull_out_asks_the_pullability_judgment():
+    found = _library_factor_classifications()
+    allowed = set(ALLOWED_FACTOR_CLASSIFICATIONS)
+    assert found == allowed, (sorted(found - allowed), sorted(allowed - found))
+    assert all(isinstance(r, str) and len(r) > 20 for r in ALLOWED_FACTOR_CLASSIFICATIONS.values())
+
+
+_SYNTHETIC_PULL = """
+from jacopy.central.calculus.scalars import is_scalar_function
+
+
+def _scalar_split(expr, registry):
+    scalars = [c for c in expr.children if is_scalar_function(c, registry)]
+    rest = [c for c in expr.children if not is_scalar_function(c, registry)]
+    return scalars, rest
+
+
+def _head_split(expr, registry):
+    head = expr.children[0]
+    return head if is_scalar_function(head, registry) else None
+"""
+
+_SYNTHETIC_PULL_JUDGED = """
+from jacopy.central.calculus.scalars import is_pullable_scalar, scalar_split
+
+
+def _scalar_split(expr, registry):
+    scalars = [c for c in expr.children if is_pullable_scalar(c, registry)]
+    return scalars
+
+
+def _head_split(expr, registry):
+    return scalar_split(expr, registry)
+"""
+
+
+def test_wrong_fix_a_pull_out_by_the_scalar_classifier_is_red():
+    found = factor_classification_sites(_SYNTHETIC_PULL, "synthetic.py")
+    assert {f for (_, f, _) in found} == {"_scalar_split", "_head_split"}, found
+    assert not factor_classification_sites(_SYNTHETIC_PULL_JUDGED, "synthetic.py")
+
+
+def test_a_zero_factor_is_never_pulled_out():
+    from jacopy.central.calculus.scalars import is_pullable_scalar, scalar_split
+    from jacopy.central.objects import forms, functions
+    from jacopy.core.expr import Integer, Product
+    from jacopy.core.registry import PropertyRegistry
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (a,) = forms("a", degree=1)
+    assert not is_pullable_scalar(Integer(0), reg) and not is_pullable_scalar(Product(Integer(0), f), reg)
+    assert scalar_split(Product(Integer(0), a), reg) is None
+    assert scalar_split(Product(Integer(0), a), reg, anywhere=True) is None
+    assert scalar_split(Product(Integer(2), a), reg) == (Integer(2), a)

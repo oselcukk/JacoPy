@@ -169,7 +169,7 @@ def _expand_act(
         for d in reversed(op.children):
             result = _expand_act(d, result, registry)
         return result
-    from jacopy.central.calculus.scalars import is_scalar_function
+    from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 
     if not isinstance(op, Derivation) and is_scalar_function(op, registry):
         # A CERTIFIED scalar function in operator position is a
@@ -222,13 +222,13 @@ def _expand_act(
             # interior ι_P for p ≥ 2 — a COMPOSITION of derivations,
             # not a derivation): scalar factors pull out, no Leibniz
             # split. Over a Wedge it stays inert.
-            return _pull_out(op, arg, registry, is_scalar_function)
+            return _pull_out(op, arg, registry, is_pullable_scalar)  # THE pull-out judgment (a zero stays)
         if mode == "linear" and isinstance(arg, Product):
             # uncertified operator: ℝ-linearity only — NUMERIC factors
             # pull out (X_h(2·a) = 2·X_h(a)), functions do not.
             return _pull_out(
                 op, arg, registry,
-                lambda c, _r: isinstance(c, (Integer, Rational)),
+                lambda c, _r: isinstance(c, (Integer, Rational)) and is_pullable_scalar(c, _r),
             )
         # "blocked" (the operator declined via splits_over_product),
         # or a Wedge under a non-Leibniz operator: inert.
