@@ -41,14 +41,14 @@ from typing import Optional
 from jacopy.algebra.derivation import Act, degree_of
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.brackets.base import BracketApply, GradedBracket
-from jacopy.core.expr import Expr, Integer, Neg, Sum
+from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.wedge import Wedge
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ExpandAndSimplify
-from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.calculus.scalars import is_scalar_function, scalar_split
 from jacopy.central.objects.multivector import PVector
 from jacopy.central.objects.vector_field import VectorField
 from jacopy.central.tangent.lie_bracket import lie_bracket
@@ -211,6 +211,10 @@ def multivector_degree(
         return ma + mb - 1
     if is_scalar_function(expr, registry):
         return 0
+    split = scalar_split(expr, registry, anywhere=True, single_core=True)
+    if split is not None:
+        # f·P (f a function — a 0-vector — and P one multivector): |f·P| = |P|
+        return multivector_degree(split[1], registry)
     return None
 
 
@@ -244,12 +248,48 @@ class SNExpansionDefinition(Definition):
 def _sn_expand(
     a: Expr, b: Expr, registry: Optional[PropertyRegistry]
 ) -> Optional[Expr]:
-    """The shared recursive expansion (base cases + wedge Leibniz)."""
+    """The shared recursive expansion (ℝ-bilinearity, base cases,
+    wedge Leibniz). The bracket is ℝ-bilinear: a negation or a sum in
+    either slot is expanded through (T2a M2: ``[X, −(Y∧Z)]`` was inert);
+    a function coefficient ``f·Q`` is the wedge ``f ∧ Q`` with the
+    0-vector ``f``, so the wedge-Leibniz cases apply with ``m(f) = 0``:
+    ``[Z, f·Q] = [Z,f]·Q + f·[Z,Q]`` and
+    ``[f·P, Z] = f·[P,Z] + (−1)^{s(Z)·m(P)} [f,Z]·P``."""
+    for slot, x in ((0, a), (1, b)):
+        if isinstance(x, Neg):
+            inner = _sn_expand(x.arg, b, registry) if slot == 0 else _sn_expand(a, x.arg, registry)
+            return None if inner is None else Neg(inner)
+    for slot, x in ((0, a), (1, b)):
+        if isinstance(x, Sum):
+            parts = [_sn_expand(c, b, registry) if slot == 0 else _sn_expand(a, c, registry) for c in x.children]
+            return None if any(t is None for t in parts) else Sum(*parts)
     if True:
         m_a = multivector_degree(a, registry)
         m_b = multivector_degree(b, registry)
         if m_a is None or m_b is None:
             return None
+
+        # A function coefficient (a 0-vector wedge factor), either slot.
+        split_b = scalar_split(b, registry, anywhere=True, single_core=True)
+        if split_b is not None and m_b >= 1:
+            f, Q = split_b
+            zf = _sn_expand(a, f, registry)  # [Z, f]: a function or an (m_a − 1)-vector
+            zq = _sn_expand(a, Q, registry)
+            if zf is None or zq is None:
+                return None
+            return Sum(_times(zf, Q, registry), Product(f, zq))
+        split_a = scalar_split(a, registry, anywhere=True, single_core=True)
+        if split_a is not None and m_a >= 1:
+            f, P = split_a
+            pz = _sn_expand(P, b, registry)
+            fz = _sn_expand(f, b, registry)  # [f, Z]
+            m_P = multivector_degree(P, registry)
+            if pz is None or fz is None or m_P is None:
+                return None
+            term2 = _times(fz, P, registry)
+            if ((m_b - 1) * m_P) % 2:
+                term2 = Neg(term2)
+            return Sum(Product(f, pz), term2)
 
         # Base cases.
         if not isinstance(a, Wedge) and not isinstance(b, Wedge):
@@ -308,6 +348,14 @@ def _sn_expand(
             return Sum(term1, term2)
 
         return None
+
+
+def _times(x: Expr, Q: Expr, registry) -> Expr:
+    """``x ∧ Q`` for the bracket value ``x``: a product when ``x`` is a
+    function (a 0-vector), a wedge otherwise."""
+    if multivector_degree(x, registry) == 0:
+        return Product(x, Q)
+    return Wedge.make(x, Q)
 
 
 # --------------------------------------------------------------------- #

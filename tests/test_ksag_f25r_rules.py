@@ -162,7 +162,26 @@ def test_magic_formula_fires_on_forms_only():
     assert prove(eng, L(X, w), twin, registry=reg).status == "CLOSED"
 
 
-def test_wrong_fix_magic_by_positive_degree_raises_again(monkeypatch):
+def _magic_on_a_bivector():
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.tangent.cartan_rules import MagicFormulaDefinition
+    from jacopy.central.tangent.exterior import CARTAN_TM, d
+    from jacopy.core.wedge import Wedge
+    from jacopy.proof.expansion import ExpansionEngine
+
+    reg = PropertyRegistry()
+    X, Y, Z = vector_fields("X Y Z")
+    P = Wedge(Y, Z)
+    claim = Sum(Act(Interior(X), d(P)), d(Act(Interior(X), P)))  # the magic shape, meaningless on a bivector
+    eng = ExpansionEngine([MagicFormulaDefinition(reg)])
+    return prove(eng, Act(CARTAN_TM.lie(X), P), claim, registry=reg).status
+
+
+def test_magic_does_not_rewrite_a_bivector():
+    assert _magic_on_a_bivector() != "CLOSED"
+
+
+def test_wrong_fix_magic_by_positive_degree(monkeypatch):
     from jacopy.algebra.derivation import degree_of
     from jacopy.central.calculus.bracket_calculus import LieDerivative
     from jacopy.central.tangent.cartan_rules import MagicFormulaDefinition
@@ -177,6 +196,56 @@ def test_wrong_fix_magic_by_positive_degree_raises_again(monkeypatch):
         return k is not None and k >= 1
 
     monkeypatch.setattr(MagicFormulaDefinition, "matches", old_matches)
-    reg, f, X, Y, Z, eng, magic = _magic_setup()
-    with pytest.raises(ValueError):
-        prove(eng, *_lie_of_bivector_goal(f, X, Y, Z), registry=reg)
+    assert _magic_on_a_bivector() == "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# T2a M2: the Schouten bracket is R-bilinear and C-infinity-Leibniz      #
+# --------------------------------------------------------------------- #
+
+
+def _sn_goals():
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.central.tangent.schouten import sn_bracket
+    from jacopy.core.wedge import Wedge
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y, Z = vector_fields("X Y Z")
+    YZ = Wedge(Y, Z)
+    L = Act(CARTAN_TM.lie(X), Neg(YZ))
+    true = [
+        (L, Neg(Act(CARTAN_TM.lie(X), YZ))),
+        (sn_bracket(X, Neg(YZ)), Neg(sn_bracket(X, YZ))),
+        (sn_bracket(Neg(Wedge(X, Y)), Z), Neg(sn_bracket(Wedge(X, Y), Z))),
+        (sn_bracket(X, Product(Integer(2), YZ)), Product(Integer(2), sn_bracket(X, YZ))),
+        (sn_bracket(X, Product(f, YZ)), Sum(Product(f, sn_bracket(X, YZ)), Product(Act(X, f), YZ))),
+    ]
+    false = [(sn_bracket(X, Neg(YZ)), sn_bracket(X, YZ))]
+    return reg, true, false
+
+
+def test_schouten_expansion_through_negation_sums_and_coefficients():
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg, true, false = _sn_goals()
+    for lhs, rhs in true:
+        assert prove(tangent_engine(registry=reg), lhs, rhs, registry=reg).status == "CLOSED", lhs
+    for lhs, rhs in false:
+        assert prove(tangent_engine(registry=reg), lhs, rhs, registry=reg).status == "RESIDUAL", lhs
+
+
+def test_wrong_fix_an_inert_negated_operand_refuses_the_identity(monkeypatch):
+    from jacopy.central.tangent import schouten
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    real = schouten._sn_expand
+
+    def inert(a, b, registry):  # the old shape: no linearity, no coefficient
+        if any(isinstance(x, (Neg, Sum, Product)) for x in (a, b)):
+            return None
+        return real(a, b, registry)
+
+    monkeypatch.setattr(schouten, "_sn_expand", inert)
+    reg, true, _ = _sn_goals()
+    assert prove(tangent_engine(registry=reg), *true[1], registry=reg).status == "RESIDUAL"

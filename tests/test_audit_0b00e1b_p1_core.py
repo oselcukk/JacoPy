@@ -569,13 +569,15 @@ def test_derived_bracket_skew_sign_comes_from_pair_swap_sign():
 
 def test_prove_jacobi_terminates_on_inert_sn_nodes():
     # [X∧Y, f] expands to a Product (X·Y(f) − X(f)·Y) whose SN bracket
-    # with X stays inert; _expand_all_brackets re-walked the unchanged
-    # node forever (RecursionError). Now: an honest verdict.
+    # with X stayed inert; _expand_all_brackets re-walked the unchanged
+    # node forever (RecursionError). Now: an honest verdict. (K-SAG F25-R,
+    # T2a M2: a function coefficient f·Y now expands by Leibniz; the inert
+    # shape is a product of two vectors, which has no multivector degree.)
     from jacopy.proof.verifier import _expand_all_brackets, prove_jacobi
 
     reg, X, Y, Z, W, f, eng = _tm()
-    inert = SN(X, Product(f, Y))
-    assert SN.expand(X, Product(f, Y), reg) == inert
+    inert = SN(X, Product(Y, Y))
+    assert SN.expand(X, Product(Y, Y), reg) == inert
     assert _expand_all_brackets(inert, reg) == inert
     with pytest.raises(ProofFailure):  # incompleteness, no longer a crash
         prove_jacobi(SN, X, Wedge(X, Y), f, registry=reg, engine=eng)

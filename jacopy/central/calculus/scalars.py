@@ -46,6 +46,61 @@ def is_scalar_function(
     return kind_of(expr, registry).kind in ("function", "zero")
 
 
+def is_pullable_scalar(
+    c: Expr, registry: Optional[PropertyRegistry] = None
+) -> bool:
+    """May ``c``, a FACTOR of a product in a linear slot, be pulled out of
+    the slot as a scalar coefficient? Exactly when it is a ``C^∞(M)``
+    function by THE type source
+    (:func:`~jacopy.central.objects.kind.kind_of`) and NOT a zero: the
+    numeral ``0`` (or any zero ``0·x``) stays in its slot, where THE
+    typed zero judgment of that slot decides whether the node is zero
+    (``π♯(0·a)`` is not ``0·π♯(a)``: pulled out, the zero would be
+    absorbed by the typing of the coefficient, not of the slot —
+    K-SAG MERGE2 §9.4, F25 lane R)."""
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - central objects sit above this module
+
+    k = kind_of(c, registry)
+    return k.kind == "function" and not k.zero
+
+
+def scalar_split(
+    expr: Expr,
+    registry: Optional[PropertyRegistry] = None,
+    *,
+    anywhere: bool = False,
+    single_core: bool = False,
+):
+    """THE scalar pull-out of a product in a ``C^∞``-linear slot:
+    ``(scalar, rest)`` with ``expr = scalar · rest``, or ``None``.
+
+    * ``anywhere=False``: only a LEADING pullable factor
+      (:func:`is_pullable_scalar`) — ``f·x·y → (f, x·y)``;
+    * ``anywhere=True``: every pullable factor, whatever its position
+      (degree-0 functions are central), ``scalar`` their product in
+      order; ``single_core=True`` asks for exactly ONE remaining factor.
+
+    A product of pullable factors only has nothing to pull out of
+    (``None``). One function for every linearity rule: a zero factor is
+    never a scalar here (it stays in the slot for THE typed zero
+    judgment)."""
+    if not (isinstance(expr, Product) and len(expr.children) >= 2):
+        return None
+    kids = expr.children
+    if not anywhere:
+        if not is_pullable_scalar(kids[0], registry):
+            return None
+        rest = kids[1:]
+        return kids[0], (rest[0] if len(rest) == 1 else Product(*rest))
+    flags = [is_pullable_scalar(c, registry) for c in kids]
+    scalars = [c for c, ok in zip(kids, flags) if ok]
+    rest = [c for c, ok in zip(kids, flags) if not ok]
+    if not scalars or not rest or (single_core and len(rest) != 1):
+        return None
+    scalar = scalars[0] if len(scalars) == 1 else Product(*scalars)
+    return scalar, (rest[0] if len(rest) == 1 else Product(*rest))
+
+
 def declared_real_constant(
     expr: Expr, registry: Optional[PropertyRegistry], *, record: bool = True
 ) -> bool:

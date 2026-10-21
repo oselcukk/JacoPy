@@ -290,6 +290,8 @@ ALLOWED_ZERO_DROPS = {
     ("proof/diagnostic_rules.py", "symbol_vector_field", "drop: not offenders"): _NOT_ZERO + " (a diagnostic)",
     ("proof/kernel/extensionality.py", "declared_noncommuting", "drop: not node.is_atom"): _NOT_ZERO,
     ("proof/registry_facts.py", "requirement_records", "filter: not f.declared"): _NOT_ZERO,
+    ("central/calculus/scalars.py", "scalar_split", "filter: not ok"):
+        "the factors the pullability judgment refused (a zero among them) STAY in the slot: nothing is dropped",
     ("proof/strategies.py", "AgreementOnGenerators.prove", "filter: not is_zero and (not _is_derivation_expr(side, registry, self._algebra.generators))"):
         _NOT_ZERO + " (selects the side to name in an error message)",
     ("research/axiom_suite.py", "AxiomSuite._fresh_probe", "filter: c not in avoid and self._scalar_degree(Symbol(c)) in (0, None)"): _DEGREE,
