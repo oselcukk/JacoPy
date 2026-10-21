@@ -222,7 +222,17 @@ def _sort_all_products(expr: Expr, registry: PropertyRegistry) -> Expr:
     if isinstance(rebuilt, Product) and _has_zero_factor(rebuilt):
         return rebuilt  # a zero product the typed zero judgment did not absorb: left inert
     if isinstance(rebuilt, Product):
-        sorted_expr, sign_exp = sort_product(rebuilt, registry)
+        from jacopy.errors import UngradedFactorError  # noqa: WPS433
+
+        try:
+            sorted_expr, sign_exp = sort_product(rebuilt, registry)
+        except UngradedFactorError:
+            # a factor with no grading (an undeclared operator's value
+            # A(g), a NonCommuting symbol): its place in the graded order
+            # is unknown — the product stays as written, never reordered
+            # (a normalizer does not raise on a modelling gap: the goal
+            # stays open; K-SAG F25-R, T2a K6)
+            return rebuilt
         parity = sign_exp.parity()
         if parity is None:
             # Sign is symbolic, leave the Product in its pre-sort

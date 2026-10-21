@@ -558,3 +558,76 @@ def test_wrong_fix_an_unchecked_bridge_proves_an_unrelated_anchor(monkeypatch):
     F = algebroid("F", bundle=E.bundle)
     eng = ExpansionEngine([DER.DerivedAnchorBridgeDefinition(E, F)])
     assert prove(eng, Act(F.anchor(u), f), Act(E.anchor(u), f), registry=reg).status == "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# U open 4: an operator acts by multiplication only as a typed function  #
+# T2a K6: an ungraded factor never makes prove raise                     #
+# --------------------------------------------------------------------- #
+
+
+def _scalar_action(op_decl):
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Symbol
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    A = Symbol("A")
+    if op_decl is not None:
+        reg.declare(A, op_decl)
+    return prove(tangent_engine(registry=reg), Act(A, Product(f, g)), Product(f, Act(A, g)), registry=reg), A
+
+
+def _registry_record_on(res, A):
+    from jacopy.proof.registry_facts import facts_of
+
+    return any(getattr(fact, "subject", None) == A or A in getattr(fact, "__dict__", {}).values() for fact in facts_of(res.requires)) or any(
+        a.kind == "registry" and f" on {A._repr_inner()}" in a.name for a in res.requires
+    )
+
+
+def test_an_operator_multiplies_only_when_typed_a_function():
+    from jacopy.core.properties import Graded, Scalar
+
+    res, A = _scalar_action(None)  # an undeclared operator: neither C-infinity-linear nor a crash
+    assert res.status == "RESIDUAL"
+    for decl in (Graded(0), Scalar()):  # typed a function by THE typing: a recorded registry declaration
+        res, A = _scalar_action(decl)
+        assert res.status == "CLOSED" and _registry_record_on(res, A), decl
+
+
+def test_an_ungraded_factor_leaves_the_product_unsorted():
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.algorithms.sort_product import sort_product
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import NonCommuting
+    from jacopy.errors import UngradedFactorError
+
+    reg = PropertyRegistry()
+    p, q = Symbol("p"), Symbol("q")
+    reg.declare(p, NonCommuting())
+    reg.declare(q, NonCommuting())
+    with pytest.raises(UngradedFactorError):
+        sort_product(Product(q, p), reg)
+    assert simplify(Product(q, p), reg) == Product(q, p)  # kept as written, no exception
+
+
+def test_wrong_fix_the_sort_raises_out_of_prove(monkeypatch):
+    import importlib
+
+    from jacopy.algorithms.sort_product import sort_product
+
+    S = importlib.import_module("jacopy.algorithms.simplify")
+
+    def raising(expr, registry):  # the old pass: the sort's error escapes
+        if expr.is_atom:
+            return expr
+        kids = tuple(raising(c, registry) for c in expr.children)
+        out = expr._rebuild(kids) if kids else expr
+        if isinstance(out, Product):
+            out = sort_product(out, registry)[0]
+        return out
+
+    monkeypatch.setattr(S, "_sort_all_products", raising)
+    with pytest.raises(ValueError):
+        _scalar_action(None)

@@ -73,6 +73,7 @@ def _samples():
         E.AmbiguousOwnerError: lambda: E.AmbiguousOwnerError("ambiguous"),
         E.UnknownDeclarationError: lambda: E.UnknownDeclarationError("unknown"),
         E.ScalarContractError: lambda: E.ScalarContractError("scalar"),
+        E.UngradedFactorError: lambda: E.UngradedFactorError("ungraded"),
         E.PayloadSubstitutionError: lambda: E.PayloadSubstitutionError("payload"),
         E.ProofCheckError: lambda: E.ProofCheckError("check"),
         E.HandBuiltStepError: lambda: E.HandBuiltStepError("hand"),

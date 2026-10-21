@@ -15,7 +15,7 @@ former). Scalars (ℝ-constants by contract) sort to the front and contribute no
 sign: an ℝ-constant commutes with every ℝ-linear operator, a
 :class:`NonCommuting` one included. Graded factors sort by a stable
 structural key and contribute ``|a||b|`` per swap. Unclassified factors
-raise :class:`ValueError`; the fix is to declare their grading, not to
+raise :class:`~jacopy.errors.UngradedFactorError` (a ``ValueError``); the fix is to declare their grading, not to
 silently paper over the missing information.
 
 The sign is returned as a *polynomial in the degree variables*. Call
@@ -124,10 +124,12 @@ def _degree_of(factor: Expr, registry: PropertyRegistry) -> Degree:
     # Power / Pairing / BracketApply recursion, registry constants and
     # Graded declarations); only the error text is the sorter's
     from jacopy.algebra.derivation import degree_of
+    from jacopy.errors import UngradedFactorError
+
     try:
         return degree_of(factor, registry)
     except ValueError:
-        raise ValueError(
+        raise UngradedFactorError(
             f"Factor {factor!r} is neither Scalar nor Graded; "
             f"declare its grading before sorting"
         ) from None

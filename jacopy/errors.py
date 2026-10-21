@@ -253,6 +253,14 @@ class ContractViolationError(JacoPyValueError):
     """A construction that contradicts a structural contract."""
 
 
+class UngradedFactorError(JacoPyValueError):
+    """A product factor with no grading (neither ``Scalar`` nor
+    ``Graded``, no degree the degree law can read): the graded-commutative
+    sort cannot place it. A normalizer leaves such a product in its
+    written order; :func:`jacopy.algorithms.sort_product.sort_product`
+    called directly raises it."""
+
+
 class MultiEvalSlotError(ContractViolationError):
     """Slot kinds contradicting the evaluated head, or alternation
     requested over slots of different kinds."""
@@ -344,5 +352,6 @@ __all__ = [
     "ReconstructibleError",
     "RuleReapplicationError",
     "ScalarContractError",
+    "UngradedFactorError",
     "UnknownDeclarationError",
 ]
