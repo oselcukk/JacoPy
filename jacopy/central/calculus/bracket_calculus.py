@@ -980,6 +980,14 @@ class SlotZeroDefinition(Definition):
         from jacopy.proof.kernel.extensionality import typed_node, zero_by_linearity
 
         zero = _Int(0)
+        if isinstance(expr, Pairing):
+            parts = (expr.alpha, expr.X)
+        elif isinstance(expr, MultiEval):
+            parts = (expr.head,) + tuple(expr.args)
+        else:
+            return False
+        if not any(p == zero for p in parts):
+            return False
         if not typed_node(expr):
             # the evaluation itself must be typed by THE typing (kind, arity,
             # slot kind of each argument, bundle): ω(0, f), ω(0, X, Y) for a

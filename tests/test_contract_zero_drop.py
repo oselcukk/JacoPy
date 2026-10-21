@@ -259,7 +259,7 @@ ALLOWED_ZERO_DROPS = {
     ("algorithms/product_rule.py", "_expand_leibniz", "drop: not factors"): _EMPTY + " (D(1) of the empty product)",
     ("algorithms/product_rule.py", "_zero_leibniz_term", "filter: isinstance(x, Integer) and x == Integer(0)"):
         "locates the zero factor; the drop is decided right after by THE multilinear zero (zero_by_linearity)",
-    ("algorithms/simplify.py", "_absorb", "drop: op == Integer(0)"):
+    ("algorithms/simplify.py", "_absorb_inside", "drop: op == Integer(0)"):
         "asks zero_by_linearity about the zero operator AND its argument -- the two parts of the Act it drops "
         "(the function's parameter is the whole node)",
     ("algorithms/sort_product.py", "sort_product", "drop: not can_swap"): _NOT_ZERO + " (a swap the sign rule refuses)",

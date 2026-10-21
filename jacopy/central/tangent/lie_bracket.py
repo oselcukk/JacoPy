@@ -164,8 +164,14 @@ class BracketOrientationDefinition(Definition):
             return False
         # THE slot symmetry (LieBracketVF.slot_symmetry: alternating) and
         # THE canonical slot order (algorithms.symmetry_canon): the zero
-        # [A, A] = 0 only for a defined, typed A (K-SAG F25, T1-S2)
-        return self.rewrite(expr) != expr
+        # [A, A] = 0 only for a defined, typed A (K-SAG F25, T1-S2). Two
+        # different slots: the canonical order IS the structural order, so
+        # the cheap order test decides (the rewrite builds the same answer)
+        if expr.X == expr.Y:
+            return self.rewrite(expr) != expr
+        from jacopy.core.order import precedes
+
+        return precedes(expr.Y, expr.X)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.algorithms.symmetry_canon import canonicalize_by_symmetry

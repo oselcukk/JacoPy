@@ -236,6 +236,9 @@ class AntisymmetryDeclaration(Definition):
             return False
         if not (self._plain(expr.u) and self._plain(expr.v)):
             return False
+        if expr.u != expr.v:
+            # two different slots: the canonical order is the structural order
+            return precedes(expr.v, expr.u)
         return self._canonical(expr) is not None
 
     def _canonical(self, expr: Expr):

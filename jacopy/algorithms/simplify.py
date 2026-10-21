@@ -165,12 +165,17 @@ def _ill_typed(expr: Expr, registry) -> bool:
 
 
 def _absorb(expr: Expr, registry, operator: bool) -> Expr:
-    from jacopy.core.fields import edges, rebuild  # noqa: WPS433
-
     if expr.is_atom and not getattr(expr, "rewritable_slots", None):
         return expr
-    if _ill_typed(expr, registry):
-        return expr
+    out = _absorb_inside(expr, registry, operator)
+    if out is not expr and _ill_typed(expr, registry):
+        return expr  # an ill-typed node keeps its operands (checked only when something was absorbed)
+    return out
+
+
+def _absorb_inside(expr: Expr, registry, operator: bool) -> Expr:
+    from jacopy.core.fields import edges, rebuild  # noqa: WPS433
+
     if expr.is_atom:
         # the operand slots of a parametric node (ρ(0·u), [0·u, v]_E): a
         # typed zero there is absorbed like a child's — the node is typed, so
