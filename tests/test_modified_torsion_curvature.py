@@ -51,7 +51,7 @@ class TestCoframeRecombination:
             Product(
                 Act(E.anchor(fr.field("s")), f),
                 LocalityOperator(
-                    E.name, fr.dual().field("s"), u, v
+                    E, fr.dual().field("s"), u, v
                 ),
             ),
         )

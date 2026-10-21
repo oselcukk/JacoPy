@@ -32,6 +32,8 @@ than smuggled in.
 
 from __future__ import annotations
 
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
+
 from typing import List, Optional, Tuple
 
 from jacopy.algebra.derivation import Act
@@ -183,7 +185,7 @@ def prove_dorfman_c2_redundant(
     def _unopened(expr: Expr, found: List) -> None:
         if (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == alg.name
+            and owned_by(alg, expr)
             and isinstance(expr.v, Product)
             and len(expr.v.children) >= 2
         ):

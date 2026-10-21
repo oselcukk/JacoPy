@@ -173,8 +173,12 @@ def prove_e_bianchi_first_identity(
 # --------------------------------------------------------------------- #
 
 
-def _lam(alg, conn, fr, a, b, *, bound="s"):
-    """``Λ(a,b) = Σ_s L(e^s, ∇_{e_s}a, b)`` as a section."""
+def _lam(alg, conn, fr, a, b, *, bound=None):
+    """``Λ(a,b) = Σ_s L(e^s, ∇_{e_s}a, b)`` as a section (the bound label
+    never captures a free index of ``a`` / ``b``; T2b L4-1)."""
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (a, b), on_capture="fresh")
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
     from jacopy.central.algebroid.context import LocalityOperator
@@ -183,7 +187,7 @@ def _lam(alg, conn, fr, a, b, *, bound="s"):
         FrameIndex(bound),
         fr,
         LocalityOperator(
-            alg.name,
+            alg,
             fr.dual().field(bound),
             conn(fr.field(bound), a),
             b,
@@ -191,8 +195,11 @@ def _lam(alg, conn, fr, a, b, *, bound="s"):
     )
 
 
-def _lam_hat(alg, conn, fr, projector, a, b, *, bound="s"):
-    """``Λ̂(a,b) = Σ_s 𝒫L(e^s, ∇_{e_s}a, b)``."""
+def _lam_hat(alg, conn, fr, projector, a, b, *, bound=None):
+    """``Λ̂(a,b) = Σ_s 𝒫L(e^s, ∇_{e_s}a, b)`` (capture-free bound label)."""
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (a, b), on_capture="fresh")
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
     from jacopy.central.algebroid.context import LocalityOperator
@@ -202,7 +209,7 @@ def _lam_hat(alg, conn, fr, projector, a, b, *, bound="s"):
         fr,
         projector(
             LocalityOperator(
-                alg.name,
+                alg,
                 fr.dual().field(bound),
                 conn(fr.field(bound), a),
                 b,

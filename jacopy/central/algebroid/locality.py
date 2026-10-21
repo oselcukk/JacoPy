@@ -38,6 +38,7 @@ from jacopy.central.algebroid.context import (
     AnchoredVF,
     CoboundaryForm,
     LocalityOperator,
+    owned_by,
 )
 from jacopy.central.algebroid.operators import MappedSection, SectionMap
 
@@ -90,6 +91,15 @@ class LocalityProjector(SectionMap):
     def algebroid(self) -> Algebroid:
         return self._algebroid
 
+    def _key(self):
+        # a projector is a map OF ITS ALGEBROID: another algebroid's (or a
+        # plain section map's) "P" is another map (T2a-K4)
+        return SectionMap._key(self) + (self._algebroid.carrier, self._admissible)
+
+    def is_map_of(self, node) -> bool:
+        """``node`` is an image under THIS projector (map identity, not its name)."""
+        return isinstance(node, MappedSection) and node.map == self
+
     @property
     def admissible(self) -> bool:
         return self._admissible
@@ -137,18 +147,16 @@ class LocalityProjectorAbsorptionDefinition(Definition):
 
     def matches(self, expr: Expr) -> bool:
         alg = self._projector.algebroid
-        if not (
-            isinstance(expr, MappedSection)
-            and expr.map_name == self._projector.name
-        ):
+        if not self._projector.is_map_of(expr):
             return False
         inner = expr.section
         return (
             isinstance(inner, LocalityOperator)
-            and inner.algebroid_name == alg.name
+            and owned_by(alg, inner)  # carrier, not name
             and isinstance(inner.form, CoboundaryForm)
-            and inner.form.algebroid_name == alg.name
+            and owned_by(alg, inner.form)
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         return expr.section
@@ -174,18 +182,15 @@ class LocalityProjectorIdempotenceDefinition(Definition):
 
     def matches(self, expr: Expr) -> bool:
         alg = self._projector.algebroid
-        if not (
-            isinstance(expr, MappedSection)
-            and expr.map_name == self._projector.name
-        ):
+        if not self._projector.is_map_of(expr):
             return False
         inner = expr.section
         return (
-            isinstance(inner, MappedSection)
-            and inner.map_name == self._projector.name
+            self._projector.is_map_of(inner)
             and isinstance(inner.section, LocalityOperator)
-            and inner.section.algebroid_name == alg.name
+            and owned_by(alg, inner.section)  # carrier, not name
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         return expr.section
@@ -215,16 +220,16 @@ class LocalityProjectorKernelDefinition(Definition):
         alg = self._projector.algebroid
         if not (
             isinstance(expr, AnchoredVF)
-            and expr.algebroid_name == alg.name
+            and owned_by(alg, expr)  # the algebroid's own anchor (carrier + anchor)
         ):
             return False
         sec = expr.section
         return (
-            isinstance(sec, MappedSection)
-            and sec.map_name == self._projector.name
+            self._projector.is_map_of(sec)
             and isinstance(sec.section, LocalityOperator)
-            and sec.section.algebroid_name == alg.name
+            and owned_by(alg, sec.section)
         )
+
 
     def rewrite(self, expr: Expr) -> Expr:
         return Integer(0)

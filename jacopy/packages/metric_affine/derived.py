@@ -30,6 +30,8 @@ Mechanical theorems:
 
 from __future__ import annotations
 
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
+
 from typing import Optional
 
 from jacopy.algebra.derivation import Act
@@ -95,7 +97,7 @@ class DerivedBracketBridgeDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
-            and expr.algebroid_name == self._derived.name
+            and owned_by(self._derived, expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -129,7 +131,7 @@ class DerivedAnchorBridgeDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AnchoredVF)
-            and expr.algebroid_name == self._derived.name
+            and owned_by(self._derived, expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

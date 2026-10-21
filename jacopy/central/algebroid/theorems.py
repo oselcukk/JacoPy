@@ -52,6 +52,8 @@ caller and cited via :func:`jacopy.proof.theorems.cite`.
 """
 
 from __future__ import annotations
+
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
 from jacopy.core.trust import structure_declarations as _t_structure_declarations
 from jacopy.core.trust import is_tangent_bundle
 
@@ -457,7 +459,7 @@ def _metric_coefficient_of(
             (k, c)
             for k, c in enumerate(factors)
             if isinstance(c, EMetric)
-            and c.algebroid_name == alg.name
+            and owned_by(alg, c)
             and (c.u == w or c.v == w)
         ]
         if len(hits) != 1:
@@ -975,7 +977,7 @@ def prove_locality_anchor_annihilation(
 
     # The difference must be exactly ∓ρ(L(Df,u,v))(h).
     lhs_node = alg.anchor(
-        LocalityOperator(alg.name, alg.D(f), u, v)
+        LocalityOperator(alg, alg.D(f), u, v)
     )
     expected = Act(lhs_node, h)
     sign, core = _strip_sign(diff)

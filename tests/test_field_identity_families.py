@@ -19,7 +19,8 @@ from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.brackets.base import BracketApply
 from jacopy.brackets.derived import DerivedBracket
 from jacopy.central.algebroid.context import AlgebroidBracket, AnchoredVF, LocalityOperator, MetricSharp
-from jacopy.central.algebroid.operators import Derivator, Jacobiator, MappedSection, Predator
+from jacopy.central.algebroid import algebroid
+from jacopy.central.algebroid.operators import Derivator, Jacobiator, MappedSection, Predator, section_map
 from jacopy.central.calculus.bracket_calculus import LieDerivative
 from jacopy.central.objects import Bundle, PVector, forms, functions, vector_fields
 from jacopy.central.objects.bundle import TM
@@ -52,6 +53,9 @@ f, g = functions("f g", registry=PropertyRegistry())
 P2, Q2 = PVector("π", degree=2), PVector("ρπ", degree=2)
 P3, Q3 = PVector("Π", degree=3), PVector("Ξ", degree=3)
 E, F = Bundle("E"), Bundle("F")
+_AE = algebroid("E", E)
+_AE_F = algebroid("E", F)  # the same name over another bundle
+_AE_sigma = algebroid("E", E, anchor_name="σ")  # the same name and bundle, another anchor
 
 #: family -> (builder, base kwargs, {identity param: alternative}, display param or None)
 FAMILIES = {
@@ -81,14 +85,35 @@ FAMILIES = {
                          dict(alg="E", form=a1, a=u, b=v), dict(alg="F", form=b1, a=v, b=u), "name"),
     "MetricSharp": (lambda alg, form, metric_name="g", name=None: MetricSharp(alg, form, metric_name=metric_name, name=name),
                     dict(alg="E", form=a1, metric_name="g"), dict(alg="F", form=b1, metric_name="h"), "name"),
-    "MappedSection": (lambda m, s, tangent=False, name=None: MappedSection(m, s, tangent=tangent, name=name),
-                      dict(m="Φ", s=u, tangent=False), dict(m="Ψ", s=v, tangent=True), "name"),
-    "Jacobiator": (lambda alg, a, b, c, tangent=False, name=None: Jacobiator(alg, a, b, c, tangent=tangent, name=name),
-                   dict(alg="E", a=u, b=v, c=w2, tangent=False), dict(alg="F", a=v, b=w2, c=u, tangent=True), "name"),
-    "Derivator": (lambda alg, m, a, b, tangent=False, name=None: Derivator(alg, m, a, b, tangent=tangent, name=name),
-                  dict(alg="E", m="Φ", a=u, b=v, tangent=False), dict(alg="F", m="Ψ", a=v, b=u, tangent=True), "name"),
-    "Predator": (lambda alg, m, a, b, tangent=False, name=None: Predator(alg, m, a, b, tangent=tangent, name=name),
-                 dict(alg="E", m="Φ", a=u, b=v, tangent=False), dict(alg="F", m="Ψ", a=v, b=u, tangent=True), "name"),
+    "MappedSection": (lambda m, s, name=None: MappedSection(m, s, name=name),
+                      dict(m="Φ", s=u), dict(m="Ψ", s=v), "name"),
+    # K-SAG phase 2.5 root 3: the MAP is identity (name, source, target), and
+    # tangency is read from it, never passed in (K-60)
+    "MappedSection[map]": (lambda m, s, name=None: MappedSection(m, s, name=name),
+                           dict(m=section_map("Φ", E, F), s=u), dict(m=section_map("Φ", E, TM)), "name"),
+    "Jacobiator": (lambda alg, a, b, c, name=None: Jacobiator(alg, a, b, c, name=name),
+                   dict(alg="E", a=u, b=v, c=w2), dict(alg="F", a=v, b=w2, c=u), "name"),
+    "Jacobiator[carrier]": (lambda alg, a, b, c, name=None: Jacobiator(alg, a, b, c, name=name),
+                            dict(alg=_AE, a=u, b=v, c=w2), dict(alg=_AE_F), "name"),
+    "Derivator": (lambda alg, m, a, b, name=None: Derivator(alg, m, a, b, name=name),
+                  dict(alg="E", m="Φ", a=u, b=v), dict(alg="F", m="Ψ", a=v, b=u), "name"),
+    "Derivator[map]": (lambda alg, m, a, b, name=None: Derivator(alg, m, a, b, name=name),
+                       dict(alg=_AE, m=section_map("Φ", E, E), a=u, b=v),
+                       dict(alg=_AE_F, m=section_map("Φ", F, F)), "name"),
+    "Predator": (lambda alg, m, a, b, name=None: Predator(alg, m, a, b, name=name),
+                 dict(alg="E", m="Φ", a=u, b=v), dict(alg="F", m="Ψ", a=v, b=u), "name"),
+    # a section map called like the anchor is not the anchor (T2a-S4)
+    "Predator[anchor]": (lambda alg, m, a, b, name=None: Predator(alg, m, a, b, name=name),
+                         dict(alg=_AE, m=section_map("ρ", E, TM), a=u, b=v), dict(m=_AE.carrier), "name"),
+    # the carrier (bundle, anchor) is identity, not only the name
+    "AlgebroidBracket[bundle]": (lambda alg, a, b, name=None: AlgebroidBracket(alg, a, b, name=name),
+                                 dict(alg=_AE, a=u, b=v), dict(alg=_AE_F), "name"),
+    "AlgebroidBracket[anchor]": (lambda alg, a, b, name=None: AlgebroidBracket(alg, a, b, name=name),
+                                 dict(alg=_AE, a=u, b=v), dict(alg=_AE_sigma), "name"),
+    "AnchoredVF[carrier]": (lambda alg, s, name=None: AnchoredVF(alg, s, name=name),
+                            dict(alg=_AE, s=u), dict(alg=_AE_F), "name"),
+    "LocalityOperator[carrier]": (lambda alg, form, a, b, name=None: LocalityOperator(alg, form, a, b, name=name),
+                                  dict(alg=_AE, form=a1, a=u, b=v), dict(alg=_AE_sigma), "name"),
     "CourantD": (lambda alg, f, name=None: CourantD(alg, f, name=name), dict(alg="E", f=f), dict(alg="F", f=g), "name"),
     "Torsion": (lambda c, X, Y, bundle=None, name=None: Torsion(c, X, Y, bundle=bundle, name=name),
                 dict(c="∇", X=X, Y=Y, bundle=TM), dict(c="D", X=Y, Y=X, bundle=E), "name"),

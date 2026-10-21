@@ -20,6 +20,7 @@ Conventions (each matched to the library, cited at the realizer):
 from __future__ import annotations
 from jacopy.core.trust import is_tangent_bundle
 from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import structure_declarations
 
 from jacopy.central.algebroid.context import (
     AlgebroidBracket,
@@ -81,6 +82,50 @@ def _structure(env, name, path):
     return st, env.model.bundle_of(name)
 
 
+# The oracle's OWN reading of a node's identity (K-SAG phase 2.5, lane K):
+# the node's recorded fields — name, carrier bundle, anchor, metric name,
+# referenced structure, map — are compared here with what THIS model built
+# for that name, by bundle identity and plain field equality. The library's
+# identity predicates (owned_by, Frame.owns, …) are never asked
+# (tests/test_contract_identity_by_name.py forbids it): an engine bug in
+# them must be falsifiable, not mirrored.
+
+
+def _node_structure(e, env, path, *, any_anchor=False):
+    """``(structure, bundle)`` the node is OF, or UNSUPPORTED when its own
+    identity is not the modeled structure's (another bundle or anchor under
+    the same name: a structure this model does not contain)."""
+    name = e.algebroid_name
+    st, b = _structure(env, name, path)
+    c = getattr(e, "carrier", None)
+    if c is not None:
+        if not _same_bundle_id(c.bundle, b):
+            raise Unsupported("algebroid[foreign carrier: bundle]", path, name)
+        if not any_anchor and c.anchor_name != env.model.anchors.get(name, "ρ"):
+            raise Unsupported("algebroid[foreign carrier: anchor]", path, name)
+    return st, b
+
+
+def _own_anchor(e, env) -> bool:
+    """The node's anchor is the modeled structure's anchor (by the node's
+    own anchor field, never by a library predicate)."""
+    return getattr(e, "anchor_name", None) == env.model.anchors.get(e.algebroid_name, "ρ")
+
+
+def _own_metric(e, env) -> bool:
+    """The node is the modeled structure's fibre metric ``g``: metric name
+    ``g`` and — when it references a structure — that structure's
+    declarations are the modeled ones (J-512: a rank-0 and a rank ≥ 1
+    algebroid have different metrics)."""
+    if e.metric_name != "g":
+        return False
+    struct = getattr(e, "algebroid", None)
+    if struct is None:
+        return True
+    want = env.model.declared.get(e.algebroid_name)
+    return want is not None and frozenset(structure_declarations(struct) or ()) == want
+
+
 def _basis(R, r, a):
     return tuple(R.one() if i == a else R.zero() for i in range(r))
 
@@ -122,15 +167,19 @@ def _eform_atom(e, env, p, path):
 @register(AnchoredVF)
 def _anchored(e, env, path):
     """``ρ(u) = u^a ρ_a`` — a vector field on M."""
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path, any_anchor=True)  # the anchor is decided below
     u = _sec(env.value(e.section, path + ("section",)), env, b, path)
+    if not _own_anchor(e, env):
+        # another anchor σ of the same bundle: an INDEPENDENT random bundle
+        # map E → TM (so σ(u) = ρ(u) is refuted, never mirrored)
+        return VecV(_phi(env, ("anchor", e.anchor_name), b, True, u))
     return VecV(st.anchor(u))
 
 
 @register(AlgebroidBracket)
 def _algebroid_bracket(e, env, path):
     """``[u, v]_E`` — the model's ℝ-bilinear bracket (a section)."""
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     u = _sec(env.value(e.u, path + ("u",)), env, b, path)
     v = _sec(env.value(e.v, path + ("v",)), env, b, path)
     return SecV(b, st.bracket(u, v))
@@ -147,7 +196,7 @@ def _jacobiator(e, env, path):
         br = lambda a, b: V.vf_bracket(R, a, b)  # noqa: E731
         out = [x - y - z for x, y, z in zip(br(u, br(v, w)), br(br(u, v), w), br(v, br(u, w)))]
         return VecV(out)
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     u, v, w = (_sec(x, env, b, path) for x in vals)
     br = st.bracket
     out = [x - y - z for x, y, z in zip(br(u, br(v, w)), br(br(u, v), w), br(v, br(u, w)))]
@@ -174,11 +223,21 @@ def _mapped_section(e, env, path):
         return R.zero()
     else:
         raise Unsupported(f"MappedSection[{kind(s)}]", path)
-    M = env.model.section_map(e.map_name, b, e.tangent)
+    M = env.model.section_map(_map_key(e), b, e.tangent)
     out = _matvec(M, u, R)
     if e.tangent:
         return VecV(out)
     return VecV(out) if b is None else SecV(b, out)
+
+
+def _map_key(e):
+    """The oracle's key of a node's map: the map's own identity fields
+    (name, source, target bundles) when it records a map, else its name."""
+    m = getattr(e, "map", None)
+    if m is None or type(m).__name__ == "AlgebroidCarrier":
+        return ("name", e.map_name)
+    # bundles are keys by their library identity (Bundle hashes by its library key)
+    return ("map", m.name, m.source, m.target, type(m).__name__)
 
 
 def _phi(env, map_name, b, tangent, u):
@@ -194,12 +253,12 @@ def _derivator(e, env, path):
     if e.tangent:
         u, v = (as_vec(x, R, path) for x in vals)
         br = lambda a, b: V.vf_bracket(R, a, b)  # noqa: E731
-        ph = lambda a: _phi(env, e.map_name, None, True, a)  # noqa: E731
+        ph = lambda a: _phi(env, _map_key(e), None, True, a)  # noqa: E731
         out = [x - y - z for x, y, z in zip(ph(br(u, v)), br(ph(u), v), br(u, ph(v)))]
         return VecV(out)
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     u, v = (_sec(x, env, b, path) for x in vals)
-    ph = lambda a: _phi(env, e.map_name, b, False, a)  # noqa: E731
+    ph = lambda a: _phi(env, _map_key(e), b, False, a)  # noqa: E731
     br = st.bracket
     out = [x - y - z for x, y, z in zip(ph(br(u, v)), br(ph(u), v), br(u, ph(v)))]
     return SecV(b, out)
@@ -207,19 +266,23 @@ def _derivator(e, env, path):
 
 @register(Predator)
 def _predator(e, env, path):
-    """``P_Φ(u,v) = Φ[u,v]_E − [Φu, Φv]_Lie`` for ``Φ: E → TM``; the
-    anchor's own name means ``Φ = ρ`` (operators.py
-    PredatorExpansionDefinition). An uncertified ``Φ`` (``tangent``
-    False) has no vector-field images: UNSUPPORTED."""
+    """``P_Φ(u,v) = Φ[u,v]_E − [Φu, Φv]_Lie`` for ``Φ: E → TM``; ``Φ = ρ``
+    only when the node records the ANCHOR ITSELF as its map (the
+    algebroid's carrier, built by ``anchor_predator``) and that anchor is
+    the modeled one — a section map is an independent random map whatever
+    its name (T2a-S4). An uncertified ``Φ`` (``tangent`` False) has no
+    vector-field images: UNSUPPORTED."""
     R = env.R
     if not e.tangent:
         raise Unsupported("Predator[uncertified target]", path)
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     u, v = (_sec(env.value(s, path + (i,)), env, b, path) for i, s in enumerate(e.sections))
-    if e.map_name == env.model.anchors.get(e.algebroid_name):
+    m = getattr(e, "map", None)
+    if (type(m).__name__ == "AlgebroidCarrier" and m.anchor_name == env.model.anchors.get(e.algebroid_name, "ρ")
+            and _same_bundle_id(m.bundle, b)):
         ph = st.anchor
     else:
-        ph = lambda a: _phi(env, e.map_name, b, True, a)  # noqa: E731
+        ph = lambda a: _phi(env, _map_key(e), b, True, a)  # noqa: E731
     out = [x - y for x, y in zip(ph(st.bracket(u, v)), V.vf_bracket(R, ph(u), ph(v)))]
     return VecV(out)
 
@@ -227,7 +290,7 @@ def _predator(e, env, path):
 @register(CoboundaryForm)
 def _coboundary(e, env, path):
     """``Df`` with ``⟨Df, u⟩ = ρ(u)(f)`` [MC Def 3.5]."""
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     f = env.value(e.function, path + ("f",))
     if not is_scalar(f):
         raise Unsupported("CoboundaryForm[non-function]", path)
@@ -241,7 +304,7 @@ def _locality(e, env, path):
     """``L(ω, u, v)``: the model's C∞-trilinear locality tensor (present
     only in families where left Leibniz holds; its defining identity
     ``[fu,v] = −ρ(v)(f)u + f[u,v] + L(Df,u,v)`` is self-checked)."""
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
     om = env.value(e.form, path + ("form",))
     u = _sec(env.value(e.rewritable_slots[1], path + ("u",)), env, b, path)
     v = _sec(env.value(e.rewritable_slots[2], path + ("v",)), env, b, path)
@@ -254,17 +317,30 @@ def _locality(e, env, path):
 
 @register(EMetric)
 def _emetric(e, env, path):
-    """``g(u, v)`` — the model's fibre metric (symmetric, non-degenerate)."""
-    st, b = _structure(env, e.algebroid_name, path)
+    """``g(u, v)`` — the model's fibre metric (symmetric, non-degenerate);
+    another metric of the same bundle (another name, another structure) is
+    an INDEPENDENT random symmetric form."""
+    st, b = _node_structure(e, env, path)
     u = _sec(env.value(e.u, path + ("u",)), env, b, path)
     v = _sec(env.value(e.v, path + ("v",)), env, b, path)
+    if not _own_metric(e, env):
+        struct = getattr(e, "algebroid", None)
+        key = ("metric", e.metric_name, None if struct is None else tuple(sorted(structure_declarations(struct) or ())))
+        M = env.model.section_map(key, b, False)
+        R = env.R
+        Gu = _matvec(M, u, R)
+        Gv = _matvec(M, v, R)
+        # u^T (M + M^T) v: symmetric by construction
+        return sum((Gu[i] * v[i] + Gv[i] * u[i] for i in range(len(u))), R.zero())
     return st.metric(u, v)
 
 
 @register(MetricSharp)
 def _metric_sharp(e, env, path):
     """``g⁻¹(ω)``: ``g(g⁻¹(ω), w) = ⟨ω, w⟩``."""
-    st, b = _structure(env, e.algebroid_name, path)
+    st, b = _node_structure(e, env, path)
+    if not _own_metric(e, env):
+        raise Unsupported("MetricSharp[another metric]", path, e.metric_name)
     om = env.value(e.form, path + ("form",))
     if is_scalar(om) and om.is_zero:
         return env.R.zero()
@@ -455,6 +531,8 @@ def _kronecker(e, env, path):
 def _anholonomy(e, env, path):
     """``γ^c_ab := ⟨e^c, [e_a, e_b]⟩`` (anholonomy.py) for a TM frame."""
     R = env.R
+    if not is_tangent_bundle(e.bundle):
+        raise Unsupported("AnholonomyCoefficient[non-TM frame]", path)
     cols, rows = env.model.frame(e.frame_name, None)
     c = _index(env, e.upper, path)
     a, b = (_index(env, x, path) for x in e.lower)

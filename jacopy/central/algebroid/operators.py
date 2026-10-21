@@ -33,7 +33,7 @@ from jacopy.core.expr import slots_reduce_ex
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import is_tangent_bundle
 
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
 
 from jacopy.algebra.derivation import Derivation
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
@@ -43,17 +43,39 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.expansion import Definition
 from jacopy.central.calculus.scalars import is_scalar_function
-from jacopy.central.algebroid.context import Algebroid
+from jacopy.central.algebroid.context import (
+    Algebroid,
+    AlgebroidCarrier,
+    _structure_fields,
+    owned_by,
+)
 from jacopy.central.objects.bundle import Bundle, TangentBundle
+
+
+def _map_fields(phi) -> Tuple[str, Optional["SectionMap"]]:
+    """``(display name, map)`` of a map argument: a :class:`SectionMap`
+    (identity: name, source, target) or a bare name ``str`` (no identity:
+    never a map into TM, default reject)."""
+    if isinstance(phi, SectionMap):
+        return phi._name, phi
+    if isinstance(phi, str) and phi:
+        return phi, None
+    raise TypeError(f"expected a SectionMap or a map name str; got {type(phi).__name__}")
 
 
 class MappedSection(Derivation):
     """``Φ(u)`` — the image of a section under a ``C^∞``-linear map,
     itself a section (of the map's target bundle). The exact pattern of
     :class:`~jacopy.central.algebroid.context.AnchoredVF` (the anchor
-    is the special case ``Φ = ρ: E → TM``)."""
+    is the special case ``Φ = ρ: E → TM``).
 
-    __slots__ = ("_map_name", "_section", "_tangent")
+    ``phi`` is the :class:`SectionMap` (its identity — name, source,
+    target — is the node's; ``Φ(u)`` is a vector field exactly when the
+    target is TM) or a bare map name ``str`` (no identity: a section
+    value, never a vector field). Tangency is read from the map, never
+    passed in (K-60)."""
+
+    __slots__ = ("_map_name", "_section", "_map")
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -61,30 +83,36 @@ class MappedSection(Derivation):
 
     def __init__(
         self,
-        map_name: str,
+        phi,
         section: Expr,
         *,
         name: Optional[str] = None,
-        tangent: bool = False,
     ) -> None:
         if not isinstance(section, Expr):
             raise TypeError("MappedSection requires an Expr section")
+        map_name, phi_map = _map_fields(phi)
         super().__init__("MappedSection", degree=0)
         self._init_display(name, f"{map_name}({section._repr_inner()})")
         self._map_name = map_name
         self._section = section
-        self._tangent = bool(tangent)
+        self._map = phi_map
 
     # A derivation only when Φ targets TM (Φ(u) is then a vector
     # field); otherwise Φ(u) is a section of the target bundle, not an
     # operator on functions (default reject).
     @property
     def section_value(self) -> bool:
-        return not self._tangent
+        return not self.tangent
 
     @property
     def tangent(self) -> bool:
-        return self._tangent
+        """Φ targets TM — read from the map's target by THE tangent-bundle
+        test; a bare-name map is not a map into TM."""
+        return self._map is not None and self._map.targets_tangent
+
+    @property
+    def map(self) -> Optional["SectionMap"]:
+        return self._map
 
     @property
     def map_name(self) -> str:
@@ -103,19 +131,18 @@ class MappedSection(Derivation):
         return (self._section,)
 
     def with_slots(self, section: Expr) -> "MappedSection":
-        return MappedSection(self._map_name, section, tangent=self._tangent, name=self.custom_name)
+        return MappedSection(self._map or self._map_name, section, name=self.custom_name)
 
     def _key(self) -> Any:
-        return (
-            self._degree, self._map_name, self._section,
-            self._tangent,
-        )
+        return (self._degree, self._map_name, self._map, self._section)
 
 
 class SectionMap:
     """A named ``C^∞``-linear bundle map ``Φ: source → target``
     (context object; the derivator wants ``E → E``, the predator
-    ``E → TM``)."""
+    ``E → TM``). Its identity is name, source and target; it is never
+    an algebroid's anchor (``anchor_predator`` builds the anchor's own
+    predator), even under the anchor's name (T2a-S4)."""
 
     __slots__ = ("_name", "_source", "_target")
     __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
@@ -143,26 +170,34 @@ class SectionMap:
 
     @property
     def targets_tangent(self) -> bool:
-        return isinstance(self._target, TangentBundle)
+        """THE tangent-bundle test on the target (the library
+        ``TangentBundle`` class exactly, never a subclass; K-60)."""
+        return is_tangent_bundle(self._target)
 
     def __call__(self, u: Expr) -> MappedSection:
         """``Φ(u)`` — the opaque mapped section."""
         if not isinstance(u, Expr):
             raise TypeError("SectionMap expects an Expr section")
-        return MappedSection(self._name, u, tangent=self.targets_tangent)
+        return MappedSection(self, u)
+
+    def _key(self) -> Any:
+        return (self._name, Bundle._key(self._source), Bundle._key(self._target))
+
+    def _map_identity(self) -> Any:
+        # the class's own key, read through the LIBRARY class that defines it
+        # (a caller's subclass cannot redefine a map's identity)
+        from jacopy.core.trust import is_library_class
+
+        cls = type(self)
+        if not is_library_class(cls):
+            return ("object", id(self))
+        return (cls,) + cls._key(self)
 
     def __eq__(self, other: object) -> bool:
-        return (
-            isinstance(other, SectionMap)
-            and self._name == other._name
-            and _same_bundle_id(self._source, other._source)
-            and _same_bundle_id(self._target, other._target)
-        )
+        return isinstance(other, SectionMap) and SectionMap._map_identity(self) == SectionMap._map_identity(other)
 
     def __hash__(self) -> int:
-        from jacopy.core.trust import bundle_identity
-
-        return hash(("section-map", self._name, bundle_identity(self._source), bundle_identity(self._target)))
+        return hash(("section-map",) + SectionMap._map_identity(self))
 
     def __repr__(self) -> str:
         return (
@@ -203,11 +238,10 @@ class MappedSectionLinearityDefinition(Definition):
         return self._scalar_split(sec) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        m = expr.map_name
         sec = expr.section
 
         def phi(s: Expr) -> Expr:
-            return MappedSection(m, s, tangent=expr.tangent)
+            return expr.with_slots(s)  # the same map (identity kept)
 
         if sec == Integer(0):
             return Integer(0)
@@ -221,12 +255,16 @@ class MappedSectionLinearityDefinition(Definition):
 
 class Jacobiator(Derivation):
     """``J^E(u, v, w)`` — the Leibniz-Jacobi defect, itself a section
-    of ``E`` (degree-0 atom acting through the anchor only)."""
+    of ``E`` (degree-0 atom acting through the anchor only).
+
+    ``algebroid`` is the :class:`Algebroid` (or its carrier); a bare name
+    ``str`` builds a node without identity."""
 
     # A derivation only on the tangent algebroid (J(X,Y,Z) is then a
     # vector field); otherwise a section of E acting on functions only
-    # through ρ. ``tangent`` comes from the algebroid (jacobiator()).
-    __slots__ = ("_algebroid_name", "_u", "_v", "_w", "_tangent")
+    # through ρ. Tangency is read from the carrier's bundle (K-60), never
+    # passed in; a bare-name node is not tangent (default reject).
+    __slots__ = ("_algebroid_name", "_u", "_v", "_w", "_carrier")
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -234,39 +272,43 @@ class Jacobiator(Derivation):
 
     def __init__(
         self,
-        algebroid_name: str,
+        algebroid,
         u: Expr,
         v: Expr,
         w: Expr,
         *,
         name: Optional[str] = None,
-        tangent: bool = False,
     ) -> None:
         for s in (u, v, w):
             if not isinstance(s, Expr):
                 raise TypeError("Jacobiator requires Expr sections")
+        alg_name, carrier, _ = _structure_fields(algebroid)
         super().__init__("Jacobiator", degree=0)
         self._init_display(name, (
-                f"J_{algebroid_name}({u._repr_inner()},"
+                f"J_{alg_name}({u._repr_inner()},"
                 f"{v._repr_inner()},{w._repr_inner()})"
             ))
-        self._algebroid_name = algebroid_name
+        self._algebroid_name = alg_name
         self._u = u
         self._v = v
         self._w = w
-        self._tangent = bool(tangent)
+        self._carrier = carrier
 
     @property
     def tangent(self) -> bool:
-        return self._tangent
+        return self._carrier is not None and is_tangent_bundle(self._carrier.bundle)
 
     @property
     def section_value(self) -> bool:
-        return not self._tangent
+        return not self.tangent
 
     @property
     def algebroid_name(self) -> str:
         return self._algebroid_name
+
+    @property
+    def carrier(self):
+        return self._carrier
 
     @property
     def sections(self):
@@ -280,18 +322,21 @@ class Jacobiator(Derivation):
     def rewritable_slots(self):
         return (self._u, self._v, self._w)
 
+    def with_carrier(self, alg) -> "Jacobiator":
+        """The same node built by ``alg`` (identity resolution)."""
+        return Jacobiator(alg, self._u, self._v, self._w, name=self.custom_name)
+
     def with_slots(self, u: Expr, v: Expr, w: Expr) -> "Jacobiator":
-        return Jacobiator(
-            self._algebroid_name, u, v, w, tangent=self._tangent, name=self.custom_name)
+        return Jacobiator(self._carrier or self._algebroid_name, u, v, w, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
             self._degree,
             self._algebroid_name,
+            self._carrier,
             self._u,
             self._v,
             self._w,
-            self._tangent,
         )
 
 
@@ -299,7 +344,7 @@ def jacobiator(alg: Algebroid, u: Expr, v: Expr, w: Expr) -> Jacobiator:
     """``J^E(u, v, w)`` for the given algebroid context."""
     if not isinstance(alg, Algebroid):
         raise TypeError("jacobiator expects an Algebroid")
-    return Jacobiator(alg.name, u, v, w, tangent=is_tangent_bundle(alg.bundle))
+    return Jacobiator(alg, u, v, w)
 
 
 class JacobiatorExpansionDefinition(Definition):
@@ -322,10 +367,8 @@ class JacobiatorExpansionDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, Jacobiator)
-            and expr.algebroid_name == self._alg.name
-        )
+        return isinstance(expr, Jacobiator) and owned_by(self._alg, expr)  # carrier, not name
+
 
     def rewrite(self, expr: Expr) -> Expr:
         u, v, w = expr.sections
@@ -339,12 +382,15 @@ class JacobiatorExpansionDefinition(Definition):
 
 class Derivator(Derivation):
     """``D^E_Φ(u, v)`` — the bracket-derivation defect of a
-    ``C^∞``-linear ``Φ: E → E``, itself a section of E."""
+    ``C^∞``-linear ``Φ: E → E``, itself a section of E.
+
+    ``algebroid``: the :class:`Algebroid` (or carrier) or a bare name;
+    ``phi``: the :class:`SectionMap` or a bare map name."""
 
     # A derivation only when Φ: E → E targets TM (E = TM: D_Φ(X,Y) is
-    # a vector field); otherwise a section of E. ``tangent`` comes from
-    # the SectionMap (derivator()), the one source of Φ's target.
-    __slots__ = ("_algebroid_name", "_map_name", "_u", "_v", "_tangent")
+    # a vector field); otherwise a section of E. Tangency is read from the
+    # SectionMap (K-60), the one source of Φ's target.
+    __slots__ = ("_algebroid_name", "_map_name", "_u", "_v", "_carrier", "_map")
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -352,38 +398,48 @@ class Derivator(Derivation):
 
     def __init__(
         self,
-        algebroid_name: str,
-        map_name: str,
+        algebroid,
+        phi,
         u: Expr,
         v: Expr,
         *,
         name: Optional[str] = None,
-        tangent: bool = False,
     ) -> None:
         for s in (u, v):
             if not isinstance(s, Expr):
                 raise TypeError("Derivator requires Expr sections")
+        alg_name, carrier, _ = _structure_fields(algebroid)
+        map_name, phi_map = _map_fields(phi)
         super().__init__("Derivator", degree=0)
         self._init_display(name, (
                 f"D_{map_name}({u._repr_inner()},{v._repr_inner()})"
             ))
-        self._algebroid_name = algebroid_name
+        self._algebroid_name = alg_name
         self._map_name = map_name
         self._u = u
         self._v = v
-        self._tangent = bool(tangent)
+        self._carrier = carrier
+        self._map = phi_map
 
     @property
     def tangent(self) -> bool:
-        return self._tangent
+        return self._map is not None and self._map.targets_tangent
 
     @property
     def section_value(self) -> bool:
-        return not self._tangent
+        return not self.tangent
 
     @property
     def algebroid_name(self) -> str:
         return self._algebroid_name
+
+    @property
+    def carrier(self):
+        return self._carrier
+
+    @property
+    def map(self) -> Optional[SectionMap]:
+        return self._map
 
     @property
     def map_name(self) -> str:
@@ -401,18 +457,23 @@ class Derivator(Derivation):
     def rewritable_slots(self):
         return (self._u, self._v)
 
+    def with_carrier(self, alg) -> "Derivator":
+        """The same node built by ``alg`` (identity resolution; the map is kept)."""
+        return Derivator(alg, self._map or self._map_name, self._u, self._v, name=self.custom_name)
+
     def with_slots(self, u: Expr, v: Expr) -> "Derivator":
         return Derivator(
-            self._algebroid_name, self._map_name, u, v, tangent=self._tangent, name=self.custom_name)
+            self._carrier or self._algebroid_name, self._map or self._map_name, u, v, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
             self._degree,
             self._algebroid_name,
             self._map_name,
+            self._carrier,
+            self._map,
             self._u,
             self._v,
-            self._tangent,
         )
 
 
@@ -429,7 +490,7 @@ def derivator(
             f"derivator needs Φ: E → E on {alg.bundle!r}; got "
             f"{phi.source!r} → {phi.target!r}"
         )
-    return Derivator(alg.name, phi.name, u, v, tangent=phi.targets_tangent)
+    return Derivator(alg, phi, u, v)
 
 
 class DerivatorExpansionDefinition(Definition):
@@ -450,19 +511,16 @@ class DerivatorExpansionDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, Derivator)
-            and expr.algebroid_name == self._alg.name
-        )
+        return isinstance(expr, Derivator) and owned_by(self._alg, expr)  # carrier, not name
+
 
     def rewrite(self, expr: Expr) -> Expr:
         u, v = expr.sections
-        m = expr.map_name
+        m = expr.map or expr.map_name  # the node's own map (identity kept)
         br = self._alg.bracket
-        t = expr.tangent  # Φ's target, recorded from the SectionMap
 
         def phi(s: Expr) -> Expr:
-            return MappedSection(m, s, tangent=t)
+            return MappedSection(m, s)
 
         return Sum(
             phi(br(u, v)),
@@ -474,12 +532,17 @@ class DerivatorExpansionDefinition(Definition):
 class Predator(Derivation):
     """``P^E_Φ(u, v) := Φ[u,v]_E − [Φu, Φv]_Lie`` — the
     Lie-morphism defect of ``Φ: E → TM``. ``Φ = ρ`` gives
-    the pre-Leibniz defect: ``P^E_ρ ≡ 0 ⟺ anchor-morphism``."""
+    the pre-Leibniz defect: ``P^E_ρ ≡ 0 ⟺ anchor-morphism``.
 
-    # A derivation only when Φ targets TM (predator() checks it and sets
-    # ``tangent``; a bare Predator(...) is NOT certified — default
-    # reject): then P_Φ(u,v) is a vector field.
-    __slots__ = ("_algebroid_name", "_map_name", "_u", "_v", "_tangent")
+    ``phi`` is a :class:`SectionMap`, a bare map name, or — built only by
+    :func:`anchor_predator` — the algebroid's :class:`AlgebroidCarrier`,
+    which means the anchor ITSELF. A section map is never the anchor,
+    whatever its name (T2a-S4)."""
+
+    # A derivation only when Φ targets TM (read from the map; the anchor
+    # targets TM by definition): then P_Φ(u,v) is a vector field. A bare
+    # Predator(...) of a bare-name map is NOT certified — default reject.
+    __slots__ = ("_algebroid_name", "_map_name", "_u", "_v", "_carrier", "_map")
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -487,38 +550,60 @@ class Predator(Derivation):
 
     def __init__(
         self,
-        algebroid_name: str,
-        map_name: str,
+        algebroid,
+        phi,
         u: Expr,
         v: Expr,
         *,
         name: Optional[str] = None,
-        tangent: bool = False,
     ) -> None:
         for s in (u, v):
             if not isinstance(s, Expr):
                 raise TypeError("Predator requires Expr sections")
+        alg_name, carrier, _ = _structure_fields(algebroid)
+        if type(phi) is AlgebroidCarrier:
+            if carrier is None or phi != carrier:
+                raise ValueError("Predator: the anchor map must be the algebroid's own (its carrier)")
+            map_name, phi_map = phi.anchor_name, phi
+        else:
+            map_name, phi_map = _map_fields(phi)
         super().__init__("Predator", degree=0)
         self._init_display(name, (
                 f"P_{map_name}({u._repr_inner()},{v._repr_inner()})"
             ))
-        self._algebroid_name = algebroid_name
+        self._algebroid_name = alg_name
         self._map_name = map_name
         self._u = u
         self._v = v
-        self._tangent = bool(tangent)
+        self._carrier = carrier
+        self._map = phi_map
+
+    @property
+    def is_anchor(self) -> bool:
+        """Φ is the algebroid's anchor itself (built by :func:`anchor_predator`)."""
+        return type(self._map) is AlgebroidCarrier
 
     @property
     def tangent(self) -> bool:
-        return self._tangent
+        if self.is_anchor:
+            return True
+        return isinstance(self._map, SectionMap) and self._map.targets_tangent
 
     @property
     def section_value(self) -> bool:
-        return not self._tangent
+        return not self.tangent
 
     @property
     def algebroid_name(self) -> str:
         return self._algebroid_name
+
+    @property
+    def carrier(self):
+        return self._carrier
+
+    @property
+    def map(self):
+        return self._map
 
     @property
     def map_name(self) -> str:
@@ -536,18 +621,24 @@ class Predator(Derivation):
     def rewritable_slots(self):
         return (self._u, self._v)
 
+    def with_carrier(self, alg) -> "Predator":
+        """The same node built by ``alg`` (identity resolution). A bare map
+        NAME stays a name — never the anchor, whatever it spells (T2a-S4)."""
+        return Predator(alg, self._map or self._map_name, self._u, self._v, name=self.custom_name)
+
     def with_slots(self, u: Expr, v: Expr) -> "Predator":
         return Predator(
-            self._algebroid_name, self._map_name, u, v, tangent=self._tangent, name=self.custom_name)
+            self._carrier or self._algebroid_name, self._map or self._map_name, u, v, name=self.custom_name)
 
     def _key(self) -> Any:
         return (
             self._degree,
             self._algebroid_name,
             self._map_name,
+            self._carrier,
+            self._map,
             self._u,
             self._v,
-            self._tangent,
         )
 
 
@@ -564,7 +655,7 @@ def predator(
             f"predator needs Φ: E → TM; got {phi.source!r} → "
             f"{phi.target!r}"
         )
-    return Predator(alg.name, phi.name, u, v, tangent=phi.targets_tangent)
+    return Predator(alg, phi, u, v)
 
 
 def anchor_predator(alg: Algebroid, u: Expr, v: Expr) -> Predator:
@@ -572,14 +663,16 @@ def anchor_predator(alg: Algebroid, u: Expr, v: Expr) -> Predator:
     vanishing is exactly the pre-Leibniz property."""
     if not isinstance(alg, Algebroid):
         raise TypeError("anchor_predator expects an Algebroid")
-    # the anchor targets TM by definition
-    return Predator(alg.name, alg.anchor_name, u, v, tangent=True)
+    # the anchor IS the map: recorded as the algebroid's carrier (identity),
+    # never as a name a section map could share (T2a-S4)
+    return Predator(alg, alg.carrier, u, v)
 
 
 class PredatorExpansionDefinition(Definition):
     """``P_Φ(u,v) → Φ[u,v]_E − [Φu, Φv]_Lie``; for ``Φ = ρ`` (the
-    anchor's own name) the images are built with the algebroid's
-    anchor, so the pre-Leibniz declaration can act on them."""
+    anchor ITSELF, recorded by :func:`anchor_predator` — never decided by
+    a map's name) the images are built with the algebroid's anchor, so
+    the pre-Leibniz declaration can act on them."""
 
     anchor = Predator
     source = cite("CatalOzerDoganYetismisoglu2024", "footnote 5")
@@ -593,21 +686,20 @@ class PredatorExpansionDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, Predator)
-            and expr.algebroid_name == self._alg.name
-        )
+        return isinstance(expr, Predator) and owned_by(self._alg, expr)  # carrier, not name
+
 
     def rewrite(self, expr: Expr) -> Expr:
         u, v = expr.sections
-        m = expr.map_name
-        if m == self._alg.anchor_name:
-            image = self._alg.anchor
+        if expr.is_anchor:
+            image = self._alg.anchor  # the carrier equals the owner's (owned_by)
         else:
+            m = expr.map or expr.map_name
+
             def image(s: Expr) -> Expr:
-                # the images are vector fields only for a certified
-                # Φ: E → TM (flag recorded by predator())
-                return MappedSection(m, s, tangent=expr.tangent)
+                # a vector field only for a section map INTO TM (read from
+                # the map); a bare-name map's image is a section value
+                return MappedSection(m, s)
         return Sum(
             image(self._alg.bracket(u, v)),
             Neg(LieBracketVF(image(u), image(v))),

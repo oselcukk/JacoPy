@@ -201,6 +201,26 @@ class CoframeField(Form):
         return CoframeField(self.base_name, renamed[0], bundle=self.bundle)
 
 
+def frame_identity_of(node) -> Optional[Tuple[str, Bundle]]:
+    """``(frame name, bundle)`` a node records about the frame it belongs
+    to: a frame / coframe field (its base name and bundle), or a frame
+    coefficient exposing ``frame_identity`` (Γ, ω, γ̃ …); ``None`` for
+    anything else (no frame identity: default reject)."""
+    if isinstance(node, (FrameField, CoframeField)):
+        return (node.base_name, node.bundle)
+    fid = getattr(node, "frame_identity", None) if isinstance(node, Expr) else None
+    if isinstance(fid, tuple) and len(fid) == 2 and isinstance(fid[0], str) and isinstance(fid[1], Bundle):
+        return fid
+    return None
+
+
+def _same_frame(name: str, bundle: Bundle, node) -> bool:
+    from jacopy.core.order import same_identity  # THE identity-fields core
+
+    fid = frame_identity_of(node)
+    return fid is not None and same_identity((name, bundle), fid)
+
+
 class Coframe:
     """``(e^a)`` — the dual 1-form basis of a frame."""
 
@@ -238,12 +258,16 @@ class Coframe:
         """The dual frame ``(e_a)`` of this coframe (same name + bundle)."""
         return Frame(self._name, bundle=self._bundle)
 
+    def owns(self, node) -> bool:
+        """THE coframe identity test: ``node`` is a field ``e^a`` OF THIS
+        coframe — its name AND bundle (a same-named coframe of another
+        bundle is another coframe; the name alone never decides)."""
+        return isinstance(node, CoframeField) and _same_frame(self._name, self._bundle, node)
+
     def __eq__(self, other: object) -> bool:
-        return (
-            isinstance(other, Coframe)
-            and self._name == other._name
-            and _same_bundle_id(self._bundle, other._bundle)
-        )
+        from jacopy.core.order import same_identity  # THE identity-fields core
+
+        return isinstance(other, Coframe) and same_identity((self._name, self._bundle), (other._name, other._bundle))
 
     def __hash__(self) -> int:
         return hash(("coframe", self._name, self._bundle))
@@ -297,6 +321,15 @@ class Frame:
         """The dual coframe ``(e^a)`` (same name + bundle)."""
         return Coframe(self._name, bundle=self._bundle)
 
+    def owns(self, node) -> bool:
+        """THE frame identity test: ``node`` is a field ``e_a`` OF THIS
+        frame, or a frame coefficient (Γ, ω, γ̃ …) recorded on it — the
+        frame's name AND bundle (K-SAG phase 2.5 lane K: the name alone
+        never identifies a frame)."""
+        if isinstance(node, CoframeField):
+            return False
+        return _same_frame(self._name, self._bundle, node)
+
     def pairing(self, upper: IndexLike, lower: IndexLike) -> Pairing:
         """``⟨e^a, e_b⟩`` — the duality pairing node.
 
@@ -306,11 +339,9 @@ class Frame:
         return Pairing(self.dual().field(upper), self.field(lower))
 
     def __eq__(self, other: object) -> bool:
-        return (
-            isinstance(other, Frame)
-            and self._name == other._name
-            and _same_bundle_id(self._bundle, other._bundle)
-        )
+        from jacopy.core.order import same_identity  # THE identity-fields core
+
+        return isinstance(other, Frame) and same_identity((self._name, self._bundle), (other._name, other._bundle))
 
     def __hash__(self) -> int:
         return hash(("frame", self._name, self._bundle))

@@ -71,8 +71,16 @@ auxiliary; pass one explicitly with `h=` to choose it.
 
 `derivator(alg, Phi, u, v)` and `predator(alg, psi, u, v)` need a
 `section_map("Phi", source_bundle, target_bundle)` first; source and target are **bundles**
-(`A.bundle`), not algebroids. `LocalityOperator("R", mu, u, v)` takes the algebroid's
-**name** as a string. See [Algebroids](algebroids.md).
+(`A.bundle`), not algebroids. `LocalityOperator(R, mu, u, v)` (and every algebroid node:
+`AlgebroidBracket`, `AnchoredVF`, `EMetric`, `MetricSharp`, `CoboundaryForm`,
+`Jacobiator`, `Derivator`, `Predator`) takes the algebroid itself; the node then carries its
+identity — name, bundle and anchor — and only that algebroid's rules act on it. The older
+spelling with the **name** string (`LocalityOperator("R", mu, u, v)`) still builds a node,
+but without an identity: an engine of `R` resolves the name to `R` (an engine binds one
+structure per name) and records the resolution as a step of the proof; outside an engine
+(`structurally_zero`, `derivation_signature`, a rule's `matches` called directly) nothing is
+decided about it. Two algebroids with the same name and different bundles or anchors are
+different structures. See [Algebroids](algebroids.md).
 
 ## Names
 

@@ -709,11 +709,14 @@ class AlgebroidModel(TangentModel):
     ``{bundle: (rank, algebroid name or None)}``; ``anchors``:
     ``{algebroid name: anchor display name}``."""
 
-    def __init__(self, n: int, seed: int, *, structures=None, bundles=None, anchors=None, **kw) -> None:
+    def __init__(self, n: int, seed: int, *, structures=None, bundles=None, anchors=None, declared=None, **kw) -> None:
         super().__init__(n, seed, **kw)
         self.structures: Dict[str, EStructure] = dict(structures or {})
         self.bundles = BundleMap(bundles or {})  # keyed by library bundle identity
         self.anchors: Dict[str, str] = dict(anchors or {})
+        #: the declarations the modeled structure of each name satisfies (the
+        #: oracle's own reading of a metric node's structure, J-512)
+        self.declared: Dict[str, frozenset] = dict(declared or {})
 
     def describe(self) -> str:
         base = super().describe()

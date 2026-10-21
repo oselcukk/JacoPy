@@ -34,7 +34,7 @@ from typing import Optional
 from jacopy.algebra.derivation import Act
 from jacopy.bibliography import cite
 from jacopy.core.order import precedes as _precedes
-from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
+from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.kernel.extensionality import zero_by_linearity, zero_node  # THE multilinear zero
@@ -50,7 +50,30 @@ from jacopy.central.algebroid.context import (
     EMetric,
     LocalityOperator,
     MetricSharp,
+    node_carrier,
+    owned_by,
+    resolve_bare_name,
 )
+
+
+def _inverts(sharp: MetricSharp, metric: EMetric) -> bool:
+    """``sharp`` is the inverse of ``metric``'s own metric: one carrier (or
+    one bare name when neither has an identity), one metric name, and —
+    a referenced structure, one structure (J-512). An identity (or a
+    structure) on one side and none on the other is not the same metric."""
+    if sharp.algebroid_name != metric.algebroid_name or sharp.metric_name != metric.metric_name:
+        return False
+    cs, cm = node_carrier(sharp), node_carrier(metric)
+    if (cs is None) != (cm is None) or (cs is not None and cs != cm):
+        return False
+    ss, sm = sharp.algebroid, metric.algebroid
+    if (ss is None) != (sm is None):
+        return False  # a structure on one side only: not shown to be one metric
+    if ss is not None:
+        from jacopy.core.trust import same_structure
+
+        return same_structure(ss, sm)
+    return True
 
 
 def _split_real_linear(expr: Expr):
@@ -71,6 +94,44 @@ def _split_real_linear(expr: Expr):
             rest_expr = rest[0] if len(rest) == 1 else Product(*rest)
             return "num", (head, rest_expr)
     return None, None
+
+
+class OwnerResolutionDefinition(Definition):
+    """Bare-name identity resolution (K-SAG phase 2.5, root 3): a node
+    built from the algebroid's NAME only (``AlgebroidBracket("E", u, v)``,
+    ``LocalityOperator("R", μ, u, v)`` — the documented short spelling)
+    is rebuilt with THIS algebroid's identity (carrier: name, bundle,
+    anchor; for the metric family the structure itself), when every
+    identity field the node does record agrees
+    (:func:`~jacopy.central.algebroid.context.owner_resolution`).
+
+    Sound only inside an engine: an engine binds ONE structure per
+    tree-visible name (:func:`jacopy.proof.ownership.check_owners` raises
+    on two), and this rule is owned by that structure. Outside an engine
+    (the zero judgment, ``derivation_signature``) a bare-name node has no
+    identity and nothing is decided about it (default reject). The
+    resolution is a step of the proof: the chain records "the bare name
+    'E' resolved to the engine's owner"."""
+
+    role = "definition"
+    # every library algebroid node class is an Atom (Derivation included)
+    anchor = Atom
+
+    def __init__(self, alg: Algebroid) -> None:
+        if not isinstance(alg, Algebroid):
+            raise TypeError("OwnerResolutionDefinition expects an Algebroid")
+        self._alg = alg
+        self.owner = alg
+        self.name = (
+            f"owner resolution: the bare name {alg.name!r} resolved to the engine's owner "
+            f"{alg!r} (bundle {alg.bundle!r}, anchor {alg.anchor_name!r})"
+        )
+
+    def matches(self, expr: Expr) -> bool:
+        return resolve_bare_name(self._alg, expr) is not None
+
+    def rewrite(self, expr: Expr) -> Expr:
+        return resolve_bare_name(self._alg, expr)
 
 
 class AnchorLinearityDefinition(Definition):
@@ -109,11 +170,12 @@ class AnchorLinearityDefinition(Definition):
         return self._scalar_split(sec) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        alg_name = expr.algebroid_name
         sec = expr.section
 
         def rho(s: Expr) -> Expr:
-            return AnchoredVF(alg_name, s)
+            # the SAME anchor of the same structure (with_slots keeps the
+            # node's identity: carrier, anchor; T2a-S5)
+            return expr.with_slots(s)
 
         if sec == Integer(0):
             return Integer(0)
@@ -147,10 +209,9 @@ class BracketBilinearityDefinition(Definition):
         return (expr.u == Integer(0) or expr.v == Integer(0)) and zero_node(expr)
 
     def rewrite(self, expr: Expr) -> Expr:
-        alg_name = expr.algebroid_name
-
         def br(a: Expr, b: Expr) -> Expr:
-            return AlgebroidBracket(alg_name, a, b)
+            # the same structure's bracket (identity kept by with_slots)
+            return expr.with_slots(a, b)
 
         u, v = expr.u, expr.v
         if (u == Integer(0) or v == Integer(0)) and zero_node(expr):
@@ -194,12 +255,13 @@ class CoboundaryPairingDefinition(Definition):
         return (
             isinstance(expr, Pairing)
             and isinstance(expr.alpha, CoboundaryForm)
-            and expr.alpha.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr.alpha)  # THE ownership test (carrier, not name)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         f = expr.alpha.function
         return Act(self._alg.anchor(expr.X), f)
+
 
 
 class LocalityMultilinearityDefinition(Definition):
@@ -360,20 +422,11 @@ class MetricSharpEvaluationDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, EMetric):
             return False
-        return any(
-            isinstance(s, MetricSharp)
-            and s.algebroid_name == expr.algebroid_name
-            and s.metric_name == expr.metric_name
-            for s in expr.rewritable_slots
-        )
+        return any(isinstance(s, MetricSharp) and _inverts(s, expr) for s in expr.rewritable_slots)
 
     def rewrite(self, expr: Expr) -> Expr:
         for a, b in ((expr.u, expr.v), (expr.v, expr.u)):
-            if (
-                isinstance(a, MetricSharp)
-                and a.algebroid_name == expr.algebroid_name
-                and a.metric_name == expr.metric_name
-            ):
+            if isinstance(a, MetricSharp) and _inverts(a, expr):
                 return Pairing(a.form, b)
         raise AssertionError("rewrite called without a sharp slot")
 
@@ -460,7 +513,7 @@ class CoboundaryLinearityDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, CoboundaryForm)
-            and expr.algebroid_name == self._alg.name
+            and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
         ):
             return False
         f = expr.function
@@ -471,6 +524,7 @@ class CoboundaryLinearityDefinition(Definition):
         ):
             return True
         return self._scalar_leibniz_split(f) is not None
+
 
     def rewrite(self, expr: Expr) -> Expr:
         D = self._alg.D

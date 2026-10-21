@@ -40,7 +40,7 @@ def twins():
 
 def _jacobi_theorem(E, u, v, w, reg):
     eng = algebroid_engine(E, registry=reg)
-    J = Jacobiator("E", u, v, w)
+    J = Jacobiator(E, u, v, w)
     out, steps = eng.expand(J)
     assert out == Integer(0)
     return Theorem(
@@ -94,12 +94,12 @@ def test_citing_a_theorem_in_the_wrong_same_named_structure_is_rejected(twins):
     thm = _jacobi_theorem(E1, u, v, w, reg)
     eng2 = algebroid_engine(E2, registry=reg)
     # without ownership the citation would fire: the lhs is structurally E₂'s Jacobiator too
-    assert TheoremDefinition(thm).matches(Jacobiator("E", u, v, w))
+    assert TheoremDefinition(thm).matches(Jacobiator(E1, u, v, w))
     # in E₂'s engine the citation is registered INERT and reported (3b): the
     # requirement "jacobi of E₁" is not met by E₂, and E₂ stays the owner
     eng2.register(TheoremDefinition(thm))
     assert not eng2.definitions[-1].citable and eng2.owners == {"E": E2}
-    assert not eng2.definitions[-1].matches(Jacobiator("E", u, v, w))
+    assert not eng2.definitions[-1].matches(Jacobiator(E2, u, v, w))
     # in its own structure the citation is welcome
     eng1 = algebroid_engine(E1, registry=reg)
     eng1.register(TheoremDefinition(thm))

@@ -34,6 +34,8 @@ slot-walking substitution protocol.
 """
 
 from __future__ import annotations
+
+from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
 from jacopy.core.trust import same_bundle as _same_bundle_id
 
 from typing import Optional
@@ -404,6 +406,9 @@ class CoframeRecombinationDefinition(Definition):
     def _split(self, expr):
         if not isinstance(expr, IndexedSum):
             return None
+        # the sum runs over THIS frame (T2b L4-3: a range h@TM is another sum)
+        if not (isinstance(expr.range_, Frame) and expr.range_ == self._frame):
+            return None
         from jacopy.core.binding import binder_var
 
         bv = binder_var(expr.dummy)
@@ -422,9 +427,9 @@ class CoframeRecombinationDefinition(Definition):
             if not (
                 isinstance(c, Act)
                 and isinstance(c.op, AnchoredVF)
-                and c.op.algebroid_name == self._alg.name
+                and owned_by(self._alg, c.op)
                 and isinstance(c.op.section, FrameField)
-                and c.op.section.base_name == self._frame.name
+                and self._frame.owns(c.op.section)  # THE frame identity test (name + bundle)
                 and c.op.section.index == dummy
                 and is_scalar_function(c.arg, self._registry)
             ):
@@ -501,7 +506,7 @@ def modified_torsion(
             dummy,
             fr,
             LocalityOperator(
-                alg.name,
+                alg,
                 fr.dual().field(bound),
                 conn(fr.field(bound), u),
                 v,
@@ -537,7 +542,7 @@ def projected_curvature(
             conn.name,
             projector(
                 LocalityOperator(
-                    alg.name,
+                    alg,
                     fr.dual().field(bound),
                     conn(fr.field(bound), u),
                     v,
@@ -687,7 +692,7 @@ def generalized_ricci_anomaly(
     [ADM eq (3.36)]."""
     dummy = FrameIndex(bound)
     L_node = LocalityOperator(
-        alg.name,
+        alg,
         fr.dual().field(bound),
         conn(fr.field(bound), u),
         v,

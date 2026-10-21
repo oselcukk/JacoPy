@@ -154,7 +154,12 @@ print(jacopy.to_latex(data.evaluate(MA.curvature_component_formula(nabla, fr, "0
 
 Other inputs: `set_anholonomy(c, a, b, value)` ($\gamma^c_{ab}$; antisymmetry is
 automatic) and `set_pi(a, b, value)` ($\theta^{ab}$). With `total=False` (the default),
-components that are not given stay symbolic.
+components that are not given stay symbolic. `total=True` and `holonomic=True` need the
+dimension (`dim=`, or a frame on a bundle with a dimension): only a label that names a basis
+position (`"0"`, …, `str(dim-1)`) is set to 0, a bound summation label never is
+(`ComponentInput(fr, total=True)` without a dimension raises `ValueError`). Coefficients are
+matched to the data set by identity: frame name **and** bundle, connection name **and** bundle,
+metric name **and** bundle.
 
 ## $E$-connections, modified torsion and projected curvature
 

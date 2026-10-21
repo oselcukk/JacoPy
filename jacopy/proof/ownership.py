@@ -103,10 +103,21 @@ def is_substructure(owner, of) -> bool:
     d1, d2 = _t_structure_declarations(owner), _t_structure_declarations(of)
     if d1 is None or d2 is None:
         return False
+    from jacopy.central.algebroid.context import structure_carrier
+
+    # an algebroid's identity is its CARRIER (name, bundle, anchor) — THE
+    # identity source (jacopy.central.algebroid.context); the declarations
+    # stay outside it (the subset condition below)
+    c1, c2 = structure_carrier(owner), structure_carrier(of)
+    if c1 is not None or c2 is not None:
+        same_carrier = c1 is not None and c2 is not None and c1 == c2
+    else:
+        same_carrier = owner_name(owner) == owner_name(of) and _same_bundle_id(
+            getattr(owner, "bundle", None), getattr(of, "bundle", None)
+        )
     return (
         type(owner) is type(of)  # a Poisson π and a Nambu Π of the same name are different structures
-        and owner_name(owner) == owner_name(of)
-        and _same_bundle_id(getattr(owner, "bundle", None), getattr(of, "bundle", None))
+        and same_carrier
         and _same_value(getattr(owner, "pi", None), getattr(of, "pi", None))
         and set(d1) <= set(d2)
     )

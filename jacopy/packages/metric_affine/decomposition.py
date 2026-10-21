@@ -88,17 +88,13 @@ class ConnectionFrameDecompositionDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         if not (isinstance(expr, Act) and isinstance(expr.op, CovariantOp)):
             return False
-        if expr.op.connection_name != self._conn.name:
+        if not self._conn.owns(expr.op):  # THE connection identity test (name + bundle)
             return False
         direction, arg = expr.op.vector, expr.arg
         return (
             isinstance(direction, FrameField)
             and isinstance(arg, FrameField)
-            and all(
-                leg.base_name == self._frame.name
-                and _same_bundle_id(leg.bundle, self._frame.bundle)
-                for leg in (direction, arg)
-            )
+            and all(self._frame.owns(leg) for leg in (direction, arg))  # THE frame identity test
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -110,7 +106,8 @@ class ConnectionFrameDecompositionDefinition(Definition):
             self._frame,
             Product(
                 ConnectionCoefficient(
-                    self._conn.name, self._frame.name, s, b, c
+                    self._conn.name, self._frame.name, s, b, c,
+                    bundle=self._frame.bundle, connection_bundle=self._conn.bundle,
                 ),
                 self._frame.field(s),
             ),
@@ -142,12 +139,7 @@ class BracketFrameDecompositionDefinition(Definition):
         if not isinstance(expr, LieBracketVF):
             return False
         legs = (expr.X, expr.Y)
-        return all(
-            isinstance(leg, FrameField)
-            and leg.base_name == self._frame.name
-            and _same_bundle_id(leg.bundle, self._frame.bundle)
-            for leg in legs
-        )
+        return all(isinstance(leg, FrameField) and self._frame.owns(leg) for leg in legs)  # THE frame identity test
 
     def rewrite(self, expr: Expr) -> Expr:
         a = expr.X.index
@@ -157,7 +149,7 @@ class BracketFrameDecompositionDefinition(Definition):
             FrameIndex(s),
             self._frame,
             Product(
-                AnholonomyCoefficient(self._frame.name, s, a, b),
+                AnholonomyCoefficient(self._frame.name, s, a, b, bundle=self._frame.bundle),
                 self._frame.field(s),
             ),
         )

@@ -70,6 +70,15 @@ class ComponentInput:
             raise ValueError(
                 f"declared dim {dim} contradicts the frame's bundle dimension {known}"
             )
+        if dim is None:
+            dim = known  # the frame's bundle dimension, when declared
+        if (total or holonomic) and dim is None:
+            # T2b L4-4: "every unset component is 0" needs the basis
+            # positions; without a dimension no label is a position (a bound
+            # index would be zeroed under its sum)
+            raise ValueError(
+                "total=True / holonomic=True need the dimension: pass dim= (or a frame on a bundle with dim)"
+            )
         self._frame = fr
         self._dim = dim
         self._connection = connection
@@ -171,7 +180,7 @@ class ComponentInput:
         bound (dummy) labels stay symbolic so IndexedSum bodies are
         unrolled BEFORE substitution, never zeroed under them."""
         if not self._indices:
-            return True
+            return False  # no declared positions: nothing is concrete (default reject, T2b L4-4)
         return all(k in self._indices for k in key)
 
     def gamma(self, key) -> Optional[Expr]:
@@ -207,6 +216,11 @@ class ComponentInput:
     @property
     def frame(self) -> Frame:
         return self._frame
+
+    def _metric_context(self):
+        from jacopy.packages.metric_affine.metric import as_metric_context
+
+        return as_metric_context(self._metric)
 
     # ---- evaluation ------------------------------------------------ #
 
@@ -271,17 +285,13 @@ class SubstituteComponentsDefinition(Definition):
         d = self._d
         fr = d.frame
         if isinstance(expr, ConnectionCoefficient):
-            if expr.frame_name != fr.name:
+            if not fr.owns(expr):  # THE frame identity test (name + bundle; T2b L4-2)
                 return None
-            if (
-                d._connection is not None
-                and expr.connection_name
-                != d._connection.name
-            ):
-                return None
+            if d._connection is not None and not d._connection.owns(expr):
+                return None  # THE connection identity test (name + bundle)
             return d.gamma((expr.upper,) + expr.lower)
         if isinstance(expr, AnholonomyCoefficient):
-            if expr.frame_name != fr.name:
+            if not fr.owns(expr):  # THE frame identity test (name + bundle)
                 return None
             return d.anholonomy_value(
                 (expr.upper,) + expr.lower
@@ -289,8 +299,8 @@ class SubstituteComponentsDefinition(Definition):
         if isinstance(expr, MetricValue):
             if d._metric is None:
                 return None
-            if expr.metric_name != d._metric.name:
-                return None
+            if not d._metric_context().owns(expr):
+                return None  # THE metric identity test (name + bundle)
             X, Y = expr.X, expr.Y
             from jacopy.central.objects.frame import (
                 FrameField,
@@ -302,10 +312,8 @@ class SubstituteComponentsDefinition(Definition):
             if not (
                 isinstance(X, FrameField)
                 and isinstance(Y, FrameField)
-                and X.base_name == fr.name
-                and Y.base_name == fr.name
-                and _same_bundle_id(X.bundle, fr.bundle)
-                and _same_bundle_id(Y.bundle, fr.bundle)
+                and fr.owns(X)
+                and fr.owns(Y)
             ):
                 return None
             return d.metric_component(
@@ -320,10 +328,8 @@ class SubstituteComponentsDefinition(Definition):
             if not (
                 isinstance(a, CoframeField)
                 and isinstance(b, CoframeField)
-                and a.base_name == fr.name
-                and b.base_name == fr.name
-                and _same_bundle_id(a.bundle, fr.bundle)
-                and _same_bundle_id(b.bundle, fr.bundle)
+                and fr.dual().owns(a)
+                and fr.dual().owns(b)
             ):
                 return None
             return d.pi_component(
