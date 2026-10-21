@@ -964,3 +964,55 @@ def test_L1_nambu_and_koszul_legs_are_one_forms_and_rules_never_raise():
     ham = sy.SymplecticHamiltonianDefinition(S)
     assert _fires(ham, MultiEval(S.omega, S.hamiltonian(f), Y, alternating=True, slot_kind="vector"), reg)
     assert not _fires(ham, MultiEval(S.omega, S.hamiltonian(f), Y, Z, alternating=True, slot_kind="vector"), reg)
+
+
+# --------------------------------------------------------------------- #
+# Lead decision on §5.7: the gate, kind_of and the zero judgment read a  #
+# caller class's own declaration from ONE source                         #
+# --------------------------------------------------------------------- #
+
+
+def _linear_goal(declared=True):
+    from jacopy.core.expr import Symbol
+    from jacopy.core.pairing import Pairing
+
+    class OneForm(Symbol):
+        wedge_degree = 1
+
+    X, Y = vector_fields("X Y")
+    h = OneForm("h") if declared else Symbol("h")
+    return Pairing(h, Sum(X, Y)), Sum(Pairing(h, X), Pairing(h, Y))
+
+
+def _both_entries(lhs, rhs):
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.errors import ProofFailure
+    from jacopy.proof.theorems import Theorem
+    from jacopy.proof.verifier import show_equal
+
+    reg = PropertyRegistry()
+    res = prove(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+    try:
+        chain = show_equal(lhs, rhs, registry=reg, engine=tangent_engine(registry=reg))
+        shown = Theorem("s", "s", lhs, rhs, chain).with_structural_requires()
+    except ProofFailure:
+        shown = None
+    return res, shown
+
+
+def test_a_declared_caller_class_is_typed_on_every_entry():
+    res, shown = _both_entries(*_linear_goal())
+    assert res.status == "CLOSED" and _caller_records(res.requires)
+    assert shown is not None and _caller_records(shown.requires)
+    res, shown = _both_entries(*_linear_goal(declared=False))
+    assert res.status == "RESIDUAL" and shown is None
+
+
+def test_wrong_fix_the_zero_judgment_ignores_the_declaration(monkeypatch):
+    from jacopy.central.objects import kind as K
+    import jacopy.proof.kernel.extensionality as X
+
+    real = K.user_declared_kind
+    monkeypatch.setattr(X, "_typed", (lambda orig: (lambda c, slot, reg: False if real(c) is not None else orig(c, slot, reg)))(X._typed))
+    res, shown = _both_entries(*_linear_goal())
+    assert shown is None

@@ -1093,12 +1093,20 @@ def _typed(c, slot, reg) -> bool:
     if slot == "function":
         # function atoms and their algebra, or an application D(x)
         return _coefficient(c, reg) or _typed_application(c, reg)
-    if not is_library_class(t):
-        return False
-    try:
-        k = kind_of(c, reg)
-    except JacoPyError:
-        return False
+    if is_library_class(t):
+        try:
+            k = kind_of(c, reg)
+        except JacoPyError:
+            return False
+    else:
+        # a caller's class is typed only by its OWN declaration, read through
+        # core.trust (recorded) — THE source the prove gate and kind_of read
+        # (lead decision (c), K-SAG F25-R): never by a class's kind alone
+        from jacopy.central.objects.kind import user_declared_kind
+
+        k = user_declared_kind(c)
+        if k is None:
+            return False
     if slot == "vector":
         return k.kind == "vector"
     if slot == "tensor":

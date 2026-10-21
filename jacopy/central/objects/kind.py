@@ -371,7 +371,14 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     if isinstance(expr, (Integer, Rational)):
         return ZERO if expr == Integer(0) else FUNCTION
     if isinstance(expr, Symbol):
-        return _registry_graded(expr, registry)
+        graded = _registry_graded(expr, registry)
+        if graded.known:
+            return graded
+        # a caller's class stating its own type (lead decision (c)): typed by
+        # that declaration, read through core.trust (recorded) — the SAME
+        # source the prove gate reads (K-SAG F25-R)
+        declared = user_declared_kind(expr)
+        return declared if declared is not None else graded
 
     # --- bilinear combinations --------------------------------------
     if isinstance(expr, Neg):
@@ -603,6 +610,33 @@ def _kind_of_product(kinds) -> Kind:
             total = total + k.degree
         return Kind("form", total, bundle=_common_bundle(rest))
     return UNKNOWN
+
+
+def user_declared_kind(n) -> Optional[Kind]:
+    """THE type a caller's class (outside the library) states for its own
+    values through a type-giving protocol attribute — ``is_constant`` (a
+    constant function), ``degree`` / ``wedge_degree`` (``0``: a function;
+    ``k``: graded like a ``k``-form, as a registry ``Graded(k)``) — read
+    ONLY through :func:`jacopy.core.trust.declared_attr`, which records the
+    caller's ``user declaration`` (K-SAG F25 merge, lead decision (c)).
+    ``None`` for a library class, or a class that states nothing. One
+    source for :func:`kind_of` and the prove gate."""
+    from jacopy.core.trust import is_library_class
+
+    if is_library_class(type(n)):
+        return None
+    if _declared_attr(n, "is_constant", False, statement="is constant") is True:
+        return FUNCTION
+    for deg in (_declared_attr(n, "wedge_degree", statement="has this form degree"),
+                _declared_attr(n, "degree", statement="has this degree")):
+        if isinstance(deg, bool) or deg is None:
+            continue
+        if isinstance(deg, int):
+            deg = Degree.const(deg)
+        if not isinstance(deg, Degree):
+            continue
+        return FUNCTION if deg == Degree.const(0) else Kind("form", deg)
+    return None
 
 
 def _registry_graded(expr, registry) -> Kind:
@@ -1349,6 +1383,7 @@ __all__ = [
     "kind_cache",
     "has_vector_content",
     "is_ill_typed",
+    "user_declared_kind",
     "is_one_form",
     "is_one_form_leg",
     "not_a_form_factor",

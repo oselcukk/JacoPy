@@ -784,15 +784,10 @@ def _declares_its_type(n: Expr) -> bool:
     lane U's rule holds at the gate too). A library class states nothing
     here; a plain ``Symbol`` states nothing, and a degree read from an
     evaluation's arity is no declaration — it stays untyped (lane Y D1)."""
-    from jacopy.core.trust import declared_attr, is_library_class
+    from jacopy.central.objects.kind import user_declared_kind
 
-    if is_library_class(type(n)):
-        return False
-    return any((
-        declared_attr(n, "is_constant", False, statement="is constant") is True,
-        declared_attr(n, "degree", statement="has this degree") is not None,
-        declared_attr(n, "wedge_degree", statement="has this form degree") is not None,
-    ))
+    # THE reading kind_of types the value by too (one source, K-SAG F25-R)
+    return user_declared_kind(n) is not None
 
 
 def _untyped_leaf(n: Expr, registry) -> bool:

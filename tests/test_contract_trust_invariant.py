@@ -1395,9 +1395,9 @@ def test_wrong_fix_a_degree_from_the_arity_types_a_plain_symbol(monkeypatch):
 def test_wrong_fix_a_caller_class_declaration_ignored_at_the_gate(monkeypatch):
     # lead decision (c): without the gate reading the caller class's own declaration, X(c) with
     # c.is_constant = True is untyped again (RESIDUAL) — the declaration would be refused, not recorded
-    import jacopy.proof.result as result
+    from jacopy.central.objects import kind as K
 
-    monkeypatch.setattr(result, "_declares_its_type", lambda n: False)
+    monkeypatch.setattr(K, "user_declared_kind", lambda n: None)  # THE source of the gate and of kind_of
     name, reg, lhs, rhs, _ = _cases()[1]
     assert name == "is_constant"
     assert prove(_tangent(reg), lhs, rhs, registry=reg).status == "RESIDUAL"
