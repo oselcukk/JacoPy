@@ -87,6 +87,10 @@ registered, and they appear in the `requires` list of the result.
 | `TwistedFIDeclaration` | $[\Pi\omega,\Pi\eta]=\Pi[\omega,\eta]_{\mathrm{Kos}}+\Pi\big(\iota_{\Pi\eta}\iota_{\Pi\omega}H\big)$ | `eng = nambu_tilde_engine(N, reg)`; `eng.register(TwistedFIDeclaration(N, H))` | `'declared H-twisted FI: [Πω,Πη] = Π[ω,η]_Kos + Π H(Πω,Πη)'` |
 | `PsiTwistedFIDeclaration` | $[\pi^\sharp\omega,\pi^\sharp\eta]=\pi^\sharp[\omega,\eta]_\pi+\psi^\sharp(\omega\wedge\eta)$ (quasi-Poisson) | `PsiTwistedFIDeclaration(P, PSI)`; `prove_psi_twisted_fi_consistency` registers it itself | `'declared ψ-twisted FI: [π♯ω,π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)'` |
 
+Both twisted declarations check their twist when built: `H` must be a $(p+2)$-form for a
+$p$-structure and `PSI` a $p = 2$ Nambu structure; a twist of another known kind or degree
+raises `JacoPyValueError`. They fire on 1-forms only.
+
 Using them:
 
 | Math | In code | Result |
