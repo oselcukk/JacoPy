@@ -60,20 +60,22 @@ def _multivector_degree(P: Expr, registry: Optional[PropertyRegistry] = None) ->
 
 
 def _known_multivector_degree(P: Expr, registry: Optional[PropertyRegistry] = None):
-    """THE exterior degree of ``P`` (:func:`jacopy.algebra.grading.exterior_degree`)
-    — :data:`~jacopy.algebra.grading.Unknown` for a value that is no
-    multivector: a zero OPERATOR (``0·(X·Y)``, ``0·P·Q``, kind ``operator``)
-    has no multivector degree (K-SAG F25-R item 12: ``ι_{0·(X·Y)}`` was
-    built with the made-up ``p = 0``); state it with
-    ``multivector_degree=`` or build no ι of it. The NUMERAL zero keeps
-    the library's convention ``ι_0`` (degree 0; the zero operator, ``ι_0 x
-    = 0`` by THE multilinear zero)."""
-    from jacopy.algebra.grading import Unknown, exterior_degree
+    """THE exterior degree of ``P`` (:func:`jacopy.algebra.grading.exterior_degree`).
+
+    A zero OPERATOR (``0·(X·Y)``, ``0·P·Q``: kind ``operator``, a zero) is
+    no multivector and has no multivector degree to read — the merged
+    tree built ``ι_{0·(X·Y)}`` with the made-up ``p = 0`` (K-SAG F25-R
+    item 12). It gets a SYMBOLIC degree of its own, ``|P|``: the node
+    exists (no exception), its typing is unknown (``kind_of`` types ι only
+    by a multivector), no sign is ever decided by it, and nothing closes
+    on it. The NUMERAL zero keeps the library's convention ``ι_0`` (degree
+    0; the zero operator, ``ι_0 x = 0`` by THE multilinear zero)."""
+    from jacopy.algebra.grading import exterior_degree
     from jacopy.central.objects.kind import kind_of
 
     k = kind_of(P, registry)
     if k.zero and k.kind not in ("vector", "multivector", "function"):
-        return Unknown
+        return Degree.var(f"|{P._repr_inner()}|")
     return exterior_degree(P, registry)
 
 
@@ -130,7 +132,10 @@ class MultivectorInterior(Derivation):
                 )
             k = known
         else:
+            from jacopy.algebra.grading import exterior_degree
+
             k = as_degree(multivector_degree)
+            known = exterior_degree(P, None)  # only a READ degree can contradict a stated one
             if not is_unknown(known) and known != k:
                 raise JacoPyValueError(
                     f"multivector_degree={k!r} contradicts the degree {known!r} of {P!r}"

@@ -127,7 +127,7 @@ See {py:func}`jacopy.connection` and {py:func}`jacopy.covariant_derivative`.
 |---|---|---|---|---|---|
 | $\tilde\iota_\alpha\pi$ | `tilde_interior(alpha)(pi)` | alpha: 1-form; pi: multivector | multivector | `\tilde{\iota}_{\alpha}\!\left(\pi\right)` | |
 | $\tilde\iota_\alpha\pi$ (single call) | `tilde_contract(alpha, pi)` | | multivector | `\tilde{\iota}_{\alpha}\!\left(\pi\right)` | |
-| $\iota_P\omega$ | `MultivectorInterior(pi)(omega)` | P: $p$-vector (a zero operator such as `0·(X·Y)` is refused unless `multivector_degree=` is given); omega: $q$-form | $(q-p)$-form | `\iota_{\pi}\!\left(\omega\right)` | Expanded by optional rules (see [Automatic rules](automatic-rules.md)) |
+| $\iota_P\omega$ | `MultivectorInterior(pi)(omega)` | P: $p$-vector (a zero operator such as `0·(X·Y)` gets a symbolic degree: nothing is decided by it); omega: $q$-form | $(q-p)$-form | `\iota_{\pi}\!\left(\omega\right)` | Expanded by optional rules (see [Automatic rules](automatic-rules.md)) |
 
 ## Checking the meaning of an entry
 

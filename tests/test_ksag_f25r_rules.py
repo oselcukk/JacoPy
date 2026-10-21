@@ -703,13 +703,16 @@ def test_zero_times_a_composition_is_the_zero_operator():
     assert prove(eng, Act(Interior(Z0), a), Integer(0), registry=reg).status == "INVALID"
     # the zero operator on a function is zero
     assert prove(eng, Act(Z0, f), Integer(0), registry=reg).status == "CLOSED"
-    # a multivector slot never invents a degree for a zero OPERATOR: refused like X·Y
-    for P in (Z0, Product(X, Y)):
-        with pytest.raises(JacoPyValueError):
-            MultivectorInterior(P)
-        with pytest.raises(JacoPyValueError):
-            MultivectorInterior.of(P, reg)
-    assert MultivectorInterior(Z0, multivector_degree=2).multivector_degree == 2
+    # a multivector slot never invents a degree for a zero OPERATOR: it is built
+    # (no exception) with a symbolic degree of its own, and nothing closes on it
+    from jacopy.core.symbolic_degree import Degree
+
+    for op in (MultivectorInterior(Z0), MultivectorInterior.of(Z0, reg)):
+        assert op.multivector_degree.as_int() is None and op.multivector_degree.parity() is None
+        assert prove(eng, Act(op, a), Integer(0), registry=reg).status != "CLOSED"
+    with pytest.raises(JacoPyValueError):  # a non-zero composition: no degree at all, as before
+        MultivectorInterior(Product(X, Y))
+    assert MultivectorInterior(Z0, multivector_degree=2).multivector_degree == Degree.const(2)
     assert MultivectorInterior(Integer(0)).multivector_degree == 0  # the numeral: ι_0, the library's convention
     (P2,) = p_vectors("P", degree=2)
     assert MultivectorInterior(Product(Integer(0), P2)).multivector_degree == 2
