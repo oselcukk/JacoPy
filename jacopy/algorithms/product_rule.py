@@ -211,11 +211,10 @@ def _expand_act(
                 # D(α∧β) = D(α)∧β + (−1)^{|D||α|} α∧D(β) + …
                 return _expand_wedge_leibniz(op, arg, registry)
             except ValueError:
-                if isinstance(op, Derivation):
-                    raise  # documented contract for derivation atoms
-                # a certified composite (commutator) with a symbolic
-                # sign parity: leave it inert rather than raise from
-                # inside an engine rule's matches()
+                # a factor whose degree is undeclared, or a symbolic sign
+                # parity: the split cannot be signed — the application
+                # stays inert (never a wrong sign, never an exception out of
+                # a normalizer: K-SAG F25-R, T2a K6 d(σ_p ∧ α), d(u·h))
                 return Act(op, arg)
         if mode == "cinf-linear" and isinstance(arg, Product):
             # LINEAR-ONLY C∞-linear operator (e.g. the multivector

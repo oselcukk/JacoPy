@@ -159,9 +159,9 @@ def absorb_zero_products(expr: Expr, registry: Optional[PropertyRegistry] = None
 
 
 def _ill_typed(expr: Expr, registry) -> bool:
-    from jacopy.central.objects.kind import has_typing_contract, kind_of  # noqa: WPS433
+    from jacopy.central.objects.kind import is_ill_typed  # noqa: WPS433
 
-    return has_typing_contract(expr, registry) and kind_of(expr, registry).kind == "mismatch"
+    return is_ill_typed(expr, registry)
 
 
 def _absorb(expr: Expr, registry, operator: bool) -> Expr:

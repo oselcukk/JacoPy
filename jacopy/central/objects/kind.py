@@ -1190,6 +1190,52 @@ def typed_from_operands(value: Kind, slots, registry=None, *, one_bundle=False) 
     return _verdict_kind(v, value)
 
 
+def is_one_form(x, registry=None) -> bool:
+    """``x`` is a 1-form by THE typing (:func:`kind_of`: a form of concrete
+    degree 1 — a 1-VECTOR has degree 1 too and is no 1-form)."""
+    k = kind_of(x, registry)
+    return k.kind == "form" and k.concrete_degree == 1
+
+
+def is_one_form_leg(x, registry=None) -> bool:
+    """A 1-form leg of a contraction: a 1-form by THE typing; a value the
+    typing does not compute (an opaque value of another calculus, ``ι_v β``
+    with a tilde contraction ``v``) by the degree law
+    (:func:`~jacopy.algebra.derivation.degree_of` = 1). A value KNOWN to be
+    anything else — a 1-VECTOR, a 2-form — is no leg (T2b L1-3)."""
+    k = kind_of(x, registry)
+    if k.known:
+        return k.kind == "form" and k.concrete_degree == 1
+    from jacopy.algebra.derivation import degree_of  # noqa: WPS433
+    from jacopy.core.symbolic_degree import Degree as _Degree
+
+    try:
+        return degree_of(x, registry) == _Degree.const(1)
+    except ValueError:
+        return False
+
+
+def not_a_form_factor(c, registry=None) -> bool:
+    """Is ``c`` KNOWN by THE typing to be no form (nor function): a vector,
+    a multivector, a tensor, an operator, a mismatch? A product of forms is
+    the transient spelling of their wedge; a factor known to be anything
+    else makes it a composition (``α·P`` with a bivector ``P``), never a
+    wedge (K-SAG F25-R, T2a K2). An UNKNOWN kind (an opaque value of
+    another calculus) is not decided here."""
+    k = kind_of(c, registry)
+    return k.kind not in ("form", "function", "zero", "unknown")
+
+
+def is_ill_typed(expr, registry=None) -> bool:
+    """Is ``expr`` KNOWN to be ill-typed: a library node with a typing
+    contract (:func:`has_typing_contract`) whose :func:`kind_of` is
+    ``mismatch``? THE test every normalizer asks before it treats a node as
+    a value (the zero absorption keeps its operands; ``x − x`` does not
+    cancel to 0: an ill-typed ``x`` is no element of a group). Unknown is not
+    ill-typed."""
+    return has_typing_contract(expr, registry) and kind_of(expr, registry).kind == "mismatch"
+
+
 def has_typing_contract(expr, registry=None) -> bool:
     """Does ``expr``'s (library) class type its value from its operands
     (the composite typing above, or the ``value_kind`` protocol)? Such a
@@ -1293,6 +1339,10 @@ __all__ = [
     "kind_of",
     "kind_cache",
     "has_vector_content",
+    "is_ill_typed",
+    "is_one_form",
+    "is_one_form_leg",
+    "not_a_form_factor",
     "is_section_valued",
     "wedge_factor_degree",
     "UNKNOWN",

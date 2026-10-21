@@ -431,6 +431,14 @@ class TwistedFIDeclaration(Definition):
         from jacopy.algebra.lie_bracket_vf import LieBracketVF
         from jacopy.packages.poisson.nambu import NambuSharpVF
 
+        from jacopy.central.objects.kind import kind_of
+        from jacopy.errors import JacoPyValueError
+
+        k = kind_of(H, None)
+        # ι_{Πη} ι_{Πω} H must be a p-form for Π: H is a (p+2)-form; a KNOWN
+        # other kind or degree is refused (T2b L1-7)
+        if k.known and (k.kind != "form" or (k.concrete_degree is not None and k.concrete_degree != structure.p + 2)):
+            raise JacoPyValueError(f"the twist H must be a {structure.p + 2}-form for a p = {structure.p} structure; got {H!r} ({k.kind})")
         self._N = structure
         self._H = H
         self._VF = LieBracketVF
@@ -620,6 +628,11 @@ class PsiTwistedFIDeclaration(Definition):
         from jacopy.algebra.lie_bracket_vf import LieBracketVF
         from jacopy.packages.poisson.core import SharpVF
 
+        from jacopy.errors import JacoPyValueError
+
+        if getattr(psi_host, "p", None) != 2:
+            # ψ♯(ω∧η) is a vector field only for a p = 2 host (T2b L1-7)
+            raise JacoPyValueError("the ψ host must be a p = 2 Nambu structure (ψ♯ of a 2-form is a vector field)")
         self._P = P
         self._psi = psi_host
         self._VF = LieBracketVF
@@ -633,11 +646,20 @@ class PsiTwistedFIDeclaration(Definition):
         if not isinstance(expr, self._VF):
             return False
         X, Y = expr.X, expr.Y
+        from jacopy.central.objects.kind import is_one_form
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        reg = ctx[0] if ctx is not None else None
         return (
             isinstance(X, self._Sharp)
             and isinstance(Y, self._Sharp)
             and X.pi == self._P.pi
             and Y.pi == self._P.pi
+            # the Koszul bracket of the rewrite is on 1-FORMS: any other
+            # argument raised out of the rewrite (T2b L1-6)
+            and is_one_form(X.alpha, reg)
+            and is_one_form(Y.alpha, reg)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

@@ -141,14 +141,14 @@ class TildeInteriorFormLinearityDefinition(Definition):
 
 
 def _one_form(a: Expr) -> bool:
-    """``a`` is a 1-form by THE typing (:func:`~jacopy.central.objects.kind.kind_of`,
-    in the proof context's registry)."""
-    from jacopy.central.objects.kind import kind_of
+    """``a`` is a 1-form by THE typing
+    (:func:`~jacopy.central.objects.kind.is_one_form`, in the proof
+    context's registry)."""
+    from jacopy.central.objects.kind import is_one_form
     from jacopy.proof.registry_facts import current_context
 
     ctx = current_context()
-    k = kind_of(a, ctx[0] if ctx is not None else None)
-    return k.kind == "form" and k.concrete_degree == 1
+    return is_one_form(a, ctx[0] if ctx is not None else None)
 
 
 class TildeInteriorAnticommuteDefinition(Definition):

@@ -173,12 +173,15 @@ class KoszulBracketDefinition(Definition):
         # The degree-1 formula only: a node carrying determinably
         # higher-degree slots stays inert (honest) instead of
         # mis-expanding.
+        from jacopy.central.objects.kind import kind_of
+
         for leg in (expr.alpha, expr.beta):
-            try:
-                if degree_of(leg, None) != Degree.const(1):
-                    return False
-            except ValueError:
-                continue
+            k = kind_of(leg, None)
+            # a leg KNOWN to be no 1-form (a 2-form, a 1-VECTOR of the same
+            # degree — T2b L1-3) leaves the node inert; an unknown one is the
+            # gate's to judge
+            if k.known and not (k.kind == "form" and k.concrete_degree == 1):
+                return False
         return True
 
     def rewrite(self, expr: Expr) -> Expr:

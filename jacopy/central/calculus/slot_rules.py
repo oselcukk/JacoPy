@@ -85,10 +85,14 @@ class FormProductToWedgeDefinition(Definition):
             isinstance(expr, Product) and len(expr.children) >= 2
         ):
             return None
+        from jacopy.central.objects.kind import not_a_form_factor
+
         scalars, formfs = [], []
         for c in expr.children:
             if hasattr(c, "wedge_degree"):
                 return None
+            if not_a_form_factor(c, self._registry):
+                return None  # a bivector / vector factor: a composition, no wedge (T2a K2)
             try:
                 k = degree_of(c, self._registry).as_int()
             except ValueError:

@@ -289,10 +289,20 @@ class DWedgeLeibnizDefinition(Definition):
             and isinstance(expr.arg, Wedge)
         ):
             return False
-        for c in expr.arg.children:
+        from jacopy.central.objects.kind import not_a_form_factor
+
+        kids = expr.arg.children
+        for i, c in enumerate(kids):
+            if not_a_form_factor(c, self._registry):
+                return False  # d of a multivector wedge is no form Leibniz
             try:
-                degree_of(c, self._registry)
+                deg = degree_of(c, self._registry)
             except ValueError:
+                return False
+            # the sign of every later term needs the PARITY of this degree:
+            # a symbolic one leaves the rule inert (T2a K6: d(σ_p∧α) raised a
+            # TypeError out of prove)
+            if i < len(kids) - 1 and deg.parity() is None:
                 return False
         return True
 
@@ -311,8 +321,8 @@ class DWedgeLeibnizDefinition(Definition):
             if running % 2 == 1:
                 term = Neg(term)
             terms.append(term)
-            deg = degree_of(fac, self._registry)
-            running += deg.as_int()
+            if i < len(factors) - 1:
+                running += degree_of(fac, self._registry).parity()
         return Sum(*terms)
 
 

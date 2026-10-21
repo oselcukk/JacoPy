@@ -180,9 +180,28 @@ class MusicalAsPartialEvalDefinition(Definition):
     anchor = Act
 
     def matches(self, expr: Expr) -> bool:
+        from jacopy.central.objects.kind import kind_of
         from jacopy.central.objects.musical import Flat, Sharp
+        from jacopy.proof.registry_facts import current_context
 
-        return isinstance(expr, Act) and isinstance(expr.op, (Flat, Sharp))
+        if not (isinstance(expr, Act) and isinstance(expr.op, (Flat, Sharp))):
+            return False
+        # the argument fills ONE slot of the bilinear carrier: a vector for
+        # g♭, a 1-form for π♯ — by THE typing (T2a K3: P♯(X), ω♯(α) unfolded)
+        ctx = current_context()
+        k = kind_of(expr.arg, ctx[0] if ctx is not None else None)
+        reg = ctx[0] if ctx is not None else None
+        if isinstance(expr.op, Flat):
+            # g♭ lowers with a (0,2) object: a metric / (0,2)-tensor or a 2-form
+            carrier = kind_of(expr.op.metric, reg)
+            lowers = (carrier.kind == "tensor" and carrier.signature == (0, 2)) or (
+                carrier.kind == "form" and carrier.concrete_degree == 2)
+            return k.kind == "vector" and lowers
+        # π♯ raises with a (2,0) object: a bivector or a (2,0)-tensor (a 2-FORM is no bivector)
+        carrier = kind_of(expr.op.bivector, reg)
+        raises = (carrier.kind == "tensor" and carrier.signature == (2, 0)) or (
+            carrier.kind == "multivector" and carrier.concrete_degree == 2)
+        return k.kind == "form" and k.concrete_degree == 1 and raises
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.central.objects.musical import Flat

@@ -46,14 +46,18 @@ class SymAltEvalDefinition(Definition):
 
     def matches(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
-            return isinstance(
-                expr.alpha, (Symmetrization, Antisymmetrization)
-            )
-        if isinstance(expr, MultiEval):
-            return isinstance(
-                expr.head, (Symmetrization, Antisymmetrization)
-            )
-        return False
+            head, arity = expr.alpha, 1
+        elif isinstance(expr, MultiEval):
+            head, arity = expr.head, expr.arity
+        else:
+            return False
+        if not isinstance(head, (Symmetrization, Antisymmetrization)):
+            return False
+        # the projection permutes the slots of a k-slot map: the inner map
+        # has exactly as many slots as the evaluation fills, by THE typing
+        # (T2a K3: Sym(f)(X, Y), Sym(ω₂)(X, Y, Z) unfolded)
+        return _slot_count(head.arg) == arity
+
 
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
@@ -80,3 +84,18 @@ class SymAltEvalDefinition(Definition):
                 node = Neg(node)
             terms.append(node)
         return Product(Rational(1, factorial(k)), Sum(*terms))
+
+
+def _slot_count(inner: Expr):
+    """The number of slots of ``inner`` by THE typing: a (q,r)-tensor q + r,
+    a p-form / p-vector p; ``None`` otherwise."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.proof.registry_facts import current_context
+
+    ctx = current_context()
+    k = kind_of(inner, ctx[0] if ctx is not None else None)
+    if k.kind == "tensor" and k.signature is not None:
+        return sum(k.signature)
+    if k.kind in ("form", "multivector"):
+        return k.concrete_degree
+    return None

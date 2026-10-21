@@ -819,3 +819,144 @@ def test_wrong_fix_the_gate_step_dropped(monkeypatch):
 
     monkeypatch.setattr(result, "gate_declarations_step", lambda start, log: None)
     assert any(not records for _, records in _gate_records_everywhere())
+
+
+# --------------------------------------------------------------------- #
+# T2a / T2b K items: the rules ask THE typing before firing; a rule      #
+# never raises out of its rewrite                                        #
+# --------------------------------------------------------------------- #
+
+
+def _k_cast():
+    from jacopy.central.objects import p_vectors
+    from jacopy.central.objects.tensor import Tensor
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y, Z = vector_fields("X Y Z")
+    a, b, c = forms("a b c", degree=1)
+    (om,) = forms("om", degree=2)
+    (P,) = p_vectors("P", degree=2)
+    T = Tensor("T", upper=0, lower=2)
+    return reg, f, X, Y, Z, a, b, c, om, P, T
+
+
+def _fires(rule, expr, reg):
+    from jacopy.proof.registry_facts import registry_context
+
+    with registry_context(reg):
+        return rule.matches(expr)
+
+
+def test_K2_a_product_with_a_multivector_is_no_wedge():
+    from jacopy.central.calculus.bracket_calculus import HeadFormProductLiftDefinition
+    from jacopy.central.calculus.slot_rules import FormProductToWedgeDefinition
+    from jacopy.core.multi_eval import MultiEval
+
+    reg, f, X, Y, Z, a, b, c, om, P, T = _k_cast()
+    HL, FW = HeadFormProductLiftDefinition(reg), FormProductToWedgeDefinition(reg)
+    assert _fires(HL, MultiEval(Product(a, b), X, Y), reg)
+    assert not _fires(HL, MultiEval(Product(a, P), X, Y, Z), reg)
+    assert _fires(FW, Product(a, b), reg)
+    assert not _fires(FW, Product(a, P), reg) and not _fires(FW, Product(P, P), reg)
+
+
+def test_K3_projections_musicals_and_covariant_evaluation_are_typed():
+    from jacopy.central.calculus.partial_eval_rules import MusicalAsPartialEvalDefinition
+    from jacopy.central.calculus.symmetrize_rules import SymAltEvalDefinition
+    from jacopy.central.calculus.tensor_calculus import TensorCovariantEvalDefinition
+    from jacopy.central.objects.connection import connection
+    from jacopy.central.objects.musical import Sharp
+    from jacopy.core.symmetrize import Symmetrization
+    from jacopy.core.multi_eval import MultiEval
+
+    reg, f, X, Y, Z, a, b, c, om, P, T = _k_cast()
+    SA = SymAltEvalDefinition()
+    assert _fires(SA, MultiEval(Symmetrization(T), X, Y, slot_kind="vector"), reg)
+    assert not _fires(SA, MultiEval(Symmetrization(om), X, Y, Z, slot_kind="vector"), reg)
+    assert not _fires(SA, MultiEval(Symmetrization(f), X, Y, slot_kind="vector"), reg)
+    MU = MusicalAsPartialEvalDefinition()
+    assert _fires(MU, Act(Sharp(P), a), reg)
+    assert not _fires(MU, Act(Sharp(P), X), reg) and not _fires(MU, Act(Sharp(om), a), reg)
+    nab = connection()
+    TC = TensorCovariantEvalDefinition(reg)
+    assert _fires(TC, MultiEval(Act(nab.op(X), T), Y, Z, slot_kind="mixed"), reg)
+    assert not _fires(TC, MultiEval(Act(nab.op(f), T), Y, Z, slot_kind="mixed"), reg)
+
+
+def test_K6_an_unsignable_leibniz_split_stays_inert_inside_prove():
+    from jacopy.central.tangent.cartan_rules import DWedgeLeibnizDefinition
+    from jacopy.central.tangent.exterior import d
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.symbolic_degree import Degree
+    from jacopy.core.wedge import Wedge
+
+    reg, f, X, Y, Z, a, b, c, om, P, T = _k_cast()
+    (sig,) = forms("sigma", degree=Degree.var("p"))
+    eng = tangent_engine(registry=reg)
+    eng.register(DWedgeLeibnizDefinition(reg))
+    res = prove(eng, d(Wedge(sig, a)), Wedge(d(sig), a), registry=reg)  # raised a TypeError / ValueError
+    assert res.status == "RESIDUAL"
+    assert prove(eng, d(Wedge(a, b)), Sum(Wedge(d(a), b), Neg(Wedge(a, d(b)))), registry=reg).status == "CLOSED"
+
+
+def test_K8_multivector_rules_need_a_multivector_and_one_forms():
+    from jacopy.central.objects.multivector_interior import (
+        MultivectorInterior,
+        MultivectorInteriorDecomposableFormDefinition,
+        MultivectorWedgeEvalDefinition,
+    )
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.wedge import Wedge
+
+    reg, f, X, Y, Z, a, b, c, om, P, T = _k_cast()
+    DF = MultivectorInteriorDecomposableFormDefinition(reg)
+    assert _fires(DF, Act(MultivectorInterior(P), Wedge(a, b, c)), reg)
+    assert not _fires(DF, Act(MultivectorInterior(Wedge(a, b), multivector_degree=2), Wedge(a, b, c)), reg)
+    WE = MultivectorWedgeEvalDefinition()
+    assert _fires(WE, MultiEval(Wedge(X, Y), a, b, alternating=True, slot_kind="covector"), reg)
+    assert not _fires(WE, MultiEval(Wedge(X, Y), om, b, alternating=True, slot_kind="covector"), reg)
+
+
+def test_L1_nambu_and_koszul_legs_are_one_forms_and_rules_never_raise():
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.objects import p_vectors
+    from jacopy.central.objects.multivector import PVector
+    from jacopy.central.objects.tilde_interior import TildeInterior
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+    from jacopy.errors import JacoPyValueError
+    from jacopy.packages.drinfeld import roytenberg as ro
+    from jacopy.packages.drinfeld import tilde_calculus as tc
+    from jacopy.packages.poisson import core, koszul_forms as kf, nambu as nb, symplectic as sy, tilde as tl
+
+    reg, f, X, Y, Z, a, b, c, om, P, T = _k_cast()
+    V1 = PVector("V1", degree=1)
+    N1 = nb.nambu_structure("Π", p=1)
+    act = nb.NambuSharpActionDefinition(N1, reg)
+    assert _fires(act, Act(N1.sharp_vf(a), f), reg)
+    assert not _fires(act, Act(N1.sharp_vf(V1), f), reg)  # L1-3: a 1-vector is no 1-form
+    assert not _fires(act, Act(N1.sharp_vf(a), X), reg)  # a vector field acts on functions
+    pe = tc.NambuSharpPairingEvalDefinition(N1, reg)
+    assert _fires(pe, Pairing(b, N1.sharp_vf(a)), reg)
+    assert not _fires(pe, Pairing(om, N1.sharp_vf(om)), reg)  # L1-4: the p = 1 leg is checked
+    Pp = core.poisson_structure("π")
+    kb = kf.KoszulBracketDefinition(Pp)
+    assert not _fires(kb, kf.KoszulBracket(Pp.pi, V1, b), reg)
+    # L1-6: the tilde evaluation of a FORM head and the ψ-twisted FI on a non-1-form are inert
+    ev = tl.TildeInteriorEvalDefinition(Pp, reg)
+    assert _fires(ev, Pairing(Act(TildeInterior(a), P), b), reg)
+    assert not _fires(ev, Pairing(Act(TildeInterior(a), om), b), reg)
+    psi = ro.PsiTwistedFIDeclaration(Pp, nb.nambu_structure("ψ", p=2))
+    assert _fires(psi, LieBracketVF(Pp.sharp_vf(a), Pp.sharp_vf(b)), reg)
+    assert not _fires(psi, LieBracketVF(Pp.sharp_vf(om), Pp.sharp_vf(b)), reg)
+    # L1-7: the constructors check the twist's degree
+    with pytest.raises(JacoPyValueError):
+        ro.PsiTwistedFIDeclaration(Pp, nb.nambu_structure("ψ3", p=3))
+    with pytest.raises(JacoPyValueError):
+        ro.TwistedFIDeclaration(N1, a)
+    # L1-9: the Hamiltonian evaluation of ω on exactly two vectors
+    S = sy.symplectic_structure()
+    ham = sy.SymplecticHamiltonianDefinition(S)
+    assert _fires(ham, MultiEval(S.omega, S.hamiltonian(f), Y, alternating=True, slot_kind="vector"), reg)
+    assert not _fires(ham, MultiEval(S.omega, S.hamiltonian(f), Y, Z, alternating=True, slot_kind="vector"), reg)

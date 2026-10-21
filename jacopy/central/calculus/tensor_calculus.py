@@ -141,7 +141,11 @@ class TensorCovariantEvalDefinition(Definition):
         self._registry = registry
 
     def matches(self, expr: Expr) -> bool:
-        return _tensor_head(expr, CovariantOp) is not None
+        from jacopy.central.objects.kind import kind_of
+
+        found = _tensor_head(expr, CovariantOp)
+        # the direction is a vector by THE typing (T2a K3: ∇_f T unfolded)
+        return found is not None and kind_of(found[0].vector, self._registry).kind == "vector"
 
     def rewrite(self, expr: Expr) -> Expr:
         op, T = _tensor_head(expr, CovariantOp)

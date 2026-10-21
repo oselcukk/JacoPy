@@ -210,8 +210,18 @@ class SymplecticHamiltonianDefinition(Definition):
                 and expr.arg == self._S.omega
             )
         if isinstance(expr, MultiEval):
-            return expr.head == self._S.omega and any(
-                self._own_hamiltonian(a) for a in expr.args
+            # ω is a 2-form: exactly two VECTOR slots, the evaluation typed
+            # by THE typing (T2b L1-9: ω(X_f, Y, Z), ω(a, X_f) unfolded)
+            from jacopy.central.objects.kind import kind_of
+            from jacopy.proof.registry_facts import current_context
+
+            ctx = current_context()
+            reg = ctx[0] if ctx is not None else None
+            return (
+                expr.head == self._S.omega
+                and expr.arity == 2
+                and all(kind_of(a, reg).kind in ("vector", "zero") for a in expr.args)
+                and any(self._own_hamiltonian(a) for a in expr.args)
             )
         return False
 

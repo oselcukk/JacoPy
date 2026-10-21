@@ -1235,8 +1235,12 @@ class HeadFormProductLiftDefinition(Definition):
             isinstance(head, _Product) and len(head.children) >= 2
         ):
             return None
+        from jacopy.central.objects.kind import not_a_form_factor
+
         total = 0
         for c in head.children:
+            if not_a_form_factor(c, self._registry):
+                return None  # a bivector / vector factor: a composition, no wedge (T2a K2)
             try:
                 k = degree_of(c, self._registry).as_int()
             except ValueError:

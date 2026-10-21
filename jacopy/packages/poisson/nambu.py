@@ -284,12 +284,12 @@ class NambuSharpActionDefinition(Definition):
             factors = list(omega.children)
         else:
             return None
-        for leg in factors:
-            try:
-                if degree_of(leg, self._registry) != Degree.const(1):
-                    return None
-            except ValueError:
-                return None
+        from jacopy.central.objects.kind import is_one_form_leg
+
+        # every leg a 1-form leg (a 1-VECTOR has degree 1 too; T2b L1-3),
+        # the p = 1 leg included
+        if not all(is_one_form_leg(leg, self._registry) for leg in factors):
+            return None
         return factors
 
     def matches(self, expr: Expr) -> bool:
@@ -298,6 +298,8 @@ class NambuSharpActionDefinition(Definition):
             and isinstance(expr.op, NambuSharpVF)
             and expr.op.pi == self._N.pi
             and self._legs(expr.op.omega) is not None
+            # a vector field acts on FUNCTIONS: Π(ω)(X) is no evaluation
+            and is_scalar_function(expr.arg, self._registry)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

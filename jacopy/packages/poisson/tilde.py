@@ -230,8 +230,16 @@ class TildeInteriorEvalDefinition(Definition):
         )
 
     def _is_tilde_interior_act(self, head: Expr) -> bool:
-        return isinstance(head, Act) and isinstance(
-            head.op, TildeInterior
+        from jacopy.central.objects.kind import kind_of
+
+        # ι̃_α contracts a MULTIVECTOR (or a vector): a head KNOWN by THE
+        # typing to be anything else (a form, a function) would build an
+        # evaluation the slots refuse — MultiEvalSlotError out of prove (T2b
+        # L1-6); an opaque value of the tilde calculus (d̃X) is not decided here
+        return (
+            isinstance(head, Act)
+            and isinstance(head.op, TildeInterior)
+            and kind_of(head.arg, self._registry).kind in ("multivector", "vector", "unknown")
         )
 
     def matches(self, expr: Expr) -> bool:

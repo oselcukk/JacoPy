@@ -326,20 +326,15 @@ class NambuSharpPairingEvalDefinition(Definition):
         from jacopy.core.symbolic_degree import Degree
         from jacopy.core.wedge import Wedge
 
+        from jacopy.central.objects.kind import is_one_form_leg
+
         p = self._N.p
-        if p == 1:
-            return [omega]
-        if not (
-            isinstance(omega, Wedge) and len(omega.children) == p
-        ):
+        legs = [omega] if p == 1 else (list(omega.children) if isinstance(omega, Wedge) and len(omega.children) == p else None)
+        # every leg a 1-form by THE typing, the p = 1 leg included (T2b L1-3,
+        # L1-4: ⟨w, Π(w)⟩ = 0 closed for a 2-form w)
+        if legs is None or not all(is_one_form_leg(leg, self._registry) for leg in legs):
             return None
-        for leg in omega.children:
-            try:
-                if degree_of(leg, self._registry) != Degree.const(1):
-                    return None
-            except ValueError:
-                return None
-        return list(omega.children)
+        return legs
 
     def matches(self, expr: Expr) -> bool:
         from jacopy.core.pairing import Pairing

@@ -354,6 +354,10 @@ class MultivectorInteriorDecomposableFormDefinition(Definition):
         p = expr.op.multivector_degree.as_int()  # the node's own identity data (J-008)
         if p is None or p < 2:
             return None  # p = 1 is the ordinary interior's territory
+        from jacopy.central.objects.kind import kind_of
+
+        if kind_of(P, self._registry).kind != "multivector":
+            return None  # P = α∧β is a FORM, not a p-vector (T2a K8)
         factors = _one_form_factors(expr.arg, self._registry)
         if factors is None or len(factors) < p:
             return None
@@ -430,6 +434,15 @@ class MultivectorWedgeEvalDefinition(Definition):
                 return None
         if expr.arity != len(vectors):
             return None
+        from jacopy.central.objects.kind import kind_of
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        reg = ctx[0] if ctx is not None else None
+        for a in expr.args:
+            k = kind_of(a, reg)
+            if not (k.kind == "form" and k.concrete_degree == 1):
+                return None  # each covector slot holds a 1-form (T2a K8: (X∧Y)(f, g))
         return vectors
 
     def matches(self, expr: Expr) -> bool:
