@@ -190,6 +190,28 @@ def _is_defined(e: Expr) -> bool:
     return is_defined(e)
 
 
+def _cancels(core: Expr) -> bool:
+    """``x − x`` vanishes for a DEFINED ``x`` that is not KNOWN to be
+    ill-typed (:func:`~jacopy.central.objects.kind.is_ill_typed`, in the
+    proof context's registry): ``π♯(w) − π♯(w)`` for a 2-form ``w`` is no
+    difference of two elements of one space, so its "cancellation" would be
+    an equality claim about a meaningless node (K-SAG F25-R; the prove gate
+    already calls such a goal INVALID)."""
+    if not _is_defined(core):
+        return False
+    from jacopy.central.objects.kind import is_ill_typed  # noqa: WPS433 - the typing sits above algorithms
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    ctx = current_context()
+    reg = ctx[0] if ctx is not None else None
+    if reg is None:
+        return not is_ill_typed(core, None)
+    # the read can only BLOCK a cancellation (an unknown type cancels as
+    # before): the closure does not rest on it, so it is no requirement
+    with reg.untracked():
+        return not is_ill_typed(core, reg)
+
+
 def _canon_sum(children: Tuple[Expr, ...]) -> Expr:
     """Collect like terms, fold constants, sort structurally."""
     return like_terms_sum(children, sort=True)
@@ -209,8 +231,10 @@ def like_terms_sum(children, *, sort: bool) -> Expr:
       (:func:`jacopy.algorithms.simplify.absorb_zero_products`); a numeral
       0 (core ``1``) is the zero of every slot;
     * terms that CANCEL (``x − x``) vanish for a DEFINED ``x`` (the additive
-      inverse; :func:`jacopy.proof.kernel.extensionality.is_defined`), an
-      undefined core (``0^(−1) − 0^(−1)``) is left as ``0·x``."""
+      inverse; :func:`jacopy.proof.kernel.extensionality.is_defined`) that is
+      not known to be ill-typed; an undefined or ill-typed core
+      (``0^(−1) − 0^(−1)``, ``π♯(w) − π♯(w)`` for a 2-form ``w``) is left as
+      ``0·x``."""
     flat: List[Expr] = []
     for c in children:
         if isinstance(c, Sum):
@@ -244,7 +268,7 @@ def like_terms_sum(children, *, sort: bool) -> Expr:
     for core in non_const:
         coeff = groups[core]
         if coeff == 0:
-            if not _is_defined(core) and core not in zero_terms:
+            if not _cancels(core) and core not in zero_terms:
                 zero_terms.append(core)
             continue
         terms.append(_combine_coeff(coeff, core))

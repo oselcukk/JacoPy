@@ -93,12 +93,47 @@ class _SlotAtom(Derivation):
         return (type(self).__name__, self._slots)
 
 
-class BIota(_SlotAtom):
+class _DirectedAtom(_SlotAtom):
+    """A quintet atom with a DIRECTION slot ``U`` — a section of the
+    quintet's base algebroid ``A``: ``TM`` by default (``base=None``), or
+    an independent algebroid (Thm 9.1's standard construction on any
+    ``A``; K-SAG F25-R). The base is part of the node's identity (its key)
+    and THE typing types the direction against it (``kind_of``: a TM
+    vector, or a section of ``base``'s bundle — the carrier identity of
+    :func:`jacopy.core.order.same_identity` through the bundle)."""
+
+    __slots__ = ("_base",)
+
+    def __init__(self, display: str, *slots: Expr, base=None) -> None:
+        from jacopy.central.algebroid.context import Algebroid
+
+        if base is not None and not isinstance(base, Algebroid):
+            raise TypeError(f"{type(self).__name__} base must be an Algebroid (or None for TM)")
+        super().__init__(display, *slots)
+        self._base = base
+
+    @property
+    def base(self):
+        return self._base
+
+    def _direction_slot(self):
+        from jacopy.core.trust import is_tangent_bundle
+
+        if self._base is None or is_tangent_bundle(self._base.bundle):
+            return "tangent"
+        return ("section", self._base.bundle)
+
+    def _key(self) -> Any:
+        base = None if self._base is None else self._base.carrier
+        return (type(self).__name__, self._slots, base)
+
+
+class BIota(_DirectedAtom):
     """``ι_U z ∈ 𝔛(R)`` — the quintet's interior."""
 
-    def __init__(self, U: Expr, z: Expr) -> None:
+    def __init__(self, U: Expr, z: Expr, *, base=None) -> None:
         super().__init__(
-            f"ι_{U._repr_inner()}({z._repr_inner()})", U, z
+            f"ι_{U._repr_inner()}({z._repr_inner()})", U, z, base=base
         )
 
     @property
@@ -110,13 +145,13 @@ class BIota(_SlotAtom):
         return self._slots[1]
 
     def with_slots(self, U: Expr, z: Expr) -> "BIota":
-        return BIota(U, z)
+        return BIota(U, z, base=self._base)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``ι_U z`` of an M-vector and a Z-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        """THE typing (K-SAG F25): ``ι_U z`` of a base-algebroid section and a Z-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("unknown"), ((self.U, "tangent"), (self.z, "any"),), registry)
+        return typed_from_operands(Kind("unknown"), ((self.U, self._direction_slot()), (self.z, "any"),), registry)
 
 
 class BD(_SlotAtom):
@@ -166,13 +201,13 @@ class BSymbol(_SlotAtom):
         return typed_from_operands(Kind("unknown"), ((self.f, "function"), (self.r, "any"),), registry)
 
 
-class BLieR(_SlotAtom):
+class BLieR(_DirectedAtom):
     """``ℒ^R_U r ∈ 𝔛(R)`` — ℝ-bilinear ONLY (no C∞ laws; that is
     the point of the abstract layer)."""
 
-    def __init__(self, U: Expr, r: Expr) -> None:
+    def __init__(self, U: Expr, r: Expr, *, base=None) -> None:
         super().__init__(
-            f"L^R_{U._repr_inner()}({r._repr_inner()})", U, r
+            f"L^R_{U._repr_inner()}({r._repr_inner()})", U, r, base=base
         )
 
     @property
@@ -184,21 +219,21 @@ class BLieR(_SlotAtom):
         return self._slots[1]
 
     def with_slots(self, U: Expr, r: Expr) -> "BLieR":
-        return BLieR(U, r)
+        return BLieR(U, r, base=self._base)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``ℒ^R_U r`` of an M-vector and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        """THE typing (K-SAG F25): ``ℒ^R_U r`` of a base-algebroid section and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("unknown"), ((self.U, "tangent"), (self.r, "any"),), registry)
+        return typed_from_operands(Kind("unknown"), ((self.U, self._direction_slot()), (self.r, "any"),), registry)
 
 
-class BLieZ(_SlotAtom):
+class BLieZ(_DirectedAtom):
     """``ℒ^Z_V z ∈ 𝔛(Z)`` — first-order, laws (1)-(2) of Def 9.1."""
 
-    def __init__(self, V: Expr, z: Expr) -> None:
+    def __init__(self, V: Expr, z: Expr, *, base=None) -> None:
         super().__init__(
-            f"L^Z_{V._repr_inner()}({z._repr_inner()})", V, z
+            f"L^Z_{V._repr_inner()}({z._repr_inner()})", V, z, base=base
         )
 
     @property
@@ -210,13 +245,13 @@ class BLieZ(_SlotAtom):
         return self._slots[1]
 
     def with_slots(self, V: Expr, z: Expr) -> "BLieZ":
-        return BLieZ(V, z)
+        return BLieZ(V, z, base=self._base)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``ℒ^Z_V z`` of an M-vector and a Z-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        """THE typing (K-SAG F25): ``ℒ^Z_V z`` of a base-algebroid section and a Z-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("unknown"), ((self.V, "tangent"), (self.z, "any"),), registry)
+        return typed_from_operands(Kind("unknown"), ((self.V, self._direction_slot()), (self.z, "any"),), registry)
 
 
 # ------------------------------------------------------------------ #
@@ -397,15 +432,15 @@ class BLieZLawsDefinition(Definition):
         if split_z is not None:
             f, z = split_z
             return Sum(
-                Product(f, BLieZ(expr.V, z)),
+                Product(f, expr.with_slots(expr.V, z)),
                 Product(Act(expr.V, f), z),
             )
         f, V = _split_scalar(expr.V, self._registry)
         if _is_constant(f, self._registry):
-            return Product(f, BLieZ(V, expr.z))  # ℝ-linear in V: no symbol term for a constant
+            return Product(f, expr.with_slots(V, expr.z))  # ℝ-linear in V: no symbol term for a constant
         return Sum(
-            Product(f, BLieZ(V, expr.z)),
-            BSymbol(f, BIota(V, expr.z)),
+            Product(f, expr.with_slots(V, expr.z)),
+            BSymbol(f, BIota(V, expr.z, base=expr.base)),
         )
 
 
@@ -436,10 +471,8 @@ class Axiom914Declaration(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         inner = expr.r
         return Sum(
-            BIota(
-                self._bracket(expr.U, inner.U), inner.z
-            ),
-            BIota(inner.U, BLieZ(expr.U, inner.z)),
+            inner.with_slots(self._bracket(expr.U, inner.U), inner.z),
+            inner.with_slots(inner.U, BLieZ(expr.U, inner.z, base=expr.base)),
         )
 
 
@@ -448,13 +481,28 @@ class Axiom914Declaration(Definition):
 AXIOM_915_SOURCE = cite("CatalOzerDereliDogan2022", "Definition 9.1, Eq. (9.15)")
 
 
-def axiom_915_instance(U: Expr, V: Expr, z: Expr) -> Expr:
+def axiom_915_instance(U: Expr, V: Expr, z: Expr, *, base=None) -> Expr:
     """The (9.15) axiom instance as a DECLARED ZERO:
-    ``ι_U(ℒ^Z_V z − dι_V z) + ι_V(ℒ^Z_U z − dι_U z)``."""
+    ``ι_U(ℒ^Z_V z − dι_V z) + ι_V(ℒ^Z_U z − dι_U z)`` (``base``: the
+    quintet's base algebroid, ``None`` for TM)."""
+    b = base
     return Sum(
-        BIota(U, Sum(BLieZ(V, z), Neg(BD(BIota(V, z))))),
-        BIota(V, Sum(BLieZ(U, z), Neg(BD(BIota(U, z))))),
+        BIota(U, Sum(BLieZ(V, z, base=b), Neg(BD(BIota(V, z, base=b)))), base=b),
+        BIota(V, Sum(BLieZ(U, z, base=b), Neg(BD(BIota(U, z, base=b)))), base=b),
     )
+
+
+def _base_of(bracket):
+    """The base algebroid a standard construction's ``bracket`` belongs to:
+    ``A.bracket`` of a non-tangent algebroid ``A`` → ``A``; the Lie bracket
+    (or TM's) → ``None`` (TM)."""
+    from jacopy.central.algebroid.context import Algebroid
+    from jacopy.core.trust import is_tangent_bundle
+
+    owner = getattr(bracket, "__self__", None)
+    if isinstance(owner, Algebroid) and not is_tangent_bundle(owner.bundle):
+        return owner
+    return None
 
 
 # ------------------------------------------------------------------ #
@@ -532,21 +580,23 @@ def standard_bracket(
     dι_V z)`` as a ``(vector, Z)`` component pair. ``bracket``
     parametrizes the A-side (default: the Lie bracket, A = TM;
     pass an abstract algebroid's bracket for independent A-data)."""
+    b = _base_of(bracket)
     return (
         bracket(U, V),
         Sum(
-            BLieZ(U, y),
-            Neg(BLieZ(V, z)),
-            BD(BIota(V, z)),
+            BLieZ(U, y, base=b),
+            Neg(BLieZ(V, z, base=b)),
+            BD(BIota(V, z, base=b)),
         ),
     )
 
 
 def standard_metric(
-    U: Expr, z: Expr, V: Expr, y: Expr
+    U: Expr, z: Expr, V: Expr, y: Expr, *, base=None
 ) -> Expr:
-    """(9.18): ``g_S(U+z, V+y) = ι_U y + ι_V z ∈ 𝔛(R)``."""
-    return Sum(BIota(U, y), BIota(V, z))
+    """(9.18): ``g_S(U+z, V+y) = ι_U y + ι_V z ∈ 𝔛(R)`` (``base``: the
+    base algebroid of the directions, ``None`` for TM)."""
+    return Sum(BIota(U, y, base=base), BIota(V, z, base=base))
 
 
 def prove_standard_symmetric_part(
@@ -572,7 +622,7 @@ def prove_standard_symmetric_part(
         Sum(
             z12,
             z21,
-            Neg(BD(standard_metric(U, z, V, y))),
+            Neg(BD(standard_metric(U, z, V, y, base=_base_of(bracket)))),
         ),
     ]
     steps: List[ProofStep] = []
@@ -637,12 +687,13 @@ def prove_standard_metric_invariance(
     engine = bourbaki_engine(
         registry, bracket=bracket, base_engine=base_engine
     )
-    lhs = BLieR(U, standard_metric(V, y, W, x))
+    b = _base_of(bracket)
+    lhs = BLieR(U, standard_metric(V, y, W, x, base=b), base=b)
     bv1, bz1 = standard_bracket(U, z, V, y, bracket=bracket)
     bv2, bz2 = standard_bracket(U, z, W, x, bracket=bracket)
     rhs = Sum(
-        standard_metric(bv1, bz1, W, x),
-        standard_metric(V, y, bv2, bz2),
+        standard_metric(bv1, bz1, W, x, base=b),
+        standard_metric(V, y, bv2, bz2, base=b),
     )
     diff = Sum(lhs, Neg(rhs))
     residual = _normalize(engine, diff, registry)
@@ -669,7 +720,7 @@ def prove_standard_metric_invariance(
             (U, W, x),
             (V, W, z),
         ):
-            inst = axiom_915_instance(A, B, s)
+            inst = axiom_915_instance(A, B, s, base=b)
             for sgn in ((lambda e: e), Neg):
                 nf = _normalize(engine, sgn(inst), registry)
                 if nf != Integer(0):

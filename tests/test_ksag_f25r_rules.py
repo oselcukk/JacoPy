@@ -1018,3 +1018,89 @@ def test_wrong_fix_the_zero_judgment_ignores_the_declaration(monkeypatch):
     monkeypatch.setattr(X, "_typed", (lambda orig: (lambda c, slot, reg: False if real(c) is not None else orig(c, slot, reg)))(X._typed))
     res, shown = _both_entries(*_linear_goal())
     assert shown is None
+# --------------------------------------------------------------------- #
+# Y §8.6: simplify does not cancel an ill-typed x − x (no EQUAL claim)   #
+# --------------------------------------------------------------------- #
+
+
+def _sharps():
+    from jacopy.central.objects import Bundle, p_vectors
+    from jacopy.packages.poisson.core import SharpVF
+
+    reg = PropertyRegistry()
+    (g,) = functions("g", registry=reg)
+    (a,) = forms("a", degree=1)
+    (w,) = forms("w", degree=2)
+    (P,) = p_vectors("P", degree=2)
+    (P3,) = p_vectors("P3", degree=3)
+    (PE,) = p_vectors("PE", degree=2, bundle=Bundle("E"))
+    good = SharpVF(P, a)
+    bad = [SharpVF(P3, a), SharpVF(PE, a), SharpVF(P, w), SharpVF(P, g)]
+    return reg, good, bad
+
+
+def test_simplify_cancels_only_typed_differences():
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.core.expr import Symbol
+
+    reg, good, bad = _sharps()
+    assert simplify(Sum(good, Neg(good)), reg) == Integer(0)
+    assert simplify(Sum(Symbol("x"), Neg(Symbol("x"))), reg) == Integer(0)  # free algebra: not ill-typed
+    for V in bad:
+        assert simplify(Sum(V, Neg(V)), reg) != Integer(0), V
+        assert prove_invalid(V, reg)
+
+
+def prove_invalid(V, reg):
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    return prove(tangent_engine(registry=reg), Sum(V, Neg(V)), Integer(0), registry=reg).status == "INVALID"
+
+
+def test_wrong_fix_cancellation_by_definedness_only(monkeypatch):
+    import importlib
+
+    from jacopy.algorithms.simplify import simplify
+
+    C = importlib.import_module("jacopy.algorithms.canonicalize")
+
+    monkeypatch.setattr(C, "_cancels", C._is_defined)
+    reg, good, bad = _sharps()
+    assert simplify(Sum(bad[0], Neg(bad[0])), reg) == Integer(0)
+
+
+def _independent_a_symmetric_part():
+    from jacopy.central.algebroid import algebroid, algebroid_engine
+    from jacopy.packages.generalized.bourbaki_precalculus import BourbakiPreCalculus, prove_standard_symmetric_part
+
+    reg = PropertyRegistry()
+    A = algebroid("A", declare=("antisymmetric",))
+    a, b = A.sections("a b")
+    z, y = BourbakiPreCalculus().z_sections("z y")
+    return prove_standard_symmetric_part(a, z, b, y, registry=reg, bracket=A.bracket, base_engine=algebroid_engine(A, registry=reg))
+
+
+def test_the_quintet_directions_are_sections_of_its_base_algebroid():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.packages.generalized.bourbaki_precalculus import BIota, BourbakiPreCalculus
+
+    A = algebroid("A")
+    (a,) = A.sections("a")
+    (X,) = vector_fields("X")
+    (y,) = BourbakiPreCalculus().z_sections("y")
+    assert kind_of(BIota(a, y, base=A)).kind != "mismatch"
+    assert kind_of(BIota(a, y)).kind == "mismatch"  # base TM: an A-section is no direction
+    assert kind_of(BIota(X, y, base=A)).kind == "mismatch"  # a TM vector is no A-section
+    assert BIota(a, y, base=A) != BIota(a, y)  # the base is identity data
+    # Thm 9.1 on an independent A closes for the right reason (the ill-typed x − x gate is on)
+    assert _independent_a_symmetric_part()[0].steps
+
+
+def test_wrong_fix_the_quintet_base_fixed_to_tm(monkeypatch):
+    from jacopy.packages.generalized import bourbaki_precalculus as BP
+    from jacopy.errors import ProofFailure
+
+    monkeypatch.setattr(BP._DirectedAtom, "_direction_slot", lambda self: "tangent")
+    with pytest.raises(ProofFailure):
+        _independent_a_symmetric_part()

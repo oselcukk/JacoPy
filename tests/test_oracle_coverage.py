@@ -21,6 +21,7 @@ UNSUPPORTED_ALLOWLIST = {
     "jacopy.core.wildcards.SeqWildcard",
     "jacopy.core.wildcards.Wildcard",
     "jacopy.packages.generalized.bourbaki_precalculus._SlotAtom",
+    "jacopy.packages.generalized.bourbaki_precalculus._DirectedAtom",
     "jacopy.proof.verifier._PropertyMarker",
     # F3: Poisson / tilde remainder
     "jacopy.packages.poisson.symplectic.SymplecticHamiltonianVF",

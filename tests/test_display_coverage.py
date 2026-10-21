@@ -18,7 +18,7 @@ from jacopy.core.expr import Expr
 _NON_ASCII = re.compile(r"[^\x00-\x7f]")
 
 #: Internal helper nodes that are never user-visible.
-_INTERNAL = {"_PropertyMarker", "_SlotAtom", "Atom", "Derivation"}
+_INTERNAL = {"_PropertyMarker", "_SlotAtom", "_DirectedAtom", "Atom", "Derivation"}
 
 
 def _all_expr_subclasses():

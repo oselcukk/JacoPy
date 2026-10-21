@@ -979,6 +979,18 @@ def _fits(k: Kind, want: str, degree=None) -> str:
         return _UNK
     if want == "any":
         return _OK  # a typed value of some kind (a slot the node does not type further)
+    if isinstance(want, tuple):
+        # ("section", bundle): a section of THAT bundle (identity by
+        # core.trust.same_bundle; a node that does not carry its bundle is not
+        # judged on it)
+        name, bundle = want
+        if k.kind == "multivector" and k.concrete_degree == 1:
+            k = Kind("vector", bundle=k.bundle)
+        if k.kind != "vector":
+            return _BAD
+        if k.bundle is None:
+            return _OK
+        return _OK if _same_bundle_id(k.bundle, bundle) else _BAD
     if want in ("vector", "section", "tangent") and k.kind == "multivector" and k.concrete_degree == 1:
         k = Kind("vector", bundle=k.bundle)  # a 1-vector is a vector
     if want in ("section", "tangent"):

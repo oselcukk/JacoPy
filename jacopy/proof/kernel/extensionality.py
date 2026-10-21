@@ -761,6 +761,7 @@ def non_derivation_table():
         "jacopy.packages.generalized.bourbaki_precalculus.BLieZ": "Bourbaki symbol: not certified",
         "jacopy.packages.generalized.bourbaki_precalculus.BSymbol": "Bourbaki symbol: not certified",
         "jacopy.packages.generalized.bourbaki_precalculus._SlotAtom": "internal slot atom",
+        "jacopy.packages.generalized.bourbaki_precalculus._DirectedAtom": "internal slot atom (with a base algebroid)",
         "jacopy.packages.generalized.bourbaki_structure.BDop": "Bourbaki symbol: not certified",
         "jacopy.packages.generalized.bourbaki_structure.BLieRE": "Bourbaki symbol: not certified",
         "jacopy.packages.generalized.bourbaki_structure.BMetric": "Bourbaki symbol: not certified",
