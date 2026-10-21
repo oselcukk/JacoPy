@@ -268,6 +268,8 @@ ALLOWED_ZERO_DROPS = {
         _KEPT + " (the numeral Zero only when every other factor is a numeral)",
     ("core/expr.py", "Product.make", "drop: not rest or all((isinstance(x, (Integer, Rational)) for x in rest))"): _NUMERAL,
     ("core/expr.py", "Sum.make", "drop: not flat"): _EMPTY,
+    ("central/objects/kind.py", "_merge", "filter: k.kind != 'zero' and (not k.zero)"):
+        "TYPING, not a drop: the kind of a sum ignores its zero terms (their kind is that of the rest)",
     ("core/symbolic_degree.py", "Degree.as_int", "drop: not self._terms"): "integer coefficients of a degree polynomial, not expression terms",
     ("core/wedge.py", "Wedge.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
         _KEPT + " (the numeral Zero only when no other factor is left)",

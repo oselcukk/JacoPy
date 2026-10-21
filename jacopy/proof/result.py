@@ -747,7 +747,7 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     if a.kind != b.kind:
         return f"the sides have different kinds: {a.kind} vs {b.kind}"
     ca, cb = a.concrete_degree, b.concrete_degree
-    if ca is not None and cb is not None and ca != cb:
+    if ca is not None and cb is not None and ca != cb and not (a.zero or b.zero):
         return f"the sides have different degrees: {ca} vs {cb}"
     if a.signature is not None and b.signature is not None and a.signature != b.signature:
         return f"the sides have different tensor signatures: {a.signature} vs {b.signature}"

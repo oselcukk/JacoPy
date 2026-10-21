@@ -35,7 +35,7 @@ from __future__ import annotations
 from jacopy.core.trust import same_bundle as _same_bundle_id
 
 import functools
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
 from jacopy.algebra.grading import DegreeOrUnknown, Unknown, as_concrete, is_unknown
@@ -68,6 +68,11 @@ class Kind:
     degree: DegreeOrUnknown = Unknown
     signature: Optional[Tuple[int, int]] = None
     bundle: object = None
+    #: a ZERO of this kind written ``0·x`` (K-SAG F25, D6): it fits a slot of
+    #: its kind at ANY degree (the numeral 0 is the zero of every degree; a
+    #: graded zero folded into a product keeps the product's degree, not
+    #: x's). Not part of the type's identity.
+    zero: bool = field(default=False, compare=False)
 
     def __post_init__(self) -> None:
         deg = _as_degree(self.degree)
@@ -120,9 +125,11 @@ def _merge(kinds) -> Kind:
     """Combine the kinds of the terms of a sum: zeros drop out, one
     unknown makes the sum unknown, two different known types make it
     a MISMATCH (a known error, not an unknown)."""
-    kinds = [k for k in kinds if k.kind != "zero"]
+    kinds = list(kinds)
+    zeros = [k for k in kinds if k.zero]
+    kinds = [k for k in kinds if k.kind != "zero" and not k.zero]  # a zero term of any degree drops out
     if not kinds:
-        return ZERO
+        return zeros[0] if zeros else ZERO
     if any(not k.known for k in kinds):
         if any(k.kind == "mismatch" for k in kinds):
             return MISMATCH
@@ -379,11 +386,12 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             return MISMATCH
         if any(k.kind == "zero" for k in kinds):
             # ``0·x`` is a zero OF x's KIND (K-SAG F25: ``0·β`` is a zero form,
-            # not a vector; ``0·h`` a zero function, not a section) — of no
-            # fixed DEGREE: the numeral 0 is the zero of every degree, and a
-            # graded zero folded to it (``ι_X(f)·η`` with ``ι_X f = 0``) keeps
-            # the degree of the whole product, not of ``η``. Numerals and
-            # ℝ-constants only: the zero of every slot.
+            # not a vector; ``0·h`` a zero function, not a section), marked
+            # ``zero``: it fits a slot of that kind at ANY degree — the numeral
+            # 0 is the zero of every degree, and a graded zero folded to it
+            # (``ι_X(f)·η`` with ``ι_X f = 0``) has the degree of the whole
+            # product, not of ``η``. Numerals and ℝ-constants only: the zero of
+            # every slot.
             nonzero = [k for k in kinds if k.kind != "zero"]
             if not nonzero:
                 return ZERO
@@ -393,10 +401,10 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
                    if kind_of(c, registry).kind != "zero"):
                 return ZERO  # 0·c, c an ℝ-constant: the ℝ-zero (zero of every slot)
             whole = _kind_of_product(nonzero)
-            if whole.kind in ("form", "multivector"):
-                return Kind(whole.kind, Unknown, whole.signature, whole.bundle)
-            if whole.kind == "tensor":
-                return Kind("tensor", Unknown, None, whole.bundle)
+            if whole.known:
+                return Kind(whole.kind, whole.degree, whole.signature, whole.bundle, zero=True)
+            if all(_typed_parts(c, registry) for c in expr.children):
+                return ZERO  # 0·(a composition of typed factors, X·Y): the zero operator
             return whole
         return _kind_of_product(kinds)
     if isinstance(expr, Power):
@@ -562,6 +570,13 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             return FUNCTION
         return Kind("form", deg, bundle=getattr(expr, "bundle", None))
     return UNKNOWN
+
+
+def _typed_parts(c, registry) -> bool:
+    """``c`` is typed, or a composition (product) of typed parts."""
+    if kind_of(c, registry).known:
+        return True
+    return isinstance(c, Product) and bool(c.children) and all(_typed_parts(x, registry) for x in c.children)
 
 
 def _kind_of_product(kinds) -> Kind:
@@ -926,7 +941,7 @@ def _fits(k: Kind, want: str, degree=None) -> str:
         return _OK if k.kind == "function" else _BAD
     if k.kind != want:
         return _BAD
-    if degree is not None:
+    if degree is not None and not k.zero:
         c = k.concrete_degree
         if c is None:
             return _UNK
