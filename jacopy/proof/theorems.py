@@ -541,6 +541,18 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
         kind = _t_record_kind(a)
         if kind not in ("declared", "hypothesis", "caller", "structure"):
             continue
+        if kind == "caller":
+            from jacopy.proof.registry_facts import user_facts_of
+
+            user = user_facts_of((a,))
+            if user:
+                # a caller declaration (jacopy.core.trust.UserDeclaration):
+                # citable where the caller's class still states it; it is
+                # inherited by the citing proof as the same caller record
+                if not all(f.holds() for f in user):
+                    reasons.append(f"requires {a.name}, which the caller's class no longer states")
+                    missing.append(a)
+                continue
         owner = _t_owner_of(a)
         if owner is not None:
             name = owner_name(owner)

@@ -330,8 +330,10 @@ def test_K60_laneD_J004_a_map_into_a_tm_subclass_does_not_target_tm():
     assert not derivation and refused, {"Φ(u) a derivation": derivation, "predator refused": refused}
 
 
-@_entry("K-60, lane D, J-004: a caller's VectorField subclass can override section_value")
 def test_K60_laneD_J004_an_overridden_section_value_grants_nothing():
+    # closed by F2.5 lane U (trust model: a caller's class states its own
+    # protocol facts): the override is used only as the caller's recorded
+    # declaration, never silently
     _honest_tangent()
 
     class Mine(VectorField):
@@ -340,6 +342,13 @@ def test_K60_laneD_J004_an_overridden_section_value_grants_nothing():
             return False
 
     assert not _closes_scalar_contract(Mine("u", bundle=Bundle("E")))
+    c = Symbol("c")
+    reg = PropertyRegistry()
+    reg.declare(c, Scalar())
+    res = prove(ExpansionEngine([]), Act(Mine("u", bundle=Bundle("E")), c), Integer(0), registry=reg)
+    assert not res.closed or any(
+        a.kind == "caller" and a.name.startswith("user declaration") and "Mine" in a.name for a in res.requires
+    )
 
 
 def _honest_anchor_derivation():
@@ -1134,10 +1143,10 @@ _WRONG_FIXES = {
          "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure"], AssertionError),
     "RG3 scalar contract switched off": (
         _matches_never("jacopy.proof.expansion.ScalarConstantContract.matches"),
-        # (the two K-60 entries closed by phase 2.5 lane K are normal tests now;
-        # their wrong-fix controls live in tests/test_ksag25_identity.py)
-        ["test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation",
-         "test_K60_laneD_J004_an_overridden_section_value_grants_nothing"], AssertionError),
+        # (the two K-60 entries closed by phase 2.5 lane K are normal tests now, their
+        # wrong-fix controls in tests/test_ksag25_identity.py; the "overridden
+        # section_value" entry closed by lane U is a normal test with its own control)
+        ["test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation"], AssertionError),
     "W1 alternation never inherited by an operator": (_alternation_never_inherited, [S20, A1], AssertionError),
     "W2 alternation switched off": (_alternation_off, [S20, A1], AssertionError),
     # a renamed option crashes the entry with TypeError: not the pinned
@@ -1216,7 +1225,6 @@ REGISTER = {
     "test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom": ("S-21", "B/D", "J-512"),
     "test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi": ("S-21", "B/D", "J-512"),
     "test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation": ("K-60", "D", "J-004"),
-    "test_K60_laneD_J004_an_overridden_section_value_grants_nothing": ("K-60", "D", "J-004"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512"),
     "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004"),

@@ -159,7 +159,10 @@ def is_certified_derivation(op: Expr, registry=None) -> bool:
         # node does not give a bundle — J-004 …) splits by its CLASS contract,
         # but only with its parameters TYPED by THE typing (kind_of:
         # ι_(0^(−1)), L_T, ι_P for a bivector P are not operators; T2a S1)
-        if not isinstance(op, Derivation) or getattr(op, "leibniz", None) is False:
+        from jacopy.core.trust import declared_attr  # noqa: WPS433
+
+        # a library class: the reading records nothing (core.trust)
+        if not isinstance(op, Derivation) or declared_attr(op, "leibniz", statement="is Leibniz") is False:
             return False
         from jacopy.central.objects.kind import kind_of  # noqa: WPS433
 
@@ -167,8 +170,15 @@ def is_certified_derivation(op: Expr, registry=None) -> bool:
             return kind_of(op, reg).known
         except Exception:  # noqa: BLE001 - an untypeable operator is not certified
             return False
-    marker = getattr(op, "leibniz", None)
+    # a caller's class (outside the library; K-SAG F25 lane U, kept by lane Y §7)
+    from jacopy.core.trust import declared_attr, note_user_declaration  # noqa: WPS433
+
+    # a caller's class states Leibniz as ITS declaration: used, and
+    # recorded as a caller requirement (jacopy.core.trust, T1-S1)
+    marker = declared_attr(op, "leibniz", statement="is Leibniz")
     if isinstance(op, Derivation):
+        if marker is None:
+            note_user_declaration(op, "a Derivation subclass: a derivation (Leibniz)")
         return marker is not False
     if marker is True:
         return True

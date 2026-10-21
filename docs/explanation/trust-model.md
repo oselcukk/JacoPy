@@ -98,7 +98,7 @@ of one of the kinds in `jacopy.proof.result.ASSUMPTION_KINDS`:
 |---|---|---|
 | `declared` | A declared axiom of a structure that actually fired, licensed by its owner's declaration (owner, number of instances, the rule's structural key). | "we used the Jacobi identity" |
 | `hypothesis` | A library premise that fired although its owner does not declare it (a rule with no declaration flag, or whose flag the owner lacks): recorded, citable by key, never `declared`. | "assume $d\omega = 0$" |
-| `caller` | The caller's own assumption: an `ExplicitAssumption`, or a rule class written outside the library. | "suppose, for this example, $x = y$" |
+| `caller` | The caller's own assumption: an `ExplicitAssumption`, a rule class written outside the library, a protocol attribute of a class written outside the library ("user declaration: D is Leibniz"), or a property the caller's input fixes without declaring it ("caller assumption: h is a 1-form"). | "suppose, for this example, $x = y$" |
 | `structure` | The structure object those axioms belong to. | "let $E$ be a Lie algebroid" |
 | `registry` | A registry answer the steps relied on ("$x$ is `Scalar`", "$p$ has `Graded(0)`", "nothing declared", …). | "let $c$ be constant" |
 | `scope` | An instance proof (generality `instance`); never upgraded to a general one. | "for $p=2$" |
@@ -264,6 +264,25 @@ function kills every function.
   kernel fact (for example "is a tangent vector field") outright, or
   only under a reviewed condition the kernel checks on each node: `π♯α`
   is a vector field only for a bivector on TM and a 1-form on TM.
+* **Protocol attributes of your own classes are your declarations.**
+  The operator and atom protocol (`leibniz`, `splits_over_product`,
+  `is_constant`, `degree`, `wedge_degree`, `apply_degree`,
+  `function_valued`, `additive_slots`, `binds_index_label`,
+  `section_value`) may be used by a class you write, for example a
+  `Symbol` subclass with `leibniz = True` or `degree = Degree.const(1)`.
+  On a library class the attribute is a reviewed fact. On your class it
+  is used, never silently and never refused: every step whose decision
+  read it records a `caller` requirement naming it,
+  `user declaration: D — is Leibniz [class LeibnizOp.leibniz = True]`.
+  A subclass of a library class is your class. A theorem carrying such a
+  record is citable only while your class still states the same value.
+  In the same way, when an evaluation rule reads an undeclared or
+  symbolic degree from the arity you wrote (`(dh)(X, Y)` with `h`
+  undeclared unrolls as a 1-form), the result records
+  `caller assumption: h is a 1-form (degree read from the evaluation
+  arity)`. Declare the degree (`forms("h", degree=1)`, `Graded(1)`) to
+  make it a library or registry fact instead. Every such read goes
+  through one accessor, `jacopy.core.trust.declared_attr`.
 * **Replay.** `jacopy.proof.replay.chain_verdict` checks that a
   theorem's chain is connected and runs between the two sides of the
   claim. `Theorem.chain_replayed` is true only when the requirements

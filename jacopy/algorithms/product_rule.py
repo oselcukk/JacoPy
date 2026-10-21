@@ -32,7 +32,9 @@ behaves as ``True``. ``leibniz = False`` operators are C∞-linear
 (scalars pull out); ``section_value = True`` (from which a
 :class:`Derivation`'s ``leibniz`` is derived) marks a section-valued
 atom that is a Derivation only for slot plumbing — its ``Act`` stays
-inert. A certified scalar function in operator position
+inert. On a class written outside the library these attributes are the
+caller's declarations: used, and recorded as ``caller`` requirements
+(:func:`jacopy.core.trust.declared_attr`). A certified scalar function in operator position
 multiplies; every other operator is only ℝ-linear (sums, signs and
 numeric factors pass through). :class:`~jacopy.central.calculus.bracket_calculus.ActExpansionDefinition`
 delegates here, so the engine rule follows the same protocol.
@@ -53,6 +55,8 @@ from jacopy.algorithms.base import Algorithm
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
+from jacopy.core.trust import declared_attr as _declared_attr
+from jacopy.core.trust import declared_value as _declared_value
 
 
 # --------------------------------------------------------------------- #
@@ -146,7 +150,7 @@ def _expand_act(
         # symbol with a non-zero derivative is a contradiction (use
         # Graded(0) for a function).
         return Integer(0)
-    if getattr(arg, "is_constant", False) and _is_certified_derivation(op, registry):
+    if _declared_attr(arg, "is_constant", False, statement="is constant") and _is_certified_derivation(op, registry):
         # The is_constant protocol: atoms marking themselves constant
         # (e.g. the Kronecker delta) are likewise annihilated. This is
         # what closes frame identities like de^c(e_a, e_b) = -γ^c_ab,
@@ -288,11 +292,11 @@ def _product_mode(op: Expr, arg: Expr, registry) -> str:
         # has no meaning, so neither Leibniz nor a C∞ pull-out applies
         # — inert (default reject). The marker alone suffices.
         return "blocked"
-    if getattr(op, "leibniz", None) is False:
+    if _declared_attr(op, "leibniz", statement="is C∞-linear") is False:
         return "cinf-linear"
-    hook = getattr(op, "splits_over_product", None)
-    if callable(hook):
-        return "leibniz" if hook(arg, registry) else "blocked"
+    if callable(_declared_value(op, "splits_over_product")):
+        split = _declared_attr(op, "splits_over_product", call=(arg, registry), statement="splits over this product")
+        return "leibniz" if split else "blocked"
     if _is_certified_derivation(op, registry):
         if not isinstance(op, Derivation):
             # a certified composite (commutator of derivations) splits
@@ -414,8 +418,9 @@ def _classify(c: Expr, registry) -> Tuple[str, Optional[Degree]]:
         return _FORM, deg
     if k.kind in ("vector", "multivector") and deg is not None:
         return _MULTI, deg
-    if isinstance(getattr(c, "wedge_degree", None), Degree):
-        return _MULTI, c.wedge_degree
+    lift = _declared_attr(c, "wedge_degree", statement="has this exterior degree")
+    if isinstance(lift, Degree):
+        return _MULTI, lift
     return _OTHER, None
 
 
