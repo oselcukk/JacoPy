@@ -1504,13 +1504,13 @@ def not_a_form_factor(c, registry=None) -> bool:
 
 
 def is_ill_typed(expr, registry=None) -> bool:
-    """Is ``expr`` KNOWN to be ill-typed: a library node with a typing
-    contract (:func:`has_typing_contract`) whose :func:`kind_of` is
-    ``mismatch``? THE test every normalizer asks before it treats a node as
-    a value (the zero absorption keeps its operands; ``x − x`` does not
-    cancel to 0: an ill-typed ``x`` is no element of a group). Unknown is not
-    ill-typed."""
-    return has_typing_contract(expr, registry) and kind_of(expr, registry).kind == "mismatch"
+    """Is ``expr`` KNOWN to be ill-typed: its :func:`kind_of` is ``mismatch``
+    — the node itself or ANY node below it (:func:`kind_of` carries a known
+    type error up through every edge, so ``g·π♯(w)``, ``π♯(w)∧a``,
+    ``−π♯(w)`` are as ill-typed as ``π♯(w)``)? THE one mismatch predicate
+    (F25G T1 K-1 / R-3: the prove gate's ``check_goal`` and the normalizers
+    give one answer). Unknown is not ill-typed."""
+    return kind_of(expr, registry).kind == "mismatch"
 
 
 def has_typing_contract(expr, registry=None) -> bool:

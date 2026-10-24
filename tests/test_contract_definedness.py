@@ -34,7 +34,8 @@ import jacopy
 ROOT = pathlib.Path(jacopy.__file__).parent
 EXEMPT_DIRS = ("display/", "oracle/")
 
-DEFINEDNESS = frozenset({"is_defined", "_is_defined", "_defined"})
+#: ``is_value`` (canonicalize) asks THE prove gate, whose first question is is_defined (K-SAG F25G)
+DEFINEDNESS = frozenset({"is_defined", "_is_defined", "_defined", "is_value"})
 SYMMETRY_JUDGED = frozenset({"canonical_slots", "apply_view", "canonicalize_by_symmetry"})
 
 
@@ -145,7 +146,7 @@ def test_every_listed_site_has_a_reason():
 
 def test_the_judged_sites_exist():
     judged = {key for key, j in _library_sites() if j}
-    for site in (("algorithms/canonicalize.py", "_canon_power", "fold to 1: exp.value == 0 and _is_defined(base)"),
+    for site in (("algorithms/canonicalize.py", "_canon_power", "fold to 1: exp.value == 0 and is_value(base)"),
                  ("algorithms/symmetry_canon.py", "apply_view", "symmetry zero: r == ZERO")):
         assert site in judged, (site, sorted(judged))
 

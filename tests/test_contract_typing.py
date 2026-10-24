@@ -103,8 +103,8 @@ ALLOWED = {
     ("central/objects/operand.py", "is_tangent_bundle", "type predicate"): _BUNDLE,
     ("core/trust.py", "is_tangent_bundle", "type predicate"): _BUNDLE + " (the source itself)",
     ("central/calculus/bracket_calculus.py", "BracketCalculus.is_section", "type predicate"):
-        "a calculus' SECTION test (its own section_test hook, or the TM default by node class); T2a-V: the rule "
-        "families reading it are guarded by THE goal typing (an ill-typed goal is INVALID) — open as T2a-V in the ledger",
+        "a calculus' SECTION test: its own section_test hook (the tilde / Lichnerowicz calculi, opaque to THE "
+        "typing, D5), else THE typing (_typed_section: a vector of the calculus' bundle, F25G T1 K-4)",
     ("central/calculus/bracket_calculus.py", "IntrinsicLDefinition._is_section", "type predicate"):
         "delegates to BracketCalculus.is_section",
     ("central/tangent/cartan.py", "_is_section_combination", "type predicate"):

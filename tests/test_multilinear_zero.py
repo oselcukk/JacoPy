@@ -166,7 +166,7 @@ def test_wrong_fix_definedness_off_cancels_and_powers_the_undefined(monkeypatch)
     import importlib
 
     K = importlib.import_module("jacopy.proof.kernel.extensionality")
-    monkeypatch.setattr(K, "is_defined", lambda c: True)
+    monkeypatch.setattr(K, "is_defined", lambda c, *a, **k: True)  # also the prove gate's own reading
     assert canonicalize(Sum(U, Neg(U))) == Z
     assert canonicalize(Power(U, Z)) == Integer(1)
 

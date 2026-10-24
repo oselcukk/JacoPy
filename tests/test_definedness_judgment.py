@@ -214,9 +214,13 @@ def test_sharp_with_an_undefined_argument_is_undefined(env):
 def test_wrong_fix_children_only_walk_reopens_the_slot_case(env, monkeypatch):
     """The old judgment walked ``children`` only: with it the slot case
     ``i_(U X) - i_(U X) = 0`` closes again."""
+    import jacopy.core.fields as fields
     import jacopy.proof.kernel.extensionality as ext
 
     monkeypatch.setattr(ext, "edges", lambda node: tuple(node.children))
+    # the cancellation asks THE prove gate (canonicalize.is_value), which walks the edges too: the
+    # wrong fix is the children-only walk in both readings
+    monkeypatch.setattr(fields, "edges", lambda node: tuple(node.children))
     iU = Interior(Product(U, env["X"]))
     assert ext.is_defined(iU, env["reg"]) is True
     assert simplify(Sum(iU, Neg(iU)), env["reg"]) == Z

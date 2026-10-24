@@ -190,26 +190,34 @@ def _is_defined(e: Expr) -> bool:
     return is_defined(e)
 
 
-def _cancels(core: Expr) -> bool:
-    """``x − x`` vanishes for a DEFINED ``x`` that is not KNOWN to be
-    ill-typed (:func:`~jacopy.central.objects.kind.is_ill_typed`, in the
-    proof context's registry): ``π♯(w) − π♯(w)`` for a 2-form ``w`` is no
-    difference of two elements of one space, so its "cancellation" would be
-    an equality claim about a meaningless node (K-SAG F25-R; the prove gate
-    already calls such a goal INVALID)."""
-    if not _is_defined(core):
-        return False
-    from jacopy.central.objects.kind import is_ill_typed  # noqa: WPS433 - the typing sits above algorithms
+def is_value(core: Expr) -> bool:
+    """THE judgment the canonical form asks before it treats ``core`` as an
+    element of a group — before ``x − x → 0`` and ``x^0 → 1``: the prove
+    gate would let ``x = x`` run (:func:`jacopy.proof.result.goal_gate`, in
+    the proof context's registry). So ``x`` is DEFINED (``0^(−1) − 0^(−1)``
+    stays), no node of it is KNOWN ill-typed — a mismatch anywhere below is
+    carried up (``g·π♯(w) − g·π♯(w)``, ``(π♯w)^0``) — and no typed library
+    node of it is untyped because an operand has no type (``⟨T, X⟩ − ⟨T, X⟩``
+    with ``T`` undeclared). A bare undeclared symbol cancels (``T − T = 0``:
+    the free algebra); so does a node the typing only finds opaque (decision
+    D5). One judgment: simplify is never stronger than prove (K-SAG F25G
+    K2 S-2, T1 K-1, K3 S-4; lead decision on the untyped ``x − x``)."""
     from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+    from jacopy.proof.result import goal_gate  # noqa: WPS433 - THE gate sits above algorithms
 
     ctx = current_context()
     reg = ctx[0] if ctx is not None else None
     if reg is None:
-        return not is_ill_typed(core, None)
-    # the read can only BLOCK a cancellation (an unknown type cancels as
-    # before): the closure does not rest on it, so it is no requirement
+        return goal_gate(core, core, None) is None
+    # the read can only BLOCK a cancellation: the closure does not rest on it,
+    # so it is no requirement
     with reg.untracked():
-        return not is_ill_typed(core, reg)
+        return goal_gate(core, core, reg) is None
+
+
+def _cancels(core: Expr) -> bool:
+    """``x − x`` vanishes exactly for a value (:func:`is_value`)."""
+    return is_value(core)
 
 
 def _canon_sum(children: Tuple[Expr, ...]) -> Expr:
@@ -345,8 +353,10 @@ def _canon_product(children: Tuple[Expr, ...]) -> Expr:
 def _canon_power(base: Expr, exp: Expr) -> Expr:
     """Fold trivial powers and concrete numeric powers with small exponents."""
     if isinstance(exp, Integer):
-        if exp.value == 0 and _is_defined(base):
-            return One  # x^0 = 1 for a defined x (0^0 = 1 by convention; (0^(−1))^0 is not 1)
+        if exp.value == 0 and is_value(base):
+            # x^0 = 1 for a VALUE x (0^0 = 1 by convention; (0^(−1))^0 and (π♯w)^0
+            # for a 2-form w are not 1: THE judgment of the cancellation)
+            return One
         if exp.value == 1:
             return base
     if base == One and _is_defined(exp):
