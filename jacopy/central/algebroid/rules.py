@@ -37,7 +37,7 @@ from jacopy.core.order import precedes as _precedes
 from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.kernel.extensionality import zero_by_linearity, zero_node  # THE multilinear zero
+from jacopy.proof.kernel.extensionality import typed_site, zero_by_linearity, zero_node  # THE multilinear zero
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.step import ProofStep
@@ -97,6 +97,15 @@ def _split_real_linear(expr: Expr):
     return None, None
 
 
+def _identified_typed(expr, registry=None) -> bool:
+    """Positive typing of an algebroid node a rule rewrites (K-SAG F25G T2a
+    S1 / K1): the node carries a structure's IDENTITY (a bare-name node is
+    resolved first, :class:`OwnerResolutionDefinition`, or not at all) and is
+    a typed site (:func:`~jacopy.proof.kernel.extensionality.typed_site`:
+    its operands fit that structure's bundle)."""
+    return node_carrier(expr) is not None and typed_site(expr, registry)
+
+
 class OwnerResolutionDefinition(Definition):
     """Bare-name identity resolution (K-SAG phase 2.5, root 3): a node
     built from the algebroid's NAME only (``AlgebroidBracket("E", u, v)``,
@@ -118,10 +127,11 @@ class OwnerResolutionDefinition(Definition):
     # every library algebroid node class is an Atom (Derivation included)
     anchor = Atom
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         if not isinstance(alg, Algebroid):
             raise TypeError("OwnerResolutionDefinition expects an Algebroid")
         self._alg = alg
+        self._registry = registry  # the resolved node is typed in it (F25G T2a S1)
         self.owner = alg
         self.name = (
             f"owner resolution: the bare name {alg.name!r} resolved to the engine's owner "
@@ -129,10 +139,10 @@ class OwnerResolutionDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
-        return resolve_bare_name(self._alg, expr) is not None
+        return resolve_bare_name(self._alg, expr, self._registry) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        return resolve_bare_name(self._alg, expr)
+        return resolve_bare_name(self._alg, expr, self._registry)
 
 
 class AnchorLinearityDefinition(Definition):
@@ -159,7 +169,7 @@ class AnchorLinearityDefinition(Definition):
         return scalar_split(expr, self._registry)
 
     def matches(self, expr: Expr) -> bool:
-        if not isinstance(expr, AnchoredVF):
+        if not isinstance(expr, AnchoredVF) or not _identified_typed(expr, self._registry):
             return False
         sec = expr.section
         if isinstance(sec, (Sum, Neg)) or sec == Integer(0):
@@ -195,8 +205,11 @@ class BracketBilinearityDefinition(Definition):
     source = cite("CatalOzerDereliDogan2022", "Definition 4.1")
     anchor = AlgebroidBracket
 
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+
     def matches(self, expr: Expr) -> bool:
-        if not isinstance(expr, AlgebroidBracket):
+        if not isinstance(expr, AlgebroidBracket) or not _identified_typed(expr, self._registry):
             return False
         for slot in (expr.u, expr.v):
             kind, _ = _split_real_linear(slot)
@@ -241,10 +254,11 @@ class CoboundaryPairingDefinition(Definition):
         cite("CatalOzerDereliDogan2022", "Section 3, remark after Definition 3.1"),
     )
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         if not isinstance(alg, Algebroid):
             raise TypeError("CoboundaryPairingDefinition expects an Algebroid")
         self._alg = alg
+        self._registry = registry
         self.owner = alg
         self.name = f"coboundary ({alg.name}): ⟨Df, u⟩ = ρ(u)(f)"
 
@@ -253,6 +267,7 @@ class CoboundaryPairingDefinition(Definition):
             isinstance(expr, Pairing)
             and isinstance(expr.alpha, CoboundaryForm)
             and owned_by(self._alg, expr.alpha)  # THE ownership test (carrier, not name)
+            and typed_site(expr, self._registry)  # ⟨Df, u⟩ with u a section of the algebroid (positive typing, F25G T2a K1)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -286,7 +301,7 @@ class LocalityMultilinearityDefinition(Definition):
         return self._scalar_split(slot) is not None
 
     def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, LocalityOperator) and (
+        return isinstance(expr, LocalityOperator) and _identified_typed(expr, self._registry) and (
             any(self._splittable(s) for s in expr.rewritable_slots)
             or (any(s == Integer(0) for s in expr.rewritable_slots) and zero_node(expr, self._registry))
         )
@@ -344,7 +359,7 @@ class MetricBilinearityDefinition(Definition):
         return self._scalar_split(slot) is not None
 
     def matches(self, expr: Expr) -> bool:
-        if not isinstance(expr, EMetric):
+        if not isinstance(expr, EMetric) or not _identified_typed(expr, self._registry):
             return False
         slots = tuple(expr.rewritable_slots)
         if any(self._splittable(s) for s in slots):
@@ -392,9 +407,13 @@ class MetricSymmetryDefinition(Definition):
     source = cite("DereliDogan2020", "Definition 3.1")
     anchor = EMetric
 
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+
     def matches(self, expr: Expr) -> bool:
         return (
             isinstance(expr, EMetric)
+            and _identified_typed(expr, self._registry)
             and _precedes(expr.v, expr.u)  # THE structural order (jacopy.core.order)
         )
 
@@ -410,8 +429,11 @@ class MetricSharpEvaluationDefinition(Definition):
     source = cite("DereliDogan2020", "Section 3, remark after Definition 3.1")
     anchor = EMetric
 
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+
     def matches(self, expr: Expr) -> bool:
-        if not isinstance(expr, EMetric):
+        if not isinstance(expr, EMetric) or not _identified_typed(expr, self._registry):
             return False
         return any(isinstance(s, MetricSharp) and _inverts(s, expr) for s in expr.rewritable_slots)
 
@@ -438,7 +460,7 @@ class MetricSharpLinearityDefinition(Definition):
         return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
 
     def matches(self, expr: Expr) -> bool:
-        if not isinstance(expr, MetricSharp):
+        if not isinstance(expr, MetricSharp) or not _identified_typed(expr, self._registry):
             return False
         form = expr.form
         if isinstance(form, (Sum, Neg)) or form == Integer(0):
@@ -502,6 +524,7 @@ class CoboundaryLinearityDefinition(Definition):
         if not (
             isinstance(expr, CoboundaryForm)
             and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
+            and typed_site(expr, self._registry)  # D of a FUNCTION (positive typing, F25G T2a K1)
         ):
             return False
         f = expr.function

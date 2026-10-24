@@ -246,7 +246,7 @@ def scope_owns(scope, node) -> bool:
     return False
 
 
-def resolve_bare_name(alg, node):
+def resolve_bare_name(alg, node, registry=None):
     """The node ``alg`` owns by NAME (:func:`owner_resolution` ``"name"``)
     rebuilt with ``alg``'s identity (its ``with_carrier`` protocol), or
     ``None``."""
@@ -259,7 +259,22 @@ def resolve_bare_name(alg, node):
 
     if not is_library_class(type(node)):
         return None  # a caller's class: its identity is not resolved by name
-    return build(node, alg)
+    resolved = build(node, alg)
+    # the resolved node carries alg's identity, so THE typing now judges its
+    # operands against alg's bundle: a bare name over ANOTHER structure's
+    # sections ([p, q]_E with p, q in Γ(F)) is not alg's node — it is not
+    # resolved (default reject; K-SAG F25G T2a S1). Positive typing: the
+    # resolved node must be SHOWN typed, not merely not ill-typed.
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    reg = registry
+    if reg is None:
+        ctx = current_context()
+        reg = ctx[0] if ctx is not None else None
+    if not kind_of(resolved, reg).known:
+        return None
+    return resolved
 
 
 #: The one fibre metric of an algebroid (``Algebroid.metric`` builds ``g``).
@@ -1062,9 +1077,9 @@ class Algebroid:
 
         groups = {
             # bare-name nodes of THIS structure get its identity (K-SAG 2.5)
-            "identity": lambda: [OwnerResolutionDefinition(self)],
+            "identity": lambda: [OwnerResolutionDefinition(self, registry)],
             "declared": lambda: declaration_rules(self, registry),
-            "coboundary": lambda: [CoboundaryPairingDefinition(self), CoboundaryLinearityDefinition(self, registry)],
+            "coboundary": lambda: [CoboundaryPairingDefinition(self, registry), CoboundaryLinearityDefinition(self, registry)],
             "expansion": lambda: [
                 JacobiatorExpansionDefinition(self),
                 DerivatorExpansionDefinition(self),

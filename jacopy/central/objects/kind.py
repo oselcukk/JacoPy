@@ -966,6 +966,22 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
 
     op, arg = expr.op, expr.arg
     inner = kind_of(arg, registry)
+    head = _as_vector(kind_of(op, registry))
+    if head.kind in ("form", "multivector") and head.concrete_degree is not None and head.concrete_degree >= 1 \
+            and not head.zero and not isinstance(op, (Symbol, Derivation)) \
+            and type(op) not in _typed_operator_classes():
+        # a VALUE of known non-operator kind in operator position — a p-form,
+        # a p-vector (p ≥ 2) — acts on nothing: a known error (K-SAG F25G
+        # positive typing; P lane: a(g) with a 1-form, so the operator-equation
+        # gate refuses a = X on functions). A function acts by multiplication
+        # (s(x) = s·x); a symbolic degree may be 0 — not decided here. An
+        # abstract graded SYMBOL (a registry Graded(k)) and an operator class
+        # (a Derivation, ♭, ♯, ι, …) are not values here: they may act.
+        return MISMATCH
+    if head.kind == "function" and not head.zero and not isinstance(op, Derivation):
+        # a function in operator position acts by multiplication: s(x) = s·x
+        # (ScalarActAsMultiplicationDefinition) — the kind of the product
+        return kind_of(Product(op, arg), registry)
     if inner.kind == "zero":
         return ZERO
     if isinstance(op, (Interior, LieDerivative, CovariantOp)) and kind_of(op.vector, registry).kind == "zero":

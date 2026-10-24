@@ -219,3 +219,14 @@ def test_a_musical_image_carries_its_bundle(cast):
     (P,) = p_vectors("P", degree=2)
     k = kind_of(Act(Sharp(P), a), reg)
     assert k.kind == "vector" and k.bundle == TM
+
+
+def test_a_value_in_operator_position_acts_on_nothing(cast):
+    reg, f, g, X, Y, Z, a = cast
+    (P,) = p_vectors("P", degree=2)
+    assert kind_of(Act(a, g), reg).kind == "mismatch"  # a 1-form does not act on a function
+    assert kind_of(Act(P, g), reg).kind == "mismatch"  # nor a bivector (L_P g = P(g) is no identity)
+    assert kind_of(Act(g, f), reg).kind == "function"  # a function acts by multiplication
+    assert kind_of(Act(X, g), reg).kind == "function"
+    (P1,) = p_vectors("P1", degree=1)
+    assert kind_of(Act(P1, g), reg).kind != "mismatch"  # a 1-vector is a vector

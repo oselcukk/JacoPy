@@ -168,10 +168,12 @@ class BD(_SlotAtom):
         return BD(r)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``d r`` of an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        """THE typing (K-SAG F25, F25G T2b M-1): ``d r`` of a typed R-section is a
+        SECTION of Z (Def 9.1: d: Γ(R) → Γ(Z)) — a vector of the abstract bundle Z
+        (its node does not carry which Z: the bundle is not judged on, D4)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("unknown"), ((self.r, "any"),), registry)
+        return typed_from_operands(Kind("vector"), ((self.r, "any"),), registry)
 
 
 class BSymbol(_SlotAtom):
@@ -195,10 +197,11 @@ class BSymbol(_SlotAtom):
         return BSymbol(f, r)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``l_df r`` of a function and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        """THE typing (K-SAG F25, F25G T2b M-1): ``l_df r`` of a function and a typed
+        R-section is a SECTION of Z (the symbol leg of d: Γ(R) → Γ(Z))."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("unknown"), ((self.f, "function"), (self.r, "any"),), registry)
+        return typed_from_operands(Kind("vector"), ((self.f, "function"), (self.r, "any"),), registry)
 
 
 class BLieR(_DirectedAtom):
@@ -248,10 +251,15 @@ class BLieZ(_DirectedAtom):
         return BLieZ(V, z, base=self._base)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``ℒ^Z_V z`` of a base-algebroid section and a Z-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
-        from jacopy.central.objects.kind import Kind, typed_from_operands
+        """THE typing (K-SAG F25, F25G T2b M-1): ``ℒ^Z_V z`` of a base-algebroid
+        section and a Z-section is a section of the SAME Z (Def 9.1: ℒ^Z_V maps
+        Γ(Z) to Γ(Z)) — a vector of ``z``'s bundle; the kind rule is not
+        relaxed, the value is typed."""
+        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
 
-        return typed_from_operands(Kind("unknown"), ((self.V, self._direction_slot()), (self.z, "any"),), registry)
+        zk = kind_of(self.z, registry)
+        value = Kind("vector", bundle=zk.bundle if zk.kind == "vector" else None)
+        return typed_from_operands(value, ((self.V, self._direction_slot()), (self.z, "vector"),), registry)
 
 
 # ------------------------------------------------------------------ #

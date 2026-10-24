@@ -1268,6 +1268,30 @@ def typed_node(expr, registry=None) -> bool:
         return False
 
 
+def typed_site(expr, registry=None) -> bool:
+    """THE positive-typing question of a rule (K-SAG F25G, lane T item 1): is
+    the site ``expr`` SHOWN to be of a type — its :func:`~jacopy.central.objects.kind.kind_of`
+    known (not unknown, not a mismatch) and so is every edge (child and slot,
+    :func:`jacopy.core.fields.edges`) the rule reads? A rule fires only on a
+    typed site: an operand of unknown kind (an undeclared symbol, a
+    composition in a vector slot, a value of an opaque calculus) neither
+    "fits" nor fires the rule. ``registry`` ``None``: the proof context's."""
+    from jacopy.central.objects.kind import kind_of
+
+    reg = registry
+    if reg is None:
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        reg = ctx[0] if ctx is not None else None
+    try:
+        if not kind_of(expr, reg).known:
+            return False
+        return all(kind_of(x, reg).known for x in edges(expr) if isinstance(x, Expr))
+    except JacoPyError:
+        return False
+
+
 def multilinear_zero(operands, registry=None, slots=None) -> bool:
     """A map multilinear in ``operands`` with a NUMERAL 0 among them is 0
     by :func:`zero_by_linearity`: the other operands typed for their
@@ -1705,6 +1729,7 @@ __all__ = [
     "multilinear_zero",
     "typed_value",
     "typed_node",
+    "typed_site",
     "TYPED_SLOTS",
     "compatible_signatures",
     "derivation_signature",
