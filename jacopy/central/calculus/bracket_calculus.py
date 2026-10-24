@@ -863,24 +863,28 @@ class HeadSumDefinition(Definition):
         if isinstance(expr, Pairing):
             return isinstance(expr.alpha, Sum)
         if isinstance(expr, MultiEval):
-            return isinstance(expr.head, Sum)
+            # every distributed term must be a well-formed evaluation: a head
+            # term the evaluation node refuses (a 3-vector of a sum ``P3 + f``
+            # evaluated on two vectors) leaves the node as it is — a rewrite
+            # never raises on an ill-typed operand (K-SAG F25G K2 K-1)
+            return isinstance(expr.head, Sum) and self._terms(expr) is not None
         return False
+
+    @staticmethod
+    def _terms(expr: Expr):
+        from jacopy.errors import JacoPyError  # noqa: WPS433
+
+        try:
+            return tuple(MultiEval(term, *expr.args, slot_kind=expr.slot_kind) for term in expr.head.children)
+        except JacoPyError:
+            return None
 
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
             return Sum(
                 *(Pairing(term, expr.X) for term in expr.alpha.children)
             )
-        return Sum(
-            *(
-                MultiEval(
-                    term,
-                    *expr.args,
-                    slot_kind=expr.slot_kind,
-                )
-                for term in expr.head.children
-            )
-        )
+        return Sum(*self._terms(expr))
 
 
 class HeadScalarDefinition(Definition):

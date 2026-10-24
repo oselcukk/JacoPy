@@ -136,7 +136,10 @@ class MultivectorInterior(Derivation):
 
             k = as_degree(multivector_degree)
             known = exterior_degree(P, None)  # only a READ degree can contradict a stated one
-            if not is_unknown(known) and known != k:
+            # the NUMERAL 0 is the zero of EVERY degree: a stated degree is never
+            # contradicted by it (a rebuild ι_{0·P2} → ι_0 keeps p = 2; K-SAG F25G K3 M-1)
+            numeral_zero = type(P) is Integer and P.value == 0
+            if not is_unknown(known) and known != k and not numeral_zero:
                 raise JacoPyValueError(
                     f"multivector_degree={k!r} contradicts the degree {known!r} of {P!r}"
                 )
