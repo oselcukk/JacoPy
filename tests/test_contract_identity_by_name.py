@@ -267,7 +267,7 @@ def oracle_side(e, alg):
 
 
 def test_a_wrong_fix_is_flagged_by_every_scan():
-    """Yanlış-düzeltme: the old name-based spellings are seen."""
+    """False-fix check: the old name-based spellings are seen."""
     texts = [t for _, _, t in name_compares(_WRONG)]
     assert "expr.algebroid_name == self._alg.name" in texts and "leg.base_name == fr.name" in texts
     assert bare_name_constructions(_WRONG)

@@ -212,7 +212,11 @@ def degree_of(
     # Partial evaluation of an alternating form:
     # the node computes its own degree from the head and the number of
     # fixed slots; it is not an Atom, so it is consulted explicitly.
-    _pe_deg = getattr(expr, "degree", None) if type(expr).__name__ == "PartialEval" else None
+    from jacopy.central.objects.partial_eval import PartialEval  # noqa: WPS433 - layering: the node lives in central
+
+    # the library class itself (exact type), never its NAME: a caller's class
+    # named "PartialEval" is no partial evaluation (K-SAG F25G T1 K-3)
+    _pe_deg = expr.degree if type(expr) is PartialEval else None
     if isinstance(_pe_deg, Degree):
         return _pe_deg
     if isinstance(expr, Product):

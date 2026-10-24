@@ -1102,7 +1102,6 @@ _ORACLE = "the model oracle reads a node's degree to BUILD a model (a falsifier;
 ALLOWED_PROTOCOL_READS = {
     ("algebra/commutator.py", "is_certified_derivation", "getattr:section_value"): _RESTRICTING,
     ("algebra/derivation.py", "Derivation.leibniz", "attr:section_value"): "the library class deriving its own marker from its own field",
-    ("algebra/derivation.py", "degree_of", "getattr:degree"): "PartialEval only (exact library type-name test): the library node's own computed degree",
     ("algorithms/product_rule.py", "_product_mode", "getattr:section_value"): _RESTRICTING,
     ("central/calculus/slot_rules.py", "FormProductToWedgeDefinition._split", "hasattr:wedge_degree"): _RESTRICTING,
     ("central/calculus/slot_rules.py", "WedgeSumScalarDefinition._site", "hasattr:wedge_degree"): _RESTRICTING,
@@ -1401,3 +1400,74 @@ def test_wrong_fix_a_caller_class_declaration_ignored_at_the_gate(monkeypatch):
     name, reg, lhs, rhs, _ = _cases()[1]
     assert name == "is_constant"
     assert prove(_tangent(reg), lhs, rhs, registry=reg).status == "RESIDUAL"
+
+
+# ===================================================================== #
+# 4. A class is never identified by its NAME (F25G T1 R-5 / K-3)       #
+# ===================================================================== #
+#
+# ``type(x).__name__ == "PartialEval"`` lets a caller's class of that name
+# take the library node's place. A decision compares classes by identity
+# (``type(x) is C``, ``isinstance``), never by ``__name__`` /
+# ``__qualname__``. Messages and hashes may mention a name; a COMPARISON
+# (==, !=, in, not in) with a class name decides. Listed sites only, each
+# with its reason (a two-way ratchet).
+
+#: (file, scope) -> reason
+_ORACLE_INDEPENDENT = ("the model oracle recognizes node classes by name on purpose (it does not import the engine's "
+                       "classes, to stay independent of them); it is a falsifier and certifies nothing")
+ALLOWED_CLASS_NAME_TESTS = {
+    ("oracle/check.py", "_poisson_bivector_owner"): _ORACLE_INDEPENDENT,
+    ("oracle/realize.py", "_bracket_apply"): _ORACLE_INDEPENDENT,
+    ("oracle/realize_e.py", "_map_key"): _ORACLE_INDEPENDENT,
+    ("oracle/realize_e.py", "_predator"): _ORACLE_INDEPENDENT,
+    ("oracle/select.py", "is_algebroid"): _ORACLE_INDEPENDENT,
+}
+
+
+def _is_class_name(node) -> bool:
+    if not (isinstance(node, ast.Attribute) and node.attr in ("__name__", "__qualname__")):
+        return False
+    v = node.value
+    if isinstance(v, ast.Call) and isinstance(v.func, ast.Name) and v.func.id == "type":
+        return True
+    return isinstance(v, ast.Attribute) and v.attr == "__class__"
+
+
+def _class_name_tests(sources):
+    found = set()
+    for rel, text in sources:
+        tree = ast.parse(text)
+
+        def visit(node, stack):
+            for ch in ast.iter_child_nodes(node):
+                st = stack + [ch.name] if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else stack
+                if isinstance(ch, ast.Compare) and any(_is_class_name(x) for x in [ch.left, *ch.comparators]):
+                    found.add((rel, ".".join(stack)))
+                visit(ch, st)
+
+        visit(tree, [])
+    return found
+
+
+def test_no_class_is_identified_by_its_name():
+    _assert_table(_class_name_tests(_library_sources()), ALLOWED_CLASS_NAME_TESTS)
+
+
+def test_wrong_fix_a_class_name_test_is_seen():
+    src = 'def f(x):\n    return type(x).__name__ == "PartialEval"\n\ndef g(x):\n    return x.__class__.__qualname__ in ("A",)\n'
+    assert _class_name_tests([("synthetic.py", src)]) == {("synthetic.py", "f"), ("synthetic.py", "g")}
+
+
+def test_a_caller_class_named_like_a_library_node_is_not_that_node():
+    from jacopy.algebra.derivation import degree_of
+    from jacopy.core.expr import Neg
+    from jacopy.core.symbolic_degree import Degree
+
+    class PartialEval(Neg):  # noqa: N801 - deliberately the library node's name
+        degree = Degree.const(1)
+
+    reg = PropertyRegistry()
+    p = PartialEval(Symbol("s"))
+    with pytest.raises(Exception):
+        degree_of(p, reg)  # graded only by what the library knows about Neg(s): s is undeclared
