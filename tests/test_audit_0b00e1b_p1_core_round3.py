@@ -81,7 +81,7 @@ def _operator_equation(reg, c, gens, deg=0, lhs=None, e_val=None):
         generators = tuple(gens)
 
     L = Product(c, D) if lhs is None else lhs(c, D)
-    return prove_operator_equation(L, E, Alg(), registry=reg, engine=ExpansionEngine([Gen()]))
+    return prove_operator_equation(L, E, Alg(), registry=reg, engine=ExpansionEngine([Gen()])).require()
 
 
 def _reg_fna():
@@ -241,7 +241,7 @@ def test_3_raw_contract_reads_are_citation_hypotheses():
     D, y = Derivation("D", degree=0), Symbol("y")
     src = PropertyRegistry()
     src.declare(y, Scalar())
-    r = prove(ExpansionEngine(), Act(D, y), Integer(0), registry=src)
+    r = prove(Act(D, y), Integer(0), engine=ExpansionEngine(), registry=src)
     assert r.closed
     thm = Theorem("dy0", "D(y) = 0", Act(D, y), Integer(0), r.chain).with_structural_requires()
     assert any(f.raw and f.prop_cls is Graded for f in thm.registry_facts)
@@ -252,9 +252,9 @@ def test_3_raw_contract_reads_are_citation_hypotheses():
     eng = ExpansionEngine([TheoremDefinition(thm)])
     with tgt.axioms([Scalar]):
         assert not is_real_constant(y, tgt)
-        assert prove(ExpansionEngine(), Act(D, y), Integer(0), registry=tgt).status == "RESIDUAL"
+        assert prove(Act(D, y), Integer(0), engine=ExpansionEngine(), registry=tgt).status == "RESIDUAL"
         assert not check_citation(thm, eng, registry=tgt).ok
-        assert prove(eng, Act(D, y), Integer(0), registry=tgt).status == "RESIDUAL"
+        assert prove(Act(D, y), Integer(0), engine=eng, registry=tgt).status == "RESIDUAL"
     assert check_citation(thm, eng, registry=src).ok
 
 
@@ -373,13 +373,13 @@ def test_5_raw_declaration_on_the_compound_node_wins(prop):
     (X,) = vector_fields("X")
     ck = Product(c, k)
     assert is_real_constant(ck, reg)
-    assert prove(tangent_engine(registry=reg), Act(X, ck), Integer(0), registry=reg).status == "CLOSED"
+    assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
     reg.declare(ck, prop)
     assert not is_real_constant(ck, reg)
     # the node is not a constant BY ITS OWN DECLARATION (above); X(c·k) = 0 still
     # holds through its parts (c, k Scalar, product rule) on every prove path
     # (K-SAG A, gate 3 K-3: result.prove used to stall without the product rule)
-    res = prove(tangent_engine(registry=reg), Act(X, ck), Integer(0), registry=reg)
+    res = prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg)
     assert res.status == "CLOSED"
     names = [a.name for a in res.requires]
     assert any("Scalar" in n and "on c" in n for n in names) and any("Scalar" in n and "on k" in n for n in names), names
@@ -406,7 +406,7 @@ def test_5_compound_constants_never_zero_a_non_constant():
     q2 = PVector("q2", degree=2)
     reg.declare(q2, Scalar())                         # a bivector "constant": kind refuses it
     eng = tangent_engine(registry=reg)
-    st = lambda arg: prove(eng, Act(Y, arg), Integer(0), registry=reg).status  # noqa: E731
+    st = lambda arg: prove(Act(Y, arg), Integer(0), engine=eng, registry=reg).status  # noqa: E731
     for arg in (Product(c, w1), Product(c, X), Product(c, f), Product(c, a), Product(c, Act(X, f)),
                 Sum(c, f), Neg(Product(c, f)), Product(c, q2)):
         assert not is_real_constant(arg, reg), arg

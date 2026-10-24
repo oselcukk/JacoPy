@@ -272,7 +272,7 @@ def _zero_theorem(
         generality="generic-function",
         from_axioms=from_axioms,
         notes=notes,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -368,7 +368,7 @@ def _cited_transport_theorem(
         generality="generic-function",
         from_axioms=from_axioms,
         notes=notes,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -411,7 +411,7 @@ def _conditional_transport_theorem(
         generality="generic-function",
         from_axioms=("Ψ/Ψ⁻¹ invertibility + linearity",),
         notes=notes,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -569,7 +569,7 @@ def prove_general_twist_jacobi(
                 "directive 13j general procedure — conditional form; "
                 "declare 'jacobi' for the full theorem"
             ),
-        ).with_structural_requires()
+        ).with_structural_requires(registry)
         return chain, theorem
     return _cited_transport_theorem(
         name,

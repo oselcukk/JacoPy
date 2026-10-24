@@ -298,9 +298,15 @@ def test_last_stats_are_fresh_on_every_exit_path():
         def rewrite(self, e):  # pragma: no cover
             return e
 
-    with pytest.raises(RuntimeError):
+    # a rule that raises is not applied (THE engine boundary, K-SAG F25 round 2): the search finds no proof,
+    # its stats say so, and the verdict names the rule
+    with pytest.raises(ProofFailure):
         s.prove(a, Integer(0), engine=ExpansionEngine([Boom()]))
-    assert "boom" in s.last_stats["error"] and s.last_solutions == []
+    assert "error" in s.last_stats and s.last_solutions == []
+    from jacopy.proof.result import prove
+
+    res = prove(a, Integer(0), engine=ExpansionEngine([Boom()]), method=s)
+    assert res.status == "RESIDUAL" and "boom" in res.reason and "RuntimeError" in res.reason
 
 
 def test_scorers_are_monotone_path_costs():

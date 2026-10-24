@@ -65,7 +65,7 @@ def cartan_result():
     d, L_X, i_X = jacopy.exterior_d(), jacopy.lie_derivative(X), jacopy.interior(X)
     lhs = jacopy.pairing(L_X(omega), Y)
     rhs = jacopy.pairing(i_X(d(omega)), Y) + jacopy.pairing(d(i_X(omega)), Y)
-    return prove_result(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+    return prove_result(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
 
 
 @pytest.fixture(scope="module")

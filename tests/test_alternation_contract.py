@@ -144,7 +144,7 @@ def test_non_skew_d_plus_lie_derivative_does_not_vanish():
                Sum(Product(Integer(0), calc.lie(s)), calc.d)):
         node = MultiEval(Act(op, m), s, s, slot_kind="vector")
         assert not alternation(node, r)
-        assert not prove(algebroid_engine(C, registry=r), node, Integer(0), registry=r).closed
+        assert not prove(node, Integer(0), engine=algebroid_engine(C, registry=r), registry=r).closed
 
 
 # --- K-SAG gate 2, M-1: the alternating keyword is not identity data ------
@@ -158,16 +158,16 @@ def test_the_alternating_keyword_does_not_split_a_value():
     eng = tangent_engine(registry=r)
     A, B = MultiEval(w2, X, Y), MultiEval(w2, X, Y, alternating=False)
     assert A == B and hash(A) == hash(B)
-    assert prove(eng, A, B, registry=r).status == "CLOSED"
+    assert prove(A, B, engine=eng, registry=r).status == "CLOSED"
     swapped = MultiEval(w2, Y, X, alternating=False)
-    assert prove(eng, Sum(A, swapped), Integer(0), registry=r).status == "CLOSED"
+    assert prove(Sum(A, swapped), Integer(0), engine=eng, registry=r).status == "CLOSED"
     # the base-CLOSED case: an opaque head declared antisymmetric
     s = Symbol("s")
     r.declare(s, Antisymmetric())
     n1, n2 = MultiEval(s, X, Y), MultiEval(s, X, Y, alternating=False)
     assert n1 == n2
-    assert prove(tangent_engine(registry=r), n1, n2, registry=r).status == "CLOSED"
-    res = prove(tangent_engine(registry=r), Sum(n1, MultiEval(s, Y, X, alternating=False)), Integer(0), registry=r)
+    assert prove(n1, n2, engine=tangent_engine(registry=r), registry=r).status == "CLOSED"
+    res = prove(Sum(n1, MultiEval(s, Y, X, alternating=False)), Integer(0), engine=tangent_engine(registry=r), registry=r)
     assert res.status == "CLOSED"
     # alternating=True still refuses mixed slots
     with pytest.raises(MultiEvalSlotError):
@@ -193,13 +193,13 @@ def test_a_caller_class_claim_grants_no_alternation():
     T = Fake("T")
     node = MultiEval(T, X, X)
     assert not alternation(node, r) and simplify(node, r) == node
-    assert prove(tangent_engine(registry=r), node, Integer(0), registry=r).status != "CLOSED"
+    assert prove(node, Integer(0), engine=tangent_engine(registry=r), registry=r).status != "CLOSED"
     D = FakeOp("D", 0)
     n2 = MultiEval(Act(D, Tensor("T2", upper=0, lower=2)), X, X)
     assert not alternation(n2, r) and simplify(n2, r) == n2
     # the registry is the channel: declared, it closes with the declaration required
     r.declare(T, Antisymmetric())
-    res = prove(tangent_engine(registry=r), node, Integer(0), registry=r)
+    res = prove(node, Integer(0), engine=tangent_engine(registry=r), registry=r)
     assert res.status == "CLOSED"
     assert any("ntisym" in str(q) for q in res.requires)
 
@@ -255,8 +255,8 @@ def test_a_compound_heads_slot_kind_is_read_from_its_signature():
     assert n.slot_kind == "covector" and n == MultiEval(Wedge(X, Y), a, b, slot_kind="covector")
     assert alternation(n, r)
     eng = tangent_engine(registry=r)
-    assert prove(eng, Sum(n, MultiEval(Wedge(X, Y), b, a)), Integer(0), registry=r).status == "CLOSED"
-    assert prove(eng, MultiEval(Wedge(X, Y), a, a), Integer(0), registry=r).status == "CLOSED"
+    assert prove(Sum(n, MultiEval(Wedge(X, Y), b, a)), Integer(0), engine=eng, registry=r).status == "CLOSED"
+    assert prove(MultiEval(Wedge(X, Y), a, a), Integer(0), engine=eng, registry=r).status == "CLOSED"
     assert MultiEval(Wedge(a, b), X, Y).slot_kind == "vector"
     # an untypable compound head keeps the default; an explicit kind stands
     assert MultiEval(Product(u, w2), X, Y).slot_kind == "vector"

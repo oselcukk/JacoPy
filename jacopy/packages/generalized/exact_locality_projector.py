@@ -279,7 +279,7 @@ def prove_projector_fixes_locally_exact_forms(
         "argument — see prove_linear_projector_is_a_locality_projector and "
         "prove_projector_differs_from_pr2_on_a_frame",
         source=cite("DereliDogan2020", "Proposition 4.2, proof"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -399,7 +399,7 @@ def prove_linear_projector_is_a_locality_projector(
         ),
         notes="MC Prop 4.2: the proof fixes P on ker ρ only; the B-field family "
         "ι_U B is the antisymmetric subfamily C(U,·) = ι_U B",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -450,7 +450,7 @@ def prove_b_field_projector_is_a_locality_projector(
             "interior product and Cartan calculus definitions (engine rules)",
         ),
         notes="membership only; P_B = pr₂ when B = 0 — non-uniqueness needs a witness",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -530,5 +530,5 @@ def prove_projector_differs_from_pr2_on_a_frame(
             "wedge evaluation and interior product definitions",
         ),
         notes="witnessed non-identity (a literal 1), not a failed reduction",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem

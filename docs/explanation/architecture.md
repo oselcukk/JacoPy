@@ -229,8 +229,8 @@ Gray italic entries are compatibility aliases.
 |---|---|
 | `expansion.py` | `Definition` (one rewrite rule: `matches` / `rewrite`, `anchor`, `role`, `owner`, `identity`, `source`) and `ExpansionEngine` (registers rules, fires the leftmost-innermost match, records each firing as a `ProofStep`). |
 | `strategies.py` | `ExpandAndSimplify`, `AgreementOnGenerators`, `UnrollToFoundations`, `PortfolioStrategy`; `ProofFailure` carries the surviving residual. |
-| `verifier.py`, `search.py` | `show_equal`; `prove` (deterministic, or `SearchStrategy` with `prefer="shortest"`, `"readable"` or `"elementary"`). |
-| `result.py` | `ProofResult` (`CLOSED` / `RESIDUAL` / `BUDGET` / `INVALID`), `Goal`, `Assumption`, `Provenance`; the driver `prove(engine, lhs, rhs)`. |
+| `verifier.py`, `search.py` | `show_equal` (the assertion form), `prove_operator_equation`, `prove_jacobi`, `prove_equivalence`; `SearchStrategy` (`prefer="shortest"`, `"readable"` or `"elementary"`). |
+| `result.py` | `ProofResult` (`CLOSED` / `UNVERIFIED` / `RESIDUAL` / `BUDGET` / `INVALID`), `Goal`, `Assumption`, `Provenance`; THE proof entry `prove(lhs, rhs, engine=…, method=…)` and THE proof kernel `certify` (goal gate + chain replay), the only place a `CLOSED` result is built. |
 | `theorems.py` | `Theorem`, `TheoremBook`, `TheoremDefinition`, `cite`, `check_citation`. |
 | `step.py`, `chain.py` | `ProofStep` / `ProofChain`; minting of library-produced steps. |
 | `replay.py` | Chain-shape replay: does a theorem's chain really run from `lhs` to `rhs`? |
@@ -374,10 +374,11 @@ at the bottom was produced by running the code at `9a11e9b`.
    the rule and repeats. `ExpandAndSimplify` expands both sides,
    reduces them to normal form with the simplification pipeline
    (`algorithms`) and checks whether the difference is zero.
-   `show_equal(lhs, rhs, engine=…)` returns a `ProofChain` or raises
-   `ProofFailure` with the residual; `jacopy.proof.result.prove(engine,
-   lhs, rhs)` returns a `ProofResult` that also lists what the result
-   depends on.
+   `jacopy.prove(lhs, rhs, engine=…)` returns a `ProofResult` that also
+   lists what the result depends on; a strategy only proposes the chain,
+   the kernel (`certify`) checks the goal and replays the chain.
+   `show_equal(lhs, rhs, engine=…)` is the assertion form: the sealed
+   `ProofChain`, or `ProofFailure` with the residual.
 5. **Record the derivation** (`proof/step.py`, `chain.py`,
    `result.py`). Each rule application is a step: before, after, rule,
    source.
@@ -410,7 +411,7 @@ d, L_X, i_X = jacopy.exterior_d(), jacopy.lie_derivative(X), jacopy.interior(X)
 lhs = jacopy.pairing(L_X(omega), Y)
 rhs = jacopy.pairing(i_X(d(omega)), Y) + jacopy.pairing(d(i_X(omega)), Y)
 
-res = prove_result(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+res = prove_result(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
 assert res.status == "CLOSED"
 print(res.summary())
 ```
@@ -486,7 +487,7 @@ eng = tangent_engine(registry=reg)
 eng.register(FluxIsClosed(HStructure()))
 
 d = jacopy.exterior_d()
-res = prove_result(eng, d(H), jacopy.Integer(0), registry=reg)
+res = prove_result(d(H), jacopy.Integer(0), engine=eng, registry=reg)
 assert res.status == "CLOSED"
 assert {a.kind for a in res.requires} == {"caller"}  # a caller's rule class: the caller's assumption
 print(res.summary())
@@ -555,7 +556,7 @@ try:
     H = FluxStructure("H")
     eng = assemble_engine(Flux("H"), registry=reg, structures=(H,))
     print("\n".join(assembly_report(eng)))   # which rules were added, and why
-    assert prove_result(eng, Flux("H"), jacopy.Integer(0), registry=reg).status == "CLOSED"
+    assert prove_result(Flux("H"), jacopy.Integer(0), engine=eng, registry=reg).status == "CLOSED"
 finally:
     for entry in (family, kind):
         unregister(entry)
@@ -596,7 +597,7 @@ The levels are those of the `jacopy` module docstring:
 
 Same name, different object (also listed in the docstring):
 `jacopy.cite` is `proof.theorems.cite` (not `bibliography.cite`);
-`jacopy.prove` is `proof.search.prove` (not `proof.result.prove`);
+`jacopy.prove` is `proof.result.prove`, the one proof entry;
 `jacopy.Zero` is the expression zero (not `research.ZeroOperator`);
 `jacopy.normalize` is `proof.normalize` (not
 `algorithms.rewrite_to_fixpoint`); `Metric`/`metric` are the central

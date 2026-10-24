@@ -105,12 +105,12 @@ def right_leibniz_goal(A):
 for decl in [(), ("right-leibniz",), ("almost-leibniz",), ("local",)]:
     A = algebroid("E", declare=decl)
     lhs, rhs = right_leibniz_goal(A)
-    res = prove(algebroid_engine(A, registry=reg), lhs, rhs, registry=reg)
+    res = prove(lhs, rhs, engine=algebroid_engine(A, registry=reg), registry=reg)
     print(decl, res.status)
 
 El = algebroid("E", declare=("leibniz",))
 a1, a2, a3 = El.sections("u v w")
-res = prove(algebroid_engine(El, registry=reg), jacobiator(El, a1, a2, a3), jacopy.Zero, registry=reg)
+res = prove(jacobiator(El, a1, a2, a3), jacopy.Zero, engine=algebroid_engine(El, registry=reg), registry=reg)
 print(res.status, [a.name for a in res.declared])
 ```
 
@@ -293,7 +293,7 @@ def prove_with(declared, lhs=lhs, rhs=rhs):
     engine = algebroid_engine(A, registry=reg)   # definitional rules only
     for rule in S.engine_rules(reg):
         engine.register(rule)                    # plus the declared axioms
-    return S, engine, prove(engine, lhs, rhs, registry=reg)
+    return S, engine, prove(lhs, rhs, engine=engine, registry=reg)
 
 for declared in [(), ("right-leibniz",), ("antisymmetry",), ("right-leibniz", "antisymmetry")]:
     res = prove_with(declared)[2]
@@ -338,7 +338,7 @@ class MyKind(StructureKind):
 
 kind = register_structure_kind(MyKind())
 S_full = MyStructure(("right-leibniz", "antisymmetry"))
-res = prove(assemble_engine(lhs, rhs, registry=reg, structures=(S_full,)), lhs, rhs, registry=reg)
+res = prove(lhs, rhs, engine=assemble_engine(lhs, rhs, registry=reg, structures=(S_full,)), registry=reg)
 print(res.status)
 ```
 
@@ -370,7 +370,7 @@ frule = register_family_rule("user_bracket", lambda r: ZeroBracketDefinition(),
                              key="user.zero-bracket")   # a lambda needs a stable key
 zb = A.bracket(p, Integer(0))
 print(Scan([zb]))
-print(prove(assemble_engine(zb, registry=reg, structures=(S_full,)), zb, Integer(0), registry=reg).status)
+print(prove(zb, Integer(0), engine=assemble_engine(zb, registry=reg, structures=(S_full,)), registry=reg).status)
 ```
 
 ```text
@@ -413,7 +413,7 @@ T_ab = antisymmetrize_indices(tab, ("a", "b"))
 
 ## Reading the results
 
-`prove(engine, lhs, rhs, registry=reg)` returns a `ProofResult`. The examples use the closed
+`prove(lhs, rhs, engine=engine, registry=reg)` returns a `ProofResult`. The examples use the closed
 proof with both axioms (`res2`) and the residual with right Leibniz alone (`res1`).
 
 ```python

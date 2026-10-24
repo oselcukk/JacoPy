@@ -137,7 +137,7 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
                     proof=thm.proof,
                     generality="instance",
                     source=thm.source,  # copied from the cited record
-                ).with_structural_requires()
+                ).with_structural_requires(registry)
             )
             names.append(nm)
     bare = showcase_engine(P, registry=registry, declare_poisson=False)
@@ -221,7 +221,7 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
                     rhs=Integer(0),
                     proof=ProofChain(steps),
                     generality="instance",
-                ).with_structural_requires()
+                ).with_structural_requires(registry)
             )
             names.append(nm)
     # MAGIC-difference family: the residual may carry the
@@ -290,7 +290,7 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
                         rhs=Integer(0),
                         proof=ProofChain(steps),
                         generality="instance",
-                    ).with_structural_requires()
+                    ).with_structural_requires(registry)
                 )
                 names.append(nm)
     # COMBINED family: magic-defect + bridge in one seed (the 4.38
@@ -349,7 +349,7 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
                         rhs=Integer(0),
                         proof=ProofChain([step]),
                         generality="instance",
-                    ).with_structural_requires(),
+                    ).with_structural_requires(registry),
                     # one hand-built step asserting the instance: not a
                     # proof record — kept as an
                     # explicit unverified assumption, visible in every citation

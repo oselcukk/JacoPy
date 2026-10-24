@@ -172,7 +172,7 @@ def test_the_result_api_gives_the_same_status_under_renaming(ident):
     for seed in range(8):
         c = _Ctx(random.Random(2000 + seed))
         lhs, rhs, _ = ident(c)
-        statuses.add(prove(tangent_engine(registry=c.reg), lhs, rhs, registry=c.reg).status)
+        statuses.add(prove(lhs, rhs, engine=tangent_engine(registry=c.reg), registry=c.reg).status)
     assert len(statuses) == 1, statuses
 
 

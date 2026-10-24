@@ -122,7 +122,7 @@ def _zero_theorem(
         generality="instance",
         from_axioms=from_axioms,
         notes=notes,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -419,5 +419,5 @@ def prove_boxtimes_components_are_413(
         notes="unidentified 'E6 paper' (not in the repository; numbers "
         "unverified) (4.13)/(4.14): the ½ normalisation agrees with the "
         "frame components as transcribed in this module",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem

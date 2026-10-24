@@ -214,18 +214,23 @@ class Theorem:
         unmatched ``from_axioms`` text, an unverified citation)."""
         return (not self.requires_verified) or any(getattr(a, "legacy", False) for a in self.requires)
 
-    def with_structural_requires(self) -> "Theorem":
+    def with_structural_requires(self, registry=None) -> "Theorem":
         """The record with ``requires`` derived from its own chain:
         declared axiom instances (owner + count), the structures behind
         them, the scope, the transitive requirements of cited theorems,
-        and legacy entries for what the chain does not account for.
-        Marks ``requires_verified``; the record is still ``legacy`` if
-        a legacy entry survives — that is the honest state."""
+        and legacy entries for what the chain does not account for —
+        and THE kernel's verdict on the claim: the goal gate in
+        ``registry`` (default: the current proof context's registry) and
+        the chain replay; a claim the gate refuses or a chain that does
+        not replay is an ``unreplayed`` record (:attr:`chain_replayed`
+        False). Marks ``requires_verified``; the record is still
+        ``legacy`` if a legacy entry survives — that is the honest
+        state."""
         import dataclasses
 
-        from jacopy.proof.result import structural_requires
+        from jacopy.proof.result import FROM_CONTEXT, structural_requires
 
-        derived = structural_requires(self)
+        derived = structural_requires(self, FROM_CONTEXT if registry is None else registry)
         # the tuple just derived here is installed without re-deriving it
         # in __post_init__; any other tuple is checked
         token = _JUST_DERIVED.set(derived)
@@ -244,7 +249,8 @@ class Theorem:
 
     @property
     def chain_replayed(self) -> bool:
-        """True when the requirements were derived AND the chain (and,
+        """True when the requirements were derived AND THE kernel accepts
+        the record: its claim passes the goal gate and the chain (and,
         transitively, every cited record's chain) replays into
         ``lhs = rhs`` with accountable steps only
         (:func:`jacopy.proof.replay.chain_verdict`)."""

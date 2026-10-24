@@ -247,6 +247,11 @@ _RESEARCH = "research layer helper (K-SAG F2B K2 K-2: candidate, owner C/D, phas
 
 #: zero-drop sites that do not ask the judgment, each with its reason
 ALLOWED_ZERO_DROPS = {
+    # K-SAG F25 round 2 (lane P): the goal gate of an operator equation types the APPLIED sides; the numeral 0
+    # (the zero operator) applied to a generator is the numeral 0 — nothing is dropped from a term
+    ("proof/result.py", "goal_gate", "drop: side == Integer(0)"): _NUMERAL + " (the zero operator's applied value)",
+    ("proof/result.py", "with_incidents", "drop: not text or result.status not in ('RESIDUAL', 'BUDGET')"): _NOT_ZERO,
+    ("proof/result.py", "_registry_of_requirements", "filter: f.declared and (not f.raw)"): _NOT_ZERO + " (fact flags)",
     # K-SAG F25 (lane Y): the scan now sees every depth, IfExp bodies, `not x`,
     # `x in (0, …)`, local `_is_zero` / `.is_zero`, module aliases, a returned
     # zero-tested variable, and asks WHAT the judgment is asked about

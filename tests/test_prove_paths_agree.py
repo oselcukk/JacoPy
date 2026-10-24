@@ -51,7 +51,7 @@ def _battery(g, h, k, X, Y):
 
 def _entry_points(reg, eng):
     def by_result(lhs, rhs):
-        return result_prove(eng, lhs, rhs, registry=reg).status == "CLOSED"
+        return result_prove(lhs, rhs, engine=eng, registry=reg).status == "CLOSED"
 
     def by_strategy(strategy):
         def run(lhs, rhs):
@@ -70,11 +70,7 @@ def _entry_points(reg, eng):
             return False
 
     def by_jacopy_prove(lhs, rhs):
-        try:
-            jacopy.prove(lhs, rhs, registry=reg, engine=eng)
-            return True
-        except ProofFailure:
-            return False
+        return jacopy.prove(lhs, rhs, registry=reg, engine=eng, method=ExpandAndSimplify()).closed
 
     return {
         "proof.result.prove": by_result,
@@ -115,10 +111,10 @@ def test_result_prove_keeps_its_budget_and_transcript_contract():
     reg, g, h, k, X, Y, eng = _setup()
     lhs, rhs = Act(lie_bracket(Product(h, X), Y), g), Sum(Product(h, Act(lie_bracket(X, Y), g)),
                                                            Neg(Product(Act(Y, h), Act(X, g))))
-    r = result_prove(eng, lhs, rhs, registry=reg)
+    r = result_prove(lhs, rhs, engine=eng, registry=reg)
     assert r.status == "CLOSED" and chain_verdict(lhs, rhs, r.chain).replayed
     nested = Act(lie_bracket(X, lie_bracket(Y, X)), g)          # needs several engine rewrites
-    full = result_prove(eng, nested, Integer(0), registry=reg)
+    full = result_prove(nested, Integer(0), engine=eng, registry=reg)
     assert full.budget.steps > 1
-    tight = result_prove(eng, nested, Integer(0), registry=reg, max_steps=1)
+    tight = result_prove(nested, Integer(0), engine=eng, registry=reg, max_steps=1)
     assert tight.status == "BUDGET" and tight.budget.exhausted

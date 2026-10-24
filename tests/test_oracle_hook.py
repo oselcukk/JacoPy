@@ -105,8 +105,8 @@ def test_prove_and_show_equal_call_the_hook(monkeypatch):
     show_equal(lhs, good, registry=reg, engine=eng)  # off: nothing recorded
     assert not hook.REPORTS
     show_equal(lhs, good, registry=reg, engine=eng, oracle="warn")
-    # the inner ExpandAndSimplify closure and the show_equal wrapper are ONE check
-    assert len(hook.REPORTS) == 1 and hook.REPORTS[-1].source == "ExpandAndSimplify"
+    # ONE check, by THE kernel (the strategy only proposed the chain; K-SAG F25 round 2)
+    assert len(hook.REPORTS) == 1 and hook.REPORTS[-1].source == "show_equal:ExpandAndSimplify"
     assert hook.REPORTS[-1].verdict == "AGREE"
     from jacopy.proof.strategies import ExpandAndSimplify, PortfolioStrategy
 
@@ -116,7 +116,7 @@ def test_prove_and_show_equal_call_the_hook(monkeypatch):
                strategy=PortfolioStrategy([ExpandAndSimplify()]))
     assert len(hook.REPORTS) == 1
     hook.set_context(nodeid="t-prove2")
-    res = prove(eng, lhs, good, registry=reg, oracle="warn")
+    res = prove(lhs, good, engine=eng, registry=reg, oracle="warn")
     if res.closed:
         assert hook.REPORTS[-1].source == "prove"
     # reflexive closure: trivial AGREE without realization
@@ -203,8 +203,13 @@ def test_show_equal_uses_the_strategy_engine():
 
     hook.set_context(nodeid="bogus")
     hook.REPORTS.clear()
-    show_equal(jac, Integer(0), registry=reg, strategy=Bogus(), oracle="warn")
-    assert hook.REPORTS[-1].verdict == "DISAGREE"  # default engine: owners known, π generic
+    # THE kernel replays the proposed chain before any oracle (K-SAG F25 round 2): an empty chain for a
+    # non-trivial goal is no proof, so the bogus "closure" never reaches the falsifier
+    from jacopy.errors import ProofFailure
+
+    with pytest.raises(ProofFailure, match="RESIDUAL"):
+        show_equal(jac, Integer(0), registry=reg, strategy=Bogus(), oracle="warn")
+    assert not hook.REPORTS
     hook.set_context(nodeid="")
 
 

@@ -2,12 +2,15 @@
 Public proof API.
 
 High-level entry points that select a :class:`Strategy`, feed it a
-pair of expressions, and return a :class:`ProofChain`: among them
-:func:`prove_jacobi` (with automatic dispatch to
-:class:`DerivedBracketStrategy` for derived brackets),
-:func:`prove_operator_equation` (uses
-:class:`AgreementOnGenerators`), and :func:`unroll_property` (reads
-a :class:`Property`'s provenance and surfaces the axioms it rests on).
+pair of expressions, and hand the proposed chain to THE proof kernel
+(:func:`jacopy.proof.result.certify`): :func:`prove_jacobi` (with
+automatic dispatch to :class:`DerivedBracketStrategy` for derived
+brackets), :func:`prove_equivalence` and :func:`prove_operator_equation`
+(uses :class:`AgreementOnGenerators`) return a
+:class:`~jacopy.proof.result.ProofResult`; :func:`show_equal` is the
+assertion form — the kernel-sealed chain, or :class:`ProofFailure`;
+:func:`unroll_property` reads a :class:`Property`'s provenance and
+surfaces the axioms it rests on (a record, not a proof).
 
 The verifier module is the intended entry point for application
 code, strategies and engines are plumbing that callers rarely name
@@ -23,9 +26,9 @@ from jacopy.brackets.derived import DerivedBracket, VanishingCondition
 from jacopy.core.expr import Expr, Integer
 from jacopy.core.properties import Property, Provenance
 from jacopy.core.registry import PropertyRegistry
-from jacopy.oracle.hook import on_closed, oracle_mode
+from jacopy.oracle.hook import oracle_mode
 from jacopy.proof.chain import ProofChain
-from jacopy.proof.expansion import ExpansionEngine, default_engine
+from jacopy.proof.expansion import ExpansionEngine
 from jacopy.proof.step import ProofStep, _mint
 from jacopy.proof.strategies import (
     AgreementOnGenerators,
@@ -45,23 +48,39 @@ def show_equal(
     engine: Optional[ExpansionEngine] = None,
     oracle: Optional[str] = None,
 ) -> ProofChain:
-    """Prove ``lhs == rhs`` and return the transcript.
+    """Assert ``lhs == rhs``: the transcript THE kernel sealed CLOSED
+    (:func:`jacopy.proof.result.certify`), else :class:`ProofFailure`.
 
-    Default strategy is :class:`ExpandAndSimplify` with the standard
-    expansion engine. Raises
-    :class:`jacopy.proof.strategies.ProofFailure` if the chosen
-    strategy cannot close the gap, the exception message carries the
-    surviving residual. ``oracle`` overrides ``JACOPY_ORACLE`` for this
-    call (model-oracle falsifier on the closure; default off).
-    """
+    The default strategy is :class:`ExpandAndSimplify` with the standard
+    expansion engine; the strategy only proposes the chain. A goal the
+    gate refuses, a residual, an UNVERIFIED chain (not replayable) and an
+    exception raised by a rule all raise :class:`ProofFailure` (message
+    and ``residual`` say which). ``oracle`` overrides ``JACOPY_ORACLE``
+    for this call (model-oracle falsifier on the closure; default off).
+    :func:`jacopy.proof.prove` is the non-raising form (a
+    :class:`~jacopy.proof.result.ProofResult`)."""
+    from jacopy.proof.result import Goal, certify
+
+    from jacopy.proof.expansion import rule_incidents
+    from jacopy.proof.result import incidents_text
+
     strat = strategy if strategy is not None else ExpandAndSimplify()
-    with oracle_mode(oracle):
-        chain = strat.prove(lhs, rhs, registry=registry, engine=engine)
-        # (an inner ExpandAndSimplify closure of the same equation is
-        # deduplicated by the hook)
-        on_closed(lhs, rhs, registry=registry, source=f"show_equal:{type(strat).__name__}",
-                  engine=engine, engine_factory=default_engine, chain=chain)
-    return chain
+    with oracle_mode(oracle), rule_incidents() as incidents:
+        try:
+            # a strategy's prove raises only ProofFailure (THE engine
+            # boundary, jacopy.proof.strategies.gated_prove)
+            chain = strat.prove(lhs, rhs, registry=registry, engine=engine)
+        except ProofFailure as exc:
+            text = incidents_text(incidents)
+            if text:
+                raise ProofFailure(f"{exc}\n{text}", report=exc.report, residual=exc.residual) from exc
+            raise
+        result = certify(Goal(lhs, rhs), chain, registry=registry, engine=engine, oracle=oracle,
+                         oracle_kw={"source": f"show_equal:{type(strat).__name__}"})
+    if not result.closed:
+        raise ProofFailure(f"{result.status}: {result.reason or 'the chain does not close the goal'}",
+                           residual=result.residual)
+    return result.chain
 
 
 def prove_jacobi(
@@ -73,8 +92,10 @@ def prove_jacobi(
     registry: Optional[PropertyRegistry] = None,
     engine: Optional[ExpansionEngine] = None,
     strategy: Optional[Strategy] = None,
-) -> ProofChain:
-    """Prove the graded Jacobi identity on ``(a, b, c)`` for ``bracket``.
+) -> "ProofResult":
+    """Prove the graded Jacobi identity on ``(a, b, c)`` for ``bracket``;
+    THE kernel's :class:`~jacopy.proof.result.ProofResult` (goal: the
+    cyclic Jacobi sum ``= 0``).
 
     Dispatches on the bracket type:
 
@@ -89,14 +110,39 @@ def prove_jacobi(
 
     ``strategy`` is only consulted on the generic path; passing one
     together with a :class:`DerivedBracket` has no effect, since the
-    derived-bracket theorem is preferred whenever it applies. Raises
-    :class:`ProofFailure` when neither path closes.
+    derived-bracket theorem is preferred whenever it applies. A path that
+    does not close is a ``RESIDUAL`` (its reason says why); the
+    derived-bracket path's theorem step is a citation the kernel cannot
+    replay, so that path is ``UNVERIFIED``.
     """
+    from jacopy.proof.result import Goal, certify, engine_failure
+
     if isinstance(bracket, DerivedBracket):
-        return DerivedBracketStrategy().prove_jacobi(
-            bracket, a, b, c, registry=registry,
-        )
-    obstruction = bracket.graded_jacobi_obstruction(a, b, c, registry)
+        try:
+            jacobi_sum = bracket.graded_jacobi_obstruction(a, b, c, registry)
+        except ValueError as exc:
+            return engine_failure(Goal(BracketApply(bracket, a, b), Integer(0)), exc)
+        goal = Goal(jacobi_sum, Integer(0))
+        try:
+            chain = DerivedBracketStrategy().prove_jacobi(bracket, a, b, c, registry=registry)
+        except Exception as exc:  # noqa: BLE001 - THE engine boundary
+            return engine_failure(goal, exc)
+        return certify(goal, chain, registry=registry, oracle_kw={"source": "prove_jacobi:derived"})
+    try:
+        obstruction = bracket.graded_jacobi_obstruction(a, b, c, registry)
+    except ValueError as exc:
+        return engine_failure(Goal(BracketApply(bracket, a, b), Integer(0)), exc)
+    goal = Goal(obstruction, Integer(0))
+    try:
+        return certify(goal, _jacobi_chain(bracket, obstruction, registry, engine, strategy), registry=registry,
+                       engine=engine, oracle_kw={"source": "prove_jacobi"})
+    except Exception as exc:  # noqa: BLE001 - THE engine boundary
+        return engine_failure(goal, exc)
+
+
+def _jacobi_chain(bracket, obstruction, registry, engine, strategy) -> ProofChain:
+    """The generic Jacobi chain: unfold the bracket nodes, then the
+    strategy's proposal for ``flattened = 0``."""
     # `product_rule` can't reconstruct a :class:`BracketApply` from its
     # children alone (the bracket reference isn't one of them), so any
     # residual bracket node downstream breaks the ExpandAndSimplify
@@ -135,8 +181,9 @@ def prove_equivalence(
     registry: Optional[PropertyRegistry] = None,
     engine: Optional[ExpansionEngine] = None,
     strategy: Optional[Strategy] = None,
-) -> ProofChain:
-    """Prove two definitions (or statements) are equivalent.
+) -> "ProofResult":
+    """Prove two definitions (or statements) are equivalent; THE kernel's
+    :class:`~jacopy.proof.result.ProofResult`.
 
     The helper dispatches on the type pair so that callers can use a
     single verb regardless of whether they're comparing brackets,
@@ -157,10 +204,11 @@ def prove_equivalence(
       verbs mid-file.
 
     The sub-proof uses :class:`ExpandAndSimplify` by default;
-    ``strategy`` overrides it. Raises :class:`ProofFailure` when the
-    underlying strategy leaves a residual, or :class:`TypeError` on
-    unsupported type combinations.
+    ``strategy`` overrides it (it proposes, the kernel decides). A
+    residual is a ``RESIDUAL`` result; unsupported type combinations
+    raise :class:`TypeError`.
     """
+    from jacopy.proof.result import prove
     if isinstance(stmt1, GradedBracket) and isinstance(stmt2, GradedBracket):
         if len(operands) != 2:
             raise TypeError(
@@ -180,10 +228,7 @@ def prove_equivalence(
         lhs_flat = _expand_all_brackets(lhs, registry)
         rhs_flat = _expand_all_brackets(rhs, registry)
         strat = strategy if strategy is not None else ExpandAndSimplify()
-        chain = strat.prove(lhs_flat, rhs_flat, registry=registry, engine=engine)
-        on_closed(lhs, rhs, registry=registry, source="prove_equivalence:brackets", engine=engine,
-                  engine_factory=default_engine, chain=chain)
-        return chain
+        return prove(lhs_flat, rhs_flat, method=strat, registry=registry, engine=engine)
 
     if isinstance(stmt1, VanishingCondition) and isinstance(stmt2, VanishingCondition):
         if operands:
@@ -191,27 +236,15 @@ def prove_equivalence(
                 "prove_equivalence on VanishingConditions takes no operands"
             )
         strat = strategy if strategy is not None else ExpandAndSimplify()
-        chain = strat.prove(
-            stmt1.obstruction,
-            stmt2.obstruction,
-            registry=registry,
-            engine=engine,
-        )
-        on_closed(stmt1.obstruction, stmt2.obstruction, registry=registry,
-                  source="prove_equivalence:vanishing", engine=engine, engine_factory=default_engine, chain=chain)
-        return chain
+        return prove(stmt1.obstruction, stmt2.obstruction, method=strat, registry=registry, engine=engine)
 
     if isinstance(stmt1, Expr) and isinstance(stmt2, Expr):
         if operands:
             raise TypeError(
                 "prove_equivalence on Expr pair takes no additional operands"
             )
-        return show_equal(
-            stmt1, stmt2,
-            registry=registry,
-            strategy=strategy,
-            engine=engine,
-        )
+        strat = strategy if strategy is not None else ExpandAndSimplify()
+        return prove(stmt1, stmt2, method=strat, registry=registry, engine=engine)
 
     raise TypeError(
         f"prove_equivalence: unsupported pair "
@@ -267,24 +300,25 @@ def prove_operator_equation(
     registry: Optional[PropertyRegistry] = None,
     engine: Optional[ExpansionEngine] = None,
     sub_strategy: Optional[Strategy] = None,
-) -> ProofChain:
-    """Prove the operator equation ``op1 == op2`` on ``algebra``.
+) -> "ProofResult":
+    """Prove the operator equation ``op1 == op2`` on ``algebra``; THE
+    kernel's :class:`~jacopy.proof.result.ProofResult`.
 
-    A thin wrapper around :class:`AgreementOnGenerators`: two graded
-    derivations that agree on a generating set extend uniquely to
-    equal operators. ``algebra`` must expose a ``generators``
-    property, :class:`~jacopy.calculus.exterior_algebra.ExteriorAlgebra`
-    is the canonical example. ``sub_strategy`` is forwarded to
+    ``prove(op1, op2, method=AgreementOnGenerators(algebra, …))``: two
+    graded derivations that agree on a generating set extend uniquely to
+    equal operators; the goal gate types the APPLIED sides ``op(g)`` on
+    each generator. ``algebra`` must expose a ``generators`` property,
+    :class:`~jacopy.calculus.exterior_algebra.ExteriorAlgebra` is the
+    canonical example. ``sub_strategy`` is forwarded to
     :class:`AgreementOnGenerators` and controls the per-generator
-    element-level proof (defaults to :class:`ExpandAndSimplify`).
-    Raises :class:`ProofFailure` when the degree well-formedness fails
-    or any generator's sub-proof fails.
+    element-level proof (defaults to :class:`ExpandAndSimplify`). A
+    degree mismatch or a failing generator is a ``RESIDUAL`` with its
+    reason.
     """
+    from jacopy.proof.result import prove
+
     strat = AgreementOnGenerators(algebra, sub_strategy=sub_strategy)
-    chain = strat.prove(op1, op2, registry=registry, engine=engine)
-    on_closed(op1, op2, registry=registry, source="prove_operator_equation", engine=engine,
-              engine_factory=default_engine, chain=chain)
-    return chain
+    return prove(op1, op2, method=strat, registry=registry, engine=engine)
 
 
 def unroll_property(prop: Property) -> ProofChain:

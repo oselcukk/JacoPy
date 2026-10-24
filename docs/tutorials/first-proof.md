@@ -132,9 +132,9 @@ bookkeeping: the product rule and canonical simplification.
 
 ## Assumptions
 
-A closed proof is only as general as what it relied on. The driver
-`jacopy.proof.result.prove` normalizes both sides with an engine and returns a
-`ProofResult` that lists these requirements. We add the product rule to the
+A closed proof is only as general as what it relied on. The proof entry
+`jacopy.prove` (here imported from `jacopy.proof.result`) normalizes both sides with an
+engine and returns a `ProofResult` that lists these requirements. We add the product rule to the
 engine as an explicit rewrite rule, because this driver works by rewriting each
 side separately:
 
@@ -147,7 +147,7 @@ def engine():
     e.register(ActExpansionDefinition(reg))
     return e
 
-result = prove(engine(), lhs, rhs, registry=reg)
+result = prove(lhs, rhs, engine=engine(), registry=reg)
 print(result.summary())
 ```
 
@@ -184,7 +184,7 @@ follows from the definition of the bracket alone and closes *assumption-free*:
 br, act = jacopy.lie_bracket, jacopy.Act
 jacobi = act(br(X, br(Y, Z)), h) + act(br(Y, br(Z, X)), h) + act(br(Z, br(X, Y)), h)
 
-print(prove(engine(), jacobi, jacopy.Zero, registry=reg).summary())
+print(prove(jacobi, jacopy.Zero, engine=engine(), registry=reg).summary())
 ```
 
 ```text
@@ -217,7 +217,8 @@ X\!\left(f\right) \, Y\!\left(g\right) + f \, \left[X,\, Y\right]\!\left(g\right
 * Objects are created with factories such as `jacopy.functions` and
   `jacopy.vector_fields`; functions are recorded in a `PropertyRegistry`.
 * `jacopy.show_equal` returns a proof chain whose steps name their rules and roles.
-* `jacopy.proof.result.prove` returns a `ProofResult`: its status (`CLOSED` or
-  `RESIDUAL`) and the assumptions the proof depends on.
+* `jacopy.prove` returns a `ProofResult`: its status (`CLOSED`, `RESIDUAL`, …) and the
+  assumptions the proof depends on; the proof kernel checks the goal and replays the chain
+  before it says `CLOSED`.
 
 Next: [Cartan calculus on TM](cartan-calculus.md).

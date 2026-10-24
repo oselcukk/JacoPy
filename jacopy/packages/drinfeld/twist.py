@@ -1149,7 +1149,7 @@ def prove_nambu_double_jacobi_via_twist(
             _cite("CatalOzerDoganYetismisoglu2025", "Eqs. (7.3), (7.11), (7.25)"),
             _cite("CatalOzerDoganYetismisoglu2024", "Eq. (6.9)"),
         ),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
 
     dorf_chain, dorf_used = prove_dorfman_jacobi_form(
         *pe[0], *pe[1], *pe[2], f, slots,
@@ -1164,7 +1164,7 @@ def prove_nambu_double_jacobi_via_twist(
         proof=dorf_chain,
         generality="instance",
         source=_cite("CatalOzerDoganYetismisoglu2024", "Eq. (4.17)"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
 
     citing = ExpansionEngine()
     for rule in (

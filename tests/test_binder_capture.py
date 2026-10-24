@@ -44,11 +44,11 @@ def _paths(reg, eng):
         return run
 
     return {
-        "result.prove": lambda l, r: result_prove(eng, l, r, registry=reg).status,
+        "result.prove": lambda l, r: result_prove(l, r, engine=eng, registry=reg).status,
         "ExpandAndSimplify": strategy(ExpandAndSimplify()),
         "SearchStrategy": strategy(SearchStrategy(max_depth=8, max_states=3000)),
-        "jacopy.prove": strategy(type("P", (), {"prove": staticmethod(
-            lambda l, r, registry, engine: jacopy.prove(l, r, registry=registry, engine=engine))})()),
+        "jacopy.prove": lambda l, r: (
+            "CLOSED" if jacopy.prove(l, r, registry=reg, engine=eng, method=ExpandAndSimplify()).closed else "not closed"),
     }
 
 
@@ -65,7 +65,7 @@ def test_a_fact_about_one_index_does_not_reach_a_bound_occurrence(label):
     for name, run in _paths(reg, eng).items():
         assert run(lhs, rhs) != "CLOSED", (name, label)
     # control: a FREE occurrence of e_a is rewritten
-    assert result_prove(eng, Product(CO.field("b"), FR.field("a")), Product(CO.field("b"), Y), registry=reg).status == "CLOSED"
+    assert result_prove(Product(CO.field("b"), FR.field("a")), Product(CO.field("b"), Y), engine=eng, registry=reg).status == "CLOSED"
 
 
 def test_a_schematic_rule_still_fires_under_a_binder():
@@ -78,7 +78,7 @@ def test_a_schematic_rule_still_fires_under_a_binder():
     statuses = set()
     for label in ("a", "c"):
         lhs = _fs(FR, label, Sum(Product(CO.field(label), FR.field(label)), Product(Integer(-1), CO.field(label), FR.field(label))))
-        statuses.add(result_prove(eng, lhs, Integer(0), registry=reg).status)
+        statuses.add(result_prove(lhs, Integer(0), engine=eng, registry=reg).status)
     assert len(statuses) == 1
 
 
@@ -125,4 +125,4 @@ def test_a_callers_uniformly_matching_but_name_dependent_rule_does_not_capture()
     eng.register(Sneaky())
     lhs = _fs(FR, "a", Product(CO.field("a"), FR.field("a")))
     rhs = _fs(FR, "a", Product(CO.field("a"), Y))
-    assert result_prove(eng, lhs, rhs, registry=reg).status != "CLOSED"
+    assert result_prove(lhs, rhs, engine=eng, registry=reg).status != "CLOSED"

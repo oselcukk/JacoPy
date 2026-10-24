@@ -88,7 +88,7 @@ def test_the_s22_attack_cannot_produce_declared_for_an_undeclaring_structure():
         r.__init__(E)
     except JacoPyError:
         pass
-    res = prove(ExpansionEngine([r]), E.bracket(u, u), Integer(0))
+    res = prove(E.bracket(u, u), Integer(0), engine=ExpansionEngine([r]))
     assert not any(a.kind == "declared" for a in res.requires) or not res.closed
 
 
@@ -125,9 +125,9 @@ def test_an_explicit_assumption_rewrites_exactly_what_its_record_says():
     ea = ExplicitAssumption(x, owner=A)
     _reinit_refused(ea, y, None, owner=A)
     assert ea.instance == x
-    res = prove(ExpansionEngine([ea]), y, Integer(0))
+    res = prove(y, Integer(0), engine=ExpansionEngine([ea]))
     assert not res.closed
-    res2 = prove(ExpansionEngine([ea]), x, Integer(0))
+    res2 = prove(x, Integer(0), engine=ExpansionEngine([ea]))
     assert res2.closed and [a.name for a in res2.requires] == ["explicit assumption: x = 0"]
 
 
@@ -148,7 +148,7 @@ def test_assigning_a_trust_or_public_attribute_is_refused_and_the_step_key_is_th
 def test_a_theorem_definition_is_one_shot():
     D = algebroid("D", Bundle("D"), declare=("antisymmetric",))
     (u,) = D.sections("u")
-    r = prove(ExpansionEngine([AntisymmetryDeclaration(D)]), D.bracket(u, u), Integer(0))
+    r = prove(D.bracket(u, u), Integer(0), engine=ExpansionEngine([AntisymmetryDeclaration(D)]))
     th = Theorem("uu", "[u,u] = 0", D.bracket(u, u), Integer(0), r.chain).with_structural_requires()
     td = TheoremDefinition(th)
     _reinit_refused(td, th, reverse=True)
@@ -170,7 +170,7 @@ def test_renaming_a_hypothesis_rule_changes_neither_the_premise_nor_the_verdict(
     r = AntisymmetryDeclaration(A)
     with pytest.raises(JacoPyAttributeError):
         r.name = new_name  # a rule cannot be renamed (round 10: immutable value) ...
-    res = prove(ExpansionEngine([r]), lhs, Integer(0))
+    res = prove(lhs, Integer(0), engine=ExpansionEngine([r]))
     assert [a.kind for a in res.requires] == ["hypothesis"]
     # ... and a RECORD carrying another axiom's name still states the axiom of its key
     renamed = tuple(replace(a, name=new_name) for a in res.requires)

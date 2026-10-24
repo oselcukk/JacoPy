@@ -51,8 +51,8 @@ def _setup(n_goals=4):
     for z in zs:
         reg.declare(z, Graded(0))
     lhs = Sum(Act(D, x), Act(E, x))
-    r = prove(ExpansionEngine([ActOverSumOpDefinition()]), lhs, Act(Sum(D, E), x), registry=reg)
-    T = Theorem("lin", "D(x)+E(x)=(D+E)(x)", lhs, Act(Sum(D, E), x), r.chain).with_structural_requires()
+    r = prove(lhs, Act(Sum(D, E), x), engine=ExpansionEngine([ActOverSumOpDefinition()]), registry=reg)
+    T = Theorem("lin", "D(x)+E(x)=(D+E)(x)", lhs, Act(Sum(D, E), x), r.chain).with_structural_requires(reg)
     goals = [(Sum(Act(F, x), Act(E, x), z), Sum(z, Act(Sum(D, E), x))) for z in zs]
     return reg, T, goals
 
@@ -72,7 +72,7 @@ def test_threads_sharing_one_engine_never_lose_a_requirement():
         for k in range(60):
             lhs, rhs = goals[(i + k) % len(goals)]
             try:
-                results[i].append(_verdict(prove(engine, lhs, rhs, registry=reg)))
+                results[i].append(_verdict(prove(lhs, rhs, engine=engine, registry=reg)))
             except Exception as exc:  # noqa: BLE001 — a crash is a finding
                 results[i].append(f"crash {type(exc).__name__}: {exc}")
 

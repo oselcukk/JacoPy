@@ -41,8 +41,9 @@ rhs = I(B(X, Y))(alpha) + X(alpha(Y)) - Y(alpha(X)) - alpha(B(X, Y))
 
 ## Asking for a particular kind of proof
 
-`jacopy.prove(lhs, rhs, registry=..., engine=..., prefer=...)` takes one of three values for
-`prefer`. Each names a scorer; lower scores are better.
+`jacopy.prove(lhs, rhs, registry=..., engine=..., method="search", prefer=...)` searches the
+rule orders; `prefer` takes one of three values. Each names a scorer; lower scores are better.
+`prefer` applies to `method="search"` only (with any other method it is a `ValueError`).
 
 | `prefer` | Chooses the proof with | Tie-break |
 |---|---|---|
@@ -50,11 +51,11 @@ rhs = I(B(X, Y))(alpha) + X(alpha(Y)) - Y(alpha(X)) - alpha(B(X, Y))
 | `"readable"` | the smallest peak intermediate expression (the largest number of expression nodes in any `before` or `after` of the chain) | fewer steps |
 | `"elementary"` | the fewest steps that cite a theorem (`provenance_tag == "theorem"`) | fewer steps |
 
-Without `prefer` (the default, `prefer=None`), `jacopy.prove` is the same as
-{py:func}`jacopy.show_equal`: the deterministic `ExpandAndSimplify` strategy, which applies
-rules in a fixed order and does not search. The script below proves the same identity four
-ways and prints, for each proof, the number of steps, the peak expression size and the
-number of theorem citations.
+`method=ExpandAndSimplify()` is the strategy {py:func}`jacopy.show_equal` uses by default:
+it applies rules in a fixed order and does not search. Whatever the method, `jacopy.prove`
+returns a {py:class}`jacopy.ProofResult`; the transcript is `result.chain`. The script below
+proves the same identity four ways and prints, for each proof, the number of steps, the peak
+expression size and the number of theorem citations.
 
 ```python
 def profile(chain):
@@ -62,10 +63,11 @@ def profile(chain):
     cited = sum(1 for s in chain.steps if s.provenance_tag == "theorem")
     return len(chain.steps), peak, cited
 
-print("default   ", profile(jacopy.prove(lhs, rhs, registry=reg, engine=eng)))
+print("default   ", profile(jacopy.prove(lhs, rhs, registry=reg, engine=eng,
+                                        method=ExpandAndSimplify()).chain))
 for p in ("shortest", "readable", "elementary"):
-    chain = jacopy.prove(lhs, rhs, registry=reg, engine=eng, prefer=p)
-    print(f"{p:<10}", profile(chain))
+    res = jacopy.prove(lhs, rhs, registry=reg, engine=eng, method="search", prefer=p)
+    print(f"{p:<10}", profile(res.chain))
 ```
 
 ```text
@@ -84,7 +86,7 @@ same chain.
 The rules of the shortest proof:
 
 ```python
-chain = jacopy.prove(lhs, rhs, registry=reg, engine=eng, prefer="shortest")
+chain = jacopy.prove(lhs, rhs, registry=reg, engine=eng, method="search", prefer="shortest").chain
 for s in chain.steps:
     print(s.provenance_tag, "|", s.rule[:60])
 ```
@@ -97,8 +99,9 @@ None | simplify
 
 ## Bounding the search
 
-`prefer` switches to `SearchStrategy`. Any further keyword argument of
-`jacopy.prove` is passed to it; you can also construct the strategy yourself.
+`method="search"` runs `SearchStrategy(prefer=prefer)`. To bound the search, construct the
+strategy yourself and pass it as the method: `jacopy.prove(lhs, rhs, ...,
+method=SearchStrategy(prefer="readable", max_depth=6))`.
 
 | Keyword | Default | Meaning |
 |---|---|---|
@@ -120,7 +123,10 @@ most `max_depth` moves (`last_stats["optimal"]` is `True`). If it creates more t
 the `beam_width` smallest expressions and returns the first proof it reaches. A beam proof is
 not compared with other proofs, so `prefer` has no effect on it.
 
-After a run, `strategy.last_stats` records what happened:
+A strategy only PROPOSES a chain; `jacopy.prove` hands it to the proof kernel, which checks
+the goal and replays the chain before it says `CLOSED`. Called directly, `strategy.prove`
+returns the proposed chain (behind the same typing gate). After a run, `strategy.last_stats`
+records what happened:
 
 ```python
 s = SearchStrategy(prefer="shortest")
@@ -155,9 +161,10 @@ print(len(chain.steps), s.last_stats["engine"], s.last_stats["budget_exhausted"]
 3 beam True
 ```
 
-When no proof is found, `prove` raises {py:class}`jacopy.ProofFailure`. The message states the
-depth and the state budget, and whether the beam fallback was tried. Unlike the default
-strategy, the search does not attach a residual (`residual` is `None`).
+When no proof is found, `SearchStrategy.prove` raises {py:class}`jacopy.ProofFailure` (and
+`jacopy.prove` returns a `RESIDUAL` result with that message as its `reason`). The message
+states the depth and the state budget, and whether the beam fallback was tried. Unlike the
+default strategy, the search does not attach a residual (`residual` is `None`).
 
 ```python
 for opts in ({"max_depth": 2}, {"max_depth": 1, "max_states": 5}):
@@ -179,7 +186,7 @@ shortest one. An unknown `prefer` value raises `ValueError`:
 s = SearchStrategy(max_solutions=1)
 print(len(s.prove(lhs, rhs, registry=reg, engine=eng).steps), s.last_stats["solutions_found"])
 try:
-    jacopy.prove(lhs, rhs, registry=reg, engine=eng, prefer="fastest")
+    SearchStrategy(prefer="fastest")
 except ValueError as err:
     print(err)
 ```
@@ -189,15 +196,17 @@ except ValueError as err:
 prefer must be one of ('shortest', 'readable', 'elementary'), got 'fastest'
 ```
 
-Without `prefer`, `jacopy.prove` does not search and ignores the search keywords: the call
-below runs the default strategy.
+A `prefer` without `method="search"` is refused rather than ignored:
 
 ```python
-print(len(jacopy.prove(lhs, rhs, registry=reg, engine=eng, max_states=1).steps))
+try:
+    jacopy.prove(lhs, rhs, registry=reg, engine=eng, prefer="shortest")
+except ValueError as err:
+    print(str(err).split(":")[0])
 ```
 
 ```text
-7
+prefer chooses the search's scorer
 ```
 
 The search explores many expressions, so it is slower than the default strategy. Use it when
@@ -206,9 +215,11 @@ the default proof is long or hard to read, not as the first attempt on every ide
 ## The strategy classes
 
 Every strategy has the method
-`prove(lhs, rhs, *, registry=None, engine=None) -> ProofChain` and raises `ProofFailure` when
-it cannot close. A strategy object can be passed to {py:func}`jacopy.show_equal` with
-`strategy=`.
+`prove(lhs, rhs, *, registry=None, engine=None) -> ProofChain`: the chain it PROPOSES, or
+`ProofFailure` when it cannot close. Every subclass's `prove` (your own included) runs behind
+the typing gate of `jacopy.prove`. The verdict comes from the proof kernel: pass the strategy
+as `jacopy.prove(lhs, rhs, method=strategy)` (a `ProofResult`) or to
+{py:func}`jacopy.show_equal` with `strategy=` (the sealed chain, or `ProofFailure`).
 
 | Class | What it does | Use it when |
 |---|---|---|
@@ -224,8 +235,9 @@ it cannot close. A strategy object can be passed to {py:func}`jacopy.show_equal`
 `max_steps=1024`, the number of rule applications allowed per expansion pass. When any budget
 runs out before a fixpoint the strategy raises `NormalizationBudgetExceeded`, a
 `ProofFailure` that is also a `RuntimeError`; `normal_form.stopped_by` says which budget, and
-an exhausted budget says nothing about the identity. `show_equal` and `jacopy.prove` do not
-take `max_steps`; construct the strategy to change it.
+an exhausted budget says nothing about the identity. `show_equal` does not take `max_steps`;
+construct the strategy to change it (`jacopy.prove` takes `max_steps` for its default
+`method="expand"`; a budget overrun is a `BUDGET` result).
 
 ```python
 try:
@@ -295,13 +307,16 @@ class Functions:
     generators = (f,)
 
 ag = AgreementOnGenerators(Functions(), sub_strategy=SearchStrategy())
-chain = ag.prove(L(X), X, registry=reg, engine=tangent_engine(registry=reg))
-print(len(chain.steps), "|", chain.steps[0].rule[:60])
+res = jacopy.prove(L(X), X, registry=reg, engine=tangent_engine(registry=reg), method=ag)
+print(res.status, len(res.chain.steps), "|", res.chain.steps[0].rule[:60])
 ```
 
 ```text
-1 | AgreementOnGenerators
+CLOSED 1 | AgreementOnGenerators
 ```
+
+An operator equation is typed APPLIED to the generators: the gate checks $\mathcal L_X(f)$
+against $X(f)$ (both functions), not the operator $\mathcal L_X$ against the vector field $X$.
 
 **`DerivedBracketStrategy`.** The strategy first checks the hypotheses of the derived
 bracket theorem for the given triple and refuses to conclude when one of them cannot be

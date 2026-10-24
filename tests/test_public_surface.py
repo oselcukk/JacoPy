@@ -234,7 +234,7 @@ class TestTopLevelSurface:
         from jacopy.core.expr import Zero
         from jacopy.proof.normalize import normalize
         from jacopy.proof.result import ProofResult
-        from jacopy.proof.search import prove
+        from jacopy.proof.result import prove
         from jacopy.proof.theorems import Theorem
         from jacopy.proof.verifier import show_equal
 

@@ -474,7 +474,7 @@ def _cite_fi_instances(engine, N, omega, eta, W, h, registry):
                         ),
                         generality="instance",
                         source=fi_source,
-                    ).with_structural_requires(),
+                    ).with_structural_requires(registry),
                     # a hand-built axiom-instance step (+ congruence) whose
                     # endpoints are not the record's sides: not a proof
                     # record — an

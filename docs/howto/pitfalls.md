@@ -3,18 +3,18 @@
 This page collects behaviors that commonly surprise new users. Each item describes the
 current behavior of the library and how to work with it.
 
-## Two functions called `prove`
+## One `prove`, and it returns a `ProofResult`
 
-{py:func}`jacopy.prove` takes `(lhs, rhs, ...)` and returns a `ProofChain`.
-`jacopy.proof.result.prove` takes `(engine, lhs, rhs, ...)` and returns a `ProofResult`; it
-does not run the product-rule pass. As a consequence, identities such as
-$d(fh)=f\,dh+h\,df$, $\mathcal L_X(fh)=X(f)h+fX(h)$, $[X,fY]=X(f)Y+f[X,Y]$ and
-$\nabla_X(fY)=X(f)Y+f\nabla_XY$ close with {py:func}`jacopy.show_equal` but are left
-`RESIDUAL` by `jacopy.proof.result.prove`. See [Running proofs](running-proofs.md).
+There is one proof entry: {py:func}`jacopy.prove` (the same function as
+`jacopy.proof.result.prove`) takes `(lhs, rhs, *, engine=…, method=…, prefer=…, oracle=…)`
+and always returns a `ProofResult`; the transcript is `result.chain`, and `result.require()`
+returns it or raises `ProofFailure`. The old `jacopy.proof.search.prove` (a `ProofChain`) and
+the old positional `prove(engine, lhs, rhs)` are gone. `prefer=` needs `method="search"`.
+See [Running proofs](running-proofs.md).
 
 ## The right-hand side zero must be an expression
 
-`jacopy.proof.result.prove(eng, lhs, 0)` raises `TypeError` ("Goal sides must be Exprs").
+`jacopy.prove(lhs, 0, engine=eng)` raises `TypeError` ("Goal sides must be Exprs").
 Write `jacopy.Zero`, or omit the right-hand side, which defaults to zero.
 
 ## Some heads are not callable

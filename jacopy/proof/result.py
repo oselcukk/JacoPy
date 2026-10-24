@@ -5,7 +5,12 @@ A proof attempt answers three different questions, and this module
 keeps the answers apart:
 
 * WHAT was attempted — :class:`Goal` (``lhs = rhs``) and the
-  :class:`ProofResult.status`: ``CLOSED`` (the two sides met),
+  :class:`ProofResult.status`: ``CLOSED`` (the two sides met and the
+  proof kernel re-checked it: the goal passed the typing gate and the
+  chain replays into the goal with machine-produced steps only),
+  ``UNVERIFIED`` (a chain claims the goal but cannot be replayed: a
+  narrative or hand-built step, a cited record that is itself
+  unverified — NOT a proof),
   ``RESIDUAL`` (the engine reached a fix-point with a surviving
   difference — NOT a disproof, see below), ``BUDGET`` (the step budget
   ran out before a fix-point) or ``INVALID`` (the goal is ill-typed:
@@ -30,13 +35,19 @@ keeps the answers apart:
   These are not assumptions: a definition assumes nothing.
 
 ``CLOSED`` is always shown "under" its assumptions (:meth:`summary`).
+A ``CLOSED`` or ``UNVERIFIED`` result is built in ONE place, the proof
+kernel :func:`certify` (K-SAG F25 round 2, "one prove, one kernel"):
+every entry — :func:`prove` with any ``method``, :meth:`ProofResult.from_chain`,
+:meth:`ProofResult.from_theorem`, the package provers — hands it a goal
+and a chain; constructing either status directly raises.
 The result carries the build version from the package metadata (no
 ``.git`` needed) and the step :class:`Budget`.
 
-The old ``(chain, theorem)`` returns of the provers are untouched:
-:meth:`ProofResult.from_theorem` and :meth:`ProofResult.from_chain`
-wrap them, and :func:`prove` is the small driver that produces a
-result directly from an engine.
+:func:`prove` is THE public proof entry: ``prove(lhs, rhs, *, engine=…,
+method="expand" | "search" | Strategy(...), prefer=…, oracle=…,
+registry=…)`` always returns a :class:`ProofResult` (its transcript is
+``result.chain``); a strategy or the search only PROPOSES a chain, the
+kernel decides.
 """
 
 from __future__ import annotations
@@ -46,6 +57,7 @@ from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_lab
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import same_structure as _same_structure
 
+import contextvars
 from dataclasses import dataclass, field
 from typing import Iterable, List, Optional, Sequence, Tuple
 
@@ -57,14 +69,25 @@ from jacopy.proof.expansion import is_library_engine
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
 from jacopy.proof.registry_facts import user_facts_of
-from jacopy.proof.replay import chain_verdict, replay, unaccountable_steps
+from jacopy.proof.replay import chain_shape, chain_verdict, replay, unaccountable_steps
 from jacopy.proof.theorems import GENERALITY_TAGS, Theorem
 from jacopy.proof.validity import OnDomain, derive_validity
 from jacopy.oracle.hook import on_closed
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.step import ProofStep, _mint, is_minted
 
-STATUSES = ("CLOSED", "RESIDUAL", "BUDGET", "INVALID")
+STATUSES = ("CLOSED", "UNVERIFIED", "RESIDUAL", "BUDGET", "INVALID")
+#: requirement kinds that make a chain that reaches its goal UNVERIFIED,
+#: not CLOSED: a record the chain does not account for (a hand-built
+#: step, an unlicensed assumption, an unverified citation) and a cited
+#: record whose own chain does not replay (``allow_legacy``)
+UNVERIFYING_KINDS = ("legacy", "unreplayed")
+#: the proof kernel's seal: set only inside :func:`certify` while it
+#: builds its verdict (a CLOSED / UNVERIFIED result is never built
+#: anywhere else)
+_SEAL = contextvars.ContextVar("jacopy_proof_kernel_seal", default=None)
+#: "the registry of the current proof context" (a keyword default)
+FROM_CONTEXT = object()
 ASSUMPTION_KINDS = ("declared", "hypothesis", "caller", "structure", "scope", "legacy", "textual", "registry", "unreplayed", "domain")
 PROVENANCE_KINDS = ("theorem", "definition", "canonicalization", "engine-step", "computation")
 
@@ -476,6 +499,13 @@ class ProofResult:
     owner: object = field(default=None, compare=False)
     reason: str = ""
     version: str = field(default_factory=package_version, compare=False)
+    #: the citable record a prover built from this verdict (its chain is
+    #: ``chain``; a package ``prove_*`` that registers its result in a
+    #: TheoremBook returns it here) — metadata, not part of the verdict
+    theorem: object = field(default=None, compare=False)
+    #: the auxiliary records the proof established and cited on the way
+    #: (a repair loop's bracket identities) — metadata
+    lemmas: Tuple[object, ...] = field(default=(), compare=False)
 
     def __post_init__(self) -> None:
         if self.status not in STATUSES:
@@ -483,8 +513,16 @@ class ProofResult:
 
         if self.generality not in GENERALITY_TAGS:
             raise ValueError(f"ProofResult.generality must be one of {GENERALITY_TAGS}, got {self.generality!r}")
-        if self.status == "CLOSED" and self.residual is not None:
-            raise ValueError("a CLOSED result has no residual")
+        if self.status in ("CLOSED", "UNVERIFIED") and _SEAL.get() is not self.goal:
+            raise ValueError(
+                f"a {self.status} ProofResult is built only by the proof kernel "
+                "(jacopy.proof.result.certify: the goal gate and the chain replay); "
+                "use prove(...), ProofResult.from_chain or ProofResult.from_theorem"
+            )
+        if self.status in ("CLOSED", "UNVERIFIED") and self.residual is not None:
+            raise ValueError(f"a {self.status} result has no residual")
+        if self.status == "UNVERIFIED" and not self.reason:
+            raise ValueError("an UNVERIFIED result states why its chain cannot be replayed (reason)")
         if self.status in ("RESIDUAL", "BUDGET") and self.residual is None:
             raise ValueError(f"a {self.status} result must record its residual")
 
@@ -493,6 +531,18 @@ class ProofResult:
     @property
     def closed(self) -> bool:
         return self.status == "CLOSED"
+
+    def require(self) -> ProofChain:
+        """The assertion form: the kernel-sealed transcript of a CLOSED
+        result, else :class:`~jacopy.errors.ProofFailure` stating the status
+        and reason (an UNVERIFIED chain is not a proof either); the
+        exception carries ``residual``."""
+        if self.status == "CLOSED":
+            return self.chain
+        from jacopy.errors import ProofFailure
+
+        raise ProofFailure(f"{self.status}: {self.reason or 'the goal did not close'} ({self.goal})",
+                           residual=self.residual)
 
     @property
     def declared(self) -> Tuple[Assumption, ...]:
@@ -527,6 +577,9 @@ class ProofResult:
         lines = [f"{self.status}: {self.goal}"]
         if self.status == "CLOSED":
             lines[0] += "  — under the assumptions below" if self.requires else "  — assumption-free"
+        if self.status == "UNVERIFIED":
+            lines[0] += "  — NOT a proof: the chain cannot be replayed"
+            lines.append(f"  reason: {self.reason}")
         if self.status in ("RESIDUAL", "BUDGET"):
             lines.append(f"  residual (unreduced, NOT a disproof): {self.residual._repr_inner()}")
         if self.status == "INVALID" or (self.reason and self.status == "RESIDUAL"):
@@ -557,6 +610,7 @@ class ProofResult:
         chain: ProofChain,
         goal: Goal,
         *,
+        registry=FROM_CONTEXT,
         status: Optional[str] = None,
         max_steps: Optional[int] = None,
         generality: str = "generic-function",
@@ -565,14 +619,20 @@ class ProofResult:
         reason: str = "",
         side_steps: Sequence[ProofStep] = (),
     ) -> "ProofResult":
-        """Classify ``chain`` against ``goal``. The chain must start at
-        ``goal.lhs``; its final expression decides ``CLOSED`` (equal to
-        ``goal.rhs``) or ``RESIDUAL``; ``status="BUDGET"`` records an
-        exhausted budget. ``side_steps`` are a SEPARATE computation
-        (e.g. the right-hand side's normalization) whose assumptions and
-        provenance count but which is not part of the transcript.
-        Assumptions the chain does not record structurally are kept as
-        ``legacy``, never ignored."""
+        """Classify ``chain`` against ``goal`` through THE proof kernel
+        (:func:`certify`). The chain must start at ``goal.lhs`` and be
+        connected (every step rewrites what the previous one left); the
+        kernel then decides: the goal gate (``INVALID`` / ``RESIDUAL``),
+        ``CLOSED`` (the chain replays into ``goal.rhs`` with
+        machine-produced steps only), ``UNVERIFIED`` (it reaches
+        ``goal.rhs`` but a step or a cited record is not replayable) or
+        ``RESIDUAL`` (it ends elsewhere). ``status="BUDGET"`` records an
+        exhausted budget; ``status="CLOSED"`` is a claim the transcript
+        must carry (else ``ValueError``), never a verdict the caller sets.
+        ``registry`` is the goal's registry (default: the current proof
+        context's). ``side_steps`` are a SEPARATE computation (e.g. the
+        right-hand side's normalization) whose assumptions and
+        provenance count but which is not part of the transcript."""
         if not isinstance(chain, ProofChain):
             raise TypeError("from_chain expects a ProofChain")
         if not isinstance(goal, Goal):
@@ -582,15 +642,12 @@ class ProofResult:
                 f"from_chain status must be None, 'CLOSED', 'RESIDUAL' or 'BUDGET', got {status!r} "
                 "(an ill-typed goal is ProofResult.invalid)"
             )
-        if len(chain) and chain.initial != goal.lhs:
+        steps = [s for s in chain.steps if not _is_gate_step(s)]
+        if steps and steps[0].before != goal.lhs:
             raise ValueError(
-                f"the chain starts at {chain.initial._repr_inner()}, not at the goal's "
+                f"the chain starts at {steps[0].before._repr_inner()}, not at the goal's "
                 f"left-hand side {goal.lhs._repr_inner()}"
             )
-        # the transcript must be CONNECTED: every step rewrites what the
-        # previous one left (a
-        # whole-expression step, or a local step at its first site)
-
         replayed, why = replay(goal.lhs, chain.steps)
         if replayed is None:
             raise ValueError(f"the chain is not connected: {why}")
@@ -601,52 +658,32 @@ class ProofResult:
                 f"status='CLOSED' but the chain ends at {replayed._repr_inner()[:200]}, "
                 f"not at the goal's right-hand side {goal.rhs._repr_inner()[:200]}"
             )
-        final = replayed
-        req, prov = _classify(tuple(chain.steps) + tuple(side_steps), principal=owner)
-        # a hand-built step (not minted by a library producer) is the
-        # author's word, not a licensed rewrite: a legacy assumption
-        # never silent provenance
+        result = certify(goal, chain, registry=registry, side_steps=side_steps, extra=extra, generality=generality,
+                         owner=owner, max_steps=max_steps, exhausted=status == "BUDGET", reason=reason)
+        if status == "RESIDUAL" and result.status in ("CLOSED", "UNVERIFIED"):
+            # the caller may always claim LESS than the kernel would grant
+            import dataclasses
 
-        hand: dict = {}
-        for rule in unaccountable_steps(tuple(chain.steps) + tuple(side_steps)):
-            hand[rule] = hand.get(rule, 0) + 1
-        req = req + tuple(
-            Assumption("legacy", f"hand-built step (not produced by a library producer): {rule}", instances=n)
-            for rule, n in hand.items()
-        )
-        # a caller declaration already recorded by a step is one record (its key)
-        have = {(_t_record_kind(a), _t_key_of(a)) for a in req if user_facts_of((a,))}
-        req = req + tuple(a for a in extra
-                          if not (user_facts_of((a,)) and (_t_record_kind(a), _t_key_of(a)) in have))
-        if generality == "instance":
-            req = req + (Assumption("scope", "instance proof — the certificate is not generalized"),)
-        exhausted = status == "BUDGET"
-        if status is None:
-            status = "CLOSED" if final == goal.rhs else "RESIDUAL"
-        residual = None if status == "CLOSED" else final
-        return cls(
-            goal=goal, status=status, requires=req, provenance=prov, chain=chain, residual=residual,
-            budget=Budget(len(chain) + len(side_steps), max_steps, exhausted), generality=generality, owner=owner, reason=reason,
-        )
+            return dataclasses.replace(result, status="RESIDUAL", residual=replayed)
+        return result
 
     @classmethod
-    def from_theorem(cls, theorem, *, registry=None, owners=None) -> "ProofResult":
-        """Wrap a :class:`~jacopy.proof.theorems.Theorem` (the old
-        ``(chain, theorem)`` return shape). The record's closure is
-        taken as CLOSED; textual ``from_axioms`` entries no step
-        accounts for, and a chain that does not literally run
-        ``lhs → rhs``, are kept as ``legacy`` assumptions. ``registry`` /
-        ``owners`` only inform the model oracle (default off)."""
+    def from_theorem(cls, theorem, *, registry=FROM_CONTEXT, owners=None) -> "ProofResult":
+        """The verdict on a :class:`~jacopy.proof.theorems.Theorem` record
+        from THE proof kernel (:func:`certify`): ``CLOSED`` only when the
+        record's claim passes the goal gate and its chain replays into it
+        with machine-produced steps (cited records included); a narrative
+        / hand-built / unreplayed record is ``UNVERIFIED``. Textual
+        ``from_axioms`` entries no step accounts for are kept visible.
+        ``registry`` is the claim's registry (default: the current proof
+        context's); ``owners`` only inform the model oracle."""
 
         if not isinstance(theorem, Theorem):
             raise TypeError("from_theorem expects a Theorem")
         goal = Goal(theorem.lhs, theorem.rhs)
         chain = theorem.proof
-        # the record's requirements, its chain verdict included: a chain
-        # that does not replay into
-        # ``lhs = rhs`` is an ``unreplayed`` record, an empty / purely
-        # hand-built one a legacy record
-        req, prov = _theorem_requirements(theorem)
+        reg = _context_registry(registry)
+        req, prov = _theorem_requirements(theorem, reg)
         if owners is None:
             # the structures the record itself names (its owner and the
             # owners of its steps); none at all → unknown to the oracle
@@ -654,17 +691,35 @@ class ProofResult:
             found = ([_t_owner_of(theorem)] if _t_owner_of(theorem) is not None else []) + [
                 o for o in chain_owners(chain) if o is not _t_owner_of(theorem)]
             owners = found or None
-        on_closed(theorem.lhs, theorem.rhs, source="from_theorem", registry=registry, owners=owners, requires=req)
-        return cls(
-            goal=goal, status="CLOSED", requires=req, provenance=prov, chain=chain, residual=None,
-            budget=Budget(len(chain)), generality=theorem.generality, owner=_t_owner_of(theorem),
-        )
+        return certify(goal, chain, registry=reg, generality=theorem.generality, owner=_t_owner_of(theorem),
+                       derived=(req, prov), oracle_kw={"source": "from_theorem", "owners": owners})
 
 
-def _theorem_requirements(theorem):
+def _is_gate_step(s: ProofStep) -> bool:
+    """THE gate step (:func:`gate_declarations_step`): an identity step
+    that only carries the caller declarations the gate read."""
+    return s.before == s.after and _t_key_of(s) == ("pass", "gate") and is_minted(s)
+
+
+def _context_registry(registry):
+    """``registry``, or the current proof context's registry for
+    :data:`FROM_CONTEXT` (``None`` when no context is set)."""
+    if registry is not FROM_CONTEXT:
+        return registry
+    from jacopy.proof.registry_facts import current_context
+
+    ctx = current_context()
+    return ctx[0] if ctx is not None else None
+
+
+def _theorem_requirements(theorem, registry=FROM_CONTEXT):
     """``(requires, provenance)`` of a theorem record derived from its
     OWN chain (shared by :func:`structural_requires` and
-    :meth:`ProofResult.from_theorem`)."""
+    :meth:`ProofResult.from_theorem`). The record's claim goes through
+    THE goal gate (:func:`goal_gate`, in ``registry`` — default the
+    current proof context's): a claim the gate refuses is an
+    ``unreplayed`` record (never citable as replayed), like a chain that
+    does not replay into it."""
 
     req, prov = _classify(theorem.proof.steps, principal=_t_owner_of(theorem))
     known = {a.name for a in req} | {p.name for p in prov}
@@ -683,20 +738,53 @@ def _theorem_requirements(theorem):
             f"theorem {theorem.name}: chain does not replay into its claim — " + "; ".join(verdict.soft),
             _t_owner_of(theorem), key=("unreplayed", theorem.name),
         ))
+    reg = _context_registry(registry)
+    if reg is None:
+        # no registry given and no proof context: the claim is typed under
+        # exactly the registry declarations the record itself depends on (its
+        # ``registry`` requirements, checked again at every citation)
+        reg = _registry_of_requirements(out)
+    gate = goal_gate(theorem.lhs, theorem.rhs, reg, on=applied_generators(theorem.proof.steps))
+    if gate is not None:
+        out.append(Assumption(
+            "unreplayed",
+            f"theorem {theorem.name}: the goal gate refuses its claim — {gate[0]}: {gate[1]}",
+            _t_owner_of(theorem), key=("unreplayed", theorem.name, "gate"),
+        ))
     return tuple(out), prov
 
 
-def structural_requires(theorem) -> Tuple[Assumption, ...]:
+def _registry_of_requirements(requires):
+    """A registry declaring exactly the declared registry facts among
+    ``requires`` (``None`` when there are none or one cannot be rebuilt:
+    the gate then types without a registry — default reject)."""
+    facts = [f for f in facts_of(requires) if f.declared and not f.raw]
+    if not facts:
+        return None
+    from jacopy.core.registry import PropertyRegistry
+
+    reg = PropertyRegistry()
+    try:
+        for f in facts:
+            cls, payload = f.value
+            reg.declare(f.expr, cls(**dict(payload)))
+    except Exception:  # noqa: BLE001 - a fact whose property cannot be rebuilt: no registry
+        return None
+    return reg
+
+
+def structural_requires(theorem, registry=FROM_CONTEXT) -> Tuple[Assumption, ...]:
     """The requirement records of a theorem derived from its OWN chain:
     declared axiom instances, the structures behind
     them, the transitive requirements of cited theorems, the registry
     answers the steps relied on (``registry``), a scope entry for an
     instance proof, a legacy entry for every ``from_axioms`` text no step
-    accounts for — and the chain
-    verdict (:func:`jacopy.proof.replay.chain_verdict`):
+    accounts for — and the kernel's verdict on the record
+    (:func:`jacopy.proof.replay.chain_verdict` and the goal gate):
     ``legacy`` for an empty / purely hand-built chain, ``unreplayed``
-    for a chain that does not replay into ``lhs = rhs``."""
-    return _theorem_requirements(theorem)[0]
+    for a chain that does not replay into ``lhs = rhs`` or a claim the
+    goal gate refuses."""
+    return _theorem_requirements(theorem, registry)[0]
 
 
 # ------------------------------------------------------------------ #
@@ -850,11 +938,45 @@ def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     return None
 
 
-def goal_gate(lhs: Expr, rhs: Expr, registry=None):
-    """THE prove gate (every public prove entry point asks it once):
-    ``("INVALID", reason)`` for an ill-typed goal (:func:`check_goal`),
-    ``("RESIDUAL", reason)`` for a goal that cannot be typed
-    (:func:`untyped_goal`), ``None`` when the goal may run."""
+def applied_generators(steps) -> Optional[Tuple[Expr, ...]]:
+    """The generators of an APPLIED equality: when the meet of the
+    chain's step validities (:func:`jacopy.proof.validity.derive_validity`)
+    is ``OnDomain`` of a generated subalgebra, the claim is
+    ``lhs(g) = rhs(g)`` for ``g`` in it — what :func:`goal_gate` types
+    (``on=``). ``None`` for an object equality."""
+    from jacopy.proof.validity import GeneratedSubalgebra
+    from jacopy.core.order import sorted_structurally
+
+    validity = derive_validity(steps)
+    if isinstance(validity, OnDomain) and isinstance(validity.domain, GeneratedSubalgebra):
+        return tuple(sorted_structurally(validity.domain.generators))
+    return None
+
+
+def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
+    """THE prove gate (every prove entry and THE kernel :func:`certify`
+    ask it): ``("INVALID", reason)`` for an ill-typed goal
+    (:func:`check_goal`), ``("RESIDUAL", reason)`` for a goal that cannot
+    be typed (:func:`untyped_goal`), ``None`` when the goal may run.
+
+    ``on`` (a sequence of generators) makes the goal an OPERATOR equation
+    on the algebra they generate (agreement on generators): what is
+    claimed — and so what is typed — is the APPLIED equality
+    ``lhs(g) = rhs(g)`` for every generator ``g`` (``L_X = X`` on
+    functions: ``L_X(f)`` and ``X(f)`` are both functions), not the
+    operators against each other (K-SAG F25 round 2, F25G K1 M-1)."""
+    if on is not None:
+        from jacopy.algebra.derivation import Act
+
+        gens = tuple(on)
+        if not gens:
+            return ("RESIDUAL", "an operator equation on no generators states nothing that can be typed")
+        for g in gens:
+            pair = tuple(Integer(0) if side == Integer(0) else Act(side, g) for side in (lhs, rhs))
+            verdict = goal_gate(pair[0], pair[1], registry)
+            if verdict is not None:
+                return (verdict[0], f"on the generator {g._repr_inner()}: {verdict[1]}")
+        return None
     reason = check_goal(lhs, rhs, registry)
     if reason is not None:
         return ("INVALID", reason)
@@ -864,52 +986,302 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None):
     return None
 
 
+def _difference(lhs: Expr, rhs: Expr) -> Expr:
+    return lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
+
+
+def _replay_any(lhs: Expr, rhs: Expr, steps):
+    """Where a chain that does not prove ``lhs = rhs`` ends: the final
+    expression of the first endpoint form it replays from (``lhs``,
+    ``lhs − rhs``, ``rhs``, ``rhs − lhs``), or ``None``."""
+    for start in (lhs, Sum(lhs, Neg(rhs)), rhs, Sum(rhs, Neg(lhs))):
+        if steps and steps[0].before != start:
+            continue
+        final, _ = replay(start, steps)
+        if final is not None:
+            return final
+    return None
+
+
+def certify(
+    goal: Goal,
+    chain: ProofChain,
+    *,
+    registry=FROM_CONTEXT,
+    side_steps: Sequence[ProofStep] = (),
+    extra: Sequence[Assumption] = (),
+    generality: str = "generic-function",
+    owner=None,
+    max_steps: Optional[int] = None,
+    exhausted: bool = False,
+    reason: str = "",
+    derived=None,
+    oracle: Optional[str] = None,
+    engine=None,
+    oracle_kw=None,
+    theorem=None,
+    lemmas: Sequence[object] = (),
+) -> "ProofResult":
+    """THE proof kernel (K-SAG F25 round 2, "one prove, one kernel"): the
+    ONE place a ``CLOSED`` (or ``UNVERIFIED``) :class:`ProofResult` is
+    built. Every prove entry hands it the goal and a PROPOSED chain — the
+    expansion pipeline's, the search's, any strategy's (the caller's own
+    included), a package prover's, a theorem record's — and it decides:
+
+    1. THE goal gate (:func:`goal_gate`, in ``registry``; an applied
+       chain — agreement on generators — types the applied sides):
+       ``INVALID`` / ``RESIDUAL`` whatever the chain says;
+    2. ``BUDGET`` when ``exhausted``;
+    3. the chain REPLAY (:func:`jacopy.proof.replay.chain_shape`, every
+       endpoint form): a chain that runs between the two sides is a
+       proof only when every step is machine-produced and no requirement
+       is unverified (:data:`UNVERIFYING_KINDS`: a hand-built step, an
+       unlicensed assumption, a cited record that does not replay —
+       ``allow_legacy`` carries it here) — ``CLOSED``; otherwise
+       ``UNVERIFIED``. A chain that replays but ends elsewhere is
+       ``RESIDUAL``; one that does not replay at all is ``UNVERIFIED``
+       (a narrative chain).
+
+    ``derived`` = ``(requires, provenance)`` precomputed by the caller
+    (a theorem record's); ``extra`` are caller assumptions added to the
+    chain's. ``oracle`` / ``engine`` / ``oracle_kw`` feed the model
+    oracle on a CLOSED verdict (default off). ``theorem`` / ``lemmas``
+    are carried on the result as metadata (a prover's citable record and
+    the records it cited on the way)."""
+    if not isinstance(goal, Goal):
+        raise TypeError("certify expects a Goal")
+    if not isinstance(chain, ProofChain):
+        raise TypeError("certify expects a ProofChain")
+    lhs, rhs = goal.lhs, goal.rhs
+    reg = _context_registry(registry)
+    steps = tuple(chain.steps)
+    with track_reads() as gate_log:
+        gate = goal_gate(lhs, rhs, reg, on=applied_generators(steps))
+    if gate is not None:
+        status, why = gate
+        if status == "INVALID":
+            return ProofResult.invalid(goal, why, chain=chain, generality=generality, owner=owner,
+                                       budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas))
+        return ProofResult(goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), reason=why, chain=chain,
+                           budget=Budget(len(chain), max_steps), generality=generality, owner=owner,
+                           theorem=theorem, lemmas=tuple(lemmas))
+    gate_step = gate_declarations_step(steps[0].before if steps else lhs, gate_log)
+    if gate_step is not None and not (steps and _is_gate_step(steps[0])
+                                      and set(steps[0].registry_facts) >= set(gate_step.registry_facts)):
+        chain = ProofChain([gate_step, *steps])
+        steps = tuple(chain.steps)
+    if derived is not None:
+        req, prov = derived
+        req = tuple(req)
+    else:
+        req, prov = _classify(steps + tuple(side_steps), principal=owner)
+        # a hand-built step (not minted by a library producer) is the
+        # author's word, not a licensed rewrite: a legacy assumption,
+        # never silent provenance
+        hand: dict = {}
+        for rule in unaccountable_steps(steps + tuple(side_steps)):
+            hand[rule] = hand.get(rule, 0) + 1
+        req = req + tuple(
+            Assumption("legacy", f"hand-built step (not produced by a library producer): {rule}", instances=n)
+            for rule, n in hand.items()
+        )
+    # a caller declaration already recorded by a step is one record (its key)
+    have = {(_t_record_kind(a), _t_key_of(a)) for a in req if user_facts_of((a,))}
+    req = req + tuple(a for a in extra
+                      if not (user_facts_of((a,)) and (_t_record_kind(a), _t_key_of(a)) in have))
+    if generality == "instance" and not any(a.kind == "scope" for a in req):
+        req = req + (Assumption("scope", "instance proof — the certificate is not generalized"),)
+    budget = Budget(len(chain) + len(side_steps), max_steps, exhausted)
+    common = dict(goal=goal, requires=req, provenance=prov, chain=chain, budget=budget,
+                  generality=generality, owner=owner, theorem=theorem, lemmas=tuple(lemmas))
+    shape = chain_shape(lhs, rhs, steps)
+    if exhausted:
+        final = _replay_any(lhs, rhs, steps)
+        return ProofResult(status="BUDGET", residual=final if final is not None else _difference(lhs, rhs),
+                           reason=reason, **common)
+    if not shape.ok:
+        final = _replay_any(lhs, rhs, steps)
+        if final is not None and final != rhs:
+            return ProofResult(status="RESIDUAL", residual=final, reason=reason, **common)
+        unverified = [f"the chain does not replay into the goal: {shape.reason}"]
+    else:
+        unverified = [a.name for a in req if _t_record_kind(a) in UNVERIFYING_KINDS]
+    token = _SEAL.set(goal)
+    try:
+        if unverified:
+            names = "; ".join(unverified[:4]) + (f"; … ({len(unverified)} records)" if len(unverified) > 4 else "")
+            result = ProofResult(status="UNVERIFIED", residual=None,
+                                 reason=f"the chain cannot be replayed (not a proof): {names}", **common)
+        else:
+            result = ProofResult(status="CLOSED", residual=None, reason=reason, **common)
+    finally:
+        _SEAL.reset(token)
+    # the model oracle falsifies every claim that reaches its goal — CLOSED, and UNVERIFIED too (an
+    # unreplayable chain is exactly where a falsifier helps)
+    kw = {"source": "certify"}
+    kw.update(oracle_kw or {})
+    on_closed(lhs, rhs, registry=reg, engine=engine, requires=result.requires, mode=oracle, chain=chain, **kw)
+    return result
+
+
+#: the proof methods :func:`prove` accepts by name
+METHODS = ("expand", "search")
+
+
 def prove(
-    engine,
     lhs: Expr,
     rhs: Expr = Integer(0),
     *,
+    engine=None,
+    method="expand",
+    prefer: Optional[str] = None,
+    oracle: Optional[str] = None,
     registry=None,
     max_steps: int = 1024,
     generality: str = "generic-function",
     owner=None,
     simplify_normal_forms: bool = True,
-    oracle: Optional[str] = None,
 ) -> "ProofResult":
-    """Normalize both sides with ``engine`` through THE pipeline every
-    prove entry point shares (expansion and the product rule to their
-    fixpoint, then the algebraic simplifier unless
-    ``simplify_normal_forms=False``; :func:`jacopy.proof.normalize.normalize`,
-    the strategies' shape) and compare — two normal forms whose difference
-    cancels under the canonical form close too. Returns a :class:`ProofResult`:
-    ``INVALID`` without running when the goal is ill-typed, ``BUDGET``
-    when ``max_steps`` runs out, ``CLOSED`` when the normal forms
-    agree, else ``RESIDUAL`` with the surviving difference. The chain
-    runs ``lhs → normal form ← rhs`` (the right side's steps reversed).
+    """THE proof entry (K-SAG F25 round 2, "one prove, one kernel"): try
+    to prove ``lhs = rhs`` and return a :class:`ProofResult` — always,
+    never a bare chain and never a raise for a goal that does not close
+    (its transcript is ``result.chain``).
+
+    ``method`` chooses who PROPOSES the chain; THE kernel
+    (:func:`certify`) decides:
+
+    * ``"expand"`` (default) — normalize both sides with ``engine``
+      through THE pipeline every entry shares (expansion and the product
+      rule to their fixpoint, then the algebraic simplifier unless
+      ``simplify_normal_forms=False``) and compare; two normal forms whose
+      difference cancels under the canonical form close too. The chain
+      runs ``lhs → normal form ← rhs``.
+    * ``"search"`` — :class:`~jacopy.proof.search.SearchStrategy` with the
+      scorer ``prefer`` (``"shortest"`` default, ``"readable"``,
+      ``"elementary"``; :data:`~jacopy.proof.search.SCORERS`): an optimal
+      proof among the rule orders within its budget. Search options:
+      pass ``method=SearchStrategy(prefer=…, max_depth=…)``.
+    * a :class:`~jacopy.proof.strategies.Strategy` instance — its chain
+      (``ExpandAndSimplify()``, ``AgreementOnGenerators(algebra)``,
+      ``PortfolioStrategy([...])``, a caller's own subclass …).
+
+    ``prefer`` applies to ``method="search"`` only (anything else is a
+    ``ValueError``). ``engine`` defaults to
+    :func:`~jacopy.proof.expansion.default_engine` for ``registry``.
     ``oracle`` overrides ``JACOPY_ORACLE`` for this call (model-oracle
-    falsifier on CLOSED results; default off, :mod:`jacopy.oracle`)."""
+    falsifier on CLOSED results; default off, :mod:`jacopy.oracle`).
+
+    Statuses: ``INVALID`` (ill-typed goal, nothing run), ``RESIDUAL``
+    (untyped goal, or the surviving difference; a rule that raised is a
+    RESIDUAL with its reason, never an escaped exception), ``BUDGET``
+    (``max_steps`` ran out), ``UNVERIFIED`` (the proposed chain reaches
+    the goal but cannot be replayed), ``CLOSED``."""
+    from jacopy.oracle.hook import oracle_mode
+    from jacopy.proof.strategies import Strategy
+
     goal = Goal(lhs, rhs)
-    # a decision scope (the reads still reach an enclosing log, as before)
+    if isinstance(method, Strategy):
+        strategy = method
+    elif method in METHODS:
+        strategy = None
+    else:
+        raise ValueError(f"method must be one of {METHODS} or a Strategy instance, got {method!r}")
+    if prefer is not None and method != "search":
+        raise ValueError("prefer chooses the search's scorer: it applies to method='search' only "
+                         "(pass method='search', prefer=…; or method=SearchStrategy(prefer=…))")
+    if engine is None:
+        from jacopy.proof.expansion import default_engine
+
+        engine = default_engine(registry=registry)
+    # THE gate before anything runs (the kernel asks it again on the
+    # proposed chain: one function, one answer)
+    on = strategy.gate_generators(lhs, rhs) if strategy is not None else None
     with track_reads() as gate_log:
-        gate = goal_gate(lhs, rhs, registry)
-    # a caller class's own declaration the gate typed by (K-SAG F25 merge,
-    # lead decision (c)): a step of the transcript (THE gate step), so the
-    # result AND every record built from the chain carry it
-    gate_step = gate_declarations_step(lhs, gate_log)
+        gate = goal_gate(lhs, rhs, registry, on=on)
     if gate is not None:
         status, reason = gate
         if status == "INVALID":
             return ProofResult.invalid(goal, reason, generality=generality, owner=owner)
         # an untyped goal does not run: it cannot close (K-SAG F25, D1)
-        residual = lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
-        return ProofResult(goal=goal, status="RESIDUAL", residual=residual, reason=reason, chain=ProofChain([]),
-                           budget=Budget(0, max_steps), generality=generality, owner=owner)
-    # the citing registry context: a cited
-    # theorem's registry requirements are checked against ``registry``
+        return ProofResult(goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), reason=reason,
+                           chain=ProofChain([]), budget=Budget(0, max_steps), generality=generality, owner=owner)
+    gate_step = gate_declarations_step(lhs, gate_log)
+    from jacopy.proof.expansion import rule_incidents
 
-    with registry_context(registry):
-        return _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle,
-                      gate_step=gate_step)
+    with registry_context(registry), oracle_mode(oracle), rule_incidents() as incidents:
+        try:
+            if method == "expand":
+                result = _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner,
+                                simplify_normal_forms, oracle, gate_step=gate_step)
+            else:
+                if strategy is None:
+                    from jacopy.proof.search import SearchStrategy
+
+                    strategy = SearchStrategy(prefer=prefer or "shortest")
+                result = _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle)
+        except Exception as exc:  # noqa: BLE001 - THE engine boundary: a rule that raised is a reported residual
+            result = engine_failure(goal, exc, generality=generality, owner=owner, max_steps=max_steps)
+    return with_incidents(result, incidents)
+
+
+def incidents_text(incidents) -> str:
+    """The engine boundary's events, for a verdict's reason."""
+    if not incidents:
+        return ""
+    names = []
+    for name, exc in incidents:
+        item = f"{name} ({type(exc).__name__}: {str(exc).splitlines()[0][:120] if str(exc) else ''})"
+        if item not in names:
+            names.append(item)
+    shown = "; ".join(names[:3]) + (f"; … ({len(names)} rules)" if len(names) > 3 else "")
+    return f"rules that raised and were not applied: {shown}"
+
+
+def with_incidents(result: "ProofResult", incidents) -> "ProofResult":
+    """``result`` with the engine boundary's events added to the reason of
+    a goal that did not close (a rule that raised was not applied — that
+    may be why). A CLOSED / UNVERIFIED verdict is the kernel's and stays."""
+    import dataclasses
+
+    text = incidents_text(incidents)
+    if not text or result.status not in ("RESIDUAL", "BUDGET"):
+        return result
+    return dataclasses.replace(result, reason=(result.reason + "; " if result.reason else "") + text)
+
+
+def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-function", owner=None, max_steps=None):
+    """THE engine boundary's verdict on an exception raised while a proof
+    ran (K-SAG F25 round 2, item 5): never CLOSED, never an escaped
+    exception. A strategy that gave up (:class:`~jacopy.errors.ProofFailure`)
+    leaves its residual and its message; any other exception — a rule that
+    could not build its result, a constructor that refused a rewritten
+    node — is a ``RESIDUAL`` stating it; an exhausted normalization
+    (:class:`~jacopy.errors.NormalizationBudgetExceeded`) is ``BUDGET``."""
+    from jacopy.errors import ProofFailure
+    from jacopy.proof.normalize import NormalizationBudgetExceeded
+
+    residual = getattr(exc, "residual", None)
+    if not isinstance(residual, Expr):
+        residual = _difference(goal.lhs, goal.rhs)
+    status = "BUDGET" if isinstance(exc, NormalizationBudgetExceeded) else "RESIDUAL"
+    if isinstance(exc, ProofFailure):
+        reason = str(exc).split("\n\n")[0][:600]
+    else:
+        text = str(exc).splitlines()[0][:300] if str(exc) else ""
+        reason = f"the engine raised {type(exc).__name__}: {text}"
+    return ProofResult(goal=goal, status=status, residual=residual, chain=ProofChain([]), reason=reason,
+                       budget=Budget(0, max_steps, status == "BUDGET"), generality=generality, owner=owner)
+
+
+def _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle):
+    """A strategy PROPOSES the chain; THE kernel decides. A strategy that
+    gives up raises; :func:`prove`'s engine boundary
+    (:func:`engine_failure`) turns that into its residual."""
+    chain = strategy.prove(goal.lhs, goal.rhs, registry=registry, engine=engine)
+    if not isinstance(chain, ProofChain):
+        raise TypeError(f"{type(strategy).__name__}.prove must return a ProofChain, got {type(chain).__name__}")
+    return certify(goal, chain, registry=registry, generality=generality, owner=owner, max_steps=max_steps,
+                   oracle=oracle, engine=engine, oracle_kw={"source": f"prove:{type(strategy).__name__}"})
 
 
 def _is_user_fact(f) -> bool:
@@ -923,13 +1295,11 @@ def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
     declarations the prove gate (:func:`goal_gate`) typed the goal by — read
     in ``gate_log`` (a :func:`~jacopy.core.registry.track_reads` log) — as
     a library step ``start → start`` that changes nothing and carries them
-    as its registry facts. Every prove entry (:func:`prove` and the
-    strategies' :func:`~jacopy.proof.strategies.gated_prove`) puts it first
-    in its transcript, so the ONE place requirements are derived from a
-    chain (:func:`_classify`: :meth:`ProofResult.from_chain`,
-    :meth:`~jacopy.proof.theorems.Theorem.with_structural_requires`) records
-    them. The gate itself states no fact; it passes on the declaration it
-    read. ``None`` when the gate read none."""
+    as its registry facts. THE kernel (:func:`certify`) puts it first in
+    every transcript it seals, so the ONE place requirements are derived
+    from a chain (:func:`_classify`) records them. The gate itself states
+    no fact; it passes on the declaration it read. ``None`` when the gate
+    read none."""
     facts = tuple(f for f in facts_from_log(gate_log) if _is_user_fact(f))
     if not facts:
         return None
@@ -952,7 +1322,6 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
            gate_step=None):
     extra = ()
 
-
     # ONE normalization pipeline for every prove entry point (gate 3 K-3):
     # the strategies' shape — expansion and the product rule to their
     # fixpoint, then the simplifier, repeated — recorded as a
@@ -962,6 +1331,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     from jacopy.proof.normalize import normalize
 
     passes = ("product_rule", "simplify") if simplify_normal_forms else ("product_rule",)
+    seal = dict(registry=registry, max_steps=max_steps, generality=generality, owner=owner, extra=extra)
 
     def run(expr: Expr, cap: int):
         nf = normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=cap,
@@ -973,24 +1343,21 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     if gate_step is not None:
         lsteps = [gate_step] + lsteps  # the transcript starts with THE gate step
     if lexh:
-        chain = ProofChain(lsteps)
-        return ProofResult.from_chain(chain, goal, status="BUDGET", max_steps=max_steps, generality=generality, owner=owner, extra=extra)
+        return certify(goal, ProofChain(lsteps), exhausted=True, **seal)
     remaining = max(max_steps - lused, 1)
     right, rsteps, rexh, _ = run(rhs, remaining)
     if rexh:
         # the right-hand side ran out of budget: the goal is unchanged, the
         # left computation is the transcript, the right one a side
         # computation whose assumptions still count
-        chain = ProofChain(lsteps)
-        return ProofResult.from_chain(
-            chain, goal, status="BUDGET", max_steps=max_steps, generality=generality, owner=owner, extra=extra,
-            side_steps=rsteps, reason=f"the right-hand side's normalization exhausted the budget at {right._repr_inner()}",
+        return certify(
+            goal, ProofChain(lsteps), exhausted=True, side_steps=rsteps,
+            reason=f"the right-hand side's normalization exhausted the budget at {right._repr_inner()}", **seal,
         )
+    closing = dict(oracle=oracle, engine=engine, oracle_kw={"source": "prove"})
     if left == right:
         chain = ProofChain(lsteps + [_reversed_step(s) for s in reversed(rsteps)])
-        result = ProofResult.from_chain(chain, goal, status="CLOSED", max_steps=max_steps, generality=generality, owner=owner, extra=extra)
-        on_closed(lhs, rhs, registry=registry, source="prove", engine=engine, requires=result.requires, mode=oracle)
-        return result
+        return certify(goal, chain, **seal, **closing)
 
     diff = Sum(left, Neg(right)) if right != Integer(0) else left
     facts = ()
@@ -1003,9 +1370,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         bridge = _mint(ProofStep(left, right, rule="simplify", justification="lhs − rhs cancels under canonical form",
                                  key=("pass", "simplify"), registry_facts=facts))
         chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
-        result = ProofResult.from_chain(chain, goal, status="CLOSED", max_steps=max_steps, generality=generality, owner=owner, extra=extra)
-        on_closed(lhs, rhs, registry=registry, source="prove", engine=engine, requires=result.requires, mode=oracle)
-        return result
+        return certify(goal, chain, **seal, **closing)
     steps = list(lsteps)
     if diff != left:
         # the right-hand side's normalization is attached to the residual
@@ -1016,8 +1381,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         rside = ()
     else:
         rside = tuple(rsteps)
-    chain = ProofChain(steps)
-    return ProofResult.from_chain(chain, goal, status="RESIDUAL", max_steps=max_steps, generality=generality, owner=owner, extra=extra, side_steps=rside)
+    return certify(goal, ProofChain(steps), side_steps=rside, **seal)
 
 
 __all__ = [
@@ -1029,7 +1393,13 @@ __all__ = [
     "ProofResult",
     "Provenance",
     "STATUSES",
+    "FROM_CONTEXT",
+    "METHODS",
+    "UNVERIFYING_KINDS",
+    "applied_generators",
+    "certify",
     "check_goal",
+    "engine_failure",
     "goal_gate",
     "package_version",
     "prove",

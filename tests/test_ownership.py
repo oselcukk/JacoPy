@@ -46,7 +46,7 @@ def _jacobi_theorem(E, u, v, w, reg):
     return Theorem(
         name="jacobi_E", statement="J^E(u,v,w) = 0", lhs=J, rhs=out,
         proof=ProofChain(steps), from_axioms=("Leibniz-Jacobi (E)",), owner=E,
-    ).with_structural_requires()
+    ).with_structural_requires(reg)
 
 
 def test_owners_are_recorded_on_rules_steps_and_theorems(twins):

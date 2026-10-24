@@ -100,7 +100,7 @@ def test_the_s18_attack_no_longer_yields_declared():
     r = AntisymmetryDeclaration(E)
     with pytest.raises(JacoPyAttributeError):
         r.owner = D
-    res = prove(ExpansionEngine([r]), E.bracket(u, u), Integer(0))
+    res = prove(E.bracket(u, u), Integer(0), engine=ExpansionEngine([r]))
     assert not any(a.kind == "declared" for a in res.requires)
     assert any(a.kind == "hypothesis" and a.owner is E for a in res.requires)
 
@@ -141,7 +141,7 @@ def test_a_caller_rule_cannot_carry_a_library_key():
     # a theorem resting on the library axiom is not citable in an engine
     # that registers only the spoof
     (u,) = E.sections("u")
-    res = prove(ExpansionEngine([lib]), E.bracket(u, u), Integer(0))
+    res = prove(E.bracket(u, u), Integer(0), engine=ExpansionEngine([lib]))
     th = Theorem("uu", "[u,u] = 0", E.bracket(u, u), Integer(0), res.chain).with_structural_requires()
     assert not check_citation(th, ExpansionEngine([spoof])).ok
 
@@ -154,7 +154,7 @@ def test_a_caller_rule_cannot_carry_a_library_key():
 def test_fire_at_root_does_not_fire_an_uncitable_theorem():
     D = algebroid("D", Bundle("D"), declare=("antisymmetric",))
     (u,) = D.sections("u")
-    r = prove(ExpansionEngine([AntisymmetryDeclaration(D)]), D.bracket(u, u), Integer(0))
+    r = prove(D.bracket(u, u), Integer(0), engine=ExpansionEngine([AntisymmetryDeclaration(D)]))
     th = Theorem("uu", "[u,u]_D = 0", D.bracket(u, u), Integer(0), r.chain).with_structural_requires()
     eng = ExpansionEngine([])
     assert not check_citation(th, eng).ok
@@ -209,7 +209,7 @@ def _public_objects():
     x = Symbol("x")
     D = algebroid("D", Bundle("D"), declare=("lie",))
     u, v = D.sections("u v")
-    res = prove(ExpansionEngine([AntisymmetryDeclaration(D)]), Sum(D.bracket(v, u), D.bracket(u, v)), Integer(0))
+    res = prove(Sum(D.bracket(v, u), D.bracket(u, v)), Integer(0), engine=ExpansionEngine([AntisymmetryDeclaration(D)]))
     th = Theorem("t", "t", res.goal.lhs, res.goal.rhs, res.chain).with_structural_requires()
     return {
         "Sum": Sum(x, Integer(0), Rational(1, 3)),
@@ -270,7 +270,7 @@ def test_a_hypothesis_premise_constrains_the_models():
     A = algebroid("A", Bundle("A"))
     u, v = A.sections("u v")
     lhs = Sum(A.bracket(v, u), A.bracket(u, v))
-    res = prove(ExpansionEngine([AntisymmetryDeclaration(A)]), lhs, Integer(0))
+    res = prove(lhs, Integer(0), engine=ExpansionEngine([AntisymmetryDeclaration(A)]))
     assert [a.kind for a in res.requires] == ["hypothesis"]
     for kw in (dict(requires=res.requires), dict(chain=res.chain)):
         rep = check_equal(lhs, Integer(0), owners=[A], **kw)
@@ -287,7 +287,7 @@ def test_an_unmodelled_hypothesis_is_unsupported():
     S = SymplecticStructure(omega)
     X, Y, Z = vector_fields("X Y Z")
     lhs = MultiEval(d(omega), X, Y, Z)
-    res = prove(symplectic_engine(S), lhs, Integer(0))
+    res = prove(lhs, Integer(0), engine=symplectic_engine(S))
     assert any(a.kind == "hypothesis" for a in res.requires)
     rep = check_equal(lhs, Integer(0), owners=[S], requires=res.requires)
     assert rep.verdict == "UNSUPPORTED", str(rep)

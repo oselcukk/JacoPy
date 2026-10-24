@@ -342,7 +342,7 @@ def test_a_bare_name_node_is_resolved_only_inside_an_engine_and_the_chain_says_s
     # outside an engine: no identity, nothing decided (default reject)
     assert section_bundle(bare) is None and not owned_by(E, bare)
     reg = PropertyRegistry()
-    res = prove(algebroid_engine(E, registry=reg), bare, Integer(0), registry=reg)
+    res = prove(bare, Integer(0), engine=algebroid_engine(E, registry=reg), registry=reg)
     assert res.closed
     rules = [s.rule for s in res.chain]
     assert any(r.startswith("owner resolution: the bare name 'E'") for r in rules), rules

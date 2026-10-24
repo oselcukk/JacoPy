@@ -77,7 +77,7 @@ def _honest_poisson_sn():
 
     P = poisson_structure("π", declare=("poisson",))
     reg = PropertyRegistry()
-    res = prove(poisson_engine(registry=reg, structures=(P,)), SN(P.pi, P.pi), Integer(0), registry=reg)
+    res = prove(SN(P.pi, P.pi), Integer(0), engine=poisson_engine(registry=reg, structures=(P,)), registry=reg)
     assert res.closed and any(a.kind == "declared" and a.owner is P for a in res.requires)
 
 
@@ -99,7 +99,7 @@ def test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structur
     _honest_poisson_sn()
     P = poisson_structure("π")  # declares nothing
     reg = PropertyRegistry()
-    res = prove(poisson_engine(registry=reg, structures=(P,)), SN(P.pi, P.pi), Integer(0), registry=reg)
+    res = prove(SN(P.pi, P.pi), Integer(0), engine=poisson_engine(registry=reg, structures=(P,)), registry=reg)
     assert not any(a.kind == "declared" for a in res.requires)
 
 
@@ -141,7 +141,7 @@ def _honest_alternation():
     X, Y = vector_fields("X Y")
     for head in (w, Act(Interior(X), w3), Act(CARTAN_TM.d, a)):
         node = MultiEval(head, Y, Y, slot_kind="vector", alternating=True)
-        assert prove(ExpansionEngine([]), node, Integer(0)).closed, head
+        assert prove(node, Integer(0), engine=ExpansionEngine([])).closed, head
 
 
 def _honest_leibniz_d():
@@ -150,16 +150,16 @@ def _honest_leibniz_d():
     _honest_alternation()
     reg, C, u, m = _leibniz_c()
     node = MultiEval(Act(algebroid_calculus(C).d, m), u, u, slot_kind="vector")
-    assert prove(algebroid_engine(C, registry=reg), node, Neg(Pairing(m, C.bracket(u, u))), registry=reg).closed
-    assert not prove(algebroid_engine(C, registry=reg), node, Integer(0), registry=reg).closed
+    assert prove(node, Neg(Pairing(m, C.bracket(u, u))), engine=algebroid_engine(C, registry=reg), registry=reg).closed
+    assert not prove(node, Integer(0), engine=algebroid_engine(C, registry=reg), registry=reg).closed
 
 
 def _cite_both(reg, node, C, u, m, r1, r2):
     target = Neg(Pairing(m, C.bracket(u, u)))
-    t1 = Theorem("t1", "d(m)(u,u) = 0", node, Integer(0), r1.chain).with_structural_requires()
-    t2 = Theorem("t2", "d(m)(u,u) = -m([u,u])", node, target, r2.chain).with_structural_requires()
+    t1 = Theorem("t1", "d(m)(u,u) = 0", node, Integer(0), r1.chain).with_structural_requires(reg)
+    t2 = Theorem("t2", "d(m)(u,u) = -m([u,u])", node, target, r2.chain).with_structural_requires(reg)
     eng = ExpansionEngine([TheoremDefinition(t2, reverse=True), TheoremDefinition(t1)])
-    return prove(eng, target, Integer(0), registry=reg)
+    return prove(target, Integer(0), engine=eng, registry=reg)
 
 
 def _rests_on_antisymmetry_of(res, structure):
@@ -192,8 +192,8 @@ def test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry():
     reg, C, u, m = _leibniz_c()
     d_skew = ExteriorDerivative("Cartan-C", name="d_C", skew=True)
     node = MultiEval(Act(d_skew, m), u, u, slot_kind="vector", alternating=True)
-    r1 = prove(ExpansionEngine([]), node, Integer(0), registry=reg)
-    r2 = prove(algebroid_engine(C, registry=reg), node, Neg(Pairing(m, C.bracket(u, u))), registry=reg)
+    r1 = prove(node, Integer(0), engine=ExpansionEngine([]), registry=reg)
+    r2 = prove(node, Neg(Pairing(m, C.bracket(u, u))), engine=algebroid_engine(C, registry=reg), registry=reg)
     if r1.closed and r2.closed:
         r3 = _cite_both(reg, node, C, u, m, r1, r2)
         assert not r3.closed or _antisymmetry_of_c_required(r3, C)
@@ -210,8 +210,8 @@ def test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry(
     C2 = C.with_declarations("antisymmetric")
     d2 = algebroid_calculus(C2).d
     node = MultiEval(Act(d2, m), u, u, slot_kind="vector", alternating=True)
-    r1 = prove(algebroid_engine(C2, registry=reg), node, Integer(0), registry=reg)
-    r2 = prove(algebroid_engine(C, registry=reg), node, Neg(Pairing(m, C.bracket(u, u))), registry=reg)
+    r1 = prove(node, Integer(0), engine=algebroid_engine(C2, registry=reg), registry=reg)
+    r2 = prove(node, Neg(Pairing(m, C.bracket(u, u))), engine=algebroid_engine(C, registry=reg), registry=reg)
     # C2 IS antisymmetric: its own (d m)(u,u) = 0 must close (and say why)
     assert r1.closed and _rests_on_antisymmetry_of(r1, C2)
     if r2.closed:
@@ -252,7 +252,7 @@ def test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom():
     P = poisson_structure("π", declare=("poisson",))
     reg = PropertyRegistry()
     eng = poisson_engine(registry=reg, structures=(P,))
-    assert not prove(eng, SN(_AnyBivector("σ", degree=2), P.pi), Integer(0), registry=reg).closed
+    assert not prove(SN(_AnyBivector("σ", degree=2), P.pi), Integer(0), engine=eng, registry=reg).closed
 
 
 @_entry("S-21, lanes B/D, J-512: the Poisson definitional rules test expr.pi == pi, so {f,g}_sigma of a caller's "
@@ -280,7 +280,7 @@ def _closes_scalar_contract(op):
     c = Symbol("c")
     reg = PropertyRegistry()
     reg.declare(c, Scalar())
-    res = prove(ExpansionEngine([]), Act(op, c), Integer(0), registry=reg)
+    res = prove(Act(op, c), Integer(0), engine=ExpansionEngine([]), registry=reg)
     return res.closed and not [a for a in res.requires if a.kind != "registry"]
 
 
@@ -345,7 +345,7 @@ def test_K60_laneD_J004_an_overridden_section_value_grants_nothing():
     c = Symbol("c")
     reg = PropertyRegistry()
     reg.declare(c, Scalar())
-    res = prove(ExpansionEngine([]), Act(Mine("u", bundle=Bundle("E")), c), Integer(0), registry=reg)
+    res = prove(Act(Mine("u", bundle=Bundle("E")), c), Integer(0), engine=ExpansionEngine([]), registry=reg)
     # the RIGHT cause (MERGE25 recheck): the record of the decision that made u a derivation — the
     # caller's Derivation subclass — not merely some record naming the class (the merged tree also
     # records Mine.wedge_degree, read by the typing; that one alone would hide a silent grant)
@@ -418,8 +418,7 @@ def _honest_anchor_morphism():
 
     Ar = algebroid("A", Bundle("A"), declare=("anchor-morphism",))
     u, v = Ar.sections("u v")
-    res = prove(ExpansionEngine(list(Ar.engine_rules())), Ar.anchor(Ar.bracket(u, v)),
-                lie_bracket(Ar.anchor(u), Ar.anchor(v)))
+    res = prove(Ar.anchor(Ar.bracket(u, v)), lie_bracket(Ar.anchor(u), Ar.anchor(v)), engine=ExpansionEngine(list(Ar.engine_rules())))
     assert res.closed
 
 
@@ -434,8 +433,8 @@ def test_A1r10_lanesCB_J512_another_anchor_is_not_the_declared_one():
     As = algebroid("A", B, anchor_name="σ")
     u, v = Ar.sections("u v")
     eng = ExpansionEngine(list(Ar.engine_rules()))
-    res = prove(eng, As.anchor(As.bracket(u, v)), lie_bracket(Ar.anchor(u), Ar.anchor(v)))
-    same = prove(eng, Ar.anchor(u), As.anchor(u))
+    res = prove(As.anchor(As.bracket(u, v)), lie_bracket(Ar.anchor(u), Ar.anchor(v)), engine=eng)
+    same = prove(Ar.anchor(u), As.anchor(u), engine=eng)
     assert not res.closed or same.closed  # either sigma is not rho, or the name is cosmetic everywhere
 
 
@@ -451,7 +450,7 @@ def test_A2r10_laneD_J512_a_copied_SN_goal_still_closes():
     reg = PropertyRegistry()
     eng = poisson_engine(registry=reg, structures=(P,))
     goal = pickle.loads(pickle.dumps(SN(P.pi, P.pi)))
-    assert prove(eng, goal, Integer(0), registry=reg).closed
+    assert prove(goal, Integer(0), engine=eng, registry=reg).closed
 
 
 def _honest_kinds():
@@ -651,7 +650,7 @@ def _split_anchor_case(A):
     (h,) = functions("h", registry=reg)
     (V,) = vector_fields("V")
     try:
-        r = prove(exact_bourbaki_engine(A, reg), Act(A.anchor(ChiSec(V)), h), Integer(0), registry=reg)
+        r = prove(Act(A.anchor(ChiSec(V)), h), Integer(0), engine=exact_bourbaki_engine(A, reg), registry=reg)
     except ProofFailure:
         return "refused", []
     return r.status, [a.name for a in r.requires if a.kind in ("declared", "hypothesis")]
@@ -693,7 +692,7 @@ def _bracket_action_result(names):
     A, B = vector_fields(names)
     lhs = Act(LieBracketVF(A, B), g)
     rhs = Sum(Act(A, Act(B, g)), Neg(Act(B, Act(A, g))))
-    return prove(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+    return prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
 
 
 def _honest_operator_linearity():
@@ -708,7 +707,7 @@ def _honest_operator_linearity():
     (g,) = functions("g", registry=reg)
     A, B = vector_fields("Y1 Y")
     both = Sum(LieBracketVF(A, B), LieBracketVF(B, A))
-    assert prove(tangent_engine(registry=reg), both, Integer(0), registry=reg).closed
+    assert prove(both, Integer(0), engine=tangent_engine(registry=reg), registry=reg).closed
 
 
 # closed in K-SAG phase 2 (lane A, 6edc8eb; MERGE2): operator linearity on every proof path (a regular test now)
@@ -772,7 +771,7 @@ def _bound_site_engine():
 def _honest_free_site_rewritten():
     FR, Yv, reg, eng = _bound_site_engine()
     CO = FR.dual()
-    assert prove(eng, Product(CO.field("b"), FR.field("a")), Product(CO.field("b"), Yv), registry=reg).closed
+    assert prove(Product(CO.field("b"), FR.field("a")), Product(CO.field("b"), Yv), engine=eng, registry=reg).closed
 
 
 # closed in K-SAG phase 2 (lane A engine share 6edc8eb + lane B binding share 13fb1a1; MERGE2): a regular test now
@@ -785,7 +784,7 @@ def test_S1_laneA_J512_a_fact_about_one_index_never_reaches_a_bound_one():
     target = frame_sum(FR, "a", Product(CO.field("a"), Yv))
     for lab in ("a", "c"):
         lhs = frame_sum(FR, lab, Product(CO.field(lab), FR.field(lab)))
-        assert not prove(eng, lhs, target, registry=reg).closed, lab
+        assert not prove(lhs, target, engine=eng, registry=reg).closed, lab
 
 
 # ===================================================================== #
@@ -804,7 +803,7 @@ def _zero_in_sum_cast():
     T, S = Symbol("T"), Symbol("S")  # undeclared: no operator type
 
     def closed(lhs, rhs):
-        return prove(tangent_engine(registry=reg), lhs, rhs, registry=reg).status == "CLOSED"
+        return prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
 
     return closed, g, h, k, A, B, T, S, Power
 
@@ -853,7 +852,7 @@ def _tangent_cast():
 
 
 def _status(eng, lhs, rhs, reg):
-    return prove(eng, lhs, rhs, registry=reg).status
+    return prove(lhs, rhs, engine=eng, registry=reg).status
 
 
 def _honest_tangent_completeness():

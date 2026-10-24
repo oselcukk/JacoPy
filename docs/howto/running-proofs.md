@@ -70,13 +70,17 @@ print(len(default_engine().definitions))                     # structural rule o
 1
 ```
 
-## Three ways to prove an identity
+## Proving an identity
+
+There is ONE proof entry, {py:func}`jacopy.prove` (the same function as
+`jacopy.proof.result.prove`, imported here as `prove_result`). Whatever proposes the chain —
+the expansion pipeline, the graph search, a strategy object — the proof kernel checks the
+goal's typing and replays the chain before it says `CLOSED`.
 
 | Way | Pattern | Returns | When |
 |---|---|---|---|
-| {py:func}`jacopy.show_equal` | `jacopy.show_equal(lhs, rhs, registry=reg, engine=eng)` | `ProofChain`; raises `ProofFailure` (with `.residual`) if it does not close | The default. Runs the definitions, the product rule and the simplifier together. |
-| {py:func}`jacopy.prove` | `jacopy.prove(lhs, rhs, registry=reg, engine=eng, prefer="shortest")` | `ProofChain` | Without `prefer` it is the same as `show_equal`. With `prefer` (`"shortest"`, `"readable"`, `"elementary"`) it searches several proofs and keeps the best. |
-| `jacopy.proof.result.prove` | `prove_result(eng, lhs, rhs, registry=reg)` | `ProofResult` with `status` (`CLOSED`, `RESIDUAL`, `BUDGET`, `INVALID`), `requires`, `residual` and `.summary()` | When you want to see the assumptions a proof closed under. It does not run the product-rule pass, so some identities that `show_equal` closes stay `RESIDUAL` (see the $d(fh)$ example below). If `rhs` is omitted it defaults to zero; pass `jacopy.Zero`, not the Python `0`. |
+| {py:func}`jacopy.prove` | `jacopy.prove(lhs, rhs, registry=reg, engine=eng)` | `ProofResult` with `status` (`CLOSED`, `UNVERIFIED`, `RESIDUAL`, `BUDGET`, `INVALID`), `requires`, `residual`, `chain` and `.summary()` | Always. `method="expand"` (default) normalizes both sides (definitions, product rule, simplifier) and compares; `method="search", prefer="shortest" \| "readable" \| "elementary"` searches several proofs and keeps the best; `method=<Strategy>` runs that strategy. If `rhs` is omitted it defaults to zero; pass `jacopy.Zero`, not the Python `0`. |
+| {py:func}`jacopy.show_equal` | `jacopy.show_equal(lhs, rhs, registry=reg, engine=eng)` | `ProofChain`; raises `ProofFailure` (with `.residual`) if the kernel does not say `CLOSED` | The assertion form, with the `ExpandAndSimplify` strategy by default (`strategy=` to change it). `res.require()` is the same assertion on a `ProofResult`. |
 
 **`show_equal`: a chain if it closes, `ProofFailure` if it does not.** A residual is the
 difference that could not be expanded further; it is not a refutation.
@@ -97,15 +101,15 @@ closed: 3 steps
 residual: (X(f) * Y)
 ```
 
-**`prove_result`: status and assumptions.**
+**`jacopy.prove`: status and assumptions.**
 
 ```python
-res = prove_result(eng, jacopy.lie_derivative(X)(Y), jacopy.lie_bracket(X, Y), registry=reg)
+res = prove_result(jacopy.lie_derivative(X)(Y), jacopy.lie_bracket(X, Y), engine=eng, registry=reg)
 print(res.status, res.closed, "|", res.goal)
 print(res.summary())
-res2 = prove_result(eng, jacopy.multi_eval(d(d(f)), X, Y), registry=reg)   # rhs defaults to 0
+res2 = prove_result(jacopy.multi_eval(d(d(f)), X, Y), engine=eng, registry=reg)   # rhs defaults to 0
 print(res2.status)
-res3 = prove_result(eng, d(f*h), f*d(h) + h*d(f), registry=reg)
+res3 = prove_result(d(f*h), f*d(h) + h*d(f), engine=eng, registry=reg)
 print(res3.status, "| residual:", res3.residual)
 print([str(a) for a in res3.requires][:2])
 ```
@@ -121,12 +125,12 @@ CLOSED | residual: None
 ['registry: registry declaration: Graded(degree=0) on f (a function; acts by multiplication)', 'registry: registry declaration: Graded(degree=0) on h (a function; acts by multiplication)']
 ```
 
-**`jacopy.prove` and proof strategies.**
+**Methods and proof strategies.**
 
 ```python
 lhs, rhs = jacopy.lie_bracket(X, Y)(f), -jacopy.lie_bracket(Y, X)(f)
-ch = jacopy.prove(lhs, rhs, registry=reg, engine=eng)                      # = show_equal
-ch2 = jacopy.prove(lhs, rhs, registry=reg, engine=eng, prefer="shortest")   # graph search
+ch = jacopy.prove(lhs, rhs, registry=reg, engine=eng, method=ExpandAndSimplify()).chain   # = show_equal
+ch2 = jacopy.prove(lhs, rhs, registry=reg, engine=eng, method="search", prefer="shortest").chain
 print(len(ch.steps), len(ch2.steps))
 pf = PortfolioStrategy([SearchStrategy(prefer="readable", max_states=200), ExpandAndSimplify()])
 print(len(pf.prove(lhs, rhs, registry=reg, engine=eng).steps))
@@ -145,8 +149,9 @@ and each strategy class are explained in [Choosing a proof strategy](proof-strat
 
 **Normal form, operator identities, diagnosing a residual.**
 {py:func}`jacopy.normalize` brings an expression to normal form; `prove_operator_equation`
-proves an operator identity by agreement on a set of generators; `diagnose` explains why a
-residual stalled.
+proves an operator identity by agreement on a set of generators (a `ProofResult`; the gate
+types the APPLIED sides $\mathcal L_X(f)$ and $X(f)$); `diagnose` explains why a residual
+stalled.
 
 ```python
 nf = jacopy.normalize(eng, jacopy.lie_derivative(X)(f*h), reg)
@@ -155,8 +160,9 @@ print(nf.expr, nf.converged)
 class Functions:                     # generator set for AgreementOnGenerators
     generators = (f,)
 
-ch = prove_operator_equation(jacopy.lie_derivative(X), X, Functions(), registry=reg, engine=eng)
-print("L_X = X on functions:", len(ch.steps), "step(s)")
+res = prove_operator_equation(jacopy.lie_derivative(X), X, Functions(), registry=reg, engine=eng)
+ch = res.require()
+print("L_X = X on functions:", res.status, len(ch.steps), "step(s)")
 dd = jacopy.exterior_d()             # the operator (d(...) is a shortcut function)
 report = diagnose(jacopy.Act(dd, jacopy.Act(dd, f)), registry=reg)
 print(report.hints[0].category)
@@ -164,7 +170,7 @@ print(report.hints[0].category)
 
 ```text
 ((X(f) * h) + (X(h) * f)) True
-L_X = X on functions: 1 step(s)
+L_X = X on functions: CLOSED 1 step(s)
 stalled-d-squared
 ```
 
@@ -188,7 +194,7 @@ engine; it is recorded as an assumption.
 ```python
 db = derived_bracket(SN, pi)
 print(db.jacobi_obstruction())                                  # [pi, pi]_SN
-print(prove_equivalence(db, db, alpha, beta, registry=reg).steps == [] or "ok")
+print(prove_equivalence(db, db, alpha, beta, registry=reg).status)
 print(unroll_property(reg.get(omega, Closed)).steps[0].rule)
 engX = tangent_engine(registry=reg)
 engX.register(ExplicitAssumption(jacopy.lie_bracket(X, Y), jacopy.Zero))   # only [X, Y] = 0
@@ -198,15 +204,18 @@ print(len(jacopy.show_equal(jacopy.lie_bracket(X, Y)(f), jacopy.Zero,
 
 ```text
 [·,·]_SN(pi, pi)
-ok
+CLOSED
 axiom
 3
 ```
 
 ## Reading the result
 
-- `ProofResult.status` takes four values:
-  - `CLOSED`: the proof closed, under the assumptions listed in `requires`.
+- `ProofResult.status` takes five values:
+  - `CLOSED`: the proof closed, under the assumptions listed in `requires`: the goal is well
+    typed and the proof kernel replayed the chain, every step produced by the library.
+  - `UNVERIFIED`: a chain reaches the goal but cannot be replayed (a hand-written or narrative
+    step, a cited record that is itself not replayed). **Not** a proof; `reason` says why.
   - `RESIDUAL`: both sides were brought to normal form and a difference remained. This is
     **not** a refutation, only a difference that could not be expanded further.
   - `BUDGET`: the step limit was reached.
@@ -217,13 +226,13 @@ axiom
   `provenance_tag` (definition, axiom, theorem, assumption), `before` and `after`.
   `chain.initial` and `chain.final` are the two ends of the chain.
 
-`prove_result` takes `max_steps=1024`, the number of rule applications allowed for both sides
+`jacopy.prove` takes `max_steps=1024`, the number of rule applications allowed for both sides
 together. When it runs out the result is `BUDGET`, which, like `RESIDUAL`, is not a
 refutation:
 
 ```python
 for budget in (2, 1024):
-    print(budget, prove_result(eng, jacopy.multi_eval(d(d(f)), X, Y), registry=reg,
+    print(budget, prove_result(jacopy.multi_eval(d(d(f)), X, Y), engine=eng, registry=reg,
                                max_steps=budget).status)
 ```
 
@@ -368,7 +377,7 @@ thm = jacopy.Theorem(
     lhs=jacopy.lie_bracket(X, Y)(f), rhs=-jacopy.lie_bracket(Y, X)(f),
     proof=tg.prove_antisymmetry(X, Y, f, registry=reg),
     generality="generic-function",
-).with_structural_requires()
+).with_structural_requires(reg)   # the claim is typed in its registry
 book.add(thm)
 tg.register_cartan_theorems(book, alpha, X, Y, f, registry=reg)    # four ready-made theorems
 tg.register_d_squared_zero(book, f, X, Y, registry=reg)
@@ -377,14 +386,15 @@ print(check_citation(thm, eng, registry=reg).ok)
 engC = jacopy.cite(jacopy.ExpansionEngine([]), book, "lie_antisymmetry")   # theorem -> rule
 out, steps = engC.expand(jacopy.lie_bracket(X, Y)(f))
 print(out, "|", steps[0].provenance_tag)
-print(len(prove_bracket_jacobi(SN, f, X, Y, registry=reg, engine=eng).steps))   # graded Jacobi
+jac = prove_bracket_jacobi(SN, f, X, Y, registry=reg, engine=eng)             # graded Jacobi: a ProofResult
+print(jac.status, len(jac.chain.steps))
 ```
 
 ```text
 ('lie_antisymmetry', 'cartan_magic_on_functions', 'cartan_magic_on_one_forms', 'L_iota_commutator', 'iota_anticommute', 'd_squared_zero_on_functions')
 True
 (-[Y,X]_VF(f)) | theorem
-4
+CLOSED 4
 ```
 
 ## Writing your own rule

@@ -270,7 +270,7 @@ def _zero_theorem(
         from_axioms=from_axioms,
         notes=notes,
         source=source,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -649,7 +649,7 @@ def prove_theta_jacobi(
         ),
         notes="directive 14f / Watamura §2.2 — [C'1] closed 2026-09-10",
         source=THETA_JACOBI_SOURCE,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 

@@ -52,7 +52,7 @@ def env():
 
 
 def _status(env, lhs, rhs):
-    return prove(env["eng"], lhs, rhs, registry=env["reg"]).status
+    return prove(lhs, rhs, engine=env["eng"], registry=env["reg"]).status
 
 
 # ------------------------------------------------------------------ #
@@ -193,11 +193,11 @@ def test_declared_antisymmetry_zero_asks_the_judgment(env):
     E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
     u, v = E.sections("u v")
     eng = algebroid_engine(E, registry=env["reg"])
-    assert prove(eng, E.bracket(U, U), Z, registry=env["reg"]).status == "RESIDUAL"
+    assert prove(E.bracket(U, U), Z, engine=eng, registry=env["reg"]).status == "RESIDUAL"
     X = env["X"]
-    assert prove(eng, E.bracket(X, X), Z, registry=env["reg"]).status == "INVALID"  # a TM vector is not a section of E
-    assert prove(eng, E.bracket(u, u), Z, registry=env["reg"]).status == "CLOSED"
-    assert prove(eng, Sum(E.bracket(u, v), E.bracket(v, u)), Z, registry=env["reg"]).status == "CLOSED"
+    assert prove(E.bracket(X, X), Z, engine=eng, registry=env["reg"]).status == "INVALID"  # a TM vector is not a section of E
+    assert prove(E.bracket(u, u), Z, engine=eng, registry=env["reg"]).status == "CLOSED"
+    assert prove(Sum(E.bracket(u, v), E.bracket(v, u)), Z, engine=eng, registry=env["reg"]).status == "CLOSED"
 
 
 def test_sharp_with_an_undefined_argument_is_undefined(env):

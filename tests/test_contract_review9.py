@@ -66,7 +66,7 @@ def _shapes(S, rules):
 def test_containers_of_structures_and_rules_keep_every_proof(world, how):
     S, rules, (lhs, rhs) = world()
     reg = PropertyRegistry()
-    base = _record(prove(ExpansionEngine(list(rules)), lhs, rhs, registry=reg))
+    base = _record(prove(lhs, rhs, engine=ExpansionEngine(list(rules)), registry=reg))
     for name, (container, unpack) in _shapes(S, rules).items():
         S2, rules2 = unpack(_HOW[how](container))
         assert same_structure(S, S2) or S2 is S, name
@@ -74,14 +74,14 @@ def test_containers_of_structures_and_rules_keep_every_proof(world, how):
             assert S2 is not S, name  # the structure IS copied, whatever the order (round 9 K-79)
         for r, r2 in zip(rules, rules2):
             assert rule_key(r2) == rule_key(r) and rule_consistent(r2), name  # never another structure's key
-        res = prove(ExpansionEngine(list(rules2)), lhs, rhs, registry=reg)
+        res = prove(lhs, rhs, engine=ExpansionEngine(list(rules2)), registry=reg)
         assert res.closed and _record(res) == base, (name, how)
 
 
 @pytest.mark.parametrize("how", sorted(_HOW))
 def test_theorems_and_books_survive_copies(how):
     A, rules, (lhs, rhs) = _algebroid_world()
-    res = prove(ExpansionEngine(list(rules)), lhs, rhs)
+    res = prove(lhs, rhs, engine=ExpansionEngine(list(rules)))
     th = Theorem("anti", "[v,u] + [u,v] = 0", lhs, rhs, res.chain).with_structural_requires()
     book = TheoremBook()
     book.add(th)
@@ -96,7 +96,7 @@ def test_theorems_and_books_survive_copies(how):
         assert declared2 <= declared and (th2.legacy or not th.legacy)
     eng = ExpansionEngine(list(rules))
     eng.register(TheoremDefinition(th2, allow_legacy=True))
-    assert prove(eng, lhs, rhs).closed
+    assert prove(lhs, rhs, engine=eng).closed
     assert book2.get("anti") is not None
 
 
@@ -107,7 +107,7 @@ def test_a_rule_works_with_an_equal_copy_of_its_structure():
     A2 = copy.deepcopy(A)
     assert A2 is not A and same_structure(A, A2)
     eng = ExpansionEngine(list(rules) + list(A2.engine_rules(phase="coboundary")))
-    assert prove(eng, lhs, rhs).closed
+    assert prove(lhs, rhs, engine=eng).closed
     other = algebroid("A", Bundle("Other"), declare=("lie",))
     with pytest.raises(AmbiguousOwnerError):
         ExpansionEngine(list(rules) + list(other.engine_rules(phase="declared")))
@@ -122,7 +122,7 @@ def test_a_deep_copy_never_aliases_a_structure_that_follows_a_rule():
 
 def test_record_keys_name_the_licensing_rule():
     A, rules, (lhs, rhs) = _algebroid_world()
-    res = prove(ExpansionEngine(list(copy.deepcopy(rules))), lhs, rhs)
+    res = prove(lhs, rhs, engine=ExpansionEngine(list(copy.deepcopy(rules))))
     keys = {key_of(a)[0] for a in res.requires if isinstance(key_of(a), tuple)}
     assert "AntisymmetryDeclaration" in keys
     assert AntisymmetryDeclaration  # imported for the key name above

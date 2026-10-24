@@ -105,7 +105,7 @@ $[X,Y]_\varphi = -[Y,X]_\varphi$:
 
 ```python
 br = PhiBracket
-result = prove(make_engine(), Act(br(X, Y), h), -Act(br(Y, X), h), registry=reg)
+result = prove(Act(br(X, Y), h), -Act(br(Y, X), h), engine=make_engine(), registry=reg)
 print(result.summary())
 ```
 
@@ -138,7 +138,7 @@ $$\sum_{\text{cyc}} [[X,Y]_\varphi, Z]_\varphi = 0 \quad ?$$
 ```python
 jacobi = Act(br(br(X, Y), Z), h) + Act(br(br(Y, Z), X), h) + Act(br(br(Z, X), Y), h)
 
-result_jacobi = prove(make_engine(), jacobi, jacopy.Zero, registry=reg)
+result_jacobi = prove(jacobi, jacopy.Zero, engine=make_engine(), registry=reg)
 print(result_jacobi.status, len(result_jacobi.chain.steps), "steps")
 ```
 
@@ -178,7 +178,7 @@ class DPhiZero(jacopy.Definition):
         return Act(a, jacopy.pairing(phi, b)) - Act(b, jacopy.pairing(phi, a))
 
 
-result_closed = prove(make_engine(DPhiZero()), jacobi, jacopy.Zero, registry=reg)
+result_closed = prove(jacobi, jacopy.Zero, engine=make_engine(DPhiZero()), registry=reg)
 print(result_closed.status)
 print(result_closed.residual)
 ```
@@ -198,7 +198,7 @@ expected = (P(phi, X) * Act(lb(Y, Z), h)
             + P(phi, Y) * Act(lb(Z, X), h)
             + P(phi, Z) * Act(lb(X, Y), h))
 
-check = prove(make_engine(), result_closed.residual, expected, registry=reg)
+check = prove(result_closed.residual, expected, engine=make_engine(), registry=reg)
 print(check.status)
 ```
 

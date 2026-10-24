@@ -299,7 +299,7 @@ def prove_abstract_double_jacobi_form(
                 proof=thm.proof,
                 generality="instance",
                 source=thm.source,  # copied from the cited record
-            ).with_structural_requires()
+            ).with_structural_requires(registry)
             eng.register(TheoremDefinition(variant, allow_legacy=True))  # instance record: explicit
             used.append(variant)
     chain = ExpandAndSimplify().prove(

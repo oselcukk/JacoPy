@@ -464,7 +464,7 @@ def _zero_theorem(
         from_axioms=from_axioms,
         notes=notes,
         source=source,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -599,7 +599,7 @@ def prove_chi_chi_bracket_vanishes(
         ),
         notes="arXiv:2210.00548 Theorem 9.2, proof",
         source=cite("CatalOzerDereliDogan2022", "Theorem 9.2, proof"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 

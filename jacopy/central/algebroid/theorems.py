@@ -434,7 +434,7 @@ name=f"anchor_morphism_{alg.name}_{u_name}_{v_name}",
             "Section 4, remark after Definition 4.1",
         ),
     )
-    theorem = theorem.with_structural_requires()  # structural requirements
+    theorem = theorem.with_structural_requires(registry)  # structural requirements
     return chain, theorem
 
 
@@ -687,7 +687,7 @@ name=f"right_leibniz_{alg.name}_{u_name}_{v_name}_{f_name}",
             "CatalOzerDereliDogan2022", "Eq. (4.11), first identity"
         ),
     )
-    theorem = theorem.with_structural_requires()  # structural requirements
+    theorem = theorem.with_structural_requires(registry)  # structural requirements
     return chain, theorem
 
 
@@ -764,7 +764,7 @@ name=f"symmetric_part_swap_{alg.name}_{f._repr_inner()}"
         from_axioms=(f"symmetric part ({alg.name})",),
         source=SymmetricPartDeclaration.source,
     )
-    t_c2 = t_c2.with_structural_requires()  # structural requirements
+    t_c2 = t_c2.with_structural_requires(registry)  # structural requirements
     step_c2 = ProofStep(
         t_c2.lhs,
         t_c2.rhs,
@@ -852,7 +852,7 @@ name=f"left_leibniz_{alg.name}_{f_name}_{u_name}_{v_name}",
             bib_cite("DereliDogan2020", "Proposition 4.1"),
         ),
     )
-    theorem = theorem.with_structural_requires()  # structural requirements
+    theorem = theorem.with_structural_requires(registry)  # structural requirements
     return chain, theorem
 
 
@@ -1047,7 +1047,7 @@ name=(
             "DereliDogan2020", "Section 3, remark before Definition 3.10"
         ),
     )
-    theorem = theorem.with_structural_requires()  # structural requirements
+    theorem = theorem.with_structural_requires(registry)  # structural requirements
     return chain, theorem
 
 

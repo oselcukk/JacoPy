@@ -23,7 +23,7 @@ from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.core.expr import Integer, Neg, Product, Rational, Sum, Symbol
 from jacopy.core.properties import Scalar
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof import ExpansionEngine
+from jacopy.proof import ExpandAndSimplify, ExpansionEngine
 from jacopy.proof.expansion import ActOverSumOpDefinition
 from jacopy.proof.registry_facts import registry_context
 from jacopy.proof.result import prove as result_prove
@@ -54,8 +54,8 @@ def test_the_reported_case_closes_on_both_paths(names):
     reg, f, g, A, B, C = _setup(names)
     lhs, rhs = _identities(A, B, C, f, g)[0]
     eng = tangent_engine(registry=reg)
-    assert result_prove(eng, lhs, rhs, registry=reg).status == "CLOSED"
-    assert jacopy.prove(lhs, rhs, registry=reg, engine=eng)
+    assert result_prove(lhs, rhs, engine=eng, registry=reg).status == "CLOSED"
+    assert jacopy.prove(lhs, rhs, registry=reg, engine=eng, method=ExpandAndSimplify()).closed
 
 
 def _name(rng):
@@ -74,7 +74,7 @@ def test_renaming_does_not_change_a_verdict(seed):
     for trial in (["X", "Y", "Z"], names):
         reg, f, g, A, B, C = _setup(" ".join(trial))
         eng = tangent_engine(registry=reg)
-        verdicts.append([result_prove(eng, l, r, registry=reg).status for l, r in _identities(A, B, C, f, g)])
+        verdicts.append([result_prove(l, r, engine=eng, registry=reg).status for l, r in _identities(A, B, C, f, g)])
     assert verdicts[0] == verdicts[1], (names, verdicts)
     # the first four close on this path; the last needs the product rule
     # (result.prove runs expansion + simplify only) — whatever the names

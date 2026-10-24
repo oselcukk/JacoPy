@@ -44,6 +44,34 @@ from jacopy.core.trust import rule_owner as _trust_rule_owner
 #: Rule attributes that carry trust and are fixed once construction ends.
 _SEALED_RULE_ATTRS = ("role", "unverified", "owner", "identity")
 
+import contextlib as _contextlib  # noqa: E402
+import contextvars as _contextvars  # noqa: E402
+
+#: THE engine boundary's log (K-SAG F25 round 2, item 5): a rule whose
+#: ``matches`` / ``rewrite`` raised does not fire there (the site stays
+#: inert — not firing never proves anything); the event is recorded
+#: here so the verdict can state it (:func:`rule_incidents`)
+_INCIDENTS = _contextvars.ContextVar("jacopy_rule_incidents", default=None)
+
+
+@_contextlib.contextmanager
+def rule_incidents():
+    """Collect, as a list of ``(rule name, exception)``, every rule that
+    raised inside the block and was therefore not applied (THE engine
+    boundary, :meth:`ExpansionEngine._firings`)."""
+    log: list = []
+    token = _INCIDENTS.set(log)
+    try:
+        yield log
+    finally:
+        _INCIDENTS.reset(token)
+
+
+def _rule_raised(d, exc: BaseException) -> None:
+    log = _INCIDENTS.get()
+    if log is not None and len(log) < 64:
+        log.append((getattr(d, "name", None) or type(d).__name__, exc))
+
 
 def _one_shot(init):
     """``init`` guarded so that it runs only while the rule is being
@@ -982,12 +1010,21 @@ class ExpansionEngine:
         from jacopy.errors import MissingDeclarationError
         from jacopy.proof.registry_facts import facts_from_log
 
+        from jacopy.errors import ProofFailure
+
         out = []
         log = begin_reads()
         try:
             for _, d in candidates:
                 start = len(log)
-                if d.matches(expr):
+                try:
+                    hit = d.matches(expr)
+                except ProofFailure:
+                    raise  # a nested normalization's budget / refusal keeps its meaning
+                except Exception as exc:  # noqa: BLE001 - THE engine boundary (item 5)
+                    _rule_raised(d, exc)
+                    continue
+                if hit:
                     # the declaration licence is checked every time a rule FIRES
                     # (jacopy.proof.declarations), and the step's licence label is
                     # computed in the SAME check, before the rule rewrites
@@ -997,7 +1034,15 @@ class ExpansionEngine:
                         if first_only:
                             raise
                         continue
-                    after = d.rewrite(expr)
+                    try:
+                        after = d.rewrite(expr)
+                    except ProofFailure:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 - THE engine boundary: a rule that cannot build
+                        # its result does not fire here (the site stays inert); the event is reported
+                        _rule_raised(d, exc)
+                        _discard_side(d, expr)
+                        continue
                     if bound and not _alpha_invariant(d, expr, after, bound):
                         _discard_side(d, expr)
                         continue

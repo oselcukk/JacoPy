@@ -660,7 +660,7 @@ def prove_standard_symmetric_part(
         ),
         notes="arXiv:2210.00548 Theorem 9.1, proof, check 1",
         source=cite("CatalOzerDereliDogan2022", "Theorem 9.1, Eqs. (9.17)–(9.18), proof check 1"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -778,7 +778,7 @@ def prove_standard_metric_invariance(
         ),
         notes="arXiv:2210.00548 Theorem 9.1, proof, check 2",
         source=cite("CatalOzerDereliDogan2022", "Theorem 9.1, proof check 2 (Eq. (7.8) from Eqs. (9.14)–(9.15))"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 

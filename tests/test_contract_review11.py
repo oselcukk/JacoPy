@@ -88,11 +88,17 @@ _CLASSES = {
 }
 
 
+
+#: a chain that reaches the goal: CLOSED for the library engine; a caller's engine SUBCLASS mints no
+#: steps, so THE kernel's verdict on its chain is UNVERIFIED (K-SAG F25 round 2) — these tests check which
+#: engine copy cites what, not the kernel
+_REACHED = ("CLOSED", "UNVERIFIED")
+
 def _theorem_world():
     A_lie = algebroid("A", Bundle("A"), declare=("lie",))
     u, v = A_lie.sections("u v")
     lhs = Sum(A_lie.bracket(v, u), A_lie.bracket(u, v))
-    res = prove(ExpansionEngine(A_lie.engine_rules(phase="declared")), lhs, Integer(0))
+    res = prove(lhs, Integer(0), engine=ExpansionEngine(A_lie.engine_rules(phase="declared")))
     th = Theorem("anti", "[v,u]+[u,v]=0", lhs, Integer(0), res.chain).with_structural_requires()
     return A_lie, th, lhs
 
@@ -118,11 +124,11 @@ def test_every_engine_class_restores_its_state_then_rebinds_citations(kind, how)
     # the copy's citation is bound to the COPY (K-81)
     for r in A_lie.engine_rules(phase="declared"):
         E1.register(r)
-    assert prove(E1, lhs, Integer(0)).closed
-    assert not prove(E1c, lhs, Integer(0)).closed
+    assert prove(lhs, Integer(0), engine=E1).status in _REACHED
+    assert not prove(lhs, Integer(0), engine=E1c).status in _REACHED
     for r in A_lie.engine_rules(phase="declared"):
         E1c.register(r)
-    assert prove(E1c, lhs, Integer(0)).closed
+    assert prove(lhs, Integer(0), engine=E1c).status in _REACHED
 
 
 @pytest.mark.parametrize("how", sorted(_HOW))
@@ -177,8 +183,8 @@ def test_public_containers_are_frozen_at_construction():
     t.append(c)
     back = pickle.loads(pickle.dumps(r))
     for goal in (a, c):
-        assert prove(ExpansionEngine([r]), goal, Integer(0)).status == prove(ExpansionEngine([back]), goal, Integer(0)).status
-    assert not prove(ExpansionEngine([r]), c, Integer(0)).closed
+        assert prove(goal, Integer(0), engine=ExpansionEngine([r])).status == prove(goal, Integer(0), engine=ExpansionEngine([back])).status
+    assert not prove(c, Integer(0), engine=ExpansionEngine([r])).closed
 
 
 def test_deleting_a_public_attribute_is_refused():

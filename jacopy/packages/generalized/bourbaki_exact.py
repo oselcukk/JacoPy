@@ -257,7 +257,7 @@ def _liez_well_defined_theorem(alg: Algebroid) -> Theorem:
             cite("CatalOzerDereliDogan2022", "Definition 8.1, Eq. (8.5)"),
             cite("CatalOzerDereliDogan2022", "Eq. (9.7)"),
         ),
-    ).with_structural_requires()
+    ).with_structural_requires(reg)
 
 
 class SymPartChiSwapDeclaration(Definition):
@@ -556,7 +556,7 @@ def prove_lemma_91(
         ),
         notes="arXiv:2210.00548 Lemma 9.1",
         source=cite("CatalOzerDereliDogan2022", "Lemma 9.1"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -616,7 +616,7 @@ def _cited_zero_proof(
                 from_axioms=from_axioms,
                 notes=notes,
                 source=source,
-            ).with_structural_requires()
+            ).with_structural_requires(registry)
             return chain, theorem
     nf = _normalize(engine, target, registry)
     raise ProofFailure(

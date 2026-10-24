@@ -77,7 +77,7 @@ P = jacopy.pairing
 lhs = P(L_X(omega), Y)
 rhs = P(i_X(d(omega)), Y) + P(d(i_X(omega)), Y)
 
-result = prove(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+result = prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
 print(result.summary())
 ```
 
@@ -130,7 +130,7 @@ engine = tangent_engine(registry=reg)
 engine.register(ActExpansionDefinition(reg))
 
 dd = jacopy.multi_eval(d(d(omega)), X, Y, Z)
-print(prove(engine, dd, jacopy.Zero, registry=reg).summary())
+print(prove(dd, jacopy.Zero, engine=engine, registry=reg).summary())
 ```
 
 ```text

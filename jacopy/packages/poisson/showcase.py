@@ -478,7 +478,7 @@ def prove_poisson_jacobi(
         ),
         notes="Jacobi ⟺ [π,π]_SN = 0, mechanized on the generators",
         source=bib_cite("Math595Midterm2026", "Question 2(h)"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -579,7 +579,7 @@ def prove_hamiltonian_morphism(
         proof=neg_chain,
         generality="instance",
         from_axioms=thm.from_axioms,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     book.add(thm_neg)
     engine = showcase_engine(P, registry=registry)
     cite(engine, book, thm.name, thm_neg.name, allow_legacy=True)

@@ -63,7 +63,7 @@ declares.
 ```python
 ddf = jacopy.multi_eval(ag.d_E(K, ag.d_E(K, f)), u, v)
 
-result = prove(algebroid_engine(K, registry=reg), ddf, jacopy.Zero, registry=reg)
+result = prove(ddf, jacopy.Zero, engine=algebroid_engine(K, registry=reg), registry=reg)
 print(result.summary())
 ```
 
@@ -106,7 +106,7 @@ K0 = algebroid("K0", declare=("lie",))
 u0, v0 = K0.sections("u v")
 ddf0 = jacopy.multi_eval(ag.d_E(K0, ag.d_E(K0, f)), u0, v0)
 
-result0 = prove(algebroid_engine(K0, registry=reg), ddf0, jacopy.Zero, registry=reg)
+result0 = prove(ddf0, jacopy.Zero, engine=algebroid_engine(K0, registry=reg), registry=reg)
 print(result0.status)
 print(result0.residual)
 ```
@@ -184,7 +184,7 @@ engine = algebroid_engine(L, registry=reg)
 jacopy.cite(engine, book, theorem.name, allow_legacy=True)
 
 ddfL = jacopy.multi_eval(ag.d_E(L, ag.d_E(L, f)), a, b)
-resultL = prove(engine, ddfL, jacopy.Zero, registry=reg)
+resultL = prove(ddfL, jacopy.Zero, engine=engine, registry=reg)
 print(resultL.status)
 for req in resultL.requires:
     print(req.kind, "|", textwrap.shorten(req.name, width=70, placeholder=" ..."))

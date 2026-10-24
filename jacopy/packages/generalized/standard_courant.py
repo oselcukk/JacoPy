@@ -143,7 +143,7 @@ def _component_theorem(
         from_axioms=from_axioms,
         notes=notes,
         source=source,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 

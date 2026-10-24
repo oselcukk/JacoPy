@@ -29,7 +29,6 @@ from jacopy.errors import ProofFailure
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.registry_facts import in_registry_context
 from jacopy.core.symbolic_degree import Degree
-from jacopy.oracle.hook import on_closed
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import ExpansionEngine, default_engine
 from jacopy.proof.step import ProofStep, _mint
@@ -43,10 +42,18 @@ def gated_prove(method):
     the body runs in its registry context
     (:func:`~jacopy.proof.registry_facts.in_registry_context`) and only
     after THE prove gate (:func:`jacopy.proof.result.goal_gate`, shared
-    with :func:`jacopy.proof.result.prove`; K-SAG F25): an ill-typed goal
+    with :func:`jacopy.proof.result.prove` and the kernel
+    :func:`jacopy.proof.result.certify`; K-SAG F25): an ill-typed goal
     or one that cannot be typed fails with :class:`ProofFailure` (never
-    closes) before any rewrite runs."""
+    closes) before any rewrite runs. An operator equation
+    (:meth:`Strategy.gate_generators`) is typed applied to each
+    generator. Every :class:`Strategy` subclass's ``prove`` is wrapped
+    automatically (:meth:`Strategy.__init_subclass__`) — a caller's own
+    strategy included; applying it twice is a no-op."""
     import functools
+
+    if getattr(method, "__jacopy_gated__", False):
+        return method
 
     @functools.wraps(method)
     def wrapper(self, lhs, rhs, *args, **kwargs):
@@ -54,12 +61,20 @@ def gated_prove(method):
         from jacopy.proof.result import gate_declarations_step, goal_gate  # noqa: WPS433 - result imports this module
 
         with track_reads() as gate_log:
-            gate = goal_gate(lhs, rhs, kwargs.get("registry"))
+            gate = goal_gate(lhs, rhs, kwargs.get("registry"), on=self.gate_generators(lhs, rhs))
         if gate is not None:
             status, reason = gate
             residual = lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
             raise ProofFailure(f"{status}: {reason}", residual=residual)
-        chain = method(self, lhs, rhs, *args, **kwargs)
+        try:
+            chain = method(self, lhs, rhs, *args, **kwargs)
+        except ProofFailure:
+            raise
+        except Exception as exc:  # noqa: BLE001 - THE engine boundary: a strategy raises only ProofFailure
+            if isinstance(exc, TypeError) and not _binds(method, self, lhs, rhs, args, kwargs):
+                raise  # a call that does not match the strategy's signature is the caller's error
+            residual = lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
+            raise ProofFailure(f"RESIDUAL: the engine raised {type(exc).__name__}: {exc}", residual=residual) from exc
         # the caller declarations the gate typed by: THE gate step first in the
         # transcript, where every record built from the chain sees it
         # (K-SAG F25-R, MERGE25 §8.1)
@@ -69,13 +84,47 @@ def gated_prove(method):
             return chain
         return ProofChain([step, *chain.steps])
 
-    return in_registry_context(wrapper)
+    gated = in_registry_context(wrapper)
+    gated.__jacopy_gated__ = True
+    return gated
+
+
+def _binds(method, *args) -> bool:
+    """Does ``method(self, lhs, rhs, *args, **kwargs)`` match its signature?"""
+    import inspect
+
+    self, lhs, rhs, a, kw = args
+    try:
+        inspect.signature(method).bind(self, lhs, rhs, *a, **kw)
+    except TypeError:
+        return False
+    return True
 
 
 class Strategy(ABC):
-    """Abstract base for equality proof strategies."""
+    """Abstract base for equality proof strategies.
+
+    A strategy PROPOSES a chain (``prove`` returns a
+    :class:`ProofChain` or raises :class:`ProofFailure`); the verdict is
+    THE kernel's (:func:`jacopy.proof.result.certify`, reached through
+    :func:`jacopy.proof.prove` with ``method=<strategy>``). Every
+    subclass's ``prove`` runs behind THE goal gate (:func:`gated_prove`,
+    applied automatically): no strategy — a caller's own included —
+    proposes a chain for a goal the gate refuses."""
 
     name: str = "strategy"
+
+    def __init_subclass__(cls, **kwargs) -> None:
+        super().__init_subclass__(**kwargs)
+        own = cls.__dict__.get("prove")
+        if own is not None and callable(own) and not getattr(own, "__isabstractmethod__", False):
+            cls.prove = gated_prove(own)
+
+    def gate_generators(self, lhs: Expr, rhs: Expr):
+        """The generators an OPERATOR equation is claimed on (the goal gate
+        types ``lhs(g) = rhs(g)`` for each), or ``None`` for an object
+        equality (the default)."""
+        return None
 
     @abstractmethod
     def prove(
@@ -86,7 +135,7 @@ class Strategy(ABC):
         registry: Optional[PropertyRegistry] = None,
         engine: Optional[ExpansionEngine] = None,
     ) -> ProofChain:
-        """Produce a :class:`ProofChain` witnessing ``lhs == rhs``.
+        """Propose a :class:`ProofChain` witnessing ``lhs == rhs``.
 
         Raises :class:`ProofFailure` if the strategy cannot close the
         gap. Implementations may ignore either ``registry`` or
@@ -137,7 +186,6 @@ class ExpandAndSimplify(Strategy):
                     justification="lhs and rhs are syntactically identical",
                 )
             )
-            on_closed(lhs, rhs, registry=registry, source="ExpandAndSimplify:reflexive", engine=eng, chain=chain)
             return chain
 
         obstruction: Expr = Sum(lhs, Neg(rhs))
@@ -189,7 +237,6 @@ class ExpandAndSimplify(Strategy):
                 )
             )
 
-        on_closed(lhs, rhs, registry=registry, source="ExpandAndSimplify", engine=eng, chain=chain)
         return chain
 
 
@@ -304,6 +351,12 @@ class AgreementOnGenerators(Strategy):
             )
         self._algebra = algebra
         self._sub = sub_strategy if sub_strategy is not None else ExpandAndSimplify()
+
+    def gate_generators(self, lhs: Expr, rhs: Expr):
+        """An operator equation on the algebra: the goal gate types
+        ``lhs(g) = rhs(g)`` for every generator (K-SAG F25 round 2,
+        F25G K1 M-1: ``L_X = X`` on functions is well typed)."""
+        return tuple(self._algebra.generators)
 
     @gated_prove
     def prove(

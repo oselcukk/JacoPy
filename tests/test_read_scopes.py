@@ -95,12 +95,12 @@ def _reg():
 
 def _modulo_theorem(reg, modulo_rules):
     gens = Table({(D, x): u})
-    t1 = prove(ExpansionEngine([gens]), Sum(Act(D, x), Neg(u)), Integer(0), registry=reg)
-    T1 = Theorem("T1", "D(x) - u = 0", Sum(Act(D, x), Neg(u)), Integer(0), t1.chain).with_structural_requires()
+    t1 = prove(Sum(Act(D, x), Neg(u)), Integer(0), engine=ExpansionEngine([gens]), registry=reg)
+    T1 = Theorem("T1", "D(x) - u = 0", Sum(Act(D, x), Neg(u)), Integer(0), t1.chain).with_structural_requires(reg)
     lhs = Sum(Act(E, x), Neg(u), q)
-    r = prove(ExpansionEngine([TheoremDefinition(T1, modulo=ExpansionEngine(modulo_rules)), gens]), lhs, q, registry=reg)
+    r = prove(lhs, q, engine=ExpansionEngine([TheoremDefinition(T1, modulo=ExpansionEngine(modulo_rules)), gens]), registry=reg)
     assert r.status == "CLOSED"
-    return Theorem("T2", "E(x) - u + q = q", lhs, q, r.chain).with_structural_requires()
+    return Theorem("T2", "E(x) - u + q = q", lhs, q, r.chain).with_structural_requires(reg)
 
 
 def _mentions(theorem, sym):
@@ -195,8 +195,8 @@ def test_cited_rule_hypotheses_do_not_depend_on_consultation_order():
 
         def _prove_cited(self):
             self.reg.get(w, Scalar)       # read by the lazy proof only
-            r = prove(ExpansionEngine([Table({(D, x): u})]), Act(D, x), u, registry=self.reg)
-            return Theorem("Dx", "D(x) = u", Act(D, x), u, r.chain).with_structural_requires()
+            r = prove(Act(D, x), u, engine=ExpansionEngine([Table({(D, x): u})]), registry=self.reg)
+            return Theorem("Dx", "D(x) = u", Act(D, x), u, r.chain).with_structural_requires(reg)
 
         def matches(self, e):
             return e == Act(D, x) and self._licensed()

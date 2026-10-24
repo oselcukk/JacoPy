@@ -42,16 +42,16 @@ def test_symmetric_part_does_not_collect_reordered_odd_cofactors():
     reg, f, g, h, k, al, be, M, a, b, eng = _sym_part_setup()
     gi = M.sharp(M.D(M.metric(a, b)))
     # h·k·[a,b] + k·h·[b,a] = h·k·([a,b] − [b,a]) for odd h, k: NOT h·k·g⁻¹Dg(a,b)
-    assert prove(eng, _odd_pair(M, a, b, h, k), Product(h, k, gi), registry=reg).status == "RESIDUAL"
+    assert prove(_odd_pair(M, a, b, h, k), Product(h, k, gi), engine=eng, registry=reg).status == "RESIDUAL"
     lhs = Sum(Product(al, be, M.bracket(a, b)), Product(be, al, M.bracket(b, a)))
-    assert prove(eng, lhs, Product(al, be, gi), registry=reg).status == "RESIDUAL"
+    assert prove(lhs, Product(al, be, gi), engine=eng, registry=reg).status == "RESIDUAL"
     # the correct twins close
     twin = Product(h, k, Sum(M.bracket(a, b), Neg(M.bracket(b, a))))
-    assert prove(eng, _odd_pair(M, a, b, h, k), twin, registry=reg).status == "CLOSED"
+    assert prove(_odd_pair(M, a, b, h, k), twin, engine=eng, registry=reg).status == "CLOSED"
     even = Sum(Product(f, g, M.bracket(a, b)), Product(g, f, M.bracket(b, a)))
-    assert prove(eng, even, Product(f, g, gi), registry=reg).status == "CLOSED"
+    assert prove(even, Product(f, g, gi), engine=eng, registry=reg).status == "CLOSED"
     same = Sum(Product(h, k, M.bracket(a, b)), Product(h, k, M.bracket(b, a)))
-    assert prove(eng, same, Product(h, k, gi), registry=reg).status == "CLOSED"
+    assert prove(same, Product(h, k, gi), engine=eng, registry=reg).status == "CLOSED"
 
 
 def test_factor_context_is_ordered_and_positional():
@@ -110,7 +110,7 @@ def test_wrong_fix_a_multiset_context_reopens_the_odd_pair(monkeypatch):
     monkeypatch.setattr(FactorContext, "__eq__", multiset_eq)
     reg, f, g, h, k, al, be, M, a, b, eng = _sym_part_setup()
     gi = M.sharp(M.D(M.metric(a, b)))
-    assert prove(eng, _odd_pair(M, a, b, h, k), Product(h, k, gi), registry=reg).status == "CLOSED"
+    assert prove(_odd_pair(M, a, b, h, k), Product(h, k, gi), engine=eng, registry=reg).status == "CLOSED"
 
 
 # --------------------------------------------------------------------- #
@@ -157,9 +157,9 @@ def test_magic_formula_fires_on_forms_only():
     assert not magic.matches(L(u, al))  # an E-section is no direction of the TM Cartan calculus
     assert magic.matches(L(X, al))
     # the Lie derivative of a bivector is a Schouten bracket: it closes (it raised before)
-    assert prove(eng, *_lie_of_bivector_goal(f, X, Y, Z), registry=reg).status == "CLOSED"
+    assert prove(*_lie_of_bivector_goal(f, X, Y, Z), engine=eng, registry=reg).status == "CLOSED"
     twin = Sum(Act(Interior(X), d(w)), d(Act(Interior(X), w)))
-    assert prove(eng, L(X, w), twin, registry=reg).status == "CLOSED"
+    assert prove(L(X, w), twin, engine=eng, registry=reg).status == "CLOSED"
 
 
 def _magic_on_a_bivector():
@@ -174,7 +174,7 @@ def _magic_on_a_bivector():
     P = Wedge(Y, Z)
     claim = Sum(Act(Interior(X), d(P)), d(Act(Interior(X), P)))  # the magic shape, meaningless on a bivector
     eng = ExpansionEngine([MagicFormulaDefinition(reg)])
-    return prove(eng, Act(CARTAN_TM.lie(X), P), claim, registry=reg).status
+    return prove(Act(CARTAN_TM.lie(X), P), claim, engine=eng, registry=reg).status
 
 
 def test_magic_does_not_rewrite_a_bivector():
@@ -230,9 +230,9 @@ def test_schouten_expansion_through_negation_sums_and_coefficients():
 
     reg, true, false = _sn_goals()
     for lhs, rhs in true:
-        assert prove(tangent_engine(registry=reg), lhs, rhs, registry=reg).status == "CLOSED", lhs
+        assert prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED", lhs
     for lhs, rhs in false:
-        assert prove(tangent_engine(registry=reg), lhs, rhs, registry=reg).status == "RESIDUAL", lhs
+        assert prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg).status == "RESIDUAL", lhs
 
 
 def test_wrong_fix_an_inert_negated_operand_refuses_the_identity(monkeypatch):
@@ -248,7 +248,7 @@ def test_wrong_fix_an_inert_negated_operand_refuses_the_identity(monkeypatch):
 
     monkeypatch.setattr(schouten, "_sn_expand", inert)
     reg, true, _ = _sn_goals()
-    assert prove(tangent_engine(registry=reg), *true[1], registry=reg).status == "RESIDUAL"
+    assert prove(*true[1], engine=tangent_engine(registry=reg), registry=reg).status == "RESIDUAL"
 
 
 # --------------------------------------------------------------------- #
@@ -278,21 +278,21 @@ def test_interior_anticommutation_of_vectors_only():
     reg, X, Y, Pq, t, eng, rule, i = _interior_setup()
     # T2b L1-1: closed on the merged tree by lane Y's typing (ι_Pq is ill-typed: INVALID);
     # the rule itself no longer fires on a non-vector subscript (second layer)
-    assert prove(eng, i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), registry=reg).status == "INVALID"
+    assert prove(i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), engine=eng, registry=reg).status == "INVALID"
     assert not rule.matches(i(Y, i(Pq, t)))
     assert not rule.matches(i(Y, i(Power(Integer(0), Integer(-1)), t)))
-    assert prove(eng, i(Y, i(X, t)), Neg(i(X, i(Y, t))), registry=reg).status == "CLOSED"
+    assert prove(i(Y, i(X, t)), Neg(i(X, i(Y, t))), engine=eng, registry=reg).status == "CLOSED"
 
 
 def test_wrong_fix_interior_anticommutation_without_both_layers(monkeypatch):
     import jacopy.proof.result as result
     from jacopy.packages.drinfeld import tilde_calculus as tc
 
-    monkeypatch.setattr(result, "goal_gate", lambda lhs, rhs, registry=None: None)
+    monkeypatch.setattr(result, "goal_gate", lambda lhs, rhs, registry=None, **kw: None)
     reg, X, Y, Pq, t, eng, rule, i = _interior_setup()
-    assert prove(eng, i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), registry=reg).status != "CLOSED"  # the rule layer holds
+    assert prove(i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), engine=eng, registry=reg).status != "CLOSED"  # the rule layer holds
     monkeypatch.setattr(tc, "_typed_vector", lambda v: True)
-    assert prove(eng, i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), registry=reg).status == "CLOSED"
+    assert prove(i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), engine=eng, registry=reg).status == "CLOSED"
 
 
 def _tilde_setup():
@@ -315,9 +315,9 @@ def test_tilde_interior_anticommutation_of_one_forms_only():
 
     reg, A, B, om, et, Q, R, eng, sym = _tilde_setup()
     (ga,) = forms("γ", degree=Degree.var("p"))
-    assert prove(eng, sym(A, B, Q), Integer(0), registry=reg).status != "CLOSED"  # 2-forms commute
-    assert prove(eng, sym(ga, om, R), Integer(0), registry=reg).status != "CLOSED"  # parity unknown
-    assert prove(eng, sym(om, et, R), Integer(0), registry=reg).status == "CLOSED"
+    assert prove(sym(A, B, Q), Integer(0), engine=eng, registry=reg).status != "CLOSED"  # 2-forms commute
+    assert prove(sym(ga, om, R), Integer(0), engine=eng, registry=reg).status != "CLOSED"  # parity unknown
+    assert prove(sym(om, et, R), Integer(0), engine=eng, registry=reg).status == "CLOSED"
 
 
 def test_wrong_fix_tilde_anticommutation_by_order_only(monkeypatch):
@@ -325,7 +325,7 @@ def test_wrong_fix_tilde_anticommutation_by_order_only(monkeypatch):
 
     monkeypatch.setattr(r_twisted, "_one_form", lambda a: True)
     reg, A, B, om, et, Q, R, eng, sym = _tilde_setup()
-    assert prove(eng, sym(A, B, Q), Integer(0), registry=reg).status == "CLOSED"
+    assert prove(sym(A, B, Q), Integer(0), engine=eng, registry=reg).status == "CLOSED"
 
 
 # --------------------------------------------------------------------- #
@@ -361,9 +361,9 @@ def _theta_setup():
 
 def test_theta_contraction_swaps_an_alternating_two_form_only():
     reg, rule, eng, theta, beta, false = _theta_setup()
-    assert prove(eng, *false, registry=reg).status != "CLOSED"
+    assert prove(*false, engine=eng, registry=reg).status != "CLOSED"
     assert not rule.matches(false[0])
-    assert prove(eng, theta(beta), rule.rewrite(theta(beta)), registry=reg).status == "CLOSED"
+    assert prove(theta(beta), rule.rewrite(theta(beta)), engine=eng, registry=reg).status == "CLOSED"
 
 
 def test_wrong_fix_theta_contraction_on_any_head(monkeypatch):
@@ -371,7 +371,7 @@ def test_wrong_fix_theta_contraction_on_any_head(monkeypatch):
 
     monkeypatch.setattr(ThetaEvalOfContractionInteriorDefinition, "_alternating_two_form", lambda self, b: True)
     reg, rule, eng, theta, beta, false = _theta_setup()
-    assert prove(eng, *false, registry=reg).status == "CLOSED"
+    assert prove(*false, engine=eng, registry=reg).status == "CLOSED"
 
 
 # --------------------------------------------------------------------- #
@@ -390,7 +390,7 @@ def _isotropy_goal(alg_name, engine_alg, bracket_name=None):
     (z,) = BP.BourbakiPreCalculus().z_sections("z")
     eng = BX.exact_bourbaki_engine(engine_alg, reg, isotropic=True)
     lhs = BS.BMetric(BX.ChiSec(z), AlgebroidBracket(bracket_name or alg_name, BX.PhiSec(U), BX.PhiSec(V)))
-    return prove(eng, lhs, BP.BIota(BP.lie_bracket(U, V), z), registry=reg)
+    return prove(lhs, BP.BIota(BP.lie_bracket(U, V), z), engine=eng, registry=reg)
 
 
 def _rests_on_anchor_morphism(res):
@@ -458,7 +458,7 @@ def test_section_atoms_are_typed_as_sections():
     # T2b L2-3 / L3-2: closed on the merged tree by lane Y's value_kind of the
     # section atoms (phi, chi, Psi, Psi^-1 type their value from their operand)
     for eng, lhs, rhs, reg in _section_atom_goals():
-        assert prove(eng, lhs, rhs, registry=reg).status == "CLOSED", lhs
+        assert prove(lhs, rhs, engine=eng, registry=reg).status == "CLOSED", lhs
 
 
 def test_wrong_fix_section_atoms_typed_by_their_class(monkeypatch):
@@ -470,7 +470,7 @@ def test_wrong_fix_section_atoms_typed_by_their_class(monkeypatch):
         monkeypatch.setattr(cls, "value_kind", lambda self, registry=None: Kind("operator"))
     goals = _section_atom_goals()
     for e, l, r, g in (goals[0], goals[2]):  # the goals whose sides are section atoms
-        assert prove(e, l, r, registry=g).status != "CLOSED", l
+        assert prove(l, r, engine=e, registry=g).status != "CLOSED", l
 
 
 def _bourbaki_constants():
@@ -505,9 +505,9 @@ def _bourbaki_constants():
 def test_bourbaki_slots_are_real_linear_and_functions_commute_with_values():
     reg, true, false = _bourbaki_constants()
     for eng, lhs, rhs in true:
-        assert prove(eng, lhs, rhs, registry=reg).status == "CLOSED", lhs
+        assert prove(lhs, rhs, engine=eng, registry=reg).status == "CLOSED", lhs
     for eng, lhs, rhs in false:
-        assert prove(eng, lhs, rhs, registry=reg).status != "CLOSED", lhs
+        assert prove(lhs, rhs, engine=eng, registry=reg).status != "CLOSED", lhs
 
 
 def test_wrong_fix_a_leading_function_only_and_no_constant_law(monkeypatch):
@@ -520,8 +520,8 @@ def test_wrong_fix_a_leading_function_only_and_no_constant_law(monkeypatch):
     monkeypatch.setattr(BP, "_split_scalar", leading_functions_only)
     monkeypatch.setattr(BP, "_is_constant", lambda f, registry: False)
     reg, true, _ = _bourbaki_constants()
-    assert prove(true[0][0], true[0][1], true[0][2], registry=reg).status != "CLOSED"
-    assert prove(true[5][0], true[5][1], true[5][2], registry=reg).status != "CLOSED"
+    assert prove(true[0][1], true[0][2], engine=true[0][0], registry=reg).status != "CLOSED"
+    assert prove(true[5][1], true[5][2], engine=true[5][0], registry=reg).status != "CLOSED"
 
 
 def test_derived_bridges_belong_to_a_derived_context():
@@ -540,7 +540,7 @@ def test_derived_bridges_belong_to_a_derived_context():
         DER.DerivedAnchorBridgeDefinition(E, F)
     D = DER.derived_algebroid(E)
     eng = ExpansionEngine([DER.DerivedAnchorBridgeDefinition(E, D)])
-    assert prove(eng, Act(D.anchor(u), f), Act(E.anchor(u), f), registry=reg).status == "CLOSED"
+    assert prove(Act(D.anchor(u), f), Act(E.anchor(u), f), engine=eng, registry=reg).status == "CLOSED"
 
 
 def test_wrong_fix_an_unchecked_bridge_proves_an_unrelated_anchor(monkeypatch):
@@ -557,7 +557,7 @@ def test_wrong_fix_an_unchecked_bridge_proves_an_unrelated_anchor(monkeypatch):
     (u,) = E.sections("u")
     F = algebroid("F", bundle=E.bundle)
     eng = ExpansionEngine([DER.DerivedAnchorBridgeDefinition(E, F)])
-    assert prove(eng, Act(F.anchor(u), f), Act(E.anchor(u), f), registry=reg).status == "CLOSED"
+    assert prove(Act(F.anchor(u), f), Act(E.anchor(u), f), engine=eng, registry=reg).status == "CLOSED"
 
 
 # --------------------------------------------------------------------- #
@@ -575,7 +575,7 @@ def _scalar_action(op_decl):
     A = Symbol("A")
     if op_decl is not None:
         reg.declare(A, op_decl)
-    return prove(tangent_engine(registry=reg), Act(A, Product(f, g)), Product(f, Act(A, g)), registry=reg), A
+    return prove(Act(A, Product(f, g)), Product(f, Act(A, g)), engine=tangent_engine(registry=reg), registry=reg), A
 
 
 def _registry_record_on(res, A):
@@ -631,8 +631,10 @@ def test_wrong_fix_the_sort_raises_out_of_prove(monkeypatch):
         return out
 
     monkeypatch.setattr(S, "_sort_all_products", raising)
-    with pytest.raises(ValueError):
-        _scalar_action(None)
+    # the old pass's error no longer escapes prove (THE engine boundary, K-SAG F25 round 2): it is a RESIDUAL
+    # that names it (the fixed pass answers RESIDUAL with no engine error, above)
+    res, _ = _scalar_action(None)
+    assert res.status == "RESIDUAL" and "the engine raised" in res.reason, res
 
 
 # --------------------------------------------------------------------- #
@@ -702,16 +704,16 @@ def test_zero_times_a_composition_is_the_zero_operator():
     k = kind_of(Z0, reg)
     assert k.kind == "operator" and k.zero
     # not the zero of a VECTOR slot: the interior by it is ill-typed
-    assert prove(eng, Act(Interior(Z0), a), Integer(0), registry=reg).status == "INVALID"
+    assert prove(Act(Interior(Z0), a), Integer(0), engine=eng, registry=reg).status == "INVALID"
     # the zero operator on a function is zero
-    assert prove(eng, Act(Z0, f), Integer(0), registry=reg).status == "CLOSED"
+    assert prove(Act(Z0, f), Integer(0), engine=eng, registry=reg).status == "CLOSED"
     # a multivector slot never invents a degree for a zero OPERATOR: it is built
     # (no exception) with a symbolic degree of its own, and nothing closes on it
     from jacopy.core.symbolic_degree import Degree
 
     for op in (MultivectorInterior(Z0), MultivectorInterior.of(Z0, reg)):
         assert op.multivector_degree.as_int() is None and op.multivector_degree.parity() is None
-        assert prove(eng, Act(op, a), Integer(0), registry=reg).status != "CLOSED"
+        assert prove(Act(op, a), Integer(0), engine=eng, registry=reg).status != "CLOSED"
     with pytest.raises(JacoPyValueError):  # a non-zero composition: no degree at all, as before
         MultivectorInterior(Product(X, Y))
     assert MultivectorInterior(Z0, multivector_degree=2).multivector_degree == Degree.const(2)
@@ -732,7 +734,7 @@ def test_wrong_fix_zero_of_every_slot_closes_the_ill_typed_interior(monkeypatch)
 
     monkeypatch.setattr(K, "_kind_of_impl", old)
     reg, f, X, Y, a, Z0, eng = _zero_composite()
-    assert prove(eng, Act(Interior(Z0), a), Integer(0), registry=reg).status == "CLOSED"
+    assert prove(Act(Interior(Z0), a), Integer(0), engine=eng, registry=reg).status == "CLOSED"
 
 
 # --------------------------------------------------------------------- #
@@ -756,7 +758,7 @@ def _k5_declared():
     X, Y = vector_fields("X Y")
     h = OneForm("h")
     pal = Sum(Act(X, Pairing(h, Y)), Neg(Act(Y, Pairing(h, X))), Neg(Pairing(h, LieBracketVF(X, Y))))
-    res = prove(tangent_engine(registry=reg), MultiEval(d(h), X, Y), pal, registry=reg)
+    res = prove(MultiEval(d(h), X, Y), pal, engine=tangent_engine(registry=reg), registry=reg)
     return res, [a.name for a in res.requires if a.kind == "caller"]
 
 
@@ -806,7 +808,7 @@ def _gate_records_everywhere():
     from jacopy.proof.verifier import show_equal
 
     reg, lhs, rhs = _gate_typed_goal()
-    res = prove(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+    res = prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
     chain = show_equal(lhs, rhs, registry=reg, engine=tangent_engine(registry=reg))
     return [
         (res.status == "CLOSED", _caller_records(res.requires)),
@@ -901,9 +903,9 @@ def test_K6_an_unsignable_leibniz_split_stays_inert_inside_prove():
     (sig,) = forms("sigma", degree=Degree.var("p"))
     eng = tangent_engine(registry=reg)
     eng.register(DWedgeLeibnizDefinition(reg))
-    res = prove(eng, d(Wedge(sig, a)), Wedge(d(sig), a), registry=reg)  # raised a TypeError / ValueError
+    res = prove(d(Wedge(sig, a)), Wedge(d(sig), a), engine=eng, registry=reg)  # raised a TypeError / ValueError
     assert res.status == "RESIDUAL"
-    assert prove(eng, d(Wedge(a, b)), Sum(Wedge(d(a), b), Neg(Wedge(a, d(b)))), registry=reg).status == "CLOSED"
+    assert prove(d(Wedge(a, b)), Sum(Wedge(d(a), b), Neg(Wedge(a, d(b)))), engine=eng, registry=reg).status == "CLOSED"
 
 
 def test_K8_multivector_rules_need_a_multivector_and_one_forms():
@@ -993,10 +995,10 @@ def _both_entries(lhs, rhs):
     from jacopy.proof.verifier import show_equal
 
     reg = PropertyRegistry()
-    res = prove(tangent_engine(registry=reg), lhs, rhs, registry=reg)
+    res = prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
     try:
         chain = show_equal(lhs, rhs, registry=reg, engine=tangent_engine(registry=reg))
-        shown = Theorem("s", "s", lhs, rhs, chain).with_structural_requires()
+        shown = Theorem("s", "s", lhs, rhs, chain).with_structural_requires(reg)
     except ProofFailure:
         shown = None
     return res, shown
@@ -1054,7 +1056,7 @@ def test_simplify_cancels_only_typed_differences():
 def prove_invalid(V, reg):
     from jacopy.central.tangent.tangent_expansion import tangent_engine
 
-    return prove(tangent_engine(registry=reg), Sum(V, Neg(V)), Integer(0), registry=reg).status == "INVALID"
+    return prove(Sum(V, Neg(V)), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "INVALID"
 
 
 def test_wrong_fix_cancellation_by_definedness_only(monkeypatch):

@@ -538,7 +538,7 @@ def prove_locality_is_symbol(
         ),
         notes="arXiv:2210.00548 Corollary 6.1, Eq. (6.12)",
         source=cite("CatalOzerDereliDogan2022", "Corollary 6.1, Eq. (6.12)"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -715,7 +715,7 @@ def prove_right_leibniz_from_r_invariance(
         ),
         notes="arXiv:2210.00548 Section 7, discussion around Eq. (7.2)",
         source=cite("CatalOzerDereliDogan2022", "Section 7, discussion around Eq. (7.2)"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -883,5 +883,5 @@ def prove_left_leibniz_bourbaki(
             cite("CatalOzerDereliDogan2022", "Proposition 6.1 (2 ⟹ 1)"),
             cite("CatalOzerDereliDogan2022", "Corollary 6.1"),
         ),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem

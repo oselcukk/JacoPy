@@ -76,7 +76,7 @@ def _cD_eq_E(coeff_props, gen_props):
     class Alg:
         generators = (x, y)
 
-    return prove_operator_equation(Product(c, D), E, Alg(), registry=reg, engine=ExpansionEngine([Gen()]))
+    return prove_operator_equation(Product(c, D), E, Alg(), registry=reg, engine=ExpansionEngine([Gen()])).require()
 
 
 @pytest.mark.parametrize(
@@ -135,8 +135,7 @@ def test_1_correct_fD_identities_keep_closing():
     assert AgreementOnGenerators(A()).prove(
         Product(f, Sum(X, Y)), Sum(Product(f, X), Product(f, Y)), registry=reg, engine=eng
     ) is not None
-    r = prove(eng, Act(Product(f, X), Product(g, h)),
-              Product(f, Sum(Product(Act(X, g), h), Product(g, Act(X, h)))), registry=reg)
+    r = prove(Act(Product(f, X), Product(g, h)), Product(f, Sum(Product(Act(X, g), h), Product(g, Act(X, h)))), engine=eng, registry=reg)
     assert r.status in ("CLOSED", "RESIDUAL")  # the product-rule shape is the same as before this turn
     from jacopy.algorithms.product_rule import product_rule
     assert product_rule(Act(Product(f, X), Product(g, h)), reg) == Product(
@@ -185,15 +184,15 @@ def test_2_cD_eq_E_not_citable_where_c_is_noncommuting():
 
     src, tgt = mk(False), mk(True)
     with pytest.raises(ProofFailure):
-        prove_operator_equation(Product(c, D), E, Alg(), registry=tgt, engine=ExpansionEngine([Gen()]))
-    chain = prove_operator_equation(Product(c, D), E, Alg(), registry=src, engine=ExpansionEngine([Gen()]))
+        prove_operator_equation(Product(c, D), E, Alg(), registry=tgt, engine=ExpansionEngine([Gen()])).require()
+    chain = prove_operator_equation(Product(c, D), E, Alg(), registry=src, engine=ExpansionEngine([Gen()])).require()
     thm = Theorem("cD=E", "c·D = E", Product(c, D), E, chain).with_structural_requires()
     names = {str(f) for f in thm.registry_facts}
     assert any(n.startswith("c has no NonCommuting declared") for n in names)
     assert any(n.startswith("x has no AntiCommuting declared") for n in names)
     eng = ExpansionEngine([Gen(), TheoremDefinition(thm)])
     assert not check_citation(thm, eng, registry=tgt).ok
-    assert prove(eng, Product(c, D), E, registry=tgt).status == "RESIDUAL"
+    assert prove(Product(c, D), E, engine=eng, registry=tgt).status == "RESIDUAL"
     assert check_citation(thm, eng, registry=src).ok
 
 
@@ -233,7 +232,7 @@ def test_3_axioms_filter_does_not_make_a_graded_element_a_constant():
     with r.axioms([Scalar]):
         assert r.get(w, Graded) is None                  # the filter hides it from readers …
         assert not is_real_constant(w, r)                # … but the clash is decided on the raw data
-        assert prove(tangent_engine(registry=r), Act(X, w), Integer(0), registry=r).status == "RESIDUAL"
+        assert prove(Act(X, w), Integer(0), engine=tangent_engine(registry=r), registry=r).status == "RESIDUAL"
     r2 = PropertyRegistry()
     r2.declare_for_class(Symbol, Scalar())
     (f,) = functions("f", registry=r2)
@@ -291,7 +290,7 @@ def test_5_compound_constants():
     for e in (p, Product(c, f), Sum(f, c), Act(Y, c), Act(X, f)):
         assert not is_real_constant(e, reg), e
     eng = tangent_engine(registry=reg)
-    st = lambda l, r: prove(eng, l, r, registry=reg).status  # noqa: E731
+    st = lambda l, r: prove(l, r, engine=eng, registry=reg).status  # noqa: E731
     assert st(Act(X, Product(c, d)), Integer(0)) == "CLOSED"
     assert st(Act(X, Sum(c, Integer(1))), Integer(0)) == "CLOSED"
     assert st(Act(X, Neg(c)), Integer(0)) == "CLOSED"

@@ -359,7 +359,7 @@ def jacobi_combination_theorem(
         generality="instance",
         from_axioms=(f"Leibniz-Jacobi ({alg.name})",),
         notes="bracket-level Jacobi via the Jacobiator carrier node",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
 
 
 def prove_d_squared_zero_on_one_forms(
@@ -429,7 +429,7 @@ def prove_d_squared_zero_on_one_forms(
             proof=neg_chain,
             generality="instance",
             from_axioms=thm.from_axioms,
-        ).with_structural_requires()
+        ).with_structural_requires(registry)
         book.add(thm_neg)
         used.append(thm_neg)
         cite(engine, book, thm_neg.name, allow_legacy=True)

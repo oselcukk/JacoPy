@@ -64,7 +64,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _status(engine, lhs, rhs, reg):
-    return prove(engine, lhs, rhs, registry=reg).status
+    return prove(lhs, rhs, engine=engine, registry=reg).status
 
 
 # --------------------------------------------------------------------- #
@@ -367,7 +367,7 @@ def test_6_negative_scalar_answers_are_not_hypotheses():
     assert unmet(facts, const) == ()
     # … while a proof that USED "c is Scalar" is not citable where c is
     # a function (the positive fact is recorded)
-    r2 = prove(eng, Act(X, c), Integer(0), registry=reg)
+    r2 = prove(Act(X, c), Integer(0), engine=eng, registry=reg)
     assert r2.closed
     facts2 = tuple(
         fact for step in r2.chain for fact in (getattr(step, "registry_facts", ()) or ())

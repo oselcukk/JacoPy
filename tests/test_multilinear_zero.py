@@ -53,7 +53,7 @@ def _cast():
 
 
 def _closed(engine, lhs, rhs, reg):
-    return prove(engine, lhs, rhs, registry=reg).status == "CLOSED"
+    return prove(lhs, rhs, engine=engine, registry=reg).status == "CLOSED"
 
 
 def _families():

@@ -71,7 +71,7 @@ def _theorem_world():
     A_lie = algebroid("A", Bundle("A"), declare=("lie",))
     u, v = A_lie.sections("u v")
     lhs = Sum(A_lie.bracket(v, u), A_lie.bracket(u, v))
-    res = prove(ExpansionEngine(A_lie.engine_rules(phase="declared")), lhs, Integer(0))
+    res = prove(lhs, Integer(0), engine=ExpansionEngine(A_lie.engine_rules(phase="declared")))
     th = Theorem("anti", "[v,u]+[u,v]=0", lhs, Integer(0), res.chain).with_structural_requires()
     return A_lie, th, lhs
 
@@ -95,7 +95,10 @@ def test_slot_state_survives_every_copy(cls, how):
         assert c.extra == "kept"
     for r in A_lie.engine_rules(phase="declared"):
         e.register(r)
-    assert prove(e, lhs, Integer(0)).closed and not prove(c, lhs, Integer(0)).closed
+    # a caller's engine subclass: its steps are not minted, so the kernel's verdict on a chain that reaches the
+    # goal is UNVERIFIED (K-SAG F25 round 2); what this test checks is that the citation fires on ``e`` only
+    assert prove(lhs, Integer(0), engine=e).status == "UNVERIFIED"
+    assert prove(lhs, Integer(0), engine=c).status == "RESIDUAL"
 
 
 class StrSlotRule(Definition):
@@ -173,11 +176,11 @@ class TuplePattern(Definition):
 
 def test_user_rules_reading_lists_and_sets_close_as_built():
     a, b = Symbol("a"), Symbol("b")
-    assert prove(ExpansionEngine([PatternRule([a, b])]), Sum(a, b), Integer(0)).closed  # R1
-    assert prove(ExpansionEngine([OneOrMany([a])]), a, Integer(0)).closed  # R2
-    assert prove(ExpansionEngine([OneOrMany([a], tags={"t"})]), a, Integer(0)).closed  # R3
+    assert prove(Sum(a, b), Integer(0), engine=ExpansionEngine([PatternRule([a, b])])).closed  # R1
+    assert prove(a, Integer(0), engine=ExpansionEngine([OneOrMany([a])])).closed  # R2
+    assert prove(a, Integer(0), engine=ExpansionEngine([OneOrMany([a], tags={"t"})])).closed  # R3
     # R11: a list never equals a tuple — frozen or not, the rule does not fire
-    assert not prove(ExpansionEngine([TuplePattern([a, b])]), Sum(a, b), Integer(0)).closed
+    assert not prove(Sum(a, b), Integer(0), engine=ExpansionEngine([TuplePattern([a, b])])).closed
     # R4: concatenation returns a plain list
     r = PatternRule([a])
     assert r.pattern + [b] == [a, b] and type(r.pattern + [b]) is list

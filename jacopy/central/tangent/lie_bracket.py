@@ -469,7 +469,7 @@ def jacobi_combination_theorems(
         generality="instance",
         from_axioms=("Lie bracket definition",),
         notes="section-level Jacobi via agreement on generators",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     neg_chain = ProofChain(list(chain.steps))
     neg_chain.append(
         ProofStep(
@@ -487,7 +487,7 @@ def jacobi_combination_theorems(
         proof=neg_chain,
         generality="instance",
         from_axioms=thm.from_axioms,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return thm, thm_neg
 
 

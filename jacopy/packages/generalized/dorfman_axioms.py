@@ -112,7 +112,7 @@ def prove_dorfman_c3_redundant(
             cite("Uchino2002", "Remark 2.3"),
             cite("CatalOzerDereliDogan2022", "Eq. (4.11)"),
         ),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -384,5 +384,5 @@ def prove_dorfman_c2_redundant(
             "paper says 'in a similar way' without proof"
         ),
         source=cite("Uchino2002", "Remark 2.3"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem

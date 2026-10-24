@@ -76,7 +76,7 @@ def _cD_eq_E(reg, c, gens):
     class Alg:
         generators = tuple(gens)
 
-    return prove_operator_equation(Product(c, D), E, Alg(), registry=reg, engine=ExpansionEngine([_rule(vals)]))
+    return prove_operator_equation(Product(c, D), E, Alg(), registry=reg, engine=ExpansionEngine([_rule(vals)])).require()
 
 
 def _reg():
@@ -258,29 +258,29 @@ def test_2_aog_theorem_applies_on_its_algebra_only(order):
     class Alg:
         generators = (x,)
 
-    chain = prove_operator_equation(D, E, Alg(), registry=reg, engine=ExpansionEngine([_rule(on_gens)]))
-    thm = Theorem("DE", "D = E on ℝ[x]", D, E, chain).with_structural_requires()
+    chain = prove_operator_equation(D, E, Alg(), registry=reg, engine=ExpansionEngine([_rule(on_gens)])).require()
+    thm = Theorem("DE", "D = E on ℝ[x]", D, E, chain).with_structural_requires(reg)
     assert any(a.kind == "domain" for a in thm.requires)
     defs = [TheoremDefinition(thm), _rule(on_gens), _rule(on_z, "onz")]
     if order == "rules first":
         defs = defs[1:] + defs[:1]
     eng = ExpansionEngine(defs)
     assert check_citation(thm, eng, registry=reg).ok
-    assert prove(eng, Act(D, z), Integer(0), registry=reg).status == "RESIDUAL"   # z ∉ ℝ[x]
-    assert prove(eng, Act(D, z), Integer(1), registry=reg).status == "CLOSED"
+    assert prove(Act(D, z), Integer(0), engine=eng, registry=reg).status == "RESIDUAL"   # z ∉ ℝ[x]
+    assert prove(Act(D, z), Integer(1), engine=eng, registry=reg).status == "CLOSED"
     # inside the algebra the citation still works: D(a) → E(a) for a
     # built from the generators (the engine's linearity may expand D(a)
     # first; the rule's own match is what the domain restricts)
     td = TheoremDefinition(thm)
     eng2 = ExpansionEngine([_rule(on_gens), td])     # the theorem requires its generator rule
-    assert prove(eng2, Act(D, x), Act(E, x), registry=reg).status == "CLOSED"
+    assert prove(Act(D, x), Act(E, x), engine=eng2, registry=reg).status == "CLOSED"
     with __import__("jacopy.proof.registry_facts", fromlist=["registry_context"]).registry_context(reg):
         for inside in (x, Sum(Product(x, x), Integer(2)), Power(x, Integer(3)), Neg(x)):
             assert td.matches(Act(D, inside)) and td.rewrite(Act(D, inside)) == Act(E, inside), inside
         for outside in (z, Sum(x, z), Product(x, z), Power(x, z), Act(D, x)):
             assert not td.matches(Act(D, outside)), outside
         assert not td.matches(D)                           # the bare operator is never rewritten
-    assert prove(eng2, D, E, registry=reg).status == "RESIDUAL"
+    assert prove(D, E, engine=eng2, registry=reg).status == "RESIDUAL"
 
 
 @pytest.mark.parametrize("order", ["theorem first", "rules first"])
@@ -296,12 +296,12 @@ def test_2_cr7_p06_aog_cited_outside_its_algebra(order):
         generators = (x,)
 
     gens = _rule({(D, x): u, (E, x): u})
-    chain = prove_operator_equation(D, E, Alg(), registry=reg, engine=ExpansionEngine([gens]))
-    thm = Theorem("DE", "D = E on ℝ[x]", D, E, chain).with_structural_requires()
+    chain = prove_operator_equation(D, E, Alg(), registry=reg, engine=ExpansionEngine([gens])).require()
+    thm = Theorem("DE", "D = E on ℝ[x]", D, E, chain).with_structural_requires(reg)
     defs = [TheoremDefinition(thm), gens, _rule({(D, z): Integer(1), (E, z): Integer(0)}, "onz")]
     if order == "rules first":
         defs = defs[1:] + defs[:1]
-    assert not prove(ExpansionEngine(defs), Act(D, z), Integer(0), registry=reg).closed
+    assert not prove(Act(D, z), Integer(0), engine=ExpansionEngine(defs), registry=reg).closed
 
 
 def test_2_cr8_p02_two_aog_domains_in_one_chain():
@@ -321,11 +321,11 @@ def test_2_cr8_p02_two_aog_domains_in_one_chain():
     class AY:
         generators = (y,)
 
-    c1 = prove_operator_equation(D, E, AX(), registry=reg, engine=ExpansionEngine([table]))
-    c2 = prove_operator_equation(E, G, AY(), registry=reg, engine=ExpansionEngine([table]))
-    thm = Theorem("DG", "D = G", D, G, ProofChain(list(c1.steps) + list(c2.steps))).with_structural_requires()
+    c1 = prove_operator_equation(D, E, AX(), registry=reg, engine=ExpansionEngine([table])).require()
+    c2 = prove_operator_equation(E, G, AY(), registry=reg, engine=ExpansionEngine([table])).require()
+    thm = Theorem("DG", "D = G", D, G, ProofChain(list(c1.steps) + list(c2.steps))).with_structural_requires(reg)
     eng = ExpansionEngine([TheoremDefinition(thm), table])
-    assert not prove(eng, Act(D, x), Integer(0), registry=reg).closed
+    assert not prove(Act(D, x), Integer(0), engine=eng, registry=reg).closed
 
 
 # --------------------------------------------------------------------- #
@@ -413,8 +413,8 @@ def _fD_theorem():
         generators = (x, y)
 
     rule = _rule(vals)
-    chain = prove_operator_equation(Product(f, D), E, Alg(), registry=reg, engine=ExpansionEngine([rule]))
-    thm = Theorem("fD=E", "f·D = E", Product(f, D), E, chain).with_structural_requires()
+    chain = prove_operator_equation(Product(f, D), E, Alg(), registry=reg, engine=ExpansionEngine([rule])).require()
+    thm = Theorem("fD=E", "f·D = E", Product(f, D), E, chain).with_structural_requires(reg)
     return reg, f, x, y, thm, ExpansionEngine([rule, TheoremDefinition(thm)])
 
 
@@ -464,7 +464,7 @@ def test_4_compound_constant_citation_follows_the_node_declaration():
 
     for node in (Product(c, k), Sum(c, k), Neg(c), Sum(c, Integer(1))):
         r = src()
-        res = prove(ExpansionEngine(), Act(X, node), Integer(0), registry=r)
+        res = prove(Act(X, node), Integer(0), engine=ExpansionEngine(), registry=r)
         assert res.closed
         thm = Theorem("t", "X(node)=0", Act(X, node), Integer(0), res.chain).with_structural_requires()
         assert any(f.raw and f.expr == node for f in thm.registry_facts)
@@ -487,6 +487,6 @@ def test_4_compound_constant_citation_follows_the_node_declaration():
             # the goal itself is still TRUE through its parts (c, k Scalar),
             # which every prove path now reaches with the product rule (K-SAG A,
             # gate 3 K-3) — never through the refused citation
-            res2 = prove(eng, Act(X, node), Integer(0), registry=r)
+            res2 = prove(Act(X, node), Integer(0), engine=eng, registry=r)
             if not cite:
                 assert not any("theorem t" in s.rule for s in res2.chain.steps), node

@@ -401,7 +401,7 @@ def _theorem(name, lhs, rhs, engine, registry, *, max_steps=20000) -> Theorem:
         lhs=lhs,
         rhs=rhs,
         proof=chain,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
 
 
 def _declared_rules(engine):
@@ -617,7 +617,7 @@ class _SeedProvers:
                 name=f"koszul seed 2NF: {label} normal form",
                 statement=f"{node._repr_inner()[:200]} = {nf.expr._repr_inner()[:200]}",
                 lhs=node, rhs=nf.expr, proof=ProofChain(nf.chain),
-            ).with_structural_requires()
+            ).with_structural_requires(reg)
 
         def build():
             full = nf_theorem(nf_full, "full-engine")
@@ -652,7 +652,7 @@ class _SeedProvers:
                 name="koszul seed jac: vector-field Jacobi combination = 0",
                 statement=f"{J._repr_inner()[:200]} = 0",
                 lhs=J, rhs=Integer(0), proof=chain,
-            ).with_structural_requires()
+            ).with_structural_requires(reg)
 
         return self._memoized(("jac", J), build)
 
@@ -947,9 +947,7 @@ def prove_koszul_zero_by_certificate(
             )
         steps.append(step)
     final = _cite_engine(zeros, declared)
-    result = prove(
-        final, combination, Integer(0), registry=registry, max_steps=max_steps
-    )
+    result = prove(combination, Integer(0), engine=final, registry=registry, max_steps=max_steps)
     if not result.closed:
         raise ProofFailure(
             "Koszul certificate: the cited zeros leave "
@@ -957,7 +955,7 @@ def prove_koszul_zero_by_certificate(
             + ("; " + "; ".join(final.assembly_report[:3]) if final.assembly_report else "")
         )
     chain = ProofChain(steps + list(result.chain.steps))
-    whole = ProofResult.from_chain(chain, Goal(target, Integer(0)))
+    whole = ProofResult.from_chain(chain, Goal(target, Integer(0)), registry=registry)
     if not whole.closed:  # pragma: no cover - the two legs compose
         raise ProofFailure("Koszul certificate: the chain does not close")
     on_closed(target, Integer(0), registry=registry, source="prove_koszul_zero_by_certificate",

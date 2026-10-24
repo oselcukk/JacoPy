@@ -16,7 +16,10 @@ from jacopy.proof.result import (
     Goal,
     ProofResult,
     Provenance,
+    certify,
     check_goal,
+    goal_gate,
+    prove,
 )
 from jacopy.proof.normalize import (
     NormalForm,
@@ -60,7 +63,7 @@ from jacopy.proof.strategies import (
     Strategy,
     UnrollToFoundations,
 )
-from jacopy.proof.search import SCORERS, SearchStrategy, prove
+from jacopy.proof.search import SCORERS, SearchStrategy
 from jacopy.proof.theorems import (
     GENERALITY_TAGS,
     Theorem,
@@ -89,7 +92,13 @@ __all__ = [
     "Goal",
     "ProofResult",
     "Provenance",
+    "certify",
     "check_goal",
+    "goal_gate",
+    "prove",
+    "SCORERS",
+    "SearchStrategy",
+    "PortfolioStrategy",
     "AmbiguousOwnerError",
     "OwnerScope",
     "chain_owners",

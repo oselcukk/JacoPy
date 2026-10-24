@@ -84,7 +84,7 @@ def test_the_simplifier_absorbs_exactly_the_typed_zeros(name):
     ids=["0·0^-1", "0·<α,β>", "hsym·0", "ι_X·0", "(0·X)(f)", "0·X", "0·α", "0·f"],
 )
 def test_zero_absorption_on_the_proof_path(lhs, closes):
-    r = prove(tangent_engine(registry=reg), lhs, Integer(0), registry=reg)
+    r = prove(lhs, Integer(0), engine=tangent_engine(registry=reg), registry=reg)
     assert (r.status == "CLOSED") is closes, (lhs, r.status)
 
 
@@ -142,7 +142,7 @@ _R, _CLOSES, _OPEN = _application_cast()
 
 
 def _closed(e):
-    return prove(tangent_engine(registry=_R), e, Z, registry=_R).status == "CLOSED"
+    return prove(e, Z, engine=tangent_engine(registry=_R), registry=_R).status == "CLOSED"
 
 
 @pytest.mark.parametrize("name", sorted(_CLOSES))

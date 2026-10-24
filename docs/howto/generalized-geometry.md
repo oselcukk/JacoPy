@@ -128,7 +128,7 @@ x, y, z = E.sections("x y z")        # sections of the Courant algebroid E
 | $[x,y]$ | `E.bracket(x, y)` | x, y: section of E | section of E: $\left[x,\, y\right]_{E}$ | In the Dorfman context `Ed.bracket` is printed the same way ($\circ$ is not written) |
 | $(x,y)$ | `E.metric(x, y)` | x, y: section of E | function: $g_{E}\!\left(x,\, y\right)$ | symmetric, non-degenerate pairing |
 | $\rho(x)$ | `E.anchor(x)` | x: section of E | vector field: $\rho\!\left(x\right)$ | |
-| $\mathcal Df$ | `CourantD(E.name, f)` | first argument: the name of the context (str); f: function | section of E: $\mathcal{D}f$ | `E.D(f)` is a **different** node ($d_{E}f$, the algebroid coboundary); for the Courant $\mathcal D$ use `CourantD` |
+| $\mathcal Df$ | `CourantD(E, f)` | first argument: the Courant context (the structure itself); f: function | section of E: $\mathcal{D}f$ | `E.D(f)` is a **different** node ($d_{E}f$, the algebroid coboundary); for the Courant $\mathcal D$ use `CourantD` |
 
 The redundancy theorems are `prove_left_leibniz_c3`, `prove_anchor_annihilates_d`,
 `prove_d_pairing_formula`, `prove_d_numeric_homogeneity`, `prove_leibniz_from_c3` and
@@ -258,7 +258,7 @@ the actual output writes the sum out.
 
 The `prove_*` builders set up their own engines. The engines below are ready-made rule sets
 for trying an identity of your own with {py:func}`jacopy.show_equal` or
-`jacopy.proof.result.prove`; each returns an `ExpansionEngine`.
+`jacopy.prove(lhs, rhs, engine=…)`; each returns an `ExpansionEngine`.
 
 | Engine | Call | Contents |
 |---|---|---|

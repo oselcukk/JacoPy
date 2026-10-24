@@ -580,7 +580,7 @@ def _dd_zero_theorem(alg: Algebroid) -> Theorem:
             cite("Uchino2002", "Proposition 2.1(ii)"),
             cite("Uchino2002", "Proposition 2.2"),
         ),
-    ).with_structural_requires()
+    ).with_structural_requires(reg)
 
 
 class DNumericHomogeneityDeclaration(Definition):
@@ -913,7 +913,7 @@ def prove_left_leibniz_c3(
             "against a generic probe section w"
         ),
         source=cite("Uchino2002", "Proposition 2.1(i)"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -1063,7 +1063,7 @@ def prove_anchor_annihilates_d(
             "ways; the defect is (x,y)·ρ(Df)(h)"
         ),
         source=cite("Uchino2002", "Proposition 2.1(ii)"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -1285,7 +1285,7 @@ def prove_d_pairing_formula(
             "the defect is (x,y)·(2(Df,y) − ρ(y)f)"
         ),
         source=cite("Uchino2002", "Proposition 2.2"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -1378,7 +1378,7 @@ def prove_d_numeric_homogeneity(
             "homogeneity previously gated behind a declaration is "
             "derivable — ⟨D(cf) − cDf, y⟩ = 0 for generic y"
         ),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -1503,7 +1503,7 @@ def prove_leibniz_from_c3(
             "(L) rule is registered in either engine"
         ),
         source=cite("Uchino2002", "Remark 2.1"),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -1805,5 +1805,5 @@ def prove_bracket_with_d(
             if classical
             else cite("Uchino2002", "Remark 2.2")
         ),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem

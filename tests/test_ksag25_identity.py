@@ -35,7 +35,7 @@ from jacopy.proof.result import prove
 
 
 def _status(eng, lhs, rhs, reg):
-    return prove(eng, lhs, rhs, registry=reg).status
+    return prove(lhs, rhs, engine=eng, registry=reg).status
 
 
 def _owner_by_name(monkeypatch):
@@ -293,7 +293,7 @@ def test_L15_tilde_anholonomy_recognises_its_frame_by_identity():
 
     rule, own, foreign = _tilde()
     assert rule.matches(own) and not rule.matches(foreign)
-    assert prove(ExpansionEngine([rule]), own, foreign).status != "CLOSED"
+    assert prove(own, foreign, engine=ExpansionEngine([rule])).status != "CLOSED"
 
 
 def test_L15_wrong_fix_frame_by_name_reopens(monkeypatch):

@@ -55,7 +55,7 @@ def _scalar_world():
 
 def _scalar_theorem():
     D, x, src, tgt, lhs, rhs = _scalar_world()
-    r0 = prove(ExpansionEngine(), lhs, rhs, registry=src)
+    r0 = prove(lhs, rhs, engine=ExpansionEngine(), registry=src)
     assert r0.closed
     thm = Theorem("scalar_comm", "D x = x D", lhs, rhs, r0.chain).with_structural_requires()
     return thm, src, tgt, lhs, rhs, r0
@@ -72,15 +72,15 @@ class TestRegistryRequirements:
 
     def test_citation_in_a_registry_without_the_declaration_is_refused(self):
         thm, src, tgt, lhs, rhs, _ = _scalar_theorem()
-        assert prove(ExpansionEngine(), lhs, rhs, registry=tgt).status == "RESIDUAL"   # baseline
+        assert prove(lhs, rhs, engine=ExpansionEngine(), registry=tgt).status == "RESIDUAL"   # baseline
         eng = ExpansionEngine([TheoremDefinition(thm)])
         chk = check_citation(thm, eng, registry=tgt)
         assert not chk.ok and any("registry declaration missing" in r and "Scalar" in r for r in chk.reasons)
-        cited = prove(eng, lhs, rhs, registry=tgt)
+        cited = prove(lhs, rhs, engine=eng, registry=tgt)
         assert cited.status == "RESIDUAL"                                               # was CLOSED (P0-3)
         assert not cited.theorems_cited
         # foundational mode too
-        assert prove(eng.with_mode("foundational"), lhs, rhs, registry=tgt).status == "RESIDUAL"
+        assert prove(lhs, rhs, engine=eng.with_mode("foundational"), registry=tgt).status == "RESIDUAL"
 
     def test_unknown_citing_registry_is_refused(self):
         thm, *_ = _scalar_theorem()
@@ -91,13 +91,13 @@ class TestRegistryRequirements:
         thm, src, tgt, lhs, rhs, _ = _scalar_theorem()
         eng = ExpansionEngine([TheoremDefinition(thm)])
         assert check_citation(thm, eng, registry=src).ok
-        res = prove(eng, lhs, rhs, registry=src)
+        res = prove(lhs, rhs, engine=eng, registry=src)
         assert res.closed and res.theorems_cited
         assert any(a.kind == "registry" and "Scalar" in a.name for a in res.requires)
         # an equivalent registry (same answers, another object) is fine too
         other = PropertyRegistry()
         other.declare(Symbol("x"), Scalar())
-        assert prove(eng, lhs, rhs, registry=other).closed
+        assert prove(lhs, rhs, engine=eng, registry=other).closed
 
     def test_graded_parity_mismatch_is_refused(self):
         p, q = Symbol("p"), Symbol("q")
@@ -106,23 +106,23 @@ class TestRegistryRequirements:
             even.declare(s, Graded(0))
             odd.declare(s, Graded(1))
         L, R = Product(p, q), Product(q, p)
-        r1 = prove(ExpansionEngine(), L, R, registry=even)
+        r1 = prove(L, R, engine=ExpansionEngine(), registry=even)
         assert r1.closed
         thm = Theorem("pq", "pq = qp", L, R, r1.chain).with_structural_requires()
         eng = ExpansionEngine([TheoremDefinition(thm)])
-        assert prove(eng, L, Neg(R), registry=odd).closed                # pq = −qp for odd p, q
-        assert prove(eng, L, R, registry=odd).status == "RESIDUAL"        # was CLOSED: 2pq = 0
-        assert prove(eng, L, R, registry=even).closed
+        assert prove(L, Neg(R), engine=eng, registry=odd).closed                # pq = −qp for odd p, q
+        assert prove(L, R, engine=eng, registry=odd).status == "RESIDUAL"        # was CLOSED: 2pq = 0
+        assert prove(L, R, engine=eng, registry=even).closed
 
     def test_registry_requirements_are_transitive(self):
         thm, src, tgt, lhs, rhs, _ = _scalar_theorem()
         eng = ExpansionEngine([TheoremDefinition(thm)])
-        res = prove(eng, lhs, rhs, registry=src)
+        res = prove(lhs, rhs, engine=eng, registry=src)
         thm_b = Theorem("via_scalar_comm", "D x = x D (cited)", lhs, rhs, res.chain).with_structural_requires()
         assert any(f.prop_cls is Scalar and f.declared for f in thm_b.registry_facts)
         eng_b = ExpansionEngine([TheoremDefinition(thm_b)])
-        assert prove(eng_b, lhs, rhs, registry=tgt).status == "RESIDUAL"
-        assert prove(eng_b, lhs, rhs, registry=src).closed
+        assert prove(lhs, rhs, engine=eng_b, registry=tgt).status == "RESIDUAL"
+        assert prove(lhs, rhs, engine=eng_b, registry=src).closed
 
     def test_engine_expand_needs_a_known_context(self):
         thm, src, tgt, lhs, rhs, _ = _scalar_theorem()
@@ -178,8 +178,9 @@ class TestChainReplay:
         with pytest.raises(LegacyTheoremError):
             cite(ExpansionEngine([hyp]), book, "pq_ab")       # … but never cited silently
         eng = cite(ExpansionEngine([hyp]), book, "pq_ab", allow_legacy=True)
-        res = prove(eng, p, q)
-        assert res.closed and any(a.kind == "unreplayed" for a in res.requires)
+        res = prove(p, q, engine=eng)
+        # the explicit allow_legacy citation carries the unreplayed record: UNVERIFIED (K-SAG F25 round 2)
+        assert res.status == "UNVERIFIED" and any(a.kind == "unreplayed" for a in res.requires)
         assert "assumption-free" not in res.summary()
 
     def test_prove_and_expand_and_simplify_transcripts_replay(self):
@@ -188,11 +189,11 @@ class TestChainReplay:
         for s in (p, q):
             reg.declare(s, Graded(0))
         L, R = Product(p, q), Product(q, p)
-        r = prove(ExpansionEngine(), L, R, registry=reg)
+        r = prove(L, R, engine=ExpansionEngine(), registry=reg)
         assert chain_shape(L, R, r.chain).form == "lhs→rhs"
         chain = ExpandAndSimplify().prove(L, R, registry=reg, engine=ExpansionEngine())
         assert chain_shape(L, R, chain).form == "lhs−rhs→0"
-        t = Theorem("pq_eas", "pq = qp", L, R, chain).with_structural_requires()
+        t = Theorem("pq_eas", "pq = qp", L, R, chain).with_structural_requires(reg)
         assert t.chain_replayed
 
     def test_local_engine_steps_replay(self):
@@ -263,9 +264,10 @@ def test_library_citation_keeps_transitive_requirements_under_the_oracle():
     REPORTS.clear()
     with oracle_mode("strict"):                    # raises on DISAGREE / ASSUMPTION_LEAK
         chain = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
-        t = Theorem("ham_morphism", "X_{f,g} h = [X_f, X_g] h", lhs, rhs, chain).with_structural_requires()
+        t = Theorem("ham_morphism", "X_{f,g} h = [X_f, X_g] h", lhs, rhs, chain).with_structural_requires(reg)
         res = ProofResult.from_theorem(t, registry=reg, owners=showcase_engine(P, registry=reg).owners)
-    assert res.closed and res.theorems_cited
+    # the cited poisson_jacobi record is a narrative: the verdict is UNVERIFIED (K-SAG F25 round 2)
+    assert res.status == "UNVERIFIED" and res.theorems_cited
     assert t.chain_replayed is False                                                   # inherits the marker
     assert any(a.kind == "unreplayed" and "poisson_jacobi" in a.name for a in res.requires)
     assert any(a.kind == "declared" and "Poisson" in a.name for a in res.requires)     # transitive axiom
@@ -280,7 +282,7 @@ def test_library_citation_keeps_transitive_requirements_under_the_oracle():
 class TestModuloRecordsAssumptions:
     def _ysub(self):
         y = Symbol("y")
-        r = prove(ExpansionEngine(), Sum(y, Neg(y)), Integer(0))
+        r = prove(Sum(y, Neg(y)), Integer(0), engine=ExpansionEngine())
         return Theorem("ysub", "y - y = 0", Sum(y, Neg(y)), Integer(0), r.chain).with_structural_requires()
 
     def test_explicit_assumptions_of_the_modulo_engine_reach_the_result(self):
@@ -289,8 +291,8 @@ class TestModuloRecordsAssumptions:
         b, c = Symbol("b"), Symbol("c")
         modeng = ExpansionEngine([ExplicitAssumption(b), ExplicitAssumption(c)])
         outer = ExpansionEngine([TheoremDefinition(t, modulo=modeng)])
-        assert prove(ExpansionEngine(), Sum(b, c), Integer(0)).status == "RESIDUAL"
-        res = prove(outer, Sum(b, c), Integer(0))
+        assert prove(Sum(b, c), Integer(0), engine=ExpansionEngine()).status == "RESIDUAL"
+        res = prove(Sum(b, c), Integer(0), engine=outer)
         assert res.closed
         names = {a.name for a in res.caller}
         assert "explicit assumption: b = 0" in names and "explicit assumption: c = 0" in names
@@ -300,7 +302,7 @@ class TestModuloRecordsAssumptions:
         t = self._ysub()
         P, Q = Symbol("P"), Symbol("Q")
         outer = ExpansionEngine([TheoremDefinition(t, modulo=ExpansionEngine([ExplicitAssumption(P, Neg(Q))]))])
-        res = prove(outer, Sum(P, Q), Integer(0))
+        res = prove(Sum(P, Q), Integer(0), engine=outer)
         assert res.closed and any("P = (-Q)" in a.name for a in res.caller)
         thm = Theorem("pq0", "P + Q = 0", Sum(P, Q), Integer(0), res.chain).with_structural_requires()
         assert any(a.kind == "caller" and "P = (-Q)" in a.name for a in thm.requires)
@@ -315,7 +317,7 @@ class TestModuloRecordsAssumptions:
 class TestReviewProbes:
     def _modulo_engine(self):
         y = Symbol("y")
-        r = prove(ExpansionEngine(), Sum(y, Neg(y)), Integer(0))
+        r = prove(Sum(y, Neg(y)), Integer(0), engine=ExpansionEngine())
         t = Theorem("ysub", "y - y = 0", Sum(y, Neg(y)), Integer(0), r.chain).with_structural_requires()
         b, c = Symbol("b"), Symbol("c")
         return b, c, ExpansionEngine([TheoremDefinition(t, modulo=ExpansionEngine([ExplicitAssumption(b), ExplicitAssumption(c)]))])
@@ -329,7 +331,7 @@ class TestReviewProbes:
 
         (z,) = vector_fields("z")  # typed: z·0 is the zero vector field (an untyped z·0 is not absorbed)
         goal = Product(z, Sum(b, c)) if shape == "product" else Neg(Sum(b, c))
-        res = prove(outer, goal, Integer(0))
+        res = prove(goal, Integer(0), engine=outer)
         assert res.closed
         names = {a.name for a in res.caller}
         assert {"explicit assumption: b = 0", "explicit assumption: c = 0"} <= names
@@ -375,7 +377,7 @@ class TestReviewProbes:
 
         calls = []
         orig = R.structural_requires
-        monkeypatch.setattr(R, "structural_requires", lambda t: calls.append(1) or orig(t))
+        monkeypatch.setattr(R, "structural_requires", lambda t, *a: calls.append(1) or orig(t, *a))
         _scalar_theorem()
         assert len(calls) == 1
 
@@ -432,7 +434,7 @@ class TestReviewProbes:
 
         N = importlib.import_module("jacopy.proof.normalize")   # the module (the package exports the function)
         y = Symbol("y")
-        r = prove(ExpansionEngine(), Sum(y, Neg(y)), Integer(0))
+        r = prove(Sum(y, Neg(y)), Integer(0), engine=ExpansionEngine())
         t = Theorem("ysub", "y - y = 0", Sum(y, Neg(y)), Integer(0), r.chain).with_structural_requires()
         b, c = Symbol("b"), Symbol("c")
         calls = []
@@ -459,11 +461,11 @@ class TestReviewProbes:
         # unreplayed of a cited record — its "textual" from_axioms entries
         # (and everything of a legacy record) were dropped
         y = Symbol("y")
-        r = prove(ExpansionEngine(), Sum(y, Neg(y)), Integer(0))
+        r = prove(Sum(y, Neg(y)), Integer(0), engine=ExpansionEngine())
         t = Theorem("ysub", "y - y = 0", Sum(y, Neg(y)), Integer(0), r.chain,
                     from_axioms=("exactness ρ∘χ = 0 (8.5)",)).with_structural_requires()
         assert [a.kind for a in t.requires] == ["textual"]
-        res = prove(ExpansionEngine([TheoremDefinition(t)]), Sum(y, Neg(y)), Integer(0))
+        res = prove(Sum(y, Neg(y)), Integer(0), engine=ExpansionEngine([TheoremDefinition(t)]))
         assert res.closed and res.theorems_cited
         assert any(a.kind == "textual" and "exactness" in a.name for a in res.requires)
 
@@ -490,7 +492,7 @@ class TestReviewProbes:
         assert thm.chain_replayed and not thm.legacy
         assert any(a.kind == "declared" and a.name.startswith("anchor morphism (E)") for a in thm.requires)
         assert check_citation(thm, exact_bourbaki_engine(E, reg), registry=reg).ok
-        res = prove(ExpansionEngine([TheoremDefinition(thm, allow_legacy=True)]), thm.lhs, thm.rhs, registry=reg)
+        res = prove(thm.lhs, thm.rhs, engine=ExpansionEngine([TheoremDefinition(thm, allow_legacy=True)]), registry=reg)
         assert not res.closed
 
 
@@ -529,7 +531,7 @@ class TestReviewRound3:
                 return Integer(0)
 
         assert effective_role(Bogus()) == "assumption"
-        res = prove(ExpansionEngine([Bogus()]), y, Integer(0))
+        res = prove(y, Integer(0), engine=ExpansionEngine([Bogus()]))
         assert res.closed and "assumption-free" not in res.summary()
         assert [a.name for a in res.caller] == ["bogus: y = 0"]
         thm = Theorem("bogus", "y = 0", y, Integer(0), res.chain).with_structural_requires()
@@ -614,12 +616,12 @@ class TestReviewRound3:
         R1, R2 = PropertyRegistry(), PropertyRegistry()
         R1.declare(x, Graded(0))
         R2.declare(x, Scalar())
-        res = prove(ExpansionEngine([Outer()]), a, b, registry=R1)
+        res = prove(a, b, engine=ExpansionEngine([Outer()]), registry=R1)
         assert res.closed
         thm = Theorem("t", "a = b", a, b, res.chain).with_structural_requires()
         assert any(f.expr == x and f.prop_cls is Scalar and not f.declared for f in thm.registry_facts)
         assert not check_citation(thm, ExpansionEngine([Outer()]), registry=R2).ok
-        assert prove(ExpansionEngine([Outer(), TheoremDefinition(thm)]), a, b, registry=R2).status == "RESIDUAL"
+        assert prove(a, b, engine=ExpansionEngine([Outer(), TheoremDefinition(thm)]), registry=R2).status == "RESIDUAL"
         # a fired inner step's OWN facts are its rule's slice only
         with registry_context(R1):
             _, (st,) = ExpansionEngine([GuardIfScalar(), ExplicitAssumption(b, c)]).expand(b)
@@ -674,8 +676,8 @@ class TestReviewRound3:
         reg = PropertyRegistry()
         for s in (p, q):
             reg.declare(s, Graded(0))
-        r = prove(ExpansionEngine(), Product(p, q), Product(q, p), registry=reg)
-        t = Theorem("pq", "pq = qp", Product(p, q), Product(q, p), r.chain).with_structural_requires()
+        r = prove(Product(p, q), Product(q, p), engine=ExpansionEngine(), registry=reg)
+        t = Theorem("pq", "pq = qp", Product(p, q), Product(q, p), r.chain).with_structural_requires(reg)
         assert t.chain_replayed
         c = {"deepcopy": copy.deepcopy, "pickle": lambda o: pickle.loads(pickle.dumps(o)), "copy": copy.copy}[how](t)
         assert type(c) is Theorem and c.requirements_derived
@@ -741,8 +743,9 @@ class TestProofTrust2:
         assert step.after == Integer(0) and not is_minted(step)
         moves = _definition_moves(eng, Product(a, x))
         assert moves and not any(is_minted(s) for _, s in moves)
-        res = prove(eng, a, Integer(0))
-        assert res.closed and any(r.legacy for r in res.requires)
+        res = prove(a, Integer(0), engine=eng)
+        # the lying subclass's chain reaches 0 through unminted steps: UNVERIFIED, never CLOSED (K-SAG F25 round 2)
+        assert res.status == "UNVERIFIED" and any(r.legacy for r in res.requires)
         good = _definition_moves(ExpansionEngine([ExplicitAssumption(a, b)]), Product(a, x))
         assert all(is_minted(s) for _, s in good)
 
@@ -785,5 +788,5 @@ class TestProofTrust2:
         thm, *_ = _scalar_theorem()
         calls = []
         orig = R.structural_requires
-        monkeypatch.setattr(R, "structural_requires", lambda t: calls.append(1) or orig(t))
+        monkeypatch.setattr(R, "structural_requires", lambda t, *a: calls.append(1) or orig(t, *a))
         assert copy.copy(thm) is thm and calls == []

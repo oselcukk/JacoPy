@@ -11,6 +11,60 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (breaking): one `prove`, one proof kernel
+
+There is one proof entry and one place a verdict is built.
+
+- `jacopy.prove` (the same function as `jacopy.proof.prove` and
+  `jacopy.proof.result.prove`) is
+  `prove(lhs, rhs=Zero, *, engine=None, method="expand", prefer=None, oracle=None,
+  registry=None, max_steps=1024, generality=…, owner=None, simplify_normal_forms=True)`
+  and always returns a `ProofResult`; the transcript is `result.chain`, and
+  `result.require()` returns it or raises `ProofFailure`. `method` chooses who proposes the
+  chain: `"expand"` (normalize both sides and compare; the former `result.prove`),
+  `"search"` (`SearchStrategy(prefer=prefer)`) or any `Strategy` instance.
+- THE proof kernel `jacopy.proof.result.certify` builds every `CLOSED` result: the goal
+  typing gate (`goal_gate`), then the replay of the proposed chain against the goal.
+  Constructing a `CLOSED` `ProofResult` anywhere else raises. `ProofResult.from_chain`,
+  `ProofResult.from_theorem`, `Theorem.with_structural_requires` / `chain_replayed`,
+  `show_equal`, `prove_operator_equation`, `prove_jacobi`, `prove_equivalence` and
+  `VanishingCondition.holds` reach it.
+- New status `UNVERIFIED`: a chain that reaches its goal but cannot be replayed (a
+  hand-built or narrative step, an engine subclass's unminted step, a step that does not
+  follow from the previous one, a cited record that is itself not replayed —
+  `allow_legacy=True` carries it). It is not a proof (`result.closed` is false). Results
+  that were `CLOSED` with a `legacy` / `unreplayed` requirement are now `UNVERIFIED`.
+- Every `Strategy` subclass's `prove` (a caller's own included) runs behind the goal gate
+  automatically; `SearchStrategy` did not (F25G T1 S-1: `⟨dg, h⟩ = h·g` closed by search).
+- An operator equation is typed applied to its generators: the gate checks `op(g)` on each
+  generator (`goal_gate(..., on=generators)`), so `L_X = X` on functions is well typed again.
+- The engine boundary: a rule whose `matches` / `rewrite` raises is not applied at that
+  site and the verdict's `reason` names it; an exception raised while `prove` runs is a
+  `RESIDUAL` with its reason; a strategy's `prove` raises only `ProofFailure`; no prove
+  entry lets an exception escape.
+- The model oracle runs in the kernel on every chain that reaches its goal (`CLOSED` and
+  `UNVERIFIED`); strategies no longer call it themselves.
+- `Theorem.with_structural_requires(registry)` types the record's claim in `registry`
+  (default: the current proof context's registry, else the declarations the record itself
+  depends on); a claim the gate refuses is an `unreplayed` record.
+- `docs/check_examples.py` has `--keep-going` and `-j N`.
+
+Migration:
+
+| Before | After |
+|---|---|
+| `jacopy.prove(lhs, rhs, registry=r, engine=e)` (a `ProofChain`) | `jacopy.prove(lhs, rhs, registry=r, engine=e, method=ExpandAndSimplify()).require()` |
+| `jacopy.prove(lhs, rhs, ..., prefer="shortest")` | `jacopy.prove(lhs, rhs, ..., method="search", prefer="shortest").chain` |
+| `jacopy.prove(lhs, rhs, ..., prefer=p, max_depth=6)` | `jacopy.prove(lhs, rhs, ..., method=SearchStrategy(prefer=p, max_depth=6))` |
+| `from jacopy.proof.search import prove` | `from jacopy.proof import prove` |
+| `jacopy.proof.result.prove(engine, lhs, rhs, ...)` | `jacopy.prove(lhs, rhs, engine=engine, ...)` |
+| `show_equal(lhs, rhs, strategy=s)` | unchanged (the sealed chain or `ProofFailure`); the non-raising form is `jacopy.prove(lhs, rhs, method=s)` |
+| `prove_operator_equation(...)`, `prove_jacobi(...)`, `prove_equivalence(...)` (a `ProofChain`, raising `ProofFailure`) | the same call returns a `ProofResult`; `.require()` gives the old chain-or-raise |
+| `ProofResult(goal=..., status="CLOSED", ...)` | not allowed: `ProofResult.from_chain(chain, goal, registry=r)` |
+| `ProofResult.from_chain(chain, goal)` | add `registry=` (the goal's registry; default: the proof context's) |
+| `Theorem(...).with_structural_requires()` | `Theorem(...).with_structural_requires(registry)` |
+| `result.closed` on a result citing an unreplayed record via `allow_legacy=True` | `result.status == "UNVERIFIED"` |
+
 ## [0.1.0] - 2026-10-14
 
 The first public release. It contains every change below since the

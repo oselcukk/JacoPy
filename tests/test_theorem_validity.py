@@ -75,8 +75,8 @@ def _reg(*syms):
 
 def _aog_theorem(name, op1, op2, gens, table, reg, rule=None):
     rule = rule if rule is not None else _table(table)
-    chain = prove_operator_equation(op1, op2, _Alg(gens), registry=reg, engine=ExpansionEngine([rule]))
-    return Theorem(name, f"{op1} = {op2} on generators", op1, op2, chain).with_structural_requires()
+    chain = prove_operator_equation(op1, op2, _Alg(gens), registry=reg, engine=ExpansionEngine([rule])).require()
+    return Theorem(name, f"{op1} = {op2} on generators", op1, op2, chain).with_structural_requires(reg)
 
 
 # --------------------------------------------------------------------- #
@@ -262,7 +262,7 @@ def test_an_applied_equality_is_not_substituted_in_other_contexts(goal):
         "neg": (Neg(Act(D, z)), Integer(0)),
         "sum": (Sum(Act(D, z), Integer(0)), Integer(0)),
     }[goal]
-    assert not prove(eng, lhs, rhs, registry=reg).closed
+    assert not prove(lhs, rhs, engine=eng, registry=reg).closed
 
 
 def test_two_domains_meet_and_the_order_does_not_matter():
@@ -274,7 +274,7 @@ def test_two_domains_meet_and_the_order_does_not_matter():
     domains = [xs[:3], xs[1:4], xs[1:3], [xs[1], xs[3]]]
     for i, dom in enumerate(domains):
         chains.append(prove_operator_equation(ops[i], ops[i + 1], _Alg(dom), registry=reg,
-                                              engine=ExpansionEngine([_table(table)])))
+                                              engine=ExpansionEngine([_table(table)])).require())
     for k in range(1, 5):
         for order in (list(range(k)), list(reversed(range(k)))):
             steps = [s for i in order for s in chains[i].steps]
@@ -351,7 +351,7 @@ def test_every_entry_path_respects_the_domain():
     false_goals = [(Act(D, z), Integer(0)), (Act(E, z), Integer(1)), (Act(D, Sum(x, z)), Act(E, Sum(x, z)))]
     for name, eng in engines.items():
         for lhs, rhs in false_goals:
-            assert not prove(eng, lhs, rhs, registry=reg).closed, (name, lhs)
+            assert not prove(lhs, rhs, engine=eng, registry=reg).closed, (name, lhs)
             with pytest.raises(ProofFailure):
                 ExpandAndSimplify().prove(lhs, rhs, registry=reg, engine=eng)
             with pytest.raises(ProofFailure):
@@ -359,7 +359,7 @@ def test_every_entry_path_respects_the_domain():
     # completeness: inside the algebra every path closes (the generator rule is the theorem's requirement)
     for name, eng in {"plain": ExpansionEngine([gens, TheoremDefinition(thm)]),
                       "reverse": ExpansionEngine([gens, TheoremDefinition(thm, reverse=True)])}.items():
-        assert prove(eng, Act(D, x), Act(E, x), registry=reg).closed, name
+        assert prove(Act(D, x), Act(E, x), engine=eng, registry=reg).closed, name
 
 
 def test_a_cited_rule_mixin_stays_inert_for_a_restricted_theorem():
@@ -416,8 +416,8 @@ def test_a_generic_function_gives_an_object_equality_and_forgeries_do_not():
     J = Sum(lie_bracket(X, lie_bracket(Y, Z)), lie_bracket(Y, lie_bracket(Z, X)), lie_bracket(Z, lie_bracket(X, Y)))
     eng = tangent_engine(registry=reg)
     gf = GenericFunctions(avoid=(J,), registry=reg)
-    chain = prove_operator_equation(J, Integer(0), gf, registry=reg, engine=eng)
-    thm = Theorem("jac", "Jacobi", J, Integer(0), chain).with_structural_requires()
+    chain = prove_operator_equation(J, Integer(0), gf, registry=reg, engine=eng).require()
+    thm = Theorem("jac", "Jacobi", J, Integer(0), chain).with_structural_requires(reg)
     assert isinstance(thm.validity, Universal) and not any(a.kind == "domain" for a in thm.requires)
 
     (f,) = gf.generators
@@ -429,8 +429,8 @@ def test_a_generic_function_gives_an_object_equality_and_forgeries_do_not():
         __slots__ = ()
 
     for alg in (Duck(), Sub(avoid=(J,), registry=reg)):
-        ch = prove_operator_equation(J, Integer(0), alg, registry=reg, engine=eng)
-        assert isinstance(Theorem("j", "j", J, Integer(0), ch).with_structural_requires().validity, OnDomain)
+        ch = prove_operator_equation(J, Integer(0), alg, registry=reg, engine=eng).require()
+        assert isinstance(Theorem("j", "j", J, Integer(0), ch).with_structural_requires(reg).validity, OnDomain)
 
 
 def test_validity_is_derived_not_supplied():
@@ -465,10 +465,10 @@ def test_a_jacobi_combination_of_sharp_vector_fields_is_an_object_equality():
     assert is_tangent_vector_field(S, reg) and derivation_signature(S, reg) == (0, "functions")
     J = Sum(lie_bracket(X, lie_bracket(S, T)), lie_bracket(S, lie_bracket(T, X)), lie_bracket(T, lie_bracket(X, S)))
     eng = tangent_engine(registry=reg)
-    chain = prove_operator_equation(J, Integer(0), GenericFunctions(avoid=(J,), registry=reg), registry=reg, engine=eng)
-    thm = Theorem("jacS", "Jacobi with sharps", J, Integer(0), chain).with_structural_requires()
+    chain = prove_operator_equation(J, Integer(0), GenericFunctions(avoid=(J,), registry=reg), registry=reg, engine=eng).require()
+    thm = Theorem("jacS", "Jacobi with sharps", J, Integer(0), chain).with_structural_requires(reg)
     assert isinstance(thm.validity, Universal)
-    assert prove(ExpansionEngine([TheoremDefinition(thm)]), Pairing(c, J), Pairing(c, Integer(0)), registry=reg).closed
+    assert prove(Pairing(c, J), Pairing(c, Integer(0)), engine=ExpansionEngine([TheoremDefinition(thm)]), registry=reg).closed
 
 
 def test_a_sharp_is_a_vector_field_only_for_a_bivector_on_tm_and_a_one_form():
@@ -572,7 +572,7 @@ def test_every_constructor_from_a_chain_carries_the_domain():
                 for n in ast.walk(fn):
                     if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "_classify" and path.name == "result.py":
                         callers.add(fn.name)
-    assert callers == {"from_chain", "_theorem_requirements"}, callers
+    assert callers == {"certify", "_theorem_requirements"}, callers  # THE kernel (K-SAG F25 round 2)
 
 
 def test_an_ill_typed_sharp_jacobi_is_not_an_object_equality():
@@ -593,12 +593,12 @@ def test_an_ill_typed_sharp_jacobi_is_not_an_object_equality():
     J = Sum(lie_bracket(X, lie_bracket(S, T)), lie_bracket(S, lie_bracket(T, X)), lie_bracket(T, lie_bracket(X, S)))
     eng = tangent_engine(registry=reg)
     try:
-        chain = prove_operator_equation(J, Integer(0), GenericFunctions(avoid=(J,), registry=reg), registry=reg, engine=eng)
+        chain = prove_operator_equation(J, Integer(0), GenericFunctions(avoid=(J,), registry=reg), registry=reg, engine=eng).require()
     except ProofFailure:
         return  # refused outright: no theorem at all
-    thm = Theorem("jacA", "ill-typed", J, Integer(0), chain).with_structural_requires()
+    thm = Theorem("jacA", "ill-typed", J, Integer(0), chain).with_structural_requires(reg)
     assert not isinstance(thm.validity, Universal)
-    assert not prove(ExpansionEngine([TheoremDefinition(thm)]), Pairing(c, J), Pairing(c, Integer(0)), registry=reg).closed
+    assert not prove(Pairing(c, J), Pairing(c, Integer(0)), engine=ExpansionEngine([TheoremDefinition(thm)]), registry=reg).closed
 
 
 @pytest.mark.parametrize("which", ["h·d", "h·ι_X", "h·L_X"])
@@ -639,7 +639,7 @@ def test_an_agreement_that_concludes_nothing_is_a_refusal():
     Ux = U("U", degree=0)
     with pytest.raises(ProofFailure, match="DERIVATIONS only"):
         prove_operator_equation(Ux, D, _Alg((x,)), registry=reg,
-                                engine=ExpansionEngine([_table({(Ux, x): u, (D, x): u})]))
+                                engine=ExpansionEngine([_table({(Ux, x): u, (D, x): u})])).require()
 
 
 def test_replay_reads_membership_in_the_proof_registry():

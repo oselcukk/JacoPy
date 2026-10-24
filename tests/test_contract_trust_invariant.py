@@ -164,6 +164,8 @@ ALLOWED_DYNAMIC = {
     ("proof/expansion.py", "_RuleMeta.__new__", ".__dict__"): "resolves a rule class's __init__ to guard it (MRO dicts)",
     ("proof/expansion.py", "_RuleMeta.__new__", "__dict__[]"): "resolves a rule class's __init__ to guard it (MRO dicts)",
     ("proof/expansion.py", "_one_shot", "getattr"): "copies the guarded constructor's __doc__ / __name__ metadata",
+    ("proof/strategies.py", "Strategy.__init_subclass__", ".__dict__"):
+        "the subclass's OWN prove (not an inherited one) is wrapped by THE goal gate (K-SAG F25 round 2)",
     ("__init__.py", "__getattr__", "import:?"): "lazy import of a jacopy submodule for a public name",
     **{(f, "", "sys.modules"): "a deprecated module path aliases its new module (module-level, jacopy only)"
        for f in ("central/algebroid/engine.py", "central/tangent/engine.py", "packages/metric_affine/engine.py",
@@ -207,6 +209,8 @@ ALLOWED_NAME_USES = {
     ("proof/result.py", "_theorem_requirements", "SetComp"):
         "a prose from_axioms entry is not repeated when a recorded requirement already carries its text",
     ("proof/theorems.py", "Theorem.unreplayed_reasons", "GeneratorExp"): "collects record names for display",
+    ("proof/result.py", "certify", "ListComp"): "the UNVERIFIED verdict's reason names the unverified records (display)",
+    ("proof/expansion.py", "_rule_raised", "compare"): "the engine boundary's incident log names the rule that raised (display)",
     ("proof/theorems.py", "Theorem.unverified_reasons", "GeneratorExp"): "collects record names for display",
     ("proof/theorems.py", "TheoremBook.add", "compare"): "a theorem book is a catalogue keyed by the theorem's own name",
     ("proof/theorems.py", "TheoremBook.add", "subscript"): "a theorem book is a catalogue keyed by the theorem's own name",
@@ -926,8 +930,8 @@ def _results():
     D = algebroid("D", Bundle("D"), declare=("lie",))
     u, v = D.sections("u v")
     out = [
-        prove(ExpansionEngine([ExplicitAssumption(p, q)]), p, q),
-        prove(ExpansionEngine([AntisymmetryDeclaration(D)]), Sum(D.bracket(v, u), D.bracket(u, v)), Integer(0)),
+        prove(p, q, engine=ExpansionEngine([ExplicitAssumption(p, q)])),
+        prove(Sum(D.bracket(v, u), D.bracket(u, v)), Integer(0), engine=ExpansionEngine([AntisymmetryDeclaration(D)])),
     ]
     return out
 
@@ -994,7 +998,7 @@ def test_a_lying_eq_bundle_is_not_another_bundle():
     (u,) = E.sections("u")
     (w,) = F.sections("w")
     reg = PropertyRegistry()
-    r = prove(algebroid_engine(F, registry=reg), F.bracket(u, w), Integer(0), registry=reg)
+    r = prove(F.bracket(u, w), Integer(0), engine=algebroid_engine(F, registry=reg), registry=reg)
     assert not (r.closed and not r.requires)
 
 
@@ -1005,7 +1009,7 @@ def test_a_lying_tangent_bundle_is_not_tm(bundle):
     assert not E.is_tangent
     u, v = E.sections("u v")
     reg = PropertyRegistry()
-    r = prove(algebroid_engine(E, registry=reg), Sum(E.bracket(u, v), E.bracket(v, u)), Integer(0), registry=reg)
+    r = prove(Sum(E.bracket(u, v), E.bracket(v, u)), Integer(0), engine=algebroid_engine(E, registry=reg), registry=reg)
     # no declarations: the TM reduction would close it with no requirement
     assert not (r.closed and not r.requires)
     assert not _declared_names(r.requires)
@@ -1020,10 +1024,10 @@ def test_a_lying_tangent_bundle_is_not_tm(bundle):
 
 def test_oracle_chain_path_treats_a_caller_assumption_as_unmodeled():
     y = Symbol("y")
-    r = prove(ExpansionEngine([ExplicitAssumption(y, Integer(0))]), y, Integer(0))
+    r = prove(y, Integer(0), engine=ExpansionEngine([ExplicitAssumption(y, Integer(0))]))
     t = Theorem("yz", "y = 0", y, Integer(0), r.chain).with_structural_requires()
     assert [a.kind for a in t.requires] == ["caller"]
-    r2 = prove(ExpansionEngine([TheoremDefinition(t), ExplicitAssumption(y, Integer(0))]), y, Integer(0))
+    r2 = prove(y, Integer(0), engine=ExpansionEngine([TheoremDefinition(t), ExplicitAssumption(y, Integer(0))]))
     assert unmodeled_assumption(r2.requires, None) == "assumption[caller]"
     assert unmodeled_assumption(None, r2.chain) == "assumption[caller]"  # 1d26973: None (chain path missed it)
     rep = check_equal(y, Integer(0), chain=r2.chain)
@@ -1051,7 +1055,7 @@ def test_a_caller_declared_rule_names_its_class():
         def rewrite(self, expr):
             return Symbol("b")
 
-    r = prove(ExpansionEngine([Mine(E)]), Symbol("a"), Symbol("b"))
+    r = prove(Symbol("a"), Symbol("b"), engine=ExpansionEngine([Mine(E)]))
     (decl,) = [a for a in r.requires if a.kind == "declared"]
     assert "caller rule" in decl.name and "Mine" in decl.name
 
@@ -1280,7 +1284,7 @@ def _cases():
 @pytest.mark.parametrize("i", range(6))
 def test_a_caller_class_declaration_is_a_recorded_caller_requirement(i):
     name, reg, lhs, rhs, plain = _cases()[i]
-    res = prove(_tangent(reg), lhs, rhs, registry=reg)
+    res = prove(lhs, rhs, engine=_tangent(reg), registry=reg)
     assert res.status == "CLOSED", name
     recs = _user_records(res)
     assert recs, f"{name}: CLOSED without the caller's declaration in requires"
@@ -1292,8 +1296,8 @@ def test_the_same_identities_on_plain_symbols_do_not_close():
 
     reg = PropertyRegistry()
     (X,) = vector_fields("X")
-    assert prove(_tangent(reg), Act(Symbol("D"), Integer(5)), Integer(0), registry=reg).status == "RESIDUAL"
-    assert prove(_tangent(reg), Act(X, Symbol("c")), Integer(0), registry=reg).status == "RESIDUAL"
+    assert prove(Act(Symbol("D"), Integer(5)), Integer(0), engine=_tangent(reg), registry=reg).status == "RESIDUAL"
+    assert prove(Act(X, Symbol("c")), Integer(0), engine=_tangent(reg), registry=reg).status == "RESIDUAL"
 
 
 def test_a_library_class_states_a_verified_fact_not_a_caller_one():
@@ -1302,7 +1306,7 @@ def test_a_library_class_states_a_verified_fact_not_a_caller_one():
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)
     (X,) = vector_fields("X")
-    res = prove(_tangent(reg), Act(X, Product(f, g)), Sum(Product(Act(X, f), g), Product(f, Act(X, g))), registry=reg)
+    res = prove(Act(X, Product(f, g)), Sum(Product(Act(X, f), g), Product(f, Act(X, g))), engine=_tangent(reg), registry=reg)
     assert res.status == "CLOSED" and not _user_records(res)
 
 
@@ -1315,8 +1319,8 @@ def test_a_caller_declaration_is_cited_only_while_the_class_states_it():
         degree = Degree.const(1)
 
     p = Odd("p")
-    res = prove(_tangent(reg), Product(p, p), Integer(0), registry=reg)
-    thm = Theorem(name="pp", statement="p p = 0", lhs=res.goal.lhs, rhs=res.goal.rhs, proof=res.chain).with_structural_requires()
+    res = prove(Product(p, p), Integer(0), engine=_tangent(reg), registry=reg)
+    thm = Theorem(name="pp", statement="p p = 0", lhs=res.goal.lhs, rhs=res.goal.rhs, proof=res.chain).with_structural_requires(reg)
     assert any(a.kind == "caller" and a.name.startswith("user declaration") for a in thm.requires)
     assert check_citation(thm, _tangent(reg), registry=reg).ok
     Odd.degree = Degree.const(2)  # the caller changed its declaration
@@ -1365,20 +1369,20 @@ def test_an_undeclared_degree_read_from_the_arity_is_a_recorded_assumption():
     reg = PropertyRegistry()
     plain = Symbol("h")
     for lhs, rhs in _k5_goals(plain):
-        res = prove(_tangent(reg), lhs, rhs, registry=reg)
+        res = prove(lhs, rhs, engine=_tangent(reg), registry=reg)
         assert res.status == "RESIDUAL" and "cannot be typed" in res.reason, res.reason
         assert not _caller_assumptions(res)
     for h in (forms("h", degree=Degree.var("k"))[0], _SymbolicFormDegree("h")):
         (dpal, ie) = _k5_goals(h)
-        res = prove(_tangent(reg), *dpal, registry=reg)
+        res = prove(*dpal, engine=_tangent(reg), registry=reg)
         assert res.status == "CLOSED" and any("h is a 1-form" in n for n in _caller_assumptions(res)), h
-        res = prove(_tangent(reg), *ie, registry=reg)
+        res = prove(*ie, engine=_tangent(reg), registry=reg)
         assert res.status == "CLOSED" and any("h is a 2-form" in n for n in _caller_assumptions(res)), h
     # the caller class's own declaration typed it at the gate: recorded too
-    res = prove(_tangent(reg), *_k5_goals(_SymbolicFormDegree("h"))[0], registry=reg)
+    res = prove(*_k5_goals(_SymbolicFormDegree("h"))[0], engine=_tangent(reg), registry=reg)
     assert any("wedge_degree" in a.name for a in _user_records(res))
     (om,) = forms("omega", degree=1)
-    ok = prove(_tangent(reg), *_k5_goals(om)[0], registry=reg)
+    ok = prove(*_k5_goals(om)[0], engine=_tangent(reg), registry=reg)
     assert ok.status == "CLOSED" and not _caller_assumptions(ok)
 
 
@@ -1388,7 +1392,7 @@ def test_wrong_fix_a_degree_from_the_arity_types_a_plain_symbol(monkeypatch):
 
     monkeypatch.setattr(result, "_untyped_leaf", lambda n, registry: False)
     reg = PropertyRegistry()
-    res = prove(_tangent(reg), *_k5_goals(Symbol("h"))[0], registry=reg)
+    res = prove(*_k5_goals(Symbol("h"))[0], engine=_tangent(reg), registry=reg)
     assert res.status == "CLOSED"
 
 
@@ -1400,4 +1404,4 @@ def test_wrong_fix_a_caller_class_declaration_ignored_at_the_gate(monkeypatch):
     monkeypatch.setattr(K, "user_declared_kind", lambda n: None)  # THE source of the gate and of kind_of
     name, reg, lhs, rhs, _ = _cases()[1]
     assert name == "is_constant"
-    assert prove(_tangent(reg), lhs, rhs, registry=reg).status == "RESIDUAL"
+    assert prove(lhs, rhs, engine=_tangent(reg), registry=reg).status == "RESIDUAL"

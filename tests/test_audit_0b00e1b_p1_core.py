@@ -320,15 +320,15 @@ def test_m1_2_scalar_generator_is_refused():
         reg = PropertyRegistry()
         reg.declare(y, decl)
         with pytest.raises(ProofFailure):
-            prove_operator_equation(compose(E, y), Product(Integer(2), y, E), Alg(), registry=reg, engine=eng)
+            prove_operator_equation(compose(E, y), Product(Integer(2), y, E), Alg(), registry=reg, engine=eng).require()
     reg = PropertyRegistry()
     reg.declare(y, Scalar())
     with pytest.raises(ProofFailure, match="declared Scalar"):
-        prove_operator_equation(Product(y, E), Product(y, E), Alg(), registry=reg, engine=eng)
+        prove_operator_equation(Product(y, E), Product(y, E), Alg(), registry=reg, engine=eng).require()
     # a correct operator equation with a Graded(0) generator still closes
     reg = PropertyRegistry()
     reg.declare(y, Graded(0))
-    prove_operator_equation(Product(Integer(2), E), Sum(E, E), Alg(), registry=reg, engine=eng)
+    prove_operator_equation(Product(Integer(2), E), Sum(E, E), Alg(), registry=reg, engine=eng).require()
     # review: one constant generator does not sink the proof — it is
     # left out of the certificate, the function generator carries it
     t = Symbol("t")
@@ -337,12 +337,12 @@ def test_m1_2_scalar_generator_is_refused():
         generators = (y, t)
 
     reg.declare(t, Scalar())
-    chain = prove_operator_equation(Product(Integer(2), E), Sum(E, E), Alg2(), registry=reg, engine=eng)
+    chain = prove_operator_equation(Product(Integer(2), E), Sum(E, E), Alg2(), registry=reg, engine=eng).require()
     top = list(chain)[0]
     assert "omitted" in top.justification and len(top.children) == 1
     # the wrong Euler identity still fails on the function generator
     with pytest.raises(ProofFailure):
-        prove_operator_equation(compose(E, y), Product(Integer(2), y, E), Alg2(), registry=reg, engine=eng)
+        prove_operator_equation(compose(E, y), Product(Integer(2), y, E), Alg2(), registry=reg, engine=eng).require()
 
 
 def test_m1_1_scalar_contract_matches_the_model_oracle():
@@ -388,14 +388,14 @@ def test_m1_1_engine_applies_the_scalar_contract_before_any_rule():
 
     bad = PropertyRegistry()
     bad.declare(x, Scalar())
-    assert not prove(ExpansionEngine([DX()]), Act(D, x), Integer(1), registry=bad).closed
-    r = prove(ExpansionEngine([DX()]), Act(D, x), Integer(0), registry=bad)
+    assert not prove(Act(D, x), Integer(1), engine=ExpansionEngine([DX()]), registry=bad).closed
+    r = prove(Act(D, x), Integer(0), engine=ExpansionEngine([DX()]), registry=bad)
     assert r.closed
     assert [s.rule for s in r.chain.steps][0].startswith("Scalar contract")
     assert any(a.kind == "registry" and "Scalar" in a.name for a in r.requires)
     good = PropertyRegistry()
     good.declare(x, Graded(0))
-    r = prove(ExpansionEngine([DX()]), Act(D, x), Integer(1), registry=good)
+    r = prove(Act(D, x), Integer(1), engine=ExpansionEngine([DX()]), registry=good)
     assert r.closed and not any("Scalar" in a.name for a in r.requires)
 
 
@@ -414,7 +414,7 @@ def test_m1_1_poisson_hamiltonian_on_a_scalar_does_not_crash():
     reg.declare(c, Scalar())
     P = poisson_structure("π", declare=("poisson",))
     eng = poisson_engine(registry=reg, structures=(P,), declare_sn=False)
-    assert prove(eng, Act(P.hamiltonian(f), c), Integer(0), registry=reg).closed
+    assert prove(Act(P.hamiltonian(f), c), Integer(0), engine=eng, registry=reg).closed
     show_equal(Act(P.hamiltonian(f), c), Integer(0), registry=reg, engine=eng)
 
 
@@ -580,7 +580,7 @@ def test_prove_jacobi_terminates_on_inert_sn_nodes():
     assert SN.expand(X, Product(Y, Y), reg) == inert
     assert _expand_all_brackets(inert, reg) == inert
     with pytest.raises(ProofFailure):  # incompleteness, no longer a crash
-        prove_jacobi(SN, X, Wedge(X, Y), f, registry=reg, engine=eng)
+        prove_jacobi(SN, X, Wedge(X, Y), f, registry=reg, engine=eng).require()
 
 
 def test_pair_swap_sign_declines_on_a_bracket_not_asserted_skew():
@@ -788,12 +788,12 @@ def test_scalar_facts_travel_with_citations():
     src.declare(x, Scalar())
     tgt = PropertyRegistry()
     tgt.declare(x, Graded(0))
-    r = prove(ExpansionEngine(), Act(D, x), Integer(0), registry=src)
+    r = prove(Act(D, x), Integer(0), engine=ExpansionEngine(), registry=src)
     assert r.closed
     thm = Theorem("dx0", "D(x) = 0", Act(D, x), Integer(0), r.chain).with_structural_requires()
     eng = ExpansionEngine([TheoremDefinition(thm)])
     assert not check_citation(thm, eng, registry=tgt).ok
-    assert prove(eng, Act(D, x), Integer(0), registry=tgt).status == "RESIDUAL"
+    assert prove(Act(D, x), Integer(0), engine=eng, registry=tgt).status == "RESIDUAL"
     assert check_citation(thm, eng, registry=src).ok
 
     # probe 2: D1, D2 agree on f (both 0) — c is dropped as a constant
@@ -818,7 +818,7 @@ def test_scalar_facts_travel_with_citations():
     src = PropertyRegistry()
     src.declare(f, Graded(0))
     src.declare(c, Scalar())
-    chain = prove_operator_equation(D1, D2, Alg(), registry=src, engine=ExpansionEngine([Kill()]))
+    chain = prove_operator_equation(D1, D2, Alg(), registry=src, engine=ExpansionEngine([Kill()])).require()
     thm2 = Theorem("d1d2", "D1 = D2", D1, D2, chain).with_structural_requires()
     assert any(fct.expr == c and fct.prop_cls is Scalar for fct in thm2.registry_facts)
     tgt = PropertyRegistry()

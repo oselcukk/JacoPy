@@ -11,7 +11,8 @@ The oracle uses [SymPy](https://www.sympy.org) and needs the optional `oracle` e
 - **Directly:** `check_equal(lhs, rhs, registry=reg)` for one identity, or
   `check_chain(chain, registry=reg)` for every step of a proof chain.
 - **During a proof:** `jacopy.show_equal(..., oracle="warn")` or `oracle="strict"`;
-  `jacopy.proof.result.prove(..., oracle=...)` takes the same option. The environment
+  `jacopy.prove(..., oracle=...)` takes the same option (the proof kernel runs the oracle on
+  every chain that reaches its goal). The environment
   variable `JACOPY_ORACLE=off|warn|strict` sets the default (the library default is `off`).
 - **In the test suite:** `pytest --oracle=warn` or `--oracle=strict` (see the
   [testing guide](../development/testing.md)).
@@ -53,7 +54,7 @@ which the two sides differ and returns a witness.
 
 | Setting | Where | Default | Meaning |
 |---|---|---|---|
-| `oracle=` | `jacopy.show_equal`, `jacopy.proof.result.prove` | `None` (use the current mode) | `"off"`, `"warn"` or `"strict"` for this call only |
+| `oracle=` | `jacopy.show_equal`, `jacopy.prove` | `None` (use the current mode) | `"off"`, `"warn"` or `"strict"` for this call only |
 | `oracle_mode(mode)` | context manager in `jacopy.oracle.hook` | | sets the mode for a block of code; `None` keeps the current mode |
 | `JACOPY_ORACLE` | environment variable | `off` | the default mode; `0`, `false`, `no`, `none` and the empty string also mean off; an unknown value warns once and means off |
 | `JACOPY_ORACLE_SAMPLES` | environment variable | `2` | models per closed equation during a proof; a value that is not a positive integer warns once and leaves the oracle off |

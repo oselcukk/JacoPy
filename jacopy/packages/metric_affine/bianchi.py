@@ -246,7 +246,7 @@ def covariant_jacobi_theorems(
             "Jacobi inside the connection direction",
             "connection direction linearity",
         ),
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     neg_chain = ProofChain(list(chain.steps))
     neg_chain.append(
         ProofStep(
@@ -264,7 +264,7 @@ def covariant_jacobi_theorems(
         proof=neg_chain,
         generality="instance",
         from_axioms=thm.from_axioms,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return thm, thm_neg
 
 

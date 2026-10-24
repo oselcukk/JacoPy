@@ -161,6 +161,6 @@ def register_d_squared_zero(
             "Lie bracket definition",
         ),
         notes="p ≥ 1 cases scheduled with the Cartan-relation pass (2.D).",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     book.add(thm)
     return thm

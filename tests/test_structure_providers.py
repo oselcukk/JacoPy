@@ -77,8 +77,8 @@ def test_the_flag_is_not_distributed(world):
     lhs2, rhs2 = _morphism_goal(N2, a, b)
     eng = assemble_engine(lhs1, lhs2, registry=reg, structures=(N1, N2))
     assert eng.owners == {"Π₁": N1, "Π₂": N2}
-    res1 = prove(eng, lhs1, rhs1, registry=reg)
-    res2 = prove(eng, lhs2, rhs2, registry=reg)
+    res1 = prove(lhs1, rhs1, engine=eng, registry=reg)
+    res2 = prove(lhs2, rhs2, engine=eng, registry=reg)
     assert res1.closed and any(a_.kind == "declared" and a_.owner is N1 for a_ in res1.requires)
     assert res2.status == "RESIDUAL" and not res2.declared
     # N₂ still has its DEFINITIONAL capabilities (symmetric): its sharp rules are registered
@@ -96,10 +96,10 @@ def test_structure_order_does_not_change_the_assumption_scope(world):
     assert {r.key for r in e12.definitions} == {r.key for r in e21.definitions}
     assert e12.owners == e21.owners
     for eng in (e12, e21):
-        assert prove(eng, lhs1, rhs1, registry=reg).closed
-        assert prove(eng, lhs2, rhs2, registry=reg).status == "RESIDUAL"
-    req12 = {(x.kind, x.name) for x in prove(e12, lhs1, rhs1, registry=reg).requires}
-    req21 = {(x.kind, x.name) for x in prove(e21, lhs1, rhs1, registry=reg).requires}
+        assert prove(lhs1, rhs1, engine=eng, registry=reg).closed
+        assert prove(lhs2, rhs2, engine=eng, registry=reg).status == "RESIDUAL"
+    req12 = {(x.kind, x.name) for x in prove(lhs1, rhs1, engine=e12, registry=reg).requires}
+    req21 = {(x.kind, x.name) for x in prove(lhs1, rhs1, engine=e21, registry=reg).requires}
     assert req12 == req21
 
 
@@ -111,8 +111,8 @@ def test_legacy_declare_fi_applies_to_the_first_structure_only_and_is_reported(w
     eng = assemble_engine(lhs1, lhs2, registry=reg, structures=(N1_bare, N2), declare_fi=True)
     assert eng.owners["Π₁"].declares("fundamental-identity") and not eng.owners["Π₂"].declares("fundamental-identity")
     assert any("pre-4a spelling" in line for line in assembly_report(eng))
-    assert prove(eng, lhs1, rhs1, registry=reg).closed
-    assert prove(eng, lhs2, rhs2, registry=reg).status == "RESIDUAL"
+    assert prove(lhs1, rhs1, engine=eng, registry=reg).closed
+    assert prove(lhs2, rhs2, engine=eng, registry=reg).status == "RESIDUAL"
     with pytest.raises(ValueError):
         assemble_engine(registry=reg, structures=(N2, nambu_structure("Π₂", p=2)))   # one multivector twice
 

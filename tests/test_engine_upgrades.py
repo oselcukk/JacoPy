@@ -138,7 +138,7 @@ def _antisym_theorem(reg, X, Y, f):
         rhs=Neg(Act(lie_bracket(Y, X), f)),
         proof=chain,
         generality="generic-function",
-    ).with_structural_requires()
+    ).with_structural_requires(reg)
 
 
 class TestTheoremBook:
@@ -261,7 +261,7 @@ class TestSearch:
         eng = tangent_engine(registry=reg)
         lhs = Act(lie_bracket(X, Y), f)
         rhs = Neg(Act(lie_bracket(Y, X), f))
-        chain = prove(lhs, rhs, prefer="shortest", registry=reg, engine=eng)
+        chain = prove(lhs, rhs, method="search", prefer="shortest", registry=reg, engine=eng).require()
         assert len(chain.steps) == 3
 
     def test_prefer_readable_closes(self, setup):
@@ -269,7 +269,7 @@ class TestSearch:
         eng = tangent_engine(registry=reg)
         lhs = Act(lie_bracket(X, Y), f)
         rhs = Neg(Act(lie_bracket(Y, X), f))
-        chain = prove(lhs, rhs, prefer="readable", registry=reg, engine=eng)
+        chain = prove(lhs, rhs, method="search", prefer="readable", registry=reg, engine=eng).require()
         assert chain.steps
 
     def test_prefer_none_is_deterministic_route(self, setup):
@@ -277,7 +277,7 @@ class TestSearch:
         eng = tangent_engine(registry=reg)
         lhs = Act(lie_bracket(X, Y), f)
         rhs = Neg(Act(lie_bracket(Y, X), f))
-        assert prove(lhs, rhs, registry=reg, engine=eng).steps
+        assert prove(lhs, rhs, registry=reg, engine=eng).require().steps
 
     def test_invalid_prefer_rejected(self):
         with pytest.raises(ValueError):
@@ -288,9 +288,11 @@ class TestSearch:
         eng = tangent_engine(registry=reg)
         lhs = Act(lie_bracket(X, Y), f)
         rhs = Act(lie_bracket(Y, X), f)  # missing minus
+        res = prove(lhs, rhs, method=SearchStrategy(prefer="shortest", max_depth=6, max_states=400),
+                    registry=reg, engine=eng)
+        assert res.status == "RESIDUAL"
         with pytest.raises(ProofFailure):
-            prove(lhs, rhs, prefer="shortest", registry=reg, engine=eng,
-                  max_depth=6, max_states=400)
+            res.require()
 
     def test_beam_fallback_closes_on_budget_exhaustion(self, setup):
         """Tiny exhaustive budget forces the beam; proof still found."""
@@ -313,7 +315,9 @@ class TestSearch:
         eng = tangent_engine(registry=reg)
         lhs = Act(lie_bracket(X, Y), f)
         rhs = Neg(Act(lie_bracket(Y, X), f))
-        chain = prove(lhs, rhs, prefer="shortest", registry=reg, engine=eng)
+        res = prove(lhs, rhs, method="search", prefer="shortest", registry=reg, engine=eng)
+        assert res.closed  # THE kernel replayed it
+        chain = res.chain
         for prev, nxt in zip(chain.steps, chain.steps[1:]):
             assert prev.after == nxt.before
         assert chain.steps[-1].after == Integer(0)

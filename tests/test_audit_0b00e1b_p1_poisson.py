@@ -143,7 +143,7 @@ class TestM31ClosedFormScope:
         assert normalize(eng, node, reg).expr == Integer(-1)
         with pytest.raises(ProofFailure):
             ExpandAndSimplify().prove(node, Integer(0), registry=reg, engine=eng)
-        r = prove(eng, node, Integer(-1), registry=reg)
+        r = prove(node, Integer(-1), engine=eng, registry=reg)
         assert r.closed
 
     def test_tm_closedness_still_closes_as_a_recorded_hypothesis(self):
@@ -154,7 +154,7 @@ class TestM31ClosedFormScope:
         X, Y, Z = vector_fields("X Y Z")
         eng = symplectic_engine(S, registry=reg, declare_closed=True)
         for lhs in (d(S.omega), MultiEval(d(S.omega), X, Y, Z)):
-            r = prove(eng, lhs, Integer(0), registry=reg)
+            r = prove(lhs, Integer(0), engine=eng, registry=reg)
             assert r.closed
             assert any("dω = 0" in n for n in _hypotheses(r.requires))
             assert not any("dω = 0" in n for n in _declared(r.requires))
@@ -224,15 +224,14 @@ class TestM31ClosedFormScope:
             assert _is_exact(how(exprs["ex"]))
             assert how(CARTAN_TM) is CARTAN_TM
             # the proofs close on the copies
-            r = prove(symplectic_engine(S, registry=reg), how(exprs["dom"]),
-                      Integer(0), registry=reg)
+            r = prove(how(exprs["dom"]), Integer(0), engine=symplectic_engine(S, registry=reg), registry=reg)
             assert r.closed and any("dω = 0" in n for n in _hypotheses(r.requires))
             lhs, rhs = how(exprs["Ld"]), d(Act(X, g))
-            r2 = prove(ExpansionEngine([LieDCommutationDefinition(reg)]), lhs, rhs, registry=reg)
+            r2 = prove(lhs, rhs, engine=ExpansionEngine([LieDCommutationDefinition(reg)]), registry=reg)
             assert r2.closed
             # a theorem carrying TM operators round-trips (Integer
             # nodes themselves do not pickle on main either)
-            t = Theorem("Ld", "L_X dg = d(Xg)", lhs, rhs, r2.chain).with_structural_requires()
+            t = Theorem("Ld", "L_X dg = d(Xg)", lhs, rhs, r2.chain).with_structural_requires(reg)
             t2 = how(t)
             assert t2.lhs == t.lhs and belongs_to(t2.lhs.op, CARTAN_TM)
         # an owner that only LOOKS like the TM calculus is refused

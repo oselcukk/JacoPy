@@ -75,7 +75,7 @@ def _bare_name_proof(reg):
     E = algebroid("E", Bundle("E"))
     (u,) = E.sections("u")
     bare = ctx.AlgebroidBracket("E", u, Integer(0))
-    return E, prove(algebroid_engine(E, registry=reg), bare, Integer(0), registry=reg)
+    return E, prove(bare, Integer(0), engine=algebroid_engine(E, registry=reg), registry=reg)
 
 
 def test_owner_resolution_by_name_is_a_recorded_structure_assumption(reg):
@@ -93,7 +93,7 @@ def test_an_identity_node_records_no_owner_resolution(reg):
 
     E = algebroid("E", Bundle("E"))
     (u,) = E.sections("u")
-    res = prove(algebroid_engine(E, registry=reg), E.bracket(u, Integer(0)), Integer(0), registry=reg)
+    res = prove(E.bracket(u, Integer(0)), Integer(0), engine=algebroid_engine(E, registry=reg), registry=reg)
     assert res.closed
     assert not [a for a in res.requires if a.name.startswith("owner resolution:")]
 

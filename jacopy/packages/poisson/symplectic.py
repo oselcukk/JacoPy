@@ -509,7 +509,7 @@ def _cite_closedness_instances(
                         f"closed symplectic "
                         f"({S.omega._repr_inner()}): dω = 0",
                     ),
-                ).with_structural_requires()
+                ).with_structural_requires(registry)
             )
             names.append(name)
     if names:

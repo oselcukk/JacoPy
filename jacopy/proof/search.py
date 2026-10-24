@@ -41,7 +41,11 @@ The user-facing knob is ``prefer``:
 Soundness is untouched by any of this: search only chooses the *order*
 in which sound rules fire (each rule is an equality on its own; the
 engine's firing gate is the same), and the returned object is a plain
-:class:`ProofChain`.
+:class:`ProofChain` — a PROPOSAL. The verdict is THE kernel's:
+``jacopy.prove(lhs, rhs, method="search", prefer=…)`` (or
+``method=SearchStrategy(...)``) returns the :class:`ProofResult`
+(:func:`jacopy.proof.result.certify`); like every strategy, the search
+runs behind THE goal gate (:func:`jacopy.proof.strategies.gated_prove`).
 """
 
 from __future__ import annotations
@@ -49,7 +53,6 @@ from __future__ import annotations
 import heapq
 from typing import Callable, Dict, List, Optional, Tuple
 
-from jacopy.oracle.hook import on_closed
 from jacopy.algorithms.product_rule import product_rule
 from jacopy.algorithms.simplify import simplify
 from jacopy.core.expr import Expr, Integer, Neg, Sum
@@ -382,7 +385,6 @@ class SearchStrategy(Strategy):
             stats["chosen_cost"] = solutions[0][0]
             chain = ProofChain()
             chain.extend(best)
-            on_closed(lhs, rhs, registry=registry, source="SearchStrategy", engine=eng, chain=chain)
             return chain
 
         if exhausted:
@@ -391,7 +393,6 @@ class SearchStrategy(Strategy):
                 stats["engine"] = "beam"
                 stats["chosen_length"] = len(beam_chain.steps)
                 self.last_solutions = [list(beam_chain.steps)]
-                on_closed(lhs, rhs, registry=registry, source="SearchStrategy:beam", engine=eng, chain=beam_chain)
                 return beam_chain
 
         raise ProofFailure(
@@ -439,36 +440,3 @@ class SearchStrategy(Strategy):
             candidates.sort(key=lambda pair: _node_count(pair[0]))
             frontier = candidates[: self._beam_width]
         return None
-
-
-# --------------------------------------------------------------------- #
-# User-facing convenience                                                #
-# --------------------------------------------------------------------- #
-
-
-def prove(
-    lhs: Expr,
-    rhs: Expr,
-    *,
-    prefer: Optional[str] = None,
-    registry: Optional[PropertyRegistry] = None,
-    engine: Optional[ExpansionEngine] = None,
-    **search_options,
-) -> ProofChain:
-    """Prove ``lhs == rhs``, optionally choosing among found proofs.
-
-    ``prefer=None`` (default) uses the deterministic
-    :class:`ExpandAndSimplify` — fast, single path. Passing
-    ``prefer="shortest" | "readable" | "elementary"`` switches to
-    :class:`SearchStrategy`, which explores alternative rule orders
-    and returns an optimal proof under the chosen scorer within its
-    depth / label budget. Extra keyword
-    options are forwarded to :class:`SearchStrategy`.
-    """
-    if prefer is None:
-        return ExpandAndSimplify().prove(
-            lhs, rhs, registry=registry, engine=engine
-        )
-    return SearchStrategy(prefer=prefer, **search_options).prove(
-        lhs, rhs, registry=registry, engine=engine
-    )

@@ -128,13 +128,12 @@ are multivectors (functions have degree 0, vector fields degree 1).
 ## Trying your own identity
 
 The `prove_*` builders below cover ready-made identities. To try an identity of your own
-with a package engine, use `jacopy.proof.result.prove`, which reports the status and the
+with a package engine, use `jacopy.prove(lhs, rhs, engine=…)`, which reports the status and the
 assumptions used:
 
 ```python
 from jacopy.proof.result import prove
-r = prove(poisson_engine(registry=reg, structures=(P,), declare_sn=False),
-          P.bracket(f, g), -P.bracket(g, f), registry=reg)
+r = prove(P.bracket(f, g), -P.bracket(g, f), engine=poisson_engine(registry=reg, structures=(P,), declare_sn=False), registry=reg)
 print(r.status, r.requires)
 ```
 

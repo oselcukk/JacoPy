@@ -327,7 +327,7 @@ def _zero_theorem(
         from_axioms=from_axioms,
         notes=notes,
         source=source,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -801,7 +801,7 @@ def prove_r_twisted_jacobi_defect_is_dtheta_r(
             "tilde-contraction = evaluation (definitional)",
         ),
         notes="directive 14f.iii / Watamura §3 — the R-flux dual of dH = 0",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 
@@ -939,7 +939,7 @@ def prove_r_twisted_jacobi(
         from_axioms=assumptions + (thm_d.name,),
         notes="directive 14f.iii / Watamura §3; lhs is the vector Jacobiator on the probe, "
         "the form Jacobiator is carried in the chain",
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     return chain, theorem
 
 

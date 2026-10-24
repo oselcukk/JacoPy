@@ -40,11 +40,17 @@ _HOW = {"copy": copy.copy, "deepcopy": copy.deepcopy, "pickle": lambda o: pickle
 _CLASSES = {"base": ExpansionEngine, "slots=()": SlottedEngine, "dict": DictEngine, "extra slot": ExtraSlotEngine}
 
 
+
+#: a chain that reaches the goal: CLOSED for the library engine; a caller's engine SUBCLASS mints no
+#: steps, so THE kernel's verdict on its chain is UNVERIFIED (K-SAG F25 round 2) — these tests check which
+#: engine copy cites what, not the kernel
+_REACHED = ("CLOSED", "UNVERIFIED")
+
 def _theorem_world():
     A_lie = algebroid("A", Bundle("A"), declare=("lie",))
     u, v = A_lie.sections("u v")
     lhs = Sum(A_lie.bracket(v, u), A_lie.bracket(u, v))
-    res = prove(ExpansionEngine(A_lie.engine_rules(phase="declared")), lhs, Integer(0))
+    res = prove(lhs, Integer(0), engine=ExpansionEngine(A_lie.engine_rules(phase="declared")))
     th = Theorem("anti", "[v,u]+[u,v]=0", lhs, Integer(0), res.chain).with_structural_requires()
     return A_lie, th, lhs
 
@@ -75,12 +81,12 @@ def test_every_engine_class_copies_state_and_rebinds_citations(kind, how):
     # rules on the ORIGINAL does not make the copy's citation fire (K-81)
     for r in A_lie.engine_rules(phase="declared"):
         E1.register(r)
-    assert prove(E1, lhs, Integer(0)).closed
-    assert not prove(E1c, lhs, Integer(0)).closed
+    assert prove(lhs, Integer(0), engine=E1).status in _REACHED
+    assert not prove(lhs, Integer(0), engine=E1c).status in _REACHED
     # and the copy with the structure registered on IT closes
     for r in A_lie.engine_rules(phase="declared"):
         E1c.register(r)
-    assert prove(E1c, lhs, Integer(0)).closed
+    assert prove(lhs, Integer(0), engine=E1c).status in _REACHED
 
 
 class ListRule(Definition):

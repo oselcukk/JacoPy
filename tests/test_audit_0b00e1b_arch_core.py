@@ -190,7 +190,7 @@ def test_t2_3_a_new_structure_kind_registers_without_library_edits(flux_kind):
     assert any("test flux family rule" in line and "[flux nodes present]" in line for line in rep)
     assert any(line.startswith("base: tangent (Cartan) engine") for line in rep)
     assert eng.owners == {"H": H}
-    res = prove(eng, Flux("H"), Integer(0), registry=reg)
+    res = prove(Flux("H"), Integer(0), engine=eng, registry=reg)
     assert res.closed
     # a rule class defined outside the package is the caller's ASSUMPTION
     assert any(r.owner is H for r in res.requires)

@@ -388,10 +388,10 @@ def test_sn_orientation_parity_table_with_equal_slots(p, q):
     lhs, rhs = BracketApply(SN, P, Q), BracketApply(SN, Q, P)
     good = Sum(lhs, Neg(rhs)) if eps == 1 else Sum(lhs, rhs)
     bad = Sum(lhs, rhs) if eps == 1 else Sum(lhs, Neg(rhs))
-    assert prove(eng, good, Integer(0), registry=reg).status == "CLOSED"
-    assert prove(eng, bad, Integer(0), registry=reg).status != "CLOSED"
+    assert prove(good, Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    assert prove(bad, Integer(0), engine=eng, registry=reg).status != "CLOSED"
     # equal slots: [P, P] = -(-1)^{(p-1)^2}[P, P], zero exactly for odd p
-    same = prove(eng, BracketApply(SN, P, P), Integer(0), registry=reg).status == "CLOSED"
+    same = prove(BracketApply(SN, P, P), Integer(0), engine=eng, registry=reg).status == "CLOSED"
     assert same is (p % 2 == 1)
 
 

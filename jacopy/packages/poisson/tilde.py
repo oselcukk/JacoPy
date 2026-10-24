@@ -597,7 +597,7 @@ def prove_d_tilde_squared_on_exacts(
         proof=thm.proof,
         generality="instance",
         from_axioms=thm.from_axioms,
-    ).with_structural_requires()
+    ).with_structural_requires(registry)
     book.add(neg)
     engine = tilde_engine(P, registry=registry)
     cite(engine, book, thm.name, neg.name, allow_legacy=True)
@@ -720,7 +720,7 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
                     proof=thm.proof,
                     generality="instance",
                     from_axioms=thm.from_axioms,
-                ).with_structural_requires()
+                ).with_structural_requires(registry)
             )
             names.append(neg_name)
         if not d_lift:
@@ -751,7 +751,7 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
                     proof=lift_chain,
                     generality="instance",
                     from_axioms=thm.from_axioms,
-                ).with_structural_requires()
+                ).with_structural_requires(registry)
             )
             names.append(name)
     cite(engine, book, *names, allow_legacy=True)
@@ -975,7 +975,7 @@ def _cite_sn_general_instances(engine, P, triples, registry) -> None:
                             f"Poisson ({P.pi._repr_inner()}): "
                             "[π, π]_SN = 0",
                         ),
-                    ).with_structural_requires()
+                    ).with_structural_requires(registry)
                 )
                 names.append(name)
     if names:

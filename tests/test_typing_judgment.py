@@ -70,7 +70,7 @@ def env():
 
 def _st(env, lhs, rhs, engine=None):
     eng = engine if engine is not None else tangent_engine(registry=env["reg"])
-    return prove(eng, lhs, rhs, registry=env["reg"]).status
+    return prove(lhs, rhs, engine=eng, registry=env["reg"]).status
 
 
 def _eas(env, lhs, rhs, engine=None):
@@ -167,9 +167,9 @@ def test_the_typed_twins_close(env):
 
 def test_the_gate_reports_the_place(env):
     e = env
-    r = prove(tangent_engine(registry=e["reg"]), MultiEval(e["w"], Z, e["g"]), Z, registry=e["reg"])
+    r = prove(MultiEval(e["w"], Z, e["g"]), Z, engine=tangent_engine(registry=e["reg"]), registry=e["reg"])
     assert r.status == "INVALID" and "ill-typed" in r.reason
-    r = prove(tangent_engine(registry=e["reg"]), Product(Z, e["E"].anchor(T)), Z, registry=e["reg"])
+    r = prove(Product(Z, e["E"].anchor(T)), Z, engine=tangent_engine(registry=e["reg"]), registry=e["reg"])
     assert r.status == "RESIDUAL" and "cannot be typed" in r.reason and r.residual is not None
 
 

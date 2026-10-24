@@ -15,18 +15,26 @@ discussed in [Related tools](related-tools.md).
 
 ## What a result means
 
-The outcome of a proof attempt is one of four states
-(`jacopy.proof.result.ProofResult.status`):
+The outcome of a proof attempt is one of five states
+(`jacopy.proof.result.ProofResult.status`). There is one proof entry,
+`jacopy.prove(lhs, rhs, engine=…, method="expand" | "search" | Strategy(...))`,
+and it always returns a `ProofResult`; whatever proposed the chain (the
+expansion pipeline, the graph search, a strategy — yours included — or a
+package's `prove_*` builder), the verdict is built in ONE place, the proof
+kernel `jacopy.proof.result.certify`: the typing gate below, then the
+replay of the chain against the goal. No other code can build a `CLOSED`
+result.
 
 | State | Meaning | Reading for a mathematician |
 |---|---|---|
-| `CLOSED` | With the given rules, both sides reduced to the same normal form. | "$A=B$ under these assumptions." The result is always shown together with its list of assumptions. |
+| `CLOSED` | The goal is well typed, and the chain replays from one side to the other (or from their difference to $0$) through steps the library produced, with no unverified record among its requirements. | "$A=B$ under these assumptions." The result is always shown together with its list of assumptions. |
+| `UNVERIFIED` | A chain reaches the goal but the kernel cannot replay it: a hand-written or narrative step (a "the two legs combine" step written by a builder, an engine subclass's step), a step that does not follow from the previous one, or a cited record that is itself not replayed (an `allow_legacy=True` citation carries it). `reason` names what. | "Claimed, not checked." It is **not** a proof; several package builders still return it while their arguments are mechanized. |
 | `RESIDUAL` | The reduction finished, but the difference is not zero; the remaining term is shown. Also: the goal **cannot be typed** (see below) — then nothing is run and `reason` says what has no type. | "No proof found." This is **not a refutation**: there is no `DISPROVED` state. |
 | `BUDGET` | The step budget was exhausted (1,024 steps by default; raised for large proofs). | The computation stopped before it finished. |
 | `INVALID` | The goal is **known to be ill-typed** (see below), or the proof record is inconsistent; nothing is run. | The statement has no meaning as written; `reason` points at the node. |
 
 **Typed goals only.** Before any rule runs, every prove entry point
-(`jacopy.proof.result.prove` and every strategy's `prove`) asks one gate,
+(`jacopy.prove` and every strategy's `prove`) and the kernel itself ask one gate,
 `jacopy.proof.result.goal_gate`, which types EVERY node of both sides
 with the one type query (`jacopy.central.objects.kind.kind_of`: a
 composite node is typed from its operands — kind, degree, arity, bundle):
@@ -70,7 +78,7 @@ d, L_X, i_X = jacopy.exterior_d(), jacopy.lie_derivative(X), jacopy.interior(X)
 lhs = jacopy.pairing(L_X(omega), Y)
 wrong = jacopy.pairing(i_X(d(omega)), Y)       # the term d ι_X ω is missing
 
-res = prove(tangent_engine(registry=reg), lhs, wrong, registry=reg)
+res = prove(lhs, wrong, engine=tangent_engine(registry=reg), registry=reg)
 print(res.status)
 print(res.residual)
 ```
@@ -193,9 +201,9 @@ from jacopy.proof.theorems import Theorem, check_citation
 
 E = algebroid("E", Bundle("E"), declare=("lie",))
 u, v, w = E.sections("u v w")
-res = prove(algebroid_engine(E, registry=reg), Jacobiator("E", u, v, w), registry=reg)
+res = prove(Jacobiator("E", u, v, w), engine=algebroid_engine(E, registry=reg), registry=reg)
 thm = Theorem(name="jacobi_E", statement="J^E = 0", lhs=res.goal.lhs, rhs=res.goal.rhs,
-              proof=res.chain, owner=E).with_structural_requires()
+              proof=res.chain, owner=E).with_structural_requires(reg)
 
 E_weak = algebroid("E", Bundle("E"), declare=("right-leibniz", "antisymmetric"))
 E_strong = E.with_declarations("metric-invariance")
@@ -262,8 +270,8 @@ function kills every function.
   a variable bound there: `ExplicitAssumption(e_a, Y)` rewrites a free
   `e_a`, never the bound one in `Σ_a e^a e_a`, so a proof's closure does
   not change when a bound index is renamed. Every prove entry point
-  (`jacopy.prove`, the strategies, `jacopy.proof.result.prove`) uses the
-  same rules and the same normalization (expansion, product rule,
+  (`jacopy.prove` with every `method`, the strategies, `show_equal`) uses
+  the same rules and the same normalization (expansion, product rule,
   simplifier).
 * **Kernel facts granted by a class.** A library class may grant a
   kernel fact (for example "is a tangent vector field") outright, or
@@ -508,7 +516,7 @@ code, a `CLOSED` result may be wrong; JacoPy does not try to detect it.
 
 ## Proof search and soundness
 
-`jacopy.prove(..., prefer=...)` and the strategy classes in `jacopy.proof` (see
+`jacopy.prove(..., method="search", prefer=...)` and the strategy classes in `jacopy.proof` (see
 [Choosing a proof strategy](../howto/proof-strategies.md)) choose the **order** in which the
 rules of an engine fire. They do not add rules. Every move a search makes is one application
 of a rule the engine already holds, one product-rule pass or one simplification pass, the
@@ -524,10 +532,13 @@ from jacopy.proof.replay import chain_verdict
 s_lhs = jacopy.lie_bracket(X, Y)(f)
 s_rhs = -jacopy.lie_bracket(Y, X)(f)
 s_eng = tangent_engine(registry=reg)
+from jacopy.proof import ExpandAndSimplify
+
 for p in (None, "shortest", "readable"):
-    s_chain = jacopy.prove(s_lhs, s_rhs, registry=reg, engine=s_eng, prefer=p)
-    s_v = chain_verdict(s_lhs, s_rhs, s_chain)
-    print(p, len(s_chain.steps), s_v.replayed, "|", s_v.shape)
+    method = ExpandAndSimplify() if p is None else "search"
+    s_res = jacopy.prove(s_lhs, s_rhs, registry=reg, engine=s_eng, method=method, prefer=p)
+    s_v = chain_verdict(s_lhs, s_rhs, s_res.chain)
+    print(p, len(s_res.chain.steps), s_v.replayed, "|", s_v.shape)
 ```
 
 ```text
@@ -584,7 +595,8 @@ the oracle shows numerically *that the claim is false*.
 
 **Modes.** `JACOPY_ORACLE=off|warn|strict` (default `off`: nothing is
 imported), the `oracle=` keyword of `show_equal` /
-`jacopy.proof.result.prove`, or `jacopy.oracle.hook.oracle_mode`. In
+`jacopy.prove`, or `jacopy.oracle.hook.oracle_mode`. The kernel runs the
+oracle on every chain that reaches its goal (`CLOSED` and `UNVERIFIED`). In
 `warn` mode a refutation emits `OracleWarning`; in `strict` mode it
 raises `OracleDisagreement`. The test suite can run with
 `pytest --oracle=warn|strict [--oracle-report PATH]`. The oracle needs
