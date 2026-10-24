@@ -253,7 +253,7 @@ def test_library_citation_keeps_transitive_requirements_under_the_oracle():
     reg = PropertyRegistry()
     f, g, h = functions("f g h", registry=reg)
     P = poisson_structure()
-    _, thm = prove_poisson_jacobi(P, f, g, h, registry=reg)
+    thm = prove_poisson_jacobi(P, f, g, h, registry=reg).theorem
     assert thm.requirements_derived and not thm.chain_replayed
     book = TheoremBook()
     book.add(thm)
@@ -263,7 +263,9 @@ def test_library_citation_keeps_transitive_requirements_under_the_oracle():
     rhs = Act(LieBracketVF(P.hamiltonian(f), P.hamiltonian(g)), h)
     REPORTS.clear()
     with oracle_mode("strict"):                    # raises on DISAGREE / ASSUMPTION_LEAK
-        chain = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
+        ham = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
+        assert ham.status == "UNVERIFIED"  # it cites the narrative poisson_jacobi record
+        chain = ham.chain
         t = Theorem("ham_morphism", "X_{f,g} h = [X_f, X_g] h", lhs, rhs, chain).with_structural_requires(reg)
         res = ProofResult.from_theorem(t, registry=reg, owners=showcase_engine(P, registry=reg).owners)
     # the cited poisson_jacobi record is a narrative: the verdict is UNVERIFIED (K-SAG F25 round 2)
@@ -479,7 +481,7 @@ class TestReviewProbes:
         E = exact_bourbaki_context()
         (z,) = BourbakiPreCalculus().z_sections("z")
         (u,) = E.sections("u")
-        _, thm = prove_lemma_91(E, u, z, h, registry=reg)
+        thm = prove_lemma_91(E, u, z, h, registry=reg).theorem
         assert any(a.kind == "textual" and "exactness" in a.name for a in thm.requires)
         # since the rules-match branch the lemma's proof is its replayed
         # library chain (no hand-built wrapper), so its DECLARED anchor

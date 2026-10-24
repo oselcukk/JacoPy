@@ -40,9 +40,10 @@ class TestCartanZeroOneFormCompleteness:
     def test_L_d_commute_on_one_forms(self, setup):
         """[L_X, d] = 0 on 1-forms — the last missing relation."""
         reg, _, _, X, Y, Z, f, omega, _ = setup
-        chain, used = prove_L_commutes_with_d_on_one_forms(
+        _res = prove_L_commutes_with_d_on_one_forms(
             omega, X, Y, Z, f, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
         assert len(used) >= 1  # needs a vector-level bracket identity
 
@@ -82,23 +83,25 @@ class TestQ3CalculusIdentities:
         from jacopy.central.tangent import prove_L_L_commutator_on_functions
 
         reg, U, W, _, _, _, f, _, _ = setup
-        assert prove_L_L_commutator_on_functions(U, W, f, registry=reg).steps
+        assert prove_L_L_commutator_on_functions(U, W, f, registry=reg).require().steps
 
     def test_L_d_iota_commutation(self, setup):
         """L_U dι_W η − dι_[U,W] η − dι_W L_U η = 0 (1-form η)."""
         reg, U, W, _, Y, _, f, _, eta = setup
-        chain, used = prove_L_d_iota_commutation(
+        _res = prove_L_d_iota_commutation(
             eta, U, W, Y, f, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
 
     def test_L_d_iota_exact(self, setup):
         """L_W dι_V ω − dι_W dι_V ω = 0 (1-form ω) — Cartan magic on
         the exact form dι_V ω."""
         reg, _, W, _, Y, Z, f, omega, _ = setup
-        chain, used = prove_L_d_iota_exact(
+        _res = prove_L_d_iota_exact(
             omega, Z, W, Y, f, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
 
     def test_L_d_iota_commutation_wrong_sign_fails(self, setup):

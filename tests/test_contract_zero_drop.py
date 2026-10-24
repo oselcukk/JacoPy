@@ -68,6 +68,10 @@ def _module_zero_aliases(tree):
 _ZERO_NAMES = {"Zero", "zero"}
 
 
+#: boolean verdict attributes of a ProofResult (K-SAG F25 round 2): ``not res.closed`` drops nothing
+_VERDICT_FLAGS = {"closed"}
+
+
 def _is_zero(n):
     if isinstance(n, ast.Constant) and n.value == 0 and not isinstance(n.value, bool):
         return True
@@ -102,6 +106,8 @@ def _zero_test(t):
         if isinstance(n, ast.Attribute) and n.attr == "is_zero":
             return True
         if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not) and isinstance(n.operand, (ast.Name, ast.Attribute)):
+            if isinstance(n.operand, ast.Attribute) and n.operand.attr in _VERDICT_FLAGS:
+                continue  # a ProofResult's boolean verdict (``not res.closed``), not a numeric zero
             return True
     return False
 

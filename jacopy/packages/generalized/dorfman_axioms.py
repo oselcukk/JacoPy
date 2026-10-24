@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
 
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.bibliography import cite
@@ -45,6 +45,8 @@ from jacopy.proof.expansion import ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem, TheoremDefinition
+from jacopy.proof.result import Goal, ProofResult, certify, prover
+from jacopy.packages.generalized._cited_rule import cited_record
 from jacopy.central.algebroid.context import Algebroid, algebroid
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
 from jacopy.central.algebroid.theorems import (
@@ -71,6 +73,9 @@ def dorfman_axiom_context(name: str = "E") -> Algebroid:
     return algebroid(name, declare=("metric-invariance",))
 
 
+@prover(unverified=(
+    "the record is prove_right_leibniz_from_metric's narrative chain (legs combined by hand, non-degeneracy on a generic probe)"
+))
 def prove_dorfman_c3_redundant(
     alg: Algebroid,
     x: Expr,
@@ -78,15 +83,18 @@ def prove_dorfman_c3_redundant(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'3] is redundant: ``x∘(f·y) = f·(x∘y) + ρ(x)(f)·y`` from
     [C'5] + non-degeneracy — the defect-free Leibniz rule, because
     [C'5] carries no D-terms. Mechanically this IS the [B Eq. (4.11)]
     two-leg tactic; Uchino's "in a similar way", already in the
     abstract-algebroid library."""
-    chain, thm = prove_right_leibniz_from_metric(
+    res = prove_right_leibniz_from_metric(
         alg, x, y, f, registry=registry
     )
+    if res.status not in ("CLOSED", "UNVERIFIED"):
+        return res
+    chain, thm = res.chain, res.theorem
     theorem = Theorem(
         name=f"uchino_cprime3_{alg.name}_"
         f"{x._repr_inner()}_{y._repr_inner()}_{f._repr_inner()}",
@@ -113,7 +121,7 @@ def prove_dorfman_c3_redundant(
             cite("CatalOzerDereliDogan2022", "Eq. (4.11)"),
         ),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
 def _c3_engine(
@@ -129,6 +137,9 @@ def _c3_engine(
     return eng
 
 
+@prover(unverified=(
+    "cited [C'1] instances, 'agreement on generators' and the solved identity are hand-built steps; the [C'3] records are cited with allow_legacy"
+))
 def prove_dorfman_c2_redundant(
     alg: Algebroid,
     x: Expr,
@@ -137,7 +148,7 @@ def prove_dorfman_c2_redundant(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'2] is redundant: ``ρ(x∘y)(f) = [ρ(x), ρ(y)](f)`` from
     [C'1] + the proven [C'3] + agreement on generators (the
     Grabowski-Marmo pattern for the non-skew form; Uchino Remark 2.2
@@ -242,9 +253,9 @@ def prove_dorfman_c2_redundant(
                     h._repr_inner(),
                 )
             )
-            _, t = prove_dorfman_c3_redundant(
+            t = cited_record(prove_dorfman_c3_redundant(
                 alg, u, v, h, registry=registry
-            )
+            ))
             c3_thms.append(t)
     else:
         raise ProofFailure(
@@ -385,4 +396,4 @@ def prove_dorfman_c2_redundant(
         ),
         source=cite("Uchino2002", "Remark 2.3"),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)

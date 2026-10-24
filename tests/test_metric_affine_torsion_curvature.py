@@ -66,7 +66,7 @@ class TestTensoriality:
         first, second = prove_torsion_tensorial(
             nabla, X, Y, f, registry=reg
         )
-        assert first.steps and second.steps
+        assert first.require().steps and second.require().steps
 
     def test_curvature_all_three_slots(self, setup):
         """The third slot is the classical double-Leibniz argument:
@@ -75,24 +75,24 @@ class TestTensoriality:
         r1, r2, r3 = prove_curvature_tensorial(
             nabla, X, Y, Z, f, registry=reg
         )
-        assert r1.steps and r2.steps and r3.steps
+        assert r1.require().steps and r2.require().steps and r3.require().steps
 
     def test_torsion_antisymmetry(self, setup):
         reg, _, X, Y, _, nabla = setup
-        assert prove_torsion_antisymmetry(nabla, X, Y, registry=reg).steps
+        assert prove_torsion_antisymmetry(nabla, X, Y, registry=reg).require().steps
 
     def test_curvature_antisymmetry(self, setup):
         reg, _, X, Y, Z, nabla = setup
         assert prove_curvature_antisymmetry(
             nabla, X, Y, Z, registry=reg
-        ).steps
+        ).require().steps
 
     def test_difference_tensor_bilinear(self, setup):
         reg, f, X, Y, _, nabla = setup
         d1, d2 = prove_connection_difference_tensorial(
             nabla, connection("D"), X, Y, f, registry=reg
         )
-        assert d1.steps and d2.steps
+        assert d1.require().steps and d2.require().steps
 
     def test_arbitrary_names(self, setup):
         reg, f, *_ = setup
@@ -101,7 +101,7 @@ class TestTensoriality:
         first, second = prove_torsion_tensorial(
             nabla, A, B, f, registry=reg
         )
-        assert first.steps and second.steps
+        assert first.require().steps and second.require().steps
 
 
 class TestBracketModuleStructure:

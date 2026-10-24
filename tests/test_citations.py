@@ -242,7 +242,9 @@ def c3():
     (f,) = functions("f", registry=reg)
     E = courant_context()
     x, y = E.sections("x y")
-    return prove_left_leibniz_c3(E, x, y, f, registry=reg)
+    res = prove_left_leibniz_c3(E, x, y, f, registry=reg)
+    assert res.status == "UNVERIFIED"  # the Uchino two-leg narrative (K-SAG F25 round 2)
+    return res.chain, res.theorem
 
 
 def _walk(steps):
@@ -449,8 +451,10 @@ def test_general_twist_axiom_steps_are_sourced():
         prove_general_twist_symmetric_part(E, u, v, registry=reg, declare_r_axioms=True),
         prove_general_twist_invariance(E, u, v, w, registry=reg, declare_r_axioms=True),
     )
-    for chain, _ in runs:
-        steps = _axiom_steps(chain)
+    for res in runs:
+        # the declared laws the transport cites (assumption steps); the recorded chains also hold the
+        # engine's definitional steps, which cite nothing (K-SAG F25 round 2)
+        steps = [s for s in _axiom_steps(res.chain) if s.role == "assumption"]
         assert steps
         for s in steps:
             assert s.source and any(re.search(r"\d", c.locator) for c in s.source), s.rule
@@ -498,7 +502,7 @@ def test_adm_3_35_opposite_overall_sign_does_not_close(adm):
     from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
 
     reg, E, u, v, w, nabla, fr, P = adm
-    assert prove_e_bianchi_first_identity(E, nabla, fr, P, u, v, w, registry=reg, admissible=True).steps
+    assert prove_e_bianchi_first_identity(E, nabla, fr, P, u, v, w, registry=reg, admissible=True).require().steps
     lhs = _cyc(lambda a, b, c: projected_curvature(E, nabla, fr, P, a, b, c), u, v, w)
     flipped = Sum(
         _cyc(lambda a, b, c: covariant_modified_torsion_derivative(E, nabla, fr, a, b, c), u, v, w),
@@ -532,7 +536,7 @@ def test_adm_3_44_opposite_overall_sign_does_not_close(adm):
 
     reg, E, u, v, w, nabla, fr, P = adm
     (alpha,) = forms("α", degree=1, bundle=E.bundle)
-    assert prove_projected_d_squared_associator(E, nabla, fr, P, alpha, u, v, w, registry=reg).steps
+    assert prove_projected_d_squared_associator(E, nabla, fr, P, alpha, u, v, w, registry=reg).require().steps
     D = derived_algebroid(E, projected=True)
 
     def bhat(p, q):

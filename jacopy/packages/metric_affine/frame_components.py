@@ -57,6 +57,7 @@ from jacopy.packages.metric_affine.torsion_curvature import (
     curvature,
     torsion,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _bundle_or_tm(b) -> Bundle:
@@ -533,6 +534,7 @@ def _engine(registry: Optional[PropertyRegistry], conn=None, fr=None):
     return engine
 
 
+@prover()
 def prove_torsion_components(
     conn: Connection,
     fr: Frame,
@@ -541,7 +543,7 @@ def prove_torsion_components(
     c: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨e^a, T(e_b, e_c)⟩ = Γ^a_{bc} − Γ^a_{cb} − γ^a_{bc}`` — the
     torsion components on the frame."""
     e_up = fr.dual().field(upper)
@@ -551,11 +553,10 @@ def prove_torsion_components(
         Neg(connection_coefficient(conn, fr, upper, c, b)),
         Neg(anholonomy_coefficient(fr, upper, b, c)),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_connection_form_on_frame(
     conn: Connection,
     fr: Frame,
@@ -564,16 +565,15 @@ def prove_connection_form_on_frame(
     at: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``ω^a_b(e_c) = Γ^a_{cb}`` — the connection form evaluated on
     the frame yields the coefficients."""
     lhs = Pairing(connection_form(conn, fr, upper, lower), fr.field(at))
     rhs = connection_coefficient(conn, fr, upper, at, lower)
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry, conn, fr)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, conn, fr))
 
 
+@prover()
 def prove_cartan_first_structure(
     conn: Connection,
     fr: Frame,
@@ -583,7 +583,7 @@ def prove_cartan_first_structure(
     *,
     bound: str = "s",
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The first Cartan structure equation with the GENUINE indexed
     wedge sum, evaluated on frame arguments:
 
@@ -617,9 +617,7 @@ def prove_cartan_first_structure(
         MultiEval(d(e_up), eb, ec, alternating=True, slot_kind="vector"),
         MultiEval(wedge_sum, eb, ec, alternating=True, slot_kind="vector"),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry, conn, fr)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, conn, fr))
 
 
 def _decomposed_engine(conn: Connection, fr: Frame, registry):
@@ -673,6 +671,7 @@ def curvature_component_formula(
     )
 
 
+@prover()
 def prove_curvature_components(
     conn: Connection,
     fr: Frame,
@@ -682,7 +681,7 @@ def prove_curvature_components(
     d: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨e^a, R(e_c, e_d) e_b⟩ =`` the classical component formula —
     requires the frame-decomposition axioms (the ΓΓ terms come from
     decomposing the inner covariant derivative)."""
@@ -690,14 +689,10 @@ def prove_curvature_components(
         fr.dual().field(a),
         curvature(conn, fr.field(c), fr.field(d), fr.field(b)),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        curvature_component_formula(conn, fr, a, b, c, d),
-        registry=registry,
-        engine=_decomposed_engine(conn, fr, registry),
-    )
+    return _kernel_prove(lhs, curvature_component_formula(conn, fr, a, b, c, d), method=ExpandAndSimplify(), registry=registry, engine=_decomposed_engine(conn, fr, registry))
 
 
+@prover()
 def prove_cartan_second_structure(
     conn: Connection,
     fr: Frame,
@@ -708,7 +703,7 @@ def prove_cartan_second_structure(
     *,
     bound: str = "s",
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The second Cartan structure equation, frame-evaluated with the
     genuine indexed wedge sum:
 
@@ -752,12 +747,7 @@ def prove_cartan_second_structure(
             slot_kind="vector",
         ),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=_decomposed_engine(conn, fr, registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_decomposed_engine(conn, fr, registry))
 
 
 def ricci_component(
@@ -787,6 +777,7 @@ def ricci_component(
     )
 
 
+@prover()
 def prove_ricci_components(
     conn: Connection,
     fr: Frame,
@@ -794,7 +785,7 @@ def prove_ricci_components(
     d: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``Ric_{bd} = Σ_s [ e_s(Γ^s_bd) − e_b(Γ^s_sd) + Σ_t Γ^s_st Γ^t_bd
     − Σ_t Γ^s_bt Γ^t_sd − Σ_t Γ^s_td γ^t_sb ]`` — the trace of the
     component formula (nested sums; shadowing and capture handled by
@@ -808,12 +799,7 @@ def prove_ricci_components(
         conn, fr, s, d, s, b, bound="t"
     )
     rhs = IndexedSum(dummy, fr, body)
-    return ExpandAndSimplify().prove(
-        ricci_component(conn, fr, b, d),
-        rhs,
-        registry=registry,
-        engine=_decomposed_engine(conn, fr, registry),
-    )
+    return _kernel_prove(ricci_component(conn, fr, b, d), rhs, method=ExpandAndSimplify(), registry=registry, engine=_decomposed_engine(conn, fr, registry))
 
 
 def ricci_scalar(
@@ -882,13 +868,14 @@ def einstein_component(
     )
 
 
+@prover()
 def prove_ricci_scalar_components(
     conn: Connection,
     fr: Frame,
     g,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The Ricci scalar unfolds to the ``Γ``-component form:
     ``R = Σ_s Σ_t g^{st} · Σ_u [component-formula trace]`` — the
     triple-sum computation, mechanical end to end."""
@@ -916,14 +903,10 @@ def prove_ricci_scalar_components(
             ),
         ),
     )
-    return ExpandAndSimplify().prove(
-        ricci_scalar(conn, fr, g),
-        rhs,
-        registry=registry,
-        engine=_decomposed_engine(conn, fr, registry),
-    )
+    return _kernel_prove(ricci_scalar(conn, fr, g), rhs, method=ExpandAndSimplify(), registry=registry, engine=_decomposed_engine(conn, fr, registry))
 
 
+@prover()
 def prove_cartan_first_evaluated(
     conn: Connection,
     fr: Frame,
@@ -932,7 +915,7 @@ def prove_cartan_first_evaluated(
     c: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The first Cartan structure equation, frame-evaluated:
 
     ``⟨e^a, T(e_b,e_c)⟩ = de^a(e_b,e_c) + ω^a_c(e_b) − ω^a_b(e_c)``
@@ -950,6 +933,4 @@ def prove_cartan_first_evaluated(
         Pairing(connection_form(conn, fr, upper, c), eb),
         Neg(Pairing(connection_form(conn, fr, upper, b), ec)),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry, conn, fr)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, conn, fr))

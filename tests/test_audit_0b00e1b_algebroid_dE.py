@@ -172,7 +172,7 @@ class TestDEAlternation:
         )
 
         reg, C, u, v, m = _alg("courant", "Cmag")
-        assert prove_cartan_magic_on_one_forms(C, u, m, v, registry=reg).steps
+        assert prove_cartan_magic_on_one_forms(C, u, m, v, registry=reg).require().steps
 
 
 # --------------------------------------------------------------------- #
@@ -290,11 +290,11 @@ class TestDSquaredDefectScope:
     def test_skew_formula_fails_bare_and_closes_skew(self):
         reg, E, u, v, w, mu = _defect_setup(())
         with pytest.raises(ProofFailure):
-            df.prove_defect_d_squared_on_one_forms(E, mu, u, v, w, registry=reg)
+            df.prove_defect_d_squared_on_one_forms(E, mu, u, v, w, registry=reg).require()
         reg, E, u, v, w, mu = _defect_setup(("antisymmetric",))
         assert df.prove_defect_d_squared_on_one_forms(
             E, mu, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
     def test_general_formula_closes_bare(self):
         # d²μ(u,v,w) = 𝒫(u,v)μ(w) − 𝒫(u,w)μ(v) + 𝒫(v,w)μ(u)
@@ -303,7 +303,7 @@ class TestDSquaredDefectScope:
         reg, E, u, v, w, mu = _defect_setup(())
         assert df.prove_defect_d_squared_on_one_forms_general(
             E, mu, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
     def test_module_no_longer_claims_any_bracket_for_all(self):
         doc = df.__doc__
@@ -489,7 +489,7 @@ class TestGeneralDSquaredUnderDeclarations:
         reg, E, u, v, w, mu = _defect_setup(decl)
         assert df.prove_defect_d_squared_on_one_forms_general(
             E, mu, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
 
 # --------------------------------------------------------------------- #

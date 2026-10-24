@@ -36,7 +36,7 @@ class TestEGeneralizedKoszul:
         reg, E, u, v, w, nabla, fr = setup
         assert prove_e_generalized_koszul(
             E, nabla, fr, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
 
 class TestEKoszulFormula:
@@ -47,7 +47,7 @@ class TestEKoszulFormula:
         reg, E, u, v, w, nabla, fr = setup
         assert prove_e_koszul_formula(
             E, nabla, fr, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
     def test_honest_without_declarations(self, setup):
         """The clean formula is FALSE for a general connection —
@@ -76,7 +76,7 @@ class TestKoszulAdmissibleImpliesLC:
         reg, E, u, v, w, nabla, fr = setup
         chain = prove_e_koszul_admissible_implies_compatible(
             E, nabla, fr, u, v, w, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_torsion_free_closes(self, setup):
@@ -87,9 +87,12 @@ class TestKoszulAdmissibleImpliesLC:
         )
 
         reg, E, u, v, w, nabla, fr = setup
-        chain = prove_e_koszul_admissible_implies_torsion_free(
+        res = prove_e_koszul_admissible_implies_torsion_free(
             E, nabla, fr, u, v, w, registry=reg
         )
+        # the conclusion is the narrative non-degeneracy step
+        assert res.status == "UNVERIFIED"
+        chain = res.chain
         assert len(chain.steps) == 2
         assert chain.steps[0].children  # mechanical leg
         assert not chain.steps[1].children  # labeled stripping
@@ -126,7 +129,7 @@ class TestMetricLieDerivative:
         reg, E, u, v, w, nabla, fr = setup
         assert prove_metric_lie_derivative_identity(
             E, nabla, fr, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
     def test_honest_without_declarations(self, setup):
         """The identity is FALSE for a general connection."""
@@ -165,7 +168,7 @@ class TestKoszulReferenceDecomposition:
         nbar = e_connection(E, "∇̄")
         assert prove_koszul_reference_decomposition(
             E, nabla, nbar, fr, u, v, w, registry=reg
-        ).steps
+        ).require().steps
 
 
 class TestFundamentalTheoremComponents:
@@ -174,17 +177,22 @@ class TestFundamentalTheoremComponents:
     def test_lowered_344_closes(self, setup):
         from jacopy.packages.metric_affine.e_connection import e_connection
         from jacopy.packages.metric_affine.e_koszul import (
+            fundamental_theorem_components,
             prove_fundamental_theorem_components,
         )
 
         reg, E, u, v, w, nabla, fr = setup
         kconn = e_connection(E, "K∇")
-        chain = prove_fundamental_theorem_components(
+        res = prove_fundamental_theorem_components(
             E, nabla, kconn, fr, registry=reg
         )
-        assert len(chain.steps) == 2
-        assert all(s.children for s in chain.steps)
-        assert "(3.44)" in chain.steps[0].rule
+        chain = res.require()
+        assert chain.steps
+        lhs, rhs = fundamental_theorem_components(E, nabla, kconn, fr, "b", "c", "d")
+        # the goal is (3.44) with the E-Koszul components (3.37) substituted:
+        # the left side is Γ(∇)_{dbc}, the right side no longer names K∇
+        assert res.goal.lhs == lhs and res.goal.rhs != rhs
+        assert "K∇" not in repr(res.goal.rhs)
 
     def test_honest_without_null_locality(self, setup):
         # with a general locality operator the K-corrections do not

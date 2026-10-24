@@ -184,7 +184,9 @@ def test_a_users_h_is_never_the_locality_helpers_probe():
     (h,) = functions("h", registry=reg)
     E = algebroid("E", Bundle("E"), declare=("local", "left-leibniz", "anchor-morphism"))
     u, v = E.sections("u v")
-    chain, thm = prove_locality_anchor_annihilation(E, u, v, h, registry=reg)
+    _res = prove_locality_anchor_annihilation(E, u, v, h, registry=reg)
+    assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+    chain, thm = _res.chain, _res.theorem
     probes = {n for s in chain.steps for n in iter_nodes(s.before)
               if isinstance(n, Symbol) and n != h and str(n).startswith("h")}
     assert probes and all(p.name != "h" for p in probes)

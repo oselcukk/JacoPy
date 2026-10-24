@@ -41,6 +41,7 @@ from jacopy.packages.metric_affine.torsion_curvature import (
     curvature,
     torsion,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def covariant_torsion_derivative(
@@ -89,10 +90,11 @@ def _jacobi_engine(
             if t.name not in book:
                 book.add(t)
                 used.append(t)
-                cite(engine, book, t.name, allow_legacy=True)
+                cite(engine, book, t.name)
     return engine, used
 
 
+@prover()
 def prove_ricci_identity_on_functions(
     conn: Connection,
     X: Expr,
@@ -100,7 +102,7 @@ def prove_ricci_identity_on_functions(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``∇_X ∇_Y f − ∇_Y ∇_X f − ∇_{[X,Y]} f = 0`` — the curvature
     operator kills scalars (purely definitional: ``∇f = Xf`` and the
     bracket's commutator definition)."""
@@ -111,14 +113,10 @@ def prove_ricci_identity_on_functions(
         Neg(conn(Y, conn(X, f))),
         Neg(conn(lie_bracket(X, Y), f)),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        Integer(0),
-        registry=registry,
-        engine=metric_affine_engine(registry=registry),
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=metric_affine_engine(registry=registry))
 
 
+@prover()
 def prove_bianchi_first(
     conn: Connection,
     X: Expr,
@@ -127,13 +125,14 @@ def prove_bianchi_first(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """The torsionful first Bianchi identity
     ``𝔖 R(X,Y)Z = 𝔖 [ T(T(X,Y),Z) + (∇_X T)(Y,Z) ]``.
 
     ``f`` is the generic function used to derive the cited
-    section-level Jacobi instances. Returns the chain and the cited
-    theorems.
+    section-level Jacobi instances. Returns THE kernel's
+    :class:`~jacopy.proof.result.ProofResult`; the cited theorems are
+    ``result.lemmas``.
     """
     cyc = [(X, Y, Z), (Y, Z, X), (Z, X, Y)]
     lhs = Sum(*(curvature(conn, a, b, c) for a, b, c in cyc))
@@ -147,10 +146,23 @@ def prove_bianchi_first(
         )
     )
     engine, used = _jacobi_engine([(X, Y, Z)], f, registry)
-    chain = ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
-    return chain, used
+    return _with_lemmas(_kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine),
+                        used, registry, "prove_bianchi_first")
+
+
+def _with_lemmas(result: ProofResult, lemmas, registry, source: str) -> ProofResult:
+    """``result`` carrying the cited records as ``lemmas`` (metadata): a
+    chain that reaches its goal goes back through THE kernel with them
+    (the verdict stays the kernel's), any other result is returned with
+    them attached."""
+    import dataclasses
+
+    from jacopy.proof.result import certify
+
+    if result.status in ("CLOSED", "UNVERIFIED"):
+        return certify(result.goal, result.chain, registry=registry, lemmas=tuple(lemmas),
+                       generality=result.generality, oracle_kw={"source": source})
+    return dataclasses.replace(result, lemmas=tuple(lemmas))
 
 
 def _normalize(expr: Expr, engine, registry) -> Expr:
@@ -268,6 +280,10 @@ def covariant_jacobi_theorems(
     return thm, thm_neg
 
 
+@prover(unverified=(
+    "it cites covariant_jacobi_theorems, whose single step 'Jacobi inside the connection direction' "
+    "composes two legs by hand (direction linearity and the section-level Jacobi instance)"
+))
 def prove_bianchi_second(
     conn: Connection,
     X: Expr,
@@ -277,9 +293,11 @@ def prove_bianchi_second(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """The torsionful second Bianchi identity
-    ``𝔖 [ (∇_X R)(Y,Z)W + R(T(X,Y), Z)W ] = 0``."""
+    ``𝔖 [ (∇_X R)(Y,Z)W + R(T(X,Y), Z)W ] = 0``. Returns THE kernel's
+    :class:`~jacopy.proof.result.ProofResult`; the cited theorems are
+    ``result.lemmas``."""
     from jacopy.proof.theorems import cite as _cite
 
     cyc = [(X, Y, Z), (Y, Z, X), (Z, X, Y)]
@@ -300,7 +318,6 @@ def prove_bianchi_second(
         book.add(t)
         used.append(t)
         _cite(engine, book, t.name, allow_legacy=True)
-    chain = ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
-    return chain, used
+    return _with_lemmas(
+        _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine), used, registry,
+        "prove_bianchi_second")

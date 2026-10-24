@@ -89,9 +89,10 @@ class TestTMHigherDegrees:
         node = MultiEval(
             d(d(om)), *slots, alternating=True, slot_kind="vector"
         )
-        chain, used = prove_with_bracket_identities(
+        _res = prove_with_bracket_identities(
             node, Integer(0), f, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
         assert len(used) == comb(p + 2, 3)
 

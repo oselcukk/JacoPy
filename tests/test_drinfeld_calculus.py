@@ -29,25 +29,25 @@ class TestCalculusConditions:
     def test_condition_one(self, setup, p):
         reg, f, U, V, _, slots = setup
         (mu,) = forms(f"μ{p}", degree=p)
-        chain, _ = prove_calculus_condition_one(
+        chain = prove_calculus_condition_one(
             U, V, mu, f, slots[:p], registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_condition_two(self, setup, p):
         reg, f, U, _, W, slots = setup
         (eta,) = forms(f"η{p}", degree=p)
-        chain, _ = prove_calculus_condition_two(
+        chain = prove_calculus_condition_two(
             U, W, eta, f, slots[:p], registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_condition_three(self, setup, p):
         reg, f, _, V, W, slots = setup
         (om,) = forms(f"ω{p}", degree=p)
-        chain, _ = prove_calculus_condition_three(
+        chain = prove_calculus_condition_three(
             W, V, om, f, slots[:p], registry=reg
-        )
+        ).require()
         assert chain.steps
 
 
@@ -56,15 +56,15 @@ class TestKappaLaws:
     def test_kappa_kappa(self, setup, p):
         reg, f, U, V, _, slots = setup
         (om,) = forms(f"ω{p}", degree=p)
-        chain, _ = prove_kappa_kappa(
+        chain = prove_kappa_kappa(
             U, V, om, f, slots[:p], registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_kappa_bracket(self, setup, p):
         reg, f, U, V, _, slots = setup
         (om,) = forms(f"ω{p}", degree=p)
-        chain, _ = prove_kappa_bracket(
+        chain = prove_kappa_bracket(
             U, V, om, f, slots[:p], registry=reg
-        )
+        ).require()
         assert chain.steps

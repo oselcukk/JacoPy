@@ -48,7 +48,7 @@ of the untwisted interior's C∞-linearity and anticommutation.
 from __future__ import annotations
 from jacopy.core.trust import key_of as _t_key_of
 
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import (
@@ -60,6 +60,7 @@ from jacopy.core.expr import (
 )
 from jacopy.bibliography import cite
 from jacopy.core.registry import PropertyRegistry
+from jacopy.packages.generalized._recorded import component_results
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExplicitAssumption
 from jacopy.proof.step import ProofStep
@@ -72,13 +73,13 @@ from jacopy.packages.drinfeld.double import canonical_pairing
 from jacopy.packages.drinfeld.tilde_calculus import nambu_tilde_engine
 from jacopy.packages.generalized.poisson_generalized import (
     THETA_JACOBI_SOURCE,
-    _normalize,
     _require_poisson,
     d_operator_theta,
     theta_anchor,
     theta_dorfman,
 )
 from jacopy.packages.poisson.nambu import NambuPoissonStructure
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class TildeInteriorFormLinearityDefinition(Definition):
@@ -297,40 +298,18 @@ def _zero_theorem(
     notes: str,
     labels,
     source=None,
-) -> Tuple[ProofChain, Theorem]:
-    steps: List[ProofStep] = []
-    for label, diff in zip(labels, diffs):
-        nf = _normalize(engine, diff, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"{name}: {label} FAILS — residual "
-                + nf._repr_inner()[:160]
-            )
-        steps.append(
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=label,
-                justification=(
-                    "engine normal form of the difference"
-                ),
-            )
-        )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diffs[0],
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-        source=source,
-    ).with_structural_requires(registry)
-    return chain, theorem
+) -> Tuple[ProofResult, ...]:
+    """One kernel result per component difference ``diff_i = 0`` (the
+    RECORDED engine normalization; CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET), each with its own theorem (J-019: a single
+    component keeps ``name``)."""
+    return component_results(
+        name, statement, list(diffs), list(labels), engine, registry, generality="generic-function",
+        from_axioms=from_axioms, notes=notes, source=source,
+    )
 
 
+@prover()
 def prove_r_twisted_right_leibniz(
     N: NambuPoissonStructure,
     R: Expr,
@@ -341,7 +320,7 @@ def prove_r_twisted_right_leibniz(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'3] for the R-twisted bracket: the R-term is C∞-tensorial
     (``ι̃_{fη} ι̃_ω R = f·ι̃_η ι̃_ω R``), so the twist adds no
     Leibniz defect — checked on the twist DIFFERENCE (the untwisted
@@ -365,9 +344,10 @@ def prove_r_twisted_right_leibniz(
         ),
         notes="directive 14f.iii / Watamura R-flux",
         labels=("R-term Leibniz defect normalizes to 0",),
-    )
+    )[0]
 
 
+@prover()
 def prove_r_twisted_symmetric_part(
     N: NambuPoissonStructure,
     R: Expr,
@@ -377,7 +357,7 @@ def prove_r_twisted_symmetric_part(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'4] for the R-twisted bracket: the R-term is ANTISYMMETRIC
     (``ι̃_ηι̃_ω R + ι̃_ωι̃_η R = 0``), so the symmetric part — and
     with it ``D_θ`` — is untouched by the R-flux."""
@@ -399,9 +379,10 @@ def prove_r_twisted_symmetric_part(
         ),
         notes="directive 14f.iii / Watamura R-flux",
         labels=("R-term symmetric part normalizes to 0",),
-    )
+    )[0]
 
 
+@prover()
 def prove_r_twisted_anchor_morphism(
     N: NambuPoissonStructure,
     R: Expr,
@@ -414,7 +395,7 @@ def prove_r_twisted_anchor_morphism(
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """THE structural theorem of the R-flux: the R-term lands in ``ker ρ``, so the anchor
     morphism SURVIVES the R-twist,
 
@@ -445,13 +426,7 @@ def prove_r_twisted_anchor_morphism(
     engine = _engine(
         N, registry, declare_fi=declare_poisson
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=engine,
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine, max_steps=max_steps)
 
 
 # ------------------------------------------------------------------ #
@@ -710,6 +685,7 @@ def _lichnerowicz_engine(N, registry):
     return eng
 
 
+@prover()
 def prove_r_twisted_jacobi_defect_is_dtheta_r(
     N: NambuPoissonStructure,
     R: Expr,
@@ -723,7 +699,7 @@ def prove_r_twisted_jacobi_defect_is_dtheta_r(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 40000,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """THE R-side Ševera theorem [Watamura §3], declaration-free: the
     Leibniz–Jacobi defect of the R-twisted bracket relative to the
     untwisted one is EXACTLY the Lichnerowicz–Poisson differential of
@@ -737,7 +713,9 @@ def prove_r_twisted_jacobi_defect_is_dtheta_r(
     (with [C'1] of the untwisted structure under the Poisson
     condition, :func:`~jacopy.packages.generalized.poisson_generalized.
     prove_theta_jacobi`): the R-twisted structure is a Courant
-    algebroid ⟺ ``d_θR = 0`` — the R-flux dual of ``dH = 0``."""
+    algebroid ⟺ ``d_θR = 0`` — the R-flux dual of ``dH = 0``.
+    Returns ``(vector_result, form_result)`` (one goal per component;
+    the vector record keeps the name ``r_twisted_jacobi_defect_is_dtheta_r``)."""
     from jacopy.core.multi_eval import MultiEval
     from jacopy.central.tangent.exterior import d
     from jacopy.packages.generalized.poisson_generalized import theta_dorfman
@@ -762,49 +740,44 @@ def prove_r_twisted_jacobi_defect_is_dtheta_r(
     )
     engine = _lichnerowicz_engine(N, registry)
 
-    def nf(node):
-        from jacopy.proof.normalize import normalize
+    from jacopy.packages.generalized._recorded import certify_recorded, recorded_normal_form
 
-        return normalize(engine, node, registry, rounds=14, max_steps=max_steps).require(
-            "r_twisted_jacobi_defect").expr
-
-    steps: List[ProofStep] = []
-    for label, node in (
-        ("vector Jacobi defect minus (d_θR)(ω,η,ζ,dh) normalizes to 0",
-         Sum(vec_defect, Neg(dtheta))),
-        ("form Jacobi defect normalizes to 0 (the R-term has no form part)",
-         form_defect),
-    ):
-        residual = nf(node)
-        if residual != Integer(0):
-            raise ProofFailure(
-                f"r_twisted_jacobi_defect: {label} FAILS — residual "
-                + residual._repr_inner()[:160]
-            )
-        steps.append(ProofStep(node, Integer(0), rule=label, justification="engine normal form"))
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name="r_twisted_jacobi_defect_is_dtheta_r",
-        statement=(
-            "J_R − J_θ = (ι̃_ζ ι̃_η ι̃_ω d_θR, 0): the Leibniz-Jacobi defect of "
-            "the R-twisted tilde-Dorfman bracket is the Lichnerowicz-Poisson "
-            "differential d_θR = [θ,R]_SN contracted with the three forms "
-            "(any bivector, any trivector) — hence, with [C'1] under the "
-            "Poisson condition, R-twisted Courant ⟺ d_θR = 0 (Watamura §3)"
-        ),
-        lhs=vec_defect,
-        rhs=dtheta,
-        proof=chain,
-        generality="generic-function",
+    statement = (
+        "J_R − J_θ = (ι̃_ζ ι̃_η ι̃_ω d_θR, 0): the Leibniz-Jacobi defect of "
+        "the R-twisted tilde-Dorfman bracket is the Lichnerowicz-Poisson "
+        "differential d_θR = [θ,R]_SN contracted with the three forms "
+        "(any bivector, any trivector) — hence, with [C'1] under the "
+        "Poisson condition, R-twisted Courant ⟺ d_θR = 0 (Watamura §3)"
+    )
+    fields = dict(
         from_axioms=(
             "R-twisted / tilde-Dorfman + Lichnerowicz d_θ (intrinsic Palais) definitions",
             "tilde-contraction = evaluation (definitional)",
         ),
         notes="directive 14f.iii / Watamura §3 — the R-flux dual of dH = 0",
-    ).with_structural_requires(registry)
-    return chain, theorem
+    )
+    results = []
+    # one goal per component (J-019): vec(J_R − J_θ)(h) = (d_θR)(ω,η,ζ,dh)
+    # and form(J_R − J_θ) = 0, each the RECORDED normalization of its
+    # difference (the chain runs lhs − rhs → 0)
+    for suffix, label, lhs, rhs in (
+        ("", "vector Jacobi defect minus (d_θR)(ω,η,ζ,dh) normalizes to 0", vec_defect, dtheta),
+        ("_form", "form Jacobi defect normalizes to 0 (the R-term has no form part)", form_defect, Integer(0)),
+    ):
+        node = Sum(lhs, Neg(rhs)) if rhs != Integer(0) else lhs
+        run = recorded_normal_form(engine, node, registry, rounds=14, max_steps=max_steps, partial=True)
+        results.append(certify_recorded(
+            lhs, rhs, ProofChain(list(run.chain)), registry, exhausted=not run.converged, max_steps=max_steps,
+            theorem=dict(name="r_twisted_jacobi_defect_is_dtheta_r" + suffix,
+                         statement=statement + ("" if not suffix else f" [component 2: {label}]"), **fields),
+        ))
+    return tuple(results)
 
 
+@prover(unverified=(
+    "the route is narrative: the defect theorem, the declared closure instance and the [C'1] "
+    "components are combined by hand-built steps at subterm sites (the chain does not replay)"
+))
 def prove_r_twisted_jacobi(
     N: NambuPoissonStructure,
     R: Expr,
@@ -819,7 +792,7 @@ def prove_r_twisted_jacobi(
     *,
     registry: Optional[PropertyRegistry] = None,
     cite_theta_jacobi: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'1] for the R-twisted bracket under the DECLARED Poisson
     condition AND the DECLARED closure ``d_θR = 0``. The recorded
     target IS the Jacobiator (``lhs = J_R(h)``, ``rhs = 0``) and the chain shows the route:
@@ -831,7 +804,8 @@ def prove_r_twisted_jacobi(
 
     ``cite_theta_jacobi=False`` runs [C'1] in full (about two minutes)
     and attaches its steps. Both declarations are recorded; nothing is
-    inferred."""
+    inferred. Returns ``(vector_result, form_result)`` — one goal per
+    component (J-019): ``J_R(h) = 0`` and ``form(J_R) = 0``."""
     from jacopy.core.multi_eval import MultiEval
     from jacopy.central.tangent.exterior import d
     from jacopy.packages.generalized.poisson_generalized import (
@@ -839,9 +813,14 @@ def prove_r_twisted_jacobi(
         theta_dorfman,
     )
 
-    chain_d, thm_d = prove_r_twisted_jacobi_defect_is_dtheta_r(
+    defect_vec, defect_form = prove_r_twisted_jacobi_defect_is_dtheta_r(
         N, R, U, omega, V, eta, W, zeta, h, registry=registry
     )
+    if defect_vec.status not in ("CLOSED", "UNVERIFIED") or defect_form.status not in ("CLOSED", "UNVERIFIED"):
+        # the defect theorem did not reach its goal: no route to state
+        failed = defect_vec if defect_vec.status not in ("CLOSED", "UNVERIFIED") else defect_form
+        raise ProofFailure(f"r_twisted_jacobi: the defect theorem does not close — {failed.reason or failed.status}")
+    thm_d = defect_vec.theorem
     x, y, z = (U, omega), (V, eta), (W, zeta)
 
     def BR(p, q):
@@ -865,7 +844,7 @@ def prove_r_twisted_jacobi(
         # record is verified-with-assumptions, and every result citing it
         # shows "[C'1] … taken as an assumption" in its requirements
         c1_vec = c1_form = None
-        thm_t = None
+        thm_t_vec = thm_t_form = None
         assumptions = ("declared Poisson condition ([C'1] CITED)", "declared closure d_θR = 0")
         cite = " (cited library theorem: prove_theta_jacobi — taken as an assumption here)"
         c1_tag, c1_role = "axiom", "assumption"
@@ -874,17 +853,18 @@ def prove_r_twisted_jacobi(
         c1_key_vec = _t_key_of(ExplicitAssumption(j0_vec, owner=N, name=assumptions[0] + " — vector component"))
         c1_key_form = _t_key_of(ExplicitAssumption(j0_form, owner=N, name=assumptions[0] + " — form component"))
     else:
-        chain_t, thm_t = prove_theta_jacobi(
+        t_vec, t_form = prove_theta_jacobi(
             N, U, omega, V, eta, W, zeta, h, X, registry=registry
         )
-        c1_vec, c1_form = [chain_t.steps[0]], [chain_t.steps[1]]
+        thm_t_vec, thm_t_form = t_vec.theorem, t_form.theorem
+        c1_vec, c1_form = list(t_vec.chain.steps), list(t_form.chain.steps)
         assumptions = ("declared Poisson condition ([C'1] proven)", "declared closure d_θR = 0")
         cite = " (proven: prove_theta_jacobi, steps attached)"
         c1_tag, c1_role = "theorem", "theorem"
         c1_key_vec = c1_key_form = None
     # the [C'1] steps carry the source of the [C'1] law they instantiate:
     # the proven theorem's own, or (cited) that of prove_theta_jacobi
-    c1_source = thm_t.source if thm_t is not None else THETA_JACOBI_SOURCE
+    c1_source = thm_t_vec.source if thm_t_vec is not None else THETA_JACOBI_SOURCE
     closure = RFluxClosureDeclaration(N, R, registry)  # the licensing rule of the closure step
     assert closure.matches(dtheta)
     steps = [
@@ -892,7 +872,7 @@ def prove_r_twisted_jacobi(
             jr_vec, Sum(j0_vec, dtheta),
             rule="J_R(h) = J_θ(h) + (d_θR)(ω,η,ζ,dh) — the R-side Ševera defect theorem",
             justification="engine normal form of the difference (sub-proof attached)",
-            children=[chain_d.steps[0]], provenance_tag="theorem",
+            children=list(defect_vec.chain.steps), provenance_tag="theorem",
         ),
         ProofStep(
             dtheta, closure.rewrite(dtheta),
@@ -906,50 +886,71 @@ def prove_r_twisted_jacobi(
             rule=assumptions[0] + ": [C'1] of (TM)₀ ⊕ (T*M)_θ, "
             "vector component on the probe" + cite,
             justification="cited" if c1_vec is None else "proven",
-            children=c1_vec, provenance_tag=c1_tag, owner=N, role=c1_role, cites=thm_t, key=c1_key_vec,
+            children=c1_vec, provenance_tag=c1_tag, owner=N, role=c1_role, cites=thm_t_vec, key=c1_key_vec,
             source=c1_source,
         ),
         ProofStep(
             jr_form, j0_form,
             rule="form(J_R) = form(J_θ) — the R-term has no form part (defect theorem)",
             justification="engine normal form of the difference (sub-proof attached)",
-            children=[chain_d.steps[1]], provenance_tag="theorem",
+            children=list(defect_form.chain.steps), provenance_tag="theorem",
         ),
         ProofStep(
             j0_form, Integer(0),
             rule=assumptions[0] + ": [C'1] of (TM)₀ ⊕ (T*M)_θ, "
             "form component (paired with every X)" + cite,
             justification="cited" if c1_form is None else "proven",
-            children=c1_form, provenance_tag=c1_tag, owner=N, role=c1_role, cites=thm_t, key=c1_key_form,
+            children=c1_form, provenance_tag=c1_tag, owner=N, role=c1_role, cites=thm_t_form, key=c1_key_form,
             source=c1_source,
         ),
     ]
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name="r_twisted_leibniz_jacobi",
-        statement=(
-            "[x,[y,z]]_R = [[x,y]_R,z]_R + [y,[x,z]_R]_R for the R-twisted "
-            "tilde-Dorfman bracket — [C'1] under the declared Poisson condition "
-            "and the declared R-flux closure d_θR = 0 (Watamura §3)"
-        ),
-        lhs=jr_vec,
-        rhs=Integer(0),
-        proof=chain,
+    from jacopy.proof.result import Goal, certify
+
+    fields = dict(
         generality="generic-function",
         from_axioms=assumptions + (thm_d.name,),
-        notes="directive 14f.iii / Watamura §3; lhs is the vector Jacobiator on the probe, "
-        "the form Jacobiator is carried in the chain",
-    ).with_structural_requires(registry)
-    return chain, theorem
+        notes="directive 14f.iii / Watamura §3",
+    )
+    statement = (
+        "[x,[y,z]]_R = [[x,y]_R,z]_R + [y,[x,z]_R]_R for the R-twisted "
+        "tilde-Dorfman bracket — [C'1] under the declared Poisson condition "
+        "and the declared R-flux closure d_θR = 0 (Watamura §3)"
+    )
+    out = []
+    for name, part, lhs in (
+        ("r_twisted_leibniz_jacobi", steps[:3], jr_vec),
+        ("r_twisted_leibniz_jacobi_form", steps[3:], jr_form),
+    ):
+        from jacopy.proof.replay import replay
 
+        final, _why = replay(lhs, part)
+        if final is not None and final != Integer(0):
+            # the subterm-site steps leave a sum of zeros: its RECORDED
+            # simplification closes the transcript
+            from jacopy.proof.expansion import ExpansionEngine
+            from jacopy.packages.generalized._recorded import recorded_normal_form
 
+            part = list(part) + list(recorded_normal_form(ExpansionEngine([]), final, registry).chain)
+        chain = ProofChain(part)
+        theorem = Theorem(
+            name=name,
+            statement=statement + ("" if lhs is jr_vec else " [component 2: form(J_R) = 0]"),
+            lhs=lhs,
+            rhs=Integer(0),
+            proof=chain,
+            **fields,
+        ).with_structural_requires(registry)
+        out.append(certify(Goal(lhs, Integer(0)), chain, registry=registry, theorem=theorem))
+    return tuple(out)
+
+@prover()
 def prove_derived_r_vanishes_under_poisson(
     N: NambuPoissonStructure,
     omega: Expr,
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """The DERIVED twist ``R′(ω,η) = [θ♯ω, θ♯η] − θ♯[ω,η]_θ``
     [TW (7.25), arXiv 2409.11973] vanishes under the declared Poisson
     condition (TW, remark after Eq. (7.25): "the R′-twist vanishes
@@ -980,9 +981,10 @@ def prove_derived_r_vanishes_under_poisson(
             "CatalOzerDoganYetismisoglu2025",
             "Eq. (7.25) and the remark after it",
         ),
-    )
+    )[0]
 
 
+@prover()
 def prove_r_twisted_courant_relation(
     N: NambuPoissonStructure,
     R: Expr,
@@ -992,7 +994,7 @@ def prove_r_twisted_courant_relation(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """The R-twist commutes with skew-symmetrization: the R-twisted
     Courant bracket (skew form) is the R-twisted Dorfman minus
     ``D_θ⟨x,y⟩₊`` — component-wise, because the R-term is already

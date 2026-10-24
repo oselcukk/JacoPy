@@ -69,6 +69,7 @@ from jacopy.packages.metric_affine.modified import (
     _engine,
     modified_torsion,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _locality_sum(
@@ -440,6 +441,7 @@ class MetricCompatibilityCollection(Definition):
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_torsion_free_implies_admissible(
     alg: Algebroid,
     conn: Connection,
@@ -448,7 +450,7 @@ def prove_torsion_free_implies_admissible(
     v: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.3]: under the declared ``ᴸT(∇) = 0`` the
     admissibility equation
     ``[u,v] + [v,u] = ΣL(e^s,∇u,v) + ΣL(e^s,∇v,u)`` closes
@@ -462,11 +464,10 @@ def prove_torsion_free_implies_admissible(
         _locality_sum(alg, conn, fr, u, v),
         _locality_sum(alg, conn, fr, v, u),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_modified_torsion_symmetric_part_vanishes(
     alg: Algebroid,
     conn: Connection,
@@ -475,7 +476,7 @@ def prove_modified_torsion_symmetric_part_vanishes(
     v: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Cor 3.2] in symmetric-part form:
     ``ᴸT(u,v) + ᴸT(v,u) = 0`` for an ADMISSIBLE connection (the
     declaration collects the transposed bracket pair). Honest fail
@@ -488,11 +489,10 @@ def prove_modified_torsion_symmetric_part_vanishes(
     )
     from jacopy.core.expr import Integer
 
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_courant_locality_generator(
     alg: Algebroid,
     fr: Frame,
@@ -501,7 +501,7 @@ def prove_courant_locality_generator(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[MC Prop 4.1 / B (4.8)]: the almost-Courant
     symmetric part ``S(u,v) := g⁻¹(D g(u,v))`` satisfies the local
     consistency condition with the metric-generated locality
@@ -523,11 +523,10 @@ def prove_courant_locality_generator(
         Product(f, alg.sharp(alg.D(alg.metric(u, v)))),
         LocalityOperator(alg, alg.D(f), u, v),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_metric_compatible_implies_admissible(
     alg: Algebroid,
     conn: Connection,
@@ -536,7 +535,7 @@ def prove_metric_compatible_implies_admissible(
     v: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.5, ⟸ direction]: on an almost-Courant algebroid
     (locality = ᵍL), a METRIC-COMPATIBLE connection satisfies the
     admissibility equation:
@@ -556,11 +555,13 @@ def prove_metric_compatible_implies_admissible(
         _locality_sum(alg, conn, fr, v, u),
     )
     rhs = alg.sharp(alg.D(alg.metric(u, v)))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover(unverified=(
+    "the two symmetric-part legs are combined by hand, then paired by a congruence step and chained by a "
+    "synthetic step; the engine does not derive these three inferences"
+))
 def prove_admissible_implies_metric_compatible(
     alg: Algebroid,
     conn: Connection,
@@ -570,7 +571,7 @@ def prove_admissible_implies_metric_compatible(
     *,
     direction: str = "a",
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.5, ⟹ direction — completes the equivalence]: on
     an almost-Courant algebroid, an ADMISSIBLE connection is
     metric-compatible on the frame directions:
@@ -585,10 +586,16 @@ def prove_admissible_implies_metric_compatible(
     pairings evaluate mechanically (sharp evaluation + coboundary
     pairing on the left; ᵍL + frame duality + Kronecker contraction
     on the right). The combine and congruence steps are explicitly
-    labeled synthetic inferences."""
+    labeled synthetic inferences.
+
+    Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
+    ``ρ(e_a)(g(u,v)) = g(∇_{e_a}u, v) + g(∇_{e_a}v, u)`` — UNVERIFIED (the
+    combine / congruence / chaining steps are synthetic); a leg that does
+    not close is returned as that leg's result."""
     from jacopy.central.tangent.definitions import (
         FrameDualityDefinition,
     )
+    from jacopy.proof.result import Goal, certify
 
     e_dir = fr.field(direction)
     S = Sum(alg.bracket(u, v), alg.bracket(v, u))
@@ -600,9 +607,12 @@ def prove_admissible_implies_metric_compatible(
 
     eng1 = _engine(alg, fr, registry)
     eng1.register(SymmetricPartDeclaration(alg))
-    leg1 = ExpandAndSimplify().prove(
-        S, c2_form, registry=registry, engine=eng1
+    res1 = _kernel_prove(
+        S, c2_form, method=ExpandAndSimplify(), registry=registry, engine=eng1
     )
+    if not res1.closed:
+        return res1
+    leg1 = res1.chain
     step1 = ProofStep(
         S,
         c2_form,
@@ -614,9 +624,12 @@ def prove_admissible_implies_metric_compatible(
 
     eng2 = _engine(alg, fr, registry)
     eng2.register(AdmissibilityDeclaration(alg, conn, fr))
-    leg2 = ExpandAndSimplify().prove(
-        S, adm_form, registry=registry, engine=eng2
+    res2 = _kernel_prove(
+        S, adm_form, method=ExpandAndSimplify(), registry=registry, engine=eng2
     )
+    if not res2.closed:
+        return res2
+    leg2 = res2.chain
     step2 = ProofStep(
         S,
         adm_form,
@@ -645,9 +658,12 @@ def prove_admissible_implies_metric_compatible(
 
     eng3 = _engine(alg, fr, registry)
     target_lhs = Act(alg.anchor(e_dir), alg.metric(u, v))
-    leg3 = ExpandAndSimplify().prove(
-        lhs_paired, target_lhs, registry=registry, engine=eng3
+    res3 = _kernel_prove(
+        lhs_paired, target_lhs, method=ExpandAndSimplify(), registry=registry, engine=eng3
     )
+    if not res3.closed:
+        return res3
+    leg3 = res3.chain
     step5 = ProofStep(
         lhs_paired,
         target_lhs,
@@ -664,9 +680,12 @@ def prove_admissible_implies_metric_compatible(
         alg.metric(conn(e_dir, u), v),
         alg.metric(conn(e_dir, v), u),
     )
-    leg4 = ExpandAndSimplify().prove(
-        rhs_paired, target_rhs, registry=registry, engine=eng4
+    res4 = _kernel_prove(
+        rhs_paired, target_rhs, method=ExpandAndSimplify(), registry=registry, engine=eng4
     )
+    if not res4.closed:
+        return res4
+    leg4 = res4.chain
     step6 = ProofStep(
         rhs_paired,
         target_rhs,
@@ -687,11 +706,15 @@ def prove_admissible_implies_metric_compatible(
             "g(∇_{e_a}u,v) + g(u,∇_{e_a}v)"
         ),
     )
-    return ProofChain(
-        [step1, step2, step3, step4, step5, step6, step7]
+    return certify(
+        Goal(target_lhs, target_rhs),
+        ProofChain([step1, step2, step3, step4, step5, step6, step7]),
+        registry=registry,
+        oracle_kw={"source": "prove_admissible_implies_metric_compatible"},
     )
 
 
+@prover()
 def prove_modified_bracket_left_leibniz(
     alg: Algebroid,
     conn: Connection,
@@ -701,7 +724,7 @@ def prove_modified_bracket_left_leibniz(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.2, dull part]: for ANY linear E-connection,
 
         [f·u, v]^∇ = f·[u,v]^∇ − ρ(v)(f)·u
@@ -714,9 +737,4 @@ def prove_modified_bracket_left_leibniz(
         Product(f, modified_bracket(alg, conn, fr, u, v)),
         Neg(Product(Act(alg.anchor(v), f), u)),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=_engine(alg, fr, registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, fr, registry))

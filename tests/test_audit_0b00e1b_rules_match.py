@@ -261,12 +261,16 @@ def test_severa_library_theorems_record_the_cited_leibniz():
     (f,) = functions("f", registry=reg)
     E = exact_bourbaki_context()
     U, V = vector_fields("U V")
-    _, t2 = prove_delta_tensorial_second_slot(E, U, V, f, registry=reg)
+    _res = prove_delta_tensorial_second_slot(E, U, V, f, registry=reg)
+    assert _res.status == "UNVERIFIED"  # the cited (7.2) record is a narrative
+    t2 = _res.theorem
     assert any(a.kind == "declared" and a.name.startswith("(7.8) invariance (E)") for a in t2.requires)
     assert not t2.legacy
     # the left-Leibniz record rests on undeclared (6.11) instances:
     # the honest state is the legacy marker, not assumption-free
-    _, t1 = prove_delta_first_slot_anomaly(E, U, V, f, registry=reg)
+    _res = prove_delta_first_slot_anomaly(E, U, V, f, registry=reg)
+    assert _res.status == "UNVERIFIED"
+    t1 = _res.theorem
     assert t1.legacy
 
 
@@ -745,12 +749,17 @@ def test_declared_axiom_steps_are_engine_fired_not_hand_built():
     (f,) = functions("f", registry=reg)
     E = algebroid("E", declare=("bourbaki-invariance",))
     u, v = E.sections("u v")
-    ch, t72 = prove_right_leibniz_from_r_invariance(E, u, v, f, registry=reg)
+    res72 = prove_right_leibniz_from_r_invariance(E, u, v, f, registry=reg)
+    assert res72.status == "UNVERIFIED"
+    t72 = res72.theorem
+    ch = t72.proof
     assert is_minted(ch.steps[0]) and ch.steps[0].rule.startswith("(7.8) invariance (E)")
     assert any(a.kind == "unreplayed" for a in t72.requires)
     assert not check_citation(t72, bourbaki_structure_engine(E, reg), registry=reg).ok
     C = courant_context("C")
     x, y = C.sections("x y")
-    ch2, t22 = prove_d_pairing_formula(C, x, y, f, registry=reg)
+    _res = prove_d_pairing_formula(C, x, y, f, registry=reg)
+    assert _res.status == "UNVERIFIED"
+    ch2, t22 = _res.theorem.proof, _res.theorem
     assert is_minted(ch2.steps[0]) and ch2.steps[0].rule.startswith("[C5] invariance (C)")
     assert not check_citation(t22, courant_engine(C, reg), registry=reg).ok

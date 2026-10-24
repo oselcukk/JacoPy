@@ -74,6 +74,7 @@ from jacopy.bibliography import cite as bib_cite
 from jacopy.central.algebroid.context import Algebroid, algebroid
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
 from jacopy.central.algebroid.operators import jacobiator
+from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
 
 
 # --------------------------------------------------------------------- #
@@ -219,6 +220,9 @@ def _without_jacobi(alg: Algebroid) -> Algebroid:
 # --------------------------------------------------------------------- #
 
 
+@prover(unverified=(
+    "the two legs (J(u,v,f·w) by the declared Leibniz-Jacobi, and its definitional expansion) are combined by hand steps, and V·w = 0 for the generic section w is concluded by a hand non-degeneracy step"
+))
 def prove_anchor_morphism(
     alg: Algebroid,
     u: Expr,
@@ -227,7 +231,7 @@ def prove_anchor_morphism(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Prove ``ρ([u, v]) = [ρ(u), ρ(v)]`` from right-Leibniz + Jacobi.
 
     ``f`` must be a generic scalar function (registered degree 0);
@@ -435,7 +439,8 @@ name=f"anchor_morphism_{alg.name}_{u_name}_{v_name}",
         ),
     )
     theorem = theorem.with_structural_requires(registry)  # structural requirements
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem,
+                   generality=theorem.generality, owner=alg)
 
 
 def _metric_coefficient_of(
@@ -485,6 +490,9 @@ def _metric_coefficient_of(
     return tuple(contributions)
 
 
+@prover(unverified=(
+    "the metric legs are combined by hand and the bracket identity is concluded by a hand non-degeneracy step on a generic probe section"
+))
 def prove_right_leibniz_from_metric(
     alg: Algebroid,
     u: Expr,
@@ -493,7 +501,7 @@ def prove_right_leibniz_from_metric(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[B (4.11), first identity] Prove
     ``[u, f·v] = ρ(u)(f)·v + f·[u,v]`` from metric invariance (C1)
     and the E-metric's definitional non-degeneracy.
@@ -688,9 +696,13 @@ name=f"right_leibniz_{alg.name}_{u_name}_{v_name}_{f_name}",
         ),
     )
     theorem = theorem.with_structural_requires(registry)  # structural requirements
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem,
+                   generality=theorem.generality, owner=alg)
 
 
+@prover(unverified=(
+    "the symmetric-part and right-Leibniz legs are combined by hand and concluded by a hand non-degeneracy step on a generic probe section"
+))
 def prove_left_leibniz_from_metric(
     alg: Algebroid,
     u: Expr,
@@ -699,7 +711,7 @@ def prove_left_leibniz_from_metric(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[B (4.11), second identity] Prove
     ``[f·u, v] = f·[u,v] − ρ(v)(f)·u + g(u,v)·g⁻¹(Df)`` on a metric
     algebroid — the left-Leibniz rule with the CONCRETE locality term
@@ -776,9 +788,8 @@ name=f"symmetric_part_swap_{alg.name}_{f._repr_inner()}"
         step_c2.add_child(s)
 
     # (2) the first identity for [v, f·u] — derived, then cited.
-    chain_rl, t_rl = prove_right_leibniz_from_metric(
-        alg, v, u, f, w=w, registry=registry
-    )
+    _rl = prove_right_leibniz_from_metric(alg, v, u, f, w=w, registry=registry)
+    chain_rl, t_rl = _rl.chain, _rl.theorem
     step_rl = ProofStep(
         t_rl.lhs,
         t_rl.rhs,
@@ -853,9 +864,13 @@ name=f"left_leibniz_{alg.name}_{f_name}_{u_name}_{v_name}",
         ),
     )
     theorem = theorem.with_structural_requires(registry)  # structural requirements
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem,
+                   generality=theorem.generality, owner=alg)
 
 
+@prover(unverified=(
+    "the locality and anchor legs are combined by hand steps (agreement on a generic probe), not derived by the engine"
+))
 def prove_locality_anchor_annihilation(
     alg: Algebroid,
     u: Expr,
@@ -864,7 +879,7 @@ def prove_locality_anchor_annihilation(
     *,
     h: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[MC Section 3, remark before Definition 3.10] Prove ``ρ(L(Df, u, v)) = 0`` on a local pre-Leibniz
     algebroid — the locality values at coboundary forms lie in the
     anchor's kernel (the consistency fact behind the locality
@@ -1048,9 +1063,13 @@ name=(
         ),
     )
     theorem = theorem.with_structural_requires(registry)  # structural requirements
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem,
+                   generality=theorem.generality, owner=alg)
 
 
+@prover(unverified=(
+    "cites the anchor-morphism record (a narrative chain, allow_legacy) to kill the predator"
+))
 def prove_anchor_predator_vanishes(
     alg: Algebroid,
     u: Expr,
@@ -1059,7 +1078,7 @@ def prove_anchor_predator_vanishes(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``P_ρ(u, v) = 0`` on a Leibniz algebroid — the defect-operator
     face of the flagship theorem.
 
@@ -1072,16 +1091,9 @@ def prove_anchor_predator_vanishes(
 
     from jacopy.central.algebroid.operators import anchor_predator
 
-    _, theorem = prove_anchor_morphism(
-        alg, u, v, f, w=w, registry=registry
-    )
+    theorem = prove_anchor_morphism(alg, u, v, f, w=w, registry=registry).theorem
     book = TheoremBook()
     book.add(theorem)
     engine = algebroid_engine(alg, registry=registry)
     cite(engine, book, theorem.name, allow_legacy=True)
-    return ExpandAndSimplify().prove(
-        anchor_predator(alg, u, v),
-        _Int(0),
-        registry=registry,
-        engine=engine,
-    )
+    return _kernel_prove(anchor_predator(alg, u, v), _Int(0), method=ExpandAndSimplify(), registry=registry, engine=engine)

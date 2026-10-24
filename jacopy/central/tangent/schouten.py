@@ -52,6 +52,7 @@ from jacopy.central.calculus.scalars import is_scalar_function, scalar_split
 from jacopy.central.objects.multivector import PVector
 from jacopy.central.objects.vector_field import VectorField
 from jacopy.central.tangent.lie_bracket import lie_bracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class SchoutenBracket(GradedBracket):
@@ -369,33 +370,32 @@ def _engine(registry):
     return tangent_engine(registry=registry)
 
 
+@prover()
 def prove_reduces_to_lie(
     X: Expr, Y: Expr, f: Expr, *, registry=None
-) -> ProofChain:
+) -> ProofResult:
     """``[X, Y]_SN (f) = [X, Y]_Lie (f)`` — on 1-vectors SN is the Lie
     bracket (the TM reduction, on a generic function)."""
     lhs = Act(sn_bracket(X, Y), f)
     rhs = Act(lie_bracket(X, Y), f)
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_sn_vector_function(
     X: Expr, f: Expr, *, registry=None
-) -> ProofChain:
+) -> ProofResult:
     """``[X, f]_SN = X(f)`` and (by the same expansion) the shifted
     antisymmetry ``[f, X]_SN = −X(f)``: proved as
     ``[X, f]_SN + [f, X]_SN = 0``."""
     lhs = Sum(sn_bracket(X, f), sn_bracket(f, X))
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_sn_wedge_leibniz(
     X: Expr, Y: Expr, Z: Expr, *, registry=None
-) -> ProofChain:
+) -> ProofResult:
     """``[X, Y ∧ Z]_SN = [X, Y] ∧ Z + Y ∧ [X, Z]`` — the Leibniz
     property of a vector field over the wedge (no signs: ``s(X)=0``)."""
     lhs = sn_bracket(X, Wedge(Y, Z))
@@ -403,14 +403,13 @@ def prove_sn_wedge_leibniz(
         Wedge(lie_bracket(X, Y), Z),
         Wedge(Y, lie_bracket(X, Z)),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_sn_graded_antisymmetry(
     X: Expr, Y: Expr, Z: Expr, *, registry=None
-) -> ProofChain:
+) -> ProofResult:
     """``[X∧Y, Z]_SN = −(−1)^{s(X∧Y)s(Z)} [Z, X∧Y]_SN = −[Z, X∧Y]_SN``
     (here ``s(X∧Y) = 1``, ``s(Z) = 0``).
 
@@ -420,9 +419,7 @@ def prove_sn_graded_antisymmetry(
     """
     lhs = sn_bracket(Wedge(X, Y), Z)
     rhs = Neg(sn_bracket(Z, Wedge(X, Y)))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
 class SNOrientationDefinition(Definition):

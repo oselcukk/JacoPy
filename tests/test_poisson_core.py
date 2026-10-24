@@ -35,17 +35,17 @@ def setup():
 class TestBracketStructure:
     def test_antisymmetry(self, setup):
         reg, f, g, _, P = setup
-        assert prove_poisson_antisymmetry(P, f, g, registry=reg).steps
+        assert prove_poisson_antisymmetry(P, f, g, registry=reg).require().steps
 
     def test_leibniz(self, setup):
         reg, f, g, h, P = setup
-        assert prove_poisson_leibniz(P, f, g, h, registry=reg).steps
+        assert prove_poisson_leibniz(P, f, g, h, registry=reg).require().steps
 
     def test_constant(self, setup):
         reg, f, _, _, P = setup
         assert prove_poisson_constant(
             P, f, Integer(5), registry=reg
-        ).steps
+        ).require().steps
 
     def test_self_bracket_vanishes(self, setup):
         """{f, f} = 0 — the alternating evaluation kills the
@@ -87,7 +87,7 @@ class TestHamiltonianAndSharp:
 
     def test_sharp_meets_hamiltonian(self, setup):
         reg, f, g, _, P = setup
-        assert prove_hamiltonian_is_sharp(P, f, g, registry=reg).steps
+        assert prove_hamiltonian_is_sharp(P, f, g, registry=reg).require().steps
 
     def test_sharp_is_a_derivation_not_a_scalar(self, setup):
         """The 5.A hazard: π♯(α) has form-degree 0 but is a VECTOR —
@@ -158,4 +158,4 @@ class TestConstruction:
         reg, *_ = setup
         f, g = functions("Kedi Fare", registry=reg)
         P = poisson_structure("Π")
-        assert prove_poisson_antisymmetry(P, f, g, registry=reg).steps
+        assert prove_poisson_antisymmetry(P, f, g, registry=reg).require().steps

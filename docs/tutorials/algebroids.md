@@ -124,22 +124,23 @@ silently assume an axiom you did not declare.
 
 In a Leibniz algebroid (right Leibniz rule and Jacobi identity declared) the anchor
 morphism property is not an axiom but a theorem. The builder
-`prove_anchor_morphism` proves it and returns the chain together with a citable
-`Theorem`:
+`prove_anchor_morphism` derives it and returns a `ProofResult` that carries the chain
+and a citable `Theorem`:
 
 ```python
 L = algebroid("L", declare=("leibniz",))
 a, b = L.sections("u v")
 
-chain, theorem = ag.prove_anchor_morphism(L, a, b, f, registry=reg)
-print(theorem.statement)
+res = ag.prove_anchor_morphism(L, a, b, f, registry=reg)
+chain, theorem = res.chain, res.theorem
+print(res.status, "|", theorem.statement)
 print(len(chain.steps), "steps")
 for req in theorem.requires:
     print(req.kind, "|", textwrap.shorten(req.name, width=70, placeholder=" ..."))
 ```
 
 ```text
-ρ([u,v]) = [ρ(u), ρ(v)] on L (every Leibniz algebroid is pre-Leibniz)
+UNVERIFIED | ρ([u,v]) = [ρ(u), ρ(v)] on L (every Leibniz algebroid is pre-Leibniz)
 8 steps
 declared | Leibniz-Jacobi (L): J(u,v,w) = 0
 declared | right-Leibniz (L): [u, fv] = ρ(u)(f)v + f[u,v]
@@ -149,10 +150,10 @@ structure | Algebroid('L', bundle=Bundle('L')) declaring ['jacobi', 'right- ...
 unreplayed | theorem anchor_morphism_L_u_v: chain does not replay into its ...
 ```
 
-The theorem rests on the two declarations of $L$. The `unreplayed` entry is
-JacoPy's own bookkeeping: some top-level steps of this proof are assembled by the
-builder (for example "agreement on generators") instead of being replayed by the
-rewrite engine, and the record says so.
+The theorem rests on the two declarations of $L$. Its status is `UNVERIFIED`, and
+the `unreplayed` entry says why: some top-level steps of this derivation are
+assembled by the builder (for example "agreement on generators") instead of being
+replayed by the rewrite engine, so the proof kernel does not call it a proof yet.
 
 On an algebroid with no declarations the same builder refuses and names what is
 missing:

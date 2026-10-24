@@ -57,6 +57,7 @@ from jacopy.packages.poisson.koszul_forms import (
     SharpVFLinearityDefinition,
     koszul_bracket,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _is_exact(expr: Expr) -> bool:
@@ -335,6 +336,7 @@ def showcase_engine(
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_koszul_right_leibniz(
     P: PoissonStructure,
     alpha: Expr,
@@ -343,7 +345,7 @@ def prove_koszul_right_leibniz(
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨[α, f·β]_π, Y⟩ = ⟨f·[α,β]_π + (π♯α)(f)·β, Y⟩`` — the
     algebroid RIGHT-LEIBNIZ axiom holds for the Koszul bracket,
     mechanically and with NO assumption (evaluated against the generic
@@ -356,12 +358,7 @@ def prove_koszul_right_leibniz(
         ),
         Y,
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=showcase_engine(P, registry=registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=showcase_engine(P, registry=registry))
 
 
 def _cyclic_jacobi_sum(P: PoissonStructure, f, g, h) -> Expr:
@@ -372,6 +369,9 @@ def _cyclic_jacobi_sum(P: PoissonStructure, f, g, h) -> Expr:
     )
 
 
+@prover(unverified=(
+    "two-leg narrative: the legs [π,π](df,dg,dh) = 2·Σ_cyc {f,{g,h}} and [π,π](df,dg,dh) = 0 are "
+    "engine-proved, but 'combine the two legs; divide by 2' is a hand-built step"))
 def prove_poisson_jacobi(
     P: PoissonStructure,
     f: Expr,
@@ -379,7 +379,7 @@ def prove_poisson_jacobi(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, "object"]:
+) -> ProofResult:
     """``{f,{g,h}} + {g,{h,f}} + {h,{f,g}} = 0`` — under the DECLARED
     ``[π,π]_SN = 0`` (the two-leg tactic on the SN evaluation):
 
@@ -388,8 +388,13 @@ def prove_poisson_jacobi(
     2. ``[π,π](df,dg,dh) = 0`` (the declaration),
     3. hence the cyclic sum vanishes.
 
-    Returns ``(chain, theorem)`` — the instance Theorem is citable.
+    Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
+    ``Σ_cyc {f,{g,h}} = 0``: ``UNVERIFIED`` (step 3 combines the legs by
+    hand; ``result.chain`` is the three-step record), with the citable
+    instance Theorem as ``result.theorem``. A leg that does not close
+    makes the result that leg's RESIDUAL / BUDGET.
     """
+    from jacopy.proof.result import Goal, certify
     from jacopy.proof.theorems import Theorem
     from jacopy.central.tangent.schouten import sn_bracket
 
@@ -408,36 +413,43 @@ def prove_poisson_jacobi(
         P, registry=registry, declare_poisson=False
     )
     target = Product(Integer(2), _cyclic_jacobi_sum(P, f, g, h))
-    leg1 = ExpandAndSimplify().prove(
+    goal = Goal(_cyclic_jacobi_sum(P, f, g, h), Integer(0))
+    leg1 = _kernel_prove(
         sn_eval,
         target,
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=eng_no_decl,
     )
+    if not leg1.closed:
+        return _leg_failed(goal, "SN evaluation", leg1)
     step1 = ProofStep(
         sn_eval,
         target,
         rule="SN evaluation on exact forms",
         justification="[π,π](df,dg,dh) = 2·Σ_cyc {f,{g,h}}",
     )
-    for s in leg1:
+    for s in leg1.chain:
         step1.add_child(s)
 
     # Leg 2: the declaration kills the head.
     eng_decl = showcase_engine(P, registry=registry)
-    leg2 = ExpandAndSimplify().prove(
+    leg2 = _kernel_prove(
         sn_eval,
         Integer(0),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=eng_decl,
     )
+    if not leg2.closed:
+        return _leg_failed(goal, "declared [π,π] = 0", leg2)
     step2 = ProofStep(
         sn_eval,
         Integer(0),
         rule="declared Poisson structure",
         justification="[π,π]_SN = 0, so its evaluation vanishes",
     )
-    for s in leg2:
+    for s in leg2.chain:
         step2.add_child(s)
 
     step3 = ProofStep(
@@ -479,9 +491,23 @@ def prove_poisson_jacobi(
         notes="Jacobi ⟺ [π,π]_SN = 0, mechanized on the generators",
         source=bib_cite("Math595Midterm2026", "Question 2(h)"),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(goal, chain, registry=registry, theorem=theorem,
+                   oracle_kw={"source": "prove_poisson_jacobi"})
 
 
+def _leg_failed(goal, leg: str, sub) -> ProofResult:
+    """The builder's verdict when one leg of a multi-leg argument does
+    not reach its own goal: that leg's status on the builder's goal (the
+    residual is the LEG's surviving difference, named in the reason)."""
+    why = f"the {leg} leg did not close ({sub.status}: {sub.reason or sub.goal})"
+    if sub.status == "INVALID" or sub.residual is None:
+        return ProofResult.invalid(goal, why) if sub.status == "INVALID" else ProofResult(
+            goal=goal, status="RESIDUAL", residual=Sum(goal.lhs, Neg(goal.rhs)), reason=why, chain=sub.chain)
+    return ProofResult(goal=goal, status=sub.status, residual=sub.residual, reason=why, chain=sub.chain,
+                       budget=sub.budget)
+
+
+@prover()
 def prove_sn_eval_views_agree_on_exacts(
     P: PoissonStructure,
     f: Expr,
@@ -489,7 +515,7 @@ def prove_sn_eval_views_agree_on_exacts(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """The two evaluation views of the Schouten square agree on exact
     forms (consistency backing for the general rule):
 
@@ -536,11 +562,12 @@ def prove_sn_eval_views_agree_on_exacts(
     )
     engine = showcase_engine(P, registry=registry, declare_poisson=False)
     engine.register(LieDCommutationDefinition(registry))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover(unverified=(
+    "cites the Poisson-Jacobi instance record of prove_poisson_jacobi (a two-leg narrative whose "
+    "'combine the two legs' step is hand-built)"))
 def prove_hamiltonian_morphism(
     P: PoissonStructure,
     f: Expr,
@@ -548,33 +575,25 @@ def prove_hamiltonian_morphism(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``X_{{f,g}}(h) = [X_f, X_g](h)`` — the anchor property on the
     exact generators (equivalent to the Jacobi instance), under the
     declared Poisson structure. Mechanical: both sides reduce to
     nested brackets and the difference is the Jacobi combination,
     killed by the cited instance theorem."""
-    from jacopy.algorithms.simplify import simplify
-    from jacopy.proof.chain import ProofChain as _PC
+    from jacopy.proof.result import negated_chain
     from jacopy.proof.theorems import Theorem, TheoremBook, cite
 
-    _, thm = prove_poisson_jacobi(P, f, g, h, registry=registry)
+    thm = prove_poisson_jacobi(P, f, g, h, registry=registry).theorem
     book = TheoremBook()
     book.add(thm)
-    # the residual may surface with the opposite overall sign
-    neg_chain = _PC(list(thm.proof.steps))
-    neg_chain.append(
-        ProofStep(
-            simplify(Neg(thm.lhs), registry),
-            Integer(0),
-            rule="negate both sides",
-            justification="the combination vanishes, so does its negation",
-        )
-    )
+    # the residual may surface with the opposite overall sign: the
+    # recorded negation of the instance (no hand-written step)
+    neg_lhs, neg_chain = negated_chain(thm.lhs, thm.proof, registry)
     thm_neg = Theorem(
         name=thm.name + "_neg",
         statement=f"−({thm.statement})",
-        lhs=simplify(Neg(thm.lhs), registry),
+        lhs=neg_lhs,
         rhs=Integer(0),
         proof=neg_chain,
         generality="instance",
@@ -585,6 +604,4 @@ def prove_hamiltonian_morphism(
     cite(engine, book, thm.name, thm_neg.name, allow_legacy=True)
     lhs = Act(P.hamiltonian(P.bracket(f, g)), h)
     rhs = Act(LieBracketVF(P.hamiltonian(f), P.hamiltonian(g)), h)
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)

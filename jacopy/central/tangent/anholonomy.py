@@ -57,6 +57,7 @@ from jacopy.central.objects.frame import (
 )
 from jacopy.central.tangent.exterior import d
 from jacopy.central.tangent.lie_bracket import lie_bracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class AnholonomyCoefficient(Atom):
@@ -242,6 +243,7 @@ def _engine(registry, holonomic_frames=()):
     )
 
 
+@prover()
 def prove_gamma_antisymmetry(
     fr: Frame,
     upper: IndexLike,
@@ -249,18 +251,17 @@ def prove_gamma_antisymmetry(
     b: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``⟨e^c, [e_a, e_b]⟩ = −⟨e^c, [e_b, e_a]⟩`` — bracket
     antisymmetry written on the frame (``γ^c_ab = −γ^c_ba``)."""
     lhs = Pairing(fr.dual().field(upper), lie_bracket(fr.field(a), fr.field(b)))
     rhs = Neg(
         Pairing(fr.dual().field(upper), lie_bracket(fr.field(b), fr.field(a)))
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_coframe_differential(
     fr: Frame,
     upper: IndexLike,
@@ -268,7 +269,7 @@ def prove_coframe_differential(
     b: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``de^c(e_a, e_b) = −γ^c_ab`` — the dual (Maurer-Cartan
     style) form of the anholonomy decomposition.
 
@@ -284,11 +285,10 @@ def prove_coframe_differential(
     )
     # The target stated via the coefficient itself: −γ^c_ab.
     rhs = Neg(anholonomy_coefficient(fr, upper, a, b))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_frame_jacobi(
     fr: Frame,
     upper: IndexLike,
@@ -323,6 +323,7 @@ def prove_frame_jacobi(
     )
 
 
+@prover()
 def prove_holonomic_gamma_vanishes(
     fr: Frame,
     upper: IndexLike,
@@ -330,12 +331,7 @@ def prove_holonomic_gamma_vanishes(
     b: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """For a frame declared holonomic: ``⟨e^c, [e_a, e_b]⟩ = 0``."""
     lhs = Pairing(fr.dual().field(upper), lie_bracket(fr.field(a), fr.field(b)))
-    return ExpandAndSimplify().prove(
-        lhs,
-        Integer(0),
-        registry=registry,
-        engine=_engine(registry, holonomic_frames=(fr,)),
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, holonomic_frames=(fr,)))

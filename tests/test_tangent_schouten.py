@@ -113,11 +113,11 @@ class TestSNNode:
 class TestSNTheorems:
     def test_reduces_to_lie(self, setup):
         reg, X, Y, _, f, _ = setup
-        assert prove_reduces_to_lie(X, Y, f, registry=reg).steps
+        assert prove_reduces_to_lie(X, Y, f, registry=reg).require().steps
 
     def test_vector_function_shifted_antisymmetry(self, setup):
         reg, X, _, _, f, _ = setup
-        assert prove_sn_vector_function(X, f, registry=reg).steps
+        assert prove_sn_vector_function(X, f, registry=reg).require().steps
 
     def test_functions_bracket_vanishes(self, setup):
         reg, _, _, _, f, g = setup
@@ -129,13 +129,13 @@ class TestSNTheorems:
 
     def test_wedge_leibniz(self, setup):
         reg, X, Y, Z, *_ = setup
-        assert prove_sn_wedge_leibniz(X, Y, Z, registry=reg).steps
+        assert prove_sn_wedge_leibniz(X, Y, Z, registry=reg).require().steps
 
     def test_graded_antisymmetry(self, setup):
         """[X∧Y, Z] = −[Z, X∧Y] — closes through the theorem-backed
         bracket orientation canonical form."""
         reg, X, Y, Z, *_ = setup
-        assert prove_sn_graded_antisymmetry(X, Y, Z, registry=reg).steps
+        assert prove_sn_graded_antisymmetry(X, Y, Z, registry=reg).require().steps
 
     def test_wrong_sign_fails(self, setup):
         """Sanity: [X∧Y, Z] = +[Z, X∧Y] must NOT close."""
@@ -263,7 +263,7 @@ class TestNamingAudit:
         (phi,) = __import__(
             "jacopy.central.objects", fromlist=["functions"]
         ).functions("φ", registry=reg)
-        assert prove_antisymmetry(ksi, zeta, phi, registry=reg).steps
+        assert prove_antisymmetry(ksi, zeta, phi, registry=reg).require().steps
 
 
 class TestBracketOrientation:

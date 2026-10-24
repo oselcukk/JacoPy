@@ -61,6 +61,7 @@ from jacopy.packages.metric_affine.e_bianchi import (
     _lam_hat,
 )
 from jacopy.packages.metric_affine.modified import _engine
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class DerivedBracketBridgeDefinition(Definition):
@@ -217,6 +218,7 @@ def lie_derived(derived: Algebroid, u: Expr):
     return algebroid_calculus(derived).lie(u)
 
 
+@prover()
 def prove_derived_magic_on_functions(
     base: Algebroid,
     conn: Connection,
@@ -226,7 +228,7 @@ def prove_derived_magic_on_functions(
     *,
     registry: Optional[PropertyRegistry] = None,
     projector: Optional[LocalityProjector] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Cartan magic on functions for the derived calculus,
     ``ℒ^∇_u f = (d(∇) ι_u + ι_u d(∇)) f`` — declaration-free (the
     generic Cartan magic, inherited through the bridges)."""
@@ -244,21 +246,17 @@ def prove_derived_magic_on_functions(
         ),
         Act(iota, d_derived(derived, f)),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=derived_engine(
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=derived_engine(
             base,
             derived,
             conn,
             fr,
             registry=registry,
             projector=projector,
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_projected_d_squared_on_functions(
     base: Algebroid,
     conn: Connection,
@@ -269,7 +267,7 @@ def prove_projected_d_squared_on_functions(
     v: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM eq (3.43)]: ``(d̂(∇)² f)(u, v) = 0`` — the projected
     modified bracket's anchor image equals the base bracket's
     (kernel rule ``ρ(𝒫L) = 0``), so the base ``anchor-morphism``
@@ -283,21 +281,17 @@ def prove_projected_d_squared_on_functions(
         alternating=True,
         slot_kind="vector",
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=derived_engine(
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=derived_engine(
             base,
             derived,
             conn,
             fr,
             registry=registry,
             projector=projector,
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_derived_magic_on_forms(
     base: Algebroid,
     conn: Connection,
@@ -308,7 +302,7 @@ def prove_derived_magic_on_forms(
     *,
     registry: Optional[PropertyRegistry] = None,
     projector: Optional[LocalityProjector] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Cartan magic for the derived calculus on a p-FORM, evaluated
     against the given section slots (``len(slots) == p``):
 
@@ -338,21 +332,17 @@ def prove_derived_magic_on_forms(
         ev(Act(calc.d, Act(iota, omega))),
         ev(Act(iota, d_derived(derived, omega))),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=derived_engine(
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=derived_engine(
             base,
             derived,
             conn,
             fr,
             registry=registry,
             projector=projector,
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_projected_d_squared_associator(
     base: Algebroid,
     conn: Connection,
@@ -364,7 +354,7 @@ def prove_projected_d_squared_associator(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM eqs (3.44)-(3.45)]: on E-1-forms the projected ``d̂²``
     does NOT vanish — it measures the ASSOCIATOR (Jacobiator
     combination, in the calculus orientation) of the projected
@@ -411,16 +401,11 @@ def prove_projected_d_squared_associator(
         Neg(bhat(bhat(u, w), v)),
         bhat(bhat(v, w), u),
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Pairing(alpha, assoc),
-        registry=registry,
-        engine=derived_engine(
+    return _kernel_prove(node, Pairing(alpha, assoc), method=ExpandAndSimplify(), registry=registry, engine=derived_engine(
             base,
             derived,
             conn,
             fr,
             registry=registry,
             projector=projector,
-        ),
-    )
+        ))

@@ -46,6 +46,7 @@ from jacopy.central.objects.multivector import PVector, bivector
 from jacopy.central.objects.musical import Sharp
 from jacopy.central.tangent.exterior import d
 from jacopy.central.tangent.schouten import SN
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class PoissonBracketValue(Atom):
@@ -616,22 +617,19 @@ def poisson_engine(
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_poisson_antisymmetry(
     P: PoissonStructure,
     f: Expr,
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``{f, g} = −{g, f}`` — from the alternating evaluation."""
-    return ExpandAndSimplify().prove(
-        P.bracket(f, g),
-        Neg(P.bracket(g, f)),
-        registry=registry,
-        engine=poisson_engine(registry=registry, structures=(P,)),
-    )
+    return _kernel_prove(P.bracket(f, g), Neg(P.bracket(g, f)), method=ExpandAndSimplify(), registry=registry, engine=poisson_engine(registry=registry, structures=(P,)))
 
 
+@prover()
 def prove_poisson_leibniz(
     P: PoissonStructure,
     f: Expr,
@@ -639,48 +637,35 @@ def prove_poisson_leibniz(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``{f, g·h} = g·{f, h} + h·{f, g}`` — from the ``d`` Leibniz
     rule and the multilinearity of the evaluation."""
-    return ExpandAndSimplify().prove(
-        P.bracket(f, Product(g, h)),
-        Sum(
+    return _kernel_prove(P.bracket(f, Product(g, h)), Sum(
             Product(g, P.bracket(f, h)),
             Product(h, P.bracket(f, g)),
-        ),
-        registry=registry,
-        engine=poisson_engine(registry=registry, structures=(P,)),
-    )
+        ), method=ExpandAndSimplify(), registry=registry, engine=poisson_engine(registry=registry, structures=(P,)))
 
 
+@prover()
 def prove_poisson_constant(
     P: PoissonStructure,
     f: Expr,
     c: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``{f, c} = 0`` for a numeric constant ``c``."""
-    return ExpandAndSimplify().prove(
-        P.bracket(f, c),
-        Integer(0),
-        registry=registry,
-        engine=poisson_engine(registry=registry, structures=(P,)),
-    )
+    return _kernel_prove(P.bracket(f, c), Integer(0), method=ExpandAndSimplify(), registry=registry, engine=poisson_engine(registry=registry, structures=(P,)))
 
 
+@prover()
 def prove_hamiltonian_is_sharp(
     P: PoissonStructure,
     f: Expr,
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨dg, π♯(df)⟩ = X_f(g)`` — the sharp and Hamiltonian
     definitions meet in ``{f, g}``."""
-    return ExpandAndSimplify().prove(
-        Pairing(d(g), P.sharp_vf(d(f))),
-        Act(P.hamiltonian(f), g),
-        registry=registry,
-        engine=poisson_engine(registry=registry, structures=(P,)),
-    )
+    return _kernel_prove(Pairing(d(g), P.sharp_vf(d(f))), Act(P.hamiltonian(f), g), method=ExpandAndSimplify(), registry=registry, engine=poisson_engine(registry=registry, structures=(P,)))

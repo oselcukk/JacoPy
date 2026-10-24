@@ -29,9 +29,12 @@ def setup():
 
 def test_cor_61_locality_is_the_symbol(setup):
     reg, f, E, u, v = setup
-    chain, thm = prove_locality_is_symbol(
+    res = prove_locality_is_symbol(
         E, u, v, f, registry=reg
     )
+    # the recorded normalization: CLOSED
+    assert res.status == "CLOSED"
+    thm = res.theorem
     assert "local almost-Leibniz" in thm.statement
     assert "𝕃_df(g(u,v))" in thm.statement
 
@@ -40,9 +43,12 @@ def test_72_right_leibniz_from_r_valued_invariance(setup):
     # The generalized B (4.11): R-VALUED invariance + anchor-symbol
     # derivation + non-degeneracy ⟹ defect-free right-Leibniz.
     reg, f, E, u, v = setup
-    chain, thm = prove_right_leibniz_from_r_invariance(
+    res = prove_right_leibniz_from_r_invariance(
         E, u, v, f, registry=reg
     )
+    # two legs collected by hand + non-degeneracy on a probe: UNVERIFIED
+    assert res.status == "UNVERIFIED"
+    chain, thm = res.chain, res.theorem
     assert "(7.2)" in thm.statement
     rules = [s.rule for s in chain.steps]
     assert any("non-degeneracy" in r for r in rules)
@@ -51,11 +57,14 @@ def test_72_right_leibniz_from_r_valued_invariance(setup):
 
 def test_left_leibniz_with_symbol_locality(setup):
     reg, f, E, u, v = setup
-    chain, thm = prove_left_leibniz_bourbaki(
+    res = prove_left_leibniz_bourbaki(
         E, u, v, f, registry=reg
     )
+    # the ℚ-linear citation is one hand-built step: UNVERIFIED
+    assert res.status == "UNVERIFIED"
+    thm = res.theorem
     assert "𝕃_df(g(u,v))" in thm.statement
-    assert "ℚ-linear" in chain.steps[0].rule
+    assert "ℚ-linear" in thm.proof.steps[0].rule
 
 
 def test_r_metric_is_not_scalar(setup):

@@ -54,6 +54,7 @@ from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
 from jacopy.proof.theorems import Theorem
+from jacopy.proof.result import Goal, ProofResult, certify, prover
 from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.algebroid.context import (
     Algebroid,
@@ -64,6 +65,7 @@ from jacopy.central.algebroid.context import (
 )
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
 from jacopy.packages.generalized._cited_rule import (
+    cited_record,
     CitedTheoremMixin,
     fire_declared,
     private_function,
@@ -443,9 +445,9 @@ class DPairingUnfoldDefinition(CitedTheoremMixin, Definition):
             return None
         (f,), reg = private_function("f")
         x, y = self._alg.sections("x y")
-        return prove_d_pairing_formula(
+        return cited_record(prove_d_pairing_formula(
             self._alg, x, y, f, registry=reg
-        )[1]
+        ))
 
     def _split(self, expr: EMetric):
         for a, b in ((expr.u, expr.v), (expr.v, expr.u)):
@@ -553,8 +555,8 @@ def _dd_zero_theorem(alg: Algebroid) -> Theorem:
     (a, b, h), reg = private_function("a b h")
     x, y = alg.sections("x y")
     Da, Db = CourantD(alg, a), CourantD(alg, b)
-    _, t22 = prove_d_pairing_formula(alg, x, Db, a, registry=reg)
-    _, t21 = prove_anchor_annihilates_d(alg, x, y, b, a, registry=reg)
+    t22 = cited_record(prove_d_pairing_formula(alg, x, Db, a, registry=reg))
+    t21 = cited_record(prove_anchor_annihilates_d(alg, x, y, b, a, registry=reg))
     lhs = alg.metric(Da, Db)
     run = normalize(
         courant_engine(alg, reg, theorems=(t22, t21)), lhs, reg,
@@ -724,6 +726,9 @@ def _strip_generic_scalar_factor(
     )
 
 
+@prover(unverified=(
+    "Uchino's two-leg tactic: the legs are collected by hand, the generic probe w is stripped by non-degeneracy and the identity is solved by hand-built steps"
+))
 def prove_left_leibniz_c3(
     alg: Algebroid,
     x: Expr,
@@ -733,7 +738,7 @@ def prove_left_leibniz_c3(
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
     invariance: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uchino Proposition 2.1(i): the LWX axiom [C3]
 
     ``[x, f·y] = f·[x,y] + ρ(x)(f)·y − (x,y)·Df``
@@ -914,7 +919,7 @@ def prove_left_leibniz_c3(
         ),
         source=cite("Uchino2002", "Proposition 2.1(i)"),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
 def _two_leg_difference(
@@ -962,6 +967,9 @@ def _two_leg_difference(
     return diff, [step_a, step_b, step_d]
 
 
+@prover(unverified=(
+    'two legs collected by hand, the generic pairing factor (x,y) stripped by non-degeneracy, and the ρ∘D = 0 conclusion are hand-built steps'
+))
 def prove_anchor_annihilates_d(
     alg: Algebroid,
     x: Expr,
@@ -971,7 +979,7 @@ def prove_anchor_annihilates_d(
     *,
     c3: Optional[Theorem] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uchino Proposition 2.1(ii): [C4] is redundant —
 
     ``ρ(Df) = 0``  (probed on the generic scalar ``h``)
@@ -983,9 +991,9 @@ def prove_anchor_annihilates_d(
     ``(x,y)·ρ(Df)(h)`` and the generic pairing factor strips.
     """
     if c3 is None:
-        _, c3 = prove_left_leibniz_c3(
+        c3 = cited_record(prove_left_leibniz_c3(
             alg, x, y, f, registry=registry
-        )
+        ))
     eng_a = courant_engine(alg, registry)
     eng_b = courant_engine(alg, registry, theorems=(c3,))
 
@@ -1064,9 +1072,12 @@ def prove_anchor_annihilates_d(
         ),
         source=cite("Uchino2002", "Proposition 2.1(ii)"),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
+@prover(unverified=(
+    "Uchino's Prop 2.2 narrative: two-leg collection, non-degeneracy strip and the solved identity are hand-built steps"
+))
 def prove_d_pairing_formula(
     alg: Algebroid,
     x: Expr,
@@ -1074,7 +1085,7 @@ def prove_d_pairing_formula(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uchino Proposition 2.2: the LWX defining relation
     ``D = ½β⁻¹ρ*d`` is redundant — any map ``D`` satisfying [C5]
     and (L) obeys
@@ -1087,9 +1098,9 @@ def prove_d_pairing_formula(
     The difference carries the generic factor ``(x,y)``; stripping
     it leaves the scalar identity.
     """
-    _, c3_yx = prove_left_leibniz_c3(
+    c3_yx = cited_record(prove_left_leibniz_c3(
         alg, y, x, f, registry=registry
-    )
+    ))
     engine = courant_engine(alg, registry, theorems=(c3_yx,))
 
     start = Act(
@@ -1286,9 +1297,12 @@ def prove_d_pairing_formula(
         ),
         source=cite("Uchino2002", "Proposition 2.2"),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
+@prover(unverified=(
+    "the probe vanishes by the engine, but 'non-degeneracy of ( , ) (generic probe y)' is a hand-built step and the chain runs from the probe, not from D(c·f)"
+))
 def prove_d_numeric_homogeneity(
     alg: Algebroid,
     y: Expr,
@@ -1296,7 +1310,7 @@ def prove_d_numeric_homogeneity(
     c: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """DERIVE the ℝ-homogeneity ``D(c·f) = c·D(f)`` (numeric ``c``)
     from Prop 2.2 + non-degeneracy — no extra axiom:
 
@@ -1379,9 +1393,12 @@ def prove_d_numeric_homogeneity(
             "derivable — ⟨D(cf) − cDf, y⟩ = 0 for generic y"
         ),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
+@prover(unverified=(
+    'a narrative derivation: hand-built two-leg / non-degeneracy steps (and it cites the unreplayed Uchino records)'
+))
 def prove_leibniz_from_c3(
     alg: Algebroid,
     x: Expr,
@@ -1390,7 +1407,7 @@ def prove_leibniz_from_c3(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uchino Remark 2.1 — the CONVERSE of Prop 2.1(i): a map ``D``
     satisfying the identity (i) automatically obeys the Leibniz rule
 
@@ -1504,9 +1521,12 @@ def prove_leibniz_from_c3(
         ),
         source=cite("Uchino2002", "Remark 2.1"),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)
 
 
+@prover(unverified=(
+    'a narrative derivation: hand-built two-leg / non-degeneracy / reduction steps (and it cites the unreplayed Uchino records)'
+))
 def prove_bracket_with_d(
     alg: Algebroid,
     x: Expr,
@@ -1515,7 +1535,7 @@ def prove_bracket_with_d(
     *,
     registry: Optional[PropertyRegistry] = None,
     classical: bool = False,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Uchino Rem 2.2, mechanized precisely: under the full Courant
     axioms ([C2] + [C5] + (L)),
 
@@ -1560,20 +1580,20 @@ def prove_bracket_with_d(
         ),
     )
     aux = _fresh_section(alg, x, y, f)
-    prove_d_pairing_formula(
+    cited_record(prove_d_pairing_formula(
         alg_no_c2,
         aux,
         alg.bracket(x, y),
         f,
         registry=registry,
-    )
-    prove_d_pairing_formula(
+    ))
+    cited_record(prove_d_pairing_formula(
         alg_no_c2,
         aux,
         y,
         Act(alg.anchor(x), f),
         registry=registry,
-    )
+    ))
 
     eng_a = courant_engine(alg, registry)
     eng_a.register(DDZeroDefinition(alg))
@@ -1711,9 +1731,10 @@ def prove_bracket_with_d(
         # ℝ-homogeneity: (x,Df) = ½ρ(x)f collapses the identity to
         # the classical [x,Df] = D(x,Df). The homogeneity is DERIVED
         # first (Prop 2.2 + non-degeneracy), never declared.
-        hom_chain, hom_thm = prove_d_numeric_homogeneity(
+        hom_thm = cited_record(prove_d_numeric_homogeneity(
             alg, y, f, Rational(1, 2), registry=registry
-        )
+        ))
+        hom_chain = hom_thm.proof
         hom = DNumericHomogeneityDeclaration(alg)
         eng_c = courant_engine(alg, registry)
         eng_c.register(hom)
@@ -1806,4 +1827,4 @@ def prove_bracket_with_d(
             else cite("Uchino2002", "Remark 2.2")
         ),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(theorem.lhs, theorem.rhs), chain, registry=registry, theorem=theorem)

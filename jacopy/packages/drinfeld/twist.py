@@ -70,6 +70,7 @@ from jacopy.central.calculus.slot_rules import (  # noqa: F401  (re-export)
 from jacopy.central.tangent.cartan_rules import (  # noqa: F401  (re-export)
     MagicFormulaDefinition,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 # ------------------------------------------------------------------- #
@@ -159,6 +160,7 @@ twist_engine = _twist_engine
 # ------------------------------------------------------------------- #
 
 
+@prover()
 def prove_pi_twist_form_is_nambu(
     N,
     U: Expr,
@@ -169,7 +171,7 @@ def prove_pi_twist_form_is_nambu(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Form component of the Ψ_Π-twisted Dorfman bracket equals the
     form component of the Nambu double — the higher Koszul bracket
     emerges mechanically from the twist. Declaration-free."""
@@ -182,15 +184,10 @@ def prove_pi_twist_form_is_nambu(
     )
     _, nb_form = nambu_double(N, U, omega, V, eta)
     node = evaluate_on_slots(Sum(tw_form, Neg(nb_form)), slots)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_twist_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_twist_engine(N, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_pi_twist_vec_is_nambu_plus_r(
     N,
     U: Expr,
@@ -201,7 +198,7 @@ def prove_pi_twist_vec_is_nambu_plus_r(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Vector component of the Ψ_Π-twisted Dorfman bracket equals
     the Nambu double's vector component PLUS the R-twist
     ``R′(ω,η) = [Πω,Πη] − Π[ω,η]_Kos`` [the TW (7.25) obstruction] —
@@ -219,15 +216,10 @@ def prove_pi_twist_vec_is_nambu_plus_r(
     node = Act(
         Sum(tw_vec, Neg(nb_vec), Neg(r_twist(N, omega, eta))), h
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_twist_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_twist_engine(N, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_twisted_lie_tilde(
     N,
     omega: Expr,
@@ -236,7 +228,7 @@ def prove_twisted_lie_tilde(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """``ℒ̃′_ω V = [Πω, V] − Π(𝒦_V ω)`` [TW (7.25)] equals the
     tilde Lie derivative ``ℒ̃_ω V = [Πω, V] + Π(ι_V dω)`` — the
     mediating fact is the magic formula ``𝒦_V = −ι_V d``. Acting on
@@ -249,13 +241,7 @@ def prove_twisted_lie_tilde(
         Neg(N.sharp_vf(kappa(V, omega))),
     )
     node = Act(Sum(lhs, Neg(lie_tilde_nambu(N, omega, V))), h)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_twist_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_twist_engine(N, registry), max_steps=max_steps)
 
 
 def _twisted_lie_bracket_part(N, omega: Expr, V: Expr) -> Expr:
@@ -264,6 +250,7 @@ def _twisted_lie_bracket_part(N, omega: Expr, V: Expr) -> Expr:
     return lie_bracket(N.sharp_vf(omega), V)
 
 
+@prover()
 def prove_twisted_kappa_tilde(
     N,
     eta: Expr,
@@ -272,7 +259,7 @@ def prove_twisted_kappa_tilde(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """``𝒦̃′_η U = [U, Πη] − Π(ℒ_U η)`` [TW (7.25)] equals the
     combination ``−ℒ̃_η U + d̃(ι_U η)`` with ``d̃ = −Πd`` (again via
     the magic formula). Acting on ``h``; declaration-free."""
@@ -288,15 +275,10 @@ def prove_twisted_kappa_tilde(
         Neg(N.sharp_vf(d(_iota(U, eta)))),
     )
     node = Act(Sum(lhs, Neg(rhs)), h)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_twist_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_twist_engine(N, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_twisted_z_bracket_is_koszul(
     N,
     omega: Expr,
@@ -305,7 +287,7 @@ def prove_twisted_z_bracket_is_koszul(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """``[ω,η]′_Z = ℒ_{Πω} η + 𝒦_{Πη} ω`` [TW (7.25)] equals the
     higher Koszul bracket ``ℒ_{Πω} η − ι_{Πη} dω`` (magic formula).
     Evaluated on the given slots; declaration-free."""
@@ -320,13 +302,7 @@ def prove_twisted_z_bracket_is_koszul(
     node = evaluate_on_slots(
         Sum(lhs, Neg(nambu_koszul_bracket(N, omega, eta))), slots
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_twist_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_twist_engine(N, registry), max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #
@@ -334,6 +310,7 @@ def prove_twisted_z_bracket_is_koszul(
 # ------------------------------------------------------------------- #
 
 
+@prover()
 def prove_b_twist_vec_unchanged(
     B: Expr,
     U: Expr,
@@ -344,7 +321,7 @@ def prove_b_twist_vec_unchanged(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Vector component of the Ψ_B-twisted Dorfman bracket is the
     untouched ``[U,V]_Lie`` [TW (7.18) with zero tilde side]. Acting
     on ``h``; declaration-free."""
@@ -358,15 +335,10 @@ def prove_b_twist_vec_unchanged(
     )
     base_vec, _ = dorfman_double(U, omega, V, eta)
     node = Act(Sum(tw_vec, Neg(base_vec)), h)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=tangent_engine(registry=registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=tangent_engine(registry=registry), max_steps=max_steps)
 
 
+@prover()
 def prove_b_twist_severa(
     B: Expr,
     U: Expr,
@@ -377,7 +349,7 @@ def prove_b_twist_severa(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """The Ševera remnant [TW (7.19), the H′ formula; TW (7.20) is the
     change of the tilde calculus]: the Ψ_B-twisted Dorfman
     bracket differs from the original by the H-twist ``H = dB``,
@@ -418,13 +390,7 @@ def prove_b_twist_severa(
     eng.register(ActExpansionDefinition(registry))
     eng.register(HeadFormProductLiftDefinition(registry))
     eng.register(OperatorSlotAdditivityDefinition())
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=eng,
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #
@@ -432,6 +398,7 @@ def prove_b_twist_severa(
 # ------------------------------------------------------------------- #
 
 
+@prover()
 def prove_r_twist_second_entry_linear(
     N,
     omega: Expr,
@@ -441,7 +408,7 @@ def prove_r_twist_second_entry_linear(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """``R′(ω, f·η) = f·R′(ω, η)`` — the R-twist IS C∞-linear in its
     SECOND entry [TW (7.26) context]. Acting on the probe ``h``;
     declaration-free."""
@@ -455,15 +422,10 @@ def prove_r_twist_second_entry_linear(
         ),
         h,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_twist_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_twist_engine(N, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_r_twist_first_entry_obstruction(
     N,
     omega: Expr,
@@ -473,7 +435,7 @@ def prove_r_twist_first_entry_obstruction(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """The FIRST-entry C∞-linearity obstruction of the R-twist
     [TW (7.26), TM Lie algebroid case ``L_A = 0``,
     ``σ_d(f, x) = df ∧ x``]:
@@ -500,13 +462,7 @@ def prove_r_twist_first_entry_obstruction(
         ),
         h,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_twist_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_twist_engine(N, registry), max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #
@@ -545,6 +501,7 @@ def twisted_dorfman_h(
     return invert_twist(*dorfman_double_h(H, u1, o1, v1, e1))
 
 
+@prover()
 def prove_b_twist_severa_h(
     H: Expr,
     B: Expr,
@@ -556,7 +513,7 @@ def prove_b_twist_severa_h(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """The FULL Ševera statement [TW (7.19)-(7.20)]: Ψ_B applied to
     the H-TWISTED Dorfman bracket gives the ``(H + dB)``-twisted
     Dorfman bracket,
@@ -594,15 +551,10 @@ def prove_b_twist_severa_h(
     eng.register(ActExpansionDefinition(registry))
     eng.register(HeadFormProductLiftDefinition(registry))
     eng.register(OperatorSlotAdditivityDefinition())
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=eng,
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
 
 
+@prover()
 def prove_pi_twist_h_form(
     N,
     H: Expr,
@@ -614,7 +566,7 @@ def prove_pi_twist_h_form(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Ψ_Π on the H-twisted Dorfman bracket, form component
     [TW (7.24)-(7.25) with H]: the twist shifts the Nambu double's
     form part by the H-term of the TWISTED anchors,
@@ -637,15 +589,10 @@ def prove_pi_twist_h_form(
         Sum(V, N.sharp_vf(eta)),
     )
     node = evaluate_on_slots(Sum(tw_form, Neg(nb_form), Neg(shift)), slots)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_twist_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_twist_engine(N, registry), max_steps=max_steps)
 
 
+@prover()
 def prove_pi_twist_h_vec(
     N,
     H: Expr,
@@ -657,7 +604,7 @@ def prove_pi_twist_h_vec(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Ψ_Π on the H-twisted Dorfman bracket, vector component: the
     form-side H-shift feeds back through ``Ψ⁻¹`` as ``−Π(H-term)``,
 
@@ -692,13 +639,7 @@ def prove_pi_twist_h_vec(
         ),
         h,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_twist_engine(N, registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_twist_engine(N, registry), max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #
@@ -774,6 +715,7 @@ def twisted_dorfman_m(
     )
 
 
+@prover()
 def prove_m_is_bracket_morphism(
     name: str,
     U: Expr,
@@ -782,7 +724,7 @@ def prove_m_is_bracket_morphism(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """``m([U,V]′_A) = [mU, mV]_Lie`` [the TW (7.14) morphism
     statement]: applying ``m`` to the conjugated A-bracket recovers
     the Lie bracket of the images — the inverse law in action.
@@ -803,15 +745,10 @@ def prove_m_is_bracket_morphism(
         ),
         h,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_m_twist_engine(registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_m_twist_engine(registry), max_steps=max_steps)
 
 
+@prover()
 def prove_m_twist_right_leibniz_vec(
     name: str,
     U: Expr,
@@ -823,7 +760,7 @@ def prove_m_twist_right_leibniz_vec(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Vector component of ``[e₁, f·e₂]_Ψ = f[e₁,e₂]_Ψ +
     (ρ′(e₁)f)·e₂`` with the TWISTED anchor ``ρ′(U+ω) = m(U)``
     [TW (7.13)]: the conjugated bracket is again a Leibniz-algebroid
@@ -841,15 +778,10 @@ def prove_m_twist_right_leibniz_vec(
         Product(Act(EndoVF(name, U), f), V),
     )
     node = Act(Sum(lhs_vec, Neg(rhs_vec)), h)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_m_twist_engine(registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_m_twist_engine(registry), max_steps=max_steps)
 
 
+@prover()
 def prove_m_twist_right_leibniz_form(
     name: str,
     U: Expr,
@@ -860,7 +792,7 @@ def prove_m_twist_right_leibniz_form(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Form component of the same right-Leibniz rule, proved at the
     RAW expression level (the twisted head is an inert ``m̃⁻¹``
     atom): both sides normalize to one form under the endomorphism
@@ -878,15 +810,10 @@ def prove_m_twist_right_leibniz_form(
         Product(Act(EndoVF(name, U), f), eta),
     )
     node = Sum(lhs_form, Neg(rhs_form))
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_m_twist_engine(registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_m_twist_engine(registry), max_steps=max_steps)
 
 
+@prover()
 def prove_m_twist_symmetric_part_form(
     name: str,
     U: Expr,
@@ -896,7 +823,7 @@ def prove_m_twist_symmetric_part_form(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """``form([e₁,e₂]_Ψ + [e₂,e₁]_Ψ) = m̃⁻¹ d( ι_{mU} m̃η +
     ι_{mV} m̃ω )`` — the conjugated symmetric part is the conjugated
     exact term ``𝒟′⟨Ψe₁, Ψe₂⟩₊``. Raw expression level;
@@ -917,13 +844,7 @@ def prove_m_twist_symmetric_part_form(
         inverted=True,
     )
     node = Sum(f12, f21, Neg(target))
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_m_twist_engine(registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_m_twist_engine(registry), max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #
@@ -952,6 +873,7 @@ def compose_twists(apply1, invert1, apply2, invert2):
     return apply, invert
 
 
+@prover()
 def prove_b_twists_compose_additively(
     B1: Expr,
     B2: Expr,
@@ -963,7 +885,7 @@ def prove_b_twists_compose_additively(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """B-transforms compose additively, MECHANICAL — this module's own
     result (TW states no composition law; TW (7.7) is the component
     formula of a single general Ψ, of which Ψ_{B₁}∘Ψ_{B₂} = Ψ_{B₁+B₂}
@@ -1004,13 +926,7 @@ def prove_b_twists_compose_additively(
     eng.register(ActExpansionDefinition(registry))
     eng.register(OperatorSlotAdditivityDefinition())
     node = evaluate_on_slots(Sum(f_comp, Neg(f_sum)), slots)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=eng,
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #
@@ -1046,6 +962,7 @@ def _jacobi_bridge_engine(N, registry):
     return eng
 
 
+@prover()
 def prove_nambu_double_jacobi_via_twist(
     N,
     U: Expr,
@@ -1059,7 +976,7 @@ def prove_nambu_double_jacobi_via_twist(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 400000,
-):
+) -> ProofResult:
     """FORM component of the Leibniz-Jacobi identity of the Nambu
     double [DD (4.17) with the Π-induced tilde calculus (6.6)-(6.7)],
 
@@ -1085,15 +1002,19 @@ def prove_nambu_double_jacobi_via_twist(
        the repair loop).
     3. the final chain cites 1 then 2: ``Jac_N(e) → Jac_Dorf(Ψe) → 0``.
 
-    Returns ``(chain, theorems)`` with ``theorems = (bridge, dorfman,
-    *dorfman's cited bracket identities)``.
+    Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
+    ``Jac_N(e) = 0``; ``result.lemmas = (bridge, dorfman, *dorfman's
+    cited bracket identities)``. A leg that does not close makes the
+    result that leg's RESIDUAL / BUDGET / INVALID (its reason names the
+    leg); a structure without the FI declaration still raises.
 
     Replay status: the bridge replays; the Dorfman theorem cites the
-    vector-level bracket identities of the repair loop (``V = 0`` from
-    ``V(f) = 0``, agreement on generators), which the replay does not
-    accept as a chain of ``V = 0`` — so the final chain is
-    requirements-derived but NOT ``chain_replayed`` (the citation is
-    explicit, ``allow_legacy=True``).
+    vector-level bracket identities of the repair loop (``V = 0`` proved
+    as an object equality by agreement on a certified generic function),
+    which are replayed records — so both citations are strict and the
+    verdict is ``CLOSED`` (p = 1, measured 2026-10-25). A Dorfman leg that
+    comes back UNVERIFIED is still cited, explicitly
+    (``allow_legacy=True``), and the verdict is then UNVERIFIED.
 
     Scope (honest): the VECTOR component is not built — its bridge
     leaves alternation residues of multi-evaluations with composite
@@ -1106,8 +1027,11 @@ def prove_nambu_double_jacobi_via_twist(
     :func:`prove_dorfman_jacobi_form` does not reduce the residual
     ``η(J_VF, Πμ)`` (a 2-form evaluated on a VF-Jacobi combination AND
     a twisted argument); so p ≥ 2 is not proved."""
+    import dataclasses
+
     from jacopy.bibliography import cite as _cite
     from jacopy.proof.expansion import ExpansionEngine
+    from jacopy.proof.result import Goal, certify
     from jacopy.proof.strategies import ExpandAndSimplify
     from jacopy.proof.theorems import Theorem, TheoremDefinition
     from jacopy.packages.drinfeld.double import (
@@ -1126,14 +1050,19 @@ def prove_nambu_double_jacobi_via_twist(
     jac_n = evaluate_on_slots(nambu_double_jacobiator(N, *e, component=1), slots)
     jac_d = evaluate_on_slots(bracket_jacobiator(dorfman_double, *pe, component=1), slots)
 
+    goal = Goal(jac_n, Integer(0))
     bridge_engine = _jacobi_bridge_engine(N, registry)
-    bridge_chain = ExpandAndSimplify().prove(
+    bridge_res = _kernel_prove(
         jac_n,
         jac_d,
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=bridge_engine,
         max_steps=max_steps,
     )
+    if bridge_res.status in ("RESIDUAL", "BUDGET", "INVALID"):
+        return _leg_failed(goal, "bridge (Jac_N = Jac_Dorf(Ψ_Π e))", bridge_res, owner=N)
+    bridge_chain = bridge_res.chain
     bridge = Theorem(
         name="nambu_double_jacobi_form_is_twisted_dorfman_jacobi",
         statement=(
@@ -1151,11 +1080,14 @@ def prove_nambu_double_jacobi_via_twist(
         ),
     ).with_structural_requires(registry)
 
-    dorf_chain, dorf_used = prove_dorfman_jacobi_form(
+    dorf_res = prove_dorfman_jacobi_form(
         *pe[0], *pe[1], *pe[2], f, slots,
         registry=registry,
         max_steps=max_steps,
     )
+    if dorf_res.status in ("RESIDUAL", "BUDGET", "INVALID"):
+        return _leg_failed(goal, "Dorfman Jacobi at Ψ_Π e", dorf_res, owner=N)
+    dorf_chain, dorf_used = dorf_res.chain, dorf_res.lemmas
     dorfman = Theorem(
         name="dorfman_jacobi_form_at_pi_twisted_arguments",
         statement="Jac_Dorfman(Ψ_Π e₁, Ψ_Π e₂, Ψ_Π e₃) = 0 (form component)",
@@ -1169,21 +1101,38 @@ def prove_nambu_double_jacobi_via_twist(
     citing = ExpansionEngine()
     for rule in (
         # the bridge is cited strictly (it must replay); the Dorfman
-        # Jacobi explicitly: its repair-loop bracket identities are the
-        # documented unreplayed records (see the docstring)
+        # Jacobi strictly too when its kernel verdict is CLOSED (its
+        # repair-loop bracket identities are replayed records); an
+        # UNVERIFIED leg only explicitly (see the docstring)
         TheoremDefinition(bridge),
-        TheoremDefinition(dorfman, allow_legacy=True),
+        TheoremDefinition(dorfman, allow_legacy=not dorf_res.closed),
     ):
         citing.register(rule)
     # the bridge's declared requirements (the FI rules of N) must be
     # registered where it is cited
     for rule in N.engine_rules(registry, phase="declared"):
         citing.register(rule)
-    chain = ExpandAndSimplify().prove(
+    lemmas = (bridge, dorfman, *dorf_used)
+    res = _kernel_prove(
         jac_n,
         Integer(0),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=citing,
         max_steps=64,
     )
-    return chain, [bridge, dorfman, *dorf_used]
+    if res.status in ("CLOSED", "UNVERIFIED"):
+        return certify(goal, res.chain, registry=registry, lemmas=lemmas, owner=N,
+                       oracle_kw={"source": "prove_nambu_double_jacobi_via_twist"})
+    return dataclasses.replace(res, lemmas=lemmas)
+
+
+def _leg_failed(goal, leg: str, sub, *, owner=None) -> ProofResult:
+    """The builder's verdict when one leg of a multi-leg argument does
+    not reach its own goal: that leg's status on the builder's goal (the
+    residual is the LEG's surviving difference, named in the reason)."""
+    why = f"the {leg} leg did not close ({sub.status}: {sub.reason or sub.goal})"
+    if sub.status == "INVALID":
+        return ProofResult.invalid(goal, why, owner=owner)
+    return ProofResult(goal=goal, status=sub.status, residual=sub.residual, reason=why, chain=sub.chain,
+                       budget=sub.budget, owner=owner)

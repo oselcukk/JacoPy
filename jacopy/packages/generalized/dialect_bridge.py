@@ -27,7 +27,7 @@ canonicalisation inside Poisson sharp slots. With it:
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.pairing import Pairing
@@ -35,8 +35,10 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
+
 from jacopy.proof.theorems import Theorem
+from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
+from jacopy.packages.generalized._recorded import zero_result
 
 
 class PoissonSharpSlotAlternatingNormalizeDefinition(Definition):
@@ -149,6 +151,7 @@ def _nambu_jacobiator(N, a: Expr, b: Expr, c: Expr, X: Expr) -> Expr:
     return Sum(J(a, b, c), J(b, c, a), J(c, a, b))
 
 
+@prover()
 def prove_koszul_dialects_agree(
     N,
     omega: Expr,
@@ -156,7 +159,7 @@ def prove_koszul_dialects_agree(
     X: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``⟨[ω,η]_Π, X⟩ = ⟨[ω,η]_π, X⟩`` — the Nambu-dialect Koszul
     bracket (``ℒ_{Πω}η − ι_{Πη}dω``) and the Poisson-dialect atom
     (``ℒ_{π♯ω}η − ℒ_{π♯η}ω − dπ(ω,η)``) are the same 1-form, for ANY
@@ -169,42 +172,24 @@ def prove_koszul_dialects_agree(
         Pairing(nambu_koszul_bracket(N, omega, eta), X),
         Neg(Pairing(KoszulBracket(N.pi, omega, eta), X)),
     )
-    nf = _normalize(engine, diff, registry)
-    if nf != Integer(0):
-        raise ProofFailure(
-            "koszul_dialects_agree FAILS — residual "
-            + nf._repr_inner()[:160]
-        )
-    chain = ProofChain(
-        [
-            ProofStep(
-                diff,
-                Integer(0),
-                rule="Nambu Koszul − Poisson Koszul, paired with X, "
-                "normalises to 0 through the dialect bridge",
-                justification="engine normal form",
-            )
-        ]
-    )
-    theorem = Theorem(
+    # Nambu Koszul − Poisson Koszul, paired with X, normalises to 0
+    # through the dialect bridge: the RECORDED normalization (the large
+    # budget of _normalize)
+    return zero_result(diff, engine, registry, rounds=12, max_steps=60000, theorem=dict(
         name="koszul_dialects_agree",
         statement="[ω,η]_Π (Nambu dialect: ℒ_{Πω}η − ι_{Πη}dω) = "
         "[ω,η]_π (Poisson dialect: ℒ_{π♯ω}η − ℒ_{π♯η}ω − dπ(ω,η)) "
         "for any bivector — the two node families denote one bracket",
-        lhs=diff,
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
         from_axioms=(
             "dialect bridge Π(ω) = π♯(ω)",
             "Koszul bracket definitions of both packages",
             "Cartan magic formula (engine rule)",
         ),
         notes="declaration-free",
-    ).with_structural_requires(registry)
-    return chain, theorem
+    ))
 
 
+@prover()
 def prove_theta_form_jacobi_by_citation(
     N,
     omega: Expr,
@@ -215,7 +200,7 @@ def prove_theta_form_jacobi_by_citation(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """The FORM component of [C'1] for the Watamura double
     ``(TM)₀ ⊕ (T*M)_θ`` — the Koszul Jacobi identity on general
     1-forms — by CITATION:
@@ -238,23 +223,11 @@ def prove_theta_form_jacobi_by_citation(
     engine = bridge_engine(N, registry)
     JN = _nambu_jacobiator(N, omega, eta, zeta, X)
     JP = _poisson_jacobiator(N.pi, omega, eta, zeta, X)
-    diff = Sum(JN, Neg(JP))
-    nf = _normalize(engine, diff, registry)
-    if nf != Integer(0):
-        raise ProofFailure(
-            "theta_form_jacobi_by_citation: the two dialects' "
-            "Jacobiators do not agree — residual "
-            + nf._repr_inner()[:160]
-        )
-    steps: List[ProofStep] = [
-        ProofStep(
-            diff,
-            Integer(0),
-            rule="Nambu-dialect Jacobiator − Poisson-dialect Jacobiator "
-            "normalises to 0 (dialect bridge; declaration-free)",
-            justification="engine normal form",
-        )
-    ]
+    # 1. the bridge: JN = JP by THE proof entry (both dialects
+    #    normalised together; declaration-free), the recorded transcript
+    leg = _kernel_prove(JN, JP, engine=engine, registry=registry, max_steps=60000)
+    if not leg.closed:
+        return leg
     cited = prove_general_koszul_jacobi(
         P,
         omega,
@@ -265,18 +238,11 @@ def prove_theta_form_jacobi_by_citation(
         registry=registry,
         declare_poisson=declare_poisson,
     )
-    steps.append(
-        ProofStep(
-            JP,
-            Integer(0),
-            rule="Koszul Jacobi on general 1-forms under the declared "
-            "Poisson condition (cited: prove_general_koszul_jacobi, "
-            "5.E.2b)",
-            justification="cited",
-            children=list(cited.steps),
-            provenance_tag="theorem",
-        )
-    )
+    # the cited theorem's transcript (THE kernel's CLOSED chain)
+    cited_chain = cited.require()
+    # 2. the cited Koszul Jacobi theorem: its own steps continue the
+    #    transcript from JP (a chain proving JP = 0 or JP − 0 → 0)
+    steps: List[ProofStep] = list(leg.chain.steps) + list(cited_chain.steps)
     chain = ProofChain(steps)
     theorem = Theorem(
         name="theta_form_jacobi_by_citation",
@@ -295,4 +261,4 @@ def prove_theta_form_jacobi_by_citation(
         ),
         notes="the citation route the Nambu-dialect [C'1] proof lacked",
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(JN, Integer(0)), chain, registry=registry, theorem=theorem)

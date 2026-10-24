@@ -26,20 +26,20 @@ class TestBracketMorphismCompat:
         reg, h, U, V, om, et, N = _setup(p)
         assert bm.prove_morphism_compat_condition(
             N, U, et, h, registry=reg
-        ).steps
+        ).require().steps
 
     def test_compat_condition_dual(self, p):
         """TW (4.20)-dual: ℒ̃_ωV + Π(𝒦_Vω) = [Πω,V] — magic."""
         reg, h, U, V, om, et, N = _setup(p)
         assert bm.prove_morphism_compat_condition_dual(
             N, om, V, h, registry=reg
-        ).steps
+        ).require().steps
 
     def test_phi_z_is_morphism_under_fi(self, p):
         reg, h, U, V, om, et, N = _setup(p)
         assert bm.prove_phi_z_is_morphism(
             N, om, et, h, registry=reg
-        ).steps
+        ).require().steps
 
     def test_total_anchor_is_bracket_morphism(self, p):
         """TW (4.19): ρ([e₁,e₂]_double) = [ρe₁, ρe₂]_Lie under FI —
@@ -48,7 +48,7 @@ class TestBracketMorphismCompat:
         reg, h, U, V, om, et, N = _setup(p)
         assert bm.prove_total_anchor_is_bracket_morphism(
             N, U, om, V, et, h, registry=reg
-        ).steps
+        ).require().steps
 
 
 class TestHonestFails:
@@ -57,7 +57,7 @@ class TestHonestFails:
         with pytest.raises(ProofFailure):
             bm.prove_phi_z_is_morphism(
                 N, om, et, h, registry=reg, declare_fi=False
-            )
+            ).require()
 
     def test_capstone_needs_fi(self):
         reg, h, U, V, om, et, N = _setup(2)
@@ -65,4 +65,4 @@ class TestHonestFails:
             bm.prove_total_anchor_is_bracket_morphism(
                 N, U, om, V, et, h, registry=reg,
                 declare_fi=False,
-            )
+            ).require()

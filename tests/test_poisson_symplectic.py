@@ -86,9 +86,10 @@ class TestStructure:
         (H,) = functions("H", registry=reg)
         A, B = vector_fields("A B")
         S2 = symplectic_structure("Ω")
-        assert prove_hamiltonian_flow_invariance(
-            S2, H, A, B, registry=reg
-        ).steps
+        res = prove_hamiltonian_flow_invariance(S2, H, A, B, registry=reg)
+        # cites the narrative closedness records (K-SAG F25 round 2)
+        assert res.status == "UNVERIFIED"
+        assert res.chain.steps
 
 
 class TestFlowInvariance:
@@ -96,9 +97,10 @@ class TestFlowInvariance:
         """Q2(a): (L_{X_f}ω)(Y,Z) = 0, theorem-tagged closedness
         citation inside."""
         reg, f, _, _, Y, Z, _, S = setup
-        chain = prove_hamiltonian_flow_invariance(
-            S, f, Y, Z, registry=reg
-        )
+        res = prove_hamiltonian_flow_invariance(S, f, Y, Z, registry=reg)
+        # cites the narrative closedness records (K-SAG F25 round 2)
+        assert res.status == "UNVERIFIED"
+        chain = res.chain
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
 
     def test_honest_without_declaration(self, setup):
@@ -127,17 +129,17 @@ class TestBracketChain:
 
     def test_via_omega(self, setup):
         reg, f, g, _, _, _, P, S = setup
-        assert prove_bracket_via_omega(P, S, f, g, registry=reg).steps
+        assert prove_bracket_via_omega(P, S, f, g, registry=reg).require().steps
 
     def test_via_iota(self, setup):
         reg, f, g, _, _, _, P, S = setup
-        assert prove_bracket_via_iota(P, S, f, g, registry=reg).steps
+        assert prove_bracket_via_iota(P, S, f, g, registry=reg).require().steps
 
     def test_via_double_iota(self, setup):
         reg, f, g, _, _, _, P, S = setup
         assert prove_bracket_via_double_iota(
             P, S, f, g, registry=reg
-        ).steps
+        ).require().steps
 
     def test_wrong_slot_order_refused(self, setup):
         """{f,g} = ω(X_f, X_g) belongs to the OPPOSITE interior
@@ -191,7 +193,7 @@ class TestBridge:
         (beta,) = forms("β", degree=1)
         assert prove_sharp_flat_identity(
             P, S, X, beta, registry=reg
-        ).steps
+        ).require().steps
 
     def test_structure_scoping(self, setup):
         """A second symplectic form's Hamiltonians must not trigger

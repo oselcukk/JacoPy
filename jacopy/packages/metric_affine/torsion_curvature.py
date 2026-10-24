@@ -39,6 +39,7 @@ from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.central.objects.bundle import Bundle, TM, TangentBundle
 from jacopy.central.objects.connection import Connection
 from jacopy.central.tangent.lie_bracket import lie_bracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class Torsion(Derivation):
@@ -285,6 +286,7 @@ def _engine(registry: Optional[PropertyRegistry]):
     return metric_affine_engine(registry=registry)
 
 
+@prover()
 def prove_torsion_tensorial(
     conn: Connection,
     X: Expr,
@@ -292,41 +294,42 @@ def prove_torsion_tensorial(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult]:
     """``T(fX, Y) = f·T(X,Y)`` and ``T(X, fY) = f·T(X,Y)`` — the
     Leibniz terms of ``∇`` cancel against the bracket's module
-    structure (both derived, not assumed)."""
-    first = ExpandAndSimplify().prove(
+    structure (both derived, not assumed). Returns one
+    :class:`~jacopy.proof.result.ProofResult` per slot, each with its own
+    goal."""
+    first = _kernel_prove(
         torsion(conn, Product(f, X), Y),
         Product(f, torsion(conn, X, Y)),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=_engine(registry),
     )
-    second = ExpandAndSimplify().prove(
+    second = _kernel_prove(
         torsion(conn, X, Product(f, Y)),
         Product(f, torsion(conn, X, Y)),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=_engine(registry),
     )
     return first, second
 
 
+@prover()
 def prove_torsion_antisymmetry(
     conn: Connection,
     X: Expr,
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``T(X, Y) = −T(Y, X)``."""
-    return ExpandAndSimplify().prove(
-        torsion(conn, X, Y),
-        Neg(torsion(conn, Y, X)),
-        registry=registry,
-        engine=_engine(registry),
-    )
+    return _kernel_prove(torsion(conn, X, Y), Neg(torsion(conn, Y, X)), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_curvature_tensorial(
     conn: Connection,
     X: Expr,
@@ -335,11 +338,12 @@ def prove_curvature_tensorial(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult, ProofResult]:
     """``R(fX,Y)Z = R(X,fY)Z = R(X,Y)(fZ) = f·R(X,Y)Z`` — slot by
     slot. The third slot is the classical double-Leibniz computation:
     the ``X(Y(f))`` second derivatives cancel against the commutator
-    ``[X,Y](f)``."""
+    ``[X,Y](f)``. Returns one :class:`~jacopy.proof.result.ProofResult`
+    per slot, each with its own goal."""
     target = Product(f, curvature(conn, X, Y, Z))
     chains = []
     for lhs in (
@@ -348,9 +352,10 @@ def prove_curvature_tensorial(
         curvature(conn, X, Y, Product(f, Z)),
     ):
         chains.append(
-            ExpandAndSimplify().prove(
+            _kernel_prove(
                 lhs,
                 target,
+                method=ExpandAndSimplify(),
                 registry=registry,
                 engine=_engine(registry),
             )
@@ -358,6 +363,7 @@ def prove_curvature_tensorial(
     return tuple(chains)
 
 
+@prover()
 def prove_curvature_antisymmetry(
     conn: Connection,
     X: Expr,
@@ -365,16 +371,12 @@ def prove_curvature_antisymmetry(
     Z: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``R(X, Y)Z = −R(Y, X)Z``."""
-    return ExpandAndSimplify().prove(
-        curvature(conn, X, Y, Z),
-        Neg(curvature(conn, Y, X, Z)),
-        registry=registry,
-        engine=_engine(registry),
-    )
+    return _kernel_prove(curvature(conn, X, Y, Z), Neg(curvature(conn, Y, X, Z)), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_connection_difference_tensorial(
     conn1: Connection,
     conn2: Connection,
@@ -383,24 +385,28 @@ def prove_connection_difference_tensorial(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult]:
     """``Δ(∇,∇')(X,Y) := ∇_X Y − ∇'_X Y`` is ``C^∞``-bilinear: the
     direction slot by connection linearity, the argument slot because
     the two Leibniz terms ``X(f)·Y`` cancel between the connections
-    [MC Prop 3.1 pattern]."""
+    [MC Prop 3.1 pattern]. Returns one
+    :class:`~jacopy.proof.result.ProofResult` per slot, each with its own
+    goal."""
 
     def delta(a: Expr, b: Expr) -> Expr:
         return Sum(conn1(a, b), Neg(conn2(a, b)))
 
-    first = ExpandAndSimplify().prove(
+    first = _kernel_prove(
         delta(Product(f, X), Y),
         Product(f, delta(X, Y)),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=_engine(registry),
     )
-    second = ExpandAndSimplify().prove(
+    second = _kernel_prove(
         delta(X, Product(f, Y)),
         Product(f, delta(X, Y)),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=_engine(registry),
     )

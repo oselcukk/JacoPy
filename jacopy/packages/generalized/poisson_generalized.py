@@ -47,7 +47,7 @@ The R-flux twist of THIS structure is a separate module
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.order import precedes
@@ -62,6 +62,8 @@ from jacopy.core.expr import (
 from jacopy.bibliography import cite
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.multi_eval import MultiEval
+from jacopy.proof.result import Goal, ProofResult, certify, prover
+from jacopy.packages.generalized._recorded import component_results
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.step import ProofStep
@@ -77,6 +79,7 @@ from jacopy.packages.poisson.nambu import (
     NambuPoissonStructure,
     nambu_structure,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def poisson_base(name: str = "θ") -> NambuPoissonStructure:
@@ -174,6 +177,7 @@ def theta_courant(
     return Sum(vec, Neg(D_vec)), Sum(form, Neg(D_form))
 
 
+@prover()
 def prove_theta_anchor_morphism(
     N: NambuPoissonStructure,
     U: Expr,
@@ -184,7 +188,7 @@ def prove_theta_anchor_morphism(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
-) -> ProofChain:
+) -> ProofResult:
     """[C'2] for the Poisson generalized double
     ``(TM)₀ ⊕ (T*M)_θ``: ``ρ([x,y]_{D,θ}) = [ρ(x), ρ(y)]_Lie``
     probed on ``h``. With the (2.6) anchor ``ρ`` reads ONLY the
@@ -214,13 +218,7 @@ def prove_theta_anchor_morphism(
     engine = nambu_tilde_engine(
         N, registry, declare_fi=declare_poisson
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=engine,
-        max_steps=60000,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine, max_steps=60000)
 
 
 def _normalize(engine, expr: Expr, registry) -> Expr:
@@ -240,40 +238,18 @@ def _zero_theorem(
     notes: str,
     labels,
     source=None,
-) -> Tuple[ProofChain, Theorem]:
-    steps: List[ProofStep] = []
-    for label, diff in zip(labels, diffs):
-        nf = _normalize(engine, diff, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"{name}: {label} FAILS — residual "
-                + nf._repr_inner()[:160]
-            )
-        steps.append(
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=label,
-                justification=(
-                    "engine normal form of the difference"
-                ),
-            )
-        )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diffs[0],
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-        source=source,
-    ).with_structural_requires(registry)
-    return chain, theorem
+) -> Tuple[ProofResult, ...]:
+    """One kernel result per component difference ``diff_i = 0`` (the
+    RECORDED engine normalization; CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET), each with its own theorem (J-019: a single
+    component keeps ``name``)."""
+    return component_results(
+        name, statement, list(diffs), list(labels), engine, registry, generality="generic-function",
+        from_axioms=from_axioms, notes=notes, source=source,
+    )
 
 
+@prover()
 def prove_theta_courant_skew(
     N: NambuPoissonStructure,
     U: Expr,
@@ -282,7 +258,7 @@ def prove_theta_courant_skew(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """The tilde-Courant bracket is genuinely SKEW:
     ``[x,y]_{C,θ} + [y,x]_{C,θ} = 0`` component-wise — the
     symmetric part of the tilde-Dorfman is exactly ``2·D_θ⟨x,y⟩₊``
@@ -314,6 +290,7 @@ def prove_theta_courant_skew(
     )
 
 
+@prover()
 def prove_theta_right_leibniz(
     N: NambuPoissonStructure,
     U: Expr,
@@ -323,7 +300,7 @@ def prove_theta_right_leibniz(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'3] for the (2.6)-(2.7) structure:
 
     ``[x, f·y]_{D,θ} = f·[x,y]_{D,θ} + (ρ(x)f)·y``
@@ -372,6 +349,7 @@ def prove_theta_right_leibniz(
     )
 
 
+@prover()
 def prove_theta_symmetric_part(
     N: NambuPoissonStructure,
     U: Expr,
@@ -380,7 +358,7 @@ def prove_theta_symmetric_part(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'4] for the (2.6)-(2.7) structure:
 
     ``[x,y]_{D,θ} + [y,x]_{D,θ} = 2·D_θ⟨x,y⟩₊``
@@ -549,6 +527,10 @@ THETA_JACOBI_SOURCE = (
 )
 
 
+@prover(unverified=(
+    "the stall-time difference test cites the declared-FI instances by hand-built "
+    "'subtract lhs = 0' steps (drinfeld.tilde_calculus._stall_difference_prove)"
+))
 def prove_theta_jacobi(
     N: NambuPoissonStructure,
     U: Expr,
@@ -563,7 +545,7 @@ def prove_theta_jacobi(
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
     max_rounds: int = 15,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'1] for the Poisson generalized double ``(TM)₀ ⊕ (T*M)_θ``:
     the Leibniz–Jacobi identity
 
@@ -575,7 +557,8 @@ def prove_theta_jacobi(
     Koszul Jacobi identity in the Nambu language) — under the DECLARED
     Poisson condition, by the stall-time difference test against
     the instance families of :func:`_theta_jacobi_instances`. Honest
-    fail without the declaration."""
+    fail without the declaration. Returns ``(vector_result,
+    form_result)`` (one goal per component)."""
     from jacopy.core.pairing import Pairing
     from jacopy.packages.drinfeld.tilde_calculus import (
         _stall_difference_prove,
@@ -609,8 +592,16 @@ def prove_theta_jacobi(
             "declared Poisson condition; residual "
             + residual._repr_inner()[:140]
         )
-    steps: List[ProofStep] = []
-    for node, label, lifts in nodes:
+    statement = (
+        "[x,[y,z]] = [[x,y],z] + [y,[x,z]] for the tilde-Dorfman "
+        "bracket of (TM)₀ ⊕ (T*M)_θ ([C'1]; vector component = the "
+        "tilde-calculus Jacobi, form component = the Koszul Jacobi) "
+        "under the declared Poisson condition"
+    )
+    out = []
+    # one goal per component (J-019): the vector component on the probe
+    # ``h`` and the form component on ``X``, each its own record
+    for (node, label, lifts), suffix in zip(nodes, ("", "_form")):
         engine = nambu_tilde_engine(N, registry, declare_fi=True)
         instances = _theta_jacobi_instances(
             engine, N, (omega, eta, zeta), lifts, h, registry
@@ -618,41 +609,26 @@ def prove_theta_jacobi(
         chain = _stall_difference_prove(
             engine, node, instances, registry, max_rounds=max_rounds
         )
-        head = ProofStep(
-            node,
-            Integer(0),
-            rule=f"Leibniz-Jacobi, {label}: normalize + cite declared-FI "
-            "instances (6.J stall-time difference test)",
-            justification="see sub-steps",
-        )
-        for s in chain.steps:
-            head.add_child(s)
-        steps.append(head)
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name="poisson_generalized_leibniz_jacobi",
-        statement=(
-            "[x,[y,z]] = [[x,y],z] + [y,[x,z]] for the tilde-Dorfman "
-            "bracket of (TM)₀ ⊕ (T*M)_θ ([C'1]; vector component = the "
-            "tilde-calculus Jacobi, form component = the Koszul Jacobi) "
-            "under the declared Poisson condition"
-        ),
-        lhs=Act(Jv, h),
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=(
-            "declared Poisson condition (FI instances: composed-action, "
-            "exact-form, R′-lift faces)",
-            "vector-field Jacobi identity (theorem instances)",
-            "tilde-Dorfman + Koszul/tilde calculus definitions",
-        ),
-        notes="directive 14f / Watamura §2.2 — [C'1] closed 2026-09-10",
-        source=THETA_JACOBI_SOURCE,
-    ).with_structural_requires(registry)
-    return chain, theorem
+        theorem = Theorem(
+            name="poisson_generalized_leibniz_jacobi" + suffix,
+            statement=statement + ("" if not suffix else f" [component 2: {label}]"),
+            lhs=node,
+            rhs=Integer(0),
+            proof=chain,
+            generality="generic-function",
+            from_axioms=(
+                "declared Poisson condition (FI instances: composed-action, "
+                "exact-form, R′-lift faces)",
+                "vector-field Jacobi identity (theorem instances)",
+                "tilde-Dorfman + Koszul/tilde calculus definitions",
+            ),
+            notes="directive 14f / Watamura §2.2 — [C'1] closed 2026-09-10",
+            source=THETA_JACOBI_SOURCE,
+        ).with_structural_requires(registry)
+        out.append(certify(Goal(node, Integer(0)), chain, registry=registry, theorem=theorem))
+    return tuple(out)
 
-
+@prover()
 def prove_theta_d_pairing_value(
     N: NambuPoissonStructure,
     U: Expr,
@@ -660,7 +636,7 @@ def prove_theta_d_pairing_value(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """The Uchino Remark 1 normalization of the θ-coboundary:
 
     ``⟨D_θh, x⟩₊ = ½·ρ(x)(h)``
@@ -692,7 +668,7 @@ def prove_theta_d_pairing_value(
             "pairing value normalizes to the anchor action",
         ),
         source=cite("Uchino2002", "Remark 1"),
-    )
+    )[0]
 
 
 
@@ -855,6 +831,7 @@ def _invariance_engine(N, registry, *, declare_poisson: bool):
     return engine
 
 
+@prover()
 def prove_theta_invariance(
     N: NambuPoissonStructure,
     U: Expr,
@@ -866,7 +843,7 @@ def prove_theta_invariance(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'5] for the Poisson generalized double:
 
     ``ρ(x)⟨y, z⟩₊ = ⟨x∘_θ y, z⟩₊ + ⟨y, x∘_θ z⟩₊``
@@ -916,4 +893,4 @@ def prove_theta_invariance(
             "directive 14f.i / Watamura §2 — the 14f.i deferral CLOSES"
         ),
         labels=("invariance defect normalizes to 0",),
-    )
+    )[0]

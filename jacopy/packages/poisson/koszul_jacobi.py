@@ -60,6 +60,7 @@ from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem
+from jacopy.proof.result import ProofResult, prover
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.central.tangent.lie_bracket import (
@@ -890,6 +891,7 @@ def _checked_zero(seed) -> Theorem:
     return t
 
 
+@prover()
 def prove_koszul_zero_by_certificate(
     P,
     target: Expr,
@@ -897,7 +899,7 @@ def prove_koszul_zero_by_certificate(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 20000,
-) -> ProofChain:
+) -> ProofResult:
     """``target = 0`` from a certificate, as a chain of LIBRARY steps:
 
     1. the reduction ``target = Σ c_i S_i`` — :class:`ExpandAndSimplify`
@@ -912,11 +914,15 @@ def prove_koszul_zero_by_certificate(
     Every seed must be a library-minted :class:`ZeroSeed` whose theorem
     proves exactly ``S_i = 0`` with a replayed chain; the result's
     requirements carry each seed's (the declared ``[π,π] = 0`` for the
-    defect slices). :class:`ProofFailure` otherwise, or when the
-    certificate does not reduce ``target``."""
-    from jacopy.oracle.hook import on_closed
+    defect slices). Returns THE kernel's
+    :class:`~jacopy.proof.result.ProofResult` for ``target = 0``; a
+    combination the cited zeros do not close is its RESIDUAL / BUDGET
+    (the reason names it). A malformed certificate (not a
+    KoszulJacobiCertificate, a bad coefficient, a seed that is not a
+    replayed zero record, a reduction not citable at the root) still
+    raises :class:`ProofFailure`."""
     from jacopy.proof.registry_facts import registry_context
-    from jacopy.proof.result import Goal, ProofResult, prove
+    from jacopy.proof.result import Goal, certify, prove
 
     if type(certificate) is not KoszulJacobiCertificate:
         raise ProofFailure("not a KoszulJacobiCertificate")
@@ -948,21 +954,23 @@ def prove_koszul_zero_by_certificate(
         steps.append(step)
     final = _cite_engine(zeros, declared)
     result = prove(combination, Integer(0), engine=final, registry=registry, max_steps=max_steps)
-    if not result.closed:
-        raise ProofFailure(
-            "Koszul certificate: the cited zeros leave "
-            f"{getattr(result.residual, '_repr_inner', lambda: '?')()[:140]}"
-            + ("; " + "; ".join(final.assembly_report[:3]) if final.assembly_report else "")
-        )
+    goal = Goal(target, Integer(0))
+    if result.status not in ("CLOSED", "UNVERIFIED"):
+        # the certificate's combination did not close: the verdict on the
+        # TARGET keeps that leg's status and residual (named in the reason)
+        why = ("Koszul certificate: the cited zeros leave "
+               f"{getattr(result.residual, '_repr_inner', lambda: '?')()[:140]}"
+               + ("; " + "; ".join(final.assembly_report[:3]) if final.assembly_report else ""))
+        if result.status == "INVALID":
+            return ProofResult.invalid(goal, why)
+        return ProofResult(goal=goal, status=result.status, residual=result.residual, reason=why,
+                           chain=result.chain, budget=result.budget)
     chain = ProofChain(steps + list(result.chain.steps))
-    whole = ProofResult.from_chain(chain, Goal(target, Integer(0)), registry=registry)
-    if not whole.closed:  # pragma: no cover - the two legs compose
-        raise ProofFailure("Koszul certificate: the chain does not close")
-    on_closed(target, Integer(0), registry=registry, source="prove_koszul_zero_by_certificate",
-              engine=final, requires=whole.requires, chain=chain)
-    return chain
+    return certify(goal, chain, registry=registry, max_steps=max_steps, engine=final,
+                   oracle_kw={"source": "prove_koszul_zero_by_certificate"})
 
 
+@prover()
 def prove_general_koszul_jacobi(
     P,
     alpha: Expr,
@@ -974,7 +982,7 @@ def prove_general_koszul_jacobi(
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
     max_rounds: int = 40,
-) -> ProofChain:
+) -> ProofResult:
     """THE general Koszul Jacobi theorem: the Koszul bracket satisfies the Jacobi
     identity on GENERAL 1-forms, paired against the probe ``X``,
     under the declared ``[π,π]_SN = 0``.

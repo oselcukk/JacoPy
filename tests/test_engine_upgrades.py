@@ -84,7 +84,7 @@ class TestRuleIndexing:
         from jacopy.central.tangent import prove_antisymmetry
 
         reg, X, Y, _, f, _ = setup
-        chain = prove_antisymmetry(X, Y, f, registry=reg)
+        chain = prove_antisymmetry(X, Y, f, registry=reg).require()
         assert chain.steps and chain.steps[-1].after == Integer(0)
 
 
@@ -130,7 +130,7 @@ class TestSimplifyUpgrades:
 def _antisym_theorem(reg, X, Y, f):
     from jacopy.central.tangent import prove_antisymmetry
 
-    chain = prove_antisymmetry(X, Y, f, registry=reg)
+    chain = prove_antisymmetry(X, Y, f, registry=reg).require()
     return Theorem(
         name="lie_antisymmetry",
         statement="[X, Y](f) = -[Y, X](f)",

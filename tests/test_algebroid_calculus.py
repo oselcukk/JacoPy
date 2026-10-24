@@ -87,7 +87,7 @@ class TestInstantiation:
 class TestDefinitionalRelations:
     def test_d_on_functions(self, setup):
         reg, f, E, u, *_ = setup
-        assert prove_d_on_functions(E, u, f, registry=reg).steps
+        assert prove_d_on_functions(E, u, f, registry=reg).require().steps
 
     def test_d_coincides_with_coboundary(self, setup):
         """The calculus d_E and the 3.A coboundary D agree on
@@ -95,17 +95,18 @@ class TestDefinitionalRelations:
         reg, f, E, u, *_ = setup
         assert prove_d_coincides_with_coboundary(
             E, u, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_palais_on_one_forms(self, setup):
         reg, _, E, u, v, _, alpha = setup
         assert prove_palais_on_one_forms(
             E, alpha, u, v, registry=reg
-        ).steps
+        ).require().steps
 
     def test_lie_core_cases(self, setup):
         reg, f, E, u, v, *_ = setup
-        chain_f, chain_v = prove_lie_core_cases(E, u, v, f, registry=reg)
+        res_f, res_v = prove_lie_core_cases(E, u, v, f, registry=reg)  # one result per claim
+        chain_f, chain_v = res_f.require(), res_v.require()
         assert chain_f.steps and chain_v.steps
 
     def test_lie_on_nested_bracket_section(self, setup):
@@ -134,10 +135,10 @@ class TestDefinitionalRelations:
         reg, f, E, u, _, _, alpha = setup
         assert prove_cartan_magic_on_functions(
             E, u, f, registry=reg
-        ).steps
+        ).require().steps
         assert prove_cartan_magic_on_one_forms(
             E, u, alpha, u, registry=reg
-        ).steps
+        ).require().steps
 
     def test_iota_lie_commutator_bc8(self, setup):
         """BC8 on 1-forms: L^E_u(ι_v α) − ι_v(L^E_u α) = ι_[u,v] α."""
@@ -177,7 +178,7 @@ class TestConditionalRelations:
     def test_d_squared_functions_needs_morphism(self, setup):
         reg, f, E, u, v, *_ = setup
         with pytest.raises(ProofFailure):
-            prove_d_squared_zero_on_functions(E, u, v, f, registry=reg)
+            prove_d_squared_zero_on_functions(E, u, v, f, registry=reg).require()
 
     def test_d_squared_functions_closes_under_morphism(self, setup):
         reg, f, *_ = setup
@@ -185,7 +186,7 @@ class TestConditionalRelations:
         u, v = E.sections("u v")
         assert prove_d_squared_zero_on_functions(
             E, u, v, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_d_squared_functions_via_cited_flagship(self, setup):
         """On a Leibniz algebroid the morphism is not declared — but
@@ -194,15 +195,16 @@ class TestConditionalRelations:
         reg, f, *_ = setup
         E = algebroid("E", Bundle("E"), declare=("leibniz",))
         u, v = E.sections("u v")
-        _, thm = prove_anchor_morphism(E, u, v, f, registry=reg)
+        _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+        thm = _res.theorem
         book = TheoremBook()
         book.add(thm)
         eng = algebroid_engine(E, registry=reg)
         cite(eng, book, thm.name, allow_legacy=True)  # requirements-derived, chain unreplayed (audit 0b00e1b-FULL M1-5)
-        chain = prove_d_squared_zero_on_functions(
-            E, u, v, f, registry=reg, engine=eng
-        )
-        assert any(s.provenance_tag == "theorem" for s in chain.steps)
+        res = prove_d_squared_zero_on_functions(E, u, v, f, registry=reg, engine=eng)
+        # the allow_legacy citation of the narrative 3.D record carries UNVERIFIED (K-SAG F25 round 2)
+        assert res.status == "UNVERIFIED"
+        assert any(s.provenance_tag == "theorem" for s in res.chain.steps)
 
     def test_lie_derivative_d_commutation_bc5_conditional(self, setup):
         """BC5 ⟨L^E_u d_E f, v⟩ = ⟨d_E L^E_u f, v⟩ needs the anchor
@@ -241,9 +243,10 @@ class TestConditionalRelations:
         )
         u, v, w = E.sections("u v w")
         (alpha,) = forms("α", degree=1, bundle=E.bundle)
-        chain, used = prove_d_squared_zero_on_one_forms(
+        _res = prove_d_squared_zero_on_one_forms(
             E, alpha, u, v, w, registry=reg
         )
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps and used
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
 
@@ -302,7 +305,7 @@ class TestAntisymmetry:
         M = algebroid("M", Bundle("M"), declare=("lie", "anchor-morphism"))
         A, B, C = M.sections("A B C")
         (theta,) = forms("θ", degree=1, bundle=M.bundle)
-        chain, _ = prove_d_squared_zero_on_one_forms(
+        chain = prove_d_squared_zero_on_one_forms(
             M, theta, A, B, C, registry=reg
-        )
+        ).require()
         assert chain.steps

@@ -58,6 +58,7 @@ from jacopy.packages.metric_affine.torsion_curvature import (
     curvature,
     torsion,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def e_connection(alg: Algebroid, name: str = "∇") -> Connection:
@@ -218,6 +219,7 @@ def e_connection_engine(
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_e_connection_anchored_leibniz(
     alg: Algebroid,
     conn: Connection,
@@ -226,21 +228,17 @@ def prove_e_connection_anchored_leibniz(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``∇_u(f·v) = ρ(u)(f)·v + f·∇_u v`` — the anchored Leibniz rule,
     inherited from ``product_rule`` + the anchored scalar action (no
     new axiom)."""
-    return ExpandAndSimplify().prove(
-        conn(u, Product(f, v)),
-        Sum(
+    return _kernel_prove(conn(u, Product(f, v)), Sum(
             Product(Act(alg.anchor(u), f), v),
             Product(f, conn(u, v)),
-        ),
-        registry=registry,
-        engine=e_connection_engine(alg, registry=registry),
-    )
+        ), method=ExpandAndSimplify(), registry=registry, engine=e_connection_engine(alg, registry=registry))
 
 
+@prover()
 def prove_e_torsion_second_slot_tensorial(
     alg: Algebroid,
     conn: Connection,
@@ -249,18 +247,14 @@ def prove_e_torsion_second_slot_tensorial(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``T⁽⁰⁾(u, f·v) = f·T⁽⁰⁾(u, v)`` — the second slot IS tensorial
     (the anchored Leibniz cancels against the declared right-Leibniz
     of the bracket)."""
-    return ExpandAndSimplify().prove(
-        torsion(conn, u, Product(f, v)),
-        Product(f, torsion(conn, u, v)),
-        registry=registry,
-        engine=e_connection_engine(alg, registry=registry),
-    )
+    return _kernel_prove(torsion(conn, u, Product(f, v)), Product(f, torsion(conn, u, v)), method=ExpandAndSimplify(), registry=registry, engine=e_connection_engine(alg, registry=registry))
 
 
+@prover()
 def prove_pseudo_torsion_first_slot_defect(
     alg: Algebroid,
     conn: Connection,
@@ -269,22 +263,18 @@ def prove_pseudo_torsion_first_slot_defect(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``T⁽⁰⁾(f·u, v) = f·T⁽⁰⁾(u, v) − L(Df, u, v)`` — the PSEUDO
     tensor's first-slot defect on a local algebroid: the bracket's
     left-Leibniz locality term survives. This is exactly why the
     modified torsion ``ᴸT`` exists."""
-    return ExpandAndSimplify().prove(
-        torsion(conn, Product(f, u), v),
-        Sum(
+    return _kernel_prove(torsion(conn, Product(f, u), v), Sum(
             Product(f, torsion(conn, u, v)),
             Neg(locality_term(alg, f, u, v)),
-        ),
-        registry=registry,
-        engine=e_connection_engine(alg, registry=registry),
-    )
+        ), method=ExpandAndSimplify(), registry=registry, engine=e_connection_engine(alg, registry=registry))
 
 
+@prover()
 def prove_e_curvature_last_slot_conditional(
     alg: Algebroid,
     conn: Connection,
@@ -294,14 +284,9 @@ def prove_e_curvature_last_slot_conditional(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[MC (3.19) + Proposition 3.3] ``R⁽⁰⁾(u,v)(f·w) = f·R⁽⁰⁾(u,v)w`` — holds exactly
     when the anchor is a bracket morphism: the obstruction is
     ``(ρ(u)ρ(v) − ρ(v)ρ(u) − ρ([u,v]))(f)·w``. Closes under a
     declared ``anchor-morphism``; fails honestly otherwise."""
-    return ExpandAndSimplify().prove(
-        curvature(conn, u, v, Product(f, w)),
-        Product(f, curvature(conn, u, v, w)),
-        registry=registry,
-        engine=e_connection_engine(alg, registry=registry),
-    )
+    return _kernel_prove(curvature(conn, u, v, Product(f, w)), Product(f, curvature(conn, u, v, w)), method=ExpandAndSimplify(), registry=registry, engine=e_connection_engine(alg, registry=registry))

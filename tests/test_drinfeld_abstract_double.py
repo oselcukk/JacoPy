@@ -28,9 +28,9 @@ class TestRightLeibnizSweep:
 
     def test_local_closes_with_locality_defect(self):
         reg, f, E, u, v, w, pr, al, be, ga = _setup(("local",), "r1")
-        cv, cf = ad.prove_abstract_double_right_leibniz(
+        cv, cf = (r.require() for r in ad.prove_abstract_double_right_leibniz(
             E, u, al, v, be, f, w, registry=reg
-        )
+        ))
         assert cv.steps and cf.steps
 
     def test_right_leibniz_alone_fails(self):
@@ -39,16 +39,18 @@ class TestRightLeibnizSweep:
             ("almost-leibniz",), "r2"
         )
         with pytest.raises(ProofFailure):
-            ad.prove_abstract_double_right_leibniz(
+            for r in ad.prove_abstract_double_right_leibniz(
                 E, u, al, v, be, f, w, registry=reg
-            )
+            ):
+                r.require()
 
     def test_bare_fails(self):
         reg, f, E, u, v, w, pr, al, be, ga = _setup((), "r3")
         with pytest.raises(ProofFailure):
-            ad.prove_abstract_double_right_leibniz(
+            for r in ad.prove_abstract_double_right_leibniz(
                 E, u, al, v, be, f, w, registry=reg
-            )
+            ):
+                r.require()
 
 
 class TestSymmetricPartSweep:
@@ -59,17 +61,18 @@ class TestSymmetricPartSweep:
         reg, f, E, u, v, w, pr, al, be, ga = _setup(
             ("antisymmetric",), "s1"
         )
-        cv, cf = ad.prove_abstract_double_symmetric_part(
+        cv, cf = (r.require() for r in ad.prove_abstract_double_symmetric_part(
             E, u, al, v, be, f, w, registry=reg
-        )
+        ))
         assert cv.steps and cf.steps
 
     def test_bare_fails(self):
         reg, f, E, u, v, w, pr, al, be, ga = _setup((), "s2")
         with pytest.raises(ProofFailure):
-            ad.prove_abstract_double_symmetric_part(
+            for r in ad.prove_abstract_double_symmetric_part(
                 E, u, al, v, be, f, w, registry=reg
-            )
+            ):
+                r.require()
 
 
 class TestJacobiSweep:
@@ -82,9 +85,10 @@ class TestJacobiSweep:
         reg, f, E, u, v, w, pr, al, be, ga = _setup(
             ("lie", "anchor-morphism"), "j1"
         )
-        chain, used = ad.prove_abstract_double_jacobi_form(
+        res = ad.prove_abstract_double_jacobi_form(
             E, u, al, v, be, w, ga, pr, f, registry=reg
         )
+        chain, used = res.require(), res.lemmas
         assert chain.steps and used
 
     def test_without_jacobi_fails(self):
@@ -94,4 +98,4 @@ class TestJacobiSweep:
         with pytest.raises(ProofFailure):
             ad.prove_abstract_double_jacobi_form(
                 E, u, al, v, be, w, ga, pr, f, registry=reg
-            )
+            ).require()

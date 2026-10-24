@@ -375,9 +375,11 @@ def _walk(steps):
 class TestRightLeibnizFromMetric:
     def test_closes_under_metric(self, setup):
         reg, f, E, u, v, _ = setup
-        chain, thm = prove_right_leibniz_from_metric(
+        _res = prove_right_leibniz_from_metric(
             E, u, v, f, registry=reg
         )
+        assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+        chain, thm = _res.chain, _res.theorem
         assert chain.steps
         assert thm.lhs == E.bracket(u, Product(f, v))
         assert thm.rhs == Sum(
@@ -388,9 +390,9 @@ class TestRightLeibnizFromMetric:
 
     def test_uses_declared_c1(self, setup):
         reg, f, E, u, v, _ = setup
-        chain, _ = prove_right_leibniz_from_metric(
+        chain = prove_right_leibniz_from_metric(
             E, u, v, f, registry=reg
-        )
+        ).chain
         assert any(
             "metric invariance (E)" in s.rule for s in _walk(chain.steps)
         )
@@ -425,7 +427,8 @@ class TestRightLeibnizFromMetric:
         """The statement test_right_leibniz_open_under_metric proves
         honest-open now closes WITH the derived theorem cited."""
         reg, f, E, u, v, _ = setup
-        _, thm = prove_right_leibniz_from_metric(E, u, v, f, registry=reg)
+        _res = prove_right_leibniz_from_metric(E, u, v, f, registry=reg)
+        thm = _res.theorem
         book = TheoremBook()
         book.add(thm)
         eng = algebroid_engine(E, registry=reg)
@@ -443,7 +446,8 @@ class TestRightLeibnizFromMetric:
 
     def test_false_variant_fails_even_with_citation(self, setup):
         reg, f, E, u, v, _ = setup
-        _, thm = prove_right_leibniz_from_metric(E, u, v, f, registry=reg)
+        _res = prove_right_leibniz_from_metric(E, u, v, f, registry=reg)
+        thm = _res.theorem
         book = TheoremBook()
         book.add(thm)
         eng = algebroid_engine(E, registry=reg)
@@ -463,18 +467,22 @@ class TestRightLeibnizFromMetric:
         reg, f, *_ = setup
         M = algebroid("M", Bundle("M"), declare=("metric",))
         A, B = M.sections("A B")
-        chain, thm = prove_right_leibniz_from_metric(
+        _res = prove_right_leibniz_from_metric(
             M, A, B, f, registry=reg
         )
+        assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+        chain, thm = _res.chain, _res.theorem
         assert thm.lhs == M.bracket(A, Product(f, B))
 
 
 class TestLeftLeibnizFromMetric:
     def test_closes_with_concrete_locality_term(self, setup):
         reg, f, E, u, v, _ = setup
-        chain, thm = prove_left_leibniz_from_metric(
+        _res = prove_left_leibniz_from_metric(
             E, u, v, f, registry=reg
         )
+        assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+        chain, thm = _res.chain, _res.theorem
         assert chain.steps
         assert thm.lhs == E.bracket(Product(f, u), v)
         # the concrete locality term g(u,v)·g⁻¹(Df) is in the rhs
@@ -498,7 +506,7 @@ class TestLeftLeibnizFromMetric:
 
     def test_cites_the_first_identity(self, setup):
         reg, f, E, u, v, _ = setup
-        chain, _ = prove_left_leibniz_from_metric(E, u, v, f, registry=reg)
+        chain = prove_left_leibniz_from_metric(E, u, v, f, registry=reg).chain
         assert any(
             s.provenance_tag == "theorem" for s in chain.steps
         )

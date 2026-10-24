@@ -30,7 +30,7 @@ Everything engine-normalized on components; honest-fail throughout.
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import (
@@ -42,8 +42,7 @@ from jacopy.core.expr import (
     Sum,
 )
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.theorems import Theorem
+from jacopy.proof.result import ProofResult, prover
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import d
 from jacopy.central.tangent.lie_bracket import lie_bracket
@@ -75,6 +74,7 @@ def courant_bracket_h(
     return vec, Sum(form, h_term(H, U, V))
 
 
+@prover()
 def prove_twisted_anchor_morphism(
     H: Expr,
     U: Expr,
@@ -83,7 +83,7 @@ def prove_twisted_anchor_morphism(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'2] for the H-twisted Dorfman bracket: the H-term is
     form-valued, so the vector component — and with it the anchor
     morphism — is untouched by the twist."""
@@ -103,9 +103,10 @@ def prove_twisted_anchor_morphism(
         ),
         notes="directive 14e; the H = 0 case is standard_courant [C'2]",
         rule_labels=("anchor defect normalizes to 0",),
-    )
+    )[0]
 
 
+@prover()
 def prove_twisted_right_leibniz(
     H: Expr,
     U: Expr,
@@ -115,7 +116,7 @@ def prove_twisted_right_leibniz(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'3] for the H-twisted Dorfman bracket:
 
     ``[x, f·y]_{D,H} = f·[x,y]_{D,H} + (ρ(x)f)·y``
@@ -163,6 +164,7 @@ def prove_twisted_right_leibniz(
     )
 
 
+@prover()
 def prove_twisted_symmetric_part(
     H: Expr,
     U: Expr,
@@ -171,7 +173,7 @@ def prove_twisted_symmetric_part(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'4] for the H-twisted Dorfman bracket:
 
     ``[x,y]_{D,H} + [y,x]_{D,H} = 2·D⟨x,y⟩₊``
@@ -214,6 +216,7 @@ def prove_twisted_symmetric_part(
     )
 
 
+@prover()
 def prove_twisted_invariance(
     H: Expr,
     U: Expr,
@@ -224,7 +227,7 @@ def prove_twisted_invariance(
     zeta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """[C'5] for the H-twisted Dorfman bracket:
 
     ``ρ(x)⟨y,z⟩₊ = ⟨x∘_H y, z⟩₊ + ⟨y, x∘_H z⟩₊``
@@ -254,9 +257,10 @@ def prove_twisted_invariance(
         ),
         notes="directive 14e",
         rule_labels=("invariance defect normalizes to 0",),
-    )
+    )[0]
 
 
+@prover()
 def prove_twisted_courant_dorfman_relation(
     H: Expr,
     U: Expr,
@@ -265,7 +269,7 @@ def prove_twisted_courant_dorfman_relation(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """The H-twisted Dorfman↔Courant relation:
     ``[x,y]_{C,H} = [x,y]_{D,H} − D⟨x,y⟩₊`` — the twist commutes
     with skew-symmetrization (the H-term is already skew)."""
@@ -293,6 +297,7 @@ def prove_twisted_courant_dorfman_relation(
     )
 
 
+@prover()
 def prove_twisted_jacobi_dh_defect(
     H: Expr,
     U: Expr,
@@ -306,7 +311,7 @@ def prove_twisted_jacobi_dh_defect(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """[C'1] for the H-twisted Dorfman bracket, concretely at p = 1:
     the form-component Leibniz-Jacobi defect is EXACTLY the ``dH``
     evaluation,
@@ -347,6 +352,7 @@ def prove_twisted_jacobi_dh_defect(
     )
 
 
+@prover()
 def prove_severa_twist_is_courant(
     B: Expr,
     U: Expr,
@@ -360,7 +366,7 @@ def prove_severa_twist_is_courant(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """The Ševera corollary, concrete: for EXACT twist ``H = dB``
     (a B-transform) the Leibniz-Jacobi of the twisted Dorfman
     bracket closes EXACTLY — ``dH = d²B = 0`` kills the defect, so

@@ -195,14 +195,22 @@ metric name **and** bundle.
 
 ## Theorem builders
 
-Every builder takes the keyword argument `registry=reg` (not shown in the table). All
-builders except `prove_levi_civita_unique` return only proof chains. Call examples:
+Every builder takes the keyword argument `registry=reg` (not shown in the table) and
+returns the proof kernel's `ProofResult` (a slot-by-slot builder returns a tuple of
+results, one per slot, each with its own goal). `res.require()` is the chain of a
+`CLOSED` result (else `ProofFailure`); `res.chain` is the transcript whatever the status;
+`res.theorem` / `res.lemmas` are the record a builder built and the records it cited.
+A builder marked UNVERIFIED in the last column returns status `UNVERIFIED`: its chain
+contains a narrative step the engine does not derive, so it is not a replayed proof.
+Call examples:
 
 ```python
-chain = MA.prove_koszul_formula(nabla, g, X, Y, Z, registry=reg)              # ProofChain
-first, second = MA.prove_torsion_tensorial(nabla, X, Y, f, registry=reg)     # two ProofChains
-chain, used = MA.prove_bianchi_first(nabla, X, Y, Z, f, registry=reg)        # (ProofChain, [Theorem])
-chain, thm = MA.prove_levi_civita_unique(nabla, D, g, X, Y, Z, registry=reg)  # (ProofChain, Theorem)
+chain = MA.prove_koszul_formula(nabla, g, X, Y, Z, registry=reg).require()     # ProofChain
+first, second = MA.prove_torsion_tensorial(nabla, X, Y, f, registry=reg)      # two ProofResults
+res = MA.prove_bianchi_first(nabla, X, Y, Z, f, registry=reg)                 # ProofResult
+chain, used = res.require(), res.lemmas                                       # (ProofChain, cited Theorems)
+res = MA.prove_levi_civita_unique(nabla, D, g, X, Y, Z, registry=reg)         # ProofResult, UNVERIFIED
+thm = res.theorem
 print(jacopy.to_ascii(thm.lhs), "=", jacopy.to_ascii(thm.rhs))
 ```
 
@@ -221,60 +229,60 @@ proved theorem.
 
 | Builder | Identity it proves | Arguments | Returns | Note |
 |---|---|---|---|---|
-| `MA.prove_nonmetricity_form_cartan` | $Q_{ab}=dg_{ab}-\omega_{ba}-\omega_{ab}\text{ (in a frame)}$ | `conn`: Connection, `g`: Metric, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `bound`: str (kw, ='s') | `ProofChain` | a declared axiom |
-| `MA.prove_nonmetricity_form_components` | $Q_{ab}(e_c)=e_c(g_{ab})-\textstyle\sum_s\Gamma^s_{ca}g_{sb}-\sum_s\Gamma^s_{cb}g_{as}$ | `conn`: Connection, `g`: Metric, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `bound`: str (kw, ='s') | `ProofChain` | a declared axiom |
-| `MA.prove_nonmetricity_form_symmetric` | $Q_{ab}(X)=Q_{ba}(X)$ | `conn`: Connection, `g`: Metric, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `X`: Expr | `ProofChain` |  |
-| `MA.prove_nonmetricity_form_tensorial` | $Q_{ab}(fX)=f\,Q_{ab}(X)$ | `conn`: Connection, `g`: Metric, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `X`: Expr, `f`: Expr | `ProofChain` |  |
-| `MA.prove_e_cartan_first` | $T^a(\nabla)=d(\nabla)e^a+\omega^a{}_b\wedge e^b$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `bound`: str (kw, ='s') | `ProofChain` |  |
-| `MA.prove_e_cartan_second` | $R^a{}_b(\nabla)=\hat d(\nabla)\omega^a{}_b+\omega^a{}_c\wedge\omega^c{}_b$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `d`: IndexLike, `bound`: str (kw, ='s') | `ProofChain` | a declared axiom |
-| `MA.prove_connection_difference_tensorial` | $\nabla-\nabla' \text{ is } C^\infty\text{-linear in both slots}$ | `conn1`: Connection, `conn2`: Connection, `X`: Expr, `Y`: Expr, `f`: Expr | `Tuple[ProofChain, ProofChain]` |  |
-| `MA.prove_curvature_antisymmetry` | $R(X,Y)Z=-R(Y,X)Z$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `Z`: Expr | `ProofChain` | cites a theorem |
-| `MA.prove_curvature_tensorial` | $R(fX,Y)Z=R(X,fY)Z=R(X,Y)(fZ)=f\,R(X,Y)Z$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `Z`: Expr, `f`: Expr | `Tuple[ProofChain, ProofChain, ProofChain]` | cites a theorem |
-| `MA.prove_torsion_antisymmetry` | $T(X,Y)=-T(Y,X)$ | `conn`: Connection, `X`: Expr, `Y`: Expr | `ProofChain` | cites a theorem |
-| `MA.prove_torsion_tensorial` | $T(fX,Y)=T(X,fY)=f\,T(X,Y)$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `f`: Expr | `Tuple[ProofChain, ProofChain]` | cites a theorem |
-| `MA.prove_generalized_koszul` | $2g(\nabla_XY,Z)=\text{Koszul}+Q\text{-block}+T\text{-block}$ | `conn`: Connection, `g`: Metric, `X`: Expr, `Y`: Expr, `Z`: Expr | `ProofChain` |  |
-| `MA.prove_koszul_formula` | $2g(\nabla_XY,Z)=Xg(Y,Z)+Yg(X,Z)-Zg(X,Y)+g([X,Y],Z)-g([X,Z],Y)-g([Y,Z],X)$ | `conn`: Connection, `g`: Metric, `X`: Expr, `Y`: Expr, `Z`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_levi_civita_unique` | $\nabla_XY=D_XY \;(\text{both with } Q=0,\,T=0)$ | `conn1`: Connection, `conn2`: Connection, `g`: Metric, `X`: Expr, `Y`: Expr, `Z`: Expr | `Tuple[ProofChain, Theorem]` | a declared axiom; returns a `Theorem` record |
-| `MA.prove_bianchi_first` | $\mathfrak S\,R(X,Y)Z=\mathfrak S\,[T(T(X,Y),Z)+(\nabla_XT)(Y,Z)]$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `Z`: Expr, `f`: Expr | `Tuple[ProofChain, List[Theorem]]` | cites a theorem |
-| `MA.prove_bianchi_second` | $\mathfrak S\,[(\nabla_XR)(Y,Z)W+R(T(X,Y),Z)W]=0$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `Z`: Expr, `W`: Expr, `f`: Expr | `Tuple[ProofChain, List[Theorem]]` | cites a theorem |
-| `MA.prove_ricci_identity_on_functions` | $\nabla_X\nabla_Yf-\nabla_Y\nabla_Xf-\nabla_{[X,Y]}f=0$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `f`: Expr | `ProofChain` |  |
-| `MA.prove_cartan_first_evaluated` | $T^a(e_b,e_c)=de^a(e_b,e_c)+(\omega^a{}_s\wedge e^s)(e_b,e_c)$ | `conn`: Connection, `fr`: Frame, `upper`: IndexLike, `b`: IndexLike, `c`: IndexLike | `ProofChain` |  |
-| `MA.prove_cartan_first_structure` | $T^a=de^a+\textstyle\sum_s\omega^a{}_s\wedge e^s \text{ (in a frame, indexed sum)}$ | `conn`: Connection, `fr`: Frame, `upper`: IndexLike, `b`: IndexLike, `c`: IndexLike, `bound`: str (kw, ='s') | `ProofChain` |  |
-| `MA.prove_cartan_second_structure` | $R^a{}_b=d\omega^a{}_b+\textstyle\sum_s\omega^a{}_s\wedge\omega^s{}_b \text{ (in a frame)}$ | `conn`: Connection, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `d`: IndexLike, `bound`: str (kw, ='s') | `ProofChain` | a declared axiom |
-| `MA.prove_curvature_components` | $R^a{}_{bcd}=e_c(\Gamma^a_{db})-e_d(\Gamma^a_{cb})+\Sigma\Gamma\Gamma-\Sigma\Gamma\Gamma-\Sigma\Gamma\gamma$ | `conn`: Connection, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `d`: IndexLike | `ProofChain` | a declared axiom |
-| `MA.prove_ricci_components` | $Ric_{bd}=\textstyle\sum_s R^s{}_{dsb}\text{ expanded in }\Gamma,\gamma$ | `conn`: Connection, `fr`: Frame, `b`: IndexLike, `d`: IndexLike | `ProofChain` | a declared axiom; cites a theorem |
-| `MA.prove_ricci_scalar_components` | $R=\textstyle\sum_{s,t}g^{st}Ric_{st}\text{ expanded in }\Gamma$ | `conn`: Connection, `fr`: Frame, `g`: Metric | `ProofChain` | a declared axiom; cites a theorem |
-| `MA.prove_e_connection_anchored_leibniz` | $\nabla_u(fv)=\rho(u)(f)\,v+f\nabla_uv$ | `alg`: Algebroid, `conn`: Connection, `u`: Expr, `v`: Expr, `f`: Expr | `ProofChain` |  |
-| `MA.prove_e_curvature_last_slot_conditional` | $R^{(0)}(u,v)(fw)=f\,R^{(0)}(u,v)w$ | `alg`: Algebroid, `conn`: Connection, `u`: Expr, `v`: Expr, `w`: Expr, `f`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_e_torsion_second_slot_tensorial` | $T^{(0)}(u,fv)=f\,T^{(0)}(u,v)$ | `alg`: Algebroid, `conn`: Connection, `u`: Expr, `v`: Expr, `f`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_pseudo_torsion_first_slot_defect` | $T^{(0)}(fu,v)=f\,T^{(0)}(u,v)-L(Df,u,v)$ | `alg`: Algebroid, `conn`: Connection, `u`: Expr, `v`: Expr, `f`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_modified_torsion_tensorial` | ${}^{L}T(fu,v)={}^{L}T(u,fv)=f\,{}^{L}T(u,v)$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `f`: Expr | `Tuple[ProofChain, ProofChain]` | a declared axiom |
-| `MA.prove_projected_curvature_first_slot` | ${}^{L}\hat R(fu,v)w=f\,{}^{L}\hat R(u,v)w$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `u`: Expr, `v`: Expr, `w`: Expr, `f`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_projected_curvature_last_slot` | ${}^{L}\hat R(u,v)(fw)=f\,{}^{L}\hat R(u,v)w$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `u`: Expr, `v`: Expr, `w`: Expr, `f`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_connection_form_on_frame` | $\omega^a{}_b(e_c)=\Gamma^a_{cb}$ | `conn`: Connection, `fr`: Frame, `upper`: IndexLike, `lower`: IndexLike, `at`: IndexLike | `ProofChain` |  |
-| `MA.prove_torsion_components` | $\langle e^a,T(e_b,e_c)\rangle=\Gamma^a_{bc}-\Gamma^a_{cb}-\gamma^a_{bc}$ | `conn`: Connection, `fr`: Frame, `upper`: IndexLike, `b`: IndexLike, `c`: IndexLike | `ProofChain` |  |
-| `MA.prove_admissible_implies_metric_compatible` | $\text{admissible}\Rightarrow Q=0\text{ (in frame directions)}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `direction`: str (kw, ='a') | `ProofChain` | a declared axiom |
-| `MA.prove_courant_locality_generator` | $S(fu,v)=f\,S(u,v)+{}^{g}L(Df,u,v)$ | `alg`: Algebroid, `fr`: Frame, `u`: Expr, `v`: Expr, `f`: Expr | `ProofChain` | a declared axiom; cites a theorem |
-| `MA.prove_metric_compatible_implies_admissible` | $Q=0\Rightarrow\text{admissible (almost-Courant)}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_modified_bracket_left_leibniz` | $[fu,v]^\nabla=f[u,v]^\nabla-\rho(v)(f)\,u$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `f`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_modified_torsion_symmetric_part_vanishes` | ${}^{L}T(u,v)+{}^{L}T(v,u)=0$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_torsion_free_implies_admissible` | ${}^{L}T=0\Rightarrow [u,v]+[v,u]=\textstyle\sum_sL(e^s,\nabla_{e_s}u,v)+\sum_sL(e^s,\nabla_{e_s}v,u)$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_derived_magic_on_forms` | $\mathcal L^\nabla_u\omega=(d(\nabla)\iota_u+\iota_ud(\nabla))\omega\text{ (on slots)}$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `omega`: Expr, `slots`: tuple[Expr], `projector`: LocalityProjector (kw, =None) | `ProofChain` |  |
-| `MA.prove_derived_magic_on_functions` | $\mathcal L^\nabla_uf=(d(\nabla)\iota_u+\iota_ud(\nabla))f$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `f`: Expr, `projector`: LocalityProjector (kw, =None) | `ProofChain` |  |
-| `MA.prove_projected_d_squared_associator` | $(\hat d^2\alpha)(u,v,w)=\langle\alpha,\hat b(\hat b(u,v),w)-\hat b(\hat b(u,w),v)+\hat b(\hat b(v,w),u)\rangle$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `alpha`: Expr, `u`: Expr, `v`: Expr, `w`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_projected_d_squared_on_functions` | $(\hat d(\nabla)^2f)(u,v)=0$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `f`: Expr, `u`: Expr, `v`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_e_bianchi_first_identity` | $\mathfrak S\,{}^{L}\hat R(u,v)w=\mathfrak S[(\nabla_u{}^{L}T)(v,w)+{}^{L}T({}^{L}T(u,v),w)]+\text{correction blocks}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `u`: Expr, `v`: Expr, `w`: Expr, `admissible`: bool (kw, =False) | `ProofChain` |  |
-| `MA.prove_e_bianchi_second_identity` | $\mathfrak S[(\nabla_u{}^{L}\hat R)(v,w)x+{}^{L}\hat R({}^{L}T(u,v),w)x]=\text{correction blocks}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `u`: Expr, `v`: Expr, `w`: Expr, `x`: Expr | `ProofChain` |  |
-| `MA.prove_e_generalized_koszul` | $2g(\nabla_uv,w)+K=\text{Koszul}+Q\text{-block}+{}^{L}T\text{-block}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofChain` |  |
-| `MA.prove_e_koszul_admissible_implies_compatible` | $\text{E-Koszul}+\text{admissible}\Rightarrow Q(u,v,w)=0$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_e_koszul_admissible_implies_torsion_free` | $\text{E-Koszul}+\text{admissible}\Rightarrow g({}^{L}T(u,v),w)=0$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_e_koszul_formula` | ${}^{L}T=0,\,Q=0\Rightarrow 2g(\nabla_uv,w)+K=\text{Koszul right-hand side}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_e_koszul_unique_under_null_locality` | $L=0\Rightarrow g(\nabla^1_uv-\nabla^2_uv,w)=0$ | `alg`: Algebroid, `conn1`: Connection, `conn2`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_fundamental_theorem_components` | $\Gamma_{dbc}=\Gamma(K\nabla)_{dbc}+\tfrac12[-Q_{bcd}-Q_{cbd}+Q_{dbc}+{}^0T_{dbc}-{}^0T_{cbd}-{}^0T_{bcd}]$ | `alg`: Algebroid, `conn`: Connection, `kconn`: Connection, `fr`: Frame, `b`: IndexLike (='b'), `c`: IndexLike (='c'), `d`: IndexLike (='d') | `ProofChain` | a declared axiom |
-| `MA.prove_koszul_reference_decomposition` | $g(\nabla_uv-\bar\nabla_uv,w)=Q\text{- and }{}^{L}T\text{-blocks}$ | `alg`: Algebroid, `conn`: Connection, `ref`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_metric_lie_derivative_identity` | $(\mathcal L^\nabla_vg)(u,w)=g(\nabla_uv,w)+g(u,\nabla_wv)$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofChain` | a declared axiom |
-| `MA.prove_projectors_agree_on_coboundary_values` | $\mathcal P_1(L(Df,u,v))-\mathcal P_2(L(Df,u,v))=0$ | `alg`: Algebroid, `fr`: Frame, `f`: Expr, `u`: Expr, `v`: Expr | `ProofChain` |  |
-| `MA.prove_generalized_ricci_identity` | $\nabla^2_{u,v}w-\nabla^2_{v,u}w={}^{L}\hat R(u,v)w-\nabla_{{}^{L}T(u,v)}w+\textstyle\sum_s\nabla_{(1-\mathcal P)L(\dots)}w$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `u`: Expr, `v`: Expr, `w`: Expr | `ProofChain` |  |
+| `MA.prove_nonmetricity_form_cartan` | $Q_{ab}=dg_{ab}-\omega_{ba}-\omega_{ab}\text{ (in a frame)}$ | `conn`: Connection, `g`: Metric, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `bound`: str (kw, ='s') | `ProofResult` | a declared axiom |
+| `MA.prove_nonmetricity_form_components` | $Q_{ab}(e_c)=e_c(g_{ab})-\textstyle\sum_s\Gamma^s_{ca}g_{sb}-\sum_s\Gamma^s_{cb}g_{as}$ | `conn`: Connection, `g`: Metric, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `bound`: str (kw, ='s') | `ProofResult` | a declared axiom |
+| `MA.prove_nonmetricity_form_symmetric` | $Q_{ab}(X)=Q_{ba}(X)$ | `conn`: Connection, `g`: Metric, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `X`: Expr | `ProofResult` | |
+| `MA.prove_nonmetricity_form_tensorial` | $Q_{ab}(fX)=f\,Q_{ab}(X)$ | `conn`: Connection, `g`: Metric, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `X`: Expr, `f`: Expr | `ProofResult` | |
+| `MA.prove_e_cartan_first` | $T^a(\nabla)=d(\nabla)e^a+\omega^a{}_b\wedge e^b$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `bound`: str (kw, ='s') | `ProofResult` | |
+| `MA.prove_e_cartan_second` | $R^a{}_b(\nabla)=\hat d(\nabla)\omega^a{}_b+\omega^a{}_c\wedge\omega^c{}_b$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `d`: IndexLike, `bound`: str (kw, ='s') | `ProofResult` | a declared axiom |
+| `MA.prove_connection_difference_tensorial` | $\nabla-\nabla' \text{ is } C^\infty\text{-linear in both slots}$ | `conn1`: Connection, `conn2`: Connection, `X`: Expr, `Y`: Expr, `f`: Expr | `Tuple[ProofResult, ProofResult]` | |
+| `MA.prove_curvature_antisymmetry` | $R(X,Y)Z=-R(Y,X)Z$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `Z`: Expr | `ProofResult` | cites a theorem |
+| `MA.prove_curvature_tensorial` | $R(fX,Y)Z=R(X,fY)Z=R(X,Y)(fZ)=f\,R(X,Y)Z$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `Z`: Expr, `f`: Expr | `Tuple[ProofResult, ProofResult, ProofResult]` | cites a theorem |
+| `MA.prove_torsion_antisymmetry` | $T(X,Y)=-T(Y,X)$ | `conn`: Connection, `X`: Expr, `Y`: Expr | `ProofResult` | cites a theorem |
+| `MA.prove_torsion_tensorial` | $T(fX,Y)=T(X,fY)=f\,T(X,Y)$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `f`: Expr | `Tuple[ProofResult, ProofResult]` | cites a theorem |
+| `MA.prove_generalized_koszul` | $2g(\nabla_XY,Z)=\text{Koszul}+Q\text{-block}+T\text{-block}$ | `conn`: Connection, `g`: Metric, `X`: Expr, `Y`: Expr, `Z`: Expr | `ProofResult` | |
+| `MA.prove_koszul_formula` | $2g(\nabla_XY,Z)=Xg(Y,Z)+Yg(X,Z)-Zg(X,Y)+g([X,Y],Z)-g([X,Z],Y)-g([Y,Z],X)$ | `conn`: Connection, `g`: Metric, `X`: Expr, `Y`: Expr, `Z`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_levi_civita_unique` | $\nabla_XY=D_XY \;(\text{both with } Q=0,\,T=0)$ | `conn1`: Connection, `conn2`: Connection, `g`: Metric, `X`: Expr, `Y`: Expr, `Z`: Expr | `ProofResult` | a declared axiom; UNVERIFIED (non-degeneracy step); `.theorem` is the record |
+| `MA.prove_bianchi_first` | $\mathfrak S\,R(X,Y)Z=\mathfrak S\,[T(T(X,Y),Z)+(\nabla_XT)(Y,Z)]$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `Z`: Expr, `f`: Expr | `ProofResult` | cites a theorem; `.lemmas` are the cited Jacobi instances |
+| `MA.prove_bianchi_second` | $\mathfrak S\,[(\nabla_XR)(Y,Z)W+R(T(X,Y),Z)W]=0$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `Z`: Expr, `W`: Expr, `f`: Expr | `ProofResult` | cites a theorem; UNVERIFIED (cites the narrative covariant Jacobi instances); `.lemmas` |
+| `MA.prove_ricci_identity_on_functions` | $\nabla_X\nabla_Yf-\nabla_Y\nabla_Xf-\nabla_{[X,Y]}f=0$ | `conn`: Connection, `X`: Expr, `Y`: Expr, `f`: Expr | `ProofResult` | |
+| `MA.prove_cartan_first_evaluated` | $T^a(e_b,e_c)=de^a(e_b,e_c)+(\omega^a{}_s\wedge e^s)(e_b,e_c)$ | `conn`: Connection, `fr`: Frame, `upper`: IndexLike, `b`: IndexLike, `c`: IndexLike | `ProofResult` | |
+| `MA.prove_cartan_first_structure` | $T^a=de^a+\textstyle\sum_s\omega^a{}_s\wedge e^s \text{ (in a frame, indexed sum)}$ | `conn`: Connection, `fr`: Frame, `upper`: IndexLike, `b`: IndexLike, `c`: IndexLike, `bound`: str (kw, ='s') | `ProofResult` | |
+| `MA.prove_cartan_second_structure` | $R^a{}_b=d\omega^a{}_b+\textstyle\sum_s\omega^a{}_s\wedge\omega^s{}_b \text{ (in a frame)}$ | `conn`: Connection, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `d`: IndexLike, `bound`: str (kw, ='s') | `ProofResult` | a declared axiom |
+| `MA.prove_curvature_components` | $R^a{}_{bcd}=e_c(\Gamma^a_{db})-e_d(\Gamma^a_{cb})+\Sigma\Gamma\Gamma-\Sigma\Gamma\Gamma-\Sigma\Gamma\gamma$ | `conn`: Connection, `fr`: Frame, `a`: IndexLike, `b`: IndexLike, `c`: IndexLike, `d`: IndexLike | `ProofResult` | a declared axiom |
+| `MA.prove_ricci_components` | $Ric_{bd}=\textstyle\sum_s R^s{}_{dsb}\text{ expanded in }\Gamma,\gamma$ | `conn`: Connection, `fr`: Frame, `b`: IndexLike, `d`: IndexLike | `ProofResult` | a declared axiom; cites a theorem |
+| `MA.prove_ricci_scalar_components` | $R=\textstyle\sum_{s,t}g^{st}Ric_{st}\text{ expanded in }\Gamma$ | `conn`: Connection, `fr`: Frame, `g`: Metric | `ProofResult` | a declared axiom; cites a theorem |
+| `MA.prove_e_connection_anchored_leibniz` | $\nabla_u(fv)=\rho(u)(f)\,v+f\nabla_uv$ | `alg`: Algebroid, `conn`: Connection, `u`: Expr, `v`: Expr, `f`: Expr | `ProofResult` | |
+| `MA.prove_e_curvature_last_slot_conditional` | $R^{(0)}(u,v)(fw)=f\,R^{(0)}(u,v)w$ | `alg`: Algebroid, `conn`: Connection, `u`: Expr, `v`: Expr, `w`: Expr, `f`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_e_torsion_second_slot_tensorial` | $T^{(0)}(u,fv)=f\,T^{(0)}(u,v)$ | `alg`: Algebroid, `conn`: Connection, `u`: Expr, `v`: Expr, `f`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_pseudo_torsion_first_slot_defect` | $T^{(0)}(fu,v)=f\,T^{(0)}(u,v)-L(Df,u,v)$ | `alg`: Algebroid, `conn`: Connection, `u`: Expr, `v`: Expr, `f`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_modified_torsion_tensorial` | ${}^{L}T(fu,v)={}^{L}T(u,fv)=f\,{}^{L}T(u,v)$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `f`: Expr | `Tuple[ProofResult, ProofResult]` | a declared axiom |
+| `MA.prove_projected_curvature_first_slot` | ${}^{L}\hat R(fu,v)w=f\,{}^{L}\hat R(u,v)w$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `u`: Expr, `v`: Expr, `w`: Expr, `f`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_projected_curvature_last_slot` | ${}^{L}\hat R(u,v)(fw)=f\,{}^{L}\hat R(u,v)w$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `u`: Expr, `v`: Expr, `w`: Expr, `f`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_connection_form_on_frame` | $\omega^a{}_b(e_c)=\Gamma^a_{cb}$ | `conn`: Connection, `fr`: Frame, `upper`: IndexLike, `lower`: IndexLike, `at`: IndexLike | `ProofResult` | |
+| `MA.prove_torsion_components` | $\langle e^a,T(e_b,e_c)\rangle=\Gamma^a_{bc}-\Gamma^a_{cb}-\gamma^a_{bc}$ | `conn`: Connection, `fr`: Frame, `upper`: IndexLike, `b`: IndexLike, `c`: IndexLike | `ProofResult` | |
+| `MA.prove_admissible_implies_metric_compatible` | $\text{admissible}\Rightarrow Q=0\text{ (in frame directions)}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `direction`: str (kw, ='a') | `ProofResult` | a declared axiom; UNVERIFIED (the legs are combined by hand) |
+| `MA.prove_courant_locality_generator` | $S(fu,v)=f\,S(u,v)+{}^{g}L(Df,u,v)$ | `alg`: Algebroid, `fr`: Frame, `u`: Expr, `v`: Expr, `f`: Expr | `ProofResult` | a declared axiom; cites a theorem |
+| `MA.prove_metric_compatible_implies_admissible` | $Q=0\Rightarrow\text{admissible (almost-Courant)}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_modified_bracket_left_leibniz` | $[fu,v]^\nabla=f[u,v]^\nabla-\rho(v)(f)\,u$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `f`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_modified_torsion_symmetric_part_vanishes` | ${}^{L}T(u,v)+{}^{L}T(v,u)=0$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_torsion_free_implies_admissible` | ${}^{L}T=0\Rightarrow [u,v]+[v,u]=\textstyle\sum_sL(e^s,\nabla_{e_s}u,v)+\sum_sL(e^s,\nabla_{e_s}v,u)$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_derived_magic_on_forms` | $\mathcal L^\nabla_u\omega=(d(\nabla)\iota_u+\iota_ud(\nabla))\omega\text{ (on slots)}$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `omega`: Expr, `slots`: tuple[Expr], `projector`: LocalityProjector (kw, =None) | `ProofResult` | |
+| `MA.prove_derived_magic_on_functions` | $\mathcal L^\nabla_uf=(d(\nabla)\iota_u+\iota_ud(\nabla))f$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `f`: Expr, `projector`: LocalityProjector (kw, =None) | `ProofResult` | |
+| `MA.prove_projected_d_squared_associator` | $(\hat d^2\alpha)(u,v,w)=\langle\alpha,\hat b(\hat b(u,v),w)-\hat b(\hat b(u,w),v)+\hat b(\hat b(v,w),u)\rangle$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `alpha`: Expr, `u`: Expr, `v`: Expr, `w`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_projected_d_squared_on_functions` | $(\hat d(\nabla)^2f)(u,v)=0$ | `base`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `f`: Expr, `u`: Expr, `v`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_e_bianchi_first_identity` | $\mathfrak S\,{}^{L}\hat R(u,v)w=\mathfrak S[(\nabla_u{}^{L}T)(v,w)+{}^{L}T({}^{L}T(u,v),w)]+\text{correction blocks}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `u`: Expr, `v`: Expr, `w`: Expr, `admissible`: bool (kw, =False) | `ProofResult` | |
+| `MA.prove_e_bianchi_second_identity` | $\mathfrak S[(\nabla_u{}^{L}\hat R)(v,w)x+{}^{L}\hat R({}^{L}T(u,v),w)x]=\text{correction blocks}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `u`: Expr, `v`: Expr, `w`: Expr, `x`: Expr | `ProofResult` | |
+| `MA.prove_e_generalized_koszul` | $2g(\nabla_uv,w)+K=\text{Koszul}+Q\text{-block}+{}^{L}T\text{-block}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofResult` | |
+| `MA.prove_e_koszul_admissible_implies_compatible` | $\text{E-Koszul}+\text{admissible}\Rightarrow Q(u,v,w)=0$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_e_koszul_admissible_implies_torsion_free` | $\text{E-Koszul}+\text{admissible}\Rightarrow {}^{L}T(u,v)=0$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofResult` | a declared axiom; UNVERIFIED (non-degeneracy step) |
+| `MA.prove_e_koszul_formula` | ${}^{L}T=0,\,Q=0\Rightarrow 2g(\nabla_uv,w)+K=\text{Koszul right-hand side}$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_e_koszul_unique_under_null_locality` | $L=0\Rightarrow \nabla^1_uv=\nabla^2_uv$ | `alg`: Algebroid, `conn1`: Connection, `conn2`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofResult` | a declared axiom; UNVERIFIED (non-degeneracy step) |
+| `MA.prove_fundamental_theorem_components` | $\Gamma_{dbc}=\Gamma(K\nabla)_{dbc}+\tfrac12[-Q_{bcd}-Q_{cbd}+Q_{dbc}+{}^0T_{dbc}-{}^0T_{cbd}-{}^0T_{bcd}]$ | `alg`: Algebroid, `conn`: Connection, `kconn`: Connection, `fr`: Frame, `b`: IndexLike (='b'), `c`: IndexLike (='c'), `d`: IndexLike (='d') | `ProofResult` | a declared axiom; the goal's right-hand side has the E-Koszul components (3.37) substituted |
+| `MA.prove_koszul_reference_decomposition` | $g(\nabla_uv-\bar\nabla_uv,w)=Q\text{- and }{}^{L}T\text{-blocks}$ | `alg`: Algebroid, `conn`: Connection, `ref`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_metric_lie_derivative_identity` | $(\mathcal L^\nabla_vg)(u,w)=g(\nabla_uv,w)+g(u,\nabla_wv)$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `u`: Expr, `v`: Expr, `w`: Expr | `ProofResult` | a declared axiom |
+| `MA.prove_projectors_agree_on_coboundary_values` | $\mathcal P_1(L(Df,u,v))-\mathcal P_2(L(Df,u,v))=0$ | `alg`: Algebroid, `fr`: Frame, `f`: Expr, `u`: Expr, `v`: Expr | `ProofResult` | |
+| `MA.prove_generalized_ricci_identity` | $\nabla^2_{u,v}w-\nabla^2_{v,u}w={}^{L}\hat R(u,v)w-\nabla_{{}^{L}T(u,v)}w+\textstyle\sum_s\nabla_{(1-\mathcal P)L(\dots)}w$ | `alg`: Algebroid, `conn`: Connection, `fr`: Frame, `projector`: LocalityProjector, `u`: Expr, `v`: Expr, `w`: Expr | `ProofResult` | |
 
 ## Rules the engine applies automatically
 

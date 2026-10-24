@@ -32,6 +32,13 @@ from jacopy.packages.poisson.tilde import (
 )
 
 
+def _unverified(res):
+    """K-SAG F25 round 2: a builder citing a narrative (two-leg) record is
+    UNVERIFIED, not CLOSED; its chain is the record."""
+    assert res.status == "UNVERIFIED", res.summary()
+    return res.chain
+
+
 @pytest.fixture()
 def setup():
     reg = PropertyRegistry()
@@ -66,20 +73,20 @@ class TestTildeOperators:
         reg, f, _, _, alpha, _, _, P = setup
         assert prove_d_tilde_on_functions(
             P, f, alpha, registry=reg
-        ).steps
+        ).require().steps
 
     def test_d_tilde_palais_on_vectors(self, setup):
         reg, _, _, _, alpha, beta, X, P = setup
         assert prove_d_tilde_palais_on_vectors(
             P, X, alpha, beta, registry=reg
-        ).steps
+        ).require().steps
 
     def test_tilde_magic_on_functions(self, setup):
         """L̃_α f = (d̃ι̃_α + ι̃_αd̃)f — the tilde Cartan magic."""
         reg, f, _, _, alpha, _, _, P = setup
         assert prove_tilde_magic_on_functions(
             P, alpha, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_wrong_magic_sign_fails(self, setup):
         reg, f, _, _, alpha, _, _, P = setup
@@ -104,9 +111,9 @@ class TestTildeDSquared:
         """(d̃d̃f)(dg,dh) = 0 — the conditional Cartan of 3.F in the
         tilde world: Poisson declaration + cited Jacobi instances."""
         reg, f, g, h, _, _, _, P = setup
-        chain = prove_d_tilde_squared_on_exacts(
+        chain = _unverified(prove_d_tilde_squared_on_exacts(
             P, f, g, h, registry=reg
-        )
+        ))
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
 
     def test_honest_without_declaration(self, setup):
@@ -164,7 +171,7 @@ class TestTildeAnholonomy:
         fr = Frame("e")
         assert prove_tilde_gamma_antisymmetry(
             P, fr, "a", "b", "c", registry=reg
-        ).steps
+        ).require().steps
 
 
 class TestEdgeCaseAudit:
@@ -188,7 +195,9 @@ class TestEdgeCaseAudit:
         from jacopy.packages.poisson import prove_hamiltonian_morphism
 
         reg, f, _, h, _, _, _, P = setup
-        chain = prove_hamiltonian_morphism(P, f, f, h, registry=reg)
+        # degenerate: the cited instance normalizes to 0 = 0, so the claim
+        # closes without it — CLOSED (a declaration is an upper bound)
+        chain = prove_hamiltonian_morphism(P, f, f, h, registry=reg).require()
         assert chain.steps
 
     def test_identity_theorem_rewrite_inert(self, setup):
@@ -280,7 +289,7 @@ class TestQ3TildeIdentities:
         reg, _, _, _, alpha, beta, X, P = setup
         assert prove_tilde_magic_on_vectors(
             P, alpha, X, beta, registry=reg
-        ).steps
+        ).require().steps
 
     def test_iota_commutator_on_vectors(self, setup):
         from jacopy.packages.poisson.tilde import (
@@ -290,7 +299,7 @@ class TestQ3TildeIdentities:
         reg, _, _, _, alpha, beta, X, P = setup
         assert prove_lie_tilde_iota_commutator_on_vectors(
             P, alpha, beta, X, registry=reg
-        ).steps
+        ).require().steps
 
     def test_lie_commutator_on_exacts(self, setup):
         from jacopy.packages.poisson.tilde import (
@@ -298,9 +307,9 @@ class TestQ3TildeIdentities:
         )
 
         reg, f, g, h, _, _, X, P = setup
-        chain = prove_lie_tilde_commutator_on_exacts(
+        chain = _unverified(prove_lie_tilde_commutator_on_exacts(
             P, f, g, X, h, registry=reg
-        )
+        ))
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
 
     def test_d_iota_commutation_on_exacts(self, setup):
@@ -309,9 +318,9 @@ class TestQ3TildeIdentities:
         )
 
         reg, f, g, h, _, _, X, P = setup
-        assert prove_lie_tilde_d_iota_commutation_on_exacts(
+        assert _unverified(prove_lie_tilde_d_iota_commutation_on_exacts(
             P, f, g, X, h, registry=reg
-        ).steps
+        )).steps
 
     def test_d_iota_exact_on_exacts(self, setup):
         from jacopy.packages.poisson.tilde import (
@@ -319,9 +328,9 @@ class TestQ3TildeIdentities:
         )
 
         reg, f, g, h, _, _, X, P = setup
-        assert prove_lie_tilde_d_iota_exact_on_exacts(
+        assert _unverified(prove_lie_tilde_d_iota_exact_on_exacts(
             P, f, g, X, h, registry=reg
-        ).steps
+        )).steps
 
     def test_general_form_honest_fail(self, setup):
         """The general-form identity needs the general SN evaluation
@@ -419,7 +428,7 @@ class TestGeneralSNEval:
         reg, f, g, h, _, _, _, P = setup
         assert prove_sn_eval_views_agree_on_exacts(
             P, f, g, h, registry=reg
-        ).steps
+        ).require().steps
 
     def test_id2_general(self, setup):
         from jacopy.packages.poisson.tilde import (
@@ -428,9 +437,9 @@ class TestGeneralSNEval:
 
         reg, _, _, _, alpha, beta, X, P = setup
         (gamma,) = forms("γ", degree=1)
-        chain = prove_lie_tilde_d_iota_commutation_general(
+        chain = _unverified(prove_lie_tilde_d_iota_commutation_general(
             P, alpha, beta, X, gamma, registry=reg
-        )
+        ))
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
 
     def test_id3_general(self, setup):
@@ -440,9 +449,9 @@ class TestGeneralSNEval:
 
         reg, _, _, _, alpha, beta, X, P = setup
         (gamma,) = forms("γ", degree=1)
-        assert prove_lie_tilde_d_iota_exact_general(
+        assert _unverified(prove_lie_tilde_d_iota_exact_general(
             P, alpha, beta, X, gamma, registry=reg
-        ).steps
+        )).steps
 
     def test_general_koszul_jacobi_CLOSED(self, setup):
         """5.E.2b CLOSED (2026-09-07): the general Koszul Jacobi
@@ -476,7 +485,7 @@ class TestGeneralSNEval:
         )
         chain = prove_general_koszul_jacobi(
             P, alpha, beta, gamma, X, f, registry=reg
-        )
+        ).require()
         assert chain.initial == target and chain.final == Integer(0)
         result = ProofResult.from_chain(chain, Goal(target, Integer(0)))
         assert result.closed and not result.legacy
@@ -503,4 +512,4 @@ class TestGeneralSNEval:
             prove_general_koszul_jacobi(
                 P, alpha, beta, gamma, X, f,
                 registry=reg, declare_poisson=False,
-            )
+            ).require()

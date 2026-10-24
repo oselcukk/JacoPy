@@ -461,12 +461,15 @@ class ExplicitAssumption(Definition):
     instance, target)`` so that the same declaration in two engines is
     the same licensing rule — a theorem that used it is citable only
     where it is registered again. The seed of ``assume_zero``: an
-    exact-instance hypothesis, never a general identity."""
+    exact-instance hypothesis, never a general identity. ``source`` (a
+    :class:`jacopy.bibliography.Citation`) is metadata carried onto the
+    fired step."""
 
     role = "assumption"
     anchor = None
 
-    def __init__(self, instance: Expr, target: Optional[Expr] = None, *, owner=None, name: Optional[str] = None) -> None:
+    def __init__(self, instance: Expr, target: Optional[Expr] = None, *, owner=None, name: Optional[str] = None,
+                 source=None) -> None:
         if not isinstance(instance, Expr):
             raise TypeError("ExplicitAssumption expects an Expr instance")
         from jacopy.core.expr import Integer as _Int
@@ -478,6 +481,8 @@ class ExplicitAssumption(Definition):
         self.owner = owner
         self.anchor = type(instance)
         self.name = name or f"explicit assumption: {instance._repr_inner()} = {self._target._repr_inner()}"
+        #: the literature source of the assumed law (metadata carried onto the step; no proof reads it)
+        self.source = source
 
     @property
     def instance(self) -> Expr:

@@ -493,11 +493,11 @@ class TestM33SeedRecords:
             prove_koszul_zero_by_certificate(
                 P, Sum(S, S), KoszulJacobiCertificate(((Fraction(1), forged),)),
                 registry=reg,
-            )
+            ).require()
         # one seed, coefficient 1, expr == target: no self-citation loop
         chain = prove_koszul_zero_by_certificate(
             P, S, KoszulJacobiCertificate(((Fraction(1), seed),)), registry=reg
-        )
+        ).require()
         assert chain.initial == S and chain.final == Integer(0)
         r = ProofResult.from_chain(chain, Goal(S, Integer(0)))
         assert r.closed and not r.legacy
@@ -506,7 +506,7 @@ class TestM33SeedRecords:
         with pytest.raises(ProofFailure):
             prove_koszul_zero_by_certificate(
                 P, S, KoszulJacobiCertificate(((Fraction(2), seed),)), registry=reg
-            )
+            ).require()
 
     def test_generic_function_leaves_the_registry_unchanged(self, poisson_setup):
         from jacopy.central.tangent.lie_bracket import lie_bracket
@@ -602,7 +602,7 @@ class TestM33KoszulChain:
         )
 
         reg, P, _, jac, cert = koszul_run
-        chain = prove_koszul_zero_by_certificate(P, jac, cert, registry=reg)
+        chain = prove_koszul_zero_by_certificate(P, jac, cert, registry=reg).require()
         assert chain_shape(jac, Integer(0), chain).ok
         r = ProofResult.from_chain(chain, Goal(jac, Integer(0)))
         assert r.closed and not r.legacy
@@ -626,7 +626,7 @@ class TestM33KoszulChain:
         )
 
         reg, P, (a, b, c, X, f), jac, _ = koszul_run
-        chain = prove_general_koszul_jacobi(P, a, b, c, X, f, registry=reg)
+        chain = prove_general_koszul_jacobi(P, a, b, c, X, f, registry=reg).require()
         assert chain.initial == jac and chain.final == Integer(0)
 
     def test_wrong_target_or_tampered_certificate_fails(self, koszul_run):
@@ -639,7 +639,7 @@ class TestM33KoszulChain:
         reg, P, (a, b, c, X, f), jac, cert = koszul_run
         wrong = Sum(jac, Pairing(KoszulBracket(P.pi, a, b), X))
         with pytest.raises(ProofFailure):
-            prove_koszul_zero_by_certificate(P, wrong, cert, registry=reg)
+            prove_koszul_zero_by_certificate(P, wrong, cert, registry=reg).require()
         tampered = KoszulJacobiCertificate(cert.terms[1:])
         with pytest.raises(ProofFailure):
-            prove_koszul_zero_by_certificate(P, jac, tampered, registry=reg)
+            prove_koszul_zero_by_certificate(P, jac, tampered, registry=reg).require()

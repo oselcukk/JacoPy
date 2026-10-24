@@ -53,17 +53,19 @@ def test_r_term_lands_in_vector_component(setup):
 
 def test_r_twisted_right_leibniz_c3(setup):
     reg, f, h, om, et, U, V, N, R = setup
-    chain, thm = prove_r_twisted_right_leibniz(
+    _res = prove_r_twisted_right_leibniz(
         N, R, U, om, V, et, f, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "[C'3]" in thm.statement
 
 
 def test_r_twisted_symmetric_part_c4(setup):
     reg, f, h, om, et, U, V, N, R = setup
-    chain, thm = prove_r_twisted_symmetric_part(
+    _res = prove_r_twisted_symmetric_part(
         N, R, U, om, V, et, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "does not change D_θ" in thm.statement
 
 
@@ -75,7 +77,7 @@ def test_r_term_is_in_the_anchor_kernel(setup):
     reg, f, h, om, et, U, V, N, R = setup
     chain = prove_r_twisted_anchor_morphism(
         N, R, U, om, V, et, h, registry=reg
-    )
+    ).require()
     assert chain.steps
 
 
@@ -86,23 +88,25 @@ def test_r_twisted_anchor_morphism_needs_poisson(setup):
             N, R, U, om, V, et, h,
             registry=reg,
             declare_poisson=False,
-        )
+        ).require()
 
 
 def test_derived_r_vanishes_under_poisson(setup):
     reg, f, h, om, et, U, V, N, R = setup
-    chain, thm = prove_derived_r_vanishes_under_poisson(
+    _res = prove_derived_r_vanishes_under_poisson(
         N, om, et, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "R′" in thm.statement
 
 
 def test_r_twisted_courant_relation(setup):
     reg, f, h, om, et, U, V, N, R = setup
-    chain, thm = prove_r_twisted_courant_relation(
+    results = prove_r_twisted_courant_relation(
         N, R, U, om, V, et, registry=reg
     )
-    assert len(chain.steps) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert len(results) == 2  # one goal per component (J-019)
 
 
 def test_r_twisted_jacobi_defect_is_dtheta_r(setup):
@@ -116,12 +120,14 @@ def test_r_twisted_jacobi_defect_is_dtheta_r(setup):
     reg, f, h, om, et, U, V, N, R = setup
     (W,) = _vf("W")
     (ze,) = forms("ζ", degree=1)
-    chain, thm = prove_r_twisted_jacobi_defect_is_dtheta_r(
+    results = prove_r_twisted_jacobi_defect_is_dtheta_r(
         N, R, U, om, V, et, W, ze, h, registry=reg
     )
-    assert len(chain.steps) == 2
-    assert "d_θR = 0" in thm.statement
-    assert not any(a.startswith("declared") for a in thm.from_axioms)
+    # vector + form components: one goal each (J-019), recorded normalizations
+    assert len(results) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("d_θR = 0" in r.theorem.statement for r in results)
+    assert not any(a.startswith("declared") for r in results for a in r.theorem.from_axioms)
 
 
 def test_r_twisted_jacobi_under_declared_closure(setup):
@@ -131,9 +137,12 @@ def test_r_twisted_jacobi_under_declared_closure(setup):
     reg, f, h, om, et, U, V, N, R = setup
     W, X = _vf("W X")
     (ze,) = forms("ζ", degree=1)
-    chain, thm = prove_r_twisted_jacobi(
+    vec_res, form_res = prove_r_twisted_jacobi(
         N, R, U, om, V, et, W, ze, h, X, registry=reg
     )
+    # a narrative route (hand-built combination steps): UNVERIFIED
+    assert vec_res.status == "UNVERIFIED" and form_res.status == "UNVERIFIED"
+    chain, thm = vec_res.chain, vec_res.theorem
     rules = [s.rule for s in chain.steps]
     assert any("declared closure d_θR = 0" in r for r in rules)
     assert any("CITED" in a for a in thm.from_axioms)
@@ -149,9 +158,10 @@ def test_r_twisted_jacobi_records_the_jacobiator_as_target(setup):
     reg, f, h, om, et, U, V, N, R = setup
     W, X = _vf("W X")
     (ze,) = forms("ζ", degree=1)
-    chain, thm = prove_r_twisted_jacobi(
+    vec_res, form_res = prove_r_twisted_jacobi(
         N, R, U, om, V, et, W, ze, h, X, registry=reg
     )
+    chain, thm = vec_res.chain, vec_res.theorem
     x, y, z = (U, om), (V, et), (W, ze)
     B = lambda a, b: r_twisted_theta_dorfman(N, R, *a, *b)  # noqa: E731
     target = Act(
@@ -159,7 +169,10 @@ def test_r_twisted_jacobi_records_the_jacobiator_as_target(setup):
         h,
     )
     assert thm.lhs == target and thm.rhs == Integer(0)
-    assert len(chain.steps) == 5
+    # the vector component's three steps + the recorded simplification of
+    # the zeros they leave (the form component is its own result, J-019)
+    assert len(chain.steps) == 4 and chain.steps[3].rule == "simplify"
+    assert len(form_res.chain.steps) == 2
     assert chain.steps[0].before == target
     assert chain.steps[0].children  # the defect sub-proof is attached
     assert chain.steps[2].before != Integer(0)  # [C'1] cited on J_θ(h), not 0→0

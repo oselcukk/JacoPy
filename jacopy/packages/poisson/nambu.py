@@ -61,6 +61,7 @@ from jacopy.central.tangent.cartan_rules import (  # noqa: F401  (re-export)
     DSquaredZeroDefinition,
     DWedgeLeibnizDefinition,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 #: The declarable axioms of a Nambu-Poisson structure:
@@ -439,6 +440,7 @@ def _ev(expr: Expr, slots) -> Expr:
     )
 
 
+@prover()
 def prove_nambu_right_leibniz(
     N: NambuPoissonStructure,
     omega: Expr,
@@ -447,7 +449,7 @@ def prove_nambu_right_leibniz(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``[ω, f·η]_Π = f·[ω,η]_Π + (Πω)(f)·η`` evaluated on the given
     vector slots — the Leibniz-algebroid anchor property of ``Πω``,
     declaration-free."""
@@ -463,14 +465,10 @@ def prove_nambu_right_leibniz(
         ),
         slots,
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=nambu_engine(N, registry=registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=nambu_engine(N, registry=registry))
 
 
+@prover()
 def prove_nambu_symmetric_part_exact(
     N: NambuPoissonStructure,
     omega: Expr,
@@ -478,7 +476,7 @@ def prove_nambu_symmetric_part_exact(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``[ω,η]_Π + [η,ω]_Π = d(ι_{Πω}η + ι_{Πη}ω)`` — the symmetric
     part is EXACT (Dorfman pattern; via the magic formula,
     declaration-free). For p ≥ 2 the right side is genuinely nonzero
@@ -499,14 +497,10 @@ def prove_nambu_symmetric_part_exact(
         ),
         slots,
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=nambu_engine(N, registry=registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=nambu_engine(N, registry=registry))
 
 
+@prover()
 def prove_dorfman_form_reduces_to_koszul_at_p1(
     P,
     alpha: Expr,
@@ -514,7 +508,7 @@ def prove_dorfman_form_reduces_to_koszul_at_p1(
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """p = 1 consistency: for a Poisson bivector the Dorfman-type
     formula equals the Koszul bracket on 1-forms,
     ``⟨L_{π♯α}β − ι_{π♯β}dα, Y⟩ = ⟨[α,β]_π, Y⟩`` (via the magic
@@ -535,14 +529,9 @@ def prove_dorfman_form_reduces_to_koszul_at_p1(
         ),
     )
     rhs = Pairing(koszul_bracket(P, alpha, beta), Y)
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=showcase_engine(
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=showcase_engine(
             P, registry=registry, declare_poisson=False
-        ),
-    )
+        ))
 
 
 class NambuFIDeclaration(Definition):
@@ -637,6 +626,7 @@ class NambuFIDeclaration(Definition):
         )
 
 
+@prover()
 def prove_nambu_leibniz_jacobi_on_exacts(
     N: NambuPoissonStructure,
     F,
@@ -647,7 +637,7 @@ def prove_nambu_leibniz_jacobi_on_exacts(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 20000,
-) -> ProofChain:
+) -> ProofResult:
     """The Leibniz-Jacobi identity of the higher
     Koszul bracket on EXACT wedge generators
     (``ω = dF₁∧…∧dF_p`` etc.), under the DECLARED fundamental
@@ -682,13 +672,7 @@ def prove_nambu_leibniz_jacobi_on_exacts(
     engine = nambu_engine(N, registry=registry)
     if declare_fi:
         engine.register(NambuFIDeclaration(N, registry))
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=engine,
-        max_steps=max_steps,
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine, max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #

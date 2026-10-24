@@ -48,6 +48,7 @@ from jacopy.proof.chain import ProofChain
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.central.tangent.lie_bracket import lie_bracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _L(X: Expr, x: Expr) -> Expr:
@@ -109,6 +110,7 @@ def _bn_engine(registry):
     return eng
 
 
+@prover()
 def prove_bn_symmetric_part(
     U: Expr,
     f: Expr,
@@ -120,7 +122,7 @@ def prove_bn_symmetric_part(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult, ProofResult]:
     """B_n symmetric part = ``(0, 0, d g_E)`` — the scalar component
     cancels, the vector component is Lie antisymmetry, and the form
     component is exactly ``d`` of the SO(n+1,n) pairing.
@@ -145,9 +147,10 @@ def prove_bn_symmetric_part(
         ),
     ):
         chains.append(
-            ExpandAndSimplify().prove(
+            _kernel_prove(
                 node,
                 Integer(0),
+                method=ExpandAndSimplify(),
                 registry=registry,
                 engine=_bn_engine(registry),
                 max_steps=max_steps,
@@ -156,6 +159,7 @@ def prove_bn_symmetric_part(
     return chains[0], chains[1], chains[2]
 
 
+@prover()
 def prove_bn_right_leibniz(
     U: Expr,
     f: Expr,
@@ -168,7 +172,7 @@ def prove_bn_right_leibniz(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult, ProofResult]:
     """B_n right-Leibniz ``[e₁, s·e₂] = s[e₁,e₂] + (U s)·e₂`` with
     the anchor ``ρ(e₁) = U`` — componentwise (vector on the probe
     ``f``, scalar directly, form on the probe ``Y``).
@@ -210,9 +214,10 @@ def prove_bn_right_leibniz(
         ),
     ):
         chains.append(
-            ExpandAndSimplify().prove(
+            _kernel_prove(
                 node,
                 Integer(0),
+                method=ExpandAndSimplify(),
                 registry=registry,
                 engine=_bn_engine(registry),
                 max_steps=max_steps,
@@ -275,6 +280,7 @@ def _exc_engine(N, registry):
     return nambu_tilde_engine(N, registry, declare_fi=False)
 
 
+@prover()
 def prove_exceptional_symmetric_part(
     N,
     U: Expr,
@@ -288,7 +294,7 @@ def prove_exceptional_symmetric_part(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> Tuple[ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult]:
     """Exceptional symmetric part: the 2-form component closes onto
     ``d`` of the 1-form pairing and the 5-form component onto ``d``
     of the 4-form pairing — the cross-terms combine into
@@ -331,9 +337,10 @@ def prove_exceptional_symmetric_part(
         ),
     ):
         chains.append(
-            ExpandAndSimplify().prove(
+            _kernel_prove(
                 node,
                 Integer(0),
+                method=ExpandAndSimplify(),
                 registry=registry,
                 engine=_exc_engine(N, registry),
                 max_steps=max_steps,
@@ -342,6 +349,7 @@ def prove_exceptional_symmetric_part(
     return chains[0], chains[1]
 
 
+@prover()
 def prove_exceptional_right_leibniz(
     N,
     U: Expr,
@@ -356,7 +364,7 @@ def prove_exceptional_right_leibniz(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> Tuple[ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult]:
     """Exceptional right-Leibniz on the two form components with
     anchor ``ρ(e₁) = U``. Declaration-free — the cross-term's
     Leibniz anomaly ``−η₂ ∧ df ∧ ω₂``-type contributions cancel
@@ -394,9 +402,10 @@ def prove_exceptional_right_leibniz(
             slots,
         )
         chains.append(
-            ExpandAndSimplify().prove(
+            _kernel_prove(
                 node,
                 Integer(0),
+                method=ExpandAndSimplify(),
                 registry=registry,
                 engine=_exc_engine(N, registry),
                 max_steps=max_steps,
@@ -410,6 +419,9 @@ def _exceptional_cross(x2: Expr, y2: Expr) -> Expr:
     return Neg(Wedge(y2, d(x2)))
 
 
+@prover(unverified=(
+    "three legs combined by hand: the linear split and the cross Jacobiator are recorded form-level "
+    "normalizations, the Dorfman Jacobiator is proved on the top-slot evaluation (or cited by hand)"))
 def prove_top_slot_jacobi(
     N,
     U: Expr,
@@ -426,7 +438,7 @@ def prove_top_slot_jacobi(
     registry: Optional[PropertyRegistry] = None,
     cite_dorfman: bool = False,
     max_steps: int = 60000,
-) -> Tuple[ProofChain, Tuple[str, ...]]:
+) -> Tuple[ProofResult, Tuple[str, ...]]:
     """The TOP-slot component of the Leibniz–Jacobi identity for the
     whole family ``TM ⊕ Λᵖ ⊕ Λ^{2p+1}`` with the Dorfman formula on
     both form slots and the cross-term ``C(x, y) = −y_p ∧ dx_p``
@@ -467,15 +479,20 @@ def prove_top_slot_jacobi(
     sign/order convention of the cross-term (and for its symmetrised
     variants), and an independent brute-force expansion on three slots
     at ``p = 1`` confirms the non-zero residual — so this prover fails
-    HONESTLY there with that residual in the message. Returns the chain
-    and the tuple of assumption labels."""
+    HONESTLY there: the result is RESIDUAL with that residual in its
+    reason. Returns ``(result, assumption labels)``: THE kernel's
+    :class:`~jacopy.proof.result.ProofResult` for ``J_top = 0`` —
+    ``UNVERIFIED``, since the three legs (two form-level recorded
+    normalizations and the slot-evaluated Dorfman theorem) are combined
+    by hand — with the Dorfman leg's bracket identities as
+    ``result.lemmas``."""
     from jacopy.proof.step import ProofStep
     from jacopy.packages.drinfeld.double import (
         dorfman_double,
         prove_dorfman_jacobi_form,
     )
-    from jacopy.packages.poisson.tilde import normalized_by
-    from jacopy.proof.strategies import ProofFailure
+    from jacopy.proof.normalize import normalize
+    from jacopy.proof.result import Goal, certify
     from jacopy.research.engine_assembly import assemble_engine
 
     exc = exceptional_courant_bracket
@@ -504,6 +521,7 @@ def prove_top_slot_jacobi(
         Neg(C(et2, xz2)),
     )
 
+    goal = Goal(J_exc, Integer(0))
     steps = []
     split = Sum(J_exc, Neg(J_dorf), Neg(J_cross))
     eng = assemble_engine(split, registry=registry, structures=(N,))
@@ -511,15 +529,18 @@ def prove_top_slot_jacobi(
         ("top-slot Jacobiator = Dorfman Jacobiator + cross Jacobiator (linear split)", split),
         ("cross Jacobiator normalizes to 0 (form level)", J_cross),
     ):
-        nf = normalized_by(eng, node, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"top-slot Jacobi: {label} FAILS — residual "
-                + nf._repr_inner()[:160]
-            )
-        steps.append(
-            ProofStep(node, Integer(0), rule=label, justification="engine normal form")
-        )
+        # the RECORDED normalization (the defaults of ``normalized_by``)
+        nf = normalize(eng, node, registry, rounds=10, max_steps=1024, record=True, whole_steps=True)
+        if nf.expr != Integer(0) or not nf.converged:
+            return ProofResult(
+                goal=goal, status="RESIDUAL" if nf.converged else "BUDGET", residual=nf.expr,
+                reason=f"top-slot Jacobi: {label} FAILS — residual " + nf.expr._repr_inner()[:160],
+                chain=ProofChain(list(nf.chain)),
+            ), ()
+        leg = ProofStep(node, Integer(0), rule=label, justification="engine normal form (recorded)")
+        for sub in nf.chain:
+            leg.add_child(sub)
+        steps.append(leg)
     if cite_dorfman:
         steps.append(
             ProofStep(
@@ -531,16 +552,29 @@ def prove_top_slot_jacobi(
             )
         )
         assumptions = ("Dorfman Leibniz-Jacobi on the top slot (CITED, 6.C degree-general)",)
+        lemmas = ()
     else:
-        chain_d, used = prove_dorfman_jacobi_form(
+        dorf = prove_dorfman_jacobi_form(
             U, om5, V, et5, W, ze5, _probe(registry, U, om5, V, et5, W, ze5, *slots_top), slots_top,
             registry=registry, max_steps=max_steps,
         )
-        steps.extend(chain_d.steps)
-        assumptions = tuple(t.name for t in used)
-    return ProofChain(steps), assumptions
+        if not dorf.closed:
+            return ProofResult(
+                goal=goal, status="BUDGET" if dorf.status == "BUDGET" else "RESIDUAL",
+                residual=dorf.residual if dorf.residual is not None else J_exc,
+                reason=f"top-slot Jacobi: the Dorfman leg did not close ({dorf.status}: {dorf.reason or dorf.goal})",
+                chain=dorf.chain,
+            ), ()
+        steps.extend(dorf.chain.steps)
+        assumptions = tuple(t.name for t in dorf.lemmas)
+        lemmas = dorf.lemmas
+    return certify(goal, ProofChain(steps), registry=registry, lemmas=lemmas,
+                   oracle_kw={"source": "prove_top_slot_jacobi"}), assumptions
 
 
+@prover(unverified=(
+    "three legs combined by hand: the linear split and the cross Jacobiator are recorded form-level "
+    "normalizations, the Dorfman Jacobiator is proved on the top-slot evaluation (or cited by hand)"))
 def prove_exceptional_jacobi_five(*args, **kwargs):
     """The ``p = 2`` (E₆, ``Λ² ⊕ Λ⁵``) instance of
     :func:`prove_top_slot_jacobi` — the 5-form slot of the exceptional
@@ -592,6 +626,7 @@ def exceptional_h_reading(
     return Neg(Wedge(et2, d(om2)))
 
 
+@prover()
 def prove_exceptional_h_second_entry_linear(
     U: Expr,
     om2: Expr,
@@ -602,7 +637,7 @@ def prove_exceptional_h_second_entry_linear(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """TW (8.2)-H is C∞-linear in its SECOND entry [the TW (5.6) twisted
     linearity]: ``H(e₁, f·e₂) = f·H(e₁, e₂)`` — the cross-term is
     tensorial in ``η₂``. Declaration-free, on 5 slots."""
@@ -628,15 +663,10 @@ def prove_exceptional_h_second_entry_linear(
         ),
         slots5,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=nambu_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=nambu_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_exceptional_h_first_entry_symbol(
     U: Expr,
     om2: Expr,
@@ -647,7 +677,7 @@ def prove_exceptional_h_first_entry_symbol(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """TW (8.2)-H's FIRST-entry anomaly [the TW (5.7) symbol map]:
 
         H(f·e₁, e₂) − f·H(e₁, e₂) = −η₂ ∧ df ∧ ω₂
@@ -677,13 +707,7 @@ def prove_exceptional_h_first_entry_symbol(
         ),
         slots5,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=nambu_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=nambu_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #
@@ -714,6 +738,7 @@ def bn_scalar_twist(f: Expr, g: Expr) -> Expr:
     return Product(g, d(f))
 
 
+@prover()
 def prove_bn_twist_symmetric_part(
     f: Expr,
     g: Expr,
@@ -721,7 +746,7 @@ def prove_bn_twist_symmetric_part(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 10000,
-) -> ProofChain:
+) -> ProofResult:
     """TW (5.21) for splits 2 and 3 at once:
     ``H(e₁,e₂) + H(e₂,e₁) = d(g·f)`` — i.e. ``g·df + f·dg = d(fg)``,
     the scalar Leibniz rule as the twist's symmetric-part law.
@@ -737,13 +762,7 @@ def prove_bn_twist_symmetric_part(
         ),
         Y,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_bn_engine(registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_bn_engine(registry), max_steps=max_steps)
 
 
 def bn_split1_z_bracket(
@@ -754,6 +773,7 @@ def bn_split1_z_bracket(
     return bn_scalar_twist(f, g)
 
 
+@prover()
 def prove_bn_split1_z_symmetric_part(
     f: Expr,
     omega: Expr,
@@ -763,7 +783,7 @@ def prove_bn_split1_z_symmetric_part(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 10000,
-) -> ProofChain:
+) -> ProofResult:
     """TW (8.19): the split-1 Z-bracket's symmetric part decomposes
     with ``g_Z(f+ω, g+η) = f·g`` and ``𝔻_Z = d`` — mechanically the
     same scalar Leibniz law."""
@@ -778,13 +798,7 @@ def prove_bn_split1_z_symmetric_part(
         ),
         Y,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_bn_engine(registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_bn_engine(registry), max_steps=max_steps)
 
 
 def bn_split2_calculus(U: Expr, f: Expr, eta: Expr):
@@ -842,6 +856,7 @@ def exceptional_pi_twist_inverse(N3, N6, U, om2, om5):
     )
 
 
+@prover()
 def prove_exceptional_twist_linear(
     N3,
     N6,
@@ -853,7 +868,7 @@ def prove_exceptional_twist_linear(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """``Ψ_Π(f·e) = f·Ψ_Π(e)`` (vector component; the form
     components are trivially scaled) — C∞-linearity of the
     exceptional twist block, including the ⊛ leg (multivector-
@@ -886,15 +901,10 @@ def prove_exceptional_twist_linear(
     node = Act(
         Sum(vec_s, Neg(Product(f, vec_b))), h
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=eng,
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
 
 
+@prover()
 def prove_exceptional_twist_inverse(
     N3,
     N6,
@@ -905,7 +915,7 @@ def prove_exceptional_twist_inverse(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 20000,
-) -> ProofChain:
+) -> ProofResult:
     """``Ψ_Π⁻¹ ∘ Ψ_Π = id`` on the vector component (the Π-blocks
     cancel; forms are untouched). Probe ``h``."""
     from jacopy.proof.strategies import ExpandAndSimplify
@@ -914,10 +924,4 @@ def prove_exceptional_twist_inverse(
     v1, f2, f5 = exceptional_pi_twist(N3, N6, U, om2, om5)
     v2, _, _ = exceptional_pi_twist_inverse(N3, N6, v1, f2, f5)
     node = Act(Sum(v2, Neg(U)), h)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=tangent_engine(registry=registry),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=tangent_engine(registry=registry), max_steps=max_steps)

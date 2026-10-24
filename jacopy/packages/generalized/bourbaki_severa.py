@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
 
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import (
@@ -42,6 +42,8 @@ from jacopy.core.expr import (
     Sum,
 )
 from jacopy.core.registry import PropertyRegistry
+from jacopy.proof.result import Goal, ProofResult, certify, prover
+from jacopy.packages.generalized._recorded import recorded_normal_form, zero_result
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
@@ -55,6 +57,7 @@ from jacopy.central.algebroid.context import (
 )
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.packages.generalized._cited_rule import (
+    cited_record,
     CitedTheoremMixin,
     private_function,
 )
@@ -162,9 +165,9 @@ class RightLeibnizTheoremRule(CitedTheoremMixin, Definition):
 
         (f,), reg = private_function("f")
         u, v = self._alg.sections("u v")
-        return prove_right_leibniz_from_r_invariance(
+        return cited_record(prove_right_leibniz_from_r_invariance(
             self._alg, u, v, f, registry=reg
-        )[1]
+        ))
 
     def matches(self, expr: Expr) -> bool:
         return (
@@ -231,9 +234,9 @@ class LeftLeibnizTheoremRule(CitedTheoremMixin, Definition):
 
         (f,), reg = private_function("f")
         u, v = self._alg.sections("u v")
-        return prove_left_leibniz_bourbaki(
+        return cited_record(prove_left_leibniz_bourbaki(
             self._alg, u, v, f, registry=reg
-        )[1]
+        ))
 
     def matches(self, expr: Expr) -> bool:
         return (
@@ -435,46 +438,25 @@ def _zero_theorem(
     notes,
     label,
     source=None,
-) -> Tuple[ProofChain, Theorem]:
-    # keep the engine steps as the step's children: the rules that
-    # fired — in particular the theorem-citing Leibniz rules — must
-    # reach the theorem's requirements
-    nf, fired = _normalize(engine, diff, registry, record=True)
-    if nf != Integer(0):
-        raise ProofFailure(
-            f"{name}: {label} FAILS — residual "
-            + nf._repr_inner()[:160]
-        )
-    step = ProofStep(
-        diff,
-        Integer(0),
-        rule=label,
-        justification="engine normal form",
-    )
-    for s in fired:
-        step.add_child(s)
-    chain = ProofChain([step])
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diff,
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-        source=source,
-    ).with_structural_requires(registry)
-    return chain, theorem
+) -> ProofResult:
+    """THE kernel's verdict on ``diff = 0`` by the RECORDED engine
+    normalization of ``diff`` (CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET); a result that reaches its goal carries the
+    theorem ``name`` (``lhs = diff``, ``rhs = 0``). ``label`` names the
+    defect in the docs only."""
+    return zero_result(diff, engine, registry, generality="generic-function", theorem=dict(
+        name=name, statement=statement, from_axioms=from_axioms, notes=notes, source=source,
+    ))
 
 
+@prover()
 def prove_chi_phi_bracket(
     alg: Algebroid,
     V: Expr,
     z: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.2, leg 2: ``[χz, φV]_E = χ(−ℒ^Z_V z + dι_V z)`` —
     the symmetric part (6.11) + the (9.7)/(9.9)/(8.3)
     definitions."""
@@ -506,6 +488,10 @@ def prove_chi_phi_bracket(
     )
 
 
+@prover(unverified=(
+    "the R-valued non-degeneracy step (g(X, w) = 0 for a generic probe w, hence X = 0) is hand-built, "
+    "and the chain runs from the (7.8) instance, not from the claim"
+))
 def prove_chi_chi_bracket_vanishes(
     alg: Algebroid,
     z: Expr,
@@ -513,7 +499,7 @@ def prove_chi_chi_bracket_vanishes(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.2, leg 4: ``[χz, χy]_E = 0`` — the invariance
     instance at ``(χz, χy, w)``: the left side dies by exactness,
     the ``g(χy, [χz, w])`` term dies by isotropy + anchor
@@ -538,16 +524,10 @@ def prove_chi_chi_bracket_vanishes(
         provenance_tag="axiom",
         source=_invariance_source(),
     )
-    residual = _normalize(engine, instance, registry)
-    step_norm = ProofStep(
-        instance,
-        residual,
-        rule=(
-            "normalize: exactness kills ℒ^R; isotropy + anchor "
-            "morphism kill the [χz, w] leg"
-        ),
-        justification="engine normal form",
-    )
+    # normalize: exactness kills ℒ^R; isotropy + anchor morphism kill
+    # the [χz, w] leg — the RECORDED normalization
+    run = recorded_normal_form(engine, instance, registry).require("Thm 9.2 χ-χ leg")
+    residual = run.expr
     if residual == Integer(0):
         raise ProofFailure(
             "Thm 9.2 χ-χ leg: the instance normalized to 0 "
@@ -580,7 +560,7 @@ def prove_chi_chi_bracket_vanishes(
         ),
         justification="g(X, w) = 0 for generic w ⟹ X = 0",
     )
-    chain = ProofChain([step_cite, step_norm, step_strip])
+    chain = ProofChain([step_cite, *run.chain, step_strip])
     theorem = Theorem(
         name=f"severa_chi_chi_vanishes_{alg.name}",
         statement=(
@@ -600,9 +580,13 @@ def prove_chi_chi_bracket_vanishes(
         notes="arXiv:2210.00548 Theorem 9.2, proof",
         source=cite("CatalOzerDereliDogan2022", "Theorem 9.2, proof"),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(target, Integer(0)), chain, registry=registry, theorem=theorem)
 
 
+@prover(unverified=(
+    "cites the (7.2) right-Leibniz theorem rule, whose record (prove_right_leibniz_from_r_invariance) "
+    "is a narrative chain (two legs collected by hand, non-degeneracy on a generic probe)"
+))
 def prove_delta_tensorial_second_slot(
     alg: Algebroid,
     U: Expr,
@@ -610,7 +594,7 @@ def prove_delta_tensorial_second_slot(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.2 / (9.21) first law: ``Δ(U, f·V) = f·Δ(U,V)`` —
     hence ``H(U, fV) = fH(U,V)`` (right-Leibniz (7.2) cited)."""
     engine = severa_engine(alg, registry)
@@ -635,6 +619,10 @@ def prove_delta_tensorial_second_slot(
     )
 
 
+@prover(unverified=(
+    "cites the left-Leibniz theorem rule, whose record (prove_left_leibniz_bourbaki) is a narrative "
+    "chain resting on undeclared (6.11) instances"
+))
 def prove_delta_first_slot_anomaly(
     alg: Algebroid,
     U: Expr,
@@ -642,7 +630,7 @@ def prove_delta_first_slot_anomaly(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.2 / (9.21) second law:
     ``Δ(f·U, V) = f·Δ(U,V) + χ(l_{df} F(U,V))`` with
     ``F(U,V) = g(φU, φV)`` — hence
@@ -673,6 +661,7 @@ def prove_delta_first_slot_anomaly(
     )
 
 
+@prover()
 def prove_delta_lands_in_chi(
     alg: Algebroid,
     U: Expr,
@@ -680,7 +669,7 @@ def prove_delta_lands_in_chi(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.2: ``ρ(Δ(U,V)) = 0`` — ``im Δ ⊂ im χ``, so
     ``χH = Δ`` well-defines the twist ``H`` (probed on ``h``)."""
     engine = severa_engine(
@@ -704,6 +693,7 @@ def prove_delta_lands_in_chi(
     )
 
 
+@prover()
 def prove_h_antisymmetric_for_isotropic_phi(
     alg: Algebroid,
     U: Expr,
@@ -711,7 +701,7 @@ def prove_h_antisymmetric_for_isotropic_phi(
     *,
     registry: Optional[PropertyRegistry] = None,
     isotropic_phi: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Cor 9.1: ``Δ(U,V) + Δ(V,U) = χ(d F(U,V))`` — for a
     g-ISOTROPIC splitting ``φ`` (``F = 0``, declared) the twist is
     ANTISYMMETRIC: ``H`` is a Z-valued 2-form. Without the

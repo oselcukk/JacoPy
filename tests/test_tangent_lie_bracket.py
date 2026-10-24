@@ -109,7 +109,7 @@ class TestDefinitionalExpansion:
 class TestLieBracketProperties:
     def test_antisymmetry_closes(self, setup):
         reg, X, Y, _, f, _ = setup
-        chain = prove_antisymmetry(X, Y, f, registry=reg)
+        chain = prove_antisymmetry(X, Y, f, registry=reg).require()
         assert chain.steps
 
     def test_self_bracket_zero(self, setup):
@@ -125,17 +125,17 @@ class TestLieBracketProperties:
 
     def test_jacobi_closes(self, setup):
         reg, X, Y, Z, f, _ = setup
-        chain = prove_jacobi(X, Y, Z, f, registry=reg)
+        chain = prove_jacobi(X, Y, Z, f, registry=reg).require()
         assert chain.steps
 
     def test_leibniz_second_slot_closes(self, setup):
         reg, X, Y, _, f, g = setup
-        chain = prove_leibniz_second_slot(X, f, Y, g, registry=reg)
+        chain = prove_leibniz_second_slot(X, f, Y, g, registry=reg).require()
         assert chain.steps
 
     def test_first_slot_function_linearity_closes(self, setup):
         reg, X, Y, _, f, g = setup
-        chain = prove_first_slot_function_linearity(f, X, Y, g, registry=reg)
+        chain = prove_first_slot_function_linearity(f, X, Y, g, registry=reg).require()
         assert chain.steps
 
     def test_wrong_identity_fails(self, setup):
@@ -152,13 +152,13 @@ class TestLieBracketProperties:
     def test_additivity_second_slot_closes(self, setup):
         """[X, Y + Z] = [X, Y] + [X, Z] (R-linearity, additive part)."""
         reg, X, Y, Z, f, _ = setup
-        assert prove_additivity_second_slot(X, Y, Z, f, registry=reg).steps
+        assert prove_additivity_second_slot(X, Y, Z, f, registry=reg).require().steps
 
     def test_scalar_homogeneity_closes(self, setup):
         """[c·X, Y] = c·[X, Y] for numeric constants (both signs)."""
         reg, X, Y, _, f, _ = setup
-        assert prove_scalar_homogeneity(2, X, Y, f, registry=reg).steps
-        assert prove_scalar_homogeneity(-3, X, Y, f, registry=reg).steps
+        assert prove_scalar_homogeneity(2, X, Y, f, registry=reg).require().steps
+        assert prove_scalar_homogeneity(-3, X, Y, f, registry=reg).require().steps
 
     def test_derivation_kills_constants(self, setup):
         """D(c) = 0 — the product_rule fact behind homogeneity."""
@@ -171,7 +171,7 @@ class TestLieBracketProperties:
         """Jacobi closes for every cyclic labelling of the three fields."""
         reg, X, Y, Z, f, _ = setup
         for a, b, c in [(X, Y, Z), (Y, Z, X), (Z, X, Y)]:
-            assert prove_jacobi(a, b, c, f, registry=reg).steps
+            assert prove_jacobi(a, b, c, f, registry=reg).require().steps
 
 
 class TestNonCircularity:

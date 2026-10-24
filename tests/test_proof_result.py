@@ -42,7 +42,9 @@ def alg():
 
 def test_closed_under_declared_assumptions_and_definitions_apart(alg):
     reg, f, E, u, v, w = alg
-    chain, thm = prove_anchor_morphism(E, u, v, f, registry=reg)     # the old return shape, untouched
+    _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+    assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+    chain, thm = _res.chain, _res.theorem     # the old return shape, untouched
     res = ProofResult.from_theorem(thm, registry=reg)
     # the record's chain is a narrative (not replayable): THE kernel says UNVERIFIED (K-SAG F25 round 2)
     assert not res.closed and res.status == "UNVERIFIED"
@@ -104,7 +106,9 @@ def test_legacy_assumptions_are_kept_not_dropped(alg):
     assert "requires legacy" in res.summary()
     # a textual from_axioms entry no step accounts for is a legacy assumption;
     # one a step accounts for is not duplicated
-    chain, thm = prove_anchor_morphism(E, u, v, f, registry=reg)
+    _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+    assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+    chain, thm = _res.chain, _res.theorem
     res = ProofResult.from_theorem(thm)
     assert not any("from_axioms" in a.name for a in res.requires)
     thm2 = Theorem(name="t2", statement="s", lhs=thm.lhs, rhs=thm.rhs, proof=thm.proof,
@@ -123,7 +127,9 @@ def test_legacy_assumptions_are_kept_not_dropped(alg):
 
 def test_instance_generality_is_never_upgraded(alg):
     reg, f, E, u, v, w = alg
-    chain, thm = prove_anchor_morphism(E, u, v, f, registry=reg)
+    _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+    assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+    chain, thm = _res.chain, _res.theorem
     inst = Theorem(name="i", statement="s", lhs=thm.lhs, rhs=thm.rhs, proof=thm.proof, generality="instance", owner=E)
     res = ProofResult.from_theorem(inst)
     assert res.generality == "instance"
@@ -145,7 +151,7 @@ def test_invalid_goal_is_refused_without_running():
     assert check_goal(om, Integer(0), reg) is None and check_goal(om, Sum(om, om), reg) is None
     assert "different known types" in check_goal(Sum(om, B), Integer(0), reg)
     res = prove(om, B, engine=tangent_engine(registry=reg), registry=reg)
-    assert res.status == "INVALID" and res.chain is None and res.budget.steps == 0
+    assert res.status == "INVALID" and not res.chain and res.budget.steps == 0  # nothing ran: an empty transcript
     assert "reason:" in res.summary() and "degrees" in res.reason
     with pytest.raises(ValueError):
         ProofResult(Goal(om, om), "CLOSED", residual=om)

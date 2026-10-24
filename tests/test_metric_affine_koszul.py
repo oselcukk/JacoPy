@@ -142,12 +142,12 @@ class TestKoszulFamily:
         """The Schouten decomposition in identity form — closes with
         NO declarations."""
         reg, _, X, Y, Z, nabla, g = setup
-        chain = prove_generalized_koszul(nabla, g, X, Y, Z, registry=reg)
+        chain = prove_generalized_koszul(nabla, g, X, Y, Z, registry=reg).require()
         assert chain.steps
 
     def test_classical_koszul_under_declarations(self, setup):
         reg, _, X, Y, Z, nabla, g = setup
-        chain = prove_koszul_formula(nabla, g, X, Y, Z, registry=reg)
+        chain = prove_koszul_formula(nabla, g, X, Y, Z, registry=reg).require()
         assert chain.steps
 
     def test_classical_koszul_honest_without_declarations(self, setup):
@@ -182,9 +182,11 @@ class TestKoszulFamily:
 
     def test_levi_civita_unique(self, setup):
         reg, _, X, Y, Z, nabla, g = setup
-        chain, thm = prove_levi_civita_unique(
+        res = prove_levi_civita_unique(
             nabla, connection("D"), g, X, Y, Z, registry=reg
         )
+        assert res.status == "UNVERIFIED"
+        chain, thm = res.chain, res.theorem
         assert len(chain.steps) == 4
         assert thm.lhs == nabla(X, Y)
         assert "non-degeneracy" in " ".join(thm.from_axioms)

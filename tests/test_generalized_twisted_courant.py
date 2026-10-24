@@ -33,61 +33,69 @@ def setup():
 
 def test_twisted_anchor_morphism(setup):
     reg, f, om, et, ze, mu, H, B, U, V, W, X = setup
-    chain, thm = prove_twisted_anchor_morphism(
+    res = prove_twisted_anchor_morphism(
         H, U, om, V, et, registry=reg
     )
-    assert "[C'2]" in thm.statement
+    assert res.status == "CLOSED"
+    assert "[C'2]" in res.theorem.statement
 
 
 def test_twisted_right_leibniz(setup):
     reg, f, om, et, ze, mu, H, B, U, V, W, X = setup
-    chain, thm = prove_twisted_right_leibniz(
+    results = prove_twisted_right_leibniz(
         H, U, om, V, et, f, registry=reg
     )
-    assert "[C'3]" in thm.statement
-    assert len(chain.steps) == 2
+    # vector + form components: one goal each (J-019)
+    assert len(results) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("[C'3]" in r.theorem.statement for r in results)
 
 
 def test_twisted_symmetric_part_has_untwisted_d(setup):
     reg, f, om, et, ze, mu, H, B, U, V, W, X = setup
-    chain, thm = prove_twisted_symmetric_part(
+    results = prove_twisted_symmetric_part(
         H, U, om, V, et, registry=reg
     )
+    assert all(r.status == "CLOSED" for r in results)
     # the H-term drops out: the twist does not change D
-    assert "does not change D" in thm.statement
+    assert all("does not change D" in r.theorem.statement for r in results)
 
 
 def test_twisted_invariance(setup):
     reg, f, om, et, ze, mu, H, B, U, V, W, X = setup
-    chain, thm = prove_twisted_invariance(
+    res = prove_twisted_invariance(
         H, U, om, V, et, W, ze, registry=reg
     )
-    assert "[C'5]" in thm.statement
+    assert res.status == "CLOSED"
+    assert "[C'5]" in res.theorem.statement
 
 
 def test_twisted_courant_dorfman_relation(setup):
     reg, f, om, et, ze, mu, H, B, U, V, W, X = setup
-    chain, thm = prove_twisted_courant_dorfman_relation(
+    results = prove_twisted_courant_dorfman_relation(
         H, U, om, V, et, registry=reg
     )
-    assert len(chain.steps) == 2
+    assert len(results) == 2
+    assert all(r.status == "CLOSED" for r in results)
 
 
 def test_twisted_jacobi_dh_defect(setup):
     reg, f, om, et, ze, mu, H, B, U, V, W, X = setup
-    chain, thms = prove_twisted_jacobi_dh_defect(
+    res = prove_twisted_jacobi_dh_defect(
         H, U, om, V, et, W, mu, f, (X,), registry=reg
     )
-    assert len(thms) >= 1
-    assert len(chain.steps) > 50
+    assert res.status == "CLOSED"
+    assert len(res.lemmas) >= 1
+    assert len(res.chain.steps) > 50
 
 
 def test_severa_b_transform_is_courant(setup):
     reg, f, om, et, ze, mu, H, B, U, V, W, X = setup
-    chain, thms = prove_severa_twist_is_courant(
+    res = prove_severa_twist_is_courant(
         B, U, om, V, et, W, mu, f, (X,), registry=reg
     )
-    assert len(chain.steps) > 50
+    assert res.status == "CLOSED"
+    assert len(res.chain.steps) > 50
 
 
 def test_twisted_courant_bracket_shape(setup):

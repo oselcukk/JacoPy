@@ -36,6 +36,7 @@ from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.proof.theorems import Theorem, TheoremBook
 from jacopy.central.calculus import BracketCalculus, ExteriorDerivative
 from jacopy.central.tangent.lie_bracket import lie_bracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 #: The TM Cartan calculus: identity anchor, Lie bracket.
@@ -79,25 +80,22 @@ def _engine(registry: Optional[PropertyRegistry]):
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_df_on_vector(
     X: Expr, f: Expr, *, registry: Optional[PropertyRegistry] = None
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``⟨df, X⟩ = X(f)`` (the 0-form case of the definition)."""
-    return ExpandAndSimplify().prove(
-        Pairing(d(f), X),
-        Act(X, f),
-        registry=registry,
-        engine=_engine(registry),
-    )
+    return _kernel_prove(Pairing(d(f), X), Act(X, f), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_one_form_intrinsic(
     omega: Expr,
     X: Expr,
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``dω(X, Y) = X(ω(Y)) − Y(ω(X)) − ω([X, Y])`` for a
     1-form ``ω`` (the classical special case of the Palais formula)."""
     lhs = MultiEval(d(omega), X, Y, alternating=True, slot_kind="vector")
@@ -106,18 +104,17 @@ def prove_one_form_intrinsic(
         Neg(Act(Y, Pairing(omega, X))),
         Neg(Pairing(omega, lie_bracket(X, Y))),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_d_squared_zero_on_functions(
     f: Expr,
     X: Expr,
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Prove ``(d(df))(X, Y) = 0`` — ``d² = 0`` on functions.
 
     The Palais unroll of the outer ``d`` produces
@@ -127,9 +124,7 @@ def prove_d_squared_zero_on_functions(
     bracket definition read backwards.
     """
     ddf = MultiEval(d(d(f)), X, Y, alternating=True, slot_kind="vector")
-    return ExpandAndSimplify().prove(
-        ddf, Integer(0), registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(ddf, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
 def register_d_squared_zero(
@@ -148,7 +143,7 @@ def register_d_squared_zero(
     evaluation away in one step. Generality: ``generic-function`` (any
     ``f``); the ``p = 1`` case is proved in the Cartan module and higher ``p`` is checked mechanically up to ``p = 5``.
     """
-    chain = prove_d_squared_zero_on_functions(f, X, Y, registry=registry)
+    chain = prove_d_squared_zero_on_functions(f, X, Y, registry=registry).require()
     thm = Theorem(
         name=name,
         statement="(d∘d f)(X, Y) = 0  —  d² = 0 on functions",

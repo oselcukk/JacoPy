@@ -508,6 +508,9 @@ class ProofResult:
     lemmas: Tuple[object, ...] = field(default=(), compare=False)
 
     def __post_init__(self) -> None:
+        if self.chain is None:
+            # every result has a transcript (empty when nothing ran)
+            object.__setattr__(self, "chain", ProofChain([]))
         if self.status not in STATUSES:
             raise ValueError(f"ProofResult.status must be one of {STATUSES}, got {self.status!r}")
 
@@ -1124,6 +1127,93 @@ def certify(
     return result
 
 
+# ------------------------------------------------------------------ #
+# the package provers: declared verdicts (the UNVERIFIED census)      #
+# ------------------------------------------------------------------ #
+
+def negated_chain(lhs: Expr, chain: ProofChain, registry=None):
+    """``(−lhs simplified, chain)`` from a chain proving ``lhs = 0``: the
+    recorded simplification ``−lhs → (−lhs simplified)`` read backwards,
+    the given steps inside the negation, then the recorded ``−0 → 0`` — a
+    replayable record of ``−lhs = 0`` (the provers' "negate both sides"
+    instances; K-SAG F25 round 2: no hand-written step)."""
+    from jacopy.errors import ProofFailure
+    from jacopy.proof.expansion import ExpansionEngine
+    from jacopy.proof.normalize import normalize
+
+    def simplified(expr):
+        nf = normalize(ExpansionEngine([]), expr, registry, rounds=4, passes=("simplify",), record=True,
+                       whole_steps=True)
+        nf.require("negated record")
+        return nf.expr, list(nf.chain)
+
+    neg_lhs, down = simplified(Neg(lhs))
+    zero, tail = simplified(Neg(Integer(0)))
+    if zero != Integer(0):  # pragma: no cover - the canonical form of −0
+        raise ProofFailure("negated record: −0 does not simplify to 0")
+    return neg_lhs, ProofChain([_reversed_step(s) for s in reversed(down)] + list(chain.steps) + tail)
+
+
+#: census mismatches of the library provers: ``(module, qualname, what, goal text)`` —
+#: an UNVERIFIED verdict returned by a prover that does not declare
+#: ``unverified``. The test suite asserts it stays empty (tests/conftest.py).
+CENSUS_MISMATCHES: List[tuple] = []
+#: the depth of library provers running (only the OUTERMOST one's verdict is
+#: the census entry: a helper prover called by another builder is part of
+#: that builder's argument)
+_PROVER_DEPTH = contextvars.ContextVar("jacopy_prover_depth", default=0)
+
+
+def prover(*, unverified: Optional[str] = None):
+    """Mark a library theorem builder (``prove_*``): it builds its goal,
+    has THE proof entry or THE kernel decide, and returns the
+    :class:`ProofResult` (or a tuple of them, one per component claim;
+    K-SAG F25 round 2, "prove_* builders: convert, do not remove").
+    ``unverified`` states WHY the builder's chain cannot be replayed yet (a
+    narrative / hand-built argument the engine does not derive): the
+    builder returns ``UNVERIFIED``. The declarations are THE census of
+    UNVERIFIED builders (:data:`CENSUS_MISMATCHES`): an undeclared builder
+    returning UNVERIFIED is a mismatch (unless the caller supplied the
+    engine — its citations are the caller's); only the OUTERMOST builder of
+    a call is judged (a builder called by another is part of its argument).
+    A declaration is an upper bound: a declared builder may still return
+    CLOSED on an instance its narrative step is not needed for (a degenerate
+    argument). ``fn.unverified_reason`` is the declaration."""
+    if unverified is not None and (not isinstance(unverified, str) or not unverified.strip()):
+        raise ValueError("prover(unverified=...) takes the reason the chain cannot be replayed (a non-empty str)")
+
+    def decorate(fn):
+        import functools
+
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            depth = _PROVER_DEPTH.get()
+            token = _PROVER_DEPTH.set(depth + 1)
+            try:
+                out = fn(*args, **kwargs)
+            finally:
+                _PROVER_DEPTH.reset(token)
+            if depth:
+                return out  # nested: the outermost builder's verdict is the census entry
+            results = out if isinstance(out, tuple) else (out,)
+            # a caller-supplied engine's rules and citations are the caller's
+            # (an allow_legacy citation there makes the verdict UNVERIFIED,
+            # not the builder's argument)
+            callers_engine = kwargs.get("engine") is not None
+            for r in results:
+                if not isinstance(r, ProofResult) or len(CENSUS_MISMATCHES) >= 256:
+                    continue
+                if r.status == "UNVERIFIED" and unverified is None and not callers_engine:
+                    CENSUS_MISMATCHES.append((fn.__module__, fn.__qualname__, "undeclared UNVERIFIED", str(r.goal)[:160]))
+            return out
+
+        wrapper.__jacopy_prover__ = True
+        wrapper.unverified_reason = unverified
+        return wrapper
+
+    return decorate
+
+
 #: the proof methods :func:`prove` accepts by name
 METHODS = ("expand", "search")
 
@@ -1273,11 +1363,23 @@ def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-functi
                        budget=Budget(0, max_steps, status == "BUDGET"), generality=generality, owner=owner)
 
 
+def _accepts(method, name: str) -> bool:
+    import inspect
+
+    try:
+        return name in inspect.signature(method).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 def _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle):
     """A strategy PROPOSES the chain; THE kernel decides. A strategy that
     gives up raises; :func:`prove`'s engine boundary
     (:func:`engine_failure`) turns that into its residual."""
-    chain = strategy.prove(goal.lhs, goal.rhs, registry=registry, engine=engine)
+    kwargs = {}
+    if _accepts(strategy.prove, "max_steps"):
+        kwargs["max_steps"] = max_steps  # the strategy's own step budget (ExpandAndSimplify)
+    chain = strategy.prove(goal.lhs, goal.rhs, registry=registry, engine=engine, **kwargs)
     if not isinstance(chain, ProofChain):
         raise TypeError(f"{type(strategy).__name__}.prove must return a ProofChain, got {type(chain).__name__}")
     return certify(goal, chain, registry=registry, generality=generality, owner=owner, max_steps=max_steps,
@@ -1401,8 +1503,10 @@ __all__ = [
     "check_goal",
     "engine_failure",
     "goal_gate",
+    "negated_chain",
     "package_version",
     "prove",
+    "prover",
     "structural_requires",
     "untyped_goal",
 ]

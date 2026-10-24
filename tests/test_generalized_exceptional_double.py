@@ -44,12 +44,13 @@ def exc():
 
 def test_rotated_bracket_is_the_double_plus_the_derived_twist(exc):
     reg, h, U, V, om2, et2, om5, et5, N3, N6 = exc
-    chain, thm = prove_rotated_is_exceptional_double_plus_r(
+    results = prove_rotated_is_exceptional_double_plus_r(
         N3, N6, U, om2, om5, V, et2, et5, h, registry=reg
     )
-    assert len(chain.steps) == 3
-    assert "declaration-free" in thm.statement
-    assert not any(a.startswith("declared") for a in thm.from_axioms)
+    assert all(r.status == "CLOSED" for r in results)
+    assert len(results) == 3  # one goal per component (J-019)
+    assert all("declaration-free" in r.theorem.statement for r in results)
+    assert not any(a.startswith("declared") for r in results for a in r.theorem.from_axioms)
 
 
 def test_derived_twist_is_the_rotated_vector_part_on_pure_forms(exc):
@@ -68,10 +69,12 @@ def test_derived_twist_is_the_rotated_vector_part_on_pure_forms(exc):
 
 def test_derived_twist_splits_by_bidegree(exc):
     reg, h, U, V, om2, et2, om5, et5, N3, N6 = exc
-    chain, thm = prove_exceptional_r_twist_bidegree_split(
+    _res = prove_exceptional_r_twist_bidegree_split(
         N3, N6, om2, om5, et2, et5, h, registry=reg
     )
-    assert len(chain.steps) == 1
+    # the recorded normalization (no single hand step): CLOSED
+    assert _res.status == "CLOSED"
+    chain, thm = _res.chain, _res.theorem
     parts = exceptional_r_twist_components(
         N3, N6, om2, om5, et2, et5
     )
@@ -80,9 +83,10 @@ def test_derived_twist_splits_by_bidegree(exc):
 
 def test_r22_reduces_to_the_lifted_cross_term_under_declared_fi(exc):
     reg, h, U, V, om2, et2, om5, et5, N3, N6 = exc
-    chain, thm = prove_r22_reduces_to_lifted_cross_term(
+    _res = prove_r22_reduces_to_lifted_cross_term(
         N3, N6, om2, et2, h, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "Π₆ + Π₃⊛Π₃" in thm.statement
     assert any("declared" in a for a in thm.from_axioms)
 
@@ -108,17 +112,19 @@ def test_r22_reduction_needs_the_declared_fi(exc):
 
 def test_r25_is_the_lie_tilde_equivariance_defect(exc):
     reg, h, U, V, om2, et2, om5, et5, N3, N6 = exc
-    chain, thm = prove_r25_is_lie_tilde_equivariance_defect(
+    _res = prove_r25_is_lie_tilde_equivariance_defect(
         N3, N6, om2, et5, h, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "ℒ̃-equivariance" in thm.statement
 
 
 def test_symmetric_part_of_the_derived_twist_is_the_exact_pairing(exc):
     reg, h, U, V, om2, et2, om5, et5, N3, N6 = exc
-    chain, thm = prove_exceptional_r_twist_symmetric_part(
+    _res = prove_exceptional_r_twist_symmetric_part(
         N3, N6, om2, om5, et2, et5, h, registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "transported pairing" in thm.statement
     assert not any(a.startswith("declared") for a in thm.from_axioms)
 

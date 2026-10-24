@@ -44,6 +44,7 @@ from jacopy.packages.poisson.core import (
     PoissonStructure,
     SharpVF,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class KoszulBracket(Atom):
@@ -273,23 +274,20 @@ def _engine(structures, registry):
     return engine
 
 
+@prover()
 def prove_koszul_antisymmetry(
     P: PoissonStructure,
     alpha: Expr,
     beta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``[α, β]_π = −[β, α]_π`` — from the definitional expansion and
     the alternating evaluation of ``π``."""
-    return ExpandAndSimplify().prove(
-        koszul_bracket(P, alpha, beta),
-        Neg(koszul_bracket(P, beta, alpha)),
-        registry=registry,
-        engine=_engine((P,), registry),
-    )
+    return _kernel_prove(koszul_bracket(P, alpha, beta), Neg(koszul_bracket(P, beta, alpha)), method=ExpandAndSimplify(), registry=registry, engine=_engine((P,), registry))
 
 
+@prover()
 def prove_koszul_on_exact_forms(
     P: PoissonStructure,
     f: Expr,
@@ -297,13 +295,8 @@ def prove_koszul_on_exact_forms(
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨[df, dg]_π, Y⟩ = ⟨d{f, g}, Y⟩`` — the Koszul bracket on
     exact forms is the Poisson bracket's differential (evaluated
     against the generic vector field ``Y``)."""
-    return ExpandAndSimplify().prove(
-        Pairing(koszul_bracket(P, d(f), d(g)), Y),
-        Pairing(d(P.bracket(f, g)), Y),
-        registry=registry,
-        engine=_engine((P,), registry),
-    )
+    return _kernel_prove(Pairing(koszul_bracket(P, d(f), d(g)), Y), Pairing(d(P.bracket(f, g)), Y), method=ExpandAndSimplify(), registry=registry, engine=_engine((P,), registry))

@@ -121,4 +121,15 @@ def fire_declared(rule, start):
     return step
 
 
-__all__ = ["CitedTheoremMixin", "fire_declared", "private_function"]
+def cited_record(result):
+    """The theorem record a prover's :class:`~jacopy.proof.result.ProofResult`
+    carries, for a citing rule: the record of a result that REACHES its
+    goal (``CLOSED``, or ``UNVERIFIED`` — the record then keeps its
+    unreplayed marker, which every citing step inherits), else
+    :class:`ProofFailure` (the citing rule stays inert)."""
+    if result.status in ("CLOSED", "UNVERIFIED") and result.theorem is not None:
+        return result.theorem
+    raise ProofFailure(f"the cited theorem did not reach its goal: {result.status}: {result.reason}")
+
+
+__all__ = ["CitedTheoremMixin", "cited_record", "fire_declared", "private_function"]

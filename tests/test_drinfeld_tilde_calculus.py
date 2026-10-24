@@ -39,28 +39,28 @@ class TestJacobiCompatibility:
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
         chain = tc.prove_jacobi_compat_d9(
             N, U, et, mu, slots, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_d11(self, p):
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
-        chain, _ = tc.prove_jacobi_compat_d11(
+        chain = tc.prove_jacobi_compat_d11(
             N, om, V, W, f, h, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_d12(self, p):
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
         chain = tc.prove_jacobi_compat_d12(
             N, om, V, W, h, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_d13(self, p):
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
         chain = tc.prove_jacobi_compat_d13(
             N, mu, U, V, h, registry=reg
-        )
+        ).require()
         assert chain.steps
 
 
@@ -79,8 +79,11 @@ class TestCalculusConditionsClosed:
             2: tc.prove_tilde_calculus_condition_two,
             3: tc.prove_tilde_calculus_condition_three,
         }[cond]
-        chain, _ = prover(N, om, et, W, f, h, registry=reg)
-        assert chain.steps
+        res = prover(N, om, et, W, f, h, registry=reg)
+        # the declared FI enters as hand-built axiom-instance records:
+        # UNVERIFIED, not CLOSED (K-SAG F25 round 2)
+        assert res.status == "UNVERIFIED", res.summary()
+        assert res.chain.steps
 
 
 class TestCalculusConditionsP1Closed:
@@ -100,8 +103,11 @@ class TestCalculusConditionsP1Closed:
             2: tc.prove_tilde_calculus_condition_two,
             3: tc.prove_tilde_calculus_condition_three,
         }[cond]
-        chain, _ = prover(N, om, et, W, f, h, registry=reg)
-        assert chain.steps
+        res = prover(N, om, et, W, f, h, registry=reg)
+        # the declared FI enters as hand-built axiom-instance records:
+        # UNVERIFIED, not CLOSED (K-SAG F25 round 2)
+        assert res.status == "UNVERIFIED", res.summary()
+        assert res.chain.steps
 
     def test_p1_without_fi_still_fails(self):
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(1)
@@ -109,7 +115,7 @@ class TestCalculusConditionsP1Closed:
             tc.prove_tilde_calculus_condition_one(
                 N, om, et, W, f, h, registry=reg,
                 declare_fi=False,
-            )
+            ).require()
 
     def test_d5_without_fi_fails(self):
         """No FI declaration → honest fail (R-twist residual)."""
@@ -117,7 +123,7 @@ class TestCalculusConditionsP1Closed:
         with pytest.raises(ProofFailure):
             tc.prove_tilde_calculus_condition_one(
                 N, om, et, W, f, h, registry=reg, declare_fi=False
-            )
+            ).require()
 
 
 class TestTildeBuildingBlocks:
@@ -153,12 +159,12 @@ class TestJacobiCompatibilityHeavy:
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
         chain = tc.prove_jacobi_compat_d8(
             N, U, et, mu, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_d10(self, p):
         reg, f, h, U, V, W, om, et, mu, slots, N = _setup(p)
         chain = tc.prove_jacobi_compat_d10(
             N, om, et, W, registry=reg
-        )
+        ).require()
         assert chain.steps

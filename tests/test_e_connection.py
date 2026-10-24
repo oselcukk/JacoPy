@@ -57,7 +57,7 @@ class TestEConnection:
         reg, f, E, u, v, _, nabla = setup
         assert prove_e_connection_anchored_leibniz(
             E, nabla, u, v, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_direction_linearity(self, setup):
         reg, f, E, u, v, w, nabla = setup
@@ -84,7 +84,7 @@ class TestPseudoTorsion:
         reg, f, E, u, v, _, nabla = setup
         assert prove_e_torsion_second_slot_tensorial(
             E, nabla, u, v, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_first_slot_defect(self, setup):
         """T⁰(fu,v) = f·T⁰(u,v) − L(Df,u,v) — the pseudo-tensor's
@@ -92,7 +92,7 @@ class TestPseudoTorsion:
         reg, f, E, u, v, _, nabla = setup
         assert prove_pseudo_torsion_first_slot_defect(
             E, nabla, u, v, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_first_slot_naive_tensoriality_fails(self, setup):
         """Claiming plain tensoriality (no L-term) must fail on a
@@ -117,7 +117,7 @@ class TestECurvatureConditional:
         nabla = e_connection(E)
         assert prove_e_curvature_last_slot_conditional(
             E, nabla, u, v, w, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_honest_without_morphism(self, setup):
         reg, f, *_ = setup
@@ -127,7 +127,7 @@ class TestECurvatureConditional:
         with pytest.raises(ProofFailure):
             prove_e_curvature_last_slot_conditional(
                 E, nabla, u, v, w, f, registry=reg
-            )
+            ).require()
 
     def test_closes_on_leibniz_via_cited_flagship(self, setup):
         """On a Leibniz algebroid the morphism is derived (3.D) and
@@ -136,7 +136,8 @@ class TestECurvatureConditional:
         E = algebroid("E", Bundle("E"), declare=("leibniz",))
         u, v, w = E.sections("u v w")
         nabla = e_connection(E)
-        _, thm = prove_anchor_morphism(E, u, v, f, registry=reg)
+        _res = prove_anchor_morphism(E, u, v, f, registry=reg)
+        thm = _res.theorem
         book = TheoremBook()
         book.add(thm)
         engine = e_connection_engine(E, registry=reg)
@@ -176,4 +177,4 @@ class TestScoping:
         nabla = e_connection(M, "D")
         assert prove_pseudo_torsion_first_slot_defect(
             M, nabla, A, B, f, registry=reg
-        ).steps
+        ).require().steps

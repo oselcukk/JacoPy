@@ -144,8 +144,9 @@ from jacopy.central.objects import Bundle, functions
 (f,) = jacopy.functions("f", registry=reg)
 E_L = algebroid("E", Bundle("E"), declare=("leibniz",))    # right Leibniz + Jacobi
 u, v = E_L.sections("u v")
-chain, am = prove_anchor_morphism(E_L, u, v, f, registry=reg)
-print(am.statement)
+res = prove_anchor_morphism(E_L, u, v, f, registry=reg)
+am = res.theorem
+print(res.status, "|", am.statement)
 print(sorted({a.kind for a in am.requires}))
 
 E0 = algebroid("E0", Bundle("E0"), declare=())             # nothing declared
@@ -156,13 +157,17 @@ except jacopy.ProofFailure as exc:
 ```
 
 ```text
-ρ([u,v]) = [ρ(u), ρ(v)] on E (every Leibniz algebroid is pre-Leibniz)
+UNVERIFIED | ρ([u,v]) = [ρ(u), ρ(v)] on E (every Leibniz algebroid is pre-Leibniz)
 ['declared', 'registry', 'structure', 'unreplayed']
 ProofFailure: anchor morphism is not derivable here: the proof needs the declarations ['right-leibniz', 'jacobi'] which Algebroid('E0', bundle=Bundle('E0')) does not make
 ```
 
-On the undeclared $E_0$ the library names the missing declarations
-instead of producing a proof.
+The derivation is still `UNVERIFIED`: it combines its two legs and
+concludes by a non-degeneracy step on a generic section, steps the
+builder writes by hand rather than the engine deriving them, so the
+kernel does not call it a proof yet (the record says why). On the
+undeclared $E_0$ the library names the missing declarations instead of
+producing anything.
 
 **The Scalar contract.** `Scalar` means a real constant. There is a
 single predicate, `jacopy.central.calculus.scalars.is_real_constant`;

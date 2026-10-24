@@ -77,7 +77,7 @@ class TestCovariantScalarAction:
         reg, X, _, f, _ = setup
         assert prove_covariant_scalar_action(
             connection(), X, f, registry=reg
-        ).steps
+        ).require().steps
 
     def test_nabla_of_vector_stays_inert(self, setup):
         """∇_X Y must NOT rewrite to X(Y)."""
@@ -105,7 +105,7 @@ class TestCovariantScalarAction:
         reg, X, Y, f, _ = setup
         assert prove_covariant_leibniz(
             connection(), X, f, Y, registry=reg
-        ).steps
+        ).require().steps
 
     def test_leibniz_closes_for_form_and_tensor(self, setup):
         """∇_X(f·T) = X(f)·T + f·∇_X T for a 2-form and a (1,1)-tensor."""
@@ -113,8 +113,8 @@ class TestCovariantScalarAction:
         (w,) = forms("ω", degree=2)
         (T,) = tensors("T", upper=1, lower=1)
         nabla = connection()
-        assert prove_covariant_leibniz(nabla, X, f, w, registry=reg).steps
-        assert prove_covariant_leibniz(nabla, X, f, T, registry=reg).steps
+        assert prove_covariant_leibniz(nabla, X, f, w, registry=reg).require().steps
+        assert prove_covariant_leibniz(nabla, X, f, T, registry=reg).require().steps
 
     def test_wrong_leibniz_fails(self, setup):
         """Sanity: dropping the X(f)·Y term must not close."""
@@ -139,10 +139,10 @@ class TestCovariantScalarAction:
 
 class TestFrameDuality:
     def test_distinct_labels_close_to_delta(self):
-        assert prove_frame_duality(frame(), "a", "b").steps
+        assert prove_frame_duality(frame(), "a", "b").require().steps
 
     def test_equal_labels_close_to_one(self):
-        assert prove_frame_duality(frame(), "a", "a").steps
+        assert prove_frame_duality(frame(), "a", "a").require().steps
 
     def test_engine_rewrites_pairing(self):
         e = frame()

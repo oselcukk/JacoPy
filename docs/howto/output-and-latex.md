@@ -25,7 +25,7 @@ from jacopy.display.ascii import step_to_ascii, chain_to_ascii
 import jacopy.bibliography as bib
 
 expr = jacopy.lie_derivative(X)(omega)                           # an expression
-chain = tg.prove_cartan_magic_on_functions(X, f, registry=reg)    # a proof chain
+chain = tg.prove_cartan_magic_on_functions(X, f, registry=reg).require()    # a proof chain
 thm = book.get("cartan_magic_on_functions")                      # a theorem
 ```
 
@@ -156,7 +156,7 @@ from jacopy.central.algebroid.theorems import prove_anchor_morphism
 
 E = algebroid("E", declare=("leibniz",))
 u, v = E.sections("u v")
-ach, _ = prove_anchor_morphism(E, u, v, f, registry=reg)    # a chain whose rules cite sources
+ach = prove_anchor_morphism(E, u, v, f, registry=reg).chain    # a chain whose rules cite sources
 
 for mode in ("full", "summary", "compact"):
     print(mode, len(chain_to_ascii(chain, verbosity=mode)), "characters")

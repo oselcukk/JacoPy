@@ -86,16 +86,16 @@ unverified. They are not arXiv:2409.11973 [TW] equation numbers.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Optional, Tuple
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.step import ProofStep
+from jacopy.proof.result import ProofResult, prover
+from jacopy.packages.generalized._recorded import component_results
 from jacopy.proof.strategies import ProofFailure
-from jacopy.proof.theorems import Theorem
+
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.cartan import L as _L
 from jacopy.central.tangent.exterior import d
@@ -307,42 +307,22 @@ def _normalize(engine, expr: Expr, registry) -> Expr:
 def _zero_theorem(
     name: str,
     statement: str,
-    diffs: Sequence[Expr],
+    diffs,
     engine,
     registry,
     *,
     from_axioms,
     notes: str,
-    labels: Sequence[str],
-) -> Tuple[ProofChain, Theorem]:
-    steps: List[ProofStep] = []
-    for label, diff in zip(labels, diffs):
-        nf = _normalize(engine, diff, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"{name}: {label} FAILS — residual "
-                + nf._repr_inner()[:200]
-            )
-        steps.append(
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=label,
-                justification="engine normal form",
-            )
-        )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diffs[0],
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-    ).with_structural_requires(registry)
-    return chain, theorem
+    labels,
+) -> Tuple[ProofResult, ...]:
+    """One kernel result per component difference ``diff_i = 0`` (the
+    RECORDED engine normalization; CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET), each with its own theorem (J-019: a single
+    component keeps ``name``)."""
+    return component_results(
+        name, statement, list(diffs), list(labels), engine, registry, generality="generic-function",
+        from_axioms=from_axioms, notes=notes,
+    )
 
 
 _DEFS = (
@@ -356,6 +336,7 @@ _DEFS = (
 # ------------------------------------------------------------------- #
 
 
+@prover()
 def prove_rotated_is_exceptional_double_plus_r(
     N3,
     N6,
@@ -368,7 +349,7 @@ def prove_rotated_is_exceptional_double_plus_r(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult, ProofResult]:
     """THE IDENTIFICATION, declaration-free:
 
         Ψ_Π⁻¹[Ψ_Π x, Ψ_Π y]_exc = [x,y]_double + (R′(ω,η), 0, 0)
@@ -413,6 +394,7 @@ def prove_rotated_is_exceptional_double_plus_r(
     )
 
 
+@prover()
 def prove_exceptional_r_twist_bidegree_split(
     N3,
     N6,
@@ -423,7 +405,7 @@ def prove_exceptional_r_twist_bidegree_split(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``R′(ω,η) = R′₂₂ + R′₂₅ + R′₅₂ + R′₅₅`` with the closed-form
     pieces of :func:`exceptional_r_twist_components` — declaration-
     free (probe ``h``). The exceptional Drinfel'd conditions are the
@@ -448,9 +430,10 @@ def prove_exceptional_r_twist_bidegree_split(
         notes="the four pieces vanish independently (set the other "
         "slots to zero)",
         labels=("R′ − Σ R′ᵢⱼ on the probe normalizes to 0",),
-    )
+    )[0]
 
 
+@prover()
 def prove_r22_reduces_to_lifted_cross_term(
     N3,
     N6,
@@ -460,7 +443,7 @@ def prove_r22_reduces_to_lifted_cross_term(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Under the DECLARED fundamental identity of ``Π₃``,
 
         R′₂₂(ω₂,η₂) = Π̂(η₂ ∧ dω₂),   Π̂ = Π₆ + Π₃⊛Π₃
@@ -503,9 +486,10 @@ def prove_r22_reduces_to_lifted_cross_term(
             "R′₂₂ − Π̂(η₂∧dω₂) on the probe normalizes to 0 "
             "(declared FI of Π₃)",
         ),
-    )
+    )[0]
 
 
+@prover()
 def prove_r25_is_lie_tilde_equivariance_defect(
     N3,
     N6,
@@ -514,7 +498,7 @@ def prove_r25_is_lie_tilde_equivariance_defect(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``R′₂₅(ω₂,η₅) = ℒ̃_{ω₂}(Π̂η₅) − Π̂(ℒ_{Π₃ω₂}η₅)`` with
     ``ℒ̃_{ω₂}W = [Π₃ω₂,W] + Π₃(ι_W dω₂)`` the Π₃ tilde Lie
     derivative — the second Drinfel'd condition says the Λ⁵ → TM
@@ -544,9 +528,10 @@ def prove_r25_is_lie_tilde_equivariance_defect(
         labels=(
             "R′₂₅ − equivariance defect on the probe normalizes to 0",
         ),
-    )
+    )[0]
 
 
+@prover()
 def prove_exceptional_r_twist_symmetric_part(
     N3,
     N6,
@@ -557,7 +542,7 @@ def prove_exceptional_r_twist_symmetric_part(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``R′(ω,η) + R′(η,ω) = −Π₃ dP₂′(ω,η) − Π̂ dP₅′(ω,η)`` with
     ``P′`` the transported pairing on pure forms — declaration-free.
     Consequence: the Drinfel'd conditions force ``Π D′⟨ω,η⟩ = 0`` (the
@@ -592,4 +577,4 @@ def prove_exceptional_r_twist_symmetric_part(
         labels=(
             "sym R′ + Π₃dP₂′ + Π̂dP₅′ on the probe normalizes to 0",
         ),
-    )
+    )[0]

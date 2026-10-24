@@ -57,6 +57,7 @@ from jacopy.central.objects.frame import (
     FrameField,
     kronecker_delta,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class CovariantScalarActionDefinition(Definition):
@@ -129,15 +130,15 @@ def _engine(registry: Optional[PropertyRegistry]):
     return tangent_engine(registry=registry)
 
 
+@prover()
 def prove_covariant_scalar_action(conn, X: Expr, f: Expr, *, registry=None):
     """Prove ``∇_X f = X(f)`` (definitional; closes in one rewrite)."""
     from jacopy.proof.strategies import ExpandAndSimplify
 
-    return ExpandAndSimplify().prove(
-        conn(X, f), Act(X, f), registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(conn(X, f), Act(X, f), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_covariant_leibniz(conn, X: Expr, f: Expr, T: Expr, *, registry=None):
     """Prove the module property ``∇_X(f·T) = X(f)·T + f·∇_X T``.
 
@@ -150,18 +151,12 @@ def prove_covariant_leibniz(conn, X: Expr, f: Expr, T: Expr, *, registry=None):
 
     lhs = conn(X, Product(f, T))
     rhs = Sum(Product(Act(X, f), T), Product(f, conn(X, T)))
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=_engine(registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
 
 
+@prover()
 def prove_frame_duality(fr, upper, lower, *, registry=None):
     """Prove ``⟨e^a, e_b⟩ = δ^a_b`` for a frame (definitional)."""
     from jacopy.proof.strategies import ExpandAndSimplify
 
-    return ExpandAndSimplify().prove(
-        fr.pairing(upper, lower),
-        kronecker_delta(upper, lower),
-        registry=registry,
-        engine=_engine(registry),
-    )
+    return _kernel_prove(fr.pairing(upper, lower), kronecker_delta(upper, lower), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))

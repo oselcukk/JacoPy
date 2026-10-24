@@ -31,7 +31,7 @@ R-terms are antisymmetric, so ``D_θ`` survives every twist.
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from jacopy.core.expr import (
     Expr,
@@ -43,10 +43,10 @@ from jacopy.core.expr import (
 )
 from jacopy.bibliography import cite
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.step import ProofStep
+from jacopy.proof.result import ProofResult, prover
+from jacopy.packages.generalized._recorded import component_results
 from jacopy.proof.strategies import ProofFailure
-from jacopy.proof.theorems import Theorem
+
 from jacopy.central.tangent.exterior import d
 from jacopy.packages.drinfeld.double import (
     canonical_pairing,
@@ -78,40 +78,18 @@ def _zero_theorem(
     notes: str,
     labels,
     source=None,
-) -> Tuple[ProofChain, Theorem]:
-    steps: List[ProofStep] = []
-    for label, diff in zip(labels, diffs):
-        nf = _normalize(engine, diff, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"{name}: {label} FAILS — residual "
-                + nf._repr_inner()[:160]
-            )
-        steps.append(
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=label,
-                justification=(
-                    "engine normal form of the difference"
-                ),
-            )
-        )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diffs[0],
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-        source=source,
-    ).with_structural_requires(registry)
-    return chain, theorem
+) -> Tuple[ProofResult, ...]:
+    """One kernel result per component difference ``diff_i = 0`` (the
+    RECORDED engine normalization; CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET), each with its own theorem (J-019: a single
+    component keeps ``name``)."""
+    return component_results(
+        name, statement, list(diffs), list(labels), engine, registry, generality="generic-function",
+        from_axioms=from_axioms, notes=notes, source=source,
+    )
 
 
+@prover()
 def prove_roytenberg_reduces_to_dorfman(
     N: NambuPoissonStructure,
     U: Expr,
@@ -120,7 +98,7 @@ def prove_roytenberg_reduces_to_dorfman(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """All switches OFF: the Roytenberg bracket is the STANDARD
     Dorfman bracket of :mod:`standard_courant` — component-wise identification (the
     𝒦 combination ``−ℒ_V ω + dι_V ω`` matches Dorfman's form
@@ -154,6 +132,7 @@ def prove_roytenberg_reduces_to_dorfman(
     )
 
 
+@prover()
 def prove_roytenberg_is_theta_double_under_poisson(
     N: NambuPoissonStructure,
     U: Expr,
@@ -163,7 +142,7 @@ def prove_roytenberg_is_theta_double_under_poisson(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_poisson: bool = True,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """THE central statement: with tilde + R on and the DECLARED Poisson
     condition, the Roytenberg bracket IS the TRIANGULAR θ-double
     (the LWX double of the Poisson Lie bialgebroid,
@@ -224,6 +203,7 @@ def prove_roytenberg_is_theta_double_under_poisson(
     )
 
 
+@prover()
 def prove_roytenberg_h_is_twisted_dorfman(
     N: NambuPoissonStructure,
     H: Expr,
@@ -233,7 +213,7 @@ def prove_roytenberg_h_is_twisted_dorfman(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """H on (tilde/R off): the Roytenberg bracket is the H-TWISTED
     Dorfman bracket of :mod:`twisted_courant` — Courant ⟺ dH = 0 applies."""
     _require_poisson(N)
@@ -273,6 +253,7 @@ def prove_roytenberg_h_is_twisted_dorfman(
     )
 
 
+@prover()
 def prove_full_roytenberg_symmetric_part(
     N: NambuPoissonStructure,
     H: Expr,
@@ -282,7 +263,7 @@ def prove_full_roytenberg_symmetric_part(
     eta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """[C'4] of the FULL Roytenberg bracket (everything on): the H-
     and R-terms are antisymmetric, so
 

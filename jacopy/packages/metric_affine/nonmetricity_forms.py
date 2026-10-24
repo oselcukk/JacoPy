@@ -57,6 +57,7 @@ from jacopy.packages.metric_affine.metric import (
     as_metric_context,
     nonmetricity,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class NonMetricityForm(Atom):
@@ -231,6 +232,7 @@ def _engine(registry, conn, g, fr, *, decomposed: bool = False):
     return engine
 
 
+@prover()
 def prove_nonmetricity_form_symmetric(
     conn: Connection,
     g: Metric,
@@ -240,18 +242,14 @@ def prove_nonmetricity_form_symmetric(
     X: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``Q_ab(X) = Q_ba(X)`` for an ARBITRARY vector ``X`` — the
     non-metricity forms are symmetric in the frame indices (``g`` is
     symmetric); declaration-free."""
-    return ExpandAndSimplify().prove(
-        Pairing(nonmetricity_form(conn, g, fr, a, b), X),
-        Pairing(nonmetricity_form(conn, g, fr, b, a), X),
-        registry=registry,
-        engine=_engine(registry, conn, g, fr),
-    )
+    return _kernel_prove(Pairing(nonmetricity_form(conn, g, fr, a, b), X), Pairing(nonmetricity_form(conn, g, fr, b, a), X), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, conn, g, fr))
 
 
+@prover()
 def prove_nonmetricity_form_tensorial(
     conn: Connection,
     g: Metric,
@@ -262,16 +260,11 @@ def prove_nonmetricity_form_tensorial(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``Q_ab(f·X) = f·Q_ab(X)`` — ``Q_ab`` is a genuine 1-form
     (``C^∞(M)``-linear in its argument); declaration-free."""
     q = nonmetricity_form(conn, g, fr, a, b)
-    return ExpandAndSimplify().prove(
-        Pairing(q, Product(f, X)),
-        Product(f, Pairing(q, X)),
-        registry=registry,
-        engine=_engine(registry, conn, g, fr),
-    )
+    return _kernel_prove(Pairing(q, Product(f, X)), Product(f, Pairing(q, X)), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, conn, g, fr))
 
 
 def nonmetricity_form_component_formula(
@@ -322,6 +315,7 @@ def nonmetricity_form_component_formula(
     )
 
 
+@prover()
 def prove_nonmetricity_form_components(
     conn: Connection,
     g: Metric,
@@ -332,20 +326,16 @@ def prove_nonmetricity_form_components(
     *,
     bound: str = "s",
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``Q_ab(e_c) = e_c(g_ab) − Σ_s Γ^s_ca g_sb − Σ_s Γ^s_cb g_as``
     [ADM (2.5), (2.13)] — needs the frame-decomposition declaration
     for ``(∇, frame)``."""
-    return ExpandAndSimplify().prove(
-        Pairing(nonmetricity_form(conn, g, fr, a, b), fr.field(c)),
-        nonmetricity_form_component_formula(
+    return _kernel_prove(Pairing(nonmetricity_form(conn, g, fr, a, b), fr.field(c)), nonmetricity_form_component_formula(
             conn, g, fr, a, b, c, bound=bound
-        ),
-        registry=registry,
-        engine=_engine(registry, conn, g, fr, decomposed=True),
-    )
+        ), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, conn, g, fr, decomposed=True))
 
 
+@prover()
 def prove_nonmetricity_form_cartan(
     conn: Connection,
     g: Metric,
@@ -356,7 +346,7 @@ def prove_nonmetricity_form_cartan(
     *,
     bound: str = "s",
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``Q_ab(e_c) = e_c(g_ab) − Σ_s ω^s_a(e_c) g_sb − Σ_s ω^s_b(e_c) g_as``
     — the non-metricity forms in terms of the connection 1-forms
     (``Q_ab = dg_ab − ω_ba − ω_ab`` with ``ω_ab := g_as ω^s_b``,
@@ -397,9 +387,4 @@ def prove_nonmetricity_form_cartan(
             )
         ),
     )
-    return ExpandAndSimplify().prove(
-        Pairing(nonmetricity_form(conn, g, fr, a, b), ec),
-        rhs,
-        registry=registry,
-        engine=_engine(registry, conn, g, fr, decomposed=True),
-    )
+    return _kernel_prove(Pairing(nonmetricity_form(conn, g, fr, a, b), ec), rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(registry, conn, g, fr, decomposed=True))

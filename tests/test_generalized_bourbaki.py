@@ -38,18 +38,23 @@ def setup():
 
 def test_standard_symmetric_part(setup):
     reg, f, B, U, V, W, z, y, x = setup
-    chain, thm = prove_standard_symmetric_part(
+    results = prove_standard_symmetric_part(
         U, z, V, y, registry=reg
     )
-    assert "d g_S" in thm.statement
-    assert len(chain.steps) == 2
+    # vector + Z components: one goal each (J-019), recorded normalizations
+    assert len(results) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("d g_S" in r.theorem.statement for r in results)
 
 
 def test_standard_metric_invariance(setup):
     reg, f, B, U, V, W, z, y, x = setup
-    chain, thm = prove_standard_metric_invariance(
+    res = prove_standard_metric_invariance(
         U, z, V, y, W, x, registry=reg
     )
+    # the (9.15) instances are cited by hand-built steps: UNVERIFIED
+    assert res.status == "UNVERIFIED"
+    thm = res.theorem
     assert "(9.14)" in " ".join(thm.from_axioms)
     assert "(9.15)" in " ".join(thm.from_axioms)
 
@@ -87,10 +92,10 @@ def test_cartan_is_a_bourbaki_precalculus(setup):
     (X,) = vector_fields("X")
     assert prove_cartan_satisfies_914(
         U, V, om, (X,), registry=reg
-    ).steps
+    ).require().steps
     assert prove_cartan_satisfies_915(
         U, V, om, (X,), registry=reg
-    ).steps
+    ).require().steps
 
 
 def test_standard_bracket_shape(setup):

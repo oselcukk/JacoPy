@@ -32,15 +32,13 @@ unverified. They are not arXiv:2409.11973 [TW] equation numbers.
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
-from jacopy.core.expr import Expr, Integer, Neg, Sum
+from jacopy.core.expr import Expr, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
-from jacopy.proof.theorems import Theorem
+from jacopy.proof.result import ProofResult, prover
+from jacopy.packages.generalized._recorded import component_results
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.cartan import L as _L
 from jacopy.central.tangent.exterior import d
@@ -121,46 +119,27 @@ def _normalize(engine, expr: Expr, registry) -> Expr:
 
 
 def _zero_theorem(
-    name,
-    statement,
+    name: str,
+    statement: str,
     diffs,
     engine,
     registry,
     *,
     from_axioms,
-    notes,
+    notes: str,
     labels,
-) -> Tuple[ProofChain, Theorem]:
-    steps: List[ProofStep] = []
-    for label, diff in zip(labels, diffs):
-        nf = _normalize(engine, diff, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"{name}: {label} FAILS — residual "
-                + nf._repr_inner()[:160]
-            )
-        steps.append(
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=label,
-                justification="engine normal form",
-            )
-        )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diffs[0],
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-    ).with_structural_requires(registry)
-    return chain, theorem
+) -> Tuple[ProofResult, ...]:
+    """One kernel result per component difference ``diff_i = 0`` (the
+    RECORDED engine normalization; CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET), each with its own theorem (J-019: a single
+    component keeps ``name``)."""
+    return component_results(
+        name, statement, list(diffs), list(labels), engine, registry, generality="generic-function",
+        from_axioms=from_axioms, notes=notes,
+    )
 
 
+@prover()
 def prove_rotated_form_decomposition(
     N3,
     N6,
@@ -172,7 +151,7 @@ def prove_rotated_form_decomposition(
     et5: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """The FORM slots of the rotated bracket separate as
 
     ``form₂' = form₂ + ℒ_{ΔU} η₂ − ι_{ΔV} dω₂``
@@ -224,6 +203,7 @@ def prove_rotated_form_decomposition(
     )
 
 
+@prover()
 def prove_rotated_vector_decomposition(
     N3,
     N6,
@@ -235,7 +215,7 @@ def prove_rotated_vector_decomposition(
     et5: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """The VECTOR slot of the rotated bracket separates as
 
     ``vec' = [U + ΔU, V + ΔV]_Lie − Π₃(form₂') − Π₆(form₅')
@@ -271,4 +251,4 @@ def prove_rotated_vector_decomposition(
         notes="the E6-paper (4.11) inverse (unidentified source, not in "
         "the repository), term-separated",
         labels=("vector slot decomposition normalizes to 0",),
-    )
+    )[0]

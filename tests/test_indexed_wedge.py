@@ -172,7 +172,7 @@ class TestCartanFirstStructure:
         reg, nabla, fr = setup
         chain = prove_cartan_first_structure(
             nabla, fr, "a", "b", "c", registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_bound_index_collision_guard(self, setup):
@@ -180,14 +180,14 @@ class TestCartanFirstStructure:
         with pytest.raises(ValueError):
             prove_cartan_first_structure(
                 nabla, fr, "a", "b", "s", bound="s", registry=reg
-            )
+            ).require()
 
     def test_alpha_equivalent_bound_name(self, setup):
         """The proof is independent of the bound-index name."""
         reg, nabla, fr = setup
         chain = prove_cartan_first_structure(
             nabla, fr, "a", "b", "c", bound="t", registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_wrong_sign_fails(self, setup):
@@ -308,7 +308,7 @@ class TestCurvatureComponents:
         reg, nabla, fr = setup
         chain = prove_curvature_components(
             nabla, fr, "a", "b", "c", "d", registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_wrong_gamma_sign_fails(self, setup):
@@ -358,7 +358,7 @@ class TestCartanSecondStructure:
         reg, nabla, fr = setup
         chain = prove_cartan_second_structure(
             nabla, fr, "a", "b", "c", "d", registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_bound_collision_guard(self, setup):
@@ -366,14 +366,14 @@ class TestCartanSecondStructure:
         with pytest.raises(ValueError):
             prove_cartan_second_structure(
                 nabla, fr, "a", "b", "c", "s", bound="s", registry=reg
-            )
+            ).require()
 
 
 class TestRicci:
     def test_component_formula(self, setup):
         """Ric_bd = Σ_s (trace of the component formula)."""
         reg, nabla, fr = setup
-        chain = prove_ricci_components(nabla, fr, "b", "d", registry=reg)
+        chain = prove_ricci_components(nabla, fr, "b", "d", registry=reg).require()
         assert chain.steps
 
     def test_definition_shape(self, setup):
@@ -475,7 +475,7 @@ class TestRicciScalarEinstein:
     def test_ricci_scalar_unfolds(self, setup):
         reg, nabla, fr = setup
         g = metric()
-        chain = prove_ricci_scalar_components(nabla, fr, g, registry=reg)
+        chain = prove_ricci_scalar_components(nabla, fr, g, registry=reg).require()
         assert chain.steps
 
     def test_constructor_guards(self, setup):

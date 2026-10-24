@@ -79,6 +79,7 @@ from jacopy.packages.metric_affine.torsion_curvature import (
     curvature,
     torsion,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 #: Degree sentinel: the hole sits where the expression is NOT certified
@@ -590,6 +591,7 @@ def _engine(
     return engine
 
 
+@prover()
 def prove_modified_torsion_tensorial(
     alg: Algebroid,
     conn: Connection,
@@ -599,26 +601,32 @@ def prove_modified_torsion_tensorial(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> tuple:
+) -> tuple:  # (ProofResult, ProofResult)
     """``ᴸT(f·u, v) = f·ᴸT(u, v)`` AND ``ᴸT(u, f·v) = f·ᴸT(u, v)`` —
     the modified torsion is a genuine tensor on a local algebroid
     [MC Corollary 3.2 / Definition 3.7]: the recombined ``L(Df,u,v)`` cancels the
-    pseudo defect."""
-    first = ExpandAndSimplify().prove(
+    pseudo defect.
+
+    Returns one :class:`~jacopy.proof.result.ProofResult` per slot
+    ``(first, second)``, each with its own goal."""
+    first = _kernel_prove(
         modified_torsion(alg, conn, fr, Product(f, u), v),
         Product(f, modified_torsion(alg, conn, fr, u, v)),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=_engine(alg, fr, registry),
     )
-    second = ExpandAndSimplify().prove(
+    second = _kernel_prove(
         modified_torsion(alg, conn, fr, u, Product(f, v)),
         Product(f, modified_torsion(alg, conn, fr, u, v)),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=_engine(alg, fr, registry),
     )
     return first, second
 
 
+@prover()
 def prove_projected_curvature_first_slot(
     alg: Algebroid,
     conn: Connection,
@@ -630,24 +638,20 @@ def prove_projected_curvature_first_slot(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``ᴸ̂R(f·u, v, w) = f·ᴸ̂R(u, v, w)`` [MC Cor 3.3, first slot]:
     the recombined ``∇_{𝒫(L(Df,u,v))}w`` meets the projector's
     absorption rule (``L̂ ∈ [L̃]``) and cancels the pseudo defect."""
-    return ExpandAndSimplify().prove(
-        projected_curvature(
+    return _kernel_prove(projected_curvature(
             alg, conn, fr, projector, Product(f, u), v, w
-        ),
-        Product(
+        ), Product(
             f, projected_curvature(alg, conn, fr, projector, u, v, w)
-        ),
-        registry=registry,
-        engine=_engine(
+        ), method=ExpandAndSimplify(), registry=registry, engine=_engine(
             alg, fr, registry, projectors=(projector,)
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_projected_curvature_last_slot(
     alg: Algebroid,
     conn: Connection,
@@ -659,23 +663,18 @@ def prove_projected_curvature_last_slot(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``ᴸ̂R(u, v, f·w) = f·ᴸ̂R(u, v, w)`` [MC Prop 3.3-3.4 composed]:
     the ``R⁽⁰⁾`` part needs the anchor morphism, the correction's
     Leibniz term dies by the projector's KERNEL rule
     (``ρ(𝒫(L(…))) = 0`` — ``im(L̂) ⊂ ker ρ``)."""
-    return ExpandAndSimplify().prove(
-        projected_curvature(
+    return _kernel_prove(projected_curvature(
             alg, conn, fr, projector, u, v, Product(f, w)
-        ),
-        Product(
+        ), Product(
             f, projected_curvature(alg, conn, fr, projector, u, v, w)
-        ),
-        registry=registry,
-        engine=_engine(
+        ), method=ExpandAndSimplify(), registry=registry, engine=_engine(
             alg, fr, registry, projectors=(projector,)
-        ),
-    )
+        ))
 
 
 def generalized_ricci_anomaly(
@@ -720,6 +719,7 @@ def generalized_ricci_anomaly(
     )
 
 
+@prover()
 def prove_generalized_ricci_identity(
     alg: Algebroid,
     conn: Connection,
@@ -764,9 +764,4 @@ def prove_generalized_ricci_identity(
             alg, conn, fr, projector, u, v, w
         ),
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=_engine(alg, fr, registry, projectors=(projector,)),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=_engine(alg, fr, registry, projectors=(projector,)))

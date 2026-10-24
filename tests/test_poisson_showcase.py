@@ -40,7 +40,7 @@ class TestRightLeibniz:
         reg, f, _, _, Y, alpha, beta, P = setup
         chain = prove_koszul_right_leibniz(
             P, alpha, beta, f, Y, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_wrong_anchor_term_fails(self, setup):
@@ -62,13 +62,18 @@ class TestRightLeibniz:
 class TestPoissonJacobi:
     def test_closes_under_declaration(self, setup):
         reg, f, g, h, _, _, _, P = setup
-        chain, thm = prove_poisson_jacobi(P, f, g, h, registry=reg)
+        res = prove_poisson_jacobi(P, f, g, h, registry=reg)
+        # the two-leg narrative is not replayable (K-SAG F25 round 2)
+        assert res.status == "UNVERIFIED"
+        chain, thm = res.chain, res.theorem
         assert len(chain.steps) == 3
         assert "Poisson (" in thm.from_axioms[0]
 
     def test_two_legs_recorded(self, setup):
         reg, f, g, h, _, _, _, P = setup
-        chain, _ = prove_poisson_jacobi(P, f, g, h, registry=reg)
+        res = prove_poisson_jacobi(P, f, g, h, registry=reg)
+        assert res.status == "UNVERIFIED"
+        chain = res.chain
         rules = [s.rule for s in chain.steps]
         assert "SN evaluation on exact forms" in rules
         assert "declared Poisson structure" in rules
@@ -92,14 +97,17 @@ class TestHamiltonianMorphism:
         """X_{{f,g}} = [X_f, X_g] acting on h — the anchor-morphism
         axiom on exact generators, via the cited Jacobi instance."""
         reg, f, g, h, _, _, _, P = setup
-        chain = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
+        res = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
+        # cites the narrative Poisson-Jacobi record (K-SAG F25 round 2)
+        assert res.status == "UNVERIFIED"
+        chain = res.chain
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
 
     def test_wrong_sign_fails(self, setup):
         reg, f, g, h, _, _, _, P = setup
         from jacopy.proof.theorems import TheoremBook, cite
 
-        _, thm = prove_poisson_jacobi(P, f, g, h, registry=reg)
+        thm = prove_poisson_jacobi(P, f, g, h, registry=reg).theorem
         book = TheoremBook()
         book.add(thm)
         engine = showcase_engine(P, registry=reg)
@@ -123,5 +131,8 @@ class TestHamiltonianMorphism:
         reg, *_ = setup
         f, g, h = functions("H K W", registry=reg)
         P = poisson_structure("Π")
-        chain = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
+        res = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
+        # cites the narrative Poisson-Jacobi record (K-SAG F25 round 2)
+        assert res.status == "UNVERIFIED"
+        chain = res.chain
         assert chain.steps

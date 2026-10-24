@@ -57,6 +57,7 @@ from jacopy.central.tangent.schouten import multivector_degree
 from jacopy.packages.poisson.core import PoissonStructure
 from jacopy.packages.poisson.koszul_forms import KoszulBracket
 from jacopy.packages.poisson.showcase import showcase_engine
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def tilde_multivector_degree(
@@ -326,7 +327,7 @@ class LieDCommutationDefinition(Definition):
             f = matched.arg.arg
             return prove_L_commutes_with_d_on_functions(
                 X, f, registry=registry
-            )
+            ).require()
 
         return _builder
 
@@ -503,26 +504,23 @@ class TildeAnholonomyDefinition(Definition):
 # --------------------------------------------------------------------- #
 
 
+@prover()
 def prove_d_tilde_on_functions(
     P: PoissonStructure,
     f: Expr,
     alpha: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨d̃f, α⟩ = π(α, df)`` — the tilde 0-form case: the tilde
     differential of a function is the Hamiltonian direction."""
     rhs = MultiEval(
         P.pi, alpha, d(f), alternating=True, slot_kind="covector"
     )
-    return ExpandAndSimplify().prove(
-        Pairing(d_tilde(P, f), alpha),
-        rhs,
-        registry=registry,
-        engine=tilde_engine(P, registry=registry),
-    )
+    return _kernel_prove(Pairing(d_tilde(P, f), alpha), rhs, method=ExpandAndSimplify(), registry=registry, engine=tilde_engine(P, registry=registry))
 
 
+@prover()
 def prove_d_tilde_palais_on_vectors(
     P: PoissonStructure,
     X: Expr,
@@ -530,7 +528,7 @@ def prove_d_tilde_palais_on_vectors(
     beta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``(d̃X)(α, β) = (π♯α)⟨X,β⟩ − (π♯β)⟨X,α⟩ − ⟨X, [α,β]_π⟩`` —
     the Palais unroll in the tilde grading."""
     lhs = MultiEval(
@@ -541,18 +539,17 @@ def prove_d_tilde_palais_on_vectors(
         Neg(Act(P.sharp_vf(beta), Pairing(X, alpha))),
         Neg(Pairing(X, KoszulBracket(P.pi, alpha, beta))),
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=tilde_engine(P, registry=registry)
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=tilde_engine(P, registry=registry))
 
 
+@prover()
 def prove_tilde_magic_on_functions(
     P: PoissonStructure,
     alpha: Expr,
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``L̃_α f = (d̃ ι̃_α + ι̃_α d̃) f`` — the tilde Cartan magic on
     functions, purely definitional."""
     iota = TildeInterior(alpha)
@@ -561,14 +558,11 @@ def prove_tilde_magic_on_functions(
         Act(calc.d, Act(iota, f)),
         Act(iota, d_tilde(P, f)),
     )
-    return ExpandAndSimplify().prove(
-        Act(lie_tilde(P, alpha), f),
-        rhs,
-        registry=registry,
-        engine=tilde_engine(P, registry=registry),
-    )
+    return _kernel_prove(Act(lie_tilde(P, alpha), f), rhs, method=ExpandAndSimplify(), registry=registry, engine=tilde_engine(P, registry=registry))
 
 
+@prover(unverified=(
+    "cites the Poisson-Jacobi instance records of prove_poisson_jacobi (a two-leg narrative whose 'combine the two legs' step is hand-built)"))
 def prove_d_tilde_squared_on_exacts(
     P: PoissonStructure,
     f: Expr,
@@ -576,25 +570,26 @@ def prove_d_tilde_squared_on_exacts(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``(d̃ d̃ f)(dg, dh) = 0`` — the tilde counterpart of the
     conditional ``d² = 0`` of the abstract calculus: closes under the DECLARED
     Poisson structure via the cited Poisson-Jacobi instances; fails
     honestly without."""
+    from jacopy.proof.result import negated_chain
     from jacopy.proof.theorems import TheoremBook, cite
-    from jacopy.algorithms.simplify import simplify
     from jacopy.proof.theorems import Theorem
     from jacopy.packages.poisson.showcase import prove_poisson_jacobi
 
-    _, thm = prove_poisson_jacobi(P, f, g, h, registry=registry)
+    thm = prove_poisson_jacobi(P, f, g, h, registry=registry).theorem
     book = TheoremBook()
     book.add(thm)
+    neg_lhs, neg_chain = negated_chain(thm.lhs, thm.proof, registry)
     neg = Theorem(
         name=thm.name + "_neg",
         statement=f"−({thm.statement})",
-        lhs=simplify(Neg(thm.lhs), registry),
+        lhs=neg_lhs,
         rhs=Integer(0),
-        proof=thm.proof,
+        proof=neg_chain,
         generality="instance",
         from_axioms=thm.from_axioms,
     ).with_structural_requires(registry)
@@ -608,11 +603,10 @@ def prove_d_tilde_squared_on_exacts(
         alternating=True,
         slot_kind="covector",
     )
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_tilde_magic_on_vectors(
     P: PoissonStructure,
     alpha: Expr,
@@ -620,7 +614,7 @@ def prove_tilde_magic_on_vectors(
     beta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨L̃_α X, β⟩ = ⟨(d̃ ι̃_α + ι̃_α d̃) X, β⟩`` — the tilde
     Cartan magic on a VECTOR FIELD (a tilde-1-form), general 1-forms;
     purely definitional, no Jacobi needed."""
@@ -630,14 +624,10 @@ def prove_tilde_magic_on_vectors(
         Pairing(Act(calc.d, Act(iota, X)), beta),
         Pairing(Act(iota, Act(calc.d, X)), beta),
     )
-    return ExpandAndSimplify().prove(
-        Pairing(Act(lie_tilde(P, alpha), X), beta),
-        rhs,
-        registry=registry,
-        engine=tilde_engine(P, registry=registry),
-    )
+    return _kernel_prove(Pairing(Act(lie_tilde(P, alpha), X), beta), rhs, method=ExpandAndSimplify(), registry=registry, engine=tilde_engine(P, registry=registry))
 
 
+@prover()
 def prove_lie_tilde_iota_commutator_on_vectors(
     P: PoissonStructure,
     alpha: Expr,
@@ -645,7 +635,7 @@ def prove_lie_tilde_iota_commutator_on_vectors(
     X: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``L̃_α(ι̃_β X) − ι̃_β(L̃_α X) = ι̃_{[α,β]_π} X`` — the tilde
     ``[L, ι]`` commutator on a vector field, general 1-forms;
     definitional (no Jacobi)."""
@@ -654,12 +644,7 @@ def prove_lie_tilde_iota_commutator_on_vectors(
         Neg(Act(TildeInterior(beta), Act(lie_tilde(P, alpha), X))),
     )
     rhs = Act(TildeInterior(KoszulBracket(P.pi, alpha, beta)), X)
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=tilde_engine(P, registry=registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=tilde_engine(P, registry=registry))
 
 
 def _normalized_by(engine, seed: Expr, registry) -> Expr:
@@ -695,7 +680,7 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
     ``d_lift=True`` — the d-LIFTED instances ``±d(Jacobiator) = 0``
     (the differential of a proven-zero scalar is zero; the lift is
     recorded as an explicit synthetic step over the cited chain)."""
-    from jacopy.algorithms.simplify import simplify
+    from jacopy.proof.result import negated_chain
     from jacopy.proof.theorems import Theorem, TheoremBook, cite
     from jacopy.packages.poisson.showcase import (
         _cyclic_jacobi_sum,
@@ -705,19 +690,20 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
     book = TheoremBook()
     names = []
     for (a, b, c), d_lift in triples:
-        _, thm = prove_poisson_jacobi(P, a, b, c, registry=registry)
+        thm = prove_poisson_jacobi(P, a, b, c, registry=registry).theorem
         if thm.name not in book:
             book.add(thm)
             names.append(thm.name)
         neg_name = thm.name + "_neg"
         if neg_name not in book:
+            neg_lhs, neg_chain = negated_chain(thm.lhs, thm.proof, registry)
             book.add(
                 Theorem(
                     name=neg_name,
                     statement=f"−({thm.statement})",
-                    lhs=simplify(Neg(thm.lhs), registry),
+                    lhs=neg_lhs,
                     rhs=Integer(0),
-                    proof=thm.proof,
+                    proof=neg_chain,
                     generality="instance",
                     from_axioms=thm.from_axioms,
                 ).with_structural_requires(registry)
@@ -757,6 +743,8 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
     cite(engine, book, *names, allow_legacy=True)
 
 
+@prover(unverified=(
+    "cites the Poisson-Jacobi instance records of prove_poisson_jacobi (a two-leg narrative whose 'combine the two legs' step is hand-built)"))
 def prove_lie_tilde_commutator_on_exacts(
     P: PoissonStructure,
     f: Expr,
@@ -765,7 +753,7 @@ def prove_lie_tilde_commutator_on_exacts(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨(L̃_{df} L̃_{dg} − L̃_{dg} L̃_{df} − L̃_{[df,dg]_π}) X, dh⟩
     = 0`` — the first algebroid-calculus identity in the tilde
     world, on exact generators. Requires the DECLARED Poisson
@@ -801,11 +789,11 @@ def prove_lie_tilde_commutator_on_exacts(
             )
         ),
     )
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover(unverified=(
+    "cites the Poisson-Jacobi instance records of prove_poisson_jacobi (a two-leg narrative whose 'combine the two legs' step is hand-built)"))
 def prove_lie_tilde_d_iota_commutation_on_exacts(
     P: PoissonStructure,
     f: Expr,
@@ -814,7 +802,7 @@ def prove_lie_tilde_d_iota_commutation_on_exacts(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨L̃_{df} d̃ι̃_{dg} X − d̃ι̃_{[df,dg]_π} X
     − d̃ι̃_{dg} L̃_{df} X, dh⟩ = 0`` — the second algebroid-calculus identity in the
     tilde world, exact generators; the residual is the scalar
@@ -858,11 +846,11 @@ def prove_lie_tilde_d_iota_commutation_on_exacts(
             )
         ),
     )
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover(unverified=(
+    "cites the Poisson-Jacobi instance records of prove_poisson_jacobi (a two-leg narrative whose 'combine the two legs' step is hand-built)"))
 def prove_lie_tilde_d_iota_exact_on_exacts(
     P: PoissonStructure,
     f: Expr,
@@ -871,7 +859,7 @@ def prove_lie_tilde_d_iota_exact_on_exacts(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨L̃_{dg} d̃ι̃_{df} X − d̃ι̃_{dg} d̃ι̃_{df} X, dh⟩ = 0`` —
     the third algebroid-calculus identity (tilde magic on the exact tilde-form
     ``d̃ι̃_{df} X``), exact generators; the residual is the scalar
@@ -891,9 +879,7 @@ def prove_lie_tilde_d_iota_exact_on_exacts(
             )
         ),
     )
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
 def _cite_sn_general_instances(engine, P, triples, registry) -> None:
@@ -982,6 +968,8 @@ def _cite_sn_general_instances(engine, P, triples, registry) -> None:
         cite(engine, book, *names, allow_legacy=True)
 
 
+@prover(unverified=(
+    "cites the general SN-evaluation instance records (a two-leg narrative: hand-built 'general SN evaluation' and 'combine the two legs' steps)"))
 def prove_lie_tilde_d_iota_commutation_general(
     P: PoissonStructure,
     alpha: Expr,
@@ -990,7 +978,7 @@ def prove_lie_tilde_d_iota_commutation_general(
     gamma: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨L̃_α d̃ι̃_β X − d̃ι̃_{[α,β]_π} X − d̃ι̃_β L̃_α X, γ⟩ = 0``
     on GENERAL 1-forms — the Jacobi obstruction enters
     through the cited general SN instance on ``(α, γ, d⟨X,β⟩)``."""
@@ -1037,11 +1025,11 @@ def prove_lie_tilde_d_iota_commutation_general(
             )
         ),
     )
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover(unverified=(
+    "cites the general SN-evaluation instance records (a two-leg narrative: hand-built 'general SN evaluation' and 'combine the two legs' steps)"))
 def prove_lie_tilde_d_iota_exact_general(
     P: PoissonStructure,
     alpha: Expr,
@@ -1050,7 +1038,7 @@ def prove_lie_tilde_d_iota_exact_general(
     gamma: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨L̃_β d̃ι̃_α X − d̃ι̃_β d̃ι̃_α X, γ⟩ = 0`` on GENERAL
     1-forms — cited general SN instance on
     ``(β, γ, d⟨X,α⟩)``."""
@@ -1071,11 +1059,10 @@ def prove_lie_tilde_d_iota_exact_general(
             )
         ),
     )
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_tilde_gamma_antisymmetry(
     P: PoissonStructure,
     fr: Frame,
@@ -1084,7 +1071,7 @@ def prove_tilde_gamma_antisymmetry(
     c: IndexLike,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨[e^a, e^b]_π, e_c⟩ = −⟨[e^b, e^a]_π, e_c⟩`` — the tilde
     anholonomy antisymmetry (the canonical index order's mechanical
     backing)."""
@@ -1099,6 +1086,4 @@ def prove_tilde_gamma_antisymmetry(
             KoszulBracket(P.pi, co.field(b), co.field(a)), fr.field(c)
         )
     )
-    return ExpandAndSimplify().prove(
-        lhs, rhs, registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)

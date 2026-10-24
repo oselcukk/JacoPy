@@ -56,6 +56,7 @@ from jacopy.central.objects import forms
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import d
 from jacopy.packages.poisson.core import PoissonStructure, SharpVF
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 class SymplecticHamiltonianVF(Derivation):
@@ -516,6 +517,9 @@ def _cite_closedness_instances(
         cite(engine, book, *names, allow_legacy=True)
 
 
+@prover(unverified=(
+    "cites the closedness instance records (a two-leg narrative: the Palais expansion of dω and the "
+    "declared dω = 0, combined by a hand-built step)"))
 def prove_hamiltonian_flow_invariance(
     S: SymplecticStructure,
     f: Expr,
@@ -523,7 +527,7 @@ def prove_hamiltonian_flow_invariance(
     Z: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``(L_{X_f} ω)(Y, Z) = 0`` — the Hamiltonian flow
     preserves the symplectic form. Mechanism: the intrinsic ``L``
     unroll + the defining relation ``ι_{X_f}ω = df`` + the cited
@@ -541,11 +545,10 @@ def prove_hamiltonian_flow_invariance(
         alternating=True,
         slot_kind="vector",
     )
-    return ExpandAndSimplify().prove(
-        lhs, Integer(0), registry=registry, engine=engine
-    )
+    return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
+@prover()
 def prove_bracket_via_omega(
     P: PoissonStructure,
     S: SymplecticStructure,
@@ -553,7 +556,7 @@ def prove_bracket_via_omega(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Bracket chain, leg 1: ``{f, g} = ω(X_g, X_f)`` (first-slot interior
     convention — see the module docstring; the opposite slot order is
     mechanically refused)."""
@@ -564,16 +567,12 @@ def prove_bracket_via_omega(
         alternating=True,
         slot_kind="vector",
     )
-    return ExpandAndSimplify().prove(
-        P.bracket(f, g),
-        rhs,
-        registry=registry,
-        engine=symplectic_engine(
+    return _kernel_prove(P.bracket(f, g), rhs, method=ExpandAndSimplify(), registry=registry, engine=symplectic_engine(
             S, registry=registry, poisson_bridge=P
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_bracket_via_iota(
     P: PoissonStructure,
     S: SymplecticStructure,
@@ -581,19 +580,15 @@ def prove_bracket_via_iota(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Bracket chain, leg 2: ``{f, g} = ι_{X_f} dg``."""
     rhs = Act(Interior(S.hamiltonian(f)), d(g))
-    return ExpandAndSimplify().prove(
-        P.bracket(f, g),
-        rhs,
-        registry=registry,
-        engine=symplectic_engine(
+    return _kernel_prove(P.bracket(f, g), rhs, method=ExpandAndSimplify(), registry=registry, engine=symplectic_engine(
             S, registry=registry, poisson_bridge=P
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_bracket_via_double_iota(
     P: PoissonStructure,
     S: SymplecticStructure,
@@ -601,22 +596,18 @@ def prove_bracket_via_double_iota(
     g: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """Bracket chain, leg 3: ``{f, g} = ι_{X_f} ι_{X_g} ω``."""
     rhs = Act(
         Interior(S.hamiltonian(f)),
         Act(Interior(S.hamiltonian(g)), S.omega),
     )
-    return ExpandAndSimplify().prove(
-        P.bracket(f, g),
-        rhs,
-        registry=registry,
-        engine=symplectic_engine(
+    return _kernel_prove(P.bracket(f, g), rhs, method=ExpandAndSimplify(), registry=registry, engine=symplectic_engine(
             S, registry=registry, poisson_bridge=P
-        ),
-    )
+        ))
 
 
+@prover()
 def prove_sharp_flat_identity(
     P: PoissonStructure,
     S: SymplecticStructure,
@@ -624,14 +615,9 @@ def prove_sharp_flat_identity(
     beta: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """``⟨β, π♯(ι_X ω)⟩ = ⟨β, X⟩`` — the primitive bridge face on a
     generic 1-form ``β``."""
-    return ExpandAndSimplify().prove(
-        Pairing(beta, SharpVF(P.pi, S.flat(X))),
-        Pairing(beta, X),
-        registry=registry,
-        engine=symplectic_engine(
+    return _kernel_prove(Pairing(beta, SharpVF(P.pi, S.flat(X))), Pairing(beta, X), method=ExpandAndSimplify(), registry=registry, engine=symplectic_engine(
             S, registry=registry, poisson_bridge=P
-        ),
-    )
+        ))

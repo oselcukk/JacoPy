@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from jacopy.central.algebroid.context import scope_owns  # THE scope ownership test (K-SAG 2.5 lane K)
 
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import (
@@ -49,9 +49,9 @@ from jacopy.core.expr import (
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExpansionEngine
-from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.packages.generalized._recorded import zero_result
 from jacopy.bibliography import cite
 from jacopy.central.algebroid.context import (
     Algebroid,
@@ -237,7 +237,9 @@ def _liez_well_defined_theorem(alg: Algebroid) -> Theorem:
 
     (k, h), reg = private_function("k h")
     (u,) = alg.sections("u")
-    _, lemma = prove_lemma_91(alg, u, BD(k), h, registry=reg)
+    from jacopy.packages.generalized._cited_rule import cited_record
+
+    lemma = cited_record(prove_lemma_91(alg, u, BD(k), h, registry=reg))
     return Theorem(
         name=f"bourbaki_liez_well_defined_{alg.name}",
         statement=(
@@ -512,6 +514,7 @@ def _invariance_instance(
 # ------------------------------------------------------------------ #
 
 
+@prover()
 def prove_lemma_91(
     alg: Algebroid,
     u: Expr,
@@ -519,7 +522,7 @@ def prove_lemma_91(
     h: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Lemma 9.1: ``[u, χz]_E`` lies in the image of ``χ`` —
     mechanized as ``ρ([u, χz]) = 0`` probed on the generic scalar
     ``h`` (anchor morphism + ``ρχ = 0``: the computation in the
@@ -532,23 +535,12 @@ def prove_lemma_91(
     # replay ρ([u, χz])(h) → 0): no hand-built wrapper step, so the record
     # replays and the declared anchor morphism reaches its requirements
     # (LieZDefinitionRule cites this lemma)
-    nf, fired = _normalize(engine, node, registry, record=True)
-    if nf != Integer(0):
-        raise ProofFailure(
-            "Lemma 9.1: ρ([u, χz])(h) does not vanish — "
-            + nf._repr_inner()[:140]
-        )
-    chain = ProofChain(list(fired))
-    theorem = Theorem(
+    return zero_result(node, engine, registry, theorem=dict(
         name=f"bourbaki_lemma91_{alg.name}",
         statement=(
             "ρ([u, χz]_E) = 0 — [u, χz]_E is in the image of χ "
             "(Lemma 9.1; well-definedness of ℒ^Z via (9.7))"
         ),
-        lhs=node,
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
         from_axioms=(
             f"anchor morphism ({alg.name}, declared — "
             "pre-Bourbaki level)",
@@ -556,8 +548,7 @@ def prove_lemma_91(
         ),
         notes="arXiv:2210.00548 Lemma 9.1",
         source=cite("CatalOzerDereliDogan2022", "Lemma 9.1"),
-    ).with_structural_requires(registry)
-    return chain, theorem
+    ))
 
 
 # ------------------------------------------------------------------ #
@@ -574,57 +565,42 @@ def _cited_zero_proof(
     engine,
     registry,
     *,
+    alg: Algebroid,
     from_axioms,
     notes: str,
     source=None,
-) -> Tuple[ProofChain, Theorem]:
-    """Close ``target = 0`` by citing ONE declared-zero instance:
-    ``NF(target ± instance) = 0`` (the sign is searched; both
-    orientations of a zero are zeros)."""
-    for sign, tag in (((lambda e: e), "+"), (Neg, "−")):
-        nf = _normalize(
-            engine, Sum(target, sign(instance)), registry
-        )
-        if nf == Integer(0):
-            chain = ProofChain(
-                [
-                    ProofStep(
-                        target,
-                        Integer(0),
-                        rule=(
-                            f"cite {instance_label} ({tag}) "
-                            "and normalize"
-                        ),
-                        justification=(
-                            "adding a declared-zero instance; "
-                            "the exact-splitting rules unfold "
-                            "the rest to literal 0"
-                        ),
-                        provenance_tag="axiom",
-                        # the source of the cited instance's result
-                        source=source,
-                    )
-                ]
-            )
-            theorem = Theorem(
-                name=name,
-                statement=statement,
-                lhs=target,
-                rhs=Integer(0),
-                proof=chain,
-                generality="generic-function",
-                from_axioms=from_axioms,
-                notes=notes,
-                source=source,
-            ).with_structural_requires(registry)
-            return chain, theorem
-    nf = _normalize(engine, target, registry)
-    raise ProofFailure(
-        f"{name}: neither orientation closes — target NF "
-        + nf._repr_inner()[:160]
-    )
+) -> ProofResult:
+    """Close ``target = 0`` by citing ONE declared (7.8) instance
+    ``instance = ℒ^R_u g(v,w) − g([u,v],w) − g(v,[u,w])`` — every step
+    recorded: ``target = ∓instance`` by THE proof entry (the exact-
+    splitting rules; the sign is searched, both orientations of a zero
+    are zeros), then the declared (7.8) rule FIRED by a library engine
+    at ``ℒ^R_u g(v,w)`` and the recorded simplification ``… → 0``."""
+    from jacopy.packages.generalized._cited_rule import fire_declared
+    from jacopy.packages.generalized._recorded import certify_recorded, recorded_normal_form
+    from jacopy.packages.generalized.bourbaki_structure import BourbakiInvarianceDeclaration
+
+    # ℒ^R_u g(v, w): the site of the declared law
+    lie = next(c for c in instance.children if isinstance(c, BLieRE))
+    last = None
+    for sign in (Neg, (lambda e: e)):
+        leg = _kernel_prove(target, sign(instance), engine=engine, registry=registry, max_steps=10240)
+        last = leg
+        if not leg.closed:
+            continue
+        cited = fire_declared(BourbakiInvarianceDeclaration(alg), lie)
+        from jacopy.proof.replay import replay
+
+        after, _why = replay(sign(instance), [cited])
+        tail = recorded_normal_form(ExpansionEngine([]), after, registry)
+        steps = list(leg.chain.steps) + [cited] + list(tail.chain)
+        return certify_recorded(target, Integer(0), ProofChain(steps), registry, theorem=dict(
+            name=name, statement=statement, from_axioms=from_axioms, notes=notes, source=source))
+    # neither orientation: the target's own RESIDUAL verdict
+    return _kernel_prove(target, Integer(0), engine=engine, registry=registry, max_steps=10240)
 
 
+@prover()
 def prove_911(
     alg: Algebroid,
     U: Expr,
@@ -632,7 +608,7 @@ def prove_911(
     z: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Prop 9.1, eq (9.11) — the induced quintet satisfies the
     (9.15) axiom:
 
@@ -659,6 +635,7 @@ def prove_911(
         "the (7.8) invariance instance at (χz, φU, φV)",
         engine,
         registry,
+        alg=alg,
         from_axioms=(
             "(7.8) metric invariance (declared instance)",
             "(6.11) symmetric part (declared, χ-φ orientation)",
@@ -670,6 +647,7 @@ def prove_911(
     )
 
 
+@prover()
 def prove_912(
     alg: Algebroid,
     U: Expr,
@@ -677,7 +655,7 @@ def prove_912(
     z: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Prop 9.1, eq (9.12) — with g-ISOTROPIC ``χ`` the induced
     quintet satisfies the (9.14) axiom:
 
@@ -705,6 +683,7 @@ def prove_912(
         "the (7.8) invariance instance at (φU, φV, χz)",
         engine,
         registry,
+        alg=alg,
         from_axioms=(
             "(7.8) metric invariance (declared instance)",
             "declared g-isotropy of χ",

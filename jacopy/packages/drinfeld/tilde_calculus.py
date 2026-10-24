@@ -57,6 +57,7 @@ from jacopy.packages.poisson.nambu import (
 from jacopy.central.tangent.cartan_rules import (  # noqa: F401  (re-export)
     LieIotaCommutatorDefinition,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def iota_tilde(U: Expr, eta: Expr) -> Expr:
@@ -495,40 +496,49 @@ def _prove_condition(
     declare_fi: bool,
     max_steps: int,
     instance_args=None,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     from jacopy.central.tangent.cartan import (
         prove_with_bracket_identities,
     )
+    from jacopy.proof.result import Goal, certify
 
     engine = _tilde_engine(N, registry, declare_fi=declare_fi)
     if declare_fi and instance_args is not None:
         omega, eta, W, h = instance_args
         _cite_fi_instances(engine, N, omega, eta, W, h, registry)
+    res = prove_with_bracket_identities(
+        node,
+        Integer(0),
+        f,
+        registry=registry,
+        engine=engine,
+        max_steps=max_steps,
+    )
+    if res.status in ("CLOSED", "UNVERIFIED", "INVALID"):
+        return res
+    # Fallback (the p = 1 face): stall-time difference-test citation
+    # with the deep-instance families (axiom-instance steps: the chain
+    # is not replayable, so THE kernel says UNVERIFIED). Honest: a
+    # residual that survives keeps the repair loop's RESIDUAL result.
+    if not (declare_fi and instance_args is not None and N.p == 1):
+        return res
+    omega, eta, W, h = instance_args
+    deep = _p1_deep_instances(
+        engine, N, omega, eta, W, h, registry
+    )
     try:
-        return prove_with_bracket_identities(
-            node,
-            Integer(0),
-            f,
-            registry=registry,
-            engine=engine,
-            max_steps=max_steps,
-        )
-    except ProofFailure:
-        # Fallback (the p = 1 face): stall-time difference-test
-        # citation with the deep-instance families. Honest: raises
-        # again if the residual survives.
-        if not (declare_fi and instance_args is not None and N.p == 1):
-            raise
-        omega, eta, W, h = instance_args
-        deep = _p1_deep_instances(
-            engine, N, omega, eta, W, h, registry
-        )
         chain = _stall_difference_prove(
             engine, node, deep, registry
         )
-        return chain, []
+    except ProofFailure:
+        return res
+    return certify(Goal(node, Integer(0)), chain, registry=registry,
+                   oracle_kw={"source": "tilde_calculus._prove_condition"})
 
 
+@prover(unverified=(
+    "the declared fundamental identity enters as hand-built axiom-instance records (composed-action face, "
+    "and at p = 1 the stall-time difference citation of deep instances): not replayable"))
 def prove_tilde_calculus_condition_one(
     N,
     omega: Expr,
@@ -540,7 +550,7 @@ def prove_tilde_calculus_condition_one(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """DD (D.5): ``ℒ̃_ω ℒ̃_η W − ℒ̃_η ℒ̃_ω W = ℒ̃_{[ω,η]_Kos} W`` —
     the tilde Lie derivatives represent the Koszul bracket. Needs
     the declared FI (``declare_fi=False`` fails honestly with the
@@ -573,6 +583,9 @@ def prove_tilde_calculus_condition_one(
     )
 
 
+@prover(unverified=(
+    "the declared fundamental identity enters as hand-built axiom-instance records (composed-action face, "
+    "and at p = 1 the stall-time difference citation of deep instances): not replayable"))
 def prove_tilde_calculus_condition_two(
     N,
     omega: Expr,
@@ -584,7 +597,7 @@ def prove_tilde_calculus_condition_two(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """DD (D.6): ``ℒ̃_ω 𝒦̃_η W − 𝒦̃_η ℒ̃_ω W = 𝒦̃_{[ω,η]_Kos} W``.
     Same assumption structure as DD (D.5)."""
     node = Act(
@@ -616,6 +629,9 @@ def prove_tilde_calculus_condition_two(
     )
 
 
+@prover(unverified=(
+    "the declared fundamental identity enters as hand-built axiom-instance records (composed-action face, "
+    "and at p = 1 the stall-time difference citation of deep instances): not replayable"))
 def prove_tilde_calculus_condition_three(
     N,
     omega: Expr,
@@ -627,7 +643,7 @@ def prove_tilde_calculus_condition_three(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """DD (D.7): ``ℒ̃_ω 𝒦̃_η W + 𝒦̃_η 𝒦̃_ω W = 𝒦̃_{[ω,η]_Kos} W``.
     Same assumption structure as DD (D.5)."""
     node = Act(
@@ -662,6 +678,7 @@ def prove_tilde_calculus_condition_three(
 # ------------------------------------------------------------------- #
 
 
+@prover()
 def prove_jacobi_compat_d9(
     N,
     U: Expr,
@@ -671,7 +688,7 @@ def prove_jacobi_compat_d9(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.9) [the second Jacobi compatibility DD (4.37) in tilde
     instantiation]:
 
@@ -693,15 +710,10 @@ def prove_jacobi_compat_d9(
         ),
         slots,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_jacobi_compat_d12(
     N,
     omega: Expr,
@@ -711,7 +723,7 @@ def prove_jacobi_compat_d12(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.12) [the second dual condition in DD (4.40)]:
 
         ℒ̃_{dι_V ω} W + [d̃ι̃_ω V, W]_Lie = 0
@@ -730,15 +742,10 @@ def prove_jacobi_compat_d12(
         ),
         h,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_jacobi_compat_d13(
     N,
     mu: Expr,
@@ -748,7 +755,7 @@ def prove_jacobi_compat_d13(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.13) [the third dual condition in DD (4.40), ``g_A = 0``]:
 
         d̃ι̃_{ℒ_U μ} V − d̃ι̃_{dι_V μ} U + d̃ι̃_μ [U,V]_Lie = 0
@@ -775,15 +782,10 @@ def prove_jacobi_compat_d13(
         ),
         h,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_jacobi_compat_d11(
     N,
     omega: Expr,
@@ -794,7 +796,7 @@ def prove_jacobi_compat_d11(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """DD (D.11) [the first dual Jacobi compatibility in DD (4.40)]: the
     derivator of ``ℒ̃_ω`` over the Lie bracket is measured by the
     ``𝒦``-twisted tilde operators,
@@ -849,6 +851,7 @@ def g_z_pairing(N, a: Expr, b: Expr) -> Expr:
     )
 
 
+@prover()
 def prove_jacobi_compat_d8(
     N,
     U: Expr,
@@ -857,7 +860,7 @@ def prove_jacobi_compat_d8(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.8) [the first Jacobi compatibility DD (4.36) in tilde
     instantiation]: the Z-derivator of ``ℒ_U`` over the higher
     Koszul bracket is measured by the ``𝒦̃``-twisted operators,
@@ -882,15 +885,10 @@ def prove_jacobi_compat_d8(
         Neg(L(kappa_tilde_nambu(N, eta, U), mu)),
         Neg(kappa(kappa_tilde_nambu(N, mu, U), eta)),
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_jacobi_compat_d10(
     N,
     omega: Expr,
@@ -899,7 +897,7 @@ def prove_jacobi_compat_d10(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """DD (D.10) [the third Jacobi compatibility DD (4.38) in tilde
     instantiation, with the ``g_Z`` metric and ``𝔻_Z = d`` — the code's
     normalisation; the product ``𝔻_Z g_Z`` equals the paper's
@@ -945,13 +943,7 @@ def prove_jacobi_compat_d10(
             )
         ),
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
 # ------------------------------------------------------------------- #

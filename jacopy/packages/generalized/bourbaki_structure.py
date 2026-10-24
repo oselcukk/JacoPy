@@ -48,6 +48,8 @@ from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem
+from jacopy.proof.result import Goal, ProofResult, certify, prover
+from jacopy.packages.generalized._recorded import zero_result
 from jacopy.bibliography import cite
 from jacopy.central.calculus.scalars import is_scalar_function
 from jacopy.central.algebroid.context import Algebroid, algebroid
@@ -478,6 +480,7 @@ def _normalize(engine, expr: Expr, registry, *, record: bool = False):
 # ------------------------------------------------------------------ #
 
 
+@prover()
 def prove_locality_is_symbol(
     alg: Algebroid,
     u: Expr,
@@ -485,7 +488,7 @@ def prove_locality_is_symbol(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Corollary 6.1 — the C∞-defect of ``S = 𝔻g`` is the SYMBOL:
 
     ``𝔻g(f·u, v) − f·𝔻g(u,v) = 𝕃_{df}(g(u,v))``
@@ -501,26 +504,9 @@ def prove_locality_is_symbol(
         Neg(Product(f, BDop(BMetric(u, v)))),
         Neg(BSymbolL(f, BMetric(u, v))),
     )
-    nf = _normalize(engine, diff, registry)
-    if nf != Integer(0):
-        raise ProofFailure(
-            "Cor 6.1: the symbol defect does not vanish — "
-            + nf._repr_inner()[:140]
-        )
-    chain = ProofChain(
-        [
-            ProofStep(
-                diff,
-                Integer(0),
-                rule=(
-                    "g-bilinearity + 𝔻-first-order collapse "
-                    "the C∞ defect onto the symbol"
-                ),
-                justification="engine normal form",
-            )
-        ]
-    )
-    theorem = Theorem(
+    # g-bilinearity + 𝔻-first-order collapse the C∞ defect onto the
+    # symbol: the RECORDED normalization
+    return zero_result(diff, engine, registry, theorem=dict(
         name=f"bourbaki_cor61_{alg.name}",
         statement=(
             "𝔻g(f·u, v) = f·𝔻g(u,v) + 𝕃_df(g(u,v)) on "
@@ -528,18 +514,13 @@ def prove_locality_is_symbol(
             "algebroid is local almost-Leibniz with "
             "L(df,u,v) = 𝕃_df(g(u,v)))"
         ),
-        lhs=diff,
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
         from_axioms=(
             "R-valued metric C∞-bilinearity (definitional)",
             "𝔻 first-order with symbol 𝕃 (6.8)",
         ),
         notes="arXiv:2210.00548 Corollary 6.1, Eq. (6.12)",
         source=cite("CatalOzerDereliDogan2022", "Corollary 6.1, Eq. (6.12)"),
-    ).with_structural_requires(registry)
-    return chain, theorem
+    ))
 
 
 # ------------------------------------------------------------------ #
@@ -591,6 +572,10 @@ def _bmetric_coefficient_of(
     return tuple(out)
 
 
+@prover(unverified=(
+    "two legs combined by hand ('collect: leg A − leg B') and the R-valued non-degeneracy on a generic "
+    "probe w (g(X, w) = 0 ⟹ X = 0) are hand-built steps"
+))
 def prove_right_leibniz_from_r_invariance(
     alg: Algebroid,
     u: Expr,
@@ -599,7 +584,7 @@ def prove_right_leibniz_from_r_invariance(
     *,
     w: Optional[Expr] = None,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """(7.2) — the R-VALUED generalization of [B (4.11)]: the declared
     invariance (7.8) + the derivation law (7.3) + non-degeneracy of
     ``g`` imply the defect-free RIGHT-LEIBNIZ rule
@@ -716,7 +701,7 @@ def prove_right_leibniz_from_r_invariance(
         notes="arXiv:2210.00548 Section 7, discussion around Eq. (7.2)",
         source=cite("CatalOzerDereliDogan2022", "Section 7, discussion around Eq. (7.2)"),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(target, rhs), chain, registry=registry, theorem=theorem)
 
 
 # ------------------------------------------------------------------ #
@@ -724,6 +709,10 @@ def prove_right_leibniz_from_r_invariance(
 # ------------------------------------------------------------------ #
 
 
+@prover(unverified=(
+    "the ℚ-linear combination of the cited (6.11) / (7.2) / Cor 6.1 zeros is one hand-built "
+    "citation step (engine-checked, not replayed)"
+))
 def prove_left_leibniz_bourbaki(
     alg: Algebroid,
     u: Expr,
@@ -731,7 +720,7 @@ def prove_left_leibniz_bourbaki(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """The left-Leibniz rule of the almost-Bourbaki hierarchy:
 
     ``[f·u, v] = f·[u,v] − ρ(v)(f)·u + 𝕃_{df}(g(u,v))``
@@ -884,4 +873,4 @@ def prove_left_leibniz_bourbaki(
             cite("CatalOzerDereliDogan2022", "Corollary 6.1"),
         ),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(target, Integer(0)), chain, registry=registry, theorem=theorem)

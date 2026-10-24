@@ -1096,7 +1096,7 @@ def test_the_quintet_directions_are_sections_of_its_base_algebroid():
     assert kind_of(BIota(X, y, base=A)).kind == "mismatch"  # a TM vector is no A-section
     assert BIota(a, y, base=A) != BIota(a, y)  # the base is identity data
     # Thm 9.1 on an independent A closes for the right reason (the ill-typed x − x gate is on)
-    assert _independent_a_symmetric_part()[0].steps
+    assert all(r.status == "CLOSED" for r in _independent_a_symmetric_part())
 
 
 def test_wrong_fix_the_quintet_base_fixed_to_tm(monkeypatch):
@@ -1104,5 +1104,5 @@ def test_wrong_fix_the_quintet_base_fixed_to_tm(monkeypatch):
     from jacopy.errors import ProofFailure
 
     monkeypatch.setattr(BP._DirectedAtom, "_direction_slot", lambda self: "tangent")
-    with pytest.raises(ProofFailure):
-        _independent_a_symmetric_part()
+    # the builder returns its verdicts (no raise): some component does not close
+    assert any(r.status != "CLOSED" for r in _independent_a_symmetric_part())

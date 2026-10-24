@@ -53,13 +53,15 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
+
 from jacopy.proof.theorems import Theorem
 from jacopy.bibliography import cite
 from jacopy.central.calculus.scalars import is_scalar_function
 from jacopy.central.objects.bundle import Bundle
 from jacopy.central.objects.vector_field import vector_fields
 from jacopy.central.tangent.lie_bracket import lie_bracket
+from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
+from jacopy.packages.generalized._recorded import component_results, recorded_normal_form
 
 
 # ------------------------------------------------------------------ #
@@ -599,6 +601,7 @@ def standard_metric(
     return Sum(BIota(U, y, base=base), BIota(V, z, base=base))
 
 
+@prover()
 def prove_standard_symmetric_part(
     U: Expr,
     z: Expr,
@@ -608,10 +611,11 @@ def prove_standard_symmetric_part(
     registry: Optional[PropertyRegistry] = None,
     bracket=lie_bracket,
     base_engine=None,
-) -> Tuple[ProofChain, Theorem]:
+) -> Tuple[ProofResult, ProofResult]:
     """Thm 9.1, check 1: ``[U+z,V+y]_S + [V+y,U+z]_S = d g_S`` —
     the ℒ^Z terms cancel pairwise and ``d``'s additivity collects
-    the rest; the vector side is the Lie antisymmetry."""
+    the rest; the vector side is the Lie antisymmetry. Returns
+    ``(vector_result, z_result)``."""
     engine = bourbaki_engine(
         registry, bracket=bracket, base_engine=base_engine
     )
@@ -625,45 +629,33 @@ def prove_standard_symmetric_part(
             Neg(BD(standard_metric(U, z, V, y, base=_base_of(bracket)))),
         ),
     ]
-    steps: List[ProofStep] = []
     labels = (
         "vector component normalizes to 0 (Lie antisymmetry)",
         "Z component normalizes to 0 (d-additivity)",
     )
-    for label, diff in zip(labels, diffs):
-        nf = _normalize(engine, diff, registry)
-        if nf != Integer(0):
-            raise ProofFailure(
-                f"Thm 9.1 symmetric part: {label} FAILS — "
-                + nf._repr_inner()[:140]
-            )
-        steps.append(
-            ProofStep(
-                diff, Integer(0), rule=label,
-                justification="engine normal form",
-            )
-        )
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name="bourbaki_standard_symmetric_part",
-        statement=(
-            "[U+z,V+y]_S + [V+y,U+z]_S = d g_S(U+z,V+y) on "
-            "T(M) ⊕ Z (Thm 9.1, check 1)"
-        ),
-        lhs=diffs[1],
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
+    # one goal per component (J-019: the old record's lhs was the Z
+    # component only), each the RECORDED normalization
+    return component_results(
+        "bourbaki_standard_symmetric_part",
+        "[U+z,V+y]_S + [V+y,U+z]_S = d g_S(U+z,V+y) on "
+        "T(M) ⊕ Z (Thm 9.1, check 1)",
+        diffs,
+        labels,
+        engine,
+        registry,
         from_axioms=(
             "standard bracket/metric definitions (9.17)-(9.18)",
             "d ℝ-additivity (first-order operator)",
         ),
         notes="arXiv:2210.00548 Theorem 9.1, proof, check 1",
         source=cite("CatalOzerDereliDogan2022", "Theorem 9.1, Eqs. (9.17)–(9.18), proof check 1"),
-    ).with_structural_requires(registry)
-    return chain, theorem
+    )
 
 
+@prover(unverified=(
+    "the declared (9.15) instances are cited as hand-built 'subtract a declared zero instance' steps "
+    "(the engine has no rule for them)"
+))
 def prove_standard_metric_invariance(
     U: Expr,
     z: Expr,
@@ -675,7 +667,7 @@ def prove_standard_metric_invariance(
     registry: Optional[PropertyRegistry] = None,
     bracket=lie_bracket,
     base_engine=None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Thm 9.1, check 2: the metric invariance (7.8) of the
     standard construction,
 
@@ -696,17 +688,10 @@ def prove_standard_metric_invariance(
         standard_metric(V, y, bv2, bz2, base=b),
     )
     diff = Sum(lhs, Neg(rhs))
-    residual = _normalize(engine, diff, registry)
-    steps: List[ProofStep] = [
-        ProofStep(
-            diff,
-            residual,
-            rule="normalize ((9.14) opens ℒ^R; bilinearity)",
-            justification="registered rules + declared (9.14)",
-            provenance_tag="axiom",
-            source=Axiom914Declaration.source,
-        )
-    ]
+    # (9.14) opens ℒ^R; bilinearity — the RECORDED normalization
+    first = recorded_normal_form(engine, diff, registry).require("Thm 9.1 metric invariance")
+    residual = first.expr
+    steps: List[ProofStep] = list(first.chain)
     if residual != Integer(0):
         from jacopy.packages.poisson.koszul_jacobi import (
             _node_size,
@@ -754,12 +739,10 @@ def prove_standard_metric_invariance(
                     break
             if not progressed:
                 break
-    if residual != Integer(0):
-        raise ProofFailure(
-            "Thm 9.1 metric invariance: residual survives — "
-            + residual._repr_inner()[:160]
-        )
     chain = ProofChain(steps)
+    if residual != Integer(0):
+        # the surviving residual: THE kernel's RESIDUAL verdict
+        return certify(Goal(diff, Integer(0)), chain, registry=registry)
     theorem = Theorem(
         name="bourbaki_standard_metric_invariance",
         statement=(
@@ -779,7 +762,7 @@ def prove_standard_metric_invariance(
         notes="arXiv:2210.00548 Theorem 9.1, proof, check 2",
         source=cite("CatalOzerDereliDogan2022", "Theorem 9.1, proof check 2 (Eq. (7.8) from Eqs. (9.14)–(9.15))"),
     ).with_structural_requires(registry)
-    return chain, theorem
+    return certify(Goal(diff, Integer(0)), chain, registry=registry, theorem=theorem)
 
 
 # ------------------------------------------------------------------ #
@@ -787,6 +770,7 @@ def prove_standard_metric_invariance(
 # ------------------------------------------------------------------ #
 
 
+@prover()
 def prove_cartan_satisfies_914(
     U: Expr,
     V: Expr,
@@ -794,7 +778,7 @@ def prove_cartan_satisfies_914(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """(9.14) for the USUAL Cartan quintet
     ``(ι, d, ω∧·, ℒ, ℒ)``: ``ℒ_U ι_V ω = ι_{[U,V]} ω + ι_V ℒ_U ω``
     — the ``[ℒ, ι]`` commutator, evaluated on the probe slots."""
@@ -813,14 +797,10 @@ def prove_cartan_satisfies_914(
         iota(V, _L(U, omega)),
     )
     node = evaluate_on_slots(Sum(lhs, Neg(rhs)), slots)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=tangent_engine(registry=registry),
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=tangent_engine(registry=registry))
 
 
+@prover()
 def prove_cartan_satisfies_915(
     U: Expr,
     V: Expr,
@@ -828,7 +808,7 @@ def prove_cartan_satisfies_915(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """(9.15) for the USUAL Cartan quintet:
     ``ι_U(ℒ_V ω − dι_V ω) + ι_V(ℒ_U ω − dι_U ω) = 0`` — Cartan
     magic turns each parenthesis into ``ι dω``, and ``ι² = 0``
@@ -850,9 +830,4 @@ def prove_cartan_satisfies_915(
         ),
         slots,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=tangent_engine(registry=registry),
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=tangent_engine(registry=registry))

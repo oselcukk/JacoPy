@@ -33,10 +33,10 @@ procedure itself is TW Eq. (7.3) (arXiv 2409.11973,
 """
 
 from __future__ import annotations
-from jacopy.core.trust import key_of as _t_key_of
+
 from jacopy.core.trust import structure_declarations as _t_structure_declarations
 
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import (
@@ -48,11 +48,13 @@ from jacopy.core.expr import (
 )
 from jacopy.core.registry import PropertyRegistry
 from jacopy.central.algebroid.declarations import JacobiDeclaration
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.packages.generalized._recorded import zero_result
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import ExplicitAssumption, Definition, ExpansionEngine
-from jacopy.proof.step import ProofStep
+
 from jacopy.proof.strategies import ProofFailure
-from jacopy.proof.theorems import Theorem
+
 from jacopy.central.calculus.scalars import is_scalar_function
 from jacopy.central.algebroid.context import (
     Algebroid,
@@ -247,60 +249,25 @@ def _zero_theorem(
     from_axioms,
     notes,
     label,
-) -> Tuple[ProofChain, Theorem]:
-    nf = _normalize(engine, diff, registry)
-    if nf != Integer(0):
-        raise ProofFailure(
-            f"{name}: {label} FAILS — residual "
-            + nf._repr_inner()[:160]
-        )
-    steps = [
-        ProofStep(
-            diff,
-            Integer(0),
-            rule=label,
-            justification="engine normal form",
-        )
-    ]
-    chain = ProofChain(steps)
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=diff,
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-    ).with_structural_requires(registry)
-    return chain, theorem
+) -> ProofResult:
+    """THE kernel's verdict on ``diff = 0`` by the RECORDED engine
+    normalization of ``diff`` (CLOSED where it reaches literal 0, else
+    RESIDUAL / BUDGET); a result that reaches its goal carries the
+    theorem ``name`` (``lhs = diff``, ``rhs = 0``). ``label`` names the
+    defect in the docs only."""
+    return zero_result(diff, engine, registry, generality="generic-function", theorem=dict(
+        name=name, statement=statement, from_axioms=from_axioms, notes=notes,
+    ))
 
 
-def _structural_step(
-    name, target, instance, engine, registry, *, label
-) -> ProofStep:
-    """``target → instance`` — the STRUCTURAL leg of a transport
-    proof: the twisted expression equals ``Ψ⁻¹`` of the initial
-    instance using ONLY invertibility and linearity of ``Ψ`` (no
-    axiom of the initial bracket). Verified as
-    ``NF(target − instance) = 0``."""
-    nf = _normalize(
-        engine, Sum(target, Neg(instance)), registry
-    )
-    if nf != Integer(0):
-        raise ProofFailure(
-            f"{name}: {label} FAILS — residual "
-            + nf._repr_inner()[:160]
-        )
-    return ProofStep(
-        target,
-        instance,
-        rule=label,
-        justification=(
-            "engine normal form of the difference "
-            "(Ψ invertibility + linearity only)"
-        ),
-    )
+def _structural_leg(target, instance, engine, registry) -> ProofResult:
+    """``target = instance`` — the STRUCTURAL leg of a transport proof:
+    the twisted expression equals ``Ψ⁻¹`` of the initial instance using
+    ONLY invertibility and linearity of ``Ψ`` (no axiom of the initial
+    bracket), by THE proof entry with the definitional engine (the
+    recorded normalization of both sides; the old ``normalized_by``
+    budget)."""
+    return _kernel_prove(target, instance, engine=engine, registry=registry, max_steps=10240)
 
 
 def _bourbaki_source(law: str):
@@ -328,48 +295,59 @@ def _cited_transport_theorem(
     notes,
     label,
     owner=None,
-    key=None,
+    jacobi_of=None,
     source=None,
-) -> Tuple[ProofChain, Theorem]:
-    """``target = 0`` in two honest legs: the structural identity
-    ``target → instance`` followed by the cited declared-zero
-    instance ``instance → 0``. The RECORDED equation is the
-    advertised target (``lhs = target``, ``rhs = 0``) — reusable by
+) -> ProofResult:
+    """``target = 0`` in recorded legs: the structural identity
+    ``target = instance`` (THE proof entry), then the cited initial
+    axiom at the Ψ-images, fired by a library engine (never a hand
+    step):
+
+    * ``jacobi_of=(alg, Ψu, Ψv, Ψw)`` — the instance is ``Ψ⁻¹`` of the initial
+      Jacobiator: ``instance = Ψ⁻¹ J(Ψu,Ψv,Ψw)`` (the Jacobiator
+      definition), then the DECLARED Leibniz-Jacobi of ``alg`` and
+      ``Ψ⁻¹(0) = 0``;
+    * otherwise — the caller's EXPLICIT instance assumption
+      (``declare_r_axioms=True``): an :class:`ExplicitAssumption`
+      ``instance → 0`` fired at the root.
+
+    The RECORDED equation is the advertised target (``lhs = target``,
+    ``rhs = 0``) — reusable by
     :class:`~jacopy.proof.theorems.TheoremDefinition` on the real
-    twisted goal."""
-    structural = _structural_step(
-        name, target, instance, engine, registry, label=label
-    )
-    cite = ProofStep(
-        instance,
-        Integer(0),
-        rule=cite_rule,
-        justification=(
-            "declared axiom instance; Ψ⁻¹(0) = 0"
-        ),
-        provenance_tag="axiom",
-        owner=owner,
-        role="assumption",  # a DECLARED axiom of the algebroid
-        # the licensing rule's key: the algebroid's declaration when the
-        # caller names one, else the caller's EXPLICIT instance assumption
-        # (declare_r_axioms=True) — a citing engine must register the same
-        key=key if key is not None else _t_key_of(ExplicitAssumption(instance, owner=owner, name=cite_rule)),
-        # the literature source of the declared law the instance is of
-        # (copied from its declaration rule — metadata only)
-        source=source,
-    )
-    chain = ProofChain([structural, cite])
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=target,
-        rhs=Integer(0),
-        proof=chain,
-        generality="generic-function",
-        from_axioms=from_axioms,
-        notes=notes,
-    ).with_structural_requires(registry)
-    return chain, theorem
+    twisted goal. A leg that does not close is the result's
+    RESIDUAL."""
+    from jacopy.packages.generalized._recorded import certify_recorded
+    from jacopy.packages.generalized._cited_rule import fire_declared
+
+    leg = _structural_leg(target, instance, engine, registry)
+    steps = list(leg.chain.steps) if leg.chain is not None else []
+    if leg.closed:
+        if jacobi_of is not None:
+            from jacopy.central.algebroid.declarations import JacobiDeclaration
+            from jacopy.central.algebroid.operators import (
+                Jacobiator,
+                JacobiatorExpansionDefinition,
+            )
+
+            alg, *slots = jacobi_of
+            start = PsiInvSec(Jacobiator(alg, *slots))
+            unfold = _kernel_prove(instance, start, engine=ExpansionEngine(
+                [JacobiatorExpansionDefinition(alg), *engine.definitions]), registry=registry,
+                max_steps=10240)
+            cited = _kernel_prove(start, Integer(0), engine=ExpansionEngine(
+                [JacobiDeclaration(alg), PsiLinearityDefinition(registry)]), registry=registry)
+            for part in (unfold, cited):
+                if not part.closed:
+                    steps = None
+                    break
+                steps += list(part.chain.steps)
+        else:
+            rule = ExplicitAssumption(instance, owner=owner, name=cite_rule, source=source)
+            steps.append(fire_declared(rule, instance))
+    if steps is None:
+        steps = list(leg.chain.steps)
+    return certify_recorded(target, Integer(0), ProofChain(steps), registry, theorem=dict(
+        name=name, statement=statement, from_axioms=from_axioms, notes=notes))
 
 
 def _require_some_structure(alg: Algebroid) -> None:
@@ -394,27 +372,21 @@ def _conditional_transport_theorem(
     *,
     notes,
     label,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """The CONDITIONAL (structural-only) transport: lhs = target,
     rhs = the Ψ-carried instance — NOT zero. Every step holds with
-    no axiom of the initial data."""
-    structural = _structural_step(
-        name, target, instance, engine, registry, label=label
-    )
-    chain = ProofChain([structural])
-    theorem = Theorem(
-        name=name,
-        statement=statement,
-        lhs=target,
-        rhs=instance,
-        proof=chain,
-        generality="generic-function",
-        from_axioms=("Ψ/Ψ⁻¹ invertibility + linearity",),
-        notes=notes,
-    ).with_structural_requires(registry)
-    return chain, theorem
+    no axiom of the initial data (THE proof entry on the definitional
+    engine)."""
+    from jacopy.packages.generalized._recorded import certify_recorded
+
+    leg = _structural_leg(target, instance, engine, registry)
+    if leg.status not in ("CLOSED", "UNVERIFIED"):
+        return leg
+    return certify_recorded(target, instance, leg.chain, registry, theorem=dict(
+        name=name, statement=statement, from_axioms=("Ψ/Ψ⁻¹ invertibility + linearity",), notes=notes))
 
 
+@prover()
 def prove_general_twist_bilinearity(
     alg: Algebroid,
     u: Expr,
@@ -422,7 +394,7 @@ def prove_general_twist_bilinearity(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """``[u + w, v]' = [u,v]' + [w,v]'`` — ℝ-bilinearity transports
     through any invertible C∞-linear ``Ψ`` (structural)."""
     engine = general_twist_engine(
@@ -449,6 +421,7 @@ def prove_general_twist_bilinearity(
     )
 
 
+@prover()
 def prove_general_twist_right_leibniz(
     alg: Algebroid,
     u: Expr,
@@ -456,7 +429,7 @@ def prove_general_twist_right_leibniz(
     f: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Right-Leibniz transports with the PRIMED anchor:
 
     ``[u, f·v]' = f·[u,v]' + ρ'(u)(f)·v``,  ``ρ' = ρ∘Ψ``
@@ -495,6 +468,7 @@ def prove_general_twist_right_leibniz(
     )
 
 
+@prover()
 def prove_general_twist_jacobi(
     alg: Algebroid,
     u: Expr,
@@ -502,7 +476,7 @@ def prove_general_twist_jacobi(
     w: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Leibniz-Jacobi transports: the twisted Jacobiator is
     ``Ψ⁻¹`` of the initial one at ``(Ψu, Ψv, Ψw)``, cited as a
     declared-zero instance,
@@ -545,14 +519,9 @@ def prove_general_twist_jacobi(
         # CONDITIONAL form: only the structural identity is
         # recorded — lhs = J', rhs = Ψ⁻¹J (NOT zero), and the
         # statement says so explicitly.
-        structural = _structural_step(
-            name, target, instance, engine, registry,
-            label=label,
-        )
-        chain = ProofChain([structural])
-        theorem = Theorem(
-            name=name,
-            statement=(
+        return _conditional_transport_theorem(
+            name,
+            (
                 "STRUCTURAL identity only: J'(u,v,w) = "
                 "Ψ⁻¹ J(Ψu,Ψv,Ψw). Leibniz-Jacobi transports "
                 "through any invertible Ψ CONDITIONALLY — "
@@ -560,17 +529,16 @@ def prove_general_twist_jacobi(
                 "Leibniz-Jacobi, which is NOT declared on "
                 f"{alg.name!r} and is NOT established here (13j)"
             ),
-            lhs=target,
-            rhs=instance,
-            proof=chain,
-            generality="generic-function",
-            from_axioms=("Ψ/Ψ⁻¹ invertibility + linearity",),
+            target,
+            instance,
+            engine,
+            registry,
             notes=(
                 "directive 13j general procedure — conditional form; "
                 "declare 'jacobi' for the full theorem"
             ),
-        ).with_structural_requires(registry)
-        return chain, theorem
+            label=label,
+        )
     return _cited_transport_theorem(
         name,
         "[u,[v,w]']' = [[u,v]',w]' + [v,[u,w]']' — "
@@ -592,11 +560,11 @@ def prove_general_twist_jacobi(
         notes="directive 13j general procedure",
         label=label,
         owner=alg,
-        key=_t_key_of(JacobiDeclaration(alg)),  # licensed by the declared Leibniz-Jacobi of the initial bracket
-        source=JacobiDeclaration.source,
+        jacobi_of=(alg, pu, pv, pw),  # licensed by the declared Leibniz-Jacobi of the initial bracket
     )
 
 
+@prover()
 def prove_general_twist_symmetric_part(
     alg: Algebroid,
     u: Expr,
@@ -604,7 +572,7 @@ def prove_general_twist_symmetric_part(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_r_axioms: bool = False,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """The symmetric part transports as the PRIMED Bourbaki data:
 
     ``[u,v]' + [v,u]' = 𝔻'g'(u,v)``,
@@ -691,6 +659,7 @@ def prove_general_twist_symmetric_part(
     )
 
 
+@prover()
 def prove_general_twist_invariance(
     alg: Algebroid,
     u: Expr,
@@ -699,7 +668,7 @@ def prove_general_twist_invariance(
     *,
     registry: Optional[PropertyRegistry] = None,
     declare_r_axioms: bool = False,
-) -> Tuple[ProofChain, Theorem]:
+) -> ProofResult:
     """Metric invariance transports with the primed data:
 
     ``ℒ^R_{ρ'(u)} g'(v,w) = g'([u,v]', w) + g'(v, [u,w]')``

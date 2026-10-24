@@ -23,39 +23,44 @@ def setup():
 
 def test_basis_pairing_is_kronecker(setup):
     reg, fr, P = setup
-    chain, thm = prove_basis_pairing_components(
+    _res = prove_basis_pairing_components(
         fr, "a", "b", "c", "d", registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "δ^b_c + δ^d_a" in thm.statement
 
 
 def test_dorfman_vector_components_are_anholonomy(setup):
     reg, fr, P = setup
-    chain, thm = prove_dorfman_vector_components(
+    _res = prove_dorfman_vector_components(
         fr, "u", "a", "c", registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "γ^u_ac" in thm.statement
 
 
 def test_dorfman_form_components_are_minus_anholonomy(setup):
     reg, fr, P = setup
-    chain, thm = prove_dorfman_form_components(
+    _res = prove_dorfman_form_components(
         fr, "a", "d", "b", registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "−γ^d_ab" in thm.statement
 
 
 def test_theta_koszul_components_are_tilde_anholonomy(setup):
     reg, fr, P = setup
-    chain, thm = prove_theta_koszul_components(
+    _res = prove_theta_koszul_components(
         P, fr, "a", "b", "c", registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "γ̃_c^{ab}" in thm.statement
 
 
 def test_anchor_components_are_bivector_entries(setup):
     reg, fr, P = setup
-    chain, thm = prove_anchor_components(
+    _res = prove_anchor_components(
         P, fr, "b", "c", registry=reg
     )
+    chain, thm = _res.require(), _res.theorem
     assert "θ(e^b, e^c)" in thm.statement

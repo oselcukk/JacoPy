@@ -45,13 +45,14 @@ suite) — the vector component is open.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import List, Optional, Tuple
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import ProofResult, certify, negated_chain, prove as _kernel_prove, prover
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.proof.theorems import Theorem, TheoremDefinition
 from jacopy.central.objects.interior import Interior
@@ -103,6 +104,7 @@ def abstract_pairing(
     return Sum(_iota(u, beta), _iota(v, alpha))
 
 
+@prover()
 def prove_abstract_double_right_leibniz(
     alg: Algebroid,
     u: Expr,
@@ -114,7 +116,7 @@ def prove_abstract_double_right_leibniz(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult]:
     """The double's right-Leibniz law with anchor ``ρ(u+α) = u``,
     as an EXACT DEFECT FORMULA: under the "local"
     level (right- + left-Leibniz) the form-component defect is
@@ -137,7 +139,7 @@ def prove_abstract_double_right_leibniz(
     vec_b, form_b = abstract_double(alg, u, alpha, v, beta)
     anchor_f = Act(alg.anchor(u), f)
     eng = _double_engine(alg, registry)
-    c_vec = ExpandAndSimplify().prove(
+    c_vec = _kernel_prove(
         Act(
             Sum(
                 vec_l,
@@ -151,13 +153,14 @@ def prove_abstract_double_right_leibniz(
             f,
         ),
         Integer(0),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=eng,
         max_steps=max_steps,
     )
     from jacopy.central.algebroid.context import locality_term
 
-    c_form = ExpandAndSimplify().prove(
+    c_form = _kernel_prove(
         Pairing(
             Sum(
                 form_l,
@@ -175,6 +178,7 @@ def prove_abstract_double_right_leibniz(
         else Pairing(
             alpha, locality_term(alg, f, v, w)
         ),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=eng,
         max_steps=max_steps,
@@ -182,6 +186,7 @@ def prove_abstract_double_right_leibniz(
     return c_vec, c_form
 
 
+@prover()
 def prove_abstract_double_symmetric_part(
     alg: Algebroid,
     u: Expr,
@@ -193,7 +198,7 @@ def prove_abstract_double_symmetric_part(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult]:
     """Symmetric part ``= (0, d_E⟨e₁,e₂⟩₊)``: the form component is
     DECLARATION-FREE (the abstract Cartan magic theorem); the vector component is
     exactly the ``antisymmetric`` declaration (honest-fail
@@ -201,14 +206,15 @@ def prove_abstract_double_symmetric_part(
     v12, f12 = abstract_double(alg, u, alpha, v, beta)
     v21, f21 = abstract_double(alg, v, beta, u, alpha)
     eng = _double_engine(alg, registry)
-    c_vec = ExpandAndSimplify().prove(
+    c_vec = _kernel_prove(
         Act(Sum(v12, v21), f),
         Integer(0),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=eng,
         max_steps=max_steps,
     )
-    c_form = ExpandAndSimplify().prove(
+    c_form = _kernel_prove(
         Pairing(
             Sum(
                 f12,
@@ -223,6 +229,7 @@ def prove_abstract_double_symmetric_part(
             w,
         ),
         Integer(0),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=eng,
         max_steps=max_steps,
@@ -230,6 +237,7 @@ def prove_abstract_double_symmetric_part(
     return c_vec, c_form
 
 
+@prover()
 def prove_abstract_double_jacobi_form(
     alg: Algebroid,
     u: Expr,
@@ -243,7 +251,7 @@ def prove_abstract_double_jacobi_form(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """Form component of the double's Leibniz-Jacobi — the abstract
     form of the double theorem: closes under ``jacobi`` + ``anchor-morphism`` (+
     ``right-leibniz``), with the bracket-level Jacobi entering as
@@ -291,22 +299,29 @@ def prove_abstract_double_jacobi_form(
                 staged.append((thm, tag, lhs_nf))
         # Stage 2: register.
         for thm, tag, lhs_nf in staged:
+            # the − variant carries the RECORDED negation of the cited
+            # chain (no hand-written "negate both sides")
+            proof = negated_chain(thm.lhs, thm.proof, registry)[1] if tag else thm.proof
             variant = Theorem(
                 name=thm.name + tag,
                 statement=thm.statement,
                 lhs=lhs_nf,
                 rhs=Integer(0),
-                proof=thm.proof,
+                proof=proof,
                 generality="instance",
                 source=thm.source,  # copied from the cited record
             ).with_structural_requires(registry)
-            eng.register(TheoremDefinition(variant, allow_legacy=True))  # instance record: explicit
+            eng.register(TheoremDefinition(variant))  # replayed instance record: cited strictly
             used.append(variant)
-    chain = ExpandAndSimplify().prove(
+    res = _kernel_prove(
         Pairing(lhs, probe),
         Integer(0),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=eng,
         max_steps=max_steps,
     )
-    return chain, used
+    if res.status in ("CLOSED", "UNVERIFIED"):
+        return certify(res.goal, res.chain, registry=registry, lemmas=tuple(used),
+                       oracle_kw={"source": "prove_abstract_double_jacobi_form"})
+    return dataclasses.replace(res, lemmas=tuple(used))

@@ -33,7 +33,7 @@ from typing import Optional
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.central.tangent.exterior import CARTAN_TM
 from jacopy.central.tangent.lie_bracket import lie_bracket
@@ -54,15 +54,17 @@ def _L(X: Expr, x: Expr) -> Expr:
 
 
 def _prove(N, node, registry, declare_fi, max_steps):
-    return ExpandAndSimplify().prove(
+    return _kernel_prove(
         node,
         Integer(0),
+        method=ExpandAndSimplify(),
         registry=registry,
         engine=nambu_tilde_engine(N, registry, declare_fi=declare_fi),
         max_steps=max_steps,
     )
 
 
+@prover()
 def prove_morphism_compat_condition(
     N,
     U: Expr,
@@ -71,7 +73,7 @@ def prove_morphism_compat_condition(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """TW (4.20): ``𝒦̃_η U + Π(ℒ_U η) = [U, Πη]`` — the bracket
     morphism compatibility condition for ``φ = id ⊕ Π`` is the
     ``𝒦̃`` definition face. Declaration-free; probe ``h``."""
@@ -86,6 +88,7 @@ def prove_morphism_compat_condition(
     return _prove(N, node, registry, False, max_steps)
 
 
+@prover()
 def prove_morphism_compat_condition_dual(
     N,
     omega: Expr,
@@ -94,7 +97,7 @@ def prove_morphism_compat_condition_dual(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """TW (4.20)-dual [DD (4.52), second line]:
     ``ℒ̃_ω V + Π(𝒦_V ω) = [Πω, V]`` — closes via the magic formula.
     Declaration-free; probe ``h``."""
@@ -109,6 +112,7 @@ def prove_morphism_compat_condition_dual(
     return _prove(N, node, registry, False, max_steps)
 
 
+@prover()
 def prove_phi_z_is_morphism(
     N,
     omega: Expr,
@@ -118,7 +122,7 @@ def prove_phi_z_is_morphism(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """``Π[ω,η]_Kos = [Πω, Πη]`` — φ_Z = Π is a bracket morphism
     exactly under the declared FI (honest-fail without). Probe
     ``h``."""
@@ -136,6 +140,7 @@ def prove_phi_z_is_morphism(
     return _prove(N, node, registry, declare_fi, max_steps)
 
 
+@prover()
 def prove_total_anchor_is_bracket_morphism(
     N,
     U1: Expr,
@@ -147,7 +152,7 @@ def prove_total_anchor_is_bracket_morphism(
     registry: Optional[PropertyRegistry] = None,
     declare_fi: bool = True,
     max_steps: int = 60000,
-) -> ProofChain:
+) -> ProofResult:
     """TW (4.19), THE capstone: the total anchor ``ρ(U+ω) = U + Πω``
     is a bracket morphism of the Nambu double,
 

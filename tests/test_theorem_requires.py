@@ -59,7 +59,9 @@ def test_structural_requires_are_derived_not_parsed(world):
     raw = Theorem(name="raw", statement="s", lhs=thm.lhs, rhs=thm.rhs, proof=thm.proof, owner=E_lie)
     assert raw.legacy and not raw.requires and "with_structural_requires" in raw.unverified_reasons()[0]
     # a migrated prover of the algebroid layer records its requirements
-    chain, am = prove_anchor_morphism(E_lie, u, v, f, registry=reg)
+    _res = prove_anchor_morphism(E_lie, u, v, f, registry=reg)
+    assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+    chain, am = _res.chain, _res.theorem
     assert am.requires_verified and am.requires
     assert {a.owner for a in am.requires if a.kind == "declared"} == {E_lie}
     with pytest.raises(TypeError):
@@ -117,7 +119,9 @@ def test_right_name_on_a_different_structure_is_not_enough(world):
 
 def test_indirect_prerequisites_propagate_through_citations(world):
     reg, f, E_lie, E_sub, E_sup, u, v, w = world
-    chain, thm_a = prove_anchor_morphism(E_lie, u, v, f, registry=reg)   # needs E_lie's axioms (jacobi among them)
+    _res = prove_anchor_morphism(E_lie, u, v, f, registry=reg)
+    assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+    chain, thm_a = _res.chain, _res.theorem   # needs E_lie's axioms (jacobi among them)
     # thm_b: proved in E_sup by CITING thm_a (E_sup has no anchor-morphism declaration)
     eng = algebroid_engine(E_sup, registry=reg)
     # thm_a's chain is a narrative, not a replayable transcript (audit

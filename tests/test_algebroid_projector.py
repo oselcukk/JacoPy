@@ -119,9 +119,11 @@ class TestProjectorRules:
 class TestLocalityAnchorAnnihilation:
     def test_closes_on_local_pre_leibniz(self, setup):
         reg, f, E, u, v, _ = setup
-        chain, thm = prove_locality_anchor_annihilation(
+        _res = prove_locality_anchor_annihilation(
             E, u, v, f, registry=reg
         )
+        assert _res.status == "UNVERIFIED", _res.reason  # a narrative chain (K-SAG F25 round 2)
+        chain, thm = _res.chain, _res.theorem
         assert chain.steps
         assert thm.lhs == E.anchor(locality_term(E, f, u, v))
         assert thm.rhs == Integer(0)
@@ -132,9 +134,9 @@ class TestLocalityAnchorAnnihilation:
 
     def test_generator_agreement_is_explicit(self, setup):
         reg, f, E, u, v, _ = setup
-        chain, _ = prove_locality_anchor_annihilation(
+        chain = prove_locality_anchor_annihilation(
             E, u, v, f, registry=reg
-        )
+        ).chain
         assert any(
             s.rule == "agreement on generators (h)" for s in chain.steps
         )
@@ -153,9 +155,10 @@ class TestLocalityAnchorAnnihilation:
         """ρ(𝒫(L(Df,u,v))) = 0 — absorption reduces to ρ(L(Df,u,v)),
         the cited theorem finishes."""
         reg, f, E, u, v, P = setup
-        _, thm = prove_locality_anchor_annihilation(
+        _res = prove_locality_anchor_annihilation(
             E, u, v, f, registry=reg
         )
+        thm = _res.theorem
         book = TheoremBook()
         book.add(thm)
         eng = algebroid_engine(E, registry=reg, projectors=(P,))

@@ -582,14 +582,14 @@ class AxiomSuite:
             eng = self.engine_for(node)
             t = time.time()
             try:
-                chain, _ = prove_with_bracket_identities(
+                chain = prove_with_bracket_identities(
                     node,
                     Integer(0),
                     self._fresh_probe(avoid),
                     registry=self.registry,
                     engine=eng,
                     max_steps=max_steps,
-                )
+                ).require()
                 rep.results.append(
                     CheckResult(
                         "Leibniz-Jacobi", slot.label, "CLOSED",

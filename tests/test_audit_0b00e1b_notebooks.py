@@ -78,7 +78,7 @@ class TestDoubleMetricInvarianceP3:
         reg, N, U, a, V, b, W, c, slots = self._setup()
         chain = mi.prove_double_metric_invariance(
             N, U, a, V, b, W, c, slots, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_wrong_sign_does_not_close(self):

@@ -187,6 +187,7 @@ def test_library_theorems_close_under_renaming(seed):
     c = _Ctx(random.Random(3000 + seed))
     om = c.W1[0]
     X, Y, Z = c.V[:3]
-    assert prove_cartan_magic_on_one_forms(om, X, Y, registry=c.reg).steps
-    chain, used = prove_d_squared_zero_on_one_forms(om, X, Y, Z, c.F[0], registry=c.reg)
+    assert prove_cartan_magic_on_one_forms(om, X, Y, registry=c.reg).require().steps
+    _res = prove_d_squared_zero_on_one_forms(om, X, Y, Z, c.F[0], registry=c.reg)
+    chain, used = _res.require(), _res.lemmas
     assert chain.steps and len(used) == 1

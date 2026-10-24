@@ -127,7 +127,7 @@ class TestHolonomicFrame:
         reg, e, _ = setup
         assert prove_holonomic_gamma_vanishes(
             e, "c", "a", "b", registry=reg
-        ).steps
+        ).require().steps
 
     def test_only_declared_frame_affected(self, setup):
         reg, e, _ = setup
@@ -144,13 +144,13 @@ class TestHolonomicFrame:
 class TestFrameProperties:
     def test_gamma_antisymmetry(self, setup):
         reg, e, _ = setup
-        assert prove_gamma_antisymmetry(e, "c", "a", "b", registry=reg).steps
+        assert prove_gamma_antisymmetry(e, "c", "a", "b", registry=reg).require().steps
 
     def test_coframe_differential(self, setup):
         """de^c(e_a, e_b) = −γ^c_ab — Palais + duality + is_constant +
         coefficient extraction, all in one proof."""
         reg, e, _ = setup
-        chain = prove_coframe_differential(e, "c", "a", "b", registry=reg)
+        chain = prove_coframe_differential(e, "c", "a", "b", registry=reg).require()
         assert chain.steps
 
     def test_coframe_differential_wrong_sign_fails(self, setup):
@@ -172,8 +172,7 @@ class TestFrameProperties:
 
     def test_frame_jacobi(self, setup):
         reg, e, f = setup
-        chain, used = prove_frame_jacobi(
-            e, "e", "a", "b", "c", f, registry=reg
-        )
+        _res = prove_frame_jacobi(e, "e", "a", "b", "c", f, registry=reg)
+        chain, used = _res.require(), _res.lemmas
         assert chain.steps
         assert len(used) == 1

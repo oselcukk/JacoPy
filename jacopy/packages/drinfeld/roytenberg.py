@@ -44,7 +44,6 @@ from jacopy.algebra.derivation import Act
 from jacopy.bibliography import cite
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM, d
@@ -57,6 +56,7 @@ from jacopy.packages.drinfeld.tilde_calculus import (
 )
 from jacopy.packages.drinfeld.twist import h_term, r_twist
 from jacopy.packages.poisson.nambu import nambu_koszul_bracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _L(X: Expr, x: Expr) -> Expr:
@@ -96,6 +96,7 @@ def roytenberg_bracket(
     return Sum(*vec_terms), Sum(*form_terms)
 
 
+@prover()
 def prove_h_bilinearity(
     H: Expr,
     U: Expr,
@@ -105,12 +106,12 @@ def prove_h_bilinearity(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult]:
     """TW (5.6)-(5.7) for the concrete ``H(U,V) = ι_V ι_U H``: the
     H-twist is C∞-linear in BOTH slots (interior tensoriality), so
     both symbol maps vanish — the twisted linearity conditions hold
-    with zero anomaly. Returns the two chains (second slot, first
-    slot), evaluated on the given vector slots."""
+    with zero anomaly. Returns the two results (second slot, first
+    slot; each its own goal), evaluated on the given vector slots."""
     from jacopy.core.expr import Product
     from jacopy.proof.strategies import ExpandAndSimplify
     from jacopy.central.calculus import (
@@ -141,9 +142,10 @@ def prove_h_bilinearity(
     ):
         node = evaluate_on_slots(Sum(lhs, Neg(rhs)), slots)
         chains.append(
-            ExpandAndSimplify().prove(
+            _kernel_prove(
                 node,
                 Integer(0),
+                method=ExpandAndSimplify(),
                 registry=registry,
                 engine=eng(),
                 max_steps=max_steps,
@@ -167,6 +169,7 @@ def h_closure_defect(H: Expr, U: Expr, V: Expr, W: Expr) -> Expr:
     )
 
 
+@prover()
 def prove_h_closure_measures_dh(
     N,
     H: Expr,
@@ -177,7 +180,7 @@ def prove_h_closure_measures_dh(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """THE TW (5.13) theorem, declaration-free: the twisted-Jacobi
     H-condition measures exactly the closedness of ``H``,
 
@@ -202,15 +205,10 @@ def prove_h_closure_measures_dh(
         ),
         slots,
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=nambu_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=nambu_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_h_closure_for_exact_h(
     N,
     B: Expr,
@@ -221,7 +219,7 @@ def prove_h_closure_for_exact_h(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Corollary: for ``H = dB`` the TW (5.13) condition HOLDS
     mechanically (``d² = 0``) — the Ševera-twisted bracket keeps the
     Jacobi requirement. Declaration-free."""
@@ -229,15 +227,10 @@ def prove_h_closure_for_exact_h(
     from jacopy.packages.drinfeld.double import evaluate_on_slots
 
     node = evaluate_on_slots(h_closure_defect(d(B), U, V, W), slots)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=nambu_tilde_engine(N, registry, declare_fi=False),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=nambu_tilde_engine(N, registry, declare_fi=False), max_steps=max_steps)
 
 
+@prover()
 def prove_h_twisted_jacobi_measures_dh(
     N,
     H: Expr,
@@ -252,7 +245,7 @@ def prove_h_twisted_jacobi_measures_dh(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 60000,
-):
+) -> ProofResult:
     """THE central theorem — the classical "twisted Courant ⟺ dH = 0"
     mechanically: the form-component Leibniz-Jacobi defect of the
     H-TWISTED Dorfman bracket is exactly the ``dH`` evaluation,
@@ -265,7 +258,8 @@ def prove_h_twisted_jacobi_measures_dh(
     the ``H = 0`` case; the vector components never see ``H``).
     Corollary: ``H = dB`` restores Jacobi (``d² = 0``) — the Ševera
     twist of a Courant structure is again Courant. Evaluated on the
-    given slots; VF-Jacobi enters as cited instances."""
+    given slots; VF-Jacobi enters as cited instances (the result's
+    ``.lemmas``)."""
     from jacopy.central.tangent.cartan import (
         prove_with_bracket_identities,
     )
@@ -299,6 +293,7 @@ def prove_h_twisted_jacobi_measures_dh(
     )
 
 
+@prover()
 def prove_fi_collapses_twisted_compat(
     N,
     H: Expr,
@@ -309,7 +304,7 @@ def prove_fi_collapses_twisted_compat(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """The twisted Jacobi compatibility TW (5.14) differs from the
     proven untwisted DD (D.8) (arXiv:2312.06584) by the single term
     ``−H(U, R(η,μ))``.
@@ -326,13 +321,7 @@ def prove_fi_collapses_twisted_compat(
     node = _ev_forms(
         h_term(H, U, r_twist(N, eta, mu)), slots
     )
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=nambu_tilde_engine(N, registry, declare_fi=True),
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=nambu_tilde_engine(N, registry, declare_fi=True), max_steps=max_steps)
 
 
 def _ev_forms(expr: Expr, slots) -> Expr:
@@ -475,6 +464,7 @@ class TwistedFIDeclaration(Definition):
         )
 
 
+@prover()
 def prove_twisted_fi_kills_r_twist_h(
     N,
     H: Expr,
@@ -484,7 +474,7 @@ def prove_twisted_fi_kills_r_twist_h(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Consistency of the declared twisted-Poisson FI (TW (7.25) with
     H; formerly labelled "bosonic (3.11)" — wrong sector, see the
     dictionary comment above): under the declared H-twisted FI the
@@ -503,15 +493,10 @@ def prove_twisted_fi_kills_r_twist_h(
     # combination, leaving Π(d g_Z) = 0 unchanged.
     eng.register(FISharpPairingSwapDefinition(N))
     node = Act(r_twist_h(N, H, omega, eta), h)
-    return ExpandAndSimplify().prove(
-        node,
-        Integer(0),
-        registry=registry,
-        engine=eng,
-        max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
 
 
+@prover()
 def prove_r_twist_h_correction_bilinear(
     N,
     H: Expr,
@@ -522,13 +507,13 @@ def prove_r_twist_h_correction_bilinear(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> Tuple[ProofChain, ProofChain]:
+) -> Tuple[ProofResult, ProofResult]:
     """The H-correction ``Π H(Πω, Πη)`` of ``R′_H`` is C∞-BILINEAR
     (sharp + interior tensoriality) — hence the first-entry
     linearity anomaly of ``R′_H`` is exactly the H-INDEPENDENT
     TW (7.26) anomaly ``−Π(df ∧ g_Z)`` (``g_Z = ι_{Πω}η + ι_{Πη}ω``,
-    the code's normalisation = ½ of DD (6.17)). Returns the two chains (first
-    slot, second slot); probe ``h``."""
+    the code's normalisation = ½ of DD (6.17)). Returns the two results (first
+    slot, second slot; each its own goal); probe ``h``."""
     from jacopy.core.expr import Product
     from jacopy.proof.strategies import ExpandAndSimplify
 
@@ -550,9 +535,10 @@ def prove_r_twist_h_correction_bilinear(
     ):
         node = Act(Sum(lhs, Neg(rhs)), h)
         chains.append(
-            ExpandAndSimplify().prove(
+            _kernel_prove(
                 node,
                 Integer(0),
+                method=ExpandAndSimplify(),
                 registry=registry,
                 engine=nambu_tilde_engine(
                     N, registry, declare_fi=False
@@ -673,6 +659,7 @@ class PsiTwistedFIDeclaration(Definition):
         )
 
 
+@prover()
 def prove_r_twist_psi_properties(
     psi_host,
     omega: Expr,
@@ -682,10 +669,10 @@ def prove_r_twist_psi_properties(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 20000,
-):
+) -> Tuple[ProofResult, ProofResult, ProofResult]:
     """R_ψ is ANTISYMMETRIC and C∞-BILINEAR — mechanical (Wedge
-    alternation + sharp tensoriality). Returns the three chains
-    (antisymmetry, first slot, second slot); probe ``h``."""
+    alternation + sharp tensoriality). Returns the three results
+    (antisymmetry, first slot, second slot; each its own goal); probe ``h``."""
     from jacopy.core.expr import Product
     from jacopy.proof.strategies import ExpandAndSimplify
     from jacopy.packages.drinfeld.tilde_calculus import (
@@ -706,13 +693,14 @@ def prove_r_twist_psi_properties(
             Neg(Product(f, r_twist_psi(psi_host, omega, eta))),
         ), h),
     ):
-        chains.append(ExpandAndSimplify().prove(
-            node, Integer(0), registry=registry,
+        chains.append(_kernel_prove(
+            node, Integer(0), method=ExpandAndSimplify(), registry=registry,
             engine=eng, max_steps=max_steps,
         ))
     return chains[0], chains[1], chains[2]
 
 
+@prover()
 def prove_psi_twisted_fi_consistency(
     P,
     psi_host,
@@ -722,7 +710,7 @@ def prove_psi_twisted_fi_consistency(
     *,
     registry: Optional[PropertyRegistry] = None,
     max_steps: int = 30000,
-) -> ProofChain:
+) -> ProofResult:
     """Consistency of the bosonic TW (3.12): under the declared
     ψ-twisted FI, ``r_twist(ω,η) − R_ψ(ω,η) → 0`` (the Poisson
     anchor defect IS the free R-twist). Probe ``h``."""
@@ -755,10 +743,7 @@ def prove_psi_twisted_fi_consistency(
         Neg(SharpVF(P.pi, koszul_bracket(P, omega, eta))),
         Neg(r_twist_psi(psi_host, omega, eta)),
     ), h)
-    return ExpandAndSimplify().prove(
-        node, Integer(0), registry=registry,
-        engine=eng, max_steps=max_steps,
-    )
+    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
 
 
 def sn_compat_node(P, psi_host) -> Expr:

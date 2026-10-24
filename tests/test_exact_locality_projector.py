@@ -38,8 +38,10 @@ def cast():
 
 def test_projector_is_identity_on_locally_exact_forms(cast):
     reg, f1, f2, g1, g2, h, U, V, om, et, B = cast
-    chain, thm = prove_projector_fixes_locally_exact_forms((f1, f2), (g1, g2), registry=reg)
-    assert len(chain.steps) == 1
+    res = prove_projector_fixes_locally_exact_forms((f1, f2), (g1, g2), registry=reg)
+    # the recorded normalization (no single hand step): CLOSED
+    assert res.status == "CLOSED"
+    thm = res.theorem
     assert "ker ρ" in thm.statement
     assert any(a.startswith("declared") for a in thm.from_axioms)
 
@@ -59,10 +61,11 @@ def test_general_bundle_map_gives_a_locality_projector(cast):
     # F3: the family is P_C for ANY (0,2)-tensor C, not only B-fields
     reg, f1, f2, g1, g2, h, U, V, om, et, B = cast
     C = Tensor("C", upper=0, lower=2)
-    chain, thm = prove_linear_projector_is_a_locality_projector(C, U, om, V, et, h, g1, registry=reg)
-    assert len(chain.steps) == 6
-    assert "every bundle map" in thm.statement
-    assert "DIFFERENT" in chain.steps[1].rule
+    results = prove_linear_projector_is_a_locality_projector(C, U, om, V, et, h, g1, registry=reg)
+    # six requirements × (vector, form): one goal each (J-019)
+    assert len(results) == 12 and all(r.status == "CLOSED" for r in results)
+    assert all("every bundle map" in r.theorem.statement for r in results)
+    assert "DIFFERENT" in results[2].theorem.statement
     # a 2-form IS a (0,2)-tensor: the B-field subfamily sits inside P_C
     assert linear_projector(B, U, om)[0] == Integer(0)
     with pytest.raises(TypeError):
@@ -71,12 +74,12 @@ def test_general_bundle_map_gives_a_locality_projector(cast):
 
 def test_b_field_subfamily_is_a_locality_projector(cast):
     reg, f1, f2, g1, g2, h, U, V, om, et, B = cast
-    chain, thm = prove_b_field_projector_is_a_locality_projector(B, U, om, h, g1, V=V, eta=et, registry=reg)
-    assert len(chain.steps) == 6
-    assert "membership only" in thm.notes
+    results = prove_b_field_projector_is_a_locality_projector(B, U, om, h, g1, V=V, eta=et, registry=reg)
+    assert len(results) == 12 and all(r.status == "CLOSED" for r in results)
+    assert all("membership only" in r.theorem.notes for r in results)
     # B = 0 is pr₂ itself and is (correctly) a locality projector too
-    chain0, _ = prove_b_field_projector_is_a_locality_projector(Integer(0), U, om, h, g1, registry=reg)
-    assert len(chain0.steps) == 6
+    results0 = prove_b_field_projector_is_a_locality_projector(Integer(0), U, om, h, g1, registry=reg)
+    assert len(results0) == 12 and all(r.status == "CLOSED" for r in results0)
 
 
 @pytest.mark.parametrize("degree", [1, 3])
@@ -95,8 +98,11 @@ def test_wrong_b_degree_is_refused(cast, degree):
 def test_non_uniqueness_is_witnessed_not_residual(cast):
     # F1: the certificate is a literal 1 on a frame, not an unreduced residual
     reg, f1, f2, g1, g2, h, U, V, om, et, B = cast
-    chain, thm = prove_projector_differs_from_pr2_on_a_frame(frame(), dim=2, registry=reg)
-    assert chain.steps[1].after == Integer(1) and thm.rhs == Integer(1)
+    witness, at_e0, vec = prove_projector_differs_from_pr2_on_a_frame(frame(), dim=2, registry=reg)
+    assert all(r.status == "CLOSED" for r in (witness, at_e0, vec))
+    thm = witness.theorem
+    assert witness.chain.steps[-1].after == Integer(1) and thm.rhs == Integer(1)
+    assert at_e0.goal.rhs == Integer(0) and vec.goal.rhs == Integer(0)
     assert "ker ρ only" in thm.statement
     with pytest.raises(ValueError):
         prove_projector_differs_from_pr2_on_a_frame(frame(), dim=1, registry=reg)
@@ -111,9 +117,10 @@ def test_zero_gap_from_alternation_is_not_certified(cast):
     N = nambu_structure("Π", p=2)
     Bfg = Wedge(d(f1), d(g1))
     UB = N.sharp_vf(Bfg)
-    chain, thm = prove_b_field_projector_is_a_locality_projector(Bfg, UB, om, h, g2, registry=reg)
-    assert all("non-identity" not in s.justification for s in chain.steps)
-    assert "≠" not in thm.statement
+    results = prove_b_field_projector_is_a_locality_projector(Bfg, UB, om, h, g2, registry=reg)
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("non-identity" not in s.justification for r in results for s in r.chain.steps)
+    assert all("≠" not in r.theorem.statement for r in results)
 
 
 def test_inputs_are_typed_by_kind_not_degree(cast):
@@ -128,11 +135,20 @@ def test_inputs_are_typed_by_kind_not_degree(cast):
     with pytest.raises(TypeError):
         prove_b_field_projector_is_a_locality_projector(Form("B_F", degree=2, bundle=Bundle("F")), U, om, h, g1, registry=reg)
     for good in (Integer(0), Product(h, U), Sum(U, V)):
-        chain, _ = prove_b_field_projector_is_a_locality_projector(B, good, om, h, g1, registry=reg)
-        assert len(chain.steps) == 6
-    chain, _ = prove_linear_projector_is_a_locality_projector(Integer(0), U, om, V, et, h, g1, registry=reg)
-    assert len(chain.steps) == 6
+        results = prove_b_field_projector_is_a_locality_projector(B, good, om, h, g1, registry=reg)
+        assert len(results) == 12
+        if good == Integer(0):
+            # THE goal gate refuses the C∞-linearity form claim at U = 0:
+            # ι_(h·0)(B) is ill-typed (reported to the lead; the old hand
+            # step hid it behind the normal form 0)
+            assert results[1].status == "INVALID" and "ι_(h * 0)" in results[1].reason
+            assert all(r.status == "CLOSED" for i, r in enumerate(results) if i != 1)
+        else:
+            assert all(r.status == "CLOSED" for r in results)
+    results = prove_linear_projector_is_a_locality_projector(Integer(0), U, om, V, et, h, g1, registry=reg)
+    assert len(results) == 12 and all(r.status == "CLOSED" for r in results)
     with pytest.raises(ValueError):
         prove_projector_differs_from_pr2_on_a_frame(frame(bundle=TangentBundle(dim=1)), dim=2, registry=reg)
-    chain, thm = prove_projector_differs_from_pr2_on_a_frame(frame(bundle=TangentBundle(dim=3)), dim=3, registry=reg)
-    assert thm.rhs == Integer(1)
+    witness, _at_e0, _vec = prove_projector_differs_from_pr2_on_a_frame(
+        frame(bundle=TangentBundle(dim=3)), dim=3, registry=reg)
+    assert witness.status == "CLOSED" and witness.theorem.rhs == Integer(1)

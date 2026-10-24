@@ -80,6 +80,7 @@ from jacopy.packages.metric_affine.modified import (
     modified_torsion,
     projected_curvature,
 )
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 #: Literature anchor of the two theorems (metadata only).
 SOURCE = cite("DereliDogan2023", "Proposition 3.9, Eq. (3.48)")
@@ -188,6 +189,7 @@ def e_cartan_first_sides(
     return lhs, rhs, derived
 
 
+@prover()
 def prove_e_cartan_first(
     base: Algebroid,
     conn: Connection,
@@ -198,7 +200,7 @@ def prove_e_cartan_first(
     *,
     bound: str = "s",
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.9, first of (3.48)], frame-evaluated:
 
     ``⟨e^a, ᴸT(e_b,e_c)⟩ = d(∇)e^a(e_b,e_c) + (Σ_s ω^a_s ∧ e^s)(e_b,e_c)``
@@ -208,12 +210,7 @@ def prove_e_cartan_first(
     lhs, rhs, derived = e_cartan_first_sides(
         base, conn, fr, a, b, c, bound=bound
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=e_cartan_engine(base, derived, conn, fr, registry=registry),
-    )
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=e_cartan_engine(base, derived, conn, fr, registry=registry))
 
 
 def e_cartan_second_sides(
@@ -260,6 +257,7 @@ def e_cartan_second_sides(
     return lhs, rhs, derived
 
 
+@prover()
 def prove_e_cartan_second(
     base: Algebroid,
     conn: Connection,
@@ -272,7 +270,7 @@ def prove_e_cartan_second(
     *,
     bound: str = "s",
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[ADM Prop 3.9, second of (3.48)], frame-evaluated:
 
     ``⟨e^a, ᴸ̂R(e_c,e_d)e_b⟩ = d̂(∇)ω^a_b(e_c,e_d) + (Σ_s ω^a_s ∧ ω^s_b)(e_c,e_d)``
@@ -282,11 +280,7 @@ def prove_e_cartan_second(
     lhs, rhs, derived = e_cartan_second_sides(
         base, conn, fr, projector, a, b, c, d, bound=bound
     )
-    return ExpandAndSimplify().prove(
-        lhs,
-        rhs,
-        registry=registry,
-        engine=e_cartan_engine(
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=e_cartan_engine(
             base,
             derived,
             conn,
@@ -294,8 +288,7 @@ def prove_e_cartan_second(
             registry=registry,
             projector=projector,
             decomposed=True,
-        ),
-    )
+        ))
 
 
 __all__ = [

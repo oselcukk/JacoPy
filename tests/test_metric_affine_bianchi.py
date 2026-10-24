@@ -36,7 +36,7 @@ class TestRicciIdentity:
         reg, f, X, Y, _, _, nabla = setup
         chain = prove_ricci_identity_on_functions(
             nabla, X, Y, f, registry=reg
-        )
+        ).require()
         assert chain.steps
 
     def test_wrong_sign_fails(self, setup):
@@ -59,7 +59,8 @@ class TestRicciIdentity:
 class TestBianchiFirst:
     def test_closes_with_cited_jacobi(self, setup):
         reg, f, X, Y, Z, _, nabla = setup
-        chain, used = prove_bianchi_first(nabla, X, Y, Z, f, registry=reg)
+        res = prove_bianchi_first(nabla, X, Y, Z, f, registry=reg)
+        chain, used = res.require(), list(res.lemmas)
         assert chain.steps and used
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
         assert all(
@@ -113,16 +114,19 @@ class TestBianchiFirst:
         reg, f, *_ = setup
         A, B, C = vector_fields("ξ η ζ")
         nabla = connection("∇̃")
-        chain, _ = prove_bianchi_first(nabla, A, B, C, f, registry=reg)
-        assert chain.steps
+        res = prove_bianchi_first(nabla, A, B, C, f, registry=reg)
+        assert res.require().steps
 
 
 class TestBianchiSecond:
     def test_closes_with_cited_instances(self, setup):
         reg, f, X, Y, Z, W, nabla = setup
-        chain, used = prove_bianchi_second(
+        res = prove_bianchi_second(
             nabla, X, Y, Z, W, f, registry=reg
         )
+        # the cited covariant Jacobi instances are narrative
+        assert res.status == "UNVERIFIED"
+        chain, used = res.chain, list(res.lemmas)
         assert chain.steps
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
         # both instance families cited: section-level Jacobi and the

@@ -61,7 +61,7 @@ class TestECartanFirst:
         )
 
         reg, E, nabla, fr, _ = alg
-        chain = prove_e_cartan_first(E, nabla, fr, "a", "b", "c", registry=reg)
+        chain = prove_e_cartan_first(E, nabla, fr, "a", "b", "c", registry=reg).require()
         lhs, rhs, _ = e_cartan_first_sides(E, nabla, fr, "a", "b", "c")
         t = _replayed(lhs, rhs, chain)
         assert t.chain_replayed and not t.legacy
@@ -75,7 +75,7 @@ class TestECartanFirst:
         E = algebroid("F", Bundle("F"))
         nabla = e_connection(E)
         fr = Frame("c", bundle=E.bundle)
-        assert prove_e_cartan_first(E, nabla, fr, "a", "b", "d", registry=reg).steps
+        assert prove_e_cartan_first(E, nabla, fr, "a", "b", "d", registry=reg).require().steps
 
     def test_wrong_wedge_sign_is_refused(self, alg):
         from jacopy.packages.metric_affine.e_cartan import (
@@ -121,7 +121,7 @@ class TestECartanFirst:
 
         reg, E, nabla, fr, _ = alg
         with pytest.raises(ValueError):
-            prove_e_cartan_first(E, nabla, fr, "s", "b", "c", registry=reg)
+            prove_e_cartan_first(E, nabla, fr, "s", "b", "c", registry=reg).require()
 
 
 class TestECartanSecond:
@@ -134,7 +134,7 @@ class TestECartanSecond:
         reg, E, nabla, fr, P = alg
         chain = prove_e_cartan_second(
             E, nabla, fr, P, "a", "b", "c", "d", registry=reg
-        )
+        ).require()
         lhs, rhs, _ = e_cartan_second_sides(E, nabla, fr, P, "a", "b", "c", "d")
         t = _replayed(lhs, rhs, chain)
         assert t.chain_replayed and not t.legacy
@@ -227,7 +227,7 @@ class TestNonMetricityForms:
         )
 
         reg, f, X, nabla, g, fr = tm
-        assert prove_nonmetricity_form_symmetric(nabla, g, fr, "a", "b", X, registry=reg).steps
+        assert prove_nonmetricity_form_symmetric(nabla, g, fr, "a", "b", X, registry=reg).require().steps
 
     def test_tensorial(self, tm):
         from jacopy.packages.metric_affine.nonmetricity_forms import (
@@ -235,7 +235,7 @@ class TestNonMetricityForms:
         )
 
         reg, f, X, nabla, g, fr = tm
-        assert prove_nonmetricity_form_tensorial(nabla, g, fr, "a", "b", X, f, registry=reg).steps
+        assert prove_nonmetricity_form_tensorial(nabla, g, fr, "a", "b", X, f, registry=reg).require().steps
 
     def test_components_replay(self, tm):
         from jacopy.packages.metric_affine.nonmetricity_forms import (
@@ -245,7 +245,7 @@ class TestNonMetricityForms:
         )
 
         reg, f, X, nabla, g, fr = tm
-        chain = prove_nonmetricity_form_components(nabla, g, fr, "a", "b", "c", registry=reg)
+        chain = prove_nonmetricity_form_components(nabla, g, fr, "a", "b", "c", registry=reg).require()
         lhs = Pairing(nonmetricity_form(nabla, g, fr, "a", "b"), fr.field("c"))
         rhs = nonmetricity_form_component_formula(nabla, g, fr, "a", "b", "c")
         t = _replayed(lhs, rhs, chain)
@@ -258,7 +258,7 @@ class TestNonMetricityForms:
         )
 
         reg, f, X, nabla, g, fr = tm
-        assert prove_nonmetricity_form_cartan(nabla, g, fr, "a", "b", "c", registry=reg).steps
+        assert prove_nonmetricity_form_cartan(nabla, g, fr, "a", "b", "c", registry=reg).require().steps
 
     def test_wrong_sign_component_formula_refused(self, tm):
         from jacopy.packages.metric_affine.frame_components import (
@@ -363,7 +363,8 @@ def test_dorfman_jacobi_form_unchanged_by_the_shared_jacobiator():
     )
 
     reg, f, U, V, W, om, et, mu, slots, _ = _nambu_setup()
-    chain, used = prove_dorfman_jacobi_form(U, om, V, et, W, mu, f, slots, registry=reg)
+    _res = prove_dorfman_jacobi_form(U, om, V, et, W, mu, f, slots, registry=reg)
+    chain, used = _res.require(), _res.lemmas
     assert chain.steps and used
 
 
@@ -376,18 +377,20 @@ def test_nambu_double_jacobi_form_via_twist_p1():
     )
 
     reg, f, U, V, W, om, et, mu, slots, N = _nambu_setup()
-    chain, used = prove_nambu_double_jacobi_via_twist(N, U, om, V, et, W, mu, f, slots, registry=reg)
+    res = prove_nambu_double_jacobi_via_twist(N, U, om, V, et, W, mu, f, slots, registry=reg)
+    assert res.status == "CLOSED"
+    chain, used = res.require(), res.lemmas
     bridge, dorfman = used[0], used[1]
     assert bridge.chain_replayed and not bridge.legacy
-    # the Dorfman Jacobi cites repair-loop bracket identities (V = 0 from
-    # V(f) = 0): requirements-derived, not replayed — reported, not hidden
-    assert not dorfman.legacy and not dorfman.chain_replayed
+    # K-SAG F25 round 2: the repair-loop bracket identities are object equalities by agreement on a certified
+    # generic function (replayed), so the Dorfman Jacobi record replays too and is cited strictly
+    assert not dorfman.legacy and dorfman.chain_replayed
     cited = [s for s in chain.steps if s.rule.startswith("theorem ")]
     assert [s.rule.split()[1] for s in cited] == [bridge.name, dorfman.name]
     assert all(s.source for s in cited)
     lhs = _ev(nambu_double_jacobiator(N, (U, om), (V, et), (W, mu), component=1), slots)
     t = _replayed(lhs, Integer(0), chain, owner=N)
-    assert not t.legacy and t.requirements_derived and not t.chain_replayed
+    assert not t.legacy and t.requirements_derived and t.chain_replayed
     assert any(a.kind == "declared" and "FI" in a.name for a in t.requires)
 
 

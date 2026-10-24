@@ -29,15 +29,14 @@ p = 1, 2)."""
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import Optional
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.theorems import Theorem
+from jacopy.proof.result import ProofResult, prover
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.cartan import (
     prove_with_bracket_identities,
@@ -71,6 +70,7 @@ def _ev(expr: Expr, slots) -> Expr:
     )
 
 
+@prover()
 def prove_calculus_condition_one(
     U: Expr,
     V: Expr,
@@ -79,7 +79,7 @@ def prove_calculus_condition_one(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """``ℒ_U ℒ_V μ = ℒ_V ℒ_U μ + ℒ_{[U,V]} μ`` evaluated on the
     given slots (cited VF-Jacobi instances via the repair loop)."""
     node = _ev(
@@ -95,6 +95,7 @@ def prove_calculus_condition_one(
     )
 
 
+@prover()
 def prove_calculus_condition_two(
     U: Expr,
     W: Expr,
@@ -103,7 +104,7 @@ def prove_calculus_condition_two(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """``ℒ_U dι_W η = dι_{[U,W]} η + dι_W ℒ_U η`` evaluated."""
     node = _ev(
         Sum(
@@ -118,6 +119,7 @@ def prove_calculus_condition_two(
     )
 
 
+@prover()
 def prove_calculus_condition_three(
     W: Expr,
     V: Expr,
@@ -126,7 +128,7 @@ def prove_calculus_condition_three(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """``ℒ_W dι_V ω = dι_W dι_V ω`` evaluated (the ``d²``-flavoured
     condition: via magic the difference is ``ι_W d(dι_V ω)``)."""
     node = _ev(
@@ -141,6 +143,7 @@ def prove_calculus_condition_three(
     )
 
 
+@prover()
 def prove_kappa_kappa(
     U: Expr,
     V: Expr,
@@ -149,7 +152,7 @@ def prove_kappa_kappa(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """[DD (4.4), third line]: ``𝒦_U 𝒦_V ω = −𝒦_U ℒ_V ω``."""
     node = _ev(
         Sum(kappa(U, kappa(V, omega)), kappa(U, lie(V, omega))),
@@ -160,6 +163,7 @@ def prove_kappa_kappa(
     )
 
 
+@prover()
 def prove_kappa_bracket(
     U: Expr,
     V: Expr,
@@ -168,7 +172,7 @@ def prove_kappa_bracket(
     slots,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> Tuple[ProofChain, List[Theorem]]:
+) -> ProofResult:
     """[DD (4.4), second line]:
     ``𝒦_{[U,V]} ω = 𝒦_V 𝒦_U ω + ℒ_U 𝒦_V ω``."""
     node = _ev(

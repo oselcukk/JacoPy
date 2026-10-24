@@ -44,6 +44,7 @@ _AUX_COUNTER = 0
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.packages.poisson.core import PoissonStructure, SharpVF
 from jacopy.packages.poisson.koszul_forms import KoszulBracket
+from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def _L(X: Expr, x: Expr) -> Expr:
@@ -73,6 +74,7 @@ def lie_tilde_vf(P: PoissonStructure, omega: Expr, V: Expr) -> Expr:
     )
 
 
+@prover()
 def prove_compat_condition_two(
     P: PoissonStructure,
     eta: Expr,
@@ -81,7 +83,7 @@ def prove_compat_condition_two(
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[DD (4.37)]: ``ℒ_{d̃ι̃_η U} μ + [dι_U η, μ]_π = 0`` evaluated
     on ``Y`` — declaration-free."""
     from jacopy.packages.poisson.showcase import showcase_engine
@@ -91,14 +93,9 @@ def prove_compat_condition_two(
         Neg(Act(CARTAN_TM.lie(SharpVF(P.pi, d(s))), mu)),
         KoszulBracket(P.pi, d(s), mu),
     )
-    return ExpandAndSimplify().prove(
-        Pairing(lhs, Y),
-        Integer(0),
-        registry=registry,
-        engine=showcase_engine(
+    return _kernel_prove(Pairing(lhs, Y), Integer(0), method=ExpandAndSimplify(), registry=registry, engine=showcase_engine(
             P, registry=registry, declare_poisson=False
-        ),
-    )
+        ))
 
 
 def _cite_compat_instances(engine, P, U, Y, forms_, registry):
@@ -243,7 +240,7 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
         )
         core = prove_cartan_magic_on_one_forms(
             a, U, Y, registry=registry
-        )
+        ).require()
         step1 = ProofStep(
             Mdiff, Integer(0),
             rule="Cartan magic (Phase 2 theorem)",
@@ -360,6 +357,9 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
         cite(engine, book, *names, allow_legacy=True)
 
 
+@prover(unverified=(
+    "cites the compatibility bridge instance records (hand-built: sharp evaluation and intrinsic-L Palais "
+    "legs combined by hand, with a congruence lift), which the replay does not accept"))
 def prove_compat_condition_one(
     P: PoissonStructure,
     eta: Expr,
@@ -368,7 +368,7 @@ def prove_compat_condition_one(
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[DD (4.36), the DERIVATOR condition]:
 
         𝒟^Z_{ℒ_U}(η, μ) = ℒ_{𝒦̃_η U} μ + 𝒦_{𝒦̃_μ U} η
@@ -390,15 +390,12 @@ def prove_compat_condition_one(
         P, registry=registry, declare_poisson=False
     )
     _cite_compat_instances(engine, P, U, Y, (eta, mu), registry)
-    return ExpandAndSimplify().prove(
-        Pairing(lhs, Y),
-        Integer(0),
-        registry=registry,
-        engine=engine,
-        max_steps=20000,
-    )
+    return _kernel_prove(Pairing(lhs, Y), Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine, max_steps=20000)
 
 
+@prover(unverified=(
+    "cites the compatibility bridge instance records (hand-built: sharp evaluation and intrinsic-L Palais "
+    "legs combined by hand, with a congruence lift), which the replay does not accept"))
 def prove_compat_condition_three_p1(
     P: PoissonStructure,
     omega: Expr,
@@ -407,7 +404,7 @@ def prove_compat_condition_three_p1(
     Y: Expr,
     *,
     registry: Optional[PropertyRegistry] = None,
-) -> ProofChain:
+) -> ProofResult:
     """[DD (4.38) at p = 1]: the ``𝔻_Z g_Z`` side vanishes by
     alternation, leaving
 
@@ -426,10 +423,4 @@ def prove_compat_condition_three_p1(
         P, registry=registry, declare_poisson=False
     )
     _cite_compat_instances(engine, P, W, Y, (omega, eta), registry)
-    return ExpandAndSimplify().prove(
-        Pairing(lhs, Y),
-        Integer(0),
-        registry=registry,
-        engine=engine,
-        max_steps=20000,
-    )
+    return _kernel_prove(Pairing(lhs, Y), Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine, max_steps=20000)

@@ -62,6 +62,19 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def _prover_census():
+    """K-SAG F25 round 2: a library prover returns UNVERIFIED exactly when it
+    declares why (``@prover(unverified=...)``, the census ratchet)."""
+    from jacopy.proof import result as _result
+
+    del _result.CENSUS_MISMATCHES[:]
+    yield
+    found = list(_result.CENSUS_MISMATCHES)
+    del _result.CENSUS_MISMATCHES[:]
+    assert not found, f"library prover census mismatches: {found[:3]}"
+
+
+@pytest.fixture(autouse=True)
 def _oracle_context(request):
     exempt = request.node.get_closest_marker("oracle_exempt")
     reason = None

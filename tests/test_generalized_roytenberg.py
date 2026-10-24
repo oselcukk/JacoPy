@@ -30,10 +30,11 @@ def setup():
 
 def test_roytenberg_all_off_is_standard_dorfman(setup):
     reg, f, om, et, H, U, V, N = setup
-    chain, thm = prove_roytenberg_reduces_to_dorfman(
+    results = prove_roytenberg_reduces_to_dorfman(
         N, U, om, V, et, registry=reg
     )
-    assert "standard Dorfman" in thm.statement
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("standard Dorfman" in r.theorem.statement for r in results)
 
 
 def test_roytenberg_tilde_r_is_theta_double(setup):
@@ -41,10 +42,13 @@ def test_roytenberg_tilde_r_is_theta_double(setup):
     # the verified Courant structure — the TRIANGULAR θ-double
     # (2026-09-09 audit, finding 2: not Watamura's trivial-TM one).
     reg, f, om, et, H, U, V, N = setup
-    chain, thm = prove_roytenberg_is_theta_double_under_poisson(
+    results = prove_roytenberg_is_theta_double_under_poisson(
         N, U, om, V, et, registry=reg
     )
-    assert "TRIANGULAR θ-double" in thm.statement
+    # vector + form components: one goal each (J-019)
+    assert len(results) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("TRIANGULAR θ-double" in r.theorem.statement for r in results)
 
 
 def test_roytenberg_theta_identification_needs_poisson(setup):
@@ -60,16 +64,18 @@ def test_roytenberg_theta_identification_needs_poisson(setup):
 
 def test_roytenberg_h_is_twisted_dorfman(setup):
     reg, f, om, et, H, U, V, N = setup
-    chain, thm = prove_roytenberg_h_is_twisted_dorfman(
+    results = prove_roytenberg_h_is_twisted_dorfman(
         N, H, U, om, V, et, registry=reg
     )
-    assert "H-twisted" in thm.statement
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("H-twisted" in r.theorem.statement for r in results)
 
 
 def test_full_roytenberg_symmetric_part_is_d_theta(setup):
     reg, f, om, et, H, U, V, N = setup
-    chain, thm = prove_full_roytenberg_symmetric_part(
+    results = prove_full_roytenberg_symmetric_part(
         N, H, U, om, V, et, registry=reg
     )
-    assert "triangular coboundary" in thm.statement
-    assert len(chain.steps) == 2
+    assert all(r.status == "CLOSED" for r in results)
+    assert all("triangular coboundary" in r.theorem.statement for r in results)
+    assert len(results) == 2  # one goal per component (J-019)
