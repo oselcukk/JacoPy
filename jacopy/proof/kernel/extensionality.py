@@ -451,11 +451,10 @@ def scaled_operator(op, registry=None):
 
 
 def _is_function(c, registry=None) -> bool:
+    # THE typing for every class (a caller's class by its own recorded
+    # statement — kind.user_declared_kind; K-SAG F25G T1 R-4)
     from jacopy.central.objects.kind import kind_of
-    from jacopy.core.trust import is_library_class
 
-    if not is_library_class(type(c)):
-        return False
     try:
         return kind_of(c, registry).kind == "function"
     except JacoPyError:
@@ -1057,7 +1056,12 @@ def _typed(c, slot, reg) -> bool:
                 k = kind_of(c, reg)
             except JacoPyError:
                 return False
-            if k.kind == "operator":
+            if k.kind == "operator" and type(c) is not Product:
+                # a parametric LINEAR operator (ι_P, a sharp, …); a composition
+                # X·Y (kind operator by the ordered product typing) is no
+                # element of the operator slot here — its zero 0·(X·Y) is the
+                # zero OPERATOR only where an Act applies it (K-SAG F25-R item
+                # 12, kept under the F25G product typing)
                 return all(_typed(x, "any", reg) for x in slots_of(c))
         return _typed(c, "vector_field", reg)
     t = type(c)
@@ -1094,20 +1098,15 @@ def _typed(c, slot, reg) -> bool:
     if slot == "function":
         # function atoms and their algebra, or an application D(x)
         return _coefficient(c, reg) or _typed_application(c, reg)
-    if is_library_class(t):
-        try:
-            k = kind_of(c, reg)
-        except JacoPyError:
-            return False
-    else:
-        # a caller's class is typed only by its OWN declaration, read through
-        # core.trust (recorded) — THE source the prove gate and kind_of read
-        # (lead decision (c), K-SAG F25-R): never by a class's kind alone
-        from jacopy.central.objects.kind import user_declared_kind
-
-        k = user_declared_kind(c)
-        if k is None:
-            return False
+    # THE typing (kind_of) for every class: a caller's class by its OWN
+    # statement (kind.user_declared_kind, recorded), else by the library class
+    # it subclasses — one answer with kind_of and the prove gate, never a
+    # library attribute it inherits read as the caller's "declaration"
+    # (K-SAG F25G K2 K-2, K3 S-2)
+    try:
+        k = kind_of(c, reg)
+    except JacoPyError:
+        return False
     if slot == "vector":
         return k.kind == "vector"
     if slot == "tensor":

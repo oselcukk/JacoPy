@@ -274,14 +274,15 @@ class MultivectorInteriorDecomposableDefinition(Definition):
             isinstance(P, Wedge) and len(P.children) >= 2
         ):
             return None
-        from jacopy.core.trust import declared_attr  # noqa: WPS433
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+        from jacopy.proof.registry_facts import current_context  # noqa: WPS433
 
+        ctx = current_context()
+        reg = ctx[0] if ctx is not None else None
         for c in P.children:
-            lift = declared_attr(c, "wedge_degree", statement="is a vector (exterior degree 1)")
-            if not (
-                isinstance(lift, Degree)
-                and lift == Degree.const(1)
-            ):
+            # a vector by THE typing (kind_of reads a caller's own statement
+            # through core.trust; one source, K-SAG F25G T1 R-4)
+            if kind_of(c, reg).kind != "vector":
                 return None
         return P.children
 
@@ -436,13 +437,13 @@ class MultivectorWedgeEvalDefinition(Definition):
         ):
             return None
         vectors = list(expr.head.children)
-        from jacopy.core.trust import declared_attr  # noqa: WPS433
+        from jacopy.central.objects.kind import kind_of as _kind_of  # noqa: WPS433
+        from jacopy.proof.registry_facts import current_context as _ctx  # noqa: WPS433
 
+        _c = _ctx()
         for c in vectors:
-            lift = declared_attr(c, "wedge_degree", statement="is a vector (exterior degree 1)")
-            if not (
-                isinstance(lift, Degree) and lift == Degree.const(1)
-            ):
+            # a vector by THE typing (one source, K-SAG F25G T1 R-4)
+            if _kind_of(c, _c[0] if _c is not None else None).kind != "vector":
                 return None
         if expr.arity != len(vectors):
             return None

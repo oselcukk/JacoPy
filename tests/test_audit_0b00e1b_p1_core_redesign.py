@@ -322,8 +322,9 @@ def test_5_function_times_derivation_is_a_derivation():
         registry=reg, engine=tangent_engine(registry=reg),
     )
     assert chain is not None
-    # and the composition is still refused (M1-2)
-    with pytest.raises(ProofFailure, match="DERIVATIONS only"):
+    # and the composition is still refused (M1-2) — by the goal typing now: X·f = X∘f is an
+    # operator, f·X a vector (K-SAG F25G K3 S-1, the ordered product typing)
+    with pytest.raises(ProofFailure, match="different kinds: operator vs vector"):
         AgreementOnGenerators(_Alg()).prove(
             Product(X, f), Product(f, X), registry=reg,
             engine=tangent_engine(registry=reg),

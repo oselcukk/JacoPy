@@ -35,6 +35,8 @@ from __future__ import annotations
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import declared_attr as _declared_attr
 from jacopy.core.trust import declared_value as _declared_value
+from jacopy.core.trust import library_value as _library_value
+from jacopy.core.trust import user_stated as _user_stated
 
 import functools
 from dataclasses import dataclass, field
@@ -43,6 +45,24 @@ from typing import Optional, Tuple
 from jacopy.algebra.grading import DegreeOrUnknown, Unknown, as_concrete, is_unknown
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum, Symbol
 from jacopy.core.symbolic_degree import Degree
+
+
+def _type_attr(n, name, default=None, *, statement):
+    """A TYPE-giving protocol attribute (``is_constant``, ``degree``,
+    ``wedge_degree``) of ``n``: the caller's OWN statement through
+    :func:`jacopy.core.trust.declared_attr` (recorded as the caller's
+    declaration), else the value a library class provides (a library fact,
+    unrecorded — a caller's subclass that says nothing inherits the
+    library's type, it does not "declare" it; K-SAG F25G K2 K-2, K3 S-2)."""
+    if name == "wedge_degree":
+        if _user_stated(n, "wedge_degree"):
+            return _declared_attr(n, "wedge_degree", default, statement=statement)
+        return _library_value(n, "wedge_degree", default)
+    if name == "degree":
+        if _user_stated(n, "degree"):
+            return _declared_attr(n, "degree", default, statement=statement)
+        return _library_value(n, "degree", default)
+    raise ValueError(f"not a type-giving attribute: {name!r}")
 
 
 def _as_degree(value) -> DegreeOrUnknown:
@@ -123,19 +143,53 @@ def _merge_degree(a: DegreeOrUnknown, b: DegreeOrUnknown):
     return Unknown
 
 
+def _as_vector(k: Kind) -> Kind:
+    """A 1-vector (the multivector grading's degree-1 part) IS a vector —
+    THE identification (the prove gate's side comparison reads it too)."""
+    if k.kind == "multivector" and k.concrete_degree == 1:
+        return Kind("vector", bundle=k.bundle, zero=k.zero)
+    return k
+
+
+#: kinds whose zero is the zero of the other's at some degree, in ONE graded
+#: algebra: the exterior algebra (a function is a 0-form) and the multivector
+#: algebra (a function is a 0-vector, a vector a 1-vector). The zero OPERATOR
+#: (``0·(X·Y)``) is the zero of the operators only — no term of a sum of
+#: values (K-SAG F25G K3 K-2)
+_ZERO_FAMILIES = ({"form", "function"}, {"vector", "multivector", "function"})
+
+
+def _zero_fits(z: Kind, k: Kind) -> bool:
+    """A zero ``0·x`` of kind ``z`` is a term of a sum of kind ``k``: the same
+    kind (at any degree, Kind.zero), or one family of the graded algebra."""
+    if z.kind == k.kind:
+        return True
+    return any(z.kind in fam and k.kind in fam for fam in _ZERO_FAMILIES)
+
+
 def _merge(kinds) -> Kind:
-    """Combine the kinds of the terms of a sum: zeros drop out, one
-    unknown makes the sum unknown, two different known types make it
-    a MISMATCH (a known error, not an unknown)."""
-    kinds = list(kinds)
-    zeros = [k for k in kinds if k.zero]
-    kinds = [k for k in kinds if k.kind != "zero" and not k.zero]  # a zero term of any degree drops out
+    """Combine the kinds of the terms of a sum: the numeral zero drops out;
+    a zero ``0·x`` of a kind drops out only beside terms of THAT kind (at any
+    degree) — ``0·(X·Y) + Z`` adds the zero operator to a vector (K-SAG F25G
+    K3 K-2); one unknown makes the sum unknown, two different known types
+    make it a MISMATCH (a known error, not an unknown). A 1-vector and a
+    vector are one type (F25G K2 M-1: ``P1 + X``, ``[X,Y]_SN + Z``)."""
+    kinds = [_as_vector(k) for k in kinds]
+    zeros = [k for k in kinds if k.zero and k.kind != "zero"]
+    kinds = [k for k in kinds if k.kind != "zero" and not k.zero]
     if not kinds:
-        return zeros[0] if zeros else ZERO
+        if not zeros:
+            return ZERO
+        first = zeros[0]
+        if any(not _zero_fits(z, first) for z in zeros[1:]):
+            return MISMATCH  # zeros of different kinds
+        return first
     if any(not k.known for k in kinds):
         if any(k.kind == "mismatch" for k in kinds):
             return MISMATCH
         return UNKNOWN
+    if any(not _zero_fits(z, kinds[0]) for z in zeros):
+        return MISMATCH  # the zero of another kind is no term of this sum
     first = kinds[0]
     degree = first.degree
     bundle = first.bundle
@@ -257,7 +311,7 @@ def has_vector_content(expr: Expr, registry=None) -> bool:
             if node in seen:
                 continue
             seen.add(node)
-            if isinstance(_declared_attr(node, "wedge_degree", statement="has this exterior degree"), Degree):
+            if isinstance(_type_attr(node, "wedge_degree", statement="has this exterior degree"), Degree):
                 return True
             if kind_of(node, registry).kind in ("vector", "multivector"):
                 return True
@@ -292,7 +346,7 @@ def wedge_factor_degree(fac: Expr, registry=None) -> Degree:
     from jacopy.algebra.derivation import Act, degree_of
     from jacopy.core.wedge import Wedge
 
-    lift = _declared_attr(fac, "wedge_degree", statement="has this exterior degree")
+    lift = _type_attr(fac, "wedge_degree", statement="has this exterior degree")
     if isinstance(lift, Degree):
         return lift
     k = kind_of(fac, registry)
@@ -409,7 +463,8 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             if all(is_real_constant(c, registry) for c in expr.children
                    if kind_of(c, registry).kind != "zero"):
                 return ZERO  # 0·c, c an ℝ-constant: the ℝ-zero (zero of every slot)
-            whole = _kind_of_product(nonzero)
+            whole = _kind_of_ordered_product([c for c, k in zip(expr.children, kinds) if k.kind != "zero"],
+                                             nonzero, registry)
             if whole.known:
                 return Kind(whole.kind, whole.degree, whole.signature, whole.bundle, zero=True)
             if all(_typed_parts(c, registry) for c in expr.children):
@@ -419,7 +474,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
                 # K-SAG F25-R, item 12)
                 return Kind("operator", zero=True)
             return whole
-        return _kind_of_product(kinds)
+        return _kind_of_ordered_product(expr.children, kinds, registry)
     if isinstance(expr, Power):
         # a natural power IS its n-fold product (Power.natural_expansion,
         # K1-8): f^n a function, ω^n the product of forms; f⁻¹, f^½ are
@@ -428,6 +483,15 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         if expansion is None:
             return UNKNOWN
         return kind_of(expansion, registry)
+
+    # --- a caller's class: ITS OWN statement first (one source with the gate
+    # and the zero judgment); stating nothing, it is typed by its library class
+    from jacopy.core.trust import is_library_class as _is_library_class
+
+    if not _is_library_class(type(expr)):
+        declared = user_declared_kind(expr)
+        if declared is not None:
+            return declared
 
     # --- composite nodes typed from their operands (K-SAG F25) --------
     composite = _composite_kind(expr, registry)
@@ -569,7 +633,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
 
     # --- derivation atoms: vector-valued ones carry a wedge lift ----
     if isinstance(expr, Derivation):
-        lift = _declared_attr(expr, "wedge_degree", statement="has this exterior degree")
+        lift = _type_attr(expr, "wedge_degree", statement="has this exterior degree")
         if isinstance(lift, Degree):
             if lift == Degree.const(1):
                 return Kind("vector", bundle=getattr(expr, "bundle", None))
@@ -577,7 +641,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         return Kind("operator")
 
     # --- other atoms: their own degree (0 = function, k = k-form) ---
-    deg = _declared_attr(expr, "degree", statement="has this degree")
+    deg = _type_attr(expr, "degree", statement="has this degree")
     if isinstance(deg, Degree):
         if deg == Degree.const(0):
             return FUNCTION
@@ -585,11 +649,73 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     return UNKNOWN
 
 
+def _composes_function_operators(op, registry) -> bool:
+    """``op`` is a product of FUNCTIONS and TANGENT vector fields (or of such
+    products): an operator C∞(M) → C∞(M)."""
+    for c in op.children:
+        k = kind_of(c, registry)
+        if k.kind in ("function", "zero"):
+            continue
+        if k.kind == "vector" and is_operator_factor(k, c):
+            continue
+        if isinstance(c, Product) and _composes_function_operators(c, registry):
+            continue
+        return False
+    return True
+
+
 def _typed_parts(c, registry) -> bool:
     """``c`` is typed, or a composition (product) of typed parts."""
     if kind_of(c, registry).known:
         return True
     return isinstance(c, Product) and bool(c.children) and all(_typed_parts(x, registry) for x in c.children)
+
+
+def is_operator_factor(k: Kind, expr=None) -> bool:
+    """Does a factor of THE kind ``k`` read as an OPERATOR in a product (a
+    composition in the order of the children,
+    :func:`jacopy.proof.kernel.extensionality.scaled_operator`): an operator,
+    or a vector that may act on functions — a TANGENT vector field (a vector
+    of TM, or one whose node carries no bundle and is no section value)? A
+    function factor commutes past a VALUE (a form, a multivector, a tensor, a
+    section of another bundle), never past an operator: ``X·f`` is X∘f
+    (K-SAG F25G K3 S-1)."""
+    if k.kind == "operator":
+        return True
+    if k.kind != "vector":
+        return False
+    if k.bundle is not None:
+        return _is_tangent_bundle(k.bundle)
+    return expr is None or not is_section_valued(expr)
+
+
+def commutes_with_functions(c, registry=None) -> bool:
+    """May a function factor stand on either side of ``c`` in a product
+    (``c`` a VALUE of known kind, not an operator: :func:`is_operator_factor`)?
+    THE order test of the scalar pull-out (:func:`~jacopy.central.calculus.scalars.scalar_split`)
+    and of the product typing."""
+    k = kind_of(c, registry)
+    return k.known and not is_operator_factor(k, c)
+
+
+def _kind_of_ordered_product(children, kinds, registry) -> Kind:
+    """The product's kind in the ORDER of its children (K-SAG F25G K3 S-1):
+    a non-constant function factor to the RIGHT of an operator factor makes
+    the product a composition ``D∘f`` — an operator, not ``f·D``; two or
+    more operator factors of known kind (``X·Y``) are a composition of
+    typed operators — an operator (K2 S-3: no vector, no form); otherwise
+    :func:`_kind_of_product`. ℝ-constants commute with everything."""
+    from jacopy.central.calculus.scalars import is_real_constant  # noqa: WPS433
+
+    ops = [i for i, (c, k) in enumerate(zip(children, kinds)) if is_operator_factor(k, c)]
+    if ops:
+        first = ops[0]
+        behind = any(k.kind == "function" and not is_real_constant(c, registry)
+                     for c, k in list(zip(children, kinds))[first + 1:])
+        rest = [k for k in kinds if k.kind not in ("function", "zero")]
+        if behind or (len(ops) >= 2 and len(rest) == len(ops)):
+            return Kind("operator")
+    return _kind_of_product(kinds)
 
 
 def _kind_of_product(kinds) -> Kind:
@@ -614,21 +740,47 @@ def _kind_of_product(kinds) -> Kind:
 
 def user_declared_kind(n) -> Optional[Kind]:
     """THE type a caller's class (outside the library) states for its own
-    values through a type-giving protocol attribute — ``is_constant`` (a
-    constant function), ``degree`` / ``wedge_degree`` (``0``: a function;
-    ``k``: graded like a ``k``-form, as a registry ``Graded(k)``) — read
-    ONLY through :func:`jacopy.core.trust.declared_attr`, which records the
-    caller's ``user declaration`` (K-SAG F25 merge, lead decision (c)).
-    ``None`` for a library class, or a class that states nothing. One
-    source for :func:`kind_of` and the prove gate."""
+    values in ITS OWN code (its class body or instance — never an
+    attribute inherited from a library class: :func:`jacopy.core.trust.user_stated`)
+    through a type-giving protocol attribute, read ONLY through
+    :func:`jacopy.core.trust.declared_attr`, which records the caller's
+    ``user declaration`` (K-SAG F25 merge, lead decision (c)):
+
+    * ``is_constant`` — a constant function;
+    * on an OPERATOR class (a ``Derivation`` subclass) ``wedge_degree`` —
+      ``1``: a vector (the derivation is a vector field), ``k``: an operator
+      that also lives in the wedge algebra (``degree`` there is the
+      operator degree, not a type);
+    * on any other class ``wedge_degree`` / ``degree`` — ``0``: a function;
+      ``k``: graded like a ``k``-form (as a registry ``Graded(k)``).
+
+    ``None`` for a library class, or a caller's class that states nothing
+    of its own — it is typed by its library class like any instance of it.
+    One source for :func:`kind_of`, the typed zero judgment and the prove
+    gate (K-SAG F25G K2 K-2, K3 S-2, T1 K-2)."""
+    from jacopy.algebra.derivation import Derivation
     from jacopy.core.trust import is_library_class
 
     if is_library_class(type(n)):
         return None
-    if _declared_attr(n, "is_constant", False, statement="is constant") is True:
+    if _user_stated(n, "is_constant") and _declared_attr(n, "is_constant", False, statement="is constant") is True:
         return FUNCTION
-    for deg in (_declared_attr(n, "wedge_degree", statement="has this form degree"),
-                _declared_attr(n, "degree", statement="has this degree")):
+    if isinstance(n, Derivation):
+        if not _user_stated(n, "wedge_degree"):
+            return None
+        lift = _declared_attr(n, "wedge_degree", statement="has this exterior degree")
+        if isinstance(lift, bool) or not isinstance(lift, (int, Degree)):
+            return None
+        lift = Degree.const(lift) if isinstance(lift, int) else lift
+        if lift == Degree.const(1):
+            return Kind("vector", bundle=getattr(n, "bundle", None))
+        return Kind("operator", lift)
+    stated = []
+    if _user_stated(n, "wedge_degree"):
+        stated.append(_declared_attr(n, "wedge_degree", statement="has this form degree"))
+    if _user_stated(n, "degree"):
+        stated.append(_declared_attr(n, "degree", statement="has this degree"))
+    for deg in stated:
         if isinstance(deg, bool) or deg is None:
             continue
         if isinstance(deg, int):
@@ -672,11 +824,14 @@ def _kind_of_wedge(parts) -> Kind:
     multivectors make a multivector; anything else is unknown."""
     if any(p.kind == "zero" for p in parts):
         return ZERO
+    parts = [_as_vector(p) for p in parts]
     geometric = [p for p in parts if p.kind != "function"]
     if not geometric:
         return FUNCTION
     if any(not p.known for p in geometric):
         return MISMATCH if any(p.kind == "mismatch" for p in geometric) else UNKNOWN
+    if any(p.kind not in ("form", "vector", "multivector") for p in geometric):
+        return MISMATCH  # an operator / tensor factor (see below)
     if any(is_unknown(p.degree) for p in geometric):
         return UNKNOWN
     total = Degree.const(0)
@@ -686,7 +841,10 @@ def _kind_of_wedge(parts) -> Kind:
         return Kind("form", total, bundle=_common_bundle(geometric))
     if all(p.kind in ("vector", "multivector") for p in geometric):
         return Kind("multivector", total, bundle=_common_bundle(geometric))
-    return UNKNOWN
+    # a KNOWN factor that is no element of one exterior algebra — an operator,
+    # a tensor, a form beside a multivector — makes ∧ meaningless (K-SAG F25G
+    # K3 S-4: (0·(X·Y))∧a; T2b K-4: a vector ∧ a form)
+    return MISMATCH
 
 
 def _declared_function_valued(bracket, a, b, registry) -> bool:
@@ -722,6 +880,17 @@ def _kind_of_bracket(expr, registry) -> Kind:
         # vector field
         return FUNCTION
     if _declared_value(expr.bracket, "apply_degree") is not None:
+        # a multivector-graded bracket (Schouten–Nijenhuis): its operands are
+        # functions and multivectors of TM; a KNOWN operand of another kind —
+        # an operator (0·(X·Y), X·f), a form, a tensor — or a section of
+        # another bundle is a known error (K-SAG F25G K3 S-4, T2a S2)
+        for k in (_as_vector(a), _as_vector(b)):
+            if not k.known:
+                continue
+            if k.kind not in ("function", "zero", "vector", "multivector"):
+                return MISMATCH
+            if k.kind in ("vector", "multivector") and k.bundle is not None and not _is_tangent_bundle(k.bundle):
+                return MISMATCH
         try:
             deg = _declared_attr(expr.bracket, "apply_degree", call=(expr.a, expr.b, registry),
                                  statement="grades its values")
@@ -730,7 +899,7 @@ def _kind_of_bracket(expr, registry) -> Kind:
         if a.kind in ("vector", "multivector") and b.kind in ("vector", "multivector"):
             return Kind("multivector", deg, bundle=_common_bundle([a, b]))
         return UNKNOWN
-    shift = _declared_attr(expr.bracket, "degree", statement="has this degree shift")
+    shift = _type_attr(expr.bracket, "degree", statement="has this degree shift")
     if not isinstance(shift, Degree):
         return UNKNOWN
     if a.kind == "form" and b.kind == "form" and not (is_unknown(a.degree) or is_unknown(b.degree)):
@@ -879,21 +1048,53 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
                     return MISMATCH
             elif vk.bundle is not None and inner.bundle is not None and not _same_bundle_id(vk.bundle, inner.bundle):
                 return MISMATCH  # a section of one bundle does not differentiate a value of another
+        if isinstance(op, CovariantOp) and vk.bundle is not None and op.bundle is not None \
+                and not _same_bundle_id(vk.bundle, op.bundle):
+            # ∇ of a connection on B differentiates along sections of B (TM for
+            # an ordinary connection on TM, A for an A-connection): ∇_u f with u
+            # an E-section and ∇ on TM is no derivative (K-SAG F25G T2a S2)
+            return MISMATCH
         return inner
     if isinstance(op, Flat):
-        return Kind("form", 1) if inner.kind == "vector" else UNKNOWN
+        # the musical maps act fibrewise: ♭X lives in the bundle of X, ♯a in
+        # that of a (K-SAG F25G K3 K-3: a bundle-less ♯a was a direction of
+        # every base)
+        if inner.kind != "vector":
+            return UNKNOWN
+        return Kind("form", 1, bundle=inner.bundle if inner.bundle is not None else kind_of(op.metric, registry).bundle)
     if isinstance(op, Sharp):
-        return Kind("vector") if inner.kind == "form" and inner.degree == Degree.const(1) else UNKNOWN
+        if not (inner.kind == "form" and inner.degree == Degree.const(1)):
+            return UNKNOWN
+        return Kind("vector", bundle=inner.bundle if inner.bundle is not None else kind_of(op.bivector, registry).bundle)
     if isinstance(op, EndoVF):
         # m(X) IS a vector field (the image is held in the node): on a
         # function it gives a function; m(X) applied to a vector Y is a
         # composition, not typed
         return FUNCTION if inner.kind == "function" else UNKNOWN
+    ok_kind = kind_of(op, registry)
+    if ok_kind.kind == "vector" and ok_kind.bundle is not None and not _is_tangent_bundle(ok_kind.bundle):
+        # a section of a bundle other than TM does not act on anything (only
+        # its anchor ρ(u) does): a known error, not an opaque value (K-SAG F25G
+        # K3 S-3: v(f) with v an A-section; T2a S2: u(f) with u ∈ Γ(G))
+        return MISMATCH
     if is_section_valued(op):
-        # a section VALUE of a non-tangent bundle (an E-section,
-        # [u,v]_E, J_E, g⁻¹ω, and Neg/Sum/h·/commutators of them) does
-        # not act on functions: Act on it is untyped
+        # a section VALUE whose node carries no bundle (a bare-name structure
+        # value): it does not act on functions either, but its bundle is not
+        # shown — untyped
         return UNKNOWN
+    if is_operator_factor(ok_kind, op) and ok_kind.kind == "vector" and inner.known \
+            and inner.kind not in ("function", "zero") \
+            and not (inner.kind in ("form", "multivector") and inner.concrete_degree is None):
+        # a vector field acts on FUNCTIONS: X(u) with u a section, X(α) with α
+        # a form are no values (K-SAG F25G K2 K-3, K3 K-2)
+        return MISMATCH
+    if isinstance(op, Product) and ok_kind.kind == "operator" and _composes_function_operators(op, registry):
+        # a composition of vector fields and function multiplications (X·Y,
+        # X·f) maps functions to functions — and acts on nothing else
+        if inner.kind == "function":
+            return FUNCTION
+        if inner.known and not (inner.kind in ("form", "multivector") and inner.concrete_degree is None):
+            return MISMATCH
     if not isinstance(op, Derivation) and inner.kind == "function":
         # a vector-valued operator node ([X,Y] = XY − YX of two vector
         # fields, Λ♯(dh), …) acting on a function is a function — only
@@ -904,13 +1105,13 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         ):
             return FUNCTION
     if isinstance(op, Derivation):
-        lift = _declared_attr(op, "wedge_degree", statement="has this exterior degree")
+        lift = _type_attr(op, "wedge_degree", statement="has this exterior degree")
         if isinstance(lift, Degree) and lift == Degree.const(1):
             # a vector field acting on a function is a function
             return FUNCTION if inner.kind == "function" else UNKNOWN
         if (
             not isinstance(lift, Degree)
-            and _declared_attr(op, "degree", statement="has this degree") == Degree.const(0)
+            and _type_attr(op, "degree", statement="has this degree") == Degree.const(0)
             and inner.kind == "function"
         ):
             # a degree-0 derivation of C∞(M) maps functions to
@@ -989,7 +1190,10 @@ def _fits(k: Kind, want: str, degree=None) -> str:
         if k.kind != "vector":
             return _BAD
         if k.bundle is None:
-            return _OK
+            # positive typing (K-SAG F25G K3 K-3): a slot of ONE named bundle
+            # takes a value shown to be of that bundle; one whose node carries
+            # no bundle is not shown to fit
+            return _UNK
         return _OK if _same_bundle_id(k.bundle, bundle) else _BAD
     if want in ("vector", "section", "tangent") and k.kind == "multivector" and k.concrete_degree == 1:
         k = Kind("vector", bundle=k.bundle)  # a 1-vector is a vector
@@ -1202,12 +1406,30 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
     from jacopy.central.objects.multivector_interior import MultivectorInterior
 
     t = type(expr)
+    from jacopy.central.objects.endomorphism import EndoVF
+
+    if t is EndoVF:
+        # m(X): the image of a vector under a bundle endomorphism — a vector of
+        # X's bundle (K-SAG F25G positive typing: typed from its operand, so a
+        # direction m(U) is a section of U's bundle)
+        k = _as_vector(kind_of(expr.arg, registry))
+        return _verdict_kind(_fits(k, "vector"), Kind("vector", bundle=k.bundle if k.kind == "vector" else None))
     if t is LieDerivative:
         from jacopy.central.tangent.exterior import CARTAN_TM
 
         if expr.calculus_name != CARTAN_TM.name:
             return None  # another calculus' L (L̃_α along a 1-form …): its own typing
-    if t in (Interior, LieDerivative, CovariantOp):
+    if t is LieDerivative:
+        # the Cartan-TM L differentiates along a vector field of M (K-SAG F25G
+        # K3 K-1: L_u with u an E-section is no operator of this calculus)
+        return _verdict_kind(_fits(kind_of(expr.vector, registry), "tangent"), Kind("operator"))
+    if t is CovariantOp:
+        k = kind_of(expr.vector, registry)
+        v = _fits(k, "vector")
+        if v == _OK and k.kind == "vector" and k.bundle is not None and expr.bundle is not None:
+            v = _OK if _same_bundle_id(k.bundle, expr.bundle) else _BAD
+        return _verdict_kind(v, Kind("operator"))
+    if t is Interior:
         return _verdict_kind(_fits(kind_of(expr.vector, registry), "vector"), Kind("operator"))
     if t is MultivectorInterior:
         k = kind_of(expr.multivector, registry)
@@ -1353,6 +1575,7 @@ def _contract_classes():
     )
     from jacopy.central.calculus.bracket_calculus import LieDerivative
     from jacopy.central.objects.connection import CovariantOp
+    from jacopy.central.objects.endomorphism import EndoVF
     from jacopy.central.objects.interior import Interior
     from jacopy.central.objects.multivector_interior import MultivectorInterior
     from jacopy.central.objects.partial_eval import PartialEval
@@ -1362,6 +1585,7 @@ def _contract_classes():
     return frozenset({
         LieBracketVF, AlgebroidBracket, AnchoredVF, CoboundaryForm, EMetric, LocalityOperator,
         MetricSharp, LieDerivative, CovariantOp, Interior, MultivectorInterior, MultiEval, Pairing, PartialEval,
+        EndoVF,
     })
 
 

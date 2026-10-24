@@ -109,13 +109,24 @@ def scalar_split(
         return None
     if not constants_only and not all(flags[: len(scalars)]):
         # a function factor BEHIND a non-scalar one: it commutes past VALUES
-        # (sections, vectors, forms), not past an operator (``D·f`` is the
-        # composition D∘f) nor past a factor of unknown kind (an ℝ-constant
-        # commutes with every ℝ-linear operator)
-        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+        # (forms, multivectors, tensors, sections of another bundle), never
+        # past an OPERATOR — ``D·f`` and ``X·f`` (X a vector field of M) are
+        # the compositions D∘f, X∘f (THE order test,
+        # kind.commutes_with_functions; K-SAG F25G K3 S-1) — nor past a factor
+        # of unknown kind (an ℝ-constant commutes with every ℝ-linear operator)
+        from jacopy.central.objects.kind import commutes_with_functions, kind_of  # noqa: WPS433
 
-        if not all(kind_of(c, registry).known and kind_of(c, registry).kind != "operator" for c in rest):
-            return None
+        for i, ok in enumerate(flags):
+            if not ok:
+                continue
+            constant = is_real_constant(kids[i], registry)
+            for j in range(i):
+                if flags[j]:
+                    continue
+                if not kind_of(kids[j], registry).known:
+                    return None
+                if not constant and not commutes_with_functions(kids[j], registry):
+                    return None
     scalar = scalars[0] if len(scalars) == 1 else Product(*scalars)
     return scalar, (rest[0] if len(rest) == 1 else Product(*rest))
 

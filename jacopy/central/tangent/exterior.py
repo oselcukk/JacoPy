@@ -36,6 +36,7 @@ from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.proof.theorems import Theorem, TheoremBook
 from jacopy.central.calculus import BracketCalculus, ExteriorDerivative
 from jacopy.central.tangent.lie_bracket import lie_bracket
+from jacopy.central.objects.bundle import TM
 
 
 #: The TM Cartan calculus: identity anchor, Lie bracket.
@@ -47,6 +48,7 @@ CARTAN_TM = BracketCalculus(
     # construction ([X, fY] = X(f)Y + f[X,Y]).
     skew=True,
     right_leibniz=True,
+    bundle=TM,
 )
 
 

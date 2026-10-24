@@ -766,6 +766,51 @@ def declared_value(obj, name, args=None, *, from_class=False, default=None):
     return value
 
 
+def _provider(obj, name, from_class=False):
+    """Where ``obj``'s attribute ``name`` comes from: ``"instance"`` (the
+    instance's own ``__dict__``; not with ``from_class``), the first class of
+    ``type(obj).__mro__`` whose body defines it, or ``None`` (not defined)."""
+    inst = None if from_class else getattr(obj, "__dict__", None)
+    if isinstance(inst, dict) and name in inst:
+        return "instance"
+    for cls in type(obj).__mro__:
+        if name in vars(cls):
+            return cls
+    return None
+
+
+def user_stated(obj, name, *, from_class=False) -> bool:
+    """Does the CALLER state ``name`` for ``obj`` — is the attribute
+    provided by the caller's own code (its class body, or the instance of a
+    caller's class), not inherited from a library class? A caller's
+    subclass of a library class that says nothing of its own inherits the
+    library's attribute: that is the library's reviewed fact, NOT the
+    caller's declaration (K-SAG F25G K2 K-2 / K3 S-2: ``class MyX(VectorField):
+    pass`` does not "declare" ``wedge_degree = 1`` — it is a vector field)."""
+    if is_library_class(type(obj)):
+        return False
+    where = _provider(obj, name, from_class)
+    if where is None:
+        return False
+    if where == "instance":
+        return True
+    return not is_library_class(where)
+
+
+def library_value(obj, name, default=None):
+    """The value of ``name`` that a LIBRARY class provides for ``obj`` (the
+    first defining class of its MRO is a library class): a reviewed library
+    fact, read without a record — ``default`` when the caller's own code
+    provides it (that is :func:`declared_attr`'s, recorded) or nothing
+    does."""
+    where = _provider(obj, name)
+    if where is None or where == "instance" or not is_library_class(where):
+        if where == "instance" and is_library_class(type(obj)):
+            return getattr(obj, name, default)  # a library instance's own field
+        return default
+    return getattr(obj, name, default)
+
+
 def declared_attr(obj, name, default=None, *, call=None, from_class=False, statement=None):
     """THE read of a protocol attribute that GRANTS a fact.
 
@@ -782,7 +827,11 @@ def declared_attr(obj, name, default=None, *, call=None, from_class=False, state
         return default
     if value is None or value is default or (type(value) is bool and type(default) is bool and value == default):
         return value
-    if not is_library_class(type(obj)):
+    if user_stated(obj, name, from_class=from_class):
+        # only what the CALLER's own code states is the caller's declaration;
+        # an attribute a caller's subclass inherits from a library class is the
+        # library's reviewed fact, never recorded as a "user declaration"
+        # (K-SAG F25G K2 K-2 / K3 S-2)
         _note(UserDeclaration(obj, name, value, None if call is None else tuple(call), statement))
     return value
 
@@ -807,6 +856,8 @@ __all__ = [
     "UserDeclaration",
     "declared_attr",
     "declared_value",
+    "library_value",
+    "user_stated",
     "note_user_assumption",
     "note_user_declaration",
     "BundleMap",

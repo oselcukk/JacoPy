@@ -292,11 +292,33 @@ def _honest_tangent():
     assert _closes_scalar_contract(section_map("Φ", E.bundle, TM)(u))  # a map INTO TM gives a vector field
 
 
-@_entry("K-60, lane D, J-004: VectorField.section_value uses isinstance(TangentBundle), so a section of a "
-        "TangentBundle subclass is treated as a derivation")
+# K-60 (lane D, J-004) — closed by K-SAG phase 2.5 round 2 lane T: VectorField.section_value asks
+# THE tangent-bundle test (core.trust.is_tangent_bundle), and kind_of types the action of a section
+# of a bundle other than TM as a known error; the wrong-fix control is
+# test_K60_wrong_fix_section_value_by_isinstance below
 def test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation():
     _honest_tangent()
     assert not _closes_scalar_contract(VectorField("u", bundle=_SubTM()))
+
+
+def test_K60_wrong_fix_section_value_by_isinstance(monkeypatch):
+    # the old reading (isinstance(TangentBundle)): the scalar-contract RULE fires on u(c) again
+    from jacopy.central.objects.bundle import TangentBundle
+    from jacopy.central.objects.vector_field import VectorField as _VF
+    from jacopy.proof.expansion import ScalarConstantContract
+
+    reg = PropertyRegistry()
+    c = Symbol("c")
+    reg.declare(c, Scalar())
+    u = VectorField("u", bundle=_SubTM())
+    from jacopy.proof.registry_facts import registry_context
+
+    site = Act(u, c)
+    with registry_context(reg):
+        assert not ScalarConstantContract().matches(site)  # the rule itself refuses (not only the gate)
+    monkeypatch.setattr(_VF, "section_value", property(lambda self: not isinstance(self._bundle, TangentBundle)))
+    with registry_context(reg):
+        assert ScalarConstantContract().matches(site)
 
 
 # K-60 (lane D, J-004) — closed by K-SAG phase 2.5 lane K: tangency is
@@ -1145,12 +1167,8 @@ _WRONG_FIXES = {
         _matches_never("jacopy.packages.poisson.core.PoissonSNDeclaration.matches"),
         ["test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom",
          "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure"], AssertionError),
-    "RG3 scalar contract switched off": (
-        _matches_never("jacopy.proof.expansion.ScalarConstantContract.matches"),
-        # (the two K-60 entries closed by phase 2.5 lane K are normal tests now, their
-        # wrong-fix controls in tests/test_ksag25_identity.py; the "overridden
-        # section_value" entry closed by lane U is a normal test with its own control)
-        ["test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation"], AssertionError),
+    # (RG3 "scalar contract switched off": its last entry, K-60 section of a TM subclass, closed by
+    # phase 2.5 round 2 lane T — a normal test with its own control, test_K60_wrong_fix_section_value_by_isinstance)
     "W1 alternation never inherited by an operator": (_alternation_never_inherited, [S20, A1], AssertionError),
     "W2 alternation switched off": (_alternation_off, [S20, A1], AssertionError),
     # a renamed option crashes the entry with TypeError: not the pinned
@@ -1228,7 +1246,6 @@ REGISTER = {
     "test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry": ("A-1", "C/D + B", "J-512"),
     "test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom": ("S-21", "B/D", "J-512"),
     "test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi": ("S-21", "B/D", "J-512"),
-    "test_K60_laneD_J004_section_of_a_tm_subclass_is_not_a_derivation": ("K-60", "D", "J-004"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512"),
     "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004"),

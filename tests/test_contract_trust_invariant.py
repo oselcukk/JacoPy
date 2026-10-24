@@ -182,9 +182,7 @@ ALLOWED_DYNAMIC = {
 
 #: Tangency still decided outside the one helper: pinned to the migration
 #: register (tests/test_ksag_migration_register.py, K-60, lane D).
-ALLOWED_TANGENT_ISINSTANCE = {
-    ("central/objects/vector_field.py", "VectorField.section_value"),
-}
+ALLOWED_TANGENT_ISINSTANCE = set()  # the last site (VectorField.section_value) asks is_tangent_bundle (F25G)
 
 #: (file, scope, form) -> reason: a trust field WRITTEN outside a constructor
 ALLOWED_WRITES = {
@@ -1117,7 +1115,7 @@ ALLOWED_PROTOCOL_READS = {
     ("research/structure_kinds.py", "additive_slot_tags", "attr:additive_slots"): "a library table (_FAMILIES), not an expression node",
 }
 
-_ACCESSORS = ("declared_attr", "declared_value")
+_ACCESSORS = ("declared_attr", "declared_value", "library_value", "user_stated")
 
 
 def _accessor(func):

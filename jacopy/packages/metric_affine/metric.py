@@ -639,12 +639,12 @@ class NonMetricityExpansionDefinition(Definition):
 def _is_vector_direction(op: Expr) -> bool:
     """A section acting as a derivation (wedge-degree-1 protocol) —
     NOT a composite operator like ``∇_X`` or ``L_X``."""
-    from jacopy.core.trust import declared_attr  # noqa: WPS433
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
 
-    return (
-        isinstance(op, Derivation)
-        and declared_attr(op, "wedge_degree", statement="is a vector (exterior degree 1)") == Degree.const(1)
-    )
+    ctx = current_context()
+    # a vector by THE typing (one source, K-SAG F25G T1 R-4)
+    return isinstance(op, Derivation) and kind_of(op, ctx[0] if ctx is not None else None).kind == "vector"
 
 
 class MetricCompatibilityDefinition(Definition):

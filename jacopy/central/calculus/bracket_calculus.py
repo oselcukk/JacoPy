@@ -295,11 +295,11 @@ def _rebuild_reserved(name: str) -> "BracketCalculus":
 
 
 def _rebuild_calculus(name, anchor, bracket, d_name, lie_name, form_degree,
-                      section_test, skew, right_leibniz) -> "BracketCalculus":
+                      section_test, skew, right_leibniz, bundle=None) -> "BracketCalculus":
     return BracketCalculus(
         name, anchor=anchor, bracket=bracket, d_name=d_name,
         lie_name=lie_name, form_degree=form_degree,
-        section_test=section_test, skew=skew, right_leibniz=right_leibniz,
+        section_test=section_test, skew=skew, right_leibniz=right_leibniz, bundle=bundle,
     )
 
 
@@ -388,6 +388,7 @@ class BracketCalculus:
         "_section_test",
         "_skew",
         "_right_leibniz",
+        "_bundle",
     )
 
     def __init__(
@@ -402,6 +403,7 @@ class BracketCalculus:
         section_test=None,
         skew: bool = False,
         right_leibniz: bool = False,
+        bundle=None,
     ) -> None:
         """``form_degree``/``section_test`` are the calculus' grading
         hooks: the TILDE calculus on ``T*M`` swaps the
@@ -418,7 +420,14 @@ class BracketCalculus:
         ``right_leibniz`` — the bracket satisfies right Leibniz BY
         CONSTRUCTION, so ``L_X`` may split ``C^∞``-multiples of
         sections by the product rule. Both default to ``False`` (no
-        silent axioms)."""
+        silent axioms).
+
+        ``bundle`` — the bundle whose sections the calculus differentiates
+        along (TM for the Cartan calculus, E for an algebroid's): with no
+        ``section_test``, a section is a value POSITIVELY typed as a vector of
+        that bundle (:func:`~jacopy.central.objects.kind.kind_of`; K-SAG F25G
+        T2a S2 / K2 S-3: an E-section, a composition ``X·Y``, ``X·f`` are no
+        TM directions)."""
         if not isinstance(name, str) or not name:
             raise ValueError("BracketCalculus name must be a non-empty str")
         _guard_reserved_name(name)
@@ -437,6 +446,12 @@ class BracketCalculus:
         self._lie_name = lie_name
         self._form_degree = form_degree
         self._section_test = section_test
+        if bundle is not None:
+            from jacopy.central.objects.bundle import Bundle  # noqa: WPS433
+
+            if not isinstance(bundle, Bundle):
+                raise TypeError("bundle must be a Bundle")
+        self._bundle = bundle
 
     def form_degree(self, expr: Expr, registry) -> Degree:
         """The calculus-form degree of ``expr`` (raises
@@ -461,17 +476,41 @@ class BracketCalculus:
         """Is ``expr`` a section of this calculus' bundle?"""
         if self._section_test is not None:
             return self._section_test(expr)
-        from jacopy.algebra.lie_bracket_vf import LieBracketVF
-        from jacopy.central.objects.vector_field import VectorField
+        return isinstance(expr, Derivation) and self._typed_section(expr)
 
-        if isinstance(expr, (VectorField, LieBracketVF)):
-            return True
-        from jacopy.core.trust import declared_attr  # noqa: WPS433
+    def _typed_section(self, expr: Expr, registry=None) -> bool:
+        """``expr`` is POSITIVELY a section of the calculus' bundle by THE
+        typing (:func:`~jacopy.central.objects.kind.kind_of`, which reads a
+        caller's own ``wedge_degree`` statement through core.trust): a vector
+        of that bundle; with no bundle named, a vector field of M (a vector
+        that acts on functions — never a section of another bundle, never a
+        composition)."""
+        from jacopy.central.objects.kind import is_operator_factor, kind_of  # noqa: WPS433
 
-        return (
-            isinstance(expr, Derivation)
-            and declared_attr(expr, "wedge_degree", statement="is a vector (exterior degree 1)") == Degree.const(1)
-        )
+        if registry is None:
+            from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+            ctx = current_context()
+            registry = ctx[0] if ctx is not None else None
+        k = kind_of(expr, registry)
+        if k.kind == "multivector" and k.concrete_degree == 1:
+            k = type(k)("vector", bundle=k.bundle)
+        if k.kind != "vector":
+            return False
+        if self._bundle is not None:
+            from jacopy.core.trust import is_tangent_bundle, same_bundle  # noqa: WPS433
+
+            if k.bundle is not None:
+                return same_bundle(k.bundle, self._bundle)
+            if is_tangent_bundle(self._bundle):
+                # a vector whose node carries no bundle is a TM direction only by
+                # THE vector-field judgment (the closed allowlist with its
+                # reviewed grants: π♯α of a bivector, …)
+                from jacopy.proof.kernel.extensionality import is_tangent_vector_field  # noqa: WPS433
+
+                return is_tangent_vector_field(expr, registry)
+            return False
+        return is_operator_factor(k, expr)
 
     @property
     def name(self) -> str:
@@ -491,6 +530,10 @@ class BracketCalculus:
         """Is ``expr`` a section-valued expression: a section, a
         ``C^∞``-multiple ``f_1⋯f_k·Y`` of one, or a sum/negation of
         such?"""
+        if self._section_test is None:
+            # THE typing (ordered products: ``X·f`` is X∘f, no section;
+            # ``f·X``, sums, negations of sections are)
+            return self._typed_section(expr, registry)
         if self.is_section(expr):
             return True
         from jacopy.central.objects.multivector import PVector
@@ -550,7 +593,7 @@ class BracketCalculus:
         return (_rebuild_calculus, (
             self._name, self._anchor, self._bracket, self._d.name,
             self._lie_name, self._form_degree, self._section_test,
-            self._skew, self._right_leibniz,
+            self._skew, self._right_leibniz, self._bundle,
         ))
 
 
@@ -762,6 +805,14 @@ class IntrinsicLDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         from jacopy.central.calculus.scalars import is_scalar_function
 
+        head = expr if isinstance(expr, Act) else (expr.alpha if isinstance(expr, Pairing) else
+                                                    (expr.head if isinstance(expr, MultiEval) else None))
+        if isinstance(head, Act) and isinstance(head.op, LieDerivative) and belongs_to(head.op, self._calc):
+            # positive typing (K-SAG F25G K2 S-3): L_X differentiates along a
+            # SECTION of the calculus — never along a composition X·Y, an
+            # operator X·f, a section of another bundle or an untyped value
+            if not self._calc.is_section_valued(head.op.vector, self._registry):
+                return False
         if isinstance(expr, Act) and isinstance(expr.op, LieDerivative):
             if not belongs_to(expr.op, self._calc):
                 return False

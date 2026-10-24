@@ -247,7 +247,9 @@ def _order_pool():
     for coeffs in ((h,), (h, k)):
         for perm in itertools.permutations(coeffs + (X,)):
             V = Product(*perm)
-            out.extend([Interior(V), CARTAN_TM.lie(V), MultivectorInterior(V)])
+            # the degree is STATED: X·h (X∘h) is no multivector, so it cannot be read from
+            # it (K-SAG F25G K3 S-1: the product typing reads the order)
+            out.extend([Interior(V), CARTAN_TM.lie(V), MultivectorInterior(V, multivector_degree=1)])
     return out
 
 

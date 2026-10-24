@@ -216,7 +216,12 @@ def degree_of(
 
     # the library class itself (exact type), never its NAME: a caller's class
     # named "PartialEval" is no partial evaluation (K-SAG F25G T1 K-3)
-    _pe_deg = expr.degree if type(expr) is PartialEval else None
+    _pe_deg = None
+    if type(expr) is PartialEval:
+        try:
+            _pe_deg = expr.degree  # the library node's own computed degree
+        except AttributeError:
+            _pe_deg = None  # not a form (a tensor's partial map): no exterior degree
     if isinstance(_pe_deg, Degree):
         return _pe_deg
     if isinstance(expr, Product):

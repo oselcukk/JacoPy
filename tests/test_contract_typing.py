@@ -112,8 +112,6 @@ ALLOWED = {
         "not lane Y's file — listed for its owner",
     ("packages/generalized/r_twisted.py", "TildeContractionAsEvalDefinition._is_contraction_vector", "type predicate"):
         "the tilde calculus' own multivector degree (_tilde_multivector_degree): that calculus is opaque to THE typing (D5)",
-    ("packages/metric_affine/metric.py", "_is_vector_direction", "type predicate"):
-        "T2b L4-7/L4-9 family (metric-affine slot tests): lane K's file — listed for its owner",
     ("packages/metric_affine/modified.py", "_is_section_value", "type predicate"):
         "T1-S1 CANDIDATE (a protocol attribute read): lane U's trust ratchet covers it",
     # symmetric reorders and declared swap AXIOMS of the rule families (F2B T1: 4 family rules decide their

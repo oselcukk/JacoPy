@@ -270,6 +270,10 @@ ALLOWED_ZERO_DROPS = {
     ("core/expr.py", "Sum.make", "drop: not flat"): _EMPTY,
     ("central/objects/kind.py", "_merge", "filter: k.kind != 'zero' and (not k.zero)"):
         "TYPING, not a drop: the kind of a sum ignores its zero terms (their kind is that of the rest)",
+    ("central/calculus/scalars.py", "scalar_split", "drop: not ok"):
+        "not a drop: the ORDER test of the pull-out visits the pulled factors only (F25G K3 S-1)",
+    ("central/objects/kind.py", "_kind_of_bracket", "drop: not k.known"):
+        "TYPING, not a drop: an operand of unknown kind is not judged for the multivector bracket's slots (F25G)",
     ("core/symbolic_degree.py", "Degree.as_int", "drop: not self._terms"): "integer coefficients of a degree polynomial, not expression terms",
     ("core/wedge.py", "Wedge.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
         _KEPT + " (the numeral Zero only when no other factor is left)",
@@ -605,6 +609,8 @@ ALLOWED_FACTOR_CLASSIFICATIONS = {
     ("central/calculus/bracket_calculus.py", "splits_over_product", "is_scalar_function(c)"): "the Leibniz-applicability test: " + _CLASSIFY,
     ("central/calculus/bracket_calculus.py", "is_section_valued", "is_scalar_function(c)"): "a typing test: " + _CLASSIFY,
     ("central/objects/kind.py", "_kind_of_impl", "is_real_constant(c)"): "THE typing itself: " + _CLASSIFY,
+    ("central/objects/kind.py", "_kind_of_ordered_product", "is_real_constant(c)"):
+        "THE ordered product typing (an ℝ-constant commutes past an operator, a function does not): " + _CLASSIFY,
     ("packages/generalized/dorfman_axioms.py", "_unopened", "is_scalar_function(c)"): "a prover's diagnostic scan: " + _CLASSIFY,
     ("packages/generalized/dorfman_axioms.py", "prove_dorfman_c2_redundant", "is_scalar_function(c)"):
         "the same diagnostic scan (nested function): " + _CLASSIFY,

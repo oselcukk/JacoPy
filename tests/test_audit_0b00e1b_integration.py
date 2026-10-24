@@ -643,7 +643,8 @@ class TestSectionValuedRoot:
         b = A.bracket(u, v)
         for op in (Neg(b), Sum(b, w), Product(h, b), Commutator(b, w)):
             assert is_section_valued(op)
-            assert kind_of(Act(op, f), reg).kind == "unknown"
+            # a section of E acting on a function: a known error (K-SAG F25G positive typing)
+            assert kind_of(Act(op, f), reg).kind == "mismatch"
             assert not is_scalar_function(Act(op, f), reg)
         # TM controls unchanged
         (Y,) = vector_fields("Y")
@@ -680,7 +681,7 @@ class TestSectionValuedRoot:
         reg, f, g, h, A, u, v, w, X = self._setup()
         assert u.section_value and not X.section_value
         assert product_rule(Act(u, Product(f, g)), reg) == Act(u, Product(f, g))
-        assert kind_of(Act(u, f), reg).kind == "unknown"
+        assert kind_of(Act(u, f), reg).kind == "mismatch"  # known ill-typed (K-SAG F25G), not opaque
         rho = A.anchor(u)
         assert kind_of(Act(rho, f), reg).kind == "function"
         assert product_rule(Act(rho, Product(f, g)), reg) == Sum(
