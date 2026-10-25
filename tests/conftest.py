@@ -144,3 +144,33 @@ def pytest_terminal_summary(terminalreporter):
         tr.write_line(f"  EXEMPT-UNUSED  {k}  (marked oracle_exempt but nothing was refuted)")
     for k, v in list(s["unsupported_histogram"].items())[:10]:
         tr.write_line(f"  UNSUPPORTED {v:6d}  {k}")
+
+
+# --------------------------------------------------------------------- #
+# The positive-typing ratchet (K-SAG F25G, lane T): no library rule fires #
+# on an untyped site in ANY test (tests/_positive_typing.py)            #
+# --------------------------------------------------------------------- #
+
+
+@pytest.fixture(autouse=True)
+def _positive_typing(request):
+    try:
+        import _positive_typing as pt
+    except ImportError:  # this conftest copied into a pytester session without the suite's modules
+        yield
+        return
+    pt.install()
+    if "monkeypatch" in request.fixturenames:
+        # a wrong-fix control runs the library outside its contract on purpose
+        yield
+        return
+    pt.start()
+    try:
+        yield
+    finally:
+        violations = pt.stop()
+    if violations:
+        rules = sorted({q for q, _ in violations})
+        sample = "; ".join(f"{q.rsplit('.', 1)[-1]} at {s}" for q, s in violations[:3])
+        pytest.fail(f"a library rule fired on an untyped site (positive typing, tests/_positive_typing.py): "
+                    f"{rules} — e.g. {sample}", pytrace=False)

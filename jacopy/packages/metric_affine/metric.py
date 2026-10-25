@@ -233,9 +233,20 @@ class MetricValueSymmetryDefinition(Definition):
 
     name = "metric symmetry: g(Y, X) = g(X, Y) (canonical order)"
     anchor = MetricValue
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        # THE typing's registry for the positive site check (K-SAG F25G)
+        self._registry = registry
     source = cite("DereliDogan2020", "Section 2, definition of metric-affine geometries")
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, MetricValue)
             and precedes(expr.Y, expr.X)  # THE structural order (jacopy.core.order)

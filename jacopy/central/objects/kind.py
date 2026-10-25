@@ -664,6 +664,13 @@ def _composes_function_operators(op, registry) -> bool:
     return True
 
 
+def _calculus_bundle(op):
+    """The bundle of the bracket calculus an operator (``d``, ``L``) belongs
+    to, when the calculus names one (:attr:`BracketCalculus.bundle`)."""
+    calc = getattr(op, "_calculus", None)
+    return getattr(calc, "bundle", None) if calc is not None else None
+
+
 def _typed_parts(c, registry) -> bool:
     """``c`` is typed, or a composition (product) of typed parts."""
     if kind_of(c, registry).known:
@@ -895,8 +902,24 @@ def _kind_of_bracket(expr, registry) -> Kind:
             deg = _declared_attr(expr.bracket, "apply_degree", call=(expr.a, expr.b, registry),
                                  statement="grades its values")
         except ValueError:
+            # a symbolic multivector degree: |a| + |b| − 1 as a polynomial
+            ka, kb = _as_vector(a), _as_vector(b)
+            if all(k.kind in ("function", "vector", "multivector") and isinstance(k.degree, Degree) for k in (ka, kb)):
+                return Kind("multivector", ka.degree + kb.degree - Degree.const(1), bundle=_common_bundle([a, b]))
             return UNKNOWN
-        if a.kind in ("vector", "multivector") and b.kind in ("vector", "multivector"):
+        ok = ("function", "zero", "vector", "multivector")
+        if a.kind in ok and b.kind in ok:
+            # the multivector grading: |[a, b]| = |a| + |b| − 1 — a negative
+            # degree is the zero ([f, g]_SN = 0), degree 0 a function
+            # ([X, f]_SN = X(f)), degree 1 a vector (K-SAG F25G: typed, so the
+            # SN rules fire on a typed site)
+            n = deg.as_int() if isinstance(deg, Degree) else None
+            if n is not None and n < 0:
+                return ZERO
+            if n == 0:
+                return FUNCTION
+            if n == 1:
+                return Kind("vector", bundle=_common_bundle([a, b]))
             return Kind("multivector", deg, bundle=_common_bundle([a, b]))
         return UNKNOWN
     shift = _type_attr(expr.bracket, "degree", statement="has this degree shift")
@@ -992,9 +1015,22 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         from jacopy.central.tangent.exterior import CARTAN_TM
 
         if op.calculus_name != CARTAN_TM.name:
-            # another bracket calculus' d acts on THAT calculus' forms (an
-            # algebroid's E*-forms, the tilde calculus' multivectors): not
-            # typed by this table — opaque (K-SAG F25, D5)
+            # another bracket calculus' d acts on THAT calculus' forms: an
+            # algebroid's E*-forms are typed when the calculus names its
+            # bundle (K-SAG F25G: d_E f is an E 1-form, d_E of an E p-form an
+            # E (p+1)-form, of a value of another bundle a mismatch); the tilde
+            # / Lichnerowicz calculi name none — opaque (K-SAG F25, D5)
+            B = _calculus_bundle(op)
+            if B is None:
+                return UNKNOWN
+            if inner.kind == "function":
+                return Kind("form", 1, bundle=B)
+            if inner.kind == "form" and not is_unknown(inner.degree):
+                if inner.bundle is not None and not _same_bundle_id(inner.bundle, B):
+                    return MISMATCH
+                return Kind("form", inner.degree + 1, bundle=B)
+            if inner.known:
+                return MISMATCH
             return UNKNOWN
         if inner.kind == "function":
             from jacopy.central.objects.bundle import TM
@@ -1053,6 +1089,10 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         if isinstance(op, LieDerivative):
             from jacopy.central.tangent.exterior import CARTAN_TM
 
+            B = _calculus_bundle(op)
+            if op.calculus_name != CARTAN_TM.name and B is not None and vk.bundle is not None \
+                    and not _same_bundle_id(vk.bundle, B):
+                return MISMATCH  # L^E along a section of another bundle (K-SAG F25G)
             if op.calculus_name == CARTAN_TM.name:
                 if inner.bundle is not None and not _is_tangent_bundle(inner.bundle):
                     return MISMATCH  # the TM Lie derivative of another bundle's value (T2a-V: L_X u_E)
@@ -1434,7 +1474,11 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
         from jacopy.central.tangent.exterior import CARTAN_TM
 
         if expr.calculus_name != CARTAN_TM.name:
-            return None  # another calculus' L (L̃_α along a 1-form …): its own typing
+            B = _calculus_bundle(expr)
+            if B is None:
+                return None  # another calculus' L (L̃_α along a 1-form …): its own typing
+            # an algebroid's L^E along a section of E (K-SAG F25G)
+            return _verdict_kind(_fits(kind_of(expr.vector, registry), ("section", B)), Kind("operator"))
     if t is LieDerivative:
         # the Cartan-TM L differentiates along a vector field of M (K-SAG F25G
         # K3 K-1: L_u with u an E-section is no operator of this calculus)
@@ -1555,7 +1599,8 @@ def has_typing_contract(expr, registry=None) -> bool:
             if calc is not None:
                 from jacopy.central.tangent.exterior import CARTAN_TM
 
-                return calc == CARTAN_TM.name
+                # a calculus that names its bundle is typed too (K-SAG F25G)
+                return calc == CARTAN_TM.name or _calculus_bundle(op) is not None
             return True
         try:
             return kind_of(op, registry).kind == "vector"

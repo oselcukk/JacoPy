@@ -271,6 +271,8 @@ ALLOWED_ZERO_DROPS = {
     ("core/expr.py", "Sum.make", "drop: not flat"): _EMPTY,
     ("central/objects/kind.py", "_merge", "filter: k.kind != 'zero' and (not k.zero)"):
         "TYPING, not a drop: the kind of a sum ignores its zero terms (their kind is that of the rest)",
+    ("packages/generalized/exact_locality_projector.py", "_scale", "drop: x == Integer(0)"):
+        "h·0 is the zero of the slot: the numeral zero section is kept as the numeral (nothing typed is dropped)",
     ("central/calculus/scalars.py", "scalar_split", "drop: not ok"):
         "not a drop: the ORDER test of the pull-out visits the pulled factors only (F25G K3 S-1)",
     ("central/objects/kind.py", "_kind_of_bracket", "drop: not k.known"):

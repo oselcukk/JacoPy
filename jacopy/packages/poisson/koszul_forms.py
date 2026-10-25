@@ -163,6 +163,13 @@ class KoszulBracketDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.algebra.derivation import degree_of
 
         if not (
@@ -175,12 +182,16 @@ class KoszulBracketDefinition(Definition):
         # mis-expanding.
         from jacopy.central.objects.kind import kind_of
 
+        from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+        ctx = current_context()
+        reg = getattr(self, "_registry", None) or (ctx[0] if ctx is not None else None)
         for leg in (expr.alpha, expr.beta):
-            k = kind_of(leg, None)
-            # a leg KNOWN to be no 1-form (a 2-form, a 1-VECTOR of the same
-            # degree — T2b L1-3) leaves the node inert; an unknown one is the
-            # gate's to judge
-            if k.known and not (k.kind == "form" and k.concrete_degree == 1):
+            k = kind_of(leg, reg)
+            # positive typing (K-SAG F25G T2b K-3): each leg SHOWN to be a
+            # 1-form in the proof's registry (a 2-form, a 1-VECTOR of the same
+            # degree — T2b L1-3 — or an untyped leg leaves the node inert)
+            if not (k.kind == "form" and k.concrete_degree == 1):
                 return False
         return True
 

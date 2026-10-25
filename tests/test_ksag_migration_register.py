@@ -183,10 +183,10 @@ def _antisymmetry_of_c_required(res, C):
     return _rests_on_antisymmetry_of(res, C)
 
 
-@_entry("S-20, lanes C/D + B, J-512: ExteriorDerivative(skew=True) is an unrecorded antisymmetry and belongs_to "
-        "identifies calculi by name, so m([u,u]_C) = 0 closes for a Leibniz-level C without an antisymmetry "
-        "requirement; B half ready (belongs_to by calculus identity, lane B decision log, 'phase 3 hand-over'), D half needed "
-        "(the bare-copy d-squared proofs unroll the declared d by name)")
+# S-20 / A-1 (lanes C/D + B, J-512) — the SOUNDNESS half closed by phase 2.5 round 2 lane T: a bare
+# ``skew=True`` flag is the caller's recorded assumption (ExteriorDerivative.alternating_values asks the
+# calculus' skew_source), and belongs_to tells a same-named calculus' d apart by its alternation, so C's
+# engine no longer takes a skew twin's d as its own. The COMPLETENESS half stays below as an entry.
 def test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry():
     _honest_leibniz_d()
     reg, C, u, m = _leibniz_c()
@@ -198,12 +198,10 @@ def test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry():
         r3 = _cite_both(reg, node, C, u, m, r1, r2)
         assert not r3.closed or _antisymmetry_of_c_required(r3, C)
     assert not (r1.closed and not r1.requires)
+    if r1.closed:
+        assert any("skew=True" in a.name for a in r1.requires), [a.name for a in r1.requires]
 
 
-@_entry("A-1 (S-20 without the flag), lanes C/D + B, J-512: the alternation of a with_declarations twin's d is not "
-        "recorded and C's engine takes that d as its own by calculus name, so m([u,u]_C) = 0 closes for a "
-        "Leibniz-level C; B half ready (belongs_to by calculus identity, lane B decision log, 'phase 3 hand-over'), D half needed "
-        "(the bare-copy d-squared proofs unroll the declared d by name)")
 def test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry():
     _honest_leibniz_d()
     reg, C, u, m = _leibniz_c()
@@ -217,6 +215,18 @@ def test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry(
     if r2.closed:
         r3 = _cite_both(reg, node, C, u, m, r1, r2)
         assert not r3.closed or _antisymmetry_of_c_required(r3, C)
+
+
+@_entry("A-1 / S-20 completeness half, lanes C/D + B, J-512: C's engine does not unroll the d of a same-bracket "
+        "twin (a with_declarations('antisymmetric') copy): the Palais formula (d2 m)(u,u) = -m([u,u]_C) holds for "
+        "it but stays open — belongs_to tells the twin's d apart by its alternation, and no rule unrolls a d of "
+        "the same bracket with another declaration (the bare-copy d-squared proofs' D half)")
+def test_A1c_lanesCD_B_J512_twin_d_is_unrolled_by_the_palais_formula():
+    _honest_leibniz_d()
+    reg, C, u, m = _leibniz_c()
+    C2 = C.with_declarations("antisymmetric")
+    node = MultiEval(Act(algebroid_calculus(C2).d, m), u, u, slot_kind="vector")
+    assert prove(algebroid_engine(C, registry=reg), node, Neg(Pairing(m, C.bracket(u, u))), registry=reg).closed
 
 
 # ===================================================================== #
@@ -239,8 +249,10 @@ def _honest_poisson_bracket():
     from jacopy.packages.poisson.core import PoissonBracketDefinition, PoissonBracketValue, poisson_structure
 
     P = poisson_structure("π")
-    f, g = functions("f g", registry=PropertyRegistry())
-    assert PoissonBracketDefinition(P).matches(PoissonBracketValue(P.pi, f, g))
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    # the rule types its site in the registry that declares f, g (positive typing, K-SAG F25G)
+    assert PoissonBracketDefinition(P, reg).matches(PoissonBracketValue(P.pi, f, g))
 
 
 @_entry("S-21, lanes B/D, J-512: PoissonSNDeclaration tests its first slot with expr.a == pi, so a caller's lying "
@@ -263,8 +275,11 @@ def test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi():
 
     _honest_poisson_bracket()
     P = poisson_structure("π")
-    f, g = functions("f g", registry=PropertyRegistry())
-    assert not PoissonBracketDefinition(P).matches(PoissonBracketValue(_AnyBivector("σ", degree=2), f, g))
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    # typed in the registry that declares f, g (the rule types its site, K-SAG F25G): the entry fails by
+    # the lying bivector, not by an untyped site
+    assert not PoissonBracketDefinition(P, reg).matches(PoissonBracketValue(_AnyBivector("σ", degree=2), f, g))
 
 
 # ===================================================================== #
@@ -1242,8 +1257,7 @@ def test_control_a_wrong_fix_does_not_flip_an_entry(wrong, monkeypatch):
 REGISTER = {
     "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure": ("S-19", "D", "J-003"),
     "test_S19_laneD_J003_nambu_declare_fi_does_not_declare_for_the_structure": ("S-19", "D", "J-003"),
-    "test_S20_lanesCD_B_J512_skew_flag_m_uu_never_closes_without_antisymmetry": ("S-20", "C/D + B", "J-512"),
-    "test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry": ("A-1", "C/D + B", "J-512"),
+    "test_A1c_lanesCD_B_J512_twin_d_is_unrolled_by_the_palais_formula": ("A-1 / S-20 completeness", "C/D + B", "J-512"),
     "test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom": ("S-21", "B/D", "J-512"),
     "test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi": ("S-21", "B/D", "J-512"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),

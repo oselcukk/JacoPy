@@ -145,6 +145,49 @@ class OwnerResolutionDefinition(Definition):
         return resolve_bare_name(self._alg, expr, self._registry)
 
 
+class SectionCoefficientOrderDefinition(Definition):
+    """``u·f → f·u`` for a SECTION ``u`` of an algebroid's bundle and a
+    function ``f`` written behind it: Γ(E) is a C∞(M)-module, so a function
+    coefficient commutes past a section VALUE (it never passes an operator —
+    THE order test, :func:`~jacopy.central.calculus.scalars.scalar_split`).
+    The canonical order puts the coefficients first, so ``[b,a]·f`` and
+    ``f·[b,a]`` are one term (K-SAG F25G T2a M-1: ``f[a,b] + [b,a]f =
+    f([a,b] + [b,a])`` closes; the symmetric-part rule's ordered context is
+    untouched)."""
+
+    name = "section coefficients: u·f = f·u (Γ(E) is a C∞(M)-module)"
+    source = cite("DereliDogan2020", "Definition 3.1")
+    anchor = Product
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+
+    def _split(self, expr: Expr):
+        from jacopy.central.calculus.scalars import scalar_split
+        from jacopy.central.objects.kind import kind_of
+
+        split = scalar_split(expr, self._registry, anywhere=True, single_core=True)
+        if split is None:
+            return None
+        scalar, core = split
+        if expr.children and expr.children[-1] == core:
+            return None  # already in the canonical order (the coefficients first)
+        from jacopy.core.trust import is_tangent_bundle
+
+        k = kind_of(core, self._registry)
+        if not (k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)):
+            return None  # a section of a bundle other than TM, SHOWN (positive typing)
+        return scalar, core
+
+    def matches(self, expr: Expr) -> bool:
+        return isinstance(expr, Product) and self._split(expr) is not None and typed_site(expr, self._registry)
+
+    def rewrite(self, expr: Expr) -> Expr:
+        scalar, core = self._split(expr)
+        factors = list(scalar.children) if isinstance(scalar, Product) else [scalar]
+        return Product(*factors, core)
+
+
 class AnchorLinearityDefinition(Definition):
     """``C^∞``-linearity of the anchor (definitional: ρ is a bundle
     morphism). Fires on :class:`AnchoredVF` atoms whose section slot
@@ -578,12 +621,12 @@ class CoboundaryLinearityDefinition(Definition):
             [
                 ActOverSumOpDefinition(),
                 ScalarActAsMultiplicationDefinition(self._registry),
-                HeadSumDefinition(),
+                HeadSumDefinition(self._registry),
                 HeadScalarDefinition(self._registry),
-                SlotNegDefinition(),
+                SlotNegDefinition(self._registry),
                 SlotZeroDefinition(),
                 AnchorLinearityDefinition(self._registry),
-                CoboundaryPairingDefinition(self._alg),
+                CoboundaryPairingDefinition(self._alg, self._registry),
             ]
         )
 

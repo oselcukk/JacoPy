@@ -109,7 +109,7 @@ def _rich_engine(P, registry, *, declare: bool):
     e.register(InteriorVectorLinearityDefinition(registry))
     e.register(ActExpansionDefinition(registry))
     e.register(MultiEvalArgLinearityDefinition(registry))
-    e.register(PairingArgSplitDefinition())
+    e.register(PairingArgSplitDefinition(registry))
     return e
 
 
@@ -553,7 +553,7 @@ class _SeedProvers:
                 lhs,
                 Sum(self.sbr(a, b, theta), Product(Rational(1, 2), sn)),
                 ExpansionEngine([
-                    SNBivectorGeneralEvalDefinition(P),
+                    SNBivectorGeneralEvalDefinition(P, reg),
                     SharpEvaluationDefinition(P),
                     SharpPairingLinearityDefinition(P, reg),
                 ]),

@@ -104,12 +104,12 @@ class LocalityProjector(SectionMap):
     def admissible(self) -> bool:
         return self._admissible
 
-    def rules(self):
+    def rules(self, registry=None):
         """The projector's defining engine rules (two for
         [MC Def 3.10]; plus idempotence under the admissible-paper
         definition)."""
         base = (
-            LocalityProjectorAbsorptionDefinition(self),
+            LocalityProjectorAbsorptionDefinition(self, registry),
             LocalityProjectorKernelDefinition(self),
         )
         if self._admissible:
@@ -137,7 +137,8 @@ class LocalityProjectorAbsorptionDefinition(Definition):
         cite("DereliDogan2020", "Definition 3.6"),
     )
 
-    def __init__(self, projector: LocalityProjector) -> None:
+    def __init__(self, projector: LocalityProjector, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
         self._projector = projector
         alg = projector.algebroid
         self.name = (
@@ -146,6 +147,13 @@ class LocalityProjectorAbsorptionDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         alg = self._projector.algebroid
         if not self._projector.is_map_of(expr):
             return False

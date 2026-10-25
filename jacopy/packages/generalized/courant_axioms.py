@@ -235,7 +235,8 @@ class CourantInvarianceDeclaration(Definition):
 
     anchor = Act
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
         self._alg = alg
         self.owner = alg
         self.name = (
@@ -244,6 +245,13 @@ class CourantInvarianceDeclaration(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, AnchoredVF)
@@ -313,7 +321,10 @@ class C3IdentityDeclaration(Definition):
             return None
         scalars: List[Expr] = []
         rest = list(slot.children)
-        while rest and is_scalar_function(
+        # THE pull-out test (is_pullable_scalar): a zero factor (the numeral 0,
+        # 0·x) stays in the slot, where THE typed zero judgment decides
+        # (K-SAG F25G K1 K-1: [x, 0·R] was split as 0·[x,R] + …)
+        while rest and is_pullable_scalar(
             rest[0], self._registry
         ):
             scalars.append(rest.pop(0))
@@ -330,6 +341,13 @@ class C3IdentityDeclaration(Definition):
         return f, R
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)
@@ -670,7 +688,7 @@ def courant_engine(
 
     rules: List[Definition] = []
     if invariance:
-        rules.append(CourantInvarianceDeclaration(alg))
+        rules.append(CourantInvarianceDeclaration(alg, registry))
     rules.append(DLeibnizDefinition(alg, registry))
     for t in theorems:
         rules.append(TheoremDefinition(t, allow_legacy=True))  # legacy records: explicit
@@ -774,7 +792,7 @@ def prove_left_leibniz_c3(
             + n0._repr_inner()[:120]
         )
 
-    c5 = CourantInvarianceDeclaration(alg)
+    c5 = CourantInvarianceDeclaration(alg, registry)
     if not c5.matches(start):
         raise ProofFailure(  # pragma: no cover - shape fixed above
             "[C5] does not apply to " + start._repr_inner()
@@ -1096,7 +1114,7 @@ def prove_d_pairing_formula(
         alg.anchor(Product(f, x)), alg.metric(y, y)
     )
 
-    c5 = CourantInvarianceDeclaration(alg)
+    c5 = CourantInvarianceDeclaration(alg, registry)
     if not c5.matches(start):
         raise ProofFailure(  # pragma: no cover - shape fixed above
             "[C5] does not apply to " + start._repr_inner()

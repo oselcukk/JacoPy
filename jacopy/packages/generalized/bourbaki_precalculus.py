@@ -151,7 +151,11 @@ class BIota(_DirectedAtom):
         """THE typing (K-SAG F25): ``ι_U z`` of a base-algebroid section and a Z-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("unknown"), ((self.U, self._direction_slot()), (self.z, "any"),), registry)
+        # an R-VALUE: a section of the abstract bundle R (r_sections are its
+        # sections, vectors of R): typed as a vector whose node does not carry
+        # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
+        # the trivial bundle, but its sections are R-sections, never forms)
+        return typed_from_operands(Kind("vector"), ((self.U, self._direction_slot()), (self.z, "any"),), registry)
 
 
 class BD(_SlotAtom):
@@ -228,7 +232,11 @@ class BLieR(_DirectedAtom):
         """THE typing (K-SAG F25): ``ℒ^R_U r`` of a base-algebroid section and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("unknown"), ((self.U, self._direction_slot()), (self.r, "any"),), registry)
+        # an R-VALUE: a section of the abstract bundle R (r_sections are its
+        # sections, vectors of R): typed as a vector whose node does not carry
+        # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
+        # the trivial bundle, but its sections are R-sections, never forms)
+        return typed_from_operands(Kind("vector"), ((self.U, self._direction_slot()), (self.r, "any"),), registry)
 
 
 class BLieZ(_DirectedAtom):
@@ -441,7 +449,7 @@ class BLieZLawsDefinition(Definition):
             f, z = split_z
             return Sum(
                 Product(f, expr.with_slots(expr.V, z)),
-                Product(Act(expr.V, f), z),
+                Product(Act(_acting_field(expr), f), z),
             )
         f, V = _split_scalar(expr.V, self._registry)
         if _is_constant(f, self._registry):
@@ -450,6 +458,27 @@ class BLieZLawsDefinition(Definition):
             Product(f, expr.with_slots(V, expr.z)),
             BSymbol(f, BIota(V, expr.z, base=expr.base)),
         )
+
+
+def _acting_field(expr):
+    """The vector field a direction ``V`` of a quintet atom acts on functions
+    by: ``V`` itself on TM, its ANCHOR ``ρ_A(V)`` for an independent base
+    algebroid A (Def 9.1 law (1): ``V(f)`` means ``ρ_A(V)(f)``; a section of
+    A does not act on a function — K-SAG F25G T2b M-2 / K3 S-3)."""
+    from jacopy.core.trust import is_tangent_bundle
+
+    base = expr.base
+    if base is None or is_tangent_bundle(base.bundle):
+        return expr.V if hasattr(expr, "V") else expr.U
+    return base.anchor(expr.V if hasattr(expr, "V") else expr.U)
+
+
+def _same_base(a, b) -> bool:
+    """Two quintet bases (``None`` = TM, or algebroids) are the same structure:
+    both TM, or one carrier identity (``AlgebroidCarrier`` equality)."""
+    if a is None or b is None:
+        return a is None and b is None
+    return a.carrier == b.carrier  # THE carrier identity (lane K: name, bundle, anchor)
 
 
 class Axiom914Declaration(Definition):
@@ -472,8 +501,14 @@ class Axiom914Declaration(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, BLieR) and isinstance(
-            expr.r, BIota
+        # the outer ℒ^R, the inner ι and the bracket all live over ONE base
+        # algebroid (K-SAG F25G T2b K-1): ℒ^R_X ι_{a} z with X on TM and a an
+        # A-section is no instance of (9.14)
+        return (
+            isinstance(expr, BLieR)
+            and isinstance(expr.r, BIota)
+            and _same_base(expr.base, expr.r.base)
+            and _same_base(expr.base, _base_of(self._bracket))
         )
 
     def rewrite(self, expr: Expr) -> Expr:

@@ -23,6 +23,7 @@
  "jacopy.central.algebroid.rules.MetricSharpLinearityDefinition": "definition",
  "jacopy.central.algebroid.rules.MetricSymmetryDefinition": "definition",
  "jacopy.central.algebroid.rules.OwnerResolutionDefinition": "definition",
+ "jacopy.central.algebroid.rules.SectionCoefficientOrderDefinition": "definition",
  "jacopy.central.calculus.bracket_calculus.ActExpansionDefinition": "definition",
  "jacopy.central.calculus.bracket_calculus.HeadFormProductLiftDefinition": "definition",
  "jacopy.central.calculus.bracket_calculus.HeadScalarDefinition": "definition",

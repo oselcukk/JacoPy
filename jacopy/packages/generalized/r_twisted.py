@@ -522,6 +522,7 @@ def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
         # (a Leibniz-algebroid bracket) but skew only for p = 1 (a
         # bivector: the Koszul bracket), see nambu_koszul_bracket.
         skew=N.p == 1,
+        skew_source="the Koszul bracket of a bivector (p = 1) is skew by construction",
         right_leibniz=True,
     )
 

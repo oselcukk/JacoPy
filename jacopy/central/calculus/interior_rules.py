@@ -52,6 +52,13 @@ class InteriorActDefinition(Definition):
             return None
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         Interior = _interior_cls()
         if not (isinstance(expr, Act) and isinstance(expr.op, Interior)):
             return False
@@ -91,6 +98,13 @@ class InteriorEvalDefinition(Definition):
             return None
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None), symbolic_degree=True)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
             if not self._is_interior_act(expr.alpha):
                 return False
@@ -155,7 +169,14 @@ class InteriorVectorLinearityDefinition(Definition):
             return bool(pulled) and len(pulled) < len(vec.children)
         return False
 
-    def matches(self, expr) -> bool:
+    def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr) -> bool:
         from jacopy.core.expr import Integer
         from jacopy.central.objects.interior import Interior
 

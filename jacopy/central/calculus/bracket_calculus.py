@@ -101,8 +101,23 @@ class ExteriorDerivative(Derivation):
         """Evaluation protocol of :func:`~jacopy.core.multi_eval.
         admits_alternation`: ``dω`` is alternating iff ``ω`` is AND the
         bracket is skew-symmetric; for a non-skew bracket the Palais
-        formula is only an ordered multilinear map."""
-        return "inherit" if self._skew else False
+        formula is only an ordered multilinear map.
+
+        The skewness is a FACT only when the library knows why it holds —
+        the owning calculus' ``skew_source`` (the Lie bracket by construction,
+        an algebroid's declared antisymmetry). A bare ``skew=True`` flag (no
+        calculus, or a calculus built with ``skew=True`` and no source) is
+        the CALLER's claim: it is recorded as the caller's assumption, never
+        used silently (K-SAG F25G, register S-20)."""
+        if not self._skew:
+            return False
+        calc = self._calculus
+        if calc is None or getattr(calc, "skew_source", None) is None:
+            from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+            note_user_assumption(self, f"is alternating: the bracket of {self._calculus_name} is skew-symmetric "
+                                       "(the skew=True flag)")
+        return "inherit"
 
     @property
     def skew(self) -> bool:
@@ -295,11 +310,12 @@ def _rebuild_reserved(name: str) -> "BracketCalculus":
 
 
 def _rebuild_calculus(name, anchor, bracket, d_name, lie_name, form_degree,
-                      section_test, skew, right_leibniz, bundle=None) -> "BracketCalculus":
+                      section_test, skew, right_leibniz, bundle=None, skew_source=None) -> "BracketCalculus":
     return BracketCalculus(
         name, anchor=anchor, bracket=bracket, d_name=d_name,
         lie_name=lie_name, form_degree=form_degree,
         section_test=section_test, skew=skew, right_leibniz=right_leibniz, bundle=bundle,
+        skew_source=skew_source,
     )
 
 
@@ -352,6 +368,12 @@ def belongs_to(op: Any, calculus: "BracketCalculus") -> bool:
         if canon is None or calculus is not canon or op._calculus is not canon:
             return False
         return not isinstance(op, ExteriorDerivative) or op == canon.d
+    if isinstance(op, ExteriorDerivative) and op.skew != calculus.skew:
+        # a d of a same-named calculus with ANOTHER alternation (a declared
+        # antisymmetric twin, a bare skew flag) is not this calculus' d: its
+        # alternation would be taken as this calculus' (K-SAG F25G, register
+        # S-20 / A-1)
+        return False
     return True
 
 
@@ -389,6 +411,7 @@ class BracketCalculus:
         "_skew",
         "_right_leibniz",
         "_bundle",
+        "_skew_source",
     )
 
     def __init__(
@@ -404,6 +427,7 @@ class BracketCalculus:
         skew: bool = False,
         right_leibniz: bool = False,
         bundle=None,
+        skew_source=None,
     ) -> None:
         """``form_degree``/``section_test`` are the calculus' grading
         hooks: the TILDE calculus on ``T*M`` swaps the
@@ -452,6 +476,9 @@ class BracketCalculus:
             if not isinstance(bundle, Bundle):
                 raise TypeError("bundle must be a Bundle")
         self._bundle = bundle
+        # WHY the bracket is skew, when the library knows it ("by construction",
+        # an algebroid's declaration); None: a skew=True flag is the caller's claim
+        self._skew_source = skew_source if skew else None
 
     def form_degree(self, expr: Expr, registry) -> Degree:
         """The calculus-form degree of ``expr`` (raises
@@ -520,6 +547,18 @@ class BracketCalculus:
     def skew(self) -> bool:
         """Is the bracket skew-symmetric (``d`` alternating)?"""
         return self._skew
+
+    @property
+    def skew_source(self):
+        """Why the bracket is skew-symmetric, when the library knows it; ``None``
+        for a bare ``skew=True`` (the caller's claim, recorded where used)."""
+        return self._skew_source
+
+    @property
+    def bundle(self):
+        """The bundle the calculus differentiates along (``None``: not named —
+        the calculus is opaque to THE typing, decision D5)."""
+        return self._bundle
 
     @property
     def right_leibniz(self) -> bool:
@@ -593,7 +632,7 @@ class BracketCalculus:
         return (_rebuild_calculus, (
             self._name, self._anchor, self._bracket, self._d.name,
             self._lie_name, self._form_degree, self._section_test,
-            self._skew, self._right_leibniz, self._bundle,
+            self._skew, self._right_leibniz, self._bundle, self._skew_source,
         ))
 
 
@@ -690,6 +729,20 @@ class IntrinsicDDefinition(Definition):
     # ---- Definition API ---------------------------------------------- #
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): a calculus that names its bundle
+        # is typed — the rule fires only on a TYPED site (asked after the shape
+        # test); an opaque calculus (the tilde ones, D5) types its own slots
+        if not self._matches_shape(expr):
+            return False
+        if self._calc.bundle is None:
+            return True
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        # a symbolic form degree unrolls by the arity as the caller's recorded
+        # assumption (lead decision (c)): a typed site for this rule
+        return typed_site(expr, self._registry, symbolic_degree=True)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
             if not self._is_this_d(expr.alpha):
                 return False
@@ -803,6 +856,18 @@ class IntrinsicLDefinition(Definition):
     # ---- Definition API ---------------------------------------------- #
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T), as for the intrinsic d
+        if not self._matches_shape(expr):
+            return False
+        if self._calc.bundle is None:
+            return True
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        # a symbolic form degree unrolls by the arity as the caller's recorded
+        # assumption (lead decision (c)): a typed site for this rule
+        return typed_site(expr, self._registry, symbolic_degree=True)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.calculus.scalars import is_scalar_function
 
         head = expr if isinstance(expr, Act) else (expr.alpha if isinstance(expr, Pairing) else
@@ -910,7 +975,18 @@ class HeadSumDefinition(Definition):
     name = "slot linearity: sums in the head slot distribute"
     anchor = (Pairing, MultiEval)
 
+    def __init__(self, registry=None) -> None:
+        # THE typing's registry for the positive site check (K-SAG F25G)
+        self._registry = registry
+
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
             return isinstance(expr.alpha, Sum)
         if isinstance(expr, MultiEval):
@@ -978,6 +1054,13 @@ class HeadScalarDefinition(Definition):
         return scalars, (rest[0] if len(rest) == 1 else Product(*rest))
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         head = expr.alpha if isinstance(expr, Pairing) else expr.head
         return self._split(head) is not None
 
@@ -1008,7 +1091,18 @@ class SlotNegDefinition(Definition):
     name = "slot linearity: Neg pulls out of evaluation slots"
     anchor = (Pairing, MultiEval)
 
+    def __init__(self, registry=None) -> None:
+        # THE typing's registry for the positive site check (K-SAG F25G)
+        self._registry = registry
+
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
             return isinstance(expr.alpha, Neg) or isinstance(expr.X, Neg)
         if isinstance(expr, MultiEval):
@@ -1136,6 +1230,13 @@ class MultiEvalArgLinearityDefinition(Definition):
         return scalar_split(expr, self._registry, anywhere=True, single_core=True)
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, MultiEval):
             return False
         return any(
@@ -1215,6 +1316,13 @@ class PairingVectorScalarDefinition(Definition):
         return None
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Pairing)
             and self._split(expr) is not None
@@ -1255,6 +1363,13 @@ class ActExpansionDefinition(Definition):
         return _expand_act(expr.op, expr.arg, self._registry)
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Act) and self._expanded(expr) != expr
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -1308,6 +1423,13 @@ class HeadFormProductLiftDefinition(Definition):
         return head.children
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, MultiEval)
             and self._form_factors(expr) is not None
@@ -1343,6 +1465,10 @@ class OperatorSlotAdditivityDefinition(Definition):
     name = "operator slot additivity: op_{a+b} = op_a + op_b in declared slots"
     anchor = Derivation
 
+    def __init__(self, registry=None) -> None:
+        # THE typing's registry for the positive site check (K-SAG F25G)
+        self._registry = registry
+
     def _split_site(self, expr: Expr):
         from jacopy.core.trust import declared_attr  # noqa: WPS433
 
@@ -1365,6 +1491,13 @@ class OperatorSlotAdditivityDefinition(Definition):
         return None
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return self._split_site(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:

@@ -96,6 +96,7 @@ def algebroid_calculus(alg: Algebroid) -> BracketCalculus:
         skew=alg.declares("antisymmetric"),
         right_leibniz=False,
         bundle=alg.bundle,
+        skew_source=f"declared antisymmetric ({alg.name})" if alg.declares("antisymmetric") else None,
     )
 
 

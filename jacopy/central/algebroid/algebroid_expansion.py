@@ -50,6 +50,7 @@ from jacopy.central.algebroid.operators import (
 )
 from jacopy.central.algebroid.rules import (
     AnchorLinearityDefinition,
+    SectionCoefficientOrderDefinition,
     BracketBilinearityDefinition,
     CoboundaryLinearityDefinition,
     CoboundaryPairingDefinition,
@@ -105,7 +106,7 @@ def algebroid_engine(
                 "algebroid_engine projectors must be LocalityProjector "
                 f"instances, got {proj!r}"
             )
-        projector_rules.extend(proj.rules())
+        projector_rules.extend(proj.rules(registry))
 
     return ExpansionEngine(
         [
@@ -113,19 +114,20 @@ def algebroid_engine(
             *alg.engine_rules(registry, phase="declared"),
             *projector_rules,
             ActOverSumOpDefinition(),
-            LieBracketActionDefinition(),
+            LieBracketActionDefinition(registry),
             ScalarActAsMultiplicationDefinition(registry),
             IntrinsicDDefinition(calc, registry),
             IntrinsicLDefinition(calc, registry),
             InteriorActDefinition(registry),
             InteriorEvalDefinition(registry),
             SymAltEvalDefinition(),
-            HeadSumDefinition(),
+            HeadSumDefinition(registry),
             HeadScalarDefinition(registry),
             PairingVectorScalarDefinition(registry),
-            SlotNegDefinition(),
+            SlotNegDefinition(registry),
             SlotZeroDefinition(),
             AnchorLinearityDefinition(registry),
+            SectionCoefficientOrderDefinition(registry),
             BracketBilinearityDefinition(registry),
             *alg.engine_rules(registry, phase="coboundary"),
             LocalityMultilinearityDefinition(registry),

@@ -369,7 +369,7 @@ def prove_anchor_morphism(
     )
 
     comm_engine = algebroid_engine(_without_jacobi(alg), registry=registry)
-    comm_engine.register(LieBracketActionDefinition())
+    comm_engine.register(LieBracketActionDefinition(registry))
     comm_chain = ExpandAndSimplify().prove(
         Act(commutator, f), solved, registry=registry, engine=comm_engine
     )
@@ -927,7 +927,7 @@ def prove_locality_anchor_annihilation(
 
     def _engine():
         eng = algebroid_engine(alg, registry=registry)
-        eng.register(LieBracketActionDefinition())
+        eng.register(LieBracketActionDefinition(registry))
         return eng
 
     start = alg.anchor(alg.bracket(Product(f, u), v))

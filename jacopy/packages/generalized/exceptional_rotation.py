@@ -98,7 +98,7 @@ def _engine(N3, registry):
     )
 
     eng = _exc_engine(N3, registry)
-    eng.register(OperatorSlotAdditivityDefinition())
+    eng.register(OperatorSlotAdditivityDefinition(registry))
     eng.register(
         MultivectorInteriorLinearityDefinition(registry)
     )

@@ -38,6 +38,8 @@ too.
 """
 
 from __future__ import annotations
+
+from jacopy.core.symbolic_degree import Degree
 from jacopy.core.trust import same_bundle as _same_bundle_id
 
 import functools as _functools
@@ -1268,7 +1270,7 @@ def typed_node(expr, registry=None) -> bool:
         return False
 
 
-def typed_site(expr, registry=None) -> bool:
+def typed_site(expr, registry=None, *, symbolic_degree: bool = False) -> bool:
     """THE positive-typing question of a rule (K-SAG F25G, lane T item 1): is
     the site ``expr`` SHOWN to be of a type — its :func:`~jacopy.central.objects.kind.kind_of`
     known (not unknown, not a mismatch) and so is every edge (child and slot,
@@ -1285,11 +1287,67 @@ def typed_site(expr, registry=None) -> bool:
         ctx = current_context()
         reg = ctx[0] if ctx is not None else None
     try:
-        if not kind_of(expr, reg).known:
-            return False
-        return all(kind_of(x, reg).known for x in edges(expr) if isinstance(x, Expr))
+        if symbolic_degree and _symbolic_degree_evaluation(expr, reg):
+            return True
+        return _shown(expr, reg) and all(_shown(x, reg) for x in edges(expr) if isinstance(x, Expr))
     except JacoPyError:
         return False
+
+
+def _shown(x, reg) -> bool:
+    """``x`` has a SHOWN type: a known kind, or — decision D5, the prove gate's
+    own reading (:func:`jacopy.proof.result.untyped_goal`) — an OPAQUE value
+    (a value of a calculus the typing table does not compute: ``L̃_α X``,
+    ``d̃ f``, a twisted ``θ(ζ, ·)``) every leaf of which is typed and defined.
+    An undeclared symbol, an undefined value or a known mismatch anywhere is
+    no shown type."""
+    from jacopy.central.objects.kind import kind_of
+
+    k = kind_of(x, reg)
+    if k.known:
+        return True
+    if k.kind == "mismatch":
+        return False
+    if not _defined(x, reg):
+        return False
+    stack, seen = list(edges(x)), set()
+    if not stack:
+        return False  # an atom of unknown kind: an undeclared value
+    while stack:
+        n = stack.pop()
+        if not isinstance(n, Expr) or id(n) in seen:
+            continue
+        seen.add(id(n))
+        sub = edges(n)
+        if sub:
+            stack.extend(sub)
+            continue
+        if not kind_of(n, reg).known:
+            return False  # an untyped leaf (an undeclared symbol)
+    return True
+
+
+def _symbolic_degree_evaluation(expr, reg) -> bool:
+    """An evaluation ``h(a₁, …, a_k)`` / ``⟨h, a⟩`` whose head is a FORM of a
+    SYMBOLIC degree (declared — ``forms(..., degree=k)``, a caller class stating
+    ``wedge_degree = k``) and whose arguments are typed: the kind is unknown
+    only because the degree is not concrete. A rule that unrolls it by the
+    evaluation's arity records "h is a p-form" as the caller's assumption (lead
+    decision (c), T2a K5) — a typed site for that rule (``symbolic_degree=True``)."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+
+    if type(expr) is MultiEval:
+        head, args = expr.head, expr.args
+    elif type(expr) is Pairing:
+        head, args = expr.alpha, (expr.X,)
+    else:
+        return False
+    k = kind_of(head, reg)
+    if not (k.kind == "form" and isinstance(k.degree, Degree) and k.concrete_degree is None):
+        return False
+    return all(kind_of(a, reg).known for a in args)
 
 
 def multilinear_zero(operands, registry=None, slots=None) -> bool:

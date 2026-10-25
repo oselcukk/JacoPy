@@ -194,7 +194,7 @@ def ownerless_rules(src: str):
             continue
         calls = set()
         for st in c.body:
-            if isinstance(st, ast.FunctionDef) and st.name in ("matches", "_split", "_find_collection", "_signed_bracket",
+            if isinstance(st, ast.FunctionDef) and st.name in ("matches", "_matches_shape", "_split", "_find_collection", "_signed_bracket",
                                                                  "_find_pair", "_lookup", "_bracket_metric"):
                 calls |= {_callee(n.func) for n in ast.walk(st) if isinstance(n, ast.Call)}
         if not calls & OWNERSHIP_CALLS:

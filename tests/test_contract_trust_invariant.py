@@ -275,18 +275,18 @@ ALLOWED_IDENTITY_KEYED = {
     ("packages/generalized/r_twisted.py", "ThetaEvalOfContractionInteriorDefinition._site", "compare"): _S21,
     ("packages/metric_affine/component_workflow.py", "SubstituteComponentsDefinition._lookup", "compare"): _S21,
     ("packages/poisson/core.py", "HamiltonianActionDefinition.matches", "compare"): _S21,
-    ("packages/poisson/core.py", "PoissonBracketDefinition.matches", "compare"): _S21,
+    ("packages/poisson/core.py", "PoissonBracketDefinition._matches_shape", "compare"): _S21,
     ("packages/poisson/core.py", "PoissonSNDeclaration.matches", "compare"): _S21,
     ("packages/poisson/core.py", "SharpActionDefinition.matches", "compare"): _S21,
     ("packages/poisson/core.py", "SharpEvaluationDefinition.matches", "compare"): _S21,
-    ("packages/poisson/koszul_forms.py", "KoszulBracketDefinition.matches", "compare"): _S21,
+    ("packages/poisson/koszul_forms.py", "KoszulBracketDefinition._matches_shape", "compare"): _S21,
     ("packages/poisson/koszul_forms.py", "SharpVFLinearityDefinition.matches", "compare"): _S21,
     ("packages/poisson/nambu.py", "NambuFIDeclaration._split", "compare"): _S21,
     ("packages/poisson/nambu.py", "NambuSharpActionDefinition.matches", "compare"): _S21,
     ("packages/poisson/nambu.py", "NambuSharpLinearityDefinition.matches", "compare"): _S21,
     ("packages/poisson/nambu.py", "NambuToPoissonSharpDefinition.matches", "compare"): _S21,
     ("packages/poisson/showcase.py", "SNBivectorExactEvalDefinition.matches", "compare"): _S21,
-    ("packages/poisson/showcase.py", "SNBivectorGeneralEvalDefinition.matches", "compare"): _S21,
+    ("packages/poisson/showcase.py", "SNBivectorGeneralEvalDefinition._matches_shape", "compare"): _S21,
     ("packages/poisson/showcase.py", "_contains_sharp", "compare"): _S21,
     ("packages/poisson/symplectic.py", "PoissonOmegaBridgeDeclaration.matches", "compare"): _S21,
     ("packages/poisson/symplectic.py", "SharpFlatIdentityDeclaration.matches", "compare"): _S21,
@@ -1384,6 +1384,10 @@ def test_wrong_fix_a_degree_from_the_arity_types_a_plain_symbol(monkeypatch):
     import jacopy.proof.result as result
 
     monkeypatch.setattr(result, "_untyped_leaf", lambda n, registry: False)
+    # the rules' own positive site typing (K-SAG F25G) is a second layer: lifted too
+    import jacopy.proof.kernel.extensionality as ext
+
+    monkeypatch.setattr(ext, "typed_site", lambda *a, **k: True)
     reg = PropertyRegistry()
     res = prove(_tangent(reg), *_k5_goals(Symbol("h"))[0], registry=reg)
     assert res.status == "CLOSED"

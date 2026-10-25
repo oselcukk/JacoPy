@@ -49,6 +49,7 @@ CARTAN_TM = BracketCalculus(
     skew=True,
     right_leibniz=True,
     bundle=TM,
+    skew_source="the Lie bracket of vector fields is skew by construction",
 )
 
 

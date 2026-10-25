@@ -17,7 +17,8 @@ from jacopy.core.expr import Expr
 
 _NON_ASCII = re.compile(r"[^\x00-\x7f]")
 
-#: Internal helper nodes that are never user-visible.
+#: Internal helper nodes that are never user-visible (``_SlotAtom`` / ``_DirectedAtom``: the abstract
+#: bases of the Bourbaki quintet atoms, never instantiated themselves).
 _INTERNAL = {"_PropertyMarker", "_SlotAtom", "_DirectedAtom", "Atom", "Derivation"}
 
 

@@ -457,7 +457,20 @@ class TwistedFIDeclaration(Definition):
             and isinstance(Y, self._Sharp)
             and X.pi == self._N.pi
             and Y.pi == self._N.pi
+            and self._twist_is_typed()
         )
+
+    def _twist_is_typed(self) -> bool:
+        """Positive typing (K-SAG F25G T2b K-2): H is SHOWN, in the proof's
+        registry, to be a (p+2)-form — a registry-only function, a
+        symbolic-degree form or an undeclared symbol passed the constructor's
+        registry-free check (only a KNOWN wrong H is refused there)."""
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+        from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+        ctx = current_context()
+        k = kind_of(self._H, ctx[0] if ctx is not None else None)
+        return k.kind == "form" and k.concrete_degree == self._N.p + 2
 
     def rewrite(self, expr: Expr) -> Expr:
         om, et = expr.X.omega, expr.Y.omega
