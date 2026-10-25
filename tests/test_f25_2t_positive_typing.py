@@ -230,3 +230,11 @@ def test_a_value_in_operator_position_acts_on_nothing(cast):
     assert kind_of(Act(X, g), reg).kind == "function"
     (P1,) = p_vectors("P1", degree=1)
     assert kind_of(Act(P1, g), reg).kind != "mismatch"  # a 1-vector is a vector
+
+
+def test_a_one_vector_acts_on_functions_as_a_vector_field(cast):
+    # the 1-vector of the multivector algebra is typed as the vector field it is
+    reg, f, g, X, Y, Z, a = cast
+    (P1,) = p_vectors("P1", degree=1)
+    assert kind_of(Act(P1, f), reg).kind == "function"
+    assert kind_of(Act(P1, a), reg).kind == "mismatch"

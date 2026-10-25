@@ -1130,7 +1130,7 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         # function it gives a function; m(X) applied to a vector Y is a
         # composition, not typed
         return FUNCTION if inner.kind == "function" else UNKNOWN
-    ok_kind = kind_of(op, registry)
+    ok_kind = _as_vector(kind_of(op, registry))  # a 1-vector acts as the vector field it is
     if ok_kind.kind == "vector" and ok_kind.bundle is not None and not _is_tangent_bundle(ok_kind.bundle):
         # a section of a bundle other than TM does not act on anything (only
         # its anchor ρ(u) does): a known error, not an opaque value (K-SAG F25G
@@ -1158,7 +1158,7 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         # a vector-valued operator node ([X,Y] = XY − YX of two vector
         # fields, Λ♯(dh), …) acting on a function is a function — only
         # when the vector is (or may be) TANGENT
-        ok = kind_of(op, registry)
+        ok = _as_vector(kind_of(op, registry))
         if ok.kind == "vector" and (
             ok.bundle is None or _is_tangent_bundle(ok.bundle)
         ):
