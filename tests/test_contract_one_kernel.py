@@ -339,3 +339,28 @@ def test_every_library_strategy_is_gated():
 
     walk(Strategy)
     assert SearchStrategy in seen and ExpandAndSimplify in seen
+
+
+def test_a_budget_is_never_swallowed_as_a_rule_that_raised(env):
+    """A nested expansion that runs out of its budget inside a rule is a
+    BUDGET verdict, not "a rule raised and was not applied" (a RESIDUAL
+    would hide that the run was cut short)."""
+    from jacopy.errors import ExpansionBudgetExceeded
+    from jacopy.proof.expansion import Definition, ExpansionEngine
+
+    reg, g, X = env["reg"], env["g"], env["X"]
+
+    class Nested(Definition):
+        name = "nested expansion"
+
+        def matches(self, expr):
+            if expr == Act(X, g):
+                raise ExpansionBudgetExceeded("ExpansionEngine did not converge within 4 steps")
+            return False
+
+        def rewrite(self, expr):  # pragma: no cover
+            return expr
+
+    res = prove(Act(X, g), Z, engine=ExpansionEngine([Nested()]), registry=reg)
+    assert res.status == "BUDGET", res
+    assert isinstance(ExpansionBudgetExceeded("x"), RuntimeError) and isinstance(ExpansionBudgetExceeded("x"), ProofFailure)

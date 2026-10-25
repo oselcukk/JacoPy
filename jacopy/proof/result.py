@@ -1353,7 +1353,9 @@ def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-functi
     residual = getattr(exc, "residual", None)
     if not isinstance(residual, Expr):
         residual = _difference(goal.lhs, goal.rhs)
-    status = "BUDGET" if isinstance(exc, NormalizationBudgetExceeded) else "RESIDUAL"
+    from jacopy.errors import ExpansionBudgetExceeded
+
+    status = "BUDGET" if isinstance(exc, (NormalizationBudgetExceeded, ExpansionBudgetExceeded)) else "RESIDUAL"
     if isinstance(exc, ProofFailure):
         reason = str(exc).split("\n\n")[0][:600]
     else:

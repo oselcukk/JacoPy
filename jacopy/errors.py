@@ -261,6 +261,15 @@ class UngradedFactorError(JacoPyValueError):
     called directly raises it."""
 
 
+class ExpansionBudgetExceeded(ProofFailure, RuntimeError):
+    """:meth:`~jacopy.proof.expansion.ExpansionEngine.expand` did not reach a
+    fixpoint within its step budget (a long proof or a cyclic definition).
+    A budget, not a verdict: the proof entry reports ``BUDGET``, and the
+    engine boundary never swallows it as a rule that raised. A
+    :class:`ProofFailure` (like ``NormalizationBudgetExceeded``) and still a
+    ``RuntimeError``, as before."""
+
+
 class MultiEvalSlotError(ContractViolationError):
     """Slot kinds contradicting the evaluated head, or alternation
     requested over slots of different kinds."""
@@ -353,5 +362,6 @@ __all__ = [
     "RuleReapplicationError",
     "ScalarContractError",
     "UngradedFactorError",
+    "ExpansionBudgetExceeded",
     "UnknownDeclarationError",
 ]

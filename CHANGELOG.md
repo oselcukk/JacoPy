@@ -44,6 +44,16 @@ There is one proof entry and one place a verdict is built.
   entry lets an exception escape.
 - The model oracle runs in the kernel on every chain that reaches its goal (`CLOSED` and
   `UNVERIFIED`); strategies no longer call it themselves.
+- `ExpansionEngine.expand` raises `jacopy.errors.ExpansionBudgetExceeded` (a `ProofFailure` and
+  still a `RuntimeError`) when it runs out of steps; the proof entry reports it as `BUDGET`.
+- Every `prove_*` builder of `jacopy.central` and `jacopy.packages` is a `@prover` and returns a
+  `ProofResult` — one per component claim when a builder states several (a vector and a form
+  component …); `.theorem` / `.lemmas` carry the records it makes (formerly `(chain, theorem)` /
+  `(chain, [theorems])`). A builder that reaches its claim only through a narrative step it writes
+  by hand is declared `@prover(unverified="…")` and returns `UNVERIFIED`; a builder that does not
+  close returns its `RESIDUAL` result (pre-kernel refusals — wrong arguments, a missing
+  declaration — still raise). Components get their own theorems, named `<name>_c<i>`.
+- `ExplicitAssumption(..., source=...)` carries the literature source onto its step.
 - `Theorem.with_structural_requires(registry)` types the record's claim in `registry`
   (default: the current proof context's registry, else the declarations the record itself
   depends on); a claim the gate refuses is an `unreplayed` record.
@@ -63,6 +73,12 @@ Migration:
 | `ProofResult(goal=..., status="CLOSED", ...)` | not allowed: `ProofResult.from_chain(chain, goal, registry=r)` |
 | `ProofResult.from_chain(chain, goal)` | add `registry=` (the goal's registry; default: the proof context's) |
 | `Theorem(...).with_structural_requires()` | `Theorem(...).with_structural_requires(registry)` |
+| `chain = prove_X(...)` (a package builder) | `prove_X(...).require()` (CLOSED) or `prove_X(...).chain` (UNVERIFIED); `res.status` says which |
+| `chain, thm = prove_X(...)` | `res = prove_X(...); chain, thm = res.require(), res.theorem` |
+| `chain, used = prove_X(...)` | `res = prove_X(...); chain, used = res.require(), res.lemmas` |
+| `c1, c2 = prove_X(...)` (component chains) | `r1, r2 = prove_X(...)` (one `ProofResult` per component) |
+| `with pytest.raises(ProofFailure): prove_X(...)` for a goal that does not close | `prove_X(...).status == "RESIDUAL"` (or `.require()` inside the `raises`) |
+| `except RuntimeError` around `ExpansionEngine.expand` | unchanged (`ExpansionBudgetExceeded` is a `RuntimeError`) |
 | `result.closed` on a result citing an unreplayed record via `allow_legacy=True` | `result.status == "UNVERIFIED"` |
 
 ## [0.1.0] - 2026-10-14

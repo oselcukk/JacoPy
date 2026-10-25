@@ -69,6 +69,7 @@ def _samples():
         E.NonGenericProbeError: lambda: E.NonGenericProbeError("not generic", probe=x, reasons=("a numeral",)),
         E.ContractViolationError: lambda: E.ContractViolationError("c"),
         E.MultiEvalSlotError: lambda: E.MultiEvalSlotError("slots"),
+        E.ExpansionBudgetExceeded: lambda: E.ExpansionBudgetExceeded("budget"),
         E.BinderCaptureError: lambda: E.BinderCaptureError("capture"),
         E.AmbiguousOwnerError: lambda: E.AmbiguousOwnerError("ambiguous"),
         E.UnknownDeclarationError: lambda: E.UnknownDeclarationError("unknown"),

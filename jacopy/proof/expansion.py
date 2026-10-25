@@ -1017,6 +1017,7 @@ class ExpansionEngine:
 
         from jacopy.errors import ProofFailure
 
+        budget = ProofFailure  # a budget (ExpansionBudgetExceeded, NormalizationBudgetExceeded) / refusal keeps its meaning
         out = []
         log = begin_reads()
         try:
@@ -1024,7 +1025,7 @@ class ExpansionEngine:
                 start = len(log)
                 try:
                     hit = d.matches(expr)
-                except ProofFailure:
+                except budget:
                     raise  # a nested normalization's budget / refusal keeps its meaning
                 except Exception as exc:  # noqa: BLE001 - THE engine boundary (item 5)
                     _rule_raised(d, exc)
@@ -1041,7 +1042,7 @@ class ExpansionEngine:
                         continue
                     try:
                         after = d.rewrite(expr)
-                    except ProofFailure:
+                    except budget:
                         raise
                     except Exception as exc:  # noqa: BLE001 - THE engine boundary: a rule that cannot build
                         # its result does not fire here (the site stays inert); the event is reported
@@ -1193,7 +1194,9 @@ class ExpansionEngine:
                 return current, steps
             steps.append(step)
             current = nxt
-        raise RuntimeError(
+        from jacopy.errors import ExpansionBudgetExceeded
+
+        raise ExpansionBudgetExceeded(
             f"ExpansionEngine did not converge within {max_steps} steps; "
             "check for cyclic definitions"
         )
