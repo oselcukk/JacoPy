@@ -894,7 +894,10 @@ def _kind_of_bracket(expr, registry) -> Kind:
         for k in (_as_vector(a), _as_vector(b)):
             if not k.known:
                 continue
-            if k.kind not in ("function", "zero", "vector", "multivector"):
+            if k.kind in ("operator", "tensor"):
+                # an operator (0·(X·Y), X·f) or a tensor is no element of the
+                # multivector algebra; a FORM operand is the derived-bracket /
+                # big-bracket use of the same node — not decided here (opaque)
                 return MISMATCH
             if k.kind in ("vector", "multivector") and k.bundle is not None and not _is_tangent_bundle(k.bundle):
                 return MISMATCH
