@@ -1097,11 +1097,12 @@ def certify(
     budget = Budget(len(chain) + len(side_steps), max_steps, exhausted)
     common = dict(goal=goal, requires=req, provenance=prov, chain=chain, budget=budget,
                   generality=generality, owner=owner, theorem=theorem, lemmas=tuple(lemmas))
-    shape = chain_shape(lhs, rhs, steps)
     if exhausted:
+        # a budget verdict needs no shape judgment (the transcript stopped short)
         final = _replay_any(lhs, rhs, steps)
         return ProofResult(status="BUDGET", residual=final if final is not None else _difference(lhs, rhs),
                            reason=reason, **common)
+    shape = chain_shape(lhs, rhs, steps)
     if not shape.ok:
         final = _replay_any(lhs, rhs, steps)
         if final is not None and final != rhs:
