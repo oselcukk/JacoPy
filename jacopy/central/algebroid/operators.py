@@ -63,6 +63,30 @@ def _map_fields(phi) -> Tuple[str, Optional["SectionMap"]]:
     raise TypeError(f"expected a SectionMap or a map name str; got {type(phi).__name__}")
 
 
+
+
+def _mapped_slots(phi_map, sections):
+    """THE typing (K-SAG F25-3) of a node built from sections through a
+    ``C^∞``-linear map ``Φ`` (``Φ(u)``, the derivator ``D_Φ(u, v)``, the
+    predator): ``(value, slots)`` for
+    :func:`~jacopy.central.objects.kind.typed_from_operands` — its sections
+    are sections of the map's SOURCE bundle (vector fields of M when the
+    source is TM) and its value a section of the TARGET; a bare-name map (no
+    identity) types its sections as vectors and its value as a section of an
+    unnamed bundle. A function, a form, a section of another bundle is a
+    mismatch (``Φ(f)``, ``Φ(α)``)."""
+    from jacopy.central.objects.kind import Kind
+    from jacopy.core.trust import is_tangent_bundle
+
+    if phi_map is None:
+        want, value = "vector", Kind("vector")
+    else:
+        src = phi_map.source
+        want = "tangent" if is_tangent_bundle(src) else ("section", src)
+        value = Kind("vector", bundle=phi_map.target)
+    return value, tuple((x, want) for x in sections)
+
+
 class MappedSection(Derivation):
     """``Φ(u)`` — the image of a section under a ``C^∞``-linear map,
     itself a section (of the map's target bundle). The exact pattern of
@@ -125,6 +149,14 @@ class MappedSection(Derivation):
     @property
     def wedge_degree(self) -> Degree:
         return Degree.const(1)
+
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25-3): a section of the map's target bundle for a
+        section of its source (:func:`_mapped_slots`)."""
+        from jacopy.central.objects.kind import typed_from_operands
+
+        value, slots = _mapped_slots(self._map, (self._section,))
+        return typed_from_operands(value, slots, registry)
 
     @property
     def rewritable_slots(self):
@@ -226,7 +258,14 @@ class MappedSectionLinearityDefinition(Definition):
 
         return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, MappedSection):
             return False
         sec = expr.section
@@ -363,7 +402,14 @@ class JacobiatorExpansionDefinition(Definition):
             "J(u,v,w) = [u,[v,w]] − [[u,v],w] − [v,[u,w]]"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Jacobiator) and owned_by(self._alg, expr)  # carrier, not name
 
 
@@ -450,6 +496,14 @@ class Derivator(Derivation):
     def wedge_degree(self) -> Degree:
         return Degree.const(1)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25-3): ``D_Φ(u, v)`` of two sections of the map's
+        source is a section of its target (:func:`_mapped_slots`)."""
+        from jacopy.central.objects.kind import typed_from_operands
+
+        value, slots = _mapped_slots(self._map, (self._u, self._v))
+        return typed_from_operands(value, slots, registry)
+
     @property
     def rewritable_slots(self):
         return (self._u, self._v)
@@ -507,7 +561,14 @@ class DerivatorExpansionDefinition(Definition):
             "D_Φ(u,v) = Φ[u,v] − [Φu,v] − [u,Φv]"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Derivator) and owned_by(self._alg, expr)  # carrier, not name
 
 
@@ -614,6 +675,14 @@ class Predator(Derivation):
     def wedge_degree(self) -> Degree:
         return Degree.const(1)
 
+    def value_kind(self, registry=None):
+        """THE typing (K-SAG F25-3): the predator of two sections of the
+        anchor's source is a section of its target (:func:`_mapped_slots`)."""
+        from jacopy.central.objects.kind import typed_from_operands
+
+        value, slots = _mapped_slots(self._map, (self._u, self._v))
+        return typed_from_operands(value, slots, registry)
+
     @property
     def rewritable_slots(self):
         return (self._u, self._v)
@@ -682,7 +751,14 @@ class PredatorExpansionDefinition(Definition):
             "P_Φ(u,v) = Φ[u,v] − [Φu, Φv]_Lie"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Predator) and owned_by(self._alg, expr)  # carrier, not name
 
 

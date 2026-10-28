@@ -58,10 +58,146 @@ from jacopy.proof.theorems import Theorem
 from jacopy.bibliography import cite
 from jacopy.central.calculus.scalars import is_scalar_function
 from jacopy.central.objects.bundle import Bundle
+from jacopy.central.objects.kind import Kind, typed_from_operands
 from jacopy.central.objects.vector_field import vector_fields
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
 from jacopy.packages.generalized._recorded import component_results, recorded_normal_form
+
+
+# ------------------------------------------------------------------ #
+# The quintet's bundles and the ROLE of a value (K-SAG F25-3)         #
+# ------------------------------------------------------------------ #
+
+
+class QuintetBundle(Bundle):
+    """A bundle of a Bourbaki pre-calculus pair ``(R, Z)``: its CLASS states
+    its part (:class:`RBundle`, :class:`ZBundle`), its name is
+    ``"<quintet>-R"`` / ``"<quintet>-Z"``; the partner of one is the other of
+    the same quintet (``ι_U z`` of a Z-section is an R-section of THAT
+    quintet). The class is part of the bundle identity (``Bundle._key``)."""
+
+    __slots__ = ()
+    _suffix = ""
+
+    def __init__(self, quintet: str, *, dim=None) -> None:
+        super().__init__(f"{quintet}-{type(self)._suffix}", dim=dim)
+
+    @property
+    def quintet(self) -> str:
+        return self.name[: -len(type(self)._suffix) - 1]
+
+    def partner(self) -> "QuintetBundle":
+        other = ZBundle if type(self) is RBundle else RBundle
+        return other(self.quintet)
+
+    def __reduce__(self):
+        return (type(self), (self.quintet,), None)
+
+
+class RBundle(QuintetBundle):
+    """The bundle R of a quintet (where ι, ℒ^R and the metric take values)."""
+
+    __slots__ = ()
+    _suffix = "R"
+
+
+class ZBundle(QuintetBundle):
+    """The bundle Z of a quintet (where d, l and ℒ^Z take values)."""
+
+    __slots__ = ()
+    _suffix = "Z"
+
+
+_PART_OF = {RBundle: "R", ZBundle: "Z"}
+
+#: the quintet / structure nodes by the part their VALUE lives in (filled
+#: below, :func:`value_part`): R-values, Z-values, E-values (algebroid sections)
+_PART_NODES = {"R": (), "Z": (), "E": ()}
+
+
+def value_part(x: Expr, registry=None) -> Optional[str]:
+    """The PART of the Bourbaki layer the value ``x`` lives in: ``"R"`` /
+    ``"Z"`` (a section of the quintet's R / Z: a section of a
+    :class:`QuintetBundle`, or the value of an R- / Z-valued node), ``"E"``
+    (a section of another non-tangent bundle, the value of χ, φ, 𝔻, 𝕃),
+    ``"TM"`` (a vector field of M), ``"zero"`` (a zero: of every slot),
+    ``"other"`` (a known value of another kind — a function, a form, an
+    operator — or a known type error), or ``None`` (not shown). One reading
+    of THE typing (:func:`kind_of`: kind and bundle) plus the node class of
+    a value whose node does not carry its bundle; sums agree term by term,
+    function multiples are looked through (THE scalar pull-out). K-SAG F25-3,
+    F25G2 K1 S-1: χ(f), χ(X), χ(r), χ(ι_V y) are no Z-sections."""
+    from jacopy.central.objects.kind import is_ill_typed, kind_of
+    from jacopy.core.trust import is_tangent_bundle
+
+    if is_ill_typed(x, registry):
+        return "other"
+    k = kind_of(x, registry)
+    if k.kind == "zero" or k.zero:
+        return "zero"
+    if not k.known:
+        return None
+    if k.kind == "multivector" and k.concrete_degree == 1:
+        k = type(k)("vector", bundle=k.bundle)
+    if k.kind != "vector":
+        return "other"
+    if k.bundle is not None:
+        part = _PART_OF.get(type(k.bundle))
+        if part is not None:
+            return part
+        return "TM" if is_tangent_bundle(k.bundle) else "E"
+    core = x
+    while True:
+        if isinstance(core, Neg):
+            core = core.arg
+            continue
+        if isinstance(core, Sum):
+            parts = {value_part(c, registry) for c in core.children} - {"zero"}
+            if None in parts:
+                return None
+            return parts.pop() if len(parts) == 1 else ("other" if parts else "zero")
+        if isinstance(core, Product):
+            split = _split_scalar(core, registry)
+            if split is None:
+                return None
+            core = split[1]
+            continue
+        break
+    for part, classes in _PART_NODES.items():
+        if type(core) in classes:
+            return part
+    from jacopy.proof.kernel.extensionality import is_tangent_vector_field
+
+    return "TM" if is_tangent_vector_field(core, registry) else None
+
+
+def part_slot(*parts: str):
+    """THE slot of a Bourbaki node that takes a value of one of ``parts``
+    (:func:`value_part`): a verdict function for
+    :func:`~jacopy.central.objects.kind.typed_from_operands`."""
+    from jacopy.central.objects import kind as _k
+
+    def verdict(x, registry=None):
+        p = value_part(x, registry)
+        if p == "zero" or p in parts:
+            return _k._OK
+        return _k._UNK if p is None else _k._BAD
+
+    verdict.parts = parts
+    return verdict
+
+
+def _quintet_bundle(x, registry, *, partner: bool):
+    """The quintet bundle ``x`` (a Z- / R-value) lives in, or its partner;
+    ``None`` when its node does not carry it."""
+    from jacopy.central.objects.kind import kind_of
+
+    k = kind_of(x, registry)
+    b = k.bundle if k.kind in ("vector", "multivector") else None
+    if type(b) not in _PART_OF:
+        return None
+    return b.partner() if partner else b
 
 
 # ------------------------------------------------------------------ #
@@ -151,13 +287,15 @@ class BIota(_DirectedAtom):
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``ι_U z`` of a base-algebroid section and a Z-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
-        from jacopy.central.objects.kind import Kind, typed_from_operands
 
         # an R-VALUE: a section of the abstract bundle R (r_sections are its
         # sections, vectors of R): typed as a vector whose node does not carry
         # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
         # the trivial bundle, but its sections are R-sections, never forms)
-        return typed_from_operands(Kind("vector"), ((self.U, self._direction_slot()), (self.z, "any"),), registry)
+        # an R-VALUE of the quintet of the Z-section z (K-SAG F25-3: z must be
+        # shown a Z-section — a function, a TM field, an R-value is none)
+        value = Kind("vector", bundle=_quintet_bundle(self.z, registry, partner=True))
+        return typed_from_operands(value, ((self.U, self._direction_slot()), (self.z, part_slot("Z"))), registry)
 
 
 class BD(_SlotAtom):
@@ -177,9 +315,8 @@ class BD(_SlotAtom):
         """THE typing (K-SAG F25, F25G T2b M-1): ``d r`` of a typed R-section is a
         SECTION of Z (Def 9.1: d: Γ(R) → Γ(Z)) — a vector of the abstract bundle Z
         (its node does not carry which Z: the bundle is not judged on, D4)."""
-        from jacopy.central.objects.kind import Kind, typed_from_operands
-
-        return typed_from_operands(Kind("vector"), ((self.r, "any"),), registry)
+        value = Kind("vector", bundle=_quintet_bundle(self.r, registry, partner=True))
+        return typed_from_operands(value, ((self.r, part_slot("R")),), registry)
 
 
 class BSymbol(_SlotAtom):
@@ -205,9 +342,9 @@ class BSymbol(_SlotAtom):
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25G T2b M-1): ``l_df r`` of a function and a typed
         R-section is a SECTION of Z (the symbol leg of d: Γ(R) → Γ(Z))."""
-        from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("vector"), ((self.f, "function"), (self.r, "any"),), registry)
+        value = Kind("vector", bundle=_quintet_bundle(self.r, registry, partner=True))
+        return typed_from_operands(value, ((self.f, "function"), (self.r, part_slot("R"))), registry)
 
 
 class BLieR(_DirectedAtom):
@@ -232,13 +369,13 @@ class BLieR(_DirectedAtom):
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``ℒ^R_U r`` of a base-algebroid section and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
-        from jacopy.central.objects.kind import Kind, typed_from_operands
 
         # an R-VALUE: a section of the abstract bundle R (r_sections are its
         # sections, vectors of R): typed as a vector whose node does not carry
         # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
         # the trivial bundle, but its sections are R-sections, never forms)
-        return typed_from_operands(Kind("vector"), ((self.U, self._direction_slot()), (self.r, "any"),), registry)
+        value = Kind("vector", bundle=_quintet_bundle(self.r, registry, partner=False))
+        return typed_from_operands(value, ((self.U, self._direction_slot()), (self.r, part_slot("R"))), registry)
 
 
 class BLieZ(_DirectedAtom):
@@ -265,11 +402,13 @@ class BLieZ(_DirectedAtom):
         section and a Z-section is a section of the SAME Z (Def 9.1: ℒ^Z_V maps
         Γ(Z) to Γ(Z)) — a vector of ``z``'s bundle; the kind rule is not
         relaxed, the value is typed."""
-        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
 
-        zk = kind_of(self.z, registry)
-        value = Kind("vector", bundle=zk.bundle if zk.kind == "vector" else None)
-        return typed_from_operands(value, ((self.V, self._direction_slot()), (self.z, "vector"),), registry)
+        value = Kind("vector", bundle=_quintet_bundle(self.z, registry, partner=False))
+        return typed_from_operands(value, ((self.V, self._direction_slot()), (self.z, part_slot("Z"))), registry)
+
+
+_PART_NODES["R"] = (BIota, BLieR)
+_PART_NODES["Z"] = (BD, BSymbol, BLieZ)
 
 
 # ------------------------------------------------------------------ #
@@ -309,7 +448,14 @@ class _BilinearSlots(Definition):
     ) -> None:
         self._registry = registry
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, self.node_cls):
             return False
         from jacopy.proof.kernel.extensionality import multilinear_zero
@@ -395,7 +541,14 @@ class BDFirstOrderDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, BD):
             return False
         r = expr.r
@@ -436,7 +589,14 @@ class BLieZLawsDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, BLieZ):
             return False
         return (
@@ -502,7 +662,14 @@ class Axiom914Declaration(Definition):
             "(9.14): ℒ^R_U ι_V z = ι_[U,V] z + ι_V ℒ^Z_U z"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         # the outer ℒ^R, the inner ι and the bracket all live over ONE base
         # algebroid (K-SAG F25G T2b K-1): ℒ^R_X ι_{a} z with X on TM and a an
         # A-section is no instance of (9.14)
@@ -561,8 +728,9 @@ class BourbakiPreCalculus:
 
     def __init__(self, name: str = "B") -> None:
         self._name = name
-        self._R = Bundle(f"{name}-R")
-        self._Z = Bundle(f"{name}-Z")
+        # role-typed bundles (K-SAG F25-3): an R-section is no Z-section
+        self._R = RBundle(name)
+        self._Z = ZBundle(name)
 
     @property
     def name(self) -> str:

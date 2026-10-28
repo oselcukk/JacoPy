@@ -185,7 +185,10 @@ def _absorb_inside(expr: Expr, registry, operator: bool) -> Expr:
         except Exception:  # noqa: BLE001 - a failing slot accessor: leave the node
             return expr
         new = tuple(_absorb(x, registry, False) if isinstance(x, Expr) else x for x in old)
-        return expr if all(a is b for a, b in zip(new, old)) else rebuild(expr, new)
+        out = expr if all(a is b for a, b in zip(new, old)) else rebuild(expr, new)
+        if _zero_linear_node(out, registry, operator):
+            return Integer(0)
+        return out
     from jacopy.algebra.derivation import Act  # noqa: WPS433
 
     if isinstance(expr, Act):
@@ -201,7 +204,33 @@ def _absorb_inside(expr: Expr, registry, operator: bool) -> Expr:
     out = expr if all(a is b for a, b in zip(kids, expr.children)) else expr._rebuild(kids)
     if _has_zero_factor(out) and is_zero_product(out, registry, operator=operator):
         return Integer(0)
+    if _zero_linear_node(out, registry, operator):
+        return Integer(0)
     return out
+
+
+def _zero_linear_node(expr: Expr, registry, operator: bool) -> bool:
+    """A library node LINEAR in an operand that is the numeral 0 after the
+    absorption below it — ``ι_0``, ``L_0``, ``[X, 0]_VF``, ``ρ(0)``,
+    ``[0, u]_E`` — is the zero by THE typed structural zero judgment
+    (:func:`is_zero_product` → :func:`~jacopy.proof.kernel.extensionality.structurally_zero`:
+    its table of linear operands, the other operands typed for their slots).
+    Asked only when an edge IS the numeral 0, so the walk stays linear
+    (K-SAG F25-3, F25G2 K3 M-1: ``ι_0(B)``, ``[X, 0·Y]_VF``, ``L_{0·X} a``
+    were left standing, and the prove gate typed them as zero)."""
+    from jacopy.core.fields import edges  # noqa: WPS433
+
+    from jacopy.core.expr import Neg, Sum  # noqa: WPS433
+
+    if isinstance(expr, (Integer, Product, Sum, Neg)):
+        return False  # sums / negations of zeros are the canonical form's (collect_terms)
+    try:
+        es = edges(expr)
+    except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+        return False
+    if not any(isinstance(x, Integer) and x == Integer(0) for x in es):
+        return False
+    return is_zero_product(expr, registry, operator=operator)
 
 
 def _sort_all_products(expr: Expr, registry: PropertyRegistry) -> Expr:

@@ -517,6 +517,8 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             return FUNCTION
         if inner.kind == "form" and isinstance(inner.degree, Degree):
             return Kind("form", inner.degree, bundle=inner.bundle)
+        if inner.known and inner.kind != "form":
+            return MISMATCH  # m̃ acts on forms only: m̃(X) of a vector is a known error (K-SAG F25-3)
         return UNKNOWN
     if isinstance(expr, Form):
         if expr.degree == Degree.const(0):
@@ -608,7 +610,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         if all(s is not None for s in sigs):
             q = sum(s[0] for s in sigs)
             r = sum(s[1] for s in sigs)
-            return Kind("tensor", signature=(q, r), bundle=_common_bundle(parts))
+            return _bundled(Kind("tensor", signature=(q, r)), parts)
         return UNKNOWN
 
     # --- operator applications --------------------------------------
@@ -628,7 +630,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         # the commutator of two vector fields is their Lie bracket
         a, b = kind_of(expr.a, registry), kind_of(expr.b, registry)
         if a.kind == "vector" and b.kind == "vector":
-            return Kind("vector", bundle=_common_bundle([a, b]))
+            return _bundled(Kind("vector"), [a, b])
         return UNKNOWN
 
     # --- derivation atoms: vector-valued ones carry a wedge lift ----
@@ -684,6 +686,187 @@ def _calculus_bundle(op):
     S-3)."""
     calc = getattr(op, "_calculus", None)
     return getattr(calc, "bundle", None) if calc is not None else None
+
+
+def _hooked_calculus(op):
+    """The bracket calculus of ``op`` (a ``d`` / ``L``) when it is NOT the TM
+    Cartan calculus and names no bundle — a calculus graded by its OWN hooks
+    (:meth:`~jacopy.central.calculus.bracket_calculus.BracketCalculus.is_section`,
+    :meth:`~jacopy.central.calculus.bracket_calculus.BracketCalculus.form_degree`:
+    the tilde and Lichnerowicz calculi, whose sections are 1-forms and whose
+    forms are multivectors); ``None`` otherwise."""
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative  # noqa: WPS433
+
+    if not isinstance(op, (ExteriorDerivative, LieDerivative)) or _of_tm_calculus(op):
+        return None
+    calc = getattr(op, "_calculus", None)
+    if calc is None or getattr(calc, "bundle", None) is not None:
+        return None
+    return calc
+
+
+def _in_registry(registry):
+    """The proof context for a calculus hook that reads the registry from it
+    (the tilde section test has no registry argument): ``registry`` when it is
+    given and the context holds another one; otherwise the context as it is."""
+    import contextlib
+
+    from jacopy.proof.registry_facts import current_context, registry_context  # noqa: WPS433
+
+    ctx = current_context()
+    if registry is None or (ctx is not None and ctx[0] is registry):
+        return contextlib.nullcontext()
+    return registry_context(registry)
+
+
+def _calc_form_degree(calc, x, registry) -> Optional[int]:
+    """The form degree of ``x`` in the hooked calculus ``calc`` as an ``int``
+    (negative: determinably NO form of it — the tilde hook's sentinel for an
+    ordinary p-form), or ``None`` when its hook cannot tell (symbolic,
+    undetermined)."""
+    from jacopy.errors import JacoPyError  # noqa: WPS433
+
+    try:
+        with _in_registry(registry):
+            deg = calc.form_degree(x, registry)
+    except (ValueError, TypeError, JacoPyError):
+        return None
+    return deg.as_int() if isinstance(deg, Degree) else None
+
+
+def _calc_section(calc, x, registry) -> bool:
+    """Is ``x`` a section-valued expression of the hooked calculus ``calc``
+    (a section, a function multiple, a sum of such) by its own hook?"""
+    from jacopy.errors import JacoPyError  # noqa: WPS433
+
+    try:
+        with _in_registry(registry):
+            return bool(calc.is_section_valued(x, registry))
+    except (ValueError, TypeError, JacoPyError):
+        return False
+
+
+def _calc_slot(calc, x, want: str, registry) -> str:
+    """The verdict of ``x`` in a slot of the hooked calculus ``calc``
+    (K-SAG F25-3, lead decision on F25G2 K2 S-4: the tilde operators type
+    their slots): ``want`` ``"section"`` (the direction of ``L``, an argument
+    of a form's evaluation), ``"form"`` (the argument of ``d``) or
+    ``"either"`` (the argument of ``L``: a form or a section). A value the
+    calculus' hooks KNOW to be something else — a vector field in a section
+    slot, a section or an ordinary 2-form under ``d̃`` — is a mismatch; one
+    they cannot tell about is not shown (unknown)."""
+    k = kind_of(x, registry)
+    if k.kind == "zero":
+        return _OK
+    if k.kind == "mismatch":
+        return _BAD
+    section = _calc_section(calc, x, registry)
+    n = _calc_form_degree(calc, x, registry)
+    if want == "section":
+        if section:
+            return _OK
+        return _BAD if (n is not None or k.known) else _UNK
+    if want == "form":
+        if section:
+            return _BAD  # d acts on the calculus' forms, never on its sections
+        if n is not None:
+            return _OK if n >= 0 else _BAD
+        return _UNK
+    if section or (n is not None and n >= 0):
+        return _OK
+    return _BAD if n is not None else _UNK
+
+
+def _hooked_value_calculus(x):
+    """The hooked calculus whose FORM ``x`` is (``d̃ω``, ``L̃_α ω`` and their
+    negations), or ``None``."""
+    from jacopy.algebra.derivation import Act
+
+    while isinstance(x, Neg):
+        x = x.arg
+    if isinstance(x, Act):
+        return _hooked_calculus(x.op)
+    return None
+
+
+def _kind_of_hooked_act(op, arg, calc, registry) -> Kind:
+    """``d_c(x)`` / ``L_c(V)(x)`` of a hooked calculus ``c``: the slots are
+    typed by the calculus' own hooks (:func:`_calc_slot`); ``L_c(V) f`` of a
+    function is a function (``ρ(V)(f)``), every other value of the calculus
+    is one of ITS forms or sections, which THE kind table does not grade —
+    unknown, never guessed (decision D5 now covers the value only)."""
+    from jacopy.central.calculus.bracket_calculus import LieDerivative  # noqa: WPS433
+
+    if isinstance(op, LieDerivative):
+        v = _worst([_calc_slot(calc, op.vector, "section", registry), _calc_slot(calc, arg, "either", registry)])
+        if v != _OK:
+            return MISMATCH if v == _BAD else UNKNOWN
+        inner = kind_of(arg, registry)
+        if inner.kind == "zero" or kind_of(op.vector, registry).kind == "zero":
+            return ZERO
+        return FUNCTION if inner.kind == "function" else UNKNOWN
+    v = _calc_slot(calc, arg, "form", registry)
+    if v != _OK:
+        return MISMATCH if v == _BAD else UNKNOWN
+    return ZERO if kind_of(arg, registry).kind == "zero" else UNKNOWN
+
+
+def _kind_of_hooked_eval(calc, head, args, registry) -> Kind:
+    """A form ``h`` of the hooked calculus ``calc`` evaluated on ``args``
+    (``⟨d̃f, α⟩``, ``(d̃X)(α, β)``): a function when ``h`` is a ``p``-form of
+    the calculus and the ``p`` arguments are its SECTIONS (1-forms for the
+    tilde calculus); a vector field, a function, too many arguments: a
+    mismatch."""
+    p = _calc_form_degree(calc, head, registry)
+    verdicts = [_calc_slot(calc, a, "section", registry) for a in args]
+    if p is not None:
+        verdicts.append(_OK if p == len(args) else _BAD)
+    else:
+        verdicts.append(_UNK)
+    return _verdict_kind(_worst(verdicts), FUNCTION)
+
+
+def _kind_of_tilde_interior(op, arg, registry) -> Kind:
+    """``ι̃_ω V``: ``ω`` a 1-form (:func:`is_one_form_leg`), ``V`` a
+    multivector — a ``(p−1)``-vector for a ``p``-vector ``V`` (a function for
+    a vector field, zero on a function). A form or an operator under ``ι̃``,
+    a vector field as the contracting 1-form: a mismatch. A value of a hooked
+    calculus (``d̃f``) is contracted as the multivector it is, but THE kind
+    table does not grade it — unknown."""
+    wk = kind_of(op.form, registry)
+    if wk.kind == "mismatch":
+        return MISMATCH
+    if wk.kind == "zero":
+        return ZERO
+    if is_one_form_leg(op.form, registry):
+        wv = _OK
+    else:
+        wv = _BAD if wk.known else _UNK
+    inner = _as_vector(kind_of(arg, registry))
+    if inner.kind in ("zero", "function"):
+        iv, value = _OK, ZERO
+    elif inner.kind in ("vector", "multivector"):
+        p = inner.concrete_degree
+        if inner.bundle is not None and not _is_tangent_bundle(inner.bundle):
+            iv, value = _BAD, UNKNOWN
+        elif p is None:
+            iv, value = _OK, UNKNOWN
+        elif p == 1:
+            iv, value = _OK, FUNCTION
+        else:
+            iv, value = _OK, Kind("multivector", p - 1, bundle=inner.bundle)
+    elif inner.known:
+        iv, value = _BAD, UNKNOWN
+    else:
+        # a value of a hooked calculus (d̃f, L̃_α X): a multivector by THAT
+        # calculus' grading — contracted, of a degree the table does not grade
+        calc = _hooked_value_calculus(arg)
+        p = _calc_form_degree(calc, arg, registry) if calc is not None else None
+        iv, value = (_OK if p >= 0 else _BAD, UNKNOWN) if p is not None else (_UNK, UNKNOWN)
+    v = _worst([wv, iv])
+    if v != _OK:
+        return MISMATCH if v == _BAD else UNKNOWN
+    return value
 
 
 def _typed_parts(c, registry) -> bool:
@@ -756,7 +939,7 @@ def _kind_of_product(kinds) -> Kind:
         total = Degree.const(0)
         for k in rest:
             total = total + k.degree
-        return Kind("form", total, bundle=_common_bundle(rest))
+        return _bundled(Kind("form", total), rest)
     return UNKNOWN
 
 
@@ -860,9 +1043,9 @@ def _kind_of_wedge(parts) -> Kind:
     for p in geometric:
         total = total + p.degree
     if all(p.kind == "form" for p in geometric):
-        return Kind("form", total, bundle=_common_bundle(geometric))
+        return _bundled(Kind("form", total), geometric)
     if all(p.kind in ("vector", "multivector") for p in geometric):
-        return Kind("multivector", total, bundle=_common_bundle(geometric))
+        return _bundled(Kind("multivector", total), geometric)
     # a KNOWN factor that is no element of one exterior algebra — an operator,
     # a tensor, a form beside a multivector — makes ∧ meaningless (K-SAG F25G
     # K3 S-4: (0·(X·Y))∧a; T2b K-4: a vector ∧ a form)
@@ -909,10 +1092,13 @@ def _kind_of_bracket(expr, registry) -> Kind:
         for k in (_as_vector(a), _as_vector(b)):
             if not k.known:
                 continue
-            if k.kind in ("operator", "tensor"):
-                # an operator (0·(X·Y), X·f) or a tensor is no element of the
-                # multivector algebra; a FORM operand is the derived-bracket /
-                # big-bracket use of the same node — not decided here (opaque)
+            if k.kind in ("operator", "tensor", "form"):
+                # an operator (0·(X·Y), X·f), a tensor or a FORM — the zero form
+                # 0·a included: a typed zero keeps its kind in the slot (K-SAG
+                # F25-R item 12) — is no element of the multivector algebra
+                # (K-SAG F25-3, F25G2 K3 S-1: [0·a, Z]_SN). The library has no
+                # big-bracket use of this node: a bracket on forms is another
+                # node (the Koszul bracket, an algebroid's bracket)
                 return MISMATCH
             if k.kind in ("vector", "multivector") and k.bundle is not None and not _is_tangent_bundle(k.bundle):
                 return MISMATCH
@@ -923,7 +1109,7 @@ def _kind_of_bracket(expr, registry) -> Kind:
             # a symbolic multivector degree: |a| + |b| − 1 as a polynomial
             ka, kb = _as_vector(a), _as_vector(b)
             if all(k.kind in ("function", "vector", "multivector") and isinstance(k.degree, Degree) for k in (ka, kb)):
-                return Kind("multivector", ka.degree + kb.degree - Degree.const(1), bundle=_common_bundle([a, b]))
+                return _bundled(Kind("multivector", ka.degree + kb.degree - Degree.const(1)), [a, b])
             return UNKNOWN
         ok = ("function", "zero", "vector", "multivector")
         if a.kind in ok and b.kind in ok:
@@ -937,16 +1123,16 @@ def _kind_of_bracket(expr, registry) -> Kind:
             if n == 0:
                 return FUNCTION
             if n == 1:
-                return Kind("vector", bundle=_common_bundle([a, b]))
-            return Kind("multivector", deg, bundle=_common_bundle([a, b]))
+                return _bundled(Kind("vector"), [a, b])
+            return _bundled(Kind("multivector", deg), [a, b])
         return UNKNOWN
     shift = _type_attr(expr.bracket, "degree", statement="has this degree shift")
     if not isinstance(shift, Degree):
         return UNKNOWN
     if a.kind == "form" and b.kind == "form" and not (is_unknown(a.degree) or is_unknown(b.degree)):
-        return Kind("form", a.degree + b.degree + shift, bundle=_common_bundle([a, b]))
+        return _bundled(Kind("form", a.degree + b.degree + shift), [a, b])
     if a.kind == "vector" and b.kind == "vector" and shift == Degree.const(0):
-        return Kind("vector", bundle=_common_bundle([a, b]))
+        return _bundled(Kind("vector"), [a, b])
     return UNKNOWN
 
 
@@ -964,7 +1150,15 @@ def _as_signature(k: Kind) -> Optional[Tuple[int, int]]:
     return None
 
 
+#: :func:`_common_bundle` of parts living over two DIFFERENT known bundles
+_CLASH = object()
+
+
 def _common_bundle(parts):
+    """The one bundle the KNOWN bundles of ``parts`` agree on (``None``: no
+    part carries one), or :data:`_CLASH` when two known bundles differ —
+    ``μ_E ∧ w`` of an E-form and a TM form lives in no one exterior algebra
+    (K-SAG F25-3, F25G2 K3 K-1: it used to be melted into "no bundle")."""
     bundle = None
     for p in parts:
         if p.bundle is None:
@@ -972,8 +1166,17 @@ def _common_bundle(parts):
         if bundle is None:
             bundle = p.bundle
         elif (not _same_bundle_id(bundle, p.bundle)):
-            return None
+            return _CLASH
     return bundle
+
+
+def _bundled(k: Kind, parts) -> Kind:
+    """``k`` over the common bundle of ``parts``; a MISMATCH when their known
+    bundles differ (:func:`_common_bundle`)."""
+    b = _common_bundle(parts)
+    if b is _CLASH:
+        return MISMATCH
+    return Kind(k.kind, k.degree, k.signature, b, zero=k.zero)
 
 
 def _form_or_lower(degree: Degree, bundle) -> Kind:
@@ -1006,6 +1209,16 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     from jacopy.central.objects.musical import Flat, Sharp
 
     op, arg = expr.op, expr.arg
+    hooked = _hooked_calculus(op)
+    if hooked is not None:
+        # an operator of a calculus graded by its own hooks (the tilde /
+        # Lichnerowicz calculi): its slots are typed by THOSE hooks, never by
+        # the TM table (K-SAG F25-3, lead decision on F25G2 K2 S-4)
+        return _kind_of_hooked_act(op, arg, hooked, registry)
+    from jacopy.central.objects.tilde_interior import TildeInterior
+
+    if type(op) is TildeInterior:
+        return _kind_of_tilde_interior(op, arg, registry)
     inner = kind_of(arg, registry)
     head = _as_vector(kind_of(op, registry))
     if head.kind in ("form", "multivector") and head.concrete_degree is not None and head.concrete_degree >= 1 \
@@ -1058,6 +1271,11 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             return MISMATCH  # the TM d of a form of another bundle (K-SAG F25, T2a-V)
         if inner.kind == "form" and not is_unknown(inner.degree):
             return Kind("form", inner.degree + 1, bundle=inner.bundle)
+        if inner.known and inner.kind not in ("form",):
+            # the TM d acts on functions and forms: d of a vector field, a
+            # multivector, a tensor or an operator is a known error (K-SAG
+            # F25-3: d(d(X)) → 0 fired on a typed-looking site)
+            return MISMATCH
         return UNKNOWN
     if isinstance(op, Interior):
         # ι_X lowers a q-form to a (q−1)-form only for a CERTIFIED
@@ -1096,6 +1314,10 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             and p.kind in ("vector", "multivector")
             and not (is_unknown(inner.degree) or is_unknown(p.degree))
         ):
+            if p.bundle is not None and inner.bundle is not None and not _same_bundle_id(p.bundle, inner.bundle):
+                # a multivector of one bundle does not contract a form of another
+                # (K-SAG F25-3, F25G2 T2a K-1: ι_{u∧v}(α∧β), u, v E-sections)
+                return MISMATCH
             return _form_or_lower(inner.degree - p.degree, inner.bundle)
         return UNKNOWN
     if isinstance(op, (LieDerivative, CovariantOp)):
@@ -1314,6 +1536,12 @@ def _one_bundle(kinds) -> Tuple[str, object]:
 def _kind_of_pairing(expr, registry) -> Kind:
     """``⟨α, X⟩``: a FUNCTION for a 1-form ``α`` and a vector ``X`` of the
     same bundle (THE evaluation typing; the typed zero judgment reads it)."""
+    for head, other in ((expr.alpha, expr.X), (expr.X, expr.alpha)):
+        hooked = _hooked_value_calculus(head)
+        if hooked is not None:
+            # a form of a calculus graded by its own hooks (⟨d̃f, α⟩): its
+            # argument is a SECTION of that calculus (K-SAG F25-3, F25G2 K2 S-4)
+            return _kind_of_hooked_eval(hooked, head, (other,), registry)
     ka, kx = kind_of(expr.alpha, registry), kind_of(expr.X, registry)
     # the node stores the pair symmetrically (core.pairing): the 1-form may
     # stand in either slot
@@ -1334,6 +1562,11 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
     ``k ≤ r`` vectors (``(q, 0)`` on ``k ≤ q`` 1-forms) a function or a
     tensor. More arguments than the head takes, an argument of the wrong
     kind or bundle: a MISMATCH; an untyped head or argument: unknown."""
+    hooked = _hooked_value_calculus(expr.head)
+    if hooked is not None:
+        # a form of a calculus graded by its own hooks ((d̃X)(α, β)): its
+        # arguments are SECTIONS of that calculus (K-SAG F25-3, F25G2 K2 S-4)
+        return _kind_of_hooked_eval(hooked, expr.head, expr.args, registry)
     head = kind_of(expr.head, registry)
     args = [kind_of(a, registry) for a in expr.args]
     k = len(args)
@@ -1494,7 +1727,12 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
         if not _of_tm_calculus(expr):
             B = _calculus_bundle(expr)
             if B is None:
-                return None  # another calculus' L (L̃_α along a 1-form …): its own typing
+                hooked = _hooked_calculus(expr)
+                if hooked is None:
+                    return None
+                # another calculus' L (L̃_α along a 1-form …): typed by THAT
+                # calculus' section hook (K-SAG F25-3, F25G2 K2 S-4)
+                return _verdict_kind(_calc_slot(hooked, expr.vector, "section", registry), Kind("operator"))
             # an algebroid's L^E along a section of E (K-SAG F25G)
             return _verdict_kind(_fits(kind_of(expr.vector, registry), ("section", B)), Kind("operator"))
     if t is LieDerivative:
@@ -1530,7 +1768,8 @@ def typed_from_operands(value: Kind, slots, registry=None, *, one_bundle=False) 
     ``(operand, want)`` or triples ``(operand, want, degree)``; ``want``
     one of ``"function"``, ``"vector"``, ``"form"``, ``"multivector"``,
     ``"section"`` (a vector of a non-tangent bundle), ``"tangent"`` (a
-    vector of TM). ``one_bundle``: the operands moreover live in one
+    vector of TM), or a library verdict function ``(x, registry)``.
+    ``one_bundle``: the operands moreover live in one
     bundle."""
     kinds, verdicts = [], []
     for slot in slots:
@@ -1538,6 +1777,13 @@ def typed_from_operands(value: Kind, slots, registry=None, *, one_bundle=False) 
         degree = slot[2] if len(slot) > 2 else None
         k = kind_of(x, registry)
         kinds.append(k)
+        if callable(want):
+            # a slot the NODE's package types further (the ROLE of a Bourbaki
+            # value, K-SAG F25-3): a library verdict function (x, registry) →
+            # "ok" / "unknown" / "mismatch"; anything else is not shown
+            v = want(x, registry)
+            verdicts.append(v if v in (_OK, _UNK, _BAD) else _UNK)
+            continue
         verdicts.append(_fits(k, want, degree))
     v = _worst(verdicts)
     if v == _OK and one_bundle:
@@ -1616,9 +1862,14 @@ def has_typing_contract(expr, registry=None) -> bool:
             from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
 
             if isinstance(op, (ExteriorDerivative, LieDerivative)):
-                # a calculus that names its bundle is typed too (K-SAG F25G)
-                return _of_tm_calculus(op) or _calculus_bundle(op) is not None
+                # a calculus that names its bundle is typed too (K-SAG F25G); so
+                # is one graded by its own hooks, slot by slot (K-SAG F25-3)
+                return _of_tm_calculus(op) or _calculus_bundle(op) is not None or _hooked_calculus(op) is not None
             return True
+        from jacopy.central.objects.tilde_interior import TildeInterior
+
+        if type(op) is TildeInterior:
+            return True  # ι̃_ω V types its 1-form and its multivector (K-SAG F25-3)
         try:
             return kind_of(op, registry).kind == "vector"
         except Exception:  # noqa: BLE001 - an untypeable operator declares nothing

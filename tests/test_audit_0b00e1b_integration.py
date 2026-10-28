@@ -494,7 +494,8 @@ class TestEndoFormRegistryKind:
             Wedge(d(mf), b), Neg(Wedge(mf, d(b)))
         )
         # unchanged: m̃ of a vector field has no form type
-        assert kind_of(EndoForm("m", X), reg).kind == "unknown"
+        # m̃ acts on forms: m̃(X) of a vector is a known error (K-SAG F25-3, tightened from unknown)
+        assert kind_of(EndoForm("m", X), reg).kind == "mismatch"
         assert not is_scalar_function(EndoForm("m", X), reg)
 
 
