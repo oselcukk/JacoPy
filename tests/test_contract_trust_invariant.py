@@ -224,8 +224,6 @@ ALLOWED_NAME_USES = {
     ("oracle/select.py", "algebroid_owners", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_usage.note", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_usage.note", "subscript"): "a STRUCTURE name: the tree identity of an algebroid",
-    ("proof/kernel/extensionality.py", "_cartan", "compare"):
-        "the RESERVED calculus name Cartan-TM, locked at construction (a caller cannot build a calculus of that name)",
     ("proof/registry_facts.py", "property_content", "call:getattr"): "a dataclass FIELD's name",
     ("proof/registry_facts.py", "property_content", "compare"): "a dataclass FIELD's name",
     ("proof/theorems.py", "Theorem.__post_init__", "UnaryOp"): "validates the theorem's own name field (type check)",
@@ -234,6 +232,8 @@ ALLOWED_NAME_USES = {
     ("proof/theorems.py", "Theorem.__reduce__", "call:getattr"): "a dataclass FIELD's name (pickling)",
     # round 8 (K-78): names carried into locals / containers, followed by hand
     ("oracle/check.py", "_owner_obstruction", "carried:assign"): "a STRUCTURE name: the ids of the owner's atoms",
+    ("oracle/check.py", "_owner_identity", "carried:assign"):
+        "a STRUCTURE name: the name under which two owners must agree on every identity field (lane I, M-1)",
     ("oracle/check.py", "check_chain", "carried:assign"): "the first refuted step's rule, kept for the REPORT",
     ("oracle/hook.py", "_requires_key", "GeneratorExp"): "record names in the oracle's dedup CACHE key (stricter only)",
     ("oracle/realize.py", "_form", "call:constant"): "an ATOM's name selects its model value",
@@ -242,6 +242,8 @@ ALLOWED_NAME_USES = {
     ("oracle/realize.py", "_symbol", "call:function"): "an ATOM's name selects its model value",
     ("oracle/realize.py", "_vector_field", "call:vector"): "an ATOM's name selects its model value",
     ("oracle/realize_e.py", "_eform_atom", "call:eform"): "an ATOM's name selects its model value",
+    ("oracle/realize_e.py", "_calculus_structure", "compare"):
+        "the ORACLE's own reading of a calculus operator's structure fields (name, anchor) against its model (lane I)",
     ("oracle/realize_e.py", "_map_key", "carried:return"):
         "a bundle MAP's identity fields (name, source, target) select its random model matrix (lane K 2.5)",
     ("oracle/realize_e.py", "_indexed_sum", "carried:assign"): "an index LABEL name (the tree identity of an index)",

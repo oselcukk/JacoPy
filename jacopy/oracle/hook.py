@@ -139,14 +139,25 @@ def _samples() -> Optional[int]:
 
 
 def _owners_key(owners):
+    """The owners' part of a cached report's key: every IDENTITY field the
+    oracle's model reads off an owner — class, name, bundle, anchor,
+    multivector (the expression itself, not its display) — and the
+    declarations. Two same-named owners with another bundle, anchor
+    or multivector never share a cached report (K-SAG F25-I, K-3)."""
     if owners is None:
         return None
+    from jacopy.core.expr import Expr
+
     vals = owners.values() if isinstance(owners, dict) else owners
     out = []
     for o in vals:
         pi = getattr(o, "pi", None)
+        bundle = getattr(o, "bundle", None)
+        anchor = getattr(o, "anchor_name", None)
         out.append((type(o).__name__, getattr(o, "name", None) if isinstance(getattr(o, "name", None), str) else None,
-                    pi._repr_inner() if hasattr(pi, "_repr_inner") else None,
+                    pi if isinstance(pi, Expr) else None,
+                    bundle,
+                    anchor if isinstance(anchor, str) else None,
                     tuple(sorted(_t_claimed_declarations(o) or ()))))
     return tuple(sorted(out, key=repr))
 

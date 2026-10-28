@@ -334,6 +334,12 @@ class PoissonStructure:
         cotangent algebroid)."""
         return SharpVF(self._pi, alpha)
 
+    def identity_fields(self):
+        """The structure's IDENTITY FIELDS — its multivector (the
+        declarations are hypotheses, not identity). Read by the calculus
+        identity (:meth:`~jacopy.central.calculus.BracketCalculus.identity_fields`)."""
+        return (self._pi,)
+
     def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, PoissonStructure)

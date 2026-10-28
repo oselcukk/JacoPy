@@ -518,6 +518,9 @@ def test_a_bare_skew_d_is_never_a_structure_declared_d():
     declared = algebroid_calculus(C2).d
     bare = ExteriorDerivative(declared.calculus_name, name=declared.name, skew=True)
     assert bare != declared and hash(bare) != hash(declared)
+    # a bare flag on a calculus of the SAME structure (equal identity fields):
+    # only the source kind tells it apart
+    assert _bare_skew_d_of(C2) != declared and hash(_bare_skew_d_of(C2)) != hash(declared)
     # the same kind is the same operator (identity is the kind, not the object)
     assert algebroid_calculus(C2).d == declared and hash(algebroid_calculus(C2).d) == hash(declared)
     # a calculus stating a text reason is the caller's claim too: equal to the bare d
@@ -537,12 +540,20 @@ def test_a_bare_right_leibniz_lie_derivative_is_never_a_library_one():
                                           right_leibniz_source=CARTAN_TM.right_leibniz_source).lie(X)
 
 
+def _bare_skew_d_of(alg):
+    """The ``d`` of a calculus of ``alg`` (same identity fields as its own
+    calculus) whose skewness is a bare ``skew=True`` flag."""
+    own = algebroid_calculus(alg)
+    return BracketCalculus(own.name, anchor=alg.anchor, bracket=alg.bracket, d_name=own.d.name, skew=True,
+                           bundle=alg.bundle, structure=alg).d
+
+
 def test_wrong_fix_identity_without_the_source_kind_is_seen(monkeypatch):
     monkeypatch.setattr(ExteriorDerivative, "_alternation_kind", lambda self: None)
     reg, C, u, m = _c()
-    declared = algebroid_calculus(C.with_declarations("antisymmetric")).d
-    bare = ExteriorDerivative(declared.calculus_name, name=declared.name, skew=True)
-    assert bare == declared  # the conflation the identity now forbids
+    C2 = C.with_declarations("antisymmetric")
+    declared = algebroid_calculus(C2).d
+    assert _bare_skew_d_of(C2) == declared  # the conflation the identity now forbids
 
 
 @pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL + 1))

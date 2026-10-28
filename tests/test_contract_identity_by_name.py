@@ -30,6 +30,15 @@ The scans:
    in ``matches`` or is listed in :data:`OWNERLESS_RULES` (a definitional
    rule valid for every structure that rebuilds with the matched node's
    own identity, ``with_slots``).
+5. a calculus operator is identified by its calculus' IDENTITY FIELDS
+   (K-SAG F25-I): every node class with a context back-pointer
+   (``context_fields``) computes its ``_key`` from an identity reading of
+   that pointer (``calculus_identity``), never from the calculus name;
+   ``belongs_to`` asks THE identity-fields core about exactly the
+   operator's and the calculus' identity fields; no library code compares
+   a calculus name (scan 1 has no allowance for ``calculus_name``);
+6. every calculus-scoped rule (a rule built from a ``calculus``) is owned by
+   the calculus' structure (``_structure_ownership`` in its constructor).
 
 A synthetic module checks that each scan flags the wrong spelling. Like
 the other ratchets this guards against accidental regressions, not
@@ -69,21 +78,6 @@ ALLOWED_NAME_COMPARES = {
         "a pre-check: the carriers and the referenced structures are compared next (node_carrier, same_structure)",
     ("central/algebroid/rules.py", "_inverts", "sharp.metric_name != metric.metric_name"):
         "the metric NAME is an identity field of the metric family, compared together with carrier and structure",
-    ("central/calculus/bracket_calculus.py", "belongs_to", "op.calculus_name != calculus.name"):
-        "calculus identity: lanes C/D + B (register S-20 / A-1, lane B decision log, 'phase 3 hand-over'); not an algebroid/frame/connection field",
-    ("central/calculus/tensor_calculus.py", "TensorLieEvalDefinition.matches", "found[0].calculus_name == self._calc.name"):
-        "calculus identity: lanes C/D + B (register S-20 / A-1); not an algebroid/frame/connection field",
-    ("packages/poisson/tilde.py", "tilde_multivector_degree", "op.calculus_name == calc_name"):
-        "calculus identity: lanes C/D + B (register S-20 / A-1); a degree reading, not a rule's ownership",
-    ("central/objects/kind.py", "_kind_of_act", "op.calculus_name != CARTAN_TM.name"):
-        "calculus identity: lanes C/D + B (register S-20 / A-1); THE typing types d / L of the TM Cartan calculus "
-        "only (lane Y), not a rule's ownership",
-    ("central/objects/kind.py", "_kind_of_act", "op.calculus_name == CARTAN_TM.name"):
-        "calculus identity: lanes C/D + B (register S-20 / A-1); THE typing of d of the TM Cartan calculus "
-        "(lane Y), not a rule's ownership",
-    ("central/objects/kind.py", "_operator_kind", "expr.calculus_name != CARTAN_TM.name"):
-        "calculus identity: lanes C/D + B (register S-20 / A-1); THE typing of L of the TM Cartan calculus "
-        "(lane Y), not a rule's ownership",
     ("central/objects/endomorphism.py", "EndoInverseDefinition.matches", "inner.endo_name == expr.endo_name"):
         "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K decision log, open items)",
     ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition.matches",
@@ -248,6 +242,135 @@ def test_every_rule_on_an_algebroid_node_asks_ownership_or_is_listed():
     unlisted = sorted(found - set(OWNERLESS_RULES))
     stale = sorted(set(OWNERLESS_RULES) - found)
     assert not unlisted and not stale, {"unlisted": unlisted, "stale": stale}
+
+
+def context_keys_without_identity(src: str):
+    """Classes with ``context_fields`` whose ``_key`` reads no identity of
+    the context (an attribute or call whose name contains ``identity``)."""
+    tree = ast.parse(src)
+    out = []
+    for c in ast.walk(tree):
+        if not isinstance(c, ast.ClassDef):
+            continue
+        has_ctx = any(isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "context_fields"
+                                                         for t in st.targets) for st in c.body)
+        if not has_ctx:
+            continue
+        keys = [st for st in c.body if isinstance(st, ast.FunctionDef) and st.name == "_key"]
+        reads = {n.attr for k in keys for n in ast.walk(k) if isinstance(n, ast.Attribute)}
+        reads |= {n.id for k in keys for n in ast.walk(k) if isinstance(n, ast.Name)}
+        if not keys or not any("identity" in r for r in reads) or reads & {"_calculus_name", "calculus_name"}:
+            out.append(c.name)
+    return out
+
+
+def unowned_calculus_rules(src: str):
+    """Rule classes (``Definition`` subclasses) whose ``__init__`` takes a
+    ``calculus`` and does not call ``_structure_ownership``."""
+    tree = ast.parse(src)
+    out = []
+    for c in ast.walk(tree):
+        if not isinstance(c, ast.ClassDef) or not any("Definition" in (_callee(b) or "") for b in c.bases):
+            continue
+        for st in c.body:
+            if isinstance(st, ast.FunctionDef) and st.name == "__init__":
+                params = {a.arg for a in st.args.args + st.args.kwonlyargs}
+                if "calculus" in params and "_structure_ownership" not in {
+                        _callee(n.func) for n in ast.walk(st) if isinstance(n, ast.Call)}:
+                    out.append(c.name)
+    return out
+
+
+def test_a_calculus_operator_key_reads_the_calculus_identity():
+    hits = {}
+    for rel, src in _sources():
+        found = context_keys_without_identity(src)
+        if found:
+            hits[rel] = found
+    assert not hits, hits
+    # the operators are there (the scan sees them)
+    src = (ROOT / "central/calculus/bracket_calculus.py").read_text()
+    tree = ast.parse(src)
+    with_ctx = [c.name for c in ast.walk(tree) if isinstance(c, ast.ClassDef) and any(
+        isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "context_fields" for t in st.targets)
+        for st in c.body)]
+    assert sorted(with_ctx) == ["ExteriorDerivative", "LieDerivative"]
+
+
+def test_belongs_to_asks_the_identity_core_about_the_identity_fields():
+    """"What it asks": the identity-fields core gets exactly the operator's
+    and the calculus' identity fields."""
+    src = (ROOT / "central/calculus/bracket_calculus.py").read_text()
+    fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "belongs_to")
+    calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call) and _callee(n.func) == "same_identity"]
+    assert calls, "belongs_to does not ask same_identity"
+    args = {ast.get_source_segment(src, a) for c in calls for a in c.args}
+    assert args == {"op.calculus_identity", "calculus.identity_fields()"}, args
+    assert not any(isinstance(n, ast.Attribute) and n.attr == "calculus_name"
+                   for n in ast.walk(fn) if not _in_reserved_branch(fn, n)), "belongs_to compares a calculus name"
+
+
+def _in_reserved_branch(fn, node) -> bool:
+    """``node`` lies inside the reserved-name branch (``... in _RESERVED_NAMES``)."""
+    for n in ast.walk(fn):
+        if isinstance(n, ast.If) and "_RESERVED_NAMES" in {getattr(x, "id", None) for x in ast.walk(n.test)}:
+            if any(node is x for x in ast.walk(n.test)):
+                return True
+    return False
+
+
+def test_every_calculus_scoped_rule_is_owned_by_its_structure():
+    hits = {}
+    for rel, src in _sources():
+        found = unowned_calculus_rules(src)
+        if found:
+            hits[rel] = found
+    assert not hits, hits
+
+
+def test_a_structure_calculus_owns_its_rules_and_its_operators_carry_it():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.algebroid.calculus import algebroid_calculus
+    from jacopy.central.calculus import IntrinsicDDefinition, IntrinsicLDefinition
+    from jacopy.central.calculus.tensor_calculus import TensorLieEvalDefinition
+    from jacopy.central.objects import Bundle
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.core.trust import owner_of
+    from jacopy.packages.poisson import poisson_structure
+    from jacopy.packages.poisson.tilde import tilde_calculus
+
+    E = algebroid("E", Bundle("E"), anchor_name="σ")
+    P = poisson_structure()
+    for structure, calc in ((E, algebroid_calculus(E)), (P, tilde_calculus(P))):
+        assert calc.structure is structure and calc.d.structure is structure
+        for cls in (IntrinsicDDefinition, IntrinsicLDefinition):
+            assert owner_of(cls(calc)) is structure
+        assert owner_of(TensorLieEvalDefinition(calculus=calc)) is structure
+    # the TM calculus is the library's own, structure-free
+    assert CARTAN_TM.structure is None and owner_of(IntrinsicDDefinition(CARTAN_TM)) is None
+
+
+_WRONG_CALC = '''
+class D(Derivation):
+    context_fields = ("_calculus",)
+    def _key(self):
+        return (self._name, self._calculus_name)
+
+class R(Definition):
+    def __init__(self, calculus, registry=None):
+        self._calc = calculus
+
+def tilde_degree(op, calc):
+    return op.calculus_name == calc.name
+'''
+
+
+def test_a_wrong_calculus_identity_is_flagged_by_every_new_scan():
+    """False-fix check: a name-keyed calculus operator, an unowned calculus
+    rule and a calculus-name comparison are seen."""
+    assert context_keys_without_identity(_WRONG_CALC) == ["D"]
+    assert unowned_calculus_rules(_WRONG_CALC) == ["R"]
+    assert [t for _, _, t in name_compares(_WRONG_CALC)] == ["op.calculus_name == calc.name"]
 
 
 _WRONG = '''

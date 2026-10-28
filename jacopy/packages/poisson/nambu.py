@@ -171,6 +171,12 @@ class NambuPoissonStructure:
                 out.append(rule)
         return out
 
+    def identity_fields(self):
+        """The structure's IDENTITY FIELDS — its multivector (the
+        declarations are hypotheses, not identity). Read by the calculus
+        identity (:meth:`~jacopy.central.calculus.BracketCalculus.identity_fields`)."""
+        return (self._pi,)
+
     def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, NambuPoissonStructure)

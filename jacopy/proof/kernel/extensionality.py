@@ -184,7 +184,7 @@ def _tm_covector(a, registry=None) -> bool:
         field = scaled_operator(a, registry)
         return field is not None and _tm_covector(field, registry) and all(
             commuting_function(c, registry) for c in a.children if c is not field)
-    if t is Act and type(a.op) is ExteriorDerivative and _cartan(a.op.calculus_name):
+    if t is Act and type(a.op) is ExteriorDerivative and _cartan(a.op):
         try:
             k = kind_of(a.arg, registry)
         except JacoPyError:
@@ -561,10 +561,14 @@ def function_coefficients(op, registry=None) -> list:
     return out
 
 
-def _cartan(calculus_name) -> bool:
+def _cartan(op) -> bool:
+    """Is the operator ``op`` (a ``d`` / ``L_X``) of THE TM Cartan calculus?
+    THE calculus owner test (``belongs_to``: the canonical instance by object
+    identity), never the calculus name (K-SAG F25-I)."""
+    from jacopy.central.calculus.bracket_calculus import belongs_to
     from jacopy.central.tangent.exterior import CARTAN_TM
 
-    return calculus_name == CARTAN_TM.name
+    return belongs_to(op, CARTAN_TM)
 
 
 def derivation_table():
@@ -613,8 +617,8 @@ def derivation_table():
         VectorField: (lambda op, reg: _tangent(op.bundle), 0, "functions", "a vector field on M"),
         LieBracketVF: (lambda op, reg: is_tangent_vector_field(op.X, reg) and is_tangent_vector_field(op.Y, reg), 0, "functions", "a vector field"),
         AnchoredVF: (_anchored_section_ok, 0, "functions", "ρ(u) of a SECTION u, a vector field on M"),
-        ExteriorDerivative: (lambda op, reg: _cartan(op.calculus_name), 1, "forms", "d: graded derivation of degree +1"),
-        LieDerivative: (lambda op, reg: _cartan(op.calculus_name) and is_tangent_vector_field(op.vector, reg), 0, "forms", "L_X: derivation of degree 0"),
+        ExteriorDerivative: (lambda op, reg: _cartan(op), 1, "forms", "d: graded derivation of degree +1"),
+        LieDerivative: (lambda op, reg: _cartan(op) and is_tangent_vector_field(op.vector, reg), 0, "forms", "L_X: derivation of degree 0"),
         Interior: (lambda op, reg: is_tangent_vector_field(op.vector, reg), -1, "forms", "ι_X: graded derivation of degree −1"),
         MultivectorInterior: (
             lambda op, reg: op.degree == -1 and is_tangent_vector_field(op.multivector, reg),
@@ -1407,7 +1411,7 @@ def _zero_operands():
     return {
         AnchoredVF: (lambda n: (n.section,), ("section",), ("operator", "tangent"), _anchored_section_ok),
         Interior: (lambda n: (n.vector,), ("tangent",), op, None),
-        LieDerivative: (lambda n: (n.vector,), ("tangent",), op, lambda n, reg=None: _cartan(n.calculus_name)),
+        LieDerivative: (lambda n: (n.vector,), ("tangent",), op, lambda n, reg=None: _cartan(n)),
         MultivectorInterior: (lambda n: (n.multivector,), ("multivector",), op, None),
         LieBracketVF: (lambda n: (n.X, n.Y), ("tangent", "tangent"), ("operator", "tangent"), None),
         AlgebroidBracket: (lambda n: (n.u, n.v), ("section", "section"), ("section",), _sections_of_node),

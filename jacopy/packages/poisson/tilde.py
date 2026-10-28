@@ -61,31 +61,40 @@ from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
 def tilde_multivector_degree(
-    calc_name: str, expr: Expr, registry
+    calculus, expr: Expr, registry
 ) -> Optional[int]:
     """The tilde-form (multivector) degree, OPERATOR-AWARE: on top of
     the structural :func:`multivector_degree`, tilde-operator
     applications grade as ``|d̃x| = |x|+1``, ``|L̃x| = |x|``,
-    ``|ι̃x| = |x|−1``."""
+    ``|ι̃x| = |x|−1``.
+
+    ``calculus`` is the tilde calculus (:func:`tilde_calculus`) or its
+    :class:`PoissonStructure`: only the ``d̃`` / ``L̃`` OF THAT calculus
+    grade (THE calculus owner test,
+    :func:`~jacopy.central.calculus.bracket_calculus.belongs_to` — its
+    identity, never its name: K-SAG F25-I). A calculus name is refused."""
     from jacopy.central.calculus.bracket_calculus import (
         ExteriorDerivative,
         LieDerivative,
+        belongs_to,
     )
 
+    if isinstance(calculus, PoissonStructure):
+        calculus = tilde_calculus(calculus)
+    if not isinstance(calculus, BracketCalculus):
+        raise TypeError(
+            "tilde_multivector_degree expects the tilde calculus (tilde_calculus(P)) or its "
+            f"PoissonStructure, not {type(calculus).__name__} (a calculus is identified by its "
+            "structure, never by its name)"
+        )
     if isinstance(expr, Act):
         op = expr.op
-        inner = tilde_multivector_degree(calc_name, expr.arg, registry)
+        inner = tilde_multivector_degree(calculus, expr.arg, registry)
         if inner is None:
             return None
-        if (
-            isinstance(op, ExteriorDerivative)
-            and op.calculus_name == calc_name
-        ):
+        if isinstance(op, ExteriorDerivative) and belongs_to(op, calculus):
             return inner + 1
-        if (
-            isinstance(op, LieDerivative)
-            and op.calculus_name == calc_name
-        ):
+        if isinstance(op, LieDerivative) and belongs_to(op, calculus):
             return inner
         if isinstance(op, TildeInterior):
             return inner - 1
@@ -102,7 +111,7 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
     calc_name = f"tilde-{P.pi._repr_inner()}"
 
     def _form_degree(expr: Expr, registry) -> Degree:
-        m = tilde_multivector_degree(calc_name, expr, registry)
+        m = tilde_multivector_degree(calc, expr, registry)
         if m is None:
             # Distinguish "unknown/symbolic" (caller-asserted, raise →
             # the arity policy allows it) from "determinably an
@@ -135,7 +144,7 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
 
         ctx = current_context()
         reg = ctx[0] if ctx is not None else None
-        if tilde_multivector_degree(calc_name, expr, reg) is not None:
+        if tilde_multivector_degree(calc, expr, reg) is not None:
             return False
         try:
             return degree_of(expr, reg) == Degree.const(1)
@@ -147,7 +156,7 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
     def koszul(a, b):
         return KoszulBracket(P.pi, a, b)
 
-    return BracketCalculus(
+    calc = BracketCalculus(
         calc_name,
         anchor=P.sharp_vf,
         bracket=koszul,
@@ -162,7 +171,11 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
         right_leibniz=True,
         right_leibniz_source=_by_construction(
             "the Koszul bracket of a bivector is right-Leibniz with anchor the sharp map by construction", koszul),
+        # WHOSE calculus: P's bivector enters the identity of d̃ / L̃ and P owns
+        # the intrinsic rules (K-SAG F25-I)
+        structure=P,
     )
+    return calc
 
 
 def d_tilde(P: PoissonStructure, V: Expr) -> Act:
@@ -189,6 +202,7 @@ class TildeInteriorActDefinition(Definition):
         registry: Optional[PropertyRegistry] = None,
     ) -> None:
         self._P = P
+        self._calc = tilde_calculus(P)  # THE calculus whose d̃ / L̃ grade (identity, K-SAG F25-I)
         self._registry = registry
         self.name = (
             "tilde interior: ι̃_α f = 0, ι̃_α X = ⟨X, α⟩ "
@@ -196,9 +210,7 @@ class TildeInteriorActDefinition(Definition):
         )
 
     def _tilde_degree(self, expr: Expr) -> Optional[int]:
-        return tilde_multivector_degree(
-            f"tilde-{self._P.pi._repr_inner()}", expr, self._registry
-        )
+        return tilde_multivector_degree(self._calc, expr, self._registry)
 
     def matches(self, expr: Expr) -> bool:
         if not (

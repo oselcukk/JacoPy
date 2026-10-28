@@ -164,12 +164,52 @@ def _lowering(expr) -> int:
 _MODELED_OWNERS = ("PoissonStructure", "NambuPoissonStructure", "Algebroid")
 
 
+def _owner_identity(o):
+    """``(display name, class, bundle, anchor, multivector)`` of an owner,
+    read by the ORACLE itself from the owner's own fields (independence: no
+    library identity predicate); ``None`` for an owner with neither a
+    multivector nor a name and bundle."""
+    pi = getattr(o, "pi", None)
+    if isinstance(pi, PVector):
+        return pi._repr_inner(), type(o).__name__, None, None, pi
+    nm = getattr(o, "name", None)
+    if isinstance(nm, str) and hasattr(o, "bundle"):
+        return nm, type(o).__name__, o.bundle, getattr(o, "anchor_name", None), None
+    return None
+
+
+def _same_named_owners(owners) -> Optional[str]:
+    """The name two DIFFERENT structures share among the owners (another
+    class, bundle, anchor or multivector under one name), or ``None``. The
+    model is built per name, so such owners cannot both be modeled:
+    whichever is read first would decide the verdict (K-SAG F25-I, M-1)."""
+    from jacopy.core.trust import same_bundle
+
+    seen = {}
+    for o in owners:
+        got = _owner_identity(o)
+        if got is None:
+            continue
+        name, cls, bundle, anchor, pi = got
+        prev = seen.setdefault(name, got)
+        if prev is got:
+            continue
+        _, pcls, pbundle, panchor, ppi = prev
+        if cls != pcls or anchor != panchor or (pi is None) != (ppi is None) or (pi is not None and pi != ppi):
+            return name
+        if (bundle is None) != (pbundle is None) or (bundle is not None and not same_bundle(bundle, pbundle)):
+            return name
+    return None
+
+
 def _owner_obstruction(owners, atoms, nambu):
     """The UNSUPPORTED kind forced by the owners, or ``None``."""
     if owners is None:
         return "NambuPoisson[owners unknown]" if nambu else None
     if isinstance(owners, dict):
         owners = list(owners.values())
+    if _same_named_owners(owners) is not None:
+        return "owners[same name, different structures]"
     for o in owners:
         cls = type(o).__name__
         ids = set()

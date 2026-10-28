@@ -63,15 +63,22 @@ from jacopy.proof.expansion import Definition
 class ExteriorDerivative(Derivation):
     """``d`` — the degree ``+1`` derivation of a bracket calculus.
 
-    Structural identity is ``(name, degree, calculus name)``: the ``d``
-    of the TM Cartan calculus and the ``d̃`` of a Poisson calculus are
-    distinct operators even if displayed similarly.
+    Structural identity is ``(name, degree, calculus identity, skew,
+    source kind)``: the calculus identity is the calculus' IDENTITY FIELDS
+    (:meth:`BracketCalculus.identity_fields`: name, bundle and the identity
+    of the structure it is the calculus of — an algebroid's carrier, a
+    Poisson bivector), never its name alone. The ``d`` of the TM Cartan
+    calculus and the ``d̃`` of a Poisson calculus are distinct operators even
+    if displayed similarly, and so are the ``d``'s of two same-named
+    algebroids with another anchor or bundle (K-SAG F25-I).
     """
 
     __slots__ = ("_calculus_name", "_skew", "_calculus")
 
     #: field contract (jacopy.core.fields): the owning calculus is a CONTEXT
-    #: back-pointer, not identity — the key carries the calculus NAME
+    #: back-pointer; the key carries the calculus' IDENTITY FIELDS read from it
+    #: (everything THE typing reads off the calculus — its bundle — is one of
+    #: them, so two equal operators are typed alike)
     context_fields = ("_calculus",)
 
     def __init__(
@@ -94,7 +101,20 @@ class ExteriorDerivative(Derivation):
 
     @property
     def calculus_name(self) -> str:
+        """The calculus' display name (ONE identity field, never the whole
+        identity: :attr:`calculus_identity`)."""
         return self._calculus_name
+
+    @property
+    def calculus_identity(self) -> Tuple:
+        """The identity fields of the calculus this operator belongs to
+        (:func:`_calculus_identity`)."""
+        return _calculus_identity(self._calculus_name, self._calculus)
+
+    @property
+    def structure(self):
+        """The structure whose calculus this is (``None``: none named)."""
+        return None if self._calculus is None else self._calculus.structure
 
     @property
     def alternating_values(self):
@@ -139,7 +159,10 @@ class ExteriorDerivative(Derivation):
         # alternation semantics must not compare/hash equal — and so is WHY
         # it is skew: a bare skew=True d (the caller's claim) is never the d
         # of a structure-declared or by-construction skew bracket (K-SAG F25-S)
-        return (self._name, self._degree, self._calculus_name, self._skew, self._alternation_kind())
+        # and so is WHOSE calculus it is: the calculus' identity fields (K-SAG
+        # F25-I: two same-named algebroids with another anchor or bundle)
+        return (self._name, self._degree, _identity_key(self.calculus_identity), self._skew,
+                self._alternation_kind())
 
 
 class LieDerivative(Derivation):
@@ -162,7 +185,8 @@ class LieDerivative(Derivation):
     __slots__ = ("_calculus_name", "_vector", "_op_name", "_calculus")
 
     #: field contract (jacopy.core.fields): the owning calculus is a CONTEXT
-    #: back-pointer, not identity — the key carries the calculus NAME
+    #: back-pointer; the key carries the calculus' IDENTITY FIELDS read from it
+    #: (as for :class:`ExteriorDerivative`)
     context_fields = ("_calculus",)
 
     #: Parametric operator: (calculus, X) is the identity; the display
@@ -197,7 +221,20 @@ class LieDerivative(Derivation):
 
     @property
     def calculus_name(self) -> str:
+        """The calculus' display name (ONE identity field, never the whole
+        identity: :attr:`calculus_identity`)."""
         return self._calculus_name
+
+    @property
+    def calculus_identity(self) -> Tuple:
+        """The identity fields of the calculus this operator belongs to
+        (:func:`_calculus_identity`)."""
+        return _calculus_identity(self._calculus_name, self._calculus)
+
+    @property
+    def structure(self):
+        """The structure whose calculus this is (``None``: none named)."""
+        return None if self._calculus is None else self._calculus.structure
 
     @property
     def vector(self) -> Expr:
@@ -267,7 +304,46 @@ class LieDerivative(Derivation):
             from jacopy.core.trust import source_kind  # noqa: WPS433
 
             rk = source_kind(self._calculus.right_leibniz_source, self._calculus._bracket)
-        return (self._degree, self._calculus_name, self._vector, rl, rk)
+        return (self._degree, _identity_key(self.calculus_identity), self._vector, rl, rk)
+
+
+def _structure_fields(structure) -> Tuple:
+    """The identity fields of the STRUCTURE a calculus is the calculus of:
+    ``()`` for none; otherwise its library class name followed by the
+    structure's own :meth:`identity_fields` (an algebroid: name, bundle,
+    anchor — its carrier, declarations excluded; a Poisson / Nambu-Poisson
+    structure: its multivector). Only a LIBRARY structure class states an
+    identity; anything else is refused (default reject)."""
+    if structure is None:
+        return ()
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+    cls = type(structure)
+    own = getattr(cls, "identity_fields", None)
+    if not is_library_class(cls) or own is None or not callable(own):
+        raise TypeError(
+            "a calculus' structure must be a library structure that states its identity fields "
+            f"(an Algebroid, a PoissonStructure, a NambuPoissonStructure); got {cls.__name__}"
+        )
+    return (cls.__name__,) + tuple(own(structure))
+
+
+def _calculus_identity(name: str, calculus) -> Tuple:
+    """THE identity fields of the calculus an operator belongs to: the
+    owning calculus' :meth:`BracketCalculus.identity_fields`; an operator
+    built without an owner has the fields of a calculus that names nothing
+    but itself, ``(name, None)`` — never those of a structure's calculus."""
+    if calculus is None:
+        return (name, None)
+    return calculus.identity_fields()
+
+
+def _identity_key(fields: Tuple) -> Tuple:
+    """The comparison key of calculus identity fields (THE identity-fields
+    core, :func:`jacopy.core.order.identity_fields_key`)."""
+    from jacopy.core.order import identity_fields_key  # noqa: WPS433
+
+    return identity_fields_key(*fields)
 
 
 def _is_certified_form(expr: Expr, registry=None) -> bool:
@@ -286,10 +362,10 @@ def _is_certified_form(expr: Expr, registry=None) -> bool:
     return isinstance(deg, int) and deg >= 1 and admits_alternation(expr)
 
 
-#: Calculus names owned by a canonical library instance. Operator
-#: identity (``_key``) is name-based, so a second calculus carrying
-#: one of these names would build operators EQUAL to the canonical
-#: ones and inherit every rule scoped to them (e.g. a foreign
+#: Calculus names owned by a canonical library instance. A calculus that
+#: names no structure is identified by its name and bundle, so a second
+#: calculus carrying one of these names would build operators EQUAL to the
+#: canonical ones and inherit every rule scoped to them (e.g. a foreign
 #: ``d``/``L`` firing ``dω = 0`` or the Nambu FI).
 #: Maps the name to the module that defines the canonical instance
 #: and the attribute holding it.
@@ -339,12 +415,12 @@ def _rebuild_reserved(name: str) -> "BracketCalculus":
 
 def _rebuild_calculus(name, anchor, bracket, d_name, lie_name, form_degree,
                       section_test, skew, right_leibniz, bundle=None, skew_source=None,
-                      right_leibniz_source=None) -> "BracketCalculus":
+                      right_leibniz_source=None, structure=None) -> "BracketCalculus":
     return BracketCalculus(
         name, anchor=anchor, bracket=bracket, d_name=d_name,
         lie_name=lie_name, form_degree=form_degree,
         section_test=section_test, skew=skew, right_leibniz=right_leibniz, bundle=bundle,
-        skew_source=skew_source, right_leibniz_source=right_leibniz_source,
+        skew_source=skew_source, right_leibniz_source=right_leibniz_source, structure=structure,
     )
 
 
@@ -353,8 +429,8 @@ def _check_owner(calculus_name: str, calculus) -> None:
     an owner, when given, is a :class:`BracketCalculus` carrying the
     operator's calculus name; an operator with a RESERVED calculus name
     is built only by the canonical instance (the name itself is
-    reserved for it, :func:`_guard_reserved_name`). Operator identity is
-    name-based, so an ownerless or look-alike-owned
+    reserved for it, :func:`_guard_reserved_name`). An ownerless operator
+    is identified by its calculus name, so an ownerless or look-alike-owned
     ``ExteriorDerivative("Cartan-TM")`` would compare equal to the TM
     ``d`` and inherit every rule scoped to it."""
     if calculus is not None and not isinstance(calculus, BracketCalculus):
@@ -377,26 +453,36 @@ def _check_owner(calculus_name: str, calculus) -> None:
 def belongs_to(op: Any, calculus: "BracketCalculus") -> bool:
     """Is ``op`` the ``d`` or an ``L_X`` of ``calculus``? THE shared
     owner test of every calculus-scoped rule (``dω = 0``, the Nambu
-    FI, ``d² = 0``, the intrinsic ``d``/``L`` …).
+    FI, ``d² = 0``, the intrinsic ``d``/``L``, the tensor Lie evaluation,
+    the tilde grading, THE typing of the TM calculus …).
 
     * a RESERVED calculus (``Cartan-TM``): the operator's owner must be
       the canonical instance, by object identity (copies and pickles of
       a calculus resolve to it), and ``calculus`` must be it too;
-    * any other calculus: the calculus name (operator identity is
-      name-based; same-named calculi are the same calculus).
+    * any other calculus: its IDENTITY FIELDS
+      (:meth:`BracketCalculus.identity_fields`: name, bundle, and the
+      identity of the structure it is the calculus of), compared by THE
+      identity-fields core (:func:`jacopy.core.order.same_identity`). A
+      same-named calculus of another structure — an algebroid with another
+      anchor or bundle, another bivector — is another calculus (K-SAG
+      F25-I); a calculus' bare/declared copy of ONE structure is the same.
 
     For a reserved calculus a ``d`` must moreover BE its ``d``; an
-    unreserved calculus matches its ``d`` by name across bare/declared
-    copies (the algebroid layer's skew-declared copy)."""
+    unreserved calculus matches its ``d`` across bare/declared copies of
+    one structure only when they are equally skew."""
     if not isinstance(op, (ExteriorDerivative, LieDerivative)):
         return False
-    if op.calculus_name != calculus.name:
+    if not isinstance(calculus, BracketCalculus):
         return False
     if calculus.name in _RESERVED_NAMES:
         canon = _canonical(calculus.name)
         if canon is None or calculus is not canon or op._calculus is not canon:
             return False
         return not isinstance(op, ExteriorDerivative) or op == canon.d
+    from jacopy.core.order import same_identity  # noqa: WPS433
+
+    if not same_identity(op.calculus_identity, calculus.identity_fields()):
+        return False
     if isinstance(op, ExteriorDerivative) and op.skew != calculus.skew:
         # a d of a same-named calculus with ANOTHER alternation (a declared
         # antisymmetric twin, a bare skew flag) is not this calculus' d: its
@@ -412,8 +498,9 @@ class BracketCalculus:
     Parameters
     ----------
     name
-        Identity of the calculus (e.g. ``"Cartan-TM"``); the derived
-        ``d`` carries it.
+        Display name of the calculus (e.g. ``"Cartan-TM"``); ONE of its
+        identity fields (:meth:`identity_fields`), never the whole identity
+        when the calculus names a ``structure``.
     anchor
         ``ρ``: maps a section to the vector field that acts on
         functions. The TM case passes the identity.
@@ -442,6 +529,8 @@ class BracketCalculus:
         "_bundle",
         "_skew_source",
         "_right_leibniz_source",
+        "_structure",
+        "_identity",
     )
 
     def __init__(
@@ -459,6 +548,7 @@ class BracketCalculus:
         bundle=None,
         skew_source=None,
         right_leibniz_source=None,
+        structure=None,
     ) -> None:
         """``form_degree``/``section_test`` are the calculus' grading
         hooks: the TILDE calculus on ``T*M`` swaps the
@@ -503,18 +593,21 @@ class BracketCalculus:
             raise TypeError("skew and right_leibniz must be bools")
         self._skew = skew
         self._right_leibniz = right_leibniz
-        self._d = ExteriorDerivative(
-            name, name=d_name, skew=skew, calculus=self
-        )
-        self._lie_name = lie_name
-        self._form_degree = form_degree
-        self._section_test = section_test
         if bundle is not None:
             from jacopy.central.objects.bundle import Bundle  # noqa: WPS433
 
             if not isinstance(bundle, Bundle):
                 raise TypeError("bundle must be a Bundle")
         self._bundle = bundle
+        self._structure = structure
+        # THE identity of the calculus, fixed at construction (K-SAG F25-I)
+        self._identity = (name, bundle) + _structure_fields(structure)
+        self._d = ExteriorDerivative(
+            name, name=d_name, skew=skew, calculus=self
+        )
+        self._lie_name = lie_name
+        self._form_degree = form_degree
+        self._section_test = section_test
         # WHY the bracket is skew, when the library knows it ("by construction",
         # an algebroid's declaration); None: a skew=True flag is the caller's claim
         self._skew_source = skew_source if skew else None
@@ -582,6 +675,19 @@ class BracketCalculus:
     @property
     def name(self) -> str:
         return self._name
+
+    @property
+    def structure(self):
+        """The structure this is the calculus of (``None``: none named)."""
+        return self._structure
+
+    def identity_fields(self) -> Tuple:
+        """THE identity fields of the calculus: ``(name, bundle)`` followed,
+        when it is the calculus of a structure, by that structure's class name
+        and identity fields (an algebroid's carrier: name, bundle, anchor; a
+        Poisson structure's bivector). Compared by THE identity-fields core
+        (:func:`jacopy.core.order.same_identity`)."""
+        return self._identity
 
     @property
     def skew(self) -> bool:
@@ -662,7 +768,9 @@ class BracketCalculus:
         )
 
     def __repr__(self) -> str:
-        return f"BracketCalculus({self._name!r})"
+        if self._structure is None:
+            return f"BracketCalculus({self._name!r})"
+        return f"BracketCalculus({self._name!r}, structure={self._structure!r})"
 
     # A calculus is immutable: copies are the calculus itself, and a
     # reserved calculus unpickles to its canonical instance (its owner
@@ -680,8 +788,20 @@ class BracketCalculus:
             self._name, self._anchor, self._bracket, self._d.name,
             self._lie_name, self._form_degree, self._section_test,
             self._skew, self._right_leibniz, self._bundle, self._skew_source,
-            self._right_leibniz_source,
+            self._right_leibniz_source, self._structure,
         ))
+
+
+def _structure_ownership(calculus: BracketCalculus):
+    """``(owner, identity)`` of a calculus-scoped rule of ``calculus``: a rule
+    of the calculus of a STRUCTURE is that structure's rule (K-SAG F25-I) —
+    its owner is the structure (sealed at construction; its proof steps record
+    it, ``check_owners`` sees it) and its citation key names the calculus'
+    identity, not its display name. ``(None, None)`` for a calculus naming no
+    structure (the rule stays ownerless). The rule's constructor assigns both."""
+    if calculus.structure is None:
+        return None, None
+    return calculus.structure, _identity_key(calculus.identity_fields())
 
 
 def _slot_ok(
@@ -754,6 +874,10 @@ class IntrinsicDDefinition(Definition):
             raise TypeError("IntrinsicDDefinition expects a BracketCalculus")
         self._calc = calculus
         self._registry = registry
+        owner, identity = _structure_ownership(calculus)
+        if owner is not None:
+            self.owner = owner
+            self.identity = (type(self).__name__, identity)
         self.name = (
             f"intrinsic d ({calculus.name}): Palais formula "
             "dω(X_0,…,X_p) = Σ(−1)^i ρ(X_i)(ω(…)) + Σ(−1)^{i+j} ω([X_i,X_j],…)"
@@ -875,6 +999,10 @@ class IntrinsicLDefinition(Definition):
             raise TypeError("IntrinsicLDefinition expects a BracketCalculus")
         self._calc = calculus
         self._registry = registry
+        owner, identity = _structure_ownership(calculus)
+        if owner is not None:
+            self.owner = owner
+            self.identity = (type(self).__name__, identity)
         self.name = (
             f"intrinsic L ({calculus.name}): L_X f = ρ(X)(f), "
             "L_X Y = [X,Y], (L_X ω)(Y…) = ρ(X)(ω(Y…)) − Σ ω(…,[X,Y_i],…)"

@@ -664,9 +664,24 @@ def _composes_function_operators(op, registry) -> bool:
     return True
 
 
+def _of_tm_calculus(op) -> bool:
+    """Is ``op`` (a ``d`` / ``L_X``) of THE TM Cartan calculus? THE calculus
+    owner test (:func:`~jacopy.central.calculus.bracket_calculus.belongs_to`:
+    the canonical instance by object identity), never the calculus name
+    (K-SAG F25-I)."""
+    from jacopy.central.calculus.bracket_calculus import belongs_to  # noqa: WPS433
+    from jacopy.central.tangent.exterior import CARTAN_TM  # noqa: WPS433
+
+    return belongs_to(op, CARTAN_TM)
+
+
 def _calculus_bundle(op):
     """The bundle of the bracket calculus an operator (``d``, ``L``) belongs
-    to, when the calculus names one (:attr:`BracketCalculus.bundle`)."""
+    to, when the calculus names one (:attr:`BracketCalculus.bundle`). The
+    bundle is one of the calculus' identity fields, carried in the
+    operator's key: two equal operators are typed alike, so a node memo
+    keyed by the node (``kind_cache``) never merges two typings (K-SAG F25-I,
+    S-3)."""
     calc = getattr(op, "_calculus", None)
     return getattr(calc, "bundle", None) if calc is not None else None
 
@@ -1017,7 +1032,7 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     if isinstance(op, ExteriorDerivative):
         from jacopy.central.tangent.exterior import CARTAN_TM
 
-        if op.calculus_name != CARTAN_TM.name:
+        if not _of_tm_calculus(op):
             # another bracket calculus' d acts on THAT calculus' forms: an
             # algebroid's E*-forms are typed when the calculus names its
             # bundle (K-SAG F25G: d_E f is an E 1-form, d_E of an E p-form an
@@ -1093,10 +1108,10 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             from jacopy.central.tangent.exterior import CARTAN_TM
 
             B = _calculus_bundle(op)
-            if op.calculus_name != CARTAN_TM.name and B is not None and vk.bundle is not None \
+            if not _of_tm_calculus(op) and B is not None and vk.bundle is not None \
                     and not _same_bundle_id(vk.bundle, B):
                 return MISMATCH  # L^E along a section of another bundle (K-SAG F25G)
-            if op.calculus_name == CARTAN_TM.name:
+            if _of_tm_calculus(op):
                 if inner.bundle is not None and not _is_tangent_bundle(inner.bundle):
                     return MISMATCH  # the TM Lie derivative of another bundle's value (T2a-V: L_X u_E)
                 # the DIRECTION is a section of the calculus' bundle, as ι_X's
@@ -1476,7 +1491,7 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
     if t is LieDerivative:
         from jacopy.central.tangent.exterior import CARTAN_TM
 
-        if expr.calculus_name != CARTAN_TM.name:
+        if not _of_tm_calculus(expr):
             B = _calculus_bundle(expr)
             if B is None:
                 return None  # another calculus' L (L̃_α along a 1-form …): its own typing
@@ -1598,12 +1613,11 @@ def has_typing_contract(expr, registry=None) -> bool:
             # d and L of ANOTHER bracket calculus (an algebroid's, the tilde
             # / Lichnerowicz calculi) act on that calculus' own forms, which
             # this table does not type: opaque there
-            calc = getattr(op, "calculus_name", None)
-            if calc is not None:
-                from jacopy.central.tangent.exterior import CARTAN_TM
+            from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
 
+            if isinstance(op, (ExteriorDerivative, LieDerivative)):
                 # a calculus that names its bundle is typed too (K-SAG F25G)
-                return calc == CARTAN_TM.name or _calculus_bundle(op) is not None
+                return _of_tm_calculus(op) or _calculus_bundle(op) is not None
             return True
         try:
             return kind_of(op, registry).kind == "vector"

@@ -1023,6 +1023,12 @@ class Algebroid:
         algebroid builds records (:class:`AlgebroidCarrier`)."""
         return AlgebroidCarrier(self._name, self._bundle, self._anchor_name)
 
+    def identity_fields(self) -> Tuple:
+        """The structure's IDENTITY FIELDS — its carrier's (name, bundle,
+        anchor); the declarations are hypotheses, not identity. Read by the
+        calculus identity (:meth:`~jacopy.central.calculus.BracketCalculus.identity_fields`)."""
+        return AlgebroidCarrier.identity_fields(Algebroid.carrier.fget(self))
+
     def owns(self, node: Expr) -> bool:
         """THE ownership test of a node (:func:`owned_by`): the node's
         carrier is this algebroid's, or a bare-name node of this name
@@ -1121,7 +1127,11 @@ class Algebroid:
         )
 
     def __repr__(self) -> str:
-        return f"Algebroid({self._name!r}, bundle={self._bundle!r})"
+        # every identity field is shown when it is not the default: two
+        # same-named algebroids with another anchor read apart in a
+        # diagnostic (K-SAG F25-I, K-2)
+        anchor = "" if self._anchor_name == "ρ" else f", anchor={self._anchor_name!r}"
+        return f"Algebroid({self._name!r}, bundle={self._bundle!r}{anchor})"
 
     # ---- structure ---------------------------------------------------- #
 

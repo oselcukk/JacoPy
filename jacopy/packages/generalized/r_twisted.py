@@ -506,6 +506,9 @@ def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
         right_leibniz=True,
         right_leibniz_source=_by_construction(
             "the Nambu-Koszul bracket is right-Leibniz with anchor the sharp map by construction", bracket),
+        # WHOSE calculus: N's multivector (its order included) enters the identity
+        # of d_θ / L̃ and N owns the intrinsic rule (K-SAG F25-I)
+        structure=N,
     )
 
 

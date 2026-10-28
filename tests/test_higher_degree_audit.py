@@ -215,11 +215,11 @@ class TestMultivectorBookkeeping:
 
         reg = PropertyRegistry()
         P = poisson_structure()
-        name = tilde_calculus(P).name
+        calc = tilde_calculus(P)
         m = PVector(f"m{p}", degree=p)
-        assert tilde_multivector_degree(name, m, reg) == p
+        assert tilde_multivector_degree(calc, m, reg) == p
         assert (
-            tilde_multivector_degree(name, d_tilde(P, m), reg)
+            tilde_multivector_degree(calc, d_tilde(P, m), reg)
             == p + 1
         )
 

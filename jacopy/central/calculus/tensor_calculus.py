@@ -28,6 +28,7 @@ from jacopy.central.objects.tensor import Tensor
 from jacopy.central.objects.connection import CovariantOp
 from jacopy.central.calculus.bracket_calculus import (
     LieDerivative,
+    belongs_to,
 )
 
 
@@ -80,6 +81,12 @@ class TensorLieEvalDefinition(Definition):
             calculus = CARTAN_TM
         self._registry = registry
         self._calc = calculus
+        from jacopy.central.calculus.bracket_calculus import _structure_ownership
+
+        owner, identity = _structure_ownership(calculus)
+        if owner is not None:
+            self.owner = owner
+            self.identity = (type(self).__name__, identity)
         self.name = (
             f"tensor Lie evaluation ({calculus.name}): "
             "(ℒ_X T)(a…) = ρ(X)(T(a…)) − Σ T(…, ℒ_X aᵢ, …)"
@@ -89,7 +96,7 @@ class TensorLieEvalDefinition(Definition):
         found = _tensor_head(expr, LieDerivative)
         return (
             found is not None
-            and found[0].calculus_name == self._calc.name
+            and belongs_to(found[0], self._calc)
         )
 
     def rewrite(self, expr: Expr) -> Expr:

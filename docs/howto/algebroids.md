@@ -91,7 +91,15 @@ others are deliberately left out of the levels; they are provided as theorems in
 | $\mathcal L^E_u$ | `lie_E(E, u)` | algebroid; section | operator | `L^E_{u}` | |
 | $\mathcal L^E_uv=[u,v]_E$ | `lie_E(E, u)(v)` | | section of E | `L^E_{u}\!\left(v\right)` | |
 | $\iota_u\mu$ | `jacopy.interior(u)(mu)` | section of E; $E$-form | $E$-form of degree $-1$ | `\iota_{u}\!\left(\mu\right)` | The same `interior` as on $TM$ |
-| calculus object | `algebroid_calculus(E)` | algebroid | `BracketCalculus` | | Provides `.d` and `.lie(u)` |
+| calculus object | `algebroid_calculus(E)` | algebroid | `BracketCalculus` | | Provides `.d` and `.lie(u)`; `.structure` is `E` |
+
+The calculus belongs to its algebroid. Its identity is the algebroid's identity (name, bundle, anchor),
+not its name: two algebroids called `"E"` with another anchor or bundle have different $d_E$ and
+$\mathcal L^E$, and an equation between them is never closed by identification. A declared copy of one
+algebroid (`E.with_declarations(...)`) has the same calculus operators, except that $d_E$ is alternating
+only under `antisymmetric`. The intrinsic $d_E$ / $\mathcal L^E$ rules are owned by the algebroid: their proof
+steps record it, and registering another same-named algebroid's calculus rule in an engine of `E` raises
+`AmbiguousOwnerError`.
 
 ## Jacobiator, Derivator, Predator
 

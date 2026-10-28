@@ -321,9 +321,12 @@ def identity_fields_key(*fields) -> Tuple:
     """THE comparison key of a structure's IDENTITY FIELDS (K-SAG phase 2.5,
     root 3): an algebroid carrier (name, bundle, anchor), a frame (name,
     bundle), a connection (name, bundle), a section map (name, source,
-    target). A bundle is keyed by THE bundle identity
+    target), a calculus (name, bundle, the identity of its structure). A
+    bundle is keyed by THE bundle identity
     (:func:`jacopy.core.trust.bundle_identity`, never a caller's ``__eq__``);
-    a string or ``None`` is itself; anything else is refused. A display name
+    a string, bool, int or ``None`` is itself; an expression (a Poisson
+    structure's bivector) is keyed by its :func:`structural_key`; anything
+    else is refused. A display name
     is ONE of the fields, never the whole key: two structures are the same
     only when every field agrees (:func:`same_identity`)."""
     from jacopy.central.objects.bundle import Bundle
@@ -335,6 +338,8 @@ def identity_fields_key(*fields) -> Tuple:
             out.append(bundle_identity(f))
         elif f is None or isinstance(f, (str, bool, int)):
             out.append(("value", f))
+        elif isinstance(f, Expr):
+            out.append(("expr", structural_key(f)))
         else:
             from jacopy.errors import JacoPyTypeError
 

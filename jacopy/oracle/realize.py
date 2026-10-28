@@ -864,7 +864,7 @@ def _exterior_derivative(e, env, path):
         return OpV(dt, 1, "d̃")
     alg = algebroid_of_calculus(calc)
     if alg is not None:
-        return _e_exterior_derivative(alg, env, path)
+        return _e_exterior_derivative(alg, e, env, path)
     raise Unsupported(f"ExteriorDerivative[{_calculus_kind(calc)}]", path)
 
 

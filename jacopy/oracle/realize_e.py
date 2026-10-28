@@ -106,6 +106,24 @@ def _node_structure(e, env, path, *, any_anchor=False):
     return st, b
 
 
+def _calculus_structure(e, alg, env, path):
+    """``(structure, bundle)`` of the algebroid whose calculus an operator
+    (``d_E``, ``L^E``) belongs to, or UNSUPPORTED when the operator's own
+    structure fields (its calculus' algebroid: bundle, anchor) are not the
+    modeled structure's — a same-named algebroid this model does not
+    contain (K-SAG F25-I, M-1). Read from the operator's fields, never by a
+    library identity predicate."""
+    st, b = _structure(env, alg, path)
+    owner = getattr(e, "structure", None)
+    if owner is None:
+        raise Unsupported("algebroid[calculus without a structure]", path, alg)
+    if getattr(owner, "name", None) != alg or not _same_bundle_id(getattr(owner, "bundle", None), b):
+        raise Unsupported("algebroid[foreign calculus: bundle]", path, alg)
+    if getattr(owner, "anchor_name", None) != env.model.anchors.get(alg, "ρ"):
+        raise Unsupported("algebroid[foreign calculus: anchor]", path, alg)
+    return st, b
+
+
 def _own_anchor(e, env) -> bool:
     """The node's anchor is the modeled structure's anchor (by the node's
     own anchor field, never by a library predicate)."""
@@ -393,8 +411,8 @@ def e_d(st, b, val, ctx, path=(), deadline=None):
     return EFormV(b, p + 1, fn, alt=val.alt and "antisymmetric" in st.satisfied, ctx=ctx, label=f"d_E({val.label})")
 
 
-def _e_exterior_derivative(alg, env, path):
-    st, b = _structure(env, alg, path)
+def _e_exterior_derivative(alg, e, env, path):
+    st, b = _calculus_structure(e, alg, env, path)
     model = env.model
 
     def d(a):
@@ -429,7 +447,7 @@ def e_lie(st, b, X, val, ctx, path=(), deadline=None):
 
 
 def _e_lie_derivative(alg, e, env, path):
-    st, b = _structure(env, alg, path)
+    st, b = _calculus_structure(e, alg, env, path)
     X = _sec(env.value(e.vector, path + ("X",)), env, b, path)
     model = env.model
     return OpV(lambda a: norm(e_lie(st, b, X, a, model, path, env.deadline), env.R), 0, f"L^{alg}")

@@ -78,7 +78,10 @@ def algebroid_calculus(alg: Algebroid) -> BracketCalculus:
     """The bracket calculus of ``alg`` — ``(ρ_E, [·,·]_E)``.
 
     On the tangent algebroid this IS the TM Cartan calculus (the
-    reduction is literal).
+    reduction is literal). Otherwise the calculus is ``alg``'s: its identity
+    carries ``alg``'s carrier (name, bundle, anchor), so the ``d_E`` / ``L^E``
+    of two same-named algebroids with another anchor or bundle are different
+    operators, and ``alg`` owns the calculus' intrinsic rules.
     """
     if not isinstance(alg, Algebroid):
         raise TypeError("algebroid_calculus expects an Algebroid")
@@ -101,6 +104,11 @@ def algebroid_calculus(alg: Algebroid) -> BracketCalculus:
         # WHY d_E is alternating: the algebroid's DECLARATION, recorded where used
         # (jacopy.core.trust.rely_on: the requirement its antisymmetry rule records)
         skew_source=Licence(alg, "antisymmetric") if alg.declares("antisymmetric") else None,
+        # WHOSE calculus: alg's identity (carrier: name, bundle, anchor) enters
+        # the identity of d_E and L^E, and alg owns the intrinsic rules (K-SAG
+        # F25-I) — two same-named algebroids with another anchor or bundle have
+        # different d's
+        structure=alg,
     )
 
 
