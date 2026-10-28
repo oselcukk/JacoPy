@@ -104,6 +104,18 @@ class LocalityProjector(SectionMap):
     def admissible(self) -> bool:
         return self._admissible
 
+    def rely_on_regularity(self) -> None:
+        """A verdict that uses this projector uses its EXISTENCE, i.e. the
+        algebroid's ``regular`` declaration (ker ρ a subbundle, MC Def 3.9):
+        recorded through THE channel :func:`jacopy.core.trust.rely_on` (the
+        structure's declaration; were it not declared, the caller's
+        assumption — never silent). K-SAG F25-S."""
+        from jacopy.core.trust import rely_on  # noqa: WPS433
+        from jacopy.proof.declarations import Licence  # noqa: WPS433
+
+        rely_on(Licence(self._algebroid, "regular"), None, self,
+                f"exists: ker(rho) of {self._algebroid.name} is a subbundle (the regular precondition)")
+
     def rules(self, registry=None):
         """The projector's defining engine rules (two for
         [MC Def 3.10]; plus idempotence under the admissible-paper
@@ -167,6 +179,7 @@ class LocalityProjectorAbsorptionDefinition(Definition):
 
 
     def rewrite(self, expr: Expr) -> Expr:
+        self._projector.rely_on_regularity()
         return expr.section
 
 
@@ -201,6 +214,7 @@ class LocalityProjectorIdempotenceDefinition(Definition):
 
 
     def rewrite(self, expr: Expr) -> Expr:
+        self._projector.rely_on_regularity()
         return expr.section
 
 
@@ -240,4 +254,5 @@ class LocalityProjectorKernelDefinition(Definition):
 
 
     def rewrite(self, expr: Expr) -> Expr:
+        self._projector.rely_on_regularity()
         return Integer(0)
