@@ -851,6 +851,199 @@ def note_user_assumption(subject, statement: str) -> None:
     _note(UserDeclaration(subject, None, None, None, statement, cls=type(subject)))
 
 
+# --------------------------------------------------------------------- #
+# Facts a library object carries: by construction or by a declaration    #
+# --------------------------------------------------------------------- #
+#
+# A library object can carry a fact it was BUILT with (a calculus whose
+# bracket is skew-symmetric, or right-Leibniz). It also carries WHY the
+# fact holds, as a typed source, and a decision that uses the fact hands
+# the source to ONE channel, :func:`rely_on`:
+#
+# * a :class:`ConstructionFact` (the Lie bracket of vector fields is skew by
+#   construction): a reviewed library fact, read without a record. Minted
+#   by library code only (:func:`_by_construction`) and bound to the very
+#   object it is about (the bracket callable): carried for any other
+#   object, it states nothing;
+# * a :class:`~jacopy.proof.declarations.Licence` ``(structure, flag)`` that
+#   the structure declares (an algebroid's declared antisymmetry): the
+#   structure's DECLARATION, recorded as exactly the requirement the
+#   structure's own declared rule records when it fires (the same
+#   ``declared`` record: name, owner, key; the structure record follows);
+# * anything else (no source, a caller's text, a licence the structure does
+#   not declare): the CALLER's claim, recorded as a caller assumption.
+#
+# Never silent, never refused: the fact is used on every path, and its
+# record is the same on every path (``simplify`` is never stronger than
+# ``prove``, records included).
+
+#: the tag of a structure-declaration entry on a registry read log
+STRUCTURE_READ = "structure-declaration"
+
+_CONSTRUCTION_TOKEN = object()
+
+
+class ConstructionFact:
+    """A reviewed fact that holds by the CONSTRUCTION of ``subject`` (the
+    object it is about, e.g. a bracket callable); ``statement`` says what.
+    Built by library code only (:func:`_by_construction`); immutable."""
+
+    __slots__ = ("statement", "subject")
+
+    def __init__(self, statement: str, subject, *, _token=None) -> None:
+        from jacopy.errors import JacoPyTypeError
+
+        if _token is not _CONSTRUCTION_TOKEN:
+            raise JacoPyTypeError(
+                "a ConstructionFact is minted by the library only; a fact of your own object is a "
+                "declaration or an explicit assumption"
+            )
+        if not isinstance(statement, str) or not statement:
+            raise JacoPyTypeError("a ConstructionFact needs its statement")
+        object.__setattr__(self, "statement", statement)
+        object.__setattr__(self, "subject", subject)
+
+    def __setattr__(self, name, value):
+        from jacopy.errors import JacoPyAttributeError
+
+        raise JacoPyAttributeError("a ConstructionFact is immutable")
+
+    def __reduce__(self):
+        return (_by_construction, (self.statement, self.subject))
+
+    def holds_for(self, subject) -> bool:
+        """Is this the fact OF ``subject`` (object identity)?"""
+        return subject is self.subject
+
+    def __repr__(self) -> str:
+        return f"ConstructionFact({self.statement!r})"
+
+
+def _by_construction(statement: str, subject) -> ConstructionFact:
+    """LIBRARY-ONLY: the fact ``statement`` that ``subject`` satisfies by
+    construction."""
+    return ConstructionFact(statement, subject, _token=_CONSTRUCTION_TOKEN)
+
+
+class StructureDeclaration:
+    """One declaration ``flag`` of ``structure`` a decision used, with the
+    record of the structure's own declared rule for it: that rule's
+    ``name`` and sealed ``key`` (both ``None`` when no rule of the
+    structure is licensed by the flag; the record is then the structure
+    record alone). Immutable; compared by the structure's identity
+    (:func:`same_structure`) and the flag."""
+
+    __slots__ = ("structure", "flag", "name", "key")
+
+    def __init__(self, structure, flag, name=None, key=None) -> None:
+        for k, v in (("structure", structure), ("flag", flag), ("name", name), ("key", key)):
+            object.__setattr__(self, k, v)
+
+    def __setattr__(self, name, value):
+        from jacopy.errors import JacoPyAttributeError
+
+        raise JacoPyAttributeError("a StructureDeclaration is immutable")
+
+    def __eq__(self, other):
+        return (type(other) is StructureDeclaration and _value_key(self.flag) == _value_key(other.flag)
+                and same_structure(self.structure, other.structure))
+
+    def __hash__(self):
+        from jacopy.proof.ownership import owner_name
+
+        return hash(("StructureDeclaration", owner_name(self.structure), _value_key(self.flag)))
+
+    def __reduce__(self):
+        return (StructureDeclaration, (self.structure, self.flag, self.name, self.key))
+
+    def describe(self) -> str:
+        from jacopy.proof.ownership import owner_name
+
+        return self.name if self.name is not None else f"declared {self.flag!r} of {owner_name(self.structure)}"
+
+    def __repr__(self) -> str:
+        return f"StructureDeclaration({self.describe()!r})"
+
+
+#: id(structure) -> (weak reference (or the structure), {flag key: (name, key)})
+_DECLARATION_RECORDS: dict = {}
+
+
+def _declared_rule_record(structure, flag):
+    """``(name, key)`` of THE rule ``structure`` registers for its
+    declaration ``flag`` (its ``engine_rules(phase="declared")``: the rules
+    its own engine fires), i.e. the record that rule makes; ``(None, None)``
+    when the structure has no such rule."""
+    import weakref
+
+    k, fk = id(structure), _value_key(flag)
+    hit = _DECLARATION_RECORDS.get(k)
+    if hit is not None:
+        ref, table = hit
+        if (ref() if isinstance(ref, weakref.ref) else ref) is not structure:
+            hit = None
+        elif fk in table:
+            return table[fk]
+    if hit is None:
+        try:
+            ref = weakref.ref(structure, lambda _r, k=k: _DECLARATION_RECORDS.pop(k, None))
+        except TypeError:
+            ref = structure
+        hit = (ref, {})
+        _DECLARATION_RECORDS[k] = hit
+    from jacopy.proof.declarations import declaration_flag_of
+
+    out = (None, None)
+    rules_of = getattr(type(structure), "engine_rules", None)
+    if is_library_class(type(structure)) and callable(rules_of):
+        try:
+            rules = rules_of(structure, None, phase="declared")
+        except (TypeError, ValueError):
+            rules = ()
+        for r in rules:
+            if _value_key(declaration_flag_of(r)) == fk and rule_owner(r) is structure:
+                out = (getattr(r, "name", None), rule_key(r))
+                break
+    hit[1][fk] = out
+    return out
+
+
+def note_structure_declaration(structure, flag) -> None:
+    """Record that a decision used the declaration ``flag`` of the
+    declaring ``structure``: the requirement its own declared rule records
+    (``declared``, that rule's name and key, owner ``structure``; the
+    structure record follows). Nothing when ``structure`` does not declare
+    ``flag``: :func:`rely_on` routes that case to the caller."""
+    if not structure_declares(structure, flag):
+        return
+    from jacopy.core import registry as _registry
+
+    name, key = _declared_rule_record(structure, flag)
+    stack = getattr(_registry._READS, "stack", None)
+    if stack:
+        stack[-1].append((structure, StructureDeclaration, StructureDeclaration(structure, flag, name, key),
+                          STRUCTURE_READ))
+
+
+def rely_on(source, of, subject, statement: str) -> None:
+    """THE channel of a fact a decision takes from a library object built
+    with it (section above). ``source`` is the reason the object carries:
+    a :class:`ConstructionFact` of ``of`` (a library fact: no record); a
+    :class:`~jacopy.proof.declarations.Licence` its structure declares
+    (:func:`note_structure_declaration`); anything else is the caller's
+    claim about ``subject`` (``statement``, a caller assumption)."""
+    if type(source) is ConstructionFact:
+        if source.holds_for(of):
+            return
+    else:
+        from jacopy.proof.declarations import Licence
+
+        if type(source) is Licence and structure_declares(source.owner, source.flag):
+            note_structure_declaration(source.owner, source.flag)
+            return
+    note_user_assumption(subject, statement)
+
+
 __all__ = [
     "USER_READ",
     "UserDeclaration",
@@ -860,6 +1053,11 @@ __all__ = [
     "user_stated",
     "note_user_assumption",
     "note_user_declaration",
+    "ConstructionFact",
+    "STRUCTURE_READ",
+    "StructureDeclaration",
+    "note_structure_declaration",
+    "rely_on",
     "BundleMap",
     "BundleSet",
     "bundle_identity",

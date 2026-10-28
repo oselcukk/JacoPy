@@ -765,6 +765,23 @@ def _one_label(r):
     return "hypothesis"
 
 
+def declaration_flag_of(rule):
+    """THE declaration key that licenses ``rule`` on its owner: the
+    licence key of a :class:`DeclaredRule`, the listed key of a
+    migration-list rule (:data:`LEGACY_LICENCES`), ``None`` for any other
+    rule (a definition, an unlisted assumption)."""
+    if isinstance(rule, DeclaredRule):
+        try:
+            return licence_key_of(rule)
+        except JacoPyTypeError:
+            return None
+    from jacopy.core.trust import is_library_class
+
+    if not is_library_class(type(rule)):
+        return None
+    return LEGACY_LICENCES.get(_qualname(type(rule)))
+
+
 def rule_licence_label(rule) -> Optional[str]:
     """How an assumption rule (and every rule it wraps) is licensed —
     computed by the firing gate BEFORE the rule rewrites (jacopy.core.trust
@@ -859,6 +876,7 @@ __all__ = [
     "contained_rules",
     "is_declaring_structure",
     "licence_key_of",
+    "declaration_flag_of",
     "ExplicitLicence",
     "Licence",
     "VOCABULARY_ATTR",

@@ -68,7 +68,7 @@ from jacopy.core.registry import track_reads
 from jacopy.proof.expansion import is_library_engine
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
-from jacopy.proof.registry_facts import user_facts_of
+from jacopy.proof.registry_facts import is_structure_declaration, user_facts_of
 from jacopy.proof.replay import chain_shape, chain_verdict, replay, unaccountable_steps
 from jacopy.proof.theorems import GENERALITY_TAGS, Theorem
 from jacopy.proof.validity import OnDomain, derive_validity
@@ -373,14 +373,30 @@ def _classify(steps: Iterable[ProofStep], principal=None):
             cited_registry.extend(parsed)
             del assumptions[key]
     cited_registry = tuple(cited_registry)
+    # a structure's declaration a decision used (jacopy.core.trust.rely_on): the
+    # SAME record its own declared rule makes when it fires — one record on
+    # every path (simplify <= prove, records included); with no such rule, the
+    # structure record alone
+    facts = tuple(step_facts(steps))
+    declared_structures: list = []
+    for f in facts:
+        if not is_structure_declaration(f):
+            continue
+        if f.key is not None:
+            bump(assumptions, "declared", f.name, f.structure, None, f.key)
+        elif not any(_same_structure(f.structure, o) for o in declared_structures):
+            declared_structures.append(f.structure)
     req = [Assumption(k, n, o, c, ex, rk) for (k, n, o, c, ex, rk) in assumptions.values()]
-    req.extend(requirement_records(tuple(step_facts(steps)) + cited_registry))
+    req.extend(requirement_records(facts + cited_registry))
     prov = [Provenance(k, n, o, c) for (k, n, o, c, _, _) in provenance.values()]
     # the structures behind the declared axioms are assumptions too
     seen_owners: list = []
     for a in req:
         if a.kind == "declared" and _t_owner_of(a) is not None and not any(_same_structure(_t_owner_of(a), o) for o in seen_owners):
             seen_owners.append(_t_owner_of(a))
+    for o in declared_structures:
+        if not any(_same_structure(o, x) for x in seen_owners):
+            seen_owners.append(o)
     for o in seen_owners:
         decl = _t_structure_declarations(o)
         text = f"{o!r}" + (f" declaring {sorted(decl)}" if decl is not None else "")
@@ -1390,9 +1406,12 @@ def _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, or
 
 
 def _is_user_fact(f) -> bool:
+    """A declaration the gate passes on: the caller's (a caller-class
+    attribute, an assumption its input fixes) or a structure's
+    (:func:`jacopy.core.trust.rely_on`)."""
     from jacopy.core.trust import UserDeclaration  # noqa: WPS433
 
-    return type(f) is UserDeclaration
+    return type(f) is UserDeclaration or is_structure_declaration(f)
 
 
 def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:

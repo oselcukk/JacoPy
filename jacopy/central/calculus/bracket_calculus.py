@@ -103,20 +103,21 @@ class ExteriorDerivative(Derivation):
         bracket is skew-symmetric; for a non-skew bracket the Palais
         formula is only an ordered multilinear map.
 
-        The skewness is a FACT only when the library knows why it holds —
-        the owning calculus' ``skew_source`` (the Lie bracket by construction,
-        an algebroid's declared antisymmetry). A bare ``skew=True`` flag (no
-        calculus, or a calculus built with ``skew=True`` and no source) is
-        the CALLER's claim: it is recorded as the caller's assumption, never
-        used silently (K-SAG F25G, register S-20)."""
+        WHY the bracket is skew is the owning calculus' ``skew_source``,
+        handed to THE channel :func:`jacopy.core.trust.rely_on`: the Lie
+        bracket by construction is a library fact (no record); an
+        algebroid's DECLARED antisymmetry is that structure's declaration,
+        recorded as the requirement its own antisymmetry rule records (K-SAG
+        F25-S); a bare ``skew=True`` flag (no calculus, or a calculus with no
+        library source) is the CALLER's claim, recorded as the caller's
+        assumption (K-SAG F25G, register S-20). Never used silently."""
         if not self._skew:
             return False
-        calc = self._calculus
-        if calc is None or getattr(calc, "skew_source", None) is None:
-            from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+        from jacopy.core.trust import rely_on  # noqa: WPS433
 
-            note_user_assumption(self, f"is alternating: the bracket of {self._calculus_name} is skew-symmetric "
-                                       "(the skew=True flag)")
+        calc = self._calculus
+        rely_on(None if calc is None else calc.skew_source, None if calc is None else calc._bracket, self,
+                f"is alternating: the bracket of {self._calculus_name} is skew-symmetric (the skew=True flag)")
         return "inherit"
 
     @property
@@ -204,15 +205,24 @@ class LieDerivative(Derivation):
         calc = self._calculus
         if calc is None:
             return False
-        if calc.right_leibniz:
-            return True
         from jacopy.central.calculus.scalars import is_scalar_function
 
         factors = arg.children if isinstance(arg, Product) else (arg,)
-        return all(
+        if all(
             is_scalar_function(c, registry) or _is_certified_form(c, registry)
             for c in factors
-        )
+        ):
+            return True  # holds for any bracket: nothing is used
+        if calc.right_leibniz:
+            # the split USES the bracket's right Leibniz: through THE channel
+            # (a library fact by construction, else the caller's recorded claim)
+            from jacopy.core.trust import rely_on  # noqa: WPS433
+
+            rely_on(calc.right_leibniz_source, calc._bracket, self,
+                    f"splits over products: the bracket of {self._calculus_name} is right-Leibniz "
+                    "(the right_leibniz=True flag)")
+            return True
+        return False
 
     # Slot protocol: the direction is a rewritable slot,
     # and it is ADDITIVE — L_{X+Y} = L_X + L_Y (ℝ-linearity of the
@@ -310,12 +320,13 @@ def _rebuild_reserved(name: str) -> "BracketCalculus":
 
 
 def _rebuild_calculus(name, anchor, bracket, d_name, lie_name, form_degree,
-                      section_test, skew, right_leibniz, bundle=None, skew_source=None) -> "BracketCalculus":
+                      section_test, skew, right_leibniz, bundle=None, skew_source=None,
+                      right_leibniz_source=None) -> "BracketCalculus":
     return BracketCalculus(
         name, anchor=anchor, bracket=bracket, d_name=d_name,
         lie_name=lie_name, form_degree=form_degree,
         section_test=section_test, skew=skew, right_leibniz=right_leibniz, bundle=bundle,
-        skew_source=skew_source,
+        skew_source=skew_source, right_leibniz_source=right_leibniz_source,
     )
 
 
@@ -412,6 +423,7 @@ class BracketCalculus:
         "_right_leibniz",
         "_bundle",
         "_skew_source",
+        "_right_leibniz_source",
     )
 
     def __init__(
@@ -428,6 +440,7 @@ class BracketCalculus:
         right_leibniz: bool = False,
         bundle=None,
         skew_source=None,
+        right_leibniz_source=None,
     ) -> None:
         """``form_degree``/``section_test`` are the calculus' grading
         hooks: the TILDE calculus on ``T*M`` swaps the
@@ -445,6 +458,14 @@ class BracketCalculus:
         CONSTRUCTION, so ``L_X`` may split ``C^∞``-multiples of
         sections by the product rule. Both default to ``False`` (no
         silent axioms).
+
+        ``skew_source`` / ``right_leibniz_source`` — WHY the flag holds, as
+        a typed source read by :func:`jacopy.core.trust.rely_on` wherever a
+        decision uses the flag: a library fact by construction (minted by
+        the library for THIS ``bracket``), a structure's declaration (a
+        :class:`~jacopy.proof.declarations.Licence` the structure declares;
+        recorded as that declaration), or nothing / anything else (the
+        flag is the caller's claim, recorded as a caller assumption).
 
         ``bundle`` — the bundle whose sections the calculus differentiates
         along (TM for the Cartan calculus, E for an algebroid's): with no
@@ -479,6 +500,7 @@ class BracketCalculus:
         # WHY the bracket is skew, when the library knows it ("by construction",
         # an algebroid's declaration); None: a skew=True flag is the caller's claim
         self._skew_source = skew_source if skew else None
+        self._right_leibniz_source = right_leibniz_source if right_leibniz else None
 
     def form_degree(self, expr: Expr, registry) -> Degree:
         """The calculus-form degree of ``expr`` (raises
@@ -565,6 +587,13 @@ class BracketCalculus:
         """Does the bracket satisfy right Leibniz by construction?"""
         return self._right_leibniz
 
+    @property
+    def right_leibniz_source(self):
+        """Why the bracket is right-Leibniz, when the library knows it;
+        ``None`` for a bare ``right_leibniz=True`` (the caller's claim,
+        recorded where used)."""
+        return self._right_leibniz_source
+
     def is_section_valued(self, expr: Expr, registry=None) -> bool:
         """Is ``expr`` a section-valued expression: a section, a
         ``C^∞``-multiple ``f_1⋯f_k·Y`` of one, or a sum/negation of
@@ -633,6 +662,7 @@ class BracketCalculus:
             self._name, self._anchor, self._bracket, self._d.name,
             self._lie_name, self._form_degree, self._section_test,
             self._skew, self._right_leibniz, self._bundle, self._skew_source,
+            self._right_leibniz_source,
         ))
 
 

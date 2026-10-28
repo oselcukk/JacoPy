@@ -38,6 +38,7 @@ from jacopy.central.calculus import BracketCalculus, ExteriorDerivative
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 from jacopy.central.objects.bundle import TM
+from jacopy.core.trust import _by_construction
 
 
 #: The TM Cartan calculus: identity anchor, Lie bracket.
@@ -50,7 +51,9 @@ CARTAN_TM = BracketCalculus(
     skew=True,
     right_leibniz=True,
     bundle=TM,
-    skew_source="the Lie bracket of vector fields is skew by construction",
+    skew_source=_by_construction("the Lie bracket of vector fields is skew by construction", lie_bracket),
+    right_leibniz_source=_by_construction(
+        "the Lie bracket of vector fields is right-Leibniz by construction", lie_bracket),
 )
 
 

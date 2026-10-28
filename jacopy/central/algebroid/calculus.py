@@ -70,6 +70,7 @@ from jacopy.proof.theorems import Theorem, TheoremBook, cite
 from jacopy.central.calculus import BracketCalculus, LieDerivative
 from jacopy.central.objects.interior import Interior
 from jacopy.central.algebroid.context import Algebroid
+from jacopy.proof.declarations import Licence
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
@@ -97,7 +98,9 @@ def algebroid_calculus(alg: Algebroid) -> BracketCalculus:
         skew=alg.declares("antisymmetric"),
         right_leibniz=False,
         bundle=alg.bundle,
-        skew_source=f"declared antisymmetric ({alg.name})" if alg.declares("antisymmetric") else None,
+        # WHY d_E is alternating: the algebroid's DECLARATION, recorded where used
+        # (jacopy.core.trust.rely_on: the requirement its antisymmetry rule records)
+        skew_source=Licence(alg, "antisymmetric") if alg.declares("antisymmetric") else None,
     )
 
 

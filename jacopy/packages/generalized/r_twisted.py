@@ -485,10 +485,15 @@ def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
         except ValueError:
             return False
 
+    from jacopy.core.trust import _by_construction
+
+    def bracket(a, b):
+        return nambu_koszul_bracket(N, a, b)
+
     return BracketCalculus(
         f"lichnerowicz-{N.pi._repr_inner()}",
         anchor=N.sharp_vf,
-        bracket=lambda a, b: nambu_koszul_bracket(N, a, b),
+        bracket=bracket,
         d_name="d_θ",
         lie_name="L̃",
         form_degree=form_degree,
@@ -497,8 +502,10 @@ def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
         # (a Leibniz-algebroid bracket) but skew only for p = 1 (a
         # bivector: the Koszul bracket), see nambu_koszul_bracket.
         skew=N.p == 1,
-        skew_source="the Koszul bracket of a bivector (p = 1) is skew by construction",
+        skew_source=_by_construction("the Koszul bracket of a bivector (p = 1) is skew by construction", bracket),
         right_leibniz=True,
+        right_leibniz_source=_by_construction(
+            "the Nambu-Koszul bracket is right-Leibniz with anchor the sharp map by construction", bracket),
     )
 
 

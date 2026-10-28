@@ -65,6 +65,16 @@ def _is_user(f) -> bool:
     return type(f) is UserDeclaration
 
 
+def is_structure_declaration(f) -> bool:
+    """Is ``f`` a structure declaration a decision used
+    (:class:`jacopy.core.trust.StructureDeclaration`)? Its record is the
+    structure's own ``declared`` requirement, made by
+    :func:`~jacopy.proof.result._classify`, never a registry record."""
+    from jacopy.core.trust import StructureDeclaration
+
+    return type(f) is StructureDeclaration
+
+
 def _hashable(x):
     try:
         hash(x)
@@ -122,11 +132,12 @@ def facts_from_log(log: Iterable[tuple]) -> Tuple[RegistryFact, ...]:
     """Deduplicated facts of a :func:`track_reads` log (first-seen order)."""
     out: dict = {}
     from jacopy.core.registry import RAW_READ
-    from jacopy.core.trust import USER_READ
+    from jacopy.core.trust import STRUCTURE_READ, USER_READ
 
     for entry in log:
-        if len(entry) > 3 and entry[3] == USER_READ:
-            # a caller's declaration the decision used (jacopy.core.trust.declared_attr)
+        if len(entry) > 3 and entry[3] in (USER_READ, STRUCTURE_READ):
+            # a caller's declaration the decision used (jacopy.core.trust.declared_attr),
+            # or a structure's declaration (jacopy.core.trust.rely_on)
             out.setdefault(entry[2], None)
             continue
         expr, prop_cls, visible = entry[:3]
@@ -220,7 +231,7 @@ def requirement_records(facts: Iterable[RegistryFact]):
                    key=(USER_TAG, f))
         for f in facts if _is_user(f)
     ]
-    facts = tuple(f for f in facts if not _is_user(f))
+    facts = tuple(f for f in facts if not _is_user(f) and not is_structure_declaration(f))
     out += [
         Assumption("registry", f"registry declaration: {f.describe()}{_reading(f)}", example=f.expr, key=(DECLARED_TAG, f))
         for f in facts if f.declared
@@ -286,6 +297,7 @@ __all__ = [
     "current_context",
     "facts_from_log",
     "facts_of",
+    "is_structure_declaration",
     "property_content",
     "registry_context",
     "requirement_records",

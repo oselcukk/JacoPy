@@ -142,10 +142,15 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
         except ValueError:
             return False
 
+    from jacopy.core.trust import _by_construction
+
+    def koszul(a, b):
+        return KoszulBracket(P.pi, a, b)
+
     return BracketCalculus(
         calc_name,
         anchor=P.sharp_vf,
-        bracket=lambda a, b: KoszulBracket(P.pi, a, b),
+        bracket=koszul,
         d_name="d̃",
         lie_name="L̃",
         form_degree=_form_degree,
@@ -153,8 +158,10 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
         # The Koszul bracket of ANY bivector is skew and satisfies right
         # Leibniz with anchor π♯ by construction.
         skew=True,
-        skew_source="the Koszul bracket of a bivector is skew by construction",
+        skew_source=_by_construction("the Koszul bracket of a bivector is skew by construction", koszul),
         right_leibniz=True,
+        right_leibniz_source=_by_construction(
+            "the Koszul bracket of a bivector is right-Leibniz with anchor the sharp map by construction", koszul),
     )
 
 
