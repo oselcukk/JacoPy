@@ -498,13 +498,15 @@ def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
     form_degree = CalculusHook(_lichnerowicz_form_degree, N)
     section_test = CalculusHook(_lichnerowicz_section_test, N, registry)
 
+    from jacopy.central.calculus.bracket_calculus import RIGHT_LEIBNIZ_CLAIM, SKEW_CLAIM
     from jacopy.core.trust import _by_construction
 
     bracket = CalculusHook(nambu_koszul_bracket, N)
+    anchor = N.sharp_vf
 
     return BracketCalculus(
         f"lichnerowicz-{N.pi._repr_inner()}",
-        anchor=N.sharp_vf,
+        anchor=anchor,
         bracket=bracket,
         d_name="d_θ",
         lie_name="L̃",
@@ -514,10 +516,14 @@ def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
         # (a Leibniz-algebroid bracket) but skew only for p = 1 (a
         # bivector: the Koszul bracket), see nambu_koszul_bracket.
         skew=N.p == 1,
-        skew_source=_by_construction("the Koszul bracket of a bivector (p = 1) is skew by construction", bracket),
+        # (each fact bound to every map it rests on: skewness to the bracket,
+        # right Leibniz to the anchor and the bracket; K-SAG F25G2 S-3)
+        skew_source=_by_construction("the Koszul bracket of a bivector (p = 1) is skew by construction", bracket,
+                                     claim=SKEW_CLAIM),
         right_leibniz=True,
         right_leibniz_source=_by_construction(
-            "the Nambu-Koszul bracket is right-Leibniz with anchor the sharp map by construction", bracket),
+            "the Nambu-Koszul bracket is right-Leibniz with anchor the sharp map by construction",
+            anchor, bracket, claim=RIGHT_LEIBNIZ_CLAIM),
         # WHOSE calculus: N's multivector (its order included) enters the identity
         # of d_θ / L̃ and N owns the intrinsic rule (K-SAG F25-I)
         structure=N,

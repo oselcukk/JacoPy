@@ -35,6 +35,7 @@ from jacopy.proof.chain import ProofChain
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.proof.theorems import Theorem, TheoremBook
 from jacopy.central.calculus import BracketCalculus, ExteriorDerivative
+from jacopy.central.calculus.bracket_calculus import RIGHT_LEIBNIZ_CLAIM, SKEW_CLAIM
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 from jacopy.central.objects.bundle import TM
@@ -56,9 +57,14 @@ CARTAN_TM = BracketCalculus(
     skew=True,
     right_leibniz=True,
     bundle=TM,
-    skew_source=_by_construction("the Lie bracket of vector fields is skew by construction", lie_bracket),
+    # each fact is bound to EVERY map it rests on: skewness to the bracket,
+    # right Leibniz [X, fY] = X(f)Y + f[X, Y] to the (identity) anchor and the
+    # bracket (K-SAG F25G2 S-3)
+    skew_source=_by_construction("the Lie bracket of vector fields is skew by construction", lie_bracket,
+                                 claim=SKEW_CLAIM),
     right_leibniz_source=_by_construction(
-        "the Lie bracket of vector fields is right-Leibniz by construction", lie_bracket),
+        "the Lie bracket of vector fields is right-Leibniz with the identity anchor by construction",
+        identity_anchor, lie_bracket, claim=RIGHT_LEIBNIZ_CLAIM),
 )
 
 

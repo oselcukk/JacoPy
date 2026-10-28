@@ -552,3 +552,44 @@ def test_wrong_fix_the_tilde_calculus_by_name_is_seen(monkeypatch):
     monkeypatch.setattr(CK, "_calculus_bivector", lambda op: P.pi if RZ.calculus_structure(op.calculus_name) else None)
     assert keys((d_tilde(Q, m),), (P,)) == {P.pi.name: RZ.atom_key(P.pi)}
     assert check_equal(d_tilde(P, m), d_tilde(Q, m), registry=reg, owners=(P,)).verdict == "AGREE"
+
+
+# --------------------------------------------------------------------- #
+# One "library definition" question (K-SAG F25G2 K2 exotic 2)            #
+# --------------------------------------------------------------------- #
+
+
+def test_a_function_planted_under_a_library_module_name_is_no_library_function(monkeypatch):
+    """A caller's module placed in ``sys.modules`` under a ``jacopy.`` name
+    gives its function no library identity: the module's file must lie in
+    the package (the same question as :func:`jacopy.core.trust.is_library_class`)."""
+    import sys
+    import types
+
+    from jacopy.core.order import callable_identity
+    from jacopy.core.trust import is_library_class, is_library_definition
+    from jacopy.central.tangent.exterior import identity_anchor
+
+    planted = types.ModuleType("jacopy.planted_by_caller")
+
+    def anchor(X):
+        return X
+
+    anchor.__module__ = planted.__name__
+    anchor.__qualname__ = "anchor"
+    planted.anchor = anchor
+
+    class Cls:
+        pass
+
+    Cls.__module__ = planted.__name__
+    Cls.__qualname__ = "Cls"
+    planted.Cls = Cls
+    monkeypatch.setitem(sys.modules, planted.__name__, planted)
+    assert not is_library_definition(anchor) and not is_library_class(Cls)
+    assert callable_identity(anchor)[0] == "object"
+    with pytest.raises(TypeError):
+        BC.CalculusHook(anchor, algebroid("E", Bundle("E")))
+    # the library's own function keeps its value identity
+    assert is_library_definition(identity_anchor)
+    assert callable_identity(identity_anchor) == ("function", identity_anchor.__module__, "identity_anchor")
