@@ -63,8 +63,24 @@ from jacopy.proof.result import prove
 from jacopy.proof.theorems import Theorem, TheoremDefinition
 
 
-def _entry(reason):
-    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
+#: the two classes of a register entry: a SOUNDNESS hole (a wrong verdict or a
+#: missing requirement the library can produce today) or a COMPLETENESS gap (a
+#: true identity that does not close); the class is machine-readable on the
+#: entry (``register_class``) and pinned by ``test_the_register_lists_exactly_its_entries``
+ENTRY_CLASSES = ("soundness", "completeness")
+
+
+def _entry(reason, *, kind):
+    if kind not in ENTRY_CLASSES:
+        raise ValueError(f"a register entry is one of {ENTRY_CLASSES}, got {kind!r}")
+    mark = pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
+
+    def entry(test):
+        test = mark(test)
+        test.register_class = kind
+        return test
+
+    return entry
 
 
 # ===================================================================== #
@@ -92,7 +108,8 @@ def _honest_nambu_fi():
 
 
 @_entry("S-19, lane D, J-003: poisson_engine's declare_sn default builds a with_declarations copy, so an "
-        "undeclaring structure's [pi,pi]_SN = 0 is labelled 'declared'")
+        "undeclaring structure's [pi,pi]_SN = 0 is labelled 'declared'",
+        kind="soundness")
 def test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure():
     from jacopy.packages.poisson.core import poisson_engine, poisson_structure
 
@@ -104,7 +121,8 @@ def test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structur
 
 
 @_entry("S-19, lane D, J-003: nambu_tilde_engine(declare_fi=True) builds a with_declarations copy, so the FI rule "
-        "of an undeclaring structure is labelled 'declared'")
+        "of an undeclaring structure is labelled 'declared'",
+        kind="soundness")
 def test_S19_laneD_J003_nambu_declare_fi_does_not_declare_for_the_structure():
     from jacopy.packages.drinfeld.tilde_calculus import NambuMorphismDeclaration, nambu_tilde_engine
     from jacopy.packages.poisson.nambu import nambu_structure
@@ -220,7 +238,8 @@ def test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetry(
 @_entry("A-1 / S-20 completeness half, lanes C/D + B, J-512: C's engine does not unroll the d of a same-bracket "
         "twin (a with_declarations('antisymmetric') copy): the Palais formula (d2 m)(u,u) = -m([u,u]_C) holds for "
         "it but stays open — belongs_to tells the twin's d apart by its alternation, and no rule unrolls a d of "
-        "the same bracket with another declaration (the bare-copy d-squared proofs' D half)")
+        "the same bracket with another declaration (the bare-copy d-squared proofs' D half)",
+        kind="completeness")
 def test_A1c_lanesCD_B_J512_twin_d_is_unrolled_by_the_palais_formula():
     _honest_leibniz_d()
     reg, C, u, m = _leibniz_c()
@@ -256,7 +275,8 @@ def _honest_poisson_bracket():
 
 
 @_entry("S-21, lanes B/D, J-512: PoissonSNDeclaration tests its first slot with expr.a == pi, so a caller's lying "
-        "PVector closes [sigma, pi]_SN = 0")
+        "PVector closes [sigma, pi]_SN = 0",
+        kind="soundness")
 def test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom():
     from jacopy.packages.poisson.core import poisson_engine, poisson_structure
 
@@ -268,7 +288,8 @@ def test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom():
 
 
 @_entry("S-21, lanes B/D, J-512: the Poisson definitional rules test expr.pi == pi, so {f,g}_sigma of a caller's "
-        "lying PVector unfolds as pi(df,dg)")
+        "lying PVector unfolds as pi(df,dg)",
+        kind="soundness")
 def test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi():
     from jacopy.central.objects import functions
     from jacopy.packages.poisson.core import PoissonBracketDefinition, PoissonBracketValue, poisson_structure
@@ -476,7 +497,8 @@ def test_A1r10_lanesCB_J512_another_anchor_is_not_the_declared_one():
 
 
 @_entry("A-2 (gate 2 round 10), lane D, J-512: SN is not a singleton under pickle / deepcopy while "
-        "PoissonSNDeclaration matches it by identity, so a copied [pi,pi]_SN = 0 goal no longer closes")
+        "PoissonSNDeclaration matches it by identity, so a copied [pi,pi]_SN = 0 goal no longer closes",
+        kind="soundness")
 def test_A2r10_laneD_J512_a_copied_SN_goal_still_closes():
     import pickle
 
@@ -521,7 +543,8 @@ def test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function():
 
 
 @_entry("K-2 (gate 3 round 10), lanes D/B, J-004: the Hodge star of a top form is typed Kind('form', 0) instead of "
-        "a function, so (*w)^2 is refused as a member")
+        "a function, so (*w)^2 is refused as a member",
+        kind="completeness")
 def test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function():
     from jacopy.central.objects import forms
     from jacopy.central.objects.kind import kind_of
@@ -586,7 +609,8 @@ def _honest_oracle_trivial():
 
 
 @_entry("A-2, lane E (the oracle is the independent falsifier of the checking layer), J-512: check_equal's "
-        "'lhs == rhs' shortcut asks the caller's __eq__, so a lying node is 'syntactically identical' to anything")
+        "'lhs == rhs' shortcut asks the caller's __eq__, so a lying node is 'syntactically identical' to anything",
+        kind="soundness")
 def test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq():
     from jacopy.oracle.check import check_equal
 
@@ -703,7 +727,8 @@ def _honest_split_anchor():
 
 @_entry("K-4 (gate 3, lane A review), lane C, J-001 (S-candidate): SplitAnchorDefinition is an undeclared "
         "DEFINITION, so rho(chi V) = 0 closes with no requirement on a bare algebroid (rho o chi = 0 is the "
-        "exactness (8.5), a declaration of the structure)")
+        "exactness (8.5), a declaration of the structure)",
+        kind="soundness")
 def test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement():
     from jacopy.packages.generalized.bourbaki_exact import exact_bourbaki_context
 
@@ -776,7 +801,8 @@ def _honest_closedness_book():
 
 
 @_entry("C-1 (B census), lane D, J-010: _cite_closedness_instances names theorems from display text and skips "
-        "'if name in book', so a second triple with the same display (a distinct node) is never cited")
+        "'if name in book', so a second triple with the same display (a distinct node) is never cited",
+        kind="completeness")
 def test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited():
     from jacopy.algebra.lie_bracket_vf import LieBracketVF
 
@@ -907,7 +933,8 @@ def _honest_tangent_completeness():
 
 @_entry("Gm-1 (B gate 3), lane A, completeness: the tangent engine has no vector-field Jacobi step, so "
         "(dd a)(X,Y,Z) = 0 stays RESIDUAL for a 1-form a (the separate theorem "
-        "prove_d_squared_zero_on_one_forms closes it)")
+        "prove_d_squared_zero_on_one_forms closes it)",
+        kind="completeness")
 def test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero():
     from jacopy.central.tangent.exterior import d
 
@@ -919,7 +946,8 @@ def test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero():
 
 
 @_entry("Gm-2 (B gate 3), lane B, completeness: the tangent engine has no wedge-determinant evaluation, so "
-        "(a^b)(X,Y) = a(X)b(Y) - a(Y)b(X) and (i_X(a^b))(Y) stay RESIDUAL")
+        "(a^b)(X,Y) = a(X)b(Y) - a(Y)b(X) and (i_X(a^b))(Y) stay RESIDUAL",
+        kind="completeness")
 def test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant():
     from jacopy.core.wedge import Wedge
 
@@ -933,7 +961,8 @@ def test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant(
 
 
 @_entry("Gm-3 (B gate 3), lane B, completeness: MultivectorInterior has no rule for i_{X^Y}(f t) = f i_{X^Y} t, "
-        "i_{Y^X} = -i_{X^Y} or i_{X^X} = 0 (multivector_interior.py), so these true identities stay RESIDUAL")
+        "i_{Y^X} = -i_{X^Y} or i_{X^X} = 0 (multivector_interior.py), so these true identities stay RESIDUAL",
+        kind="completeness")
 def test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating():
     from jacopy.central.objects.multivector_interior import MultivectorInterior
     from jacopy.core.wedge import Wedge
@@ -1254,19 +1283,19 @@ def test_control_a_wrong_fix_does_not_flip_an_entry(wrong, monkeypatch):
 
 #: entry test -> (finding id, owning lane, ledger item). Shrinks to {} before merge.
 REGISTER = {
-    "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure": ("S-19", "D", "J-003"),
-    "test_S19_laneD_J003_nambu_declare_fi_does_not_declare_for_the_structure": ("S-19", "D", "J-003"),
-    "test_A1c_lanesCD_B_J512_twin_d_is_unrolled_by_the_palais_formula": ("A-1 / S-20 completeness", "C/D + B", "J-512"),
-    "test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom": ("S-21", "B/D", "J-512"),
-    "test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi": ("S-21", "B/D", "J-512"),
-    "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512"),
-    "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512"),
-    "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004"),
-    "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001"),
-    "test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited": ("C-1", "D", "J-010"),
-    "test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero": ("Gm-1", "A", "completeness"),
-    "test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant": ("Gm-2", "B", "completeness"),
-    "test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating": ("Gm-3", "B", "completeness"),
+    "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure": ("S-19", "D", "J-003", "soundness"),
+    "test_S19_laneD_J003_nambu_declare_fi_does_not_declare_for_the_structure": ("S-19", "D", "J-003", "soundness"),
+    "test_A1c_lanesCD_B_J512_twin_d_is_unrolled_by_the_palais_formula": ("A-1 / S-20 completeness", "C/D + B", "J-512", "completeness"),
+    "test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom": ("S-21", "B/D", "J-512", "soundness"),
+    "test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi": ("S-21", "B/D", "J-512", "soundness"),
+    "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512", "soundness"),
+    "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512", "soundness"),
+    "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004", "completeness"),
+    "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001", "soundness"),
+    "test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited": ("C-1", "D", "J-010", "completeness"),
+    "test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero": ("Gm-1", "A", "completeness", "completeness"),
+    "test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant": ("Gm-2", "B", "completeness", "completeness"),
+    "test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating": ("Gm-3", "B", "completeness", "completeness"),
 }
 
 
@@ -1285,8 +1314,14 @@ def test_the_register_lists_exactly_its_entries():
     for n, mark in entries.items():
         assert mark.kwargs.get("strict") is True, n
         assert mark.kwargs.get("raises") is AssertionError, n
-        fid, lane, item = REGISTER[n]
+        fid, lane, item, kind = REGISTER[n]
         assert fid in mark.kwargs["reason"] and item in mark.kwargs["reason"], n
+        # the class is pinned too, on the entry itself (machine-readable)
+        assert getattr(vars(module)[n], "register_class", None) == kind, n
+    # the soundness entries (lead decision 2026-10-28): S-19 x2, S-21 x2, A-2 (lane E and the copy), K-4
+    assert sorted(REGISTER[n][0] for n in REGISTER if REGISTER[n][3] == "soundness") == sorted(
+        ["S-19", "S-19", "S-21", "S-21", "A-2", "A-2 (gate 2 round 10)", "K-4 (gate 3, lane A review)"])
+    assert {REGISTER[n][3] for n in REGISTER} <= set(ENTRY_CLASSES)
 
 
 def test_the_register_tables_have_no_duplicate_keys():
