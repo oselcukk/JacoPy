@@ -163,15 +163,21 @@ class ProjectorAbsorbsExactFormsDefinition(Definition):
         self.name = f"declared locality projector ({map_name}): {map_name}(dg) = dg on exact forms"
 
     def matches(self, expr: Expr) -> bool:
-        from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
+        from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to
         from jacopy.central.calculus.scalars import is_scalar_function
+        from jacopy.central.tangent.exterior import CARTAN_TM
 
+        # the hypothesis is about the TM exterior derivative of the exact Courant
+        # algebroid: the d of another calculus (d~ of a Poisson structure, an
+        # algebroid's d_E, a bare caller d) is not an exact TM form (K-SAG F25G2
+        # T1 K-3)
         return (
             isinstance(expr, EndoForm)
             and expr.endo_name == self._name
             and not expr.inverted
             and isinstance(expr.arg, Act)
             and isinstance(expr.arg.op, ExteriorDerivative)
+            and belongs_to(expr.arg.op, CARTAN_TM)
             and is_scalar_function(expr.arg.arg, self._registry)
         )
 
