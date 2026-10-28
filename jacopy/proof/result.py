@@ -551,6 +551,19 @@ class ProofResult:
     def closed(self) -> bool:
         return self.status == "CLOSED"
 
+    def __bool__(self) -> bool:
+        """A verdict has no truth value (F25G2 K2 K-2): ``bool(result)``
+        raises :class:`TypeError`. Five statuses do not fold into one bit —
+        an ``UNVERIFIED`` chain reaches the goal but is not a proof, an
+        ``INVALID`` goal is not even a question — and ``if prove(…):``
+        written for the former chain-or-raise API would otherwise be
+        silently true for every verdict. Ask what is meant:
+        ``result.closed``, ``result.status``, or ``result.require()``."""
+        raise TypeError(
+            "a ProofResult has no truth value: use result.closed (CLOSED only), "
+            "result.status, or result.require() (the chain, else ProofFailure)"
+        )
+
     def require(self) -> ProofChain:
         """The assertion form: the kernel-sealed transcript of a CLOSED
         result, else :class:`~jacopy.errors.ProofFailure` stating the status
@@ -983,7 +996,41 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
     claimed — and so what is typed — is the APPLIED equality
     ``lhs(g) = rhs(g)`` for every generator ``g`` (``L_X = X`` on
     functions: ``L_X(f)`` and ``X(f)`` are both functions), not the
-    operators against each other (K-SAG F25 round 2, F25G K1 M-1)."""
+    operators against each other (K-SAG F25 round 2, F25G K1 M-1).
+
+    The gate is inside THE engine boundary (F25G2 K2 K-1): a goal it cannot
+    type because typing raised — an expression too deep for the recursive
+    judgments (``RecursionError``), a caller's node whose kind query
+    raises — is ``("RESIDUAL", reason)`` naming the exception, never an
+    escaped exception and never a goal that may run."""
+    if not isinstance(lhs, Expr) or not isinstance(rhs, Expr):
+        raise TypeError("goal_gate expects two Expr sides")
+    try:
+        return _goal_gate(lhs, rhs, registry, on)
+    except Exception as exc:  # noqa: BLE001 - THE engine boundary covers the gate
+        return ("RESIDUAL", f"the goal could not be typed: the gate raised {_exc_text(exc)}")
+
+
+def _exc_text(exc: BaseException) -> str:
+    text = str(exc).splitlines()[0][:200] if str(exc) else ""
+    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+
+
+def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None):
+    """THE gate of a prove entry (:func:`prove`, every strategy's gated
+    ``prove``): the strategy's operator-equation generators
+    (:meth:`~jacopy.proof.strategies.Strategy.gate_generators`, possibly a
+    caller's code) and :func:`goal_gate`, all inside THE engine boundary —
+    a ``gate_generators`` that raises is ``("RESIDUAL", reason)``."""
+    try:
+        on = strategy.gate_generators(lhs, rhs) if strategy is not None else None
+    except Exception as exc:  # noqa: BLE001 - THE engine boundary covers the strategy's gate
+        return ("RESIDUAL", f"the goal could not be typed: {type(strategy).__name__}.gate_generators raised "
+                            f"{_exc_text(exc)}")
+    return goal_gate(lhs, rhs, registry, on=on)
+
+
+def _goal_gate(lhs: Expr, rhs: Expr, registry, on):
     if on is not None:
         from jacopy.algebra.derivation import Act
 
@@ -992,7 +1039,7 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
             return ("RESIDUAL", "an operator equation on no generators states nothing that can be typed")
         for g in gens:
             pair = tuple(Integer(0) if side == Integer(0) else Act(side, g) for side in (lhs, rhs))
-            verdict = goal_gate(pair[0], pair[1], registry)
+            verdict = _goal_gate(pair[0], pair[1], registry, None)
             if verdict is not None:
                 return (verdict[0], f"on the generator {g._repr_inner()}: {verdict[1]}")
         return None
@@ -1310,9 +1357,8 @@ def prove(
         engine = default_engine(registry=registry)
     # THE gate before anything runs (the kernel asks it again on the
     # proposed chain: one function, one answer)
-    on = strategy.gate_generators(lhs, rhs) if strategy is not None else None
     with track_reads() as gate_log:
-        gate = goal_gate(lhs, rhs, registry, on=on)
+        gate = entry_gate(lhs, rhs, registry, strategy=strategy)
     if gate is not None:
         status, reason = gate
         if status == "INVALID":
@@ -1537,6 +1583,7 @@ __all__ = [
     "certify",
     "check_goal",
     "engine_failure",
+    "entry_gate",
     "goal_gate",
     "negated_chain",
     "package_version",

@@ -58,10 +58,10 @@ def gated_prove(method):
     @functools.wraps(method)
     def wrapper(self, lhs, rhs, *args, **kwargs):
         from jacopy.core.registry import track_reads  # noqa: WPS433
-        from jacopy.proof.result import gate_declarations_step, goal_gate  # noqa: WPS433 - result imports this module
+        from jacopy.proof.result import entry_gate, gate_declarations_step  # noqa: WPS433 - result imports this module
 
         with track_reads() as gate_log:
-            gate = goal_gate(lhs, rhs, kwargs.get("registry"), on=self.gate_generators(lhs, rhs))
+            gate = entry_gate(lhs, rhs, kwargs.get("registry"), strategy=self)
         if gate is not None:
             status, reason = gate
             residual = lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
@@ -87,6 +87,16 @@ def gated_prove(method):
     gated = in_registry_context(wrapper)
     gated.__jacopy_gated__ = True
     return gated
+
+
+def check_strategy(obj, what: str = "strategy"):
+    """``obj`` when it is a :class:`Strategy` instance (THE entry contract
+    every prove entry shares with :func:`jacopy.proof.result.prove`'s
+    ``method=``: only a Strategy's ``prove`` is gated automatically), else
+    ``ValueError``."""
+    if not isinstance(obj, Strategy):
+        raise ValueError(f"{what} must be a Strategy instance, got {type(obj).__name__}")
+    return obj
 
 
 def _binds(method, *args) -> bool:
@@ -350,7 +360,7 @@ class AgreementOnGenerators(Strategy):
                 "'generators' property"
             )
         self._algebra = algebra
-        self._sub = sub_strategy if sub_strategy is not None else ExpandAndSimplify()
+        self._sub = check_strategy(sub_strategy, "sub_strategy") if sub_strategy is not None else ExpandAndSimplify()
 
     def gate_generators(self, lhs: Expr, rhs: Expr):
         """An operator equation on the algebra: the goal gate types

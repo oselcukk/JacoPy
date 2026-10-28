@@ -64,7 +64,9 @@ def show_equal(
     from jacopy.proof.expansion import rule_incidents
     from jacopy.proof.result import incidents_text
 
-    strat = strategy if strategy is not None else ExpandAndSimplify()
+    from jacopy.proof.strategies import check_strategy
+
+    strat = check_strategy(strategy) if strategy is not None else ExpandAndSimplify()
     with oracle_mode(oracle), rule_incidents() as incidents:
         try:
             # a strategy's prove raises only ProofFailure (THE engine
@@ -116,7 +118,10 @@ def prove_jacobi(
     replay, so that path is ``UNVERIFIED``.
     """
     from jacopy.proof.result import Goal, certify, engine_failure
+    from jacopy.proof.strategies import check_strategy
 
+    if strategy is not None:
+        check_strategy(strategy)
     if isinstance(bracket, DerivedBracket):
         try:
             jacobi_sum = bracket.graded_jacobi_obstruction(a, b, c, registry)
@@ -209,6 +214,10 @@ def prove_equivalence(
     raise :class:`TypeError`.
     """
     from jacopy.proof.result import prove
+    from jacopy.proof.strategies import check_strategy
+
+    if strategy is not None:
+        check_strategy(strategy)
     if isinstance(stmt1, GradedBracket) and isinstance(stmt2, GradedBracket):
         if len(operands) != 2:
             raise TypeError(

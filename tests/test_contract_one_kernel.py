@@ -855,3 +855,124 @@ def test_an_axiom_suite_verdict_is_the_kernels(env):
         CheckResult("x", "c", "RESIDUAL", 0.0, result=res)
     ok = CheckResult("x", "c", res.status, 0.0, result=res)
     assert ok.closed and ok.requires == res.requires
+
+
+# ------------------------------------------------------------------ #
+# the gate is inside THE engine boundary (F25G2 K2 K-1)                #
+# ------------------------------------------------------------------ #
+
+
+def _deep(g, h, depth):
+    e = g
+    for i in range(depth):
+        e = Sum(e, Neg(h)) if i % 2 else Product(e, h)
+    return e
+
+
+@pytest.mark.parametrize("depth", [400, 1500])
+def test_a_goal_too_deep_to_type_is_a_reported_residual(env, depth):
+    """``RecursionError`` in the gate's recursive judgments escaped every
+    entry; it is a RESIDUAL naming it — on ``prove`` with every method, the
+    strategies' own gated ``prove`` (a ProofFailure), ``show_equal`` and
+    the kernel itself."""
+    reg, eng, g, h = env["reg"], env["eng"], env["g"], env["h"]
+    e = _deep(g, h, depth)
+    for method in ("expand", "search", ExpandAndSimplify()):
+        for rhs in (e, Z):
+            res = prove(e, rhs, engine=eng, registry=reg, method=method)
+            assert res.status == "RESIDUAL" and "RecursionError" in res.reason, (method, res.status, res.reason)
+    with pytest.raises(ProofFailure, match="RecursionError"):
+        ExpandAndSimplify().prove(e, Z, registry=reg, engine=eng)
+    with pytest.raises(ProofFailure, match="RecursionError"):
+        show_equal(e, e, registry=reg, engine=eng)
+    res = certify(Goal(e, e), ProofChain([]), registry=reg)
+    assert res.status == "RESIDUAL" and "RecursionError" in res.reason
+    verdict = goal_gate(e, Z, reg)
+    assert verdict[0] == "RESIDUAL" and "RecursionError" in verdict[1]
+
+
+def test_a_strategy_whose_gate_generators_raises_is_a_residual(env):
+    reg, eng, g, h = env["reg"], env["eng"], env["g"], env["h"]
+
+    class BadGenerators(Strategy):
+        def gate_generators(self, lhs, rhs):
+            raise ValueError("gate_generators boom")
+
+        def prove(self, lhs, rhs, *, registry=None, engine=None):
+            return ProofChain([])
+
+    res = prove(g, g, engine=eng, registry=reg, method=BadGenerators())
+    assert res.status == "RESIDUAL" and "gate_generators" in res.reason and "ValueError" in res.reason, res.reason
+    with pytest.raises(ProofFailure, match="gate_generators"):
+        BadGenerators().prove(g, g, registry=reg, engine=eng)
+    with pytest.raises(ProofFailure, match="gate_generators"):
+        show_equal(g, g, registry=reg, engine=eng, strategy=BadGenerators())
+    assert not prove(g, h, engine=eng, registry=reg, method=BadGenerators()).closed
+
+
+def test_wrong_fix_the_gate_outside_the_boundary_escapes(env, monkeypatch):
+    """The control: the kernel's typing judgment raising is what the
+    boundary catches — without the guard the exception would reach the
+    caller (the F25G2 K2 K-1 behaviour)."""
+    import jacopy.proof.result as result
+
+    reg, g = env["reg"], env["g"]
+
+    def raising(*a, **k):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(result, "check_goal", raising)
+    assert prove(g, g, registry=reg).status == "RESIDUAL"
+    with pytest.raises(RecursionError):
+        result._goal_gate(g, g, reg, None)
+
+
+# ------------------------------------------------------------------ #
+# entry contracts: a verdict has no truth value; a strategy is a       #
+# Strategy (F25G2 K2 K-2, K-3)                                         #
+# ------------------------------------------------------------------ #
+
+
+def test_a_verdict_has_no_truth_value(env):
+    reg, eng, g, h, a = env["reg"], env["eng"], env["g"], env["h"], env["a"]
+    invalid = prove(Pairing(a, g), Z, engine=eng, registry=reg)
+    assert invalid.status == "INVALID"
+    closed = prove(g, g, engine=eng, registry=reg)
+    for res in (invalid, closed, prove(g, h, engine=eng, registry=reg)):
+        with pytest.raises(TypeError, match="closed"):
+            bool(res)
+        with pytest.raises(TypeError):
+            if res:  # noqa: SIM108 - the idiom the old API made silently true
+                pass
+    assert closed.closed and not invalid.closed and closed.require() is closed.chain
+
+
+@pytest.mark.parametrize("entry", ["show_equal", "prove_jacobi", "prove_equivalence", "agreement", "operator_equation"])
+def test_every_entry_refuses_a_non_strategy(env, entry):
+    """``show_equal(strategy=…)`` ran any object's ``prove`` (no automatic
+    gate: not a Strategy); every entry asks what ``prove(method=…)`` asks."""
+    from jacopy.proof.verifier import prove_equivalence, prove_jacobi
+
+    reg, eng, g, h = env["reg"], env["eng"], env["g"], env["h"]
+
+    class NotAStrategy:
+        def prove(self, lhs, rhs, *, registry=None, engine=None):
+            return ProofChain([])
+
+    class Functions:
+        generators = (g,)
+
+    bad = NotAStrategy()
+    with pytest.raises(ValueError, match="Strategy"):
+        prove(g, h, engine=eng, registry=reg, method=bad)
+    with pytest.raises(ValueError, match="Strategy"):
+        if entry == "show_equal":
+            show_equal(g, h, registry=reg, engine=eng, strategy=bad)
+        elif entry == "prove_jacobi":
+            prove_jacobi(None, g, g, g, registry=reg, strategy=bad)  # asked before the bracket is read
+        elif entry == "prove_equivalence":
+            prove_equivalence(g, h, registry=reg, engine=eng, strategy=bad)
+        elif entry == "agreement":
+            AgreementOnGenerators(Functions(), sub_strategy=bad)
+        else:
+            prove_operator_equation(g, h, Functions(), registry=reg, engine=eng, sub_strategy=bad)
