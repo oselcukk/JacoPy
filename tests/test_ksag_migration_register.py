@@ -498,7 +498,7 @@ def test_A1r10_lanesCB_J512_another_anchor_is_not_the_declared_one():
 
 @_entry("A-2 (gate 2 round 10), lane D, J-512: SN is not a singleton under pickle / deepcopy while "
         "PoissonSNDeclaration matches it by identity, so a copied [pi,pi]_SN = 0 goal no longer closes",
-        kind="soundness")
+        kind="completeness")
 def test_A2r10_laneD_J512_a_copied_SN_goal_still_closes():
     import pickle
 
@@ -1289,7 +1289,7 @@ REGISTER = {
     "test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom": ("S-21", "B/D", "J-512", "soundness"),
     "test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi": ("S-21", "B/D", "J-512", "soundness"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512", "soundness"),
-    "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512", "soundness"),
+    "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512", "completeness"),
     "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004", "completeness"),
     "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001", "soundness"),
     "test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited": ("C-1", "D", "J-010", "completeness"),
@@ -1318,9 +1318,9 @@ def test_the_register_lists_exactly_its_entries():
         assert fid in mark.kwargs["reason"] and item in mark.kwargs["reason"], n
         # the class is pinned too, on the entry itself (machine-readable)
         assert getattr(vars(module)[n], "register_class", None) == kind, n
-    # the soundness entries (lead decision 2026-10-28): S-19 x2, S-21 x2, A-2 (lane E and the copy), K-4
+    # the soundness entries (lead decision 2026-10-28): S-19 x2, S-21 x2, A-2 lane E, K-4
     assert sorted(REGISTER[n][0] for n in REGISTER if REGISTER[n][3] == "soundness") == sorted(
-        ["S-19", "S-19", "S-21", "S-21", "A-2", "A-2 (gate 2 round 10)", "K-4 (gate 3, lane A review)"])
+        ["S-19", "S-19", "S-21", "S-21", "A-2", "K-4 (gate 3, lane A review)"])
     assert {REGISTER[n][3] for n in REGISTER} <= set(ENTRY_CLASSES)
 
 
