@@ -45,6 +45,7 @@ from jacopy.oracle.realize import (
     add,
     as_form,
     as_vec,
+    atom_key,
     is_scalar,
     is_zero,
     kind,
@@ -166,15 +167,15 @@ def _index(env, label, path):
 
 
 def _section_atom(e, env, path):
-    return env.model.section(e.bundle, ("VectorField", e.name))
+    return env.model.section(e.bundle, atom_key(e))
 
 
 def _eform_atom(e, env, p, path):
     if p == 0:
-        return env.model.eform(e.bundle, ("Form", e.name), 0)
+        return env.model.eform(e.bundle, atom_key(e), 0)
     if p > env.model.rank(e.bundle, path):
         return env.R.zero()
-    return env.model.eform(e.bundle, ("Form", e.name), p)
+    return env.model.eform(e.bundle, atom_key(e), p)
 
 
 # --------------------------------------------------------------------- #
@@ -190,7 +191,9 @@ def _anchored(e, env, path):
     if not _own_anchor(e, env):
         # another anchor σ of the same bundle: an INDEPENDENT random bundle
         # map E → TM (so σ(u) = ρ(u) is refuted, never mirrored)
-        return VecV(_phi(env, ("anchor", e.anchor_name), b, True, u))
+        # keyed by the anchor's whole identity (its carrier: algebroid name,
+        # bundle, anchor name), never by the anchor name alone (K-SAG F25-I)
+        return VecV(_phi(env, ("anchor", e.algebroid_name, e.anchor_name), b, True, u))
     return VecV(st.anchor(u))
 
 
@@ -343,7 +346,10 @@ def _emetric(e, env, path):
     v = _sec(env.value(e.v, path + ("v",)), env, b, path)
     if not _own_metric(e, env):
         struct = getattr(e, "algebroid", None)
-        key = ("metric", e.metric_name, None if struct is None else tuple(sorted(structure_declarations(struct) or ())))
+        # the metric's whole identity: its algebroid's name (the bundle is the
+        # model key's), its metric name and its structure (K-SAG F25-I)
+        key = ("metric", e.algebroid_name, e.metric_name,
+               None if struct is None else tuple(sorted(structure_declarations(struct) or ())))
         M = env.model.section_map(key, b, False)
         R = env.R
         Gu = _matvec(M, u, R)
@@ -551,6 +557,10 @@ def _anholonomy(e, env, path):
     R = env.R
     if not is_tangent_bundle(e.bundle):
         raise Unsupported("AnholonomyCoefficient[non-TM frame]", path)
+    if _frame_bundle(e) is not None:
+        # a TM with a fixed dimension is another bundle than the symbolic TM
+        # whose frame the model draws (as for FrameField; K-SAG F25-I)
+        raise Unsupported("AnholonomyCoefficient[TM with fixed dim]", path)
     cols, rows = env.model.frame(e.frame_name, None)
     c = _index(env, e.upper, path)
     a, b = (_index(env, x, path) for x in e.lower)

@@ -125,6 +125,10 @@ ALLOWED_DYNAMIC = {
     ("oracle/__init__.py", "__getattr__", "getattr"): "lazy re-export of a public name",
     ("central/calculus/bracket_calculus.py", "_canonical", "getattr"): "looks up a reserved calculus by module path",
     ("central/calculus/bracket_calculus.py", "_guard_reserved_name", "getattr"): "looks up a reserved calculus by module path",
+    ("core/order.py", "_library_function", "getattr"):
+        "resolves a function's spelled qualified name back to the function (a caller cannot claim a library name; lane I)",
+    ("core/order.py", "_library_function", "sys.modules"):
+        "the spelled module of a function, only to resolve its qualified name back to it (lane I)",
     ("core/fields.py", "_stored_field", ".__dict__"): "a dataclass field as stored (payload scan, K-53/C4)",
     ("core/fields.py", "_stored_field", "getattr"): "a dataclass field without storage (payload scan)",
     ("core/fields.py", "_stores_registry", ".__dict__"): "registry-field detection on the node's own storage",
@@ -218,8 +222,6 @@ ALLOWED_NAME_USES = {
     ("oracle/hook.py", "_owners_key", "call:isinstance"): "a STRUCTURE name in the oracle's dedup cache key",
     ("oracle/hook.py", "_owners_key", "compare"): "a STRUCTURE name in the oracle's dedup cache key",
     ("oracle/realize.py", "_declared_constant", "compare"): "an ATOM's name selects its model value (a model, not a verdict)",
-    ("oracle/realize.py", "_form", "call:form"): "an ATOM's name selects its model value",
-    ("oracle/realize.py", "_pvector", "call:multivector"): "an ATOM's name selects its model value",
     ("oracle/select.py", "algebroid_hypotheses.note", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_owners", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_usage.note", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
@@ -236,18 +238,15 @@ ALLOWED_NAME_USES = {
         "a STRUCTURE name: the name under which two owners must agree on every identity field (lane I, M-1)",
     ("oracle/check.py", "check_chain", "carried:assign"): "the first refuted step's rule, kept for the REPORT",
     ("oracle/hook.py", "_requires_key", "GeneratorExp"): "record names in the oracle's dedup CACHE key (stricter only)",
-    ("oracle/realize.py", "_form", "call:constant"): "an ATOM's name selects its model value",
-    ("oracle/realize.py", "_pvector", "call:constant"): "an ATOM's name selects its model value",
-    ("oracle/realize.py", "_symbol", "call:constant"): "an ATOM's name selects its model value",
-    ("oracle/realize.py", "_symbol", "call:function"): "an ATOM's name selects its model value",
-    ("oracle/realize.py", "_vector_field", "call:vector"): "an ATOM's name selects its model value",
-    ("oracle/realize_e.py", "_eform_atom", "call:eform"): "an ATOM's name selects its model value",
     ("oracle/realize_e.py", "_calculus_structure", "compare"):
         "the ORACLE's own reading of a calculus operator's structure fields (name, anchor) against its model (lane I)",
+    ("oracle/realize.py", "atom_key", "carried:return"):
+        "an ATOM's name is ONE field of its model key (with class, degree, bundle; lane I): every atom accessor uses it",
+    ("oracle/realize.py", "atom_key", "compare"):
+        "an ATOM's model key: a missing degree / bundle field is spelled None (lane I)",
     ("oracle/realize_e.py", "_map_key", "carried:return"):
         "a bundle MAP's identity fields (name, source, target) select its random model matrix (lane K 2.5)",
     ("oracle/realize_e.py", "_indexed_sum", "carried:assign"): "an index LABEL name (the tree identity of an index)",
-    ("oracle/realize_e.py", "_section_atom", "call:section"): "an ATOM's name selects its model value",
     ("proof/chain.py", "ProofChain.format", "GeneratorExp"): "display of a chain",
     ("proof/expansion.py", "ExpansionEngine._build_step", "carried:assign"):
         "the rule's name becomes the step's DISPLAY name (the key is the sealed rule_key)",
@@ -257,8 +256,6 @@ ALLOWED_NAME_USES = {
     ("proof/result.py", "_theorem_requirements", "kw:key"): "a THEOREM's own name in its record key (catalogue identity)",
     ("proof/theorems.py", "TheoremBook.add", "carried:add"): "a theorem book is a catalogue keyed by the theorem's own name",
     ("proof/theorems.py", "TheoremDefinition.rewrite", "kw:key"): "a THEOREM's own name in its side step's key",
-    ("oracle/realize.py", "_probe_function", "call:form"):
-        "an ATOM's name in its model key (the key is a tagged tuple: no user form can collide)",
     ("oracle/realize_e.py", "free_index_labels", "compare"): "the index LABEL a frame-index dummy binds (labels are the tree identity of an index; phase 2 binding contract)",
     ("oracle/select.py", "scan_algebroid", "compare"): "the index LABEL a frame-index dummy binds, and a STRUCTURE name collected from the equation's nodes",
     ("proof/theorems.py", "_requirement_signature", "GeneratorExp"):
@@ -1114,6 +1111,8 @@ ALLOWED_PROTOCOL_READS = {
     ("oracle/check.py", "_structure_info", "getattr:degree"): _ORACLE,
     ("oracle/check.py", "_poisson_bivector_owner", "getattr:degree"): _ORACLE,
     ("oracle/realize.py", "_declared_constant", "getattr:degree"): _ORACLE,
+    ("oracle/realize.py", "atom_key", "getattr:degree"):
+        "an ATOM's degree is one field of its model key: it only makes keys FINER, never equates (lane I)",
     ("proof/kernel/extensionality.py", "is_tangent_vector_field", "getattr:acts_as_tangent_vector_field"):
         "the kernel's class grant: the same scope asks _granted / is_library_class (library classes only)",
     ("proof/kernel/extensionality.py", "derivation_table", "attr:leibniz"):

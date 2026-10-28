@@ -460,35 +460,47 @@ def _tilde_multivector_degree(e: Expr, registry) -> Optional[int]:
     return multivector_degree(e, registry)
 
 
+def _lichnerowicz_form_degree(N, e, reg):
+    """The Lichnerowicz calculus' form degree (Nambu-dialect multivector degree)."""
+    from jacopy.core.symbolic_degree import Degree
+
+    m = _tilde_multivector_degree(e, reg)
+    if m is None:
+        raise ValueError("multivector degree undetermined")
+    return Degree.const(m)
+
+
+def _lichnerowicz_section_test(N, registry, e) -> bool:
+    """Is ``e`` a section (a 1-form) of the Lichnerowicz calculus?"""
+    from jacopy.core.symbolic_degree import Degree
+    from jacopy.algebra.derivation import degree_of
+
+    if _tilde_multivector_degree(e, registry) is not None:
+        return False
+    try:
+        return degree_of(e, None) == Degree.const(1)
+    except ValueError:
+        return False
+
+
 def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
     """The tilde calculus of ``θ`` in the NAMBU dialect as a
     :class:`~jacopy.central.calculus.BracketCalculus`: anchor ``θ♯``
     (``N.sharp_vf``), bracket the Koszul bracket, forms = multivectors.
     Its ``d`` is the Lichnerowicz–Poisson differential ``d_θ = [θ,·]_SN``
-    — evaluated on 1-forms by the intrinsic Palais rule."""
-    from jacopy.core.symbolic_degree import Degree
-    from jacopy.algebra.derivation import degree_of
+    — evaluated on 1-forms by the intrinsic Palais rule. Its maps are N's
+    (``N.sharp_vf`` and library hooks of N): the calculus is identified by
+    N's multivector (K-SAG F25-I)."""
     from jacopy.central.calculus import BracketCalculus
+    from jacopy.central.calculus.bracket_calculus import CalculusHook
     from jacopy.packages.poisson.nambu import nambu_koszul_bracket
 
-    def form_degree(e, reg):
-        m = _tilde_multivector_degree(e, reg)
-        if m is None:
-            raise ValueError("multivector degree undetermined")
-        return Degree.const(m)
-
-    def section_test(e):
-        if _tilde_multivector_degree(e, registry) is not None:
-            return False
-        try:
-            return degree_of(e, None) == Degree.const(1)
-        except ValueError:
-            return False
+    form_degree = CalculusHook(_lichnerowicz_form_degree, N)
+    section_test = CalculusHook(_lichnerowicz_section_test, N, registry)
 
     from jacopy.core.trust import _by_construction
 
-    def bracket(a, b):
-        return nambu_koszul_bracket(N, a, b)
+    bracket = CalculusHook(nambu_koszul_bracket, N)
 
     return BracketCalculus(
         f"lichnerowicz-{N.pi._repr_inner()}",

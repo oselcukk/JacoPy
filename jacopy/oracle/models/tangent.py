@@ -153,7 +153,9 @@ class TangentModel:
         return self._cache[k]
 
     def multivector(self, key, p: int) -> MultiV:
-        """A ``p``-vector atom; a structure bivector follows its family."""
+        """A ``p``-vector atom (``key``: its identity, ``realize.atom_key``); a
+        structure bivector — the IDENTICAL atom an owner's structure has —
+        follows its family."""
         if p == 2 and key in self.bivectors:
             return self.structure_bivector(key)
         k = ("multi", key, p)
@@ -163,9 +165,11 @@ class TangentModel:
 
     # ---- Poisson families --------------------------------------------- #
 
-    def structure_bivector(self, name: str) -> MultiV:
-        family = self.bivectors.get(name, "generic")
-        k = ("bivector", name, family)
+    def structure_bivector(self, key) -> MultiV:
+        """The bivector of a structure (``key``: the bivector atom's identity)."""
+        family = self.bivectors.get(key, "generic")
+        name = key[1] if isinstance(key, tuple) and len(key) > 1 else key  # display only
+        k = ("bivector", key, family)
         if k in self._cache:
             return self._cache[k]
         rng = self._rng(k)

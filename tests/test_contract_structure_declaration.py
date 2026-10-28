@@ -512,6 +512,12 @@ def test_wrong_fix_a_projector_rule_without_the_channel_is_seen(monkeypatch):
     assert res.closed and not _records_regular(res, E)
 
 
+def _id_anchor(X):
+    """One anchor map shared by the calculi compared below: a calculus is
+    identified by its maps (K-SAG F25-I), so equal calculi share them."""
+    return X
+
+
 def test_a_bare_skew_d_is_never_a_structure_declared_d():
     reg, C, u, m = _c()
     C2 = C.with_declarations("antisymmetric")
@@ -523,20 +529,21 @@ def test_a_bare_skew_d_is_never_a_structure_declared_d():
     assert _bare_skew_d_of(C2) != declared and hash(_bare_skew_d_of(C2)) != hash(declared)
     # the same kind is the same operator (identity is the kind, not the object)
     assert algebroid_calculus(C2).d == declared and hash(algebroid_calculus(C2).d) == hash(declared)
-    # a calculus stating a text reason is the caller's claim too: equal to the bare d
-    text = BracketCalculus(declared.calculus_name.replace("Cartan-", "Txt-"), anchor=lambda X: X, bracket=lie_bracket,
-                           skew=True, skew_source="declared antisymmetric")
-    bare_txt = ExteriorDerivative(text.name, name=text.d.name, skew=True)
+    # a calculus stating a text reason is the caller's claim too: equal to the d of
+    # the same calculus (same maps) with a bare flag
+    name = declared.calculus_name.replace("Cartan-", "Txt-")
+    text = BracketCalculus(name, anchor=_id_anchor, bracket=lie_bracket, skew=True, skew_source="declared antisymmetric")
+    bare_txt = BracketCalculus(name, anchor=_id_anchor, bracket=lie_bracket, skew=True).d
     assert text.d == bare_txt
 
 
 def test_a_bare_right_leibniz_lie_derivative_is_never_a_library_one():
     X, Y = vector_fields("X Y")
-    fact = BracketCalculus("Kx", anchor=lambda X: X, bracket=lie_bracket, right_leibniz=True,
+    fact = BracketCalculus("Kx", anchor=_id_anchor, bracket=lie_bracket, right_leibniz=True,
                            right_leibniz_source=CARTAN_TM.right_leibniz_source)
-    bare = BracketCalculus("Kx", anchor=lambda X: X, bracket=lie_bracket, right_leibniz=True)
+    bare = BracketCalculus("Kx", anchor=_id_anchor, bracket=lie_bracket, right_leibniz=True)
     assert fact.lie(X) != bare.lie(X) and hash(fact.lie(X)) != hash(bare.lie(X))
-    assert fact.lie(X) == BracketCalculus("Kx", anchor=lambda X: X, bracket=lie_bracket, right_leibniz=True,
+    assert fact.lie(X) == BracketCalculus("Kx", anchor=_id_anchor, bracket=lie_bracket, right_leibniz=True,
                                           right_leibniz_source=CARTAN_TM.right_leibniz_source).lie(X)
 
 

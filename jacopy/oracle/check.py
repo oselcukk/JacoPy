@@ -123,9 +123,9 @@ def scan(*exprs):
             continue
         seen.add(key)
         if isinstance(e, (ExteriorDerivative, LieDerivative)):
-            n = RZ.calculus_structure(e.calculus_name)
-            if n is not None:
-                names.add(n)
+            pi = _calculus_bivector(e)
+            if pi is not None:
+                names.add(pi._repr_inner())
         if isinstance(e, _STRUCTURE_USERS):
             pi = getattr(e, "pi", None)
             if isinstance(pi, PVector):
@@ -138,6 +138,52 @@ def scan(*exprs):
         stack.extend(_subexprs(e))
     lowering = max(_lowering(x) for x in exprs)
     return names, nambu, dvars, atoms, lowering, count
+
+
+def _calculus_bivector(op):
+    """The bivector of the structure a tilde / Lichnerowicz calculus operator
+    belongs to, read from the operator's own ``structure`` field (never from
+    the calculus name); ``None`` otherwise."""
+    if RZ.calculus_structure(op.calculus_name) is None:
+        return None
+    pi = getattr(getattr(op, "structure", None), "pi", None)
+    return pi if isinstance(pi, PVector) else None
+
+
+def structure_bivector_keys(exprs, owners) -> dict:
+    """``{bivector name: its identity (realize.atom_key)}`` for every structure
+    bivector the equation refers to (a Poisson node, a tilde / Lichnerowicz
+    calculus) and every owner's bivector. The Poisson families are planned
+    per NAME, so a name must denote ONE bivector: two different bivectors
+    under one name (another bundle, another class) are UNSUPPORTED — never
+    one model value for both (K-SAG F25-I)."""
+    seen: dict = {}
+
+    def note(pi):
+        if isinstance(pi, PVector) and pi.degree.as_int() == 2:
+            seen.setdefault(pi._repr_inner(), set()).add(RZ.atom_key(pi))
+
+    if owners is not None:
+        for o in (owners.values() if isinstance(owners, dict) else owners):
+            note(getattr(o, "pi", None))
+    stack, visited, count = list(exprs), set(), 0
+    while stack and count <= MAX_NODES:
+        e = stack.pop()
+        count += 1
+        if id(e) in visited:
+            continue
+        visited.add(id(e))
+        if isinstance(e, (ExteriorDerivative, LieDerivative)):
+            note(_calculus_bivector(e))
+        if isinstance(e, _STRUCTURE_USERS):
+            note(getattr(e, "pi", None))
+        stack.extend(_subexprs(e))
+    out = {}
+    for name, keys in seen.items():
+        if len(keys) > 1:
+            raise Unsupported("structure[same name, different bivectors]", (), name)
+        out[name] = next(iter(keys))
+    return out
 
 
 def _lowering(expr) -> int:
@@ -706,9 +752,17 @@ def check_equal(lhs, rhs, *, registry=None, owners=None, samples: int = 2, seed:
     if not plan.active:
         plan = None
     declared = {n for n, ok in (info or {}).items() if ok}
+    try:
+        pi_keys = structure_bivector_keys((lhs, rhs), owners)
+    except Unsupported as exc:
+        return OracleReport(UNSUPPORTED, unsupported_type=exc.kind, unsupported_path=exc.path, detail=exc.detail,
+                            elapsed=time.monotonic() - t0, **base)
+    # the model's families are keyed by the bivector's IDENTITY (its atom key),
+    # one per name (structure_bivector_keys)
     families = {}
     for n in names | declared:
-        families[n] = "poisson" if n in declared else "generic"
+        if n in pi_keys:
+            families[pi_keys[n]] = "poisson" if n in declared else "generic"
     assign_txt = []
     if dvars:
         rng = degree_range(lowering)
@@ -773,7 +827,9 @@ def check_equal(lhs, rhs, *, registry=None, owners=None, samples: int = 2, seed:
             if n in used:
                 continue
             fam = dict(families)
-            fam[n] = "counter"
+            if n not in pi_keys:
+                continue  # a name with no structure bivector to draw (no model value to vary)
+            fam[pi_keys[n]] = "counter"
             try:
                 w3, m3, v3, o3 = _run(lhs, rhs, base_seed=seed + 7, deadline=deadline,
                                       label="counter-model", **dict(run, families=fam, samples=1))

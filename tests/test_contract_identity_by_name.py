@@ -39,6 +39,12 @@ The scans:
    a calculus name (scan 1 has no allowance for ``calculus_name``);
 6. every calculus-scoped rule (a rule built from a ``calculus``) is owned by
    the calculus' structure (``_structure_ownership`` in its constructor).
+7. the ORACLE realizes atoms by identity: every atom accessor of a model
+   (``vector``, ``form``, ``multivector``, ``function``, ``constant``,
+   ``section``, ``eform``) is keyed by ``atom_key(...)`` (class, name,
+   degree, bundle), and every other keyed model lookup (``section_map``,
+   ``frame``) is listed in :data:`ORACLE_MODEL_KEYS` with the identity its
+   key carries (two-way).
 
 A synthetic module checks that each scan flags the wrong spelling. Like
 the other ratchets this guards against accidental regressions, not
@@ -350,6 +356,74 @@ def test_a_structure_calculus_owns_its_rules_and_its_operators_carry_it():
     assert CARTAN_TM.structure is None and owner_of(IntrinsicDDefinition(CARTAN_TM)) is None
 
 
+#: atom accessors of the oracle models: the key argument index
+ATOM_ACCESSORS = {"vector": 0, "form": 0, "multivector": 0, "function": 0, "constant": 0, "section": 1, "eform": 1}
+
+#: (file, scope, key text) -> the identity the key carries: keyed model lookups other than atoms
+ORACLE_MODEL_KEYS = {
+    ("oracle/realize_e.py", "_mapped_section", "_map_key(e)"):
+        "a section map's identity (name, source, target, class); a bare-name map is its name (lane K)",
+    ("oracle/realize_e.py", "_phi", "map_name"): "every caller passes a full identity key (_map_key, anchor carrier)",
+    ("oracle/realize_e.py", "_emetric", "key"): "a metric's identity: algebroid name, metric name, structure declarations",
+    ("oracle/realize_e.py", "_frame_field", "e.base_name"): "a frame's identity (name, bundle): the bundle is the second key",
+    ("oracle/realize_e.py", "_coframe_field", "e.base_name"): "a frame's identity (name, bundle): the bundle is the second key",
+    ("oracle/realize_e.py", "_anholonomy", "e.frame_name"): "a TM frame's identity (name, symbolic TM; a fixed-dim TM is refused)",
+}
+
+
+def oracle_model_keys(src: str):
+    """``(atom accessors not keyed by atom_key, {(scope, key text)} of other
+    keyed model lookups)`` in an oracle module."""
+    tree = ast.parse(src)
+    bad, other = [], set()
+
+    def visit(node, scope):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            scope = scope + (node.name,)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and _attr(node.func.value) == "model":
+            acc = node.func.attr
+            if acc in ATOM_ACCESSORS:
+                i = ATOM_ACCESSORS[acc]
+                arg = node.args[i] if len(node.args) > i else None
+                if not (isinstance(arg, ast.Call) and _callee(arg.func) == "atom_key"):
+                    bad.append((".".join(scope), node.lineno, ast.get_source_segment(src, node)))
+            elif acc in ("section_map", "frame") and node.args:
+                other.add((".".join(scope), ast.get_source_segment(src, node.args[0])))
+        for c in ast.iter_child_nodes(node):
+            visit(c, scope)
+
+    visit(tree, ())
+    return bad, other
+
+
+def test_the_oracle_realizes_atoms_by_identity():
+    bad, found = {}, set()
+    for p in sorted((ROOT / "oracle").rglob("*.py")):
+        rel = p.relative_to(ROOT).as_posix()
+        b, other = oracle_model_keys(p.read_text())
+        if b:
+            bad[rel] = b
+        found |= {(rel,) + o for o in other}
+    assert not bad, {"atom accessor keyed without atom_key": bad}
+    unlisted = sorted(found - set(ORACLE_MODEL_KEYS))
+    stale = sorted(set(ORACLE_MODEL_KEYS) - found)
+    assert not unlisted and not stale, {"unlisted": unlisted, "stale": stale}
+
+
+def test_the_oracle_atom_key_carries_every_identity_field():
+    from jacopy.central.objects import Bundle, forms, vector_fields
+    from jacopy.central.objects.multivector import PVector
+    from jacopy.oracle.realize import atom_key
+
+    (X,) = vector_fields("X")
+    (u,) = vector_fields("X", bundle=Bundle("E"))
+    (w1,) = forms("X", degree=1)
+    (w2,) = forms("X", degree=2)
+    keys = [atom_key(a) for a in (X, u, w1, w2, PVector("X", degree=2), PVector("X", degree=2, bundle=Bundle("N")))]
+    assert len(set(keys)) == len(keys)
+    assert atom_key(X) == atom_key(vector_fields("X")[0])
+
+
 _WRONG_CALC = '''
 class D(Derivation):
     context_fields = ("_calculus",)
@@ -362,6 +436,9 @@ class R(Definition):
 
 def tilde_degree(op, calc):
     return op.calculus_name == calc.name
+
+def _vector_field(e, env, path):
+    return env.model.vector(("VectorField", e.name))
 '''
 
 
@@ -371,6 +448,8 @@ def test_a_wrong_calculus_identity_is_flagged_by_every_new_scan():
     assert context_keys_without_identity(_WRONG_CALC) == ["D"]
     assert unowned_calculus_rules(_WRONG_CALC) == ["R"]
     assert [t for _, _, t in name_compares(_WRONG_CALC)] == ["op.calculus_name == calc.name"]
+    bad, _ = oracle_model_keys(_WRONG_CALC)
+    assert [b[0] for b in bad] == ["_vector_field"]
 
 
 _WRONG = '''

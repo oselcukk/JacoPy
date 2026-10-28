@@ -325,8 +325,9 @@ def identity_fields_key(*fields) -> Tuple:
     bundle is keyed by THE bundle identity
     (:func:`jacopy.core.trust.bundle_identity`, never a caller's ``__eq__``);
     a string, bool, int or ``None`` is itself; an expression (a Poisson
-    structure's bivector) is keyed by its :func:`structural_key`; anything
-    else is refused. A display name
+    structure's bivector) is keyed by its :func:`structural_key`; a callable
+    (a calculus' anchor, bracket or grading hook) by :func:`callable_identity`;
+    anything else is refused. A display name
     is ONE of the fields, never the whole key: two structures are the same
     only when every field agrees (:func:`same_identity`)."""
     from jacopy.central.objects.bundle import Bundle
@@ -340,11 +341,100 @@ def identity_fields_key(*fields) -> Tuple:
             out.append(("value", f))
         elif isinstance(f, Expr):
             out.append(("expr", structural_key(f)))
+        elif callable(f):
+            out.append(("callable", callable_identity(f)))
         else:
             from jacopy.errors import JacoPyTypeError
 
             raise JacoPyTypeError(f"identity_fields_key: not an identity field: {type(f).__name__}")
     return tuple(out)
+
+
+def _library_function(f) -> bool:
+    """``f`` is a function DEFINED in the library and reachable at its
+    qualified name (module attribute path): its spelled module is verified
+    by resolving the path back to ``f`` itself (a caller cannot claim a
+    library name)."""
+    import sys
+    import types
+
+    if not isinstance(f, types.FunctionType):
+        return False
+    mod, qual = getattr(f, "__module__", None), getattr(f, "__qualname__", "")
+    if not isinstance(mod, str) or not (mod == "jacopy" or mod.startswith("jacopy.")) or "<" in qual:
+        return False
+    obj = sys.modules.get(mod)
+    for part in qual.split("."):
+        obj = getattr(obj, part, None)
+        if obj is None:
+            return False
+    return obj is f
+
+
+def _object_identity(obj) -> Tuple:
+    """The identity of an object a callable is bound to: a LIBRARY structure
+    that states its identity fields is identified by them (two equal
+    structures bind equal methods); anything else by object identity."""
+    from jacopy.core.trust import is_library_class
+
+    own = getattr(type(obj), "identity_fields", None)
+    if is_library_class(type(obj)) and callable(own):
+        return ("structure", _family(type(obj)), identity_fields_key(*own(obj)))
+    return ("object", _object_serial(obj))
+
+
+def callable_identity(f) -> Tuple:
+    """THE identity of a callable that gives a structure its meaning (a
+    calculus' anchor, bracket, grading hooks; K-SAG F25-I):
+
+    * a LIBRARY function: its module and qualified name (stable across
+      pickles and processes);
+    * a method bound to an object: the function's identity and the
+      object's (a library structure by its identity fields);
+    * a LIBRARY callable object that states ``identity_fields`` (a library
+      hook): its class and those fields;
+    * anything else (a caller's function, lambda, closure, callable object):
+      the object itself, by a process-local serial that is never reused —
+      two different callables are never one identity, the same callable
+      always is. Never its name or its source text."""
+    import types
+
+    from jacopy.core.trust import is_library_class
+
+    if isinstance(f, types.MethodType):
+        return ("method", callable_identity(f.__func__), _object_identity(f.__self__))
+    if _library_function(f):
+        return ("function", f.__module__, f.__qualname__)
+    own = getattr(type(f), "identity_fields", None)
+    if not isinstance(f, type) and is_library_class(type(f)) and callable(own):
+        return ("library-callable", _family(type(f)), identity_fields_key(*own(f)))
+    return ("object", _object_serial(f))
+
+
+#: id(object) -> (reference to it, serial): the identity of a callable /
+#: object that states none. Weak where the object allows it (it is not kept
+#: alive; a dead object's id cannot alias a new one: a serial is never
+#: reused), strong otherwise (a builtin callable).
+_OBJECT_SERIALS: dict = {}
+
+
+def _object_serial(obj) -> int:
+    k = id(obj)
+    entry = _OBJECT_SERIALS.get(k)
+    if entry is not None and entry[0]() is obj:
+        return entry[1]
+    serial = next(_SERIAL)
+    try:
+        def _forget(ref, k=k):
+            cur = _OBJECT_SERIALS.get(k)
+            if cur is not None and cur[0] is ref:
+                del _OBJECT_SERIALS[k]
+
+        ref = _weakref.ref(obj, _forget)
+    except TypeError:
+        ref = (lambda o=obj: o)  # not weak-referenceable: kept alive with its serial
+    _OBJECT_SERIALS[k] = (ref, serial)
+    return serial
 
 
 def same_identity(a: Tuple, b: Tuple) -> bool:
@@ -355,4 +445,4 @@ def same_identity(a: Tuple, b: Tuple) -> bool:
     return len(a) == len(b) and identity_fields_key(*a) == identity_fields_key(*b)
 
 
-__all__ = ["identity_fields_key", "precedes", "same_identity", "sorted_structurally", "structural_key", "structural_order"]
+__all__ = ["callable_identity", "identity_fields_key", "precedes", "same_identity", "sorted_structurally", "structural_key", "structural_order"]

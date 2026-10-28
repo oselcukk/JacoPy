@@ -331,8 +331,8 @@ def _structure_fields(structure) -> Tuple:
 def _calculus_identity(name: str, calculus) -> Tuple:
     """THE identity fields of the calculus an operator belongs to: the
     owning calculus' :meth:`BracketCalculus.identity_fields`; an operator
-    built without an owner has the fields of a calculus that names nothing
-    but itself, ``(name, None)`` — never those of a structure's calculus."""
+    built without an owner has the fields ``(name, None)`` — never those of
+    a calculus (which always carries its anchor and bracket)."""
     if calculus is None:
         return (name, None)
     return calculus.identity_fields()
@@ -411,6 +411,48 @@ def _rebuild_reserved(name: str) -> "BracketCalculus":
     if canon is None:
         raise ValueError(f"no canonical calculus for {name!r}")
     return canon
+
+
+class CalculusHook:
+    """A LIBRARY callable of a structure's calculus (its bracket or a grading
+    hook): ``hook(*args) = function(structure, *context, *args)``.
+
+    Its identity is the library function's, the structure's identity fields
+    and the identity of the context objects (a registry it reads, by object):
+    a calculus built from hooks is identified by value, so two calculi of one
+    structure are the same calculus and those of two same-named structures
+    are not (K-SAG F25-I). ``function`` must be a library function; the hook
+    pickles by its constructor."""
+
+    __slots__ = ("_fn", "_structure", "_context")
+
+    def __init__(self, function, structure, *context) -> None:
+        from jacopy.core.order import _library_function  # noqa: WPS433
+
+        if not _library_function(function):
+            raise TypeError("CalculusHook expects a library function")
+        _structure_fields(structure)  # a library structure that states its identity (default reject)
+        object.__setattr__(self, "_fn", function)
+        object.__setattr__(self, "_structure", structure)
+        object.__setattr__(self, "_context", tuple(context))
+
+    def __setattr__(self, name, value):
+        raise AttributeError("CalculusHook is immutable")
+
+    def __call__(self, *args):
+        return self._fn(self._structure, *self._context, *args)
+
+    def identity_fields(self) -> Tuple:
+        from jacopy.core.order import _object_serial  # noqa: WPS433
+
+        return (self._fn,) + _structure_fields(self._structure) + tuple(
+            None if c is None else _object_serial(c) for c in self._context)
+
+    def __reduce__(self):
+        return (CalculusHook, (self._fn, self._structure) + self._context)
+
+    def __repr__(self) -> str:
+        return f"CalculusHook({self._fn.__qualname__}, {self._structure!r})"
 
 
 def _rebuild_calculus(name, anchor, bracket, d_name, lie_name, form_degree,
@@ -600,8 +642,11 @@ class BracketCalculus:
                 raise TypeError("bundle must be a Bundle")
         self._bundle = bundle
         self._structure = structure
-        # THE identity of the calculus, fixed at construction (K-SAG F25-I)
-        self._identity = (name, bundle) + _structure_fields(structure)
+        # THE identity of the calculus, fixed at construction (K-SAG F25-I): its
+        # name and bundle, WHAT it computes with (anchor, bracket, grading
+        # hooks: by their own identity, jacopy.core.order.callable_identity —
+        # never by name), and the structure it is the calculus of
+        self._identity = (name, bundle, anchor, bracket, form_degree, section_test) + _structure_fields(structure)
         self._d = ExteriorDerivative(
             name, name=d_name, skew=skew, calculus=self
         )
@@ -682,11 +727,15 @@ class BracketCalculus:
         return self._structure
 
     def identity_fields(self) -> Tuple:
-        """THE identity fields of the calculus: ``(name, bundle)`` followed,
-        when it is the calculus of a structure, by that structure's class name
-        and identity fields (an algebroid's carrier: name, bundle, anchor; a
-        Poisson structure's bivector). Compared by THE identity-fields core
-        (:func:`jacopy.core.order.same_identity`)."""
+        """THE identity fields of the calculus: ``(name, bundle, anchor,
+        bracket, form_degree, section_test)`` — the callables by their own
+        identity (:func:`jacopy.core.order.callable_identity`: a library
+        function or a library structure's method by value, anything else by
+        object), so two same-named calculi computing with other maps are
+        different — followed, when it is the calculus of a structure, by that
+        structure's class name and identity fields (an algebroid's carrier:
+        name, bundle, anchor; a Poisson structure's bivector). Compared by THE
+        identity-fields core (:func:`jacopy.core.order.same_identity`)."""
         return self._identity
 
     @property

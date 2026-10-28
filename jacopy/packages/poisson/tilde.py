@@ -102,68 +102,75 @@ def tilde_multivector_degree(
     return multivector_degree(expr, registry)
 
 
+def _tilde_form_degree(P: PoissonStructure, expr: Expr, registry) -> Degree:
+    """The tilde calculus' form degree (its multivector degree)."""
+    m = tilde_multivector_degree(P, expr, registry)
+    if m is None:
+        # Distinguish "unknown/symbolic" (caller-asserted, raise →
+        # the arity policy allows it) from "determinably an
+        # ORDINARY form of degree ≥ 1" — that is a tilde-SECTION,
+        # not a tilde-form: d̃α / L̃-evaluation on it is
+        # ill-typed. Return the −1 sentinel, which matches no
+        # arity, so the rules stay honestly inert (type-hole
+        # guard).
+        try:
+            if degree_of(expr, registry).as_int() >= 1:
+                return Degree.const(-1)
+        except ValueError:
+            pass
+        raise ValueError(
+            f"multivector degree of {expr!r} undetermined"
+        )
+    return Degree.const(m)
+
+
+def _tilde_section_test(P: PoissonStructure, expr: Expr) -> bool:
+    """Is ``expr`` a section of the tilde calculus (a 1-FORM)?"""
+    # tilde-sections are 1-FORMS. Anything with a determinable
+    # TILDE-form degree (d̃s, L̃-/ι̃-compounds, vector fields) is
+    # a tilde-FORM, not a section — the ordinary ``degree_of``
+    # reads a tilde-operator Act as +1 wedge degree and would
+    # misclassify ``d̃s`` as an ordinary 1-form, turning
+    # ``L̃_β(d̃s)`` into the ill-typed ``[β, d̃s]_π``.
+    # the proof's registry (the section test has no registry argument):
+    # THE typing types a pairing value only with its arguments declared
+    # (K-SAG F25), so a registry-free reading would miss d̃⟨X, df⟩
+    from jacopy.proof.registry_facts import current_context
+
+    ctx = current_context()
+    reg = ctx[0] if ctx is not None else None
+    if tilde_multivector_degree(P, expr, reg) is not None:
+        return False
+    try:
+        return degree_of(expr, reg) == Degree.const(1)
+    except ValueError:
+        return False
+
+
+def _tilde_koszul(P: PoissonStructure, a: Expr, b: Expr) -> Expr:
+    """The Koszul bracket ``[a, b]_π`` of the tilde calculus."""
+    return KoszulBracket(P.pi, a, b)
+
+
 def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
     """The tilde calculus of the Poisson structure: the bracket
     calculus of the cotangent algebroid ``(T*M, π♯, [·,·]_π)`` with
-    the swapped grading."""
+    the swapped grading. Its maps are P's (``P.sharp_vf`` and library
+    hooks of P): the calculus is identified by P's bivector (K-SAG F25-I)."""
     if not isinstance(P, PoissonStructure):
         raise TypeError("tilde_calculus expects a PoissonStructure")
-    calc_name = f"tilde-{P.pi._repr_inner()}"
-
-    def _form_degree(expr: Expr, registry) -> Degree:
-        m = tilde_multivector_degree(calc, expr, registry)
-        if m is None:
-            # Distinguish "unknown/symbolic" (caller-asserted, raise →
-            # the arity policy allows it) from "determinably an
-            # ORDINARY form of degree ≥ 1" — that is a tilde-SECTION,
-            # not a tilde-form: d̃α / L̃-evaluation on it is
-            # ill-typed. Return the −1 sentinel, which matches no
-            # arity, so the rules stay honestly inert (type-hole
-            # guard).
-            try:
-                if degree_of(expr, registry).as_int() >= 1:
-                    return Degree.const(-1)
-            except ValueError:
-                pass
-            raise ValueError(
-                f"multivector degree of {expr!r} undetermined"
-            )
-        return Degree.const(m)
-
-    def _section_test(expr: Expr) -> bool:
-        # tilde-sections are 1-FORMS. Anything with a determinable
-        # TILDE-form degree (d̃s, L̃-/ι̃-compounds, vector fields) is
-        # a tilde-FORM, not a section — the ordinary ``degree_of``
-        # reads a tilde-operator Act as +1 wedge degree and would
-        # misclassify ``d̃s`` as an ordinary 1-form, turning
-        # ``L̃_β(d̃s)`` into the ill-typed ``[β, d̃s]_π``.
-        # the proof's registry (the section test has no registry argument):
-        # THE typing types a pairing value only with its arguments declared
-        # (K-SAG F25), so a registry-free reading would miss d̃⟨X, df⟩
-        from jacopy.proof.registry_facts import current_context
-
-        ctx = current_context()
-        reg = ctx[0] if ctx is not None else None
-        if tilde_multivector_degree(calc, expr, reg) is not None:
-            return False
-        try:
-            return degree_of(expr, reg) == Degree.const(1)
-        except ValueError:
-            return False
-
+    from jacopy.central.calculus.bracket_calculus import CalculusHook
     from jacopy.core.trust import _by_construction
 
-    def koszul(a, b):
-        return KoszulBracket(P.pi, a, b)
-
+    koszul = CalculusHook(_tilde_koszul, P)
     calc = BracketCalculus(
-        calc_name,
+        f"tilde-{P.pi._repr_inner()}",
         anchor=P.sharp_vf,
         bracket=koszul,
         d_name="d̃",
         lie_name="L̃",
-        form_degree=_form_degree,
-        section_test=_section_test,
+        form_degree=CalculusHook(_tilde_form_degree, P),
+        section_test=CalculusHook(_tilde_section_test, P),
         # The Koszul bracket of ANY bivector is skew and satisfies right
         # Leibniz with anchor π♯ by construction.
         skew=True,

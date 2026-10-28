@@ -41,10 +41,15 @@ from jacopy.central.objects.bundle import TM
 from jacopy.core.trust import _by_construction
 
 
+def identity_anchor(X: Expr) -> Expr:
+    """The anchor of the TM Cartan calculus: the identity map."""
+    return X
+
+
 #: The TM Cartan calculus: identity anchor, Lie bracket.
 CARTAN_TM = BracketCalculus(
     "Cartan-TM",
-    anchor=lambda X: X,
+    anchor=identity_anchor,
     bracket=lie_bracket,
     # The Lie bracket of vector fields is skew and right-Leibniz by
     # construction ([X, fY] = X(f)Y + f[X,Y]).

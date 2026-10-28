@@ -86,6 +86,33 @@ def realizable_types() -> Tuple[type, ...]:
     return tuple(_REALIZERS)
 
 
+def atom_key(e) -> tuple:
+    """THE model key of a leaf atom (K-SAG F25-I): its exact class and every
+    identity field the oracle reads off it — name, degree, bundle (class,
+    name, dimension). Two atoms that share a NAME but differ in class, degree
+    or bundle get independent model values; the same atom always gets one.
+    Every atom cache and every random seed of the models is keyed by it,
+    never by the display name alone."""
+    cls = type(e)
+    deg = getattr(e, "degree", None)
+    b = getattr(e, "bundle", None)
+    bkey = None if b is None else (f"{type(b).__module__}.{type(b).__qualname__}", getattr(b, "name", None),
+                                   getattr(b, "dim", None))
+    return (f"{cls.__module__}.{cls.__qualname__}", e.name, None if deg is None else repr(deg), bkey)
+
+
+def structure_bivector_of(e, path):
+    """The structure bivector a tilde / Lichnerowicz calculus operator is
+    the calculus OF, read from the operator's own ``structure`` field (never
+    from its calculus name, K-SAG F25-I); UNSUPPORTED for a calculus that
+    names no structure."""
+    st = getattr(e, "structure", None)
+    pi = getattr(st, "pi", None)
+    if not isinstance(pi, PVector):
+        raise Unsupported(f"{type(e).__name__}[calculus without a structure]", path)
+    return pi
+
+
 #: Calculus names with model semantics (bracket_calculus.py instances):
 #: ``Cartan-TM`` (central/tangent/exterior.py), ``tilde-<π>``
 #: (poisson/tilde.py), ``lichnerowicz-<Π>`` (generalized/r_twisted.py,
@@ -188,10 +215,6 @@ class Env:
                 term *= assign[name] ** e
             total += term
         return total
-
-    def structure_pi(self, name: str, path) -> MultiV:
-        pi = self.model.structure_bivector(name)
-        return pi
 
 
 # --------------------------------------------------------------------- #
@@ -489,11 +512,11 @@ def _symbol(e, env, path):
     if reg is None:
         raise Unsupported("Symbol[no-registry]", path)
     if _declared_constant(e, env):
-        return env.model.constant(("Symbol", e.name))
+        return env.model.constant(atom_key(e))
     g = reg.peek(e, Graded)
     if g is not None:
         if g.degree.as_int() == 0:
-            return env.model.function(("Symbol", e.name))
+            return env.model.function(atom_key(e))
         raise Unsupported("Symbol[graded]", path)
     raise Unsupported("Symbol[undeclared]", path)
 
@@ -721,7 +744,7 @@ def _vector_field(e, env, path):
     if not _is_tm(e):
         # a section of an algebroid / vector bundle E (context.py)
         return _section_atom(e, env, path)
-    return env.model.vector(("VectorField", e.name))
+    return env.model.vector(atom_key(e))
 
 
 @register(Form)
@@ -730,10 +753,10 @@ def _form(e, env, path):
     if p < 0:
         raise Unsupported("Form[negative degree]", path)
     if p == 0 and _declared_constant(e, env):
-        return env.model.constant(("Form", e.name))
+        return env.model.constant(atom_key(e))
     if not _is_tm(e):
         return _eform_atom(e, env, p, path)
-    return norm(env.model.form(e.name, p), env.R)
+    return norm(env.model.form(atom_key(e), p), env.R)
 
 
 @register(ProbeFunction)
@@ -742,7 +765,7 @@ def _probe_function(e, env, path):
     # declared constant, never identified with a user form — its model key
     # is STRUCTURAL (a tagged tuple), so no form name can collide with it
     # (round 9: a 0-form named "probe:f" used to share the probe's value)
-    return norm(env.model.form(("ProbeFunction", e.name), 0), env.R)
+    return norm(env.model.form(atom_key(e), 0), env.R)
 
 
 @register(PVector)
@@ -752,8 +775,8 @@ def _pvector(e, env, path):
     if p < 0:
         raise Unsupported("PVector[negative degree]", path)
     if p == 0 and _declared_constant(e, env):
-        return env.model.constant(("PVector", e.name))
-    return norm(env.model.multivector(e.name, p), env.R)
+        return env.model.constant(atom_key(e))
+    return norm(env.model.multivector(atom_key(e), p), env.R)
 
 
 @register(LieBracketVF)
@@ -834,10 +857,11 @@ def _bracket_apply(e, env, path):
 # --------------------------------------------------------------------- #
 
 
-def _structure_pi(env, calc, path) -> dict:
-    name = calculus_structure(calc)
-    pi = env.structure_pi(name, path)
-    if pi.degrees() - {2}:
+def _structure_pi(env, e, path) -> dict:
+    """The model value of the bivector the operator's calculus is OF (its
+    structure field; the atom realizer keys it by identity)."""
+    pi = env.value(structure_bivector_of(e, path), path + ("structure",))
+    if not isinstance(pi, MultiV) or pi.degrees() - {2}:
         raise Unsupported("structure[not a bivector]", path)
     return pi.d
 
@@ -854,7 +878,7 @@ def _exterior_derivative(e, env, path):
 
         return OpV(d, 1, "d")
     if calculus_structure(calc) is not None:
-        pi = _structure_pi(env, calc, path)
+        pi = _structure_pi(env, e, path)
 
         def dt(a):
             if isinstance(a, (FormV, OpV)):
@@ -888,7 +912,7 @@ def _lie_derivative(e, env, path):
 
         return OpV(L, 0, "L_X")
     if calculus_structure(calc) is not None:
-        pi = _structure_pi(env, calc, path)
+        pi = _structure_pi(env, e, path)
         alpha = as_oneform(env.value(e.vector, path + ("alpha",)), R, path)
 
         def Lt(a):

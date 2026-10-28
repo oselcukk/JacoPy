@@ -320,7 +320,14 @@ function kills every function.
   exactly the requirement the structure's own declared rule records
   (`declared` and `structure`), so `simplify`, an empty engine and the
   structure's own engine give the same `requires`. One channel,
-  `jacopy.core.trust.rely_on`, makes that split. A
+  `jacopy.core.trust.rely_on`, makes that split. A calculus is identified
+  by what it computes with, never by its name: its bundle, its anchor and
+  bracket maps (and grading hooks), and the structure it is the calculus
+  of. A library function or a library structure's method is compared by
+  value; a function you write (a lambda included) by the object itself.
+  Two `BracketCalculus("U", ...)` with different anchors therefore have
+  different `d` and `L_X`; two built from the same maps are the same
+  calculus. A
   theorem carrying such a
   record is citable only while your class still states the same value.
   A symbol declared `Graded(0)` in the registry is a FUNCTION (as
