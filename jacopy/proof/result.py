@@ -1006,7 +1006,25 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
     if not isinstance(lhs, Expr) or not isinstance(rhs, Expr):
         raise TypeError("goal_gate expects two Expr sides")
     try:
-        return _goal_gate(lhs, rhs, registry, on)
+        if on is not None:
+            from jacopy.algebra.derivation import Act
+
+            gens = tuple(on)
+            if not gens:
+                return ("RESIDUAL", "an operator equation on no generators states nothing that can be typed")
+            for g in gens:
+                pair = tuple(Integer(0) if side == Integer(0) else Act(side, g) for side in (lhs, rhs))
+                verdict = goal_gate(pair[0], pair[1], registry)
+                if verdict is not None:
+                    return (verdict[0], f"on the generator {g._repr_inner()}: {verdict[1]}")
+            return None
+        reason = check_goal(lhs, rhs, registry)
+        if reason is not None:
+            return ("INVALID", reason)
+        reason = untyped_goal(lhs, rhs, registry)
+        if reason is not None:
+            return ("RESIDUAL", reason)
+        return None
     except Exception as exc:  # noqa: BLE001 - THE engine boundary covers the gate
         return ("RESIDUAL", f"the goal could not be typed: the gate raised {_exc_text(exc)}")
 
@@ -1028,28 +1046,6 @@ def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None):
         return ("RESIDUAL", f"the goal could not be typed: {type(strategy).__name__}.gate_generators raised "
                             f"{_exc_text(exc)}")
     return goal_gate(lhs, rhs, registry, on=on)
-
-
-def _goal_gate(lhs: Expr, rhs: Expr, registry, on):
-    if on is not None:
-        from jacopy.algebra.derivation import Act
-
-        gens = tuple(on)
-        if not gens:
-            return ("RESIDUAL", "an operator equation on no generators states nothing that can be typed")
-        for g in gens:
-            pair = tuple(Integer(0) if side == Integer(0) else Act(side, g) for side in (lhs, rhs))
-            verdict = _goal_gate(pair[0], pair[1], registry, None)
-            if verdict is not None:
-                return (verdict[0], f"on the generator {g._repr_inner()}: {verdict[1]}")
-        return None
-    reason = check_goal(lhs, rhs, registry)
-    if reason is not None:
-        return ("INVALID", reason)
-    reason = untyped_goal(lhs, rhs, registry)
-    if reason is not None:
-        return ("RESIDUAL", reason)
-    return None
 
 
 def _difference(lhs: Expr, rhs: Expr) -> Expr:

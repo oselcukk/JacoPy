@@ -911,20 +911,24 @@ def test_a_strategy_whose_gate_generators_raises_is_a_residual(env):
 
 
 def test_wrong_fix_the_gate_outside_the_boundary_escapes(env, monkeypatch):
-    """The control: the kernel's typing judgment raising is what the
-    boundary catches — without the guard the exception would reach the
-    caller (the F25G2 K2 K-1 behaviour)."""
+    """The control: a typing judgment that raises is what the boundary
+    catches — the judgment itself still raises (the F25G2 K2 K-1 path), the
+    gate and every entry answer RESIDUAL."""
     import jacopy.proof.result as result
 
     reg, g = env["reg"], env["g"]
+    real = result.check_goal
 
     def raising(*a, **k):
         raise RecursionError("maximum recursion depth exceeded")
 
     monkeypatch.setattr(result, "check_goal", raising)
-    assert prove(g, g, registry=reg).status == "RESIDUAL"
     with pytest.raises(RecursionError):
-        result._goal_gate(g, g, reg, None)
+        result.check_goal(g, g, reg)
+    assert goal_gate(g, g, reg)[0] == "RESIDUAL"
+    assert prove(g, g, registry=reg).status == "RESIDUAL"
+    monkeypatch.setattr(result, "check_goal", real)
+    assert prove(g, g, registry=reg).closed
 
 
 # ------------------------------------------------------------------ #

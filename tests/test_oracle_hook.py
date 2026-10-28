@@ -197,7 +197,9 @@ def test_show_equal_uses_the_strategy_engine():
     P0 = poisson_structure("π")
     jac, reg = _jacobi(P0.pi)
 
-    class Bogus:  # wrongly "closes" anything, without its own hook
+    from jacopy.proof.strategies import Strategy
+
+    class Bogus(Strategy):  # wrongly "closes" anything, without its own hook (a non-Strategy is refused outright)
         def prove(self, lhs, rhs, registry=None, engine=None):
             return ProofChain()
 
