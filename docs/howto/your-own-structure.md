@@ -305,9 +305,9 @@ print("false identity:", res_wrong.status, "| residual:", jacopy.to_ascii(res_wr
 ```
 
 ```text
-() RESIDUAL 1
-('right-leibniz',) RESIDUAL 1
-('antisymmetry',) RESIDUAL 2
+() RESIDUAL 0
+('right-leibniz',) RESIDUAL 0
+('antisymmetry',) RESIDUAL 1
 ('right-leibniz', 'antisymmetry') CLOSED 4
 false identity: RESIDUAL | residual: -ρ(v)(f) * u
 ```
