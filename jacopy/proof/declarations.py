@@ -735,6 +735,10 @@ LEGACY_LICENCES = {
     "jacopy.packages.poisson.nambu.NambuFIDeclaration": "fundamental-identity",
     "jacopy.packages.generalized.bourbaki_structure.BourbakiInvarianceDeclaration": "bourbaki-invariance",
     "jacopy.packages.generalized.courant_axioms.CourantInvarianceDeclaration": "courant-invariance",
+    # the composite-slot swap is the structure's declared antisymmetry at another
+    # site (it fires only while its owner declares it): a declaration, recorded
+    # as "declared" + "structure" like the antisymmetry rule (K-SAG F25-S)
+    "jacopy.packages.generalized.courant_axioms.SkewSwapCompositeDefinition": "antisymmetric",
 }
 
 
