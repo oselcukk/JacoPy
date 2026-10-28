@@ -1040,6 +1040,7 @@ def certify(
     oracle_kw=None,
     theorem=None,
     lemmas: Sequence[object] = (),
+    residual: Optional[Expr] = None,
 ) -> "ProofResult":
     """THE proof kernel (K-SAG F25 round 2, "one prove, one kernel"): the
     ONE place a ``CLOSED`` (or ``UNVERIFIED``) :class:`ProofResult` is
@@ -1066,11 +1067,17 @@ def certify(
     chain's. ``oracle`` / ``engine`` / ``oracle_kw`` feed the model
     oracle on a CLOSED verdict (default off). ``theorem`` / ``lemmas``
     are carried on the result as metadata (a prover's citable record and
-    the records it cited on the way)."""
+    the records it cited on the way). ``residual`` is the producer's REPORT
+    of what is left when the chain does not reach the goal (e.g. the
+    simplified difference of two normal forms): shown on a ``RESIDUAL`` /
+    ``BUDGET`` verdict, never read for the verdict — what remains is not a
+    step (every step is a ``before = after`` claim; :func:`jacopy.proof.step._mint`)."""
     if not isinstance(goal, Goal):
         raise TypeError("certify expects a Goal")
     if not isinstance(chain, ProofChain):
         raise TypeError("certify expects a ProofChain")
+    if residual is not None and not isinstance(residual, Expr):
+        raise TypeError("certify's residual is an Expr (a report, not a step)")
     lhs, rhs = goal.lhs, goal.rhs
     reg = _context_registry(registry)
     steps = tuple(chain.steps)
@@ -1115,14 +1122,15 @@ def certify(
                   generality=generality, owner=owner, theorem=theorem, lemmas=tuple(lemmas))
     if exhausted:
         # a budget verdict needs no shape judgment (the transcript stopped short)
-        final = _replay_any(lhs, rhs, steps)
+        final = residual if residual is not None else _replay_any(lhs, rhs, steps)
         return ProofResult(status="BUDGET", residual=final if final is not None else _difference(lhs, rhs),
                            reason=reason, **common)
     shape = chain_shape(lhs, rhs, steps)
     if not shape.ok:
         final = _replay_any(lhs, rhs, steps)
         if final is not None and final != rhs:
-            return ProofResult(status="RESIDUAL", residual=final, reason=reason, **common)
+            return ProofResult(status="RESIDUAL", residual=residual if residual is not None else final,
+                               reason=reason, **common)
         unverified = [f"the chain does not replay into the goal: {shape.reason}"]
     else:
         unverified = [a.name for a in req if _t_record_kind(a) in UNVERIFYING_KINDS]
@@ -1497,17 +1505,20 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
                                  key=("pass", "simplify"), registry_facts=facts))
         chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
         return certify(goal, chain, **seal, **closing)
-    steps = list(lsteps)
-    if diff != left:
-        # the right-hand side's normalization is attached to the residual
-        # step so its assumptions and citations count
-        steps.append(_mint(ProofStep(left, diff, rule="residual: lhs − rhs", justification="normal forms differ; the difference is the residual",
-                               key=("pass", "residual"),
-                               children=list(rsteps), registry_facts=facts)))
-        rside = ()
-    else:
-        rside = tuple(rsteps)
-    return certify(goal, ProofChain(steps), side_steps=rside, **seal)
+    # the two normal forms differ: the verdict is the kernel's on the
+    # left transcript ``lhs → left`` alone. The difference is REPORTED as
+    # the result's residual, never recorded as a step: ``left → diff`` is
+    # not an equality, and a step is a licensed ``before = after`` claim
+    # (K-SAG F25 round 3, gate K2 S-1 — such a step joined ``2·g`` to
+    # ``g`` and sealed a false CLOSED). The right-hand side's
+    # normalization and the simplification of the difference are side
+    # computations: their assumptions still count.
+    side = list(rsteps)
+    if diff != _difference(left, right) or facts:
+        side.append(_mint(ProofStep(_difference(left, right), diff, rule="simplify",
+                                    justification="canonical-form pipeline on the difference of the normal forms",
+                                    key=("pass", "simplify"), registry_facts=facts)))
+    return certify(goal, ProofChain(lsteps), side_steps=side, residual=diff, **seal)
 
 
 __all__ = [

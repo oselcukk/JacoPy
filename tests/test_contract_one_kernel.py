@@ -289,25 +289,141 @@ def _enclosing_functions(tree):
     return out
 
 
-def scan_kernel_sites(sources):
-    """Every library site that sets THE seal or builds a CLOSED /
-    UNVERIFIED ``ProofResult``, as ``(relative path, enclosing function)``."""
-    sites = []
+def _module_name(path):
+    """``jacopy.<…>`` for a library file, else ``None`` (a synthetic module)."""
+    path = pathlib.Path(path)
+    if not path.is_relative_to(ROOT):
+        return None
+    parts = ("jacopy",) + path.relative_to(ROOT).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+
+
+def _bindings(tree, module, package):
+    """Every library SYMBOL each name of the module may be bound to, as a
+    set of dotted paths: imports (aliases and relative imports resolved),
+    the module's own top-level definitions, and plain re-bindings
+    ``x = <bound name>`` / ``x = getattr(<bound>, "<attr>")`` at any scope.
+    Names are resolved by what they are bound to, never by how they are
+    spelled (F25G2 K1 K-1)."""
+    out: dict = {}
+
+    def bind(name, dotted):
+        if dotted not in out.setdefault(name, set()):
+            out[name].add(dotted)
+            return True
+        return False
+
+    if module is not None:
+        for n in tree.body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                bind(n.name, f"{module}.{n.name}")
+            elif isinstance(n, (ast.Assign, ast.AnnAssign)):
+                for t in (n.targets if isinstance(n, ast.Assign) else [n.target]):
+                    if isinstance(t, ast.Name):
+                        bind(t.id, f"{module}.{t.id}")
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.asname:
+                    bind(a.asname, a.name)
+                else:
+                    bind(a.name.split(".")[0], a.name.split(".")[0])
+        elif isinstance(n, ast.ImportFrom):
+            base = n.module or ""
+            if n.level:
+                pkg = (package or "").split(".")
+                if n.level > 1:
+                    pkg = pkg[: len(pkg) - (n.level - 1)]
+                base = ".".join(p for p in pkg + ([n.module] if n.module else []) if p)
+            for a in n.names:
+                bind(a.asname or a.name, f"{base}.{a.name}")
+    changed = True
+    while changed:  # re-bindings, to a fixpoint (x = _SEAL; y = x); sets only grow
+        changed = False
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Assign):
+                for t in n.targets:
+                    if isinstance(t, ast.Name):
+                        for dotted in _resolve(n.value, out):
+                            changed |= bind(t.id, dotted)
+    return out
+
+
+def _resolve(node, bound):
+    """The dotted library paths ``node`` may denote under ``bound``."""
+    if isinstance(node, ast.Name):
+        return set(bound.get(node.id, ()))
+    if isinstance(node, ast.Attribute):
+        return {f"{b}.{node.attr}" for b in _resolve(node.value, bound)}
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr"
+            and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str)):
+        return {f"{b}.{node.args[1].value}" for b in _resolve(node.args[0], bound)}
+    return set()
+
+
+def _object_at(dotted):
+    """The object a dotted path names (imported), or ``None``."""
+    import importlib
+
+    parts = dotted.split(".")
+    for i in range(len(parts), 0, -1):
+        try:
+            obj = importlib.import_module(".".join(parts[:i]))
+        except Exception:  # noqa: BLE001 - not a module prefix
+            continue
+        try:
+            for attr in parts[i:]:
+                obj = getattr(obj, attr)
+        except AttributeError:
+            return None
+        return obj
+    return None
+
+
+def calls_of(sources, target):
+    """Every call of the library object ``target`` (or of a method of it,
+    ``target`` = ``(obj, "method")``) in ``sources``, as ``(relative path,
+    enclosing function, call node)`` — by SYMBOL resolution: an alias
+    (``import … as``), a module attribute (``_r._SEAL.set``), a relative
+    import or a re-binding is the same symbol; a same-named object is not."""
+    obj, method = target if isinstance(target, tuple) else (target, None)
+    found = []
+    cache: dict = {}
     for path, tree in sources:
+        path = pathlib.Path(path)
         rel = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else path.name
+        module = _module_name(path)
+        package = None if module is None else (module if path.name == "__init__.py" else module.rpartition(".")[0])
+        bound = _bindings(tree, module, package)
         owners = _enclosing_functions(tree)
         for n in ast.walk(tree):
             if not isinstance(n, ast.Call):
                 continue
             f = n.func
-            name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
-            seal = isinstance(f, ast.Attribute) and f.attr == "set" and getattr(f.value, "id", None) == "_SEAL"
-            closed = name == "ProofResult" and any(
-                k.arg == "status" and isinstance(k.value, ast.Constant) and k.value.value in ("CLOSED", "UNVERIFIED")
-                for k in n.keywords)
-            if seal or closed:
-                fns = owners.get(id(n), ["<module>"])
-                sites.append((rel, fns[-1]))
+            if method is not None:
+                if not (isinstance(f, ast.Attribute) and f.attr == method):
+                    continue
+                f = f.value
+            for dotted in _resolve(f, bound):
+                if dotted not in cache:
+                    cache[dotted] = _object_at(dotted)
+                if cache[dotted] is obj:
+                    found.append((rel, owners.get(id(n), ["<module>"])[-1], n))
+                    break
+    return found
+
+
+def scan_kernel_sites(sources):
+    """Every library site that sets THE seal or builds a CLOSED /
+    UNVERIFIED ``ProofResult``, as ``(relative path, enclosing function)``."""
+    import jacopy.proof.result as result
+
+    sources = list(sources)
+    sites = [(rel, fn) for rel, fn, _ in calls_of(sources, (result._SEAL, "set"))]
+    for rel, fn, n in calls_of(sources, ProofResult):
+        if any(k.arg == "status" and isinstance(k.value, ast.Constant) and k.value.value in ("CLOSED", "UNVERIFIED")
+               for k in n.keywords):
+            sites.append((rel, fn))
     return sites
 
 
@@ -318,8 +434,31 @@ def test_only_the_kernel_seals():
 
 def test_wrong_fix_a_second_sealing_site_is_seen(tmp_path):
     src = tmp_path / "rogue.py"
-    src.write_text("def shortcut(goal):\n    return ProofResult(goal=goal, status='CLOSED')\n", encoding="utf-8")
+    src.write_text("from jacopy.proof.result import ProofResult\n"
+                   "def shortcut(goal):\n    return ProofResult(goal=goal, status='CLOSED')\n", encoding="utf-8")
     assert scan_kernel_sites([(src, ast.parse(src.read_text()))]) == [("rogue.py", "shortcut")]
+
+
+@pytest.mark.parametrize("body", [
+    # F25G2 K1 K-1: an aliased import and a module attribute were invisible to a by-name scan
+    "from jacopy.proof.result import _SEAL as _K\ndef rogue(goal):\n    _K.set(goal)\n",
+    "from jacopy.proof import result as _r\ndef rogue(goal):\n    _r._SEAL.set(goal)\n",
+    "import jacopy.proof.result as R\ndef rogue(goal):\n    s = R._SEAL\n    s.set(goal)\n",
+    "import jacopy.proof.result\ndef rogue(goal):\n    getattr(jacopy.proof.result, '_SEAL').set(goal)\n",
+    "from jacopy.proof.result import ProofResult as PR\ndef rogue(goal):\n    return PR(goal=goal, status='CLOSED')\n",
+])
+def test_wrong_fix_an_aliased_sealing_site_is_seen(tmp_path, body):
+    src = tmp_path / "rogue.py"
+    src.write_text(body, encoding="utf-8")
+    assert scan_kernel_sites([(src, ast.parse(body))]) == [("rogue.py", "rogue")], body
+
+
+def test_a_same_named_seal_is_not_the_seal(tmp_path):
+    """Symbol resolution, not spelling: a caller's own ``_SEAL`` is not THE seal."""
+    body = "import contextvars\n_SEAL = contextvars.ContextVar('mine')\ndef ok(goal):\n    _SEAL.set(goal)\n"
+    src = tmp_path / "mine.py"
+    src.write_text(body, encoding="utf-8")
+    assert scan_kernel_sites([(src, ast.parse(body))]) == []
 
 
 def test_every_library_strategy_is_gated():
@@ -413,3 +552,306 @@ def test_an_exhausted_budget_is_budget_whatever_the_transcript(monkeypatch):
     monkeypatch.setattr(result, "chain_shape", deep)
     res = cycle()
     assert res.status == "BUDGET" and not res.closed, res.reason
+
+
+# ------------------------------------------------------------------ #
+# every step is an equality (K-SAG F25 round 3, gate K2 S-1)           #
+# ------------------------------------------------------------------ #
+#
+# ``prove(2·g, g)`` was CLOSED "assumption-free": the expansion pipeline
+# minted a REPORT ``left → simplify(left − right)`` ("residual: lhs − rhs")
+# as a step; with ``left = 2·rhs`` the difference is ``rhs`` and the
+# transcript replayed ``lhs → … → rhs``. A minted step is a licensed
+# ``before = after`` claim; what remains of a goal is the result's
+# ``residual``, never a step. The ratchets: the false families close on no
+# entry and through no record built from their transcripts; every step of
+# every transcript is an equality (checked numerically on the scalar
+# fuzz); every minting site of the library is in the census below.
+
+
+def _false_families(e):
+    """Goals that are false, of the shapes a non-equality step closes:
+    ``lhs = k·rhs``, ``rhs + rhs = rhs``, ``lhs = lhs − x`` (F25G2 K2 p3 /
+    p3b / p5), with functions, vector fields, forms and applied operators."""
+    g, h, X, Y = (e[k] for k in ("g", "h", "X", "Y"))
+    two = Integer(2)
+    out = []
+    for nm, r in (("g", g), ("X", X), ("dg", d(g)), ("X(g)", Act(X, g)), ("X(g)Y", Product(Act(X, g), Y))):
+        for k in (2, 3, -1, -2):
+            out.append((f"{k}*{nm} = {nm}", Product(Integer(k), r), r))
+        out.append((f"{nm} + {nm} = {nm}", Sum(r, r), r))
+        out.append((f"{nm} = {nm} + {nm}", r, Sum(r, r)))
+    out += [
+        ("(-2)(-g) = g", Product(Integer(-2), Neg(g)), g),
+        ("X(2g) = X(g)", Act(X, Product(two, g)), Act(X, g)),
+        ("(2X)(g) = X(g)", Act(Product(two, X), g), Act(X, g)),
+        ("g = g - h", g, Sum(g, Neg(h))),
+        ("X(g) = X(g) - Y(g)", Act(X, g), Sum(Act(X, g), Neg(Act(Y, g)))),
+        ("2(2g) = 2g", Product(two, Product(two, g)), Product(two, g)),
+        ("g = h", g, h),
+    ]
+    return out
+
+
+def _all_entries(e, lhs, rhs):
+    from jacopy.proof.expansion import ExpansionEngine
+
+    reg, eng = e["reg"], e["eng"]
+    out = [prove(lhs, rhs, engine=eng, registry=reg), prove(lhs, rhs, registry=reg),
+           prove(lhs, rhs, engine=ExpansionEngine([]), registry=reg),
+           prove(lhs, rhs, engine=eng, registry=reg, simplify_normal_forms=False)]
+    out += [prove(lhs, rhs, engine=eng, registry=reg, method="search", prefer=p) for p in SCORERS]
+    out += [prove(lhs, rhs, engine=eng, registry=reg, method=s) for s in _strategies(e)]
+    return out
+
+
+def test_a_false_goal_closes_on_no_entry(env):
+    reg, eng = env["reg"], env["eng"]
+    for label, lhs, rhs in _false_families(env):
+        statuses = [r.status for r in _all_entries(env, lhs, rhs)]
+        assert not {"CLOSED", "UNVERIFIED"} & set(statuses), (label, statuses)
+        with pytest.raises(ProofFailure):
+            show_equal(lhs, rhs, registry=reg, engine=eng)
+
+
+def test_the_residual_is_reported_not_recorded_as_a_step(env):
+    """The difference of the normal forms is the result's ``residual``; the
+    transcript runs from ``lhs`` and every step is an equality."""
+    reg, eng, g = env["reg"], env["eng"], env["g"]
+    res = prove(Product(Integer(2), g), g, engine=eng, registry=reg)
+    assert res.status == "RESIDUAL" and res.residual == g, res
+    assert all("residual" not in s.rule for s in _walk_steps(res.chain.steps))
+    res = prove(g, env["h"], engine=eng, registry=reg)
+    assert res.status == "RESIDUAL" and res.residual == Sum(g, Neg(env["h"])), res
+
+
+def _walk_steps(steps):
+    for s in steps:
+        yield s
+        yield from _walk_steps(s.children)
+
+
+def test_no_record_built_from_a_residual_transcript_closes(env):
+    """The transported paths (F25G2 K2 S-1): ``from_chain``, a ``Theorem``
+    (``chain_replayed``), ``from_theorem``, a ``TheoremBook`` and ``cite``.
+    Every step lifted out of a RESIDUAL transcript proves only what it says."""
+    from jacopy.errors import LegacyTheoremError
+    from jacopy.proof.theorems import TheoremBook, cite
+
+    reg, eng, g = env["reg"], env["eng"], env["g"]
+    for label, lhs, rhs in _false_families(env):
+        res = prove(lhs, rhs, engine=eng, registry=reg)
+        assert res.status == "RESIDUAL", (label, res.status)
+        assert ProofResult.from_chain(res.chain, Goal(lhs, rhs), registry=reg).status != "CLOSED", label
+        th = Theorem("false", label, lhs, rhs, res.chain).with_structural_requires(reg)
+        assert not th.chain_replayed, label
+        assert ProofResult.from_theorem(th, registry=reg).status not in ("CLOSED", "UNVERIFIED"), label
+        book = TheoremBook()
+        try:
+            book.add(th)
+        except LegacyTheoremError:
+            pass  # an empty chain for a non-trivial claim: not a proof at all
+        else:
+            assert not book.is_chain_replayed("false"), label
+            with pytest.raises(LegacyTheoremError):
+                cite(tangent_engine(registry=reg), book, "false")
+        # every step of the transcript, spliced alone into a record of its
+        # own claim, is a record of a TRUE equality: its claim closes only
+        # where it is one (it is never a step between unequal sides)
+        for s in _walk_steps(res.chain.steps):
+            spliced = ProofResult.from_chain(ProofChain([s]), Goal(s.before, s.after), registry=reg)
+            if spliced.status == "CLOSED":
+                assert prove(s.before, s.after, engine=eng, registry=reg, method="search").status == "CLOSED", \
+                    (label, s.rule)
+    # the citation route: a book never takes the false record, so the false
+    # consequence ``4g = 2g`` is not citable
+    two = Integer(2)
+    res = prove(Product(two, g), g, engine=eng, registry=reg)
+    th = Theorem("two_g_is_g", "2g = g", Product(two, g), g, res.chain).with_structural_requires(reg)
+    book = TheoremBook()
+    book.add(th, unverified=True)
+    with pytest.raises(LegacyTheoremError):
+        cite(tangent_engine(registry=reg), book, "two_g_is_g")
+    cited = cite(tangent_engine(registry=reg), book, "two_g_is_g", allow_legacy=True)
+    out = prove(Product(two, Product(two, g)), Product(two, g), engine=cited, registry=reg)
+    assert out.status != "CLOSED", out
+
+
+def _scalar_value(e, point):
+    from fractions import Fraction
+
+    if isinstance(e, Integer):
+        return Fraction(int(e._repr_inner()))
+    if isinstance(e, Neg):
+        return -_scalar_value(e.children[0], point)
+    if isinstance(e, Sum):
+        return sum((_scalar_value(c, point) for c in e.children), Fraction(0))
+    if isinstance(e, Product):
+        out = Fraction(1)
+        for c in e.children:
+            out *= _scalar_value(c, point)
+        return out
+    return point[e]
+
+
+def test_every_step_of_every_transcript_is_an_equality(env):
+    """Seeded scalar fuzz over ``g, h`` (F25G2 K2 p3b): each step of each
+    transcript (children included), on every method, holds at random
+    rational points; no false goal closes."""
+    import random
+    from fractions import Fraction
+
+    reg, eng, g, h = env["reg"], env["eng"], env["g"], env["h"]
+    rng = random.Random(20261028)
+
+    def gen(depth):
+        if depth == 0 or rng.random() < 0.3:
+            c = rng.choice(["g", "h", "n"])
+            return {"g": g, "h": h}.get(c) or Integer(rng.choice([-1, 2, 3]))
+        op = rng.choice(["sum", "prod", "neg"])
+        if op == "neg":
+            return Neg(gen(depth - 1))
+        a, b = gen(depth - 1), gen(depth - 1)
+        return Sum(a, b) if op == "sum" else Product(a, b)
+
+    points = [{g: Fraction(rng.randint(-9, 9), rng.randint(1, 5)), h: Fraction(rng.randint(-9, 9), rng.randint(1, 5))}
+              for _ in range(3)]
+    checked = 0
+    for _ in range(120):
+        lhs, rhs = gen(3), gen(2)
+        true = all(_scalar_value(lhs, p) == _scalar_value(rhs, p) for p in points)
+        for method in ("expand", "search", ExpandAndSimplify()):
+            res = prove(lhs, rhs, engine=eng, registry=reg, method=method)
+            if res.status in ("CLOSED", "UNVERIFIED"):
+                assert true, (lhs, rhs, method, res.status)
+            for s in _walk_steps(res.chain.steps):
+                for p in points:
+                    assert _scalar_value(s.before, p) == _scalar_value(s.after, p), (s.rule, s.before, s.after)
+                checked += 1
+    assert checked > 50
+
+
+#: THE census of the library's minting sites (``jacopy.proof.step._mint``):
+#: ``(path, enclosing function) → (calls, why the minted step is an
+#: EQUALITY before = after)``. A minted step is a licensed rewrite; a new
+#: site is classified here or the ratchet fails.
+MINT_SITES = {
+    ("proof/expansion.py", "_build_step"): (1, "the library engine's fired rule: the rule's own rewrite before → after"),
+    ("proof/kernel/record.py", "_infer"): (1, "a kernel inference of the closed set INFERENCE_NAMES (equality logic), re-run by its checker"),
+    ("proof/normalize.py", "apply"): (1, "a LIBRARY normalization pass: after = pass(before)"),
+    ("proof/result.py", "_whole_step"): (1, "congruence: the whole-expression form of a minted local equality"),
+    ("proof/result.py", "_reversed_step"): (1, "symmetry: a minted equality read backwards"),
+    ("proof/result.py", "gate_declarations_step"): (1, "an identity start → start carrying the gate's declarations"),
+    ("proof/result.py", "_prove"): (2, "left → right where simplify(left − right) = 0; the simplification of the difference (a side computation)"),
+    ("proof/search.py", "_sweep_moves"): (2, "the product-rule and simplify passes on the whole expression"),
+    ("proof/strategies.py", "prove"): (2, "agreement on generators (an OnDomain equality) and its per-generator checks"),
+    ("proof/strategies.py", "prove_jacobi"): (2, "the base bracket's definition; the canonical-form pipeline"),
+    ("proof/theorems.py", "rewrite"): (1, "the modulo normalization expr − lhs → NF(expr − lhs)"),
+    ("proof/verifier.py", "_jacobi_chain"): (1, "bracket nodes expanded by definition"),
+}
+
+
+def scan_mint_sites(sources):
+    from collections import Counter
+
+    from jacopy.proof.step import _mint
+
+    return Counter((rel, fn) for rel, fn, _ in calls_of(list(sources), _mint))
+
+
+def _reports_a_residual(call):
+    """A minted ``ProofStep(…)`` literal whose rule / key / justification
+    names a residual: a report, not an equality."""
+    for n in ast.walk(call):
+        if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) == "ProofStep":
+            for k in n.keywords:
+                for c in ast.walk(k.value):
+                    if isinstance(c, ast.Constant) and isinstance(c.value, str) and "residual" in c.value.lower():
+                        return True
+    return False
+
+
+def test_every_minting_site_is_an_equality_producer():
+    from jacopy.proof.step import _mint
+
+    sources = list(_library_sources())
+    seen = scan_mint_sites(sources)
+    assert {k: n for k, n in seen.items()} == {k: v[0] for k, v in MINT_SITES.items()}, seen
+    bad = [(rel, fn) for rel, fn, n in calls_of(sources, _mint) if _reports_a_residual(n)]
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("body", [
+    "from jacopy.proof.step import ProofStep, _mint as m\n"
+    "def rogue(l, r):\n    return m(ProofStep(l, r, rule='residual: lhs - rhs'))\n",
+    "from jacopy.proof import step as S\n"
+    "def rogue(l, r):\n    return S._mint(S.ProofStep(l, r, rule='x', key=('pass', 'residual')))\n",
+])
+def test_wrong_fix_a_minted_report_is_seen(tmp_path, body):
+    from jacopy.proof.step import _mint
+
+    src = tmp_path / "rogue.py"
+    src.write_text(body, encoding="utf-8")
+    sources = [(src, ast.parse(body))]
+    assert scan_mint_sites(sources) == {("rogue.py", "rogue"): 1}
+    assert [_reports_a_residual(n) for _, _, n in calls_of(sources, _mint)] == [True]
+
+
+# ------------------------------------------------------------------ #
+# R-8: a sealed status is the kernel's (F25G2 T1 K-1)                  #
+# ------------------------------------------------------------------ #
+
+
+def scan_sealed_status_literals(sources):
+    """Every ``"CLOSED"`` / ``"UNVERIFIED"`` literal outside a comparison
+    (``status == "CLOSED"``, ``in ("CLOSED", …)`` are reads) and outside
+    THE kernel module: a site that would BUILD a sealed status."""
+    out = []
+    for path, tree in sources:
+        path = pathlib.Path(path)
+        rel = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else path.name
+        if rel == "proof/result.py":
+            continue
+        parents = {}
+        for n in ast.walk(tree):
+            for c in ast.iter_child_nodes(n):
+                parents[c] = n
+        owners = _enclosing_functions(tree)
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and n.value in ("CLOSED", "UNVERIFIED"):
+                q = parents.get(n)
+                while isinstance(q, (ast.Tuple, ast.List, ast.Set)):
+                    q = parents.get(q)
+                if isinstance(q, ast.Compare):
+                    continue
+                if isinstance(q, ast.Assign) and all(isinstance(t, ast.Name) and t.id == "_SEALED" for t in q.targets):
+                    continue  # research/axiom_suite.py: the names it refuses without a kernel verdict
+                out.append((rel, owners.get(id(n), ["<module>"])[-1], n.lineno))
+    return out
+
+
+def test_only_the_kernel_builds_a_sealed_status():
+    assert scan_sealed_status_literals(_library_sources()) == []
+
+
+def test_wrong_fix_a_sealed_status_built_outside_is_seen(tmp_path):
+    body = ("def check(ok):\n    return Report('x', 'CLOSED' if ok else 'RESIDUAL')\n"
+            "def read(r):\n    return r.status == 'CLOSED' or r.status in ('UNVERIFIED',)\n")
+    src = tmp_path / "rogue.py"
+    src.write_text(body, encoding="utf-8")
+    assert [(rel, fn) for rel, fn, _ in scan_sealed_status_literals([(src, ast.parse(body))])] == [("rogue.py", "check")]
+
+
+def test_an_axiom_suite_verdict_is_the_kernels(env):
+    """``research.AxiomSuite``'s CLOSED is THE kernel's verdict on the
+    component (its requirements included), never a normal form compared to 0."""
+    from jacopy.research.axiom_suite import CheckResult
+
+    reg, g = env["reg"], env["g"]
+    with pytest.raises(ValueError, match="kernel"):
+        CheckResult("x", "c", "CLOSED", 0.0)
+    res = prove(g, g, registry=reg)
+    with pytest.raises(ValueError, match="kernel"):
+        CheckResult("x", "c", "RESIDUAL", 0.0, result=res)
+    ok = CheckResult("x", "c", res.status, 0.0, result=res)
+    assert ok.closed and ok.requires == res.requires

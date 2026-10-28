@@ -32,7 +32,6 @@ from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
-from jacopy.oracle.hook import on_closed
 from jacopy.research.block_matrix import BlockMatrix
 from jacopy.research.sections import (
     GeneralizedSection,
@@ -175,19 +174,48 @@ class AlgebroidData:
 # ------------------------------------------------------------------ #
 
 
+#: the statuses only THE proof kernel seals (jacopy.proof.result.certify)
+_SEALED = ("CLOSED", "UNVERIFIED")
+
+
 @dataclass
 class CheckResult:
+    """One component check. ``status`` is THE proof kernel's verdict on
+    the component (``result``, a :class:`~jacopy.proof.result.ProofResult`
+    built by :func:`~jacopy.proof.result.certify`): ``CLOSED``,
+    ``UNVERIFIED``, ``RESIDUAL``, ``BUDGET`` or ``INVALID``; ``FAILED`` is a
+    check that raised before a verdict. A sealed status (``CLOSED`` /
+    ``UNVERIFIED``) is only ever the kernel's: it needs the ``result`` that
+    carries it, and ``result.requires`` are the assumptions the component
+    rests on."""
+
     axiom: str
     component: str
-    status: str  # CLOSED | RESIDUAL | FAILED
+    status: str
     seconds: float
     steps: Optional[int] = None
     residual: Optional[Expr] = None
     note: str = ""
+    result: object = None
+
+    def __post_init__(self) -> None:
+        from jacopy.proof.result import ProofResult
+
+        if self.result is not None and not isinstance(self.result, ProofResult):
+            raise TypeError("CheckResult.result is the kernel's ProofResult")
+        if self.result is not None and self.status != self.result.status:
+            raise ValueError(f"CheckResult.status {self.status!r} is not the kernel's verdict {self.result.status!r}")
+        if self.result is None and self.status in _SEALED:
+            raise ValueError(f"a {self.status} check needs the kernel's ProofResult (result=)")
 
     @property
     def closed(self) -> bool:
-        return self.status == "CLOSED"
+        return self.result is not None and self.result.closed
+
+    @property
+    def requires(self):
+        """The assumptions of the kernel's verdict (``()`` without one)."""
+        return self.result.requires if self.result is not None else ()
 
 
 @dataclass
@@ -264,22 +292,33 @@ class AxiomSuite:
         )
         self.last_engine = None
 
-    def _normalize(self, engine, node: Expr) -> Expr:
-        """Engine normal form with this suite's expansion budget (the
-        library default of 1024 rewrites is too small for the
-        rotated exceptional 4-form checks; a true cycle still trips
-        the bound, just later). Adapter over
-        :func:`jacopy.proof.normalize.normalize` (12 rounds); a result
-        that is not a fixpoint raises
-        :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded`."""
+    def _normalize(self, engine, node: Expr):
+        """THE proof kernel's verdict (:func:`~jacopy.proof.result.certify`)
+        on ``node = 0`` from the engine normal form with this suite's
+        expansion budget (the library default of 1024 rewrites is too
+        small for the rotated exceptional 4-form checks; a true cycle
+        still trips the bound, just later): the recorded normalization
+        (:func:`jacopy.proof.normalize.normalize`, 12 rounds) is the
+        proposed chain; the kernel types the goal, replays the chain and
+        derives its requirements (the model oracle runs on a sealed
+        verdict, default off). A normalization that is not a fixpoint
+        raises :class:`~jacopy.proof.normalize.NormalizationBudgetExceeded`."""
+        from jacopy.proof.chain import ProofChain
         from jacopy.proof.normalize import normalize
+        from jacopy.proof.result import Goal, certify
 
-        nf = normalize(engine, node, self.registry, rounds=12, max_steps=self.expand_max_steps)
+        nf = normalize(engine, node, self.registry, rounds=12, max_steps=self.expand_max_steps,
+                       record=True, whole_steps=True)
         nf.require("axiom suite normal form")
-        if nf.expr == Integer(0):
-            # a CLOSED component: model-oracle falsifier (default off)
-            on_closed(node, Integer(0), registry=self.registry, source="axiom_suite", engine=engine)
-        return nf.expr
+        return certify(Goal(node, Integer(0)), ProofChain(list(nf.chain)), registry=self.registry,
+                       max_steps=self.expand_max_steps, engine=engine, oracle_kw={"source": "axiom_suite"},
+                       residual=None if nf.expr == Integer(0) else nf.expr)
+
+    @staticmethod
+    def _check(axiom: str, component: str, res, seconds: float) -> CheckResult:
+        """A :class:`CheckResult` carrying the kernel's verdict ``res``."""
+        return CheckResult(axiom, component, res.status, seconds, steps=len(res.chain),
+                           residual=res.residual, note="" if res.closed else res.reason[:160], result=res)
 
     # ---- fresh evaluation symbols ---------------------------------- #
 
@@ -428,24 +467,15 @@ class AxiomSuite:
     def _zero_by_components(
         self, axiom: str, diff: GeneralizedSection
     ) -> SuiteReport:
-        from jacopy.packages.poisson.tilde import normalized_by
+        from jacopy.packages.poisson.tilde import normalized_by  # noqa: F401 - loads the tilde rules
 
         rep = SuiteReport(axiom)
         for comp, slot in zip(diff, diff.type):
             node = self._evaluate(comp, slot)
             eng = self.engine_for(node)
             t = time.time()
-            residual = self._normalize(eng, node)
-            ok = residual == Integer(0)
-            rep.results.append(
-                CheckResult(
-                    axiom,
-                    slot.label,
-                    "CLOSED" if ok else "RESIDUAL",
-                    time.time() - t,
-                    residual=None if ok else residual,
-                )
-            )
+            res = self._normalize(eng, node)
+            rep.results.append(self._check(axiom, slot.label, res, time.time() - t))
         return rep
 
     # ---- the axioms ----------------------------------------------- #
@@ -485,7 +515,7 @@ class AxiomSuite:
         ``lie_R`` of the data, checked per pairing component (a
         scalar component directly, a ``k``-form component on ``k``
         fresh vector slots)."""
-        from jacopy.packages.poisson.tilde import normalized_by
+        from jacopy.packages.poisson.tilde import normalized_by  # noqa: F401 - loads the tilde rules
         from jacopy.research.sections import Slot
 
         if self.data.pairing is None or self.data.lie_R is None:
@@ -514,17 +544,10 @@ class AxiomSuite:
             node = self._evaluate(comp, slot)
             eng = self.engine_for(node)
             t = time.time()
-            residual = self._normalize(eng, node)
-            ok = residual == Integer(0)
-            rep.results.append(
-                CheckResult(
-                    "metric invariance",
-                    slot.label if k else f"pairing component {i + 1} (scalar)",
-                    "CLOSED" if ok else "RESIDUAL",
-                    time.time() - t,
-                    residual=None if ok else residual,
-                )
-            )
+            res = self._normalize(eng, node)
+            rep.results.append(self._check("metric invariance",
+                                           slot.label if k else f"pairing component {i + 1} (scalar)",
+                                           res, time.time() - t))
         return rep
 
     def anchor_morphism(
@@ -533,25 +556,16 @@ class AxiomSuite:
         """``ρ([e₁,e₂]) = [ρe₁, ρe₂]_Lie`` (probed); a residual here
         is the *obstruction* (the Poisson condition's analogue)."""
         from jacopy.central.tangent.lie_bracket import lie_bracket
-        from jacopy.packages.poisson.tilde import normalized_by
+        from jacopy.packages.poisson.tilde import normalized_by  # noqa: F401 - loads the tilde rules
 
         br, rho = self.data.bracket, self.data.anchor
         body = Sum(rho(br(e1, e2)), Neg(lie_bracket(rho(e1), rho(e2))))
         node = Act(body, self._fresh_probe(self._names_in(body)))
         eng = self.engine_for(node)
         t = time.time()
-        residual = self._normalize(eng, node)
-        ok = residual == Integer(0)
+        res = self._normalize(eng, node)
         rep = SuiteReport("anchor morphism")
-        rep.results.append(
-            CheckResult(
-                "anchor morphism",
-                "ρ on probe",
-                "CLOSED" if ok else "RESIDUAL",
-                time.time() - t,
-                residual=None if ok else residual,
-            )
-        )
+        rep.results.append(self._check("anchor morphism", "ρ on probe", res, time.time() - t))
         return rep
 
     def jacobi(
@@ -582,20 +596,15 @@ class AxiomSuite:
             eng = self.engine_for(node)
             t = time.time()
             try:
-                chain = prove_with_bracket_identities(
+                res = prove_with_bracket_identities(
                     node,
                     Integer(0),
                     self._fresh_probe(avoid),
                     registry=self.registry,
                     engine=eng,
                     max_steps=max_steps,
-                ).require()
-                rep.results.append(
-                    CheckResult(
-                        "Leibniz-Jacobi", slot.label, "CLOSED",
-                        time.time() - t, steps=len(chain.steps),
-                    )
                 )
+                rep.results.append(self._check("Leibniz-Jacobi", slot.label, res, time.time() - t))
             except ProofFailure as exc:
                 rep.results.append(
                     CheckResult(
