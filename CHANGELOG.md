@@ -81,6 +81,146 @@ Migration:
 | `except RuntimeError` around `ExpansionEngine.expand` | unchanged (`ExpansionBudgetExceeded` is a `RuntimeError`) |
 | `result.closed` on a result citing an unreplayed record via `allow_legacy=True` | `result.status == "UNVERIFIED"` |
 
+### Changed (breaking): every proof step is an equality; a verdict has no truth value
+
+- A proof step is a licensed equality `before = after`. `prove` (method `"expand"`) no longer
+  records the difference of two normal forms as a step: `prove(2*g, g)` closed through such a
+  step ("residual: lhs − rhs") and is `RESIDUAL` again. The difference is the result's
+  `residual`; the right-hand side's normalization and the simplification of the difference
+  are side computations. `certify(..., residual=...)` takes that report (it is never read for
+  the verdict).
+- `bool(ProofResult)` raises `TypeError`: a verdict has five statuses and no truth value. Ask
+  `result.closed`, `result.status` or `result.require()`.
+- The goal gate is inside the engine boundary: a goal whose typing raises (an expression too
+  deep for the recursive judgments, a strategy's `gate_generators` that raises) is a
+  `RESIDUAL` naming the exception, on every prove entry and in the kernel; it no longer
+  escapes. New `jacopy.proof.result.entry_gate`.
+- `show_equal`, `prove_jacobi`, `prove_equivalence` and `AgreementOnGenerators(sub_strategy=)`
+  accept only a `Strategy` instance (`ValueError` otherwise), as `prove(method=)` does
+  (`jacopy.proof.strategies.check_strategy`).
+- `research.AxiomSuite`: a component's status is the proof kernel's verdict (`certify` on the
+  recorded normalization): `CLOSED`, `UNVERIFIED`, `RESIDUAL`, `BUDGET` or `INVALID`
+  (`FAILED` for a check that raised). `CheckResult.result` carries the `ProofResult` and
+  `CheckResult.requires` its assumptions; a `CheckResult` with a sealed status and no
+  `result` raises. A Leibniz–Jacobi component that does not close reports the kernel's
+  status instead of `FAILED`.
+- `metric_affine.prove_fundamental_theorem_components` proves (3.44) itself (`K∇` named on
+  the right-hand side) and derives the E-Koszul components from `K∇`'s declaration; its
+  `requires` lists the two hypotheses (`K∇` E-Koszul, `L = 0`). It previously proved the goal
+  with the components already substituted.
+
+Migration:
+
+| Before | After |
+|---|---|
+| `if prove(...):` / `assert prove(...)` | `if prove(...).closed:` / `prove(...).require()` |
+| `bool(result)` | `result.closed` |
+| `show_equal(..., strategy=obj)` with an object that is not a `Strategy` | subclass `Strategy` |
+| `report.results[i].status == "FAILED"` for a Leibniz–Jacobi component that did not close | `not report.results[i].closed` (the status is the kernel's) |
+| `CheckResult(axiom, component, "CLOSED", seconds)` | build it from a kernel verdict: `CheckResult(..., res.status, ..., result=res)` |
+
+### Changed (breaking): positive typing
+
+- **Typing (`kind_of`)** answers by position and refuses known-wrong operands: `X·f` (a vector
+  field with a function behind it) is the composition X∘f, an operator, not `f·X`; `X·Y` is an
+  operator; a 1-vector is a vector in a sum; a zero `0·x` joins a sum only within one graded
+  algebra; a section of a bundle other than TM acting on a function (`u(f)`, `[u,f]_SN`,
+  `∇_u f` on TM), a vector field acting on a form or a section, a form or bivector in operator
+  position, an operator or tensor in an SN bracket or a wedge are `mismatch` (the prove gate
+  calls such goals `INVALID`, also in an operator equation applied on generators). Musical and
+  endomorphism images carry their bundle; a slot of one named bundle takes only a value shown
+  to be of it.
+- **Caller classes:** `user_declared_kind` reads only what the caller's own class states; an
+  attribute inherited from a library class is no user declaration (new `core.trust.user_stated`,
+  `library_value`). A caller's subclass of a library class that states nothing is typed by its
+  library class; `requires` no longer lists inherited attributes.
+- **simplify:** `x − x → 0` and `x^0 → 1` only for a value the prove gate admits
+  (`canonicalize.is_value`): no mismatch anywhere below, no untyped typed node
+  (`⟨T,X⟩ − ⟨T,X⟩` with `T` undeclared stays); a bare undeclared symbol still cancels.
+  `kind.is_ill_typed(x)` is `kind_of(x).kind == "mismatch"`.
+- **Rules fire only on typed sites** (`proof.kernel.extensionality.typed_site`): an engine-level
+  `expand` without a registry types nothing; pass the registry to the engine builder. Rule
+  constructors take `registry=`: `LieBracketActionDefinition`, `HeadSumDefinition`,
+  `SlotNegDefinition`, `OperatorSlotAdditivityDefinition`, `PairingArgSplitDefinition`,
+  `BracketBilinearityDefinition`, `MetricSymmetryDefinition`, `MetricSharpEvaluationDefinition`,
+  `CoboundaryPairingDefinition`, `OwnerResolutionDefinition`, the algebroid declarations,
+  `PoissonBracketDefinition`, `SymplecticHamiltonianDefinition`, `SNBivectorGeneralEvalDefinition`,
+  `CourantInvarianceDeclaration`, `BourbakiInvarianceDeclaration`,
+  `LocalityProjectorAbsorptionDefinition`, `MetricValueSymmetryDefinition`;
+  `LocalityProjector.rules(registry=None)`. A cited theorem whose proof used such a rule records
+  the operands' declarations: cite it in their registry (`registry_context(reg)` or an engine
+  built with `registry=`).
+- **BracketCalculus** takes `bundle=` (the bundle it differentiates along) and `skew_source=`
+  (why the bracket is skew); a bare `skew=True` without a source is recorded as the caller's
+  assumption; `belongs_to` refuses a same-named calculus' `d` of another alternation.
+  `algebroid_calculus` types `d_E` and `L^E`.
+- Bare-name algebroid nodes resolve only to a node that types against the engine's structure;
+  `Act(u, f)` for an A-section in the Bourbaki quintet is written `ρ_A(u)(f)`; new rule
+  `SectionCoefficientOrderDefinition` (`u·f = f·u` for algebroid sections).
+- `prove_abstract_double_*`: the vector component is an equation of E-sections (no `(…)(f)`).
+
+Migration:
+
+| Before | After |
+|---|---|
+| `MultivectorInterior(X·h)` | state `multivector_degree=` (`X·h` is no multivector) |
+| `ExteriorDerivative(name, skew=True)` | build it from a `BracketCalculus(..., skew=True, skew_source=...)`, or accept the recorded caller assumption |
+| `rule.matches(...)` outside an engine | pass `registry=` to the rule |
+
+### Changed (breaking): structure declarations are recorded
+
+- A structure declaration read off an object is recorded (`jacopy.core.trust.rely_on`). The `d`
+  of `C.with_declarations("antisymmetric")` is alternating because `C` declares antisymmetry; a
+  goal closed through that alternation (by `simplify`, an empty engine or `C`'s own engine)
+  carries `C`'s antisymmetry requirement (`declared` + `structure`), the same record on every
+  path. A theorem built from such a proof is citable only where that rule is registered.
+- `BracketCalculus` takes `right_leibniz_source` beside `skew_source`; both are typed sources
+  (`Licence`, `ConstructionFact`). A calculus built with `skew=True` / `right_leibniz=True` and no
+  library source (or a text source) is the caller's claim, recorded as a `caller` assumption
+  where a decision uses it (previously the right-Leibniz flag and a text `skew_source` were used
+  silently). Callers that passed a string `skew_source` get a `caller` record instead of a silent
+  fact: pass nothing, or declare the property on a structure.
+- The identity of `d` and `L_X` includes why their bracket is skew / right-Leibniz: a bare-flag
+  `d` is not equal to the `d` of a structure-declared or by-construction skew bracket of the same
+  name.
+- `SkewSwapCompositeDefinition` is licensed by the `antisymmetric` declaration: its steps record
+  `declared` + `structure` (was `hypothesis`).
+- A locality projector rule records its algebroid's `regular` declaration.
+
+### Changed (breaking): a calculus is identified by its structure and its maps
+
+- `BracketCalculus` takes `structure=` (an `Algebroid`, `PoissonStructure` or
+  `NambuPoissonStructure`); `algebroid_calculus`, `tilde_calculus` and `lichnerowicz_calculus`
+  pass it. The identity of a calculus (and of its `d` and `L_X`) is its name, bundle, anchor,
+  bracket, grading hooks and structure, not its name. The `d_E` / `L^E` of two algebroids called
+  `"E"` with another anchor or bundle are different operators, and equations between them no
+  longer close by identification. A declared copy of one algebroid keeps the same operators
+  (`d_E` differs only in its alternation). A library function or a library structure's method
+  compares by value; a function you write (a lambda included) compares as that object: build
+  equal calculi from the same maps. A calculus naming `structure=A` with maps other than A's is
+  not A's calculus.
+- `belongs_to(op, calculus)` compares identities. An ownerless `ExteriorDerivative(name)` is
+  never equal to the `d` of a structure's calculus of that name.
+- The intrinsic `d` / `L` rules and `TensorLieEvalDefinition` of a structure's calculus are owned
+  by the structure. Their steps record it, and registering another same-named structure's
+  calculus rule in an engine raises `AmbiguousOwnerError`.
+- New `jacopy.central.calculus.bracket_calculus.CalculusHook`: a library callable of a
+  structure's calculus, identified by its function and structure (the tilde and Lichnerowicz
+  calculi use it).
+- `tilde_multivector_degree(calculus, expr, registry)` takes the tilde calculus or its
+  `PoissonStructure`: `tilde_multivector_degree("tilde-π", e, reg)` →
+  `tilde_multivector_degree(P, e, reg)`.
+- The model oracle keys every atom by its identity (class, name, degree, bundle). It answers
+  `UNSUPPORTED` for owners that share a name but differ in bundle, anchor or multivector, for two
+  different bivectors under one name, and for a calculus operator of a structure it does not
+  model (it previously used whichever owner came first). A tilde / Lichnerowicz operator is
+  modeled from its own structure's bivector.
+- `repr(Algebroid)` shows a non-default anchor (`Algebroid('E', bundle=Bundle('E'), anchor='σ')`).
+
+<!-- K-SAG F25 round 3, lane T3 (typing): its breaking changes are merged here. -->
+
+<!-- K-SAG F25 round 3, lane S3 (structure declarations and calculus identity): its breaking changes are merged here. -->
+
 ## [0.1.0] - 2026-10-14
 
 The first public release. It contains every change below since the
