@@ -393,3 +393,162 @@ def test_the_tilde_degree_reads_the_calculus_identity():
     Q = PoissonStructure(PVector(P.pi.name, degree=2, bundle=Bundle("N")))
     assert tilde_multivector_degree(P, d_tilde(Q, m), reg) is None
     assert d_tilde(P, m) != d_tilde(Q, m)
+
+
+# --------------------------------------------------------------------- #
+# A calculus WITHOUT structure: identified by what it computes with       #
+# (lane I, decision 2026-10-28)                                           #
+# --------------------------------------------------------------------- #
+
+
+def _ident(v):
+    return v
+
+
+def _flip(v):
+    return Neg(v)
+
+
+def _zero_bracket(a, b):
+    return Integer(0)
+
+
+def _user_calculi():
+    from jacopy.central.objects.bundle import TM
+    from jacopy.central.tangent.lie_bracket import lie_bracket
+
+    C1 = BracketCalculus("U", anchor=_ident, bracket=lie_bracket, bundle=TM)
+    C2 = BracketCalculus("U", anchor=_flip, bracket=lie_bracket, bundle=TM)
+    C3 = BracketCalculus("U", anchor=_ident, bracket=_zero_bracket, bundle=TM)
+    return C1, C2, C3
+
+
+def test_same_named_user_calculi_with_other_maps_have_different_operators():
+    from jacopy.central.objects import vector_fields
+
+    C1, C2, C3 = _user_calculi()
+    (X,) = vector_fields("X")
+    for other in (C2, C3):
+        assert _distinct(C1.d, other.d) and _distinct(C1.lie(X), other.lie(X))
+        assert not BC.belongs_to(C1.d, other) and not BC.belongs_to(other.lie(X), C1)
+    # identical inputs stay one calculus
+    from jacopy.central.objects.bundle import TM
+    from jacopy.central.tangent.lie_bracket import lie_bracket
+
+    again = BracketCalculus("U", anchor=_ident, bracket=lie_bracket, bundle=TM)
+    assert _same(C1.d, again.d) and _same(C1.lie(X), again.lie(X)) and BC.belongs_to(C1.d, again)
+    # two different lambdas are two different maps, even when they read alike
+    a = BracketCalculus("V", anchor=lambda v: v, bracket=lie_bracket)
+    b = BracketCalculus("V", anchor=lambda v: v, bracket=lie_bracket)
+    assert _distinct(a.d, b.d)
+
+
+def test_a_user_calculus_identity_survives_pickle_with_library_maps():
+    from jacopy.central.objects.bundle import TM
+    from jacopy.central.tangent.lie_bracket import lie_bracket
+    from jacopy.central.tangent.exterior import identity_anchor
+
+    C = BracketCalculus("W", anchor=identity_anchor, bracket=lie_bracket, bundle=TM)
+    assert _same(pickle.loads(pickle.dumps(C.d)), C.d)
+
+
+def test_user_calculus_false_equalities_do_not_close():
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.central.objects import vector_fields
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (X,) = vector_fields("X")
+    C1, C2, _ = _user_calculi()
+    d1, d2 = Act(C1.d, f), Act(C2.d, f)
+    assert prove(d1, d2, engine=ExpansionEngine([]), registry=reg).status == "RESIDUAL"
+    assert simplify(d1 - d2, reg) != Integer(0)
+    e1 = ExpansionEngine([IntrinsicDDefinition(C1, reg)])
+    # <d2 f, X> = −X(f), not X(f): C1's definition does not unroll C2's d
+    assert prove(Pairing(d2, X), Act(X, f), engine=e1, registry=reg).status == "RESIDUAL"
+    r1 = prove(Pairing(d1, X), Act(X, f), engine=e1, registry=reg)
+    assert r1.closed  # the correct twin
+    T = Theorem("d1", "<d f,X> = X f", Pairing(d1, X), Act(X, f), r1.chain).with_structural_requires(reg)
+    cited = prove(Pairing(d2, X), Act(X, f), engine=ExpansionEngine([TheoremDefinition(T)]), registry=reg)
+    assert cited.status == "RESIDUAL"
+    assert prove(Pairing(d1, X), Act(X, f), engine=ExpansionEngine([TheoremDefinition(T)]), registry=reg).closed
+
+
+def test_a_structure_named_calculus_with_foreign_maps_is_not_the_structure_calculus():
+    """``structure=`` names whose calculus it is; the maps still decide: a
+    calculus claiming A with another anchor is not A's calculus."""
+    reg, f, A, B, u = _setup()
+    fake = BracketCalculus(algebroid_calculus(A).name, anchor=B.anchor, bracket=A.bracket,
+                           d_name=algebroid_calculus(A).d.name, bundle=A.bundle, structure=A)
+    assert _distinct(fake.d, algebroid_calculus(A).d)
+    own = algebroid_calculus(A)
+    assert _same(BracketCalculus(own.name, anchor=A.anchor, bracket=A.bracket, d_name=own.d.name,
+                                 bundle=A.bundle, structure=A).d, own.d)
+
+
+def test_wrong_fix_a_name_and_bundle_identity_is_seen(monkeypatch):
+    import jacopy.core.order as order
+
+    monkeypatch.setattr(order, "callable_identity", lambda f: ("any",))
+    C1, C2, _ = _user_calculi()
+    assert C1.d == C2.d  # the conflation the map identity forbids
+
+
+# --------------------------------------------------------------------- #
+# The oracle realizes atoms and structures by identity                    #
+# --------------------------------------------------------------------- #
+
+
+def _two_bivectors():
+    from jacopy.central.objects.multivector import PVector
+    from jacopy.packages.poisson import poisson_structure
+    from jacopy.packages.poisson.core import PoissonStructure
+
+    P = poisson_structure()
+    Q = PoissonStructure(PVector(P.pi.name, degree=2, bundle=Bundle("N")))
+    return P, Q, PVector("m", degree=1)
+
+
+def test_the_oracle_never_reads_a_tilde_calculus_by_name():
+    """Was a false AGREE on ``d73e44d``: the tilde ``d`` of a same-named
+    bivector of another bundle was modeled as P's."""
+    from jacopy.oracle import check_equal
+    from jacopy.packages.poisson.tilde import d_tilde
+
+    reg = PropertyRegistry()
+    P, Q, m = _two_bivectors()
+    for owners in ((P,), (P, Q)):
+        assert check_equal(d_tilde(P, m), d_tilde(Q, m), registry=reg, owners=owners).verdict == "UNSUPPORTED"
+    # a calculus that only borrows the tilde NAME is no tilde calculus
+    fake = BracketCalculus(f"tilde-{P.pi.name}", anchor=P.sharp_vf, bracket=lambda a, b: a)
+    assert check_equal(d_tilde(P, m), Act(fake.d, m), registry=reg, owners=(P,)).verdict == "UNSUPPORTED"
+    # correct twin: P's own d̃ of a sum
+    assert check_equal(d_tilde(P, m + m), Sum(d_tilde(P, m), d_tilde(P, m)), registry=reg,
+                       owners=(P,)).verdict == "AGREE"
+
+
+def test_the_oracle_structure_bivectors_are_one_per_name():
+    from jacopy.oracle.check import structure_bivector_keys
+    from jacopy.oracle.values import Unsupported
+    from jacopy.packages.poisson.tilde import d_tilde
+
+    P, Q, m = _two_bivectors()
+    assert list(structure_bivector_keys((d_tilde(P, m),), (P,))) == [P.pi.name]
+    with pytest.raises(Unsupported):
+        structure_bivector_keys((d_tilde(P, m),), (Q,))
+
+
+def test_wrong_fix_the_tilde_calculus_by_name_is_seen(monkeypatch):
+    import jacopy.oracle.realize as RZ
+    from jacopy.oracle import check_equal
+    from jacopy.oracle.check import structure_bivector_keys as keys
+    import jacopy.oracle.check as CK
+    from jacopy.packages.poisson.tilde import d_tilde
+
+    reg = PropertyRegistry()
+    P, Q, m = _two_bivectors()
+    # the old reading: the calculus' bivector by its calculus NAME, from the owner
+    monkeypatch.setattr(RZ, "structure_bivector_of", lambda e, path: P.pi)
+    monkeypatch.setattr(CK, "_calculus_bivector", lambda op: P.pi if RZ.calculus_structure(op.calculus_name) else None)
+    assert keys((d_tilde(Q, m),), (P,)) == {P.pi.name: RZ.atom_key(P.pi)}
+    assert check_equal(d_tilde(P, m), d_tilde(Q, m), registry=reg, owners=(P,)).verdict == "AGREE"
