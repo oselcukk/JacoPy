@@ -97,7 +97,7 @@ ALLOWED_ATTR_READS = {
     **{("packages/poisson/nambu.py", f"NambuPoissonStructure.{m}", "_declarations"): _DEFINES_OWN_STORAGE
        for m in ("__eq__", "__hash__", "__repr__", "declarations", "declares", "with_declarations")},
     **{("proof/declarations.py", f"Licence.{m}", "owner"): _DEFINES_OWN_STORAGE
-       for m in ("__eq__", "__hash__", "__repr__", "describe", "holds")},
+       for m in ("__eq__", "__hash__", "__repr__", "__reduce_ex__", "describe", "holds")},
     ("proof/expansion.py", "ExplicitAssumption.identity", "owner"):
         "computes the identity from the rule's own owner; the identity is sealed at construction (trust.rule_key)",
     ("proof/result.py", "Assumption.__str__", "owner"): _DEFINES_OWN_STORAGE + " (display)",

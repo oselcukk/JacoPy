@@ -543,3 +543,17 @@ def test_wrong_fix_identity_without_the_source_kind_is_seen(monkeypatch):
     declared = algebroid_calculus(C.with_declarations("antisymmetric")).d
     bare = ExteriorDerivative(declared.calculus_name, name=declared.name, skew=True)
     assert bare == declared  # the conflation the identity now forbids
+
+
+@pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL + 1))
+def test_a_declared_source_survives_pickle(protocol):
+    # the calculus carries its Licence: a pickled d keeps its identity and its record
+    reg, C, u, m = _c()
+    C2 = C.with_declarations("antisymmetric")
+    d = algebroid_calculus(C2).d
+    d2 = pickle.loads(pickle.dumps(d, protocol=protocol))
+    assert d2 == d and d2._alternation_kind() == "declaration"
+    _, facts = _read(lambda: d2.alternating_values)
+    assert [type(f) for f in facts] == [StructureDeclaration]
+    lic = Licence(C2, "antisymmetric")
+    assert pickle.loads(pickle.dumps(lic, protocol=protocol)) == lic

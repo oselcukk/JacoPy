@@ -47,7 +47,6 @@ or a structure is in scope; touching library internals is not.
 """
 
 from __future__ import annotations
-from jacopy.core.expr import slots_reduce_ex
 
 from abc import ABC, ABCMeta
 from typing import Any, FrozenSet, Iterable, List, Optional, Tuple
@@ -272,7 +271,12 @@ class Licence:
     """An assumption licensed by ``owner``'s declaration ``flag``."""
 
     __slots__ = ("owner", "flag")
-    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
+
+    def __reduce_ex__(self, protocol):
+        # immutable: rebuilt through the constructor (a slot-state restore would
+        # assign through the immutability guard; a calculus carries its
+        # Licence as its skew source, K-SAG F25-S)
+        return (Licence, (self.owner, self.flag))
 
     def __init__(self, owner, flag) -> None:
         if owner is None:
@@ -314,7 +318,9 @@ class ExplicitLicence:
     the caller's, even when the rule names an owner."""
 
     __slots__ = ("statement",)
-    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
+
+    def __reduce_ex__(self, protocol):
+        return (ExplicitLicence, (self.statement,))  # immutable: rebuilt by the constructor
 
     def __init__(self, statement: str) -> None:
         object.__setattr__(self, "statement", statement)
