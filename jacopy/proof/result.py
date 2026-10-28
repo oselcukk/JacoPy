@@ -1427,9 +1427,11 @@ def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
     facts = tuple(f for f in facts_from_log(gate_log) if _is_user_fact(f))
     if not facts:
         return None
+    whose = ("the caller's", "the caller-class") if not all(is_structure_declaration(f) for f in facts) \
+        else ("a structure's", "the structure")
     return _mint(ProofStep(
-        start, start, rule="prove gate: the goal is typed by the caller's declarations",
-        justification="the caller-class declarations the typing gate read (recorded, not used to rewrite)",
+        start, start, rule=f"prove gate: the goal is typed by {whose[0]} declarations",
+        justification=f"{whose[1]} declarations the typing gate read (recorded, not used to rewrite)",
         key=("pass", "gate"), registry_facts=facts,
     ))
 

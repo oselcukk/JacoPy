@@ -309,8 +309,18 @@ function kills every function.
   from the library class is the library's fact, read without a record, and
   the subclass has the library class's type (`class MyX(VectorField):
   pass` is a vector field, not "a 1-form by wedge_degree"). A bare
-  `ExteriorDerivative(..., skew=True)` flag is recorded the same way (a
-  calculus built by the library states why its bracket is skew). A
+  `ExteriorDerivative(..., skew=True)` flag, or a `BracketCalculus` built
+  with `skew=True` / `right_leibniz=True` and no library source, is
+  recorded the same way, as a `caller` assumption where a decision uses it.
+  A calculus built by the library states why its bracket is skew or
+  right-Leibniz: by construction (the Lie bracket of vector fields, the
+  Koszul bracket of a bivector; no record), or by a structure's declaration
+  (the `d` of `C.with_declarations("antisymmetric")` is alternating because
+  `C` declares antisymmetry). A declaration read this way is recorded as
+  exactly the requirement the structure's own declared rule records
+  (`declared` and `structure`), so `simplify`, an empty engine and the
+  structure's own engine give the same `requires`. One channel,
+  `jacopy.core.trust.rely_on`, makes that split. A
   theorem carrying such a
   record is citable only while your class still states the same value.
   A symbol declared `Graded(0)` in the registry is a FUNCTION (as
