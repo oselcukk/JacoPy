@@ -84,7 +84,7 @@ ALLOWED_NAME_COMPARES = {
         "a pre-check: the carriers and the referenced structures are compared next (node_carrier, same_structure)",
     ("central/algebroid/rules.py", "_inverts", "sharp.metric_name != metric.metric_name"):
         "the metric NAME is an identity field of the metric family, compared together with carrier and structure",
-    ("central/objects/endomorphism.py", "EndoInverseDefinition.matches", "inner.endo_name == expr.endo_name"):
+    ("central/objects/endomorphism.py", "EndoInverseDefinition._matches_shape", "inner.endo_name == expr.endo_name"):
         "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K decision log, open items)",
     ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition.matches",
      "expr.endo_name == self._name"):

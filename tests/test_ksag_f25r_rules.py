@@ -78,11 +78,31 @@ def _metric_affine_setup():
     return reg, h, k, E, u, v, w, e_connection(E), Frame("e", bundle=E.bundle)
 
 
+def _without_the_typing_layers(monkeypatch):
+    """Switch off THE prove gate and THE typed-site question (a wrong-fix
+    control that exercises a rule's own guard below them)."""
+    import jacopy.proof.kernel.extensionality as ext
+    import jacopy.proof.result as result
+
+    monkeypatch.setattr(result, "goal_gate", lambda lhs, rhs, registry=None, **kw: None)
+    monkeypatch.setattr(ext, "typed_site", lambda *a, **kw: True)
+
+
 def test_metric_affine_collections_compare_the_ordered_context():
     from jacopy.packages.metric_affine.admissible import AdmissibilityDeclaration, MetricCompatibilityCollection
     from jacopy.packages.metric_affine.e_koszul import AdmissibilityMetricPairCollection
 
+    from jacopy.proof.registry_facts import registry_context
+
     reg, h, k, E, u, v, w, nab, fr = _metric_affine_setup()
+    with registry_context(reg):  # the rules type their sites in the proof's registry (K-SAG F25-3, R-7)
+        _collections_compare_the_ordered_context(reg, h, k, E, u, v, w, nab, fr)
+
+
+def _collections_compare_the_ordered_context(reg, h, k, E, u, v, w, nab, fr):
+    from jacopy.packages.metric_affine.admissible import AdmissibilityDeclaration, MetricCompatibilityCollection
+    from jacopy.packages.metric_affine.e_koszul import AdmissibilityMetricPairCollection
+
     g = E.metric
     pair = AdmissibilityMetricPairCollection(E, nab, fr)
     swapped = Sum(Product(h, k, g(E.bracket(u, v), w)), Product(k, h, g(E.bracket(v, u), w)))
@@ -196,6 +216,9 @@ def test_wrong_fix_magic_by_positive_degree(monkeypatch):
         return k is not None and k >= 1
 
     monkeypatch.setattr(MagicFormulaDefinition, "matches", old_matches)
+    # K-SAG F25-3: the typing now refuses this site too (kind_of mismatch, typed_site); the
+    # control switches those layers off to see the rule's own guard
+    _without_the_typing_layers(monkeypatch)
     assert _magic_on_a_bivector() == "CLOSED"
 
 
@@ -292,6 +315,9 @@ def test_wrong_fix_interior_anticommutation_without_both_layers(monkeypatch):
     reg, X, Y, Pq, t, eng, rule, i = _interior_setup()
     assert prove(i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), engine=eng, registry=reg).status != "CLOSED"  # the rule layer holds
     monkeypatch.setattr(tc, "_typed_vector", lambda v: True)
+    # K-SAG F25-3: the typing now refuses this site too (kind_of mismatch, typed_site); the
+    # control switches those layers off to see the rule's own guard
+    _without_the_typing_layers(monkeypatch)
     assert prove(i(X, i(Pq, t)), Neg(i(Pq, i(X, t))), engine=eng, registry=reg).status == "CLOSED"
 
 
@@ -324,6 +350,9 @@ def test_wrong_fix_tilde_anticommutation_by_order_only(monkeypatch):
     from jacopy.packages.generalized import r_twisted
 
     monkeypatch.setattr(r_twisted, "_one_form", lambda a: True)
+    # K-SAG F25-3: the typing now refuses this site too (kind_of mismatch, typed_site); the
+    # control switches those layers off to see the rule's own guard
+    _without_the_typing_layers(monkeypatch)
     reg, A, B, om, et, Q, R, eng, sym = _tilde_setup()
     assert prove(sym(A, B, Q), Integer(0), engine=eng, registry=reg).status == "CLOSED"
 

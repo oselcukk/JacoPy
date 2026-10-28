@@ -219,7 +219,14 @@ class TildeInteriorActDefinition(Definition):
     def _tilde_degree(self, expr: Expr) -> Optional[int]:
         return tilde_multivector_degree(self._calc, expr, self._registry)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, Act)
             and isinstance(expr.op, TildeInterior)
@@ -270,7 +277,14 @@ class TildeInteriorEvalDefinition(Definition):
             and kind_of(head.arg, self._registry).kind in ("multivector", "vector", "unknown")
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
             return self._is_tilde_interior_act(expr.alpha)
         if isinstance(expr, MultiEval):
@@ -315,7 +329,14 @@ class LieDCommutationDefinition(Definition):
             "L-d commutation (derived): L_X(df) = d(X(f))"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.calculus.bracket_calculus import (
             ExteriorDerivative,
             LieDerivative,
@@ -496,7 +517,14 @@ class TildeAnholonomyDefinition(Definition):
             "⟨[e^a, e^b]_π, e_c⟩ = γ̃_c^{ab}"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, Pairing):
             return False
         kb, X = expr.alpha, expr.X

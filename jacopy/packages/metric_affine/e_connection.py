@@ -97,7 +97,14 @@ class EConnectionScalarActionDefinition(Definition):
             f"E-connection scalar action ({alg.name}): ∇_u f = ρ(u)(f)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, CovariantOp)
@@ -124,7 +131,14 @@ class ETorsionExpansionDefinition(Definition):
             "T⁰(u,v) = ∇_u v − ∇_v u − [u,v]_E"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Torsion)
             and _same_bundle_id(expr.bundle, self._alg.bundle)
@@ -163,7 +177,14 @@ class ECurvatureExpansionDefinition(Definition):
             "R⁰(u,v)w = ∇_u∇_v w − ∇_v∇_u w − ∇_{[u,v]_E} w"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Curvature)
             and _same_bundle_id(expr.bundle, self._alg.bundle)

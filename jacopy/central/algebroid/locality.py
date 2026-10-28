@@ -201,7 +201,14 @@ class LocalityProjectorIdempotenceDefinition(Definition):
             "P(P(L(ω,u,v))) = P(L(ω,u,v))  (P|_ker ρ = id)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         alg = self._projector.algebroid
         if not self._projector.is_map_of(expr):
             return False
@@ -238,7 +245,14 @@ class LocalityProjectorKernelDefinition(Definition):
             "ρ(P(L(ω,u,v))) = 0  (im(L̂) ⊂ ker ρ)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         alg = self._projector.algebroid
         if not (
             isinstance(expr, AnchoredVF)

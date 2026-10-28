@@ -100,7 +100,14 @@ class SplitLinearityDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, (PhiSec, ChiSec)):
             return False
         (s,) = expr.rewritable_slots
@@ -169,7 +176,14 @@ class RightLeibnizTheoremRule(CitedTheoremMixin, Definition):
             self._alg, u, v, f, registry=reg
         ))
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)
@@ -238,7 +252,14 @@ class LeftLeibnizTheoremRule(CitedTheoremMixin, Definition):
             self._alg, u, v, f, registry=reg
         ))
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)
@@ -273,7 +294,14 @@ class LSymbolViaChiDefinition(Definition):
     )
     anchor = BSymbolL
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, BSymbolL)
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -323,7 +351,14 @@ class SymPartCollectDeclaration(Definition):
                     return i, j, sign_i, core_i
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Sum)
             and self._find_pair(expr) is not None
@@ -359,7 +394,14 @@ class PhiIsotropyDeclaration(Definition):
     source = cite("CatalOzerDereliDogan2022", "Corollary 9.1")
     anchor = BMetric
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, BMetric)
             and isinstance(expr.u, PhiSec)

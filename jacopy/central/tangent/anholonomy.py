@@ -182,7 +182,14 @@ class FrameBracketCoefficientDefinition(Definition):
     name = "anholonomy: ⟨e^c, [e_a, e_b]⟩ = γ^c_ab"
     anchor = Pairing
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, Pairing):
             return False
         alpha, X = expr.alpha, expr.X
@@ -220,7 +227,14 @@ class HolonomicFrameDefinition(Definition):
         self._frame = fr
         self.name = f"holonomic frame {fr.name}: [e_a, e_b] = 0"
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, LieBracketVF):
             return False
         # THE frame identity test (name + bundle)

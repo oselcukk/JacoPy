@@ -151,7 +151,14 @@ class IndexedSumEvalPushInDefinition(Definition):
     name = "indexed sum evaluation: (Σ_s ω_s)(X…) = Σ_s ω_s(X…)"
     anchor = (Pairing, MultiEval)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
             head = expr.alpha
         elif isinstance(expr, MultiEval):
@@ -213,7 +220,14 @@ class WedgeEvalDefinition(Definition):
             return None
         return k if (k is not None and k >= 1) else None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, MultiEval):
             return False
         head = expr.head

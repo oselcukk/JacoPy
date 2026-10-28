@@ -52,7 +52,14 @@ class ConnectionDirectionLinearityDefinition(Definition):
 
         return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not (isinstance(expr, Act) and isinstance(expr.op, CovariantOp)):
             return False
         X = expr.op.vector
@@ -113,7 +120,14 @@ class ConnectionArgumentLeibnizDefinition(Definition):
 
         return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not (isinstance(expr, Act) and isinstance(expr.op, CovariantOp)):
             return False
         T = expr.arg

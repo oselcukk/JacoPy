@@ -668,8 +668,10 @@ def test_item4_metric_value_nonmetricity_connection_form_fire(cr):
             NonMetricity("∇", "g", gDf, v, w, bundle=E.bundle),
         ),
         (
-            Pairing(ConnectionForm("∇", "e", "a", "b"), X),
-            Pairing(ConnectionForm("∇", "e", "a", "b"), gDf),
+            # the connection form of the E-frame e is an E*-form (K-SAG F25-3: the rule types its site,
+            # R-7; a TM connection form paired with the E-section g⁻¹(e^s) is a bundle mismatch)
+            Pairing(ConnectionForm("∇", "e", "a", "b", bundle=E.bundle, connection_bundle=E.bundle), X),
+            Pairing(ConnectionForm("∇", "e", "a", "b", bundle=E.bundle, connection_bundle=E.bundle), gDf),
         ),
     ]:
         lhs = _sum(cr, body)

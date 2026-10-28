@@ -36,13 +36,13 @@ ALLOWED_CLASSIFICATIONS = {
     ("packages/generalized/courant_axioms.py", "DLeibnizDefinition._split"):
         "D(f·g): the head is pulled by is_pullable_scalar, the rest is only TESTED to be a function",
     ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition.matches"): _TEST,
-    ("packages/generalized/r_twisted.py", "TildeContractionAsEvalDefinition.matches"): _TEST,
-    ("packages/metric_affine/e_connection.py", "EConnectionScalarActionDefinition.matches"): "∇_u f = ρ(u)(f): " + _TEST,
+    ("packages/generalized/r_twisted.py", "TildeContractionAsEvalDefinition._matches_shape"): _TEST,
+    ("packages/metric_affine/e_connection.py", "EConnectionScalarActionDefinition._matches_shape"): "∇_u f = ρ(u)(f): " + _TEST,
     ("packages/metric_affine/modified.py", "CoframeRecombinationDefinition._split"): _TEST,
-    ("packages/poisson/core.py", "HamiltonianActionDefinition.matches"): "X_f(g): " + _TEST,
-    ("packages/poisson/core.py", "SharpActionDefinition.matches"): "π♯(α)(g): " + _TEST,
-    ("packages/poisson/nambu.py", "NambuSharpActionDefinition.matches"): _TEST,
-    ("packages/poisson/tilde.py", "LieDCommutationDefinition.matches"): _TEST,
+    ("packages/poisson/core.py", "HamiltonianActionDefinition._matches_shape"): "X_f(g): " + _TEST,
+    ("packages/poisson/core.py", "SharpActionDefinition._matches_shape"): "π♯(α)(g): " + _TEST,
+    ("packages/poisson/nambu.py", "NambuSharpActionDefinition._matches_shape"): _TEST,
+    ("packages/poisson/tilde.py", "LieDCommutationDefinition._matches_shape"): _TEST,
 }
 
 

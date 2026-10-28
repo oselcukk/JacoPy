@@ -205,13 +205,17 @@ def _zero_drop_sites(tree, rel):
             if isinstance(ch, ast.ClassDef):
                 sc, jd = scope + [ch.name], judging_methods(ch)
                 ms = {f2.name: f2 for f2 in ch.body if isinstance(f2, ast.FunctionDef)}
+                # the matching code: ``matches`` and the shape test it delegates to
+                # (``_matches_shape``: positive typing asks typed_site after it, R-7)
+                mfs = [m for n, m in ms.items() if n == "matches" or n.startswith("_matches_")]
+                mcalls = set().union(*(_calls(m) for m in mfs)) if mfs else set()
                 # a rewrite runs only on a node its matches accepted
-                jr = "matches" in ms and bool(_calls(ms["matches"]) & (JUDGMENT | jd))
-                if "matches" in ms and "rewrite" in ms and _zero_test(ms["matches"]):
+                jr = "matches" in ms and bool(mcalls & (JUDGMENT | jd))
+                if "matches" in ms and "rewrite" in ms and any(_zero_test(m) for m in mfs):
                     rw = ms["rewrite"]
                     if any(isinstance(r, ast.Return) and r.value is not None and _is_zero(r.value) for r in ast.walk(rw)):
                         add(".".join(sc), "rule: matches a zero operand, rewrites to 0",
-                            bool(_calls(ms["matches"]) & (JUDGMENT | jd)))
+                            bool(mcalls & (JUDGMENT | jd)))
             elif isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 sc = scope + [ch.name]
                 jr = judged_rule and ch.name == "rewrite"

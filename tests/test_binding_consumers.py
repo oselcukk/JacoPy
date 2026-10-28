@@ -126,7 +126,9 @@ def test_pickle_and_copy_keep_equality():
 def test_eval_push_in_renames_instead_of_capturing():
     (X,) = vector_fields("X")
     body = FR.dual().field("s")
-    for arg in (FR.field("s"), Product(FR.field("s"), FR.field("t"))):
+    # a TYPED argument holding the free s (K-SAG F25-3: the rule types its site, R-7 — the old
+    # e_s·e_t, a composition of two vector fields, is no vector to pair with)
+    for arg in (FR.field("s"), Product(Pairing(FR.dual().field("t"), FR.field("s")), FR.field("t"))):
         node = Pairing(frame_sum(FR, "s", body), arg)
         rule = IndexedSumEvalPushInDefinition()
         assert rule.matches(node)

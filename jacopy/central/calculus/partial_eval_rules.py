@@ -56,7 +56,14 @@ class PartialEvalCollapseDefinition(Definition):
     name = "partial evaluation: filling the open slots is the full evaluation"
     anchor = (MultiEval, Pairing)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         PE = _pe_cls()
         if isinstance(expr, MultiEval):
             return isinstance(expr.head, PE) and expr.arity == expr.head.n_open
@@ -92,7 +99,14 @@ class PartialEvalLinearityDefinition(Definition):
         # THE multilinear zero; K-SAG F25, T2a S7): THE pull-out
         return scalar_split(value, self._registry, anywhere=True, single_core=True)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, _pe_cls()) and (
             any(isinstance(v, (Sum, Neg)) or self._scalar_split(v) is not None for _, v in expr.fixed)
             or self._zero(expr)
@@ -153,7 +167,14 @@ class AlternatingPartialEvalAsInteriorDefinition(Definition):
     def __init__(self) -> None:
         self.anchor = _pe_cls()
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, _pe_cls())
             and expr.alternating
@@ -179,7 +200,14 @@ class MusicalAsPartialEvalDefinition(Definition):
     name = "musical map = one-slot partial evaluation: g♭(X) = g(X,·), π♯(α) = π(α,·)"
     anchor = Act
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.objects.kind import kind_of
         from jacopy.central.objects.musical import Flat, Sharp
         from jacopy.proof.registry_facts import current_context
