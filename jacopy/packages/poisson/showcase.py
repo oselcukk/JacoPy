@@ -144,7 +144,8 @@ class SNBivectorGeneralEvalDefinition(Definition):
 
     anchor = MultiEval
 
-    def __init__(self, structure: PoissonStructure) -> None:
+    def __init__(self, structure: PoissonStructure, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
         self._structure = structure
         self.name = (
             f"SN evaluation, general ({structure.pi._repr_inner()}): "
@@ -152,6 +153,13 @@ class SNBivectorGeneralEvalDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, MultiEval):
             return False
         head = expr.head
@@ -317,14 +325,14 @@ def showcase_engine(
             SharpEvaluationDefinition,
         )
 
-        engine.register(PoissonBracketDefinition(P))
+        engine.register(PoissonBracketDefinition(P, registry))
         engine.register(HamiltonianActionDefinition(P, registry))
         engine.register(SharpEvaluationDefinition(P))
         engine.register(SharpActionDefinition(P, registry))
     engine.register(KoszulBracketDefinition(P))
     engine.register(SharpVFLinearityDefinition(P, registry))
     engine.register(SNBivectorExactEvalDefinition(P))
-    engine.register(SNBivectorGeneralEvalDefinition(P))
+    engine.register(SNBivectorGeneralEvalDefinition(P, registry))
     engine.register(SharpPairingLinearityDefinition(P, registry))
     engine.register(HeadScalarDefinition(registry))
     engine.register(LieBracketLeibnizDefinition(registry))

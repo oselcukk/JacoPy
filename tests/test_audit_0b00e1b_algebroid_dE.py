@@ -699,5 +699,11 @@ class TestGeneralDSquaredCoupling:
         reg, E, u, v, w, mu = _defect_setup(("lie",))
         bare = algebroid(E.name, E.bundle, anchor_name=E.anchor_name)
         assert d_E(E, mu) != d_E(bare, mu)
+        # K-SAG F25G (S-20 / A-1): a same-named calculus' d of ANOTHER alternation is not this
+        # calculus' d — the Palais rule of the non-skew copy does not unroll the skew d ...
         rule = IntrinsicDDefinition(algebroid_calculus(bare), reg)
+        assert not rule.matches(MultiEval(d_E(E, mu), u, v))
+        # ... the copy that keeps the antisymmetry does (the d-squared prover's copy)
+        skew_copy = algebroid(E.name, E.bundle, anchor_name=E.anchor_name, declare=("antisymmetric",))
+        rule = IntrinsicDDefinition(algebroid_calculus(skew_copy), reg)
         assert rule.matches(MultiEval(d_E(E, mu), u, v))

@@ -277,14 +277,11 @@ def prove_defect_d_squared_on_one_forms_general(
     and bundle): declared rules such as ``J → 0`` would otherwise fire
     on one side only. It then holds in every declared context.
 
-    COUPLING (pinned by a test): this relies on
-    ``IntrinsicDDefinition`` recognizing a ``d`` by its CALCULUS NAME
-    only (``Cartan-<alg.name>``). The copy's ``d`` is structurally a
-    different node whenever ``alg`` declares ``antisymmetric`` (the
-    skew flag is part of its key), yet the copy's Palais rule must
-    still unroll ``alg``'s ``d``; the copy's bracket/anchor nodes are
-    identical by name. If ``d`` matching ever becomes key-based, pass
-    an ``engine`` explicitly."""
+    The copy keeps ``alg``'s antisymmetry declaration (when made): a
+    calculus' ``d`` is recognized by its calculus name AND its alternation
+    (:func:`~jacopy.central.calculus.bracket_calculus.belongs_to`), so the
+    copy's Palais rule unrolls ``alg``'s ``d`` only when both are equally
+    skew; the copy's bracket/anchor nodes are identical by name."""
     node = Sum(
         MultiEval(
             d_E(alg, d_E(alg, mu)),
@@ -303,8 +300,12 @@ def prove_defect_d_squared_on_one_forms_general(
     if engine is None:
         from jacopy.central.algebroid.context import algebroid
 
+        # the copy keeps alg's ALTERNATION (its d is alg's d: belongs_to tells a
+        # same-named calculus' d apart by its skewness, K-SAG F25G S-20 / A-1);
+        # every other declaration (J → 0, …) is left out
+        keep = ("antisymmetric",) if alg.declares("antisymmetric") else ()
         bare = algebroid(
-            alg.name, alg.bundle, anchor_name=alg.anchor_name, declare=()
+            alg.name, alg.bundle, anchor_name=alg.anchor_name, declare=keep
         )
         engine = _engine(bare, registry)
     return _prove(alg, node, registry, engine, max_steps)

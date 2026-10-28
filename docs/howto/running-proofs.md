@@ -387,7 +387,9 @@ tg.register_d_squared_zero(book, f, X, Y, registry=reg)
 print(book.names())
 print(check_citation(thm, eng, registry=reg).ok)
 engC = jacopy.cite(jacopy.ExpansionEngine([]), book, "lie_antisymmetry")   # theorem -> rule
-out, steps = engC.expand(jacopy.lie_bracket(X, Y)(f))
+from jacopy.proof.registry_facts import registry_context
+with registry_context(reg):   # the theorem rests on f being a function: cite it where f is declared
+    out, steps = engC.expand(jacopy.lie_bracket(X, Y)(f))
 print(out, "|", steps[0].provenance_tag)
 jac = prove_bracket_jacobi(SN, f, X, Y, registry=reg, engine=eng)             # graded Jacobi: a ProofResult
 print(jac.status, len(jac.chain.steps))

@@ -96,6 +96,8 @@ def algebroid_calculus(alg: Algebroid) -> BracketCalculus:
         # rule acts on [u, f v]_E — L^E never assumes it.
         skew=alg.declares("antisymmetric"),
         right_leibniz=False,
+        bundle=alg.bundle,
+        skew_source=f"declared antisymmetric ({alg.name})" if alg.declares("antisymmetric") else None,
     )
 
 

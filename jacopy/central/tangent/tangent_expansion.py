@@ -83,7 +83,7 @@ def tangent_engine(
     engine = ExpansionEngine(
         [
             ActOverSumOpDefinition(),
-            LieBracketActionDefinition(),
+            LieBracketActionDefinition(registry),
             ScalarActAsMultiplicationDefinition(registry),
             CovariantScalarActionDefinition(registry),
             FrameDualityDefinition(),
@@ -91,10 +91,10 @@ def tangent_engine(
             IntrinsicLDefinition(CARTAN_TM, registry),
             InteriorActDefinition(registry),
             InteriorEvalDefinition(registry),
-            HeadSumDefinition(),
+            HeadSumDefinition(registry),
             HeadScalarDefinition(registry),
             PairingVectorScalarDefinition(registry),
-            SlotNegDefinition(),
+            SlotNegDefinition(registry),
             SlotZeroDefinition(),
             FrameBracketCoefficientDefinition(),
             SymAltEvalDefinition(),

@@ -3,6 +3,8 @@ symmetry-aware simplify, TheoremBook + citation, portfolio, search."""
 
 import pytest
 
+from jacopy.proof.registry_facts import registry_context
+
 from jacopy.algebra.derivation import Act
 from jacopy.algorithms.simplify import simplify
 from jacopy.core.expr import Integer, Neg, Product, Sum, Symbol
@@ -177,7 +179,10 @@ class TestTheoremBook:
         eng = ExpansionEngine([])
         cite(eng, book, "lie_antisymmetry")
         expr = Act(lie_bracket(X, Y), f)
-        out, steps = eng.expand(expr)
+        # the theorem's proof rests on f being a function (the defining rule of [X,Y] fires only on a
+        # typed site, K-SAG F25G): it is cited in the registry that declares it
+        with registry_context(reg):
+            out, steps = eng.expand(expr)
         assert out == Neg(Act(lie_bracket(Y, X), f))
         assert steps[0].provenance_tag == "theorem"
 
@@ -187,7 +192,8 @@ class TestTheoremBook:
         book.add(_antisym_theorem(reg, X, Y, f))
         eng = ExpansionEngine([], mode="foundational")
         cite(eng, book, "lie_antisymmetry")
-        _, steps = eng.expand(Act(lie_bracket(X, Y), f))
+        with registry_context(reg):
+            _, steps = eng.expand(Act(lie_bracket(X, Y), f))
         assert steps[0].children  # stored proof inlined under the step
 
     def test_reverse_citation(self, setup):
@@ -197,7 +203,8 @@ class TestTheoremBook:
         eng = ExpansionEngine([])
         cite(eng, book, "lie_antisymmetry", reverse=True)
         rhs = Neg(Act(lie_bracket(Y, X), f))
-        out, steps = eng.expand(rhs)
+        with registry_context(reg):
+            out, steps = eng.expand(rhs)
         assert out == Act(lie_bracket(X, Y), f)
         assert steps
 

@@ -373,7 +373,7 @@ def prove_anchor_morphism(
     )
 
     comm_engine = algebroid_engine(_without_jacobi(alg), registry=registry)
-    comm_engine.register(LieBracketActionDefinition())
+    comm_engine.register(LieBracketActionDefinition(registry))
     comm_chain = ExpandAndSimplify().prove(
         Act(commutator, f), solved, registry=registry, engine=comm_engine
     )
@@ -556,14 +556,20 @@ def prove_right_leibniz_from_metric(
 
     # Leg A: C1 applied manually at the composite site, then normalize.
     c1 = MetricInvarianceDeclaration(alg)
-    if not c1.matches(start):
+    from jacopy.proof.registry_facts import registry_context  # noqa: WPS433
+
+    # the rule types its site in the proof's registry (positive typing, F25G)
+    with registry_context(registry):
+        fires = c1.matches(start)
+    if not fires:
         raise ProofFailure(  # pragma: no cover - shape is fixed above
             "metric-family derivation: C1 does not apply to "
             f"{start._repr_inner()}"
         )
     # applied at the composite site THROUGH the firing gate (licence
     # label computed by the gate, step minted), never hand-built
-    step_c1 = ExpansionEngine([c1]).fire_at_root(c1, start)
+    with registry_context(registry):
+        step_c1 = ExpansionEngine([c1]).fire_at_root(c1, start)
     after_c1 = step_c1.after
     n_a, steps_a = _normalize(after_c1, engine, registry)
     step_leg_a = ProofStep(
@@ -936,21 +942,27 @@ def prove_locality_anchor_annihilation(
 
     def _engine():
         eng = algebroid_engine(alg, registry=registry)
-        eng.register(LieBracketActionDefinition())
+        eng.register(LieBracketActionDefinition(registry))
         return eng
 
     start = alg.anchor(alg.bracket(Product(f, u), v))
 
     # Leg A: anchor morphism applied manually at the composite site.
     am = AnchorMorphismDeclaration(alg)
-    if not am.matches(start):
+    from jacopy.proof.registry_facts import registry_context  # noqa: WPS433
+
+    # the rule types its site in the proof's registry (positive typing, F25G)
+    with registry_context(registry):
+        fires = am.matches(start)
+    if not fires:
         raise ProofFailure(  # pragma: no cover - guarded above
             "locality-annihilation derivation: the anchor-morphism "
             f"rule does not apply to {start._repr_inner()}"
         )
     # applied at the composite site THROUGH the firing gate (licence
     # label computed by the gate, step minted), never hand-built
-    step_am = ExpansionEngine([am]).fire_at_root(am, start)
+    with registry_context(registry):
+        step_am = ExpansionEngine([am]).fire_at_root(am, start)
     after_am = step_am.after
     n_a, steps_a = _normalize(Act(after_am, h), _engine(), registry)
     step_leg_a = ProofStep(

@@ -65,6 +65,14 @@ def _scalar_split(expr: Expr, registry) -> Optional[tuple]:
     return scalar_split(expr, registry)
 
 
+def _typed_site(expr, registry=None) -> bool:
+    """THE positive-typing question (:func:`jacopy.proof.kernel.extensionality.typed_site`)
+    in the rule's registry, else the proof context's."""
+    from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+    return typed_site(expr, registry)
+
+
 class RightLeibnizDeclaration(Definition):
     """``[u, fv]_E → ρ(u)(f)·v + f·[u, v]_E`` (declared axiom)."""
 
@@ -88,6 +96,7 @@ class RightLeibnizDeclaration(Definition):
         return (
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
+            and _typed_site(expr, self._registry)  # its operands SHOWN to be sections of the structure (F25G T2a K1)
             and _scalar_split(expr.v, self._registry) is not None
         )
 
@@ -125,6 +134,7 @@ class LeftLeibnizDeclaration(Definition):
         return (
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
+            and _typed_site(expr, self._registry)  # positive typing (F25G T2a K1)
             and _scalar_split(expr.u, self._registry) is not None
         )
 
@@ -152,8 +162,9 @@ class AnchorMorphismDeclaration(Definition):
 
     anchor = AnchoredVF
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         self._alg = alg
+        self._registry = registry  # THE typing's registry for the positive site check (F25G)
         self.owner = alg
         self.name = f"anchor morphism ({alg.name}): ρ([u,v]) = [ρ(u), ρ(v)]"
 
@@ -163,6 +174,7 @@ class AnchorMorphismDeclaration(Definition):
             and owned_by(self._alg, expr)  # carrier AND anchor (A-1 gate 2 round 10)
             and isinstance(expr.section, AlgebroidBracket)
             and owned_by(self._alg, expr.section)
+            and _typed_site(expr, self._registry) and _typed_site(expr.section, self._registry)  # positive typing (F25G T2a K1)
         )
 
 
@@ -185,8 +197,9 @@ class JacobiDeclaration(Definition):
 
     anchor = Jacobiator
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         self._alg = alg
+        self._registry = registry  # THE typing's registry for the positive site check (F25G)
         self.owner = alg
         self.name = f"Leibniz-Jacobi ({alg.name}): J(u,v,w) = 0"
 
@@ -194,6 +207,7 @@ class JacobiDeclaration(Definition):
         return (
             isinstance(expr, Jacobiator)
             and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
+            and _typed_site(expr, self._registry)  # J(u, v, w) of SECTIONS (positive typing, F25G T2a K1)
         )
 
 
@@ -218,8 +232,9 @@ class AntisymmetryDeclaration(Definition):
 
     anchor = AlgebroidBracket
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         self._alg = alg
+        self._registry = registry  # THE typing's registry for the positive site check (F25G)
         self.owner = alg
         self.name = (
             f"antisymmetry ({alg.name}): [v,u] = −[u,v], [u,u] = 0"
@@ -234,6 +249,7 @@ class AntisymmetryDeclaration(Definition):
         if not (
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
+            and _typed_site(expr, self._registry)  # positive typing (F25G T2a K1)
         ):
             return False
         if not (self._plain(expr.u) and self._plain(expr.v)):
@@ -278,8 +294,9 @@ class MetricInvarianceDeclaration(Definition):
 
     anchor = Act
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         self._alg = alg
+        self._registry = registry  # THE typing's registry for the positive site check (F25G)
         self.owner = alg
         self.name = (
             f"metric invariance ({alg.name}): "
@@ -293,6 +310,7 @@ class MetricInvarianceDeclaration(Definition):
             and owned_by(self._alg, expr.op)  # the structure's own anchor (carrier + anchor)
             and isinstance(expr.arg, EMetric)
             and owned_by(self._alg, expr.arg)  # its own metric g (carrier, metric name, structure; T2a-S2)
+            and _typed_site(expr, self._registry) and _typed_site(expr.arg, self._registry)  # positive typing (F25G T2a K1)
         )
 
 
@@ -336,8 +354,9 @@ class SymmetricPartDeclaration(Definition):
 
     anchor = Sum
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry: Optional[PropertyRegistry] = None) -> None:
         self._alg = alg
+        self._registry = registry  # THE typing's registry for the positive site check (F25G)
         self.owner = alg
         self.name = (
             f"symmetric part ({alg.name}): [u,v] + [v,u] = g⁻¹D g(u,v)"
@@ -445,13 +464,13 @@ def declaration_rules(
     if alg.declares("left-leibniz"):
         rules.append(LeftLeibnizDeclaration(alg, registry))
     if alg.declares("anchor-morphism"):
-        rules.append(AnchorMorphismDeclaration(alg))
+        rules.append(AnchorMorphismDeclaration(alg, registry))
     if alg.declares("jacobi"):
-        rules.append(JacobiDeclaration(alg))
+        rules.append(JacobiDeclaration(alg, registry))
     if alg.declares("antisymmetric"):
-        rules.append(AntisymmetryDeclaration(alg))
+        rules.append(AntisymmetryDeclaration(alg, registry))
     if alg.declares("metric-invariance"):
-        rules.append(MetricInvarianceDeclaration(alg))
+        rules.append(MetricInvarianceDeclaration(alg, registry))
     if alg.declares("symmetric-part"):
-        rules.append(SymmetricPartDeclaration(alg))
+        rules.append(SymmetricPartDeclaration(alg, registry))
     return rules

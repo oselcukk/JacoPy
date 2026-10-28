@@ -202,13 +202,18 @@ def test_wrong_fix_a_direct_closed_result_raises(env):
 
 def test_wrong_fix_without_the_gate_the_kernel_would_close(env, monkeypatch):
     """The property test is not vacuous: with THE gate disabled the same
-    entries close the F25G goals."""
+    entries close the F25G goals. The rules' own positive site typing
+    (K-SAG F25 round 2 lane T, ``typed_site``) is a second layer below the
+    gate: it is lifted too, or the rules would not fire on the ill-typed
+    site and the control would say nothing about the gate."""
+    import jacopy.proof.kernel.extensionality as ext
     import jacopy.proof.result as result
     import jacopy.proof.strategies as strategies
 
     reg, eng = env["reg"], env["eng"]
     label, lhs, rhs = _refused(env)[0]
     monkeypatch.setattr(result, "goal_gate", lambda *a, **k: None)
+    monkeypatch.setattr(ext, "typed_site", lambda *a, **k: True)
     assert prove(lhs, rhs, engine=eng, registry=reg, method="search").status == "CLOSED", label
     assert strategies  # the strategies' gate imports the same function
 
@@ -366,29 +371,45 @@ def test_a_budget_is_never_swallowed_as_a_rule_that_raised(env):
     assert isinstance(ExpansionBudgetExceeded("x"), RuntimeError) and isinstance(ExpansionBudgetExceeded("x"), ProofFailure)
 
 
-def test_an_exhausted_budget_is_budget_whatever_the_transcript():
-    """F-review-5 probe_skew_flag: a cycle of two citations exhausts the step
-    budget with an expression too deep to print; the kernel says BUDGET
-    (it never judges the shape of a transcript that stopped short)."""
+def test_an_exhausted_budget_is_budget_whatever_the_transcript(monkeypatch):
+    """F-review-5 probe_skew_flag: a cycle of citations exhausts the step
+    budget; the kernel says BUDGET and never judges the shape of a
+    transcript that stopped short (there the shape judgment raised on an
+    expression too deep to print and the budget became a RESIDUAL).
+
+    The cycle is the honest Palais formula of C's own d,
+    ``(d m)(u,u) = -m([u,u])``, cited backwards next to the engine that
+    unrolls it again. (The probe's cycle used the d of a bare ``skew=True``
+    twin, which C's engine no longer unrolls since lane T, register S-20 /
+    A-1.) A shape judgment that raises is simulated: the verdict stays
+    BUDGET."""
+    import jacopy.proof.result as result
     from jacopy.central.algebroid import algebroid, algebroid_engine
-    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
+    from jacopy.central.algebroid.calculus import algebroid_calculus
     from jacopy.central.objects import Bundle
-    from jacopy.proof.expansion import ExpansionEngine
     from jacopy.proof.theorems import TheoremDefinition
 
     reg = PropertyRegistry()
     C = algebroid("C", Bundle("C"), declare=("leibniz",))
-    u, v = C.sections("u v")
+    (u,) = C.sections("u")
     (m,) = forms("m", degree=1, bundle=C.bundle)
-    d_skew = ExteriorDerivative("Cartan-C", name="d_C", skew=True)
-    node = MultiEval(Act(d_skew, m), u, u, slot_kind="vector", alternating=True)
-    r1 = prove(node, Z, engine=ExpansionEngine([]), registry=reg)
-    r2 = prove(node, Neg(Pairing(m, C.bracket(u, u))), engine=algebroid_engine(C, registry=reg), registry=reg)
-    t1 = Theorem("t1", "d_C(m)(u,u) = 0", node, Z, r1.chain).with_structural_requires(reg)
-    t2 = Theorem("t2", "d_C(m)(u,u) = -m([u,u])", node, Neg(Pairing(m, C.bracket(u, u))), r2.chain
-                 ).with_structural_requires(reg)
-    eng = algebroid_engine(C, registry=reg)
-    eng.register(TheoremDefinition(t2, reverse=True))
-    eng.register(TheoremDefinition(t1))
-    res = prove(Neg(Pairing(m, C.bracket(u, u))), Z, engine=eng, registry=reg)
+    node = MultiEval(Act(algebroid_calculus(C).d, m), u, u, slot_kind="vector")
+    target = Neg(Pairing(m, C.bracket(u, u)))
+    r2 = prove(node, target, engine=algebroid_engine(C, registry=reg), registry=reg)
+    assert r2.closed, r2.reason
+    t2 = Theorem("t2", "d_C(m)(u,u) = -m([u,u])", node, target, r2.chain).with_structural_requires(reg)
+
+    def cycle():
+        eng = algebroid_engine(C, registry=reg)
+        eng.register(TheoremDefinition(t2, reverse=True))
+        return prove(target, Z, engine=eng, registry=reg)
+
+    res = cycle()
+    assert res.status == "BUDGET" and not res.closed, res.reason
+
+    def deep(*a, **k):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(result, "chain_shape", deep)
+    res = cycle()
     assert res.status == "BUDGET" and not res.closed, res.reason

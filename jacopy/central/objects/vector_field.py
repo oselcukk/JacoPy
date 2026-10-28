@@ -94,8 +94,12 @@ class VectorField(Derivation):
     def section_value(self) -> bool:
         """A section of a bundle other than TM acts on functions only
         through the anchor (``u(f) := ρ(u)(f)`` is spelled with
-        ``A.anchor`` / ``A.act``): it is a VALUE, not a derivation."""
-        return not isinstance(self._bundle, TangentBundle)
+        ``A.anchor`` / ``A.act``): it is a VALUE, not a derivation. "TM" is
+        THE tangent-bundle test (:func:`jacopy.core.trust.is_tangent_bundle`:
+        a caller's subclass of TangentBundle is not TM; K-60 / RG3)."""
+        from jacopy.core.trust import is_tangent_bundle  # noqa: WPS433
+
+        return not is_tangent_bundle(self._bundle)
 
     @property
     def wedge_degree(self):

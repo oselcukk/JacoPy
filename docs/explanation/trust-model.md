@@ -55,9 +55,21 @@ composite node is typed from its operands — kind, degree, arity, bundle):
   recorded as your declaration (see "Protocol attributes" below).
 
 Opaque values whose leaves are all typed — an abstract derivation's
-application, a composition, the value of another bracket calculus — are
+application, the value of another bracket calculus — are
 not judged by the gate (the type table does not compute those
 operators), so abstract algebra keeps working.
+
+The same positive typing holds below the gate. A product is read in the
+order of its factors: $X\cdot f$ (a vector field with a function behind
+it) is the composition $X\circ f$, an operator, never $f\cdot X$, and a
+composition $X\cdot Y$ is no vector field. Every library rule fires only
+on a site whose operands have a shown type
+(`jacopy.proof.kernel.extensionality.typed_site`), so a rule never rewrites
+around an untyped or ill-typed operand, and the simplifier cancels
+$x - x$ or folds $x^0 = 1$ only for a value the gate would admit
+(`jacopy.algorithms.canonicalize.is_value`); a bare undeclared symbol
+still cancels. Rules type their sites in the registry the engine was
+built with (pass `registry=` to the engine builder).
 
 **Honest failure.** When a proof does not close, JacoPy does not guess
 and does not claim falsity; it reports the residual. In the example
@@ -292,7 +304,14 @@ function kills every function.
   is used, never silently and never refused: every step whose decision
   read it records a `caller` requirement naming it,
   `user declaration: D — is Leibniz [class LeibnizOp.leibniz = True]`.
-  A subclass of a library class is your class. A theorem carrying such a
+  A subclass of a library class is your class, but only what YOUR class
+  body (or instance) states is your declaration: an attribute it inherits
+  from the library class is the library's fact, read without a record, and
+  the subclass has the library class's type (`class MyX(VectorField):
+  pass` is a vector field, not "a 1-form by wedge_degree"). A bare
+  `ExteriorDerivative(..., skew=True)` flag is recorded the same way (a
+  calculus built by the library states why its bracket is skew). A
+  theorem carrying such a
   record is citable only while your class still states the same value.
   A symbol declared `Graded(0)` in the registry is a FUNCTION (as
   `functions(...)` declares it); in operator position a function acts by

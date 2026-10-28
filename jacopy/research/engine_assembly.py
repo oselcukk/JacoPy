@@ -297,7 +297,7 @@ def _register_central_builtins() -> None:
     rule("multi_eval", MultiEvalArgLinearityDefinition, "multi-slot evaluations present", order=60)
     rule(
         lambda fam: bool(fam & additive_slot_tags()),
-        lambda r: OperatorSlotAdditivityDefinition(),
+        lambda r: OperatorSlotAdditivityDefinition(r),
         "operators with additive direction slots",
         order=70,
         key="central.operator-slot-additivity",

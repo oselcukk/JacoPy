@@ -294,13 +294,20 @@ def _pair_diff(a, b) -> Tuple[Expr, Expr]:
     return (Sum(a[0], Neg(b[0])), Sum(a[1], Neg(b[1])))
 
 
+def _scale(h, x):
+    """``h·x`` in the C∞-module of x's slot: the zero section stays the zero
+    (``h·0 = 0``; a function times the numeral is the zero FUNCTION to the
+    typing, no vector — K-SAG F25G positive typing)."""
+    return Integer(0) if x == Integer(0) else Product(h, x)
+
+
 def _projector_checks(P, U, V, omega, eta, h, g):
     """The six requirements on a candidate ``P(U, ω) -> (vec, form)``."""
     e, e2 = (U, omega), (V, eta)
     return [
         (
             "C∞-linearity: P(h·(U,ω)) − h·P(U,ω)",
-            _pair_diff(P(Product(h, U), Product(h, omega)), tuple(Product(h, c) for c in P(*e))),
+            _pair_diff(P(_scale(h, U), _scale(h, omega)), tuple(_scale(h, c) for c in P(*e))),
         ),
         (
             "additivity on two DIFFERENT sections: P((U,ω)+(V,η)) − P(U,ω) − P(V,η)",

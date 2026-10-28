@@ -407,8 +407,12 @@ def test_5_compound_constants_never_zero_a_non_constant():
     reg.declare(q2, Scalar())                         # a bivector "constant": kind refuses it
     eng = tangent_engine(registry=reg)
     st = lambda arg: prove(Act(Y, arg), Integer(0), engine=eng, registry=reg).status  # noqa: E731
-    for arg in (Product(c, w1), Product(c, X), Product(c, f), Product(c, a), Product(c, Act(X, f)),
-                Sum(c, f), Neg(Product(c, f)), Product(c, q2)):
+    # a vector field acts on FUNCTIONS: Y on a form, a vector or a bivector is ill-typed (INVALID,
+    # K-SAG F25G positive typing); on a non-constant function it is not zero (RESIDUAL)
+    for arg in (Product(c, w1), Product(c, X), Product(c, q2)):
+        assert not is_real_constant(arg, reg), arg
+        assert st(arg) == "INVALID", arg
+    for arg in (Product(c, f), Product(c, a), Product(c, Act(X, f)), Sum(c, f), Neg(Product(c, f))):
         assert not is_real_constant(arg, reg), arg
         assert st(arg) == "RESIDUAL", arg
     for arg in (Sum(c, Neg(c)), Sum(Product(c, e), Integer(1)), Product(c, w0), Sum(c, e, Integer(1))):

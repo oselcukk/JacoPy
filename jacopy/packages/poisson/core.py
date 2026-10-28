@@ -301,7 +301,7 @@ class PoissonStructure:
         groups = {
             "declared": lambda: [PoissonSNDeclaration(self)] if self.declares("poisson") else [],
             "definitional": lambda: [
-                PoissonBracketDefinition(self),
+                PoissonBracketDefinition(self, registry),
                 HamiltonianActionDefinition(self, registry),
                 SharpEvaluationDefinition(self),
                 SharpActionDefinition(self, registry),
@@ -372,7 +372,8 @@ class PoissonBracketDefinition(Definition):
     anchor = PoissonBracketValue
     source = cite("Math595Midterm2026", "Question 2")
 
-    def __init__(self, structure: PoissonStructure) -> None:
+    def __init__(self, structure: PoissonStructure, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
         self._structure = structure
         self.name = (
             f"Poisson bracket ({structure.pi._repr_inner()}): "
@@ -380,6 +381,13 @@ class PoissonBracketDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, PoissonBracketValue)
             and expr.pi == self._structure.pi

@@ -139,18 +139,19 @@ def prove_abstract_double_right_leibniz(
     vec_b, form_b = abstract_double(alg, u, alpha, v, beta)
     anchor_f = Act(alg.anchor(u), f)
     eng = _double_engine(alg, registry)
+    # the vector component is an equation of SECTIONS of E: a section does not
+    # act on a function (only its anchor does), so it is proved as it stands,
+    # never "applied" to f (K-SAG F25G positive typing: u(f) for an E-section u
+    # is ill-typed)
     c_vec = _kernel_prove(
-        Act(
-            Sum(
-                vec_l,
-                Neg(
-                    Sum(
-                        Product(f, vec_b),
-                        Product(anchor_f, v),
-                    )
-                ),
+        Sum(
+            vec_l,
+            Neg(
+                Sum(
+                    Product(f, vec_b),
+                    Product(anchor_f, v),
+                )
             ),
-            f,
         ),
         Integer(0),
         method=ExpandAndSimplify(),
@@ -207,7 +208,7 @@ def prove_abstract_double_symmetric_part(
     v21, f21 = abstract_double(alg, v, beta, u, alpha)
     eng = _double_engine(alg, registry)
     c_vec = _kernel_prove(
-        Act(Sum(v12, v21), f),
+        Sum(v12, v21),  # an equation of E-sections (see the right-Leibniz prover)
         Integer(0),
         method=ExpandAndSimplify(),
         registry=registry,

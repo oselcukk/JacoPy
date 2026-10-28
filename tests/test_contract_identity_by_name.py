@@ -194,7 +194,7 @@ def ownerless_rules(src: str):
             continue
         calls = set()
         for st in c.body:
-            if isinstance(st, ast.FunctionDef) and st.name in ("matches", "_split", "_find_collection", "_signed_bracket",
+            if isinstance(st, ast.FunctionDef) and st.name in ("matches", "_matches_shape", "_split", "_find_collection", "_signed_bracket",
                                                                  "_find_pair", "_lookup", "_bracket_metric"):
                 calls |= {_callee(n.func) for n in ast.walk(st) if isinstance(n, ast.Call)}
         if not calls & OWNERSHIP_CALLS:
@@ -267,7 +267,7 @@ def oracle_side(e, alg):
 
 
 def test_a_wrong_fix_is_flagged_by_every_scan():
-    """Yanlış-düzeltme: the old name-based spellings are seen."""
+    """False-fix check: the old name-based spellings are seen."""
     texts = [t for _, _, t in name_compares(_WRONG)]
     assert "expr.algebroid_name == self._alg.name" in texts and "leg.base_name == fr.name" in texts
     assert bare_name_constructions(_WRONG)

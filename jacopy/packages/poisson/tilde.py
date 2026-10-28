@@ -153,6 +153,7 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
         # The Koszul bracket of ANY bivector is skew and satisfies right
         # Leibniz with anchor π♯ by construction.
         skew=True,
+        skew_source="the Koszul bracket of a bivector is skew by construction",
         right_leibniz=True,
     )
 

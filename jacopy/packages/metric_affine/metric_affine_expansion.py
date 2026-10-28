@@ -111,7 +111,7 @@ def metric_affine_engine(
     engine.register(IndexedSumLinearityDefinition(registry))
     engine.register(KroneckerContractionDefinition())
     engine.register(WedgeEvalDefinition(registry))
-    engine.register(MetricValueSymmetryDefinition())
+    engine.register(MetricValueSymmetryDefinition(registry))
     engine.register(MetricValueBilinearityDefinition(registry))
     engine.register(MetricInverseContractionDefinition())
     # The bracket's C∞-module structure — a DERIVED rule (theorem-

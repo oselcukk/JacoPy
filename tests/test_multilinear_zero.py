@@ -145,6 +145,10 @@ def _old_behaviour(monkeypatch):
         monkeypatch.setattr(mod, "zero_node", lambda *a, **kw: True, raising=False)
     monkeypatch.setattr(K, "zero_by_linearity", lambda *a, **kw: True)
     monkeypatch.setattr(K, "typed_node", lambda *a, **kw: True)  # the node typing of SlotZero (K-SAG F25)
+    # the positive site typing of the algebroid rules (K-SAG F25G) is a second, independent
+    # layer: lifted too, so the control isolates the zero judgment
+    monkeypatch.setattr(R, "_identified_typed", lambda *a, **kw: True)
+    monkeypatch.setattr(K, "typed_site", lambda *a, **kw: True)
     monkeypatch.setattr(K, "multilinear_zero", lambda operands, *a, **kw: any(x == Z for x in operands))
     monkeypatch.setattr(S, "is_zero_product", lambda *a, **kw: True)
     # the goal gate (K-SAG F25) refuses an untyped goal independently of the
@@ -166,7 +170,7 @@ def test_wrong_fix_definedness_off_cancels_and_powers_the_undefined(monkeypatch)
     import importlib
 
     K = importlib.import_module("jacopy.proof.kernel.extensionality")
-    monkeypatch.setattr(K, "is_defined", lambda c: True)
+    monkeypatch.setattr(K, "is_defined", lambda c, *a, **k: True)  # also the prove gate's own reading
     assert canonicalize(Sum(U, Neg(U))) == Z
     assert canonicalize(Power(U, Z)) == Integer(1)
 

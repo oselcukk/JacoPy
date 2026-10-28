@@ -395,7 +395,7 @@ def severa_engine(
         LSymbolViaChiDefinition(),
         SymPartCollectDeclaration(alg),
         LieBracketLeibnizDefinition(registry),
-        BracketOrientationDefinition(),
+        BracketOrientationDefinition(registry),
     ]
     if leibniz_rules:
         rules.append(RightLeibnizTheoremRule(alg, registry))

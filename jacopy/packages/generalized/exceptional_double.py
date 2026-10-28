@@ -290,7 +290,7 @@ def _engine(N3, N6, registry, *, declare_fi: bool = False):
     )
 
     eng = nambu_tilde_engine(N3, registry, declare_fi=declare_fi)
-    eng.register(OperatorSlotAdditivityDefinition())
+    eng.register(OperatorSlotAdditivityDefinition(registry))
     eng.register(MultivectorInteriorLinearityDefinition(registry))
     eng.register(NambuSharpLinearityDefinition(N3, registry))
     eng.register(NambuSharpLinearityDefinition(N6, registry))

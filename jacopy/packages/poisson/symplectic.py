@@ -190,7 +190,8 @@ class SymplecticHamiltonianDefinition(Definition):
     anchor = (Act, MultiEval)
     source = bib_cite("Math595Midterm2026", "Question 2")
 
-    def __init__(self, structure: SymplecticStructure) -> None:
+    def __init__(self, structure: SymplecticStructure, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
         self._S = structure
         self.name = (
             "symplectic Hamiltonian "
@@ -204,6 +205,13 @@ class SymplecticHamiltonianDefinition(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Act):
             return (
                 isinstance(expr.op, Interior)
@@ -404,7 +412,7 @@ def symplectic_engine(
         from jacopy.central.tangent.tangent_expansion import tangent_engine
 
         engine = tangent_engine(registry=registry)
-    engine.register(SymplecticHamiltonianDefinition(S))
+    engine.register(SymplecticHamiltonianDefinition(S, registry))
     if declare_closed:
         engine.register(SymplecticClosedDeclaration(S))
     return engine

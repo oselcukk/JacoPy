@@ -86,8 +86,10 @@ class LieBracketVF(Derivation):
             if is_section_valued(op):
                 return True
             k = kind_of(op, None)
-            if k.known and k.kind != "vector":
-                return True
+            if k.kind == "multivector" and k.concrete_degree == 1:
+                continue  # a 1-vector is a vector
+            if k.known and k.kind not in ("vector", "zero"):
+                return True  # (the zero is the zero vector field: [V, 0] = 0 is a bracket of vector fields)
         return False
 
     @property

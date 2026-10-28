@@ -322,12 +322,22 @@ def test_5_function_times_derivation_is_a_derivation():
         registry=reg, engine=tangent_engine(registry=reg),
     )
     assert chain is not None
-    # and the composition is still refused (M1-2)
+    # and the composition is still refused (M1-2). As an object equality the goal typing refuses it:
+    # X·f = X∘f is an operator, f·X a vector (K-SAG F25G K3 S-1, the ordered product typing). The
+    # strategy's gate types an operator equation APPLIED on the generators (K-SAG F25 round 2 lane P,
+    # K1 M-1), where both sides are functions; the refusal is then the strategy's own: X∘f is no
+    # certified derivation
+    from jacopy.proof.result import goal_gate
+
+    gate = goal_gate(Product(X, f), Product(f, X), reg)
+    assert gate is not None and gate[0] == "INVALID" and "different kinds: operator vs vector" in gate[1], gate
     with pytest.raises(ProofFailure, match="DERIVATIONS only"):
         AgreementOnGenerators(_Alg()).prove(
             Product(X, f), Product(f, X), registry=reg,
             engine=tangent_engine(registry=reg),
         )
+    assert prove(Product(X, f), Product(f, X), engine=tangent_engine(registry=reg), registry=reg,
+                 method=AgreementOnGenerators(_Alg())).status != "CLOSED"
 
 
 # --------------------------------------------------------------------- #

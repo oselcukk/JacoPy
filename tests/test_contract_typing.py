@@ -103,8 +103,8 @@ ALLOWED = {
     ("central/objects/operand.py", "is_tangent_bundle", "type predicate"): _BUNDLE,
     ("core/trust.py", "is_tangent_bundle", "type predicate"): _BUNDLE + " (the source itself)",
     ("central/calculus/bracket_calculus.py", "BracketCalculus.is_section", "type predicate"):
-        "a calculus' SECTION test (its own section_test hook, or the TM default by node class); T2a-V: the rule "
-        "families reading it are guarded by THE goal typing (an ill-typed goal is INVALID) — open as T2a-V in the ledger",
+        "a calculus' SECTION test: its own section_test hook (the tilde / Lichnerowicz calculi, opaque to THE "
+        "typing, D5), else THE typing (_typed_section: a vector of the calculus' bundle, F25G T1 K-4)",
     ("central/calculus/bracket_calculus.py", "IntrinsicLDefinition._is_section", "type predicate"):
         "delegates to BracketCalculus.is_section",
     ("central/tangent/cartan.py", "_is_section_combination", "type predicate"):
@@ -112,8 +112,6 @@ ALLOWED = {
         "not lane Y's file — listed for its owner",
     ("packages/generalized/r_twisted.py", "TildeContractionAsEvalDefinition._is_contraction_vector", "type predicate"):
         "the tilde calculus' own multivector degree (_tilde_multivector_degree): that calculus is opaque to THE typing (D5)",
-    ("packages/metric_affine/metric.py", "_is_vector_direction", "type predicate"):
-        "T2b L4-7/L4-9 family (metric-affine slot tests): lane K's file — listed for its owner",
     ("packages/metric_affine/modified.py", "_is_section_value", "type predicate"):
         "T1-S1 CANDIDATE (a protocol attribute read): lane U's trust ratchet covers it",
     # symmetric reorders and declared swap AXIOMS of the rule families (F2B T1: 4 family rules decide their

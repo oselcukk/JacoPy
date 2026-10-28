@@ -625,7 +625,14 @@ def test_review2_product_path_never_uses_operator_degree_for_vectors():
     with pytest.raises(ProofFailure):
         show_equal(lhs, false_rhs, registry=reg)
     lin = Sum(Act(D, Product(X, u)), Act(D, Product(Act(Y, Z), u)))
-    assert show_equal(lhs, lin, registry=reg).steps
+    # K-SAG F25G (positive typing): a vector field acts on FUNCTIONS — Y(Z) is no value, so the
+    # goal is ill-typed and refused before any rewriting; the linearity split itself still closes
+    # on typed pieces
+    with pytest.raises(ProofFailure, match="INVALID"):
+        show_equal(lhs, lin, registry=reg)
+    S2 = Sum(X, Y)
+    lin2 = Sum(Act(D, Product(X, u)), Act(D, Product(Y, u)))
+    assert show_equal(Act(D, Product(S2, u)), lin2, registry=reg).steps
     for node in (Act(D, Product(X, Y)), Act(D, Product(u, X, Y))):
         assert product_rule(node, reg) == node
 

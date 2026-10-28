@@ -233,9 +233,20 @@ class MetricValueSymmetryDefinition(Definition):
 
     name = "metric symmetry: g(Y, X) = g(X, Y) (canonical order)"
     anchor = MetricValue
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        # THE typing's registry for the positive site check (K-SAG F25G)
+        self._registry = registry
     source = cite("DereliDogan2020", "Section 2, definition of metric-affine geometries")
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, MetricValue)
             and precedes(expr.Y, expr.X)  # THE structural order (jacopy.core.order)
@@ -639,12 +650,12 @@ class NonMetricityExpansionDefinition(Definition):
 def _is_vector_direction(op: Expr) -> bool:
     """A section acting as a derivation (wedge-degree-1 protocol) —
     NOT a composite operator like ``∇_X`` or ``L_X``."""
-    from jacopy.core.trust import declared_attr  # noqa: WPS433
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
 
-    return (
-        isinstance(op, Derivation)
-        and declared_attr(op, "wedge_degree", statement="is a vector (exterior degree 1)") == Degree.const(1)
-    )
+    ctx = current_context()
+    # a vector by THE typing (one source, K-SAG F25G T1 R-4)
+    return isinstance(op, Derivation) and kind_of(op, ctx[0] if ctx is not None else None).kind == "vector"
 
 
 class MetricCompatibilityDefinition(Definition):

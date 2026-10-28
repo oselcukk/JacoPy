@@ -100,7 +100,11 @@ class BMetric(_SlotAtom):
         """THE typing (K-SAG F25): ``g(u, v)`` of two E-sections is a value of the abstract bundle R (R-valued: opaque to the typing; only its operands are typed)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("unknown"), ((self.u, "vector"), (self.v, "vector"),), registry)
+        # an R-VALUE: a section of the abstract bundle R (r_sections are its
+        # sections, vectors of R): typed as a vector whose node does not carry
+        # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
+        # the trivial bundle, but its sections are R-sections, never forms)
+        return typed_from_operands(Kind("vector"), ((self.u, "vector"), (self.v, "vector"),), registry)
 
 
 class BDop(_SlotAtom):
@@ -176,7 +180,11 @@ class BLieRE(_SlotAtom):
         """THE typing (K-SAG F25): ``ℒ^R_ρ(u) r`` of an E-section and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("unknown"), ((self.u, "vector"), (self.r, "any"),), registry)
+        # an R-VALUE: a section of the abstract bundle R (r_sections are its
+        # sections, vectors of R): typed as a vector whose node does not carry
+        # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
+        # the trivial bundle, but its sections are R-sections, never forms)
+        return typed_from_operands(Kind("vector"), ((self.u, "vector"), (self.r, "any"),), registry)
 
 
 # ------------------------------------------------------------------ #
@@ -398,7 +406,8 @@ class BourbakiInvarianceDeclaration(Definition):
 
     anchor = BLieRE
 
-    def __init__(self, alg: Algebroid) -> None:
+    def __init__(self, alg: Algebroid, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
         self._alg = alg
         self.owner = alg
         self.name = (
@@ -407,6 +416,13 @@ class BourbakiInvarianceDeclaration(Definition):
         )
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, BLieRE) and isinstance(
             expr.r, BMetric
         )
@@ -442,7 +458,7 @@ def bourbaki_structure_engine(
 ) -> ExpansionEngine:
     rules: List[Definition] = []
     if invariance:
-        rules.append(BourbakiInvarianceDeclaration(alg))
+        rules.append(BourbakiInvarianceDeclaration(alg, registry))
     rules.extend(
         [
             BMetricBilinearityDefinition(registry),
@@ -595,7 +611,7 @@ def prove_right_leibniz_from_r_invariance(
     if w is None:
         w = _fresh_section(alg, u, v, f)
     engine = bourbaki_structure_engine(alg, registry)
-    inv = BourbakiInvarianceDeclaration(alg)
+    inv = BourbakiInvarianceDeclaration(alg, registry)
 
     start = BLieRE(u, BMetric(Product(f, v), w))
     # the declared (7.8) rule FIRED by a library engine (a stamped step;

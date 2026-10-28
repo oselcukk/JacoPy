@@ -141,9 +141,9 @@ def _twist_engine(N, registry):
     from jacopy.packages.drinfeld.double import _nambu_double_engine
 
     eng = _nambu_double_engine(N, registry)
-    eng.register(OperatorSlotAdditivityDefinition())
+    eng.register(OperatorSlotAdditivityDefinition(registry))
     eng.register(MagicFormulaDefinition(registry))
-    eng.register(PairingArgSplitDefinition())
+    eng.register(PairingArgSplitDefinition(registry))
     eng.register(FormProductToWedgeDefinition(registry))
     eng.register(WedgeSumScalarDefinition(registry))
     return eng
@@ -389,7 +389,7 @@ def prove_b_twist_severa(
     eng.register(InteriorVectorLinearityDefinition(registry))
     eng.register(ActExpansionDefinition(registry))
     eng.register(HeadFormProductLiftDefinition(registry))
-    eng.register(OperatorSlotAdditivityDefinition())
+    eng.register(OperatorSlotAdditivityDefinition(registry))
     return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
 
 
@@ -550,7 +550,7 @@ def prove_b_twist_severa_h(
     eng.register(InteriorVectorLinearityDefinition(registry))
     eng.register(ActExpansionDefinition(registry))
     eng.register(HeadFormProductLiftDefinition(registry))
-    eng.register(OperatorSlotAdditivityDefinition())
+    eng.register(OperatorSlotAdditivityDefinition(registry))
     return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
 
 
@@ -695,7 +695,7 @@ def _m_twist_engine(registry):
     eng.register(MultiEvalArgLinearityDefinition(registry))
     eng.register(InteriorVectorLinearityDefinition(registry))
     eng.register(ActExpansionDefinition(registry))
-    eng.register(OperatorSlotAdditivityDefinition())
+    eng.register(OperatorSlotAdditivityDefinition(registry))
     eng.register(MagicFormulaDefinition(registry))
     eng.register(FormProductToWedgeDefinition(registry))
     eng.register(WedgeSumScalarDefinition(registry))
@@ -924,7 +924,7 @@ def prove_b_twists_compose_additively(
     eng.register(MultiEvalArgLinearityDefinition(registry))
     eng.register(InteriorVectorLinearityDefinition(registry))
     eng.register(ActExpansionDefinition(registry))
-    eng.register(OperatorSlotAdditivityDefinition())
+    eng.register(OperatorSlotAdditivityDefinition(registry))
     node = evaluate_on_slots(Sum(f_comp, Neg(f_sum)), slots)
     return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
 

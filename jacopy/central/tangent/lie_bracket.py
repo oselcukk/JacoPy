@@ -85,7 +85,18 @@ class LieBracketActionDefinition(Definition):
     name = "Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f))"
     anchor = Act
 
+    def __init__(self, registry=None) -> None:
+        # THE typing's registry for the positive site check (K-SAG F25G)
+        self._registry = registry
+
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Act) and isinstance(expr.op, LieBracketVF)
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -115,6 +126,13 @@ class ScalarActAsMultiplicationDefinition(Definition):
         self._registry = registry
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, Act):
             return False
         op = expr.op
@@ -161,6 +179,13 @@ class BracketOrientationDefinition(Definition):
         self._registry = registry
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, LieBracketVF):
             return False
         # THE slot symmetry (LieBracketVF.slot_symmetry: alternating) and
@@ -247,6 +272,13 @@ class LieBracketLeibnizDefinition(Definition):
         return (expr.X == Integer(0) or expr.Y == Integer(0)) and zero_node(expr, self._registry)
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, LieBracketVF) and (
             self._splittable(expr.X) or self._splittable(expr.Y) or self._zero(expr)
         )
@@ -299,7 +331,7 @@ class LieBracketLeibnizDefinition(Definition):
             bare = ExpansionEngine(
                 [
                     ActOverSumOpDefinition(),
-                    LieBracketActionDefinition(),
+                    LieBracketActionDefinition(reg),
                     ScalarActAsMultiplicationDefinition(reg),
                 ]
             )
@@ -343,7 +375,7 @@ def _bare_commutator_engine(registry: Optional[PropertyRegistry]):
     return ExpansionEngine(
         [
             ActOverSumOpDefinition(),
-            LieBracketActionDefinition(),
+            LieBracketActionDefinition(registry),
             ScalarActAsMultiplicationDefinition(registry),
         ]
     )

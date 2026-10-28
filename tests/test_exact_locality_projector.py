@@ -123,6 +123,20 @@ def test_zero_gap_from_alternation_is_not_certified(cast):
     assert all("≠" not in r.theorem.statement for r in results)
 
 
+def test_wrong_fix_scaling_the_zero_section_by_a_product_is_refused_by_the_gate(cast, monkeypatch):
+    """Wrong-fix control of the U = 0 case of test_inputs_are_typed_by_kind_not_degree: written as the product
+    h·0 the zero section makes the C∞-linearity form claim ι_(h·0)(B), which
+    THE goal gate refuses (INVALID); an old hand step hid it behind the
+    normal form 0."""
+    import jacopy.packages.generalized.exact_locality_projector as elp
+    from jacopy.core.expr import Product
+
+    reg, f1, f2, g1, g2, h, U, V, om, et, B = cast
+    monkeypatch.setattr(elp, "_scale", lambda hh, x: Product(hh, x))
+    results = prove_b_field_projector_is_a_locality_projector(B, Integer(0), om, h, g1, registry=reg)
+    assert results[1].status == "INVALID" and "ι_(h * 0)" in results[1].reason, results[1]
+
+
 def test_inputs_are_typed_by_kind_not_degree(cast):
     # audit 7a11162 R1/R2/R4/R5
     from jacopy.central.objects import Bundle, Form, PVector, frame
@@ -137,14 +151,10 @@ def test_inputs_are_typed_by_kind_not_degree(cast):
     for good in (Integer(0), Product(h, U), Sum(U, V)):
         results = prove_b_field_projector_is_a_locality_projector(B, good, om, h, g1, registry=reg)
         assert len(results) == 12
-        if good == Integer(0):
-            # THE goal gate refuses the C∞-linearity form claim at U = 0:
-            # ι_(h·0)(B) is ill-typed (reported to the lead; the old hand
-            # step hid it behind the normal form 0)
-            assert results[1].status == "INVALID" and "ι_(h * 0)" in results[1].reason
-            assert all(r.status == "CLOSED" for i, r in enumerate(results) if i != 1)
-        else:
-            assert all(r.status == "CLOSED" for r in results)
+        # at U = 0 too: the C∞-linearity check scales the zero section to the
+        # zero (h·0 = 0, ``_scale``), so its form claim is typed (K-SAG F25 round 2
+        # merge; the ill-typed ι_(h·0)(B) is the wrong-fix control below)
+        assert all(r.status == "CLOSED" for r in results), [(i, r.status, r.reason) for i, r in enumerate(results)]
     results = prove_linear_projector_is_a_locality_projector(Integer(0), U, om, V, et, h, g1, registry=reg)
     assert len(results) == 12 and all(r.status == "CLOSED" for r in results)
     with pytest.raises(ValueError):
