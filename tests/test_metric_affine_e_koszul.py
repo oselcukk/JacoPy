@@ -189,10 +189,32 @@ class TestFundamentalTheoremComponents:
         chain = res.require()
         assert chain.steps
         lhs, rhs = fundamental_theorem_components(E, nabla, kconn, fr, "b", "c", "d")
-        # the goal is (3.44) with the E-Koszul components (3.37) substituted:
-        # the left side is Γ(∇)_{dbc}, the right side no longer names K∇
-        assert res.goal.lhs == lhs and res.goal.rhs != rhs
-        assert "K∇" not in repr(res.goal.rhs)
+        # the goal is (3.44) itself, K∇ named on the right-hand side (F25G2
+        # K3 K-2: the E-Koszul components were substituted into the goal, a
+        # tautology); the engine derives them from K∇'s declaration
+        assert res.goal.lhs == lhs and res.goal.rhs == rhs
+        assert "K∇" in repr(res.goal.rhs)
+        names = sorted(a.name for a in res.requires)
+        assert len(names) == 2 and any("E-Koszul (E, K∇)" in n for n in names) \
+            and any("null locality" in n for n in names), names
+        assert any(s.rule.startswith("declared E-Koszul") for s in chain.steps)
+
+    def test_wrong_fix_without_the_e_koszul_declaration_it_does_not_close(self, setup):
+        """The derivation needs K∇'s declaration: the same goal with only the
+        null locality operator registered stays a residual."""
+        from jacopy.packages.metric_affine.e_connection import e_connection
+        from jacopy.packages.metric_affine.e_koszul import (
+            NullLocalityDefinition,
+            fundamental_theorem_components,
+        )
+        from jacopy.proof.result import prove
+
+        reg, E, u, v, w, nabla, fr = setup
+        kconn = e_connection(E, "K∇")
+        lhs, rhs = fundamental_theorem_components(E, nabla, kconn, fr, "b", "c", "d")
+        eng = _engine(E, fr, reg)
+        eng.register(NullLocalityDefinition(E))
+        assert prove(lhs, rhs, engine=eng, registry=reg, method=ExpandAndSimplify()).status == "RESIDUAL"
 
     def test_honest_without_null_locality(self, setup):
         # with a general locality operator the K-corrections do not

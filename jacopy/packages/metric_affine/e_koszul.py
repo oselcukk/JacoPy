@@ -721,14 +721,18 @@ def prove_fundamental_theorem_components(
         g(∇_{X_b}X_c, X_d) = g(K∇_{X_b}X_c, X_d)
             + ½[−Q_{bcd} − Q_{cbd} + Q_{dbc} + ⁰T_{dbc} − ⁰T_{cbd} − ⁰T_{bcd}].
 
-    Two engine steps: (1) the decomposition itself (the frame instance
-    of the Schouten trick — the E-generalized Koszul identity of ``∇``
-    minus the clean Koszul formula of ``K∇``, ``K = 0`` because
-    ``L = 0``); (2) the explicit E-Koszul components (3.37) at
-    ``L = 0``, ``g(K∇_{X_b}X_c, X_d) = ½[ρ(X_b)g_{cd} + ρ(X_c)g_{bd} −
-    ρ(X_d)g_{bc} + g([X_b,X_c],X_d) − g([X_b,X_d],X_c) −
+    The goal is (3.44) itself, ``K∇`` named on the right-hand side, and
+    the engine derives both of its ingredients: (1) the explicit E-Koszul
+    components (3.37) at ``L = 0``, ``g(K∇_{X_b}X_c, X_d) = ½[ρ(X_b)g_{cd}
+    + ρ(X_c)g_{bd} − ρ(X_d)g_{bc} + g([X_b,X_c],X_d) − g([X_b,X_d],X_c) −
     g([X_c,X_d],X_b)]`` (the paper's ``γ`` terms are the lowered
-    E-anholonomy ``g([X_b,X_c],X_d)``).
+    E-anholonomy ``g([X_b,X_c],X_d)``), by the DECLARED E-Koszul rule of
+    ``K∇`` (:class:`EKoszulDeclaration`) with the locality operator
+    vanishing (:class:`NullLocalityDefinition`); (2) the decomposition
+    itself (the frame instance of the Schouten trick), which then holds
+    for every ``∇`` and every bracket by metric symmetry and
+    bilinearity. The two declarations are the result's hypotheses
+    (``requires``): the claim is "if ``K∇`` is E-Koszul and ``L = 0``".
 
     Honest scope: the raised-index (3.44) differs by the contraction
     with ``g^{ad}``; the inverse-metric contraction rule of
@@ -737,34 +741,11 @@ def prove_fundamental_theorem_components(
     so the raising is not mechanized here (E4 adapter item).
 
     Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
-    ``g(∇_{X_b}X_c, X_d) = [(3.44) right-hand side with the E-Koszul
-    components (3.37) substituted]``: one recorded normalization of both
-    sides with the engine that carries the null locality operator and the
-    E-Koszul declaration (it derives both steps; no hand-written step)."""
+    ``g(∇_{X_b}X_c, X_d) = [(3.44) right-hand side]``: one recorded
+    normalization of both sides with the engine that carries the two
+    declarations (no hand-written step, no substitution in the goal)."""
     lhs, rhs = fundamental_theorem_components(alg, conn, kconn, fr, b, c, d)
     engine = _engine(alg, fr, registry)
     engine.register(NullLocalityDefinition(alg))
     engine.register(EKoszulDeclaration(alg, kconn, fr))
-    Xb, Xc, Xd = fr.field(b), fr.field(c), fr.field(d)
-    k_lhs = alg.metric(kconn(Xb, Xc), Xd)
-    k_rhs = Product(Rational(1, 2), _koszul_rhs_clean(alg, Xb, Xc, Xd))
-    # the Koszul components are substituted INSIDE the whole right-hand
-    # side, so the goal keeps the Q/⁰T corrections (the two identities
-    # are one claim, not two disconnected ones)
-    rhs_expanded = rhs.substitute_atom(k_lhs, k_rhs) if hasattr(rhs, "substitute_atom") else _replace(rhs, k_lhs, k_rhs)
-    if rhs_expanded == rhs:
-        rhs_expanded = _replace(rhs, k_lhs, k_rhs)
-    return _kernel_prove(lhs, rhs_expanded, method=ExpandAndSimplify(), registry=registry, engine=engine)
-
-
-def _replace(expr: Expr, target: Expr, value: Expr) -> Expr:
-    """Structural replacement of ``target`` by ``value`` (children walk)."""
-    if expr == target:
-        return value
-    kids = getattr(expr, "children", ())
-    if not kids:
-        return expr
-    new_kids = tuple(_replace(k, target, value) for k in kids)
-    if new_kids == tuple(kids):
-        return expr
-    return expr._rebuild(new_kids)
+    return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
