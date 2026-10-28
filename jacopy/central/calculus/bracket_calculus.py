@@ -124,10 +124,22 @@ class ExteriorDerivative(Derivation):
     def skew(self) -> bool:
         return self._skew
 
+    def _alternation_kind(self):
+        """WHY this ``d`` is alternating, as a source kind
+        (:func:`jacopy.core.trust.source_kind`): ``None`` when it is not."""
+        if not self._skew:
+            return None
+        from jacopy.core.trust import SOURCE_CALLER, source_kind  # noqa: WPS433
+
+        calc = self._calculus
+        return SOURCE_CALLER if calc is None else source_kind(calc.skew_source, calc._bracket)
+
     def _key(self) -> Any:
         # skew is part of the identity: two d's with different
-        # alternation semantics must not compare/hash equal.
-        return (self._name, self._degree, self._calculus_name, self._skew)
+        # alternation semantics must not compare/hash equal — and so is WHY
+        # it is skew: a bare skew=True d (the caller's claim) is never the d
+        # of a structure-declared or by-construction skew bracket (K-SAG F25-S)
+        return (self._name, self._degree, self._calculus_name, self._skew, self._alternation_kind())
 
 
 class LieDerivative(Derivation):
@@ -249,7 +261,13 @@ class LieDerivative(Derivation):
         # the product-rule answer depends on the calculus' right-Leibniz
         # flag, so it is part of the identity
         rl = None if self._calculus is None else self._calculus.right_leibniz
-        return (self._degree, self._calculus_name, self._vector, rl)
+        # and WHY it is right-Leibniz (K-SAG F25-S): a bare flag is not a library fact
+        rk = None
+        if rl:
+            from jacopy.core.trust import source_kind  # noqa: WPS433
+
+            rk = source_kind(self._calculus.right_leibniz_source, self._calculus._bracket)
+        return (self._degree, self._calculus_name, self._vector, rl, rk)
 
 
 def _is_certified_form(expr: Expr, registry=None) -> bool:

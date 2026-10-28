@@ -309,6 +309,8 @@ FLAG_SITES = {
     ("central/calculus/bracket_calculus.py", "ExteriorDerivative._key"): "identity, not a decision",
     ("central/calculus/bracket_calculus.py", "ExteriorDerivative.alternating_values"):
         "THE decision: hands the source to rely_on (checked below)",
+    ("central/calculus/bracket_calculus.py", "ExteriorDerivative._alternation_kind"):
+        "identity: the source kind (source_kind) of the d's alternation",
     ("central/calculus/bracket_calculus.py", "belongs_to"):
         "scope guard: a d of another alternation is not the calculus' own (refuses, grants nothing)",
 }
@@ -331,7 +333,8 @@ def _scan_source(src: str, rel: str):
             stack = stack + [node.name]
         if isinstance(node, ast.Call):
             f = node.func
-            if (isinstance(f, ast.Name) and f.id == "rely_on") or (isinstance(f, ast.Attribute) and f.attr == "rely_on"):
+            fname = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+            if fname in ("rely_on", "source_kind"):
                 in_rely = True
             for kw in node.keywords:
                 if kw.arg in ("skew_source", "right_leibniz_source") and not _minted(kw.value):
@@ -436,3 +439,107 @@ def test_wrong_fix_the_scanner_sees_a_silent_source_read():
     assert ("synthetic.py", "split") in flags
     honest = "def alternating(calc, d):\n    rely_on(calc.skew_source, calc._bracket, d, 'x')\n"
     assert _scan_source(honest, "honest.py")[1] == []
+
+
+# --------------------------------------------------------------------- #
+# Lead decisions 2026-10-28: the other declaration-licensed sites        #
+# --------------------------------------------------------------------- #
+
+
+def _skew_swap_result():
+    from jacopy.packages.generalized import SkewSwapCompositeDefinition
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
+    x, y = E.sections("x y")
+    eng = algebroid_engine(E, registry=reg)
+    eng.register(SkewSwapCompositeDefinition(E, reg))
+    res = prove(E.bracket(Product(f, x), y), Neg(E.bracket(y, Product(f, x))), engine=eng, registry=reg)
+    return res, E
+
+
+def _rests_on(res, structure, rule_class):
+    from jacopy.core.trust import key_of
+
+    declared = any(a.kind == "declared" and a.owner is structure and isinstance(key_of(a), tuple)
+                   and key_of(a)[:1] == (rule_class,) for a in res.requires)
+    return declared and any(a.kind == "structure" and a.owner is structure for a in res.requires)
+
+
+def test_the_composite_slot_skew_swap_is_the_structures_declaration():
+    res, E = _skew_swap_result()
+    assert res.closed and _rests_on(res, E, "SkewSwapCompositeDefinition")
+
+
+def test_wrong_fix_an_unlicensed_skew_swap_is_seen(monkeypatch):
+    # without its licence entry the swap is a bare "hypothesis": no declared + structure record
+    import jacopy.proof.declarations as decl
+
+    table = dict(decl.LEGACY_LICENCES)
+    table.pop("jacopy.packages.generalized.courant_axioms.SkewSwapCompositeDefinition")
+    monkeypatch.setattr(decl, "LEGACY_LICENCES", table)
+    res, E = _skew_swap_result()
+    assert res.closed and not _rests_on(res, E, "SkewSwapCompositeDefinition")
+
+
+def _projector_result():
+    from jacopy.central.algebroid import LocalityOperator, locality_projector
+
+    reg = PropertyRegistry()
+    E = algebroid("E", Bundle("E"), declare=("local", "anchor-morphism", "regular"))
+    u, v = E.sections("u v")
+    P = locality_projector(E)
+    (om,) = forms("om", degree=1, bundle=E.bundle)
+    eng = algebroid_engine(E, registry=reg, projectors=(P,))
+    return prove(E.anchor(P(LocalityOperator(E, om, u, v))), Integer(0), engine=eng, registry=reg), E
+
+
+def _records_regular(res, E):
+    return any(a.kind == "structure" and a.owner is E and "regular" in a.name for a in res.requires)
+
+
+def test_a_verdict_that_uses_the_projector_records_the_regular_declaration():
+    res, E = _projector_result()
+    assert res.closed and _records_regular(res, E)
+
+
+def test_wrong_fix_a_projector_rule_without_the_channel_is_seen(monkeypatch):
+    from jacopy.central.algebroid.locality import LocalityProjector
+
+    monkeypatch.setattr(LocalityProjector, "rely_on_regularity", lambda self: None)
+    res, E = _projector_result()
+    assert res.closed and not _records_regular(res, E)
+
+
+def test_a_bare_skew_d_is_never_a_structure_declared_d():
+    reg, C, u, m = _c()
+    C2 = C.with_declarations("antisymmetric")
+    declared = algebroid_calculus(C2).d
+    bare = ExteriorDerivative(declared.calculus_name, name=declared.name, skew=True)
+    assert bare != declared and hash(bare) != hash(declared)
+    # the same kind is the same operator (identity is the kind, not the object)
+    assert algebroid_calculus(C2).d == declared and hash(algebroid_calculus(C2).d) == hash(declared)
+    # a calculus stating a text reason is the caller's claim too: equal to the bare d
+    text = BracketCalculus(declared.calculus_name.replace("Cartan-", "Txt-"), anchor=lambda X: X, bracket=lie_bracket,
+                           skew=True, skew_source="declared antisymmetric")
+    bare_txt = ExteriorDerivative(text.name, name=text.d.name, skew=True)
+    assert text.d == bare_txt
+
+
+def test_a_bare_right_leibniz_lie_derivative_is_never_a_library_one():
+    X, Y = vector_fields("X Y")
+    fact = BracketCalculus("Kx", anchor=lambda X: X, bracket=lie_bracket, right_leibniz=True,
+                           right_leibniz_source=CARTAN_TM.right_leibniz_source)
+    bare = BracketCalculus("Kx", anchor=lambda X: X, bracket=lie_bracket, right_leibniz=True)
+    assert fact.lie(X) != bare.lie(X) and hash(fact.lie(X)) != hash(bare.lie(X))
+    assert fact.lie(X) == BracketCalculus("Kx", anchor=lambda X: X, bracket=lie_bracket, right_leibniz=True,
+                                          right_leibniz_source=CARTAN_TM.right_leibniz_source).lie(X)
+
+
+def test_wrong_fix_identity_without_the_source_kind_is_seen(monkeypatch):
+    monkeypatch.setattr(ExteriorDerivative, "_alternation_kind", lambda self: None)
+    reg, C, u, m = _c()
+    declared = algebroid_calculus(C.with_declarations("antisymmetric")).d
+    bare = ExteriorDerivative(declared.calculus_name, name=declared.name, skew=True)
+    assert bare == declared  # the conflation the identity now forbids

@@ -1032,16 +1032,35 @@ def rely_on(source, of, subject, statement: str) -> None:
     :class:`~jacopy.proof.declarations.Licence` its structure declares
     (:func:`note_structure_declaration`); anything else is the caller's
     claim about ``subject`` (``statement``, a caller assumption)."""
-    if type(source) is ConstructionFact:
-        if source.holds_for(of):
-            return
-    else:
-        from jacopy.proof.declarations import Licence
-
-        if type(source) is Licence and structure_declares(source.owner, source.flag):
-            note_structure_declaration(source.owner, source.flag)
-            return
+    kind = source_kind(source, of)
+    if kind == SOURCE_CONSTRUCTION:
+        return
+    if kind == SOURCE_DECLARATION:
+        note_structure_declaration(source.owner, source.flag)
+        return
     note_user_assumption(subject, statement)
+
+
+#: the three kinds of a source (:func:`source_kind`)
+SOURCE_CONSTRUCTION = "construction"
+SOURCE_DECLARATION = "declaration"
+SOURCE_CALLER = "caller"
+
+
+def source_kind(source, of) -> str:
+    """THE split of a source (one place, never by text): ``"construction"``
+    for a :class:`ConstructionFact` of ``of``; ``"declaration"`` for a
+    :class:`~jacopy.proof.declarations.Licence` its structure declares;
+    ``"caller"`` for anything else. :func:`rely_on` records by it, and an
+    operator whose meaning rests on a flag carries it in its identity (a
+    bare-flag ``d`` is never equal to a structure-declared ``d``)."""
+    if type(source) is ConstructionFact:
+        return SOURCE_CONSTRUCTION if source.holds_for(of) else SOURCE_CALLER
+    from jacopy.proof.declarations import Licence
+
+    if type(source) is Licence and structure_declares(source.owner, source.flag):
+        return SOURCE_DECLARATION
+    return SOURCE_CALLER
 
 
 __all__ = [
@@ -1058,6 +1077,10 @@ __all__ = [
     "StructureDeclaration",
     "note_structure_declaration",
     "rely_on",
+    "source_kind",
+    "SOURCE_CALLER",
+    "SOURCE_CONSTRUCTION",
+    "SOURCE_DECLARATION",
     "BundleMap",
     "BundleSet",
     "bundle_identity",
