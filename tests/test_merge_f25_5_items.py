@@ -87,3 +87,38 @@ def test_the_modified_bracket_takes_a_frame_of_any_tm_flavour():
     assert modified_bracket(TMa, connection(), frame(bundle=TangentBundle(dim=3)), u, v) is not None
     with pytest.raises(ValueError):
         modified_bracket(TMa, connection(), frame(bundle=Bundle("F")), u, v)
+
+
+# --------------------------------------------------------------------------- #
+# lanes O and T5: the engine's typing (every TM flavour one bundle) and the   #
+# oracle's own fixed-dimension TM model judge the same goals the same way     #
+# --------------------------------------------------------------------------- #
+
+
+def _engine_and_oracle(lhs, rhs):
+    from jacopy import prove
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.oracle import check_equal
+
+    reg = PropertyRegistry()
+    status = prove(lhs, rhs, registry=reg, engine=tangent_engine(registry=reg)).status
+    return status, check_equal(lhs, rhs, registry=reg, owners=[]).verdict
+
+
+def test_a_fixed_dimension_tm_is_tm_for_the_engine_and_the_oracle():
+    pytest.importorskip("sympy")
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.objects.bundle import TangentBundle
+    from jacopy.core.expr import Neg, Sum
+
+    T3, T2 = TangentBundle(dim=3), TangentBundle(dim=2)
+    (X3,) = vector_fields("X", bundle=T3)
+    (Y,) = vector_fields("Y")
+    (Z2,) = vector_fields("Z", bundle=T2)
+    assert _engine_and_oracle(Sum(X3, Y), Sum(Y, X3)) == ("CLOSED", "AGREE")
+    assert _engine_and_oracle(LieBracketVF(X3, Y), Neg(LieBracketVF(Y, X3))) == ("CLOSED", "AGREE")
+    status, verdict = _engine_and_oracle(Sum(X3, Y), Sum(Y, Y))
+    assert status != "CLOSED" and verdict == "DISAGREE"
+    # two declared dimensions are two bundles: the engine refuses, the oracle does not model it
+    status, verdict = _engine_and_oracle(Sum(X3, Z2), Sum(Z2, X3))
+    assert status == "INVALID" and verdict == "UNSUPPORTED"
