@@ -326,7 +326,83 @@ def _caller_safe_edges(node):
 
 class kind_cache:  # noqa: N801 - used as a context manager
     """Share one :func:`kind_of` memo across several calls for the
-    same ``registry`` (no declarations may change inside the block)."""
+    same ``registry``.
+
+    The memo is SOUND across a declaration change and across the
+    callers' read logs (K-SAG F25-4 lane D):
+
+    * it is keyed by the registry's identity (``kind_of`` uses it for that
+      very registry only), the registry's mutation counter
+      (:attr:`~jacopy.core.registry.PropertyRegistry.version`: every
+      entry is dropped when the counter moves, and an entry whose
+      computation straddled a move is not stored) and the expression's
+      structural key (``==``);
+    * an answer given from the memo REPLAYS the registry reads its
+      computation made into the innermost open read log, so a decision
+      that is answered from the memo records the same hypotheses as one
+      that computed it (one rule's ``matches`` never borrows another's
+      reads);
+    * it is confined to the thread that opened it (another thread
+      computes afresh and stores nothing)."""
+
+    class _Memo(dict):
+        __slots__ = ("_registry", "_version", "_thread", "_reads", "_open")
+
+        def __init__(self, registry) -> None:
+            import threading
+
+            super().__init__()
+            self._registry = registry
+            self._version = getattr(registry, "version", None)
+            self._thread = threading.get_ident()
+            self._reads = {}
+            self._open = []
+
+        def _current(self) -> bool:
+            import threading
+
+            if threading.get_ident() != self._thread:
+                return False
+            v = getattr(self._registry, "version", None)
+            if v != self._version:
+                dict.clear(self)
+                self._reads.clear()
+                self._version = v
+            return True
+
+        @staticmethod
+        def _log():
+            from jacopy.core.registry import _READS  # noqa: WPS433 - the registry's own read log
+
+            stack = getattr(_READS, "stack", None)
+            return stack[-1] if stack else None
+
+        def get(self, key, default=None):
+            if not self._current():
+                return default
+            if dict.__contains__(self, key):
+                log = self._log()
+                if log is not None:
+                    log.extend(self._reads.get(key, ()))
+                return dict.__getitem__(self, key)
+            log = self._log()
+            self._open.append((key, log, len(log) if log is not None else 0, self._version))
+            return default
+
+        def __setitem__(self, key, value) -> None:
+            if not self._current():
+                return
+            entry = None
+            while self._open:
+                top = self._open.pop()
+                if top[0] == key:
+                    entry = top
+                    break
+            if entry is None or entry[3] != self._version:
+                return  # computed across a registry change (or not opened here): not stored
+            _, log, start, _ = entry
+            dict.__setitem__(self, key, value)
+            self._reads[key] = tuple(log[start:]) if log is not None else ()
 
     def __init__(self, registry=None) -> None:
         self._registry = registry
@@ -336,7 +412,7 @@ class kind_cache:  # noqa: N801 - used as a context manager
         global _ACTIVE_MEMO
         self._prev = _ACTIVE_MEMO
         if not (self._prev is not None and self._prev[0] is self._registry):
-            _ACTIVE_MEMO = (self._registry, {})
+            _ACTIVE_MEMO = (self._registry, kind_cache._Memo(self._registry))
         return self
 
     def __exit__(self, *exc) -> None:
