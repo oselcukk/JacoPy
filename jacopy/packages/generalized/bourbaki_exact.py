@@ -65,9 +65,13 @@ from jacopy.packages.generalized.bourbaki_precalculus import (
     BD,
     BIota,
     BLieZ,
+    BourbakiAlgebroid,
+    BourbakiPreCalculus,
     _SlotAtom,
     bound_algebroid,
     same_algebroid,
+    structure_identity,
+    z_section_of,
 )
 from jacopy.packages.generalized.bourbaki_structure import (
     BDop,
@@ -84,12 +88,12 @@ class PhiSec(_SlotAtom):
 
     __slots__ = ("_alg",)
 
-    def __init__(self, alg: Algebroid, U: Expr) -> None:
+    def __init__(self, alg: BourbakiAlgebroid, U: Expr) -> None:
         super().__init__(f"φ({U._repr_inner()})", U)
         self._alg = bound_algebroid(alg, "PhiSec")
 
     @property
-    def algebroid(self) -> Algebroid:
+    def algebroid(self) -> BourbakiAlgebroid:
         return self._alg
 
     @property
@@ -100,7 +104,7 @@ class PhiSec(_SlotAtom):
         return PhiSec(self._alg, U)
 
     def _key(self) -> Any:
-        return (type(self).__name__, self._slots, Algebroid.carrier.fget(self._alg))
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25-4R bq): ``φ(U)`` of an M-vector is a
@@ -117,12 +121,12 @@ class ChiSec(_SlotAtom):
 
     __slots__ = ("_alg",)
 
-    def __init__(self, alg: Algebroid, z: Expr) -> None:
+    def __init__(self, alg: BourbakiAlgebroid, z: Expr) -> None:
         super().__init__(f"χ({z._repr_inner()})", z)
         self._alg = bound_algebroid(alg, "ChiSec")
 
     @property
-    def algebroid(self) -> Algebroid:
+    def algebroid(self) -> BourbakiAlgebroid:
         return self._alg
 
     @property
@@ -133,17 +137,17 @@ class ChiSec(_SlotAtom):
         return ChiSec(self._alg, z)
 
     def _key(self) -> Any:
-        return (type(self).__name__, self._slots, Algebroid.carrier.fget(self._alg))
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25, F25-3, F25-4R bq): ``χ(z)`` of a SHOWN
-        Z-section is a section of the structure's OWN bundle E; a function, a
-        TM field, an R-value or an E-section under χ is a mismatch (F25G2 K1
-        S-1)."""
+        """THE typing (K-SAG F25, F25-3, F25-4R bq): ``χ(z)`` of a Z-section
+        of the structure's OWN quintet is a section of the structure's OWN
+        bundle E; a function, a TM field, an R-value, an E-section or a
+        Z-section of ANOTHER quintet under χ is a mismatch (F25G2 K1 S-1,
+        KS-NEW-2 (b))."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
-        from jacopy.packages.generalized.bourbaki_precalculus import part_slot
 
-        return typed_from_operands(Kind("vector", bundle=self._alg.bundle), ((self.z, part_slot("Z")),), registry)
+        return typed_from_operands(Kind("vector", bundle=self._alg.bundle), ((self.z, z_section_of(self._alg)),), registry)
 
 
 def _own(alg, node) -> bool:
@@ -307,13 +311,12 @@ def _liez_well_defined_theorem(alg: Algebroid) -> Theorem:
     structure, an explicit requirement of the record (the rule fires
     only when ``alg`` declares ``exact``)."""
     from jacopy.packages.generalized._cited_rule import private_function
-    from jacopy.packages.generalized.bourbaki_precalculus import BourbakiPreCalculus
 
     (h,), reg = private_function("h")
     (u,) = alg.sections("u")
-    # a generic Z-SECTION (K-SAG F25-3: χ takes a Z-section, F25G2 K1 S-1 —
-    # the record used d(k) of a FUNCTION k, an ill-typed χ(d k))
-    (z,) = BourbakiPreCalculus(f"{alg.name}-lemma-9.1").z_sections("z")
+    # a generic Z-SECTION of THE structure's own quintet (K-SAG F25-3: χ takes
+    # a Z-section, F25G2 K1 S-1; F25-4R bq: of this structure's Z)
+    (z,) = alg.quintet.z_sections("z")
     from jacopy.packages.generalized._cited_rule import cited_record
 
     lemma = cited_record(prove_lemma_91(alg, u, z, h, registry=reg))
@@ -579,15 +582,20 @@ class BLieREChiDirectionVanishes(Definition):
 # ------------------------------------------------------------------ #
 
 
-def exact_bourbaki_context(name: str = "E") -> Algebroid:
-    """The exact pre-metric-Bourbaki data: an anchored E with the
-    ``anchor-morphism`` declaration (pre-Bourbaki level — needed by
-    Lemma 9.1 and (9.12)), the R-valued invariance (7.8)
-    (``bourbaki-invariance``, Def 7.1) and the exactness of (8.5)
-    (``exact``, Def 8.1). Right-Leibniz is NOT declared: it is the
-    proven (7.2)."""
-    return algebroid(
-        name, declare=("anchor-morphism", "bourbaki-invariance", "exact")
+def exact_bourbaki_context(
+    name: str = "E", *, quintet: Optional[BourbakiPreCalculus] = None
+) -> BourbakiAlgebroid:
+    """The exact pre-metric-Bourbaki data: an anchored E with its quintet
+    ``(R, Z)`` (default the library's default ``BourbakiPreCalculus()``;
+    the induced pre-calculus of §9 lives on it), the ``anchor-morphism``
+    declaration (pre-Bourbaki level — needed by Lemma 9.1 and (9.12)),
+    the R-valued invariance (7.8) (``bourbaki-invariance``, Def 7.1) and
+    the exactness of (8.5) (``exact``, Def 8.1). Right-Leibniz is NOT
+    declared: it is the proven (7.2)."""
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    return bourbaki_structure_context(
+        name, declare=("anchor-morphism", "bourbaki-invariance", "exact"), quintet=quintet
     )
 
 

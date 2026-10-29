@@ -248,9 +248,11 @@ def _section_values():
         Torsion,
     )
 
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)
-    A = algebroid("Asv", Bundle("Asv"))
+    A = bourbaki_structure_context("Asv")  # an algebroid WITH its quintet (the Bourbaki nodes need it)
     psi = twist_morphism(A)
     u, v, w = A.sections("u v w")
     X, Y = vector_fields("X Y")

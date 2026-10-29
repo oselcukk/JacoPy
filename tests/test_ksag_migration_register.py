@@ -775,7 +775,9 @@ def test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement():
     _honest_split_anchor()
     status, declared = _split_anchor_case(exact_bourbaki_context("X"))
     assert any("8.5" in n or "exact" in n for n in declared), declared    # the exactness is SHOWN
-    bare_status, bare_declared = _split_anchor_case(algebroid("E"))
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    bare_status, bare_declared = _split_anchor_case(bourbaki_structure_context("E"))
     assert bare_status != "CLOSED" or any("8.5" in n or "exact" in n for n in bare_declared), bare_status
 
 

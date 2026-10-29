@@ -439,7 +439,9 @@ def test_isotropy_reaches_the_lie_bracket_only_through_the_declared_anchor_morph
     import jacopy.packages.generalized.bourbaki_exact as BX
     from jacopy.central.algebroid import algebroid
 
-    bare = algebroid("Eb")  # declares nothing: rho([phi U, phi V]) = [U, V] is not available
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    bare = bourbaki_structure_context("Eb")  # declares nothing: rho([phi U, phi V]) = [U, V] is not available
     assert _isotropy_goal("Eb", bare).status == "RESIDUAL"
     E = BX.exact_bourbaki_context("E")
     assert _isotropy_goal("F", E, bracket_name="F").status != "CLOSED"  # a foreign bracket
@@ -461,7 +463,9 @@ def test_wrong_fix_isotropy_with_the_lie_bracket_built_in(monkeypatch):
 
     monkeypatch.setattr(BX.IsotropyDeclaration, "rewrite", silent)
     monkeypatch.setattr(BX.IsotropyDeclaration, "_own_bracket", lambda self, u: True)
-    assert _isotropy_goal("Eb", algebroid("Eb")).status == "CLOSED"
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    assert _isotropy_goal("Eb", bourbaki_structure_context("Eb")).status == "CLOSED"
 
 
 # --------------------------------------------------------------------- #

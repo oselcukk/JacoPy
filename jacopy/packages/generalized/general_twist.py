@@ -125,7 +125,9 @@ class TwistMorphism:
         return AlgebroidCarrier.identity_fields(Algebroid.carrier.fget(self._alg)) + (self._label,)
 
     def _key(self) -> Any:
-        return ("twist-morphism", AlgebroidCarrier._key(Algebroid.carrier.fget(self._alg)), self._label)
+        # no tag string (a key string spelling a section's display name would be
+        # a derived name, core.fields): the class is encoded by the payload descent
+        return (AlgebroidCarrier._key(Algebroid.carrier.fget(self._alg)), self._label)
 
     def __eq__(self, other: object) -> bool:
         from jacopy.core.order import same_identity
@@ -347,6 +349,17 @@ def twisted_d(alg: Algebroid, r: Expr, *, psi: Optional[TwistMorphism] = None) -
     return PsiInvSec(_twist_of(alg, psi), BDop(alg, r))
 
 
+def _stripped(alg: Algebroid) -> Algebroid:
+    """The declaration-STRIPPED copy of ``alg``: the same structure — the
+    carrier, and for a Bourbaki algebroid its quintet (R, Z) — with nothing
+    declared (K-SAG F25-4R bq: the copy owns the same nodes)."""
+    from jacopy.packages.generalized.bourbaki_structure import BourbakiAlgebroid
+
+    if isinstance(alg, BourbakiAlgebroid):
+        return alg.stripped()
+    return Algebroid(alg.name, alg.bundle, anchor_name=alg.anchor_name)
+
+
 def general_twist_engine(
     alg: Algebroid,
     registry: Optional[PropertyRegistry] = None,
@@ -368,13 +381,7 @@ def general_twist_engine(
         PsiLinearityDefinition(registry),
     ]
     eng = ExpansionEngine(rules, registry=registry)
-    plain = (
-        alg
-        if declared_rules
-        else Algebroid(
-            alg.name, alg.bundle, anchor_name=alg.anchor_name
-        )
-    )
+    plain = alg if declared_rules else _stripped(alg)
     if structure_rules:
         from jacopy.packages.generalized.bourbaki_structure import (
             bourbaki_structure_engine,

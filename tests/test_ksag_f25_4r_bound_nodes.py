@@ -13,11 +13,13 @@ whose structure it meant:
 * Bourbaki (``bourbaki_structure`` / ``bourbaki_exact``): ``BMetric``,
   ``BLieRE``, ``BDop``, ``BSymbolL``, ``PhiSec``, ``ChiSec`` carried no
   algebroid; ``part_slot("E")`` typed "E" as ANY non-tangent bundle, so
-  ``ℒ^R_{ρ_E(u_F)} g(v,w) = ℒ^R_{ρ_E(u_F)} g(w,v)`` CLOSED (T1 K-4 / T2b L2-4).
-  Now every node takes its Algebroid (required), keys by its carrier, types
-  its section slots as sections of THAT bundle through ``kind_of`` (one
-  source: no ``_PART_NODES["E"]`` table), and the structure rules fire only on
-  their own structure's nodes.
+  ``ℒ^R_{ρ_E(u_F)} g(v,w) = ℒ^R_{ρ_E(u_F)} g(w,v)`` CLOSED (T1 K-4 / T2b L2-4);
+  and the structure knew no (R, Z), so χ of two quintets met in one metric and
+  a g-value carried no R (KS-NEW-2). Now every node takes its
+  ``BourbakiAlgebroid`` (required: the algebroid WITH its quintet), keys by
+  carrier + quintet, types its E / R / Z slots as sections of THAT structure's
+  bundles through ``kind_of`` (one source: no ``_PART_NODES`` table for them),
+  and the structure rules fire only on their own structure's nodes.
 
 Also here (lane R addition): the splitting rules of ``bourbaki_exact`` refuse
 a bare-name scope with ``TypeError`` instead of staying silently inert.
@@ -46,7 +48,7 @@ import jacopy.packages.generalized.general_twist as GT
 
 def _psi():
     reg = PropertyRegistry()
-    E = algebroid("E", Bundle("E"))
+    E = S.bourbaki_structure_context("E")  # a Bourbaki algebroid: twisted_metric / twisted_d build its g, 𝔻
     F = algebroid("F", Bundle("F"))
     u, v = E.sections("u v")
     (w,) = F.sections("w")
@@ -92,6 +94,7 @@ def test_twist_morphism_identity_is_structural_not_a_name():
     reg, E, F, u, v, w, psi, eng = _psi()
     # the same structure built again: the same morphism (carrier identity)
     assert psi == GT.twist_morphism(algebroid("E", Bundle("E"))) and hash(psi) == hash(GT.twist_morphism(E))
+    assert psi == GT.twist_morphism(S.bourbaki_structure_context("E"))
     assert same_structure(psi, GT.TwistMorphism(E.with_declarations("jacobi")))  # declarations: hypotheses
     # another label, another anchor, another bundle: other morphisms
     assert psi != GT.TwistMorphism(E, "Φ")
@@ -185,6 +188,14 @@ def _bourbaki():
     return reg, E, F, u, v, w, uF, eng
 
 
+def _other(E, name=None, *, quintet=None, anchor_name=None):
+    """Another Bourbaki algebroid on E's bundle: another name, quintet or anchor."""
+    return P.BourbakiAlgebroid(
+        name or E.name, E.bundle, anchor_name=anchor_name or E.anchor_name,
+        quintet=quintet or E.quintet,
+    )
+
+
 def _g(alg):
     return lambda a, b: S.BMetric(alg, a, b)
 
@@ -219,28 +230,132 @@ def test_two_bourbaki_structures_on_one_bundle_do_not_share_rules():
     reg, E, F, u, v, w, uF, eng = _bourbaki()
     # E2: another algebroid over THE SAME bundle (its sections are E's
     # sections): well-typed nodes of another structure
-    E2 = Algebroid("E2", E.bundle)
+    E2 = _other(E, "E2")
     lhs2, rhs2 = _instance(E2, u, v, w)
     assert kind_of(lhs2, reg).known
     assert not S.BourbakiInvarianceDeclaration(E, reg).matches(lhs2)
     res = prove(lhs2, rhs2, engine=eng, registry=reg)
     assert res.status not in ("CLOSED", "INVALID")
     # the same name with another anchor: another structure too
-    E3 = Algebroid("E", E.bundle, anchor_name="σ")
+    E3 = _other(E, anchor_name="σ")
     assert S.BMetric(E3, u, v) != S.BMetric(E, u, v)
     assert not S.BLieREDerivationDefinition(E, reg).matches(S.BLieRE(E3, u, S.BMetric(E3, functions("f", registry=reg)[0] * v, w)))
     # the declarations are hypotheses, not identity: the declaration-stripped
     # copy (general_twist_engine's) owns E's nodes
-    plain = Algebroid(E.name, E.bundle, anchor_name=E.anchor_name)
+    plain = E.stripped()
+    assert plain.declarations == frozenset() and plain != E and P.same_algebroid(plain, E)
     assert S.BMetric(plain, u, v) == S.BMetric(E, u, v)
     assert S.BourbakiInvarianceDeclaration(plain, reg).matches(_instance(E, u, v, w)[0])
+    assert E.with_declarations("jacobi").quintet == E.quintet
+
+
+def test_two_quintets_on_one_carrier_are_different_bourbaki_structures():
+    # KS-NEW-2 (b)/(c): the quintet (R, Z) ENTERS the structural identity
+    reg, E, F, u, v, w, uF, eng = _bourbaki()
+    B2 = P.BourbakiPreCalculus("B2")
+    EB2 = _other(E, quintet=B2)  # the same carrier, another (R, Z)
+    assert EB2 != E and not P.same_algebroid(EB2, E) and P.same_algebroid(EB2, EB2.stripped())
+    assert EB2.identity_fields() == E.identity_fields()[:3] + (B2.R, B2.Z)
+    # they share no node ...
+    assert S.BMetric(EB2, u, v) != S.BMetric(E, u, v) and hash(S.BMetric(EB2, u, v)) != hash(S.BMetric(E, u, v))
+    # ... and no rule: E's declared (7.8) does not open EB2's ℒ^R
+    lhs2, rhs2 = _instance(EB2, u, v, w)
+    assert kind_of(lhs2, reg).known
+    assert not S.BourbakiInvarianceDeclaration(E, reg).matches(lhs2)
+    assert prove(lhs2, rhs2, engine=eng, registry=reg).status not in ("CLOSED", "INVALID")
+    assert prove(lhs2, rhs2, engine=S.bourbaki_structure_engine(EB2, reg), registry=reg).status == "CLOSED"
+    # (c) the g-value carries ITS R: downstream typing tells the two apart
+    assert kind_of(S.BMetric(E, u, v), reg).bundle == E.R == E.quintet.R
+    assert kind_of(S.BMetric(EB2, u, v), reg).bundle == B2.R
+    assert kind_of(S.BDop(E, S.BMetric(EB2, u, v)), reg).kind == "mismatch"  # E's 𝔻 of EB2's g
+    assert kind_of(S.BDop(E, S.BMetric(E, u, v)), reg).bundle == E.bundle
+    assert kind_of(S.BLieRE(E, u, S.BMetric(E, v, w)), reg).bundle == E.R
+    assert kind_of(S.BLieRE(E, u, S.BMetric(EB2, v, w)), reg).kind == "mismatch"
+
+
+def test_chi_of_two_quintets_never_meet_in_one_metric():
+    # KS-NEW-2 (b): g(χ_E z_{B2}, χ_E y_B) — χ_E takes Z-sections of E's OWN
+    # quintet; z_{B2} is a Z-section of another one
+    reg, E, F, u, v, w, uF, eng = _bourbaki()
+    B, B2 = E.quintet, P.BourbakiPreCalculus("B2")
+    z, y = B.z_sections("z y")
+    (z2,) = B2.z_sections("z2")
+    (r2,) = B2.r_sections("r2")
+    xeng = X.exact_bourbaki_engine(E, reg, isotropic=True)
+    assert kind_of(X.ChiSec(E, z2), reg).kind == "mismatch"
+    assert kind_of(X.ChiSec(E, z), reg).bundle == E.bundle
+    mixed = S.BMetric(E, X.ChiSec(E, z2), X.ChiSec(E, y))
+    assert kind_of(mixed, reg).kind == "mismatch"
+    assert prove(Sum(mixed, Neg(mixed)), Integer(0), engine=xeng, registry=reg).status == "INVALID"
+    assert prove(mixed, Integer(0), engine=xeng, registry=reg).status == "INVALID"
+    # the own-quintet twin: CLOSED by the declared isotropy
+    twin = S.BMetric(E, X.ChiSec(E, z), X.ChiSec(E, y))
+    assert prove(twin, Integer(0), engine=xeng, registry=reg).status == "CLOSED"
+    # 𝔻, 𝕃, ℒ^R of E take R-sections of E's OWN quintet
+    (f,) = functions("f", registry=reg)
+    for node in (S.BDop(E, r2), S.BSymbolL(E, f, r2), S.BLieRE(E, u, r2)):
+        assert kind_of(node, reg).kind == "mismatch", node
+    # the exact structure on B2: χ_{EB2}(z2) typed, its own ρχ = 0 closes
+    EB2 = X.exact_bourbaki_context(quintet=B2)
+    assert EB2.quintet == B2 and kind_of(X.ChiSec(EB2, z2), reg).bundle == EB2.bundle
+    from jacopy.algebra.derivation import Act
+
+    (h,) = functions("h", registry=reg)
+    assert prove(Act(EB2.anchor(X.ChiSec(EB2, z2)), h), Integer(0),
+                 engine=X.exact_bourbaki_engine(EB2, reg), registry=reg).status == "CLOSED"
+
+
+def test_structure_free_definitional_rules_keep_the_inputs_structure():
+    # the alg-free definitional rules (bilinearity, symmetry, 𝔻 first order,
+    # 𝕃 linearity, Ψ linearity) rewrite WITHIN one node's own structure
+    reg, E, F, u, v, w, uF, eng = _bourbaki()
+    (f,) = functions("f", registry=reg)
+    EB2 = _other(E, quintet=P.BourbakiPreCalculus("B2"))
+    (r,) = EB2.quintet.r_sections("r")
+    from jacopy.core.traverse import iter_nodes
+
+    def structures(expr):
+        return {type(n).__name__: n.algebroid for n in iter_nodes(expr) if hasattr(n, "algebroid")}
+
+    g = S.BMetric(EB2, f * u, v)
+    out = S.BMetricBilinearityDefinition(reg).rewrite(g)
+    assert set(structures(out).values()) == {EB2}
+    out = S.BMetricSymmetryDefinition().rewrite(S.BMetric(EB2, v, u))
+    assert out.algebroid == EB2
+    out = S.BDopFirstOrderDefinition(reg).rewrite(S.BDop(EB2, f * r))
+    assert {k: a == EB2 for k, a in structures(out).items()} == {"BDop": True, "BSymbolL": True}
+    out = S.BSymbolLLinearityDefinition(reg).rewrite(S.BSymbolL(EB2, f, Sum(r, r)))
+    assert set(structures(out).values()) == {EB2}
+    out = S.BLieREDerivationDefinition(EB2, reg).rewrite(S.BLieRE(EB2, u, f * r))
+    assert set(structures(out).values()) == {EB2}
+    psi = GT.TwistMorphism(E, "Ψ_x")
+    out = GT.PsiLinearityDefinition(reg).rewrite(GT.PsiSec(psi, Sum(u, f * v)))
+    assert {n.morphism for n in iter_nodes(out) if hasattr(n, "morphism")} == {psi}
+
+
+def test_wrong_fix_quintet_not_in_the_structure_identity(monkeypatch):
+    # the record of the wrong fix: identity by carrier alone lets EB2's ℒ^R
+    # inherit E's declared (7.8) and E's χ accept another quintet's Z-section
+    from jacopy.central.algebroid.context import Algebroid as _A
+
+    reg, E, F, u, v, w, uF, eng = _bourbaki()
+    B2 = P.BourbakiPreCalculus("B2")
+    EB2 = _other(E, quintet=B2)
+    lhs2, rhs2 = _instance(EB2, u, v, w)
+    monkeypatch.setattr(P, "structure_identity", lambda alg: (_A.carrier.fget(alg), None))
+    assert prove(lhs2, rhs2, engine=eng, registry=reg).status == "CLOSED"
+    monkeypatch.undo()
+    monkeypatch.setattr(X, "z_section_of", lambda alg: P.part_slot("Z"))  # any quintet's Z
+    (z2,) = B2.z_sections("z2")
+    (y,) = E.quintet.z_sections("y")
+    mixed = S.BMetric(E, X.ChiSec(E, z2), X.ChiSec(E, y))
+    assert prove(mixed, Integer(0), engine=X.exact_bourbaki_engine(E, reg, isotropic=True), registry=reg).status == "CLOSED"
 
 
 def test_metric_slots_are_sections_of_the_structures_own_e():
     # KS-NEW-2 (a): g(q_F, χy) with q a section of an unrelated algebroid
     reg, E, F, u, v, w, uF, eng = _bourbaki()
-    B = P.BourbakiPreCalculus()
-    z, y = B.z_sections("z y")
+    z, y = E.quintet.z_sections("z y")
     xeng = X.exact_bourbaki_engine(E, reg, isotropic=True)
     bad = S.BMetric(E, uF, X.ChiSec(E, y))
     assert kind_of(bad, reg).kind == "mismatch"
@@ -256,10 +371,9 @@ def test_metric_slots_are_sections_of_the_structures_own_e():
 
 def test_phi_chi_of_another_structure_never_mix_with_this_ones_rules():
     reg, E, F, u, v, w, uF, eng = _bourbaki()
-    B = P.BourbakiPreCalculus()
-    (z,) = B.z_sections("z")
+    (z,) = E.quintet.z_sections("z")
     (U,) = vector_fields("U")
-    E2 = Algebroid("E2", E.bundle)
+    E2 = _other(E, "E2")
     xeng = X.exact_bourbaki_engine(E, reg, isotropic=True)
     # E2's φ, χ are sections of the same bundle: well-typed in E's g, but no
     # rule of E's splitting data applies to them
@@ -280,8 +394,8 @@ def test_bourbaki_nodes_require_their_algebroid_and_keep_it():
     reg, E, F, u, v, w, uF, eng = _bourbaki()
     (f,) = functions("f", registry=reg)
     (U,) = vector_fields("U")
-    (r,) = P.BourbakiPreCalculus().r_sections("r")
-    for bad in (None, "E", E.carrier, E.bundle):
+    (r,) = E.quintet.r_sections("r")
+    for bad in (None, "E", E.carrier, E.bundle, algebroid("E", E.bundle)):  # a PLAIN algebroid has no (R, Z)
         with pytest.raises(TypeError):
             S.BMetric(bad, u, v)
         with pytest.raises(TypeError):
@@ -315,9 +429,9 @@ def test_e_is_typed_from_the_structure_not_from_a_node_table():
     # one source: the "E" part is read through kind_of (the node carries its
     # algebroid's bundle), the node-class table for E is empty
     reg, E, F, u, v, w, uF, eng = _bourbaki()
-    (r,) = P.BourbakiPreCalculus().r_sections("r")
+    (r,) = E.quintet.r_sections("r")
     (U,) = vector_fields("U")
-    assert P._PART_NODES["E"] == ()
+    assert P._PART_NODES["E"] == () and not any(c in P._PART_NODES["R"] for c in (S.BMetric, S.BLieRE))
     assert P.value_part(S.BDop(E, r), reg) == "E" and P.value_part(X.PhiSec(E, U), reg) == "E"
     assert P.value_part(uF, reg) == "E"  # a section of ANOTHER algebroid is an "E"-part value too...
     # ...which is why the structure nodes do not ask the part but THEIR bundle
@@ -347,7 +461,7 @@ def test_wrong_fix_structure_check_dropped(monkeypatch):
     # the record of the wrong fix: with the ownership test dropped, another
     # structure's data inherits E's declared (7.8)
     reg, E, F, u, v, w, uF, eng = _bourbaki()
-    E2 = Algebroid("E2", E.bundle)
+    E2 = _other(E, "E2")
     g2 = _g(E2)
     # E2's ℒ^R opened by E's declared law (E's brackets on the right)
     lhs = S.BLieRE(E2, u, g2(v, w))

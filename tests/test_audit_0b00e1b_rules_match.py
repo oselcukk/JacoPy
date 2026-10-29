@@ -164,7 +164,10 @@ def test_right_leibniz_rule_needs_the_declared_invariance():
 
     reg = PropertyRegistry()
     (f,) = functions("f", registry=reg)
-    for E, closes in ((algebroid("E"), False), (algebroid("E2", declare=("bourbaki-invariance",)), True)):
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    for E, closes in ((bourbaki_structure_context("E"), False),
+                      (bourbaki_structure_context("E2", declare=("bourbaki-invariance",)), True)):
         u, v = E.sections("u v")
         lhs = E.bracket(u, Product(f, v))
         rhs = Sum(Product(f, E.bracket(u, v)), Product(Act(E.anchor(u), f), v))
@@ -309,7 +312,9 @@ def test_liez_definition_rule_cites_lemma_91():
 
     (rk,) = BourbakiPreCalculus().r_sections("rk")
     (V,) = vector_fields("V")
-    bare = algebroid("E")
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    bare = bourbaki_structure_context("E")  # declares nothing; has its quintet (the φ/χ nodes need it)
     lhs = Act(bare.anchor(bare.bracket(PhiSec(bare, V), ChiSec(bare, BD(rk)))), h)
     eng = exact_bourbaki_engine(bare, reg)
     assert prove(lhs, Integer(0), engine=eng, registry=reg).status == "RESIDUAL"
@@ -324,7 +329,7 @@ def test_liez_definition_rule_cites_lemma_91():
     # ker ρ = im χ (8.5): declared, and carried as a requirement (review
     # of 3a38eb2: it was implicit)
     assert any(kd == "textual" and "exactness (8.5) (X, declared)" in n for kd, n in _kinds(r))
-    P = algebroid("P", declare=("anchor-morphism",))
+    P = bourbaki_structure_context("P", declare=("anchor-morphism",))
     lhs_p = Act(P.anchor(P.bracket(PhiSec(P, V), ChiSec(P, BD(rk)))), h)
     # without exactness the (9.7) citation never fires on P. The goal itself
     # is TRUE there by another route — the declared anchor morphism and the
@@ -668,8 +673,10 @@ def test_cited_records_replay_status_is_visible():
     assert any(a.kind == "unreplayed" and "uchino_d_formula" in a.name for a in dd.requires)
     dp = DPairingUnfoldDefinition(C).theorem
     assert any(a.kind == "unreplayed" for a in dp.requires)
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
     reg = PropertyRegistry()
-    rl = RightLeibnizTheoremRule(algebroid("E", declare=("bourbaki-invariance",)), reg).theorem
+    rl = RightLeibnizTheoremRule(bourbaki_structure_context("E", declare=("bourbaki-invariance",)), reg).theorem
     assert any(a.kind == "unreplayed" for a in rl.requires)
 
 
@@ -757,7 +764,9 @@ def test_declared_axiom_steps_are_engine_fired_not_hand_built():
 
     reg = PropertyRegistry()
     (f,) = functions("f", registry=reg)
-    E = algebroid("E", declare=("bourbaki-invariance",))
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    E = bourbaki_structure_context("E", declare=("bourbaki-invariance",))
     u, v = E.sections("u v")
     res72 = prove_right_leibniz_from_r_invariance(E, u, v, f, registry=reg)
     assert res72.status == "UNVERIFIED"

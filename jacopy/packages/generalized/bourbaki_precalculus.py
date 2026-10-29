@@ -57,6 +57,7 @@ from jacopy.proof.step import ProofStep
 from jacopy.proof.theorems import Theorem
 from jacopy.bibliography import cite
 from jacopy.central.calculus.scalars import is_scalar_function
+from jacopy.central.algebroid.context import Algebroid
 from jacopy.central.objects.bundle import Bundle
 from jacopy.central.objects.kind import Kind, typed_from_operands
 from jacopy.central.objects.vector_field import vector_fields
@@ -216,19 +217,18 @@ def _quintet_bundle(x, registry, *, partner: bool):
 # ------------------------------------------------------------------ #
 
 
-def bound_algebroid(alg, cls_name: str):
-    """The :class:`~jacopy.central.algebroid.context.Algebroid` a Bourbaki
-    structure node (``g``, ``𝔻``, ``𝕃``, ``ℒ^R``, ``φ``, ``χ``) is a datum
-    of — REQUIRED: a node that does not know whose anchor, whose E, whose
-    splitting it means cannot be typed, and a rule cannot tell its own
-    structure's node from a foreign one (F25G3 T1 K-4 / T2b L2-4). Anything
-    but an Algebroid is refused (no bare name, no carrier, no ``None``)."""
-    from jacopy.central.algebroid.context import Algebroid
-
-    if not isinstance(alg, Algebroid):
+def bound_algebroid(alg, cls_name: str) -> "BourbakiAlgebroid":
+    """The :class:`BourbakiAlgebroid` a Bourbaki structure node (``g``,
+    ``𝔻``, ``𝕃``, ``ℒ^R``, ``φ``, ``χ``) is a datum of — REQUIRED: a node
+    that does not know whose anchor, whose E, whose (R, Z), whose splitting
+    it means cannot be typed, and a rule cannot tell its own structure's node
+    from a foreign one (F25G3 T1 K-4 / T2b L2-4, KS-NEW-2). Anything else is
+    refused: no bare name, no carrier, no ``None``, and no plain
+    :class:`~jacopy.central.algebroid.context.Algebroid` (it has no R, Z)."""
+    if not isinstance(alg, BourbakiAlgebroid):
         raise TypeError(
-            f"{cls_name} needs the Algebroid it is a datum of (an Algebroid instance; "
-            f"got {type(alg).__name__})"
+            f"{cls_name} needs the BourbakiAlgebroid it is a datum of (bourbaki_structure_context / "
+            f"exact_bourbaki_context: an algebroid with its quintet (R, Z)); got {type(alg).__name__}"
         )
     return alg
 
@@ -241,15 +241,38 @@ def section_of(alg):
     return ("section", alg.bundle)
 
 
+def r_section_of(alg: "BourbakiAlgebroid"):
+    """THE slot that takes an R-section of ``alg``'s OWN quintet."""
+    return ("section", alg.R)
+
+
+def z_section_of(alg: "BourbakiAlgebroid"):
+    """THE slot that takes a Z-section of ``alg``'s OWN quintet."""
+    return ("section", alg.Z)
+
+
+def structure_identity(alg):
+    """The identity payload a structure node keys its structure by: the
+    algebroid's carrier (name, bundle, anchor) and, for a
+    :class:`BourbakiAlgebroid`, its quintet (R, Z). Declarations are
+    hypotheses, not identity."""
+    from jacopy.central.algebroid.context import Algebroid
+
+    carrier = Algebroid.carrier.fget(alg)
+    q = getattr(alg, "quintet", None)
+    return (carrier, None if q is None else q._key())
+
+
 def same_algebroid(a, b) -> bool:
     """Two algebroids are one STRUCTURE: THE carrier identity (name, bundle,
-    anchor — :class:`~jacopy.central.algebroid.context.AlgebroidCarrier`);
-    the declarations are hypotheses about the same bracket, not identity."""
+    anchor — :class:`~jacopy.central.algebroid.context.AlgebroidCarrier`)
+    and, for Bourbaki algebroids, the same quintet (R, Z); the declarations
+    are hypotheses about the same bracket, not identity."""
     from jacopy.central.algebroid.context import Algebroid
 
     if not (isinstance(a, Algebroid) and isinstance(b, Algebroid)):
         return False
-    return Algebroid.carrier.fget(a) == Algebroid.carrier.fget(b)
+    return structure_identity(a) == structure_identity(b)
 
 
 # ------------------------------------------------------------------ #
@@ -776,9 +799,16 @@ def _base_of(bracket):
 
 class BourbakiPreCalculus:
     """The abstract quintet context on a bundle pair ``(R, Z)`` —
-    sections are opaque; the ONLY structure is Def 9.1."""
+    sections are opaque; the ONLY structure is Def 9.1. A LIBRARY STRUCTURE
+    object: its identity is its bundle pair (``identity_fields``: name, R,
+    Z); two quintets of one name are one quintet (bundle identity), two of
+    different names are different (R, Z)."""
+
+    __slots__ = ("_name", "_R", "_Z")
 
     def __init__(self, name: str = "B") -> None:
+        if not isinstance(name, str) or not name:
+            raise ValueError("BourbakiPreCalculus name must be a non-empty str")
         self._name = name
         # role-typed bundles (K-SAG F25-3): an R-section is no Z-section
         self._R = RBundle(name)
@@ -788,11 +818,118 @@ class BourbakiPreCalculus:
     def name(self) -> str:
         return self._name
 
+    @property
+    def R(self) -> RBundle:
+        """The bundle R of the quintet."""
+        return self._R
+
+    @property
+    def Z(self) -> ZBundle:
+        """The bundle Z of the quintet."""
+        return self._Z
+
     def r_sections(self, names: str):
         return vector_fields(names, bundle=self._R)
 
     def z_sections(self, names: str):
         return vector_fields(names, bundle=self._Z)
+
+    def identity_fields(self) -> Tuple:
+        """``(name, R, Z)`` — compared by THE identity-fields core."""
+        return (self._name, self._R, self._Z)
+
+    def _key(self) -> Any:
+        # no tag string: the class is encoded by the payload descent (core.fields);
+        # a key string spelling a section's display name would be a derived name
+        return (self._name, Bundle._key(self._R), Bundle._key(self._Z))
+
+    def __eq__(self, other: object) -> bool:
+        from jacopy.core.order import same_identity
+
+        return type(other) is BourbakiPreCalculus and same_identity(
+            BourbakiPreCalculus.identity_fields(self), BourbakiPreCalculus.identity_fields(other)
+        )
+
+    def __hash__(self) -> int:
+        from jacopy.core.order import identity_fields_key
+
+        return hash(("bourbaki-precalculus",) + identity_fields_key(*BourbakiPreCalculus.identity_fields(self)))
+
+    def __repr__(self) -> str:
+        return f"BourbakiPreCalculus({self._name!r})"
+
+    def __reduce__(self):
+        return (BourbakiPreCalculus, (self._name,))
+
+
+class BourbakiAlgebroid(Algebroid):
+    """A (pre-metric-)Bourbaki algebroid: the algebroid ``(E, ρ, [·,·])``
+    TOGETHER WITH the quintet ``(R, Z)`` its R-valued data lives in — the
+    R of ``g``, ``𝔻``, ``𝕃``, ``ℒ^R`` and the Z of the splitting ``χ``
+    (K-SAG F25-4R bq, KS-NEW-2). The quintet ENTERS the structural identity
+    (:meth:`identity_fields`, ``==``, :func:`same_algebroid`): two Bourbaki
+    structures on one carrier with different quintets are different
+    structures — they share no node and no rule. The declarations stay
+    hypotheses (:meth:`with_declarations` and :meth:`stripped` keep the
+    quintet)."""
+
+    __slots__ = ("_quintet",)
+
+    def __init__(self, name: str, bundle: Bundle, *, anchor_name: str = "ρ", declare=(),
+                 quintet: BourbakiPreCalculus) -> None:
+        if not isinstance(quintet, BourbakiPreCalculus):
+            raise TypeError(f"BourbakiAlgebroid quintet must be a BourbakiPreCalculus (got {type(quintet).__name__})")
+        super().__init__(name, bundle, anchor_name=anchor_name, declare=declare)
+        self._quintet = quintet
+
+    @property
+    def quintet(self) -> BourbakiPreCalculus:
+        """The quintet (R, Z) of the structure."""
+        return self._quintet
+
+    @property
+    def R(self) -> RBundle:
+        return self._quintet.R
+
+    @property
+    def Z(self) -> ZBundle:
+        return self._quintet.Z
+
+    def identity_fields(self) -> Tuple:
+        """``(name, bundle, anchor, R, Z)`` — the carrier's fields and the
+        quintet's bundles."""
+        return Algebroid.identity_fields(self) + (self._quintet.R, self._quintet.Z)
+
+    def _identity_key(self) -> Any:
+        return Algebroid._identity_key(self) + (self._quintet._key(),)
+
+    def with_declarations(self, *declare) -> "BourbakiAlgebroid":
+        """A copy of this context with additional declarations (the same
+        quintet)."""
+        from jacopy.core.trust import structure_declarations
+
+        return BourbakiAlgebroid(
+            self.name, self.bundle, anchor_name=self.anchor_name,
+            declare=tuple(structure_declarations(self)) + tuple(declare), quintet=self._quintet,
+        )
+
+    def stripped(self) -> "BourbakiAlgebroid":
+        """The declaration-STRIPPED copy: the same structure (carrier and
+        quintet), nothing declared."""
+        return BourbakiAlgebroid(self.name, self.bundle, anchor_name=self.anchor_name, quintet=self._quintet)
+
+    def __eq__(self, other: object) -> bool:
+        return (
+            isinstance(other, BourbakiAlgebroid)
+            and Algebroid.__eq__(self, other)
+            and self._quintet == other._quintet
+        )
+
+    def __hash__(self) -> int:
+        return hash((Algebroid.__hash__(self), self._quintet))
+
+    def __repr__(self) -> str:
+        return "Bourbaki" + Algebroid.__repr__(self)[:-1] + f", quintet={self._quintet!r})"
 
 
 def bourbaki_engine(

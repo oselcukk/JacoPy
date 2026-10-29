@@ -144,7 +144,9 @@ def _recipes():
     co = fr.dual()
     P = poisson_structure("π")
     N = nambu_structure("Π₃", p=2)
-    E = algebroid("E", Bundle("E"), declare=("lie",))
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    E = bourbaki_structure_context("E", declare=("lie",))  # an algebroid WITH its quintet (the Bourbaki nodes need it)
     u, v, w = E.sections("u v w")
 
     return {

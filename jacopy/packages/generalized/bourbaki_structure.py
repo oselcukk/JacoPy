@@ -56,12 +56,16 @@ from jacopy.central.algebroid.context import Algebroid, algebroid
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
 from jacopy.central.algebroid.theorems import _fresh_section
 from jacopy.algorithms.simplify import simplify
-from jacopy.packages.generalized.bourbaki_precalculus import (
+from jacopy.packages.generalized.bourbaki_precalculus import (  # noqa: F401 - BourbakiAlgebroid re-exported
+    BourbakiAlgebroid,
+    BourbakiPreCalculus,
     _SlotAtom,
     _split_scalar,
     bound_algebroid,
+    r_section_of,
     same_algebroid,
     section_of,
+    structure_identity,
 )
 
 
@@ -80,15 +84,15 @@ class BMetric(_SlotAtom):
 
     __slots__ = ("_alg",)
 
-    def __init__(self, alg: Algebroid, u: Expr, v: Expr) -> None:
+    def __init__(self, alg: BourbakiAlgebroid, u: Expr, v: Expr) -> None:
         super().__init__(
             f"g({u._repr_inner()},{v._repr_inner()})", u, v
         )
         self._alg = bound_algebroid(alg, "BMetric")
 
     @property
-    def algebroid(self) -> Algebroid:
-        """The algebroid this metric is the R-valued metric of."""
+    def algebroid(self) -> BourbakiAlgebroid:
+        """The Bourbaki algebroid this metric is the R-valued metric of."""
         return self._alg
 
     @property
@@ -111,21 +115,18 @@ class BMetric(_SlotAtom):
         return BMetric(self._alg, u, v)
 
     def _key(self) -> Any:
-        return (type(self).__name__, self._slots, Algebroid.carrier.fget(self._alg))
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25-4R bq): ``g(u, v)`` of two sections of
-        the metric's OWN algebroid bundle is a value of the abstract bundle R
-        (R-valued: opaque to the typing; the operands are typed against the
-        structure's E through ``kind_of``)."""
+        the metric's OWN algebroid bundle is an R-section of the structure's
+        OWN quintet (the value carries its R: downstream typing tells two
+        structures' metrics apart, KS-NEW-2 (c)); the operands are typed
+        against the structure's E through ``kind_of``."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        # an R-VALUE: a section of the abstract bundle R (r_sections are its
-        # sections, vectors of R): typed as a vector whose node does not carry
-        # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
-        # the trivial bundle, but its sections are R-sections, never forms)
         E = section_of(self._alg)
-        return typed_from_operands(Kind("vector"), ((self.u, E), (self.v, E)), registry)
+        return typed_from_operands(Kind("vector", bundle=self._alg.R), ((self.u, E), (self.v, E)), registry)
 
 
 class BDop(_SlotAtom):
@@ -134,12 +135,12 @@ class BDop(_SlotAtom):
 
     __slots__ = ("_alg",)
 
-    def __init__(self, alg: Algebroid, r: Expr) -> None:
+    def __init__(self, alg: BourbakiAlgebroid, r: Expr) -> None:
         super().__init__(f"𝔻({r._repr_inner()})", r)
         self._alg = bound_algebroid(alg, "BDop")
 
     @property
-    def algebroid(self) -> Algebroid:
+    def algebroid(self) -> BourbakiAlgebroid:
         return self._alg
 
     @property
@@ -150,15 +151,14 @@ class BDop(_SlotAtom):
         return BDop(self._alg, r)
 
     def _key(self) -> Any:
-        return (type(self).__name__, self._slots, Algebroid.carrier.fget(self._alg))
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25, F25-4R bq): ``𝔻r`` of an R-section is a
-        section of the structure's OWN bundle E."""
+        """THE typing (K-SAG F25, F25-4R bq): ``𝔻r`` of an R-section of the
+        structure's OWN quintet is a section of the structure's OWN bundle E."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
-        from jacopy.packages.generalized.bourbaki_precalculus import part_slot
 
-        return typed_from_operands(Kind("vector", bundle=self._alg.bundle), ((self.r, part_slot("R")),), registry)
+        return typed_from_operands(Kind("vector", bundle=self._alg.bundle), ((self.r, r_section_of(self._alg)),), registry)
 
 
 class BSymbolL(_SlotAtom):
@@ -168,14 +168,14 @@ class BSymbolL(_SlotAtom):
 
     __slots__ = ("_alg",)
 
-    def __init__(self, alg: Algebroid, f: Expr, r: Expr) -> None:
+    def __init__(self, alg: BourbakiAlgebroid, f: Expr, r: Expr) -> None:
         super().__init__(
             f"𝕃_d{f._repr_inner()}({r._repr_inner()})", f, r
         )
         self._alg = bound_algebroid(alg, "BSymbolL")
 
     @property
-    def algebroid(self) -> Algebroid:
+    def algebroid(self) -> BourbakiAlgebroid:
         return self._alg
 
     @property
@@ -190,16 +190,15 @@ class BSymbolL(_SlotAtom):
         return BSymbolL(self._alg, f, r)
 
     def _key(self) -> Any:
-        return (type(self).__name__, self._slots, Algebroid.carrier.fget(self._alg))
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25-4R bq): ``𝕃_df r`` of a function and an
-        R-section is a section of the structure's OWN bundle E."""
+        R-section of the structure's OWN quintet is a section of its OWN E."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
-        from jacopy.packages.generalized.bourbaki_precalculus import part_slot
 
         return typed_from_operands(Kind("vector", bundle=self._alg.bundle),
-                                   ((self.f, "function"), (self.r, part_slot("R"))), registry)
+                                   ((self.f, "function"), (self.r, r_section_of(self._alg))), registry)
 
 
 class BLieRE(_SlotAtom):
@@ -210,7 +209,7 @@ class BLieRE(_SlotAtom):
 
     __slots__ = ("_alg",)
 
-    def __init__(self, alg: Algebroid, u: Expr, r: Expr) -> None:
+    def __init__(self, alg: BourbakiAlgebroid, u: Expr, r: Expr) -> None:
         super().__init__(
             f"L^R_ρ({u._repr_inner()})({r._repr_inner()})",
             u,
@@ -219,7 +218,7 @@ class BLieRE(_SlotAtom):
         self._alg = bound_algebroid(alg, "BLieRE")
 
     @property
-    def algebroid(self) -> Algebroid:
+    def algebroid(self) -> BourbakiAlgebroid:
         return self._alg
 
     @property
@@ -234,22 +233,16 @@ class BLieRE(_SlotAtom):
         return BLieRE(self._alg, u, r)
 
     def _key(self) -> Any:
-        return (type(self).__name__, self._slots, Algebroid.carrier.fget(self._alg))
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25-4R bq): ``ℒ^R_ρ(u) r`` of a section of
-        the structure's OWN bundle E and an R-section is a value of the
-        abstract bundle R (R may be the trivial bundle: opaque to the typing;
-        the operands are typed)."""
+        the structure's OWN bundle E and an R-section of its OWN quintet is an
+        R-section of that quintet."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
-        from jacopy.packages.generalized.bourbaki_precalculus import _quintet_bundle, part_slot
 
-        # an R-VALUE: a section of the abstract bundle R (r_sections are its
-        # sections, vectors of R): typed as a vector whose node does not carry
-        # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
-        # the trivial bundle, but its sections are R-sections, never forms)
-        value = Kind("vector", bundle=_quintet_bundle(self.r, registry, partner=False))
-        return typed_from_operands(value, ((self.u, section_of(self._alg)), (self.r, part_slot("R"))), registry)
+        return typed_from_operands(Kind("vector", bundle=self._alg.R),
+                                   ((self.u, section_of(self._alg)), (self.r, r_section_of(self._alg))), registry)
 
 
 def _own_structure(rule_alg, node) -> bool:
@@ -558,11 +551,22 @@ class BourbakiInvarianceDeclaration(Definition):
 
 def bourbaki_structure_context(
     name: str = "E",
-) -> Algebroid:
+    *,
+    declare=(),
+    quintet: Optional[BourbakiPreCalculus] = None,
+) -> BourbakiAlgebroid:
     """The almost-metric-Bourbaki DATA (Def 7.1) as a context: an
-    anchored E with opaque ℝ-bilinear bracket; the R-valued g, 𝔻,
-    𝕃, ℒ^R live in the nodes above. Nothing derivable declared."""
-    return algebroid(name)
+    anchored E with opaque ℝ-bilinear bracket TOGETHER WITH its quintet
+    ``(R, Z)`` (default: the library's default quintet
+    ``BourbakiPreCalculus()``); the R-valued g, 𝔻, 𝕃, ℒ^R live in the
+    nodes above and are bound to this structure. ``declare`` opts into
+    the property hierarchy; by default nothing derivable is declared."""
+    from jacopy.central.objects.bundle import Bundle
+
+    return BourbakiAlgebroid(
+        name, Bundle(name), declare=declare,
+        quintet=quintet if quintet is not None else BourbakiPreCalculus(),
+    )
 
 
 def bourbaki_structure_engine(
@@ -1010,13 +1014,3 @@ def prove_left_leibniz_bourbaki(
     return certify(Goal(target, Integer(0)), chain, registry=registry, theorem=theorem)
 
 
-def _register_roles() -> None:
-    from jacopy.packages.generalized import bourbaki_precalculus as _bp
-
-    # R-values: the metric and ℒ^R take values in the abstract R the node
-    # does not carry. E-values (𝔻, 𝕃) carry THEIR algebroid's bundle in their
-    # kind (K-SAG F25-4R bq): no second typing table for E.
-    _bp._PART_NODES["R"] = tuple(_bp._PART_NODES["R"]) + (BMetric, BLieRE)
-
-
-_register_roles()
