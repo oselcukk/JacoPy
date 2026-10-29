@@ -104,13 +104,10 @@ class Torsion(Derivation):
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``T(X, Y)`` of two sections of the connection's bundle is a section there."""
-        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
-        from jacopy.core.trust import same_bundle
+        from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        bs = [kind_of(x, registry).bundle for x in (self._X, self._Y)]
-        if any(b is not None and not same_bundle(b, self._bundle) for b in bs):
-            return Kind("mismatch")
-        return typed_from_operands(Kind("vector", bundle=self._bundle), ((self._X, "vector"), (self._Y, "vector"),), registry)
+        return typed_from_operands(Kind("vector", bundle=self._bundle), ((self._X, "vector"), (self._Y, "vector")),
+                                   registry, bundle=self._bundle)
 
     def _key(self) -> Any:
         return (
@@ -188,14 +185,14 @@ class Curvature(Derivation):
             self._connection_name, X, Y, Z, bundle=self._bundle, name=self.custom_name)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``R(X, Y)Z`` of vectors, ``Z`` a section of the connection's bundle, is a section there."""
-        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
-        from jacopy.core.trust import same_bundle
+        """THE typing (K-SAG F25): ``R(X, Y)Z`` of three sections of the connection's bundle is a section
+        there (K-SAG F25-4 T5: the directions X, Y were not asked — R = [∇_X, ∇_Y] − ∇_[X,Y] differentiates
+        along the connection's bundle, as the torsion does)."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        bs = [kind_of(x, registry).bundle for x in (self._Z,)]
-        if any(b is not None and not same_bundle(b, self._bundle) for b in bs):
-            return Kind("mismatch")
-        return typed_from_operands(Kind("vector", bundle=self._bundle), ((self._X, "vector"), (self._Y, "vector"), (self._Z, "vector"),), registry)
+        return typed_from_operands(Kind("vector", bundle=self._bundle),
+                                   ((self._X, "vector"), (self._Y, "vector"), (self._Z, "vector")), registry,
+                                   bundle=self._bundle)
 
     def _key(self) -> Any:
         return (

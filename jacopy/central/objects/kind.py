@@ -2511,7 +2511,7 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
     return None
 
 
-def typed_from_operands(value: Kind, slots, registry=None, *, one_bundle=False) -> Kind:
+def typed_from_operands(value: Kind, slots, registry=None, *, one_bundle=False, bundle=None) -> Kind:
     """THE helper of the ``value_kind`` protocol: ``value`` when every
     operand fits its slot, else ``MISMATCH`` (an operand known not to
     fit) or ``UNKNOWN`` (an operand not shown to fit). ``slots``: pairs
@@ -2520,7 +2520,10 @@ def typed_from_operands(value: Kind, slots, registry=None, *, one_bundle=False) 
     ``"section"`` (a vector of a non-tangent bundle), ``"tangent"`` (a
     vector of TM), or a library verdict function ``(x, registry)``.
     ``one_bundle``: the operands moreover live in one
-    bundle."""
+    bundle. ``bundle``: the operands moreover live in THAT bundle — the
+    bundle of the node's own structure (a metric's, a connection's: ``g_TM(u,
+    v)`` of E-sections is no value; K-SAG F25-4 T5, F25G3 K4X-F S-1); an
+    operand whose node carries no bundle is not judged on it."""
     kinds, verdicts = [], []
     for slot in slots:
         x, want = slot[0], slot[1]
@@ -2538,6 +2541,9 @@ def typed_from_operands(value: Kind, slots, registry=None, *, one_bundle=False) 
     v = _worst(verdicts)
     if v == _OK and one_bundle:
         v = _one_bundle(kinds)[0]
+    if v == _OK and bundle is not None and any(
+            k.bundle is not None and not _same_bundle_id(k.bundle, bundle) for k in kinds):
+        v = _BAD
     return _verdict_kind(v, value)
 
 

@@ -14,6 +14,8 @@ the same family closes.
   its shift degree.
 * K4X-G S-2: a musical map types its carrier (♭: a (0,2)-tensor or 2-form,
   ♯: a (2,0)-tensor or bivector).
+* K4X-F S-1: a metric value, a non-metricity value, the torsion and the
+  curvature type every operand against the bundle of their own structure.
 """
 
 from __future__ import annotations
@@ -241,3 +243,71 @@ def test_a_musical_map_with_its_carrier_closes(musical):
     for e, kind in ((Act(Flat(W["g"]), X), "form"), (Act(Flat(W["w"]), X), "form"), (Act(Sharp(W["PI"]), a), "vector")):
         assert kind_of(e, reg).kind == kind, e
         assert prove(_zero(e), Integer(0), registry=reg).status == CLOSED, e
+
+
+# --------------------------------------------------------------------- #
+# K4X-F S-1: metric-affine values over their structure's bundle         #
+# --------------------------------------------------------------------- #
+
+
+@pytest.fixture()
+def metric_affine():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, vector_fields
+    from jacopy.central.objects.connection import connection
+    from jacopy.packages.metric_affine.e_connection import e_connection
+    from jacopy.packages.metric_affine.metric import NonMetricity, metric
+    from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
+    from jacopy.packages.metric_affine.torsion_curvature import curvature, torsion
+
+    reg = PropertyRegistry()
+    E = algebroid("E", Bundle("E"), declare=("local",))
+    u, v, w = E.sections("u v w")
+    X, Y, Z = vector_fields("X Y Z")
+    g = metric("g")
+    nab, nE = connection(), e_connection(E)
+    return reg, metric_affine_engine(registry=reg), dict(
+        E=E, u=u, v=v, w=w, X=X, Y=Y, Z=Z, g=g, nab=nab, nE=nE, NonMetricity=NonMetricity,
+        curvature=curvature, torsion=torsion)
+
+
+def test_a_metric_affine_value_off_its_bundle_is_ill_typed(metric_affine):
+    reg, eng, W = metric_affine
+    u, v, w, X, Y, Z, g = W["u"], W["v"], W["w"], W["X"], W["Y"], W["Z"], W["g"]
+    curv, tors, Q = W["curvature"], W["torsion"], W["NonMetricity"]
+    bad = (g(u, v), curv(W["nE"], X, Y, u), curv(W["nE"], u, X, v), curv(W["nab"], u, v, X), tors(W["nE"], X, Y),
+           tors(W["nab"], u, v), Q("nabla", "g", u, v, w), Q("nabla", "g", X, Y, Z, bundle=W["E"].bundle))
+    for e in bad:
+        assert kind_of(e, reg).kind == "mismatch", e
+        assert prove(_zero(e), Integer(0), engine=eng, registry=reg).status == "INVALID", e
+    assert prove(g(u, v), g(v, u), engine=eng, registry=reg).status == "INVALID"
+
+
+def test_a_metric_affine_value_on_its_bundle_closes(metric_affine):
+    reg, eng, W = metric_affine
+    u, v, w, X, Y, Z, g = W["u"], W["v"], W["w"], W["X"], W["Y"], W["Z"], W["g"]
+    curv, tors, Q = W["curvature"], W["torsion"], W["NonMetricity"]
+    good = (g(X, Y), curv(W["nE"], u, v, w), curv(W["nab"], X, Y, Z), tors(W["nE"], u, v), tors(W["nab"], X, Y),
+            Q("nabla", "g", X, Y, Z))
+    for e in good:
+        assert kind_of(e, reg).known, e
+        assert prove(_zero(e), Integer(0), engine=eng, registry=reg).status == CLOSED, e
+    assert prove(g(X, Y), g(Y, X), engine=eng, registry=reg).status == CLOSED
+    # Q of E-sections over E is typed (its x - x = 0 stays open: the package's definition rule rebuilds
+    # it with u(g(v, w)), u acting with no anchor -- a rule finding of the metric-affine package)
+    assert kind_of(Q("nabla", "g", u, v, w, bundle=W["E"].bundle), reg).kind == "function"
+
+
+def test_hodge_reads_a_declared_degree_from_the_registry():
+    from jacopy.central.objects import Bundle, Metric
+    from jacopy.central.objects.metric import hodge
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Graded
+
+    reg = PropertyRegistry()
+    s = Symbol("s")
+    reg.declare(s, Graded(3))
+    g = Metric("g", bundle=Bundle("TM2", dim=2))
+    with pytest.raises(ValueError):
+        hodge(s, g, registry=reg)  # a 3-form has no Hodge dual in dimension 2
+    hodge(Symbol("t"), g)  # an undeclared degree: the range check is skipped

@@ -102,11 +102,13 @@ class MetricValue(Atom):
         return MetricValue(self._metric_name, X, Y, bundle=self._bundle)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``g(X, Y)`` of two vectors of one bundle
-        is a function."""
+        """THE typing (K-SAG F25): ``g(X, Y)`` of two vectors of the METRIC's
+        bundle is a function (K-SAG F25-4 T5: ``g_TM(u, v)`` of E-sections is
+        no value)."""
         from jacopy.central.objects.kind import FUNCTION, typed_from_operands
 
-        return typed_from_operands(FUNCTION, ((self._X, "vector"), (self._Y, "vector")), registry, one_bundle=True)
+        return typed_from_operands(FUNCTION, ((self._X, "vector"), (self._Y, "vector")), registry,
+                                   one_bundle=True, bundle=self._bundle)
 
     def _key(self) -> Any:
         return (self._metric_name, self._X, self._Y, self._bundle)
@@ -588,11 +590,12 @@ class NonMetricity(Atom):
         )
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``Q(X, Y, Z)`` of three vectors is a
-        function."""
+        """THE typing (K-SAG F25): ``Q(X, Y, Z)`` of three vectors of the
+        connection's bundle is a function (K-SAG F25-4 T5)."""
         from jacopy.central.objects.kind import FUNCTION, typed_from_operands
 
-        return typed_from_operands(FUNCTION, ((self._X, "vector"), (self._Y, "vector"), (self._Z, "vector")), registry)
+        return typed_from_operands(FUNCTION, ((self._X, "vector"), (self._Y, "vector"), (self._Z, "vector")), registry,
+                                   bundle=self._bundle)
 
     @property
     def degree(self) -> Degree:

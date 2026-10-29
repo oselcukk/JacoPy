@@ -662,7 +662,9 @@ def test_item4_metric_value_nonmetricity_connection_form_fire(cr):
     E, X, v, w, f = cr["E"], cr["X"], cr["v"], cr["w"], cr["f"]
     gDf = MetricSharp(E.name, E.D(f))
     for body, expected in [
-        (MetricValue("g", X, v), MetricValue("g", gDf, v)),
+        # the metric of E-sections is E's (K-SAG F25-4 T5, F25G3 K4X-F S-1: a TM metric g(X, v) of
+        # E-sections is no value, and the typed rule no longer fires on it)
+        (MetricValue("g", X, v, bundle=E.bundle), MetricValue("g", gDf, v, bundle=E.bundle)),
         (
             NonMetricity("∇", "g", X, v, w, bundle=E.bundle),
             NonMetricity("∇", "g", gDf, v, w, bundle=E.bundle),
