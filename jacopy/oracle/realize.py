@@ -28,6 +28,7 @@ Product has two meanings in the library (``algebra/derivation.py``:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 from jacopy.core.trust import same_bundle as _same_bundle_id
 
 import time
@@ -729,13 +730,15 @@ def _partial_eval(e, env, path):
 
 
 def _check_tm(e, path):
-    if (not _same_bundle_id(getattr(e, "bundle", TM), TM)):
+    if not _is_tm(e):
         raise Unsupported(f"{type(e).__name__}[bundle≠TM]", path)
 
 
 def _is_tm(e) -> bool:
-    """The symbolic TM (a TM with a fixed dimension is not modeled)."""
-    return _same_bundle_id(getattr(e, "bundle", TM), TM)
+    """The tangent bundle in every dimension flavour (one bundle, as the
+    library types it; a declared dimension fixes the model's ``n``:
+    check._fixed_tm_dims)."""
+    return is_tangent_bundle(getattr(e, "bundle", TM))
 
 
 @register(VectorField)

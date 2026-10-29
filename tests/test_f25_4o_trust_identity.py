@@ -147,3 +147,44 @@ def test_a_named_build_keeps_its_qualified_name():
         assert register_family_rule("never-a-tag", _Rule, "probe", order=99) is r  # idempotent
     finally:
         unregister(r)
+
+
+# --------------------------------------------------------------------- #
+# The oracle's tangent bundle: one bundle in every dimension flavour     #
+# --------------------------------------------------------------------- #
+
+
+def _tm_dim_cases():
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.objects import forms, vector_fields
+    from jacopy.central.objects.bundle import TangentBundle
+    from jacopy.core.expr import Integer, Neg, Sum
+    from jacopy.core.wedge import Wedge
+
+    T3, T2 = TangentBundle(dim=3), TangentBundle(dim=2)
+    (X3,) = vector_fields("X", bundle=T3)
+    (Y,) = vector_fields("Y")
+    (Z2,) = vector_fields("Z", bundle=T2)
+    a = forms("a1 a2 a3 a4", degree=1, bundle=T3)
+    b = forms("b1 b2 b3 b4", degree=1)
+    return {
+        "X(dim 3) + Y = Y + X(dim 3)": (Sum(X3, Y), Sum(Y, X3), "AGREE"),
+        "[X(dim 3), Y] = -[Y, X(dim 3)]": (LieBracketVF(X3, Y), Neg(LieBracketVF(Y, X3)), "AGREE"),
+        "X(dim 3) + Y = Y + Y": (Sum(X3, Y), Sum(Y, Y), "DISAGREE"),
+        "four 1-forms in dim 3 wedge to 0": (Wedge(*a), Integer(0), "AGREE"),
+        "three 1-forms in dim 3 wedge to 0": (Wedge(*a[:3]), Integer(0), "DISAGREE"),
+        "four 1-forms, no fixed dim, wedge to 0": (Wedge(*b), Integer(0), "DISAGREE"),
+        "two fixed dims": (Sum(X3, Z2), Sum(Z2, X3), "UNSUPPORTED"),
+    }
+
+
+@pytest.mark.parametrize("label", sorted(_tm_dim_cases()))
+def test_the_oracle_models_a_fixed_dim_tm_as_tm(label):
+    from jacopy.core.registry import PropertyRegistry
+    from jacopy.oracle import check_equal
+
+    lhs, rhs, want = _tm_dim_cases()[label]
+    rep = check_equal(lhs, rhs, registry=PropertyRegistry(), owners=[])
+    assert rep.verdict == want, (rep.verdict, rep.unsupported_type, rep.detail)
+    if want == "UNSUPPORTED":
+        assert rep.unsupported_type == "TM[two fixed dimensions]"

@@ -512,7 +512,7 @@ def _e_wedge(vals, env, path):
 
 def _frame_bundle(e):
     b = e.bundle
-    return None if is_tangent_bundle(b) and b.dim is None else b
+    return None if is_tangent_bundle(b) else b  # TM in every dimension flavour: the model's TM frame
 
 
 @register(FrameField)
@@ -520,8 +520,6 @@ def _frame_field(e, env, path):
     """``e_a``: column ``a`` of a random unit upper-triangular frame of
     the bundle (det = 1); ``a`` is the run's value of the index label."""
     b = _frame_bundle(e)
-    if b is not None and is_tangent_bundle(b):
-        raise Unsupported("FrameField[TM with fixed dim]", path)
     cols, _ = env.model.frame(e.base_name, b)
     k = _index(env, e.index, path)
     if k >= len(cols):
@@ -533,8 +531,6 @@ def _frame_field(e, env, path):
 def _coframe_field(e, env, path):
     """``e^a``: the dual coframe, ``⟨e^a, e_b⟩ = δ^a_b``."""
     b = _frame_bundle(e)
-    if b is not None and is_tangent_bundle(b):
-        raise Unsupported("CoframeField[TM with fixed dim]", path)
     _, rows = env.model.frame(e.base_name, b)
     k = _index(env, e.index, path)
     if k >= len(rows):
@@ -558,10 +554,6 @@ def _anholonomy(e, env, path):
     R = env.R
     if not is_tangent_bundle(e.bundle):
         raise Unsupported("AnholonomyCoefficient[non-TM frame]", path)
-    if _frame_bundle(e) is not None:
-        # a TM with a fixed dimension is another bundle than the symbolic TM
-        # whose frame the model draws (as for FrameField; K-SAG F25-I)
-        raise Unsupported("AnholonomyCoefficient[TM with fixed dim]", path)
     cols, rows = env.model.frame(e.frame_name, None)
     c = _index(env, e.upper, path)
     a, b = (_index(env, x, path) for x in e.lower)
@@ -583,9 +575,7 @@ def _indexed_sum(e, env, path):
     if bundle is None:
         raise Unsupported("IndexedSum[range without bundle]", path)
     if is_tangent_bundle(bundle):
-        if bundle.dim is not None:
-            raise Unsupported("IndexedSum[TM with fixed dim]", path)
-        dim = env.R.n
+        dim = env.R.n  # a declared dim is the model's n (check._fixed_tm_dims)
     else:
         dim = env.model.rank(bundle, path)
     if type(e.dummy) is not FrameIndex:

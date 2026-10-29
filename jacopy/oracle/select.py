@@ -296,7 +296,7 @@ def scan_algebroid(*exprs, max_nodes: int = 20_000):
                 names.add(c[len("Cartan-"):])
         if isinstance(e, (VectorField, Form)):
             b = getattr(e, "bundle", None)
-            if b is not None and not (is_tangent_bundle(b) and b.dim is None):
+            if b is not None and not is_tangent_bundle(b):
                 bundles.add(b)
         if isinstance(e, CoboundaryForm):
             bundles.add(e.bundle)
@@ -312,7 +312,7 @@ def scan_algebroid(*exprs, max_nodes: int = 20_000):
         if isinstance(e, IndexedSum):
             nb = bound | ({e.dummy.name} if type(e.dummy) is FrameIndex else set())
             rb = getattr(e.range_, "bundle", None)
-            if rb is not None and not (is_tangent_bundle(rb) and rb.dim is None):
+            if rb is not None and not is_tangent_bundle(rb):
                 bundles.add(rb)
             stack.append((e.body, nb))
             continue
