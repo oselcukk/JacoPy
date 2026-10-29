@@ -736,7 +736,8 @@ def test_every_step_of_every_transcript_is_an_equality(env):
 #: EQUALITY before = after)``. A minted step is a licensed rewrite; a new
 #: site is classified here or the ratchet fails.
 MINT_SITES = {
-    ("proof/expansion.py", "_build_step"): (1, "the library engine's fired rule: the rule's own rewrite before → after"),
+    ("proof/expansion.py", "_build_step"): (2, "the library engine's fired rule: the rule's own rewrite before → after; "
+                                               "in foundational mode a cited theorem's identity note expr → expr (C M-2)"),
     ("proof/kernel/record.py", "_infer"): (1, "a kernel inference of the closed set INFERENCE_NAMES (equality logic), re-run by its checker"),
     ("proof/normalize.py", "apply"): (1, "a LIBRARY normalization pass: after = pass(before)"),
     ("proof/result.py", "_whole_step"): (1, "congruence: the whole-expression form of a minted local equality"),
@@ -747,7 +748,8 @@ MINT_SITES = {
     ("proof/strategies.py", "prove"): (2, "agreement on generators (an OnDomain equality) and its per-generator checks"),
     ("proof/strategies.py", "prove_jacobi"): (2, "the base bracket's definition; the canonical-form pipeline"),
     ("proof/theorems.py", "rewrite"): (1, "the modulo normalization expr − lhs → NF(expr − lhs)"),
-    ("proof/verifier.py", "_jacobi_chain"): (1, "bracket nodes expanded by definition"),
+    ("proof/verifier.py", "_recorded_unfold"): (1, "bracket nodes expanded by definition (one helper for prove_jacobi "
+                                                  "and prove_equivalence, K4X-A K-3)"),
 }
 
 
