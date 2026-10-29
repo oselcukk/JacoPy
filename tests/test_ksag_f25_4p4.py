@@ -324,3 +324,22 @@ def test_an_inhomogeneous_side_is_compared_in_its_graded_algebra(graded):
     assert status(Sum(al, om), X) == "INVALID"
     assert status(X, f) == "INVALID"
     assert status(Sum(X, P), al) == "INVALID"
+
+
+def test_the_side_comparison_uses_the_typing_bundle_identity():
+    """K4X-C M-1 (P4's copies): the goal gate's side comparison and the
+    kernel's "lives in this bundle" tests read THE typing bundle identity
+    (``operand.same_bundle``: TM in every dimension flavour is one bundle,
+    two declared dimensions differ) — not the structures' trust identity."""
+    from jacopy.central.objects import forms
+    from jacopy.central.objects.bundle import tangent_bundle
+    from jacopy.central.tangent.exterior import d
+    from jacopy.proof.result import check_goal
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    M3, M4 = tangent_bundle(dim=3), tangent_bundle(dim=4)
+    (a3,) = forms("a3", degree=1, bundle=M3)
+    (a4,) = forms("a4", degree=1, bundle=M4)
+    assert check_goal(d(f), a3, reg) is None  # d f on TM against a 1-form on TM (dim 3): one bundle
+    assert check_goal(a3, a4, reg) is not None  # two declared dimensions: different bundles

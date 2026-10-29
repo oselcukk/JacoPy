@@ -54,7 +54,7 @@ from __future__ import annotations
 from jacopy.core.trust import record_kind as _t_record_kind
 from jacopy.core.trust import key_of as _t_key_of
 from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, structure_declarations as _t_structure_declarations
-from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import same_bundle as _same_bundle_id  # trust identity (structures)
 from jacopy.core.trust import same_structure as _same_structure
 
 import contextvars
@@ -920,7 +920,11 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
         sa = a.sym_signature or a.signature
         sb = b.sym_signature or b.signature
         return f"the sides have the tensor signatures {sa!r} and {sb!r}: well typed only when they are equal"
-    if a.bundle is not None and b.bundle is not None and not _same_bundle_id(a.bundle, b.bundle):
+    from jacopy.central.objects.operand import same_bundle as _same_bundle_typing
+
+    # THE typing bundle identity (one source with kind_of: the tangent bundle in
+    # every dimension flavour is one bundle), not the structures' trust identity
+    if a.bundle is not None and b.bundle is not None and not _same_bundle_typing(a.bundle, b.bundle):
         return f"the sides live in different bundles: {a.bundle!r} vs {b.bundle!r}"
     return None
 
