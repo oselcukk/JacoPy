@@ -179,7 +179,7 @@ The related theorems are the `prove_twisted_*` builders and `prove_severa_twist_
 | $\tilde\iota_\eta\tilde\iota_\omega R$ | `r_term(R, alpha, beta)` | R: 3-vector; alpha, beta: 1-form | vector field: $\tilde{\iota}_{\beta}\!\left(\tilde{\iota}_{\alpha}\!\left(R\right)\right)$ | |
 | $[x,y]_{D,\theta,R}=[x,y]_{D,\theta}+(\tilde\iota_\eta\tilde\iota_\omega R,0)$ | `r_twisted_theta_dorfman(theta, R, X, alpha, Y, beta)` | theta, R, two sections | (vector, form); vector: $(\dots)+\tilde{\iota}_{\beta}\tilde{\iota}_{\alpha}R$ | the form component is the same as for $\theta$-Dorfman |
 | $d_\theta R=[\theta,R]_{SN}$ | `lichnerowicz_d(theta, R)` | theta; R: multivector | multivector: $d_{\theta}\!\left(R\right)$ | |
-| Lichnerowicz–Poisson calculus | `lichnerowicz_calculus(theta, registry=reg)` | theta | `BracketCalculus` object | the rules of $d_\theta$ |
+| Lichnerowicz–Poisson calculus | `lichnerowicz_calculus(theta)` | theta | `BracketCalculus` object | the rules of $d_\theta$ |
 | declaration $d_\theta R=0$ | `RFluxClosureDeclaration(theta, R, reg)` | theta, R | declaration rule | see the Declarations table above |
 
 ## The Roytenberg bracket and the Nambu–Poisson bridge

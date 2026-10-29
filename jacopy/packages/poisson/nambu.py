@@ -89,7 +89,13 @@ class NambuPoissonStructure:
             raise TypeError(
                 "NambuPoissonStructure requires a PVector"
             )
-        order = pi.degree.as_int() - 1
+        n = pi.degree.as_int()
+        if n is None:
+            raise ValueError(
+                "a Nambu-Poisson structure needs a (p+1)-vector of concrete "
+                f"degree, got degree {pi.degree} (symbolic)"
+            )
+        order = n - 1
         if order < 1:
             raise ValueError(
                 "a Nambu-Poisson structure needs a (p+1)-vector "
