@@ -154,8 +154,14 @@ class Expr(ABC):
             return target
         # every EDGE of the node field contract (children and slots of
         # atoms and compound nodes alike; K1-16): a metric inside a
-        # Hodge star is substituted like the form it stars
+        # Hodge star is substituted like the form it stars; an occurrence
+        # OUTSIDE the edges (a structure reference) is refused by THE
+        # policy of jacopy.core.binding, as under a binder (K-SAG F25G3
+        # K4X-B K-4) — never a silent no-op
+        from jacopy.core.binding import refuse_unreachable
         from jacopy.core.fields import edges, rebuild
+
+        refuse_unreachable(self, dummy)
 
         own = edges(self)
         if not own:

@@ -257,6 +257,39 @@ def _label_or_name(atom: Atom) -> str:
 # --------------------------------------------------------------------- #
 
 
+def refuse_unreachable(node: Expr, var: Expr, occurs: Optional[Callable[[Expr], bool]] = None) -> None:
+    """THE policy for a substitution target hidden from the edges (K-SAG
+    F25G3 K4X-B K-4; one rule for :func:`substitute` and
+    :meth:`~jacopy.core.expr.Expr.substitute_atom`, under a binder or
+    not): when ``var`` occurs in ``node``'s identity OUTSIDE its edges (a
+    structure reference, hidden payload),
+    :class:`~jacopy.errors.PayloadSubstitutionError` — the substitution
+    cannot reach it, and a silent no-op would claim a change it did not
+    make. ``occurs(e)`` decides an occurrence (default: ``var`` free in
+    ``e`` for an atom, a structurally equal node in ``e``'s identity for
+    a compound pattern)."""
+    own = edges(node)
+    hidden = [e for e in identity_neighbours(node) if not any(e is x for x in own)]
+    if not hidden:
+        return
+    if occurs is None:
+        if isinstance(var, Atom):
+            def occurs(e):
+                return occurs_free(var, e)
+        else:
+            from jacopy.core.fields import iter_identity_nodes  # noqa: WPS433
+
+            def occurs(e):
+                return any(n == var for n in iter_identity_nodes(e))
+    for e in hidden:
+        if occurs(e):
+            raise PayloadSubstitutionError(
+                f"{var!r} occurs in the non-edge identity of {node!r} (a structure reference or "
+                "hidden payload): substitution cannot reach it, and a silent no-op would change "
+                "nothing while claiming to"
+            )
+
+
 def substitute(expr: Expr, var: Atom, value: Expr) -> Expr:
     """``expr[var := value]``, capture-avoiding.
 
@@ -286,14 +319,7 @@ def _subst(node, var, bv, value, value_free, memo):
     if bv not in _free(node, memo):
         return node
     if not is_binder(node):
-        own = edges(node)
-        for e in identity_neighbours(node):
-            if not any(e is x for x in own) and bv in _free(e, memo):
-                raise PayloadSubstitutionError(
-                    f"{var!r} occurs in the non-edge identity of {node!r} (a structure reference or "
-                    "hidden payload): substitution cannot reach it, and a silent no-op would change "
-                    "nothing while claiming to"
-                )
+        refuse_unreachable(node, var, lambda e: bv in _free(e, memo))
     if bv.sort == "atom" and node == var:
         return value
     if bv.sort == "index" and binds_index_label(node) and _label(node) == bv.key:
