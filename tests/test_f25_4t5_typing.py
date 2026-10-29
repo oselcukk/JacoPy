@@ -10,6 +10,10 @@ the same family closes.
 * T2a S-1: the zero operator ``ι_0``, ``L_0`` (numeral direction) is the zero
   only where the operator along a nonzero direction is defined; ``simplify``
   folds it on exactly those arguments.
+* K4X-G S-1: a bare musical map ``g♭``, ``π♯`` is an operator, not a form of
+  its shift degree.
+* K4X-G S-2: a musical map types its carrier (♭: a (0,2)-tensor or 2-form,
+  ♯: a (2,0)-tensor or bivector).
 """
 
 from __future__ import annotations
@@ -105,7 +109,11 @@ def test_a_zero_of_another_bundle_is_no_term_of_a_sum(two_bundles):
     for lhs, rhs, twin in ((Sum(_z(u), X), X, Sum(u, X)), (Sum(_z(X), u), u, Sum(X, u)),
                            (Sum(_z(mu), a), a, Sum(mu, a)), (Sum(_z(a), mu), mu, Sum(a, mu)),
                            (Sum(Product(f, _z(u)), X), X, Sum(Product(f, u), X)),
-                           (Sum(_z(u), _z(X)), _z(X), Sum(u, X)), (Sum(_z(u), f, X), Sum(f, X), Sum(u, f, X))):
+                           (Sum(_z(u), _z(X)), _z(X), Sum(u, X)), (Sum(_z(u), f, X), Sum(f, X), Sum(u, f, X)),
+                           # an E-VALUED form (Ω^1(M; E)) has no degree-0 part C∞(M): beside a
+                           # function it is undefined, with or without the zero (unlike the
+                           # E-form mu, a section of Λ^•E*)
+                           (Sum(_z(Product(a, u)), f), f, Sum(Product(a, u), f))):
         assert kind_of(twin, reg).kind == "mismatch", twin
         assert kind_of(lhs, reg).kind == "mismatch", lhs
         assert prove(lhs, rhs, engine=eng, registry=reg).status == "INVALID", lhs
@@ -114,7 +122,8 @@ def test_a_zero_of_another_bundle_is_no_term_of_a_sum(two_bundles):
 def test_a_zero_of_the_same_space_still_drops_out(two_bundles):
     reg, eng, W = two_bundles
     u, v, f, X, a, b, mu = W["u"], W["v"], W["f"], W["X"], W["a"], W["b"], W["mu"]
-    # same bundle (any degree); a function beside a zero of Λ^•E / Ω^•(E) as u + f, mu + f are typed
+    # same bundle (any degree); a function beside a zero of Λ^•E / Λ^•E* (mu is an E-FORM, a section
+    # of E*, whose exterior algebra has C∞(M) in degree 0) as u + f, mu + f are typed
     for lhs, rhs in ((Sum(_z(v), u), u), (Sum(_z(W["Y"]), X), X), (Sum(_z(a), b), b), (Sum(_z(u), f), f),
                      (Sum(_z(mu), f), f), (Sum(_z(X), f), f)):
         assert kind_of(lhs, reg).known, lhs
@@ -180,3 +189,55 @@ def test_simplify_folds_the_zero_operator_on_its_domain_only(zero_ops):
         assert simplify(e, reg) != Integer(0), e
     for e in good:
         assert simplify(e, reg) == Integer(0), e
+
+
+# --------------------------------------------------------------------- #
+# K4X-G S-1 / S-2: the musical maps                                     #
+# --------------------------------------------------------------------- #
+
+
+@pytest.fixture()
+def musical():
+    from jacopy.central.objects import forms, functions, metric, vector_fields
+    from jacopy.central.objects.multivector import PVector
+    from jacopy.central.objects.musical import Flat, Sharp
+    from jacopy.core.wedge import Wedge
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (X,) = vector_fields("X")
+    (a,) = forms("a", degree=1)
+    (w,) = forms("w", degree=2)
+    g = metric("g")
+    PI = PVector("pi", degree=2)
+    P1 = PVector("P1", degree=1)
+    return reg, dict(f=f, X=X, a=a, w=w, g=g, PI=PI, P1=P1, Flat=Flat, Sharp=Sharp, Wedge=Wedge)
+
+
+def test_a_bare_musical_map_is_an_operator(musical):
+    reg, W = musical
+    Flat, Sharp, Wedge, a = W["Flat"], W["Sharp"], W["Wedge"], W["a"]
+    for op in (Flat(W["w"]), Flat(W["g"]), Sharp(W["PI"])):
+        assert kind_of(op, reg).kind == "operator", op
+        assert prove(Wedge(op, op), Integer(0), registry=reg).status == "INVALID", op
+        assert prove(Sum(op, a), Sum(a, op), registry=reg).status == "INVALID", op
+
+
+def test_a_musical_map_with_a_wrong_carrier_is_ill_typed(musical):
+    from jacopy.algebra.derivation import Act
+
+    reg, W = musical
+    Flat, Sharp, f, X, a, P1 = W["Flat"], W["Sharp"], W["f"], W["X"], W["a"], W["P1"]
+    for e in (Act(Flat(f), X), Act(Flat(a), X), Act(Sharp(f), a), Act(Sharp(P1), a), Act(Sharp(W["w"]), a)):
+        assert kind_of(e, reg).kind == "mismatch", e
+        assert prove(_zero(e), Integer(0), registry=reg).status == "INVALID", e
+
+
+def test_a_musical_map_with_its_carrier_closes(musical):
+    from jacopy.algebra.derivation import Act
+
+    reg, W = musical
+    Flat, Sharp, X, a = W["Flat"], W["Sharp"], W["X"], W["a"]
+    for e, kind in ((Act(Flat(W["g"]), X), "form"), (Act(Flat(W["w"]), X), "form"), (Act(Sharp(W["PI"]), a), "vector")):
+        assert kind_of(e, reg).kind == kind, e
+        assert prove(_zero(e), Integer(0), registry=reg).status == CLOSED, e

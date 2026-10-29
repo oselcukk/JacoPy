@@ -163,8 +163,13 @@ def test_1_plain_symbol_coefficients_close():
         lambda f, n, r: (Symbol("x"), Derivation("X", degree=0)),            # q1 a4
         lambda f, n, r: (Symbol("x"), Symbol("z")),                          # undeclared
         lambda f, n, r: (Symbol("x"), _nc_1form(r)),
+        # K-SAG F25-4 T5 (F25G3 K4X-G S-1/S-2): a musical map is an OPERATOR, not a
+        # form (its degree is the shift), and ♭ of a function carrier is no musical
+        # map at all -- no generator
+        lambda f, n, r: (Symbol("x"), Sharp(PI)),
+        lambda f, n, r: (Symbol("x"), Flat(f)),
     ],
-    ids=["m(n)", "{n,y}", "X", "undeclared", "w1+NC"],
+    ids=["m(n)", "{n,y}", "X", "undeclared", "w1+NC", "pi#", "flat"],
 )
 def test_1_opaque_or_unplain_generator_is_refused(mk):
     reg, f, n, a, x, y = _reg()
@@ -177,12 +182,14 @@ def test_1_opaque_or_unplain_generator_is_refused(mk):
 def test_1_generators_follow_the_kernel_rule():
     # K-SAG A, gate 3 K-2: generators are judged by the kernel alone
     # (generators_validity: a homogeneous KNOWN kind of the derivation's
-    # domain, no leaf declared non-commuting) — π♯, ♭f (typed forms by
-    # kind_of; their typing is lane D/B's kind.py) and the function value
-    # X(y) pass; an operator, an untyped symbol, a non-commuting leaf do not
+    # domain, no leaf declared non-commuting) — the function value X(y)
+    # passes; an operator (π♯, ♭: K-SAG F25-4 T5, they were typed as forms
+    # by their shift degree), an untyped symbol, a non-commuting leaf do not
     reg, f, n, a, x, y = _reg()
-    for g in (Sharp(PI), Flat(f), Act(Derivation("X", degree=0), Symbol("y"))):
-        assert _is_derivation_expr(Product(f, Derivation("D", degree=0)), reg, (Symbol("x"), g)), g
+    g = Act(Derivation("X", degree=0), Symbol("y"))
+    assert _is_derivation_expr(Product(f, Derivation("D", degree=0)), reg, (Symbol("x"), g)), g
+    for op in (Sharp(PI), Flat(f)):
+        assert not _is_derivation_expr(Product(f, Derivation("D", degree=0)), reg, (Symbol("x"), op)), op
 
 
 def _nc_1form(r):

@@ -208,7 +208,7 @@ class MusicalAsPartialEvalDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
 
     def _matches_shape(self, expr: Expr) -> bool:
-        from jacopy.central.objects.kind import kind_of
+        from jacopy.central.objects.kind import kind_of, musical_carrier_fit
         from jacopy.central.objects.musical import Flat, Sharp
         from jacopy.proof.registry_facts import current_context
 
@@ -219,17 +219,13 @@ class MusicalAsPartialEvalDefinition(Definition):
         ctx = current_context()
         k = kind_of(expr.arg, ctx[0] if ctx is not None else None)
         reg = ctx[0] if ctx is not None else None
+        # the carrier by THE carrier judgment of the typing (one source, K-SAG
+        # F25-4 T5): g♭ lowers with a (0,2) object, π♯ raises with a (2,0) one
+        if musical_carrier_fit(expr.op, reg) != "ok":
+            return False
         if isinstance(expr.op, Flat):
-            # g♭ lowers with a (0,2) object: a metric / (0,2)-tensor or a 2-form
-            carrier = kind_of(expr.op.metric, reg)
-            lowers = (carrier.kind == "tensor" and carrier.signature == (0, 2)) or (
-                carrier.kind == "form" and carrier.concrete_degree == 2)
-            return k.kind == "vector" and lowers
-        # π♯ raises with a (2,0) object: a bivector or a (2,0)-tensor (a 2-FORM is no bivector)
-        carrier = kind_of(expr.op.bivector, reg)
-        raises = (carrier.kind == "tensor" and carrier.signature == (2, 0)) or (
-            carrier.kind == "multivector" and carrier.concrete_degree == 2)
-        return k.kind == "form" and k.concrete_degree == 1 and raises
+            return k.kind == "vector"
+        return k.kind == "form" and k.concrete_degree == 1
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.central.objects.musical import Flat

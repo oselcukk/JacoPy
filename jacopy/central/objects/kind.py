@@ -751,6 +751,13 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             return Kind("operator", lift)  # an operator that also lives in the wedge algebra
         return Kind("operator")
 
+    # --- library operator atoms (♭, ♯): their degree is the SHIFT of the
+    # operator, never an exterior degree of a value — an operator (K-SAG
+    # F25-4 T5, F25G3 K4X-G S-1: g♭ was a 1-form, π♯ a (−1)-form, so g♭∧g♭ = 0
+    # and g♭ + a = a + g♭ closed) ---
+    if type(expr) in _typed_operator_classes():
+        return Kind("operator")
+
     # --- other atoms: their own degree (0 = function, k = k-form) ---
     deg = _type_attr(expr, "degree", statement="has this degree")
     if isinstance(deg, Degree):
@@ -1941,7 +1948,7 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         # every base). g♭ takes a VECTOR of the metric's bundle: a function, a
         # form, a p-vector (p ≥ 2), a tensor is a known error, a k-vector of a
         # symbolic k fits only when k = 1 (K-SAG F25-T4)
-        v = _fits(inner, "vector")
+        v = _worst([musical_carrier_fit(op, registry), _fits(inner, "vector")])
         mb = kind_of(op.metric, registry).bundle
         if v == _OK:
             v = _one_bundle([_as_vector(inner), Kind("vector", bundle=mb)])[0]
@@ -1950,7 +1957,7 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     if isinstance(op, Sharp):
         # π♯ takes a 1-FORM of the bivector's bundle (a k-form of a symbolic k
         # fits only when k = 1; K-SAG F25-T4)
-        v = _fits(inner, "form", 1)
+        v = _worst([musical_carrier_fit(op, registry), _fits(inner, "form", 1)])
         pb = kind_of(op.bivector, registry).bundle
         if v == _OK:
             v = _one_bundle([inner, Kind("form", 1, bundle=pb)])[0]
@@ -2138,6 +2145,22 @@ def _fits(k: Kind, want: str, degree=None) -> str:
             return _symbolic_misfit(k.degree, degree)
         return _OK if c == degree else _BAD
     return _OK
+
+
+def musical_carrier_fit(op, registry=None) -> str:
+    """THE carrier judgment of a musical map (K-SAG F25-4 T5, F25G3 K4X-G S-2;
+    one source for the typing and the rules): ``♭`` lowers with a (0, 2) object
+    — a metric / (0, 2)-tensor or a 2-form —, ``♯`` raises with a (2, 0)
+    object — a bivector or a (2, 0)-tensor (a 2-form is no bivector). ``"ok"``,
+    ``"unknown"`` or ``"mismatch"`` (a function, a 1-form, a 1-vector carrier:
+    ``f♭``, ``a♭``, ``f♯``, ``P1♯`` are no musical maps)."""
+    from jacopy.central.objects.musical import Flat
+
+    lowering = isinstance(op, Flat)
+    c = kind_of(op.metric if lowering else op.bivector, registry)
+    if c.kind == "tensor":
+        return _OK if c.signature == ((0, 2) if lowering else (2, 0)) else _BAD
+    return _fits(c, "form" if lowering else "multivector", 2)
 
 
 def slot_fit(k: Kind, want: str, degree=None) -> str:
@@ -2740,6 +2763,7 @@ def _composite_kind(expr, registry) -> Optional[Kind]:
 
 __all__ = [
     "Kind",
+    "musical_carrier_fit",
     "has_typing_contract",
     "typed_from_operands",
     "kind_of",
