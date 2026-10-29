@@ -175,7 +175,9 @@ class MappedSection(Derivation):
         return (self._section,)
 
     def with_slots(self, section: Expr) -> "MappedSection":
-        return MappedSection(self._map or self._map_name, section, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_display_name
+
+        return MappedSection(self._map or self._map_name, section, name=rebuilt_display_name(self, (section,)))
 
     def _key(self) -> Any:
         return (self._degree, self._map_name, self._map, self._section)
@@ -375,7 +377,9 @@ class Jacobiator(Derivation):
         return Jacobiator(alg, self._u, self._v, self._w, name=self.custom_name)
 
     def with_slots(self, u: Expr, v: Expr, w: Expr) -> "Jacobiator":
-        return Jacobiator(self._carrier or self._algebroid_name, u, v, w, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_display_name
+
+        return Jacobiator(self._carrier or self._algebroid_name, u, v, w, name=rebuilt_display_name(self, (u, v, w)))
 
     def _key(self) -> Any:
         return (
@@ -525,8 +529,11 @@ class Derivator(Derivation):
         return Derivator(alg, self._map or self._map_name, self._u, self._v, name=self.custom_name)
 
     def with_slots(self, u: Expr, v: Expr) -> "Derivator":
+        from jacopy.core.fields import rebuilt_display_name
+
         return Derivator(
-            self._carrier or self._algebroid_name, self._map or self._map_name, u, v, name=self.custom_name)
+            self._carrier or self._algebroid_name, self._map or self._map_name, u, v,
+            name=rebuilt_display_name(self, (u, v)))
 
     def _key(self) -> Any:
         return (
@@ -705,8 +712,11 @@ class Predator(Derivation):
         return Predator(alg, self._map or self._map_name, self._u, self._v, name=self.custom_name)
 
     def with_slots(self, u: Expr, v: Expr) -> "Predator":
+        from jacopy.core.fields import rebuilt_display_name
+
         return Predator(
-            self._carrier or self._algebroid_name, self._map or self._map_name, u, v, name=self.custom_name)
+            self._carrier or self._algebroid_name, self._map or self._map_name, u, v,
+            name=rebuilt_display_name(self, (u, v)))
 
     def _key(self) -> Any:
         return (

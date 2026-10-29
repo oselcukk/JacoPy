@@ -49,6 +49,7 @@ from typing import Any, Optional, Tuple
 
 from jacopy.algebra.derivation import Act, Derivation
 from jacopy.core.expr import Atom, Expr
+from jacopy.core.fields import rebuilt_display_name
 from jacopy.core.symbolic_degree import Degree
 from jacopy.central.objects.bundle import Bundle, TM, TangentBundle
 from jacopy.central.objects.vector_field import VectorField, vector_fields
@@ -362,9 +363,10 @@ class AnchoredVF(Derivation):
         return AnchoredVF(alg, self._section, name=self.custom_name)
 
     def with_slots(self, section: Expr) -> "AnchoredVF":
+        name = rebuilt_display_name(self, (section,))
         if self._carrier is not None:
-            return AnchoredVF(self._carrier, section, name=self.custom_name)
-        return AnchoredVF(self._algebroid_name, section, anchor_name=self._anchor_name, name=self.custom_name)
+            return AnchoredVF(self._carrier, section, name=name)
+        return AnchoredVF(self._algebroid_name, section, anchor_name=self._anchor_name, name=name)
 
     def _key(self) -> Any:
         # the ANCHOR MAP is identity data (ρ(u) and σ(u) of two anchors are
@@ -443,7 +445,7 @@ class AlgebroidBracket(Derivation):
         return AlgebroidBracket(alg, self._u, self._v, name=self.custom_name)
 
     def with_slots(self, u: Expr, v: Expr) -> "AlgebroidBracket":
-        return AlgebroidBracket(self._carrier or self._algebroid_name, u, v, name=self.custom_name)
+        return AlgebroidBracket(self._carrier or self._algebroid_name, u, v, name=rebuilt_display_name(self, (u, v)))
 
     def _key(self) -> Any:
         return (
@@ -604,7 +606,8 @@ LocalityMultilinearityDefinition`. The locality *structure* (the
         return LocalityOperator(alg, self._form, self._u, self._v, name=self.custom_name)
 
     def with_slots(self, form: Expr, u: Expr, v: Expr) -> "LocalityOperator":
-        return LocalityOperator(self._carrier or self._algebroid_name, form, u, v, name=self.custom_name)
+        return LocalityOperator(
+            self._carrier or self._algebroid_name, form, u, v, name=rebuilt_display_name(self, (form, u, v)))
 
     def _key(self) -> Any:
         return (
@@ -857,7 +860,7 @@ class MetricSharp(Derivation):
         return MetricSharp(
             self._algebroid or self._carrier or self._algebroid_name,
             form,
-            metric_name=self._metric_name, name=self.custom_name)
+            metric_name=self._metric_name, name=rebuilt_display_name(self, (form,)))
 
     def _key(self) -> Any:
         return (

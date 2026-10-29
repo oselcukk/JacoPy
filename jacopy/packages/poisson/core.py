@@ -155,7 +155,9 @@ class HamiltonianVF(Derivation):
         return (self._f,)
 
     def with_slots(self, f: Expr) -> "HamiltonianVF":
-        return HamiltonianVF(self._pi, f, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_display_name
+
+        return HamiltonianVF(self._pi, f, name=rebuilt_display_name(self, (f,)))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``X_f`` of a bivector and a function is
@@ -219,7 +221,9 @@ class SharpVF(Derivation):
         return (self._alpha,)
 
     def with_slots(self, alpha: Expr) -> "SharpVF":
-        return SharpVF(self._pi, alpha, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_display_name
+
+        return SharpVF(self._pi, alpha, name=rebuilt_display_name(self, (alpha,)))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): a vector field on M exactly when the

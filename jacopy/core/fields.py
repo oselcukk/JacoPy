@@ -25,8 +25,10 @@ class:
    IS the identity. For a parametric operator (an interior product
    ``ι_X``, a Lie bracket of vector fields, a covariant derivative) the
    parameters determine the node and the name is presentation only: it
-   must not enter ``_key()`` and every rebuild must keep a custom
-   name. A class says which with ``display_name_is_identity``
+   must not enter ``_key()``; a rebuild with the SAME parameters keeps a
+   custom name, a rebuild with other ones is another node and drops it
+   (:func:`rebuilt_display_name`: a name chosen for one node never labels
+   another). A class says which with ``display_name_is_identity``
    (default ``True``).
 4. **Metadata** — everything else in ``_key()`` that is not an Expr
    (degrees, bundles, flags): part of identity, not traversed.
@@ -74,6 +76,27 @@ def slots_of(node: Expr) -> Tuple[Expr, ...]:
     for ANY node — compound nodes may carry slots too."""
     slots = getattr(node, "rewritable_slots", None)
     return tuple(slots) if slots else ()
+
+
+def rebuilt_display_name(node: Expr, new_slots: Tuple[Expr, ...]):
+    """The custom display name a rebuild of ``node`` with ``new_slots``
+    carries: the node's own when every slot is the same value
+    (:func:`jacopy.core.trust.same_value`; a rebuild that changes nothing,
+    ``with_carrier``), ``None`` when any differs — the rebuilt node is
+    another node, and a name the caller chose for ``node`` would make a
+    transcript show two unequal nodes alike (``X -> f·X``; K4X-D2 K-3).
+    THE rule of every ``with_slots`` of a node whose display name is not
+    its identity."""
+    from jacopy.core.trust import same_value
+
+    name = getattr(node, "custom_name", None)
+    if name is None:
+        return None
+    old = slots_of(node)
+    new = tuple(new_slots)
+    if len(old) == len(new) and all(same_value(a, b) for a, b in zip(old, new)):
+        return name
+    return None
 
 
 def edges(node: Expr) -> Tuple[Expr, ...]:
@@ -533,7 +556,8 @@ def _check_node(node: Expr) -> Tuple[Violation, ...]:
             if not any(e is k or e == k for k in known):
                 out.append(Violation(cls, "unkeyed-field", f"{name}={e!r}"))
 
-    # rebuild round-trips keep equality AND the display (a custom name survives)
+    # rebuild round-trips with the SAME slots keep equality AND the display
+    # (a custom name survives; other slots drop it: rebuilt_display_name)
     shown = repr(node)
     kids = children_of(node)
     if kids:

@@ -181,13 +181,38 @@ def _named_variants():
     ]
 
 
+def _unnamed_variants():
+    """``_named_variants`` without their custom names (same parameters)."""
+    X, Y, W = vector_fields("X Y W")
+    (a,) = forms("α", degree=1)
+    g = Metric("g")
+    P = PVector("P", degree=2)
+    return [
+        Interior(X),
+        LieBracketVF(X, Y),
+        Flat(g),
+        Sharp(P),
+        TildeInterior(a),
+        MultivectorInterior(Wedge(X, Y)),
+    ]
+
+
 @pytest.mark.parametrize("idx", range(6))
-def test_a_custom_name_is_presentation_and_survives_rebuilds(idx):
+def test_a_custom_name_labels_its_own_node_only(idx):
+    """A custom name is presentation (never identity) and labels the node
+    it was given to: a rebuild with the same slots keeps it; a substitution
+    builds another node, which shows the default display spelled from its
+    new operand (F25-4 O, K4X-D2 K-3: a printed chain never reads
+    ``X -> f·X``)."""
     node, old, new = _named_variants()[idx]
+    bare = _unnamed_variants()[idx]
+    assert node == bare and hash(node) == hash(bare) and repr(node) != repr(bare)  # names are not identity
     plain = node.with_slots(*node.rewritable_slots)
-    assert plain == node and repr(plain) == repr(node)
+    assert plain == node and repr(plain) == repr(node)  # same slots: the name stays
     renamed = node.substitute_atom(old, new)
-    assert renamed != node and repr(renamed) == repr(node)  # same custom name, new operand
+    moved = bare.substitute_atom(old, new)
+    assert renamed != node and renamed == moved  # identity follows the operand
+    assert repr(renamed) == repr(moved) != repr(node)  # display: the new operand, not the old label
     assert check_node(node) == ()
 
 

@@ -63,9 +63,12 @@ class Derivation(Atom):
         (``None`` when the default display, spelled from the
         parameters, is used). A parametric operator class sets
         ``display_name_is_identity = False``: its parameters are its
-        identity, the name is presentation only and every rebuild
-        (``with_slots``, substitution) keeps a custom name
-        (:mod:`jacopy.core.fields`, K1-16)."""
+        identity and the name is presentation only. A rebuild with the
+        same slots keeps a custom name; a rebuild with other slots
+        (substitution, a rule's output) is another node and shows the
+        default display of its new parameters
+        (:func:`jacopy.core.fields.rebuilt_display_name`; K1-16 narrowed
+        by F25-4 O: a chain never reads ``X -> f·X``)."""
         try:
             return self._custom_name
         except AttributeError:

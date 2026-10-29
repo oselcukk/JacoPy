@@ -179,8 +179,10 @@ class MultivectorInterior(Derivation):
         return (self._multivector,)
 
     def with_slots(self, P: Expr) -> "MultivectorInterior":
+        from jacopy.core.fields import rebuilt_display_name
+
         return MultivectorInterior(
-            P, name=self.custom_name, multivector_degree=self.multivector_degree
+            P, name=rebuilt_display_name(self, (P,)), multivector_degree=self.multivector_degree
         )
 
     def _key(self) -> Any:
