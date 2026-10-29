@@ -37,3 +37,10 @@ tests/test_oracle_algebroid.py::test_universal_identities_agree[Jacobiator defin
 tests/test_oracle_algebroid.py::test_universal_identities_agree[Jacobiator definition-local]	# 2.6 s
 tests/test_drinfeld_roytenberg.py::TestHClosure::test_defect_equals_dh[2]	# 2.6 s
 tests/test_higher_degree_audit.py::TestTMHigherDegrees::test_d_squared_zero[3]	# 2.4 s
+#
+# Slow tests that stay in the fast tier: their loss check failed (lines no other fast test runs,
+# no small twin). Format: keep<TAB><ceiling s><TAB><node id><TAB># median and reason.
+keep	250	tests/test_generalized_r_twisted.py::test_r_twisted_jacobi_under_declared_closure	# 94.3 s; no small instance; covers the r_twisted.py lines of the two moved r_twisted tests
+keep	250	tests/test_research_interface.py::test_exceptional_rotation_through_the_facade	# 88.3 s; the only fast test of AlgebroidData.transport / Bracket.twist; each half alone ~40 s
+keep	150	tests/test_research_interface.py::test_metric_invariance_needs_the_r_valued_action_on_the_exceptional_bundle	# 49.5 s; 34 lines no other fast test runs; no small instance
+keep	60	tests/test_poisson_nambu.py::TestFundamentalIdentity::test_leibniz_jacobi_closes_under_fi	# 21.2 s; the p = 1 instance does not close under the FI declaration

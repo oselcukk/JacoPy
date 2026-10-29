@@ -39,8 +39,14 @@ def test_the_list_exists_and_is_not_empty():
 def test_every_listed_id_names_a_test(request):
     st = getattr(request.config, "slow_tier", None)
     assert st is not None, "the slow-tier plugin is not registered (tests/conftest.py)"
-    bad = _c.slow_tier_stale(st.ids, st.rootdir, st.collected, st.whole_files)
+    bad = _c.slow_tier_stale(st.ids + list(st.keep), st.rootdir, st.collected, st.whole_files)
     assert not bad, f"tests/slow_tier.txt names tests that do not exist: {bad[:10]}"
+
+
+def test_a_kept_test_is_not_also_listed():
+    ids, keep = _c.slow_tier_entries()
+    assert not set(ids) & set(keep)
+    assert all(v > _c.SLOW_TIER_FAIL_S for v in keep.values()), keep
 
 
 def test_stale_ids_are_reported(tmp_path):
@@ -142,7 +148,10 @@ def test_fast():
 '''
 
 
-def _run(tmp_path, *args, patch=(), env_set=None, xdist=False):
+_LIST = "# listed\ntests/test_inner.py::test_listed\t# 0.3 s\n"
+
+
+def _run(tmp_path, *args, patch=(), env_set=None, xdist=False, listing=_LIST):
     d = tmp_path / "tests"
     d.mkdir(exist_ok=True)
     text = (_TESTS / "conftest.py").read_text(encoding="utf-8")
@@ -151,7 +160,7 @@ def _run(tmp_path, *args, patch=(), env_set=None, xdist=False):
         text = text.replace(old, new)
     (d / "conftest.py").write_text(text, encoding="utf-8")
     (d / "test_inner.py").write_text(_INNER, encoding="utf-8")
-    (d / "slow_tier.txt").write_text("# listed\ntests/test_inner.py::test_listed\t# 0.3 s\n", encoding="utf-8")
+    (d / "slow_tier.txt").write_text(listing, encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k not in ("JACOPY_RUN_SLOW", "JACOPY_RUN_SLOW_TIER")}
     env.update(env_set or {})
     import jacopy
@@ -166,7 +175,7 @@ def _run(tmp_path, *args, patch=(), env_set=None, xdist=False):
 
 
 _PER_TEST = (("SLOW_TIER_FAIL_S = 15.0", "SLOW_TIER_FAIL_S = 0.2"),
-             ("SLOW_TIER_WARN_S = 5.0", "SLOW_TIER_WARN_S = 0.1"))
+             ("SLOW_TIER_WARN_S = 10.0", "SLOW_TIER_WARN_S = 0.1"))
 
 
 def test_a_slow_fast_tier_test_fails_the_session_and_the_listed_one_is_skipped(tmp_path):
@@ -186,6 +195,7 @@ def test_the_ratchet_holds_under_xdist(tmp_path):
     out = proc.stdout + proc.stderr
     assert proc.returncode == 1 and "FAILED tests/conftest.py::slow_tier_ratchet" in out, out
     assert "slow_tier_ratchet" in junit.read_text(encoding="utf-8")
+    assert "partial run" not in out, out  # the controller, which collects nothing, sees a full run
 
 
 def test_the_tier_runs_with_the_variable_and_is_not_judged(tmp_path):
@@ -195,8 +205,8 @@ def test_the_tier_runs_with_the_variable_and_is_not_judged(tmp_path):
 
 
 def test_the_total_ceiling_holds_on_full_runs_only(tmp_path):
-    patch = (("FAST_TOTAL_FAIL_S = 600.0", "FAST_TOTAL_FAIL_S = 0.2"),
-             ("FAST_TOTAL_WARN_S = 400.0", "FAST_TOTAL_WARN_S = 0.1"))
+    patch = (("FAST_TOTAL_FAIL_S = 1000.0", "FAST_TOTAL_FAIL_S = 0.2"),
+             ("FAST_TOTAL_WARN_S = 750.0", "FAST_TOTAL_WARN_S = 0.1"))
     proc = _run(tmp_path, patch=patch)
     assert proc.returncode == 1 and "fast suite total" in proc.stdout, proc.stdout + proc.stderr
     part = _run(tmp_path, "tests/test_inner.py::test_slow", patch=patch)
@@ -206,3 +216,12 @@ def test_the_total_ceiling_holds_on_full_runs_only(tmp_path):
 def test_the_unpatched_ceilings_pass_this_directory(tmp_path):
     proc = _run(tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_a_kept_slow_test_has_its_own_ceiling(tmp_path):
+    keep_ok = _LIST + "keep\t5.0\ttests/test_inner.py::test_slow\t# loss check failed\n"
+    proc = _run(tmp_path, patch=_PER_TEST, listing=keep_ok)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    keep_low = _LIST + "keep\t0.2\ttests/test_inner.py::test_slow\n"
+    proc = _run(tmp_path, patch=_PER_TEST, listing=keep_low)
+    assert proc.returncode == 1 and "its keep ceiling 0.2 s" in proc.stdout, proc.stdout + proc.stderr

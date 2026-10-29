@@ -194,9 +194,11 @@ def _positive_typing(request):
 # The slow tier (lane TQ): tests/slow_tier.txt lists the slowest tests  #
 # of the fast suite. They run with JACOPY_RUN_SLOW=1 (the slow suite)   #
 # or JACOPY_RUN_SLOW_TIER=1 (only them; CI's per-push jobs) and are     #
-# skipped otherwise. Ratchets: a fast-tier test or the whole fast suite #
-# above its ceiling fails the session (node slow_tier_ratchet); a       #
-# listed id that names no test fails tests/test_slow_tier.py.           #
+# skipped otherwise. A ``keep`` line names a slow test that must stay   #
+# in the fast tier (its loss check failed) with its own ceiling.        #
+# Ratchets: a fast-tier test or the whole fast suite above its ceiling  #
+# fails the session (node slow_tier_ratchet); a listed id that names no #
+# test fails tests/test_slow_tier.py.                                   #
 # --------------------------------------------------------------------- #
 
 import ast as _ast  # noqa: E402
@@ -205,25 +207,36 @@ import pathlib as _pathlib  # noqa: E402
 
 SLOW_TIER_FILE = _pathlib.Path(__file__).with_name("slow_tier.txt")
 #: one fast-tier test above WARN seconds is reported, above FAIL seconds the session fails
-SLOW_TIER_WARN_S = 5.0
+SLOW_TIER_WARN_S = 10.0
 SLOW_TIER_FAIL_S = 15.0
 #: the whole fast suite (sum of test durations; full runs only): reported above WARN, fails above FAIL
-FAST_TOTAL_WARN_S = 400.0
-FAST_TOTAL_FAIL_S = 600.0
+FAST_TOTAL_WARN_S = 750.0
+FAST_TOTAL_FAIL_S = 1000.0
 SLOW_TIER_RATCHET_NODE = "tests/conftest.py::slow_tier_ratchet"
 
 
-def slow_tier_ids(path=SLOW_TIER_FILE):
-    """Node ids listed in ``path``: one per line; a line starting with ``#`` is a comment, a TAB starts
-    an annotation. ``None`` when the file does not exist (a copy of this conftest elsewhere)."""
+def slow_tier_entries(path=SLOW_TIER_FILE):
+    """``(ids, keep)`` from ``path``: a line is a node id (after a TAB, an annotation), or
+    ``keep<TAB><ceiling s><TAB><node id>[<TAB>annotation]`` for a slow test that stays in the fast tier;
+    ``#`` starts a comment line. ``None`` when the file does not exist (a copy of this conftest)."""
     if not path.exists():
         return None
-    ids = []
+    ids, keep = [], {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        ids.append(line.split("\t", 1)[0].strip())
-    return ids
+        parts = line.split("\t")
+        if parts[0].strip() == "keep":
+            keep[parts[2].strip()] = float(parts[1])
+        else:
+            ids.append(parts[0].strip())
+    return ids, keep
+
+
+def slow_tier_ids(path=SLOW_TIER_FILE):
+    """The listed (slow-tier) node ids, or ``None`` when the file does not exist."""
+    e = slow_tier_entries(path)
+    return None if e is None else e[0]
 
 
 def slow_tier_runs() -> bool:
@@ -267,13 +280,14 @@ def slow_tier_stale(ids, rootdir, collected=None, whole_files=()):
 class _SlowTier:
     """Registered by :func:`pytest_configure` when tests/slow_tier.txt exists."""
 
-    def __init__(self, config, ids):
+    def __init__(self, config, ids, keep=None):
         self.config = config
         self.ids = ids
+        self.keep = dict(keep or {})
         self.listed = set(ids)
         self.rootdir = _pathlib.Path(str(config.rootpath)).resolve()
         self.collected = None
-        self.whole_files: set = set()
+        self.whole_files: set = self._whole()
         self.durations: dict = {}
         self.summary = None
 
@@ -305,7 +319,6 @@ class _SlowTier:
                 if not runs:
                     item.add_marker(skip)
         self.collected = {i.nodeid for i in items}
-        self.whole_files = self._whole()
         return (yield)
 
     def pytest_runtest_logreport(self, report):
@@ -320,6 +333,10 @@ class _SlowTier:
         durs = {k: v for k, v in self.durations.items() if k not in self.listed}
         problems, notes = [], []
         for k, v in sorted(durs.items(), key=lambda kv: -kv[1]):
+            if k in self.keep:
+                if v > self.keep[k]:
+                    problems.append(f"{k}: {v:.1f} s > its keep ceiling {self.keep[k]} s (tests/slow_tier.txt)")
+                continue
             if v > SLOW_TIER_FAIL_S:
                 problems.append(f"{k}: {v:.1f} s > {SLOW_TIER_FAIL_S} s (list it in tests/slow_tier.txt with "
                                 f"its loss check, or make it faster)")
@@ -360,7 +377,7 @@ class _SlowTier:
 
 def _register_slow_tier(config):
     config.addinivalue_line("markers", "slow_tier: listed in tests/slow_tier.txt; runs with JACOPY_RUN_SLOW=1")
-    ids = slow_tier_ids()
-    if ids is not None and not config.pluginmanager.has_plugin("slow_tier"):
-        config.slow_tier = _SlowTier(config, ids)
+    e = slow_tier_entries()
+    if e is not None and not config.pluginmanager.has_plugin("slow_tier"):
+        config.slow_tier = _SlowTier(config, *e)
         config.pluginmanager.register(config.slow_tier, "slow_tier")
