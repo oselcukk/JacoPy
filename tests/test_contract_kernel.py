@@ -115,7 +115,9 @@ claim = Act(X, f) + Act(Y, f)
 FUNCTION_PROBES = [
     # (label, probe, generic?)
     ("declared function", g, True),
-    ("fresh probe", ProbeFunction("h"), True),
+    ("fresh probe", ProbeFunction("hp"), True),
+    # another object under a declared name: the name is the registry's (merge F25-5, lanes O and P4)
+    ("a declared name, another object", ProbeFunction("c"), False),
     ("integer", Integer(7), False),
     ("rational", Rational(2, 3), False),
     ("g - g (composite)", Sum(g, Neg(g)), False),

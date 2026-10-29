@@ -48,7 +48,7 @@ from typing import Iterable, Optional, Tuple
 from jacopy.central.objects.probe import ProbeFunction
 from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.fields import edges, identity_neighbours, iter_identity_nodes
-from jacopy.core.fresh import atom_name, fresh_name, names_in
+from jacopy.core.fresh import atom_name, fresh_unclaimed_name, names_in
 from jacopy.core.registry import track_reads
 from jacopy.errors import JacoPyAttributeError, JacoPyError, JacoPyTypeError, JacoPyValueError, NonGenericProbeError
 
@@ -281,10 +281,25 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) 
     if k.kind != "function":
         reasons.append(f"not of function kind (kind {k.kind!r}); declare it Graded(0) or use a fresh probe")
     if registry is not None:
+        declared = False
         for prop in registry.all_for(f):
             if isinstance(prop, Graded) and prop.degree == 0:
                 continue
+            declared = True
             reasons.append(f"the registry declares {prop!r} on it (a generic probe carries no property)")
+        # whose the NAME is (lane O's ownership query): a probe is generic only
+        # when the one exact declaration involving its name is its own VISIBLE
+        # Graded(0) — a hidden declaration on it, or one on another expression
+        # holding the name (f·h), makes it non-generic
+        name = atom_name(f)
+        if not declared and name is not None:
+            own = registry.peek(f, Graded)
+            besides = (f, own) if own is not None and own.degree == 0 else None
+            if name in registry.claimed_names(besides=besides):
+                reasons.append(
+                    f"the registry holds a declaration involving the name {name!r} besides its own "
+                    "Graded(0) (hidden, or on another expression; a generic probe carries no property)"
+                )
     return tuple(reasons)
 
 
@@ -303,8 +318,18 @@ def section_probe_conditions(w: Expr, *, bundle, avoid: Iterable[Expr], registry
     if v != VALID:
         reasons.append(f"not a section of {bundle!r} ({v})")
     if registry is not None:
+        declared = False
         for prop in registry.all_for(w):
+            declared = True
             reasons.append(f"the registry declares {prop!r} on it (a generic section carries no property)")
+        # whose the NAME is: any exact declaration involving it, hidden or on
+        # another expression, makes the section non-generic (as for functions)
+        name = atom_name(w)
+        if not declared and name is not None and name in registry.claimed_names():
+            reasons.append(
+                f"the registry holds a declaration involving the name {name!r} (hidden, or on "
+                "another expression; a generic section carries no property)"
+            )
     return tuple(reasons)
 
 
@@ -344,18 +369,22 @@ def require_generic_section(w: Expr, *, bundle, avoid: Iterable[Expr], registry=
 
 def fresh_generic_function(*, avoid: Iterable[Expr], hint: str = "f", registry=None) -> GenericProbe:
     """Mint and certify a fresh generic function (a :class:`ProbeFunction`
-    named by the fresh-name service; nothing is declared anywhere)."""
+    named by the fresh-name service; nothing is declared anywhere). The name
+    also avoids every name ``registry`` has a declaration about
+    (:func:`~jacopy.core.fresh.fresh_unclaimed_name`): a generic probe's name
+    is nobody else's (:func:`function_probe_conditions`)."""
     avoid = tuple(avoid)
-    f = ProbeFunction(fresh_name(hint, avoid=avoid))
+    f = ProbeFunction(fresh_unclaimed_name(hint, avoid=avoid, registry=registry))
     return require_generic_function(f, avoid=avoid, registry=registry)
 
 
 def fresh_generic_section(*, bundle, avoid: Iterable[Expr], hint: str = "w", registry=None) -> GenericProbe:
-    """Mint and certify a fresh generic section of ``bundle``."""
+    """Mint and certify a fresh generic section of ``bundle`` (its name avoids
+    the registry's claimed names too, as :func:`fresh_generic_function`)."""
     from jacopy.central.objects.vector_field import VectorField
 
     avoid = tuple(avoid)
-    w = VectorField(fresh_name(hint, avoid=avoid), bundle=bundle)
+    w = VectorField(fresh_unclaimed_name(hint, avoid=avoid, registry=registry), bundle=bundle)
     return require_generic_section(w, bundle=bundle, avoid=avoid, registry=registry)
 
 

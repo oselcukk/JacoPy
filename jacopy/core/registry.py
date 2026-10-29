@@ -714,7 +714,7 @@ class PropertyRegistry:
             + len(self._by_predicate)
         )
 
-    def claimed_names(self) -> "frozenset[str]":
+    def claimed_names(self, *, besides: Optional[Tuple[Expr, Property]] = None) -> "frozenset[str]":
         """Every name an EXACT declaration is about: the names reachable
         from the expressions declared on (:func:`jacopy.core.fresh.names_in`),
         read from the raw records — independent of strict mode and of an
@@ -723,10 +723,19 @@ class PropertyRegistry:
         (they answer for every expression of a class or a test, so no name
         could avoid them). The ownership question of
         :func:`jacopy.core.fresh.fresh_unclaimed_name` (J-013 / K3-1);
-        not recorded as a read."""
+        not recorded as a read.
+
+        ``besides=(expr, prop)`` leaves out that ONE exact declaration
+        (``prop`` on ``expr`` itself, compared by :func:`same_fact`): the
+        question "does anything ELSE claim a name?" — a generic probe's own
+        ``Graded(0)`` (:func:`jacopy.proof.kernel.extensionality.function_probe_conditions`;
+        K-SAG F25-4, merge of lanes O and P4). Read-only."""
         from jacopy.core.fresh import names_in
 
-        keys = tuple(e for e, props in self._props.items() if props)
+        def left_out(e, props) -> bool:
+            return besides is not None and e == besides[0] and all(same_fact(p, besides[1]) for p in props.values())
+
+        keys = tuple(e for e, props in self._props.items() if props and not left_out(e, props))
         return names_in(*keys) if keys else frozenset()
 
     def __contains__(self, expr: object) -> bool:
