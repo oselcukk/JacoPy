@@ -805,10 +805,13 @@ def test_a_declared_form_degree_is_recorded_as_the_users_declaration():
 
 
 def test_wrong_fix_the_form_degree_ignores_the_declaration(monkeypatch):
-    from jacopy.algebra.derivation import degree_of
+    import jacopy.algebra.derivation as der
     from jacopy.central.calculus.bracket_calculus import BracketCalculus
 
-    monkeypatch.setattr(BracketCalculus, "form_degree", lambda self, expr, registry: degree_of(expr, registry))
+    # the degree law reads a typed value's degree from THE typing, which reads the caller's
+    # statement (K-SAG F25G3 T1 S-1, one degree source): the wrong fix is the operator walk alone
+    monkeypatch.setattr(der, "_typed_value_degree", lambda expr, registry: None)
+    monkeypatch.setattr(BracketCalculus, "form_degree", lambda self, expr, registry: der.degree_of(expr, registry))
     res, names = _k5_declared()
     # the declaration not read: the degree is not taken from the arity either (K-SAG F25-T4), so the
     # Palais expansion does not run and the goal does not close -- the CLOSED above goes red
