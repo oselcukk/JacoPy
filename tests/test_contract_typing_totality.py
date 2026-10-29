@@ -26,6 +26,8 @@ ALLOWED_UNKNOWN = {
     '*iX(s)': 'bare-symbol',
     '*u(s)': 'bare-symbol',
     '+(s)': 'bare-symbol',
+    '+X(s)': 'bare-symbol',
+    '+b(s)': 'bare-symbol',
     'D()(pe(s))': 'bare-symbol',
     'D()(s)': 'bare-symbol',
     'LE(s)': 'bare-symbol',
@@ -106,6 +108,13 @@ ALLOWED_UNKNOWN = {
     'D()(+(h))': 'undeclared-structure',
     'D()(+(mu))': 'undeclared-structure',
     'D()(+(u))': 'undeclared-structure',
+    'D()(+X(P))': 'undeclared-structure',
+    'D()(+X(Q))': 'undeclared-structure',
+    'D()(+X(X))': 'undeclared-structure',
+    'D()(+b(a))': 'undeclared-structure',
+    'D()(+b(b))': 'undeclared-structure',
+    'D()(+b(f))': 'undeclared-structure',
+    'D()(+b(h))': 'undeclared-structure',
     'D()(LE(mu))': 'undeclared-structure',
     'D()(LE(u))': 'undeclared-structure',
     'D()(LX(P))': 'undeclared-structure',
@@ -364,7 +373,11 @@ def _nodes():
         ("form-coefficient operator", Product(a, Interior(X)), Product(Interior(X), P)),
         ("undefined value product", Product(a, P), Product(X, u)),
         ("operator combination", Act(Sum(CARTAN_TM.lie(X), CARTAN_TM.lie(Y)), b),
-         Act(Sum(CARTAN_TM.lie(X), Interior(X)), b)),
+         Act(Sum(CARTAN_TM.lie(X), Interior(X)), Y)),
+        # inhomogeneous elements of Ω^•(M) / Λ^•TM (lead decision (A)): typed, of no single degree
+        ("inhomogeneous form", Sum(a, b), Act(X, Sum(a, b))),
+        ("inhomogeneous form d", Act(CARTAN_TM.d, Sum(f, a)), Pairing(Sum(a, b), Y)),
+        ("inhomogeneous multivector", Sum(X, P), Act(Sharp(P), Sum(a, b))),
     ]
 
 
@@ -521,3 +534,13 @@ def test_wrong_fix_the_tilde_contraction_rule_on_any_head(monkeypatch):
     real = K.kind_of
     monkeypatch.setattr(K, "kind_of", lambda e, r=None: K.Kind("form", 2) if e is bad.head else real(e, r))
     assert rule.matches(bad)
+
+
+def test_an_inhomogeneous_form_in_a_degree_slot_names_the_reason():
+    from jacopy.algebra.derivation import Act
+    from jacopy.core.expr import Sum as _Sum
+
+    W, _ = _nodes()
+    X, a, b, reg = W["X"], W["a"], W["b"], W["reg"]
+    res = prove(Act(X, _Sum(a, b)), Integer(0), engine=tangent_engine(registry=reg), registry=reg)
+    assert res.status == "INVALID" and "inhomogeneous" in res.reason, res.reason

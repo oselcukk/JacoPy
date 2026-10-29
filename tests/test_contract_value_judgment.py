@@ -168,7 +168,6 @@ ALLOWED_MISMATCH_READS = {
     ("proof/validity.py", "_is_positive_form"): _REFUSE,
     ("central/objects/operand.py", "operand_verdict"): _REFUSE,
     ("research/sections.py", "accepts"): _REFUSE,
-    ("proof/kernel/extensionality.py", "_shown"): _REFUSE + " (the positive site typing of the rules)",
 }
 
 

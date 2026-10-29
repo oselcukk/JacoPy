@@ -554,6 +554,44 @@ def test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function():
     assert kind_of(HodgeStar(om, 2)).kind == "function"
 
 
+@_entry("F25-T4 R3, lane T4, Faz 3: an alternating map of DECLARED value type (a (0, 2) tensor) declared Antisymmetric "
+        "does not alternate — the Antisymmetric channel reads only untyped heads, and an untyped head is RESIDUAL "
+        "(lead decision (B)); needs the Faz 3 signature declaration",
+        kind="completeness")
+def test_F3a_laneT4_Faz3_an_antisymmetric_typed_head_alternates():
+    from jacopy.central.objects import Tensor, vector_fields
+    from jacopy.central.tangent.engine import tangent_engine
+    from jacopy.core.properties import Antisymmetric
+
+    r = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    s = Tensor("s", upper=0, lower=2)
+    r.declare(s, Antisymmetric())
+    res = prove(Sum(MultiEval(s, X, Y), MultiEval(s, Y, X, alternating=False)), Integer(0),
+                engine=tangent_engine(registry=r), registry=r)
+    assert res.status == "CLOSED"
+
+
+@_entry("F25-T4 R3, lane T4, Faz 3: a caller-class head of declared value type with a registry Antisymmetric "
+        "declaration does not give T(X, X) = 0 (the channel reads only untyped heads); needs the Faz 3 signature "
+        "declaration",
+        kind="completeness")
+def test_F3b_laneT4_Faz3_a_declared_caller_head_closes_its_repeated_slot():
+    from jacopy.central.objects import Tensor, vector_fields
+    from jacopy.central.tangent.engine import tangent_engine
+    from jacopy.core.properties import Antisymmetric
+
+    class CallerTensor(Tensor):
+        pass
+
+    r = PropertyRegistry()
+    (X,) = vector_fields("X")
+    T = CallerTensor("T", upper=0, lower=2)
+    r.declare(T, Antisymmetric())
+    res = prove(MultiEval(T, X, X), Integer(0), engine=tangent_engine(registry=r), registry=r)
+    assert res.status == "CLOSED"
+
+
 def _rank_setup():
     from jacopy.central.objects import functions
     from jacopy.proof.kernel import require_generic_section
@@ -1285,6 +1323,8 @@ def test_control_a_wrong_fix_does_not_flip_an_entry(wrong, monkeypatch):
 
 #: entry test -> (finding id, owning lane, ledger item). Shrinks to {} before merge.
 REGISTER = {
+    "test_F3a_laneT4_Faz3_an_antisymmetric_typed_head_alternates": ("F25-T4 R3", "T4", "Faz 3", "completeness"),
+    "test_F3b_laneT4_Faz3_a_declared_caller_head_closes_its_repeated_slot": ("F25-T4 R3", "T4", "Faz 3", "completeness"),
     "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure": ("S-19", "D", "J-003", "soundness"),
     "test_S19_laneD_J003_nambu_declare_fi_does_not_declare_for_the_structure": ("S-19", "D", "J-003", "soundness"),
     "test_A1c_lanesCD_B_J512_twin_d_is_unrolled_by_the_palais_formula": ("A-1 / S-20 completeness", "C/D + B", "J-512", "completeness"),

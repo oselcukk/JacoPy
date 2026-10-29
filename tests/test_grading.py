@@ -127,13 +127,14 @@ def test_one_unknown_object_shared_with_kind_of(cast):
     reg, f, g, X, Y, Z, om, et, B, om_p, om_q = cast
     assert isinstance(Unknown, UnknownDegree) and UnknownDegree() is Unknown
     assert kind_of(compose(X, Y), reg).degree is Unknown
-    assert kind_of(Sum(om, B)).kind == "mismatch" and kind_of(Sum(om, B)).degree is Unknown
+    # an inhomogeneous form (K-SAG F25-T4, lead decision (A)): a form whose degree is THE Unknown object
+    assert kind_of(Sum(om, B)).kind == "form" and kind_of(Sum(om, B)).degree is Unknown
     # symbolic is not unknown: two symbolic forms of different declared
     # degree are not KNOWN to mismatch — the sum is a form of unknown degree
     s = kind_of(Sum(om_p, om_q))
     assert s.kind == "form" and s.degree is Unknown
     assert kind_of(Sum(om_p, om_p)).degree == Degree.var("p")
-    assert kind_of(Sum(om, B)).kind == "mismatch"                  # concrete, different
+    assert kind_of(Sum(om, B)).kind == "form"                      # concrete, different: inhomogeneous (A)
     assert kind_of(Sum(om_p, Neg(om_p))).degree == Degree.var("p")
     # Unknown never compares equal to a degree, and never to None
     assert Unknown != Degree.const(0) and Unknown != 0 and Unknown is not None

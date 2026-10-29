@@ -54,10 +54,19 @@ composite node is typed from its operands — kind, degree, arity, bundle):
   its own type (`is_constant`, `degree`, `wedge_degree`) has that type,
   recorded as your declaration (see "Protocol attributes" below).
 
-An operator of a class you wrote that declares no output kind or
-degree (a `Derivation` subclass stating nothing) has no shown value: in
-a typed slot it makes the goal `RESIDUAL` with a reason; outside any
-typed slot it is free algebra and `D(a) - D(a) = 0` still closes. The
+No value is opaque to the gate. An operator of a class you wrote that
+declares no output kind or degree (a `Derivation` subclass stating
+nothing) has no shown value: in a typed slot it makes the goal
+`RESIDUAL` with a reason; outside any typed slot it is free algebra and
+`D(a) - D(a) = 0` still closes. A symbol that declares only a slot
+symmetry (`Antisymmetric`, `Symmetric`, `SlotSymmetries`) has no value
+type either — a symmetry does not say what the map's values are — so it
+is `RESIDUAL` in a typed slot ("declares a slot symmetry but no value
+type"); declare the value type (a tensor, a form, `Graded`) and the
+symmetry on it. A sum of forms of different degrees ($\alpha + \beta$,
+$f + \alpha$) is an inhomogeneous element of $\Omega^\bullet(M)$ (of
+$\Lambda^\bullet TM$ for multivectors): typed, of no single degree; in a
+slot of one degree it is a known type error, and the reason says so. The
 values of the library's calculi are typed: the tilde and Lichnerowicz
 calculi declare that their forms are multivectors
 (`BracketCalculus(cotangent_of=...)`), and a product of form

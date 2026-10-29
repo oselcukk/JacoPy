@@ -945,11 +945,20 @@ def _untyped_leaf(n: Expr, registry) -> bool:
         return False
     if _declares_its_type(n):
         return False
-    # a symbol the caller DECLARED something about (a slot symmetry —
-    # Antisymmetric, SlotSymmetries — that makes it a multilinear map) is
-    # an opaque value of the caller's, recorded as a requirement where it
-    # is used; only a symbol nothing is said about has no type at all
-    return registry is None or not tuple(registry.all_for(n))
+    # a symbol whose registry declarations give it NO value type — nothing, or
+    # only a slot symmetry (Antisymmetric, Symmetric, SlotSymmetries): a
+    # symmetry does not determine the value type (a vector-valued
+    # antisymmetric map satisfies it too), so reading one would be a guess
+    # (K-SAG F25-T4, lead decision 2026-10-29 (B)) — no type of its own
+    return True
+
+
+def _symmetry_only(n: Expr, registry) -> bool:
+    """``n`` is a symbol whose registry declarations are only slot symmetries
+    (the reason the gate names, K-SAG F25-T4)."""
+    from jacopy.core.expr import Symbol
+
+    return isinstance(n, Symbol) and registry is not None and bool(tuple(registry.all_for(n)))
 
 
 def _undeclared_structure(side: str, node: Expr) -> Optional[str]:
@@ -997,13 +1006,21 @@ def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
             bad = _deepest(e, registry, lambda n: has_typing_contract(n, registry)
                            and kind_of(n, registry).kind == "unknown")
             if bad is not None and not untyped_under(bad):
-                from jacopy.central.objects.kind import undeclared_structure_in
-
-                why = _undeclared_structure(side, bad) if undeclared_structure_in(bad, registry) is not None else None
+                # no value is "opaque" any more (K-SAG F25-T4: decision D5 retired —
+                # every library value is typed): a contract node of unknown kind
+                # whose leaves are typed holds a caller's structure that declares
+                # no output kind
+                why = _undeclared_structure(side, bad)
                 if why is not None:
                     return why
-                bad = None  # a library value the table does not type yet (D5, listed in F25-T4-karar §9)
+                bad = None
             if bad is not None:
+                sym = next((x for x in _walk(bad) if x is not bad and _untyped_leaf(x, registry)
+                            and _symmetry_only(x, registry)), None)
+                if sym is not None:
+                    return (f"the {side}-hand side cannot be typed at {bad._repr_inner()}: {sym._repr_inner()} "
+                            "declares a slot symmetry but no value type (declare it — e.g. a tensor or form, "
+                            "Graded, functions(..., registry=…))")
                 return (f"the {side}-hand side cannot be typed at {bad._repr_inner()}: an operand has no shown "
                         "type for its slot (declare it — e.g. functions(..., registry=…), forms(..., degree=…), "
                         "the bundle of a section)")

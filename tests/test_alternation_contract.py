@@ -161,14 +161,16 @@ def test_the_alternating_keyword_does_not_split_a_value():
     assert prove(A, B, engine=eng, registry=r).status == "CLOSED"
     swapped = MultiEval(w2, Y, X, alternating=False)
     assert prove(Sum(A, swapped), Integer(0), engine=eng, registry=r).status == "CLOSED"
-    # the base-CLOSED case: an opaque head declared antisymmetric
+    # an opaque head declared antisymmetric: the keyword is still no identity data, but a slot
+    # symmetry gives the head NO value type (K-SAG F25-T4, lead decision (B)): the goal is RESIDUAL
+    # with that reason. The closing case with a declared value type waits for the Faz 3 signature
+    # declaration (migration register: F25-T4 R3 alternation keyword)
     s = Symbol("s")
     r.declare(s, Antisymmetric())
     n1, n2 = MultiEval(s, X, Y), MultiEval(s, X, Y, alternating=False)
     assert n1 == n2
-    assert prove(n1, n2, engine=tangent_engine(registry=r), registry=r).status == "CLOSED"
     res = prove(Sum(n1, MultiEval(s, Y, X, alternating=False)), Integer(0), engine=tangent_engine(registry=r), registry=r)
-    assert res.status == "CLOSED"
+    assert res.status == "RESIDUAL" and "declares a slot symmetry but no value type" in res.reason, res.reason
     # alternating=True still refuses mixed slots
     with pytest.raises(MultiEvalSlotError):
         MultiEval(Tensor("M", upper=1, lower=1), a, X, alternating=True)
@@ -197,11 +199,12 @@ def test_a_caller_class_claim_grants_no_alternation():
     D = FakeOp("D", 0)
     n2 = MultiEval(Act(D, Tensor("T2", upper=0, lower=2)), X, X)
     assert not alternation(n2, r) and simplify(n2, r) == n2
-    # the registry is the channel: declared, it closes with the declaration required
+    # the registry is the channel — but a slot symmetry gives the head no value type (K-SAG F25-T4,
+    # lead decision (B)): declared Antisymmetric only, the goal is RESIDUAL with that reason; the closing
+    # case waits for the Faz 3 signature declaration (migration register: F25-T4 R3 caller class claim)
     r.declare(T, Antisymmetric())
     res = prove(node, Integer(0), engine=tangent_engine(registry=r), registry=r)
-    assert res.status == "CLOSED"
-    assert any("ntisym" in str(q) for q in res.requires)
+    assert res.status == "RESIDUAL" and "declares a slot symmetry but no value type" in res.reason, res.reason
 
     class FakeSym(Symbol):
         slot_symmetry = "anything"  # a caller-class symmetry grant is never read

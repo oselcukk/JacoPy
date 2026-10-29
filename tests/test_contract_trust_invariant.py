@@ -1426,6 +1426,9 @@ def test_wrong_fix_a_degree_from_the_arity_types_a_plain_symbol(monkeypatch):
     import jacopy.central.calculus.interior_rules as ir
 
     monkeypatch.setattr(ir.InteriorEvalDefinition, "_arg_degree", lambda self, omega: 2)
+    # and the retired D5 exemption restored (K-SAG F25-T4: the gate refuses an untyped contract node
+    # whatever its leaves look like)
+    monkeypatch.setattr(result, "_undeclared_structure", lambda side, node: None)
     reg = PropertyRegistry()
     res = prove(*_k5_goals(Symbol("h"))[1], engine=_tangent(reg), registry=reg)
     assert res.status == "CLOSED"

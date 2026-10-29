@@ -17,6 +17,7 @@ from jacopy.central.tangent.exterior import d
 from jacopy.core.expr import Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof import ProofChain, ProofStep
+from jacopy.core.pairing import Pairing
 from jacopy.proof.result import (
     Assumption,
     Budget,
@@ -149,7 +150,12 @@ def test_invalid_goal_is_refused_without_running():
     assert "degrees" in check_goal(om, B, reg)
     assert "kinds" in check_goal(X, om, reg)
     assert check_goal(om, Integer(0), reg) is None and check_goal(om, Sum(om, om), reg) is None
-    assert "different known types" in check_goal(Sum(om, B), Integer(0), reg)
+    # ω + B is an inhomogeneous form, a well-typed goal (K-SAG F25-T4, lead decision (A)); a sum of a
+    # vector and a form is still a sum of different known types, and the inhomogeneous form in a 1-form
+    # slot is ill-typed with the named reason
+    assert check_goal(Sum(om, B), Integer(0), reg) is None
+    assert "different known types" in check_goal(Sum(X, om), Integer(0), reg)
+    assert "inhomogeneous" in check_goal(Pairing(Sum(om, B), X), Integer(0), reg)
     res = prove(om, B, engine=tangent_engine(registry=reg), registry=reg)
     assert res.status == "INVALID" and not res.chain and res.budget.steps == 0  # nothing ran: an empty transcript
     assert "reason:" in res.summary() and "degrees" in res.reason

@@ -58,7 +58,9 @@ def test_bilinear_combinations(cast):
     assert kind_of(Sum(U, V)).kind == "vector"
     assert kind_of(Product(f, U), reg).kind == "vector"
     assert kind_of(Neg(om)).degree == 1
-    assert kind_of(Sum(om, B)).kind == "mismatch"           # known, wrong — not unknown
+    # an INHOMOGENEOUS form (Ω^1 ⊕ Ω^2): defined, of no single degree (K-SAG F25-T4, lead decision (A))
+    assert kind_of(Sum(om, B)).kind == "form" and kind_of(Sum(om, B)).concrete_degree is None
+    assert kind_of(Act(U, Sum(om, B))).kind == "mismatch"   # in a function slot: known, wrong
     assert kind_of(Sum(om, Symbol("x"))).kind == "unknown"
     assert kind_of(Sum(U, Neg(U))).kind == "vector"
     # 0·U is the zero OF U's type (K-SAG F25): a typed zero, not a zero of every slot

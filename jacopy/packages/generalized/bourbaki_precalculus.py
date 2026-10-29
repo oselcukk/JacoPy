@@ -167,6 +167,15 @@ def value_part(x: Expr, registry=None) -> Optional[str]:
     for part, classes in _PART_NODES.items():
         if type(core) in classes:
             return part
+    from jacopy.central.algebroid.context import AlgebroidBracket
+
+    if type(core) is AlgebroidBracket:
+        # the algebroid's bracket maps E × E → E: a bracket of two E-values is an
+        # E-value — the structure gives the type explicitly (K-SAG F25-T4: the
+        # node of [φU, φV]_E does not carry E, so the part was "not shown")
+        parts = {value_part(core.u, registry), value_part(core.v, registry)} - {"zero"}
+        if parts == {"E"}:
+            return "E"
     from jacopy.proof.kernel.extensionality import is_tangent_vector_field
 
     return "TM" if is_tangent_vector_field(core, registry) else None

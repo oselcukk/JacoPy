@@ -1297,41 +1297,15 @@ def typed_site(expr, registry=None) -> bool:
 
 
 def _shown(x, reg) -> bool:
-    """``x`` has a SHOWN type: a known kind, or — decision D5, the prove gate's
-    own reading (:func:`jacopy.proof.result.untyped_goal`) — an OPAQUE value
-    (a value of a calculus the typing table does not compute: ``L̃_α X``,
-    ``d̃ f``, a twisted ``θ(ζ, ·)``) every leaf of which is typed and defined.
-    An undeclared symbol, an undefined value, a caller's structure that
-    declares no output kind (K-SAG F25-T4) or a known mismatch anywhere is no
-    shown type."""
+    """``x`` has a SHOWN type: its :func:`~jacopy.central.objects.kind.kind_of`
+    is known — THE prove gate's reading (:func:`jacopy.proof.result.untyped_goal`).
+    An undeclared symbol, a symbol declaring only a slot symmetry, a caller's
+    structure that declares no output kind, an undefined value or a known
+    mismatch is no shown type (K-SAG F25-T4: decision D5 retired, no value
+    is "opaque")."""
     from jacopy.central.objects.kind import kind_of
 
-    k = kind_of(x, reg)
-    if k.known:
-        return True
-    if k.kind == "mismatch":
-        return False
-    if not _defined(x, reg):
-        return False
-    from jacopy.central.objects.kind import undeclared_structure_in
-
-    if undeclared_structure_in(x, reg) is not None:
-        return False  # a caller's structure that declares no output kind (K-SAG F25-T4)
-    stack, seen = list(edges(x)), set()
-    if not stack:
-        return False  # an atom of unknown kind: an undeclared value
-    while stack:
-        n = stack.pop()
-        if not isinstance(n, Expr) or id(n) in seen:
-            continue
-        seen.add(id(n))
-        sub = edges(n)
-        if sub:
-            stack.extend(sub)
-            continue
-        if not kind_of(n, reg).known:
-            return False  # an untyped leaf (an undeclared symbol)
-    return True
+    return kind_of(x, reg).known
 
 
 def multilinear_zero(operands, registry=None, slots=None) -> bool:

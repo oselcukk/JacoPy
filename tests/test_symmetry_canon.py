@@ -32,6 +32,7 @@ from jacopy.core.multi_eval import MultiEval
 from jacopy.core.order import structural_key
 from jacopy.core.properties import Antisymmetric, SlotSymmetries, Symmetric
 from jacopy.core.registry import PropertyRegistry
+from jacopy.central.objects import Tensor
 from jacopy.core.symmetry import SlotSymmetry, symmetry_of
 from jacopy.core.wedge import Wedge
 
@@ -141,7 +142,9 @@ def test_riemann_pair_symmetry_through_the_kernel():
     from jacopy.algorithms import simplify
 
     reg = PropertyRegistry()
-    R = Symbol("R")
+    # the head's VALUE type is declared (a (0, 4) tensor: function-valued); a slot symmetry alone types
+    # nothing (K-SAG F25-T4, lead decision (B))
+    R = Tensor("R", upper=0, lower=4)
     gens = tuple((g.perm, g.sign) for g in antisymmetric_slots(4, (0, 1)) + antisymmetric_slots(4, (2, 3)))
     gens += ((block_exchange(4, (0, 1), (2, 3)).perm, 1),)
     reg.declare(R, SlotSymmetries(4, gens))
@@ -293,7 +296,7 @@ def test_riemann_with_repeated_labels_closes():
     from jacopy.algorithms import simplify
 
     reg = PropertyRegistry()
-    R = Symbol("R")
+    R = Tensor("R", upper=0, lower=4)  # the value type declared (K-SAG F25-T4, lead decision (B))
     reg.declare(R, SlotSymmetries(4, GROUPS["riemann"]))
     A, B, C, D = vector_fields("A B C D")
 

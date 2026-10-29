@@ -184,6 +184,22 @@ def _zero_fits(z: Kind, k: Kind) -> bool:
     return any(z.kind in fam and k.kind in fam for fam in _ZERO_FAMILIES)
 
 
+def _graded_terms(kinds):
+    """The terms of a sum read in ONE graded algebra (K-SAG F25-T4): beside a
+    form, a function is a 0-form (Ω^•(M)); beside a p-vector, a function is a
+    0-vector and a vector a 1-vector (Λ^•TM) — but a vector field beside a
+    function stays as it is (``X + f`` reads both as a multivector and as a
+    first-order operator: not decided here, a mismatch as before)."""
+    names = {k.kind for k in kinds}
+    if "form" in names and names <= {"form", "function"}:
+        return [Kind("form", 0, bundle=None) if k.kind == "function" else k for k in kinds]
+    if "multivector" in names and names <= {"multivector", "vector", "function"} \
+            and not ("vector" in names and "function" in names):
+        return [Kind("multivector", 0 if k.kind == "function" else 1, bundle=k.bundle)
+                if k.kind in ("function", "vector") else k for k in kinds]
+    return kinds
+
+
 def _merge(kinds) -> Kind:
     """Combine the kinds of the terms of a sum: the numeral zero drops out;
     a zero ``0·x`` of a kind drops out only beside terms of THAT kind (at any
@@ -205,6 +221,7 @@ def _merge(kinds) -> Kind:
         if any(k.kind == "mismatch" for k in kinds):
             return MISMATCH
         return UNKNOWN
+    kinds = _graded_terms(kinds)
     if any(not _zero_fits(z, kinds[0]) for z in zeros):
         return MISMATCH  # the zero of another kind is no term of this sum
     first = kinds[0]
@@ -216,7 +233,13 @@ def _merge(kinds) -> Kind:
             return MISMATCH
         merged = _merge_degree(degree, k.degree)
         if merged == "mismatch":
-            return MISMATCH
+            if first.kind not in ("form", "multivector", "valued_form"):
+                return MISMATCH
+            # terms of different degrees in ONE graded algebra: an INHOMOGENEOUS
+            # element of Ω^•(M) (Λ^•, Ω^•(M; E)) — defined, of no single degree
+            # (K-SAG F25-T4, lead decision 2026-10-29 (A)); a degree slot holding
+            # it is a mismatch with a named reason (_symbolic_misfit)
+            merged = Unknown
         degree = merged
         if bundle is None:
             bundle = k.bundle
@@ -259,11 +282,24 @@ def _edge_mismatch(expr, registry) -> bool:
         return False
     from jacopy.core.fields import edges
 
-    try:
-        es = edges(expr)
-    except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
-        return False
+    es = _caller_safe_edges(expr)
     return any(isinstance(x, Expr) and kind_of(x, registry).kind == "mismatch" for x in es)
+
+
+def _caller_safe_edges(node):
+    """The edges of ``node`` (:func:`jacopy.core.fields.edges`). A LIBRARY
+    node's accessor that raises is a bug and is NOT hidden (K-SAG F25-T4
+    hook ratchet); only a caller's class whose slot accessor fails holds
+    nothing we can see (no edges)."""
+    from jacopy.core.fields import edges
+    from jacopy.core.trust import is_library_class
+
+    if is_library_class(type(node)):
+        return edges(node)
+    try:
+        return edges(node)
+    except Exception:  # noqa: BLE001 - a CALLER's failing slot accessor holds nothing we can see
+        return ()
 
 
 class kind_cache:  # noqa: N801 - used as a context manager
@@ -333,12 +369,7 @@ def has_vector_content(expr: Expr, registry=None) -> bool:
                 return True
             if kind_of(node, registry).kind in ("vector", "multivector"):
                 return True
-            stack.extend(node.children)
-            try:
-                slots = getattr(node, "rewritable_slots", ())
-            except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
-                slots = ()
-            stack.extend(x for x in (slots or ()) if isinstance(x, Expr))
+            stack.extend(x for x in _caller_safe_edges(node) if isinstance(x, Expr))
     return False
 
 
@@ -819,26 +850,24 @@ def _calc_form_degree(calc, x, registry) -> Optional[int]:
     (negative: determinably NO form of it — the tilde hook's sentinel for an
     ordinary p-form), or ``None`` when its hook cannot tell (symbolic,
     undetermined)."""
-    from jacopy.errors import JacoPyError  # noqa: WPS433
 
     try:
         with _in_registry(registry):
             deg = calc.form_degree(x, registry)
-    except (ValueError, TypeError, JacoPyError):
-        return None
+    except ValueError:
+        return None  # the hook's documented "undetermined" answer; anything else is a bug
     return deg.as_int() if isinstance(deg, Degree) else None
 
 
 def _calc_section(calc, x, registry) -> bool:
     """Is ``x`` a section-valued expression of the hooked calculus ``calc``
     (a section, a function multiple, a sum of such) by its own hook?"""
-    from jacopy.errors import JacoPyError  # noqa: WPS433
 
     try:
         with _in_registry(registry):
             return bool(calc.is_section_valued(x, registry))
-    except (ValueError, TypeError, JacoPyError):
-        return False
+    except ValueError:
+        return False  # the hook's documented "cannot tell"; anything else is a bug
 
 
 def _calc_slot(calc, x, want: str, registry) -> str:
@@ -911,6 +940,8 @@ def _cotangent_value(n, B) -> Kind:
     (n = 0), a vector field (n = 1), an ``n``-vector (``n`` a :class:`Degree`
     polynomial when symbolic); zero for a negative concrete ``n``."""
     n = Degree.const(n) if isinstance(n, int) else n
+    if not isinstance(n, Degree):
+        return Kind("multivector", bundle=B)  # an inhomogeneous calculus form (K-SAG F25-T4)
     c = n.as_int()
     if c is not None and c < 0:
         return ZERO
@@ -1004,10 +1035,10 @@ def _kind_of_hooked_act(op, arg, calc, registry) -> Kind:
     B = getattr(calc, "cotangent_of", None)
     if B is None:
         return _default_grading_value(calc, inner, "d")
-    if _as_vector(inner).kind not in ("function", "vector", "multivector") or not isinstance(
-            _calc_form_kind_degree(inner), Degree):
-        return UNKNOWN  # an operator read by the hooks (see _calc_slot), an inhomogeneous value
-    return _cotangent_value(_calc_form_kind_degree(inner) + Degree.const(1), B)
+    if _as_vector(inner).kind not in ("function", "vector", "multivector"):
+        return UNKNOWN  # unreachable after the slot check: a calculus form is one of these
+    deg = _calc_form_kind_degree(inner)
+    return _cotangent_value(deg + Degree.const(1) if isinstance(deg, Degree) else deg, B)
 
 
 def _kind_of_hooked_eval(calc, head, args, registry) -> Kind:
@@ -1216,10 +1247,7 @@ def undeclared_structure_in(x, registry=None):
                 return n  # an operator of the caller's that says nothing of its output
             if kind_of(n, registry).kind == "unknown":
                 return n  # a value of the caller's that says nothing of its kind
-        try:
-            stack.extend(edges(n))
-        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
-            pass
+        stack.extend(_caller_safe_edges(n))
         op = getattr(n, "op", None)
         if isinstance(op, Expr):
             stack.append(op)
@@ -1382,7 +1410,13 @@ def _kind_of_wedge(parts) -> Kind:
     if any(p.kind not in ("form", "vector", "multivector") for p in geometric):
         return MISMATCH  # an operator / tensor factor (see below)
     if any(is_unknown(p.degree) for p in geometric):
-        return UNKNOWN
+        # a factor of no single degree (an inhomogeneous element): the wedge is
+        # inhomogeneous in the same algebra (K-SAG F25-T4)
+        if all(p.kind == "form" for p in geometric):
+            return _bundled(Kind("form"), geometric)
+        if all(p.kind in ("vector", "multivector") for p in geometric):
+            return _bundled(Kind("multivector"), geometric)
+        return MISMATCH
     total = Degree.const(0)
     for p in geometric:
         total = total + p.degree
@@ -1454,6 +1488,10 @@ def _kind_of_bracket(expr, registry) -> Kind:
             ka, kb = _as_vector(a), _as_vector(b)
             if all(k.kind in ("function", "vector", "multivector") and isinstance(k.degree, Degree) for k in (ka, kb)):
                 return _bundled(Kind("multivector", ka.degree + kb.degree - Degree.const(1)), [a, b])
+            if all(k.kind in ("function", "vector", "multivector") for k in (ka, kb)):
+                # an inhomogeneous operand: the bracket is bilinear — an
+                # inhomogeneous multivector (K-SAG F25-T4)
+                return _bundled(Kind("multivector"), [a, b])
             return UNKNOWN
         ok = ("function", "zero", "vector", "multivector")
         if a.kind in ok and b.kind in ok:
@@ -1588,6 +1626,13 @@ def _kind_of_operator_combination(op, arg, registry) -> Optional[Kind]:
     if isinstance(op, Product):
         ks = [kind_of(c, registry) for c in op.children]
         ops = [c for c, k in zip(op.children, ks) if k.kind == "operator"]
+        if len(ops) >= 2 and all(k.kind in ("function", "operator") for k in ks):
+            # a COMPOSITION D_1∘…∘D_n applied to x is D_1(…D_n(x)) (the product
+            # rule unfolds it right to left): typed as that nesting
+            applied = arg
+            for c in reversed(ops):
+                applied = _Act(c, applied)
+            return kind_of(applied, registry)
         if len(ops) == 1 and all(k.kind in ("function", "zero", "operator") for k in ks):
             applied = kind_of(_Act(ops[0], arg), registry)
             if any(k.kind == "zero" for k in ks) and applied.known:
@@ -1671,9 +1716,11 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
                 return UNKNOWN
             if inner.kind == "function":
                 return Kind("form", 1, bundle=B)
-            if inner.kind == "form" and not is_unknown(inner.degree):
+            if inner.kind == "form":
                 if inner.bundle is not None and not _same_bundle_id(inner.bundle, B):
                     return MISMATCH
+                if is_unknown(inner.degree):
+                    return Kind("form", bundle=B)  # d_E of an inhomogeneous E-form
                 return Kind("form", inner.degree + 1, bundle=B)
             if inner.known:
                 return MISMATCH
@@ -1686,6 +1733,8 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             return MISMATCH  # the TM d of a form of another bundle (K-SAG F25, T2a-V)
         if inner.kind == "form" and not is_unknown(inner.degree):
             return Kind("form", inner.degree + 1, bundle=inner.bundle)
+        if inner.kind == "form":
+            return Kind("form", bundle=inner.bundle)  # d of an inhomogeneous form (K-SAG F25-T4)
         if inner.known and inner.kind not in ("form",):
             # the TM d acts on functions and forms: d of a vector field, a
             # multivector, a tensor or an operator is a known error (K-SAG
@@ -2004,6 +2053,14 @@ def _fits(k: Kind, want: str, degree=None) -> str:
             return _symbolic_misfit(k.degree, degree)
         return _OK if c == degree else _BAD
     return _OK
+
+
+def slot_fit(k: Kind, want: str, degree=None) -> str:
+    """THE slot judgment (:func:`_fits`) for consumers outside this module:
+    ``"ok"``, ``"unknown"`` or ``"mismatch"`` — a form of a symbolic or
+    undetermined (inhomogeneous) degree in a slot of a concrete degree is a
+    mismatch, never "not decidable" (K-SAG F25-T4: one judgment)."""
+    return str(_fits(k, want, degree))
 
 
 def _bundles_of(kinds):
@@ -2520,10 +2577,7 @@ def has_typing_contract(expr, registry=None) -> bool:
 
         if type(op) is TildeInterior:
             return True  # ι̃_ω V types its 1-form and its multivector (K-SAG F25-3)
-        try:
-            return kind_of(op, registry).kind == "vector"
-        except Exception:  # noqa: BLE001 - an untypeable operator declares nothing
-            return False
+        return kind_of(op, registry).kind == "vector"  # a raise is a typing bug, never "no contract"
     if t in _contract_classes():
         return True
     return callable(class_grant(expr, "value_kind"))
@@ -2582,12 +2636,12 @@ def _composite_kind(expr, registry) -> Optional[Kind]:
     if k is None:
         proto = class_grant(expr, "value_kind")
         if callable(proto):
-            try:
-                k = proto(expr, registry)
-            except Exception:  # noqa: BLE001 - a failing typing types nothing
-                return UNKNOWN
+            # a LIBRARY typing hook that raises is a bug and is not hidden as
+            # "unknown" (K-SAG F25-T4: the anchor predator's typing raised on
+            # every call and was silently untyped)
+            k = proto(expr, registry)
             if not isinstance(k, Kind):
-                return UNKNOWN
+                raise TypeError(f"{type(expr).__name__}.value_kind returned {k!r}, not a Kind")
     return k
 
 __all__ = [
@@ -2602,6 +2656,7 @@ __all__ = [
     "is_one_form",
     "is_one_form_leg",
     "is_function_composition",
+    "slot_fit",
     "undeclared_structure_in",
     "not_a_form_factor",
     "is_section_valued",

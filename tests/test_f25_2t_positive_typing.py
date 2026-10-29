@@ -121,7 +121,10 @@ def test_a_one_vector_and_a_vector_are_one_type(cast):
     SN = sn_bracket(X, Y)
     assert _st(Sum(SN, Z), Sum(Z, SN), reg) == "CLOSED"
     (P2,) = p_vectors("P2", degree=2)
-    assert kind_of(Sum(P2, X), reg).kind == "mismatch"  # a bivector is not
+    # a bivector is not a vector: X + P2 is an inhomogeneous multivector of Λ^•TM (K-SAG F25-T4, lead
+    # decision (A)), of no single degree, never a vector
+    k = kind_of(Sum(P2, X), reg)
+    assert k.kind == "multivector" and k.concrete_degree is None
 
 
 def test_the_sn_leibniz_expansion_of_f_x_g_y_closes(cast):

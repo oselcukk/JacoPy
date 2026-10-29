@@ -57,7 +57,7 @@ class Slot:
         (:func:`jacopy.central.objects.kind.kind_of`): ``"valid"``
         (kind, degree and — when known — bundle match), ``"invalid"``
         (a known wrong kind, degree, bundle, or a sum of different
-        known types), ``"unknown"`` (an opaque expression — accepted,
+        known types, a symbolic or inhomogeneous degree in a form slot), ``"unknown"`` (an opaque expression — accepted,
         recorded as unverified). Zero inhabits every slot. Never
         guesses: a bivector is not a 2-form, a form on another bundle
         is not a form here."""
@@ -78,11 +78,12 @@ class Slot:
             return "valid" if k.kind == "vector" else "invalid"
         if self.kind == "function":
             return "valid" if k.kind == "function" else "invalid"
-        if k.kind != "form":
-            return "invalid"
-        if k.concrete_degree is None:
-            return "unknown"  # symbolic or unknown degree: not decidable here
-        return "valid" if k.concrete_degree == self.degree else "invalid"
+        from jacopy.central.objects.kind import slot_fit
+
+        # THE slot judgment (K-SAG F25-T4): a symbolic or inhomogeneous degree
+        # in a form slot of a concrete degree is a known mismatch
+        v = slot_fit(k, "form", self.degree)
+        return {"ok": "valid", "unknown": "unknown"}.get(v, "invalid")
 
 
 def _same_bundle(a, b) -> bool:

@@ -221,6 +221,11 @@ def test_wrong_fix_children_only_walk_reopens_the_slot_case(env, monkeypatch):
     # the cancellation asks THE prove gate (canonicalize.is_value), which walks the edges too: the
     # wrong fix is the children-only walk in both readings
     monkeypatch.setattr(fields, "edges", lambda node: tuple(node.children))
+    # K-SAG F25-T4 retired decision D5: a contract node of unknown kind with typed-looking leaves is
+    # refused by the gate as well; the wrong fix restores that exemption too (the old judgment had it)
+    import jacopy.proof.result as result
+
+    monkeypatch.setattr(result, "_undeclared_structure", lambda side, node: None)
     iU = Interior(Product(U, env["X"]))
     assert ext.is_defined(iU, env["reg"]) is True
     assert simplify(Sum(iU, Neg(iU)), env["reg"]) == Z

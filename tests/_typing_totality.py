@@ -117,6 +117,8 @@ def constructors(W):
         ("*iX", lambda e: Product(e, Interior(X))),
         ("neg", lambda e: Neg(e)),
         ("+", lambda e: Sum(e, e)),
+        ("+b", lambda e: Sum(e, W["b"])),
+        ("+X", lambda e: Sum(e, X)),
         ("^a", lambda e: Wedge(e, a)),
         ("(x)a", lambda e: TensorProduct(e, a)),
         ("pow2", lambda e: Power(e, Integer(2))),
