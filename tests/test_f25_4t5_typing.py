@@ -35,6 +35,8 @@ the same family closes.
 * K4 K-3: a partial evaluation of a symbolic-degree head names its degree
   equation. K4 K-1: an inhomogeneous tensor's evaluation is component-wise
   (no part without a signature, no exception).
+* K3 M-4: ``(ι_X S)(Y…) = S(X, Y…)`` for a (0, r) tensor S (insertion into the
+  first slot, as THE typing reads ι_X S); a mixed tensor stays inert.
 """
 
 from __future__ import annotations
@@ -626,3 +628,33 @@ def test_an_inhomogeneous_tensor_evaluates_component_by_component():
     simplify(_zero(B), reg)  # no exception
     assert prove(_zero(B), Integer(0), registry=reg).status == "INVALID"
     assert kind_of(MultiEval(Sum(S, S2), X), reg).kind == "form"  # one signature: a 1-form
+
+
+# --------------------------------------------------------------------- #
+# K3 M-4: the interior product of a covariant tensor, evaluated         #
+# --------------------------------------------------------------------- #
+
+
+def test_the_interior_of_a_covariant_tensor_evaluates():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import tensors, vector_fields
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+
+    reg = PropertyRegistry()
+    eng = tangent_engine(registry=reg)
+    (S,) = tensors("S", upper=0, lower=2)
+    (S3,) = tensors("S3", upper=0, lower=3)
+    (T,) = tensors("T", upper=1, lower=2)
+    X, Y, Z = vector_fields("X Y Z")
+    iX = Interior(X)
+    for lhs, rhs, wrong in ((MultiEval(Act(iX, S), Y), MultiEval(S, X, Y), MultiEval(S, Y, X)),
+                            (Pairing(Act(iX, S), Y), MultiEval(S, X, Y), MultiEval(S, Y, X)),
+                            (MultiEval(Act(iX, S3), Y, Z), MultiEval(S3, X, Y, Z), MultiEval(S3, Y, X, Z))):
+        for method in ("expand", "search"):
+            assert prove(lhs, rhs, engine=eng, registry=reg, method=method).status == CLOSED, (lhs, method)
+        assert prove(lhs, wrong, engine=eng, registry=reg).status != CLOSED, lhs
+    # a mixed (1, 2) tensor: its slot order is its own convention, nothing is unfolded
+    assert prove(MultiEval(Act(iX, T), Y), MultiEval(T, X, Y), engine=eng, registry=reg).status != CLOSED
