@@ -505,11 +505,14 @@ class PropertyRegistry:
         """Return the property of type ``prop_cls`` on ``expr``, or ``None``.
 
         Lookup cascades: exact → class (MRO) → predicate, each level
-        matching the property type exactly. The first VISIBLE hit
-        (strict mode, :meth:`axioms` whitelist) is returned — a hidden
-        declaration does not hide a less specific visible one, so
-        adding a fact never makes a visible axiom disappear (K1-11) —
-        except
+        matching the property type exactly. The MOST SPECIFIC declaration
+        answers, if it is VISIBLE (strict mode, :meth:`axioms` whitelist);
+        a hidden one answers ``None`` — it never falls back to a less
+        specific visible one (K-SAG F25-4 T5, revising K1-11): the more
+        specific declaration OVERRIDES the general rule for ``expr``, so the
+        general fact is false there (an exact ``Graded(2)`` hidden in strict
+        mode must not make ``x`` the ``Graded(1)`` of its class); a reader
+        sees the symbol as declared but hidden (:meth:`hides`) — except
         that a class/predicate-level :class:`~jacopy.core.properties.Scalar`
         shadowed by a strictly more specific ``Graded`` / ``NonCommuting``
         / ``AntiCommuting`` declaration answers ``None`` (the Scalar
@@ -529,12 +532,35 @@ class PropertyRegistry:
                 # the shadow is decided on RAW data and stops the cascade
                 break
             visible = self._filter(prop)
-            if visible is not None:
-                break
+            break  # the most specific declaration answers: hidden is None, never a fallback
         stack = getattr(_READS, "stack", None)
         if stack:
             stack[-1].append((expr, prop_cls, visible))
         return visible  # type: ignore[return-value]
+
+    def hides(self, expr: Expr) -> bool:
+        """Does ``expr`` carry a declaration (of any property type, at any
+        level) whose most specific instance the visibility filters hide (strict
+        mode, :meth:`axioms`)? Such an expression is DECLARED BUT HIDDEN for
+        every reader: no reader falls back to a less specific declaration or to
+        a default (functions commute, a symbol is a scalar …) — it does nothing
+        with it (K-SAG F25-4 T5)."""
+        if not self._strict and self._axiom_whitelist is None:
+            return False
+        types: Set[type] = set(self._props.get(expr, {}).keys())
+        for cls in type(expr).__mro__:
+            types.update(self._by_class.get(cls, {}).keys())
+        for pred, p in self._by_predicate:
+            try:
+                if pred(expr):
+                    types.add(type(p))
+            except Exception:  # noqa: BLE001 - a predicate that cannot answer declares nothing here
+                continue
+        for prop_cls in types:
+            first = next(iter(self._cascade(expr, prop_cls)), None)
+            if first is not None and self._filter(first[0]) is None:
+                return True
+        return False
 
     def has(self, expr: Expr, prop_cls: Type[Property]) -> bool:
         return self.get(expr, prop_cls) is not None

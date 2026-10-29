@@ -553,6 +553,11 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     # --- literals and symbols ---------------------------------------
     if isinstance(expr, (Integer, Rational)):
         return ZERO if expr == Integer(0) else FUNCTION
+    if expr.is_atom and registry is not None and registry.hides(expr):
+        # declared but hidden by the visibility filters (strict mode, axioms()): no
+        # reading of it — neither a less specific declaration nor a default
+        # (K-SAG F25-4 T5)
+        return UNKNOWN
     if isinstance(expr, Symbol):
         graded = _registry_graded(expr, registry)
         if graded.known:

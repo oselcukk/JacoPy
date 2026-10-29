@@ -468,18 +468,25 @@ def _declared_constant(e, env) -> bool:
     nc, _, nc_rank = reg.lookup(e, NonCommuting)
     ac, _, ac_rank = reg.lookup(e, AntiCommuting)
     wl = reg.axiom_whitelist
+
+    def hidden(prop) -> bool:
+        # the visibility rule restated from the public mode data
+        return prop is not None and ((reg.strict_axioms_only and prop.provenance.name == "DERIVED")
+                                     or (wl is not None and type(prop) not in wl))
+
+    # a declaration that exists but is hidden makes the atom DECLARED BUT HIDDEN:
+    # nothing is read from it, no fallback (K-SAG F25-4 T5, revising K1-11)
+    if any(hidden(p) for p in (graded, nc, ac)):
+        return False
     scalar = None
-    # walk the Scalar declarations most specific first: a shadowed one
-    # stops the walk (raw data), a hidden one gives way to the next
-    # (visibility is monotone: K1-11)
+    # the MOST SPECIFIC Scalar declaration answers: shadowed (raw data) or hidden,
+    # it answers "no constant" — never a less specific one
     for cand, _, rank in reg.lookup_all(e, Scalar):
         if any(other is not None and other_rank < rank
                for other, other_rank in ((graded, g_rank), (nc, nc_rank), (ac, ac_rank))):
             return False  # shadowed: a graded element, not a constant
-        if reg.strict_axioms_only and cand.provenance.name == "DERIVED":
-            continue
-        if wl is not None and type(cand) not in wl:
-            continue  # the registry filters by the EXACT property type (a Scalar subclass)
+        if hidden(cand):
+            return False
         scalar = cand
         break
     if scalar is None:

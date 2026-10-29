@@ -197,6 +197,11 @@ def _swap_behavior(
       multivectors — the implicit Koszul default), swap produces
       ``(-1)^{|a||b|}``.
     """
+    if registry.hides(a) or registry.hides(b):
+        # a factor DECLARED but hidden by the visibility filters (strict mode,
+        # axioms()): no default ("functions commute") stands in for the hidden
+        # declaration — it is never moved (K-SAG F25-4 T5)
+        return (False, Degree.const(0))
     if constants is None:
         a_const = _is_real_constant(a, registry)
         b_const = _is_real_constant(b, registry)

@@ -1,9 +1,12 @@
-"""K1-11: the registry lookup cascade is monotone in visibility.
+"""K1-11, revised by K-SAG F25-4 T5: the registry lookup cascade.
 
-``get`` answers the most specific VISIBLE declaration of exactly the
-asked type (exact → class by MRO → predicate); a hidden declaration
-never hides a less specific visible one, and ``in`` agrees with
-``all_for``. The model oracle restates the Scalar answer independently
+``get`` answers the MOST SPECIFIC declaration of exactly the asked type
+(exact → class by MRO → predicate) when it is visible, and ``None`` when
+it is hidden — never a less specific visible one: the more specific
+declaration overrides the general rule for that expression, so the
+general fact is false there (an exact ``Graded(2)`` hidden in strict mode
+was answered by its class's ``Graded(1)``: ``x·y = −y·x`` closed). ``in``
+agrees with ``all_for``. The model oracle restates the Scalar answer independently
 (:func:`jacopy.oracle.realize._declared_constant`) and is checked
 against the engine's predicate over the whole matrix.
 """
@@ -50,9 +53,9 @@ def _expected(decls, strict, whitelist):
     order = {"exact": 0, "class": 1, "predicate": 2}
     for level, prov in sorted(decls, key=lambda d: order[d[0]]):
         if strict and prov is DERIVED:
-            continue
+            return None  # the most specific answers; hidden, it answers nothing (no fallback)
         if whitelist is not None and Symmetric not in whitelist:
-            continue
+            return None
         return level
     return None
 
@@ -84,14 +87,34 @@ def test_get_is_the_most_specific_visible_declaration(strict, whitelist):
                         check()
 
 
-def test_adding_a_derived_fact_never_hides_a_visible_axiom():
-    # monotonicity: the repro of main (strict get returned None)
+def test_a_hidden_specific_declaration_is_no_fallback_to_the_general_one():
+    # K-SAG F25-4 T5 (revising the K1-11 monotonicity): an exact declaration overrides its class's rule
+    # for that expression; hidden by strict mode it leaves the expression DECLARED BUT HIDDEN — the class
+    # fact does not answer for it
+    from jacopy import prove
+    from jacopy.core.expr import Neg, Product
+
     z = Symbol("z")
     reg = PropertyRegistry(strict_axioms_only=True)
     reg.declare_for_class(Symbol, Symmetric())
-    before = reg.get(z, Symmetric)
+    assert reg.get(z, Symmetric) is not None and not reg.hides(z)
     reg.declare(z, _prop(Symmetric, DERIVED))
-    assert before is not None and reg.get(z, Symmetric) == before
+    assert reg.get(z, Symmetric) is None and reg.hides(z)
+
+    x, y = _Sym2("x"), _Sym2("y")
+    reg2 = PropertyRegistry()
+    reg2.declare_for_class(_Sym2, Graded(1))
+    for s in (x, y):
+        reg2.declare(s, Graded(2, provenance=DERIVED, proof=ProofRef("thm")))
+    assert reg2.get(x, Graded).degree == 2  # outside strict mode the exact declaration wins
+    assert prove(Product(x, y), Product(y, x), registry=reg2).status == "CLOSED"  # (−1)^{2·2}
+    reg2.set_strict(True)
+    assert reg2.get(x, Graded) is None and reg2.hides(x)
+    assert prove(Product(x, y), Neg(Product(y, x)), registry=reg2).status != "CLOSED"
+    # with no exact declaration the class one is used
+    w, t = _Sym2("w"), _Sym2("t")
+    assert reg2.get(w, Graded).degree == 1
+    assert prove(Product(w, t), Neg(Product(t, w)), registry=reg2).status == "CLOSED"
 
 
 def test_contains_follows_visibility():

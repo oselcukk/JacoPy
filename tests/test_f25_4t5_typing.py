@@ -890,3 +890,44 @@ def test_a_connection_differentiates_values_of_its_own_bundle_only():
     for e in (Act(nab.op(X), Y), Act(nE.op(u), v)):
         assert kind_of(e, reg).kind == "vector", e
         assert prove(_zero(e), Integer(0), engine=eng, registry=reg).status == CLOSED, e
+
+
+# --------------------------------------------------------------------- #
+# A declaration that exists but is hidden answers nothing (K1-11 rev.)  #
+# --------------------------------------------------------------------- #
+
+
+def test_a_hidden_exact_degree_does_not_fall_back_to_the_class_degree():
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Graded, ProofRef, Provenance
+
+    class _Odd(Symbol):
+        pass
+
+    reg = PropertyRegistry()
+    x, y = _Odd("x"), _Odd("y")
+    reg.declare_for_class(_Odd, Graded(1))
+    for s in (x, y):
+        reg.declare(s, Graded(2, provenance=Provenance.DERIVED, proof=ProofRef("thm")))
+    assert prove(Product(x, y), Product(y, x), registry=reg).status == CLOSED  # the exact degree 2 wins
+    reg.set_strict(True)  # the DERIVED exact declaration is hidden
+    assert prove(Product(x, y), Neg(Product(y, x)), registry=reg).status != CLOSED
+    w, t = _Odd("w"), _Odd("t")  # no exact declaration: the class degree 1
+    assert prove(Product(w, t), Neg(Product(t, w)), registry=reg).status == CLOSED
+
+
+def test_a_hidden_noncommuting_declaration_does_not_fall_back_to_commuting():
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.central.objects import functions
+    from jacopy.core.properties import Graded, NonCommuting
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    reg.declare(f, NonCommuting())
+    assert prove(Product(f, g), Product(g, f), registry=reg).status != CLOSED
+    with reg.axioms([Graded]):
+        assert prove(Product(f, g), Product(g, f), registry=reg).status != CLOSED
+        assert simplify(Sum(Product(f, g), Neg(Product(g, f))), reg) != Integer(0)
+    h, k = functions("h k", registry=reg)  # plain functions still commute
+    with reg.axioms([Graded]):
+        assert prove(Product(h, k), Product(k, h), registry=reg).status == CLOSED
