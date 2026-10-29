@@ -857,7 +857,7 @@ DECLARATION_SITES = {
     ("packages/generalized/bourbaki_exact.py", "LieZDefinitionRule._prove_cited"): _LAW,
     ("packages/generalized/bourbaki_severa.py", "RightLeibnizTheoremRule._prove_cited"): _LAW,
     ("packages/generalized/bourbaki_severa.py", "LeftLeibnizTheoremRule._prove_cited"): _LAW,
-    ("packages/generalized/courant_axioms.py", "SkewSwapCompositeDefinition.matches"): _LAW,
+    ("packages/generalized/courant_axioms.py", "SkewSwapCompositeDefinition._matches_shape"): _LAW,
     ("packages/generalized/courant_axioms.py", "DPairingUnfoldDefinition._prove_cited"): _LAW,
     ("packages/generalized/courant_axioms.py", "DDZeroDefinition._prove_cited"): _LAW,
     ("packages/generalized/courant_axioms.py", "courant_engine"): _ASSEMBLY,

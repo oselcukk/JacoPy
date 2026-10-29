@@ -299,7 +299,14 @@ class NambuSharpActionDefinition(Definition):
             return None
         return factors
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, NambuSharpVF)
@@ -362,7 +369,14 @@ class NambuSharpLinearityDefinition(Definition):
         core = rest[0] if len(rest) == 1 else Product(*rest)
         return scalars, core
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, NambuSharpVF)
             and expr.pi == self._N.pi
@@ -620,7 +634,14 @@ class NambuFIDeclaration(Definition):
             return None
         return omega1, omega2, expr.arg
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return self._split(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -726,7 +747,14 @@ class NambuToPoissonSharpDefinition(Definition):
             "Nambu sharp Π(ω) → Poisson sharp π♯(ω)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, NambuSharpVF) and expr.pi == self._N.pi
 
     def rewrite(self, expr: Expr) -> Expr:

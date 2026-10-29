@@ -174,7 +174,12 @@ class TestM31ClosedFormScope:
         S, A, _, _ = _so3_plus_r()
         dd = DSquaredZeroDefinition()
         wl = DWedgeLeibnizDefinition(reg)
-        assert dd.matches(Act(CARTAN_TM.d, Act(CARTAN_TM.d, g)))
+        from jacopy.proof.registry_facts import registry_context
+
+        # the rules type their sites in the proof's registry (K-SAG F25-3, R-7): d∘d of g is typed
+        # once g's declaration is the context's
+        with registry_context(reg):
+            assert dd.matches(Act(CARTAN_TM.d, Act(CARTAN_TM.d, g)))
         assert not dd.matches(Act(A.d, Act(A.d, g)))
         assert not dd.matches(Act(CARTAN_TM.d, Act(A.d, g)))
         assert wl.matches(Act(CARTAN_TM.d, Wedge(a, b)))
@@ -220,7 +225,10 @@ class TestM31ClosedFormScope:
                 e2 = how(e)
                 assert e2 == e and belongs_to(e2.op, CARTAN_TM)
                 if k in rules:
-                    assert rules[k].matches(e2), k
+                    from jacopy.proof.registry_facts import registry_context
+
+                    with registry_context(reg):  # the site is typed in the proof's registry (K-SAG F25-3)
+                        assert rules[k].matches(e2), k
             assert _is_exact(how(exprs["ex"]))
             assert how(CARTAN_TM) is CARTAN_TM
             # the proofs close on the copies

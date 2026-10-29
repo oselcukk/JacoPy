@@ -241,7 +241,14 @@ ETorsionExpansionDefinition` with the algebroid bracket)."""
     anchor = Torsion
     source = cite("DereliDogan2020", "Eq. (2.9)")
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Torsion) and is_tangent_bundle(expr.bundle)  # THE tangent-bundle test (K-60)
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -263,7 +270,14 @@ class CurvatureExpansionDefinition(Definition):
     anchor = Curvature
     source = cite("DereliDogan2020", "Eq. (2.12)")
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Curvature) and is_tangent_bundle(expr.bundle)  # THE tangent-bundle test (K-60)
 
     def rewrite(self, expr: Expr) -> Expr:

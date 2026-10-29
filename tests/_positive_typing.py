@@ -6,8 +6,11 @@ edge it reads of a known kind). The recorder below wraps the engine's ONE
 firing point (``ExpansionEngine._firings``) for the whole test session; every
 test that makes a library rule fire on an untyped site fails (conftest), unless
 the rule class is listed here with its reason. The list is the ledger's D5
-inventory: rule families whose sites THE typing does not compute (an opaque
-calculus, the caller's own stated equation, structural linearity).
+inventory: rule families whose sites carry no slot information THE typing could
+check (the caller's own stated equation, a definition true for every operand, a
+wrapper). The tilde / Lichnerowicz calculi type their slots and are no longer
+exempt (K-SAG F25-3). The static twin of this ratchet is
+``tests/test_contract_rule_typing.py`` (R-7).
 
 A test that monkeypatches the library (a wrong-fix control) is not judged:
 it deliberately runs the library outside its contract.
@@ -15,49 +18,18 @@ it deliberately runs the library outside its contract.
 
 from __future__ import annotations
 
-_D5_TILDE = ("the tilde / Lichnerowicz / twisted calculi: their sections are 1-forms and their forms "
-             "multivectors, a grading THE typing does not compute (decision D5); their own section and "
-             "degree hooks decide (ledger D5 list)")
-_D5_R = ("the Bourbaki quintet's R-values (ι_U z, ℒ^R_U r): R may be the trivial bundle, so THE typing "
-         "leaves them opaque by design (D5); their operands are typed (ledger D5 list)")
 _CALLER = ("the CALLER's own stated equation (an explicit assumption, a cited theorem): its sites are the "
            "caller's terms, matched structurally; the statement is a recorded requirement")
-_STRUCTURAL = ("structural linearity of a node in a slot whose value THE typing may not compute (a sum / "
-               "negation / numeral in the slot): true for every value of the slot, rewrites nothing typed; "
-               "the typed rules downstream ask the typing")
-
-def _opaque_calculus(rule, site=None) -> bool:
-    calc = getattr(rule, "_calc", None)
-    return calc is not None and calc.bundle is None
 
 
 def opaque_site(site) -> bool:
-    """Does the site hold a value of a calculus THE typing does not compute
-    (decision D5): an operator of a bracket calculus that names no bundle (the
-    tilde / Lichnerowicz / twisted calculi: d̃, L̃, d_θ), a tilde contraction
-    ι̃, a Koszul / Nambu-Koszul bracket of forms?"""
-    from jacopy.algebra.derivation import Act
-    from jacopy.core.fields import edges
-    from jacopy.core.expr import Expr
-
-    stack, seen = [site], set()
-    while stack:
-        n = stack.pop()
-        if not isinstance(n, Expr) or id(n) in seen:
-            continue
-        seen.add(id(n))
-        name = type(n).__name__
-        if name in ("TildeInterior", "KoszulBracket", "NambuKoszulBracket"):
-            return True
-        if isinstance(n, Act):
-            op = n.op
-            calc = getattr(op, "_calculus", None)
-            if calc is not None and getattr(calc, "bundle", None) is None and op.calculus_name != "Cartan-TM":
-                return True
-        try:
-            stack.extend(edges(n))
-        except Exception:  # noqa: BLE001
-            pass
+    """Decision D5 (K-SAG F25-3, lead decision 2026-10-28 on F25G2 K2 S-4):
+    the exemption covers only nodes that carry NO slot information. The tilde
+    / Lichnerowicz calculi (d̃, L̃, d_θ), the tilde contraction ι̃ and the
+    Koszul brackets type their slots now (``kind_of``), so no site is exempt
+    for holding them: a rule firing there must find a typed site like any
+    other (:func:`jacopy.proof.kernel.extensionality.typed_site`, whose D5
+    reading still admits an unknown VALUE with typed, defined leaves)."""
     return False
 
 
@@ -66,8 +38,6 @@ def opaque_site(site) -> bool:
 ALLOWED_UNTYPED_SITES = {
     "jacopy.proof.expansion.ExplicitAssumption": _CALLER,
     "jacopy.proof.theorems.TheoremDefinition": _CALLER,
-    "jacopy.central.calculus.bracket_calculus.IntrinsicDDefinition": (_D5_TILDE, _opaque_calculus),
-    "jacopy.central.calculus.bracket_calculus.IntrinsicLDefinition": (_D5_TILDE, _opaque_calculus),
     "jacopy.proof.expansion.ActOverSumOpDefinition": (
         "the DEFINITION of a sum / multiple of operators, (A + B)(x) = A(x) + B(x), (c·A)(x) = c·A(x): true for "
         "every argument, it types nothing and closes nothing on its own (the gate refuses an untyped goal)"),

@@ -84,7 +84,7 @@ ALLOWED_NAME_COMPARES = {
         "a pre-check: the carriers and the referenced structures are compared next (node_carrier, same_structure)",
     ("central/algebroid/rules.py", "_inverts", "sharp.metric_name != metric.metric_name"):
         "the metric NAME is an identity field of the metric family, compared together with carrier and structure",
-    ("central/objects/endomorphism.py", "EndoInverseDefinition.matches", "inner.endo_name == expr.endo_name"):
+    ("central/objects/endomorphism.py", "EndoInverseDefinition._matches_shape", "inner.endo_name == expr.endo_name"):
         "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K decision log, open items)",
     ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition.matches",
      "expr.endo_name == self._name"):
@@ -566,6 +566,9 @@ CALCULUS_BLIND = {
     ("central/objects/kind.py", "_certified_wedge_shift"):
         "calculus-agnostic degree shift: every calculus' d raises its own form degree by one and L_X keeps it; "
         "the TYPE of the result is decided by _kind_of_act, which asks _of_tm_calculus",
+    ("central/objects/kind.py", "_kind_of_hooked_act"):
+        "tells d from L_V of the calculus _hooked_calculus already took from the operator itself (it asks "
+        "_of_tm_calculus); the slots are typed by THAT calculus' own hooks, so no other calculus is consulted",
     ("proof/kernel/extensionality.py", "_maybe_zero"):
         "an OVER-approximation (MAY be zero, read by is_defined): yes for any calculus' d∘d is the cautious side",
     ("oracle/check.py", "scan"): "oracle: reads the operator's calculus identity itself (oracle independence)",

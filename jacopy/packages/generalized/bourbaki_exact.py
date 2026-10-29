@@ -92,8 +92,9 @@ class PhiSec(_SlotAtom):
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``φ(U)`` of an M-vector is a section (its bundle is not carried by the node)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
+        from jacopy.packages.generalized.bourbaki_precalculus import part_slot
 
-        return typed_from_operands(Kind("vector"), ((self.U, "tangent"),), registry)
+        return typed_from_operands(Kind("vector"), ((self.U, part_slot("TM")),), registry)
 
 
 class ChiSec(_SlotAtom):
@@ -111,10 +112,20 @@ class ChiSec(_SlotAtom):
         return ChiSec(z)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``χ(z)`` of a Z-section is a section (its bundle is not carried by the node)."""
+        """THE typing (K-SAG F25, F25-3): ``χ(z)`` of a SHOWN Z-section is a section of E (its bundle is not carried by the node); a function, a TM field, an R-value or an E-section under χ is a mismatch (F25G2 K1 S-1)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
+        from jacopy.packages.generalized.bourbaki_precalculus import part_slot
 
-        return typed_from_operands(Kind("vector"), ((self.z, "any"),), registry)
+        return typed_from_operands(Kind("vector"), ((self.z, part_slot("Z")),), registry)
+
+
+def _register_roles() -> None:
+    from jacopy.packages.generalized import bourbaki_precalculus as _bp
+
+    _bp._PART_NODES["E"] = tuple(_bp._PART_NODES["E"]) + (PhiSec, ChiSec)
+
+
+_register_roles()
 
 
 # ------------------------------------------------------------------ #
@@ -151,7 +162,14 @@ class SplitAnchorDefinition(Definition):
             f"(8.5; algebroid {scope})"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AnchoredVF)
             and isinstance(expr.section, (PhiSec, ChiSec))
@@ -213,7 +231,14 @@ class LieZDefinitionRule(CitedTheoremMixin, Definition):
             return None
         return _liez_well_defined_theorem(alg)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
             and isinstance(expr.u, PhiSec)
@@ -233,13 +258,16 @@ def _liez_well_defined_theorem(alg: Algebroid) -> Theorem:
     structure, an explicit requirement of the record (the rule fires
     only when ``alg`` declares ``exact``)."""
     from jacopy.packages.generalized._cited_rule import private_function
-    from jacopy.packages.generalized.bourbaki_precalculus import BD
+    from jacopy.packages.generalized.bourbaki_precalculus import BourbakiPreCalculus
 
-    (k, h), reg = private_function("k h")
+    (h,), reg = private_function("h")
     (u,) = alg.sections("u")
+    # a generic Z-SECTION (K-SAG F25-3: χ takes a Z-section, F25G2 K1 S-1 —
+    # the record used d(k) of a FUNCTION k, an ill-typed χ(d k))
+    (z,) = BourbakiPreCalculus(f"{alg.name}-lemma-9.1").z_sections("z")
     from jacopy.packages.generalized._cited_rule import cited_record
 
-    lemma = cited_record(prove_lemma_91(alg, u, BD(k), h, registry=reg))
+    lemma = cited_record(prove_lemma_91(alg, u, z, h, registry=reg))
     return Theorem(
         name=f"bourbaki_liez_well_defined_{alg.name}",
         statement=(
@@ -284,7 +312,14 @@ class SymPartChiSwapDeclaration(Definition):
             "(6.11) at χ-φ: [χz,φU] = −[φU,χz] + 𝔻g(χz,φU)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, AlgebroidBracket)
             and isinstance(expr.u, ChiSec)
@@ -311,7 +346,14 @@ class DopViaChiDefinition(Definition):
     )
     anchor = BDop
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, BDop)
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -335,7 +377,14 @@ class Iota99Definition(Definition):
             return u.U, v.z
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, BMetric)
             and self._parts(expr) is not None
@@ -383,7 +432,14 @@ class IsotropyDeclaration(Definition):
 
         return isinstance(self._alg, Algebroid) and isinstance(u, AlgebroidBracket) and owned_by(self._alg, u)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, BMetric):
             return False
         pair = self._chi_other(expr)
@@ -417,7 +473,14 @@ class BLieREChiDirectionVanishes(Definition):
     source = cite("CatalOzerDereliDogan2022", "Proposition 9.1, proof (exactness and ℝ-linearity of ℒ^R)")
     anchor = BLieRE
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, BLieRE) and isinstance(
             expr.u, ChiSec
         )

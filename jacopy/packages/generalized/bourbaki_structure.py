@@ -99,12 +99,13 @@ class BMetric(_SlotAtom):
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``g(u, v)`` of two E-sections is a value of the abstract bundle R (R-valued: opaque to the typing; only its operands are typed)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
+        from jacopy.packages.generalized.bourbaki_precalculus import _quintet_bundle, part_slot
 
         # an R-VALUE: a section of the abstract bundle R (r_sections are its
         # sections, vectors of R): typed as a vector whose node does not carry
         # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
         # the trivial bundle, but its sections are R-sections, never forms)
-        return typed_from_operands(Kind("vector"), ((self.u, "vector"), (self.v, "vector"),), registry)
+        return typed_from_operands(Kind("vector"), ((self.u, part_slot("E")), (self.v, part_slot("E"))), registry)
 
 
 class BDop(_SlotAtom):
@@ -123,8 +124,9 @@ class BDop(_SlotAtom):
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``𝔻r`` of an R-section is a section (its bundle is not carried by the node)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
+        from jacopy.packages.generalized.bourbaki_precalculus import _quintet_bundle, part_slot
 
-        return typed_from_operands(Kind("vector"), ((self.r, "any"),), registry)
+        return typed_from_operands(Kind("vector"), ((self.r, part_slot("R")),), registry)
 
 
 class BSymbolL(_SlotAtom):
@@ -150,8 +152,9 @@ class BSymbolL(_SlotAtom):
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``𝕃_df r`` of a function and an R-section is a section (its bundle is not carried by the node)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
+        from jacopy.packages.generalized.bourbaki_precalculus import _quintet_bundle, part_slot
 
-        return typed_from_operands(Kind("vector"), ((self.f, "function"), (self.r, "any"),), registry)
+        return typed_from_operands(Kind("vector"), ((self.f, "function"), (self.r, part_slot("R"))), registry)
 
 
 class BLieRE(_SlotAtom):
@@ -179,12 +182,14 @@ class BLieRE(_SlotAtom):
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``ℒ^R_ρ(u) r`` of an E-section and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
+        from jacopy.packages.generalized.bourbaki_precalculus import _quintet_bundle, part_slot
 
         # an R-VALUE: a section of the abstract bundle R (r_sections are its
         # sections, vectors of R): typed as a vector whose node does not carry
         # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
         # the trivial bundle, but its sections are R-sections, never forms)
-        return typed_from_operands(Kind("vector"), ((self.u, "vector"), (self.r, "any"),), registry)
+        value = Kind("vector", bundle=_quintet_bundle(self.r, registry, partner=False))
+        return typed_from_operands(value, ((self.u, part_slot("E")), (self.r, part_slot("R"))), registry)
 
 
 # ------------------------------------------------------------------ #
@@ -204,7 +209,14 @@ class BMetricBilinearityDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, BMetric):
             return False
         from jacopy.proof.kernel.extensionality import multilinear_zero
@@ -244,7 +256,14 @@ class BMetricSymmetryDefinition(Definition):
     source = cite("CatalOzerDereliDogan2022", "Section 3, definition of an R-valued E-metric")
     anchor = BMetric
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, BMetric):
             return False
         u, v = expr.u, expr.v
@@ -270,7 +289,14 @@ class BDopFirstOrderDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, BDop):
             return False
         r = expr.r
@@ -314,7 +340,14 @@ class BSymbolLLinearityDefinition(Definition):
 
         return multilinear_zero(expr.rewritable_slots, self._registry)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, BSymbolL):
             return False
         r = expr.r
@@ -367,7 +400,14 @@ class BLieREDerivationDefinition(Definition):
 
         return multilinear_zero(expr.rewritable_slots, self._registry)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, BLieRE):
             return False
         r = expr.r
@@ -890,3 +930,13 @@ def prove_left_leibniz_bourbaki(
         ),
     ).with_structural_requires(registry)
     return certify(Goal(target, Integer(0)), chain, registry=registry, theorem=theorem)
+
+
+def _register_roles() -> None:
+    from jacopy.packages.generalized import bourbaki_precalculus as _bp
+
+    _bp._PART_NODES["R"] = tuple(_bp._PART_NODES["R"]) + (BMetric, BLieRE)
+    _bp._PART_NODES["E"] = tuple(_bp._PART_NODES["E"]) + (BDop, BSymbolL)
+
+
+_register_roles()

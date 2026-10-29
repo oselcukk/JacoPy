@@ -73,8 +73,11 @@ def test_interior_of_a_zero_bivector_keeps_its_degree():
 def test_interior_of_a_zero_bivector_closes_and_never_raises():
     reg, _, _, _, _, P2, w, _, _ = _setup()
     op = MultivectorInterior(Product(Integer(0), P2))
-    # the tangent engine has no ι_P rules: the goal stays open, without an exception
-    assert prove(Act(op, w), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "RESIDUAL"
+    # the tangent engine has no ι_P rules, but ι_0 of the zero bivector is THE typed structural
+    # zero (K-SAG F25-3, F25G2 K3 M-1: simplify absorbs a linear node of a zero operand) — closed,
+    # without an exception; ι_{0·P2} w = w stays open on both engines
+    assert prove(Act(op, w), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
+    assert prove(Act(op, w), w, engine=tangent_engine(registry=reg), registry=reg).status != "CLOSED"
     eng = tangent_engine(registry=reg)
     eng.register(MultivectorInteriorLinearityDefinition(reg))
     assert prove(Act(op, w), Integer(0), engine=eng, registry=reg).status == "CLOSED"

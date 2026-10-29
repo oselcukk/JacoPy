@@ -111,7 +111,14 @@ class TildeInteriorFormLinearityDefinition(Definition):
             return True
         return False
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not (isinstance(expr, Act) and isinstance(expr.op, TildeInterior)):
             return False
         if expr.op.form == Integer(0):
@@ -194,7 +201,14 @@ class TildeInteriorAnticommuteDefinition(Definition):
             return None
         return a, b, inner.arg, sign
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return self._parts(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -233,7 +247,14 @@ class SharpSlotAlternatingNormalizeDefinition(Definition):
 
         return normalize_alternating(form, self._registry)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.packages.poisson.nambu import NambuSharpVF
 
         return (
@@ -460,14 +481,37 @@ def _tilde_multivector_degree(e: Expr, registry) -> Optional[int]:
     return multivector_degree(e, registry)
 
 
-def _lichnerowicz_form_degree(N, e, reg):
-    """The Lichnerowicz calculus' form degree (Nambu-dialect multivector degree)."""
+def _lichnerowicz_form_degree(N, calc_registry, e, reg):
+    """The Lichnerowicz calculus' form degree (Nambu-dialect multivector
+    degree); ``calc_registry`` is the registry the calculus was built with
+    (part of its identity)."""
     from jacopy.core.symbolic_degree import Degree
 
-    m = _tilde_multivector_degree(e, reg)
+    m = _lichnerowicz_degree(N, calc_registry, e, reg)
     if m is None:
         raise ValueError("multivector degree undetermined")
     return Degree.const(m)
+
+
+def _lichnerowicz_degree(N, calc_registry, e, reg) -> Optional[int]:
+    """The Lichnerowicz calculus' multivector degree, OPERATOR-AWARE: ``d_θ``
+    of N's calculus raises it by one, its ``L̃`` keeps it. Only the ``d_θ`` /
+    ``L̃`` OF THAT calculus grade (THE calculus owner test,
+    :func:`~jacopy.central.calculus.bracket_calculus.belongs_to`: every
+    identity field, never a name; a calculus of other maps naming ``N`` is
+    another calculus, K-SAG F25G2 S-2)."""
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative, belongs_to
+
+    if isinstance(e, Act) and isinstance(e.op, (ExteriorDerivative, LieDerivative)):
+        if not belongs_to(e.op, lichnerowicz_calculus(N, calc_registry)):
+            return None
+        inner = _lichnerowicz_degree(N, calc_registry, e.arg, reg)
+        if inner is None:
+            return None
+        return inner + 1 if isinstance(e.op, ExteriorDerivative) else inner
+    if isinstance(e, Neg):
+        return _lichnerowicz_degree(N, calc_registry, e.arg, reg)
+    return _tilde_multivector_degree(e, reg)
 
 
 def _lichnerowicz_section_test(N, registry, e) -> bool:
@@ -475,10 +519,18 @@ def _lichnerowicz_section_test(N, registry, e) -> bool:
     from jacopy.core.symbolic_degree import Degree
     from jacopy.algebra.derivation import degree_of
 
-    if _tilde_multivector_degree(e, registry) is not None:
+    calc_registry = registry  # the calculus' own registry (its identity)
+    if registry is None:
+        # the proof's registry (THE typing types a function only with its
+        # declaration): a registry-free reading misses d(h) for a declared h
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        registry = ctx[0] if ctx is not None else None
+    if _lichnerowicz_degree(N, calc_registry, e, registry) is not None:
         return False
     try:
-        return degree_of(e, None) == Degree.const(1)
+        return degree_of(e, registry) == Degree.const(1)
     except ValueError:
         return False
 
@@ -495,7 +547,7 @@ def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
     from jacopy.central.calculus.bracket_calculus import CalculusHook
     from jacopy.packages.poisson.nambu import nambu_koszul_bracket
 
-    form_degree = CalculusHook(_lichnerowicz_form_degree, N)
+    form_degree = CalculusHook(_lichnerowicz_form_degree, N, registry)
     section_test = CalculusHook(_lichnerowicz_section_test, N, registry)
 
     from jacopy.central.calculus.bracket_calculus import RIGHT_LEIBNIZ_CLAIM, SKEW_CLAIM
@@ -544,6 +596,7 @@ class RFluxClosureDeclaration(Definition):
         from jacopy.core.multi_eval import MultiEval
 
         self._N, self._R = N, R
+        self._registry = registry  # THE typed-site question's registry (K-SAG F25-3, R-7)
         self._head = lichnerowicz_d(N, R, registry)
         self.owner = N
         self.anchor = MultiEval
@@ -554,7 +607,14 @@ class RFluxClosureDeclaration(Definition):
         # the bivector ITSELF (structural identity), not its display name
         return ("RFluxClosureDeclaration", self._N.pi, self._R)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.multi_eval import MultiEval
 
         return isinstance(expr, MultiEval) and expr.head == self._head
@@ -601,7 +661,14 @@ class TildeContractionAsEvalDefinition(Definition):
             and _tilde_multivector_degree(e, self._r) == 1
         )
 
-    def matches(self, e: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, e: Expr) -> bool:
         from jacopy.core.multi_eval import MultiEval
         from jacopy.core.pairing import Pairing
         from jacopy.central.objects import PVector
@@ -687,7 +754,14 @@ class ThetaEvalOfContractionInteriorDefinition(Definition):
         k = kind_of(beta, reg)
         return k.kind == "form" and k.concrete_degree == 2 and admits_alternation(beta, reg, arity=2)
 
-    def matches(self, e: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, e: Expr) -> bool:
         return self._site(e) is not None
 
     def rewrite(self, e: Expr) -> Expr:

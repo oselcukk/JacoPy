@@ -120,6 +120,13 @@ def scalar_split(
             if not ok:
                 continue
             constant = is_real_constant(kids[i], registry)
+            if any(not flags[j] for j in range(i)) and _declared_noncommuting(kids[i], registry):
+                # a degree-0 factor the caller ALSO declared NonCommuting /
+                # AntiCommuting: the declarations disagree on whether it may
+                # move, and neither is silently chosen — it is never moved
+                # past another factor (K-SAG F25-3, F25G2 T2a M-1: a·f2 = f2·a
+                # closed on the Graded(0) reading alone); the goal stays open
+                return None
             for j in range(i):
                 if flags[j]:
                     continue
@@ -129,6 +136,23 @@ def scalar_split(
                     return None
     scalar = scalars[0] if len(scalars) == 1 else Product(*scalars)
     return scalar, (rest[0] if len(rest) == 1 else Product(*rest))
+
+
+def _declared_noncommuting(c: Expr, registry: Optional[PropertyRegistry]) -> bool:
+    """Is a factor of ``c`` (a product's factors, a power's base) a symbol the
+    registry declares ``NonCommuting`` or ``AntiCommuting``?"""
+    if registry is None:
+        return False
+    from jacopy.core.expr import Power, Symbol
+
+    if isinstance(c, Product):
+        return any(_declared_noncommuting(x, registry) for x in c.children)
+    if isinstance(c, Power):
+        return _declared_noncommuting(c.base, registry)
+    if not isinstance(c, Symbol):
+        return False
+    with registry.untracked():
+        return any(registry.get(c, cls) is not None for cls in (NonCommuting, AntiCommuting))
 
 
 def declared_real_constant(

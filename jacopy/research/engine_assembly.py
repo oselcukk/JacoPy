@@ -54,7 +54,14 @@ class ZeroProductDefinition(Definition):
     name = "zero product: 0·x = 0 (slot-reachable)"
     anchor = Product
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.expr import Integer
 
         if not (isinstance(expr, Product) and any(c == Integer(0) for c in expr.children)):
@@ -113,7 +120,14 @@ class WedgeGradedOrderDefinition(Definition):
                 j -= 1
         return sign, [c for c, _ in cur]
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Wedge) and self._sorted(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -142,7 +156,14 @@ class WedgeScalarFactorDefinition(Definition):
                 return i
         return None
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Wedge) and self._site(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:

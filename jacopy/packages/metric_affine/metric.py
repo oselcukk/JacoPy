@@ -282,7 +282,14 @@ class MetricValueBilinearityDefinition(Definition):
 
         return multilinear_zero(expr.rewritable_slots, self._registry)
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, MetricValue) and (
             any(self._splittable(s) for s in expr.rewritable_slots) or self._zero(expr)
         )
@@ -502,7 +509,14 @@ class MetricInverseContractionDefinition(Definition):
             return None
         return sign, rest, up[0], low[0]
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return self._split(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -622,7 +636,14 @@ class NonMetricityExpansionDefinition(Definition):
     anchor = NonMetricity
     source = cite("DereliDogan2020", "Eqs. (2.6)–(2.7)")
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, NonMetricity)
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -679,7 +700,14 @@ class MetricCompatibilityDefinition(Definition):
             "X(g(Y,Z)) = g(∇_X Y, Z) + g(Y, ∇_X Z)"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Act)
             and _is_vector_direction(expr.op)
@@ -716,7 +744,14 @@ class TorsionFreeDefinition(Definition):
             f"torsion-free ({conn.name}): [X, Y] = ∇_X Y − ∇_Y X"
         )
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+
+    def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, LieBracketVF)
 
     def rewrite(self, expr: Expr) -> Expr:
