@@ -1713,6 +1713,18 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             # / Lichnerowicz calculi name none — opaque (K-SAG F25, D5)
             B = _calculus_bundle(op)
             if B is None:
+                if getattr(op, "_calculus", None) is None:
+                    # a d built without a calculus (ExteriorDerivative(name, skew=…)):
+                    # an exterior derivative of the DEFAULT grading — d f a 1-form,
+                    # d of a p-form a (p + 1)-form of its bundle (K-SAG F25-T4: it
+                    # was opaque, and only the retired D5 exemption let its
+                    # evaluations through)
+                    if inner.kind == "function":
+                        return Kind("form", 1)
+                    if inner.kind == "form":
+                        return Kind("form", inner.degree + 1 if isinstance(inner.degree, Degree) else None,
+                                    bundle=inner.bundle)
+                    return MISMATCH if inner.known else UNKNOWN
                 return UNKNOWN
             if inner.kind == "function":
                 return Kind("form", 1, bundle=B)

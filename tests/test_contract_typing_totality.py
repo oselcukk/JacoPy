@@ -563,3 +563,23 @@ def test_the_sharp_of_zero_is_the_zero_vector_field():
     # the broken input: a vector field in the tilde section slot
     bad = MultiEval(d_tilde(PS, f), W["X"], alternating=True, slot_kind="covector")
     assert prove(bad, Integer(0), engine=tilde_engine(PS, registry=reg), registry=reg).status == "INVALID"
+
+
+def test_a_d_without_a_calculus_has_the_default_grading():
+    # ExteriorDerivative(name, skew=True) built without a calculus: d of a p-form is a (p + 1)-form of its
+    # bundle (it was opaque and only the retired D5 exemption let its evaluation through; probe F-review-5
+    # skew_flag F1, which closes again with the caller assumption recorded); d of a vector is INVALID
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
+    from jacopy.central.objects.kind import kind_of
+
+    W, _ = _nodes()
+    reg, mu, X = W["reg"], W["mu"], W["X"]
+    d = ExteriorDerivative("Cartan-free", name="d_free", skew=True)
+    k = kind_of(Act(d, mu), reg)
+    assert k.kind == "form" and k.concrete_degree == 2 and k.bundle == mu.bundle
+    eng = tangent_engine(registry=reg)
+    x = Act(d, mu)
+    assert prove(Sum(x, Neg(x)), Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    bad = Act(d, X)
+    assert prove(Sum(bad, Neg(bad)), Integer(0), engine=eng, registry=reg).status == "INVALID"
