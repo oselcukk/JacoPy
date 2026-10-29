@@ -464,6 +464,135 @@ Migration:
 - A symbolic calculus-form degree is undetermined (`ValueError`), never a `TypeError`;
   `NambuPoissonStructure` refuses a multivector of symbolic degree.
 
+### Changed (breaking): typing — operators, sums of T(M), inverses, hidden declarations (K-SAG F25-4 lane T5)
+
+- **Bare operator atoms are operators.** A bare musical map is an operator judged by its carrier
+  (`kind.musical_carrier_fit`: `♭` lowers with a (0, 2)-tensor or a 2-form, `♯` raises with a
+  (2, 0)-tensor or a bivector; `f♭`, `a♭`, `f♯`, `P1♯` are no musical maps). `g♭` is no longer a
+  1-form and `π♯` no (−1)-form, so `g♭∧g♭ = 0` and `g♭ + a = a + g♭` no longer close. The bare
+  tilde interior `ι̃_z` is judged by its 1-form.
+- **Sums of different signatures over one base are elements of T(M)** (`X + a`, `X + g`, `T + S`;
+  `Kind.parts`), evaluated component by component; a slot of one signature (`ι_{X+a}`,
+  `⟨X + a, Y⟩`, `(X + a)(f)`) refuses them, and a sum over two bundles (`u + X`) stays a type
+  error. `HeadSumDefinition` evaluates each term in its own slots (`(T + S)(X) = T(X) + S(X)`).
+- **Inverse definedness.** `b^e` with a non-natural exponent is defined only on a nonzero base:
+  the inverse of a zero shown structurally or by the engine's normal form makes the goal
+  `INVALID` (the reason names why the base is zero), for every method; an undecided base is
+  assumed nonzero and recorded in `requires` ("b is nonzero (invertible)"). The kind of a
+  structural zero's inverse is a mismatch.
+- **A hidden declaration hides the symbol** (revises K1-11). `PropertyRegistry.get` answers with
+  the MOST SPECIFIC declaration if it is visible (strict mode, `axioms()`), else `None`: it no
+  longer falls back to a less specific visible one, unless that one states the same fact
+  (`registry.same_fact`). New `PropertyRegistry.hides(expr)`; the typing gives a hidden atom no
+  kind and the product sort does not move it. The model oracle restates the rule from raw records.
+- Typed zeros and the numeral-zero operators: `0·x` is a term of a sum exactly when a nonzero `x`
+  would be (`0·u + X` is ill-typed like `u + X`); `ι_0`, `L_0`, `∇_0`, `ι_{P=0}`, `ι̃_0` are the
+  zero only on their domain (`ι_0 μ_E = 0`; `ι_0 X` is a mismatch).
+- Fixed: a form coefficient over another base times a valued form is ill-typed (a `Kind` never
+  carries the bundle-clash sentinel); metric values, non-metricity, torsion and curvature type
+  every operand against their structure's bundle (`typed_from_operands(bundle=...)`); a
+  covariant derivative or Lie derivative of a bundle acts on that bundle's values (and functions)
+  only; `Derivator` / `Predator` check their map at construction; a repeated-item zero drops its
+  neighbours only when they are defined and typed (`symmetry_canon.zero_admitted`); inhomogeneous
+  valued forms are typed on every path; the tangent bundle in every dimension flavour is one
+  bundle for the typing (`operand.same_bundle`); `(ι_X S)(Y…) = S(X, Y…)` for covariant tensors;
+  `g♭(P)` of a 1-vector unfolds; `π♯(0·w)` is the zero vector; `hodge()` reads a declared degree.
+- Tests: typing-totality coverage is checked two-way against `kind.py`'s dispatch and the
+  `value_kind` hooks; a ratchet lists every broad `except` around a typing query.
+
+### Changed (breaking): one degree source, binary symmetry declarations, substitution (K-SAG F25-4 lane D)
+
+- `jacopy.algebra.derivation.degree_of` grades a typed value by `kind_of`: a partial evaluation
+  `b(Y)` of a 2-form is degree 1 (was 0), `♭(d̃f)` is 1 (was 2); an evaluation typed as a
+  multivector, a tensor or ill-typed raises `ValueError` (was 0); a term the typing types as a
+  zero does not decide a sum's degree. Graded-commutative signs of such values change accordingly
+  (the old ones were wrong: `b(Y)·a = a·b(Y)` closed).
+- A `Symmetric` (or `Antisymmetric`) declaration applies to two-slot evaluations only; on another
+  arity `MultiEval.slot_symmetry` raises `MultiEvalSlotError` (use `SlotSymmetries`). A head
+  declared `Symmetric` that is also alternating (a form, `Antisymmetric`) raises
+  `MultiEvalSlotError`: a contradictory declaration set gets no verdict.
+- `Expr.substitute_atom` raises `PayloadSubstitutionError` when the variable occurs only in a
+  structure reference (was a silent no-op), as under an index sum. New
+  `jacopy.core.binding.occurs_unreachable`.
+- Added `PropertyRegistry.version`, a mutation counter. `kind_cache` drops its memo when the counter
+  moves, replays the registry reads behind a memoized answer into the open read log, and is
+  thread-confined; the expansion engine holds one `kind_cache` per matching pass.
+- Fixed: `Wedge.make(0, 2)` is `0`; compound-pattern substitution under `IndexedSum` no longer
+  captures; `Σ_a (x − x) = 0` over a frame closes; the metric-affine builders
+  (`modified_torsion`, `projected_curvature`, `generalized_ricci_anomaly`,
+  `curvature_component_formula`, `ricci_component`, `prove_ricci_components`) take a fresh bound
+  label (`bound=None`; one helper, `frame_components.bound_index_label`); the product sort's
+  `a·a = 0` drops a neighbour only when it is defined (`zero_admitted`).
+
+### Changed (breaking): trust, identity and oracle independence (K-SAG F25-4 lane O)
+
+- **Display (breaking).** A custom display name labels the node it was given to: a rebuild with
+  the same slots keeps it, a rebuild with other slots (a substitution, a rule's output) shows the
+  default display of the new parameters (`jacopy.core.fields.rebuilt_display_name`). Previously
+  the old name was carried onto the new node (a proof step could read `X -> f·X`). Identity and
+  equality never depended on the name.
+- **Rule scopes (breaking).** A bare-name `str` rule scope is retired: `scope_owns` accepts an
+  `Algebroid` or `None` (`TypeError` otherwise).
+- The model oracle no longer reads a structure's declarations through the engine's opt-in
+  predicate: it reads `jacopy.core.trust.library_declarations` (a library structure's set only);
+  a caller's structure registered with `DeclaringStructure` is unmodeled (`UNSUPPORTED`). The
+  oracle compares the classes it models by object, never by class name; the independence ratchet
+  scans the call chains of every helper the oracle imports. A tangent bundle with a declared
+  dimension is modeled as TM with `n = dim`; two different declared dimensions are `UNSUPPORTED`.
+- The record readers (`owner_of`, `key_of`, `records_owner`, the step readers) test the class by
+  MRO: an ABC registration or a `__class__` property no longer makes an object read as a rule or
+  a step.
+- `fresh_unclaimed_name` avoids every name an exact registry declaration is about, whatever strict
+  mode or an `axioms()` whitelist hides (new `PropertyRegistry.claimed_names()`); class and
+  predicate declarations claim no name.
+- `register_family_rule` asks `key=` for every build without a name of its own (a
+  `functools.partial`, a callable instance, a bound method).
+- `Algebroid(...)` validates `anchor_name` at construction; its carrier is built once and is the
+  one source of name, bundle, anchor, `==` and `hash`.
+
+### Changed: the proof kernel certifies every premise (K-SAG F25-4 lane P4)
+
+- Every premise of `AgreementOnGenerators` is certified by `certify` (`certified_premise`); a
+  caller's sub-strategy that proposes an empty chain, or a chain of another goal, no longer closes
+  an operator equation. Library proofs embed only kernel-certified sub-chains (`certified_chain`).
+- `certify` judges a chain's own registry reads against the goal's registry with the citation's
+  judgment (`unmet_registry_reasons`): a chain carried from a registry with other declarations is
+  `RESIDUAL`. With no goal registry the reads are the result's hypotheses (`requires`).
+- A generic probe's name is nobody else's: a function probe is generic only when the one exact
+  declaration involving its name is its own visible `Graded(0)`, a section probe carries none
+  (`PropertyRegistry.claimed_names(besides=...)`); fresh probes are named by
+  `fresh_unclaimed_name`.
+- The goal gate compares an inhomogeneous side (Ω^•, Λ^•) in its graded algebra (`(X + f) − f = X`,
+  `[X + f, g]_SN = X(g)` close) and uses the typing bundle identity.
+- The gate's caller declarations reach a `Theorem` record and `from_theorem` without a gate step.
+- `prove_jacobi` reports on the Jacobi statement when its signs are unknown; `prove_equivalence`
+  proves the asked `B1(a, b) = B2(a, b)` with a recorded unfolding.
+- Foundational mode: `MagicFormulaDefinition`, `LieIotaCommutatorDefinition` and
+  `DSquaredZeroDefinition` are cited theorems without a mechanized derivation, named as such in
+  the provenance (no longer `UNVERIFIED`; no literature citation recorded yet).
+  `LieBracketLeibnizDefinition` inlines the library proof and no longer declares `h_auxN` in the
+  caller's registry.
+- `research.CheckResult` names its component's goal and refuses a verdict on another goal.
+
+### Tests (K-SAG F25-4 lanes Q and KS, merge round 5)
+
+- The slow tier never holds a static scanner (a test that reads source); the two one-kernel AST
+  ratchets are back in the fast tier, and `tests/test_slow_tier.py` keeps it so.
+- The duration ratchet judges CPU time (the test's process and the children it waits for) against
+  the unchanged ceilings, with a wall-time backstop at twice each ceiling; it runs with
+  `JACOPY_RUN_SLOW_TIER` too, so in CI's per-push wheel job.
+- The shared-engine thread races fail on one deadline with an assert instead of hanging to the
+  run's time limit.
+- The pull-site, value-judgment, user-typing, identity-by-name and definedness ratchets read the
+  other spellings of the reads they police (aliases, attributes, `getattr`, references, `is`,
+  else branches). Two end-to-end checks dropped by the typing round are back; the oracle wrong-fix
+  controls carry their own shortcut.
+- `tests/test_contract_root_classes.py`: permanent contract scans for the root classes of the
+  findings (a check missing in a copy, two sources of one answer, a zero shortcut that skips the
+  type, a node bound to no structure, a sub-proof the kernel never saw, a wrong fallback branch,
+  an over-read or conflicting declaration, an unrecorded user datum), each two-way with a wrong-fix
+  test; their pending lists are empty on the merged tree but for two rows reported for decision.
+
 ## [0.1.0] - 2026-10-14
 
 The first public release. It contains every change below since the
