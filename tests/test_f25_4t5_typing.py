@@ -813,8 +813,8 @@ def test_an_undefined_carrier_makes_the_node_ill_typed():
     for e in (PartialEval(U, 2, {0: X}), Flat(U), Sharp(U), U):
         assert kind_of(e, reg).kind == "mismatch", e
         assert prove(_zero(e), Integer(0), registry=reg).status == "INVALID", e
-    # the inverse of a function of undecided zeroness is a function (assumed nonzero)
-    assert kind_of(Power(f, Integer(-1)), reg).kind == "function"
+    # the inverse of a function of undecided zeroness is NOT made a mismatch
+    assert kind_of(Power(f, Integer(-1)), reg).kind != "mismatch"
 
 
 def test_library_operators_on_a_tm_sum_are_componentwise_or_ill_typed(tm):

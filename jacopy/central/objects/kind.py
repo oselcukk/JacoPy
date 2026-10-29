@@ -614,14 +614,11 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             # a non-natural power is defined only for a nonzero base (THE inverse-definedness
             # rule, K-SAG F25-4 T5): of a base THE structural reading shows zero (0^(−1),
             # (ι_X ι_X w)^(−1)) it is no object at all — a known error, never a typed value
-            # (Flat(0^(−1)), PartialEval(0^(−1), …)); the inverse of a FUNCTION of undecided
-            # zeroness is a function (the prove gate records "nonzero"); anything else as before
+            # (Flat(0^(−1)), PartialEval(0^(−1), …)); any other non-natural power as before
             from jacopy.proof.kernel.extensionality import zero_reason  # noqa: WPS433
 
             if zero_reason(expr.base, registry) is not None:
                 return MISMATCH
-            if type(expr.exp) is Integer and expr.exp.value < 0 and kind_of(expr.base, registry).kind == "function":
-                return FUNCTION
             return UNKNOWN
         return kind_of(expansion, registry)
 

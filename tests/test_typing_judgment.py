@@ -203,6 +203,11 @@ def test_wrong_fix_kind_of_by_class_reopens_the_composite_zero(env, monkeypatch)
     assert not structurally_zero(node, e["reg"], "section")
     monkeypatch.setattr(KD, "_algebroid_kind", lambda expr, registry: (
         KD.Kind("vector", bundle=e["E"].bundle) if type(expr).__name__ == "AlgebroidBracket" else None))
+    # THE typing also reads 0^(−1) itself as no object (K-SAG F25-4 T5, inverse definedness), an independent
+    # layer: lifted too, so the control isolates the composite typing
+    import jacopy.proof.kernel.extensionality as ext
+
+    monkeypatch.setattr(ext, "zero_reason", lambda *a, **k: None)
     assert structurally_zero(node, e["reg"], "section")
 
 
