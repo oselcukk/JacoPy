@@ -631,3 +631,55 @@ def test_sums_across_different_spaces_stay_ill_typed():
 
     for e in (_Sum(X, a), _Sum(T, a), _Sum(X, u), _Sum(T, X)):
         assert kind_of(e, reg).kind == "mismatch", e
+
+
+# --------------------------------------------------------------------- #
+# Coverage, two-way (K-SAG F25-4 T5, F25G3 T1 K-2 / R-15)               #
+# --------------------------------------------------------------------- #
+
+#: dispatch names that are no node class of their own (abstract bases, a degree, an int)
+NOT_A_NODE = {"Degree": "a degree, not an expression", "Derivation": "the abstract base of the operator atoms",
+              "Expr": "the abstract base", "int": "a Python int (an evaluation's arity)"}
+#: library value_kind hooks the coverage leaves do not build, with the place that sweeps them
+HOOKS_SWEPT_ELSEWHERE = {
+    name: "a Bourbaki / twist quintet value: built from a package context (lane R), its typing is swept in "
+          "tests/test_f25_3t_typing.py"
+    for name in ("BD", "BDop", "BIota", "BLieR", "BLieRE", "BLieZ", "BMetric", "BSymbol", "BSymbolL", "ChiSec",
+                 "PhiSec", "PsiInvSec", "PsiSec")
+}
+
+
+@pytest.fixture(scope="module")
+def covered():
+    nodes = {}
+    out, W = tt.sweep(1, nodes, leaves=tt.coverage_leaves)
+    return out, nodes, W
+
+
+def _types(e, acc):
+    from jacopy.core.fields import edges
+
+    acc.add(type(e))
+    for x in edges(e):
+        if hasattr(x, "children"):
+            _types(x, acc)
+
+
+def test_every_dispatched_and_hooked_class_is_swept(covered):
+    out, nodes, W = covered
+    types = set()
+    for n in nodes.values():
+        _types(n, types)
+    names, hooks = tt.dispatch_classes()
+    seen = {t.__name__ for t in types}
+    assert set(names) - seen == set(NOT_A_NODE), sorted(set(names) - seen)
+    unswept = {h.__name__ for h in hooks if h not in types}
+    assert unswept == set(HOOKS_SWEPT_ELSEWHERE), sorted(unswept ^ set(HOOKS_SWEPT_ELSEWHERE))
+
+
+def test_the_coverage_leaves_are_typed_or_unknown_for_an_allowed_reason(covered):
+    out, nodes, W = covered
+    raised = sorted(t for t, k in out.items() if k.startswith("RAISE"))
+    assert not raised, raised
+    bad = sorted(t for t, k in out.items() if k == "unknown" and tt.reason_of(nodes[t], W) not in REASONS)
+    assert not bad, bad
