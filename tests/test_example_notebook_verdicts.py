@@ -496,36 +496,41 @@ class TestBracketTwistWalkthrough:
         }
         pin(observed, {k: "CLOSED" for k in observed})
 
+    # The calculus conditions are pinned one prover call per test where a call takes seconds, so
+    # that no test crosses the fast tier's per-test ceiling (tests/conftest.py, slow tier).
     def test_calculus_conditions(self, w):
         from jacopy.packages.drinfeld.calculus_conditions import (
             prove_calculus_condition_one, prove_calculus_condition_three,
             prove_calculus_condition_two, prove_kappa_bracket, prove_kappa_kappa,
         )
-        from jacopy.packages.drinfeld.tilde_calculus import (
-            prove_tilde_calculus_condition_one, prove_tilde_calculus_condition_three,
-            prove_tilde_calculus_condition_two,
-        )
 
-        N, reg, U, V, W, X = w.N, w.reg, w.U, w.V, w.W, w.X
-        om, et, mu, f, h = w.om, w.et, w.mu, w.f, w.h
+        reg, U, V, W, X = w.reg, w.U, w.V, w.W, w.X
+        om, et, mu, f = w.om, w.et, w.mu, w.f
         observed = {
             "cond 1": checked(lambda: prove_calculus_condition_one(U, V, mu, f, (X,), registry=reg)),
             "cond 2": checked(lambda: prove_calculus_condition_two(U, W, et, f, (X,), registry=reg)),
             "cond 3": checked(lambda: prove_calculus_condition_three(W, V, om, f, (X,), registry=reg)),
             "kappa kappa": checked(lambda: prove_kappa_kappa(U, V, om, f, (X,), registry=reg)),
             "kappa bracket": checked(lambda: prove_kappa_bracket(U, V, om, f, (X,), registry=reg)),
-            # the declared Poisson condition enters as hand-built axiom-instance records
-            "(D.5) declared": checked(lambda: prove_tilde_calculus_condition_one(N, om, et, W, f, h, registry=reg)),
-            "(D.6) declared": checked(lambda: prove_tilde_calculus_condition_two(N, om, et, W, f, h, registry=reg)),
-            "(D.7) declared": checked(lambda: prove_tilde_calculus_condition_three(N, om, et, W, f, h, registry=reg)),
-            # withholding the Poisson declaration is an honest RESIDUAL, not a proof
-            "(D.5) declare_fi=False": checked(
-                lambda: prove_tilde_calculus_condition_one(N, om, et, W, f, h, registry=reg, declare_fi=False)),
         }
-        expected = {k: "CLOSED" for k in ("cond 1", "cond 2", "cond 3", "kappa kappa", "kappa bracket")}
-        expected.update({"(D.5) declared": "UNVERIFIED", "(D.6) declared": "UNVERIFIED",
-                         "(D.7) declared": "UNVERIFIED", "(D.5) declare_fi=False": "RESIDUAL"})
-        pin(observed, expected)
+        pin(observed, {k: "CLOSED" for k in observed})
+
+    @pytest.mark.parametrize("prover_name", ["prove_tilde_calculus_condition_one",
+                                             "prove_tilde_calculus_condition_two",
+                                             "prove_tilde_calculus_condition_three"])
+    def test_tilde_calculus_condition_declared(self, w, prover_name):
+        """(D.5)-(D.7): the declared Poisson condition enters as hand-built axiom-instance records."""
+        import jacopy.packages.drinfeld.tilde_calculus as tc
+
+        prover = getattr(tc, prover_name)
+        assert checked(lambda: prover(w.N, w.om, w.et, w.W, w.f, w.h, registry=w.reg)) == "UNVERIFIED"
+
+    def test_tilde_calculus_condition_one_without_the_declaration(self, w):
+        """Withholding the Poisson declaration is an honest RESIDUAL, not a proof."""
+        from jacopy.packages.drinfeld.tilde_calculus import prove_tilde_calculus_condition_one
+
+        assert checked(lambda: prove_tilde_calculus_condition_one(
+            w.N, w.om, w.et, w.W, w.f, w.h, registry=w.reg, declare_fi=False)) == "RESIDUAL"
 
     def _compat_and_morphism(self, w):
         from jacopy.packages.drinfeld.bracket_morphism import (
@@ -802,17 +807,17 @@ class TestBracketTwistResearchInterface:
         # the engine explains itself: the base is the no-declaration tilde engine
         assert any("no fundamental-identity declaration" in line for line in tsuite.last_report)
 
-    def test_tilde_calculus_conditions_need_the_declared_poisson_condition(self, r):
+    # one prover call per test, so that none crosses the fast tier's per-test ceiling
+    @pytest.mark.parametrize("prover_name", ["prove_tilde_calculus_condition_one",
+                                             "prove_tilde_calculus_condition_two",
+                                             "prove_tilde_calculus_condition_three"])
+    def test_tilde_calculus_conditions_need_the_declared_poisson_condition(self, r, prover_name):
+        """(D.5)-(D.7) under the declared Poisson condition: UNVERIFIED."""
         import jacopy.packages.drinfeld.tilde_calculus as tc
 
-        N, reg = r.N, r.reg
-        observed = {
-            label: checked(lambda p=prover: p(N, r.om, r.et, r.W, r.f, r.h, registry=reg, declare_fi=True))
-            for label, prover in (("(D.5)", tc.prove_tilde_calculus_condition_one),
-                                  ("(D.6)", tc.prove_tilde_calculus_condition_two),
-                                  ("(D.7)", tc.prove_tilde_calculus_condition_three))
-        }
-        pin(observed, {k: "UNVERIFIED" for k in observed})
+        prover = getattr(tc, prover_name)
+        assert checked(lambda: prover(r.N, r.om, r.et, r.W, r.f, r.h, registry=r.reg,
+                                      declare_fi=True)) == "UNVERIFIED"
 
     def test_dialect_bridge_koszul_agreement(self, r):
         from jacopy.packages.generalized.dialect_bridge import prove_koszul_dialects_agree
