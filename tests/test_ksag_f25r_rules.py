@@ -399,8 +399,14 @@ def test_wrong_fix_theta_contraction_on_any_head(monkeypatch):
     from jacopy.packages.generalized.r_twisted import ThetaEvalOfContractionInteriorDefinition
 
     monkeypatch.setattr(ThetaEvalOfContractionInteriorDefinition, "_alternating_two_form", lambda self, b: True)
+    # K-SAG F25-T4 added two more layers below this guard: ι_v g of a tensor is ill-typed, so the site is
+    # no typed site, and the tilde-contraction rule asks for a form head. The wrong fix lifts the typed-site
+    # question too: the guard alone then decides, and the rule fires on the symmetric tensor head again
+    import jacopy.proof.kernel.extensionality as ext
+
+    monkeypatch.setattr(ext, "typed_site", lambda *a, **k: True)
     reg, rule, eng, theta, beta, false = _theta_setup()
-    assert prove(*false, engine=eng, registry=reg).status == "CLOSED"
+    assert rule.matches(false[0])
 
 
 # --------------------------------------------------------------------- #

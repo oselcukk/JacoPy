@@ -1301,8 +1301,9 @@ def _shown(x, reg) -> bool:
     own reading (:func:`jacopy.proof.result.untyped_goal`) — an OPAQUE value
     (a value of a calculus the typing table does not compute: ``L̃_α X``,
     ``d̃ f``, a twisted ``θ(ζ, ·)``) every leaf of which is typed and defined.
-    An undeclared symbol, an undefined value or a known mismatch anywhere is
-    no shown type."""
+    An undeclared symbol, an undefined value, a caller's structure that
+    declares no output kind (K-SAG F25-T4) or a known mismatch anywhere is no
+    shown type."""
     from jacopy.central.objects.kind import kind_of
 
     k = kind_of(x, reg)
@@ -1312,6 +1313,10 @@ def _shown(x, reg) -> bool:
         return False
     if not _defined(x, reg):
         return False
+    from jacopy.central.objects.kind import undeclared_structure_in
+
+    if undeclared_structure_in(x, reg) is not None:
+        return False  # a caller's structure that declares no output kind (K-SAG F25-T4)
     stack, seen = list(edges(x)), set()
     if not stack:
         return False  # an atom of unknown kind: an undeclared value

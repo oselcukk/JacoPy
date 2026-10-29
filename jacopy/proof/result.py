@@ -903,6 +903,8 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
                 f"when {a.degree!r} = {b.degree!r} (a symbolic degree; declare it to prove the goal)")
     if a.signature is not None and b.signature is not None and a.signature != b.signature:
         return f"the sides have different tensor signatures: {a.signature} vs {b.signature}"
+    if a.values is not None and b.values is not None and not a.values.same_type(b.values):
+        return f"the sides take values in different bundles: {a.values.kind} vs {b.values.kind}"
     if a.kind == "tensor" and (a.sym_signature is not None or b.sym_signature is not None) \
             and (a.signature, a.sym_signature) != (b.signature, b.sym_signature):
         # a symbolic tensor signature on a side (K-SAG F25-T4): equal only under an equation
@@ -950,6 +952,14 @@ def _untyped_leaf(n: Expr, registry) -> bool:
     return registry is None or not tuple(registry.all_for(n))
 
 
+def _undeclared_structure(side: str, node: Expr) -> Optional[str]:
+    """The reason a contract node whose leaves are all typed is still untyped:
+    an operand is a caller's structure that declares no output kind or degree
+    (K-SAG F25-T4: no value is "opaque" any more — the D5 exemption is gone)."""
+    return (f"the {side}-hand side cannot be typed at {node._repr_inner()}: an operand is a caller's structure "
+            "that declares no output kind or degree (declare it — e.g. wedge_degree, value_kind)")
+
+
 def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     """Why the goal CANNOT be typed (and so cannot close), or ``None``: a
     node whose library class types its value from its operands
@@ -960,13 +970,12 @@ def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     (:func:`~jacopy.proof.kernel.extensionality.is_defined`). Unknown is
     never "fits" (K-SAG F25, default reject).
 
-    A contract node that is unknown only because an operand is OPAQUE to
-    the typing table — a value of another bracket calculus (``L̃_α X``,
-    ``d̃ f``), an abstract derivation's application, a composition —
-    while every leaf under it is typed, is not refused here: nothing in it
-    lacks a type, the table just does not compute that operator's value
-    (decision D5 of the lane's ledger; a KNOWN wrong kind there is still a
-    mismatch, :func:`check_goal`)."""
+    A contract node that is unknown while every leaf under it is typed is
+    untyped too when an operand is a caller's structure that declares no output
+    kind or degree (:func:`~jacopy.central.objects.kind.undeclared_structure_in`,
+    K-SAG F25-T4). A LIBRARY value the typing table does not compute yet (the
+    remaining D5 list, F25-T4-karar §9) is not refused here; a KNOWN wrong kind
+    is a mismatch (:func:`check_goal`)."""
     from jacopy.central.objects.kind import has_typing_contract, kind_cache
 
     def untyped_under(node) -> bool:
@@ -981,8 +990,19 @@ def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
             return f"the {side}-hand side holds an undefined value (a non-natural power of a possible zero)"
     with kind_cache(registry):
         for side, e in (("left", lhs), ("right", rhs)):
+            # a contract node of unknown kind is untyped, whatever made it so (K-SAG
+            # F25-T4: the D5 exemption for "opaque" operands is gone — every library
+            # value is typed, so an operand the table cannot type is an undeclared
+            # leaf or a caller's structure that declares no output kind)
             bad = _deepest(e, registry, lambda n: has_typing_contract(n, registry)
-                           and kind_of(n, registry).kind == "unknown" and untyped_under(n))
+                           and kind_of(n, registry).kind == "unknown")
+            if bad is not None and not untyped_under(bad):
+                from jacopy.central.objects.kind import undeclared_structure_in
+
+                why = _undeclared_structure(side, bad) if undeclared_structure_in(bad, registry) is not None else None
+                if why is not None:
+                    return why
+                bad = None  # a library value the table does not type yet (D5, listed in F25-T4-karar §9)
             if bad is not None:
                 return (f"the {side}-hand side cannot be typed at {bad._repr_inner()}: an operand has no shown "
                         "type for its slot (declare it — e.g. functions(..., registry=…), forms(..., degree=…), "

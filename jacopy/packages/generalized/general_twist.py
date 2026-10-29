@@ -86,10 +86,13 @@ class PsiSec(_SlotAtom):
         return PsiSec(u)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``Ψ(u)`` of a section is a section (its bundle is not carried by the node)."""
-        from jacopy.central.objects.kind import Kind, typed_from_operands
+        """THE typing (K-SAG F25): ``Ψ(u)`` of a section is a section — of u's OWN bundle, Ψ being a
+        morphism E → E (K-SAG F25-T4: the bundle was dropped, so a typed slot downstream could not see it)."""
+        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
 
-        return typed_from_operands(Kind("vector"), ((self.u, "vector"),), registry)
+        k = kind_of(self.u, registry)
+        return typed_from_operands(Kind("vector", bundle=k.bundle if k.kind == "vector" else None),
+                                   ((self.u, "vector"),), registry)
 
 
 class PsiInvSec(_SlotAtom):
@@ -106,10 +109,13 @@ class PsiInvSec(_SlotAtom):
         return PsiInvSec(u)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``Ψ⁻¹(u)`` of a section is a section (its bundle is not carried by the node)."""
-        from jacopy.central.objects.kind import Kind, typed_from_operands
+        """THE typing (K-SAG F25): ``Ψ⁻¹(u)`` of a section is a section — of u's OWN bundle, Ψ⁻¹ being a
+        morphism E → E (K-SAG F25-T4: the bundle was dropped, so a typed slot downstream could not see it)."""
+        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
 
-        return typed_from_operands(Kind("vector"), ((self.u, "vector"),), registry)
+        k = kind_of(self.u, registry)
+        return typed_from_operands(Kind("vector", bundle=k.bundle if k.kind == "vector" else None),
+                                   ((self.u, "vector"),), registry)
 
 
 class PsiLinearityDefinition(Definition):

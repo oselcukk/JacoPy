@@ -970,17 +970,16 @@ def _slot_ok(
     A slot that is determinably a *form* of this calculus (concrete
     calculus-degree ≥ 1) is ill-typed — the intrinsic rules must stay
     inert instead of unrolling it into nonsense like ``[X, γ]_VF``
-    with a 1-form ``γ`` in a vector-field bracket. Undeterminable degrees stay
-    caller-asserted (arity policy)."""
+    with a 1-form ``γ`` in a vector-field bracket. An undeterminable degree is
+    not shown to be a section: the rule stays inert (K-SAG F25-T4)."""
     try:
         return calc.form_degree(slot, registry).as_int() < 1
     except ValueError:
-        # the caller's evaluation puts it in a section slot: recorded as
-        # the caller's assumption (T2a K5), never silent
-        from jacopy.core.trust import note_user_assumption  # noqa: WPS433
-
-        note_user_assumption(slot, f"is a section of {calc.name} (its form degree is not declared)")
-        return True
+        # the form degree is not determined: the slot fits only when the
+        # calculus' own section test SHOWS it is a section — the evaluation's
+        # position is no declaration, nothing is recorded as an assumption
+        # (K-SAG F25-T4, the lead rule of 2026-10-29: no type read from a use)
+        return bool(calc.is_section_valued(slot, registry))
 
 
 def _evaluate(

@@ -78,8 +78,20 @@ def _mapped_slots(phi_map, sections):
     from jacopy.central.objects.kind import Kind
     from jacopy.core.trust import is_tangent_bundle
 
+    from jacopy.central.algebroid.context import AlgebroidCarrier
+
     if phi_map is None:
         want, value = "vector", Kind("vector")
+    elif type(phi_map) is AlgebroidCarrier:
+        # the ANCHOR itself (anchor_predator): ρ: E → TM — its sections are
+        # sections of the carrier's bundle, its value a vector field of M (K-SAG
+        # F25-T4: the carrier has no source / target attribute, so the typing
+        # raised and the predator was silently untyped)
+        from jacopy.central.objects.bundle import TM
+
+        src = phi_map.bundle
+        want = "tangent" if is_tangent_bundle(src) else ("section", src)
+        value = Kind("vector", bundle=TM)
     else:
         src = phi_map.source
         want = "tangent" if is_tangent_bundle(src) else ("section", src)

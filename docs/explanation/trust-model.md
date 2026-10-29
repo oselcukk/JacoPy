@@ -54,10 +54,19 @@ composite node is typed from its operands — kind, degree, arity, bundle):
   its own type (`is_constant`, `degree`, `wedge_degree`) has that type,
   recorded as your declaration (see "Protocol attributes" below).
 
-Opaque values whose leaves are all typed — an abstract derivation's
-application, the value of another bracket calculus — are
-not judged by the gate (the type table does not compute those
-operators), so abstract algebra keeps working.
+An operator of a class you wrote that declares no output kind or
+degree (a `Derivation` subclass stating nothing) has no shown value: in
+a typed slot it makes the goal `RESIDUAL` with a reason; outside any
+typed slot it is free algebra and `D(a) - D(a) = 0` still closes. The
+values of the library's calculi are typed: the tilde and Lichnerowicz
+calculi declare that their forms are multivectors
+(`BracketCalculus(cotangent_of=...)`), and a product of form
+coefficients with one value is a form with values in that value's bundle
+($e^b\cdot e_a = e^b\otimes e_a\in\Omega^1(M;TM)$,
+$\alpha\cdot\beta\cdot[u,v]_E\in\Omega^2(M;E)$), with one operator an
+operator with form coefficients. A product that denotes no object (two
+sections of $E$, two bivectors, $X\cdot\alpha$ with the vector field on
+the left of a form) is a known type error.
 
 The same positive typing holds below the gate. A product is read in the
 order of its factors: $X\cdot f$ (a vector field with a function behind

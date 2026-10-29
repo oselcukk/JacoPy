@@ -200,6 +200,17 @@ def _expand_act(
         return Act(op, arg)
     from jacopy.core.wedge import Wedge as _Wedge
 
+    if isinstance(arg, Product):
+        from jacopy.central.objects.kind import is_function_composition  # noqa: WPS433
+
+        if is_function_composition(arg, registry):
+            # X·u is the COMPOSITION X∘u by THE product typing, an operator: no
+            # graded Leibniz of a value applies (K-SAG F25-T4; the module
+            # product is spelled u·X or X∧u)
+            return Act(op, arg)
+        valued = _valued_form_split(op, arg, registry)
+        if valued is not None:
+            return valued
     if isinstance(arg, (Product, _Wedge)):
         mode = _product_mode(op, arg, registry)
         if mode == "leibniz":
@@ -234,6 +245,26 @@ def _expand_act(
         return Act(op, arg)
     # Atom or other compound (Act, Commutator, ...): leave inert.
     return Act(op, arg)
+
+
+def _valued_form_split(op: Expr, prod: Product, registry):
+    """``ι_X`` on an E-valued form ``α_1·…·α_k·u`` (K-SAG F25-T4): the interior
+    product of Ω(M; E) acts on the FORM part only, ι_X(α ⊗ u) = ι_X α ⊗ u — the
+    value ``u`` (a vector, a section, a multivector) is no form and is never
+    contracted (the generic Leibniz split produced the ill-typed ι_X u). The
+    value has degree 0 in the form grading, so it moves to the right freely.
+    ``None`` when ``prod`` is no valued form or ``op`` no TM interior."""
+    from jacopy.central.objects.interior import Interior  # noqa: WPS433
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+    if type(op) is not Interior or kind_of(prod, registry).kind != "valued_form":
+        return None
+    forms = [c for c in prod.children if kind_of(c, registry).kind in ("function", "form", "zero")]
+    values = [c for c in prod.children if kind_of(c, registry).kind not in ("function", "form", "zero")]
+    if len(values) != 1 or not forms:
+        return None
+    form_part = forms[0] if len(forms) == 1 else Product(*forms)
+    return Product(_expand_act(op, form_part, registry), values[0])
 
 
 def _pull_out(op: Expr, prod: Product, registry, is_coefficient) -> Expr:

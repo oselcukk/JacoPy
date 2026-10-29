@@ -689,9 +689,15 @@ class TildeContractionAsEvalDefinition(Definition):
         if isinstance(e, Act) and is_scalar_function(e.arg, self._r):
             return self._is_contraction_vector(e.op)
         if isinstance(e, MultiEval) and e.args:
+            # β(Y…, v) → V(…, ι_{Y…} β) reads β as a FORM (an alternating map
+            # whose interior products are forms): a symmetric tensor head g(U, v)
+            # or a multivector head is no such site (K-SAG F25-T4)
+            from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+            head = kind_of(e.head, self._r)
             return self._is_contraction_vector(e.args[-1]) and not isinstance(
                 e.head, PVector
-            )
+            ) and head.kind == "form" and head.concrete_degree == len(e.args)
         return False
 
     def rewrite(self, e: Expr) -> Expr:

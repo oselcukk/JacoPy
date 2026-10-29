@@ -155,17 +155,21 @@ def test_p0_1_followup_scalar_product_graded_exteriorly():
     # (the old Product path used |X| = 0: d̃X·u + X·d̃u).
     from jacopy.core.expr import Product
 
+    # K-SAG F25-T4 (Oğuzhan's rule of 2026-10-29: an object mathematics does not define is never
+    # produced): by THE ordered product typing (F25G K3 S-1) X·u is the COMPOSITION X∘u, an operator,
+    # and d̃ of an operator is not defined — the goal is INVALID and the product rule leaves the node
+    # inert (it used to expand it as the module product). The module product is u·X = X∧u.
     D, u, reg = _dtilde_u()
     (X,) = vector_fields("X")
     dX, du = Act(D, X), Act(D, u)
-    assert product_rule(Act(D, Product(X, u)), reg) == Sum(
-        Product(dX, u), Neg(Wedge(X, du))
-    )
+    assert product_rule(Act(D, Product(X, u)), reg) == Act(D, Product(X, u))
+    with pytest.raises(ProofFailure, match="INVALID"):
+        show_equal(Act(D, Product(X, u)), Act(D, Product(u, X)), registry=reg)
     assert product_rule(Act(D, Product(u, X)), reg) == Sum(
         Wedge(du, X), Product(u, dX)
     )
-    # all three spellings agree
-    spellings = (Product(X, u), Product(u, X), Wedge(X, u))
+    # the two spellings of the module product agree
+    spellings = (Product(u, X), Wedge(X, u))
     for a in spellings:
         for b in spellings:
             assert show_equal(Act(D, a), Act(D, b), registry=reg).steps
@@ -631,8 +635,9 @@ def test_review2_product_path_never_uses_operator_degree_for_vectors():
     with pytest.raises(ProofFailure, match="INVALID"):
         show_equal(lhs, lin, registry=reg)
     S2 = Sum(X, Y)
-    lin2 = Sum(Act(D, Product(X, u)), Act(D, Product(Y, u)))
-    assert show_equal(Act(D, Product(S2, u)), lin2, registry=reg).steps
+    # the module product is u·S (S·u is the composition S∘u, K-SAG F25-T4)
+    lin2 = Sum(Act(D, Product(u, X)), Act(D, Product(u, Y)))
+    assert show_equal(Act(D, Product(u, S2)), lin2, registry=reg).steps
     for node in (Act(D, Product(X, Y)), Act(D, Product(u, X, Y))):
         assert product_rule(node, reg) == node
 

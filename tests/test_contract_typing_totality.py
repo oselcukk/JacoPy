@@ -21,6 +21,10 @@ REASONS = ("bare-symbol", "undeclared-structure")
 
 ALLOWED_UNKNOWN = {
     '(x)a(s)': 'bare-symbol',
+    '*a(s)': 'bare-symbol',
+    '*f(s)': 'bare-symbol',
+    '*iX(s)': 'bare-symbol',
+    '*u(s)': 'bare-symbol',
     '+(s)': 'bare-symbol',
     'D()(pe(s))': 'bare-symbol',
     'D()(s)': 'bare-symbol',
@@ -33,6 +37,7 @@ ALLOWED_UNKNOWN = {
     '[X,](s)': 'bare-symbol',
     '[X,]c(s)': 'bare-symbol',
     '^a(s)': 'bare-symbol',
+    'a*(s)': 'bare-symbol',
     'alt(s)': 'bare-symbol',
     'd(s)': 'bare-symbol',
     'dE(s)': 'bare-symbol',
@@ -43,6 +48,7 @@ ALLOWED_UNKNOWN = {
     'flat(s)': 'bare-symbol',
     'iP(s)': 'bare-symbol',
     'iX(s)': 'bare-symbol',
+    'iX*(s)': 'bare-symbol',
     'it(s)': 'bare-symbol',
     'nX(s)': 'bare-symbol',
     'neg(s)': 'bare-symbol',
@@ -60,6 +66,36 @@ ALLOWED_UNKNOWN = {
     'D()((x)a(b))': 'undeclared-structure',
     'D()((x)a(f))': 'undeclared-structure',
     'D()((x)a(h))': 'undeclared-structure',
+    'D()(*a(P))': 'undeclared-structure',
+    'D()(*a(Q))': 'undeclared-structure',
+    'D()(*a(S))': 'undeclared-structure',
+    'D()(*a(T))': 'undeclared-structure',
+    'D()(*a(a))': 'undeclared-structure',
+    'D()(*a(b))': 'undeclared-structure',
+    'D()(*a(f))': 'undeclared-structure',
+    'D()(*a(h))': 'undeclared-structure',
+    'D()(*a(u))': 'undeclared-structure',
+    'D()(*f(P))': 'undeclared-structure',
+    'D()(*f(Q))': 'undeclared-structure',
+    'D()(*f(S))': 'undeclared-structure',
+    'D()(*f(T))': 'undeclared-structure',
+    'D()(*f(X))': 'undeclared-structure',
+    'D()(*f(a))': 'undeclared-structure',
+    'D()(*f(b))': 'undeclared-structure',
+    'D()(*f(h))': 'undeclared-structure',
+    'D()(*f(mu))': 'undeclared-structure',
+    'D()(*f(u))': 'undeclared-structure',
+    'D()(*iX(X))': 'undeclared-structure',
+    'D()(*iX(a))': 'undeclared-structure',
+    'D()(*iX(b))': 'undeclared-structure',
+    'D()(*iX(f))': 'undeclared-structure',
+    'D()(*iX(h))': 'undeclared-structure',
+    'D()(*iX(mu))': 'undeclared-structure',
+    'D()(*u(a))': 'undeclared-structure',
+    'D()(*u(b))': 'undeclared-structure',
+    'D()(*u(f))': 'undeclared-structure',
+    'D()(*u(h))': 'undeclared-structure',
+    'D()(*u(mu))': 'undeclared-structure',
     'D()(+(P))': 'undeclared-structure',
     'D()(+(Q))': 'undeclared-structure',
     'D()(+(S))': 'undeclared-structure',
@@ -111,6 +147,16 @@ ALLOWED_UNKNOWN = {
     'D()(^a(f))': 'undeclared-structure',
     'D()(^a(h))': 'undeclared-structure',
     'D()(a)': 'undeclared-structure',
+    'D()(a*(P))': 'undeclared-structure',
+    'D()(a*(Q))': 'undeclared-structure',
+    'D()(a*(S))': 'undeclared-structure',
+    'D()(a*(T))': 'undeclared-structure',
+    'D()(a*(X))': 'undeclared-structure',
+    'D()(a*(a))': 'undeclared-structure',
+    'D()(a*(b))': 'undeclared-structure',
+    'D()(a*(f))': 'undeclared-structure',
+    'D()(a*(h))': 'undeclared-structure',
+    'D()(a*(u))': 'undeclared-structure',
     'D()(alt(P))': 'undeclared-structure',
     'D()(alt(Q))': 'undeclared-structure',
     'D()(alt(S))': 'undeclared-structure',
@@ -152,6 +198,12 @@ ALLOWED_UNKNOWN = {
     'D()(iP(h))': 'undeclared-structure',
     'D()(iX(b))': 'undeclared-structure',
     'D()(iX(h))': 'undeclared-structure',
+    'D()(iX*(X))': 'undeclared-structure',
+    'D()(iX*(a))': 'undeclared-structure',
+    'D()(iX*(b))': 'undeclared-structure',
+    'D()(iX*(f))': 'undeclared-structure',
+    'D()(iX*(h))': 'undeclared-structure',
+    'D()(iX*(mu))': 'undeclared-structure',
     'D()(it(P))': 'undeclared-structure',
     'D()(it(Q))': 'undeclared-structure',
     'D()(mu)': 'undeclared-structure',
@@ -266,7 +318,8 @@ def _nodes():
     from jacopy.central.objects.musical import Flat, Sharp
     from jacopy.central.objects.partial_eval import PartialEval
     from jacopy.central.objects.tilde_interior import TildeInterior
-    from jacopy.core.expr import Power
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.core.expr import Power, Product
     from jacopy.core.hodge import HodgeStar
     from jacopy.core.multi_eval import MultiEval
     from jacopy.core.pairing import Pairing
@@ -300,6 +353,15 @@ def _nodes():
         ("tilde L", Act(tilde.lie(a), X), Act(tilde.lie(a), b)),
         ("tilde L symbolic", Act(tilde.lie(a), Q), Act(tilde.lie(a), h)),
         ("tilde interior symbolic", Act(TildeInterior(a), Q), Act(TildeInterior(a), h)),
+        # Ω^p(M; E) and operators with form coefficients (Oğuzhan's rule of 2026-10-29)
+        ("vector-valued form", Product(a, X), Product(X, a)),
+        ("E-valued form", Product(a, b, u), Product(u, u)),
+        ("valued form evaluation", MultiEval(Product(b, X), X, Y), MultiEval(Product(a, X), f)),
+        ("valued form interior", Act(Interior(Y), Product(b, u)), Act(Flat(g), Product(a, X))),
+        ("form-coefficient operator", Product(a, Interior(X)), Product(Interior(X), P)),
+        ("undefined value product", Product(a, P), Product(X, u)),
+        ("operator combination", Act(Sum(CARTAN_TM.lie(X), CARTAN_TM.lie(Y)), b),
+         Act(Sum(CARTAN_TM.lie(X), Interior(X)), b)),
     ]
 
 
@@ -351,3 +413,108 @@ def test_false_identities_of_the_new_types_never_close():
     ):
         res = prove(lhs, rhs, engine=eng, registry=reg)
         assert res.status != "CLOSED", (lhs, rhs, res.status)
+
+
+def test_a_caller_structure_without_an_output_degree_in_a_typed_slot_does_not_close():
+    # a caller's operator that declares no output kind, applied to a 1-form, in the vector slot of a
+    # pairing: the pairing cannot be typed -- RESIDUAL with a reason, never CLOSED (the D5 exemption is
+    # gone, K-SAG F25-T4); the same structure outside any typed slot is free algebra and closes
+    from jacopy.algebra.derivation import Act
+    from jacopy.core.pairing import Pairing
+
+    W, _ = _nodes()
+    a, X, reg, D = W["a"], W["X"], W["reg"], W["UserOp"]()
+    eng = tangent_engine(registry=reg)
+    x = Pairing(Act(D, a), X)
+    res = prove(Sum(x, Neg(x)), Integer(0), engine=eng, registry=reg)
+    assert res.status == "RESIDUAL" and "declares no output kind" in res.reason, (res.status, res.reason)
+    free = Act(D, a)
+    assert prove(Sum(free, Neg(free)), Integer(0), engine=eng, registry=reg).status == "CLOSED"
+
+
+def test_wrong_fix_an_undeclared_structure_counted_as_opaque_closes(monkeypatch):
+    # decision D5 restored (an undeclared structure read as an opaque value): the goal above closes
+    import jacopy.proof.result as result
+    from jacopy.algebra.derivation import Act
+    from jacopy.core.pairing import Pairing
+
+    monkeypatch.setattr(result, "_undeclared_structure", lambda side, node: None)
+    W, _ = _nodes()
+    a, X, reg, D = W["a"], W["X"], W["reg"], W["UserOp"]()
+    x = Pairing(Act(D, a), X)
+    assert prove(Sum(x, Neg(x)), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
+
+
+def test_the_interior_of_a_valued_form_contracts_its_form_part_only():
+    # ι_Y(β ⊗ u) = ι_Y β ⊗ u in Ω(M; E): the value u is never contracted (the generic Leibniz split
+    # produced the ill-typed ι_Y u, K-SAG F25-T4); the false spelling with ι_Y u is INVALID
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.interior import Interior
+    from jacopy.core.expr import Product
+
+    W, _ = _nodes()
+    Y, b, u, reg = W["Y"], W["b"], W["u"], W["reg"]
+    eng = tangent_engine(registry=reg)
+    lhs = Act(Interior(Y), Product(b, u))
+    assert prove(lhs, Product(Act(Interior(Y), b), u), engine=eng, registry=reg).status == "CLOSED"
+    res = prove(lhs, Product(b, Act(Interior(Y), u)), engine=eng, registry=reg)
+    assert res.status == "INVALID", res.status
+
+
+def test_wrong_fix_the_generic_leibniz_split_contracts_the_value(monkeypatch):
+    import importlib
+
+    pr = importlib.import_module("jacopy.algorithms.product_rule")
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.interior import Interior
+    from jacopy.core.expr import Product
+
+    from jacopy.core.fields import edges
+
+    W, _ = _nodes()
+    Y, b, u, reg = W["Y"], W["b"], W["u"], W["reg"]
+    lhs = Act(Interior(Y), Product(b, u))
+    bad = Act(Interior(Y), u)
+
+    def holds_bad(e):
+        return e == bad or any(holds_bad(x) for x in edges(e))
+
+    assert not holds_bad(pr.product_rule(lhs, reg))
+    # the split switched off: the generic Leibniz split builds the ill-typed ι_Y u again
+    monkeypatch.setattr(pr, "_valued_form_split", lambda op, prod, registry: None)
+    assert holds_bad(pr.product_rule(lhs, reg))
+
+
+def _tce():
+    from jacopy.central.objects import PVector, forms, vector_fields
+    from jacopy.central.objects.tensor import Tensor
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.registry import PropertyRegistry
+    from jacopy.packages.generalized.r_twisted import TildeContractionAsEvalDefinition, r_term
+
+    reg = PropertyRegistry()
+    om, et = forms("ω η", degree=1)
+    (B2,) = forms("β", degree=2)
+    (U,) = vector_fields("U")
+    v = r_term(PVector("R", degree=3), om, et)
+    rule = TildeContractionAsEvalDefinition(reg)
+    good = MultiEval(B2, U, v, alternating=True)
+    bad = MultiEval(Tensor("g", upper=0, lower=2), U, v)
+    return rule, good, bad
+
+
+def test_the_tilde_contraction_rule_reads_a_form_head_only():
+    # T2b L3 "TCE symmetric tensor head g(U, v)": β(Y…, v) → V(…, ι_{Y…} β) reads β as a form; a
+    # symmetric tensor head is no such site (it fired and built ι_U(g), K-SAG F25-T4 open item 4)
+    rule, good, bad = _tce()
+    assert rule.matches(good)
+    assert not rule.matches(bad)
+
+
+def test_wrong_fix_the_tilde_contraction_rule_on_any_head(monkeypatch):
+    from jacopy.central.objects import kind as K
+
+    rule, good, bad = _tce()
+    real = K.kind_of
+    monkeypatch.setattr(K, "kind_of", lambda e, r=None: K.Kind("form", 2) if e is bad.head else real(e, r))
+    assert rule.matches(bad)
