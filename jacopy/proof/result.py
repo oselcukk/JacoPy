@@ -776,7 +776,16 @@ def _theorem_requirements(theorem, registry=FROM_CONTEXT):
         # exactly the registry declarations the record itself depends on (its
         # ``registry`` requirements, checked again at every citation)
         reg = _registry_of_requirements(out)
-    gate = goal_gate(theorem.lhs, theorem.rhs, reg, on=applied_generators(theorem.proof.steps))
+    with track_reads() as gate_log:
+        gate = goal_gate(theorem.lhs, theorem.rhs, reg, on=applied_generators(theorem.proof.steps))
+    # the declarations the gate typed the claim by reach the record (K-SAG F25-R
+    # §8.1, K4X-A K-2): THE gate step, classified by THE classifier — the same
+    # records a chain that starts with the gate step gets (one helper, no copy)
+    gate_step = gate_declarations_step(theorem.lhs, gate_log)
+    if gate_step is not None:
+        have = {(_t_record_kind(a), _t_key_of(a)) for a in out}
+        out.extend(a for a in _classify((gate_step,), principal=_t_owner_of(theorem))[0]
+                   if (_t_record_kind(a), _t_key_of(a)) not in have)
     if gate is not None:
         out.append(Assumption(
             "unreplayed",

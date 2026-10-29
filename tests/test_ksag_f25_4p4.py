@@ -377,3 +377,36 @@ def test_an_undeclared_structure_in_a_typed_slot_closes_on_no_entry():
     # the kernel refuses a transplanted chain of the same shape too
     carried = ProofResult.from_chain(ProofChain([]), Goal(goal, goal), registry=reg)
     assert carried.status == "RESIDUAL" and "declares no output kind" in carried.reason
+
+
+def test_the_gates_caller_declaration_reaches_a_record_without_a_gate_step():
+    """K4X-A K-2: a Theorem built from a chain with no gate step (a recorded
+    normalization) and ``from_theorem`` on it carry the caller declaration the
+    gate typed the claim by — the same caller record ``prove`` and
+    ``from_chain`` give; one record, not two."""
+    from jacopy.core.expr import Symbol
+    from jacopy.core.pairing import Pairing
+    from jacopy.proof.normalize import normalize
+    from jacopy.proof.result import Goal, ProofResult
+
+    class OneForm(Symbol):
+        wedge_degree = 1
+
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    h = OneForm("h")
+    lhs = Sum(Sum(Pairing(h, X), Pairing(h, Y)), Neg(Sum(Pairing(h, Y), Pairing(h, X))))
+    eng = tangent_engine(registry=reg)
+
+    def callers(reqs):
+        return [a.name for a in reqs if a.kind == "caller"]
+
+    expected = callers(prove(lhs, Integer(0), engine=eng, registry=reg).requires)
+    assert expected and all("wedge_degree" in n for n in expected)
+    nf = normalize(eng, lhs, reg, passes=("simplify",), record=True)
+    thm = Theorem("t", "s", lhs, Integer(0), ProofChain(list(nf.chain))).with_structural_requires(reg)
+    assert callers(thm.requires) == expected
+    fr = ProofResult.from_theorem(thm, registry=reg)
+    assert fr.closed and callers(fr.requires) == expected
+    fc = ProofResult.from_chain(ProofChain(list(nf.chain)), Goal(lhs, Integer(0)), registry=reg)
+    assert callers(fc.requires) == expected
