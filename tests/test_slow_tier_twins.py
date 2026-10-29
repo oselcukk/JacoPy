@@ -66,3 +66,43 @@ def test_a_small_exhausted_budget_is_budget_whatever_the_shape_judgment(palais_c
     monkeypatch.setattr(result, "chain_shape", deep)
     res = palais_cycle(max_steps)
     assert res.status == "BUDGET" and not res.closed, res.reason
+
+
+def test_threads_sharing_one_engine_never_lose_a_requirement_small():
+    """Twin of ``test_rule_state_concurrency.py::test_threads_sharing_one_engine_never_lose_a_requirement``
+    (4 threads x 60 proofs, ~40 s): the same race on 4 threads x 4 proofs (every goal on every
+    thread). It also runs the modulo match's size gate (the normalized difference is not smaller
+    than the site) that no other fast-tier test reaches."""
+    import sys
+    import threading
+
+    from test_rule_state_concurrency import FalseFD, _setup, _verdict
+
+    from jacopy.proof import ExpansionEngine
+    from jacopy.proof.theorems import TheoremDefinition
+
+    reg, T, goals = _setup()
+    engine = ExpansionEngine([TheoremDefinition(T, modulo=ExpansionEngine([FalseFD()]))])
+    results = [[] for _ in range(4)]
+
+    def worker(i):
+        for k in range(4):
+            lhs, rhs = goals[(i + k) % len(goals)]
+            try:
+                results[i].append(_verdict(prove(lhs, rhs, engine=engine, registry=reg)))
+            except Exception as exc:  # noqa: BLE001 - a crash is a finding
+                results[i].append(f"crash {type(exc).__name__}: {exc}")
+
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(300)
+    finally:
+        sys.setswitchinterval(old)
+    flat = [v for r in results for v in r]
+    assert len(flat) == 16
+    assert set(flat) == {"closed, caller recorded"}, {v: flat.count(v) for v in set(flat)}
