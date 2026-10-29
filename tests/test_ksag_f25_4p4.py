@@ -191,3 +191,73 @@ def test_every_minted_conclusion_over_sub_proofs_certifies_them():
     assert not bad, bad
     stale = _MINTS_OVER_UNCERTIFIED_CHILDREN - {(p, n) for p, n, _ in sites}
     assert not stale, stale
+
+
+def _graded_pair(degree):
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Graded
+
+    g, h = Symbol("g"), Symbol("h")
+    reg = PropertyRegistry()
+    reg.declare(g, Graded(degree))
+    reg.declare(h, Graded(degree))
+    return g, h, reg
+
+
+def test_a_chain_carried_to_a_registry_that_contradicts_it_does_not_close():
+    """K2 K-2 (treated as S): ``g·h = h·g`` closed with ``g, h`` even is no
+    proof where ``g, h`` are odd (there ``g·h = −h·g``). ``from_chain`` and
+    ``from_theorem`` in the odd registry refuse it — the same judgment as
+    the citation of the same record (``cite``); the correct twins (the
+    chain in its own registry, in a registry that declares the same and
+    more, and the true odd identity) close. (Wrong fix: comparing only the
+    goal's symbols' kinds — both registries type ``g``, ``h`` alike.)"""
+    from jacopy.core.expr import Product, Symbol
+    from jacopy.core.properties import Graded
+    from jacopy.proof.result import Goal, ProofResult
+    from jacopy.proof.theorems import TheoremBook, check_citation, cite
+
+    g, h, even = _graded_pair(0)
+    _, _, odd = _graded_pair(1)
+    lhs, rhs = Product(g, h), Product(h, g)
+    r = prove(lhs, rhs, engine=tangent_engine(registry=even), registry=even)
+    assert r.closed, r
+    assert not prove(lhs, rhs, engine=tangent_engine(registry=odd), registry=odd).closed
+    assert prove(lhs, Neg(rhs), engine=tangent_engine(registry=odd), registry=odd).closed
+
+    carried = ProofResult.from_chain(r.chain, Goal(lhs, rhs), registry=odd)
+    assert carried.status == "RESIDUAL", carried
+    assert "registry" in carried.reason, carried.reason
+    thm = Theorem("gh", "g h = h g", lhs, rhs, r.chain).with_structural_requires(even)
+    assert ProofResult.from_theorem(thm, registry=odd).status == "RESIDUAL"
+    # the citation's judgment of the same record agrees
+    assert not check_citation(thm, tangent_engine(registry=odd), registry=odd).ok
+    book = TheoremBook()
+    book.add(thm)
+    assert not prove(lhs, rhs, engine=cite(tangent_engine(registry=odd), book, "gh"), registry=odd).closed
+
+    # correct twins
+    assert ProofResult.from_chain(r.chain, Goal(lhs, rhs), registry=even).closed
+    assert ProofResult.from_theorem(thm, registry=even).closed
+    more = PropertyRegistry()
+    more.declare(g, Graded(0))
+    more.declare(h, Graded(0))
+    more.declare(Symbol("k"), Graded(1))
+    assert ProofResult.from_chain(r.chain, Goal(lhs, rhs), registry=more).closed
+
+
+def test_a_premise_carried_from_another_registry_is_refused():
+    """The premise check (K4X-A S-1) and the registry check (K2 K-2) are one
+    kernel: a premise chain proved in another registry is refused."""
+    from jacopy.core.expr import Product
+
+    g, h, even = _graded_pair(0)
+    _, _, odd = _graded_pair(1)
+    even_chain = prove(Product(g, h), Product(h, g), engine=tangent_engine(registry=even), registry=even).chain
+
+    from jacopy.proof.result import Goal, certified_premise
+    from jacopy.errors import ProofFailure
+
+    with pytest.raises(ProofFailure, match="registry"):
+        certified_premise(Goal(Product(g, h), Product(h, g)), even_chain, registry=odd)
+    assert certified_premise(Goal(Product(g, h), Product(h, g)), even_chain, registry=even)

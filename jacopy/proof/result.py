@@ -1234,6 +1234,19 @@ def certify(
         unverified = [f"the chain does not replay into the goal: {shape.reason}"]
     else:
         unverified = [a.name for a in req if _t_record_kind(a) in UNVERIFYING_KINDS]
+    if reg is not None:
+        # the chain's registry hypotheses against THE goal's registry — the
+        # same judgment a citation makes (K-SAG F25-4, K2 K-2): a chain whose
+        # steps relied on declarations this registry does not make (a chain
+        # carried from another registry) is no proof here
+        from jacopy.proof.theorems import unmet_registry_reasons
+
+        unmet_why = unmet_registry_reasons(facts_of(req), reg)
+        if unmet_why:
+            return ProofResult(
+                status="RESIDUAL", residual=residual if residual is not None else _difference(lhs, rhs),
+                reason="the chain relies on registry declarations the goal's registry does not make: "
+                       + "; ".join(unmet_why), **common)
     token = _SEAL.set(goal)
     try:
         if unverified:
