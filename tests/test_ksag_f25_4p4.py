@@ -579,4 +579,5 @@ def test_foundational_mode_closes_the_tangent_theorem_rules_and_says_what_is_cit
     from jacopy.core.expr import Symbol
     from jacopy.core.properties import Graded
 
-    reg.declare(Symbol("h_aux1"), Graded(degree=0))  # never raises: no h_aux1 was declared behind the caller
+    # never raises: no h_aux1 was declared behind the caller (it raised "conflicting Graded" before)
+    reg.declare(Symbol("h_aux1"), Graded(degree=1))
