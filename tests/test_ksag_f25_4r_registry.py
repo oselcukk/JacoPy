@@ -417,3 +417,17 @@ def test_nonmetricity_definition_steps_are_well_typed():
     with pytest.raises(ValueError):
         nonmetricity(e_connection(E), metric("g"), u, v, w)  # g on TM, ∇ on E
 
+
+
+def test_twisted_fi_constructor_types_h_with_the_given_registry():
+    from jacopy.central.objects import functions
+    from jacopy.errors import JacoPyValueError
+    from jacopy.packages.drinfeld.roytenberg import TwistedFIDeclaration
+    from jacopy.packages.poisson.nambu import nambu_structure
+
+    reg = PropertyRegistry()
+    (h,) = functions("h", registry=reg)  # a function, known only to the registry
+    N = nambu_structure(p=1)
+    with pytest.raises(JacoPyValueError):
+        TwistedFIDeclaration(N, h, reg)  # a known function is no 3-form
+    TwistedFIDeclaration(N, h)  # registry-free: not shown wrong, the rule stays inert (positive typing)

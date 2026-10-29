@@ -417,14 +417,17 @@ class TwistedFIDeclaration(Definition):
 
     anchor = None  # set in __init__ (LieBracketVF)
 
-    def __init__(self, structure, H: Expr) -> None:
+    def __init__(self, structure, H: Expr, registry=None) -> None:
         from jacopy.algebra.lie_bracket_vf import LieBracketVF
         from jacopy.packages.poisson.nambu import NambuSharpVF
 
         from jacopy.central.objects.kind import kind_of
         from jacopy.errors import JacoPyValueError
 
-        k = kind_of(H, None)
+        # THE typing's registry (K-SAG F25G2 kural-b K-2: the constructor typed
+        # H registry-free, so a registry-only H passed it untyped)
+        self._registry = registry
+        k = kind_of(H, registry)
         # ι_{Πη} ι_{Πω} H must be a p-form for Π: H is a (p+2)-form; a KNOWN
         # other kind or degree is refused (T2b L1-7)
         if k.known and (k.kind != "form" or (k.concrete_degree is not None and k.concrete_degree != structure.p + 2)):
@@ -443,7 +446,7 @@ class TwistedFIDeclaration(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr)
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, self._VF):
@@ -463,10 +466,9 @@ class TwistedFIDeclaration(Definition):
         symbolic-degree form or an undeclared symbol passed the constructor's
         registry-free check (only a KNOWN wrong H is refused there)."""
         from jacopy.central.objects.kind import kind_of  # noqa: WPS433
-        from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+        from jacopy.packages._registry import rule_registry  # noqa: WPS433
 
-        ctx = current_context()
-        k = kind_of(self._H, ctx[0] if ctx is not None else None)
+        k = kind_of(self._H, rule_registry(self))
         return k.kind == "form" and k.concrete_degree == self._N.p + 2
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -508,7 +510,7 @@ def prove_twisted_fi_kills_r_twist_h(
     )
 
     eng = nambu_tilde_engine(N, registry, declare_fi=False)
-    eng.register(TwistedFIDeclaration(N, H))
+    eng.register(TwistedFIDeclaration(N, H, registry))
     # The pairing-swap consequence holds under the TWISTED FI too:
     # the H-parts are antisymmetric and cancel in the symmetric
     # combination, leaving Π(d g_Z) = 0 unchanged.
@@ -631,9 +633,11 @@ class PsiTwistedFIDeclaration(Definition):
 
     anchor = None  # set in __init__
 
-    def __init__(self, P, psi_host) -> None:
+    def __init__(self, P, psi_host, registry=None) -> None:
         from jacopy.algebra.lie_bracket_vf import LieBracketVF
         from jacopy.packages.poisson.core import SharpVF
+
+        self._registry = registry  # THE typing's registry (positive site typing)
 
         from jacopy.errors import JacoPyValueError
 
@@ -654,17 +658,16 @@ class PsiTwistedFIDeclaration(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr)
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, self._VF):
             return False
         X, Y = expr.X, expr.Y
         from jacopy.central.objects.kind import is_one_form
-        from jacopy.proof.registry_facts import current_context
+        from jacopy.packages._registry import rule_registry
 
-        ctx = current_context()
-        reg = ctx[0] if ctx is not None else None
+        reg = rule_registry(self)
         return (
             isinstance(X, self._Sharp)
             and isinstance(Y, self._Sharp)
@@ -755,7 +758,7 @@ def prove_psi_twisted_fi_consistency(
     eng = showcase_engine(
         P, registry=registry, declare_poisson=False
     )
-    eng.register(PsiTwistedFIDeclaration(P, psi_host))
+    eng.register(PsiTwistedFIDeclaration(P, psi_host, registry))
     eng.register(ActExpansionDefinition(registry))
     eng.register(MultiEvalArgLinearityDefinition(registry))
     eng.register(SharpSlotWedgeNormalizeDefinition(registry))
