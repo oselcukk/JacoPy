@@ -345,3 +345,43 @@ def test_substituted_components_are_a_recorded_caller_assumption():
     # the other connection's coefficient is not this data set's
     assert prove(G(c1), G(c2), engine=eng, registry=reg).status != "CLOSED"
     assert prove(G(c2), f, engine=eng, registry=reg).status != "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# math M-3: the declared Nambu FI at p = 1 reads its evaluated face      #
+# --------------------------------------------------------------------- #
+
+
+def test_nambu_leibniz_jacobi_at_p1_closes_under_the_declared_fi():
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.packages.poisson import nambu as nb
+
+    reg = PropertyRegistry()
+    F, G, H = functions("F G H", registry=reg)
+    (Y,) = vector_fields("Y")
+    N = nb.nambu_structure(p=1)
+    res = nb.prove_nambu_leibniz_jacobi_on_exacts(N, (F,), (G,), (H,), (Y,), registry=reg)
+    assert res.status == "CLOSED"
+    assert any("declared Nambu FI" in str(q) for q in res.requires)
+    # twin: without the declaration the identity stays open (honest)
+    assert nb.prove_nambu_leibniz_jacobi_on_exacts(N, (F,), (G,), (H,), (Y,), registry=reg,
+                                                   declare_fi=False).status == "RESIDUAL"
+
+
+def test_nambu_fi_at_p1_does_not_close_a_wrong_sign():
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.central.tangent.exterior import d
+    from jacopy.core.expr import Neg, Sum
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.poisson import nambu as nb
+
+    reg = PropertyRegistry()
+    F, G, H = functions("F G H", registry=reg)
+    (Y,) = vector_fields("Y")
+    N = nb.nambu_structure(p=1)
+    kb = lambda o, e: nb.nambu_koszul_bracket(N, o, e)  # noqa: E731
+    lhs = Pairing(kb(d(F), kb(d(G), d(H))), Y)
+    wrong = Pairing(Sum(kb(kb(d(F), d(G)), d(H)), Neg(kb(d(G), kb(d(F), d(H))))), Y)
+    eng = nb.nambu_engine(N, registry=reg)
+    eng.register(nb.NambuFIDeclaration(N, reg))
+    assert prove(lhs, wrong, engine=eng, registry=reg).status != "CLOSED"
