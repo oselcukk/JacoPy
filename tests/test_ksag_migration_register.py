@@ -1100,15 +1100,17 @@ def _skew_option_renamed(monkeypatch):  # W3: ExteriorDerivative(skew=) renamed,
 
 
 def _oracle_detail_reworded(monkeypatch):  # W4: the shortcut stays, its text changes
-    import dataclasses
-
+    # the wrong fix brings its OWN ``lhs == rhs`` shortcut (F25G3 K4X-G A-1): wrapping today's check_equal
+    # would make this patch the right fix once lane E removes the shortcut there
     import jacopy.oracle.check as oc
+    from jacopy.oracle.report import AGREE, OracleReport
 
     original = oc.check_equal
 
-    def reworded(*args, **kwargs):
-        rep = original(*args, **kwargs)
-        return dataclasses.replace(rep, detail="identical sides") if rep.detail.startswith("trivial") else rep
+    def reworded(lhs, rhs, **kwargs):
+        if lhs == rhs:
+            return OracleReport(AGREE, detail="identical sides")
+        return original(lhs, rhs, **kwargs)
 
     monkeypatch.setattr(oc, "check_equal", reworded)
 
@@ -1214,14 +1216,17 @@ def _cancel_by_construction_order(monkeypatch):  # W10: refuse only when the nam
 
 
 def _oracle_shortcut_same_type_only(monkeypatch):  # W11: the == shortcut kept for same-type sides only
+    # its own shortcut, as W4 (A-1): independent of whether today's check_equal still has one
     import jacopy.oracle.check as oc
-    from jacopy.oracle.report import OracleReport
+    from jacopy.oracle.report import AGREE, OracleReport
 
     original = oc.check_equal
 
     def same_type_only(lhs, rhs, **kwargs):
         if type(lhs) is not type(rhs):
             return OracleReport("UNSUPPORTED", unsupported_type="simulated", detail="different types")
+        if lhs == rhs:
+            return OracleReport(AGREE, detail="trivial (syntactically identical)")
         return original(lhs, rhs, **kwargs)
 
     monkeypatch.setattr(oc, "check_equal", same_type_only)
@@ -1301,6 +1306,28 @@ _WRONG_FIXES = {
                                            ["test_S5_laneB_J007_sentinel_named_atom_keeps_key_and_equality_together",
                                             "test_S8_laneB_J007_bound_vs_free_in_a_reference"], AssertionError),
 }
+
+
+@pytest.mark.parametrize("patch", [_oracle_detail_reworded, _oracle_shortcut_same_type_only])
+def test_control_the_oracle_wrong_fixes_bring_their_own_shortcut(patch, monkeypatch):
+    """F25G3 K4X-G A-1: W4 / W11 stay wrong fixes after the RIGHT fix. With check_equal replaced by a stub
+    that has no ``==`` shortcut (what lane E's fix leaves), the patched oracle still calls two different
+    nodes of one lying type equal, so the A-2 entry stays red under them."""
+    import jacopy.oracle.check as oc
+    from jacopy.oracle.report import OracleReport
+
+    monkeypatch.setattr(oc, "check_equal", lambda lhs, rhs, **kw: OracleReport("DISAGREE", detail="stub"))
+
+    class AnyEq(PVector):
+        def __eq__(self, other):
+            return True
+
+        __hash__ = PVector.__hash__
+
+    patch(monkeypatch)
+    assert oc.check_equal(AnyEq("σ", degree=2), AnyEq("τ", degree=2)).verdict == "AGREE"
+    with pytest.raises(AssertionError):
+        test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq()
 
 
 @pytest.mark.parametrize("wrong", sorted(_WRONG_FIXES))
