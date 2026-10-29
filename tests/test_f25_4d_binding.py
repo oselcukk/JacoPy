@@ -202,3 +202,30 @@ def test_the_tensoriality_of_the_modified_torsion_closes_on_e_s():
     (v,) = E.sections("v")
     res = M.prove_modified_torsion_tensorial(E, nabla, fr, fr.field("s"), v, f, registry=reg)
     assert all(r.status == "CLOSED" for r in res), [r.status for r in res]
+
+
+# --------------------------------------------------------------------------- #
+# merge item (lanes D and T5): the product sort's repeated-factor zero asks   #
+# THE definedness predicate of every factor it drops (K4X-D K-1)              #
+# --------------------------------------------------------------------------- #
+
+
+def test_a_repeated_odd_factor_does_not_drop_an_undefined_neighbour():
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.central.objects import forms
+    from jacopy.core.expr import Power
+
+    reg = PropertyRegistry()
+    (a,) = forms("a", degree=1)
+    undefined = Power(Integer(0), Integer(-1))
+    assert simplify(Product(undefined, a, a), registry=reg) != Integer(0)
+
+
+def test_a_repeated_odd_factor_beside_a_defined_factor_is_zero():
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.central.objects import forms
+
+    reg = PropertyRegistry()
+    (a,) = forms("a", degree=1)
+    (b,) = forms("b", degree=2)
+    assert simplify(Product(b, a, a), registry=reg) == Integer(0)

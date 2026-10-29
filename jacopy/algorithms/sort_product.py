@@ -351,7 +351,12 @@ def sort_product(
         if a == b:
             can_swap, delta = _swap_behavior(a, b, registry, constants)
             if can_swap and delta.parity() == 1:
-                return (Integer(0), Degree.const(0))
+                from jacopy.algorithms.symmetry_canon import zero_admitted  # noqa: WPS433
+
+                # the zero drops every OTHER factor: only when each is defined and
+                # typed (K4X-D K-1; THE predicate of the definedness rule, lane T5)
+                if zero_admitted(factors, registry):
+                    return (Integer(0), Degree.const(0))
     if not factors:
         return (expr, sign_exp)
     if len(factors) == 1:
