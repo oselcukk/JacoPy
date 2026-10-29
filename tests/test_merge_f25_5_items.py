@@ -122,3 +122,56 @@ def test_a_fixed_dimension_tm_is_tm_for_the_engine_and_the_oracle():
     # two declared dimensions are two bundles: the engine refuses, the oracle does not model it
     status, verdict = _engine_and_oracle(Sum(X3, Z2), Sum(Z2, X3))
     assert status == "INVALID" and verdict == "UNSUPPORTED"
+
+
+# --------------------------------------------------------------------------- #
+# lane P4 (lead's decision): with no goal registry there is nothing to judge   #
+# a chain's registry reads against, so they are the result's hypotheses —     #
+# never a silent closure                                                       #
+# --------------------------------------------------------------------------- #
+
+
+def _graded_zero_chain():
+    from jacopy import prove
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Product, Symbol
+    from jacopy.core.properties import Graded
+
+    g, h = Symbol("g"), Symbol("h")
+    reg = PropertyRegistry()
+    reg.declare(g, Graded(0))
+    reg.declare(h, Graded(0))
+    lhs, rhs = Product(g, h), Product(h, g)
+    return lhs, rhs, prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
+
+
+def test_without_a_goal_registry_the_chains_registry_reads_are_its_hypotheses():
+    from jacopy.proof.result import Goal, ProofResult, _own_registry_facts
+
+    lhs, rhs, r1 = _graded_zero_chain()
+    assert r1.status == "CLOSED"
+    facts = _own_registry_facts(tuple(r1.chain.steps))
+    declared = {f.expr for f in facts if f.value is not None}
+    assert declared  # the chain relied on the Graded(0) declarations
+    r = ProofResult.from_chain(r1.chain, Goal(lhs, rhs), registry=None)
+    assert r.status == "CLOSED"
+    named = " ".join(str(a) for a in r.requires)
+    for e in declared:
+        assert f"on {e._repr_inner()}" in named, (e, named)
+    assert [str(a) for a in r.requires] == [str(a) for a in r1.requires]
+
+
+def test_wrong_fix_a_chain_whose_registry_reads_are_dropped_is_seen(monkeypatch):
+    import jacopy.proof.result as R
+    from jacopy.proof.result import Goal, ProofResult
+
+    lhs, rhs, r1 = _graded_zero_chain()
+    real = R._classify
+
+    def dropping(steps, **kw):
+        req, prov = real(steps, **kw)
+        return tuple(a for a in req if not str(a).startswith("registry")), prov
+
+    monkeypatch.setattr(R, "_classify", dropping)
+    r = ProofResult.from_chain(r1.chain, Goal(lhs, rhs), registry=None)
+    assert not any("Graded" in str(a) for a in r.requires)  # what the first test forbids
