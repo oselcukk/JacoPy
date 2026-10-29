@@ -674,7 +674,14 @@ def test_ks5_no_composite_strategy_closes_on_a_sub_chain_the_kernel_never_saw():
     _two_way(closed, {}, PENDING_COMPOSITE, "composite strategies")
 
 
-_CERTIFY = frozenset({"certify", "certify_recorded", "_kernel_prove", "kernel_prove"})
+#: THE kernel entries a proposed sub-chain may be handed to. ``certified_premise`` / ``certified_chain``
+#: are lane P4's (ksag/f25-4p4 c7e6dc1); its ratchet
+#: ``tests/test_ksag_f25_4p4.py::test_no_library_code_embeds_an_uncertified_sub_chain`` is the SOURCE of the
+#: static KS-5 rule (the exact list of direct ``strategy.prove`` calls). This scan defers to it: it asks
+#: only the weaker question (a direct call's chain is returned or handed to one of these), so the two never
+#: disagree; after the merge both must be green with this pending list empty.
+_CERTIFY = frozenset({"certify", "certify_recorded", "_kernel_prove", "kernel_prove", "certified_premise",
+                      "certified_chain"})
 
 
 def _own_nodes(fn):
@@ -720,8 +727,9 @@ def embedded_sub_proofs(trees=None):
                         v = p.targets[0].id
                         uses = [parent.get(n) for n in nodes
                                 if isinstance(n, ast.Name) and n.id == v and isinstance(n.ctx, ast.Load)]
+                        if any(isinstance(u, ast.Call) and rc.call_name(u) in _CERTIFY for u in uses):
+                            continue  # handed to the kernel (a later rebinding of the name is its output)
                         if uses and all(isinstance(u, ast.Return)
-                                        or (isinstance(u, ast.Call) and rc.call_name(u) in _CERTIFY)
                                         or (isinstance(u, ast.Call) and rc.call_name(u) in ("isinstance", "type"))
                                         for u in uses):
                             continue
@@ -729,8 +737,8 @@ def embedded_sub_proofs(trees=None):
     return out
 
 
-_KS5_REVIEW = ("pending: lane P4, KS-5 (a library sub-chain embedded as steps / a theorem proof without "
-               "certify: one-kernel principle; to be routed through one certifying helper)")
+_KS5_REVIEW = ("pending: lane P4, KS-5 (a library sub-chain embedded without certify) -- fixed in "
+               "ksag/f25-4p4 c7e6dc1 (certified_chain); the merge lane removes the entry")
 PENDING_EMBEDDED = {
     ("proof/strategies.py", "AgreementOnGenerators.prove"): _S5,
     ("central/algebroid/rules.py", "CoboundaryLinearityDefinition.theorem_proof_builder._builder"): _KS5_REVIEW,
@@ -756,6 +764,7 @@ def test_ks5_every_embedded_sub_chain_passes_the_kernel():
 def test_ks5_wrong_fix_an_embedded_chain_is_seen():
     src = ("def ok(s, a, b):\n    return s.prove(a, b)\n"
            "def ok2(s, a, b):\n    c = s.prove(a, b)\n    return certify(c)\n"
+           "def ok3(s, a, b):\n    c = s.prove(a, b)\n    c = certified_premise(G, c)\n    return Step(list(c))\n"
            "def bad(s, a, b):\n    c = s.prove(a, b)\n    return ProofStep(a, b, children=list(c))\n")
     assert embedded_sub_proofs({"m.py": ast.parse(src)}) == {("m.py", "bad")}
 
