@@ -28,6 +28,7 @@ import functools
 import importlib
 import pathlib
 import pkgutil
+import sys
 
 import jacopy
 
@@ -119,7 +120,11 @@ def library_node_classes():
                 continue
             seen.add(s)
             stack.append(s)
-            if s.__module__.startswith("jacopy.") and s.__name__ not in INTERNAL:
+            # a library class is one its module really defines (a test's throwaway class may set
+            # ``__module__ = "jacopy..."`` to pose as one)
+            mod = sys.modules.get(s.__module__)
+            if (s.__module__.startswith("jacopy.") and s.__name__ not in INTERNAL
+                    and getattr(mod, s.__name__, None) is s):
                 out[s.__name__] = s
     return out
 
