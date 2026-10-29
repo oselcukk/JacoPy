@@ -49,3 +49,41 @@ def test_wrong_fix_a_projector_that_does_not_ask_the_carrier_judgment(monkeypatc
     monkeypatch.setattr(K, "musical_carrier_fit", lambda op, registry=None: "ok")
     # the judgment is the only gate: with it waved through, a bivector passes
     assert linear_projector(P, U, om, registry=reg)[0] == Integer(0)
+
+
+# --------------------------------------------------------------------------- #
+# lanes T5 and R: the metric-affine TYPING questions ask operand.same_bundle  #
+# (every TM flavour is one bundle); identity questions stay on trust          #
+# --------------------------------------------------------------------------- #
+
+
+def test_nonmetricity_types_the_metric_with_the_typing_bundle_identity():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, connection, metric
+    from jacopy.central.objects.bundle import TangentBundle
+    from jacopy.packages.metric_affine.e_connection import e_connection
+    from jacopy.packages.metric_affine.metric import nonmetricity
+
+    X, Y, Z = vector_fields("X Y Z")
+    tm3 = TangentBundle(dim=3)
+    # the connection on TM (dim 3) and the metric on TM: one bundle for the typing
+    assert nonmetricity(connection(bundle=tm3), metric("g"), X, Y, Z) is not None
+    with pytest.raises(ValueError):  # two declared dimensions: two bundles
+        nonmetricity(connection(bundle=tm3), metric("g", bundle=TangentBundle(dim=4)), X, Y, Z)
+    E = algebroid("E", Bundle("E"), declare=("metric",))
+    u, v, w = E.sections("u v w")
+    with pytest.raises(ValueError):  # g on TM, ∇ on E
+        nonmetricity(e_connection(E), metric("g"), u, v, w)
+
+
+def test_the_modified_bracket_takes_a_frame_of_any_tm_flavour():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, connection, frame
+    from jacopy.central.objects.bundle import TangentBundle
+    from jacopy.packages.metric_affine.admissible import modified_bracket
+
+    TMa = algebroid("TM", TangentBundle(), declare=("metric",))
+    u, v = TMa.sections("u v")
+    assert modified_bracket(TMa, connection(), frame(bundle=TangentBundle(dim=3)), u, v) is not None
+    with pytest.raises(ValueError):
+        modified_bracket(TMa, connection(), frame(bundle=Bundle("F")), u, v)

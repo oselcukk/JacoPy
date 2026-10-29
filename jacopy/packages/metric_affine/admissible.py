@@ -41,7 +41,9 @@ from __future__ import annotations
 
 from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
 from jacopy.core.order import precedes
-from jacopy.core.trust import same_bundle as _same_bundle_id
+# the frame lives on the algebroid's bundle: a TYPING question (every TM flavour
+# is one bundle; K-SAG F25-4, lanes T5 and R)
+from jacopy.central.objects.operand import same_bundle as _typing_same_bundle
 from jacopy.core.trust import is_tangent_bundle
 
 from typing import Optional
@@ -116,7 +118,7 @@ def modified_bracket(
     from jacopy.core.binding import binder_label
 
     bound = binder_label(bound, (u, v))
-    if (not _same_bundle_id(fr.bundle, alg.bundle)):
+    if (not _typing_same_bundle(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )
@@ -149,7 +151,7 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
     ) -> None:
         # THE typing's registry for the inherited positive site check (K-SAG F25G3 lane R)
         super().__init__(alg, registry)
-        if (not _same_bundle_id(fr.bundle, alg.bundle)):
+        if (not _typing_same_bundle(fr.bundle, alg.bundle)):
             raise ValueError(
                 "the frame must live on the algebroid's bundle"
             )

@@ -626,7 +626,7 @@ def nonmetricity(
     if not isinstance(conn, Connection):
         raise TypeError("nonmetricity expects a Connection")
     g = as_metric_context(g)
-    from jacopy.core.trust import same_bundle  # noqa: WPS433
+    from jacopy.central.objects.operand import same_bundle  # noqa: WPS433  (THE typing identity, lane T5)
 
     gb = getattr(g, "bundle", None)
     if gb is not None and not same_bundle(gb, conn.bundle):
@@ -656,7 +656,8 @@ class NonMetricityExpansionDefinition(Definition):
         tangent bundle, ``ρ(X)`` of THE algebroid of the bundle, else
         ``None`` (an E-section acts on nothing without its anchor: the rule
         stays inert instead of writing an ill-typed ``u(g(v,w))``)."""
-        from jacopy.core.trust import is_tangent_bundle, same_bundle  # noqa: WPS433
+        from jacopy.central.objects.operand import same_bundle  # noqa: WPS433  (THE typing identity, lane T5)
+        from jacopy.core.trust import is_tangent_bundle  # noqa: WPS433
 
         B = expr.bundle
         if B is None or is_tangent_bundle(B):
