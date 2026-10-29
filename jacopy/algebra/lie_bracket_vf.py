@@ -114,7 +114,9 @@ class LieBracketVF(Derivation):
         return SymmetryView(SlotSymmetry("alternating", 2), (self._X, self._Y), lambda items: self.with_slots(*items))
 
     def with_slots(self, X: Expr, Y: Expr) -> "LieBracketVF":
-        return LieBracketVF(X, Y, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_display_name
+
+        return LieBracketVF(X, Y, name=rebuilt_display_name(self, (X, Y)))
 
     def _key(self) -> Any:
         return (self._degree, self._X, self._Y)

@@ -1456,16 +1456,11 @@ def test_wrong_fix_a_caller_class_declaration_ignored_at_the_gate(monkeypatch):
 # (==, !=, in, not in) with a class name decides. Listed sites only, each
 # with its reason (a two-way ratchet).
 
-#: (file, scope) -> reason
-_ORACLE_INDEPENDENT = ("the model oracle recognizes node classes by name on purpose (it does not import the engine's "
-                       "classes, to stay independent of them); it is a falsifier and certifies nothing")
-ALLOWED_CLASS_NAME_TESTS = {
-    ("oracle/check.py", "_poisson_bivector_owner"): _ORACLE_INDEPENDENT,
-    ("oracle/realize.py", "_bracket_apply"): _ORACLE_INDEPENDENT,
-    ("oracle/realize_e.py", "_map_key"): _ORACLE_INDEPENDENT,
-    ("oracle/realize_e.py", "_predator"): _ORACLE_INDEPENDENT,
-    ("oracle/select.py", "is_algebroid"): _ORACLE_INDEPENDENT,
-}
+#: (file, scope) -> reason. Empty: the model oracle, too, compares the
+#: library classes it models by object (``type(o) is Algebroid``); it
+#: imports them as data markers (tests/test_oracle_independence.py), so a
+#: caller's class of the same name is never taken for them (F25-4 O).
+ALLOWED_CLASS_NAME_TESTS = {}
 
 
 def _is_class_name(node) -> bool:
@@ -1482,14 +1477,23 @@ def _class_name_tests(sources):
     for rel, text in sources:
         tree = ast.parse(text)
 
-        def visit(node, stack):
+        def visit(node, stack, named):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                # a class name held in a local first (``cls = type(o).__name__``)
+                # decides as much as the attribute itself (the function's own locals)
+                named = {
+                    t.id for n in ast.walk(node) if isinstance(n, ast.Assign) and _is_class_name(n.value)
+                    for t in n.targets if isinstance(t, ast.Name)
+                }
             for ch in ast.iter_child_nodes(node):
                 st = stack + [ch.name] if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else stack
-                if isinstance(ch, ast.Compare) and any(_is_class_name(x) for x in [ch.left, *ch.comparators]):
-                    found.add((rel, ".".join(stack)))
-                visit(ch, st)
+                if isinstance(ch, ast.Compare) and any(
+                    _is_class_name(x) or (isinstance(x, ast.Name) and x.id in named) for x in [ch.left, *ch.comparators]
+                ):
+                    found.add((rel, ".".join(st)))
+                visit(ch, st, named)
 
-        visit(tree, [])
+        visit(tree, [], set())
     return found
 
 
@@ -1498,8 +1502,9 @@ def test_no_class_is_identified_by_its_name():
 
 
 def test_wrong_fix_a_class_name_test_is_seen():
-    src = 'def f(x):\n    return type(x).__name__ == "PartialEval"\n\ndef g(x):\n    return x.__class__.__qualname__ in ("A",)\n'
-    assert _class_name_tests([("synthetic.py", src)]) == {("synthetic.py", "f"), ("synthetic.py", "g")}
+    src = ('def f(x):\n    return type(x).__name__ == "PartialEval"\n\ndef g(x):\n    return x.__class__.__qualname__ in ("A",)\n'
+           '\ndef h(o):\n    cls = type(o).__name__\n    return cls not in ("Algebroid",)\n')
+    assert _class_name_tests([("synthetic.py", src)]) == {("synthetic.py", "f"), ("synthetic.py", "g"), ("synthetic.py", "h")}
 
 
 def test_a_caller_class_named_like_a_library_node_is_not_that_node():

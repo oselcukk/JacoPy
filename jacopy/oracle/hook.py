@@ -24,7 +24,9 @@ is no deduplication. :data:`REPORTS` is a bounded ring buffer.
 ``JACOPY_ORACLE_SAMPLES`` must be a positive int: an invalid value is
 rejected once (warning) and the oracle stays off.
 
-This module imports nothing from the engine (independence).
+This module imports nothing from the engine (independence): its record
+reads are the engine-free trust readers (ratchet
+tests/test_oracle_independence.py).
 """
 
 from __future__ import annotations

@@ -117,8 +117,10 @@ class CovariantOp(Derivation):
         return (self._vector,)
 
     def with_slots(self, X: Expr) -> "CovariantOp":
+        from jacopy.core.fields import rebuilt_display_name
+
         return CovariantOp(
-            self._connection_name, X, bundle=self._bundle, name=self.custom_name
+            self._connection_name, X, bundle=self._bundle, name=rebuilt_display_name(self, (X,))
         )
 
     def _key(self) -> Any:

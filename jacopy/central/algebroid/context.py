@@ -49,6 +49,7 @@ from typing import Any, Optional, Tuple
 
 from jacopy.algebra.derivation import Act, Derivation
 from jacopy.core.expr import Atom, Expr
+from jacopy.core.fields import rebuilt_display_name
 from jacopy.core.symbolic_degree import Degree
 from jacopy.central.objects.bundle import Bundle, TM, TangentBundle
 from jacopy.central.objects.vector_field import VectorField, vector_fields
@@ -133,7 +134,8 @@ def _structure_fields(algebroid) -> Tuple[str, Optional[AlgebroidCarrier], Optio
     identity: the node is resolved only inside a proof whose engine binds
     that name to one owner — :func:`owned_by`)."""
     if isinstance(algebroid, Algebroid):
-        return algebroid._name, Algebroid.carrier.fget(algebroid), algebroid
+        c = Algebroid.carrier.fget(algebroid)
+        return c.name, c, algebroid
     if type(algebroid) is AlgebroidCarrier:
         return algebroid.name, algebroid, None
     if isinstance(algebroid, str) and algebroid:
@@ -191,9 +193,9 @@ def owner_resolution(alg, node) -> Optional[str]:
     if not isinstance(alg, Algebroid) or not isinstance(node, Expr):
         return None
     name = getattr(node, "_algebroid_name", None)
-    if not isinstance(name, str) or name != alg._name:
-        return None
     mine = Algebroid.carrier.fget(alg)
+    if not isinstance(name, str) or name != mine.name:
+        return None
     c = node_carrier(node)
     if c is not None:
         if c != mine:
@@ -202,10 +204,10 @@ def owner_resolution(alg, node) -> Optional[str]:
     else:
         # a bare-name node may still record fields that identify it
         anchor = getattr(node, "_anchor_name", None)
-        if anchor is not None and anchor != alg._anchor_name:
+        if anchor is not None and anchor != mine.anchor_name:
             return None
         bundle = getattr(node, "_bundle", None)
-        if bundle is not None and not _same_bundle_id(bundle, alg._bundle):
+        if bundle is not None and not _same_bundle_id(bundle, mine.bundle):
             return None
         verdict = "name"
     metric = getattr(node, "_metric_name", None)
@@ -234,16 +236,17 @@ def owned_by(alg, node) -> bool:
 def scope_owns(scope, node) -> bool:
     """A rule SCOPE's ownership test: an :class:`Algebroid` scope is
     :func:`owned_by`; ``None`` is an unscoped rule (every algebroid node of
-    its shape); a bare-name ``str`` scope (legacy signature) has no
-    identity, so it owns only bare-name nodes of that name — never a node
-    that carries a carrier (an identity it cannot confirm: default reject)."""
+    its shape). Anything else is refused (``TypeError``): a bare-name
+    ``str`` scope (the retired legacy signature) would own nodes by their
+    NAME, and identity is never a name (F25-4 O)."""
     if scope is None:
         return True
     if isinstance(scope, Algebroid):
         return owned_by(scope, node)
-    if isinstance(scope, str):
-        return node_carrier(node) is None and getattr(node, "_algebroid_name", None) == scope
-    return False
+    raise TypeError(
+        "a rule scope is an Algebroid (its identity) or None (unscoped); a bare name owns "
+        f"nothing (got {type(scope).__name__})"
+    )
 
 
 def resolve_bare_name(alg, node, registry=None):
@@ -361,9 +364,10 @@ class AnchoredVF(Derivation):
         return AnchoredVF(alg, self._section, name=self.custom_name)
 
     def with_slots(self, section: Expr) -> "AnchoredVF":
+        name = rebuilt_display_name(self, (section,))
         if self._carrier is not None:
-            return AnchoredVF(self._carrier, section, name=self.custom_name)
-        return AnchoredVF(self._algebroid_name, section, anchor_name=self._anchor_name, name=self.custom_name)
+            return AnchoredVF(self._carrier, section, name=name)
+        return AnchoredVF(self._algebroid_name, section, anchor_name=self._anchor_name, name=name)
 
     def _key(self) -> Any:
         # the ANCHOR MAP is identity data (ρ(u) and σ(u) of two anchors are
@@ -442,7 +446,7 @@ class AlgebroidBracket(Derivation):
         return AlgebroidBracket(alg, self._u, self._v, name=self.custom_name)
 
     def with_slots(self, u: Expr, v: Expr) -> "AlgebroidBracket":
-        return AlgebroidBracket(self._carrier or self._algebroid_name, u, v, name=self.custom_name)
+        return AlgebroidBracket(self._carrier or self._algebroid_name, u, v, name=rebuilt_display_name(self, (u, v)))
 
     def _key(self) -> Any:
         return (
@@ -603,7 +607,8 @@ LocalityMultilinearityDefinition`. The locality *structure* (the
         return LocalityOperator(alg, self._form, self._u, self._v, name=self.custom_name)
 
     def with_slots(self, form: Expr, u: Expr, v: Expr) -> "LocalityOperator":
-        return LocalityOperator(self._carrier or self._algebroid_name, form, u, v, name=self.custom_name)
+        return LocalityOperator(
+            self._carrier or self._algebroid_name, form, u, v, name=rebuilt_display_name(self, (form, u, v)))
 
     def _key(self) -> Any:
         return (
@@ -676,7 +681,7 @@ class EMetric(Atom):
         if algebroid is not None:
             if not isinstance(algebroid, Algebroid):
                 raise TypeError("EMetric: algebroid must be an Algebroid")
-            if algebroid._name != alg_name:
+            if Algebroid.carrier.fget(algebroid).name != alg_name:
                 raise ValueError("EMetric: the algebroid's name must be algebroid_name")
             if carrier is not None and carrier != Algebroid.carrier.fget(algebroid):
                 raise ValueError("EMetric: algebroid is not the structure the node names")
@@ -856,7 +861,7 @@ class MetricSharp(Derivation):
         return MetricSharp(
             self._algebroid or self._carrier or self._algebroid_name,
             form,
-            metric_name=self._metric_name, name=self.custom_name)
+            metric_name=self._metric_name, name=rebuilt_display_name(self, (form,)))
 
     def _key(self) -> Any:
         return (
@@ -983,7 +988,7 @@ class Algebroid:
     anchor); the declarations are hypotheses, not identity.
     """
 
-    __slots__ = ("_name", "_bundle", "_anchor_name", "_declarations")
+    __slots__ = ("_carrier", "_declarations")
     __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(
@@ -998,30 +1003,33 @@ class Algebroid:
             raise ValueError("Algebroid name must be a non-empty str")
         if not isinstance(bundle, Bundle):
             raise TypeError("Algebroid bundle must be a Bundle")
-        self._name = name
-        self._bundle = bundle
-        self._anchor_name = anchor_name
+        if not isinstance(anchor_name, str) or not anchor_name:
+            raise ValueError("Algebroid anchor_name must be a non-empty str")
+        # THE identity, built (and validated) once: every node, ``==`` and
+        # ``hash`` read this one carrier (K4X-D2 K-2)
+        self._carrier = AlgebroidCarrier(name, bundle, anchor_name)
         self._declarations = _normalize_declarations(declare)
 
     # ---- identity ----------------------------------------------------- #
 
     @property
     def name(self) -> str:
-        return self._name
+        return self._carrier.name
 
     @property
     def bundle(self) -> Bundle:
-        return self._bundle
+        return self._carrier.bundle
 
     @property
     def anchor_name(self) -> str:
-        return self._anchor_name
+        return self._carrier.anchor_name
 
     @property
     def carrier(self) -> AlgebroidCarrier:
         """The tree-visible identity (name, bundle, anchor) every node this
-        algebroid builds records (:class:`AlgebroidCarrier`)."""
-        return AlgebroidCarrier(self._name, self._bundle, self._anchor_name)
+        algebroid builds records (:class:`AlgebroidCarrier`, built once at
+        construction)."""
+        return self._carrier
 
     def identity_fields(self) -> Tuple:
         """The structure's IDENTITY FIELDS — its carrier's (name, bundle,
@@ -1045,10 +1053,11 @@ class Algebroid:
 
     def with_declarations(self, *declare) -> "Algebroid":
         """A copy of this context with additional declarations."""
+        c = self._carrier
         return Algebroid(
-            self._name,
-            self._bundle,
-            anchor_name=self._anchor_name,
+            c.name,
+            c.bundle,
+            anchor_name=c.anchor_name,
             declare=tuple(self._declarations) + tuple(declare),
         )
 
@@ -1056,7 +1065,7 @@ class Algebroid:
     def is_tangent(self) -> bool:
         """The ``E = TM, ρ = id, [·,·] = Lie`` reduction (decided by the
         one tangent-bundle test, :func:`jacopy.core.trust.is_tangent_bundle`)."""
-        return is_tangent_bundle(self._bundle)
+        return is_tangent_bundle(self._carrier.bundle)
 
     def engine_rules(self, registry=None, *, phase=None):
         """The rules THIS algebroid contributes to an engine, all
@@ -1107,7 +1116,8 @@ class Algebroid:
         when a node references this algebroid."""
         from jacopy.core.trust import structure_declarations
 
-        return ("algebroid", self._name, self._bundle, self._anchor_name, structure_declarations(self))
+        c = self._carrier
+        return ("algebroid", c.name, c.bundle, c.anchor_name, structure_declarations(self))
 
     def __eq__(self, other: object) -> bool:
         # the carrier (name, bundle, anchor; THE identity-fields core) and the
@@ -1121,23 +1131,24 @@ class Algebroid:
 
     def __hash__(self) -> int:
         # the anchor is part of the structure (A-1 gate 2 round 10, J-512):
-        # two algebroids differing only in their anchor are different
-        return hash(
-            ("algebroid", self._name, self._bundle, self._anchor_name, self._declarations)
-        )
+        # two algebroids differing only in their anchor are different. The
+        # carrier hashes by THE library identity key, as ``==`` compares
+        # (a Bundle subclass overriding _key cannot split equal algebroids)
+        return hash(("algebroid", Algebroid.carrier.fget(self), self._declarations))
 
     def __repr__(self) -> str:
         # every identity field is shown when it is not the default: two
         # same-named algebroids with another anchor read apart in a
         # diagnostic (K-SAG F25-I, K-2)
-        anchor = "" if self._anchor_name == "ρ" else f", anchor={self._anchor_name!r}"
-        return f"Algebroid({self._name!r}, bundle={self._bundle!r}{anchor})"
+        c = self._carrier
+        anchor = "" if c.anchor_name == "ρ" else f", anchor={c.anchor_name!r}"
+        return f"Algebroid({c.name!r}, bundle={c.bundle!r}{anchor})"
 
     # ---- structure ---------------------------------------------------- #
 
     def sections(self, names: str) -> Tuple[VectorField, ...]:
         """Sections of ``E`` (paper convention: ``u v w``)."""
-        return vector_fields(names, bundle=self._bundle)
+        return vector_fields(names, bundle=self._carrier.bundle)
 
     def anchor(self, u: Expr) -> Expr:
         """``ρ(u)`` — the acting vector field of the section ``u``.
@@ -1147,7 +1158,7 @@ class Algebroid:
         """
         if not isinstance(u, Expr):
             raise TypeError("anchor expects an Expr section")
-        if is_tangent_bundle(self._bundle):
+        if is_tangent_bundle(self._carrier.bundle):
             return u
         return AnchoredVF(self, u)
 
@@ -1156,7 +1167,7 @@ class Algebroid:
         the opaque :class:`AlgebroidBracket` otherwise."""
         if not isinstance(u, Expr) or not isinstance(v, Expr):
             raise TypeError("bracket expects Expr sections")
-        if is_tangent_bundle(self._bundle):
+        if is_tangent_bundle(self._carrier.bundle):
             from jacopy.central.tangent.lie_bracket import lie_bracket
 
             return lie_bracket(u, v)
@@ -1175,7 +1186,7 @@ class Algebroid:
         symmetric and non-degenerate BY DEFINITION [MC Def 3.1]."""
         if not isinstance(u, Expr) or not isinstance(v, Expr):
             raise TypeError("metric expects Expr sections")
-        if is_tangent_bundle(self._bundle):
+        if is_tangent_bundle(self._carrier.bundle):
             raise ValueError(
                 "the tangent algebroid carries no fibre E-metric at "
                 "this layer; Riemannian structure is the metric-affine "
@@ -1188,7 +1199,7 @@ class Algebroid:
         section (well-defined by non-degeneracy)."""
         if not isinstance(form, Expr):
             raise TypeError("sharp expects an Expr form")
-        if is_tangent_bundle(self._bundle):
+        if is_tangent_bundle(self._carrier.bundle):
             raise ValueError(
                 "the tangent algebroid carries no fibre E-metric at "
                 "this layer; musical maps live in the metric-affine and "
@@ -1201,7 +1212,7 @@ class Algebroid:
         the tangent algebroid."""
         if not isinstance(f, Expr):
             raise TypeError("D expects an Expr function")
-        if is_tangent_bundle(self._bundle):
+        if is_tangent_bundle(self._carrier.bundle):
             from jacopy.central.tangent.exterior import d
 
             return d(f)

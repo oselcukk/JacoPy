@@ -645,10 +645,26 @@ class PropertyRegistry:
             + len(self._by_predicate)
         )
 
+    def claimed_names(self) -> "frozenset[str]":
+        """Every name an EXACT declaration is about: the names reachable
+        from the expressions declared on (:func:`jacopy.core.fresh.names_in`),
+        read from the raw records — independent of strict mode and of an
+        :meth:`axioms` whitelist, which decide what a proof may USE, not
+        whose a name is. Class and predicate declarations claim no name
+        (they answer for every expression of a class or a test, so no name
+        could avoid them). The ownership question of
+        :func:`jacopy.core.fresh.fresh_unclaimed_name` (J-013 / K3-1);
+        not recorded as a read."""
+        from jacopy.core.fresh import names_in
+
+        keys = tuple(e for e, props in self._props.items() if props)
+        return names_in(*keys) if keys else frozenset()
+
     def __contains__(self, expr: object) -> bool:
         """Does ``expr`` have any VISIBLE property (the answer of
         :meth:`all_for`, with the same filters and shadowing; not
-        recorded as a read)?"""
+        recorded as a read)? A visibility question: whose a NAME is
+        is :meth:`claimed_names`."""
         if not isinstance(expr, Expr):
             return False
         with self.untracked():

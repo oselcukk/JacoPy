@@ -28,10 +28,10 @@ Model selection:
 """
 
 from __future__ import annotations
-from jacopy.core.trust import BundleMap, is_library_class
+from jacopy.core.trust import BundleMap
 from jacopy.core.trust import record_kind as _t_record_kind
 from jacopy.core.trust import key_of as _t_key_of
-from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, structure_declarations as _t_structure_declarations
+from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, library_declarations as _t_library_declarations
 from jacopy.core.trust import is_tangent_bundle
 
 import hashlib
@@ -53,11 +53,11 @@ from jacopy.central.objects.partial_eval import PartialEval
 from jacopy.central.objects.tilde_interior import TildeInterior
 from jacopy.core.expr import Expr, Neg, Product, Sum, Symbol
 from jacopy.core.wedge import Wedge
-from jacopy.packages.poisson.core import HamiltonianVF, PoissonBracketValue, SharpVF
+from jacopy.packages.poisson.core import HamiltonianVF, PoissonBracketValue, PoissonStructure, SharpVF
 from jacopy.packages.poisson.koszul_forms import KoszulBracket
-from jacopy.packages.poisson.nambu import NambuSharpVF
+from jacopy.packages.poisson.nambu import NambuPoissonStructure, NambuSharpVF
 
-from jacopy.central.algebroid.context import CoboundaryForm
+from jacopy.central.algebroid.context import Algebroid, CoboundaryForm
 from jacopy.oracle import realize as RZ
 from jacopy.oracle import select as SEL
 from jacopy.oracle.models.algebroid import POOL, AlgebroidModel, build_structure
@@ -207,7 +207,7 @@ def _lowering(expr) -> int:
 #: owner whose names occur in the equation constrains the atoms in ways
 #: the random model does not reproduce (e.g. a symplectic ω with π = ω⁻¹)
 #: → UNSUPPORTED instead of a false DISAGREE.
-_MODELED_OWNERS = ("PoissonStructure", "NambuPoissonStructure", "Algebroid")
+_MODELED_OWNERS = (PoissonStructure, NambuPoissonStructure, Algebroid)  # the library classes (by object, never by name)
 
 
 def _owner_identity(o):
@@ -217,10 +217,10 @@ def _owner_identity(o):
     multivector nor a name and bundle."""
     pi = getattr(o, "pi", None)
     if isinstance(pi, PVector):
-        return pi._repr_inner(), type(o).__name__, None, None, pi
+        return pi._repr_inner(), type(o), None, None, pi
     nm = getattr(o, "name", None)
     if isinstance(nm, str) and hasattr(o, "bundle"):
-        return nm, type(o).__name__, o.bundle, getattr(o, "anchor_name", None), None
+        return nm, type(o), o.bundle, getattr(o, "anchor_name", None), None
     return None
 
 
@@ -241,7 +241,7 @@ def _same_named_owners(owners) -> Optional[str]:
         if prev is got:
             continue
         _, pcls, pbundle, panchor, ppi = prev
-        if cls != pcls or anchor != panchor or (pi is None) != (ppi is None) or (pi is not None and pi != ppi):
+        if cls is not pcls or anchor != panchor or (pi is None) != (ppi is None) or (pi is not None and pi != ppi):
             return name
         if (bundle is None) != (pbundle is None) or (bundle is not None and not same_bundle(bundle, pbundle)):
             return name
@@ -268,11 +268,11 @@ def _owner_obstruction(owners, atoms, nambu):
             ids.add(nm)
         if not (ids & atoms):
             continue
-        if cls not in _MODELED_OWNERS or not is_library_class(type(o)):
-            return f"owner[{cls}]"  # a modeled owner is the LIBRARY class of that name (jacopy.core.trust)
-        if cls == "NambuPoissonStructure":
+        if type(o) not in _MODELED_OWNERS:
+            return f"owner[{cls}]"  # a modeled owner is one of the LIBRARY classes themselves (never a same-named class)
+        if type(o) is NambuPoissonStructure:
             deg = o.pi.degree.as_int()
-            if deg != 2 and "fundamental-identity" in (_t_structure_declarations(o) or ()):
+            if deg != 2 and "fundamental-identity" in (_t_library_declarations(o) or ()):
                 return "NambuPoisson[fundamental-identity]"
     return None
 
@@ -291,7 +291,7 @@ def _structure_info(owners):
         deg = getattr(pi, "degree", None)
         if deg is None or deg.as_int() != 2:
             continue
-        decl = _t_structure_declarations(o) or ()
+        decl = _t_library_declarations(o) or ()
         name = pi._repr_inner()
         out[name] = out.get(name, False) or any(k in decl for k in POISSON_KEYS)
     return out
@@ -303,7 +303,7 @@ def poisson_requires(requires=None, chain=None):
 
     def owner_name(o):
         pi = getattr(o, "pi", None)
-        decl = _t_structure_declarations(o) or ()
+        decl = _t_library_declarations(o) or ()
         if pi is not None and hasattr(pi, "_repr_inner") and any(k in decl for k in POISSON_KEYS):
             return pi._repr_inner()
         return None
@@ -362,8 +362,8 @@ def poisson_requires(requires=None, chain=None):
 def _poisson_bivector_owner(o) -> bool:
     pi = getattr(o, "pi", None)
     deg = getattr(pi, "degree", None)
-    decl = _t_structure_declarations(o) or ()
-    return (type(o).__name__ in ("PoissonStructure", "NambuPoissonStructure") and deg is not None
+    decl = _t_library_declarations(o) or ()
+    return (type(o) in (PoissonStructure, NambuPoissonStructure) and deg is not None
             and deg.as_int() == 2 and any(k in decl for k in POISSON_KEYS))
 
 
@@ -534,7 +534,31 @@ def _op_lower(e, ub) -> int:
 
 def _tm_object(e) -> bool:
     b = getattr(e, "bundle", None)
-    return b is None or (is_tangent_bundle(b) and b.dim is None)
+    return b is None or is_tangent_bundle(b)  # TM in every dimension flavour (one bundle)
+
+
+def _fixed_tm_dims(exprs) -> set:
+    """The dimensions the equation's TANGENT bundles fix (a ``TM`` with a
+    declared ``dim``; the plain ``TM`` fixes none). TM in every dimension
+    flavour is ONE bundle (the library's typing, operand.same_bundle), so
+    a fixed dimension ``d`` is the dimension of the manifold: the models
+    are drawn on ``R^d`` exactly. Read from the nodes' own bundle fields
+    (no engine predicate)."""
+    dims, seen, stack = set(), set(), list(exprs)
+    while stack:
+        e = stack.pop()
+        if id(e) in seen or len(seen) > MAX_NODES:
+            continue
+        seen.add(id(e))
+        for holder in (e, getattr(e, "carrier", None), getattr(e, "range_", None)):
+            try:
+                b = getattr(holder, "bundle", None)
+            except Exception:  # noqa: BLE001 — a property may refuse
+                b = None
+            if is_tangent_bundle(b) and b.dim is not None:
+                dims.add(b.dim)
+        stack.extend(_subexprs(e))
+    return dims
 
 
 def max_exterior_degree(exprs, assign, tm_only: bool = False) -> int:
@@ -649,7 +673,7 @@ def _make_model(n, seed, s, *, families, assign, label, plan, fams, need):
 def _index_dims(plan, model):
     dims = {}
     for lab, b in (plan.free_labels if plan is not None else {}).items():
-        if b is None or (is_tangent_bundle(b) and b.dim is None):
+        if b is None or is_tangent_bundle(b):
             dims[lab] = model.n
         else:
             dims[lab] = model.rank(b)
@@ -657,7 +681,7 @@ def _index_dims(plan, model):
 
 
 def _run(lhs, rhs, *, registry, families, samples, base_seed, dvars, lowering, deadline, goal, label="",
-         plan=None, override=None):
+         plan=None, override=None, fixed_n=None):
     """Evaluate in every (degree assignment × model spec × free-index
     assignment). Returns ``(witnesses, models, value_reading_holds,
     operator_reading_holds)``; raises Unsupported/Budget. Where a model
@@ -679,6 +703,10 @@ def _run(lhs, rhs, *, registry, families, samples, base_seed, dvars, lowering, d
         if plan is not None:
             # E-degrees bound the rank r (select.py), not n = dim M
             n = max(3, max_exterior_degree((lhs, rhs), assign, tm_only=True) + 1)
+        if fixed_n is not None:
+            # dim M is declared: the manifold IS R^d (a form above degree d
+            # vanishes there, truly)
+            n = fixed_n
         if plan is not None and plan.algebroids:
             specs = plan.model_specs(n, need, samples, override)
         else:
@@ -751,6 +779,19 @@ def check_equal(lhs, rhs, *, registry=None, owners=None, samples: int = 2, seed:
                             elapsed=time.monotonic() - t0, **base)
     if not plan.active:
         plan = None
+    fixed = _fixed_tm_dims((lhs, rhs))
+    fixed_n = next(iter(fixed)) if len(fixed) == 1 else None
+    reason = None
+    if len(fixed) > 1:
+        reason = ("TM[two fixed dimensions]", f"dim M declared as {sorted(fixed)}")
+    elif fixed_n is not None and not (1 <= fixed_n <= MAX_DIM):
+        reason = ("dimension", f"dim M = {fixed_n} outside 1..{MAX_DIM}")
+    elif fixed_n is not None and plan is not None and plan.algebroids:
+        # an algebroid family may need dim M > d (ranks n+1, 2n): not modelled
+        reason = ("TM[fixed dim with algebroids]", f"dim M = {fixed_n}")
+    if reason is not None:
+        return OracleReport(UNSUPPORTED, unsupported_type=reason[0], unsupported_path=(), detail=reason[1],
+                            elapsed=time.monotonic() - t0, **base)
     declared = {n for n, ok in (info or {}).items() if ok}
     try:
         pi_keys = structure_bivector_keys((lhs, rhs), owners)
@@ -769,7 +810,7 @@ def check_equal(lhs, rhs, *, registry=None, owners=None, samples: int = 2, seed:
         k = len(rng) ** len(dvars)
         assign_txt = [f"{v}∈{{{rng[0]}..{rng[-1]}}}" for v in sorted(dvars)] + [f"full product, {k} assignment(s)"]
     run = dict(registry=registry, families=families, samples=samples, dvars=dvars, lowering=lowering, goal=goal,
-               plan=plan)
+               plan=plan, fixed_n=fixed_n)
     try:
         witnesses, models, v_all, o_all = _run(lhs, rhs, base_seed=seed, deadline=deadline, **run)
     except Unsupported as exc:

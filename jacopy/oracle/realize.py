@@ -28,6 +28,7 @@ Product has two meanings in the library (``algebra/derivation.py``:
 """
 
 from __future__ import annotations
+from jacopy.core.trust import is_tangent_bundle
 from jacopy.core.trust import same_bundle as _same_bundle_id
 
 import time
@@ -47,6 +48,7 @@ from jacopy.central.objects.multivector_interior import MultivectorInterior
 from jacopy.central.objects.partial_eval import PartialEval
 from jacopy.central.objects.tilde_interior import TildeInterior
 from jacopy.central.objects.vector_field import VectorField
+from jacopy.central.tangent.schouten import SchoutenBracket
 from jacopy.core.expr import Integer, Neg, Power, Product, Rational, Sum, Symbol
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
@@ -728,13 +730,15 @@ def _partial_eval(e, env, path):
 
 
 def _check_tm(e, path):
-    if (not _same_bundle_id(getattr(e, "bundle", TM), TM)):
+    if not _is_tm(e):
         raise Unsupported(f"{type(e).__name__}[bundle≠TM]", path)
 
 
 def _is_tm(e) -> bool:
-    """The symbolic TM (a TM with a fixed dimension is not modeled)."""
-    return _same_bundle_id(getattr(e, "bundle", TM), TM)
+    """The tangent bundle in every dimension flavour (one bundle, as the
+    library types it; a declared dimension fixes the model's ``n``:
+    check._fixed_tm_dims)."""
+    return is_tangent_bundle(getattr(e, "bundle", TM))
 
 
 @register(VectorField)
@@ -861,7 +865,7 @@ def _carries_form(e, env, path) -> bool:
 @register(BracketApply)
 def _bracket_apply(e, env, path):
     b = e.bracket
-    if not (type(b).__name__ == "SchoutenBracket" and type(b).__module__ == "jacopy.central.tangent.schouten"):
+    if type(b) is not SchoutenBracket:  # the library class itself, never a same-named one
         raise Unsupported(f"BracketApply[{type(b).__name__}]", path)
     R = env.R
     # the Schouten-Nijenhuis bracket is defined on MULTIVECTORS: a form

@@ -75,7 +75,9 @@ class Interior(Derivation):
         return (self._vector,)
 
     def with_slots(self, X: Expr) -> "Interior":
-        return Interior(X, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_display_name
+
+        return Interior(X, name=rebuilt_display_name(self, (X,)))
 
     def _key(self) -> Any:
         return (self._degree, self._vector)
