@@ -103,11 +103,9 @@ def swept():
     return nodes, W
 
 
-def test_ratchet_degree_of_agrees_with_the_typing_on_every_typed_value(swept):
-    """R-12: on every typing-totality node (depth <= 2) the typing reads as a function or a form,
-    degree_of is the typing's degree or raises -- never a second answer."""
-    nodes, W = swept
-    reg = W["reg"]
+def _second_degree_answers(nodes, reg):
+    """``(second answers, values seen)``: the nodes the typing reads as a function or a form whose
+    degree_of is not the typing's degree (a raise is no answer)."""
     second, seen = [], 0
     for tag, x in nodes.items():
         k = kind_of(x, reg)
@@ -121,7 +119,26 @@ def test_ratchet_degree_of_agrees_with_the_typing_on_every_typed_value(swept):
         seen += 1
         if is_unknown(want) or got != want:
             second.append((tag, str(want), str(got)))
+    return second, seen
+
+
+def test_ratchet_degree_of_agrees_with_the_typing_on_every_typed_value(swept):
+    """R-12: on every typing-totality node (depth <= 2) the typing reads as a function or a form,
+    degree_of is the typing's degree or raises -- never a second answer."""
+    nodes, W = swept
+    second, seen = _second_degree_answers(nodes, W["reg"])
     assert seen > 1500, seen
+    assert not second, second[:20]
+
+
+def test_ratchet_degree_of_agrees_with_the_typing_on_every_dispatched_class():
+    """T1 K-2 "the right kind" (MERGE-F25-5, lanes D and T5): the same question on lane T5's coverage
+    sweep -- a typed value of EVERY class kind_of dispatches on or that types itself through a library
+    value_kind hook (two-way against kind.py's dispatch) -- so no class answers its degree twice."""
+    nodes = {}
+    _, W = tt.sweep(1, nodes, leaves=tt.coverage_leaves)
+    second, seen = _second_degree_answers(nodes, W["reg"])
+    assert seen > 100, seen
     assert not second, second[:20]
 
 
