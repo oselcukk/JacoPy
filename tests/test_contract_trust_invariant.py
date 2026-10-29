@@ -221,7 +221,6 @@ ALLOWED_NAME_USES = {
     # structure / atom / field names (not a rule's or a record's name)
     ("oracle/hook.py", "_owners_key", "call:isinstance"): "a STRUCTURE name in the oracle's dedup cache key",
     ("oracle/hook.py", "_owners_key", "compare"): "a STRUCTURE name in the oracle's dedup cache key",
-    ("oracle/realize.py", "_declared_constant", "compare"): "an ATOM's name selects its model value (a model, not a verdict)",
     ("oracle/select.py", "algebroid_hypotheses.note", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_owners", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_usage.note", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",

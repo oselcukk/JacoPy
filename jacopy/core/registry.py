@@ -147,8 +147,8 @@ def same_fact(a: Property, b: Property) -> bool:
         return False
     if not dataclasses.is_dataclass(a):
         return a == b
-    skip = {"provenance", "proof"}
-    return all(getattr(a, f.name) == getattr(b, f.name) for f in dataclasses.fields(a) if f.name not in skip)
+    plain = dict(provenance=Provenance.AXIOM, proof=None)
+    return dataclasses.replace(a, **plain) == dataclasses.replace(b, **plain)
 
 
 class Declaration(NamedTuple):

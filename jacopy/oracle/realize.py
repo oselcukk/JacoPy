@@ -471,7 +471,7 @@ def _declared_constant(e, env) -> bool:
 
     def hidden(prop) -> bool:
         # the visibility rule restated from the public mode data
-        return prop is not None and ((reg.strict_axioms_only and prop.provenance.name == "DERIVED")
+        return prop is not None and ((reg.strict_axioms_only and prop.is_derived)
                                      or (wl is not None and type(prop) not in wl))
 
     def same(a, b) -> bool:
@@ -480,8 +480,8 @@ def _declared_constant(e, env) -> bool:
 
         if type(a) is not type(b):
             return False
-        return all(getattr(a, f.name) == getattr(b, f.name) for f in dataclasses.fields(a)
-                   if f.name not in ("provenance", "proof"))
+        return (dataclasses.replace(a, provenance=type(a.provenance).AXIOM, proof=None)
+                == dataclasses.replace(b, provenance=type(b.provenance).AXIOM, proof=None))
 
     def hidden_for(cls) -> bool:
         # the most specific declaration hidden, and no visible one below it states the SAME
