@@ -49,6 +49,7 @@ from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import certified_chain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify
@@ -488,7 +489,7 @@ def _cite_closedness_instances(
             S, registry=registry, declare_closed=False
         )
         pal = _normalized_by(bare, eval_node, registry)
-        leg1 = ExpandAndSimplify().prove(
+        leg1 = certified_chain(ExpandAndSimplify(), 
             eval_node, pal, registry=registry, engine=bare
         )
         step1 = ProofStep(
@@ -500,7 +501,7 @@ def _cite_closedness_instances(
         for s in leg1:
             step1.add_child(s)
         declared = symplectic_engine(S, registry=registry)
-        leg2 = ExpandAndSimplify().prove(
+        leg2 = certified_chain(ExpandAndSimplify(), 
             eval_node,
             Integer(0),
             registry=registry,

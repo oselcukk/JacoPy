@@ -226,7 +226,7 @@ as `jacopy.prove(lhs, rhs, method=strategy)` (a `ProofResult`) or to
 | `ExpandAndSimplify()` | Applies rules in a fixed order (leftmost-innermost, first match), alternating with the product rule and the simplifier, until $\text{lhs}-\text{rhs}$ is $0$ or stops changing. The default. | Almost always: it is fast and deterministic. |
 | `SearchStrategy(prefer=..., ...)` | Graph search over rule orders, as above. | The default proof is long, or you want a short, readable or theorem-free proof. |
 | `PortfolioStrategy([s1, s2, ...])` | Tries the strategies in order and returns the first proof. If all fail, raises one `ProofFailure` that lists every failure. | You want a fast attempt first and a slower one as fallback. |
-| `UnrollToFoundations(inner)` | Runs `inner` with the engine switched to `"foundational"` mode, in which every theorem step carries the theorem's own proof as sub-steps. | You want a self-contained transcript that bottoms out at definitions and axioms. |
+| `UnrollToFoundations(inner)` | Runs `inner` with the engine switched to `"foundational"` mode, in which every theorem step carries the theorem's own proof as sub-steps, except a cited theorem whose general proof is not mechanized (see below): its step says "cited theorem, no derivation inlined". | You want a self-contained transcript that bottoms out at definitions, axioms and the named cited theorems. |
 | `AgreementOnGenerators(algebra, sub_strategy=None)` | Proves an equality of two derivations of the same degree by proving that they agree on each generator in `algebra.generators`. | Operator identities. `jacopy.proof.prove_operator_equation` wraps it. |
 | `DerivedBracketStrategy()` | Proves the Jacobi identity of a derived bracket $[[a,Q],b]$ by reducing it to $[Q,Q]=0$, after checking the hypotheses of the derived bracket theorem. Its method is `prove_jacobi(bracket, a, b, c, registry=...)`. | Brackets built with `jacopy.brackets.derived.derived_bracket`. `jacopy.proof.prove_jacobi` calls it. |
 | `Strategy` | The abstract base class. | Writing a strategy of your own. |
@@ -278,6 +278,16 @@ all portfolio strategies failed:
 step. In foundational mode the same step carries the theorem's proof, so the transcript
 contains every step down to the definitions. The function below counts all steps, nested
 ones included.
+
+Exception: three tangent rules are theorems the library *cites* without a mechanized
+general proof (only special cases are proved, e.g. on functions and 1-forms). In
+foundational mode their step carries no derivation. Instead the result's provenance
+names them as `cited theorem, no derivation inlined: <rule>; literature citation: …`,
+so the transcript never reads as derived from foundations at those steps. The three
+rules are `MagicFormulaDefinition` (Cartan's formula $L_X = \iota_X d + d\iota_X$),
+`LieIotaCommutatorDefinition` ($\iota_{[X,Y]} = [L_X, \iota_Y]$) and
+`DSquaredZeroDefinition` ($d^2 = 0$). Each has the literature citation "none
+recorded".
 
 ```python
 def all_steps(steps):

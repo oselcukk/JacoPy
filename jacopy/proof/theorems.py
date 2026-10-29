@@ -594,7 +594,7 @@ def check_citation(theorem: Theorem, engine, *, allow_legacy: bool = False, regi
 def _registry_reasons(theorem: Theorem, registry=REGISTRY_FROM_CONTEXT) -> Tuple[str, ...]:
     """Why the citing registry does not satisfy the theorem's registry
     requirements (``()`` when it does)."""
-    from jacopy.proof.registry_facts import answer, current_context, unmet
+    from jacopy.proof.registry_facts import current_context
 
     facts = theorem.registry_facts
     if not facts:
@@ -610,6 +610,18 @@ def _registry_reasons(theorem: Theorem, registry=REGISTRY_FROM_CONTEXT) -> Tuple
                 "with registry=…, or check_citation(..., registry=…)",
             )
         registry = ctx[0]
+    return unmet_registry_reasons(facts, registry)
+
+
+def unmet_registry_reasons(facts, registry) -> Tuple[str, ...]:
+    """THE judgment of registry hypotheses against a registry (``()`` when
+    ``registry`` answers every fact the same way): shared by a citation
+    (:func:`check_citation`, the cited record's facts against the citing
+    registry) and THE kernel (:func:`jacopy.proof.result.certify`, a
+    chain's facts against its goal's registry; K-SAG F25-4, K2 K-2) — one
+    question, one answer."""
+    from jacopy.proof.registry_facts import answer, unmet
+
     bad = unmet(facts, registry)
     if not bad:
         return ()

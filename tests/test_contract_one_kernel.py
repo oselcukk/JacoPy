@@ -852,9 +852,17 @@ def test_an_axiom_suite_verdict_is_the_kernels(env):
         CheckResult("x", "c", "CLOSED", 0.0)
     res = prove(g, g, registry=reg)
     with pytest.raises(ValueError, match="kernel"):
-        CheckResult("x", "c", "RESIDUAL", 0.0, result=res)
-    ok = CheckResult("x", "c", res.status, 0.0, result=res)
+        CheckResult("x", "c", "RESIDUAL", 0.0, result=res, goal=res.goal)
+    ok = CheckResult("x", "c", res.status, 0.0, result=res, goal=res.goal)
     assert ok.closed and ok.requires == res.requires
+    # the verdict is bound to the component's goal (T2b K-N3): an unrelated
+    # CLOSED result, or one without the component's goal, is refused
+    from jacopy.proof.result import Goal
+
+    with pytest.raises(ValueError, match="goal"):
+        CheckResult("Jacobi", "slot (a,b,c)", res.status, 0.0, result=res, goal=Goal(env["h"], Integer(0)))
+    with pytest.raises(ValueError, match="goal"):
+        CheckResult("Jacobi", "slot (a,b,c)", res.status, 0.0, result=res)
 
 
 # ------------------------------------------------------------------ #

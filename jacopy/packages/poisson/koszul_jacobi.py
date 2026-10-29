@@ -57,6 +57,7 @@ from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import certified_chain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem
@@ -393,7 +394,7 @@ def _theorem(name, lhs, rhs, engine, registry, *, max_steps=20000) -> Theorem:
     ``lhs − rhs → 0`` form), with its requirements derived."""
     from jacopy.proof.strategies import ExpandAndSimplify
 
-    chain = ExpandAndSimplify().prove(
+    chain = certified_chain(ExpandAndSimplify(), 
         lhs, rhs, registry=registry, engine=engine, max_steps=max_steps
     )
     return Theorem(
@@ -645,7 +646,7 @@ class _SeedProvers:
             reg = self._registry
             # the probe is an intrinsic generic function: nothing is
             # written to the caller's registry
-            chain = AgreementOnGenerators(GenericFunctions(avoid=(J,), registry=reg)).prove(
+            chain = certified_chain(AgreementOnGenerators(GenericFunctions(avoid=(J,), registry=reg)),
                 J, Integer(0), registry=reg,
                 engine=tangent_engine(registry=reg),
             )

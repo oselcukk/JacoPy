@@ -40,7 +40,7 @@ too.
 from __future__ import annotations
 
 from jacopy.core.symbolic_degree import Degree
-from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import same_bundle as _same_bundle_id  # trust identity: certificates, owners
 
 import functools as _functools
 from typing import Iterable, Optional, Tuple
@@ -51,6 +51,16 @@ from jacopy.core.fields import edges, identity_neighbours, iter_identity_nodes
 from jacopy.core.fresh import atom_name, fresh_name, names_in
 from jacopy.core.registry import track_reads
 from jacopy.errors import JacoPyAttributeError, JacoPyError, JacoPyTypeError, JacoPyValueError, NonGenericProbeError
+
+
+def _same_bundle_typing(a, b) -> bool:
+    """THE typing bundle identity (:func:`jacopy.central.objects.operand.same_bundle`,
+    the one kind_of reads): does a VALUE live in a bundle? A certificate's or a
+    structure's bundle is compared by the trust identity (``_same_bundle_id``)."""
+    from jacopy.central.objects.operand import same_bundle
+
+    return same_bundle(a, b)
+
 
 #: The sorts a probe certificate can have.
 PROBE_SORTS = ("function", "section")
@@ -687,7 +697,7 @@ def _anchored_section_ok(op, registry=None) -> bool:
             parts = [c for c in s.children if not function_like(c) or _zero_kind(c, "section", registry) == "typed"]
             return len(parts) == 1 and section_ok(parts[0])
         k = kind_of(s, registry)
-        return k.kind == "vector" and k.bundle is not None and _same_bundle_id(k.bundle, bundle)
+        return k.kind == "vector" and k.bundle is not None and _same_bundle_typing(k.bundle, bundle)
 
     return section_ok(op.section)
 
@@ -736,7 +746,7 @@ def _in_node_bundle(x, bundle, reg) -> bool:
         return all(_in_node_bundle(c, bundle, reg) for c in x.children if not _function_value(c, reg))
     c = node_carrier(x)
     if c is not None and t in (AlgebroidBracket, LocalityOperator, MetricSharp):  # section-valued by definition
-        return _same_bundle_id(c.bundle, bundle)
+        return _same_bundle_typing(c.bundle, bundle)
     return _of_bundle(x, bundle, reg)
 
 
@@ -1209,7 +1219,7 @@ def _of_bundle(c, bundle, reg) -> bool:
         k = kind_of(c, reg)
     except JacoPyError:
         return False
-    return k.bundle is not None and _same_bundle_id(k.bundle, bundle)
+    return k.bundle is not None and _same_bundle_typing(k.bundle, bundle)
 
 
 #: the slot names the typed judgment answers (a slot may also be

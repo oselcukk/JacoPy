@@ -50,6 +50,7 @@ from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import certified_chain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
@@ -913,7 +914,7 @@ def prove_left_leibniz_c3(
         Product(Act(alg.anchor(x), f), y),
         Neg(Product(alg.metric(x, y), CourantD(alg, f))),
     )
-    recog = ExpandAndSimplify().prove(
+    recog = certified_chain(ExpandAndSimplify(), 
         solved,
         rhs,
         registry=registry,

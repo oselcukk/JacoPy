@@ -38,6 +38,7 @@ from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.kernel.extensionality import typed_site, zero_by_linearity, zero_node  # THE multilinear zero
+from jacopy.proof.result import certified_chain
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.step import ProofStep
@@ -644,7 +645,7 @@ class CoboundaryLinearityDefinition(Definition):
 
             name = fresh_name("s", avoid=(matched, after), pool=("r", "q", "z", "w"))
             (s,) = alg.sections(name)
-            sub = ExpandAndSimplify().prove(
+            sub = certified_chain(ExpandAndSimplify(), 
                 Pairing(matched, s),
                 Pairing(after, s),
                 registry=registry,

@@ -187,7 +187,10 @@ class CheckResult:
     check that raised before a verdict. A sealed status (``CLOSED`` /
     ``UNVERIFIED``) is only ever the kernel's: it needs the ``result`` that
     carries it, and ``result.requires`` are the assumptions the component
-    rests on."""
+    rests on. ``goal`` is the component's own goal (``node = 0``): a
+    verdict is carried only when it is the kernel's verdict on THAT goal
+    (K-SAG F25-4, T2b K-N3) — a source speaks only for what it is the
+    source of."""
 
     axiom: str
     component: str
@@ -197,12 +200,19 @@ class CheckResult:
     residual: Optional[Expr] = None
     note: str = ""
     result: object = None
+    goal: object = None
 
     def __post_init__(self) -> None:
-        from jacopy.proof.result import ProofResult
+        from jacopy.proof.result import Goal, ProofResult
 
         if self.result is not None and not isinstance(self.result, ProofResult):
             raise TypeError("CheckResult.result is the kernel's ProofResult")
+        if self.result is not None:
+            if not isinstance(self.goal, Goal):
+                raise ValueError("a check carrying the kernel's verdict names the component's goal (goal=)")
+            if self.result.goal != self.goal:
+                raise ValueError(f"CheckResult.result is the kernel's verdict on {self.result.goal}, "
+                                 f"not on this component's goal {self.goal}")
         if self.result is not None and self.status != self.result.status:
             raise ValueError(f"CheckResult.status {self.status!r} is not the kernel's verdict {self.result.status!r}")
         if self.result is None and self.status in _SEALED:
@@ -315,10 +325,14 @@ class AxiomSuite:
                        residual=None if nf.expr == Integer(0) else nf.expr)
 
     @staticmethod
-    def _check(axiom: str, component: str, res, seconds: float) -> CheckResult:
-        """A :class:`CheckResult` carrying the kernel's verdict ``res``."""
+    def _check(axiom: str, component: str, node: Expr, res, seconds: float) -> CheckResult:
+        """A :class:`CheckResult` carrying the kernel's verdict ``res`` on the
+        component's goal ``node = 0``."""
+        from jacopy.proof.result import Goal
+
         return CheckResult(axiom, component, res.status, seconds, steps=len(res.chain),
-                           residual=res.residual, note="" if res.closed else res.reason[:160], result=res)
+                           residual=res.residual, note="" if res.closed else res.reason[:160], result=res,
+                           goal=Goal(node, Integer(0)))
 
     # ---- fresh evaluation symbols ---------------------------------- #
 
@@ -475,7 +489,7 @@ class AxiomSuite:
             eng = self.engine_for(node)
             t = time.time()
             res = self._normalize(eng, node)
-            rep.results.append(self._check(axiom, slot.label, res, time.time() - t))
+            rep.results.append(self._check(axiom, slot.label, node, res, time.time() - t))
         return rep
 
     # ---- the axioms ----------------------------------------------- #
@@ -547,7 +561,7 @@ class AxiomSuite:
             res = self._normalize(eng, node)
             rep.results.append(self._check("metric invariance",
                                            slot.label if k else f"pairing component {i + 1} (scalar)",
-                                           res, time.time() - t))
+                                           node, res, time.time() - t))
         return rep
 
     def anchor_morphism(
@@ -565,7 +579,7 @@ class AxiomSuite:
         t = time.time()
         res = self._normalize(eng, node)
         rep = SuiteReport("anchor morphism")
-        rep.results.append(self._check("anchor morphism", "ρ on probe", res, time.time() - t))
+        rep.results.append(self._check("anchor morphism", "ρ on probe", node, res, time.time() - t))
         return rep
 
     def jacobi(
@@ -604,7 +618,7 @@ class AxiomSuite:
                     engine=eng,
                     max_steps=max_steps,
                 )
-                rep.results.append(self._check("Leibniz-Jacobi", slot.label, res, time.time() - t))
+                rep.results.append(self._check("Leibniz-Jacobi", slot.label, node, res, time.time() - t))
             except ProofFailure as exc:
                 rep.results.append(
                     CheckResult(

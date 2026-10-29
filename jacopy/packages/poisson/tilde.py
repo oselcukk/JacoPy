@@ -39,6 +39,7 @@ from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import certified_chain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify
@@ -980,7 +981,7 @@ def _cite_sn_general_instances(engine, P, triples, registry) -> None:
         N = _normalized_by(bare, node, registry)
         if N == Integer(0):
             continue
-        leg1 = ExpandAndSimplify().prove(
+        leg1 = certified_chain(ExpandAndSimplify(), 
             node, N, registry=registry, engine=bare
         )
         step1 = ProofStep(
@@ -991,7 +992,7 @@ def _cite_sn_general_instances(engine, P, triples, registry) -> None:
         )
         for s in leg1:
             step1.add_child(s)
-        leg2 = ExpandAndSimplify().prove(
+        leg2 = certified_chain(ExpandAndSimplify(), 
             node, Integer(0), registry=registry, engine=declared
         )
         step2 = ProofStep(

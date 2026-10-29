@@ -511,6 +511,19 @@ class AgreementOnGenerators(Strategy):
                     f"AgreementOnGenerators failed on generator "
                     f"{g._repr_inner()}: {exc}"
                 )
+            # the premise lhs(g) = rhs(g) is THE kernel's to judge, not the
+            # sub-strategy's word (K-SAG F25-4, K4X-A S-1): the conclusion
+            # below is minted only over a certified sub-proof
+            from jacopy.proof.result import Goal, certified_premise  # noqa: WPS433 - result imports this module
+
+            try:
+                sub_chain = certified_premise(
+                    Goal(lhs_on_g, rhs_on_g), sub_chain, registry=registry, engine=engine,
+                    what=f"the sub-proof on generator {g._repr_inner()}",
+                )
+            except ProofFailure as exc:
+                raise ProofFailure(f"AgreementOnGenerators failed on generator {g._repr_inner()}: {exc}",
+                                   residual=getattr(exc, "residual", None))
             # Attach the sub-proof under a per-generator child step so
             # the transcript tree reads as "agreement ← on g1, on g2, …".
             gen_step = ProofStep(
@@ -543,7 +556,10 @@ class UnrollToFoundations(Strategy):
     :class:`ProofStep` carries the theorem's own sub-proof attached as
     children rather than being taken as given. Axioms still appear as
     leaves, so the transcript bottoms out exactly at the declared
-    foundations of the theory.
+    foundations of the theory — and at the library theorems CITED without
+    a mechanized general proof (:attr:`Definition.cited_theorem`), whose
+    step says "cited theorem, no derivation inlined" with its literature
+    citation instead of a derivation.
 
     This is the proof mode the plan calls "full unroll": you pay the
     construction cost of every theorem's justification, but the chain

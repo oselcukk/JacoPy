@@ -54,7 +54,7 @@ from __future__ import annotations
 from jacopy.core.trust import record_kind as _t_record_kind
 from jacopy.core.trust import key_of as _t_key_of
 from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, structure_declarations as _t_structure_declarations
-from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import same_bundle as _same_bundle_id  # trust identity (structures)
 from jacopy.core.trust import same_structure as _same_structure
 
 import contextvars
@@ -776,7 +776,16 @@ def _theorem_requirements(theorem, registry=FROM_CONTEXT):
         # exactly the registry declarations the record itself depends on (its
         # ``registry`` requirements, checked again at every citation)
         reg = _registry_of_requirements(out)
-    gate = goal_gate(theorem.lhs, theorem.rhs, reg, on=applied_generators(theorem.proof.steps))
+    with track_reads() as gate_log:
+        gate = goal_gate(theorem.lhs, theorem.rhs, reg, on=applied_generators(theorem.proof.steps))
+    # the declarations the gate typed the claim by reach the record (K-SAG F25-R
+    # §8.1, K4X-A K-2): THE gate step, classified by THE classifier — the same
+    # records a chain that starts with the gate step gets (one helper, no copy)
+    gate_step = gate_declarations_step(theorem.lhs, gate_log)
+    if gate_step is not None:
+        have = {(_t_record_kind(a), _t_key_of(a)) for a in out}
+        out.extend(a for a in _classify((gate_step,), principal=_t_owner_of(theorem))[0]
+                   if (_t_record_kind(a), _t_key_of(a)) not in have)
     if gate is not None:
         out.append(Assumption(
             "unreplayed",
@@ -884,10 +893,19 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
                 return f"the {side}-hand side is ill-typed{where} (an operand of a known wrong kind, degree, bundle or arity)"
     if a.kind == "zero" or b.kind == "zero" or not (a.known and b.known):
         return None
-    from jacopy.central.objects.kind import Kind
+    from jacopy.algebra.grading import is_unknown
+    from jacopy.central.objects.kind import _as_vector, _graded_terms
 
-    # a 1-vector IS a vector (the multivector grading's degree-1 part)
-    a, b = (Kind("vector", bundle=k.bundle) if k.kind == "multivector" and k.concrete_degree == 1 else k for k in (a, b))
+    # a 1-vector IS a vector (the multivector grading's degree-1 part): THE
+    # identification the sum typing reads (kind._as_vector)
+    a, b = _as_vector(a), _as_vector(b)
+    if any(k.kind in ("form", "multivector") and is_unknown(k.degree) for k in (a, b)):
+        # an INHOMOGENEOUS side (an element of Ω^• or Λ^• of no single degree):
+        # the other side is compared in the SAME graded algebra, by THE reading
+        # the sum typing makes (kind._graded_terms: beside a form a function is a
+        # 0-form; beside a multivector a function is a 0-vector, a vector a
+        # 1-vector) — one judgment (K-SAG F25-4, T2a M-1 / K3 M-1)
+        a, b = _graded_terms([a, b])
     if a.kind != b.kind:
         return f"the sides have different kinds: {a.kind} vs {b.kind}"
     ca, cb = a.concrete_degree, b.concrete_degree
@@ -911,7 +929,11 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
         sa = a.sym_signature or a.signature
         sb = b.sym_signature or b.signature
         return f"the sides have the tensor signatures {sa!r} and {sb!r}: well typed only when they are equal"
-    if a.bundle is not None and b.bundle is not None and not _same_bundle_id(a.bundle, b.bundle):
+    from jacopy.central.objects.operand import same_bundle as _same_bundle_typing
+
+    # THE typing bundle identity (one source with kind_of: the tangent bundle in
+    # every dimension flavour is one bundle), not the structures' trust identity
+    if a.bundle is not None and b.bundle is not None and not _same_bundle_typing(a.bundle, b.bundle):
         return f"the sides live in different bundles: {a.bundle!r} vs {b.bundle!r}"
     return None
 
@@ -961,7 +983,7 @@ def _symmetry_only(n: Expr, registry) -> bool:
     return isinstance(n, Symbol) and registry is not None and bool(tuple(registry.all_for(n)))
 
 
-def _undeclared_structure(side: str, node: Expr) -> Optional[str]:
+def _undeclared_structure(side: str, node: Expr) -> str:
     """The reason a contract node whose leaves are all typed is still untyped:
     an operand is a caller's structure that declares no output kind or degree
     (K-SAG F25-T4: no value is "opaque" any more — the D5 exemption is gone)."""
@@ -982,9 +1004,9 @@ def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     A contract node that is unknown while every leaf under it is typed is
     untyped too when an operand is a caller's structure that declares no output
     kind or degree (:func:`~jacopy.central.objects.kind.undeclared_structure_in`,
-    K-SAG F25-T4). A LIBRARY value the typing table does not compute yet (the
-    remaining D5 list, F25-T4-karar §9) is not refused here; a KNOWN wrong kind
-    is a mismatch (:func:`check_goal`)."""
+    K-SAG F25-T4). No value is exempt: decision D5 is retired (every library
+    value is typed), so a contract node of unknown kind is always refused here;
+    a KNOWN wrong kind is a mismatch (:func:`check_goal`)."""
     from jacopy.central.objects.kind import has_typing_contract, kind_cache
 
     def untyped_under(node) -> bool:
@@ -1010,10 +1032,7 @@ def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
                 # every library value is typed): a contract node of unknown kind
                 # whose leaves are typed holds a caller's structure that declares
                 # no output kind
-                why = _undeclared_structure(side, bad)
-                if why is not None:
-                    return why
-                bad = None
+                return _undeclared_structure(side, bad)
             if bad is not None:
                 sym = next((x for x in _walk(bad) if x is not bad and _untyped_leaf(x, registry)
                             and _symmetry_only(x, registry)), None)
@@ -1234,6 +1253,19 @@ def certify(
         unverified = [f"the chain does not replay into the goal: {shape.reason}"]
     else:
         unverified = [a.name for a in req if _t_record_kind(a) in UNVERIFYING_KINDS]
+    if reg is not None:
+        # the chain's registry hypotheses against THE goal's registry — the
+        # same judgment a citation makes (K-SAG F25-4, K2 K-2): a chain whose
+        # steps relied on declarations this registry does not make (a chain
+        # carried from another registry) is no proof here
+        from jacopy.proof.theorems import unmet_registry_reasons
+
+        unmet_why = unmet_registry_reasons(_own_registry_facts(steps), reg)
+        if unmet_why:
+            return ProofResult(
+                status="RESIDUAL", residual=residual if residual is not None else _difference(lhs, rhs),
+                reason="the chain relies on registry declarations the goal's registry does not make: "
+                       + "; ".join(unmet_why), **common)
     token = _SEAL.set(goal)
     try:
         if unverified:
@@ -1250,6 +1282,81 @@ def certify(
     kw.update(oracle_kw or {})
     on_closed(lhs, rhs, registry=reg, engine=engine, requires=result.requires, mode=oracle, chain=chain, **kw)
     return result
+
+
+def certified_chain(strategy, lhs: Expr, rhs: Expr, *, registry=None, engine=None, what: Optional[str] = None,
+                    **kwargs) -> ProofChain:
+    """THE way library code obtains a sub-chain it EMBEDS (as children of a
+    step, as a :class:`~jacopy.proof.theorems.Theorem`'s proof, as legs of a
+    larger transcript; K-SAG F25-4, KS-5): ``strategy`` PROPOSES the chain
+    for ``lhs = rhs``, THE kernel judges it (:func:`certified_premise`), and
+    only a certified transcript is returned — a CLOSED one, or an UNVERIFIED
+    one that replays into its goal (its records ride along). Anything else
+    raises :class:`~jacopy.errors.ProofFailure`, exactly as the strategy's
+    own refusal does, so the embedding is never made over a chain the kernel
+    did not check."""
+    chain = strategy.prove(lhs, rhs, registry=registry, engine=engine, **kwargs)
+    return certified_premise(Goal(lhs, rhs), chain, registry=registry, engine=engine,
+                             what=what or f"the {type(strategy).__name__} sub-proof")
+
+
+def _own_registry_facts(steps):
+    """The registry answers the chain's OWN steps relied on (children
+    included) — the hypotheses it states about its goal's registry. The
+    derivation under a theorem-tagged step (a cited record's proof, a
+    theorem rule's foundational sub-proof) is NOT walked: it ran in the
+    record's own registry (often a private one holding fresh helper
+    symbols), and it is the record's business — judged at its citation
+    (:func:`jacopy.proof.theorems.check_citation`), exactly as
+    :func:`jacopy.proof.replay.unaccountable_steps` leaves a citation's
+    sub-proof to the cited record."""
+    from jacopy.proof.registry_facts import RegistryFact
+
+    out: dict = {}
+
+    def walk(seq):
+        for s in seq:
+            for f in getattr(s, "registry_facts", ()) or ():
+                if type(f) is RegistryFact:
+                    out.setdefault(f, None)
+            if s.provenance_tag != "theorem":
+                walk(s.children)
+
+    walk(steps)
+    return tuple(out)
+
+
+def certified_premise(goal: Goal, chain, *, registry=FROM_CONTEXT, engine=None, what: str = "the sub-proof"):
+    """THE kernel's verdict on a PREMISE of a composite inference (K-SAG
+    F25-4, K4X-A S-1): a strategy that concludes from sub-proofs
+    (:class:`~jacopy.proof.strategies.AgreementOnGenerators`: ``lhs(g) =
+    rhs(g)`` for every generator) hands each proposed sub-chain to
+    :func:`certify` before it attaches it under a step it produces. The
+    top-level replay sees only the conclusion; the premises are judged
+    here, by the same kernel — never taken from the proposer's word.
+
+    Returns the certified transcript (the gate step included) to attach:
+    a ``CLOSED`` premise, or an ``UNVERIFIED`` one whose chain replays into
+    the premise (its unverifying records live on its own steps, and the
+    conclusion's classification walks them: the conclusion is
+    ``UNVERIFIED`` too). Anything else — a premise the gate refuses, a
+    chain that ends elsewhere, an empty chain for a non-trivial premise,
+    a chain that does not replay into it, not a :class:`ProofChain` —
+    raises :class:`~jacopy.errors.ProofFailure` naming ``what``."""
+    from jacopy.errors import ProofFailure
+
+    residual = _difference(goal.lhs, goal.rhs)
+    if not isinstance(chain, ProofChain):
+        raise ProofFailure(f"RESIDUAL: {what} is not a ProofChain (got {type(chain).__name__})", residual=residual)
+    verdict = certify(goal, chain, registry=registry, engine=engine, oracle_kw={"source": "premise"})
+    if verdict.status == "CLOSED":
+        return verdict.chain
+    if verdict.status == "UNVERIFIED" and chain_shape(goal.lhs, goal.rhs, verdict.chain.steps).ok:
+        return verdict.chain
+    raise ProofFailure(
+        f"{verdict.status}: {what} does not establish {goal}: {verdict.reason or 'the chain does not reach it'}",
+        residual=verdict.residual if verdict.residual is not None else residual,
+    )
 
 
 # ------------------------------------------------------------------ #
@@ -1657,6 +1764,8 @@ __all__ = [
     "Provenance",
     "STATUSES",
     "FROM_CONTEXT",
+    "certified_chain",
+    "certified_premise",
     "METHODS",
     "UNVERIFYING_KINDS",
     "applied_generators",

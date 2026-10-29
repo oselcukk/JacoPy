@@ -66,6 +66,7 @@ from jacopy.algorithms.simplify import simplify
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import certified_chain
 from jacopy.proof.expansion import ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
@@ -374,7 +375,7 @@ def prove_anchor_morphism(
 
     comm_engine = algebroid_engine(_without_jacobi(alg), registry=registry)
     comm_engine.register(LieBracketActionDefinition(registry))
-    comm_chain = ExpandAndSimplify().prove(
+    comm_chain = certified_chain(ExpandAndSimplify(), 
         Act(commutator, f), solved, registry=registry, engine=comm_engine
     )
     step_commutator = ProofStep(
@@ -647,7 +648,7 @@ def prove_right_leibniz_from_metric(
 
     # Recognize the right-Leibniz form mechanically.
     rhs = Sum(Product(Act(alg.anchor(u), f), v), Product(f, alg.bracket(u, v)))
-    recog = ExpandAndSimplify().prove(
+    recog = certified_chain(ExpandAndSimplify(), 
         solved, rhs, registry=registry, engine=algebroid_engine(alg, registry=registry)
     )
     step_recog = ProofStep(
@@ -764,7 +765,7 @@ def prove_left_leibniz_from_metric(
         Neg(alg.bracket(v, fu)),
         alg.sharp(alg.D(alg.metric(fu, v))),
     )
-    chain_c2 = ExpandAndSimplify().prove(
+    chain_c2 = certified_chain(ExpandAndSimplify(), 
         alg.bracket(fu, v),
         c2_rhs,
         registry=registry,
@@ -819,7 +820,7 @@ name=f"symmetric_part_swap_{alg.name}_{f._repr_inner()}"
         Neg(Product(Act(alg.anchor(v), f), u)),
         Product(alg.metric(u, v), alg.sharp(alg.D(f))),
     )
-    chain_final = ExpandAndSimplify().prove(
+    chain_final = certified_chain(ExpandAndSimplify(), 
         lhs, rhs, registry=registry, engine=engine
     )
     step_final = ProofStep(
