@@ -242,7 +242,7 @@ def _section_values():
         BSymbolL,
     )
     from jacopy.packages.generalized.courant_axioms import CourantD
-    from jacopy.packages.generalized.general_twist import PsiInvSec, PsiSec
+    from jacopy.packages.generalized.general_twist import PsiInvSec, PsiSec, twist_morphism
     from jacopy.packages.metric_affine.torsion_curvature import (
         Curvature,
         Torsion,
@@ -251,6 +251,7 @@ def _section_values():
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)
     A = algebroid("Asv", Bundle("Asv"))
+    psi = twist_morphism(A)
     u, v, w = A.sections("u v w")
     X, Y = vector_fields("X Y")
     E = Bundle("Asv")
@@ -268,14 +269,14 @@ def _section_values():
         "BSymbol": BSymbol(f, u),
         "BLieR": BLieR(X, u),
         "BLieZ": BLieZ(X, u),
-        "BMetric": BMetric(u, v),
-        "BDop": BDop(u),
-        "BSymbolL": BSymbolL(f, u),
-        "BLieRE": BLieRE(u, v),
-        "PhiSec": PhiSec(X),
-        "ChiSec": ChiSec(u),
-        "PsiSec": PsiSec(u),
-        "PsiInvSec": PsiInvSec(u),
+        "BMetric": BMetric(A, u, v),
+        "BDop": BDop(A, u),
+        "BSymbolL": BSymbolL(A, f, u),
+        "BLieRE": BLieRE(A, u, v),
+        "PhiSec": PhiSec(A, X),
+        "ChiSec": ChiSec(A, u),
+        "PsiSec": PsiSec(psi, u),
+        "PsiInvSec": PsiInvSec(psi, u),
         "Torsion(E)": Torsion("∇", X, Y, bundle=E),
         "Curvature(E)": Curvature("∇", X, Y, u, bundle=E),
     }

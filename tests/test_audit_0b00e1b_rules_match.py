@@ -310,13 +310,13 @@ def test_liez_definition_rule_cites_lemma_91():
     (rk,) = BourbakiPreCalculus().r_sections("rk")
     (V,) = vector_fields("V")
     bare = algebroid("E")
-    lhs = Act(bare.anchor(bare.bracket(PhiSec(V), ChiSec(BD(rk)))), h)
+    lhs = Act(bare.anchor(bare.bracket(PhiSec(bare, V), ChiSec(bare, BD(rk)))), h)
     eng = exact_bourbaki_engine(bare, reg)
     assert prove(lhs, Integer(0), engine=eng, registry=reg).status == "RESIDUAL"
     with pytest.raises(ProofFailure):
         ExpandAndSimplify().prove(lhs, Integer(0), registry=reg, engine=eng)
     X = exact_bourbaki_context("X")
-    lhs_x = Act(X.anchor(X.bracket(PhiSec(V), ChiSec(BD(rk)))), h)
+    lhs_x = Act(X.anchor(X.bracket(PhiSec(X, V), ChiSec(X, BD(rk)))), h)
     r = prove(lhs_x, Integer(0), engine=exact_bourbaki_engine(X, reg), registry=reg)
     assert r.status == "CLOSED"
     assert any(kd == "declared" and n.startswith("anchor morphism (X)") for kd, n in _kinds(r))
@@ -325,7 +325,7 @@ def test_liez_definition_rule_cites_lemma_91():
     # of 3a38eb2: it was implicit)
     assert any(kd == "textual" and "exactness (8.5) (X, declared)" in n for kd, n in _kinds(r))
     P = algebroid("P", declare=("anchor-morphism",))
-    lhs_p = Act(P.anchor(P.bracket(PhiSec(V), ChiSec(BD(rk)))), h)
+    lhs_p = Act(P.anchor(P.bracket(PhiSec(P, V), ChiSec(P, BD(rk)))), h)
     # without exactness the (9.7) citation never fires on P. The goal itself
     # is TRUE there by another route — the declared anchor morphism and the
     # splitting ρ∘χ = 0 (χ includes ker ρ): ρ([φV, χz]) = [V, 0] = 0 — and
@@ -469,7 +469,7 @@ def test_liez_result_is_citable_in_its_own_engine():
     (rk,) = BourbakiPreCalculus().r_sections("rk")
     (V,) = vector_fields("V")
     X = exact_bourbaki_context("X")
-    lhs = Act(X.anchor(X.bracket(PhiSec(V), ChiSec(BD(rk)))), h)
+    lhs = Act(X.anchor(X.bracket(PhiSec(X, V), ChiSec(X, BD(rk)))), h)
     eng = exact_bourbaki_engine(X, reg)
     r = prove(lhs, Integer(0), engine=eng, registry=reg)
     assert r.status == "CLOSED"

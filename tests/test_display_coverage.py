@@ -111,7 +111,7 @@ def _recipes():
         BSymbolL,
     )
     from jacopy.packages.generalized.courant_axioms import CourantD
-    from jacopy.packages.generalized.general_twist import PsiInvSec, PsiSec
+    from jacopy.packages.generalized.general_twist import PsiInvSec, PsiSec, twist_morphism
     from jacopy.packages.metric_affine.frame_components import (
         ConnectionCoefficient,
         ConnectionForm,
@@ -197,9 +197,10 @@ def _recipes():
         "NonMetricityForm": NonMetricityForm("∇", "g", "e", "a", "b"),
         "CourantD": CourantD("E", f),
         "BD": BD(om), "BIota": BIota(X, om), "BLieR": BLieR(X, om), "BLieZ": BLieZ(Y, om),
-        "BSymbol": BSymbol(f, om), "BDop": BDop(om), "BLieRE": BLieRE(u, om),
-        "BMetric": BMetric(u, v), "BSymbolL": BSymbolL(f, om),
-        "ChiSec": ChiSec(om), "PhiSec": PhiSec(X), "PsiSec": PsiSec(u), "PsiInvSec": PsiInvSec(u),
+        "BSymbol": BSymbol(f, om), "BDop": BDop(E, om), "BLieRE": BLieRE(E, u, om),
+        "BMetric": BMetric(E, u, v), "BSymbolL": BSymbolL(E, f, om),
+        "ChiSec": ChiSec(E, om), "PhiSec": PhiSec(E, X),
+        "PsiSec": PsiSec(twist_morphism(E), u), "PsiInvSec": PsiInvSec(twist_morphism(E), u),
         "ProbeFunction": ProbeFunction("h"),
     }
 

@@ -248,9 +248,9 @@ def test_L22_symmetric_part_collection_ignores_foreign_brackets(reg):
     a, b, c = F.sections("aF bF cF")
     u, v = E.sections("u v")
     eng = V.severa_engine(E, reg)
-    rhs = S.BMetric(S.BDop(S.BMetric(a, b)), c)
-    assert _status(eng, S.BMetric(Sum(F.bracket(a, b), F.bracket(b, a)), c), rhs, reg) != "CLOSED"
-    assert _status(eng, S.BMetric(Sum(E.bracket(a, b), F.bracket(b, a)), c), rhs, reg) != "CLOSED"
+    rhs = S.BMetric(E, S.BDop(E, S.BMetric(E, a, b)), c)
+    assert _status(eng, S.BMetric(E, Sum(F.bracket(a, b), F.bracket(b, a)), c), rhs, reg) != "CLOSED"
+    assert _status(eng, S.BMetric(E, Sum(E.bracket(a, b), F.bracket(b, a)), c), rhs, reg) != "CLOSED"
     rule = V.SymPartCollectDeclaration(E)
     assert rule.matches(Sum(E.bracket(u, v), E.bracket(v, u)))
     assert not rule.matches(Sum(F.bracket(a, b), F.bracket(b, a)))

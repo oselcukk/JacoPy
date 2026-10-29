@@ -120,7 +120,9 @@ def value_part(x: Expr, registry=None) -> Optional[str]:
     """The PART of the Bourbaki layer the value ``x`` lives in: ``"R"`` /
     ``"Z"`` (a section of the quintet's R / Z: a section of a
     :class:`QuintetBundle`, or the value of an R- / Z-valued node), ``"E"``
-    (a section of another non-tangent bundle, the value of χ, φ, 𝔻, 𝕃),
+    (a section of another non-tangent bundle — the structure nodes χ, φ, 𝔻,
+    𝕃 carry THEIR algebroid's bundle in their kind, so they are read here
+    through ``kind_of`` like any section; K-SAG F25-4R bq),
     ``"TM"`` (a vector field of M), ``"zero"`` (a zero: of every slot),
     ``"other"`` (a known value of another kind — a function, a form, an
     operator — or a known type error), or ``None`` (not shown). One reading
@@ -207,6 +209,47 @@ def _quintet_bundle(x, registry, *, partner: bool):
     if type(b) not in _PART_OF:
         return None
     return b.partner() if partner else b
+
+
+# ------------------------------------------------------------------ #
+# Binding a structure node to ITS structure (K-SAG F25-4R bq)         #
+# ------------------------------------------------------------------ #
+
+
+def bound_algebroid(alg, cls_name: str):
+    """The :class:`~jacopy.central.algebroid.context.Algebroid` a Bourbaki
+    structure node (``g``, ``𝔻``, ``𝕃``, ``ℒ^R``, ``φ``, ``χ``) is a datum
+    of — REQUIRED: a node that does not know whose anchor, whose E, whose
+    splitting it means cannot be typed, and a rule cannot tell its own
+    structure's node from a foreign one (F25G3 T1 K-4 / T2b L2-4). Anything
+    but an Algebroid is refused (no bare name, no carrier, no ``None``)."""
+    from jacopy.central.algebroid.context import Algebroid
+
+    if not isinstance(alg, Algebroid):
+        raise TypeError(
+            f"{cls_name} needs the Algebroid it is a datum of (an Algebroid instance; "
+            f"got {type(alg).__name__})"
+        )
+    return alg
+
+
+def section_of(alg):
+    """THE slot of a structure node that takes a section of ``alg``'s OWN
+    bundle (:func:`~jacopy.central.objects.kind.typed_from_operands`: a
+    ``("section", bundle)`` slot — a section of another bundle is a
+    MISMATCH, a value whose node carries no bundle is not shown)."""
+    return ("section", alg.bundle)
+
+
+def same_algebroid(a, b) -> bool:
+    """Two algebroids are one STRUCTURE: THE carrier identity (name, bundle,
+    anchor — :class:`~jacopy.central.algebroid.context.AlgebroidCarrier`);
+    the declarations are hypotheses about the same bracket, not identity."""
+    from jacopy.central.algebroid.context import Algebroid
+
+    if not (isinstance(a, Algebroid) and isinstance(b, Algebroid)):
+        return False
+    return Algebroid.carrier.fget(a) == Algebroid.carrier.fget(b)
 
 
 # ------------------------------------------------------------------ #

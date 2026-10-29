@@ -11,6 +11,37 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (breaking): the opaque nodes of the generalized package are bound to their structure
+
+An opaque node must know whose structure it is a datum of (K-SAG Faz 2.5 round 4, lane R
+bq; findings T1 K-4 / T2b L2-4 and the Ψ identity).
+
+- `PsiSec(psi, u)` / `PsiInvSec(psi, u)` (`jacopy.packages.generalized.general_twist`) take a
+  REQUIRED `TwistMorphism` — the new structure object `TwistMorphism(alg, label="Ψ")`
+  (`twist_morphism(alg)` is the canonical one), identified by the algebroid's carrier and its
+  label (`identity_fields()`, `jacopy.core.trust.same_structure`). The morphism is part of
+  the node's identity and survives `with_slots` and pickling; the value is a section of the
+  morphism's bundle and `u` is typed as a section of THAT bundle (`Ψ(w_F)` of another
+  algebroid's section is a type error: `INVALID`, no longer `CLOSED`). `Ψ⁻¹Ψ = id` fires only
+  for one morphism: `Ψ_A⁻¹Ψ_B u` is not rewritten. `twisted_metric(alg, u, v)` and
+  `twisted_d(alg, r)` take the algebroid; every builder accepts `psi=` (default the
+  algebroid's canonical twist; a morphism of another algebroid is refused).
+- `BMetric(alg, u, v)`, `BDop(alg, r)`, `BSymbolL(alg, f, r)`, `BLieRE(alg, u, r)`
+  (`bourbaki_structure`) and `PhiSec(alg, U)`, `ChiSec(alg, z)` (`bourbaki_exact`) take their
+  `Algebroid` first (REQUIRED; a name, a carrier or `None` is a `TypeError`). The carrier is
+  part of the node's identity (declarations are hypotheses: the declaration-stripped copy owns
+  the same nodes); direction / section slots are typed as sections of THAT algebroid's bundle
+  through `kind_of` — the node-class table `_PART_NODES["E"]` is gone, `value_part` reads E
+  through the kind. `ℒ^R_{ρ_E(u_F)} …` with a section of another algebroid is `INVALID`.
+  `BourbakiInvarianceDeclaration`, `BLieREDerivationDefinition`, `BLieREChiDirectionVanishes`,
+  `SplitAnchorDefinition`, `LieZDefinitionRule`, `SymPartChiSwapDeclaration`,
+  `DopViaChiDefinition`, `Iota99Definition`, `IsotropyDeclaration`, `LSymbolViaChiDefinition`
+  and `PhiIsotropyDeclaration` fire only on their own structure's nodes (two structures on one
+  bundle do not share rules); the ones without a structure argument gained an optional `alg`.
+- The scoped splitting rules of `bourbaki_exact` (`SplitAnchorDefinition`,
+  `LieZDefinitionRule`, `SymPartChiSwapDeclaration`, and the newly scoped ones) accept an
+  `Algebroid` or `None` only: a bare-name scope raises `TypeError` instead of staying inert.
+
 ### Changed (breaking): one `prove`, one proof kernel
 
 There is one proof entry and one place a verdict is built.

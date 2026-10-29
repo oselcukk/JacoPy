@@ -751,7 +751,7 @@ def _split_anchor_case(A):
     # chi takes a Z-SECTION (K-SAG F25-3, F25G2 K1 S-1: chi(V) of a vector field is ill-typed)
     (V,) = BourbakiPreCalculus().z_sections("V")
     try:
-        r = prove(Act(A.anchor(ChiSec(V)), h), Integer(0), engine=exact_bourbaki_engine(A, reg), registry=reg)
+        r = prove(Act(A.anchor(ChiSec(A, V)), h), Integer(0), engine=exact_bourbaki_engine(A, reg), registry=reg)
     except ProofFailure:
         return "refused", []
     return r.status, [a.name for a in r.requires if a.kind in ("declared", "hypothesis")]
