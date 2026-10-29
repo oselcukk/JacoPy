@@ -159,13 +159,14 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
     hooks of P): the calculus is identified by P's bivector (K-SAG F25-I)."""
     if not isinstance(P, PoissonStructure):
         raise TypeError("tilde_calculus expects a PoissonStructure")
-    from jacopy.central.calculus.bracket_calculus import CalculusHook
+    from jacopy.central.calculus.bracket_calculus import RIGHT_LEIBNIZ_CLAIM, SKEW_CLAIM, CalculusHook
     from jacopy.core.trust import _by_construction
 
     koszul = CalculusHook(_tilde_koszul, P)
+    anchor = P.sharp_vf
     calc = BracketCalculus(
         f"tilde-{P.pi._repr_inner()}",
-        anchor=P.sharp_vf,
+        anchor=anchor,
         bracket=koszul,
         d_name="d̃",
         lie_name="L̃",
@@ -174,10 +175,14 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
         # The Koszul bracket of ANY bivector is skew and satisfies right
         # Leibniz with anchor π♯ by construction.
         skew=True,
-        skew_source=_by_construction("the Koszul bracket of a bivector is skew by construction", koszul),
+        # (each fact bound to every map it rests on: skewness to the bracket,
+        # right Leibniz to the anchor and the bracket; K-SAG F25G2 S-3)
+        skew_source=_by_construction("the Koszul bracket of a bivector is skew by construction", koszul,
+                                     claim=SKEW_CLAIM),
         right_leibniz=True,
         right_leibniz_source=_by_construction(
-            "the Koszul bracket of a bivector is right-Leibniz with anchor the sharp map by construction", koszul),
+            "the Koszul bracket of a bivector is right-Leibniz with anchor the sharp map by construction",
+            anchor, koszul, claim=RIGHT_LEIBNIZ_CLAIM),
         # WHOSE calculus: P's bivector enters the identity of d̃ / L̃ and P owns
         # the intrinsic rules (K-SAG F25-I)
         structure=P,

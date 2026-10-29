@@ -352,23 +352,15 @@ def identity_fields_key(*fields) -> Tuple:
 
 def _library_function(f) -> bool:
     """``f`` is a function DEFINED in the library and reachable at its
-    qualified name (module attribute path): its spelled module is verified
-    by resolving the path back to ``f`` itself (a caller cannot claim a
-    library name)."""
-    import sys
+    qualified name: THE library-definition question of
+    :func:`jacopy.core.trust.is_library_class` (the module's file must lie in
+    the installed package and the path must resolve back to ``f`` itself), so
+    a caller can neither claim a library name nor plant a module under one."""
     import types
 
-    if not isinstance(f, types.FunctionType):
-        return False
-    mod, qual = getattr(f, "__module__", None), getattr(f, "__qualname__", "")
-    if not isinstance(mod, str) or not (mod == "jacopy" or mod.startswith("jacopy.")) or "<" in qual:
-        return False
-    obj = sys.modules.get(mod)
-    for part in qual.split("."):
-        obj = getattr(obj, part, None)
-        if obj is None:
-            return False
-    return obj is f
+    from jacopy.core.trust import is_library_definition
+
+    return isinstance(f, types.FunctionType) and is_library_definition(f)
 
 
 def _object_identity(obj) -> Tuple:

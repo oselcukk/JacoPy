@@ -548,3 +548,113 @@ def test_a_bare_name_node_is_resolved_only_inside_an_engine_and_the_chain_says_s
     assert res.closed
     rules = [s.rule for s in res.chain]
     assert any(r.startswith("owner resolution: the bare name 'E'") for r in rules), rules
+
+
+# --------------------------------------------------------------------- #
+# R-9: a rule matching a calculus operator asks which calculus it is     #
+# --------------------------------------------------------------------- #
+
+#: the calculus operator classes a rule may match on
+CALCULUS_OPS = frozenset({"ExteriorDerivative", "LieDerivative"})
+#: the owner tests (THE ``belongs_to``, and the TM-calculus wrappers around it)
+OWNER_TESTS = frozenset({"belongs_to", "_of_tm_calculus", "_is_cartan_tm_d", "_cartan"})
+
+#: (module, top-level class or function) -> why matching a calculus operator
+#: there needs no owner test
+CALCULUS_BLIND = {
+    ("central/calculus/bracket_calculus.py", "belongs_to"): "THE owner test itself",
+    ("central/objects/kind.py", "_certified_wedge_shift"):
+        "calculus-agnostic degree shift: every calculus' d raises its own form degree by one and L_X keeps it; "
+        "the TYPE of the result is decided by _kind_of_act, which asks _of_tm_calculus",
+    ("proof/kernel/extensionality.py", "_maybe_zero"):
+        "an OVER-approximation (MAY be zero, read by is_defined): yes for any calculus' d∘d is the cautious side",
+    ("oracle/check.py", "scan"): "oracle: reads the operator's calculus identity itself (oracle independence)",
+    ("oracle/check.py", "structure_bivector_keys"): "oracle: reads the operator's own structure (oracle independence)",
+    ("oracle/check.py", "_op_raise"): "oracle: reports an unsupported operator (refuses, grants nothing)",
+    ("oracle/check.py", "max_exterior_degree"): "oracle: a degree bound for the model (grants nothing)",
+    ("oracle/select.py", "scan_algebroid"): "oracle: collects the algebroids an expression uses (selection only)",
+}
+
+
+def _names(node):
+    return {x.id if isinstance(x, ast.Name) else x.attr
+            for x in ast.walk(node) if isinstance(x, (ast.Name, ast.Attribute))}
+
+
+def _callees(node):
+    out = set()
+    for c in ast.walk(node):
+        if isinstance(c, ast.Call):
+            f = c.func
+            out.add(f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None)
+    return out
+
+
+def calculus_blind_units(src: str):
+    """Top-level classes / functions that test ``isinstance(x, d / L)`` (or
+    ``type(x) is d / L``) and never call an owner test."""
+    tree = ast.parse(src)
+    out = []
+    for unit in tree.body:
+        if not isinstance(unit, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        matched = False
+        for c in ast.walk(unit):
+            if isinstance(c, ast.Call) and getattr(c.func, "id", None) == "isinstance" and len(c.args) == 2:
+                matched |= bool(_names(c.args[1]) & CALCULUS_OPS)
+            if isinstance(c, ast.Compare) and isinstance(c.left, ast.Call) and getattr(c.left.func, "id", None) == "type":
+                matched |= any(_names(x) & CALCULUS_OPS for x in c.comparators)
+        if matched and not _callees(unit) & OWNER_TESTS:
+            out.append(unit.name)
+    return out
+
+
+def test_every_rule_on_a_calculus_operator_asks_whose_it_is():
+    """R-9 (K-SAG F25G2 T1 K-3): a library unit matching a ``d`` / ``L_X``
+    asks ``belongs_to`` (whatever its constructor takes) or is listed."""
+    found = set()
+    for p in sorted(ROOT.rglob("*.py")):
+        rel = p.relative_to(ROOT).as_posix()
+        for unit in calculus_blind_units(p.read_text()):
+            found.add((rel, unit))
+    assert sorted(found - set(CALCULUS_BLIND)) == [], ("unlisted", sorted(found - set(CALCULUS_BLIND)))
+    assert sorted(set(CALCULUS_BLIND) - found) == [], ("stale", sorted(set(CALCULUS_BLIND) - found))
+
+
+def test_wrong_fix_a_calculus_rule_without_an_owner_test_is_seen():
+    synthetic = (
+        "class R(Definition):\n"
+        "    def matches(self, e):\n"
+        "        return isinstance(e.op, ExteriorDerivative)\n"
+        "class S(Definition):\n"
+        "    def matches(self, e):\n"
+        "        return type(e.op) is LieDerivative\n"
+        "class T(Definition):\n"
+        "    def matches(self, e):\n"
+        "        return isinstance(e.op, (Interior, ExteriorDerivative)) and belongs_to(e.op, CARTAN_TM)\n"
+    )
+    assert calculus_blind_units(synthetic) == ["R", "S"]
+
+
+def test_the_projector_absorbs_only_the_tm_differential():
+    # T1 K-3: P(dg) = dg is a hypothesis about the TM d; d~ and d_E are not it
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.algebroid.calculus import algebroid_calculus
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
+    from jacopy.central.objects import Bundle, functions
+    from jacopy.central.objects.endomorphism import EndoForm
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.core.registry import PropertyRegistry
+    from jacopy.packages.generalized.exact_locality_projector import ProjectorAbsorbsExactFormsDefinition
+    from jacopy.packages.poisson import poisson_structure
+    from jacopy.packages.poisson.tilde import tilde_calculus
+
+    reg = PropertyRegistry()
+    (g,) = functions("g", registry=reg)
+    rule = ProjectorAbsorbsExactFormsDefinition("P", reg)
+    E = algebroid("E", Bundle("E"))
+    assert rule.matches(EndoForm("P", Act(CARTAN_TM.d, g)))
+    for d in (tilde_calculus(poisson_structure()).d, algebroid_calculus(E).d,
+              ExteriorDerivative("Cartan-X", skew=True)):
+        assert not rule.matches(EndoForm("P", Act(d, g))), d

@@ -320,7 +320,16 @@ function kills every function.
   exactly the requirement the structure's own declared rule records
   (`declared` and `structure`), so `simplify`, an empty engine and the
   structure's own engine give the same `requires`. One channel,
-  `jacopy.core.trust.rely_on`, makes that split. A calculus is identified
+  `jacopy.core.trust.rely_on`, makes that split. A source speaks only for
+  what it is about. A by-construction fact is bound to every map its claim
+  rests on: skewness to the bracket, right Leibniz
+  `[X, fY] = ρ(X)(f)Y + f[X, Y]` to the anchor and the bracket. It holds
+  for another calculus only when that calculus computes with the same maps.
+  A structure's declaration (`Licence(C, "antisymmetric")`) holds only for
+  C's own calculus, the one `algebroid_calculus(C)` builds (every identity
+  field equal), and only for the claim its flag names. A source carried to
+  another calculus, another anchor or another claim is your claim: it is
+  recorded as a `caller` assumption, the same as a bare flag. A calculus is identified
   by what it computes with, never by its name: its bundle, its anchor and
   bracket maps (and grading hooks), and the structure it is the calculus
   of. A library function or a library structure's method is compared by

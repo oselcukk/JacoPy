@@ -43,27 +43,42 @@ def _verified(cls: type) -> bool:
     ``__module__ = "jacopy…"`` is not one (review K-24); injecting a
     class into a library module's namespace is patching the library
     (outside the threat model, as everywhere in :mod:`jacopy.proof`)."""
+    if not isinstance(cls, type):
+        return False
+    return is_library_definition(cls)
+
+
+def is_library_definition(obj) -> bool:
+    """Is ``obj`` (a class or a function) DEFINED in the installed package
+    and reachable at its qualified name? THE one "library definition"
+    question of :func:`is_library_class` and of library functions
+    (:func:`jacopy.core.order.callable_identity`): its spelled module must be
+    a loaded ``jacopy`` module whose FILE lies in the installed package, and
+    resolving ``__qualname__`` in it must yield ``obj`` itself. A spelled
+    ``__module__`` alone, a module a caller placed in ``sys.modules`` under a
+    ``jacopy.`` name, or a ``<locals>`` definition is not one."""
     import os
     import sys
 
     import jacopy
 
-    if not isinstance(cls, type):
+    mod = getattr(obj, "__module__", "") or ""
+    qual = getattr(obj, "__qualname__", "") or ""
+    if not isinstance(mod, str) or not (mod == "jacopy" or mod.startswith("jacopy.")):
         return False
-    mod = getattr(cls, "__module__", "") or ""
-    if not (mod == "jacopy" or mod.startswith("jacopy.")):
+    if not isinstance(qual, str) or not qual or "<" in qual:
         return False
     module = sys.modules.get(mod)
     path = getattr(module, "__file__", None)
     root = os.path.dirname(os.path.abspath(jacopy.__file__))
-    if not path or not os.path.abspath(path).startswith(root + os.sep):
+    if not isinstance(path, str) or not os.path.abspath(path).startswith(root + os.sep):
         return False
-    obj = module
-    for part in cls.__qualname__.split("."):
-        obj = getattr(obj, part, None)
-        if obj is None:
+    found = module
+    for part in qual.split("."):
+        found = getattr(found, part, None)
+        if found is None:
             return False
-    return obj is cls
+    return found is obj
 
 
 
@@ -858,24 +873,41 @@ def note_user_assumption(subject, statement: str) -> None:
 # A library object can carry a fact it was BUILT with (a calculus whose
 # bracket is skew-symmetric, or right-Leibniz). It also carries WHY the
 # fact holds, as a typed source, and a decision that uses the fact hands
-# the source to ONE channel, :func:`rely_on`:
+# the source to ONE channel, :func:`rely_on`, together with WHAT it claims
+# (``claim``: the declaration flag naming the property, ``"antisymmetric"``,
+# ``"right-leibniz"`` …) and the object ``of`` the claim is about:
 #
 # * a :class:`ConstructionFact` (the Lie bracket of vector fields is skew by
 #   construction): a reviewed library fact, read without a record. Minted
-#   by library code only (:func:`_by_construction`) and bound to the very
-#   object it is about (the bracket callable): carried for any other
-#   object, it states nothing;
-# * a :class:`~jacopy.proof.declarations.Licence` ``(structure, flag)`` that
-#   the structure declares (an algebroid's declared antisymmetry): the
-#   structure's DECLARATION, recorded as exactly the requirement the
-#   structure's own declared rule records when it fires (the same
-#   ``declared`` record: name, owner, key; the structure record follows);
-# * anything else (no source, a caller's text, a licence the structure does
-#   not declare): the CALLER's claim, recorded as a caller assumption.
+#   by library code only (:func:`_by_construction`) for ONE claim and bound
+#   to EVERY map the claim rests on (skewness: the bracket; right Leibniz
+#   ``[X, fY] = ρ(X)(f)Y + f[X, Y]``: the anchor AND the bracket). It holds
+#   for ``of`` only when ``of`` states, for that claim, the same maps by
+#   their identity (:func:`jacopy.core.order.callable_identity`); for another
+#   claim, another map or a missing one, it states nothing;
+# * a :class:`~jacopy.proof.declarations.Licence` ``(structure, flag)``: the
+#   structure's DECLARATION of ``flag``, recorded as exactly the requirement
+#   the structure's own declared rule records when it fires (the same
+#   ``declared`` record: name, owner, key; the structure record follows) —
+#   when the structure declares the flag, the flag IS the claim, and the
+#   declaration is about ``of``: ``of`` is the structure itself, or ``of``
+#   states that it is the structure's own object (a calculus: it IS the
+#   structure's calculus, every identity field equal). A declaration of
+#   another structure says nothing about ``of`` (K-SAG F25G2 S-2);
+# * anything else (no source, a caller's text, a fact or licence for another
+#   object or another claim, a licence the structure does not declare): the
+#   CALLER's claim, recorded as a caller assumption.
 #
 # Never silent, never refused: the fact is used on every path, and its
 # record is the same on every path (``simplify`` is never stronger than
-# ``prove``, records included).
+# ``prove``, records included). A wrong source is not refused either: it is
+# the caller's claim, exactly like a bare flag (one rule for every unproven
+# source).
+#
+# The object protocol (asked of LIBRARY classes only):
+# ``of.fact_subjects(claim)`` — the maps ``claim`` rests on, as a tuple
+# (``None``: the object makes no such claim); ``of.is_object_of(structure)``
+# — is ``of`` the structure's own object.
 
 #: the tag of a structure-declaration entry on a registry read log
 STRUCTURE_READ = "structure-declaration"
@@ -884,13 +916,14 @@ _CONSTRUCTION_TOKEN = object()
 
 
 class ConstructionFact:
-    """A reviewed fact that holds by the CONSTRUCTION of ``subject`` (the
-    object it is about, e.g. a bracket callable); ``statement`` says what.
-    Built by library code only (:func:`_by_construction`); immutable."""
+    """A reviewed fact ``claim`` that holds by the CONSTRUCTION of the maps
+    ``subjects`` (every map the claim rests on, e.g. the anchor and the
+    bracket of a right-Leibniz bracket); ``statement`` says what. Built by
+    library code only (:func:`_by_construction`); immutable."""
 
-    __slots__ = ("statement", "subject")
+    __slots__ = ("statement", "claim", "subjects")
 
-    def __init__(self, statement: str, subject, *, _token=None) -> None:
+    def __init__(self, statement: str, claim: str, subjects, *, _token=None) -> None:
         from jacopy.errors import JacoPyTypeError
 
         if _token is not _CONSTRUCTION_TOKEN:
@@ -900,8 +933,14 @@ class ConstructionFact:
             )
         if not isinstance(statement, str) or not statement:
             raise JacoPyTypeError("a ConstructionFact needs its statement")
+        if not isinstance(claim, str) or not claim:
+            raise JacoPyTypeError("a ConstructionFact needs its claim (the property it states)")
+        subjects = tuple(subjects)
+        if not subjects:
+            raise JacoPyTypeError("a ConstructionFact is bound to the maps it rests on")
         object.__setattr__(self, "statement", statement)
-        object.__setattr__(self, "subject", subject)
+        object.__setattr__(self, "claim", claim)
+        object.__setattr__(self, "subjects", subjects)
 
     def __setattr__(self, name, value):
         from jacopy.errors import JacoPyAttributeError
@@ -909,20 +948,35 @@ class ConstructionFact:
         raise JacoPyAttributeError("a ConstructionFact is immutable")
 
     def __reduce__(self):
-        return (_by_construction, (self.statement, self.subject))
+        return (_mint_construction_fact, (self.statement, self.claim, self.subjects))
 
-    def holds_for(self, subject) -> bool:
-        """Is this the fact OF ``subject`` (object identity)?"""
-        return subject is self.subject
+    def holds_for(self, subjects, claim) -> bool:
+        """Is this the fact ``claim`` OF exactly the maps ``subjects`` (in
+        order, each by its identity, :func:`jacopy.core.order.callable_identity`)?"""
+        if claim != self.claim or not isinstance(subjects, tuple) or len(subjects) != len(self.subjects):
+            return False
+        from jacopy.core.order import callable_identity
+
+        for mine, theirs in zip(self.subjects, subjects):
+            if mine is theirs:
+                continue
+            if not (callable(mine) and callable(theirs)) or callable_identity(mine) != callable_identity(theirs):
+                return False
+        return True
 
     def __repr__(self) -> str:
-        return f"ConstructionFact({self.statement!r})"
+        return f"ConstructionFact({self.claim!r}: {self.statement!r})"
 
 
-def _by_construction(statement: str, subject) -> ConstructionFact:
-    """LIBRARY-ONLY: the fact ``statement`` that ``subject`` satisfies by
-    construction."""
-    return ConstructionFact(statement, subject, _token=_CONSTRUCTION_TOKEN)
+def _by_construction(statement: str, *subjects, claim: str) -> ConstructionFact:
+    """LIBRARY-ONLY: the fact ``claim`` (``statement``) that the maps
+    ``subjects`` satisfy by construction — EVERY map the claim rests on."""
+    return ConstructionFact(statement, claim, subjects, _token=_CONSTRUCTION_TOKEN)
+
+
+def _mint_construction_fact(statement: str, claim: str, subjects) -> ConstructionFact:
+    """Unpickling (see :func:`_by_construction`)."""
+    return ConstructionFact(statement, claim, subjects, _token=_CONSTRUCTION_TOKEN)
 
 
 class StructureDeclaration:
@@ -1025,14 +1079,19 @@ def note_structure_declaration(structure, flag) -> None:
                           STRUCTURE_READ))
 
 
-def rely_on(source, of, subject, statement: str) -> None:
-    """THE channel of a fact a decision takes from a library object built
-    with it (section above). ``source`` is the reason the object carries:
-    a :class:`ConstructionFact` of ``of`` (a library fact: no record); a
-    :class:`~jacopy.proof.declarations.Licence` its structure declares
-    (:func:`note_structure_declaration`); anything else is the caller's
-    claim about ``subject`` (``statement``, a caller assumption)."""
-    kind = source_kind(source, of)
+def rely_on(source, of, subject, statement: str, *, claim=None) -> None:
+    """THE channel of a fact ``claim`` a decision takes from a library object
+    built with it (section above). ``source`` is the reason the object
+    carries, ``of`` the object the claim is about: a :class:`ConstructionFact`
+    of ``of``'s maps for ``claim`` (a library fact: no record); a
+    :class:`~jacopy.proof.declarations.Licence` for ``claim`` that its
+    structure declares about ``of`` (:func:`note_structure_declaration`);
+    anything else is the caller's claim about ``subject`` (``statement``, a
+    caller assumption). ``of=None`` with no ``claim`` is a licence the
+    library builds in the call itself from the subject's own structure (the
+    declaration is about the structure; the ratchet
+    ``test_contract_structure_declaration`` lists every such call)."""
+    kind = source_kind(source, of, claim)
     if kind == SOURCE_CONSTRUCTION:
         return
     if kind == SOURCE_DECLARATION:
@@ -1047,20 +1106,45 @@ SOURCE_DECLARATION = "declaration"
 SOURCE_CALLER = "caller"
 
 
-def source_kind(source, of) -> str:
-    """THE split of a source (one place, never by text): ``"construction"``
-    for a :class:`ConstructionFact` of ``of``; ``"declaration"`` for a
-    :class:`~jacopy.proof.declarations.Licence` its structure declares;
-    ``"caller"`` for anything else. :func:`rely_on` records by it, and an
-    operator whose meaning rests on a flag carries it in its identity (a
-    bare-flag ``d`` is never equal to a structure-declared ``d``)."""
+def _object_protocol(of, name):
+    """The bound protocol method ``name`` of a LIBRARY object ``of`` (``None``
+    for a caller's object: its own answer grants nothing)."""
+    if of is None or not is_library_class(type(of)):
+        return None
+    fn = getattr(type(of), name, None)
+    return None if not callable(fn) else getattr(of, name)
+
+
+def source_kind(source, of, claim=None) -> str:
+    """THE split of a source (one place, never by text), for the claim
+    ``claim`` about the object ``of`` (section above): ``"construction"`` for
+    a :class:`ConstructionFact` of ``claim`` bound to the very maps ``of``
+    states for it; ``"declaration"`` for a
+    :class:`~jacopy.proof.declarations.Licence` whose flag is ``claim``,
+    whose structure declares it and is (the owner of) ``of``; ``"caller"``
+    for anything else. :func:`rely_on` records by it, and an operator whose
+    meaning rests on a flag carries it in its identity (a bare-flag ``d`` is
+    never equal to a structure-declared ``d``)."""
     if type(source) is ConstructionFact:
-        return SOURCE_CONSTRUCTION if source.holds_for(of) else SOURCE_CALLER
+        if claim is None:
+            return SOURCE_CALLER
+        maps = _object_protocol(of, "fact_subjects")
+        subjects = None if maps is None else maps(claim)
+        return SOURCE_CONSTRUCTION if subjects is not None and source.holds_for(subjects, claim) else SOURCE_CALLER
     from jacopy.proof.declarations import Licence
 
-    if type(source) is Licence and structure_declares(source.owner, source.flag):
+    if type(source) is not Licence or not structure_declares(source.owner, source.flag):
+        return SOURCE_CALLER
+    if of is None:
+        # a licence the library builds in the call from the subject's own
+        # structure (its flag is the claim)
+        return SOURCE_DECLARATION if claim is None else SOURCE_CALLER
+    if claim is None or _value_key(source.flag) != _value_key(claim):
+        return SOURCE_CALLER
+    if same_structure(of, source.owner):
         return SOURCE_DECLARATION
-    return SOURCE_CALLER
+    owned = _object_protocol(of, "is_object_of")
+    return SOURCE_DECLARATION if owned is not None and owned(source.owner) is True else SOURCE_CALLER
 
 
 __all__ = [
@@ -1073,6 +1157,7 @@ __all__ = [
     "note_user_assumption",
     "note_user_declaration",
     "ConstructionFact",
+    "is_library_definition",
     "STRUCTURE_READ",
     "StructureDeclaration",
     "note_structure_declaration",

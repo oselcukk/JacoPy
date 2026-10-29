@@ -125,10 +125,8 @@ ALLOWED_DYNAMIC = {
     ("oracle/__init__.py", "__getattr__", "getattr"): "lazy re-export of a public name",
     ("central/calculus/bracket_calculus.py", "_canonical", "getattr"): "looks up a reserved calculus by module path",
     ("central/calculus/bracket_calculus.py", "_guard_reserved_name", "getattr"): "looks up a reserved calculus by module path",
-    ("core/order.py", "_library_function", "getattr"):
-        "resolves a function's spelled qualified name back to the function (a caller cannot claim a library name; lane I)",
-    ("core/order.py", "_library_function", "sys.modules"):
-        "the spelled module of a function, only to resolve its qualified name back to it (lane I)",
+    ("central/calculus/bracket_calculus.py", "_own_calculus", "getattr"):
+        "looks up the library builder of a structure's own calculus by module path (lane F25-3S)",
     ("core/fields.py", "_stored_field", ".__dict__"): "a dataclass field as stored (payload scan, K-53/C4)",
     ("core/fields.py", "_stored_field", "getattr"): "a dataclass field without storage (payload scan)",
     ("core/fields.py", "_stores_registry", ".__dict__"): "registry-field detection on the node's own storage",
@@ -184,6 +182,8 @@ ALLOWED_DYNAMIC = {
         "freezes a constructed rule's own public containers (round 11: a rule is an immutable value)",
     ("central/calculus/bracket_calculus.py", "_canonical", "import:?"): "imports the jacopy module of a reserved calculus",
     ("central/calculus/bracket_calculus.py", "_guard_reserved_name", "import:?"): "imports the jacopy module of a reserved calculus",
+    ("central/calculus/bracket_calculus.py", "_own_calculus", "import:?"):
+        "imports the jacopy module of a structure's own calculus builder (a fixed table)",
 }
 
 #: Tangency still decided outside the one helper: pinned to the migration

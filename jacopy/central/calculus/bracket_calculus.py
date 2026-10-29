@@ -59,6 +59,14 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.expansion import Definition
 
+#: The claims a calculus' flags make, named by the declaration flag that
+#: states them (THE vocabulary of :func:`jacopy.core.trust.rely_on`): the
+#: bracket is skew-symmetric (``d`` alternating) — a property of the bracket
+#: alone; the bracket is right-Leibniz, ``[X, fY] = ρ(X)(f)Y + f[X, Y]`` — a
+#: property of the anchor AND the bracket.
+SKEW_CLAIM = "antisymmetric"
+RIGHT_LEIBNIZ_CLAIM = "right-leibniz"
+
 
 class ExteriorDerivative(Derivation):
     """``d`` — the degree ``+1`` derivation of a bracket calculus.
@@ -136,8 +144,9 @@ class ExteriorDerivative(Derivation):
         from jacopy.core.trust import rely_on  # noqa: WPS433
 
         calc = self._calculus
-        rely_on(None if calc is None else calc.skew_source, None if calc is None else calc._bracket, self,
-                f"is alternating: the bracket of {self._calculus_name} is skew-symmetric (the skew=True flag)")
+        rely_on(None if calc is None else calc.skew_source, calc, self,
+                f"is alternating: the bracket of {self._calculus_name} is skew-symmetric (the skew=True flag)",
+                claim=SKEW_CLAIM)
         return "inherit"
 
     @property
@@ -149,10 +158,10 @@ class ExteriorDerivative(Derivation):
         (:func:`jacopy.core.trust.source_kind`): ``None`` when it is not."""
         if not self._skew:
             return None
-        from jacopy.core.trust import SOURCE_CALLER, source_kind  # noqa: WPS433
+        from jacopy.core.trust import SOURCE_CALLER  # noqa: WPS433
 
         calc = self._calculus
-        return SOURCE_CALLER if calc is None else source_kind(calc.skew_source, calc._bracket)
+        return SOURCE_CALLER if calc is None else calc.source_kind_of(SKEW_CLAIM)
 
     def _key(self) -> Any:
         # skew is part of the identity: two d's with different
@@ -267,9 +276,9 @@ class LieDerivative(Derivation):
             # (a library fact by construction, else the caller's recorded claim)
             from jacopy.core.trust import rely_on  # noqa: WPS433
 
-            rely_on(calc.right_leibniz_source, calc._bracket, self,
+            rely_on(calc.right_leibniz_source, calc, self,
                     f"splits over products: the bracket of {self._calculus_name} is right-Leibniz "
-                    "(the right_leibniz=True flag)")
+                    "(the right_leibniz=True flag)", claim=RIGHT_LEIBNIZ_CLAIM)
             return True
         return False
 
@@ -301,9 +310,7 @@ class LieDerivative(Derivation):
         # and WHY it is right-Leibniz (K-SAG F25-S): a bare flag is not a library fact
         rk = None
         if rl:
-            from jacopy.core.trust import source_kind  # noqa: WPS433
-
-            rk = source_kind(self._calculus.right_leibniz_source, self._calculus._bracket)
+            rk = self._calculus.source_kind_of(RIGHT_LEIBNIZ_CLAIM)
         return (self._degree, _identity_key(self.calculus_identity), self._vector, rl, rk)
 
 
@@ -411,6 +418,33 @@ def _rebuild_reserved(name: str) -> "BracketCalculus":
     if canon is None:
         raise ValueError(f"no canonical calculus for {name!r}")
     return canon
+
+
+#: The library structures whose calculus the library builds from the
+#: structure alone, and the builder (module, function): a calculus is a
+#: structure's OWN calculus exactly when it equals (every identity field) the
+#: one the builder makes. A structure absent here (a Poisson / Nambu-Poisson
+#: structure: their calculi carry library facts by construction, never a
+#: declaration) owns no calculus a declaration could speak for.
+_STRUCTURE_CALCULI = {
+    ("jacopy.central.algebroid.context", "Algebroid"): ("jacopy.central.algebroid.calculus", "algebroid_calculus"),
+}
+
+
+def _own_calculus(structure):
+    """THE calculus of the library ``structure`` (``None``: the library
+    builds none from it)."""
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+    cls = type(structure)
+    if not is_library_class(cls):
+        return None
+    spec = _STRUCTURE_CALCULI.get((cls.__module__, cls.__qualname__))
+    if spec is None:
+        return None
+    import importlib
+
+    return getattr(importlib.import_module(spec[0]), spec[1])(structure)
 
 
 class CalculusHook:
@@ -573,6 +607,7 @@ class BracketCalculus:
         "_right_leibniz_source",
         "_structure",
         "_identity",
+        "_kinds",
     )
 
     def __init__(
@@ -657,6 +692,8 @@ class BracketCalculus:
         # an algebroid's declaration); None: a skew=True flag is the caller's claim
         self._skew_source = skew_source if skew else None
         self._right_leibniz_source = right_leibniz_source if right_leibniz else None
+        # the source kind of each claim, decided once (the calculus is immutable)
+        self._kinds = {}
 
     def form_degree(self, expr: Expr, registry) -> Degree:
         """The calculus-form degree of ``expr`` (raises
@@ -737,6 +774,50 @@ class BracketCalculus:
         name, bundle, anchor; a Poisson structure's bivector). Compared by THE
         identity-fields core (:func:`jacopy.core.order.same_identity`)."""
         return self._identity
+
+    def fact_subjects(self, claim):
+        """The maps the claim ``claim`` of this calculus rests on (the object
+        protocol of :func:`jacopy.core.trust.source_kind`): skewness rests on
+        the bracket; right Leibniz ``[X, fY] = ρ(X)(f)Y + f[X, Y]`` on the
+        anchor AND the bracket. ``None`` for any other claim."""
+        if claim == SKEW_CLAIM:
+            return (self._bracket,)
+        if claim == RIGHT_LEIBNIZ_CLAIM:
+            return (self._anchor, self._bracket)
+        return None
+
+    def is_object_of(self, structure) -> bool:
+        """Is this calculus ``structure``'s OWN calculus (the object protocol
+        of :func:`jacopy.core.trust.source_kind`: only then does a
+        declaration of ``structure`` speak about it)? It names
+        ``structure`` (:func:`jacopy.core.trust.same_structure`) and every
+        identity field — name, bundle, anchor, bracket, grading hooks,
+        structure — equals that of the calculus the library builds from
+        ``structure`` (:data:`_STRUCTURE_CALCULI`). A calculus of another
+        bracket or anchor naming ``structure``, and a calculus naming no
+        structure, are not (K-SAG F25G2 S-2)."""
+        from jacopy.core.order import same_identity  # noqa: WPS433
+        from jacopy.core.trust import same_structure  # noqa: WPS433
+
+        if self._structure is None or not same_structure(self._structure, structure):
+            return False
+        own = _own_calculus(structure)
+        return own is self or (isinstance(own, BracketCalculus)
+                               and same_identity(self.identity_fields(), own.identity_fields()))
+
+    def source_kind_of(self, claim) -> str:
+        """The source kind (:func:`jacopy.core.trust.source_kind`) of this
+        calculus' source for ``claim`` (``skew_source`` for skewness,
+        ``right_leibniz_source`` for right Leibniz); decided once."""
+        hit = self._kinds.get(claim)
+        if hit is None:
+            from jacopy.core.trust import source_kind  # noqa: WPS433
+
+            hit = source_kind(self._skew_source if claim == SKEW_CLAIM
+                              else self._right_leibniz_source if claim == RIGHT_LEIBNIZ_CLAIM else None,
+                              self, claim)
+            self._kinds[claim] = hit
+        return hit
 
     @property
     def skew(self) -> bool:
