@@ -544,3 +544,22 @@ def test_an_inhomogeneous_form_in_a_degree_slot_names_the_reason():
     X, a, b, reg = W["X"], W["a"], W["b"], W["reg"]
     res = prove(Act(X, _Sum(a, b)), Integer(0), engine=tangent_engine(registry=reg), registry=reg)
     assert res.status == "INVALID" and "inhomogeneous" in res.reason, res.reason
+
+
+def test_the_sharp_of_zero_is_the_zero_vector_field():
+    # π♯(0) = 0: typed as the zero vector field (it was untyped and only the retired D5 exemption let
+    # (d̃f)(0·w) = 0 close; K-SAG F25-T4 round 3, probe F25G2 K3 p1d)
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.expr import Product
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.packages.poisson.tilde import d_tilde, tilde_engine
+
+    W, _ = _nodes()
+    f, b, reg, PS = W["f"], W["b"], W["reg"], W["PS"]
+    k = kind_of(PS.sharp_vf(Integer(0)), reg)
+    assert k.kind == "vector" and k.zero
+    e = MultiEval(d_tilde(PS, f), Product(Integer(0), b), alternating=True, slot_kind="covector")
+    assert prove(e, Integer(0), engine=tilde_engine(PS, registry=reg), registry=reg).status == "CLOSED"
+    # the broken input: a vector field in the tilde section slot
+    bad = MultiEval(d_tilde(PS, f), W["X"], alternating=True, slot_kind="covector")
+    assert prove(bad, Integer(0), engine=tilde_engine(PS, registry=reg), registry=reg).status == "INVALID"

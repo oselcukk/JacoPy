@@ -228,9 +228,13 @@ class SharpVF(Derivation):
         one source); a known wrong operand is a mismatch, anything else
         unknown."""
         from jacopy.central.objects.bundle import TM
-        from jacopy.central.objects.kind import Kind, MISMATCH, UNKNOWN, typed_from_operands
+        from jacopy.central.objects.kind import Kind, MISMATCH, UNKNOWN, kind_of, typed_from_operands
         from jacopy.proof.kernel.extensionality import is_tangent_vector_field
 
+        if kind_of(self._alpha, registry).kind == "zero" and self._pi.degree == Degree.const(2):
+            # π♯(0) = 0: the ZERO vector field of π's bundle (K-SAG F25-T4: it was
+            # untyped and only the retired D5 exemption let (d̃f)(0·w) close)
+            return Kind("vector", bundle=self._pi.bundle if self._pi.bundle is not None else TM, zero=True)
         if is_tangent_vector_field(self, registry):
             return Kind("vector", bundle=TM)
         if self._pi.degree != Degree.const(2):
