@@ -385,3 +385,34 @@ def test_nambu_fi_at_p1_does_not_close_a_wrong_sign():
     eng = nb.nambu_engine(N, registry=reg)
     eng.register(nb.NambuFIDeclaration(N, reg))
     assert prove(lhs, wrong, engine=eng, registry=reg).status != "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# The non-metricity definition writes only well-typed steps              #
+# --------------------------------------------------------------------- #
+
+
+def test_nonmetricity_definition_steps_are_well_typed():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, connection, metric, vector_fields
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.packages.metric_affine.e_connection import e_connection
+    from jacopy.packages.metric_affine.metric import NonMetricityExpansionDefinition, nonmetricity
+
+    def well_typed(out):
+        terms = out.children if hasattr(out, "children") else (out,)
+        return all(kind_of(t, None).known and kind_of(t, None).kind != "mismatch" for t in terms)
+
+    X, Y, Z = vector_fields("X Y Z")
+    q_tm = nonmetricity(connection(), metric("g"), X, Y, Z)
+    rule = NonMetricityExpansionDefinition()
+    assert rule.matches(q_tm) and well_typed(rule.rewrite(q_tm))
+    E = algebroid("E", Bundle("E"), declare=("metric",))
+    u, v, w = E.sections("u v w")
+    q_e = nonmetricity(e_connection(E), metric("g", bundle=E.bundle), u, v, w)
+    # an E-section acts on nothing without its anchor: inert, never u(g(v,w))
+    assert not rule.matches(q_e)
+    anchored = NonMetricityExpansionDefinition(E)
+    assert anchored.matches(q_e) and well_typed(anchored.rewrite(q_e))
+    with pytest.raises(ValueError):
+        nonmetricity(e_connection(E), metric("g"), u, v, w)  # g on TM, ∇ on E

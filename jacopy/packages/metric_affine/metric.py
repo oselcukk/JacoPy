@@ -623,6 +623,13 @@ def nonmetricity(
     if not isinstance(conn, Connection):
         raise TypeError("nonmetricity expects a Connection")
     g = as_metric_context(g)
+    from jacopy.core.trust import same_bundle  # noqa: WPS433
+
+    gb = getattr(g, "bundle", None)
+    if gb is not None and not same_bundle(gb, conn.bundle):
+        # Q of the PAIR (∇, g): one bundle, the metric's own (its values are
+        # g(Y, Z) of that bundle; K-SAG F25-4 lane R)
+        raise ValueError(f"nonmetricity: the metric {g.name} lives on {gb!r}, the connection on {conn.bundle!r}")
     return NonMetricity(
         conn.name, g.name, X, Y, Z, bundle=conn.bundle
     )
@@ -636,6 +643,25 @@ class NonMetricityExpansionDefinition(Definition):
     anchor = NonMetricity
     source = cite("DereliDogan2020", "Eqs. (2.6)–(2.7)")
 
+    def __init__(self, algebroid=None) -> None:
+        # the algebroid whose anchor differentiates g on a NON-tangent bundle
+        # (Q(u,v,w) = ρ(u)(g(v,w)) − …); on TM the direction acts itself
+        self._alg = algebroid
+
+    def _direction(self, expr: Expr, X: Expr):
+        """What differentiates ``g(Y, Z)`` along ``X``: ``X`` itself on a
+        tangent bundle, ``ρ(X)`` of THE algebroid of the bundle, else
+        ``None`` (an E-section acts on nothing without its anchor: the rule
+        stays inert instead of writing an ill-typed ``u(g(v,w))``)."""
+        from jacopy.core.trust import is_tangent_bundle, same_bundle  # noqa: WPS433
+
+        B = expr.bundle
+        if B is None or is_tangent_bundle(B):
+            return X
+        if self._alg is not None and same_bundle(self._alg.bundle, B):
+            return self._alg.anchor(X)
+        return None
+
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
         # fires only on a TYPED site, asked after the shape test
@@ -644,7 +670,7 @@ class NonMetricityExpansionDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
-        return isinstance(expr, NonMetricity)
+        return isinstance(expr, NonMetricity) and self._direction(expr, expr.arguments[0]) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
         X, Y, Z = expr.arguments
@@ -657,7 +683,7 @@ class NonMetricityExpansionDefinition(Definition):
 
         B = expr.bundle  # the pair's bundle (identity of ∇ and of g)
         return Sum(
-            Act(X, MetricValue(g, Y, Z, bundle=B)),
+            Act(self._direction(expr, X), MetricValue(g, Y, Z, bundle=B)),
             Neg(MetricValue(g, nabla(X, Y), Z, bundle=B)),
             Neg(MetricValue(g, Y, nabla(X, Z), bundle=B)),
         )
