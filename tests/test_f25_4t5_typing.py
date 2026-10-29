@@ -828,3 +828,40 @@ def test_library_operators_on_a_tm_sum_are_componentwise_or_ill_typed(tm):
     assert kind_of(Act(CARTAN_TM.lie(Y), s), reg).parts == frozenset({(1, 0), (0, 1)})  # L_Y is type-preserving
     for e in (d(s), PartialEval(s, 2, {0: Y})):  # d of a vector part, no single arity: undefined
         assert kind_of(e, reg).kind == "mismatch", e
+
+
+def test_the_zero_tilde_interior_off_its_domain_is_ill_typed():
+    # KS-NEW-3: the S3 root's copy in ι̃ — the zero shortcut stood before the domain check
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, forms, functions, p_vectors, vector_fields
+    from jacopy.central.objects.tilde_interior import TildeInterior
+
+    reg = PropertyRegistry()
+    (X,) = vector_fields("X")
+    (P,) = p_vectors("P", degree=2)
+    (om,) = forms("om", degree=2)
+    (f,) = functions("f", registry=reg)
+    E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
+    (u,) = E.sections("u")
+    (mu,) = forms("mu", degree=1, bundle=E.bundle)
+    t0 = TildeInterior(Integer(0))
+    for arg in (om, u, mu):
+        assert kind_of(Act(t0, arg), reg).kind == "mismatch", arg
+        assert prove(Act(t0, arg), Integer(0), registry=reg).status == "INVALID", arg
+    from jacopy.packages.poisson.core import poisson_structure
+    from jacopy.packages.poisson.tilde import tilde_engine
+
+    eng = tilde_engine(poisson_structure("pi"), registry=reg)
+    for arg in (X, P, f):
+        assert kind_of(Act(t0, arg), reg).kind == "zero", arg
+    for arg in (X, f):
+        assert prove(Act(t0, arg), Integer(0), engine=eng, registry=reg).status == CLOSED, arg
+
+
+def test_the_research_sections_use_the_typing_bundle_identity():
+    import jacopy
+    from jacopy.research import sections
+
+    assert sections._same_bundle(jacopy.tangent_bundle(dim=3), jacopy.tangent_bundle())
+    assert not sections._same_bundle(jacopy.tangent_bundle(dim=3), jacopy.tangent_bundle(dim=4))

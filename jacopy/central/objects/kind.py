@@ -1193,8 +1193,6 @@ def _kind_of_tilde_interior(op, arg, registry) -> Kind:
     wk = kind_of(op.form, registry)
     if wk.kind == "mismatch":
         return MISMATCH
-    if wk.kind == "zero":
-        return ZERO
     wv = _tilde_form_fit(op.form, registry)
     inner = _as_vector(kind_of(arg, registry))
     if inner.kind in ("zero", "function"):
@@ -1223,6 +1221,10 @@ def _kind_of_tilde_interior(op, arg, registry) -> Kind:
     v = _worst([wv, iv])
     if v != _OK:
         return MISMATCH if v == _BAD else UNKNOWN
+    if wk.kind == "zero":
+        # ι̃_0 V: the zero — only where ι̃ along a 1-form is defined on V (K-SAG F25-4 T5,
+        # the S3 root: the zero shortcut stood before the domain check)
+        return ZERO
     return value
 
 
