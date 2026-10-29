@@ -196,6 +196,8 @@ ALLOWED_UNKNOWN = {
     'D()(flat(X))': 'undeclared-structure',
     'D()(h)': 'undeclared-structure',
     'D()(iP(h))': 'undeclared-structure',
+    'D()(iX(S))': 'undeclared-structure',
+    'D()(iX(T))': 'undeclared-structure',
     'D()(iX(b))': 'undeclared-structure',
     'D()(iX(h))': 'undeclared-structure',
     'D()(iX*(X))': 'undeclared-structure',
@@ -324,10 +326,11 @@ def _nodes():
     from jacopy.core.multi_eval import MultiEval
     from jacopy.core.pairing import Pairing
     from jacopy.core.symbolic_degree import Degree
+    from jacopy.central.objects.tensor import Tensor
     from jacopy.core.tensor_product import TensorProduct
 
     W = tt._world()
-    f, X, Y, a, b, h, P, Q, T, g, u, mu = (W[k] for k in "f X Y a b h P Q T g u mu".split())
+    f, X, Y, a, b, h, P, Q, T, S, g, u, mu = (W[k] for k in "f X Y a b h P Q T S g u mu".split())
     tilde = W["tilde"]
     n = Degree.var("n")
     # (family, typed node, broken node)
@@ -339,7 +342,7 @@ def _nodes():
         ("hodge", HodgeStar(f, n, metric=g), HodgeStar(X, n, metric=g)),
         ("hodge bundle", HodgeStar(a, n, metric=g), HodgeStar(mu, n, metric=g)),
         ("interior on a vector", Act(Interior(X), b), Act(Interior(X), Y)),
-        ("interior on a tensor", Act(Interior(X), b), Act(Interior(X), T)),
+        ("interior on a tensor", Act(Interior(X), S), Act(Interior(X), Tensor("V2", upper=2, lower=0))),
         ("multivector interior", Act(MultivectorInterior(P), b), Act(MultivectorInterior(P), Q)),
         ("mixed tensor evaluation", MultiEval(T, Y), MultiEval(T, f)),
         ("symbolic signature", TensorProduct(h, a), MultiEval(TensorProduct(h, a), f)),

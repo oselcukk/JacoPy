@@ -1718,10 +1718,25 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             if vk.bundle is not None and inner.bundle is not None and not _same_bundle_id(vk.bundle, inner.bundle):
                 return MISMATCH
             return _valued_form(inner.degree - Degree.const(1), inner.bundle, inner.values)
+        if inner.kind == "tensor":
+            # ι_X T = T(X, ·): insertion into the FIRST covariant slot of a
+            # (q, r) tensor, r ≥ 1 — a (q, r − 1) tensor (K-SAG F25-T4: ι_v g of a
+            # metric is g(v, ·)); a (q, 0) tensor has no covariant slot
+            q, r = inner.signature if inner.signature is not None else inner.sym_signature or (None, None)
+            if r is None:
+                return UNKNOWN
+            rc = r.as_int() if isinstance(r, Degree) else r
+            if rc is not None and rc < 1:
+                return MISMATCH
+            if vk.bundle is not None and inner.bundle is not None and not _same_bundle_id(vk.bundle, inner.bundle):
+                return MISMATCH
+            if inner.signature is not None:
+                return _tensor_kind((q, r - 1), inner.bundle)
+            return _tensor_sig_kind(q, r - Degree.const(1), inner.bundle)
         if inner.known:
-            # ι_X is the interior product of the exterior algebra: it acts on
-            # functions and forms only — ι_X of a vector, a multivector, a
-            # tensor, an operator is a known error (K-SAG F25-T4)
+            # ι_X is the interior product: it acts on functions, forms, valued
+            # forms and covariant tensor slots — ι_X of a vector, a multivector,
+            # a contravariant tensor, an operator is a known error (K-SAG F25-T4)
             return MISMATCH
         return UNKNOWN
     if isinstance(op, MultivectorInterior):
