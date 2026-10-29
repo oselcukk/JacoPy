@@ -7,6 +7,7 @@ and every source line it runs is run by a test that stays in the fast tier (or b
 
 Here:
 * the list names only tests that exist (both directions: a renamed or deleted test is red);
+* the list holds no static scanner (a test that reads source; its catch is invisible to the loss check);
 * the CI jobs that run on every push keep running the tier (``JACOPY_RUN_SLOW_TIER``), and the
   weekly slow job runs it through ``JACOPY_RUN_SLOW``;
 * the duration ratchet of the conftest fails a session whose fast-tier test, or whose fast suite in
@@ -67,6 +68,56 @@ def test_stale_ids_are_reported(tmp_path):
     assert bad["tests/test_x.py::TestA::test_m"] == "listed twice"
     # a file not collected whole: the parametrization id is not checked, the function still is
     assert _c.slow_tier_stale(["tests/test_x.py::test_p[2]"], tmp_path, collected, set()) == []
+
+
+def test_no_static_scanner_is_listed(request):
+    """Rule 3 of tests/slow_tier.txt (F25G3 K1 K-1): a test that reads source (an AST ratchet) is not
+    moved; the loss check sees the lines a test runs, not the ones it reads."""
+    st = getattr(request.config, "slow_tier", None)
+    assert st is not None, "the slow-tier plugin is not registered (tests/conftest.py)"
+    bad = {i: r for i in st.ids if (r := _c.static_scanner_reason(i, st.rootdir))}
+    assert not bad, f"tests/slow_tier.txt lists static scanners: {bad}"
+
+
+def test_the_kernel_ratchets_are_seen_as_scanners(request):
+    """The two AST ratchets K-1 named are what the rule must see (were they listed, the test above is red)."""
+    root = request.config.slow_tier.rootdir
+    for nid in ("tests/test_contract_one_kernel.py::test_only_the_kernel_seals",
+                "tests/test_contract_one_kernel.py::test_every_minting_site_is_an_equality_producer"):
+        assert _c.static_scanner_reason(nid, root), nid
+
+
+_SCANNERS = {
+    "tests/_helper.py": "import ast as _a\n\ndef scan(src):\n    return list(_a.walk(_a.parse(src)))\n",
+    "tests/test_s.py": (
+        "import inspect\nfrom inspect import getsource as gs\nimport pathlib\nimport pytest\n"
+        "from _helper import scan\n\n"
+        "def _via_helper():\n    return scan('x = 1')\n\n"
+        "def test_helper_module():\n    _via_helper()\n\n"
+        "def test_inspect():\n    inspect.getsource(pathlib)\n\n"
+        "def test_from_import():\n    gs(pathlib)\n\n"
+        "def test_glob():\n    list(pathlib.Path('.').rglob('*.py'))\n\n"
+        "def test_compile():\n    compile('1', 'f', 'eval')\n\n"
+        "@pytest.fixture\ndef sources():\n    return scan('y = 2')\n\n"
+        "def test_fixture(sources):\n    pass\n\n"
+        "class TestK:\n    def _h(self):\n        return scan('z')\n\n"
+        "    @pytest.mark.parametrize('n', [1])\n    def test_method(self, n):\n        self._h()\n\n"
+        "    def test_plain(self):\n        assert 1 + 1 == 2\n\n"
+        "def test_runs_code():\n    assert sorted([2, 1]) == [1, 2]\n"),
+}
+
+
+def test_a_listed_scanner_is_reported(tmp_path):
+    """Wrong-fix control of the rule: each way of reading source is seen; running code is not."""
+    for rel, text in _SCANNERS.items():
+        (tmp_path / rel).parent.mkdir(exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    f = "tests/test_s.py::"
+    for name in ("test_helper_module", "test_inspect", "test_from_import", "test_glob", "test_compile",
+                 "test_fixture", "TestK::test_method[1]"):
+        assert _c.static_scanner_reason(f + name, tmp_path), name
+    for name in ("test_runs_code", "TestK::test_plain", "test_gone"):
+        assert _c.static_scanner_reason(f + name, tmp_path) is None, name
 
 
 def test_the_slow_suite_and_the_tier_variable_run_the_tier(monkeypatch):

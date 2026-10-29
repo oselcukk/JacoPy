@@ -277,6 +277,98 @@ def slow_tier_stale(ids, rootdir, collected=None, whole_files=()):
     return bad
 
 
+#: calls that read source instead of running it: a test reaching one of them is a static scanner
+_SCANNER_CALLS = {
+    "ast": {"parse", "walk", "iter_child_nodes", "iter_fields", "NodeVisitor", "NodeTransformer"},
+    "tokenize": {"tokenize", "generate_tokens", "open"},
+    "inspect": {"getsource", "getsourcelines", "getsourcefile", "findsource"},
+}
+
+
+def static_scanner_reason(nodeid, rootdir):
+    """Why the test ``nodeid`` is a static scanner (it reads source: ``ast``, ``tokenize``,
+    ``inspect.getsource*``, the builtin ``compile``, a ``*.py`` glob), or ``None``.
+
+    A static scanner never moves to the slow tier: the tier's loss check (recorded runs and the source
+    lines a test RUNS) cannot see what a scanner READS, so listing one hides the only catcher of the
+    pattern it scans for (F25G3 K1 K-1). The walk starts at the test function and follows every
+    module-level function, class, method and fixture it names, in its own file and in the local test
+    modules it imports from (``from test_x import f``, ``from _x import f``)."""
+    rootdir = _pathlib.Path(rootdir)
+    f, _, rest = nodeid.partition("::")
+    parts = rest.split("[", 1)[0].split("::")
+    modules: dict = {}
+
+    def load(path):
+        if path not in modules:
+            tree = _ast.parse(path.read_text(encoding="utf-8")) if path.is_file() else _ast.Module(body=[])
+            defs, aliases, local = {}, {}, {}
+            for n in tree.body:
+                if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+                    defs[n.name] = n
+                if isinstance(n, _ast.ClassDef):
+                    for m in n.body:
+                        if isinstance(m, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                            defs[f"{n.name}.{m.name}"] = m
+            for n in _ast.walk(tree):
+                if isinstance(n, _ast.Import):
+                    for a in n.names:
+                        if a.name in _SCANNER_CALLS:
+                            aliases[a.asname or a.name] = a.name
+                elif isinstance(n, _ast.ImportFrom) and n.module and n.level == 0:
+                    for a in n.names:
+                        if n.module in _SCANNER_CALLS and a.name in _SCANNER_CALLS[n.module]:
+                            aliases[a.asname or a.name] = (n.module, a.name)
+                        elif "." not in n.module and (path.parent / f"{n.module}.py").is_file():
+                            local[a.asname or a.name] = (path.parent / f"{n.module}.py", a.name)
+            modules[path] = (defs, aliases, local)
+        return modules[path]
+
+    start = rootdir / f
+    first = ".".join(parts[-2:]) if len(parts) > 1 else parts[0]
+    if first not in load(start)[0]:
+        return None
+    todo, seen = [(start, first, parts[-2] if len(parts) > 1 else None)], set()
+    while todo:
+        path, name, cls = todo.pop()
+        if (path, name) in seen:
+            continue
+        seen.add((path, name))
+        defs, aliases, local = load(path)
+        fn = defs.get(name)
+        if fn is None:
+            continue
+        where = f"{path.name}::{name}"
+        if isinstance(fn, _ast.ClassDef):  # a class it names: every method of it
+            names = [f"{fn.name}.{m.name}" for m in fn.body if isinstance(m, (_ast.FunctionDef, _ast.AsyncFunctionDef))]
+        else:
+            names = [a.arg for a in fn.args.args + fn.args.kwonlyargs]  # fixtures by name
+        for n in _ast.walk(fn):
+            if isinstance(n, _ast.Attribute) and isinstance(n.value, _ast.Name):
+                mod = aliases.get(n.value.id)
+                if isinstance(mod, str) and n.attr in _SCANNER_CALLS[mod]:
+                    return f"{where} calls {mod}.{n.attr}"
+                if n.value.id in ("self", "cls") and cls is not None:
+                    names.append(f"{cls}.{n.attr}")
+            elif isinstance(n, _ast.Name):
+                if isinstance(aliases.get(n.id), tuple):
+                    return f"{where} calls {'.'.join(aliases[n.id])}"
+                names.append(n.id)
+            if isinstance(n, _ast.Call):
+                if isinstance(n.func, _ast.Name) and n.func.id == "compile":
+                    return f"{where} calls compile"
+                if getattr(n.func, "attr", None) in ("glob", "rglob") and any(
+                        isinstance(a, _ast.Constant) and isinstance(a.value, str) and ".py" in a.value
+                        for a in n.args):
+                    return f"{where} globs Python sources"
+        for nm in names:
+            if nm in defs:
+                todo.append((path, nm, nm.split(".")[0] if "." in nm else cls))
+            elif nm in local:
+                todo.append((local[nm][0], local[nm][1], None))
+    return None
+
+
 class _SlowTier:
     """Registered by :func:`pytest_configure` when tests/slow_tier.txt exists."""
 

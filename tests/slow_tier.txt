@@ -4,6 +4,9 @@
 #   1. no recorded run in which it failed and no test that stays in the fast tier failed with it
 #      (or a fast twin in tests/test_slow_tier_twins.py fails on that wrong fix);
 #   2. every jacopy/ source line it runs is run by a test that stays in the fast tier (or by a twin).
+#   3. it is not a static scanner (it reads no source through ast / tokenize / inspect.getsource /
+#      compile / a *.py glob): a scanner's catch is invisible to 1 and 2, so it never moves here
+#      (tests/conftest.py::static_scanner_reason; ratchet tests/test_slow_tier.py).
 # Format: one pytest node id per line; after a TAB, the median fast-suite duration it was listed with.
 tests/test_generalized_r_twisted.py::test_r_twisted_jacobi_defect_is_dtheta_r	# 110.2 s
 tests/test_generalized_r_twisted.py::test_r_twisted_jacobi_records_the_jacobiator_as_target	# 95.2 s
@@ -31,8 +34,6 @@ tests/test_metric_affine_e_bianchi.py::TestEBianchiFirst::test_admissible_form_h
 tests/test_drinfeld_double.py::TestHigherDegreeDouble::test_p2_jacobi	# 3.6 s
 tests/test_oracle_algebroid.py::test_universal_identities_agree[Jacobiator definition-]	# 3.0 s
 tests/test_drinfeld_tilde_calculus.py::TestCalculusConditionsClosed::test_d5_d6_d7_close_at_p2[2]	# 2.9 s
-tests/test_contract_one_kernel.py::test_only_the_kernel_seals	# 2.7 s
-tests/test_contract_one_kernel.py::test_every_minting_site_is_an_equality_producer	# 2.7 s
 tests/test_oracle_algebroid.py::test_universal_identities_agree[Jacobiator definition-almost-leibniz]	# 2.7 s
 tests/test_oracle_algebroid.py::test_universal_identities_agree[Jacobiator definition-local]	# 2.6 s
 tests/test_drinfeld_roytenberg.py::TestHClosure::test_defect_equals_dh[2]	# 2.6 s
