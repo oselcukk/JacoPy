@@ -319,6 +319,63 @@ Migration:
 - A `RESIDUAL` / `BUDGET` verdict names a goal's conflicting declarations (a factor declared
   both a function and `NonCommuting` / `AntiCommuting`).
 
+### Changed (breaking): every value is typed; no degree is read from an arity (K-SAG F25 lane T4)
+
+- **No degree is read from the arity of an evaluation any more.** A form of symbolic degree k
+  evaluated on n vectors is a (k - n)-form. A goal whose slot fit depends on an equation in k
+  (the Palais expansion of `(dh)(X, Y)` puts the (k - 1)-form `h(Y)` in the function slot of X)
+  is `INVALID`, and the reason names the equation and the declaration that would type it
+  ("declare h with degree 1 to prove it"). The record "caller assumption: h is a p-form (degree
+  read from the evaluation arity)" is gone; the Palais and intrinsic Lie-derivative rules fire
+  on a concrete degree only. Slot insertion `(i_X h)(Y) = h(X, Y)` closes at every degree
+  without a record. A class stating `wedge_degree` is still read (and recorded) as the caller's
+  declaration.
+- **No value is opaque to the prove gate any more** (the "leaves are typed" exemption is
+  retired). An untyped composite (a caller's operator that declares no output kind or degree)
+  in a typed slot makes the goal `RESIDUAL` ("declares no output kind or degree").
+- **A symbol that declares only a slot symmetry** (`Antisymmetric`, `Symmetric`,
+  `SlotSymmetries`) has no value type: in a typed slot the goal is `RESIDUAL` ("declares a slot
+  symmetry but no value type"); declare a tensor or form and the symmetry on it.
+- **`kind_of` types every building block from its operands:** musical maps, the Hodge star
+  (`*f` an n-form; a degree-0 result is a function), mixed tensor partial evaluation, symbolic
+  tensor signatures, the graded commutator, `PartialEval` slot kinds, and the values of a
+  cotangent-algebroid calculus (new `BracketCalculus(cotangent_of=B)`; the tilde and
+  Lichnerowicz calculi declare it: `d~f` is a vector field, `d~X` a bivector).
+- **Products are typed by what they denote:** form coefficients times one vector, section,
+  multivector or tensor are a valued form (new kind `"valued_form"`, `Kind.values`; `e^b*e_a` is
+  `e^b (x) e_a` in Omega^1(M; TM)); form coefficients times one operator are an operator. Every
+  other product of known factors (two sections, two p-vectors, two tensors, an operator beside a
+  value, `X*a` with the vector field on the left) is ill-typed (`INVALID`).
+- `X*u` (a vector field left of a function) is the composition `X o u` everywhere; the product
+  rule no longer expands `d~(X*u)` as the module product (spell it `u*X` or `X^u`).
+- The interior product contracts the first covariant slot of a tensor (`i_X T = T(X, .)`) and
+  only the form part of a valued form; `i_X` of a vector, a multivector or a (q, 0) tensor is
+  ill-typed.
+- **Sums of different degrees in one graded algebra are typed inhomogeneous elements:** `a + b`,
+  `f + a` (forms, Omega^.(M)), `X + f`, `X + P` (multivectors, Lambda^.TM), `T + S` (tensor
+  algebra); a slot of one degree holding one is ill-typed with the reason named.
+  `(X + f)(g)` is `X(g) + f*g`. Sums across different spaces (form + vector, tensor + form)
+  stay ill-typed.
+- Evaluation slots of a calculus are no longer accepted by position: the record "is a section of
+  ... (its form degree is not declared)" is gone; the calculus' section test decides.
+- A library typing hook that raises is an error, never an unknown kind.
+- `Kind` has new fields: `equation` (on a mismatch caused by a symbolic degree; not part of the
+  identity), `sym_signature`, `values` and `parts` (part of the identity).
+
+Migration:
+
+| Before | After |
+|---|---|
+| `(dh)(X, Y)` expanded with `h` of symbolic degree (recorded "degree read from the evaluation arity") | declare the degree (`forms("h", degree=1)`); a symbolic degree is `INVALID` with the equation named |
+| a symbol declared only `Antisymmetric` / `SlotSymmetries` in a typed slot | declare its value type (e.g. `Tensor("R", upper=0, lower=4)`) and the symmetry on it |
+| `d~(X*u)` read as the module product | write `u*X` or `X^u` |
+
+### Added: the example notebooks' verdicts are tests (K-SAG F25 lane NB)
+
+- `tests/test_example_notebook_verdicts.py` rebuilds the computations of the four example
+  notebooks through the public API and pins every verdict they demonstrate (status, closing
+  rows, `requires`); the long rows run in the slow suite.
+
 ## [0.1.0] - 2026-10-14
 
 The first public release. It contains every change below since the
