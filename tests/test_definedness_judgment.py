@@ -229,6 +229,9 @@ def test_wrong_fix_children_only_walk_reopens_the_slot_case(env, monkeypatch):
     import jacopy.proof.result as result
 
     monkeypatch.setattr(result, "_undeclared_structure", lambda side, node: None)
+    # K-SAG F25-4 T5: THE typing reads the inverse of a structural zero as no object (a mismatch), the
+    # gate as INVALID; the wrong fix is the old judgment, which had neither reading
+    monkeypatch.setattr(ext, "zero_reason", lambda c, *a, **k: None)
     iU = Interior(Product(U, env["X"]))
     assert ext.is_defined(iU, env["reg"]) is True
     assert simplify(Sum(iU, Neg(iU)), env["reg"]) == Z

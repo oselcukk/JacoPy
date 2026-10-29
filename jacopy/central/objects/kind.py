@@ -611,6 +611,17 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         # not smooth in general (0⁻¹ is undefined) — unknown
         expansion = expr.natural_expansion()
         if expansion is None:
+            # a non-natural power is defined only for a nonzero base (THE inverse-definedness
+            # rule, K-SAG F25-4 T5): of a base THE structural reading shows zero (0^(−1),
+            # (ι_X ι_X w)^(−1)) it is no object at all — a known error, never a typed value
+            # (Flat(0^(−1)), PartialEval(0^(−1), …)); the inverse of a FUNCTION of undecided
+            # zeroness is a function (the prove gate records "nonzero"); anything else as before
+            from jacopy.proof.kernel.extensionality import zero_reason  # noqa: WPS433
+
+            if zero_reason(expr.base, registry) is not None:
+                return MISMATCH
+            if type(expr.exp) is Integer and expr.exp.value < 0 and kind_of(expr.base, registry).kind == "function":
+                return FUNCTION
             return UNKNOWN
         return kind_of(expansion, registry)
 
@@ -702,6 +713,10 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         elif head.kind in ("function", "vector", "operator"):
             v = _BAD
         elif head.kind == "mismatch":
+            v = _BAD
+        elif head.kind == "tensor" and head.signature is None and head.sym_signature is None:
+            # an inhomogeneous element of T(M) (X + a, T + S) has no single arity: the
+            # node's stated one fits no component of another signature (K-SAG F25-4 T5)
             v = _BAD
         if v == _OK:
             v = _one_bundle([head] + fixed)[0]

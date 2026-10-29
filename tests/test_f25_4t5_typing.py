@@ -797,3 +797,34 @@ def test_the_tilde_interior_wedge_shift_needs_a_one_form():
     (a,) = forms("a", degree=1)
     assert K._certified_wedge_shift(TildeInterior(a), reg) == Degree.const(-1)
     assert K._certified_wedge_shift(TildeInterior(X), reg) is None
+
+
+def test_an_undefined_carrier_makes_the_node_ill_typed():
+    # KS under S9: the carrier 0^(−1) is no object (inverse definedness), so neither is a map built on it
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.central.objects.musical import Flat, Sharp
+    from jacopy.central.objects.partial_eval import PartialEval
+    from jacopy.core.expr import Power
+
+    reg = PropertyRegistry()
+    (X,) = vector_fields("X")
+    (f,) = functions("f", registry=reg)
+    U = Power(Integer(0), Integer(-1))
+    for e in (PartialEval(U, 2, {0: X}), Flat(U), Sharp(U), U):
+        assert kind_of(e, reg).kind == "mismatch", e
+        assert prove(_zero(e), Integer(0), registry=reg).status == "INVALID", e
+    # the inverse of a function of undecided zeroness is a function (assumed nonzero)
+    assert kind_of(Power(f, Integer(-1)), reg).kind == "function"
+
+
+def test_library_operators_on_a_tm_sum_are_componentwise_or_ill_typed(tm):
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.partial_eval import PartialEval
+    from jacopy.central.tangent.exterior import CARTAN_TM, d
+
+    reg, eng, W = tm
+    X, Y, a = W["X"], W["Y"], W["a"]
+    s = Sum(X, a)
+    assert kind_of(Act(CARTAN_TM.lie(Y), s), reg).parts == frozenset({(1, 0), (0, 1)})  # L_Y is type-preserving
+    for e in (d(s), PartialEval(s, 2, {0: Y})):  # d of a vector part, no single arity: undefined
+        assert kind_of(e, reg).kind == "mismatch", e
