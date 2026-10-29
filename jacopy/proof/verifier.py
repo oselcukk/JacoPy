@@ -123,26 +123,48 @@ def prove_jacobi(
     if strategy is not None:
         check_strategy(strategy)
     if isinstance(bracket, DerivedBracket):
-        try:
-            jacobi_sum = bracket.graded_jacobi_obstruction(a, b, c, registry)
-        except ValueError as exc:
-            return engine_failure(Goal(BracketApply(bracket, a, b), Integer(0)), exc)
-        goal = Goal(jacobi_sum, Integer(0))
+        goal, failure = _jacobi_goal(bracket, a, b, c, registry)
+        if failure is not None:
+            return failure
+        jacobi_sum = goal.lhs
         try:
             chain = DerivedBracketStrategy().prove_jacobi(bracket, a, b, c, registry=registry)
         except Exception as exc:  # noqa: BLE001 - THE engine boundary
             return engine_failure(goal, exc)
         return certify(goal, chain, registry=registry, oracle_kw={"source": "prove_jacobi:derived"})
-    try:
-        obstruction = bracket.graded_jacobi_obstruction(a, b, c, registry)
-    except ValueError as exc:
-        return engine_failure(Goal(BracketApply(bracket, a, b), Integer(0)), exc)
-    goal = Goal(obstruction, Integer(0))
+    goal, failure = _jacobi_goal(bracket, a, b, c, registry)
+    if failure is not None:
+        return failure
+    obstruction = goal.lhs
     try:
         return certify(goal, _jacobi_chain(bracket, obstruction, registry, engine, strategy), registry=registry,
                        engine=engine, oracle_kw={"source": "prove_jacobi"})
     except Exception as exc:  # noqa: BLE001 - THE engine boundary
         return engine_failure(goal, exc)
+
+
+def _jacobi_goal(bracket, a, b, c, registry):
+    """THE goal of :func:`prove_jacobi`, built once (K4X-A K-1): ``(Goal(the
+    signed cyclic Jacobi sum, 0), None)``; when the signed sum cannot be built
+    (undeterminable Koszul signs, a bracket that raises), ``(goal,
+    RESIDUAL result)`` whose goal is still the JACOBI statement on ``(a, b,
+    c)`` — the three cyclic terms ``[x, [y, z]]`` with their signs left
+    undetermined, named in the reason — never another identity the caller
+    did not ask about. Any exception is THE engine boundary's to report."""
+    from jacopy.core.expr import Sum
+    from jacopy.proof.result import Goal, engine_failure
+
+    try:
+        return Goal(bracket.graded_jacobi_obstruction(a, b, c, registry), Integer(0)), None
+    except Exception as exc:  # noqa: BLE001 - THE engine boundary (prove's)
+        cyclic = Sum(*(BracketApply(bracket, x, BracketApply(bracket, y, z)) for x, y, z in ((a, b, c), (b, c, a), (c, a, b))))
+        goal = Goal(cyclic, Integer(0))
+        failure = engine_failure(goal, exc)
+        import dataclasses
+
+        return goal, dataclasses.replace(
+            failure, reason=f"the cyclic Jacobi sum on ({a._repr_inner()}, {b._repr_inner()}, {c._repr_inner()}) "
+                            f"could not be built with its Koszul signs (its terms are shown unsigned): {failure.reason}")
 
 
 def _jacobi_chain(bracket, obstruction, registry, engine, strategy) -> ProofChain:
@@ -156,27 +178,63 @@ def _jacobi_chain(bracket, obstruction, registry, engine, strategy) -> ProofChai
     # / :class:`Product` / atom shapes. Once a bracket-aware
     # definition is added to :class:`ExpansionEngine`, this pre-pass can move
     # into the engine and drop from the verifier layer.
-    from jacopy.core.registry import track_reads
-    from jacopy.proof.registry_facts import facts_from_log
-
-    with track_reads() as _log:
-        flattened = _expand_all_brackets(obstruction, registry)
-    chain = ProofChain()
-    if flattened != obstruction:
-        chain.append(
-            _mint(ProofStep(
-                obstruction,
-                flattened,
-                rule="bracket-expand",
-                key=("strategy", "bracket-expand"),
-                registry_facts=facts_from_log(_log),
-                justification="expand bracket nodes by definition",
-            ))
-        )
+    flattened, unfold = _recorded_unfold(obstruction, registry)
+    chain = ProofChain([unfold] if unfold is not None else [])
     strat = strategy if strategy is not None else ExpandAndSimplify()
     inner = strat.prove(flattened, Integer(0), registry=registry, engine=engine)
     chain.extend(inner)
     return chain
+
+
+def _recorded_unfold(expr: Expr, registry):
+    """THE recorded bracket unfolding (K-SAG F25-4, K4X-A K-3; one helper for
+    :func:`prove_jacobi` and :func:`prove_equivalence`): ``(flattened, step)``
+    — every :class:`BracketApply` in ``expr`` replaced by its definition
+    (:func:`_expand_all_brackets`) as ONE minted ``bracket-expand`` step whose
+    registry facts are the reads the unfolding made; ``step`` is ``None``
+    when nothing unfolds."""
+    from jacopy.core.registry import track_reads
+    from jacopy.proof.registry_facts import facts_from_log
+
+    with track_reads() as _log:
+        flattened = _expand_all_brackets(expr, registry)
+    if flattened == expr:
+        return flattened, None
+    return flattened, _mint(ProofStep(
+        expr,
+        flattened,
+        rule="bracket-expand",
+        key=("strategy", "bracket-expand"),
+        registry_facts=facts_from_log(_log),
+        justification="expand bracket nodes by definition",
+    ))
+
+
+class _UnfoldBracketsThen(Strategy):
+    """The bracket-equivalence proposal: unfold both sides' brackets as
+    recorded steps (:func:`_recorded_unfold`), then the inner strategy's
+    chain between the unfolded sides — in whichever endpoint form it
+    proposes (``lhs→rhs``: the right side's unfolding read backwards closes
+    it; ``lhs−rhs→0``: both unfoldings rewrite the difference first)."""
+
+    name = "UnfoldBrackets"
+
+    def __init__(self, inner: Strategy) -> None:
+        self._inner = inner
+
+    def prove(self, lhs, rhs, *, registry=None, engine=None):
+        from jacopy.core.expr import Neg, Sum
+        from jacopy.proof.result import _is_gate_step, _reversed_step
+
+        lf, unfold_l = _recorded_unfold(lhs, registry)
+        rf, unfold_r = _recorded_unfold(rhs, registry)
+        inner = list(self._inner.prove(lf, rf, registry=registry, engine=engine).steps)
+        work = [s for s in inner if not _is_gate_step(s)]
+        lead = [s for s in (unfold_l, unfold_r) if s is not None]
+        if work and work[0].before == Sum(lf, Neg(rf)) and lf != rf:
+            return ProofChain(lead + inner)  # the obstruction form
+        tail = [_reversed_step(unfold_r)] if unfold_r is not None else []
+        return ProofChain(([unfold_l] if unfold_l is not None else []) + inner + tail)
 
 
 def prove_equivalence(
@@ -229,15 +287,13 @@ def prove_equivalence(
             raise TypeError(
                 "prove_equivalence bracket operands must be Expr instances"
             )
-        lhs = stmt1.expand(a, b, registry)
-        rhs = stmt2.expand(a, b, registry)
-        # Both sides may still contain nested BracketApply nodes that
-        # product_rule can't rebuild (same limitation as prove_jacobi),
-        # so flatten before handing off.
-        lhs_flat = _expand_all_brackets(lhs, registry)
-        rhs_flat = _expand_all_brackets(rhs, registry)
+        # the goal is the ASKED statement [a, b]_1 = [a, b]_2; the unfolding
+        # (nested BracketApply nodes product_rule can't rebuild, as in
+        # prove_jacobi) is a recorded step whose registry reads are the
+        # result's hypotheses (K4X-A K-3)
         strat = strategy if strategy is not None else ExpandAndSimplify()
-        return prove(lhs_flat, rhs_flat, method=strat, registry=registry, engine=engine)
+        return prove(BracketApply(stmt1, a, b), BracketApply(stmt2, a, b), method=_UnfoldBracketsThen(strat),
+                     registry=registry, engine=engine)
 
     if isinstance(stmt1, VanishingCondition) and isinstance(stmt2, VanishingCondition):
         if operands:

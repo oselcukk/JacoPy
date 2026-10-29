@@ -410,3 +410,57 @@ def test_the_gates_caller_declaration_reaches_a_record_without_a_gate_step():
     assert fr.closed and callers(fr.requires) == expected
     fc = ProofResult.from_chain(ProofChain(list(nf.chain)), Goal(lhs, Integer(0)), registry=reg)
     assert callers(fc.requires) == expected
+
+
+def test_bracket_equivalence_proves_the_asked_statement_with_its_unfolding_recorded():
+    """K4X-A K-3: ``prove_equivalence(B1, B2, a, b)``'s goal is ``B1(a, b) =
+    B2(a, b)``, its chain unfolds the brackets as a recorded step, and the
+    registry answers the unfolding read are hypotheses of the result — with
+    the obstruction-form strategy and the lhs→rhs-form one alike; two brackets
+    that differ on the pair do not close."""
+    from jacopy.brackets.base import BracketApply
+    from jacopy.brackets.derived import derived_bracket
+    from jacopy.central.objects import p_vectors
+    from jacopy.central.tangent import SN
+    from jacopy.proof.search import SearchStrategy
+    from jacopy.proof.verifier import prove_equivalence
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y = vector_fields("X Y")
+    for a, b in ((f, X), (X, f)):
+        for strategy in (None, SearchStrategy()):
+            r = prove_equivalence(SN, SN, a, b, registry=reg, strategy=strategy)
+            assert r.closed, (a, b, strategy, r)
+            assert r.goal.lhs == BracketApply(SN, a, b) == r.goal.rhs
+            assert any(s.rule == "bracket-expand" for s in r.chain.steps)
+            assert any(q.kind == "registry" and "Graded(degree=0) on f" in q.name for q in r.requires), r.requires
+    (P,) = p_vectors("P", degree=2)
+    db = derived_bracket(SN, P)
+    assert not prove_equivalence(SN, db, X, Y, registry=reg).closed
+
+
+def test_prove_jacobi_reports_on_the_jacobi_statement_when_its_signs_are_unknown():
+    """K4X-A K-1: an undeterminable parity (or a bracket whose obstruction
+    raises anything) is a RESIDUAL whose goal is the cyclic Jacobi sum on
+    the asked triple, never ``[a, b] = 0``; no exception escapes."""
+    from jacopy.brackets.base import BracketApply
+    from jacopy.central.tangent.schouten import SchoutenBracket
+    from jacopy.core.expr import Symbol
+    from jacopy.proof.verifier import prove_jacobi
+
+    a, b, c = Symbol("a"), Symbol("b"), Symbol("c")
+    reg = PropertyRegistry()
+
+    class Raising(SchoutenBracket):
+        def graded_jacobi_obstruction(self, *args, **kwargs):
+            raise TypeError("a caller's bracket that cannot state its obstruction")
+
+    for br in (SchoutenBracket(), Raising()):
+        r = prove_jacobi(br, a, b, c, registry=reg)
+        assert r.status == "RESIDUAL", r
+        assert r.goal.rhs == Integer(0)
+        terms = r.goal.lhs.children
+        assert len(terms) == 3 and all(isinstance(t, BracketApply) for t in terms), r.goal
+        assert {(t.a, t.b.a, t.b.b) for t in terms} == {(a, b, c), (b, c, a), (c, a, b)}
+        assert "Jacobi" in r.reason
