@@ -41,7 +41,7 @@ composite node is typed from its operands — kind, degree, arity, bundle):
 
 * a **known type error** anywhere — a 1-form in a vector slot, a 2-form
   where a 1-form belongs, a section of $E$ where a vector field on $M$
-  belongs, three arguments for a 2-form, a sum of a vector and a function
+  belongs, three arguments for a 2-form, a sum of a vector and a form
   — makes the goal **`INVALID`**: there is positive evidence that the
   statement is ill-typed;
 * an operand with **no shown type** — an undeclared symbol in a typed

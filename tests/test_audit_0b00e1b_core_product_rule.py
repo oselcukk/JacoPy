@@ -136,12 +136,16 @@ def _dtilde_u():
 
 
 def test_p0_1_followup_mixed_sum_factor_not_expanded():
-    # (a) X + u has no single exterior degree (1 vs 0): the sign
-    # (−1)^{|d̃|·|X+u|} does not exist, so the node stays inert. The old
-    # fallback read the operator degree (|X+u| = 0) and gave "+" for the
-    # second term, which is wrong on the X-part: d̃(X∧Y) has "−".
+    # (a) X + u is an INHOMOGENEOUS multivector (Λ^0 ⊕ Λ^1, lead decision 2026-10-29: typed, of no
+    # single degree — K-SAG F25-T4); a graded Leibniz sign (−1)^{|d̃|·|X+u|} needs ONE degree, so the
+    # product rule leaves the wedge inert rather than sign it. The old fallback read the operator degree
+    # (|X+u| = 0) and gave "+" for the second term, which is wrong on the X-part: d̃(X∧Y) has "−".
+    from jacopy.central.objects.kind import kind_of
+
     D, u, reg = _dtilde_u()
     X, Y = vector_fields("X Y")
+    k = kind_of(Sum(X, u), reg)
+    assert k.kind == "multivector" and k.concrete_degree is None
     node = Act(D, Wedge(Sum(X, u), Y))
     assert product_rule(node, reg) == node
 

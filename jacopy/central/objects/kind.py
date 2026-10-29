@@ -110,6 +110,10 @@ class Kind:
     #: multivector, a tensor); ``degree`` is the form degree, ``bundle`` the
     #: base the form lives on (K-SAG F25-T4). Part of the type's identity.
     values: Optional["Kind"] = None
+    #: an INHOMOGENEOUS tensor (``T + S`` of different signatures, an element of
+    #: T(M) = ⊕ T^{q,r}): the signatures ``(q, r)`` of its components (K-SAG
+    #: F25-T4). Part of the type's identity.
+    parts: Optional[frozenset] = None
 
     def __post_init__(self) -> None:
         deg = _as_degree(self.degree)
@@ -193,8 +197,11 @@ def _graded_terms(kinds):
     names = {k.kind for k in kinds}
     if "form" in names and names <= {"form", "function"}:
         return [Kind("form", 0, bundle=None) if k.kind == "function" else k for k in kinds]
-    if "multivector" in names and names <= {"multivector", "vector", "function"} \
-            and not ("vector" in names and "function" in names):
+    if names <= {"multivector", "vector", "function"} and len(names) >= 2:
+        # Λ^•: a function is a 0-vector, a vector field a 1-vector — ``X + f`` is an
+        # inhomogeneous multivector (lead decision 2026-10-29); the operator
+        # reading of ``(X + f)(g) = X(g) + f·g`` belongs to its APPLICATION only
+        # (_kind_of_operator_combination), one judgment
         return [Kind("multivector", 0 if k.kind == "function" else 1, bundle=k.bundle)
                 if k.kind in ("function", "vector") else k for k in kinds]
     return kinds
@@ -227,6 +234,21 @@ def _merge(kinds) -> Kind:
     first = kinds[0]
     degree = first.degree
     bundle = first.bundle
+    if first.kind == "tensor" and all(k.kind == "tensor" for k in kinds) and (len(
+            {(k.signature, k.sym_signature) for k in kinds}) > 1 or any(k.parts is not None for k in kinds)):
+        # tensors of different signatures: an INHOMOGENEOUS element of the tensor
+        # algebra T(M) = ⊕ T^{q,r} (lead decision 2026-10-29): a tensor of no single
+        # signature (signature and sym_signature None)
+        b = _common_bundle(kinds)
+        parts = set()
+        for k in kinds:
+            if k.parts is not None:
+                parts |= set(k.parts)
+            elif k.signature is not None:
+                parts.add(k.signature)
+            else:
+                parts.add(k.sym_signature)
+        return MISMATCH if b is _CLASH else Kind("tensor", bundle=b, parts=frozenset(parts))
     for k in kinds[1:]:
         if first.kind != k.kind or first.signature != k.signature or first.sym_signature != k.sym_signature \
                 or first.values != k.values:
@@ -516,7 +538,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
                                              nonzero, registry)
             if whole.known:
                 return Kind(whole.kind, whole.degree, whole.signature, whole.bundle, zero=True,
-                            sym_signature=whole.sym_signature, values=whole.values)
+                            sym_signature=whole.sym_signature, values=whole.values, parts=whole.parts)
             if all(_typed_parts(c, registry) for c in expr.children):
                 # 0·(a composition of typed factors, X·Y): the zero OPERATOR —
                 # of operator kind, like every other ``0·x`` (it is not the
@@ -1590,7 +1612,8 @@ def _bundled(k: Kind, parts) -> Kind:
     b = _common_bundle(parts)
     if b is _CLASH:
         return MISMATCH
-    return Kind(k.kind, k.degree, k.signature, b, zero=k.zero, sym_signature=k.sym_signature, values=k.values)
+    return Kind(k.kind, k.degree, k.signature, b, zero=k.zero, sym_signature=k.sym_signature, values=k.values,
+                parts=k.parts)
 
 
 def _form_or_lower(degree: Degree, bundle) -> Kind:
@@ -1619,8 +1642,10 @@ def _kind_of_operator_combination(op, arg, registry) -> Optional[Kind]:
 
     if isinstance(op, Neg) and kind_of(op.arg, registry).kind == "operator":
         return kind_of(_Act(op.arg, arg), registry)
-    if isinstance(op, Sum) and op.children and all(kind_of(c, registry).kind in ("operator", "zero")
-                                                    for c in op.children):
+    if isinstance(op, Sum) and op.children and all(
+            kind_of(c, registry).kind in ("operator", "zero", "function")
+            or (_as_vector(kind_of(c, registry)).kind == "vector" and is_operator_factor(_as_vector(kind_of(c, registry)), c))
+            for c in op.children) and any(kind_of(c, registry).kind != "zero" for c in op.children):
         return _merge(kind_of(_Act(c, arg), registry) for c in op.children
                       if kind_of(c, registry).kind != "zero")
     if isinstance(op, Product):
@@ -1783,6 +1808,20 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             # ι_X T = T(X, ·): insertion into the FIRST covariant slot of a
             # (q, r) tensor, r ≥ 1 — a (q, r − 1) tensor (K-SAG F25-T4: ι_v g of a
             # metric is g(v, ·)); a (q, 0) tensor has no covariant slot
+            if inner.parts is not None:
+                # ι_X of an inhomogeneous tensor, component by component (each needs a
+                # covariant slot)
+                new = set()
+                for (pq, pr) in inner.parts:
+                    prc = pr.as_int() if isinstance(pr, Degree) else pr
+                    if prc is not None and prc < 1:
+                        return MISMATCH
+                    new.add((pq, pr - 1 if isinstance(pr, int) else pr - Degree.const(1)))
+                if len(new) == 1:
+                    (pq, pr), = new
+                    return _tensor_kind((pq, pr), inner.bundle) if isinstance(pr, int) and isinstance(pq, int) \
+                        else _tensor_sig_kind(pq, pr, inner.bundle)
+                return Kind("tensor", bundle=inner.bundle, parts=frozenset(new))
             q, r = inner.signature if inner.signature is not None else inner.sym_signature or (None, None)
             if r is None:
                 return UNKNOWN
@@ -2182,6 +2221,15 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         if v == _OK:
             v = _one_bundle([head] + args)[0]
         return _verdict_kind(v, _tensor_sig_kind(q - Degree.const(nc), r - Degree.const(nv), head.bundle))
+    if head.kind == "tensor" and head.parts is not None:
+        # an inhomogeneous tensor (T + S of different signatures) on vectors / 1-forms:
+        # the sum of the components' values, an inhomogeneous tensor (K-SAG F25-T4)
+        if any(a.kind == "zero" for a in args):
+            return ZERO
+        v = _worst([_OK if _as_vector(a).kind == "vector" else _fits(a, "form", 1) for a in args])
+        if v == _OK:
+            v = _one_bundle([head] + args)[0]
+        return _verdict_kind(v, Kind("tensor", bundle=head.bundle))
     if head.kind == "tensor":
         sig = head.signature
         if not sig or len(sig) != 2:

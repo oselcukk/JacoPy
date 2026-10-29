@@ -119,6 +119,8 @@ def constructors(W):
         ("+", lambda e: Sum(e, e)),
         ("+b", lambda e: Sum(e, W["b"])),
         ("+X", lambda e: Sum(e, X)),
+        ("+f", lambda e: Sum(e, f)),
+        ("+S", lambda e: Sum(e, W["S"])),
         ("^a", lambda e: Wedge(e, a)),
         ("(x)a", lambda e: TensorProduct(e, a)),
         ("pow2", lambda e: Power(e, Integer(2))),

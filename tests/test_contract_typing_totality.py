@@ -26,8 +26,10 @@ ALLOWED_UNKNOWN = {
     '*iX(s)': 'bare-symbol',
     '*u(s)': 'bare-symbol',
     '+(s)': 'bare-symbol',
+    '+S(s)': 'bare-symbol',
     '+X(s)': 'bare-symbol',
     '+b(s)': 'bare-symbol',
+    '+f(s)': 'bare-symbol',
     'D()(pe(s))': 'bare-symbol',
     'D()(s)': 'bare-symbol',
     'LE(s)': 'bare-symbol',
@@ -108,13 +110,24 @@ ALLOWED_UNKNOWN = {
     'D()(+(h))': 'undeclared-structure',
     'D()(+(mu))': 'undeclared-structure',
     'D()(+(u))': 'undeclared-structure',
+    'D()(+S(S))': 'undeclared-structure',
+    'D()(+S(T))': 'undeclared-structure',
     'D()(+X(P))': 'undeclared-structure',
     'D()(+X(Q))': 'undeclared-structure',
     'D()(+X(X))': 'undeclared-structure',
+    'D()(+X(f))': 'undeclared-structure',
     'D()(+b(a))': 'undeclared-structure',
     'D()(+b(b))': 'undeclared-structure',
     'D()(+b(f))': 'undeclared-structure',
     'D()(+b(h))': 'undeclared-structure',
+    'D()(+f(P))': 'undeclared-structure',
+    'D()(+f(Q))': 'undeclared-structure',
+    'D()(+f(X))': 'undeclared-structure',
+    'D()(+f(a))': 'undeclared-structure',
+    'D()(+f(b))': 'undeclared-structure',
+    'D()(+f(h))': 'undeclared-structure',
+    'D()(+f(mu))': 'undeclared-structure',
+    'D()(+f(u))': 'undeclared-structure',
     'D()(LE(mu))': 'undeclared-structure',
     'D()(LE(u))': 'undeclared-structure',
     'D()(LX(P))': 'undeclared-structure',
@@ -378,6 +391,12 @@ def _nodes():
         ("inhomogeneous form", Sum(a, b), Act(X, Sum(a, b))),
         ("inhomogeneous form d", Act(CARTAN_TM.d, Sum(f, a)), Pairing(Sum(a, b), Y)),
         ("inhomogeneous multivector", Sum(X, P), Act(Sharp(P), Sum(a, b))),
+        # X + f in Λ^•TM; its APPLICATION is the operator (X + f)(g) = X(g) + f·g (one judgment)
+        ("vector plus function", Sum(X, f), Act(Interior(X), Sum(X, f))),
+        ("applied vector plus function", Act(Sum(X, f), f), Act(Sum(X, a), f)),
+        # T + S in the tensor algebra T(M) = ⊕ T^{q,r}
+        ("inhomogeneous tensor", Sum(T, S), Sum(T, a)),
+        ("inhomogeneous tensor evaluation", MultiEval(Sum(T, S), X), MultiEval(Sum(T, S), f)),
     ]
 
 
@@ -583,3 +602,32 @@ def test_a_d_without_a_calculus_has_the_default_grading():
     assert prove(Sum(x, Neg(x)), Integer(0), engine=eng, registry=reg).status == "CLOSED"
     bad = Act(d, X)
     assert prove(Sum(bad, Neg(bad)), Integer(0), engine=eng, registry=reg).status == "INVALID"
+
+
+def test_the_application_of_a_vector_plus_a_function_is_the_operator():
+    # (X + f)(g) = X(g) + f·g: the only operator reading of X + f, at its application (lead decision
+    # 2026-10-29); the false (X + f)(g) = X(g) never closes
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import functions
+    from jacopy.core.expr import Product
+    from jacopy.core.expr import Sum as _Sum
+
+    W, _ = _nodes()
+    X, f, reg = W["X"], W["f"], W["reg"]
+    (gg,) = functions("gg", registry=reg)
+    eng = tangent_engine(registry=reg)
+    lhs = Act(_Sum(X, f), gg)
+    assert prove(lhs, _Sum(Act(X, gg), Product(f, gg)), engine=eng, registry=reg).status == "CLOSED"
+    assert prove(lhs, Act(X, gg), engine=eng, registry=reg).status != "CLOSED"
+    assert prove(_Sum(X, f), _Sum(f, X), engine=eng, registry=reg).status == "CLOSED"
+
+
+def test_sums_across_different_spaces_stay_ill_typed():
+    from jacopy.core.expr import Sum as _Sum
+
+    W, _ = _nodes()
+    X, a, T, u, reg = W["X"], W["a"], W["T"], W["u"], W["reg"]
+    from jacopy.central.objects.kind import kind_of
+
+    for e in (_Sum(X, a), _Sum(T, a), _Sum(X, u), _Sum(T, X)):
+        assert kind_of(e, reg).kind == "mismatch", e
