@@ -1478,7 +1478,7 @@ def negated_chain(lhs: Expr, chain: ProofChain, registry=None):
     from jacopy.proof.normalize import normalize
 
     def simplified(expr):
-        nf = normalize(ExpansionEngine([]), expr, registry, rounds=4, passes=("simplify",), record=True,
+        nf = normalize(ExpansionEngine([], registry=registry), expr, registry, rounds=4, passes=("simplify",), record=True,
                        whole_steps=True)
         nf.require("negated record")
         return nf.expr, list(nf.chain)

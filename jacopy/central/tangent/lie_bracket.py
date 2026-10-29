@@ -350,7 +350,8 @@ def _bare_commutator_engine(registry: Optional[PropertyRegistry]):
             ActOverSumOpDefinition(),
             LieBracketActionDefinition(registry),
             ScalarActAsMultiplicationDefinition(registry),
-        ]
+        ],
+        registry=registry,
     )
 
 

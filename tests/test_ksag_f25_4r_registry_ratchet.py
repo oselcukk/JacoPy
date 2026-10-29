@@ -127,11 +127,6 @@ DROPPED_REGISTRY_PASSES = {
         "the registry-None branch of an explicit two-branch dispatch",
     ("jacopy/algorithms/symmetry_canon.py", "zero_admitted", "typed_value"):
         "the registry-None branch of an explicit two-branch dispatch",
-    ("jacopy/proof/kernel/extensionality.py", "nondegeneracy_source", "_granted"):
-        "lane P4: a conditional grant reads the registry; to be passed",
-    ("jacopy/central/tangent/lie_bracket.py", "_bare_commutator_engine", "ExpansionEngine"): "lane P4 (rewrite)",
-    ("jacopy/central/tangent/lie_bracket.py", "_builder", "ExpansionEngine"): "lane P4 (rewrite)",
-    ("jacopy/proof/result.py", "simplified", "ExpansionEngine"): "lane P4",
 }
 
 

@@ -1673,7 +1673,7 @@ def nondegeneracy_source(pairing: Expr, registry=None) -> Optional[str]:
     (``definitionally_nondegenerate = True``). No guess otherwise."""
     from jacopy.core.properties import NonDegenerate
 
-    if _granted(pairing, "definitionally_nondegenerate"):
+    if _granted(pairing, "definitionally_nondegenerate", registry):
         return f"{type(pairing).__name__} is non-degenerate by definition"
     if registry is not None and registry.get(pairing, NonDegenerate) is not None:
         return f"{pairing!r} is declared NonDegenerate"
