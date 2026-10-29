@@ -133,12 +133,24 @@ def additive_slot_tags() -> FrozenSet[str]:
 
 
 def _anonymous(fn) -> bool:
-    """A lambda or a closure: no stable name to identify it by."""
-    return getattr(fn, "__name__", "") == "<lambda>" or bool(getattr(fn, "__closure__", None))
+    """No stable name of its own to identify it by: a lambda, a closure, a
+    bound method (its object is part of it), or any callable without its
+    own module and qualified name (a ``functools.partial``, a callable
+    instance — an instance does not carry its class's ``__qualname__``)."""
+    import types
+
+    if isinstance(fn, types.MethodType):
+        return True
+    if getattr(fn, "__name__", "") == "<lambda>" or bool(getattr(fn, "__closure__", None)):
+        return True
+    mod, qual = getattr(fn, "__module__", None), getattr(fn, "__qualname__", None)
+    return not (isinstance(mod, str) and mod and isinstance(qual, str) and qual)
 
 
 def _qualified(fn) -> str:
-    return f"{getattr(fn, '__module__', '?')}.{getattr(fn, '__qualname__', getattr(fn, '__name__', '?'))}"
+    """The qualified name of a NAMED callable (callers have ruled out
+    :func:`_anonymous` ones: there is no placeholder name)."""
+    return f"{fn.__module__}.{fn.__qualname__}"
 
 
 def register_family_rule(
@@ -156,8 +168,10 @@ def register_family_rule(
 
     IDENTITY is declarative (J-013): ``key`` (a string) together with
     the ``when`` condition; without ``key`` the qualified names of a
-    NAMED ``build`` (and of a named predicate). A lambda or closure has
-    no stable name, so it needs ``key=`` (``TypeError`` otherwise).
+    NAMED ``build`` (and of a named predicate). A lambda, a closure, a
+    bound method, a ``functools.partial`` or a callable instance has no
+    stable name of its own, so it needs ``key=`` (``TypeError``
+    otherwise).
     Registering the same identity again with the same ``build`` object,
     ``why`` and ``order`` returns the existing entry (a retried import,
     or a second registration of a function object defined once, adds
@@ -178,7 +192,8 @@ def register_family_rule(
     elif callable(when):
         if key is None and _anonymous(when):
             raise TypeError(
-                "register_family_rule: an anonymous `when` predicate (lambda / closure) needs key=..."
+                "register_family_rule: an anonymous `when` predicate (lambda / closure / partial / "
+                "callable object) needs key=..."
             )
         pred = when
         when_spec = ("predicate", key if key is not None else _qualified(when))
@@ -188,7 +203,8 @@ def register_family_rule(
         when_spec = ("tags", tags)
     if key is None and _anonymous(build):
         raise TypeError(
-            "register_family_rule: an anonymous `build` (lambda / closure) needs key=... "
+            "register_family_rule: an anonymous `build` (lambda / closure / partial / callable "
+            "object) needs key=... "
             "(a stable identity, so re-registering it is idempotent)"
         )
     spec = (key if key is not None else _qualified(build), when_spec)
