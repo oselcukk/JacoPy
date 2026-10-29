@@ -181,7 +181,10 @@ def _jacobi_chain(bracket, obstruction, registry, engine, strategy) -> ProofChai
     flattened, unfold = _recorded_unfold(obstruction, registry)
     chain = ProofChain([unfold] if unfold is not None else [])
     strat = strategy if strategy is not None else ExpandAndSimplify()
-    inner = strat.prove(flattened, Integer(0), registry=registry, engine=engine)
+    from jacopy.proof.result import certified_chain
+
+    # the embedded sub-proof is the kernel's to judge (KS-5), not the strategy's word
+    inner = certified_chain(strat, flattened, Integer(0), registry=registry, engine=engine)
     chain.extend(inner)
     return chain
 
@@ -228,7 +231,9 @@ class _UnfoldBracketsThen(Strategy):
 
         lf, unfold_l = _recorded_unfold(lhs, registry)
         rf, unfold_r = _recorded_unfold(rhs, registry)
-        inner = list(self._inner.prove(lf, rf, registry=registry, engine=engine).steps)
+        from jacopy.proof.result import certified_chain
+
+        inner = list(certified_chain(self._inner, lf, rf, registry=registry, engine=engine).steps)
         work = [s for s in inner if not _is_gate_step(s)]
         lead = [s for s in (unfold_l, unfold_r) if s is not None]
         if work and work[0].before == Sum(lf, Neg(rf)) and lf != rf:

@@ -30,6 +30,7 @@ from typing import List, Optional, Tuple
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import certified_chain
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.proof.theorems import Theorem, TheoremBook, cite
 from jacopy.central.objects.connection import Connection
@@ -211,14 +212,14 @@ def covariant_jacobi_theorems(
     # (mechanical, verified by a closing prove).
     plain = metric_affine_engine(registry=registry)
     shape = _normalize(node, plain, registry)
-    leg1 = ExpandAndSimplify().prove(
+    leg1 = certified_chain(ExpandAndSimplify(), 
         node, shape, registry=registry, engine=metric_affine_engine(registry=registry)
     )
 
     # Leg 2: the direction itself vanishes — the cited section-level
     # Jacobi instance.
     cited_engine, _ = _jacobi_engine([(X, Y, Z)], f, registry)
-    leg2 = ExpandAndSimplify().prove(
+    leg2 = certified_chain(ExpandAndSimplify(), 
         V,
         Integer(0),
         registry=registry,

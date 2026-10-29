@@ -581,3 +581,56 @@ def test_foundational_mode_closes_the_tangent_theorem_rules_and_says_what_is_cit
 
     # never raises: no h_aux1 was declared behind the caller (it raised "conflicting Graded" before)
     reg.declare(Symbol("h_aux1"), Graded(degree=1))
+
+
+#: the ONLY library places that call a strategy's ``prove`` directly, and why
+#: the proposed chain is never embedded unchecked (KS-5): everywhere else a
+#: sub-chain comes from ``certified_chain`` (proposed, then judged by THE kernel)
+_DIRECT_STRATEGY_PROVE = {
+    ("jacopy/proof/result.py", "certified_chain"),  # THE helper: certified_premise right after
+    ("jacopy/proof/result.py", "_prove_by"),  # prove(method=…): certify right after
+    ("jacopy/proof/verifier.py", "show_equal"),  # certify right after
+    ("jacopy/proof/strategies.py", "prove"),  # AgreementOnGenerators (certified_premise right after);
+    # UnrollToFoundations / Portfolio return the member's chain to THEIR caller's kernel
+}
+
+
+def test_no_library_code_embeds_an_uncertified_sub_chain():
+    """Ratchet (KS-5, the S-1 family): library code never takes a chain from
+    ``<strategy>.prove(...)`` and embeds it (as children, a Theorem's proof, legs
+    of a transcript) without THE kernel; the direct calls are exactly the listed
+    ones, each followed by the kernel."""
+    import ast
+    import pathlib
+
+    root = pathlib.Path(jacopy.__file__).resolve().parent
+    found = set()
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "prove":
+                    found.add((path.relative_to(root.parent).as_posix(), fn.name))
+    assert found == _DIRECT_STRATEGY_PROVE, (found ^ _DIRECT_STRATEGY_PROVE)
+
+
+def test_certified_chain_refuses_what_the_kernel_refuses(env):
+    """KS-5: ``certified_chain`` returns the kernel-certified transcript of a
+    proposed sub-chain and raises ProofFailure for a chain that does not prove
+    its goal (a caller's OtherGoal / EmptyChain proposer), as the strategy's own
+    refusal does."""
+    from jacopy.errors import ProofFailure
+    from jacopy.proof.result import certified_chain
+
+    reg, eng, X, Y, h = env["reg"], env["eng"], env["X"], env["Y"], env["h"]
+    L = jacopy.lie_derivative(X)
+    g = env["g"]
+    from jacopy.algebra.derivation import Act
+
+    ok = certified_chain(ExpandAndSimplify(), Act(L, g), Act(X, g), registry=reg, engine=eng)
+    assert len(ok)
+    for bad in (EmptyChain(), OtherGoal(h)):
+        with pytest.raises(ProofFailure):
+            certified_chain(bad, Act(X, g), Act(Y, g), registry=reg, engine=eng)

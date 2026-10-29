@@ -1284,6 +1284,22 @@ def certify(
     return result
 
 
+def certified_chain(strategy, lhs: Expr, rhs: Expr, *, registry=None, engine=None, what: Optional[str] = None,
+                    **kwargs) -> ProofChain:
+    """THE way library code obtains a sub-chain it EMBEDS (as children of a
+    step, as a :class:`~jacopy.proof.theorems.Theorem`'s proof, as legs of a
+    larger transcript; K-SAG F25-4, KS-5): ``strategy`` PROPOSES the chain
+    for ``lhs = rhs``, THE kernel judges it (:func:`certified_premise`), and
+    only a certified transcript is returned — a CLOSED one, or an UNVERIFIED
+    one that replays into its goal (its records ride along). Anything else
+    raises :class:`~jacopy.errors.ProofFailure`, exactly as the strategy's
+    own refusal does, so the embedding is never made over a chain the kernel
+    did not check."""
+    chain = strategy.prove(lhs, rhs, registry=registry, engine=engine, **kwargs)
+    return certified_premise(Goal(lhs, rhs), chain, registry=registry, engine=engine,
+                             what=what or f"the {type(strategy).__name__} sub-proof")
+
+
 def _own_registry_facts(steps):
     """The registry answers the chain's OWN steps relied on (children
     included) — the hypotheses it states about its goal's registry. The
@@ -1748,6 +1764,8 @@ __all__ = [
     "Provenance",
     "STATUSES",
     "FROM_CONTEXT",
+    "certified_chain",
+    "certified_premise",
     "METHODS",
     "UNVERIFYING_KINDS",
     "applied_generators",

@@ -35,6 +35,7 @@ from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import certified_chain
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.proof.theorems import Theorem, TheoremBook, cite
@@ -162,10 +163,10 @@ def _cite_compat_instances(engine, P, U, Y, forms_, registry):
 
         sharp_only = _EE([SharpEvaluationDefinition(P)])
         n_compact = normalized_by(sharp_only, node, registry)
-        leg1 = ExpandAndSimplify().prove(
+        leg1 = certified_chain(ExpandAndSimplify(), 
             node, n_split, registry=registry, engine=bare
         )
-        leg2 = ExpandAndSimplify().prove(
+        leg2 = certified_chain(ExpandAndSimplify(), 
             node,
             n_compact,
             registry=registry,
