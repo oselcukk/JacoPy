@@ -55,17 +55,17 @@ def exact():
 
 def test_chi_of_a_non_z_value_is_ill_typed(exact):
     reg, f, U, V, z, y, r, E, eng, Xe, BP, S = exact
-    chi = Xe.ChiSec
-    for bad in (f, U, r, BP.BIota(V, y), Xe.PhiSec(U), S.BMetric(chi(z), chi(y))):
+    chi = lambda x: Xe.ChiSec(E, x)
+    for bad in (f, U, r, BP.BIota(V, y), Xe.PhiSec(E, U), S.BMetric(E, chi(z), chi(y))):
         assert kind_of(chi(bad), reg).kind == "mismatch", bad
-        assert prove(S.BMetric(chi(z), chi(bad)), Integer(0), engine=eng, registry=reg).status == "INVALID"
+        assert prove(S.BMetric(E, chi(z), chi(bad)), Integer(0), engine=eng, registry=reg).status == "INVALID"
         assert prove(E.anchor(chi(bad)), Integer(0), engine=eng, registry=reg).status == "INVALID"
 
 
 def test_chi_of_a_z_section_still_closes(exact):
     reg, f, U, V, z, y, r, E, eng, Xe, BP, S = exact
-    chi = Xe.ChiSec
-    assert prove(S.BMetric(chi(z), chi(y)), Integer(0), engine=eng, registry=reg).status == CLOSED
+    chi = lambda x: Xe.ChiSec(E, x)
+    assert prove(S.BMetric(E, chi(z), chi(y)), Integer(0), engine=eng, registry=reg).status == CLOSED
     assert prove(E.anchor(chi(z)), Integer(0), engine=eng, registry=reg).status == CLOSED
     # chi of a Z-VALUE (d r, L^Z_V y) is typed too
     for zv in (BP.BD(r), BP.BLieZ(V, y), Product(f, z)):
@@ -78,11 +78,12 @@ def test_quintet_values_carry_their_role(exact):
     assert kind_of(BP.BIota(V, y), reg).bundle == r.bundle  # an R-value of the same quintet
     assert kind_of(BP.BD(r), reg).bundle == z.bundle  # a Z-value
     for bad in (BP.BIota(V, r), BP.BIota(V, f), BP.BD(z), BP.BD(U), BP.BLieZ(V, r), BP.BLieR(V, z),
-                S.BMetric(U, Xe.ChiSec(z)), S.BMetric(z, Xe.ChiSec(z)), S.BDop(z), S.BLieRE(Xe.ChiSec(z), z)):
+                S.BMetric(E, U, Xe.ChiSec(E, z)), S.BMetric(E, z, Xe.ChiSec(E, z)), S.BDop(E, z),
+                S.BLieRE(E, Xe.ChiSec(E, z), z)):
         assert kind_of(bad, reg).kind == "mismatch", bad
     # an R-valued metric is an R-value: 𝔻 of it is typed, χ of it is not
-    g = S.BMetric(Xe.ChiSec(z), Xe.PhiSec(U))
-    assert kind_of(S.BDop(g), reg).known
+    g = S.BMetric(E, Xe.ChiSec(E, z), Xe.PhiSec(E, U))
+    assert kind_of(S.BDop(E, g), reg).known
     assert kind_of(BP.BD(g), reg).known
 
 

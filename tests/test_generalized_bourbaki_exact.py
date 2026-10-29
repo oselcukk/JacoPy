@@ -86,12 +86,12 @@ def test_912_honest_fails_without_isotropy(setup):
         E, reg, isotropic=False
     )
     target = Sum(
-        BLieRE(PhiSec(U), BIota(V, z)),
+        BLieRE(E, PhiSec(E, U), BIota(V, z)),
         Neg(BIota(lie_bracket(U, V), z)),
         Neg(BIota(V, BLieZ(U, z))),
     )
     instance = _invariance_instance(
-        E, PhiSec(U), PhiSec(V), ChiSec(z)
+        E, PhiSec(E, U), PhiSec(E, V), ChiSec(E, z)
     )
     # the helper returns the target's own verdict (no raise): not closed
     res = _cited_zero_proof(
@@ -119,13 +119,13 @@ def test_splitting_anchors(setup):
     eng = exact_bourbaki_engine(E, reg)
     assert (
         _normalized_by(
-            eng, Act(E.anchor(PhiSec(U)), h), reg
+            eng, Act(E.anchor(PhiSec(E, U)), h), reg
         )
         == Act(U, h)
     )
     assert (
         _normalized_by(
-            eng, Act(E.anchor(ChiSec(z)), h), reg
+            eng, Act(E.anchor(ChiSec(E, z)), h), reg
         )
         == Integer(0)
     )

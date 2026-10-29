@@ -25,7 +25,7 @@ from jacopy.packages.generalized import (
     r_term, r_twisted_theta_dorfman, lichnerowicz_d, lichnerowicz_calculus, RFluxClosureDeclaration,
     BourbakiPreCalculus, standard_bracket, standard_metric,
     bourbaki_structure_context, exact_bourbaki_context,
-    PsiSec, PsiInvSec, twisted_bracket, twisted_anchor, twisted_metric, twisted_d,
+    PsiSec, PsiInvSec, TwistMorphism, twist_morphism, twisted_bracket, twisted_anchor, twisted_metric, twisted_d,
     pi_block, pi_hat, exceptional_z_bracket, exceptional_lie_tilde, exceptional_double,
     rotated_exceptional_bracket, exceptional_r_twist, exceptional_r_twist_components,
     transported_form_pairing,
@@ -45,7 +45,7 @@ from submodules:
 ```python
 from jacopy.packages.generalized.bourbaki_precalculus import (BD, BIota, BLieR, BLieZ,
     BSymbol, axiom_915_instance, Axiom914Declaration)
-from jacopy.packages.generalized.bourbaki_structure import BMetric, BourbakiInvarianceDeclaration
+from jacopy.packages.generalized.bourbaki_structure import BMetric, BourbakiAlgebroid, BourbakiInvarianceDeclaration
 from jacopy.packages.generalized.bourbaki_exact import PhiSec, ChiSec, IsotropyDeclaration
 from jacopy.packages.generalized.bourbaki_severa import delta
 ```
@@ -70,10 +70,10 @@ om5, et5 = jacopy.forms("omega5 eta5", degree=5)
 E = courant_context()                               # LWX Courant algebroid
 x, y, z = E.sections("x y z")
 Ed = dorfman_axiom_context()                        # Dorfman form, only [C'5] declared
-Bp = BourbakiPreCalculus()
-Eb = bourbaki_structure_context()
-Ex = exact_bourbaki_context()
-Eg = algebroid("E", declare=("right-leibniz", "jacobi", "symmetric-part", "metric-invariance"))
+Bp = BourbakiPreCalculus()                          # the default quintet (R, Z), named "B"
+Eb = bourbaki_structure_context()                   # a Bourbaki algebroid: E together with its quintet (Eb.quintet == Bp)
+Ex = exact_bourbaki_context()                       # exact; exact_bourbaki_context("E", quintet=Bp2) for another (R, Z)
+Eg = bourbaki_structure_context("E", declare=("right-leibniz", "jacobi", "symmetric-part", "metric-invariance"))
 fr = frame()
 (C,) = tensors("C", upper=0, lower=2)
 f1, f2, g1, g2 = jacopy.functions("f1 f2 g1 g2", registry=reg)
@@ -94,10 +94,10 @@ The same objects, one by one:
 | Abstract Courant algebroid $(E,\rho,[\cdot,\cdot],(\cdot,\cdot),\mathcal D)$, LWX | `E = courant_context()`; `x, y, z = E.sections("x y z")` | declarations: `anchor-morphism` [C2], `antisymmetric`, `courant-invariance` [C5] |
 | Abstract Dorfman (non-skew) Courant algebroid | `Ed = dorfman_axiom_context()`; `Ed.sections("x y z")` | declaration: only `metric-invariance` [C'5] |
 | Adding a declaration | `Ed.with_declarations("anchor-morphism")` | returns a new context; redundancy theorems raise `ValueError` if the axiom they are to prove is already declared |
-| Bourbaki pre-calculus $(\iota,d,l,\mathcal L^R,\mathcal L^Z)$ | `Bp = BourbakiPreCalculus()`; `z, y = Bp.z_sections("z y")`; `(r,) = Bp.r_sections("r")` | $Z$-sections and $R$-sections |
-| Bourbaki algebroid with an R-valued metric | `Eb = bourbaki_structure_context()`; `u, v = Eb.sections("u v")` | nothing declared; the (7.8) invariance is supplied via an engine parameter (`invariance=True`) |
-| Exact pre-metric-Bourbaki algebroid ($\varphi,\chi$ splitting) | `Ex = exact_bourbaki_context()`; `(u,) = Ex.sections("u")` | declarations: `anchor-morphism`, `bourbaki-invariance`, `exact` |
-| Initial algebroid for the general $\Psi$-twist | `Eg = algebroid("E", declare=("right-leibniz", "jacobi", "symmetric-part", "metric-invariance"))` | every property to be transported must be declared at the start |
+| Bourbaki pre-calculus $(\iota,d,l,\mathcal L^R,\mathcal L^Z)$ | `Bp = BourbakiPreCalculus()`; `z, y = Bp.z_sections("z y")`; `(r,) = Bp.r_sections("r")` | $Z$-sections and $R$-sections; a structure object identified by its bundle pair (`BourbakiPreCalculus("B2")` is another $(R, Z)$) |
+| Bourbaki algebroid with an R-valued metric | `Eb = bourbaki_structure_context(name="E", declare=(), quintet=None)`; `u, v = Eb.sections("u v")`; `Eb.quintet`, `Eb.R`, `Eb.Z` | a `BourbakiAlgebroid`: the algebroid **with** its quintet (default `BourbakiPreCalculus()`); the quintet is part of the structure's identity — two Bourbaki algebroids on one carrier with different quintets share no node and no rule; nothing declared by default; the (7.8) invariance is supplied via an engine parameter (`invariance=True`) |
+| Exact pre-metric-Bourbaki algebroid ($\varphi,\chi$ splitting) | `Ex = exact_bourbaki_context(name="E", quintet=None)`; `(u,) = Ex.sections("u")` | a `BourbakiAlgebroid`; declarations: `anchor-morphism`, `bourbaki-invariance`, `exact`; $\chi$ takes $Z$-sections of `Ex.quintet` only |
+| Initial algebroid for the general $\Psi$-twist | `Eg = bourbaki_structure_context("E", declare=("right-leibniz", "jacobi", "symmetric-part", "metric-invariance"))` | every property to be transported must be declared at the start; the symmetric-part / invariance transports build `Eg`'s R-valued $g$, $\mathbb D$, $\mathcal L^R$, so `Eg` is a Bourbaki algebroid |
 | Frame $\{e_a\}$, coframe $\{e^a\}$ | `fr = frame()` | indices are strings: `"a"`, `"b"` |
 | $(0,2)$-tensor $C$ | `(C,) = tensors("C", upper=0, lower=2)` | general locality projector $P_C$ |
 
@@ -208,24 +208,27 @@ u, v = Eb.sections("u v")            # sections of the Bourbaki algebroid
 | $\mathcal L^Z_Vz$ | `BLieZ(Y, z)` | V: vector field; z: Z-section | Z-section: `L^Z_{Y}(z)` | |
 | $[U+z,V+y]_S=[U,V]+\mathcal L^Z_Uy-\mathcal L^Z_Vz+d\iota_Vz$ | `standard_bracket(X, z, Y, y)` | U, V: vector field; z, y: Z-section | (vector, Z-section): $\big(\left[X,\, Y\right],\ L^Z_{X}(y) - L^Z_{Y}(z) + d(\iota_{Y}(z))\big)$ | the base bracket can be changed with `bracket=` |
 | $g_S=\iota_Uy+\iota_Vz$ | `standard_metric(X, z, Y, y)` | same | R-section: $\iota_{X}(y) + \iota_{Y}(z)$ | |
-| $g(u,v)\in\mathfrak X(R)$ | `BMetric(u, v)` | u, v: section of E (`Eb`) | R-section: $g(u,v)$ | `Eb.metric(u, v)` is a different node ($g_E$) |
-| $\varphi(U)$ | `PhiSec(X)` | U: vector field | section of E: $\phi(X)$ | right splitting |
-| $\chi(z)$ | `ChiSec(z)` | z: Z-section | section of E: $\chi(z)$ | $Z\hookrightarrow E$ |
+| $g(u,v)\in\mathfrak X(R)$ | `BMetric(Eb, u, v)` | Eb: the `BourbakiAlgebroid` (required; carrier and quintet are part of the node's identity); u, v: section of E (`Eb`) | R-section of `Eb.R`: $g(u,v)$ | `Eb.metric(u, v)` is a different node ($g_E$); a section of another algebroid in a slot is a type error (`INVALID`) |
+| $\mathbb D r$, $\mathbb L_{df}r$, $\mathcal L^R_{\rho u}r$ | `BDop(Eb, r)`, `BSymbolL(Eb, f, r)`, `BLieRE(Eb, u, r)` | Eb: the `BourbakiAlgebroid` (required); r: R-section of `Eb.R`; f: function; u: section of E | section of E / R-section of `Eb.R` | $\rho$ is `Eb`'s anchor; the rules of `bourbaki_structure_engine(Eb, reg)` fire only on `Eb`'s own nodes |
+| $\varphi(U)$ | `PhiSec(Ex, X)` | Ex: the exact `BourbakiAlgebroid` (required); U: vector field | section of E: $\phi(X)$ | right splitting of `Ex` |
+| $\chi(z)$ | `ChiSec(Ex, z)` | Ex: the exact `BourbakiAlgebroid` (required); z: Z-section of `Ex.Z` | section of E: $\chi(z)$ | $Z\hookrightarrow E$ of `Ex`; a Z-section of another quintet is a type error |
 | $\Delta(U,V)=[\varphi U,\varphi V]_E-\varphi[U,V]$ | `delta(Ex, X, Y)` | Ex: `exact_bourbaki_context()`; U, V: vector field | section of E: $\left[\phi(X),\, \phi(Y)\right]_{E} - \phi(\left[X,\, Y\right])$ | $\chi H=\Delta$ in the Ševera classification |
 
 ## The general $\Psi$-twist
 
 ```python
 u, v = Eg.sections("u v")
+psi = twist_morphism(Eg)                 # THE twist morphism Ψ : E → E of Eg (TwistMorphism(Eg, "Ψ"))
 ```
 
 | Math | In code | Arguments | Result | Note |
 |---|---|---|---|---|
-| $\Psi(u)$, $\Psi^{-1}(u)$ | `PsiSec(u)`, `PsiInvSec(u)` | u: section of E | section of E: $\Psi(u)$, $\Psi^{-1}(u)$ | $\Psi$ is opaque, invertible, $C^\infty$-linear |
-| $[u,v]'=\Psi^{-1}[\Psi u,\Psi v]$ | `twisted_bracket(Eg, u, v)` | Eg: algebroid; u, v: section of E | section of E: $\Psi^{-1}(\left[\Psi(u),\, \Psi(v)\right]_{E})$ | |
-| $\rho'=\rho\circ\Psi$ | `twisted_anchor(Eg, u)` | Eg; u | vector field: $\rho\!\left(\Psi(u)\right)$ | |
-| $g'(u,v)=g(\Psi u,\Psi v)$ | `twisted_metric(u, v)` | u, v: section of E | $g(\Psi(u),\Psi(v))$ | |
-| $\mathbb D'=\Psi^{-1}\circ\mathbb D$ | `twisted_d(f)` | a function or $R$-section | $\Psi^{-1}(\mathbb{D}(f))$ | |
+| $\Psi : E\to E$ | `psi = twist_morphism(Eg)`, `TwistMorphism(Eg, label="Ψ")` | Eg: the algebroid; label: the morphism's name | a structure object (not an expression) | identified by `Eg`'s identity **and** the label: `TwistMorphism(Eg, "Φ")` is another morphism, and so is the twist of another algebroid |
+| $\Psi(u)$, $\Psi^{-1}(u)$ | `PsiSec(psi, u)`, `PsiInvSec(psi, u)` | psi: `TwistMorphism` (required); u: section of `psi`'s bundle | section of E: $\Psi(u)$, $\Psi^{-1}(u)$ | $\Psi$ is opaque, invertible, $C^\infty$-linear; a section of another bundle is a type error (`INVALID`); $\Psi_A^{-1}\Psi_B u$ of two morphisms is not rewritten |
+| $[u,v]'=\Psi^{-1}[\Psi u,\Psi v]$ | `twisted_bracket(Eg, u, v, psi=None)` | Eg: algebroid; u, v: section of E; psi: a morphism of `Eg` (default `twist_morphism(Eg)`) | section of E: $\Psi^{-1}(\left[\Psi(u),\, \Psi(v)\right]_{E})$ | |
+| $\rho'=\rho\circ\Psi$ | `twisted_anchor(Eg, u, psi=None)` | Eg; u | vector field: $\rho\!\left(\Psi(u)\right)$ | |
+| $g'(u,v)=g(\Psi u,\Psi v)$ | `twisted_metric(Eg, u, v, psi=None)` | Eg; u, v: section of E | $g(\Psi(u),\Psi(v))$ | `BMetric(Eg, …)` of `Eg` |
+| $\mathbb D'=\Psi^{-1}\circ\mathbb D$ | `twisted_d(Eg, r, psi=None)` | Eg; r: $R$-section | $\Psi^{-1}(\mathbb{D}(r))$ | `BDop(Eg, r)` of `Eg` |
 
 ## Locality projectors and frame components
 

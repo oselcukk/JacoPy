@@ -81,7 +81,7 @@ def test_isotropy_holds_on_engine_produced_z_values():
     E = Xe.exact_bourbaki_context("E")
     eng = Xe.exact_bourbaki_engine(E, reg, isotropic=True)
     for other in (y, P.BLieZ(V, y), P.BD(P.BIota(V, y))):
-        assert prove(S.BMetric(Xe.ChiSec(z), Xe.ChiSec(other)), Integer(0), engine=eng, registry=reg).status == "CLOSED", other
+        assert prove(S.BMetric(E, Xe.ChiSec(E, z), Xe.ChiSec(E, other)), Integer(0), engine=eng, registry=reg).status == "CLOSED", other
 
 
 def test_courant_identity_i_keeps_a_zero_in_its_slot():

@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from jacopy.core.trust import structure_declarations as _t_structure_declarations
 
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import (
@@ -46,6 +46,7 @@ from jacopy.core.expr import (
     Product,
     Sum,
 )
+from jacopy.core.expr import slots_reduce_ex
 from jacopy.core.registry import PropertyRegistry
 from jacopy.central.algebroid.declarations import JacobiDeclaration
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
@@ -58,6 +59,7 @@ from jacopy.proof.strategies import ProofFailure
 from jacopy.central.calculus.scalars import is_scalar_function
 from jacopy.central.algebroid.context import (
     Algebroid,
+    AlgebroidCarrier,
     algebroid,
 )
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
@@ -71,51 +73,162 @@ from jacopy.packages.generalized.bourbaki_structure import (
 )
 
 
-class PsiSec(_SlotAtom):
-    """``Ψ(u) ∈ 𝔛(E)`` — the opaque twist morphism applied to a
-    section."""
+class TwistMorphism:
+    """``Ψ : E → E`` — THE twist morphism of the general procedure: an
+    opaque invertible C∞-linear bundle morphism of the algebroid ``alg``,
+    a LIBRARY STRUCTURE object (not an Expr) the nodes :class:`PsiSec` /
+    :class:`PsiInvSec` are bound to (K-SAG F25-4R bq: Ψ typed as "u's own
+    bundle" was polymorphic — ``Ψ⁻¹Ψ(w_F) = w_F`` closed for a section of
+    another algebroid).
 
-    def __init__(self, u: Expr) -> None:
-        super().__init__(f"Ψ({u._repr_inner()})", u)
+    Identity (:meth:`identity_fields`, the identity service of
+    :func:`jacopy.core.trust.same_structure`): the algebroid's carrier
+    (name, bundle, anchor) and the morphism's own ``label``. Two twists on
+    one algebroid — or on one bundle — are different morphisms; a label
+    alone never identifies one (``Ψ`` of ``E`` and ``Ψ`` of ``F`` differ)."""
+
+    __slots__ = ("_alg", "_label")
+    __reduce_ex__ = slots_reduce_ex
+
+    def __init__(self, alg: Algebroid, label: str = "Ψ") -> None:
+        if not isinstance(alg, Algebroid):
+            raise TypeError(f"TwistMorphism needs the Algebroid it twists (got {type(alg).__name__})")
+        if not isinstance(label, str) or not label:
+            raise ValueError("TwistMorphism label must be a non-empty str")
+        self._alg = alg
+        self._label = label
+
+    @property
+    def algebroid(self) -> Algebroid:
+        return self._alg
+
+    @property
+    def bundle(self):
+        """The bundle ``E`` the morphism maps to itself."""
+        return self._alg.bundle
+
+    @property
+    def label(self) -> str:
+        return self._label
+
+    @property
+    def carrier(self):
+        return Algebroid.carrier.fget(self._alg)
+
+    def inverse_label(self) -> str:
+        return f"{self._label}⁻¹"
+
+    def identity_fields(self) -> Tuple:
+        """``(name, bundle, anchor, label)`` — the algebroid carrier's
+        fields and the morphism's label, compared by THE identity-fields core
+        (:func:`jacopy.core.order.same_identity`)."""
+        return AlgebroidCarrier.identity_fields(Algebroid.carrier.fget(self._alg)) + (self._label,)
+
+    def _key(self) -> Any:
+        # no tag string (a key string spelling a section's display name would be
+        # a derived name, core.fields): the class is encoded by the payload descent
+        return (AlgebroidCarrier._key(Algebroid.carrier.fget(self._alg)), self._label)
+
+    def __eq__(self, other: object) -> bool:
+        from jacopy.core.order import same_identity
+
+        return type(other) is TwistMorphism and same_identity(
+            TwistMorphism.identity_fields(self), TwistMorphism.identity_fields(other)
+        )
+
+    def __hash__(self) -> int:
+        from jacopy.core.order import identity_fields_key
+
+        return hash(("twist-morphism",) + identity_fields_key(*TwistMorphism.identity_fields(self)))
+
+    def __repr__(self) -> str:
+        return f"TwistMorphism({self._alg!r}, label={self._label!r})"
+
+
+def twist_morphism(alg: Algebroid, label: str = "Ψ") -> TwistMorphism:
+    """The twist morphism ``Ψ : E → E`` of ``alg`` — the canonical one
+    (``label="Ψ"``) the builders of this module default to."""
+    return TwistMorphism(alg, label)
+
+
+def _bound_twist(psi, cls_name: str) -> TwistMorphism:
+    if not isinstance(psi, TwistMorphism):
+        raise TypeError(f"{cls_name} needs its TwistMorphism (got {type(psi).__name__})")
+    return psi
+
+
+def _psi_slot(psi: TwistMorphism):
+    """THE operand slot of ``Ψ(u)`` / ``Ψ⁻¹(u)``: a section of the MORPHISM's
+    bundle (another bundle: MISMATCH; a value whose node carries no bundle:
+    not shown)."""
+    return ("section", psi.bundle)
+
+
+class PsiSec(_SlotAtom):
+    """``Ψ(u) ∈ 𝔛(E)`` — the opaque twist morphism ``psi``
+    (:class:`TwistMorphism`, REQUIRED; identity) applied to a section of
+    its bundle (K-SAG F25-4R bq)."""
+
+    __slots__ = ("_psi",)
+
+    def __init__(self, psi: TwistMorphism, u: Expr) -> None:
+        psi = _bound_twist(psi, "PsiSec")
+        super().__init__(f"{psi.label}({u._repr_inner()})", u)
+        self._psi = psi
+
+    @property
+    def morphism(self) -> TwistMorphism:
+        return self._psi
 
     @property
     def u(self) -> Expr:
         return self._slots[0]
 
     def with_slots(self, u: Expr) -> "PsiSec":
-        return PsiSec(u)
+        return PsiSec(self._psi, u)
+
+    def _key(self) -> Any:
+        return (type(self).__name__, self._slots, self._psi)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``Ψ(u)`` of a section is a section — of u's OWN bundle, Ψ being a
-        morphism E → E (K-SAG F25-T4: the bundle was dropped, so a typed slot downstream could not see it)."""
-        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
+        """THE typing (K-SAG F25-4R bq): ``Ψ(u)`` is a section of the
+        morphism's bundle; ``u`` a section of THAT bundle through ``kind_of``."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        k = kind_of(self.u, registry)
-        return typed_from_operands(Kind("vector", bundle=k.bundle if k.kind == "vector" else None),
-                                   ((self.u, "vector"),), registry)
+        return typed_from_operands(Kind("vector", bundle=self._psi.bundle), ((self.u, _psi_slot(self._psi)),), registry)
 
 
 class PsiInvSec(_SlotAtom):
-    """``Ψ⁻¹(u) ∈ 𝔛(E)`` — the opaque inverse."""
+    """``Ψ⁻¹(u) ∈ 𝔛(E)`` — the opaque inverse of ``psi``
+    (:class:`TwistMorphism`, REQUIRED; identity)."""
 
-    def __init__(self, u: Expr) -> None:
-        super().__init__(f"Ψ⁻¹({u._repr_inner()})", u)
+    __slots__ = ("_psi",)
+
+    def __init__(self, psi: TwistMorphism, u: Expr) -> None:
+        psi = _bound_twist(psi, "PsiInvSec")
+        super().__init__(f"{psi.inverse_label()}({u._repr_inner()})", u)
+        self._psi = psi
+
+    @property
+    def morphism(self) -> TwistMorphism:
+        return self._psi
 
     @property
     def u(self) -> Expr:
         return self._slots[0]
 
     def with_slots(self, u: Expr) -> "PsiInvSec":
-        return PsiInvSec(u)
+        return PsiInvSec(self._psi, u)
+
+    def _key(self) -> Any:
+        return (type(self).__name__, self._slots, self._psi)
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``Ψ⁻¹(u)`` of a section is a section — of u's OWN bundle, Ψ⁻¹ being a
-        morphism E → E (K-SAG F25-T4: the bundle was dropped, so a typed slot downstream could not see it)."""
-        from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
+        """THE typing (K-SAG F25-4R bq): ``Ψ⁻¹(u)`` is a section of the
+        morphism's bundle; ``u`` a section of THAT bundle through ``kind_of``."""
+        from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        k = kind_of(self.u, registry)
-        return typed_from_operands(Kind("vector", bundle=k.bundle if k.kind == "vector" else None),
-                                   ((self.u, "vector"),), registry)
+        return typed_from_operands(Kind("vector", bundle=self._psi.bundle), ((self.u, _psi_slot(self._psi)),), registry)
 
 
 class PsiLinearityDefinition(Definition):
@@ -176,38 +289,75 @@ class PsiInverseDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
+        # Ψ⁻¹ and Ψ of ONE morphism (K-SAG F25-4R bq: Ψ_A⁻¹Ψ_B u is no identity)
         if isinstance(expr, PsiInvSec):
-            return isinstance(expr.u, PsiSec)
-        if isinstance(expr, PsiSec):
-            return isinstance(expr.u, PsiInvSec)
-        return False
+            inner_cls = PsiSec
+        elif isinstance(expr, PsiSec):
+            inner_cls = PsiInvSec
+        else:
+            return False
+        return isinstance(expr.u, inner_cls) and self._same_morphism(expr.morphism, expr.u.morphism)
+
+    @staticmethod
+    def _same_morphism(a, b) -> bool:
+        from jacopy.core.trust import same_structure  # THE structure identity service
+
+        return same_structure(a, b)
 
     def rewrite(self, expr: Expr) -> Expr:
         return expr.u.u
 
 
+def _twist_of(alg: Algebroid, psi: Optional[TwistMorphism]) -> TwistMorphism:
+    """The morphism a builder twists ``alg`` by: ``psi`` (which must be a
+    morphism OF ``alg`` — same carrier), or ``alg``'s canonical twist."""
+    if psi is None:
+        return twist_morphism(alg)
+    psi = _bound_twist(psi, "the twist builders")
+    if psi.carrier != Algebroid.carrier.fget(alg):
+        raise TypeError(
+            f"{psi!r} is a morphism of {psi.algebroid!r}, not of {alg!r}: a twist builder twists an "
+            "algebroid by a morphism of that algebroid"
+        )
+    return psi
+
+
 def twisted_bracket(
-    alg: Algebroid, u: Expr, v: Expr
+    alg: Algebroid, u: Expr, v: Expr, *, psi: Optional[TwistMorphism] = None
 ) -> Expr:
-    """(13j): ``[u, v]' := Ψ⁻¹ [Ψu, Ψv]_E``."""
+    """(13j): ``[u, v]' := Ψ⁻¹ [Ψu, Ψv]_E`` (``psi``: the morphism, default
+    ``alg``'s canonical twist :func:`twist_morphism`)."""
+    psi = _twist_of(alg, psi)
     return PsiInvSec(
-        alg.bracket(PsiSec(u), PsiSec(v))
+        psi, alg.bracket(PsiSec(psi, u), PsiSec(psi, v))
     )
 
 
-def twisted_anchor(alg: Algebroid, u: Expr) -> Expr:
+def twisted_anchor(alg: Algebroid, u: Expr, *, psi: Optional[TwistMorphism] = None) -> Expr:
     """``ρ'(u) = ρ(Ψu)`` — the primed anchor."""
-    return alg.anchor(PsiSec(u))
+    return alg.anchor(PsiSec(_twist_of(alg, psi), u))
 
 
-def twisted_metric(u: Expr, v: Expr) -> Expr:
-    """``g'(u, v) = g(Ψu, Ψv)`` — the primed R-valued metric."""
-    return BMetric(PsiSec(u), PsiSec(v))
+def twisted_metric(alg: Algebroid, u: Expr, v: Expr, *, psi: Optional[TwistMorphism] = None) -> Expr:
+    """``g'(u, v) = g(Ψu, Ψv)`` — the primed R-valued metric of ``alg``."""
+    psi = _twist_of(alg, psi)
+    return BMetric(alg, PsiSec(psi, u), PsiSec(psi, v))
 
 
-def twisted_d(r: Expr) -> Expr:
-    """``𝔻'(r) = Ψ⁻¹(𝔻 r)`` — the primed coboundary."""
-    return PsiInvSec(BDop(r))
+def twisted_d(alg: Algebroid, r: Expr, *, psi: Optional[TwistMorphism] = None) -> Expr:
+    """``𝔻'(r) = Ψ⁻¹(𝔻 r)`` — the primed coboundary of ``alg``."""
+    return PsiInvSec(_twist_of(alg, psi), BDop(alg, r))
+
+
+def _stripped(alg: Algebroid) -> Algebroid:
+    """The declaration-STRIPPED copy of ``alg``: the same structure — the
+    carrier, and for a Bourbaki algebroid its quintet (R, Z) — with nothing
+    declared (K-SAG F25-4R bq: the copy owns the same nodes)."""
+    from jacopy.packages.generalized.bourbaki_structure import BourbakiAlgebroid
+
+    if isinstance(alg, BourbakiAlgebroid):
+        return alg.stripped()
+    return Algebroid(alg.name, alg.bundle, anchor_name=alg.anchor_name)
 
 
 def general_twist_engine(
@@ -231,13 +381,7 @@ def general_twist_engine(
         PsiLinearityDefinition(registry),
     ]
     eng = ExpansionEngine(rules, registry=registry)
-    plain = (
-        alg
-        if declared_rules
-        else Algebroid(
-            alg.name, alg.bundle, anchor_name=alg.anchor_name
-        )
-    )
+    plain = alg if declared_rules else _stripped(alg)
     if structure_rules:
         from jacopy.packages.generalized.bourbaki_structure import (
             bourbaki_structure_engine,
@@ -323,7 +467,7 @@ def _cited_transport_theorem(
     axiom at the Ψ-images, fired by a library engine (never a hand
     step):
 
-    * ``jacobi_of=(alg, Ψu, Ψv, Ψw)`` — the instance is ``Ψ⁻¹`` of the initial
+    * ``jacobi_of=(alg, psi, Ψu, Ψv, Ψw)`` — the instance is ``Ψ⁻¹`` of the initial
       Jacobiator: ``instance = Ψ⁻¹ J(Ψu,Ψv,Ψw)`` (the Jacobiator
       definition), then the DECLARED Leibniz-Jacobi of ``alg`` and
       ``Ψ⁻¹(0) = 0``;
@@ -349,8 +493,8 @@ def _cited_transport_theorem(
                 JacobiatorExpansionDefinition,
             )
 
-            alg, *slots = jacobi_of
-            start = PsiInvSec(Jacobiator(alg, *slots))
+            alg, psi, *slots = jacobi_of
+            start = PsiInvSec(psi, Jacobiator(alg, *slots))
             unfold = _kernel_prove(instance, start, engine=ExpansionEngine(
                 [JacobiatorExpansionDefinition(alg), *engine.definitions], registry=registry), registry=registry,
                 max_steps=10240)
@@ -522,13 +666,15 @@ def prove_general_twist_jacobi(
         Neg(br(v, br(u, w))),
     )
     B = alg.bracket
-    pu, pv, pw = PsiSec(u), PsiSec(v), PsiSec(w)
+    psi = twist_morphism(alg)
+    pu, pv, pw = PsiSec(psi, u), PsiSec(psi, v), PsiSec(psi, w)
     instance = PsiInvSec(
+        psi,
         Sum(
             B(pu, B(pv, pw)),
             Neg(B(B(pu, pv), pw)),
             Neg(B(pv, B(pu, pw))),
-        )
+        ),
     )
     name = f"general_twist_jacobi_{alg.name}"
     label = (
@@ -580,7 +726,7 @@ def prove_general_twist_jacobi(
         notes="directive 13j general procedure",
         label=label,
         owner=alg,
-        jacobi_of=(alg, pu, pv, pw),  # licensed by the declared Leibniz-Jacobi of the initial bracket
+        jacobi_of=(alg, psi, pu, pv, pw),  # licensed by the declared Leibniz-Jacobi of the initial bracket
     )
 
 
@@ -614,18 +760,20 @@ def prove_general_twist_symmetric_part(
     _require_some_structure(alg)
     engine = general_twist_engine(alg, registry)
     B = alg.bracket
-    pu, pv = PsiSec(u), PsiSec(v)
+    psi = twist_morphism(alg)
+    pu, pv = PsiSec(psi, u), PsiSec(psi, v)
     instance = PsiInvSec(
+        psi,
         Sum(
             B(pu, pv),
             B(pv, pu),
-            Neg(BDop(BMetric(pu, pv))),
-        )
+            Neg(BDop(alg, BMetric(alg, pu, pv))),
+        ),
     )
     target = Sum(
         twisted_bracket(alg, u, v),
         twisted_bracket(alg, v, u),
-        Neg(twisted_d(twisted_metric(u, v))),
+        Neg(twisted_d(alg, twisted_metric(alg, u, v))),
     )
     name = f"general_twist_symmetric_part_{alg.name}"
     label = (
@@ -712,23 +860,25 @@ def prove_general_twist_invariance(
 
     _require_some_structure(alg)
     engine = general_twist_engine(alg, registry)
-    pu, pv, pw = PsiSec(u), PsiSec(v), PsiSec(w)
+    psi = twist_morphism(alg)
+    pu, pv, pw = PsiSec(psi, u), PsiSec(psi, v), PsiSec(psi, w)
     B = alg.bracket
+    g = lambda a, b: BMetric(alg, a, b)
     instance = Sum(
-        BLieRE(pu, BMetric(pv, pw)),
-        Neg(BMetric(B(pu, pv), pw)),
-        Neg(BMetric(pv, B(pu, pw))),
+        BLieRE(alg, pu, g(pv, pw)),
+        Neg(g(B(pu, pv), pw)),
+        Neg(g(pv, B(pu, pw))),
     )
     target = Sum(
-        BLieRE(pu, twisted_metric(v, w)),
+        BLieRE(alg, pu, twisted_metric(alg, v, w)),
         Neg(
-            BMetric(
-                PsiSec(twisted_bracket(alg, u, v)), pw
+            g(
+                PsiSec(psi, twisted_bracket(alg, u, v)), pw
             )
         ),
         Neg(
-            BMetric(
-                pv, PsiSec(twisted_bracket(alg, u, w))
+            g(
+                pv, PsiSec(psi, twisted_bracket(alg, u, w))
             )
         ),
     )

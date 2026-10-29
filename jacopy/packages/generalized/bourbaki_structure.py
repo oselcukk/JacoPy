@@ -56,9 +56,16 @@ from jacopy.central.algebroid.context import Algebroid, algebroid
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
 from jacopy.central.algebroid.theorems import _fresh_section
 from jacopy.algorithms.simplify import simplify
-from jacopy.packages.generalized.bourbaki_precalculus import (
+from jacopy.packages.generalized.bourbaki_precalculus import (  # noqa: F401 - BourbakiAlgebroid re-exported
+    BourbakiAlgebroid,
+    BourbakiPreCalculus,
     _SlotAtom,
     _split_scalar,
+    bound_algebroid,
+    r_section_of,
+    same_algebroid,
+    section_of,
+    structure_identity,
 )
 
 
@@ -68,14 +75,25 @@ from jacopy.packages.generalized.bourbaki_precalculus import (
 
 
 class BMetric(_SlotAtom):
-    """``g(u, v) ∈ 𝔛(R)`` — the R-VALUED E-metric (Def 6.2): NOT a
-    scalar; symmetric and C∞-bilinear; non-degenerate by the
-    context's declaration (licensing the generic-probe strip)."""
+    """``g(u, v) ∈ 𝔛(R)`` — the R-VALUED E-metric (Def 6.2) of the
+    algebroid ``alg``: NOT a scalar; symmetric and C∞-bilinear;
+    non-degenerate by the context's declaration (licensing the generic-probe
+    strip). ``alg`` is REQUIRED and part of the node's identity (its
+    carrier): ``u`` and ``v`` are sections of THAT algebroid's bundle
+    (K-SAG F25-4R bq)."""
 
-    def __init__(self, u: Expr, v: Expr) -> None:
+    __slots__ = ("_alg",)
+
+    def __init__(self, alg: BourbakiAlgebroid, u: Expr, v: Expr) -> None:
         super().__init__(
             f"g({u._repr_inner()},{v._repr_inner()})", u, v
         )
+        self._alg = bound_algebroid(alg, "BMetric")
+
+    @property
+    def algebroid(self) -> BourbakiAlgebroid:
+        """The Bourbaki algebroid this metric is the R-valued metric of."""
+        return self._alg
 
     @property
     def u(self) -> Expr:
@@ -94,49 +112,71 @@ class BMetric(_SlotAtom):
         return SymmetryView(SlotSymmetry("symmetric", 2), slots, lambda items: self.with_slots(*items))
 
     def with_slots(self, u: Expr, v: Expr) -> "BMetric":
-        return BMetric(u, v)
+        return BMetric(self._alg, u, v)
+
+    def _key(self) -> Any:
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``g(u, v)`` of two E-sections is a value of the abstract bundle R (R-valued: opaque to the typing; only its operands are typed)."""
+        """THE typing (K-SAG F25, F25-4R bq): ``g(u, v)`` of two sections of
+        the metric's OWN algebroid bundle is an R-section of the structure's
+        OWN quintet (the value carries its R: downstream typing tells two
+        structures' metrics apart, KS-NEW-2 (c)); the operands are typed
+        against the structure's E through ``kind_of``."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
-        from jacopy.packages.generalized.bourbaki_precalculus import _quintet_bundle, part_slot
 
-        # an R-VALUE: a section of the abstract bundle R (r_sections are its
-        # sections, vectors of R): typed as a vector whose node does not carry
-        # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
-        # the trivial bundle, but its sections are R-sections, never forms)
-        return typed_from_operands(Kind("vector"), ((self.u, part_slot("E")), (self.v, part_slot("E"))), registry)
+        E = section_of(self._alg)
+        return typed_from_operands(Kind("vector", bundle=self._alg.R), ((self.u, E), (self.v, E)), registry)
 
 
 class BDop(_SlotAtom):
-    """``𝔻r ∈ 𝔛(E)`` — first-order with symbol ``𝕃`` (6.8)."""
+    """``𝔻r ∈ 𝔛(E)`` — first-order with symbol ``𝕃`` (6.8), the
+    coboundary of the algebroid ``alg`` (REQUIRED; identity)."""
 
-    def __init__(self, r: Expr) -> None:
+    __slots__ = ("_alg",)
+
+    def __init__(self, alg: BourbakiAlgebroid, r: Expr) -> None:
         super().__init__(f"𝔻({r._repr_inner()})", r)
+        self._alg = bound_algebroid(alg, "BDop")
+
+    @property
+    def algebroid(self) -> BourbakiAlgebroid:
+        return self._alg
 
     @property
     def r(self) -> Expr:
         return self._slots[0]
 
     def with_slots(self, r: Expr) -> "BDop":
-        return BDop(r)
+        return BDop(self._alg, r)
+
+    def _key(self) -> Any:
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``𝔻r`` of an R-section is a section (its bundle is not carried by the node)."""
+        """THE typing (K-SAG F25, F25-4R bq): ``𝔻r`` of an R-section of the
+        structure's OWN quintet is a section of the structure's OWN bundle E."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
-        from jacopy.packages.generalized.bourbaki_precalculus import _quintet_bundle, part_slot
 
-        return typed_from_operands(Kind("vector"), ((self.r, part_slot("R")),), registry)
+        return typed_from_operands(Kind("vector", bundle=self._alg.bundle), ((self.r, r_section_of(self._alg)),), registry)
 
 
 class BSymbolL(_SlotAtom):
     """``𝕃_{df} r ∈ 𝔛(E)`` — the symbol leg of ``𝔻`` (recorded with
-    the generating scalar ``f``); C∞-bilinear in ``r``."""
+    the generating scalar ``f``) of the algebroid ``alg`` (REQUIRED;
+    identity); C∞-bilinear in ``r``."""
 
-    def __init__(self, f: Expr, r: Expr) -> None:
+    __slots__ = ("_alg",)
+
+    def __init__(self, alg: BourbakiAlgebroid, f: Expr, r: Expr) -> None:
         super().__init__(
             f"𝕃_d{f._repr_inner()}({r._repr_inner()})", f, r
         )
+        self._alg = bound_algebroid(alg, "BSymbolL")
+
+    @property
+    def algebroid(self) -> BourbakiAlgebroid:
+        return self._alg
 
     @property
     def f(self) -> Expr:
@@ -147,26 +187,39 @@ class BSymbolL(_SlotAtom):
         return self._slots[1]
 
     def with_slots(self, f: Expr, r: Expr) -> "BSymbolL":
-        return BSymbolL(f, r)
+        return BSymbolL(self._alg, f, r)
+
+    def _key(self) -> Any:
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``𝕃_df r`` of a function and an R-section is a section (its bundle is not carried by the node)."""
+        """THE typing (K-SAG F25, F25-4R bq): ``𝕃_df r`` of a function and an
+        R-section of the structure's OWN quintet is a section of its OWN E."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
-        from jacopy.packages.generalized.bourbaki_precalculus import _quintet_bundle, part_slot
 
-        return typed_from_operands(Kind("vector"), ((self.f, "function"), (self.r, part_slot("R"))), registry)
+        return typed_from_operands(Kind("vector", bundle=self._alg.bundle),
+                                   ((self.f, "function"), (self.r, r_section_of(self._alg))), registry)
 
 
 class BLieRE(_SlotAtom):
     """``ℒ^R_{ρ(u)} r ∈ 𝔛(R)`` — the metric-invariance operator of
-    Def 7.1, a derivation on R with symbol the anchor (7.3)."""
+    Def 7.1, a derivation on R with symbol the anchor (7.3) of the
+    algebroid ``alg`` (REQUIRED; identity): the direction ``u`` is a
+    section of THAT algebroid, ``ρ`` is ITS anchor."""
 
-    def __init__(self, u: Expr, r: Expr) -> None:
+    __slots__ = ("_alg",)
+
+    def __init__(self, alg: BourbakiAlgebroid, u: Expr, r: Expr) -> None:
         super().__init__(
             f"L^R_ρ({u._repr_inner()})({r._repr_inner()})",
             u,
             r,
         )
+        self._alg = bound_algebroid(alg, "BLieRE")
+
+    @property
+    def algebroid(self) -> BourbakiAlgebroid:
+        return self._alg
 
     @property
     def u(self) -> Expr:
@@ -177,19 +230,25 @@ class BLieRE(_SlotAtom):
         return self._slots[1]
 
     def with_slots(self, u: Expr, r: Expr) -> "BLieRE":
-        return BLieRE(u, r)
+        return BLieRE(self._alg, u, r)
+
+    def _key(self) -> Any:
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``ℒ^R_ρ(u) r`` of an E-section and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
+        """THE typing (K-SAG F25, F25-4R bq): ``ℒ^R_ρ(u) r`` of a section of
+        the structure's OWN bundle E and an R-section of its OWN quintet is an
+        R-section of that quintet."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
-        from jacopy.packages.generalized.bourbaki_precalculus import _quintet_bundle, part_slot
 
-        # an R-VALUE: a section of the abstract bundle R (r_sections are its
-        # sections, vectors of R): typed as a vector whose node does not carry
-        # which R (K-SAG F25G: positive typing extended, not relaxed — R may be
-        # the trivial bundle, but its sections are R-sections, never forms)
-        value = Kind("vector", bundle=_quintet_bundle(self.r, registry, partner=False))
-        return typed_from_operands(value, ((self.u, part_slot("E")), (self.r, part_slot("R"))), registry)
+        return typed_from_operands(Kind("vector", bundle=self._alg.R),
+                                   ((self.u, section_of(self._alg)), (self.r, r_section_of(self._alg))), registry)
+
+
+def _own_structure(rule_alg, node) -> bool:
+    """A structure rule fires only on a node of ITS structure: the node's
+    algebroid is the rule's by carrier identity (:func:`same_algebroid`)."""
+    return same_algebroid(rule_alg, getattr(node, "algebroid", None))
 
 
 # ------------------------------------------------------------------ #
@@ -274,7 +333,7 @@ class BMetricSymmetryDefinition(Definition):
         return precedes(v, u)  # THE structural order (jacopy.core.order)
 
     def rewrite(self, expr: Expr) -> Expr:
-        return BMetric(expr.v, expr.u)
+        return expr.with_slots(expr.v, expr.u)
 
 
 class BDopFirstOrderDefinition(Definition):
@@ -311,15 +370,16 @@ class BDopFirstOrderDefinition(Definition):
         if r == Integer(0):
             return Integer(0)
         if isinstance(r, Sum):
-            return Sum(*(BDop(c) for c in r.children))
+            return Sum(*(expr.with_slots(c) for c in r.children))
         if isinstance(r, Neg):
-            return Neg(BDop(r.arg))
+            return Neg(expr.with_slots(r.arg))
         f, rest = _split_scalar(r, self._registry)
         from jacopy.central.calculus.scalars import is_real_constant
 
         if is_real_constant(f, self._registry):
-            return Product(f, BDop(rest))  # 𝔻 is ℝ-linear: no symbol term 𝕃_{dc} for a constant
-        return Sum(Product(f, BDop(rest)), BSymbolL(f, rest))
+            return Product(f, expr.with_slots(rest))  # 𝔻 is ℝ-linear: no symbol term 𝕃_{dc} for a constant
+        # the symbol leg is THE SAME structure's 𝕃 (the node's algebroid)
+        return Sum(Product(f, expr.with_slots(rest)), BSymbolL(expr.algebroid, f, rest))
 
 
 class BSymbolLLinearityDefinition(Definition):
@@ -363,12 +423,12 @@ class BSymbolLLinearityDefinition(Definition):
             return Integer(0)
         if isinstance(r, Sum):
             return Sum(
-                *(BSymbolL(expr.f, c) for c in r.children)
+                *(expr.with_slots(expr.f, c) for c in r.children)
             )
         if isinstance(r, Neg):
-            return Neg(BSymbolL(expr.f, r.arg))
+            return Neg(expr.with_slots(expr.f, r.arg))
         h, rest = _split_scalar(r, self._registry)
-        return Product(h, BSymbolL(expr.f, rest))
+        return Product(h, expr.with_slots(expr.f, rest))
 
 
 class BLieREDerivationDefinition(Definition):
@@ -408,7 +468,9 @@ class BLieREDerivationDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
 
     def _matches_shape(self, expr: Expr) -> bool:
-        if not isinstance(expr, BLieRE):
+        # the anchor symbol ρ(u)(f) is THIS structure's anchor: the rule fires
+        # only on its own structure's ℒ^R (K-SAG F25-4R bq, T1 K-4 / T2b L2-4)
+        if not (isinstance(expr, BLieRE) and _own_structure(self._alg, expr)):
             return False
         r = expr.r
         return (
@@ -423,13 +485,13 @@ class BLieREDerivationDefinition(Definition):
             return Integer(0)
         if isinstance(r, Sum):
             return Sum(
-                *(BLieRE(expr.u, c) for c in r.children)
+                *(expr.with_slots(expr.u, c) for c in r.children)
             )
         if isinstance(r, Neg):
-            return Neg(BLieRE(expr.u, r.arg))
+            return Neg(expr.with_slots(expr.u, r.arg))
         f, rest = _split_scalar(r, self._registry)
         return Sum(
-            Product(f, BLieRE(expr.u, rest)),
+            Product(f, expr.with_slots(expr.u, rest)),
             Product(
                 Act(self._alg.anchor(expr.u), f), rest
             ),
@@ -463,16 +525,22 @@ class BourbakiInvarianceDeclaration(Definition):
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
 
     def _matches_shape(self, expr: Expr) -> bool:
-        return isinstance(expr, BLieRE) and isinstance(
-            expr.r, BMetric
+        # the declared law of ONE structure: ℒ^R and g both of this algebroid
+        # (K-SAG F25-4R bq: a foreign structure's data never inherits it)
+        return (
+            isinstance(expr, BLieRE)
+            and isinstance(expr.r, BMetric)
+            and _own_structure(self._alg, expr)
+            and _own_structure(self._alg, expr.r)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
         u = expr.u
-        v, w = expr.r.u, expr.r.v
+        g = expr.r
+        v, w = g.u, g.v
         br = self._alg.bracket
         return Sum(
-            BMetric(br(u, v), w), BMetric(v, br(u, w))
+            g.with_slots(br(u, v), w), g.with_slots(v, br(u, w))
         )
 
 
@@ -483,11 +551,22 @@ class BourbakiInvarianceDeclaration(Definition):
 
 def bourbaki_structure_context(
     name: str = "E",
-) -> Algebroid:
+    *,
+    declare=(),
+    quintet: Optional[BourbakiPreCalculus] = None,
+) -> BourbakiAlgebroid:
     """The almost-metric-Bourbaki DATA (Def 7.1) as a context: an
-    anchored E with opaque ℝ-bilinear bracket; the R-valued g, 𝔻,
-    𝕃, ℒ^R live in the nodes above. Nothing derivable declared."""
-    return algebroid(name)
+    anchored E with opaque ℝ-bilinear bracket TOGETHER WITH its quintet
+    ``(R, Z)`` (default: the library's default quintet
+    ``BourbakiPreCalculus()``); the R-valued g, 𝔻, 𝕃, ℒ^R live in the
+    nodes above and are bound to this structure. ``declare`` opts into
+    the property hierarchy; by default nothing derivable is declared."""
+    from jacopy.central.objects.bundle import Bundle
+
+    return BourbakiAlgebroid(
+        name, Bundle(name), declare=declare,
+        quintet=quintet if quintet is not None else BourbakiPreCalculus(),
+    )
 
 
 def bourbaki_structure_engine(
@@ -555,10 +634,11 @@ def prove_locality_is_symbol(
     engine = bourbaki_structure_engine(
         alg, registry, invariance=False
     )
+    g = lambda a, b: BMetric(alg, a, b)
     diff = Sum(
-        BDop(BMetric(Product(f, u), v)),
-        Neg(Product(f, BDop(BMetric(u, v)))),
-        Neg(BSymbolL(f, BMetric(u, v))),
+        BDop(alg, g(Product(f, u), v)),
+        Neg(Product(f, BDop(alg, g(u, v)))),
+        Neg(BSymbolL(alg, f, g(u, v))),
     )
     # g-bilinearity + 𝔻-first-order collapse the C∞ defect onto the
     # symbol: the RECORDED normalization
@@ -653,7 +733,7 @@ def prove_right_leibniz_from_r_invariance(
     engine = bourbaki_structure_engine(alg, registry)
     inv = BourbakiInvarianceDeclaration(alg, registry)
 
-    start = BLieRE(u, BMetric(Product(f, v), w))
+    start = BLieRE(alg, u, BMetric(alg, Product(f, v), w))
     # the declared (7.8) rule FIRED by a library engine (a stamped step;
     # a hand-built one would keep a legacy requirement)
     from jacopy.packages.generalized._cited_rule import fire_declared
@@ -795,11 +875,13 @@ def prove_left_leibniz_bourbaki(
 
     engine = bourbaki_structure_engine(alg, registry)
     br = alg.bracket
+    g = lambda a, b: BMetric(alg, a, b)
+    D = lambda r: BDop(alg, r)
     target = Sum(
         br(Product(f, u), v),
         Neg(Product(f, br(u, v))),
         Product(Act(alg.anchor(v), f), u),
-        Neg(BSymbolL(f, BMetric(u, v))),
+        Neg(BSymbolL(alg, f, g(u, v))),
     )
     zeros = [
         (
@@ -807,7 +889,7 @@ def prove_left_leibniz_bourbaki(
             Sum(
                 br(Product(f, u), v),
                 br(v, Product(f, u)),
-                Neg(BDop(BMetric(Product(f, u), v))),
+                Neg(D(g(Product(f, u), v))),
             ),
         ),
         (
@@ -815,7 +897,7 @@ def prove_left_leibniz_bourbaki(
             Sum(
                 Product(f, br(u, v)),
                 Product(f, br(v, u)),
-                Neg(Product(f, BDop(BMetric(u, v)))),
+                Neg(Product(f, D(g(u, v)))),
             ),
         ),
         (
@@ -829,9 +911,9 @@ def prove_left_leibniz_bourbaki(
         (
             "Cor 6.1 symbol identity",
             Sum(
-                BDop(BMetric(Product(f, u), v)),
-                Neg(Product(f, BDop(BMetric(u, v)))),
-                Neg(BSymbolL(f, BMetric(u, v))),
+                D(g(Product(f, u), v)),
+                Neg(Product(f, D(g(u, v)))),
+                Neg(BSymbolL(alg, f, g(u, v))),
             ),
         ),
     ]
@@ -932,11 +1014,3 @@ def prove_left_leibniz_bourbaki(
     return certify(Goal(target, Integer(0)), chain, registry=registry, theorem=theorem)
 
 
-def _register_roles() -> None:
-    from jacopy.packages.generalized import bourbaki_precalculus as _bp
-
-    _bp._PART_NODES["R"] = tuple(_bp._PART_NODES["R"]) + (BMetric, BLieRE)
-    _bp._PART_NODES["E"] = tuple(_bp._PART_NODES["E"]) + (BDop, BSymbolL)
-
-
-_register_roles()
