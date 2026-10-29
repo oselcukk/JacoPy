@@ -126,12 +126,16 @@ def _require_function(expr: Expr, what: str, registry) -> None:
 def _require_bundle_map(C: Expr, what: str, registry=None) -> None:
     """``C`` must be a bundle map ``TM → T*M``: a ``(0,2)``-tensor or a
     2-form on TM (the antisymmetric case), or zero. A bivector (a
-    (2,0)-tensor) is refused even though its degree is 2."""
+    (2,0)-tensor) is refused even though its degree is 2. The carrier
+    judgment is THE musical one (:func:`jacopy.central.objects.kind.musical_carrier_fit`
+    of ``C♭``; K-SAG F25-4, lanes T5 and R): an undecided carrier is refused."""
+    from jacopy.central.objects.kind import musical_carrier_fit
+    from jacopy.central.objects.musical import Flat
+
     k = _kind(C, registry)
     if k.kind == "zero":
         return
-    ok = (k.kind == "tensor" and k.signature == (0, 2)) or (k.kind == "form" and k.degree == 2)
-    if not ok:
+    if musical_carrier_fit(Flat(C), registry) != "ok":
         raise TypeError(f"{what} must be a (0,2)-tensor or a 2-form on TM (a bundle map TM → T*M)")
     _on_tm(k, what)
 
