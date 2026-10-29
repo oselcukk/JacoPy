@@ -1,0 +1,193 @@
+"""K-SAG Faz 2.5 round 4, lane P4: the core proof kernel.
+
+* K4X-A S-1: every premise of a composite inference goes through THE
+  kernel (``certify``) — ``AgreementOnGenerators`` never mints
+  ``lhs(g) = rhs(g)`` (nor ``lhs = rhs``) over a sub-chain the kernel did
+  not certify.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+import jacopy
+from jacopy.central.objects import functions, vector_fields
+from jacopy.central.tangent.engine import tangent_engine
+from jacopy.core.expr import Integer, Neg, Sum
+from jacopy.core.registry import PropertyRegistry
+from jacopy.proof import AgreementOnGenerators, ExpandAndSimplify, PortfolioStrategy, Strategy, UnrollToFoundations
+from jacopy.proof.chain import ProofChain
+from jacopy.proof.result import prove
+from jacopy.proof.step import ProofStep
+from jacopy.proof.theorems import Theorem
+from jacopy.proof.validity import GenericFunctions
+from jacopy.proof.verifier import prove_operator_equation
+
+
+@pytest.fixture(scope="module")
+def env():
+    reg = PropertyRegistry()
+    g, h = functions("g h", registry=reg)
+    X, Y = vector_fields("X Y")
+    eng = tangent_engine(registry=reg)
+    return dict(reg=reg, g=g, h=h, X=X, Y=Y, eng=eng)
+
+
+class EmptyChain(Strategy):
+    """A caller's (buggy) sub-strategy: proposes an empty chain."""
+
+    name = "EmptyChain"
+
+    def prove(self, lhs, rhs, *, registry=None, engine=None):
+        return ProofChain()
+
+
+class OtherGoal(Strategy):
+    """A caller's sub-strategy returning the library's own minted chain of a
+    DIFFERENT true goal (``h - h = 0``): non-empty, every step minted."""
+
+    name = "OtherGoal"
+
+    def __init__(self, h):
+        self._h = h
+
+    def prove(self, lhs, rhs, *, registry=None, engine=None):
+        return ExpandAndSimplify().prove(Sum(self._h, Neg(self._h)), Integer(0), registry=registry, engine=engine)
+
+
+class Delegate(Strategy):
+    """A caller's sub-strategy that proposes the library's own chain."""
+
+    name = "Delegate"
+
+    def prove(self, lhs, rhs, *, registry=None, engine=None):
+        return ExpandAndSimplify().prove(lhs, rhs, registry=registry, engine=engine)
+
+
+class HandBuilt(Strategy):
+    """A caller's sub-strategy that writes the premise as one hand-built step."""
+
+    name = "HandBuilt"
+
+    def prove(self, lhs, rhs, *, registry=None, engine=None):
+        return ProofChain([ProofStep(lhs, rhs, rule="trust me", justification="the caller's word")])
+
+
+class _Gens:
+    def __init__(self, gens):
+        self.generators = tuple(gens)
+
+
+def _algebras(env, *avoid):
+    return (GenericFunctions(avoid=avoid), _Gens((env["g"],)))
+
+
+def test_agreement_never_closes_over_an_uncertified_sub_proof(env):
+    """K4X-A S-1: ``X = Y`` and ``X = 0`` with a sub-strategy that proposes
+    an empty chain, or a minted chain of another goal, never close — on any
+    algebra, through ``prove`` and ``prove_operator_equation``, and the
+    record built from the chain is not a replayed proof. (Wrong fix: a
+    check of ``len(sub_chain) > 0`` only — ``OtherGoal`` stays closed.)"""
+    reg, eng, X, Y, h = env["reg"], env["eng"], env["X"], env["Y"], env["h"]
+    for sub in (EmptyChain(), OtherGoal(h)):
+        for rhs in (Y, Integer(0)):
+            for alg in _algebras(env, X, Y):
+                for method in (AgreementOnGenerators(alg, sub_strategy=sub),
+                               PortfolioStrategy([AgreementOnGenerators(alg, sub_strategy=sub)]),
+                               UnrollToFoundations(AgreementOnGenerators(alg, sub_strategy=sub))):
+                    res = prove(X, rhs, engine=eng, registry=reg, method=method)
+                    assert res.status not in ("CLOSED", "UNVERIFIED"), (type(sub).__name__, rhs, alg, method, res)
+        r = prove_operator_equation(X, Y, GenericFunctions(avoid=(X, Y)), registry=reg, engine=eng, sub_strategy=sub)
+        assert not r.closed, r
+        thm = Theorem("X_is_Y", "X = Y", X, Y, r.chain).with_structural_requires(reg)
+        assert not thm.chain_replayed
+
+
+def test_agreement_closes_over_a_certified_sub_proof(env):
+    """The correct twin: ``L_X = X`` on functions closes with the default
+    sub-strategy and with a caller's sub-strategy that proposes the
+    library's chain; the wrong ``L_X = Y`` does not."""
+    reg, eng, X, Y = env["reg"], env["eng"], env["X"], env["Y"]
+    L = jacopy.lie_derivative(X)
+    for sub in (None, Delegate()):
+        for alg in _algebras(env, X, Y):
+            assert prove(L, X, engine=eng, registry=reg, method=AgreementOnGenerators(alg, sub_strategy=sub)).closed
+            assert not prove(L, Y, engine=eng, registry=reg,
+                             method=AgreementOnGenerators(alg, sub_strategy=sub)).closed
+    assert prove_operator_equation(L, X, _Gens((env["g"],)), registry=reg, engine=eng, sub_strategy=Delegate()).closed
+
+
+def test_an_unverified_premise_leaves_the_conclusion_unverified(env):
+    """A premise the kernel judges UNVERIFIED (a hand-built step that replays
+    into it) makes the operator equation UNVERIFIED, never CLOSED; on a
+    false premise it never reaches the goal."""
+    reg, eng, X, Y = env["reg"], env["eng"], env["X"], env["Y"]
+    L = jacopy.lie_derivative(X)
+    for alg in _algebras(env, X, Y):
+        res = prove(L, X, engine=eng, registry=reg, method=AgreementOnGenerators(alg, sub_strategy=HandBuilt()))
+        assert res.status == "UNVERIFIED", res
+        assert any("trust me" in a.name for a in res.legacy), res.requires
+        bad = prove(X, Y, engine=eng, registry=reg, method=AgreementOnGenerators(alg, sub_strategy=HandBuilt()))
+        assert bad.status != "CLOSED", bad
+
+
+#: producers that attach children under a step they mint WITHOUT a kernel
+#: premise check, and why the children are not the step's licence
+_MINTS_OVER_UNCERTIFIED_CHILDREN = {
+    # a fired rule's step: the licence is the rule (its firing gate, its
+    # citation); the children are the rule's side normalization and, in
+    # foundational mode, its derivation transcript — a cited theorem's
+    # GENERIC proof, not a chain of this rewrite — whose own records are
+    # walked by the classification
+    ("jacopy/proof/expansion.py", "_build_step"),
+    # a whole-expression wrapper of ONE minted local step (the same event at
+    # a larger site) and the reversal of a minted step: the child is the
+    # step's own twin, not a premise
+    ("jacopy/proof/result.py", "_whole_step"),
+    ("jacopy/proof/result.py", "_reversed_step"),
+    # THE kernel's inference producer: its premises are the record's, the
+    # rule's checker runs before it (no library caller attaches children)
+    ("jacopy/proof/kernel/record.py", "_infer"),
+    # a modulo citation's normalization step NF(expr - lhs): its children are
+    # normalize's OWN recorded chain from that seed to that normal form (one
+    # library producer, connected by construction; no proposer in between)
+    ("jacopy/proof/theorems.py", "rewrite"),
+}
+
+
+def _mint_and_attach_sites():
+    import ast
+    import pathlib
+
+    root = pathlib.Path(jacopy.__file__).resolve().parent
+    out = []
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            called = set()
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Call):
+                    f = node.func
+                    name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
+                    called.add(name)
+                    if name == "ProofStep" and (len(node.args) >= 5 or any(k.arg == "children" for k in node.keywords)):
+                        called.add("add_child")  # children given to the constructor
+            if "add_child" in called and called & {"_mint", "_infer"}:
+                rel = path.relative_to(root.parent).as_posix()
+                out.append((rel, fn.name, "certified_premise" in called))
+    return out
+
+
+def test_every_minted_conclusion_over_sub_proofs_certifies_them():
+    """Ratchet (K4X-A S-1 copy scan): a library function that mints a step
+    and attaches children under it certifies those children through THE
+    kernel (``certified_premise``), unless it is listed with the reason its
+    children are not the step's licence."""
+    sites = _mint_and_attach_sites()
+    assert ("jacopy/proof/strategies.py", "prove", True) in sites, sites  # the scanner sees the known site
+    bad = [(p, n) for p, n, ok in sites if not ok and (p, n) not in _MINTS_OVER_UNCERTIFIED_CHILDREN]
+    assert not bad, bad
+    stale = _MINTS_OVER_UNCERTIFIED_CHILDREN - {(p, n) for p, n, _ in sites}
+    assert not stale, stale

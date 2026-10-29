@@ -1252,6 +1252,39 @@ def certify(
     return result
 
 
+def certified_premise(goal: Goal, chain, *, registry=FROM_CONTEXT, engine=None, what: str = "the sub-proof"):
+    """THE kernel's verdict on a PREMISE of a composite inference (K-SAG
+    F25-4, K4X-A S-1): a strategy that concludes from sub-proofs
+    (:class:`~jacopy.proof.strategies.AgreementOnGenerators`: ``lhs(g) =
+    rhs(g)`` for every generator) hands each proposed sub-chain to
+    :func:`certify` before it attaches it under a step it produces. The
+    top-level replay sees only the conclusion; the premises are judged
+    here, by the same kernel — never taken from the proposer's word.
+
+    Returns the certified transcript (the gate step included) to attach:
+    a ``CLOSED`` premise, or an ``UNVERIFIED`` one whose chain replays into
+    the premise (its unverifying records live on its own steps, and the
+    conclusion's classification walks them: the conclusion is
+    ``UNVERIFIED`` too). Anything else — a premise the gate refuses, a
+    chain that ends elsewhere, an empty chain for a non-trivial premise,
+    a chain that does not replay into it, not a :class:`ProofChain` —
+    raises :class:`~jacopy.errors.ProofFailure` naming ``what``."""
+    from jacopy.errors import ProofFailure
+
+    residual = _difference(goal.lhs, goal.rhs)
+    if not isinstance(chain, ProofChain):
+        raise ProofFailure(f"RESIDUAL: {what} is not a ProofChain (got {type(chain).__name__})", residual=residual)
+    verdict = certify(goal, chain, registry=registry, engine=engine, oracle_kw={"source": "premise"})
+    if verdict.status == "CLOSED":
+        return verdict.chain
+    if verdict.status == "UNVERIFIED" and chain_shape(goal.lhs, goal.rhs, verdict.chain.steps).ok:
+        return verdict.chain
+    raise ProofFailure(
+        f"{verdict.status}: {what} does not establish {goal}: {verdict.reason or 'the chain does not reach it'}",
+        residual=verdict.residual if verdict.residual is not None else residual,
+    )
+
+
 # ------------------------------------------------------------------ #
 # the package provers: declared verdicts (the UNVERIFIED census)      #
 # ------------------------------------------------------------------ #

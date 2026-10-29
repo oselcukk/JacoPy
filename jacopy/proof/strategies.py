@@ -511,6 +511,19 @@ class AgreementOnGenerators(Strategy):
                     f"AgreementOnGenerators failed on generator "
                     f"{g._repr_inner()}: {exc}"
                 )
+            # the premise lhs(g) = rhs(g) is THE kernel's to judge, not the
+            # sub-strategy's word (K-SAG F25-4, K4X-A S-1): the conclusion
+            # below is minted only over a certified sub-proof
+            from jacopy.proof.result import Goal, certified_premise  # noqa: WPS433 - result imports this module
+
+            try:
+                sub_chain = certified_premise(
+                    Goal(lhs_on_g, rhs_on_g), sub_chain, registry=registry, engine=engine,
+                    what=f"the sub-proof on generator {g._repr_inner()}",
+                )
+            except ProofFailure as exc:
+                raise ProofFailure(f"AgreementOnGenerators failed on generator {g._repr_inner()}: {exc}",
+                                   residual=getattr(exc, "residual", None))
             # Attach the sub-proof under a per-generator child step so
             # the transcript tree reads as "agreement ← on g1, on g2, …".
             gen_step = ProofStep(
