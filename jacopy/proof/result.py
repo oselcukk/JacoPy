@@ -1241,7 +1241,7 @@ def certify(
         # carried from another registry) is no proof here
         from jacopy.proof.theorems import unmet_registry_reasons
 
-        unmet_why = unmet_registry_reasons(facts_of(req), reg)
+        unmet_why = unmet_registry_reasons(_own_registry_facts(steps), reg)
         if unmet_why:
             return ProofResult(
                 status="RESIDUAL", residual=residual if residual is not None else _difference(lhs, rhs),
@@ -1263,6 +1263,32 @@ def certify(
     kw.update(oracle_kw or {})
     on_closed(lhs, rhs, registry=reg, engine=engine, requires=result.requires, mode=oracle, chain=chain, **kw)
     return result
+
+
+def _own_registry_facts(steps):
+    """The registry answers the chain's OWN steps relied on (children
+    included) — the hypotheses it states about its goal's registry. The
+    derivation under a theorem-tagged step (a cited record's proof, a
+    theorem rule's foundational sub-proof) is NOT walked: it ran in the
+    record's own registry (often a private one holding fresh helper
+    symbols), and it is the record's business — judged at its citation
+    (:func:`jacopy.proof.theorems.check_citation`), exactly as
+    :func:`jacopy.proof.replay.unaccountable_steps` leaves a citation's
+    sub-proof to the cited record."""
+    from jacopy.proof.registry_facts import RegistryFact
+
+    out: dict = {}
+
+    def walk(seq):
+        for s in seq:
+            for f in getattr(s, "registry_facts", ()) or ():
+                if type(f) is RegistryFact:
+                    out.setdefault(f, None)
+            if s.provenance_tag != "theorem":
+                walk(s.children)
+
+    walk(steps)
+    return tuple(out)
 
 
 def certified_premise(goal: Goal, chain, *, registry=FROM_CONTEXT, engine=None, what: str = "the sub-proof"):

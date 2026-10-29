@@ -236,6 +236,16 @@ def test_a_chain_carried_to_a_registry_that_contradicts_it_does_not_close():
     book.add(thm)
     assert not prove(lhs, rhs, engine=cite(tangent_engine(registry=odd), book, "gh"), registry=odd).closed
 
+    # a chain that CITES the even record carries the citation's registry reads
+    # on its own step: carried to the odd registry it is refused too
+    from jacopy.proof.expansion import ExpansionEngine
+
+    by_citation = prove(lhs, rhs, engine=cite(ExpansionEngine([]), book, "gh"), registry=even,
+                        simplify_normal_forms=False)
+    assert by_citation.closed and any(s.rule.startswith("theorem gh") for s in by_citation.chain.steps)
+    assert ProofResult.from_chain(by_citation.chain, Goal(lhs, rhs), registry=odd).status == "RESIDUAL"
+    assert ProofResult.from_chain(by_citation.chain, Goal(lhs, rhs), registry=even).closed
+
     # correct twins
     assert ProofResult.from_chain(r.chain, Goal(lhs, rhs), registry=even).closed
     assert ProofResult.from_theorem(thm, registry=even).closed
