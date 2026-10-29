@@ -839,6 +839,12 @@ def _zero_kind(e, slot, reg):
         if any(k is None for k in kinds):
             return None
         return "typed" if "typed" in kinds else "numeral"
+    if _finite_frame_sum(e):
+        # Σ_a z over a frame's (finite) index range: a finite sum of zeros
+        # when the body is zero as a term with a FREE index a — the
+        # structural judgment of the body holds for every value of a, never
+        # for a captured one (K-SAG F25G3 K4X-G M-1)
+        return _zero_kind(e.body, slot, reg)
     if t is Product:
         zeros, typed, coeffs, constants = 0, 0, 0, 0
         for c in e.children:
@@ -883,6 +889,17 @@ def _zero_kind(e, slot, reg):
     if not all(k is not None or _typed(x, sl, reg) for x, sl, k in zip(ops, slots, kinds)):
         return None
     return "typed"
+
+
+def _finite_frame_sum(e) -> bool:
+    """``e`` is the library :class:`~jacopy.core.indexed_sum.IndexedSum`
+    over a frame / coframe index range (a finite sum); a sum over an
+    undeclared range (``None``, an opaque object) may be a series and is
+    not judged."""
+    from jacopy.central.objects.frame import Coframe, Frame, FrameIndex
+    from jacopy.core.indexed_sum import IndexedSum
+
+    return type(e) is IndexedSum and type(e.range_) in (Frame, Coframe) and type(e.dummy) is FrameIndex
 
 
 def _typed_operator(c, reg) -> bool:
