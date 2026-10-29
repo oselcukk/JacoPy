@@ -317,6 +317,16 @@ def check_bound_index(bound: str, *labels: IndexLike) -> None:
             )
 
 
+def bound_index_label(bound: Optional[str], *labels: IndexLike) -> str:
+    """THE bound (summation) index label of a library index sum whose free
+    indices are ``labels``: ``None`` a fresh label, an explicit one checked
+    against capture (:func:`jacopy.core.binding.binder_label`; a free ``s``
+    of the caller is no reason to refuse the formula, K-SAG F25-4 lane R)."""
+    from jacopy.core.binding import binder_label
+
+    return binder_label(bound, tuple(frame_index_str(x) for x in labels))
+
+
 def connection_form(
     conn: Connection, fr: Frame, upper: IndexLike, lower: IndexLike
 ) -> ConnectionForm:
@@ -609,7 +619,7 @@ def prove_cartan_first_structure(
     b: IndexLike,
     c: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     registry: Optional[PropertyRegistry] = None,
 ) -> ProofResult:
     """The first Cartan structure equation with the GENUINE indexed
@@ -628,7 +638,7 @@ def prove_cartan_first_structure(
     from jacopy.core.wedge import Wedge
     from jacopy.central.objects.frame import FrameIndex
 
-    check_bound_index(bound, *(upper, b, c))
+    bound = bound_index_label(bound, upper, b, c)
     e_up = fr.dual().field(upper)
     eb, ec = fr.field(b), fr.field(c)
     dummy = FrameIndex(bound)
@@ -729,7 +739,7 @@ def prove_cartan_second_structure(
     c: IndexLike,
     d: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     registry: Optional[PropertyRegistry] = None,
 ) -> ProofResult:
     """The second Cartan structure equation, frame-evaluated with the
@@ -746,7 +756,7 @@ def prove_cartan_second_structure(
     from jacopy.central.objects.frame import FrameIndex
     from jacopy.central.tangent.exterior import d as exterior_d
 
-    check_bound_index(bound, *(a, b, c, d))
+    bound = bound_index_label(bound, a, b, c, d)
     lhs = Pairing(
         fr.dual().field(a),
         curvature(conn, fr.field(c), fr.field(d), fr.field(b)),

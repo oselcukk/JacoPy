@@ -431,3 +431,31 @@ def test_twisted_fi_constructor_types_h_with_the_given_registry():
     with pytest.raises(JacoPyValueError):
         TwistedFIDeclaration(N, h, reg)  # a known function is no 3-form
     TwistedFIDeclaration(N, h)  # registry-free: not shown wrong, the rule stays inert (positive typing)
+
+
+# --------------------------------------------------------------------- #
+# A caller's free index `s` never collides with a library bound index    #
+# --------------------------------------------------------------------- #
+
+
+def test_a_users_free_s_is_no_reason_to_refuse_an_indexed_formula():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, connection, metric
+    from jacopy.central.objects import frame as mkframe
+    from jacopy.packages.metric_affine.e_cartan import e_cartan_first_sides
+    from jacopy.packages.metric_affine.e_connection import e_connection
+    from jacopy.packages.metric_affine.frame_components import prove_cartan_first_structure
+    from jacopy.packages.metric_affine.nonmetricity_forms import nonmetricity_form_component_formula
+    from jacopy.central.objects.frame import Frame
+
+    reg = PropertyRegistry()
+    fr = mkframe()
+    nabla = connection()
+    res = prove_cartan_first_structure(nabla, fr, "s", "b", "c", registry=reg)
+    twin = prove_cartan_first_structure(nabla, fr, "a", "b", "c", registry=reg)
+    assert res.status == twin.status == "CLOSED"
+    E = algebroid("E", Bundle("E"))
+    e_cartan_first_sides(E, e_connection(E), Frame("e", bundle=E.bundle), "s", "b", "c")  # no ValueError
+    nonmetricity_form_component_formula(nabla, metric("g"), fr, "a", "s", "c")
+    with pytest.raises(ValueError):  # an explicit capturing label is still refused
+        prove_cartan_first_structure(nabla, fr, "s", "b", "c", bound="s", registry=reg)

@@ -282,18 +282,18 @@ def nonmetricity_form_component_formula(
     b: IndexLike,
     c: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``e_c(g_ab) − Σ_s Γ^s_ca g_sb − Σ_s Γ^s_cb g_as`` [ADM (2.5),
     (2.13)]."""
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
     from jacopy.packages.metric_affine.frame_components import (
-        check_bound_index,
+        bound_index_label,
         connection_coefficient,
     )
 
-    check_bound_index(bound, a, b, c)
+    bound = bound_index_label(bound, a, b, c)
     g = as_metric_context(g)
     ea, eb, ec, es = (fr.field(i) for i in (a, b, c, bound))
     dummy = FrameIndex(bound)
@@ -331,7 +331,7 @@ def prove_nonmetricity_form_components(
     b: IndexLike,
     c: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     registry: Optional[PropertyRegistry] = None,
 ) -> ProofResult:
     """``Q_ab(e_c) = e_c(g_ab) − Σ_s Γ^s_ca g_sb − Σ_s Γ^s_cb g_as``
@@ -351,7 +351,7 @@ def prove_nonmetricity_form_cartan(
     b: IndexLike,
     c: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     registry: Optional[PropertyRegistry] = None,
 ) -> ProofResult:
     """``Q_ab(e_c) = e_c(g_ab) − Σ_s ω^s_a(e_c) g_sb − Σ_s ω^s_b(e_c) g_as``
@@ -362,11 +362,11 @@ def prove_nonmetricity_form_cartan(
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
     from jacopy.packages.metric_affine.frame_components import (
-        check_bound_index,
+        bound_index_label,
         connection_form,
     )
 
-    check_bound_index(bound, a, b, c)
+    bound = bound_index_label(bound, a, b, c)
     gctx = as_metric_context(g)
     gname, gbundle = gctx.name, gctx.bundle
     ea, eb, ec, es = (fr.field(i) for i in (a, b, c, bound))
