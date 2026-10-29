@@ -47,6 +47,7 @@ from jacopy.central.objects.multivector_interior import MultivectorInterior
 from jacopy.central.objects.partial_eval import PartialEval
 from jacopy.central.objects.tilde_interior import TildeInterior
 from jacopy.central.objects.vector_field import VectorField
+from jacopy.central.tangent.schouten import SchoutenBracket
 from jacopy.core.expr import Integer, Neg, Power, Product, Rational, Sum, Symbol
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
@@ -861,7 +862,7 @@ def _carries_form(e, env, path) -> bool:
 @register(BracketApply)
 def _bracket_apply(e, env, path):
     b = e.bracket
-    if not (type(b).__name__ == "SchoutenBracket" and type(b).__module__ == "jacopy.central.tangent.schouten"):
+    if type(b) is not SchoutenBracket:  # the library class itself, never a same-named one
         raise Unsupported(f"BracketApply[{type(b).__name__}]", path)
     R = env.R
     # the Schouten-Nijenhuis bracket is defined on MULTIVECTORS: a form

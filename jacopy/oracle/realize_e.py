@@ -20,10 +20,11 @@ Conventions (each matched to the library, cited at the realizer):
 from __future__ import annotations
 from jacopy.core.trust import is_tangent_bundle
 from jacopy.core.trust import same_bundle as _same_bundle_id
-from jacopy.core.trust import structure_declarations
+from jacopy.core.trust import library_declarations
 
 from jacopy.central.algebroid.context import (
     AlgebroidBracket,
+    AlgebroidCarrier,
     AnchoredVF,
     CoboundaryForm,
     EMetric,
@@ -142,7 +143,7 @@ def _own_metric(e, env) -> bool:
     if struct is None:
         return True
     want = env.model.declared.get(e.algebroid_name)
-    return want is not None and frozenset(structure_declarations(struct) or ()) == want
+    return want is not None and frozenset(library_declarations(struct) or ()) == want
 
 
 def _basis(R, r, a):
@@ -255,10 +256,10 @@ def _map_key(e):
     """The oracle's key of a node's map: the map's own identity fields
     (name, source, target bundles) when it records a map, else its name."""
     m = getattr(e, "map", None)
-    if m is None or type(m).__name__ == "AlgebroidCarrier":
+    if m is None or type(m) is AlgebroidCarrier:
         return ("name", e.map_name)
     # bundles are keys by their library identity (Bundle hashes by its library key)
-    return ("map", m.name, m.source, m.target, type(m).__name__)
+    return ("map", m.name, m.source, m.target, type(m))
 
 
 def _phi(env, map_name, b, tangent, u):
@@ -299,7 +300,7 @@ def _predator(e, env, path):
     st, b = _node_structure(e, env, path)
     u, v = (_sec(env.value(s, path + (i,)), env, b, path) for i, s in enumerate(e.sections))
     m = getattr(e, "map", None)
-    if (type(m).__name__ == "AlgebroidCarrier" and m.anchor_name == env.model.anchors.get(e.algebroid_name, "ρ")
+    if (type(m) is AlgebroidCarrier and m.anchor_name == env.model.anchors.get(e.algebroid_name, "ρ")
             and _same_bundle_id(m.bundle, b)):
         ph = st.anchor
     else:
@@ -349,7 +350,7 @@ def _emetric(e, env, path):
         # the metric's whole identity: its algebroid's name (the bundle is the
         # model key's), its metric name and its structure (K-SAG F25-I)
         key = ("metric", e.algebroid_name, e.metric_name,
-               None if struct is None else tuple(sorted(structure_declarations(struct) or ())))
+               None if struct is None else tuple(sorted(library_declarations(struct) or ())))
         M = env.model.section_map(key, b, False)
         R = env.R
         Gu = _matvec(M, u, R)

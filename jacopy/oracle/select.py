@@ -19,14 +19,15 @@ The proof record names a declared axiom by its RULE name
 :data:`RULE_PREFIXES` maps it back. An unrecognised declared rule of an
 algebroid owner makes the usage of that algebroid unknown.
 
-This module reads owners and records by duck typing (no engine import).
+This module reads owners and records through the engine-free trust
+readers (:mod:`jacopy.core.trust`; ratchet tests/test_oracle_independence.py).
 """
 
 from __future__ import annotations
-from jacopy.core.trust import BundleMap, BundleSet, is_library_class
+from jacopy.core.trust import BundleMap, BundleSet
 from jacopy.core.trust import record_kind as _t_record_kind
 from jacopy.core.trust import key_of as _t_key_of
-from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, structure_declarations as _t_structure_declarations
+from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, library_declarations as _t_library_declarations
 from jacopy.core.trust import same_bundle as _same_bundle_id
 from jacopy.core.trust import is_tangent_bundle
 
@@ -34,6 +35,7 @@ import itertools
 from typing import Dict, List, Optional, Tuple
 
 from jacopy.central.algebroid.context import (
+    Algebroid,
     AlgebroidBracket,
     AnchoredVF,
     CoboundaryForm,
@@ -126,10 +128,9 @@ def closure(axioms) -> frozenset:
 
 
 def is_algebroid(o) -> bool:
-    # the LIBRARY Algebroid class (verified by import path), never a class
-    # that is merely called "Algebroid" (jacopy.core.trust)
-    return (type(o).__name__ == "Algebroid" and is_library_class(type(o))
-            and _t_structure_declarations(o) is not None)
+    # the LIBRARY Algebroid class itself (by object, never by its name),
+    # with a library declaration set (no engine predicate: jacopy.core.trust)
+    return type(o) is Algebroid and _t_library_declarations(o) is not None
 
 
 def algebroid_owners(owners) -> Optional[Dict[str, dict]]:
@@ -147,7 +148,7 @@ def algebroid_owners(owners) -> Optional[Dict[str, dict]]:
                                        "declared": set(), "tangent": bool(is_tangent_bundle(getattr(o, "bundle", None)))})
         if (not _same_bundle_id(info["bundle"], o.bundle)):
             info["conflict"] = True
-        info["declared"] |= set(_t_structure_declarations(o))
+        info["declared"] |= set(_t_library_declarations(o))
     return out
 
 

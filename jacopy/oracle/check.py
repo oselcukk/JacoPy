@@ -28,10 +28,10 @@ Model selection:
 """
 
 from __future__ import annotations
-from jacopy.core.trust import BundleMap, is_library_class
+from jacopy.core.trust import BundleMap
 from jacopy.core.trust import record_kind as _t_record_kind
 from jacopy.core.trust import key_of as _t_key_of
-from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, structure_declarations as _t_structure_declarations
+from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, library_declarations as _t_library_declarations
 from jacopy.core.trust import is_tangent_bundle
 
 import hashlib
@@ -53,11 +53,11 @@ from jacopy.central.objects.partial_eval import PartialEval
 from jacopy.central.objects.tilde_interior import TildeInterior
 from jacopy.core.expr import Expr, Neg, Product, Sum, Symbol
 from jacopy.core.wedge import Wedge
-from jacopy.packages.poisson.core import HamiltonianVF, PoissonBracketValue, SharpVF
+from jacopy.packages.poisson.core import HamiltonianVF, PoissonBracketValue, PoissonStructure, SharpVF
 from jacopy.packages.poisson.koszul_forms import KoszulBracket
-from jacopy.packages.poisson.nambu import NambuSharpVF
+from jacopy.packages.poisson.nambu import NambuPoissonStructure, NambuSharpVF
 
-from jacopy.central.algebroid.context import CoboundaryForm
+from jacopy.central.algebroid.context import Algebroid, CoboundaryForm
 from jacopy.oracle import realize as RZ
 from jacopy.oracle import select as SEL
 from jacopy.oracle.models.algebroid import POOL, AlgebroidModel, build_structure
@@ -207,7 +207,7 @@ def _lowering(expr) -> int:
 #: owner whose names occur in the equation constrains the atoms in ways
 #: the random model does not reproduce (e.g. a symplectic ω with π = ω⁻¹)
 #: → UNSUPPORTED instead of a false DISAGREE.
-_MODELED_OWNERS = ("PoissonStructure", "NambuPoissonStructure", "Algebroid")
+_MODELED_OWNERS = (PoissonStructure, NambuPoissonStructure, Algebroid)  # the library classes (by object, never by name)
 
 
 def _owner_identity(o):
@@ -217,10 +217,10 @@ def _owner_identity(o):
     multivector nor a name and bundle."""
     pi = getattr(o, "pi", None)
     if isinstance(pi, PVector):
-        return pi._repr_inner(), type(o).__name__, None, None, pi
+        return pi._repr_inner(), type(o), None, None, pi
     nm = getattr(o, "name", None)
     if isinstance(nm, str) and hasattr(o, "bundle"):
-        return nm, type(o).__name__, o.bundle, getattr(o, "anchor_name", None), None
+        return nm, type(o), o.bundle, getattr(o, "anchor_name", None), None
     return None
 
 
@@ -241,7 +241,7 @@ def _same_named_owners(owners) -> Optional[str]:
         if prev is got:
             continue
         _, pcls, pbundle, panchor, ppi = prev
-        if cls != pcls or anchor != panchor or (pi is None) != (ppi is None) or (pi is not None and pi != ppi):
+        if cls is not pcls or anchor != panchor or (pi is None) != (ppi is None) or (pi is not None and pi != ppi):
             return name
         if (bundle is None) != (pbundle is None) or (bundle is not None and not same_bundle(bundle, pbundle)):
             return name
@@ -268,11 +268,11 @@ def _owner_obstruction(owners, atoms, nambu):
             ids.add(nm)
         if not (ids & atoms):
             continue
-        if cls not in _MODELED_OWNERS or not is_library_class(type(o)):
-            return f"owner[{cls}]"  # a modeled owner is the LIBRARY class of that name (jacopy.core.trust)
-        if cls == "NambuPoissonStructure":
+        if type(o) not in _MODELED_OWNERS:
+            return f"owner[{cls}]"  # a modeled owner is one of the LIBRARY classes themselves (never a same-named class)
+        if type(o) is NambuPoissonStructure:
             deg = o.pi.degree.as_int()
-            if deg != 2 and "fundamental-identity" in (_t_structure_declarations(o) or ()):
+            if deg != 2 and "fundamental-identity" in (_t_library_declarations(o) or ()):
                 return "NambuPoisson[fundamental-identity]"
     return None
 
@@ -291,7 +291,7 @@ def _structure_info(owners):
         deg = getattr(pi, "degree", None)
         if deg is None or deg.as_int() != 2:
             continue
-        decl = _t_structure_declarations(o) or ()
+        decl = _t_library_declarations(o) or ()
         name = pi._repr_inner()
         out[name] = out.get(name, False) or any(k in decl for k in POISSON_KEYS)
     return out
@@ -303,7 +303,7 @@ def poisson_requires(requires=None, chain=None):
 
     def owner_name(o):
         pi = getattr(o, "pi", None)
-        decl = _t_structure_declarations(o) or ()
+        decl = _t_library_declarations(o) or ()
         if pi is not None and hasattr(pi, "_repr_inner") and any(k in decl for k in POISSON_KEYS):
             return pi._repr_inner()
         return None
@@ -362,8 +362,8 @@ def poisson_requires(requires=None, chain=None):
 def _poisson_bivector_owner(o) -> bool:
     pi = getattr(o, "pi", None)
     deg = getattr(pi, "degree", None)
-    decl = _t_structure_declarations(o) or ()
-    return (type(o).__name__ in ("PoissonStructure", "NambuPoissonStructure") and deg is not None
+    decl = _t_library_declarations(o) or ()
+    return (type(o) in (PoissonStructure, NambuPoissonStructure) and deg is not None
             and deg.as_int() == 2 and any(k in decl for k in POISSON_KEYS))
 
 

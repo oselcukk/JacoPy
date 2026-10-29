@@ -419,10 +419,18 @@ def class_grant(obj, name):
     return _library_field(obj, name)
 
 
+def is_nominal(obj, cls) -> bool:
+    """Is ``cls`` in the MRO of ``obj``'s TYPE? The nominal class test of
+    the record readers: never ``isinstance``, which an ABC registration
+    (``Definition.register``), a ``__subclasshook__`` or a ``__class__``
+    property of a caller's object could answer (review K-57)."""
+    return cls in type(obj).__mro__
+
+
 def _step_slot(step, slot):
     from jacopy.proof.step import ProofStep
 
-    if not isinstance(step, ProofStep):
+    if not is_nominal(step, ProofStep):
         return None
     try:
         return ProofStep.__dict__[slot].__get__(step, ProofStep)
@@ -454,9 +462,9 @@ def owner_of(obj):
     from jacopy.proof.expansion import Definition
     from jacopy.proof.step import ProofStep
 
-    if isinstance(obj, Definition):
+    if is_nominal(obj, Definition):
         return rule_owner(obj)
-    if isinstance(obj, ProofStep):
+    if is_nominal(obj, ProofStep):
         return step_owner(obj)
     return _library_field(obj, "owner")
 
@@ -467,9 +475,9 @@ def key_of(obj):
     from jacopy.proof.expansion import Definition
     from jacopy.proof.step import ProofStep
 
-    if isinstance(obj, Definition):
+    if is_nominal(obj, Definition):
         return rule_key(obj)
-    if isinstance(obj, ProofStep):
+    if is_nominal(obj, ProofStep):
         return _step_slot(obj, "_key")
     return _library_field(obj, "key")
 
@@ -490,7 +498,7 @@ def records_owner(obj) -> bool:
     from jacopy.proof.expansion import Definition
     from jacopy.proof.step import ProofStep
 
-    if isinstance(obj, (Definition, ProofStep)):
+    if is_nominal(obj, Definition) or is_nominal(obj, ProofStep):
         return True
     return is_library_class(type(obj)) and any("owner" in k.__dict__ or "owner" in getattr(k, "__dataclass_fields__", {}) for k in type(obj).__mro__)
 
@@ -510,13 +518,34 @@ def _class_has_declarations(cls) -> bool:
     return any("declarations" in k.__dict__ for k in cls.__mro__)
 
 
+def library_declarations(structure):
+    """The declaration set of a LIBRARY structure (a library class with a
+    ``declarations`` attribute): a ``frozenset``; ``None`` for anything
+    else, a caller's opted-in structure included. Decided on the library
+    type alone, with no engine predicate on the way: the model oracle's
+    reading of "which axioms does this structure declare" (its models
+    satisfy only what a library structure declares; a caller's structure
+    is unmodeled), and the library half of :func:`structure_declarations`
+    (ONE read for both)."""
+    if structure is None:
+        return None
+    t = type(structure)
+    if not (is_library_class(t) and _class_has_declarations(t)):
+        return None
+    decl = _raw_declarations(structure)
+    return decl if type(decl) is frozenset else None
+
+
 def structure_declarations(structure):
     """THE declaration set of a structure: a ``frozenset`` read from a
     declaring structure (a library structure class, or a class opted in
     through ``DeclaringStructure``); ``None`` for anything else."""
+    decl = library_declarations(structure)
+    if decl is not None or structure is None:
+        return decl
     from jacopy.proof.declarations import is_declaring_structure
 
-    if structure is None or not is_declaring_structure(structure):
+    if not is_declaring_structure(structure):
         return None
     decl = _raw_declarations(structure)
     return decl if type(decl) is frozenset else None
