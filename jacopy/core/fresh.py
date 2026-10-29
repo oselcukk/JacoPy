@@ -134,22 +134,20 @@ def fresh_unclaimed_name(
     pool: Sequence[str] = (),
 ) -> str:
     """:func:`fresh_name` that ALSO avoids every name a property
-    registry says anything about (a ``Symbol`` of that name with any
-    declaration — exact, class or predicate). The name of an auxiliary
-    object a library helper declares in a CALLER's registry: it can
-    never be one of the caller's own symbols, declared or used, so an
-    idempotent re-declaration can never alias them (J-013 / K3-1)."""
-    from jacopy.core.expr import Symbol
-
+    registry has an exact declaration about
+    (:meth:`~jacopy.core.registry.PropertyRegistry.claimed_names`: raw
+    records, whatever strict mode or an ``axioms()`` whitelist hides). The
+    name of an auxiliary object a library helper declares in a CALLER's
+    registry: it can never be one of the caller's own symbols, declared or
+    used, so an idempotent re-declaration can never alias them (J-013 /
+    K3-1). Class and predicate declarations claim no name, so the service
+    stays total (they cover every candidate alike)."""
     taken = set(names_in(*tuple(avoid)))
+    if registry is not None:
+        taken |= registry.claimed_names()
     for cand in candidates(hint, pool):
-        if cand in taken:
-            continue
-        if registry is not None:
-            with registry.untracked():
-                if any(True for _ in registry.all_for(Symbol(cand))):
-                    continue
-        return cand
+        if cand not in taken:
+            return cand
     raise JacoPyValueError("unreachable: the candidate sequence is infinite")  # pragma: no cover
 
 
