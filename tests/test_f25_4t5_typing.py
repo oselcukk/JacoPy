@@ -43,6 +43,9 @@ the same family closes.
   signatures over one base are elements of T(M) = ⊕ T^{q,r} (``X + a`` as
   ``T + S``), evaluated component by component; a slot of one signature
   does not take them; head linearity evaluates each term in its own slots.
+* KS (F25-4 scan): a bare tilde interior ``ι̃_z`` exists only along a 1-form of
+  M (the judgment of its application), a bare musical map only for its
+  carrier.
 """
 
 from __future__ import annotations
@@ -751,3 +754,46 @@ def test_head_linearity_evaluates_each_term_in_its_own_slots(tm):
     assert rule.rewrite(e) == Sum(MultiEval(T, X), MultiEval(S, X))
     # a term evaluated in slots of the wrong signature does not match (a 1-form on two vectors)
     assert not rule.matches(MultiEval(Sum(T, a), X, X))
+
+
+# --------------------------------------------------------------------- #
+# KS: bare parametric operators judge their parameter                   #
+# --------------------------------------------------------------------- #
+
+
+def test_a_bare_tilde_interior_or_musical_map_judges_its_parameter():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, forms, functions, metric, p_vectors, vector_fields
+    from jacopy.central.objects.musical import Flat, Sharp
+    from jacopy.central.objects.tilde_interior import TildeInterior
+
+    reg = PropertyRegistry()
+    (X,) = vector_fields("X")
+    (P,) = p_vectors("P", degree=2)
+    (f,) = functions("f", registry=reg)
+    (a,) = forms("a", degree=1)
+    E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
+    (mu,) = forms("mu", degree=1, bundle=E.bundle)
+    TI = TildeInterior
+    for z in (TI(X), TI(P), TI(f), Sum(TI(X), TI(a)), TI(mu), Flat(f), Sharp(a)):
+        assert kind_of(z, reg).kind == "mismatch", z
+        assert prove(_zero(z), Integer(0), registry=reg).status == "INVALID", z
+    assert kind_of(Act(TI(mu), P), reg).kind == "mismatch"  # one judgment with its application
+    for z in (TI(a), Flat(metric("g")), Sharp(P)):
+        assert kind_of(z, reg).kind == "operator", z
+        assert prove(_zero(z), Integer(0), registry=reg).status == CLOSED, z
+    assert kind_of(Act(TI(a), P), reg).kind in ("vector", "multivector")  # a 1-vector
+
+
+def test_the_tilde_interior_wedge_shift_needs_a_one_form():
+    from jacopy.central.objects import forms, vector_fields
+    from jacopy.central.objects import kind as K
+    from jacopy.central.objects.tilde_interior import TildeInterior
+    from jacopy.core.symbolic_degree import Degree
+
+    reg = PropertyRegistry()
+    (X,) = vector_fields("X")
+    (a,) = forms("a", degree=1)
+    assert K._certified_wedge_shift(TildeInterior(a), reg) == Degree.const(-1)
+    assert K._certified_wedge_shift(TildeInterior(X), reg) is None

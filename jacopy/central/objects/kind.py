@@ -527,7 +527,8 @@ def _certified_wedge_shift(op, registry):
     if isinstance(op, ExteriorDerivative):
         return Degree.const(1)
     if isinstance(op, TildeInterior):
-        return Degree.const(-1)
+        # only along a shown 1-form, as ι_X along a shown vector (K-SAG F25-4 T5)
+        return Degree.const(-1) if _tilde_form_fit(op.form, registry) == _OK else None
     if isinstance(op, Interior):
         return Degree.const(-1) if kind_of(op.vector, registry).kind == "vector" else None
     if isinstance(op, (LieDerivative, CovariantOp)):
@@ -812,6 +813,11 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     # F25-4 T5, F25G3 K4X-G S-1: g♭ was a 1-form, π♯ a (−1)-form, so g♭∧g♭ = 0
     # and g♭ + a = a + g♭ closed) ---
     if type(expr) in _typed_operator_classes():
+        from jacopy.central.objects.musical import Flat, Sharp
+
+        if type(expr) in (Flat, Sharp):
+            # the bare musical map exists only for its carrier (THE carrier judgment)
+            return _verdict_kind(musical_carrier_fit(expr, registry), Kind("operator"))
         return Kind("operator")
 
     # --- other atoms: their own degree (0 = function, k = k-form) ---
@@ -1144,6 +1150,24 @@ def _kind_of_hooked_eval(calc, head, args, registry) -> Kind:
     return _verdict_kind(_worst(verdicts), FUNCTION)
 
 
+def _tilde_form_fit(form, registry) -> str:
+    """THE contraction-argument judgment of ``ι̃_ω`` (one source for the bare
+    operator, its application and its wedge shift; K-SAG F25-4 T5): ``ω`` a
+    1-form (:func:`is_one_form_leg`) or a zero; a known value of another kind
+    (a vector field, a bivector, a function, a form of another bundle) a
+    mismatch; anything else not shown."""
+    wk = kind_of(form, registry)
+    if wk.kind == "mismatch":
+        return _BAD
+    if wk.kind == "zero":
+        return _OK
+    if wk.bundle is not None and not _is_tangent_bundle(wk.bundle):
+        return _BAD  # the tilde calculus contracts with 1-forms of M (T*M), not of another bundle
+    if is_one_form_leg(form, registry):
+        return _OK
+    return _BAD if wk.known else _UNK
+
+
 def _kind_of_tilde_interior(op, arg, registry) -> Kind:
     """``ι̃_ω V``: ``ω`` a 1-form (:func:`is_one_form_leg`), ``V`` a
     multivector — a ``(p−1)``-vector for a ``p``-vector ``V`` (a function for
@@ -1156,10 +1180,7 @@ def _kind_of_tilde_interior(op, arg, registry) -> Kind:
         return MISMATCH
     if wk.kind == "zero":
         return ZERO
-    if is_one_form_leg(op.form, registry):
-        wv = _OK
-    else:
-        wv = _BAD if wk.known else _UNK
+    wv = _tilde_form_fit(op.form, registry)
     inner = _as_vector(kind_of(arg, registry))
     if inner.kind in ("zero", "function"):
         iv, value = _OK, ZERO
@@ -2556,8 +2577,8 @@ def _algebroid_kind(expr, registry) -> Optional[Kind]:
 
 def _operator_kind(expr, registry) -> Optional[Kind]:
     """The parametric calculus operators, typed from their parameter:
-    ``ι_X``, ``L_X``, ``∇_X`` along a vector, ``ι_P`` by a multivector of
-    the node's degree. ``None`` for any other node."""
+    ``ι_X``, ``L_X``, ``∇_X`` along a vector, ``ι̃_ω`` along a 1-form, ``ι_P``
+    by a multivector of the node's degree. ``None`` for any other node."""
     from jacopy.central.calculus.bracket_calculus import LieDerivative
     from jacopy.central.objects.connection import CovariantOp
     from jacopy.central.objects.interior import Interior
@@ -2598,6 +2619,12 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
         return _verdict_kind(v, Kind("operator"))
     if t is Interior:
         return _verdict_kind(_fits(kind_of(expr.vector, registry), "vector"), Kind("operator"))
+    from jacopy.central.objects.tilde_interior import TildeInterior
+
+    if t is TildeInterior:
+        # ι̃_ω along a 1-form: the same judgment as its application (K-SAG F25-4 T5: a bare
+        # ι̃_X, ι̃_P, ι̃_f, ι̃_{μ_E} was an operator whatever its argument)
+        return _verdict_kind(_tilde_form_fit(expr.form, registry), Kind("operator"))
     if t is MultivectorInterior:
         k = kind_of(expr.multivector, registry)
         if k.kind == "zero":
