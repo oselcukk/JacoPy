@@ -222,7 +222,7 @@ class SNBivectorGeneralEvalDefinition(Definition):
 def _contains_sharp(expr: Expr, P: PoissonStructure) -> bool:
     from jacopy.packages.poisson.core import SharpVF
 
-    if isinstance(expr, SharpVF) and expr.pi == P.pi:
+    if isinstance(expr, SharpVF) and _same_value(expr.pi, P.pi):
         return True
     for c in expr.children:
         if _contains_sharp(c, P):

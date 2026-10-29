@@ -30,6 +30,7 @@ Rules of the game:
 
 from __future__ import annotations
 from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.core.trust import same_value
 
 from typing import Any, Dict, Optional, Tuple
 
@@ -353,7 +354,7 @@ class SubstituteComponentsDefinition(Definition):
         if isinstance(expr, MultiEval):
             if d._pi is None or expr.arity != 2:
                 return None
-            if expr.head != d._pi:
+            if not same_value(expr.head, d._pi):  # THE value identity (S-21 family)
                 return None
             a, b = expr.args
             if not (

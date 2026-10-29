@@ -42,6 +42,7 @@ ALLOWED_CLASSIFICATIONS = {
     ("packages/poisson/core.py", "HamiltonianActionDefinition._matches_shape"): "X_f(g): " + _TEST,
     ("packages/poisson/core.py", "SharpActionDefinition._matches_shape"): "π♯(α)(g): " + _TEST,
     ("packages/poisson/nambu.py", "NambuSharpActionDefinition._matches_shape"): _TEST,
+    ("packages/poisson/nambu.py", "NambuFIDeclaration._split"): _TEST,
     ("packages/poisson/tilde.py", "LieDCommutationDefinition._matches_shape"): _TEST,
 }
 

@@ -262,38 +262,11 @@ ALLOWED_NAME_USES = {
         "record names in the requirement signature: one more equality, never a licence",
 }
 
-_S21 = ("a structure's bivector compared with ==: S-21, pinned in tests/test_ksag_migration_register.py "
-        "(lanes B/D, J-512)")
+# (_S21: "a structure's bivector compared with ==" — every site asks core.trust.same_value since
+# K-SAG F25-4 lane R; S-21 flipped in tests/test_ksag_migration_register.py)
 
 #: Identity-keyed containers / parameters that look like bundles/owners.
 ALLOWED_IDENTITY_KEYED = {
-    ("packages/drinfeld/roytenberg.py", "PsiTwistedFIDeclaration._matches_shape", "compare"): _S21,
-    ("packages/drinfeld/roytenberg.py", "TwistedFIDeclaration._matches_shape", "compare"): _S21,
-    ("packages/drinfeld/tilde_calculus.py", "FISharpPairingSwapDefinition._parts", "compare"): _S21,
-    ("packages/drinfeld/tilde_calculus.py", "NambuMorphismDeclaration._matches_shape", "compare"): _S21,
-    ("packages/drinfeld/tilde_calculus.py", "NambuSharpPairingEvalDefinition._matches_shape", "compare"): _S21,
-    ("packages/generalized/poisson_generalized.py", "SharpPairingExactFoldDefinition._matches_shape", "compare"): _S21,
-    ("packages/generalized/poisson_generalized.py", "SharpPairingSideDefinition._matches_shape", "compare"): _S21,
-    ("packages/generalized/poisson_generalized.py", "ThetaUnfoldDefinition._matches_shape", "compare"): _S21,
-    ("packages/generalized/r_twisted.py", "ThetaEvalOfContractionInteriorDefinition._site", "compare"): _S21,
-    ("packages/metric_affine/component_workflow.py", "SubstituteComponentsDefinition._lookup", "compare"): _S21,
-    ("packages/poisson/core.py", "HamiltonianActionDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/core.py", "PoissonBracketDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/core.py", "PoissonSNDeclaration.matches", "compare"): _S21,
-    ("packages/poisson/core.py", "SharpActionDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/core.py", "SharpEvaluationDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/koszul_forms.py", "KoszulBracketDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/koszul_forms.py", "SharpVFLinearityDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/nambu.py", "NambuFIDeclaration._split", "compare"): _S21,
-    ("packages/poisson/nambu.py", "NambuSharpActionDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/nambu.py", "NambuSharpLinearityDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/nambu.py", "NambuToPoissonSharpDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/showcase.py", "SNBivectorExactEvalDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/showcase.py", "SNBivectorGeneralEvalDefinition._matches_shape", "compare"): _S21,
-    ("packages/poisson/showcase.py", "_contains_sharp", "compare"): _S21,
-    ("packages/poisson/symplectic.py", "PoissonOmegaBridgeDeclaration._matches_shape", "compare"): _S21,
-    ("packages/poisson/symplectic.py", "SharpFlatIdentityDeclaration._matches_shape", "compare"): _S21,
-    ("packages/poisson/tilde.py", "TildeAnholonomyDefinition._matches_shape", "compare"): _S21,
     ("packages/poisson/core.py", "PoissonStructure.__eq__", "compare"): "the structure's own __eq__ on its own bivector field",
     ("packages/poisson/nambu.py", "NambuPoissonStructure.__eq__", "compare"): "the structure's own __eq__ on its own multivector field",
 
