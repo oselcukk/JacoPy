@@ -37,6 +37,7 @@ _EXEMPTABLE = ("DISAGREE", "ASSUMPTION_LEAK", "AMBIGUOUS")
 
 
 def pytest_configure(config):
+    _register_slow_tier(config)
     config.addinivalue_line(
         "markers",
         "contract_table: a Scalar-contract differential table (engine predicate vs model oracle) "
@@ -187,3 +188,196 @@ def _positive_typing(request):
         sample = "; ".join(f"{q.rsplit('.', 1)[-1]} at {s}" for q, s in violations[:3])
         pytest.fail(f"a library rule fired on an untyped site (positive typing, tests/_positive_typing.py): "
                     f"{rules} — e.g. {sample}", pytrace=False)
+
+
+# --------------------------------------------------------------------- #
+# The slow tier (lane TQ): tests/slow_tier.txt lists the slowest tests  #
+# of the fast suite. They run with JACOPY_RUN_SLOW=1 (the slow suite)   #
+# or JACOPY_RUN_SLOW_TIER=1 (only them; CI's per-push jobs) and are     #
+# skipped otherwise. A ``keep`` line names a slow test that must stay   #
+# in the fast tier (its loss check failed) with its own ceiling.        #
+# Ratchets: a fast-tier test or the whole fast suite above its ceiling  #
+# fails the session (node slow_tier_ratchet); a listed id that names no #
+# test fails tests/test_slow_tier.py.                                   #
+# --------------------------------------------------------------------- #
+
+import ast as _ast  # noqa: E402
+import contextlib as _contextlib  # noqa: E402
+import pathlib as _pathlib  # noqa: E402
+
+SLOW_TIER_FILE = _pathlib.Path(__file__).with_name("slow_tier.txt")
+#: one fast-tier test above WARN seconds is reported, above FAIL seconds the session fails
+SLOW_TIER_WARN_S = 10.0
+SLOW_TIER_FAIL_S = 15.0
+#: the whole fast suite (sum of test durations; full runs only): reported above WARN, fails above FAIL
+FAST_TOTAL_WARN_S = 750.0
+FAST_TOTAL_FAIL_S = 1000.0
+SLOW_TIER_RATCHET_NODE = "tests/conftest.py::slow_tier_ratchet"
+
+
+def slow_tier_entries(path=SLOW_TIER_FILE):
+    """``(ids, keep)`` from ``path``: a line is a node id (after a TAB, an annotation), or
+    ``keep<TAB><ceiling s><TAB><node id>[<TAB>annotation]`` for a slow test that stays in the fast tier;
+    ``#`` starts a comment line. ``None`` when the file does not exist (a copy of this conftest)."""
+    if not path.exists():
+        return None
+    ids, keep = [], {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = line.split("\t")
+        if parts[0].strip() == "keep":
+            keep[parts[2].strip()] = float(parts[1])
+        else:
+            ids.append(parts[0].strip())
+    return ids, keep
+
+
+def slow_tier_ids(path=SLOW_TIER_FILE):
+    """The listed (slow-tier) node ids, or ``None`` when the file does not exist."""
+    e = slow_tier_entries(path)
+    return None if e is None else e[0]
+
+
+def slow_tier_runs() -> bool:
+    return bool(os.environ.get("JACOPY_RUN_SLOW") or os.environ.get("JACOPY_RUN_SLOW_TIER"))
+
+
+def slow_tier_stale(ids, rootdir, collected=None, whole_files=()):
+    """(id, why) for every listed id that names no test: a duplicate, a missing file, a class / function
+    the file does not define (read statically), or, in a file this session collected whole, an id pytest
+    did not collect (a parametrization that no longer exists)."""
+    bad, seen, defs = [], set(), {}
+    for nid in ids:
+        if nid in seen:
+            bad.append((nid, "listed twice"))
+            continue
+        seen.add(nid)
+        f, _, rest = nid.partition("::")
+        path = _pathlib.Path(rootdir) / f
+        if not rest or not path.is_file():
+            bad.append((nid, "no such test file"))
+            continue
+        if f not in defs:
+            names: set = set()
+
+            def walk(body, prefix):
+                for n in body:
+                    if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+                        names.add(prefix + n.name)
+                        if isinstance(n, _ast.ClassDef):
+                            walk(n.body, prefix + n.name + "::")
+
+            walk(_ast.parse(path.read_text(encoding="utf-8")).body, "")
+            defs[f] = names
+        if rest.split("[", 1)[0] not in defs[f]:
+            bad.append((nid, "the file defines no such test"))
+        elif collected is not None and f in whole_files and nid not in collected:
+            bad.append((nid, "not collected"))
+    return bad
+
+
+class _SlowTier:
+    """Registered by :func:`pytest_configure` when tests/slow_tier.txt exists."""
+
+    def __init__(self, config, ids, keep=None):
+        self.config = config
+        self.ids = ids
+        self.keep = dict(keep or {})
+        self.listed = set(ids)
+        self.rootdir = _pathlib.Path(str(config.rootpath)).resolve()
+        self.collected = None
+        self.whole_files: set = self._whole()
+        self.durations: dict = {}
+        self.summary = None
+
+    def _whole(self) -> set:
+        out: set = set()
+        for arg in self.config.args:
+            if "::" in arg:
+                continue
+            p = (_pathlib.Path(self.config.invocation_params.dir) / arg).resolve()
+            if p.is_dir():
+                cands = p.rglob("test_*.py")
+            elif p.is_file():
+                cands = [p]
+            else:
+                continue
+            for q in cands:
+                with _contextlib.suppress(ValueError):
+                    out.add(q.relative_to(self.rootdir).as_posix())
+        return out
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_collection_modifyitems(self, session, config, items):
+        # before -k / -m / --deselect: ``collected`` is what the arguments collect
+        skip = pytest.mark.skip(reason="slow tier (tests/slow_tier.txt); set JACOPY_RUN_SLOW=1 to run")
+        runs = slow_tier_runs()
+        for item in items:
+            if item.nodeid in self.listed:
+                item.add_marker("slow_tier")
+                if not runs:
+                    item.add_marker(skip)
+        self.collected = {i.nodeid for i in items}
+        return (yield)
+
+    def pytest_runtest_logreport(self, report):
+        if report.nodeid != SLOW_TIER_RATCHET_NODE:
+            self.durations[report.nodeid] = self.durations.get(report.nodeid, 0.0) + float(report.duration or 0.0)
+
+    @pytest.hookimpl(tryfirst=True)  # before the junit / outcome writers read the reports
+    def pytest_sessionfinish(self, session, exitstatus):
+        config = self.config
+        if hasattr(config, "workerinput") or slow_tier_runs():
+            return
+        durs = {k: v for k, v in self.durations.items() if k not in self.listed}
+        problems, notes = [], []
+        for k, v in sorted(durs.items(), key=lambda kv: -kv[1]):
+            if k in self.keep:
+                if v > self.keep[k]:
+                    problems.append(f"{k}: {v:.1f} s > its keep ceiling {self.keep[k]} s (tests/slow_tier.txt)")
+                continue
+            if v > SLOW_TIER_FAIL_S:
+                problems.append(f"{k}: {v:.1f} s > {SLOW_TIER_FAIL_S} s (list it in tests/slow_tier.txt with "
+                                f"its loss check, or make it faster)")
+            elif v > SLOW_TIER_WARN_S:
+                notes.append(f"{k}: {v:.1f} s > {SLOW_TIER_WARN_S} s")
+        files = {p.relative_to(self.rootdir).as_posix() for p in (self.rootdir / "tests").glob("test_*.py")}
+        full = (bool(files) and files <= self.whole_files and not config.getoption("keyword")
+                and not config.getoption("markexpr"))
+        total = sum(durs.values())
+        if full and total > FAST_TOTAL_FAIL_S:
+            problems.append(f"fast suite total {total:.0f} test-s > {FAST_TOTAL_FAIL_S} test-s")
+        elif full and total > FAST_TOTAL_WARN_S:
+            notes.append(f"fast suite total {total:.0f} test-s > {FAST_TOTAL_WARN_S} test-s")
+        self.summary = {"total": total, "full": full, "problems": problems, "notes": notes}
+        if not problems:
+            return
+        from _pytest.reports import TestReport
+
+        rep = TestReport(nodeid=SLOW_TIER_RATCHET_NODE, location=("tests/conftest.py", 0, "slow_tier_ratchet"),
+                         keywords={}, outcome="failed", when="call", duration=0.0,
+                         longrepr="slow-tier ratchet (tests/conftest.py):\n" + "\n".join(problems))
+        config.hook.pytest_runtest_logreport(report=rep)
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+    def pytest_terminal_summary(self, terminalreporter):
+        s = self.summary
+        if not s:
+            return
+        tr = terminalreporter
+        tr.section("slow tier")
+        tr.write_line(f"listed: {len(self.ids)}  fast-tier total: {s['total']:.0f} test-s"
+                      + ("" if s["full"] else " (partial run: no total ceiling)"))
+        for line in s["problems"]:
+            tr.write_line("  FAIL " + line)
+        for line in s["notes"]:
+            tr.write_line("  WARN " + line)
+
+
+def _register_slow_tier(config):
+    config.addinivalue_line("markers", "slow_tier: listed in tests/slow_tier.txt; runs with JACOPY_RUN_SLOW=1")
+    e = slow_tier_entries()
+    if e is not None and not config.pluginmanager.has_plugin("slow_tier"):
+        config.slow_tier = _SlowTier(config, *e)
+        config.pluginmanager.register(config.slow_tier, "slow_tier")

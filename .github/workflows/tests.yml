@@ -43,6 +43,8 @@ jobs:
           cd "$RUNNER_TEMP/run"
           python -c "import jacopy, os; p = os.path.dirname(jacopy.__file__); assert 'site-packages' in p, p; print('jacopy', jacopy.__version__, 'from', p)"
       - name: Fast test suite
+        env:
+          JACOPY_RUN_SLOW_TIER: "1"  # tests/slow_tier.txt runs on every push (tests/test_slow_tier.py)
         run: |
           cd "$RUNNER_TEMP/run"
           python -m pytest tests -q -p no:cacheprovider
@@ -67,6 +69,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[test,oracle]"
       - name: Fast test suite, oracle strict
+        env:
+          JACOPY_RUN_SLOW_TIER: "1"  # tests/slow_tier.txt runs on every push (tests/test_slow_tier.py)
         run: python -m pytest tests -q -p no:cacheprovider --oracle=strict --oracle-report oracle-report.json
       - name: Upload the oracle report
         if: always()
