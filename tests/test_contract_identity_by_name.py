@@ -96,9 +96,6 @@ ALLOWED_NAME_COMPARES = {
     ("oracle/realize_e.py", "_predator", 'm.anchor_name == env.model.anchors.get(e.algebroid_name, "ρ")'):
         "the ORACLE's own reading of a predator's anchor map against its model (independence)",
     # read through getattr (F25G3 K4X-G A-7: the first scanner saw attribute reads only)
-    ("central/algebroid/context.py", "scope_owns", 'getattr(node, "_algebroid_name", None) == scope'):
-        "the identity core's legacy bare-name STR scope: only a node WITHOUT a carrier (it has nothing but its "
-        "name) is owned by name; a carried node is refused (default reject)",
     ("oracle/realize_e.py", "_calculus_structure", 'getattr(owner, "anchor_name", None) != env.model.anchors.get(alg, "ρ")'):
         "the ORACLE's own reading of a calculus owner's anchor field against its model (independence)",
     ("oracle/realize_e.py", "_own_anchor", 'getattr(e, "anchor_name", None) == env.model.anchors.get(e.algebroid_name, "ρ")'):
