@@ -208,7 +208,7 @@ class MusicalAsPartialEvalDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
 
     def _matches_shape(self, expr: Expr) -> bool:
-        from jacopy.central.objects.kind import kind_of, musical_carrier_fit
+        from jacopy.central.objects.kind import kind_of, musical_carrier_fit, slot_fit
         from jacopy.central.objects.musical import Flat, Sharp
         from jacopy.proof.registry_facts import current_context
 
@@ -223,9 +223,10 @@ class MusicalAsPartialEvalDefinition(Definition):
         # F25-4 T5): g♭ lowers with a (0,2) object, π♯ raises with a (2,0) one
         if musical_carrier_fit(expr.op, reg) != "ok":
             return False
+        # the argument by THE slot judgment (a 1-vector IS a vector: K-SAG F25-4 T5, F25G3 K4X-C M-3)
         if isinstance(expr.op, Flat):
-            return k.kind == "vector"
-        return k.kind == "form" and k.concrete_degree == 1
+            return slot_fit(k, "vector") == "ok"
+        return slot_fit(k, "form", 1) == "ok"
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.central.objects.musical import Flat

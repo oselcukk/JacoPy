@@ -768,7 +768,8 @@ class BracketCalculus:
         if k.kind != "vector":
             return False
         if self._bundle is not None:
-            from jacopy.core.trust import is_tangent_bundle, same_bundle  # noqa: WPS433
+            from jacopy.central.objects.operand import same_bundle  # noqa: WPS433 - THE typing bundle identity
+            from jacopy.core.trust import is_tangent_bundle  # noqa: WPS433
 
             if k.bundle is not None:
                 return same_bundle(k.bundle, self._bundle)

@@ -33,7 +33,10 @@ inert rule, and ``unknown`` into an explicit "unverified" mark.
 """
 
 from __future__ import annotations
-from jacopy.core.trust import same_bundle as _same_bundle_id
+# THE typing bundle identity (K-SAG F25-4 T5, F25G3 K4X-C M-1): equal bundles, and the tangent bundle in
+# every dimension flavour is one bundle (two declared dimensions must agree) — d f of the dimensionless TM
+# pairs with a vector of tangent_bundle(dim=3). core.trust.same_bundle stays the trust identity.
+from jacopy.central.objects.operand import same_bundle as _same_bundle_id
 from jacopy.core.trust import declared_attr as _declared_attr
 from jacopy.core.trust import declared_value as _declared_value
 from jacopy.core.trust import library_value as _library_value
@@ -281,7 +284,21 @@ def _merge(kinds) -> Kind:
             bundle = k.bundle
         elif k.bundle is not None and (not _same_bundle_id(k.bundle, bundle)):
             return MISMATCH
+        else:
+            bundle = _finer_bundle(bundle, k.bundle)
     return Kind(first.kind, degree, first.signature, bundle, sym_signature=first.sym_signature, values=first.values)
+
+
+def _finer_bundle(a, b):
+    """Of two bundles THE typing identifies (:func:`_same_bundle_id`), the one
+    that states more: a tangent bundle of a declared dimension over the
+    dimensionless TM (``d f + a`` with ``a`` on ``tangent_bundle(dim=3)`` lives
+    there, whichever term comes first; K-SAG F25-4 T5, F25G3 K4X-C M-1)."""
+    if b is None:
+        return a
+    if a is None:
+        return b
+    return b if getattr(a, "dim", None) is None and getattr(b, "dim", None) is not None else a
 
 
 _ACTIVE_MEMO = None  # (registry, {expr: Kind}) for the call in progress
@@ -1640,6 +1657,8 @@ def _common_bundle(parts):
             bundle = p.bundle
         elif (not _same_bundle_id(bundle, p.bundle)):
             return _CLASH
+        else:
+            bundle = _finer_bundle(bundle, p.bundle)
     return bundle
 
 

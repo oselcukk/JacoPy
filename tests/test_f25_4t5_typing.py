@@ -28,6 +28,10 @@ the same family closes.
   on every path (pairing, evaluation, ι, coefficients, an inhomogeneous
   coefficient, a value beside its valued forms) and one judgment holds for a
   product and its distributed terms.
+* K4X-C M-1: THE typing bundle identity — the tangent bundle in every
+  dimension flavour is one bundle (declared dimensions must agree).
+* K4X-C M-3: the musical rule reads its argument by THE slot judgment (a
+  1-vector is a vector).
 """
 
 from __future__ import annotations
@@ -532,3 +536,51 @@ def test_one_judgment_for_a_product_and_its_terms(inhomogeneous):
     assert kind_of(Product(X, b), reg).kind == "mismatch"
     assert kind_of(Product(Sum(X, P), b), reg).kind == "mismatch"
     assert kind_of(Product(b, Sum(X, P)), reg).kind == "valued_form"
+
+
+# --------------------------------------------------------------------- #
+# K4X-C M-1 / M-3                                                       #
+# --------------------------------------------------------------------- #
+
+
+def test_the_tangent_bundle_of_a_declared_dimension_is_the_tangent_bundle():
+    import jacopy
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.tangent.exterior import CARTAN_TM, d
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.pairing import Pairing
+
+    M3 = jacopy.tangent_bundle(dim=3)
+    reg = PropertyRegistry()
+    (f,) = jacopy.functions("f", registry=reg)
+    X, Y = jacopy.vector_fields("X Y", bundle=M3)
+    (a,) = jacopy.forms("a", degree=1, bundle=M3)
+    eng = tangent_engine(registry=reg)
+    assert kind_of(Pairing(d(f), X), reg).kind == "function"
+    assert kind_of(Sum(d(f), a), reg).bundle == M3 == kind_of(Sum(a, d(f)), reg).bundle
+    assert CARTAN_TM.is_section(X)
+    for lhs, rhs in ((Act(CARTAN_TM.lie(X), f), Act(X, f)), (Sum(d(f), a), Sum(a, d(f)))):
+        assert prove(lhs, rhs, engine=eng, registry=reg).status == CLOSED, lhs
+    # two DECLARED dimensions are two bundles
+    (b,) = jacopy.forms("b", degree=1, bundle=jacopy.tangent_bundle(dim=4))
+    assert kind_of(Sum(a, b), reg).kind == "mismatch"
+    assert prove(Sum(a, b), Sum(b, a), engine=eng, registry=reg).status == "INVALID"
+
+
+def test_the_flat_of_a_one_vector_unfolds():
+    import jacopy
+    from jacopy.algebra.derivation import Act
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+
+    reg = PropertyRegistry()
+    g = jacopy.metric("g")
+    (P1,) = jacopy.p_vectors("P", degree=1)
+    (P2,) = jacopy.p_vectors("Q", degree=2)
+    (Y,) = jacopy.vector_fields("Y")
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    eng = tangent_engine(registry=reg)
+    assert prove(Pairing(Act(g.flat(), P1), Y), MultiEval(g, P1, Y), engine=eng, registry=reg).status == CLOSED
+    assert prove(Pairing(Act(g.flat(), P1), Y), MultiEval(g, Y, Y), engine=eng, registry=reg).status != CLOSED
+    assert kind_of(Act(g.flat(), P2), reg).kind == "mismatch"
