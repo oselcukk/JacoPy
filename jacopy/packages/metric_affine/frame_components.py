@@ -666,7 +666,7 @@ def curvature_component_formula(
     c: IndexLike,
     d: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """The classical component formula
 
@@ -674,12 +674,16 @@ def curvature_component_formula(
                 + Σ_s Γ^a_cs Γ^s_db − Σ_s Γ^a_ds Γ^s_cb
                 − Σ_s Γ^a_sb γ^s_cd``
 
-    (anholonomic frame; the γ term is the frame correction)."""
+    (anholonomic frame; the γ term is the frame correction). The bound
+    label never captures a free index (THE binding service
+    :func:`jacopy.core.binding.binder_label`): ``None`` or a colliding
+    preferred label gives a fresh one (α-equivalent)."""
+    from jacopy.core.binding import binder_label
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
 
     G = lambda u, m, n: connection_coefficient(conn, fr, u, m, n)  # identity: frame + connection bundles
-    s = bound
+    s = binder_label(bound, tuple(frame_index_str(x) for x in (a, b, c, d)), on_capture="fresh")
     dummy = FrameIndex(s)
     return Sum(
         Act(fr.field(c), G(a, d, b)),
@@ -784,14 +788,20 @@ def ricci_component(
     b: IndexLike,
     d: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``Ric_{bd} := Σ_s ⟨e^s, R(e_s, e_b) e_d⟩`` — the trace of the
-    curvature over its first slot (the canonical definition)."""
+    curvature over its first slot (the canonical definition). ``bound``
+    omitted: a fresh label free in ``b``, ``d``
+    (:func:`jacopy.core.binding.binder_label`); an explicit colliding one
+    is refused."""
+    from jacopy.core.binding import binder_label
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
 
-    check_bound_index(bound, b, d)
+    if bound is not None:
+        check_bound_index(bound, b, d)
+    bound = binder_label(bound, (frame_index_str(b), frame_index_str(d)))
     dummy = FrameIndex(bound)
     return IndexedSum(
         dummy,
@@ -818,14 +828,15 @@ def prove_ricci_components(
     − Σ_t Γ^s_bt Γ^t_sd − Σ_t Γ^s_td γ^t_sb ]`` — the trace of the
     component formula (nested sums; shadowing and capture handled by
     the α-machinery)."""
+    from jacopy.core.binding import binder_label
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
 
-    s = "s"
+    # both bound labels fresh for the caller's free b, d (never a fixed
+    # "s" / "t" that would capture them; K-SAG F25G3 K4X-F M-2)
+    s = binder_label(None, (frame_index_str(b), frame_index_str(d)))
     dummy = FrameIndex(s)
-    body = curvature_component_formula(
-        conn, fr, s, d, s, b, bound="t"
-    )
+    body = curvature_component_formula(conn, fr, s, d, s, b)
     rhs = IndexedSum(dummy, fr, body)
     return _kernel_prove(ricci_component(conn, fr, b, d), rhs, method=ExpandAndSimplify(), registry=registry, engine=_decomposed_engine(conn, fr, registry))
 

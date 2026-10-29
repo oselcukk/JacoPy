@@ -172,6 +172,11 @@ def degree_of(
 
     * :class:`Derivation`, its own ``degree``.
     * Numeric literal (:class:`Integer`, :class:`Rational`), degree 0.
+    * A VALUE the typing grades (:func:`~jacopy.central.objects.kind.kind_of`:
+      a function or a zero, degree 0; a form of a determined degree, that
+      degree): THE typing's degree — one degree source for the type and
+      every sign read from it (K-SAG F25G3 T1 S-1). The rules below walk
+      only what the typing does not grade.
     * :class:`Product`, sum of child degrees. This covers two uses:
       a graded tensor product ``|a*b| = |a|+|b|`` and operator
       composition ``|D1∘D2| = |D1|+|D2|`` (the two are represented by
@@ -187,6 +192,11 @@ def degree_of(
       ``|[a, b]| = |a| + |b| + bracket.degree``. Resolved via a late
       import so the algebra layer does not depend on the brackets
       layer at import time.
+    * :class:`~jacopy.core.pairing.Pairing` / :class:`~jacopy.core.multi_eval.MultiEval`
+      not graded above: a vector value has the operator degree 0; an
+      untyped one falls to the registry; any other (a multivector, a
+      tensor, ill-typed) raises — an evaluation is not "a scalar
+      regardless of its inputs".
     * Registry :class:`Scalar`, degree 0.
     * Registry :class:`Graded`, its own degree.
     * Otherwise, :class:`ValueError`.
@@ -196,6 +206,16 @@ def degree_of(
     Sums appear as Product factors under the sorting pass; a literal
     ``0`` term lies in every degree and is skipped.
     """
+    # one kind_of memo for the whole walk (the typing is asked at every
+    # level): linear, not quadratic, in the size of the tree
+    from jacopy.central.objects.kind import kind_cache  # noqa: WPS433 - layering: the typing lives in central
+
+    with kind_cache(registry):
+        return _degree_law(expr, registry)
+
+
+def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
+    """The body of :func:`degree_of` (inside one :func:`kind_cache` block)."""
     # Atoms that carry their own degree on the instance: Derivation
     # (and its subclass VectorField), Form, later PVector / Tensor …
     # (core.expr.Atom subclasses may carry a Degree ``degree``
@@ -212,6 +232,15 @@ def degree_of(
             return _deg
     if isinstance(expr, (Integer, Rational)):
         return Degree.const(0)
+    # ONE degree source (K-SAG F25G3 T1 S-1): a VALUE the typing grades —
+    # a function, a zero, a form of a determined degree — has THE typing's
+    # degree (kind_of). The walk below agrees with it by construction on
+    # atoms, numerals and the structural nodes that add / keep their
+    # children's degrees; the typing is asked where the walk's own rule is
+    # not the value's grading: an application (``|D| + |x|`` with a vector
+    # x counts the vector's OPERATOR degree: ♭(d̃f) would be 2, it is a
+    # 1-form), a Hodge star of such a value, an evaluation (b(Y) of a
+    # 2-form is a 1-form, not "a scalar").
     # Partial evaluation of an alternating form:
     # the node computes its own degree from the head and the number of
     # fixed slots; it is not an Atom, so it is consulted explicitly.
@@ -285,6 +314,9 @@ def degree_of(
     # Hodge star: ``|⋆ω| = n − |ω|`` (n = bundle dimension).
     from jacopy.core.hodge import HodgeStar  # noqa: WPS433
     if isinstance(expr, HodgeStar):
+        _typed = _typed_value_degree(expr, registry)
+        if _typed is not None:
+            return _typed
         return expr.dim - degree_of(expr.arg, registry)
     if isinstance(expr, Neg):
         return degree_of(expr.arg, registry)
@@ -302,6 +334,9 @@ def degree_of(
             "grades only a degree-0 base and exponent"
         )
     if isinstance(expr, Act):
+        _typed = _typed_value_degree(expr, registry)
+        if _typed is not None:
+            return _typed
         return degree_of(expr.op, registry) + degree_of(
             expr.arg, registry
         )
@@ -330,20 +365,22 @@ def degree_of(
             + degree_of(expr.b, registry)
             + declared_attr(expr.bracket, "degree", statement="has this degree shift")
         )
-    # The canonical pairing ⟨α, X⟩ produces a scalar regardless of its
-    # inputs. ``Pairing`` is a core evaluation primitive
-    # (``core.pairing``); the late import keeps the symmetry with
-    # ``MultiEval`` and keeps the algebra→core direction clean.
-    from jacopy.core.pairing import Pairing  # noqa: WPS433
-    if isinstance(expr, Pairing):
-        return Degree.const(0)
-    # Multilinear evaluation ω(Y_1, …, Y_p) likewise produces a scalar.
-    # Late import: ``MultiEval`` itself late-imports ``degree_of`` for
-    # arity validation, so resolving eagerly at the top of this module
-    # would cycle.
+    # An evaluation ⟨h, X⟩ / h(Y_1, …, Y_k) the typing did not grade as a
+    # value above: never "a scalar regardless of its inputs" (b(Y) of a
+    # 2-form is a 1-form). A vector-valued one (π(α)) has the operator
+    # degree 0 of a vector field; an untyped one falls through to the
+    # registry's Graded declaration of the node; any other (a multivector,
+    # a tensor, an ill-typed evaluation) has no degree. Late imports:
+    # ``MultiEval`` late-imports ``degree_of`` for arity validation.
     from jacopy.core.multi_eval import MultiEval  # noqa: WPS433
-    if isinstance(expr, MultiEval):
-        return Degree.const(0)
+    from jacopy.core.pairing import Pairing  # noqa: WPS433
+    if isinstance(expr, (Pairing, MultiEval)):
+        _typed = _typed_value_degree(expr, registry)
+        if _typed is not None:
+            return _typed
+        _ev_deg = _evaluation_degree(expr, registry)
+        if _ev_deg is not None:
+            return _ev_deg
     if registry is not None:
         # THE constant predicate (Scalar contract): a certified
         # ℝ-constant has degree 0; a shadowed / contradicted Scalar
@@ -359,6 +396,42 @@ def degree_of(
     raise ValueError(
         f"Degree of {expr!r} is not determined; register it as Scalar "
         "or Graded, or wrap it in a Derivation"
+    )
+
+
+def _typed_value_degree(expr: Expr, registry: Optional[PropertyRegistry]) -> Optional[Degree]:
+    """THE typing's degree of a VALUE (:func:`~jacopy.central.objects.kind.kind_of`):
+    0 for a function or a zero, the (possibly symbolic) degree of a form of a
+    determined degree; ``None`` for anything else (the operator walk of
+    :func:`degree_of` decides)."""
+    from jacopy.algebra.grading import is_unknown  # noqa: WPS433
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - layering: the typing lives in central
+
+    k = kind_of(expr, registry)
+    if k.kind in ("function", "zero"):
+        return Degree.const(0)
+    if k.kind == "form" and not is_unknown(k.degree):
+        return k.degree
+    return None
+
+
+def _evaluation_degree(expr: Expr, registry: Optional[PropertyRegistry]) -> Optional[Degree]:
+    """The degree of an evaluation node (``Pairing`` / ``MultiEval``) that is
+    not a typed value: a vector (``π(α)``) has the operator degree 0 of a
+    :class:`VectorField` atom; ``None`` when the typing does not know the
+    node (an untyped head: the registry path decides); any other KNOWN
+    value (a multivector, a tensor, an ill-typed evaluation, a form of no
+    determined degree) has no degree — :class:`ValueError`, never a guess."""
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - layering: the typing lives in central
+
+    k = kind_of(expr, registry)
+    if k.kind == "vector":
+        return Degree.const(0)
+    if k.kind == "unknown":
+        return None
+    raise ValueError(
+        f"Degree of {expr!r} is not determined: the typing reads it as "
+        f"{k.kind!r} without a form degree"
     )
 
 

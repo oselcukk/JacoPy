@@ -219,8 +219,10 @@ def _swap_behavior(
     if "scalar" in (ca, cb):
         return (True, Degree.const(0))  # a C∞ function commutes with values
     if ca == "value" and cb == "value":
-        # Implicit default: both Graded VALUES → Koszul (operator and
-        # exterior gradings agree on vector-free values).
+        # Implicit default: both Graded VALUES → Koszul. The sign reads
+        # THE degree law, which grades a typed value by THE typing
+        # (degree_of → kind_of; K-SAG F25G3 T1 S-1): the "value" class
+        # and the sign come from one degree source.
         return (True, _degree_of(a, registry) * _degree_of(b, registry))
     # a multivector-type element next to another non-scalar: the
     # Product reading (wedge vs composition) and the grading are not

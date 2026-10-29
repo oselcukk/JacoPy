@@ -5,7 +5,10 @@ Represents the textbook expression ``ω(Y_1, …, Y_p)``, a ``p``-form
 ``ω`` evaluated against ``p`` vector fields, and its dual
 ``π(α, β)``, a bivector evaluated against two covectors. Both share
 the same algebraic shape: a graded multilinear contract that swallows
-``len(args)`` slots and produces a scalar (degree ``0``).
+``len(args)`` slots. A full evaluation is a function (degree ``0``); a
+partial one (fewer arguments than the head takes) is the
+``(p − k)``-form THE typing says it is (``kind_of``; the degree law
+:func:`~jacopy.algebra.derivation.degree_of` reads it there).
 
 The node intentionally mirrors :class:`~jacopy.calculus.pairing.Pairing`
 in spirit: it's an inert structural container. Antisymmetry, slot
@@ -220,12 +223,17 @@ class MultiEval(Expr):
         def rebuild(items):
             return self.with_args(*items)
 
+        if registry is not None and self._head.is_atom:
+            _symmetric_conflict(self._head, registry)
         if alternation(self, registry):
             return SymmetryView(SlotSymmetry("alternating", n), self._args, rebuild)
         if registry is not None and self._head.is_atom:
             from jacopy.core.properties import SlotSymmetries, Symmetric
 
-            if registry.get(self._head, Symmetric) is not None:
+            # THE scope of a binary declaration (one predicate with
+            # Antisymmetric): Symmetric says B(a, b) = B(b, a) of a binary
+            # map — nothing about three slots (K-SAG F25G3 K4X-B S-1)
+            if _binary_declared(self._head, registry, Symmetric, n):
                 return SymmetryView(SlotSymmetry("symmetric", n), self._args, rebuild)
             decl = registry.get(self._head, SlotSymmetries)
             if decl is not None and decl.n == n:
@@ -350,18 +358,69 @@ def admits_alternation(
 
             if registry.get(head, Antisymmetric) is None:
                 return _declared_total_alternation(head, registry, arity)
-            if arity is None:
-                return False  # the binary declaration's scope cannot be checked
-            if arity != 2:
-                from jacopy.errors import MultiEvalSlotError  # noqa: WPS433
-
-                raise MultiEvalSlotError(
-                    f"{head!r} is declared Antisymmetric (a binary map, B(a, b) = -B(b, a)) "
-                    f"but evaluated on {arity} slots; declare its symmetry on {arity} slots "
-                    "explicitly with SlotSymmetries"
-                )
-            return True
+            _symmetric_conflict(head, registry)
+            # unknown arity: the binary declaration's scope cannot be checked
+            return _binary_declared(head, registry, Antisymmetric, arity)
     return False
+
+
+_BINARY_LAWS = {"Symmetric": "B(a, b) = B(b, a)", "Antisymmetric": "B(a, b) = -B(b, a)"}
+
+
+def _binary_declared(head: Expr, registry: PropertyRegistry, prop, arity: Optional[int]) -> bool:
+    """THE scope of a BINARY slot declaration (:class:`~jacopy.core.properties.Symmetric`,
+    :class:`~jacopy.core.properties.Antisymmetric`) of ``head`` evaluated on
+    ``arity`` slots: the declaration speaks of a binary map only. Not
+    declared, or ``arity`` unknown (``None``): False. Declared and
+    ``arity == 2``: True (an assumption the step requires). Declared and
+    any other arity: :class:`~jacopy.errors.MultiEvalSlotError` — an
+    ``n``-slot symmetry is declared explicitly with ``SlotSymmetries``."""
+    if registry.get(head, prop) is None or arity is None:
+        return False
+    if arity != 2:
+        from jacopy.errors import MultiEvalSlotError  # noqa: WPS433
+
+        name = prop.__name__
+        raise MultiEvalSlotError(
+            f"{head!r} is declared {name} (a binary map, {_BINARY_LAWS[name]}) "
+            f"but evaluated on {arity} slots; declare its symmetry on {arity} slots "
+            "explicitly with SlotSymmetries"
+        )
+    return True
+
+
+def _symmetric_conflict(head: Expr, registry: PropertyRegistry) -> None:
+    """A head declared :class:`~jacopy.core.properties.Symmetric` that is
+    ALSO alternating — declared ``Antisymmetric``, granted alternating
+    values by its library class, or typed a form / multivector by THE
+    typing — carries contradicting declarations (a map both symmetric and
+    alternating is zero): :class:`~jacopy.errors.MultiEvalSlotError`,
+    never one of the two silently."""
+    from jacopy.core.properties import Antisymmetric, Symmetric
+
+    if registry.get(head, Symmetric) is None:
+        return
+    why = None
+    if registry.get(head, Antisymmetric) is not None:
+        why = "also declared Antisymmetric"
+    else:
+        from jacopy.core.trust import class_grant
+
+        if class_grant(head, "alternating_values") is True:
+            why = "alternating by its class"
+        else:
+            from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+
+            k = kind_of(head, registry).kind
+            if k in ("form", "multivector"):
+                why = f"typed a {k} (alternating)"
+    if why is not None:
+        from jacopy.errors import MultiEvalSlotError  # noqa: WPS433
+
+        raise MultiEvalSlotError(
+            f"{head!r} is declared Symmetric but is {why}: the declarations contradict "
+            "each other (a map both symmetric and alternating is zero)"
+        )
 
 
 def _declared_total_alternation(head: Expr, registry: PropertyRegistry, arity: Optional[int]) -> bool:

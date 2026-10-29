@@ -134,10 +134,9 @@ class IndexedSum(Expr):
         if self == dummy:
             return target
         if not isinstance(dummy, Atom):
-            from jacopy.core.fields import edges, rebuild
+            from jacopy.core.binding import substitute_pattern
 
-            new = tuple(e.substitute_atom(dummy, target) for e in edges(self))
-            return rebuild(self, new)
+            return substitute_pattern(self, dummy, target)
         from jacopy.core.binding import substitute
 
         return substitute(self, dummy, target)

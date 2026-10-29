@@ -79,7 +79,9 @@ class Wedge(Expr):
         * A factor equal to the integer ``0`` is pulled out as the
           coefficient ``0`` (multilinearity): ``0·(the other factors)``,
           kept for THE typed zero judgment (``a ∧ 0`` is the zero form
-          only for a defined, typed ``a``; the simplifier absorbs it).
+          only for a defined, typed ``a``; the simplifier absorbs it); with
+          numerals only (always defined) it is ``0``, as in
+          :meth:`~jacopy.core.expr.Product.make`.
         * Drops integer-``1`` factors (the wedge unit).
         * Collapses an empty wedge to :data:`~jacopy.core.expr.One`
           and a one-factor wedge to that factor.
@@ -91,10 +93,13 @@ class Wedge(Expr):
             else:
                 flat.append(a)
         if any(_is_integer_value(x, 0) for x in flat):
+            from jacopy.core.expr import Integer, Product, Rational
+
             rest = [x for x in flat if not _is_integer_value(x, 0) and not _is_integer_value(x, 1)]
-            if not rest:
+            if not rest or all(isinstance(x, (Integer, Rational)) for x in rest):
+                # a numeral is always defined: 0 ∧ 2 is 0, as Product.make's
+                # 0·2 (one rule for both smart constructors; K-SAG F25G3 K4X-B K-5)
                 return Zero
-            from jacopy.core.expr import Product
 
             return Product(Zero, rest[0] if len(rest) == 1 else cls(*rest))
         flat = [x for x in flat if not _is_integer_value(x, 1)]

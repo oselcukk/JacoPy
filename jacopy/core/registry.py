@@ -191,6 +191,16 @@ class PropertyRegistry:
         self._by_predicate: List[Tuple[Predicate, Property]] = []
         self._strict = strict_axioms_only
         self._axiom_whitelist: Optional[Set[type]] = None
+        # bumped by EVERY mutation path (declarations, retractions, the
+        # strict mode, the axioms() whitelist, a scope's rollback): a memo
+        # of answers keyed by it is never read across a change
+        self._version = 0
+
+    @property
+    def version(self) -> int:
+        """A counter that changes whenever the registry's answers may
+        change (read-only; for memos of registry-dependent judgments)."""
+        return self._version
 
     # ---- mode ------------------------------------------------------ #
 
@@ -206,6 +216,7 @@ class PropertyRegistry:
         return self._axiom_whitelist
 
     def set_strict(self, strict: bool) -> None:
+        self._version += 1
         self._strict = bool(strict)
 
     # ---- mutation: exact --------------------------------------------- #
@@ -216,6 +227,7 @@ class PropertyRegistry:
             raise TypeError("Registry key must be an Expr")
         if not isinstance(prop, Property):
             raise TypeError("Can only declare Property instances")
+        self._version += 1
         bucket = self._props[expr]
         if type(prop) in bucket:
             if bucket[type(prop)] == prop:
@@ -376,6 +388,7 @@ class PropertyRegistry:
         declaration was shadowing one, or was the ``Graded(0)`` hiding
         a class-level ``Graded(k)``) is refused and leaves the registry
         unchanged."""
+        self._version += 1
         bucket = self._props.get(expr)
         if bucket is None:
             return None
@@ -400,6 +413,7 @@ class PropertyRegistry:
         NOT remove the class-based fallback, it only clears an exact
         binding.
         """
+        self._version += 1
         if not (isinstance(cls, type) and issubclass(cls, Expr)):
             raise TypeError("declare_for_class: `cls` must be an Expr subclass")
         if not isinstance(prop, Property):
@@ -426,6 +440,7 @@ class PropertyRegistry:
     def retract_for_class(
         self, cls: Type[Expr], prop_cls: Type[Property]
     ) -> Optional[Property]:
+        self._version += 1
         bucket = self._by_class.get(cls)
         if bucket is None:
             return None
@@ -450,6 +465,7 @@ class PropertyRegistry:
         a badly-written predicate is the usual way to silently poison a
         registry.
         """
+        self._version += 1
         if not callable(predicate):
             raise TypeError(
                 "declare_for_predicate: `predicate` must be callable"
@@ -590,6 +606,7 @@ class PropertyRegistry:
         )
 
     def _restore(self, snap) -> None:
+        self._version += 1
         props, by_class, preds, strict, whitelist = snap
         self._props = defaultdict(dict, props)
         self._by_class = defaultdict(dict, by_class)
@@ -630,10 +647,12 @@ class PropertyRegistry:
                     "axioms: every entry must be a Property subclass"
                 )
         prev = self._axiom_whitelist
+        self._version += 1
         self._axiom_whitelist = allowed_set
         try:
             yield self
         finally:
+            self._version += 1
             self._axiom_whitelist = prev
 
     # ---- dunder ---------------------------------------------------- #

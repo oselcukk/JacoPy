@@ -257,6 +257,65 @@ def _label_or_name(atom: Atom) -> str:
 # --------------------------------------------------------------------- #
 
 
+def _hidden_neighbours(node: Expr) -> list:
+    own = edges(node)
+    return [e for e in identity_neighbours(node) if not any(e is x for x in own)]
+
+
+def _default_occurs(var: Expr) -> Callable[[Expr], bool]:
+    if isinstance(var, Atom):
+        return lambda e: occurs_free(var, e)
+    from jacopy.core.fields import iter_identity_nodes  # noqa: WPS433
+
+    return lambda e: any(n == var for n in iter_identity_nodes(e))
+
+
+def occurs_unreachable(expr: Expr, var: Expr) -> bool:
+    """Does ``var`` occur somewhere in ``expr`` where a substitution cannot
+    reach it — in the non-edge identity (a structure reference, hidden
+    payload) of a node met along the edges? The question a caller asks
+    BEFORE substituting, instead of catching the refusal of
+    :func:`refuse_unreachable`."""
+    occurs = _default_occurs(var)
+    stack, seen = [expr], set()
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, Expr) or id(node) in seen:
+            continue
+        seen.add(id(node))
+        if node == var:
+            continue
+        if not is_binder(node) and any(occurs(e) for e in _hidden_neighbours(node)):
+            return True
+        stack.extend(edges(node))
+    return False
+
+
+def refuse_unreachable(node: Expr, var: Expr, occurs: Optional[Callable[[Expr], bool]] = None) -> None:
+    """THE policy for a substitution target hidden from the edges (K-SAG
+    F25G3 K4X-B K-4; one rule for :func:`substitute` and
+    :meth:`~jacopy.core.expr.Expr.substitute_atom`, under a binder or
+    not): when ``var`` occurs in ``node``'s identity OUTSIDE its edges (a
+    structure reference, hidden payload),
+    :class:`~jacopy.errors.PayloadSubstitutionError` — the substitution
+    cannot reach it, and a silent no-op would claim a change it did not
+    make. ``occurs(e)`` decides an occurrence (default: ``var`` free in
+    ``e`` for an atom, a structurally equal node in ``e``'s identity for
+    a compound pattern)."""
+    hidden = _hidden_neighbours(node)
+    if not hidden:
+        return
+    if occurs is None:
+        occurs = _default_occurs(var)
+    for e in hidden:
+        if occurs(e):
+            raise PayloadSubstitutionError(
+                f"{var!r} occurs in the non-edge identity of {node!r} (a structure reference or "
+                "hidden payload): substitution cannot reach it, and a silent no-op would change "
+                "nothing while claiming to"
+            )
+
+
 def substitute(expr: Expr, var: Atom, value: Expr) -> Expr:
     """``expr[var := value]``, capture-avoiding.
 
@@ -286,14 +345,7 @@ def _subst(node, var, bv, value, value_free, memo):
     if bv not in _free(node, memo):
         return node
     if not is_binder(node):
-        own = edges(node)
-        for e in identity_neighbours(node):
-            if not any(e is x for x in own) and bv in _free(e, memo):
-                raise PayloadSubstitutionError(
-                    f"{var!r} occurs in the non-edge identity of {node!r} (a structure reference or "
-                    "hidden payload): substitution cannot reach it, and a silent no-op would change "
-                    "nothing while claiming to"
-                )
+        refuse_unreachable(node, var, lambda e: bv in _free(e, memo))
     if bv.sort == "atom" and node == var:
         return value
     if bv.sort == "index" and binds_index_label(node) and _label(node) == bv.key:
@@ -329,6 +381,31 @@ def _subst(node, var, bv, value, value_free, memo):
         return out
     new_edges = tuple(_subst(e, var, bv, value, value_free, memo) for e in edges(node))
     return rebuild(node, new_edges)
+
+
+def substitute_pattern(node: Expr, pattern: Expr, value: Expr) -> Expr:
+    """``node[pattern := value]`` for a COMPOUND ``pattern`` at a binder
+    ``node``, capture-avoiding (K-SAG F25G3 K4X-B K-3). The pattern's free
+    variables are free variables: when the bound dummy occurs free in
+    ``pattern``, no occurrence inside the body is the pattern (there the
+    dummy is the bound one) and ``node`` is returned; when it occurs free
+    in ``value``, the binder is α-renamed first; otherwise the body is
+    substituted (an inner binder applies the same rule)."""
+    if not is_binder(node):
+        raise JacoPyTypeError("substitute_pattern expects a binder")
+    if node == pattern:
+        return value
+    dummy, body = node.dummy, node.body
+    if occurs_free(dummy, pattern):
+        return node  # inside, the dummy is bound: the free pattern does not occur
+    if occurs_free(dummy, value):
+        new_dummy = fresh_var(dummy, avoid=(body, value, pattern))
+        body = substitute(body, dummy, new_dummy)
+        dummy = new_dummy
+    new_body = body.substitute_atom(pattern, value)
+    if dummy is node.dummy and new_body is node.body:
+        return node
+    return _make_binder(node, dummy, new_body)
 
 
 def substitute_many(expr: Expr, mapping: Mapping[Atom, Expr]) -> Expr:

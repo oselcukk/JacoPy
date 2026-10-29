@@ -1053,6 +1053,15 @@ class ExpansionEngine:
         budget = ProofFailure  # a budget (ExpansionBudgetExceeded, NormalizationBudgetExceeded) / refusal keeps its meaning
         out = []
         log = begin_reads()
+        from jacopy.central.objects.kind import kind_cache  # noqa: WPS433 - the typing sits above the engine
+
+        # one kind_of memo for this matching pass (the candidates' shape
+        # tests, degree reads and typed-site gates ask the same nodes): it
+        # replays each answer's registry reads into the asking rule's log,
+        # and drops itself when a rewrite declares (registry version)
+        ctx = current_context()
+        memo = kind_cache(ctx[0] if ctx else None)
+        memo.__enter__()
         try:
             for _, d in candidates:
                 start = len(log)
@@ -1091,6 +1100,7 @@ class ExpansionEngine:
                         break
             return out
         finally:
+            memo.__exit__(None, None, None)
             # the WHOLE log reaches an enclosing log: when this engine
             # runs inside another rule's decision, that decision also
             # depends on which candidates did NOT fire here

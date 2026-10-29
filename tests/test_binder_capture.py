@@ -79,7 +79,9 @@ def test_a_schematic_rule_still_fires_under_a_binder():
     for label in ("a", "c"):
         lhs = _fs(FR, label, Sum(Product(CO.field(label), FR.field(label)), Product(Integer(-1), CO.field(label), FR.field(label))))
         statuses.add(result_prove(lhs, Integer(0), engine=eng, registry=reg).status)
-    assert len(statuses) == 1
+    # the same verdict for both labels, and it is the closure (K-SAG F25G3 K4X-G M-1):
+    # "same status" alone also passes when no rule fires under the binder at all
+    assert statuses == {"CLOSED"}, statuses
 
 
 def test_a_bound_symbol_dummy_is_not_the_free_symbol():
