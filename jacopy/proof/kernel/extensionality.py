@@ -1042,7 +1042,12 @@ def _zero_why(e, reg):
         from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
 
         if type(e.op) is ExteriorDerivative and type(arg) is Act and type(arg.op) is ExteriorDerivative:
-            return ("d∘d", True)
+            # a zero for certain only for the de Rham d of TM (d² = 0); another
+            # calculus' d∘d MAY be one (the cautious side of definedness) — d² = 0
+            # needs its Jacobi identity, not read here
+            from jacopy.central.objects.kind import _of_tm_calculus
+
+            return ("d∘d of the de Rham differential", _of_tm_calculus(e.op) and _of_tm_calculus(arg.op))
         if _repeated_interior(e, reg):
             return ("a repeated vector of nested interior products (ι_X ι_X ω = 0)", True)
     if own:

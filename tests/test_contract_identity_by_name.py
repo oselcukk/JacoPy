@@ -569,8 +569,6 @@ CALCULUS_BLIND = {
     ("central/objects/kind.py", "_kind_of_hooked_act"):
         "tells d from L_V of the calculus _hooked_calculus already took from the operator itself (it asks "
         "_of_tm_calculus); the slots are typed by THAT calculus' own hooks, so no other calculus is consulted",
-    ("proof/kernel/extensionality.py", "_maybe_zero"):
-        "an OVER-approximation (MAY be zero, read by is_defined): yes for any calculus' d∘d is the cautious side",
     ("oracle/check.py", "scan"): "oracle: reads the operator's calculus identity itself (oracle independence)",
     ("oracle/check.py", "structure_bivector_keys"): "oracle: reads the operator's own structure (oracle independence)",
     ("oracle/check.py", "_op_raise"): "oracle: reports an unsupported operator (refuses, grants nothing)",

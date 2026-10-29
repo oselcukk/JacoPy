@@ -1516,8 +1516,13 @@ def prove(
     # proposed chain: one function, one answer)
     # the engine zero test of every inverse's base, decided ONCE before the gate
     # and before any method (one verdict for every method), outside the gate's
-    # read log: its reads are no declaration the goal is typed by
-    zeros = engine_zeros(lhs, rhs, engine, registry)
+    # read log: its reads are no declaration the goal is typed by. Inside THE
+    # engine boundary: a test that raises (a goal too deep to walk) proves no
+    # zero, and the gate reports the goal as it would without it
+    try:
+        zeros = engine_zeros(lhs, rhs, engine, registry)
+    except Exception:  # noqa: BLE001 - THE engine boundary covers the zero test
+        zeros = {}
     with track_reads() as gate_log:
         gate = entry_gate(lhs, rhs, registry, strategy=strategy, zero_test=zeros.get)
     if gate is not None:
