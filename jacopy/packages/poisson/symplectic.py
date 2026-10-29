@@ -222,10 +222,11 @@ class SymplecticHamiltonianDefinition(Definition):
             # ω is a 2-form: exactly two VECTOR slots, the evaluation typed
             # by THE typing (T2b L1-9: ω(X_f, Y, Z), ω(a, X_f) unfolded)
             from jacopy.central.objects.kind import kind_of
-            from jacopy.proof.registry_facts import current_context
+            from jacopy.packages._registry import rule_registry
 
-            ctx = current_context()
-            reg = ctx[0] if ctx is not None else None
+            # the rule's own registry first (as its typed_site asks), else the
+            # proof context's (K-SAG F25G3 K4X-E K-4)
+            reg = rule_registry(self)
             return (
                 expr.head == self._S.omega
                 and expr.arity == 2

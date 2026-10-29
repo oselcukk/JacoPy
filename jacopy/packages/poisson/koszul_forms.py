@@ -183,10 +183,9 @@ class KoszulBracketDefinition(Definition):
         # mis-expanding.
         from jacopy.central.objects.kind import kind_of
 
-        from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+        from jacopy.packages._registry import rule_registry  # noqa: WPS433
 
-        ctx = current_context()
-        reg = getattr(self, "_registry", None) or (ctx[0] if ctx is not None else None)
+        reg = rule_registry(self)
         for leg in (expr.alpha, expr.beta):
             k = kind_of(leg, reg)
             # positive typing (K-SAG F25G T2b K-3): each leg SHOWN to be a

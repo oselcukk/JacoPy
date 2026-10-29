@@ -159,7 +159,7 @@ def prove_e_bianchi_first_identity(
     ]
     engine = _engine(alg, fr, registry, projectors=(projector,))
     if admissible:
-        engine.register(AdmissibilityDeclaration(alg, conn, fr))
+        engine.register(AdmissibilityDeclaration(alg, conn, fr, registry=registry))
     else:
         rhs_terms.append(Neg(_cyc(defect_block, u, v, w)))
     return _kernel_prove(lhs, Sum(*rhs_terms), method=ExpandAndSimplify(), registry=registry, engine=engine)

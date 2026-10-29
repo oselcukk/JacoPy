@@ -144,8 +144,10 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
         fr: Frame,
         *,
         bound: Optional[str] = None,
+        registry: Optional[PropertyRegistry] = None,
     ) -> None:
-        super().__init__(alg)
+        # THE typing's registry for the inherited positive site check (K-SAG F25G3 lane R)
+        super().__init__(alg, registry)
         if (not _same_bundle_id(fr.bundle, alg.bundle)):
             raise ValueError(
                 "the frame must live on the algebroid's bundle"
@@ -503,7 +505,7 @@ def prove_modified_torsion_symmetric_part_vanishes(
     declaration collects the transposed bracket pair). Honest fail
     without the declaration (tested)."""
     engine = _engine(alg, fr, registry)
-    engine.register(AdmissibilityDeclaration(alg, conn, fr))
+    engine.register(AdmissibilityDeclaration(alg, conn, fr, registry=registry))
     lhs = Sum(
         modified_torsion(alg, conn, fr, u, v),
         modified_torsion(alg, conn, fr, v, u),
@@ -612,13 +614,22 @@ def prove_admissible_implies_metric_compatible(
     Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
     ``ρ(e_a)(g(u,v)) = g(∇_{e_a}u, v) + g(∇_{e_a}v, u)`` — UNVERIFIED (the
     combine / congruence / chaining steps are synthetic); a leg that does
-    not close is returned as that leg's result."""
+    not close makes the verdict on that goal (its status, the leg named in
+    the reason: :func:`jacopy.packages._builder.leg_failed`)."""
     from jacopy.central.tangent.definitions import (
         FrameDualityDefinition,
     )
     from jacopy.proof.result import Goal, certify
 
+    from jacopy.packages._builder import leg_failed
+
     e_dir = fr.field(direction)
+    target_lhs = Act(alg.anchor(e_dir), alg.metric(u, v))
+    target_rhs = Sum(
+        alg.metric(conn(e_dir, u), v),
+        alg.metric(conn(e_dir, v), u),
+    )
+    goal = Goal(target_lhs, target_rhs)
     S = Sum(alg.bracket(u, v), alg.bracket(v, u))
     c2_form = alg.sharp(alg.D(alg.metric(u, v)))
     adm_form = Sum(
@@ -627,12 +638,12 @@ def prove_admissible_implies_metric_compatible(
     )
 
     eng1 = _engine(alg, fr, registry)
-    eng1.register(SymmetricPartDeclaration(alg))
+    eng1.register(SymmetricPartDeclaration(alg, registry))
     res1 = _kernel_prove(
         S, c2_form, method=ExpandAndSimplify(), registry=registry, engine=eng1
     )
     if not res1.closed:
-        return res1
+        return leg_failed(goal, "C2 symmetric part", res1)
     leg1 = res1.chain
     step1 = ProofStep(
         S,
@@ -644,12 +655,12 @@ def prove_admissible_implies_metric_compatible(
         step1.add_child(s)
 
     eng2 = _engine(alg, fr, registry)
-    eng2.register(AdmissibilityDeclaration(alg, conn, fr))
+    eng2.register(AdmissibilityDeclaration(alg, conn, fr, registry=registry))
     res2 = _kernel_prove(
         S, adm_form, method=ExpandAndSimplify(), registry=registry, engine=eng2
     )
     if not res2.closed:
-        return res2
+        return leg_failed(goal, "declared admissibility", res2)
     leg2 = res2.chain
     step2 = ProofStep(
         S,
@@ -678,12 +689,11 @@ def prove_admissible_implies_metric_compatible(
     )
 
     eng3 = _engine(alg, fr, registry)
-    target_lhs = Act(alg.anchor(e_dir), alg.metric(u, v))
     res3 = _kernel_prove(
         lhs_paired, target_lhs, method=ExpandAndSimplify(), registry=registry, engine=eng3
     )
     if not res3.closed:
-        return res3
+        return leg_failed(goal, "C2 side evaluation", res3)
     leg3 = res3.chain
     step5 = ProofStep(
         lhs_paired,
@@ -697,15 +707,11 @@ def prove_admissible_implies_metric_compatible(
     eng4 = _engine(alg, fr, registry)
     eng4.register(CourantLocalityDefinition(alg))
     eng4.register(FrameDualityDefinition())
-    target_rhs = Sum(
-        alg.metric(conn(e_dir, u), v),
-        alg.metric(conn(e_dir, v), u),
-    )
     res4 = _kernel_prove(
         rhs_paired, target_rhs, method=ExpandAndSimplify(), registry=registry, engine=eng4
     )
     if not res4.closed:
-        return res4
+        return leg_failed(goal, "admissibility side evaluation", res4)
     leg4 = res4.chain
     step6 = ProofStep(
         rhs_paired,
@@ -728,7 +734,7 @@ def prove_admissible_implies_metric_compatible(
         ),
     )
     return certify(
-        Goal(target_lhs, target_rhs),
+        goal,
         ProofChain([step1, step2, step3, step4, step5, step6, step7]),
         registry=registry,
         oracle_kw={"source": "prove_admissible_implies_metric_compatible"},

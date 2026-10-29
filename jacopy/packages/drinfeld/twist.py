@@ -1128,11 +1128,8 @@ def prove_nambu_double_jacobi_via_twist(
 
 
 def _leg_failed(goal, leg: str, sub, *, owner=None) -> ProofResult:
-    """The builder's verdict when one leg of a multi-leg argument does
-    not reach its own goal: that leg's status on the builder's goal (the
-    residual is the LEG's surviving difference, named in the reason)."""
-    why = f"the {leg} leg did not close ({sub.status}: {sub.reason or sub.goal})"
-    if sub.status == "INVALID":
-        return ProofResult.invalid(goal, why, owner=owner)
-    return ProofResult(goal=goal, status=sub.status, residual=sub.residual, reason=why, chain=sub.chain,
-                       budget=sub.budget, owner=owner)
+    """THE builder verdict of a leg that did not reach its goal
+    (:func:`jacopy.packages._builder.leg_failed`)."""
+    from jacopy.packages._builder import leg_failed
+
+    return leg_failed(goal, leg, sub, owner=owner)

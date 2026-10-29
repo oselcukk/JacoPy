@@ -110,3 +110,115 @@ def test_nambu_structure_of_a_symbolic_multivector_is_refused_honestly():
     with pytest.raises(ValueError, match="concrete"):
         NambuPoissonStructure(PVector("θ", degree=Degree.var("p")))
     assert NambuPoissonStructure(PVector("θ", degree=3)).p == 2
+
+
+# --------------------------------------------------------------------- #
+# E M-2 / F K-2 / E K-1: a builder's verdict is on ITS goal              #
+# --------------------------------------------------------------------- #
+
+
+def _exact_bourbaki():
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.packages.generalized.bourbaki_exact import exact_bourbaki_context
+    from jacopy.packages.generalized.bourbaki_precalculus import BourbakiPreCalculus
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    E = exact_bourbaki_context()
+    U, V = vector_fields("U V")
+    (z,) = BourbakiPreCalculus().z_sections("z")
+    return reg, f, E, U, V, z
+
+
+def test_prop_911_cites_the_declared_invariance_with_the_proof_registry():
+    from jacopy.core.expr import Product
+    from jacopy.packages.generalized.bourbaki_exact import prove_911
+
+    reg, f, E, U, V, z = _exact_bourbaki()
+    # f·z is typed only with the registry: the (7.8) declaration must ask it
+    assert prove_911(E, U, V, Product(f, z), registry=reg).status == "CLOSED"
+    assert prove_911(E, U, V, z, registry=reg).status == "CLOSED"  # twin
+
+
+def test_a_declared_rule_that_does_not_fire_is_the_builders_residual(monkeypatch):
+    import jacopy.packages.generalized._cited_rule as cr
+    from jacopy.packages.generalized.bourbaki_exact import prove_911
+
+    reg, _f, E, U, V, z = _exact_bourbaki()
+    monkeypatch.setattr(cr, "try_fire_declared", lambda rule, start: None)
+    res = prove_911(E, U, V, z, registry=reg)
+    assert res.status == "RESIDUAL"
+    assert "did not apply" in res.reason
+    assert res.goal.rhs == Integer(0) and res.residual is not None
+
+
+def test_leg_failed_is_the_verdict_on_the_builders_goal():
+    from jacopy.core.expr import Symbol
+    from jacopy.packages._builder import leg_failed
+    from jacopy.proof.result import Goal, ProofResult
+
+    a, b, c = Symbol("a"), Symbol("b"), Symbol("c")
+    goal, leg_goal = Goal(a, b), Goal(c, Integer(0))
+    out = leg_failed(goal, "x", ProofResult(goal=leg_goal, status="RESIDUAL", residual=c, reason="r"))
+    assert out.goal == goal and out.status == "RESIDUAL" and out.residual == c and "x leg" in out.reason
+    assert leg_failed(goal, "x", ProofResult.invalid(leg_goal, "bad")).status == "INVALID"
+    assert leg_failed(goal, "x", ProofResult.invalid(leg_goal, "bad")).goal == goal
+    with pytest.raises(ValueError):
+        leg_failed(goal, "x", ProofResult(goal=leg_goal, status="CLOSED"))
+
+
+def test_admissible_metric_compatibility_fails_on_its_own_goal():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle
+    from jacopy.central.objects.frame import Frame
+    from jacopy.packages.metric_affine.admissible import prove_admissible_implies_metric_compatible
+    from jacopy.packages.metric_affine.e_connection import e_connection
+
+    reg = PropertyRegistry()
+    E = algebroid("E", Bundle("E"), declare=("local", "regular"))
+    F = algebroid("F", Bundle("F"), declare=("local", "regular"))
+    u, v = E.sections("u v")
+    (y,) = F.sections("y")
+    nabla, fr = e_connection(E), Frame("e", bundle=E.bundle)
+    good = prove_admissible_implies_metric_compatible(E, nabla, fr, u, v, registry=reg)
+    bad = prove_admissible_implies_metric_compatible(E, nabla, fr, u, y, registry=reg)
+    assert good.status == "UNVERIFIED"
+    assert bad.status == "INVALID"
+    # the builder's claim ρ(e_a)(g(u,y)) = …, not the leg's [u,y] + [y,u] = g⁻¹Dg(u,y)
+    assert str(bad.goal).startswith("ρ(e_a)(g(u,y))")
+    assert "leg did not close" in bad.reason
+
+
+def test_cited_jacobi_instance_that_does_not_close_is_the_consumers_residual():
+    from jacopy.core.expr import Symbol
+    from jacopy.packages.poisson.core import poisson_structure
+    from jacopy.packages.poisson.showcase import prove_hamiltonian_morphism
+    from jacopy.packages.poisson.tilde import prove_d_tilde_squared_on_exacts
+
+    P = poisson_structure(declare=("poisson",))
+    a, b, c = Symbol("a"), Symbol("b"), Symbol("c")  # undeclared: the instance cannot type
+    for res in (prove_hamiltonian_morphism(P, a, b, c), prove_d_tilde_squared_on_exacts(P, a, b, c)):
+        assert res.status == "RESIDUAL"
+        assert "Poisson-Jacobi" in res.reason
+
+
+# --------------------------------------------------------------------- #
+# E K-4: the rule's own registry, outside a proof context                #
+# --------------------------------------------------------------------- #
+
+
+def test_symplectic_hamiltonian_rule_types_with_its_own_registry():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.central.objects.interior import Interior
+    from jacopy.packages.poisson.symplectic import symplectic_engine, symplectic_structure
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (Y,) = vector_fields("Y")
+    S = symplectic_structure()
+    eng = symplectic_engine(S, registry=reg)
+    out, steps = eng.expand(MultiEval(S.omega, S.hamiltonian(f), Y))
+    assert steps and str(out) == "Y(f)"
+    out2, _ = eng.expand(Act(Interior(S.hamiltonian(f)), S.omega))  # twin: the operator shape
+    assert out2 != Act(Interior(S.hamiltonian(f)), S.omega)

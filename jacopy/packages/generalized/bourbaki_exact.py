@@ -639,7 +639,7 @@ def _cited_zero_proof(
     splitting rules; the sign is searched, both orientations of a zero
     are zeros), then the declared (7.8) rule FIRED by a library engine
     at ``ℒ^R_u g(v,w)`` and the recorded simplification ``… → 0``."""
-    from jacopy.packages.generalized._cited_rule import fire_declared
+    from jacopy.packages.generalized._cited_rule import try_fire_declared
     from jacopy.packages.generalized._recorded import certify_recorded, recorded_normal_form
     from jacopy.packages.generalized.bourbaki_structure import BourbakiInvarianceDeclaration
 
@@ -651,7 +651,15 @@ def _cited_zero_proof(
         last = leg
         if not leg.closed:
             continue
-        cited = fire_declared(BourbakiInvarianceDeclaration(alg), lie)
+        # the declaration types its site with THE registry of the proof (a
+        # registry-declared f in f·z, f·U; K-SAG F25G3 K4X-E M-2)
+        cited = try_fire_declared(BourbakiInvarianceDeclaration(alg, registry), lie)
+        if cited is None:
+            from jacopy.packages._builder import leg_failed
+            from jacopy.proof.result import Goal
+
+            return leg_failed(Goal(target, Integer(0)), "declared (7.8) invariance at " + lie._repr_inner()[:80],
+                              None)
         from jacopy.proof.replay import replay
 
         after, _why = replay(sign(instance), [cited])

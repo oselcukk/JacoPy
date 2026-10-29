@@ -107,15 +107,23 @@ def private_function(name: str = "f"):
     return fns, reg
 
 
-def fire_declared(rule, start):
+def try_fire_declared(rule, start):
     """The step of a DECLARED rule applied at ``start``, produced by a
     library engine (so it carries provenance), never hand-built: a
     hand-made step must not turn a record's legacy requirement into a
-    declared one. Raises
-    :class:`ProofFailure` unless the rule fires at the root."""
+    declared one. ``None`` when the rule does not fire at the root (a
+    builder then returns its verdict on its own goal,
+    :func:`jacopy.packages._builder.leg_failed`)."""
     from jacopy.proof.expansion import ExpansionEngine
 
-    step = ExpansionEngine([rule]).fire_at_root(rule, start)
+    return ExpansionEngine([rule]).fire_at_root(rule, start)
+
+
+def fire_declared(rule, start):
+    """:func:`try_fire_declared` for a site the builder's own construction
+    fixes (a pre-kernel refusal): raises :class:`ProofFailure` unless the
+    rule fires at the root."""
+    step = try_fire_declared(rule, start)
     if step is None:
         raise ProofFailure(f"{rule.name} does not fire at the root of {start._repr_inner()[:100]}")
     return step
@@ -132,4 +140,4 @@ def cited_record(result):
     raise ProofFailure(f"the cited theorem did not reach its goal: {result.status}: {result.reason}")
 
 
-__all__ = ["CitedTheoremMixin", "cited_record", "fire_declared", "private_function"]
+__all__ = ["CitedTheoremMixin", "cited_record", "fire_declared", "private_function", "try_fire_declared"]

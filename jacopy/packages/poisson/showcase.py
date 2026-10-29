@@ -57,7 +57,7 @@ from jacopy.packages.poisson.koszul_forms import (
     SharpVFLinearityDefinition,
     koszul_bracket,
 )
-from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.proof.result import Goal, ProofResult, prove as _kernel_prove, prover
 
 
 def _is_exact(expr: Expr) -> bool:
@@ -518,15 +518,11 @@ def prove_poisson_jacobi(
 
 
 def _leg_failed(goal, leg: str, sub) -> ProofResult:
-    """The builder's verdict when one leg of a multi-leg argument does
-    not reach its own goal: that leg's status on the builder's goal (the
-    residual is the LEG's surviving difference, named in the reason)."""
-    why = f"the {leg} leg did not close ({sub.status}: {sub.reason or sub.goal})"
-    if sub.status == "INVALID" or sub.residual is None:
-        return ProofResult.invalid(goal, why) if sub.status == "INVALID" else ProofResult(
-            goal=goal, status="RESIDUAL", residual=Sum(goal.lhs, Neg(goal.rhs)), reason=why, chain=sub.chain)
-    return ProofResult(goal=goal, status=sub.status, residual=sub.residual, reason=why, chain=sub.chain,
-                       budget=sub.budget)
+    """THE builder verdict of a leg that did not reach its goal
+    (:func:`jacopy.packages._builder.leg_failed`)."""
+    from jacopy.packages._builder import leg_failed
+
+    return leg_failed(goal, leg, sub)
 
 
 @prover()
@@ -606,7 +602,13 @@ def prove_hamiltonian_morphism(
     from jacopy.proof.result import negated_chain
     from jacopy.proof.theorems import Theorem, TheoremBook, cite
 
-    thm = prove_poisson_jacobi(P, f, g, h, registry=registry).theorem
+    lhs = Act(P.hamiltonian(P.bracket(f, g)), h)
+    rhs = Act(LieBracketVF(P.hamiltonian(f), P.hamiltonian(g)), h)
+    cited = prove_poisson_jacobi(P, f, g, h, registry=registry)
+    if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
+        # the cited instance does not reach its goal: the verdict on THIS goal
+        return _leg_failed(Goal(lhs, rhs), "cited Poisson-Jacobi instance", cited)
+    thm = cited.theorem
     book = TheoremBook()
     book.add(thm)
     # the residual may surface with the opposite overall sign: the
@@ -624,6 +626,4 @@ def prove_hamiltonian_morphism(
     book.add(thm_neg)
     engine = showcase_engine(P, registry=registry)
     cite(engine, book, thm.name, thm_neg.name, allow_legacy=True)
-    lhs = Act(P.hamiltonian(P.bracket(f, g)), h)
-    rhs = Act(LieBracketVF(P.hamiltonian(f), P.hamiltonian(g)), h)
     return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)

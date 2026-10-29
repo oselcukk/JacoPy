@@ -355,7 +355,7 @@ def _cited_transport_theorem(
                 [JacobiatorExpansionDefinition(alg), *engine.definitions]), registry=registry,
                 max_steps=10240)
             cited = _kernel_prove(start, Integer(0), engine=ExpansionEngine(
-                [JacobiDeclaration(alg), PsiLinearityDefinition(registry)]), registry=registry)
+                [JacobiDeclaration(alg, registry), PsiLinearityDefinition(registry)]), registry=registry)
             for part in (unfold, cited):
                 if not part.closed:
                     steps = None

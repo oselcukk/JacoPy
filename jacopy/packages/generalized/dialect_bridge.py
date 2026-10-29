@@ -232,9 +232,13 @@ def prove_theta_form_jacobi_by_citation(
     JP = _poisson_jacobiator(N.pi, omega, eta, zeta, X)
     # 1. the bridge: JN = JP by THE proof entry (both dialects
     #    normalised together; declaration-free), the recorded transcript
+    from jacopy.packages._builder import leg_failed
+    from jacopy.proof.result import Goal
+
+    goal = Goal(JN, Integer(0))
     leg = _kernel_prove(JN, JP, engine=engine, registry=registry, max_steps=60000)
     if not leg.closed:
-        return leg
+        return leg_failed(goal, "Nambu-to-Poisson bridge", leg)
     cited = prove_general_koszul_jacobi(
         P,
         omega,
@@ -245,8 +249,12 @@ def prove_theta_form_jacobi_by_citation(
         registry=registry,
         declare_poisson=declare_poisson,
     )
+    if not cited.closed:
+        # the cited theorem does not close: the builder's verdict on ITS goal
+        # (UNVERIFIED included: an unreplayed citation proves nothing here)
+        return leg_failed(goal, "cited general Koszul Jacobi", cited)
     # the cited theorem's transcript (THE kernel's CLOSED chain)
-    cited_chain = cited.require()
+    cited_chain = cited.chain
     # 2. the cited Koszul Jacobi theorem: its own steps continue the
     #    transcript from JP (a chain proving JP = 0 or JP − 0 → 0)
     steps: List[ProofStep] = list(leg.chain.steps) + list(cited_chain.steps)

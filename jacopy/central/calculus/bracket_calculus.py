@@ -366,7 +366,7 @@ def _is_certified_form(expr: Expr, registry=None) -> bool:
         deg = k.degree.as_int() if k.kind == "form" else None
     except (ValueError, TypeError, AttributeError):
         return False
-    return isinstance(deg, int) and deg >= 1 and admits_alternation(expr)
+    return isinstance(deg, int) and deg >= 1 and admits_alternation(expr, registry)
 
 
 #: Calculus names owned by a canonical library instance. A calculus that
@@ -1841,7 +1841,7 @@ class OperatorSlotAdditivityDefinition(Definition):
                 from jacopy.proof.kernel.extensionality import zero_by_linearity
 
                 others = tuple((o, "any") for j, o in enumerate(slots) if j != i)
-                if zero_by_linearity(s, "any", others):
+                if zero_by_linearity(s, "any", others, self._registry):
                     return i, slots
         return None
 

@@ -64,7 +64,6 @@ from jacopy.packages.generalized._recorded import component_results
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExplicitAssumption
 from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem
 from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.objects.tilde_interior import TildeInterior
@@ -758,12 +757,9 @@ class ThetaEvalOfContractionInteriorDefinition(Definition):
         closed for a non-alternating g), nor a form of symbolic degree."""
         from jacopy.central.objects.kind import kind_of
         from jacopy.core.multi_eval import admits_alternation
-        from jacopy.proof.registry_facts import current_context
+        from jacopy.packages._registry import rule_registry
 
-        reg = self._r
-        if reg is None:
-            ctx = current_context()
-            reg = ctx[0] if ctx is not None else None
+        reg = self._r if self._r is not None else rule_registry(self)
         k = kind_of(beta, reg)
         return k.kind == "form" and k.concrete_degree == 2 and admits_alternation(beta, reg, arity=2)
 
@@ -929,14 +925,9 @@ def prove_r_twisted_jacobi(
         theta_dorfman,
     )
 
-    defect_vec, defect_form = prove_r_twisted_jacobi_defect_is_dtheta_r(
-        N, R, U, omega, V, eta, W, zeta, h, registry=registry
-    )
-    if defect_vec.status not in ("CLOSED", "UNVERIFIED") or defect_form.status not in ("CLOSED", "UNVERIFIED"):
-        # the defect theorem did not reach its goal: no route to state
-        failed = defect_vec if defect_vec.status not in ("CLOSED", "UNVERIFIED") else defect_form
-        raise ProofFailure(f"r_twisted_jacobi: the defect theorem does not close — {failed.reason or failed.status}")
-    thm_d = defect_vec.theorem
+    from jacopy.packages._builder import leg_failed
+    from jacopy.proof.result import Goal
+
     x, y, z = (U, omega), (V, eta), (W, zeta)
 
     def BR(p, q):
@@ -950,6 +941,20 @@ def prove_r_twisted_jacobi(
 
     jr_vec, j0_vec = Act(jac(BR, 0), h), Act(jac(B0, 0), h)
     jr_form, j0_form = jac(BR, 1), jac(B0, 1)
+    goals = (Goal(jr_vec, Integer(0)), Goal(jr_form, Integer(0)))
+
+    def _not_reached(leg, results):
+        # a sub-theorem the argument rests on did not reach its goal: the
+        # builder's verdict on BOTH of its goals (each component rests on it)
+        failed = next(r for r in results if r.status not in ("CLOSED", "UNVERIFIED"))
+        return tuple(leg_failed(g, leg, failed, owner=N) for g in goals)
+
+    defect_vec, defect_form = prove_r_twisted_jacobi_defect_is_dtheta_r(
+        N, R, U, omega, V, eta, W, zeta, h, registry=registry
+    )
+    if any(r.status not in ("CLOSED", "UNVERIFIED") for r in (defect_vec, defect_form)):
+        return _not_reached("Jacobi defect theorem (J_R − J_θ = d_θR)", (defect_vec, defect_form))
+    thm_d = defect_vec.theorem
     dtheta = MultiEval(
         lichnerowicz_d(N, R), omega, eta, zeta, d(h),
         alternating=True, slot_kind="covector",
@@ -972,6 +977,9 @@ def prove_r_twisted_jacobi(
         t_vec, t_form = prove_theta_jacobi(
             N, U, omega, V, eta, W, zeta, h, X, registry=registry
         )
+        if any(r.status not in ("CLOSED", "UNVERIFIED") for r in (t_vec, t_form)):
+            # an unreached [C'1] is no "proven" step (K4X-E A-1)
+            return _not_reached("[C'1] of the θ-double (prove_theta_jacobi)", (t_vec, t_form))
         thm_t_vec, thm_t_form = t_vec.theorem, t_form.theorem
         c1_vec, c1_form = list(t_vec.chain.steps), list(t_form.chain.steps)
         assumptions = ("declared Poisson condition ([C'1] proven)", "declared closure d_θR = 0")

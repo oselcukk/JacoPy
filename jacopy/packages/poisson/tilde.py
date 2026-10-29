@@ -647,7 +647,21 @@ def prove_d_tilde_squared_on_exacts(
     from jacopy.proof.theorems import Theorem
     from jacopy.packages.poisson.showcase import prove_poisson_jacobi
 
-    thm = prove_poisson_jacobi(P, f, g, h, registry=registry).theorem
+    lhs = MultiEval(
+        d_tilde(P, d_tilde(P, f)),
+        d(g),
+        d(h),
+        alternating=True,
+        slot_kind="covector",
+    )
+    cited = prove_poisson_jacobi(P, f, g, h, registry=registry)
+    if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
+        # the cited instance does not reach its goal: the verdict on THIS goal
+        from jacopy.packages._builder import leg_failed
+        from jacopy.proof.result import Goal
+
+        return leg_failed(Goal(lhs, Integer(0)), "cited Poisson-Jacobi instance", cited)
+    thm = cited.theorem
     book = TheoremBook()
     book.add(thm)
     neg_lhs, neg_chain = negated_chain(thm.lhs, thm.proof, registry)
@@ -663,13 +677,6 @@ def prove_d_tilde_squared_on_exacts(
     book.add(neg)
     engine = tilde_engine(P, registry=registry)
     cite(engine, book, thm.name, neg.name, allow_legacy=True)
-    lhs = MultiEval(
-        d_tilde(P, d_tilde(P, f)),
-        d(g),
-        d(h),
-        alternating=True,
-        slot_kind="covector",
-    )
     return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
@@ -757,7 +764,10 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
     book = TheoremBook()
     names = []
     for (a, b, c), d_lift in triples:
-        thm = prove_poisson_jacobi(P, a, b, c, registry=registry).theorem
+        cited = prove_poisson_jacobi(P, a, b, c, registry=registry)
+        if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
+            continue  # an instance that does not reach its goal is not cited (the citing rule stays inert)
+        thm = cited.theorem
         if thm.name not in book:
             book.add(thm)
             names.append(thm.name)

@@ -1,0 +1,46 @@
+"""Shared verdict helpers of the package theorem builders (``prove_*``).
+
+A ``@prover`` builder returns a :class:`~jacopy.proof.result.ProofResult` ON
+ITS OWN GOAL in every outcome after the pre-kernel refusals (wrong arguments,
+a missing declaration): a leg of a multi-leg argument that does not reach its
+own goal makes the builder's verdict, never the leg's result (whose goal is
+another equation) and never an exception. THE one helper for that verdict, so
+the builders of every package agree (K-SAG F25G3 K4X-F K-2, K4X-E K-1/K-2).
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from jacopy.core.expr import Neg, Sum
+from jacopy.proof.result import Goal, ProofResult
+
+
+def leg_failed(goal: Goal, leg: str, sub: Optional[ProofResult], *, owner=None) -> ProofResult:
+    """The builder's verdict on ``goal`` when its ``leg`` did not reach its
+    own goal: ``sub`` is the leg's result (``None``: the leg is a declared rule
+    that does not fire where the argument applies it). ``INVALID`` stays
+    ``INVALID`` (the builder's goal rests on an ill-typed leg); every other
+    outcome is that status on the builder's goal, with the leg's surviving
+    difference as residual (the goal's own difference when the leg has none)
+    and the leg named in the reason."""
+    if not isinstance(goal, Goal):
+        raise TypeError("leg_failed expects the builder's Goal")
+    if sub is None:
+        why = f"the {leg} leg did not apply"
+        return ProofResult(goal=goal, status="RESIDUAL", residual=Sum(goal.lhs, Neg(goal.rhs)), reason=why,
+                           owner=owner)
+    if sub.status == "CLOSED":
+        raise ValueError(f"leg_failed: the {leg} leg closed")
+    why = f"the {leg} leg did not close ({sub.status}: {sub.reason or sub.goal})"
+    if sub.status == "INVALID":
+        return ProofResult.invalid(goal, why, owner=owner)
+    if sub.status == "UNVERIFIED":
+        # the leg reaches its goal unreplayed: the builder's goal is not proved either
+        return ProofResult(goal=goal, status="UNVERIFIED", reason=why, chain=sub.chain, requires=sub.requires,
+                           owner=owner)
+    residual = sub.residual if sub.residual is not None else Sum(goal.lhs, Neg(goal.rhs))
+    return ProofResult(goal=goal, status=sub.status, residual=residual, reason=why, chain=sub.chain,
+                       budget=sub.budget, owner=owner)
+
+
+__all__ = ["leg_failed"]
