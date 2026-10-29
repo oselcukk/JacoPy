@@ -327,8 +327,9 @@ ALLOWED_ZERO_DROPS = {
     ("research/sections.py", "_scale", "drop: _is_zero(a)"): _RESEARCH,
     ("research/sections.py", "sum_components", "drop: not kept"): _RESEARCH,
     ("research/sections.py", "sum_components", "filter: not _is_zero(t)"): _RESEARCH,
-    ("algebra/derivation.py", "_degree_law", "filter: c != Integer(0)"):
-        "reads a degree: a numeral 0 term has every degree and is skipped when computing it (no rewrite)",
+    ("algebra/derivation.py", "_degree_law", "filter: c != Integer(0) and (not typed_zero(c))"):
+        "reads a degree: a numeral 0 term, and a term THE typing (kind_of) types as a zero, has every degree and "
+        "is skipped when computing it (no rewrite; lanes D and T5, MERGE-F25-5)",
     ("algorithms/canonicalize.py", "_combine_coeff", "drop: coeff == 0"):
         "called by like_terms_sum with a non-zero coefficient only (the zero case is decided there)",
     ("algorithms/canonicalize.py", "like_terms_sum", "drop: coeff == 0 and core != One"): _KEPT,
