@@ -117,8 +117,8 @@ class NambuMorphismDeclaration(Definition):
         return (
             isinstance(X, NambuSharpVF)
             and isinstance(Y, NambuSharpVF)
-            and X.pi == self._N.pi
-            and Y.pi == self._N.pi
+            and _same_value(X.pi, self._N.pi)
+            and _same_value(Y.pi, self._N.pi)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -249,7 +249,7 @@ class FISharpPairingSwapDefinition(Definition):
 
         if not (
             isinstance(expr, NambuSharpVF)
-            and expr.pi == self._N.pi
+            and _same_value(expr.pi, self._N.pi)
         ):
             return None
         slot = expr.omega
@@ -264,7 +264,7 @@ class FISharpPairingSwapDefinition(Definition):
             isinstance(inner, Act)
             and isinstance(inner.op, Interior)
             and isinstance(inner.op.vector, NambuSharpVF)
-            and inner.op.vector.pi == self._N.pi
+            and _same_value(inner.op.vector.pi, self._N.pi)
         ):
             return None
         a = inner.op.vector.omega
@@ -371,7 +371,7 @@ class NambuSharpPairingEvalDefinition(Definition):
         return (
             isinstance(expr, Pairing)
             and isinstance(expr.X, NambuSharpVF)
-            and expr.X.pi == self._N.pi
+            and _same_value(expr.X.pi, self._N.pi)
             and self._legs(expr.X.omega) is not None
         )
 

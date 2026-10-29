@@ -29,6 +29,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from jacopy.algebra.derivation import Act
+from jacopy.core.trust import same_value as _same_value
 from jacopy.bibliography import cite
 from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval
@@ -175,7 +176,7 @@ class KoszulBracketDefinition(Definition):
 
         if not (
             isinstance(expr, KoszulBracket)
-            and expr.pi == self._structure.pi
+            and _same_value(expr.pi, self._structure.pi)
         ):
             return False
         # The degree-1 formula only: a node carrying determinably
@@ -256,7 +257,7 @@ class SharpVFLinearityDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, SharpVF)
-            and expr.pi == self._structure.pi
+            and _same_value(expr.pi, self._structure.pi)
         ):
             return False
         a = expr.alpha

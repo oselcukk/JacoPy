@@ -32,6 +32,7 @@ from __future__ import annotations
 from typing import Any, Optional, Tuple
 
 from jacopy.algebra.derivation import Act, degree_of
+from jacopy.core.trust import same_value as _same_value
 from jacopy.bibliography import cite as bib_cite
 from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval
@@ -541,7 +542,7 @@ class TildeAnholonomyDefinition(Definition):
             return False
         kb, X = expr.alpha, expr.X
         if not (
-            isinstance(kb, KoszulBracket) and kb.pi == self._P.pi
+            isinstance(kb, KoszulBracket) and _same_value(kb.pi, self._P.pi)
         ):
             return False
         if not (

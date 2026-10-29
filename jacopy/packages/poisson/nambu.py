@@ -33,6 +33,7 @@ Mechanical theorems (concrete ``p``; checked for p = 2 and p = 3):
 
 from __future__ import annotations
 from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.trust import same_value as _same_value
 from jacopy.core.trust import _bind_structure
 
 from typing import Any, Optional
@@ -316,7 +317,7 @@ class NambuSharpActionDefinition(Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, NambuSharpVF)
-            and expr.op.pi == self._N.pi
+            and _same_value(expr.op.pi, self._N.pi)
             and self._legs(expr.op.omega) is not None
             # a vector field acts on FUNCTIONS: Π(ω)(X) is no evaluation
             and is_scalar_function(expr.arg, self._registry)
@@ -385,7 +386,7 @@ class NambuSharpLinearityDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, NambuSharpVF)
-            and expr.pi == self._N.pi
+            and _same_value(expr.pi, self._N.pi)
         ):
             return False
         a = expr.omega
@@ -619,13 +620,13 @@ class NambuFIDeclaration(Definition):
         if (
             isinstance(expr, Act)
             and isinstance(expr.op, NambuSharpVF)
-            and expr.op.pi == self._N.pi
+            and _same_value(expr.op.pi, self._N.pi)
         ):
             w, h = expr.op.omega, expr.arg
         elif (
             self._N.p == 1
             and isinstance(expr, MultiEval)
-            and expr.head == self._N.pi
+            and _same_value(expr.head, self._N.pi)
             and expr.arity == 2
         ):
             a, b = expr.args
@@ -652,7 +653,7 @@ class NambuFIDeclaration(Definition):
         inner_vf = w.op.vector
         if not (
             isinstance(inner_vf, NambuSharpVF)
-            and inner_vf.pi == self._N.pi
+            and _same_value(inner_vf.pi, self._N.pi)
         ):
             return None
         omega1 = inner_vf.omega
@@ -794,7 +795,7 @@ class NambuToPoissonSharpDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
-        return isinstance(expr, NambuSharpVF) and expr.pi == self._N.pi
+        return isinstance(expr, NambuSharpVF) and _same_value(expr.pi, self._N.pi)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.packages.poisson.core import SharpVF

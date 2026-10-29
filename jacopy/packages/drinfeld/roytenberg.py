@@ -41,6 +41,7 @@ from __future__ import annotations
 from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
+from jacopy.core.trust import same_value as _same_value
 from jacopy.bibliography import cite
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
@@ -451,8 +452,8 @@ class TwistedFIDeclaration(Definition):
         return (
             isinstance(X, self._Sharp)
             and isinstance(Y, self._Sharp)
-            and X.pi == self._N.pi
-            and Y.pi == self._N.pi
+            and _same_value(X.pi, self._N.pi)
+            and _same_value(Y.pi, self._N.pi)
             and self._twist_is_typed()
         )
 
@@ -667,8 +668,8 @@ class PsiTwistedFIDeclaration(Definition):
         return (
             isinstance(X, self._Sharp)
             and isinstance(Y, self._Sharp)
-            and X.pi == self._P.pi
-            and Y.pi == self._P.pi
+            and _same_value(X.pi, self._P.pi)
+            and _same_value(Y.pi, self._P.pi)
             # the Koszul bracket of the rewrite is on 1-FORMS: any other
             # argument raised out of the rewrite (T2b L1-6)
             and is_one_form(X.alpha, reg)

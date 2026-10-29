@@ -416,3 +416,4 @@ def test_nonmetricity_definition_steps_are_well_typed():
     assert anchored.matches(q_e) and well_typed(anchored.rewrite(q_e))
     with pytest.raises(ValueError):
         nonmetricity(e_connection(E), metric("g"), u, v, w)  # g on TM, ∇ on E
+

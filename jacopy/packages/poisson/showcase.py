@@ -109,7 +109,7 @@ class SNBivectorExactEvalDefinition(Definition):
         if not (
             isinstance(head, BracketApply)
             and head.bracket is SN
-            and head.a == self._structure.pi
+            and _same_value(head.a, self._structure.pi)
             and _same_value(head.b, self._structure.pi)
         ):
             return False
@@ -174,7 +174,7 @@ class SNBivectorGeneralEvalDefinition(Definition):
         if not (
             isinstance(head, BracketApply)
             and head.bracket is SN
-            and head.a == self._structure.pi
+            and _same_value(head.a, self._structure.pi)
             and _same_value(head.b, self._structure.pi)
         ):
             return False

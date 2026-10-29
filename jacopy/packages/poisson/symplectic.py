@@ -38,6 +38,7 @@ Mechanical theorems:
 
 from __future__ import annotations
 from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.trust import same_value as _same_value
 
 from typing import Any, Optional, Tuple
 
@@ -201,7 +202,7 @@ class SymplecticHamiltonianDefinition(Definition):
     def _own_hamiltonian(self, expr: Expr) -> bool:
         return (
             isinstance(expr, SymplecticHamiltonianVF)
-            and expr.omega == self._S.omega
+            and _same_value(expr.omega, self._S.omega)
         )
 
     def matches(self, expr: Expr) -> bool:
@@ -216,7 +217,7 @@ class SymplecticHamiltonianDefinition(Definition):
             return (
                 isinstance(expr.op, Interior)
                 and self._own_hamiltonian(expr.op.vector)
-                and expr.arg == self._S.omega
+                and _same_value(expr.arg, self._S.omega)
             )
         if isinstance(expr, MultiEval):
             # ω is a 2-form: exactly two VECTOR slots, the evaluation typed
@@ -228,7 +229,7 @@ class SymplecticHamiltonianDefinition(Definition):
             # proof context's (K-SAG F25G3 K4X-E K-4)
             reg = rule_registry(self)
             return (
-                expr.head == self._S.omega
+                _same_value(expr.head, self._S.omega)
                 and expr.arity == 2
                 and all(kind_of(a, reg).kind in ("vector", "zero") for a in expr.args)
                 and any(self._own_hamiltonian(a) for a in expr.args)
@@ -291,7 +292,7 @@ class SymplecticClosedDeclaration(Definition):
             isinstance(expr, Act)
             and isinstance(expr.op, ExteriorDerivative)
             and belongs_to(expr.op, CARTAN_TM)
-            and expr.arg == self._S.omega
+            and _same_value(expr.arg, self._S.omega)
         )
 
     def matches(self, expr) -> bool:
@@ -339,14 +340,14 @@ class SharpFlatIdentityDeclaration(Definition):
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not (
-            isinstance(expr, SharpVF) and expr.pi == self._P.pi
+            isinstance(expr, SharpVF) and _same_value(expr.pi, self._P.pi)
         ):
             return False
         a = expr.alpha
         return (
             isinstance(a, Act)
             and isinstance(a.op, Interior)
-            and a.arg == self._S.omega
+            and _same_value(a.arg, self._S.omega)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -384,7 +385,7 @@ class PoissonOmegaBridgeDeclaration(Definition):
 
         return (
             isinstance(expr, MultiEval)
-            and expr.head == self._P.pi
+            and _same_value(expr.head, self._P.pi)
             and expr.arity == 2
             and all(is_exact_form(a) for a in expr.args)
         )
