@@ -30,3 +30,17 @@ def test_a_valid_algebroid_keeps_one_carrier():
     assert back == A and hash(back) == hash(A) and back.carrier == A.carrier
     assert A != Algebroid("E", B, declare=("antisymmetric",))  # another anchor
     assert A.with_declarations("local").carrier == A.carrier
+
+
+def test_a_rule_scope_is_a_structure_never_a_name():
+    from jacopy.central.algebroid.context import AlgebroidBracket, scope_owns
+
+    E = algebroid("E", B)
+    u, v = E.sections("u v")
+    node = E.bracket(u, v)
+    bare = AlgebroidBracket("E", u, v)
+    assert scope_owns(E, node) and scope_owns(None, bare)
+    assert not scope_owns(algebroid("E", Bundle("F")), node)  # same name, another structure
+    for scope in ("E", 3):
+        with pytest.raises(TypeError, match="bare name owns nothing"):
+            scope_owns(scope, bare)

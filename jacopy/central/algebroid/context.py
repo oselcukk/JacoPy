@@ -236,16 +236,17 @@ def owned_by(alg, node) -> bool:
 def scope_owns(scope, node) -> bool:
     """A rule SCOPE's ownership test: an :class:`Algebroid` scope is
     :func:`owned_by`; ``None`` is an unscoped rule (every algebroid node of
-    its shape); a bare-name ``str`` scope (legacy signature) has no
-    identity, so it owns only bare-name nodes of that name — never a node
-    that carries a carrier (an identity it cannot confirm: default reject)."""
+    its shape). Anything else is refused (``TypeError``): a bare-name
+    ``str`` scope (the retired legacy signature) would own nodes by their
+    NAME, and identity is never a name (F25-4 O)."""
     if scope is None:
         return True
     if isinstance(scope, Algebroid):
         return owned_by(scope, node)
-    if isinstance(scope, str):
-        return node_carrier(node) is None and getattr(node, "_algebroid_name", None) == scope
-    return False
+    raise TypeError(
+        "a rule scope is an Algebroid (its identity) or None (unscoped); a bare name owns "
+        f"nothing (got {type(scope).__name__})"
+    )
 
 
 def resolve_bare_name(alg, node, registry=None):
