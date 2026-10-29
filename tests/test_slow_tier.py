@@ -11,7 +11,8 @@ Here:
 * the CI jobs that run on every push keep running the tier (``JACOPY_RUN_SLOW_TIER``), and the
   weekly slow job runs it through ``JACOPY_RUN_SLOW``;
 * the duration ratchet of the conftest fails a session whose fast-tier test, or whose fast suite in
-  total, is above its ceiling; wrong-fix controls run the conftest on a throw-away directory.
+  total, is above its ceiling, also with JACOPY_RUN_SLOW_TIER (so in CI's wheel job); wrong-fix controls
+  run the conftest on a throw-away directory.
 """
 
 import os
@@ -148,6 +149,11 @@ def _pytest_steps(text: str) -> dict:
 def workflow_problems(text: str) -> list:
     jobs = _pytest_steps(text)
     out = []
+    # the duration ratchet runs in the per-push wheel job: no slow suite, no oracle there (F25G3 K4 K-2)
+    for s in jobs.get("wheel") or []:
+        code = "\n".join(ln.split("#", 1)[0] for ln in s.splitlines())  # YAML comments may name them
+        if re.search(r"^\s+JACOPY_RUN_SLOW:", code, re.M) or "--oracle" in code:
+            out.append("job 'wheel': the duration ratchet is off (JACOPY_RUN_SLOW or --oracle)")
     for job, var in (("wheel", "JACOPY_RUN_SLOW_TIER"), ("oracle", "JACOPY_RUN_SLOW_TIER"),
                      ("slow", "JACOPY_RUN_SLOW")):
         steps = jobs.get(job)
@@ -178,6 +184,10 @@ def test_a_workflow_without_the_variable_is_reported():
     assert probs and all("JACOPY_RUN_SLOW_TIER" in p for p in probs), probs
     assert workflow_problems(text.replace('JACOPY_RUN_SLOW: "1"', 'JACOPY_RUN_SLOWX: "1"')) == [
         "job 'slow': a pytest step without JACOPY_RUN_SLOW=1"]
+    wheel_off = text.replace("python -m pytest tests -q -p no:cacheprovider\n",
+                             "python -m pytest tests -q -p no:cacheprovider --oracle=warn\n", 1)
+    assert wheel_off != text
+    assert workflow_problems(wheel_off) == ["job 'wheel': the duration ratchet is off (JACOPY_RUN_SLOW or --oracle)"]
 
 
 # --------------------------------------------------------------------------- the duration ratchet
@@ -249,10 +259,21 @@ def test_the_ratchet_holds_under_xdist(tmp_path):
     assert "partial run" not in out, out  # the controller, which collects nothing, sees a full run
 
 
-def test_the_tier_runs_with_the_variable_and_is_not_judged(tmp_path):
+def test_the_tier_variable_runs_the_tier_and_keeps_the_ratchet(tmp_path):
+    """F25G3 K4 K-2: CI's per-push jobs set JACOPY_RUN_SLOW_TIER; the ratchet still judges the fast tier
+    (the listed test runs and is not judged)."""
     proc = _run(tmp_path, patch=_PER_TEST, env_set={"JACOPY_RUN_SLOW_TIER": "1"})
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 1 and "FAILED tests/conftest.py::slow_tier_ratchet" in out, out
     assert "3 passed" in proc.stdout, proc.stdout
+    assert "tests/test_inner.py::test_slow:" in out and "test_listed:" not in out.split("slow tier")[-1], out
+
+
+def test_the_slow_suite_and_the_oracle_are_not_judged(tmp_path):
+    proc = _run(tmp_path, patch=_PER_TEST, env_set={"JACOPY_RUN_SLOW": "1"})
+    assert proc.returncode == 0 and "3 passed" in proc.stdout, proc.stdout + proc.stderr
+    proc = _run(tmp_path, "tests", "--oracle=warn", "--oracle-report", str(tmp_path / "o.json"), patch=_PER_TEST)
+    assert proc.returncode == 0 and "2 passed" in proc.stdout, proc.stdout + proc.stderr
 
 
 def test_the_total_ceiling_holds_on_full_runs_only(tmp_path):

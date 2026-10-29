@@ -193,12 +193,16 @@ def _positive_typing(request):
 # --------------------------------------------------------------------- #
 # The slow tier (lane TQ): tests/slow_tier.txt lists the slowest tests  #
 # of the fast suite. They run with JACOPY_RUN_SLOW=1 (the slow suite)   #
-# or JACOPY_RUN_SLOW_TIER=1 (only them; CI's per-push jobs) and are     #
-# skipped otherwise. A ``keep`` line names a slow test that must stay   #
-# in the fast tier (its loss check failed) with its own ceiling.        #
+# or JACOPY_RUN_SLOW_TIER=1 (the fast suite plus the tier; CI's         #
+# per-push jobs) and are skipped otherwise. A ``keep`` line names a     #
+# slow test that must stay in the fast tier (its loss check failed)     #
+# with its own ceiling.                                                 #
 # Ratchets: a fast-tier test or the whole fast suite above its ceiling  #
-# fails the session (node slow_tier_ratchet); a listed id that names no #
-# test fails tests/test_slow_tier.py.                                   #
+# fails the session (node slow_tier_ratchet), with or without           #
+# JACOPY_RUN_SLOW_TIER (the listed tests are not judged); it is off in  #
+# the slow suite and under the model oracle, whose costs the ceilings   #
+# do not describe. A listed id that names no test, or a listed static   #
+# scanner, fails tests/test_slow_tier.py.                               #
 # --------------------------------------------------------------------- #
 
 import ast as _ast  # noqa: E402
@@ -420,7 +424,10 @@ class _SlowTier:
     @pytest.hookimpl(tryfirst=True)  # before the junit / outcome writers read the reports
     def pytest_sessionfinish(self, session, exitstatus):
         config = self.config
-        if hasattr(config, "workerinput") or slow_tier_runs():
+        # judged with JACOPY_RUN_SLOW_TIER too (CI's per-push wheel job; F25G3 K4 K-2): the listed tests are
+        # left out below. Not judged: a worker (the controller judges), the slow suite (its slow tests are
+        # not the fast tier) and the model oracle (every closure re-checked in models; other costs).
+        if hasattr(config, "workerinput") or os.environ.get("JACOPY_RUN_SLOW") or _STATE["on"]:
             return
         durs = {k: v for k, v in self.durations.items() if k not in self.listed}
         problems, notes = [], []
