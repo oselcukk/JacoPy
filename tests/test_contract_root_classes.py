@@ -1,0 +1,1174 @@
+"""The root classes of the false-CLOSED bugs, as permanent scans (K-SAG F25-4 lane KS).
+
+``audit/2026-10-17-ksag/KAPI-KOK-SINIFLARI.md`` lists the logic errors the F25G3 gate round's
+false CLOSED verdicts came from. Each class gets a scan over the WHOLE library here (shared
+world and AST helpers: ``tests/_root_classes.py``):
+
+* KS-1 a check present in one family member and missing in its copy -- the slot-fidelity table
+  (every edge of every node class replaced by a foreign-bundle, a wrong-kind and an undefined
+  value), the ``value_kind`` bundle-check table, every ``_common_bundle`` call against ``_CLASH``;
+* KS-2 two sources of one answer -- the answerer inventory (one definition per question, copies
+  only as pure delegates), the bundle-identity predicates on a bundle sample, the Koszul sign of
+  sort_product against THE type query's degrees;
+* KS-3 a zero shortcut that skips the type -- a zero-parameter operator applied outside its
+  domain, a zero next to an undefined operand;
+* KS-4 a node not bound to its structure -- two structures on one bundle, one's rule never
+  closes the other's goal;
+* KS-5 a sub-proof outside the kernel -- composite strategies fed an empty / foreign chain, and
+  the inventory of sub-chains embedded without ``certify``;
+* KS-6 a wrong fallback branch -- operators never typed as values (bare, in a sum, a wedge, a
+  product), and the census of the classes reaching the two fallback branches of ``kind_of``;
+* KS-7 an over-read declaration -- the declaration x arity matrix and conflicting pairs;
+* KS-8 an unrecorded user datum -- every unrecorded registry / protocol read, and the census of
+  declarations a CLOSED verdict rests on.
+
+Every list is two-way (an unlisted hit fails; a listed entry that no longer occurs fails).
+``ALLOWED_*`` entries are safe with their reason; ``PENDING_*`` entries are REAL violations owned
+by another lane of the round (``"pending: lane <X>, <finding>"``) -- they must all be gone once
+the round is merged. Each scan has a wrong-fix test: a known bug put back (monkeypatched) turns
+it red. Like the other ratchets these guard against accidental regressions, not deliberately
+obfuscated spellings."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+import itertools
+import sys
+
+import pytest
+
+import _root_classes as rc
+from _root_classes_pending import SIGN_PENDING
+
+
+def _pending(label):
+    assert label.startswith("pending: lane ") and "," in label, label
+    return label
+
+
+def _two_way(found, allowed, pending, what):
+    listed = set(allowed) | set(pending)
+    assert not set(allowed) & set(pending), f"{what}: an entry is both allowed and pending"
+    unlisted = sorted(set(found) - listed, key=str)
+    stale = sorted(listed - set(found), key=str)
+    assert not unlisted, f"{what}: new hits (fix them, or list them with a reason): {unlisted}"
+    assert not stale, f"{what}: stale entries (no longer occur -- delete them): {stale}"
+    for k, r in allowed.items():
+        assert isinstance(r, str) and len(r) > 30, (what, k)
+    for k, r in pending.items():
+        _pending(r)
+
+
+# ===================================================================== #
+# KS-1: a check present in one copy and missing in its sibling            #
+# ===================================================================== #
+
+#: (class, edge, variant) -> reason the outcome is no false typing
+ALLOWED_SWAP = {
+    ("Antisymmetrization", 0, "wrong"): "Alt of a 1-tensor (a vector) is the vector itself: a well-typed value",
+    ("Symmetrization", 0, "wrong"): "Sym of a 1-tensor (a vector) is the vector itself: a well-typed value",
+    ("IndexedSum", 0, "wrong"): "a finite sum has the kind of its body: replacing the body re-types the sum",
+    ("Neg", 0, "wrong"): "negation has the kind of its operand: a form operand gives a form",
+    ("Sum", 0, "wrong"): "f + om is an inhomogeneous element of Omega^*(M) (lead decision (A)): typed",
+    ("Sum", 1, "wrong"): "f - om is an inhomogeneous element of Omega^*(M) (lead decision (A)): typed",
+    ("Power", 0, "wrong"): "om^2 is the product om.om of a value with itself: a form (typing totality)",
+    ("Product", 0, "wrong"): "om.X is a vector-valued 1-form (Omega^1(M;TM), lead rule of 2026-10-29)",
+    ("Product", 1, "wrong"): "f.om is a 1-form (a function times a value)",
+    ("TensorProduct", 0, "wrong"): "X (x) et is a mixed tensor: every value enters a tensor product",
+    ("TensorProduct", 1, "wrong"): "om (x) X is a mixed tensor: every value enters a tensor product",
+    ("Interior", 0, "foreign"): "iota_q of a section of ANY bundle is that bundle's interior (bundle-polymorphic "
+                                "operator); its application is typed (iota_q of a TM form is a mismatch)",
+}
+
+#: (class, edge, variant) -> pending label
+PENDING_SWAP = {
+    ("Curvature", 0, "foreign"): "pending: lane T5, K4X-F S-1 (Curvature checks only Z; Torsion checks every slot)",
+    ("Curvature", 1, "foreign"): "pending: lane T5, K4X-F S-1 (Curvature checks only Z; Torsion checks every slot)",
+    ("MetricValue", "all", "foreign-all"): "pending: lane T5, K4X-F S-1 (slots compared with each other, "
+                                           "never with the metric's bundle: g_TM(u, v))",
+    ("NonMetricity", 0, "foreign"): "pending: lane T5, K4X-F S-1 (Q(X,Y,Z) checks no bundle)",
+    ("NonMetricity", 1, "foreign"): "pending: lane T5, K4X-F S-1 (Q(X,Y,Z) checks no bundle)",
+    ("NonMetricity", 2, "foreign"): "pending: lane T5, K4X-F S-1 (Q(X,Y,Z) checks no bundle)",
+    ("NonMetricity", "all", "foreign-all"): "pending: lane T5, K4X-F S-1 (Q(X,Y,Z) checks no bundle)",
+    ("Flat", 0, "wrong"): "pending: lane T5, K4X-G S-2 (Flat/Sharp do not check the carrier)",
+    ("Flat", 0, "undef"): "pending: lane T5, K4X-G S-2 (Flat/Sharp do not check the carrier; undefined carrier)",
+    ("Sharp", 0, "wrong"): "pending: lane T5, K4X-G S-2 (Flat/Sharp do not check the carrier)",
+    ("Sharp", 0, "undef"): "pending: lane T5, K4X-G S-2 (Flat/Sharp do not check the carrier; undefined carrier)",
+    ("PartialEval", 0, "undef"): "pending: lane T5, K4X-G S-2 (the musical view's head carrier is not checked "
+                                 "for definedness: PartialEval(0^(-1), 2, {0: X}) typed form:1)",
+    ("TildeInterior", 0, "foreign"): "pending: lane T5, KS-NEW-1 (bare iota~ types any contracting argument)",
+    ("TildeInterior", 0, "wrong"): "pending: lane T5, KS-NEW-1 (bare iota~_X typed operator; iota_a is a mismatch)",
+    ("TildeInterior", 0, "undef"): "pending: lane T5, KS-NEW-1 (bare iota~ of an undefined value typed operator)",
+    ("BMetric", 0, "foreign"): "pending: lane R, KS-NEW-2 (part_slot('E') accepts any non-tangent section)",
+    ("BMetric", 1, "foreign"): "pending: lane R, KS-NEW-2 (part_slot('E') accepts any non-tangent section)",
+    ("BLieRE", 0, "foreign"): "pending: lane R, KS-NEW-2 / R-S3 (part_slot('E') accepts any non-tangent section)",
+}
+
+
+@pytest.fixture(scope="module")
+def swapped():
+    W = rc.world()
+    return W, rc.swap_outcomes(W)
+
+
+def test_ks1_the_catalogue_has_one_instance_of_every_node_class():
+    classes = set(rc.library_node_classes())
+    cat = set(rc.catalogue())
+    assert not classes - cat, f"add a catalogue instance (tests/_root_classes.py) for: {sorted(classes - cat)}"
+    assert not cat - classes, f"stale catalogue entries: {sorted(cat - classes)}"
+
+
+def test_ks1_the_catalogue_is_well_typed():
+    from jacopy.central.objects.kind import kind_of
+
+    W = rc.world()
+    untyped = {n: rc.show(kind_of(x, W["reg"])) for n, x in rc.catalogue(W).items() if not kind_of(x, W["reg"]).known}
+    # leaves of no kind (a bare symbol, an index, pattern wildcards) and the two Bourbaki symbols whose
+    # catalogue instance mixes the quintet with a TM function slot (a known mismatch, kept as one)
+    assert set(untyped) == {"Symbol", "FrameIndex", "Wildcard", "SeqWildcard", "BSymbol", "BSymbolL"}, untyped
+
+
+def test_ks1_slot_fidelity_every_edge_of_every_node(swapped):
+    W, out = swapped
+    assert len(out) > 250  # the table really covers the library
+    _two_way(rc.suspicious(out), ALLOWED_SWAP, PENDING_SWAP, "slot fidelity")
+
+
+def test_ks1_wrong_fix_torsion_checking_one_slot_only_is_seen(monkeypatch):
+    """put K4X-F S-1 back in the copy that has the check: Torsion typed like Curvature (last slot only)."""
+    from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
+    from jacopy.core.trust import same_bundle
+    from jacopy.packages.metric_affine.torsion_curvature import Torsion
+
+    def one_slot(self, registry=None):
+        b = kind_of(self._Y, registry).bundle
+        if b is not None and not same_bundle(b, self._bundle):
+            return Kind("mismatch")
+        return typed_from_operands(Kind("vector", bundle=self._bundle), ((self._X, "vector"), (self._Y, "vector")),
+                                   registry)
+
+    monkeypatch.setattr(Torsion, "value_kind", one_slot)
+    bad = rc.suspicious(rc.swap_outcomes(nodes={"Torsion": rc.catalogue()["Torsion"]}))
+    assert ("Torsion", 0, "foreign") in bad, bad
+
+
+_BUNDLE_CHECKS = frozenset({"same_bundle", "one_bundle", "_common_bundle", "part_slot", "_mapped_slots",
+                            "_quintet_bundle", "bundle_identity"})
+
+#: (file, class) -> reason a value_kind with a vector / form slot needs no bundle comparison
+ALLOWED_VALUE_KIND = {
+    ("packages/poisson/symplectic.py", "SymplecticHamiltonianVF"):
+        "one bundle-carrying slot (the 2-form); the value lives on THAT form's bundle (propagated, nothing to compare)",
+}
+PENDING_VALUE_KIND = {
+    ("packages/metric_affine/metric.py", "NonMetricity"): "pending: lane T5, K4X-F S-1 (Q(X,Y,Z) checks no bundle)",
+    ("packages/generalized/general_twist.py", "PsiSec"): "pending: lane R, R-S1 (Psi bound to no morphism)",
+    ("packages/generalized/general_twist.py", "PsiInvSec"): "pending: lane R, R-S1 (Psi bound to no morphism)",
+}
+
+
+def _value_kind_family():
+    out = {}
+    for key, fn in rc.classes_defining("value_kind").items():
+        wants = {n.elts[1].value for n in ast.walk(fn)
+                 if isinstance(n, ast.Tuple) and len(n.elts) >= 2 and isinstance(n.elts[1], ast.Constant)
+                 and isinstance(n.elts[1].value, str)}
+        out[key] = (wants & {"vector", "form", "multivector", "section", "tangent"}, rc.names_in(fn) & _BUNDLE_CHECKS)
+    return out
+
+
+def test_ks1_every_value_kind_with_a_geometric_slot_compares_bundles():
+    fam = _value_kind_family()
+    assert len(fam) >= 25
+    hits = {k for k, (geo, chk) in fam.items() if geo and not chk}
+    _two_way(hits, ALLOWED_VALUE_KIND, PENDING_VALUE_KIND, "value_kind bundle checks")
+
+
+def _common_bundle_calls(tree):
+    """``(function, line, checked)`` for every ``_common_bundle`` call: its result is bound to a name
+    that the function compares with ``_CLASH``."""
+    out = []
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef) or fn.name == "_common_bundle":
+            continue
+        parent = {c: n for n in ast.walk(fn) for c in ast.iter_child_nodes(n)}
+        clash_names = set()
+        for c in ast.walk(fn):
+            if isinstance(c, ast.Compare):
+                operands = [c.left, *c.comparators]
+                if any(isinstance(x, ast.Name) and x.id == "_CLASH" for x in operands):
+                    clash_names |= {x.id for x in operands if isinstance(x, ast.Name)}
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Call) and rc.call_name(n) == "_common_bundle":
+                p = parent[n]
+                tgt = p.targets[0].id if isinstance(p, ast.Assign) and isinstance(p.targets[0], ast.Name) else None
+                out.append((fn.name, tgt is not None and tgt in clash_names))
+    return out
+
+
+def test_ks1_every_common_bundle_result_is_checked_for_a_clash():
+    calls = _common_bundle_calls(rc.parsed()["central/objects/kind.py"])
+    assert len(calls) >= 4
+    unchecked = {(f, i) for i, (f, ok) in enumerate(sorted(calls)) if not ok}
+    unchecked = {f for f, _ in unchecked}
+    _two_way(unchecked, {}, {"_kind_of_coefficient_product":
+                             "pending: lane T5, K4 S-1 (kind.py:1238 the coefficient's bundle melted, _CLASH unread)"},
+             "_common_bundle callers")
+
+
+def test_ks1_wrong_fix_an_unchecked_common_bundle_call_is_seen():
+    src = ("def g(parts):\n    b = _common_bundle(parts)\n    if b is _CLASH:\n        return 1\n    return b\n"
+           "def h(parts):\n    return _common_bundle(parts)\n")
+    assert sorted(_common_bundle_calls(ast.parse(src))) == [("g", True), ("h", False)]
+
+
+def application_fidelity():
+    """``{(operator, argument): kind}``: the TM operators of the library (a vector / form / multivector
+    parameter on TM) applied to a value of ANOTHER bundle; every member of the family refuses it."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.kind import kind_of
+
+    W = rc.world()
+    C = rc.catalogue(W)
+    out = {}
+    for on in ("Interior", "TildeInterior", "MultivectorInterior", "LieDerivative", "CovariantOp", "Flat", "Sharp",
+               "ExteriorDerivative"):
+        for an in ("u", "mu", "q", "nu"):
+            k = kind_of(Act(C[on], W[an]), W["reg"])
+            if k.kind not in ("mismatch", "unknown"):
+                out[(on, an)] = rc.show(k)
+    return out
+
+
+def test_ks1_every_tm_operator_refuses_another_bundles_value():
+    _two_way(application_fidelity(), {},
+             {("CovariantOp", a): "pending: lane T5, KS-NEW-5 (kind.py:1897 checks the direction only; the TM "
+                                  "Lie derivative's value check was not copied)" for a in ("u", "mu", "q", "nu")},
+             "TM operators on foreign values")
+
+
+def test_ks1_wrong_fix_a_lie_derivative_without_the_value_check_is_seen(monkeypatch):
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import LieDerivative
+    from jacopy.central.objects import kind as K
+
+    real = K._kind_of_impl
+
+    def unchecked(expr, registry=None):
+        if isinstance(expr, Act) and isinstance(expr.op, LieDerivative):
+            return real(expr.arg, registry)
+        return real(expr, registry)
+
+    monkeypatch.setattr(K, "_kind_of_impl", unchecked)
+    assert ("LieDerivative", "u") in application_fidelity()
+
+
+# ===================================================================== #
+# KS-2: two sources of one answer                                        #
+# ===================================================================== #
+
+#: the one source of each fundamental question, and its known spellings
+QUESTIONS = {
+    "bundle identity": ("core/trust.py", "same_bundle", {"same_bundle", "_same_bundle", "same_bundles"}),
+    "tangent bundle": ("core/trust.py", "is_tangent_bundle", {"is_tangent_bundle", "_is_tangent_bundle"}),
+    "operator degree": ("algebra/derivation.py", "degree_of", {"degree_of", "_degree_of"}),
+    "exterior kind": ("central/objects/kind.py", "kind_of", {"kind_of", "_kind_of"}),
+    "definedness": ("proof/kernel/extensionality.py", "is_defined", {"is_defined", "_is_defined"}),
+}
+
+#: (file, function) -> reason a second definition is no second source
+ALLOWED_ANSWERERS = {
+    ("algorithms/sort_product.py", "_degree_of"): "the sorter's error text around THE degree_of (no own grading)",
+}
+PENDING_ANSWERERS = {
+    ("central/objects/operand.py", "same_bundle"):
+        "pending: lane T5, K4X-C M-1 (second bundle predicate: the dimension flavours of TM are one bundle here)",
+    ("research/sections.py", "_same_bundle"):
+        "pending: lane T5, KS-NEW-4 (third bundle predicate, decided by Bundle.__eq__)",
+}
+
+
+def _pure_delegate(fn, canonical):
+    """the body (after a docstring and imports) is one ``return canonical(...)``."""
+    body = [s for s in fn.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))
+            and not isinstance(s, (ast.Import, ast.ImportFrom))]
+    return (len(body) == 1 and isinstance(body[0], ast.Return) and isinstance(body[0].value, ast.Call)
+            and rc.call_name(body[0].value) in (canonical, "_" + canonical, "_t", "_identity"))
+
+
+def answerer_copies():
+    out = set()
+    for q, (home, canon, spellings) in QUESTIONS.items():
+        for name in spellings:
+            for (rel, qual), fn in rc.functions_named(name).items():
+                if "." in qual:  # a method answers about its own object, not the question
+                    continue
+                if (rel, qual) == (home, canon) or _pure_delegate(fn, canon):
+                    continue
+                out.add((rel, qual))
+    return out
+
+
+def test_ks2_one_definition_per_question():
+    for q, (home, canon, _) in QUESTIONS.items():
+        assert (home, canon) in rc.functions_named(canon), (q, home, canon)
+    _two_way(answerer_copies(), ALLOWED_ANSWERERS, PENDING_ANSWERERS, "answerer copies")
+
+
+def test_ks2_wrong_fix_a_copied_predicate_is_seen():
+    good = ast.parse("def same_bundle(a, b):\n    '''d'''\n    from x import same_bundle as _identity\n"
+                     "    return _identity(a, b)\n").body[0]
+    bad = ast.parse("def same_bundle(a, b):\n    return a == b\n").body[0]
+    assert _pure_delegate(good, "same_bundle") and not _pure_delegate(bad, "same_bundle")
+
+
+def _bundle_samples():
+    from jacopy.central.objects import Bundle
+    from jacopy.central.objects.bundle import TangentBundle
+
+    return {"TM": TangentBundle(), "TM3": TangentBundle(dim=3), "TM4": TangentBundle(dim=4),
+            "E": Bundle("E"), "E'": Bundle("E"), "E3": Bundle("E", dim=3), "F": Bundle("F")}
+
+
+def bundle_predicate_disagreements():
+    from jacopy.central.objects import operand
+    from jacopy.core import trust
+    from jacopy.research import sections
+
+    preds = {"operand.same_bundle": operand.same_bundle, "research._same_bundle": sections._same_bundle}
+    S = _bundle_samples()
+    out = set()
+    for (na, a), (nb, b) in itertools.product(S.items(), repeat=2):
+        ref = trust.same_bundle(a, b)
+        for pn, p in preds.items():
+            if p(a, b) != ref:
+                out.add((pn, na, nb))
+    return out
+
+
+def test_ks2_the_bundle_predicates_agree_with_the_one_identity():
+    found = bundle_predicate_disagreements()
+    groups = {p for p, _, _ in found}
+    pend = {"operand.same_bundle": "pending: lane T5, K4X-C M-1 (TM in two dimension flavours: one bundle here)",
+            "research._same_bundle": "pending: lane T5, KS-NEW-4 (copy of operand.same_bundle)"}
+    _two_way(groups, {}, pend, "bundle predicates")
+    assert ("operand.same_bundle", "TM", "TM3") in found  # the disagreement IS the dimension flavour
+
+
+def test_ks2_wrong_fix_a_name_only_bundle_predicate_is_seen(monkeypatch):
+    from jacopy.central.objects import operand
+
+    monkeypatch.setattr(operand, "same_bundle", lambda a, b: getattr(a, "name", a) == getattr(b, "name", b))
+    assert ("operand.same_bundle", "E", "E3") in bundle_predicate_disagreements()
+
+
+def test_ks2_the_koszul_sign_of_the_sorter_is_the_type_querys():
+    found = rc.sign_disagreements()
+    assert all(v in ("sign", "refused") for v in found.values())
+    _two_way(found, {}, {k: "pending: lane D, T1 S-1 (one degree source)" for k in SIGN_PENDING},
+             "sort_product sign vs kind_of degree")
+    assert SIGN_PENDING == found  # the outcome kind too
+
+
+def test_ks2_wrong_fix_a_sorter_that_reads_its_own_degree_is_seen(monkeypatch):
+    import importlib
+
+    from jacopy.core.symbolic_degree import Degree
+
+    sort_product = importlib.import_module("jacopy.algorithms.sort_product")
+
+    monkeypatch.setattr(sort_product, "_degree_of", lambda factor, registry: Degree.const(0))
+    found = rc.sign_disagreements()
+    assert set(found) - set(SIGN_PENDING), "a sign read from a constant degree must disagree somewhere new"
+
+
+# ===================================================================== #
+# KS-3: a zero shortcut that skips the type                               #
+# ===================================================================== #
+
+
+def _operators(W):
+    from jacopy.central.algebroid.calculus import algebroid_calculus
+    from jacopy.packages.poisson.tilde import tilde_calculus
+
+    C = rc.catalogue(W)
+    ops = {k: C[k] for k in ("Interior", "TildeInterior", "MultivectorInterior", "LieDerivative", "CovariantOp",
+                             "Flat", "Sharp")}
+    ops["AlgebroidLie"] = algebroid_calculus(W["E"]).lie(W["u"])
+    ops["TildeLie"] = tilde_calculus(W["PS"]).lie(W["om"])
+    return ops
+
+
+def zero_parameter_hits():
+    """``{(operator, argument): outcome}``: the operator with its parameter replaced by 0, applied to an
+    argument the operator with a non-zero parameter refuses (a mismatch) -- typed, or closing ``= 0``
+    / ``+ f = f``."""
+    from jacopy import prove
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Integer, Sum
+    from jacopy.core.fields import edges, rebuild
+
+    W = rc.world()
+    reg = W["reg"]
+    eng = tangent_engine(registry=reg)
+    args = {k: W[k] for k in "f X om a2 P2 u mu q nu".split()}
+    hits, probes = {}, 0
+    for on, op in _operators(W).items():
+        es = tuple(edges(op))
+        op0 = rebuild(op, (Integer(0),) + es[1:])
+        for an, a in args.items():
+            if kind_of(Act(op, a), reg).kind != "mismatch":
+                continue
+            probes += 1
+            z = Act(op0, a)
+            k = kind_of(z, reg).kind
+            r1 = prove(z, Integer(0), engine=eng, registry=reg).status
+            r2 = prove(Sum(z, W["f"]), W["f"], engine=eng, registry=reg).status
+            if "CLOSED" in (r1, r2):
+                hits[(on, an)] = "closed"
+            elif k not in ("mismatch", "unknown"):
+                hits[(on, an)] = "typed:" + k
+    return hits, probes
+
+
+_S3 = "pending: lane T5, T2a S-1 (zero operator applied outside its domain: kind.py:1726)"
+_S3N = "pending: lane T5, KS-NEW-3 (S3 sibling branch: kind.py:1091 / the algebroid L)"
+_S9 = "pending: lane T5, K4X-G S-2 (Flat/Sharp carrier: a zero carrier types the application)"
+PENDING_ZERO_OPERATOR = {
+    **{("Interior", a): _S3 for a in ("X", "P2", "u", "mu", "q", "nu")},
+    **{("MultivectorInterior", a): _S3 for a in ("X", "P2", "u", "mu", "q", "nu")},
+    **{("LieDerivative", a): _S3 for a in ("u", "mu", "q", "nu")},
+    **{("TildeInterior", a): _S3N for a in ("om", "a2", "u", "mu", "q", "nu")},
+    **{("AlgebroidLie", a): _S3N for a in ("X", "om", "a2", "P2", "q", "nu")},
+    ("Flat", "u"): _S9, ("Flat", "q"): _S9, ("Sharp", "mu"): _S9, ("Sharp", "nu"): _S9,
+}
+
+
+def test_ks3_a_zero_parameter_never_widens_an_operators_domain():
+    hits, probes = zero_parameter_hits()
+    assert probes >= 45
+    _two_way(hits, {}, PENDING_ZERO_OPERATOR, "zero-parameter operators")
+
+
+def test_ks3_wrong_fix_a_zero_tilde_lie_derivative_is_seen(monkeypatch):
+    """put T2a S-1 back in a copy that is right today: L~_0 of a value outside the tilde calculus is ZERO."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import LieDerivative
+    from jacopy.central.objects import kind as K
+
+    real = K._kind_of_impl
+
+    def zero_shortcut(expr, registry=None):
+        if isinstance(expr, Act) and isinstance(expr.op, LieDerivative) \
+                and real(expr.op.vector, registry).kind == "zero":
+            return K.ZERO
+        return real(expr, registry)
+
+    monkeypatch.setattr(K, "_kind_of_impl", zero_shortcut)
+    hits, _ = zero_parameter_hits()
+    assert any(on == "TildeLie" for on, _ in hits), hits
+    assert not any(on == "TildeLie" for on, _ in PENDING_ZERO_OPERATOR)
+
+
+def zero_next_to_undefined():
+    """``{(class, zero edge, undefined edge): (kind, status)}`` for every catalogue node with two
+    edges or more: one edge replaced by 0, another by ``0^(-1)``. Nothing may close; THE type query
+    must not grade an undefined value (pending the inverse-definedness rule of lane T5)."""
+    from jacopy import prove
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Integer
+    from jacopy.core.fields import edges, rebuild
+
+    W = rc.world()
+    reg = W["reg"]
+    eng = tangent_engine(registry=reg)
+    out = {}
+    for name, n in sorted(rc.catalogue(W).items()):
+        es = tuple(edges(n))
+        for i, j in itertools.permutations(range(len(es)), 2):
+            new = list(es)
+            new[i], new[j] = Integer(0), W["undef"]
+            try:
+                m = rebuild(n, tuple(new))
+            except Exception:  # noqa: BLE001 - a constructor refusing the value is a fine answer
+                continue
+            out[(name, i, j)] = (kind_of(m, reg).kind, prove(m, Integer(0), engine=eng, registry=reg).status)
+    return out
+
+
+def test_ks3_a_zero_never_absorbs_an_undefined_neighbour():
+    out = zero_next_to_undefined()
+    assert len(out) >= 20
+    closed = {k for k, (_, s) in out.items() if s == "CLOSED"}
+    assert not closed, closed
+    graded = {k for k, (kd, _) in out.items() if kd not in ("mismatch", "unknown")}
+    pend = "pending: lane T5, inverse definedness (Kurallar: a proven zero's inverse is undefined; kind_of grades it)"
+    _two_way(graded, {}, {k: pend for k in graded_pending()}, "zero next to an undefined value")
+
+
+def graded_pending():
+    return {("PartialEval", 1, 0), ("Act", 1, 0), ("Commutator", 0, 1), ("Commutator", 1, 0), ("MultiEval", 0, 1), ("MultiEval", 0, 2),
+            ("TensorProduct", 0, 1), ("TensorProduct", 1, 0), ("Wedge", 0, 1), ("Wedge", 1, 0)}
+
+
+# ===================================================================== #
+# KS-4: a node not bound to its structure                                 #
+# ===================================================================== #
+
+
+def cross_structure_goals():
+    """``[(label, lhs, rhs, engine, registry, should_close)]``: two structures of one kind on ONE
+    bundle; a goal that holds by the first structure's declaration (the correct twin, closes) and the
+    same goal stated with the second structure's nodes (must not close)."""
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
+    from jacopy.central.algebroid.operators import Jacobiator
+    from jacopy.central.objects import Bundle, functions, vector_fields
+    from jacopy.central.objects.connection import connection
+    from jacopy.core.expr import Integer
+    from jacopy.core.registry import PropertyRegistry
+    from jacopy.packages.metric_affine.metric import metric
+    from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
+    from jacopy.packages.metric_affine.torsion_curvature import torsion
+    from jacopy.packages.poisson.core import poisson_engine, poisson_structure
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    X, Y = vector_fields("X Y")
+    B = Bundle("E")
+    E1 = algebroid("E", B, declare=("lie",))
+    E2 = algebroid("E2", B)
+    E3 = algebroid("E", B, anchor_name="σ")
+    u, v, w = E1.sections("u v w")
+    ae = algebroid_engine(E1, registry=reg)
+    pi1, pi2 = poisson_structure("pi"), poisson_structure("pi2")
+    pe = poisson_engine(registry=reg, structures=(pi1,))
+    c1, c2 = connection("nabla"), connection("nabla2")
+    g1, g2 = metric("g"), metric("g2")
+    me = metric_affine_engine(registry=reg, torsion_free=(c1,), compatible=((c1, g1),))
+    return [
+        ("Jacobi of the declared algebroid", Jacobiator("E", u, v, w), Integer(0), ae, reg, True),
+        ("Jacobi of another algebroid on the bundle", Jacobiator("E2", u, v, w), Integer(0), ae, reg, False),
+        ("two anchors on one bundle", E1.anchor(u), E2.anchor(u), ae, reg, False),
+        ("two brackets on one bundle", E1.bracket(u, v), E2.bracket(u, v), ae, reg, False),
+        ("one name, another anchor", E1.anchor(u), E3.anchor(u), ae, reg, False),
+        ("one name, another anchor: brackets", E1.bracket(u, v), E3.bracket(u, v), ae, reg, False),
+        ("two Poisson brackets", pi1.bracket(f, g), pi2.bracket(f, g), pe, reg, False),
+        ("torsion of the declared torsion-free connection", torsion(c1, X, Y), Integer(0), me, reg, True),
+        ("torsion of another connection", torsion(c2, X, Y), Integer(0), me, reg, False),
+        ("two metrics", g1(X, Y), g2(X, Y), me, reg, False),
+    ]
+
+
+def test_ks4_a_structures_rule_never_closes_another_structures_goal():
+    from jacopy import prove
+
+    wrong = []
+    for label, lhs, rhs, eng, reg, should in cross_structure_goals():
+        st = prove(lhs, rhs, engine=eng, registry=reg).status
+        if (st == "CLOSED") != should:
+            wrong.append((label, st))
+    assert not wrong, wrong
+
+
+def test_ks4_wrong_fix_a_metric_value_bound_to_no_metric_is_seen(monkeypatch):
+    """put the root back: a metric value whose identity forgets its metric (g(X, Y) of ANY metric)."""
+    from jacopy.packages.metric_affine.metric import MetricValue
+
+    monkeypatch.setattr(MetricValue, "_key", lambda self: (self._X, self._Y, self._bundle))
+    with pytest.raises(AssertionError, match="two metrics"):
+        test_ks4_a_structures_rule_never_closes_another_structures_goal()
+
+
+# ===================================================================== #
+# KS-5: a sub-proof outside the kernel                                    #
+# ===================================================================== #
+
+
+def _empty_and_foreign():
+    from jacopy.core.expr import Integer, Neg, Sum
+    from jacopy.proof.chain import ProofChain
+    from jacopy.proof.strategies import ExpandAndSimplify, Strategy
+
+    class EmptyChain(Strategy):
+        """a caller's (buggy) sub-strategy: proposes an empty chain."""
+
+        name = "EmptyChain"
+
+        def prove(self, lhs, rhs, *, registry=None, engine=None):
+            return ProofChain()
+
+    class OtherGoal(Strategy):
+        """a caller's sub-strategy returning the minted chain of ANOTHER true goal."""
+
+        name = "OtherGoal"
+
+        def __init__(self, h):
+            self._h = h
+
+        def prove(self, lhs, rhs, *, registry=None, engine=None):
+            return ExpandAndSimplify().prove(Sum(self._h, Neg(self._h)), Integer(0), registry=registry, engine=engine)
+
+    return EmptyChain, OtherGoal
+
+
+def composite_verdicts():
+    """``{(sub-strategy, entry): status}``: every library entry that takes a caller's strategy, fed one
+    that proposes an empty chain or another goal's chain, on a FALSE goal (X = Y on functions, g = h)."""
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.registry import PropertyRegistry
+    from jacopy.errors import ProofFailure
+    from jacopy.proof.result import prove
+    from jacopy.proof.strategies import AgreementOnGenerators, PortfolioStrategy, UnrollToFoundations
+    from jacopy.proof.validity import GenericFunctions
+    from jacopy.proof.verifier import prove_operator_equation, show_equal
+
+    EmptyChain, OtherGoal = _empty_and_foreign()
+    reg = PropertyRegistry()
+    g, h = functions("g h", registry=reg)
+    X, Y = vector_fields("X Y")
+    eng = tangent_engine(registry=reg)
+    gens = GenericFunctions(avoid=(X, Y))
+    out = {}
+    for sub in (EmptyChain(), OtherGoal(h)):
+        sn = type(sub).__name__
+        entries = {
+            "method": lambda: prove(g, h, engine=eng, registry=reg, method=sub),
+            "UnrollToFoundations": lambda: prove(g, h, engine=eng, registry=reg, method=UnrollToFoundations(sub)),
+            "PortfolioStrategy": lambda: prove(g, h, engine=eng, registry=reg, method=PortfolioStrategy([sub])),
+            "AgreementOnGenerators": lambda: prove(X, Y, engine=eng, registry=reg,
+                                                   method=AgreementOnGenerators(gens, sub_strategy=sub)),
+            "prove_operator_equation": lambda: prove_operator_equation(X, Y, gens, registry=reg, engine=eng,
+                                                                       sub_strategy=sub),
+            "Portfolio(Agreement)": lambda: prove(X, Y, engine=eng, registry=reg, method=PortfolioStrategy(
+                [AgreementOnGenerators(gens, sub_strategy=sub)])),
+            "Unroll(Agreement)": lambda: prove(X, Y, engine=eng, registry=reg, method=UnrollToFoundations(
+                AgreementOnGenerators(gens, sub_strategy=sub))),
+            "show_equal": lambda: show_equal(g, h, registry=reg, engine=eng, strategy=sub),
+        }
+        for en, mk in entries.items():
+            try:
+                r = mk()
+                out[(sn, en)] = r.status if hasattr(r, "status") else "chain"
+            except ProofFailure:
+                out[(sn, en)] = "ProofFailure"
+    return out
+
+
+_S5 = "pending: lane P4, K4X-A S-1 (AgreementOnGenerators mints its steps whatever the sub-chain)"
+PENDING_COMPOSITE = {(s, e): _S5 for s in ("EmptyChain", "OtherGoal")
+                     for e in ("AgreementOnGenerators", "prove_operator_equation", "Portfolio(Agreement)",
+                               "Unroll(Agreement)")}
+
+
+@pytest.mark.oracle_exempt(reason="the pending K4X-A S-1 rows close a deliberately false operator equation")
+def test_ks5_no_composite_strategy_closes_on_a_sub_chain_the_kernel_never_saw():
+    out = composite_verdicts()
+    assert len(out) == 16
+    closed = {k for k, s in out.items() if s in ("CLOSED", "chain")}
+    _two_way(closed, {}, PENDING_COMPOSITE, "composite strategies")
+
+
+_CERTIFY = frozenset({"certify", "certify_recorded", "_kernel_prove", "kernel_prove"})
+
+
+def _own_nodes(fn):
+    stack = list(fn.body)
+    while stack:
+        n = stack.pop()
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            continue
+        yield n
+        stack.extend(ast.iter_child_nodes(n))
+
+
+def embedded_sub_proofs(trees=None):
+    """``{(file, function)}`` of every library function that asks a strategy object for a chain
+    (``<strategy>.prove(...)``) and neither returns that chain unchanged (the caller's kernel call
+    certifies it) nor certifies it: it EMBEDS a chain the kernel never saw (steps, children, a
+    theorem's proof)."""
+    trees = rc.parsed() if trees is None else trees
+    out = set()
+    for rel, tree in trees.items():
+        stack = [(tree, "")]
+        while stack:
+            node, pre = stack.pop()
+            for st in ast.iter_child_nodes(node):
+                if isinstance(st, ast.ClassDef):
+                    stack.append((st, pre + st.name + "."))
+                    continue
+                if not isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                q = pre + st.name
+                stack.append((st, q + "."))
+                nodes = list(_own_nodes(st))
+                parent = {c: n for n in nodes for c in ast.iter_child_nodes(n)}
+                for s in nodes:
+                    if not (isinstance(s, ast.Call) and isinstance(s.func, ast.Attribute) and s.func.attr == "prove"):
+                        continue
+                    p = parent.get(s)
+                    if isinstance(p, ast.Return):
+                        continue
+                    if isinstance(p, ast.Call) and rc.call_name(p) in _CERTIFY:
+                        continue
+                    if isinstance(p, ast.Assign) and isinstance(p.targets[0], ast.Name):
+                        v = p.targets[0].id
+                        uses = [parent.get(n) for n in nodes
+                                if isinstance(n, ast.Name) and n.id == v and isinstance(n.ctx, ast.Load)]
+                        if uses and all(isinstance(u, ast.Return)
+                                        or (isinstance(u, ast.Call) and rc.call_name(u) in _CERTIFY)
+                                        or (isinstance(u, ast.Call) and rc.call_name(u) in ("isinstance", "type"))
+                                        for u in uses):
+                            continue
+                    out.add((rel, q))
+    return out
+
+
+_KS5_REVIEW = ("pending: lane P4, KS-5 inventory (a library sub-chain embedded as steps / a theorem proof "
+               "without certify; reported 2026-10-29, classification by P4)")
+PENDING_EMBEDDED = {
+    ("proof/strategies.py", "AgreementOnGenerators.prove"): _S5,
+    ("central/algebroid/rules.py", "CoboundaryLinearityDefinition.theorem_proof_builder._builder"): _KS5_REVIEW,
+    ("central/tangent/lie_bracket.py", "LieBracketLeibnizDefinition.theorem_proof_builder._builder"): _KS5_REVIEW,
+    ("central/algebroid/theorems.py", "prove_anchor_morphism"): _KS5_REVIEW,
+    ("central/algebroid/theorems.py", "prove_right_leibniz_from_metric"): _KS5_REVIEW,
+    ("central/algebroid/theorems.py", "prove_left_leibniz_from_metric"): _KS5_REVIEW,
+    ("packages/generalized/courant_axioms.py", "prove_left_leibniz_c3"): _KS5_REVIEW,
+    ("packages/drinfeld/poisson_bialgebroid.py", "_cite_compat_instances"): _KS5_REVIEW,
+    ("packages/metric_affine/bianchi.py", "covariant_jacobi_theorems"): _KS5_REVIEW,
+    ("packages/poisson/koszul_jacobi.py", "_theorem"): _KS5_REVIEW,
+    ("packages/poisson/koszul_jacobi.py", "_SeedProvers.zero_vf_jacobi.build"): _KS5_REVIEW,
+    ("packages/poisson/symplectic.py", "_cite_closedness_instances"): _KS5_REVIEW,
+    ("packages/poisson/tilde.py", "_cite_sn_general_instances"): _KS5_REVIEW,
+    ("proof/verifier.py", "_jacobi_chain"): _KS5_REVIEW,
+}
+
+
+def test_ks5_every_embedded_sub_chain_passes_the_kernel():
+    _two_way(embedded_sub_proofs(), {}, PENDING_EMBEDDED, "embedded sub-proofs")
+
+
+def test_ks5_wrong_fix_an_embedded_chain_is_seen():
+    src = ("def ok(s, a, b):\n    return s.prove(a, b)\n"
+           "def ok2(s, a, b):\n    c = s.prove(a, b)\n    return certify(c)\n"
+           "def bad(s, a, b):\n    c = s.prove(a, b)\n    return ProofStep(a, b, children=list(c))\n")
+    assert embedded_sub_proofs({"m.py": ast.parse(src)}) == {("m.py", "bad")}
+
+
+# ===================================================================== #
+# KS-6: a wrong fallback branch of the type query                         #
+# ===================================================================== #
+
+#: the operator classes of the library (an operator acts; it is never a value)
+OPERATOR_CLASSES = ("Interior", "TildeInterior", "MultivectorInterior", "LieDerivative", "ExteriorDerivative",
+                    "CovariantOp", "Flat", "Sharp")
+_VALUE_KINDS = frozenset({"form", "vector", "function", "multivector", "valued_form", "tensor", "zero"})
+
+
+def operator_value_typings():
+    from jacopy.central.algebroid.calculus import algebroid_calculus
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.expr import Product, Sum
+    from jacopy.core.wedge import Wedge
+    from jacopy.packages.poisson.tilde import tilde_calculus
+
+    W = rc.world()
+    reg = W["reg"]
+    C = rc.catalogue(W)
+    ops = {n: C[n] for n in OPERATOR_CLASSES}
+    cE, tl = algebroid_calculus(W["E"]), tilde_calculus(W["PS"])
+    ops.update({"dE": cE.d, "LE": cE.lie(W["u"]), "dtilde": tl.d, "Ltilde": tl.lie(W["om"])})
+    out = {}
+    for n, x in ops.items():
+        for ctx, e in (("bare", x), ("sum", Sum(x, x)), ("wedge", Wedge(x, x)), ("f*", Product(W["f"], x)),
+                       ("+om", Sum(x, W["om"]))):
+            k = kind_of(e, reg).kind
+            if k in _VALUE_KINDS:
+                out[(n, ctx)] = k
+    return out
+
+
+_S8 = "pending: lane T5, K4X-G S-1 (a bare musical operator falls to the 'own degree' branch: a form)"
+PENDING_OPERATOR_AS_VALUE = {(op, c): _S8 for op in ("Flat", "Sharp") for c in ("bare", "sum", "wedge", "f*", "+om")}
+
+
+def test_ks6_an_operator_is_never_typed_as_a_value():
+    from jacopy.central.objects.kind import kind_of
+
+    W = rc.world()
+    for n in OPERATOR_CLASSES:
+        assert n in rc.library_node_classes(), n
+    # every catalogue node the type query calls an operator is in the list (two-way with the library)
+    typed_ops = {n for n, x in rc.catalogue(W).items() if kind_of(x, W["reg"]).kind == "operator"}
+    assert typed_ops <= set(OPERATOR_CLASSES), typed_ops - set(OPERATOR_CLASSES)
+    _two_way(operator_value_typings(), {}, PENDING_OPERATOR_AS_VALUE, "operators typed as values")
+
+
+def fallback_census(nodes=None):
+    """``{branch: {class name}}``: the classes whose typing ends in one of the two fallback branches of
+    ``kind._kind_of_impl`` -- the Derivation default ("an operator", or "a vector" with a wedge lift 1)
+    and the "other atoms: their own degree" default (0 a function, k a k-form)."""
+    from jacopy.central.objects import kind as K
+
+    src, start = inspect.getsourcelines(K._kind_of_impl)
+
+    def line(marker):
+        hits = [start + i for i, s in enumerate(src) if marker in s]
+        assert len(hits) == 1, marker
+        return hits[0]
+
+    a = line("# --- derivation atoms:")
+    b = line("# --- other atoms: their own degree")
+    end = start + len(src)
+    code = K._kind_of_impl.__code__
+    hits = {"derivation": set(), "own-degree": set()}
+
+    def local(frame, event, arg):
+        if event == "line":
+            cls = type(frame.f_locals.get("expr")).__name__
+            if a + 1 < frame.f_lineno < b:
+                hits["derivation"].add(cls)
+            elif b < frame.f_lineno < end:
+                hits["own-degree"].add(cls)
+        return local
+
+    def tracer(frame, event, arg):
+        return local if frame.f_code is code else None
+
+    W = rc.world()
+    nodes = rc.catalogue(W) if nodes is None else nodes
+    old = sys.gettrace()
+    sys.settrace(tracer)
+    try:
+        for x in nodes.values():
+            K.kind_of(x, W["reg"])
+    finally:
+        sys.settrace(old)
+    return hits
+
+
+ALLOWED_FALLBACK = {
+    ("derivation", "ExteriorDerivative"): "d of THE TM calculus: an operator (wedge degree +1 is its shift, not a value)",
+    ("own-degree", "AnholonomyCoefficient"): "a frame coefficient: a function (degree 0)",
+    ("own-degree", "ConnectionCoefficient"): "a frame coefficient Gamma^a_bc: a function (degree 0)",
+    ("own-degree", "InverseMetricComponent"): "a frame component g^ab: a function (degree 0)",
+    ("own-degree", "KroneckerDelta"): "delta^a_b: a function (degree 0)",
+    ("own-degree", "TildeAnholonomyCoefficient"): "a frame coefficient: a function (degree 0)",
+    ("own-degree", "ConnectionForm"): "omega^a_b: a 1-form (its own degree 1)",
+    ("own-degree", "NonMetricityForm"): "Q_ab: a 1-form (its own degree 1)",
+    ("own-degree", "FrameIndex"): "an index has no degree: unknown (never a value)",
+    ("own-degree", "Wildcard"): "a pattern variable has no degree: unknown (never a value)",
+    ("own-degree", "SeqWildcard"): "a pattern variable has no degree: unknown (never a value)",
+}
+PENDING_FALLBACK = {
+    ("own-degree", "Flat"): _S8,
+    ("own-degree", "Sharp"): _S8,
+    ("derivation", "TildeInterior"): "pending: lane T5, KS-NEW-1 (bare iota~ typed by the Derivation default, "
+                                     "its contracting argument never read)",
+}
+
+
+def test_ks6_the_fallback_branches_type_only_listed_classes():
+    hits = fallback_census()
+    found = {(b, c) for b, cs in hits.items() for c in cs}
+    _two_way(found, ALLOWED_FALLBACK, PENDING_FALLBACK, "kind_of fallback branches")
+
+
+def test_ks6_wrong_fix_an_operator_falling_to_the_own_degree_branch_is_seen(monkeypatch):
+    from jacopy.central.objects import kind as K
+    from jacopy.central.objects.interior import Interior
+
+    real = K._kind_of_impl
+
+    def interior_as_atom(expr, registry=None):
+        if type(expr) is Interior:
+            return K.Kind("form", K.Degree.const(1))
+        return real(expr, registry)
+
+    monkeypatch.setattr(K, "_kind_of_impl", interior_as_atom)
+    assert ("Interior", "bare") in operator_value_typings()
+
+
+# ===================================================================== #
+# KS-7: a declaration read beyond its scope; conflicts not diagnosed      #
+# ===================================================================== #
+
+
+def declaration_matrix():
+    """``{(head, declaration, arity): closing permutations}``: which slot permutations
+    ``h(V_0..) = ±h(V_p..)`` close under one declaration, on a bare symbol head, a (0,2) and a (0,3)
+    tensor."""
+    from jacopy import prove
+    from jacopy.central.objects import tensors, vector_fields
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Neg, Symbol
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.properties import Antisymmetric, GradedAntisymmetric, SlotSymmetries, Symmetric
+    from jacopy.core.registry import PropertyRegistry
+
+    V = vector_fields("X Y Z")
+    decls = {"Sym": Symmetric, "Anti": Antisymmetric, "GAnti": GradedAntisymmetric,
+             "Slot2sym": lambda: SlotSymmetries(2, (((1, 0), 1),)),
+             "Slot3cyc": lambda: SlotSymmetries(3, (((1, 2, 0), 1),))}
+    heads = {"symbol": (lambda: Symbol("g"), (2, 3)),
+             "tensor02": (lambda: tensors("S", upper=0, lower=2)[0], (2,)),
+             "tensor03": (lambda: tensors("T", upper=0, lower=3)[0], (3,))}
+    out = {}
+    for hn, (mk, arities) in heads.items():
+        for dn, dk in decls.items():
+            for n in arities:
+                reg = PropertyRegistry()
+                g = mk()
+                reg.declare(g, dk())
+                eng = tangent_engine(registry=reg)
+                base = MultiEval(g, *V[:n])
+                closes = set()
+                for p in itertools.permutations(range(n)):
+                    if p == tuple(range(n)):
+                        continue
+                    o = MultiEval(g, *[V[i] for i in p])
+                    for sgn, rhs in (("+", o), ("-", Neg(o))):
+                        if prove(base, rhs, engine=eng, registry=reg).status == "CLOSED":
+                            closes.add(sgn + "".join(map(str, p)))
+                out[(hn, dn, n)] = frozenset(closes)
+    return out
+
+
+#: what each declaration ENTITLES (the group it generates, at the arity it is stated for)
+ENTITLED = {
+    ("tensor02", "Sym", 2): {"+10"},
+    ("tensor02", "Slot2sym", 2): {"+10"},
+    ("tensor02", "Anti", 2): {"-10"},
+    ("tensor02", "GAnti", 2): {"-10"},
+    ("tensor03", "Slot3cyc", 3): {"+120", "+201"},
+}
+#: (head, declaration, arity) -> reason the matrix may close less than entitled (completeness, not soundness)
+ALLOWED_INCOMPLETE = {
+    ("tensor02", "Anti", 2): "an Antisymmetric declaration on a (0,2) tensor does not close by expand (completeness)",
+    ("tensor02", "GAnti", 2): "a GradedAntisymmetric declaration on a (0,2) tensor does not close by expand",
+}
+PENDING_OVERREAD = {
+    ("tensor03", "Sym", 3): "pending: lane D, K4X-B S-1 (a binary Symmetric read as full S_3 symmetry)",
+}
+
+
+def test_ks7_a_declaration_applies_at_its_own_arity_only():
+    m = declaration_matrix()
+    over = {k for k, c in m.items() if not c <= ENTITLED.get(k, set())}
+    _two_way(over, {}, PENDING_OVERREAD, "declarations read beyond their scope")
+    under = {k for k, c in m.items() if ENTITLED.get(k, set()) - c}
+    _two_way(under, ALLOWED_INCOMPLETE, {}, "declarations not applied")
+
+
+def conflicting_declarations():
+    """``{(head, pair): outcome}`` -- two declarations that contradict each other on one head:
+    ``diagnosed`` (the registry refuses, or every goal of the pair is INVALID) or ``closes:<goals>``."""
+    from jacopy import prove
+    from jacopy.central.objects import forms, tensors, vector_fields
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Integer, Neg, Symbol
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.properties import Antisymmetric, Graded, GradedAntisymmetric, Symmetric
+    from jacopy.core.registry import PropertyRegistry
+
+    X, Y = vector_fields("X Y")
+    cases = {
+        ("tensor02", "Sym+Anti"): (lambda: tensors("S", upper=0, lower=2)[0], (Symmetric(), Antisymmetric())),
+        ("tensor02", "Sym+GAnti"): (lambda: tensors("S", upper=0, lower=2)[0], (Symmetric(), GradedAntisymmetric())),
+        ("2-form", "Sym"): (lambda: forms("w", degree=2)[0], (Symmetric(),)),
+        ("symbol", "Graded1+Graded2"): (lambda: Symbol("h"), (Graded(1), Graded(2))),
+    }
+    out = {}
+    for key, (mk, decl) in cases.items():
+        reg = PropertyRegistry()
+        g = mk()
+        try:
+            for d in decl:
+                reg.declare(g, d)
+        except ValueError:
+            out[key] = "diagnosed"
+            continue
+        eng = tangent_engine(registry=reg)
+        a, b = MultiEval(g, X, Y), MultiEval(g, Y, X)
+        goals = {"sym": (a, b), "anti": (a, Neg(b)), "zero": (a, Integer(0))}
+        closed = sorted(n for n, (l, r) in goals.items() if prove(l, r, engine=eng, registry=reg).status == "CLOSED")
+        out[key] = ("closes:" + ",".join(closed)) if closed else "silent"
+    return out
+
+
+ALLOWED_CONFLICT = {}
+PENDING_CONFLICT = {
+    ("2-form", "Sym"): "pending: lane D, K4X-B S-1 part 2 (Symmetric on an alternating 2-form is silent; only the "
+                       "form's own antisymmetry closes -- a conflict never diagnosed)",
+    ("tensor02", "Sym+Anti"): "pending: lane D, K4X-B S-1 (conflicting Symmetric + Antisymmetric: symmetry closes)",
+    ("tensor02", "Sym+GAnti"): "pending: lane D, K4X-B S-1 (conflicting Symmetric + GradedAntisymmetric)",
+}
+
+
+def test_ks7_conflicting_declarations_are_diagnosed():
+    out = conflicting_declarations()
+    assert out[("symbol", "Graded1+Graded2")] == "diagnosed"  # the twin that is right
+    found = {k for k, o in out.items() if o != "diagnosed"}
+    _two_way(found, ALLOWED_CONFLICT, PENDING_CONFLICT, "conflicting declarations")
+    assert out[("2-form", "Sym")] == "closes:anti"  # never the declared (false) symmetry
+
+
+def test_ks7_wrong_fix_a_binary_antisymmetry_read_on_three_slots_is_seen(monkeypatch):
+    import importlib
+
+    multi_eval = importlib.import_module("jacopy.core.multi_eval")
+    real = multi_eval.MultiEval.slot_symmetry
+
+    def nary(self, registry=None):
+        from jacopy.core.properties import Antisymmetric
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        if registry is not None and registry.has(self.head, Antisymmetric) and len(self.args) == 3:
+            return SymmetryView(SlotSymmetry("alternating", 3), tuple(self.args),
+                                lambda items: multi_eval.MultiEval(self.head, *items))
+        return real(self, registry)
+
+    monkeypatch.setattr(multi_eval.MultiEval, "slot_symmetry", nary)
+    m = declaration_matrix()
+    assert m[("tensor03", "Anti", 3)], "the over-read must show in the matrix"
+
+
+# ===================================================================== #
+# KS-8: a user datum the proof reads but does not record                  #
+# ===================================================================== #
+
+_UNRECORDED = frozenset({"peek", "untracked", "lookup_all", "_raw", "_cascade", "declared_value"})
+
+
+def unrecorded_reads(trees=None):
+    """``{(file, function, api)}``: every library call of a registry / protocol read that records
+    nothing (``peek``, ``untracked``, ``lookup_all``, ``_raw``, ``_cascade``, ``lookup`` without
+    ``record=``, ``trust.declared_value``) outside the registry itself, the oracle (an independent
+    restatement) and display."""
+    trees = rc.parsed() if trees is None else trees
+    out = set()
+    for rel, tree in trees.items():
+        if rel.startswith(("oracle/", "display/")) or rel == "core/registry.py":
+            continue
+        stack = [(tree, "")]
+        while stack:
+            node, pre = stack.pop()
+            for st in ast.iter_child_nodes(node):
+                if isinstance(st, ast.ClassDef):
+                    stack.append((st, pre + st.name + "."))
+                elif isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    q = pre + st.name
+                    for n in _own_nodes(st):
+                        if isinstance(n, ast.Call):
+                            nm = rc.call_name(n)
+                            if nm in _UNRECORDED:
+                                out.add((rel, q, nm))
+                            elif nm == "lookup" and not any(k.arg == "record" for k in n.keywords):
+                                out.add((rel, q, "lookup"))
+                    stack.append((st, q + "."))
+    return out
+
+
+ALLOWED_UNRECORDED = {
+    ("algebra/derivation.py", "degree_of", "declared_value"):
+        "an existence test only; the value is then read with declared_attr (recorded as the caller's statement)",
+    ("core/trust.py", "declared_attr", "declared_value"): "THE recorded reading: declared_attr records the fact itself",
+    ("core/trust.py", "UserDeclaration.holds", "declared_value"):
+        "re-checks a RECORDED fact against the citing context (the record exists already)",
+    ("algorithms/canonicalize.py", "is_value", "untracked"):
+        "can only BLOCK x - x -> 0 (an undeclared symbol cancels too): no verdict rests on the read",
+    ("central/calculus/scalars.py", "_declared_noncommuting", "untracked"):
+        "a positive answer only forbids moving a factor (never licenses a rewrite)",
+    ("central/calculus/scalars.py", "order_conflicts", "untracked"): "a report on an open verdict, never a licence",
+    ("central/calculus/scalars.py", "declared_real_constant", "untracked"):
+        "record=False only for the model oracle; the proof path records (default record=True)",
+    ("central/calculus/scalars.py", "declared_real_constant", "peek"):
+        "a NEGATIVE pre-filter; a positive answer is re-queried with get (recorded)",
+    ("central/calculus/scalars.py", "is_real_constant", "untracked"):
+        "record=False only for the model oracle; the proof path records (default record=True)",
+    ("core/fresh.py", "fresh_unclaimed_name", "untracked"):
+        "picks a fresh NAME (avoids every declared symbol); no verdict rests on which name",
+    ("proof/registry_facts.py", "answer", "lookup"):
+        "re-reads an already RECORDED raw fact to compare it with the citing registry (the fact is the record)",
+}
+
+
+def test_ks8_every_unrecorded_read_is_listed():
+    _two_way(unrecorded_reads(), ALLOWED_UNRECORDED, {}, "unrecorded reads")
+
+
+def test_ks8_wrong_fix_a_peeked_licence_is_seen():
+    src = "def rule(reg, x):\n    if reg.peek(x, Closed):\n        return 0\n"
+    assert unrecorded_reads({"proof/m.py": ast.parse(src)}) == {("proof/m.py", "rule", "peek")}
+
+
+def declaration_census():
+    """``[(label, with_declaration, status, recorded)]``: a goal that closes BECAUSE of one user
+    declaration, with and without it; ``recorded``: the declaration is in ``requires``."""
+    from jacopy import prove
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import functions, tensors, vector_fields
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Product, Sum, Symbol
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.properties import Graded, Scalar, SlotSymmetries, Symmetric
+    from jacopy.core.registry import PropertyRegistry
+
+    X, Y, Z = vector_fields("X Y Z")
+
+    def scalar(reg, f):
+        c = Symbol("c")
+        return c, Scalar(), (Act(X, Product(c, f)), Product(c, Act(X, f)))
+
+    def symmetric(reg, f):
+        (S,) = tensors("S", upper=0, lower=2)
+        return S, Symmetric(), (MultiEval(S, X, Y), MultiEval(S, Y, X))
+
+    def slots(reg, f):
+        (T,) = tensors("T", upper=0, lower=3)
+        return T, SlotSymmetries(3, (((1, 2, 0), 1),)), (MultiEval(T, X, Y, Z), MultiEval(T, Y, Z, X))
+
+    def graded(reg, f):
+        h = Symbol("h")
+        return h, Graded(0), (Act(X, Product(h, f)), Sum(Product(Act(X, h), f), Product(h, Act(X, f))))
+
+    out = []
+    for label, mk in (("Scalar", scalar), ("Symmetric", symmetric), ("SlotSymmetries", slots), ("Graded", graded)):
+        for with_decl in (True, False):
+            reg = PropertyRegistry()
+            (f,) = functions("f", registry=reg)
+            obj, decl, (lhs, rhs) = mk(reg, f)
+            if with_decl:
+                reg.declare(obj, decl)
+            res = prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
+            rec = any(type(decl).__name__ in str(a) and str(obj) in str(a) for a in res.requires)
+            out.append((label, with_decl, res.status, rec))
+    return out
+
+
+def test_ks8_a_closure_resting_on_a_declaration_records_it():
+    rows = declaration_census()
+    for label, with_decl, status, rec in rows:
+        if with_decl:
+            assert status == "CLOSED" and rec, (label, status, rec)
+        else:
+            assert status != "CLOSED", label
+
+
+def test_ks8_wrong_fix_an_untracked_registry_is_seen(monkeypatch):
+    from jacopy.core.registry import PropertyRegistry
+
+    real = PropertyRegistry.get
+
+    def silent(self, expr, prop_cls):
+        with self.untracked():
+            return real(self, expr, prop_cls)
+
+    monkeypatch.setattr(PropertyRegistry, "get", silent)
+    rows = declaration_census()
+    assert any(w and not rec for _, w, _, rec in rows), rows
