@@ -263,8 +263,10 @@ def _merge(kinds) -> Kind:
                 parts |= set(k.parts)
             elif k.signature is not None:
                 parts.add(k.signature)
-            else:
+            elif k.sym_signature is not None:
                 parts.add(k.sym_signature)
+            else:
+                return UNKNOWN  # a tensor of no stated signature: no component to carry (F25G3 K4 K-1)
         return MISMATCH if b is _CLASH else Kind("tensor", bundle=b, parts=frozenset(parts))
     for k in kinds[1:]:
         if first.kind != k.kind or first.signature != k.signature or first.sym_signature != k.sym_signature \
@@ -679,7 +681,9 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         if v == _OK:
             v = _one_bundle([head] + fixed)[0]
         if v != _OK:
-            return MISMATCH if v == _BAD else UNKNOWN
+            # the verdict with its symbolic degree equation, when it has one (K-SAG
+            # F25-4 T5, F25G3 K4 K-3: the gate names "k = arity" as for MultiEval)
+            return _verdict_kind(v, UNKNOWN)
         from jacopy.core.multi_eval import alternation as _alternation
 
         if _alternation(expr, registry) and expr.slot_kind == "vector":
@@ -1630,6 +1634,25 @@ def _as_signature(k: Kind):
     return None
 
 
+def _parts_kind(parts, bundle) -> Kind:
+    """THE value of an inhomogeneous tensor's components ``parts`` (signatures
+    ``(q, r)``, ints or :class:`Degree`): a mismatch when a component has a
+    negative entry (a slot it does not have), the one component's kind when
+    they agree, else an inhomogeneous tensor carrying them (K-SAG F25-4 T5)."""
+    new = set()
+    for q, r in parts:
+        for x in (q, r):
+            c = x.as_int() if isinstance(x, Degree) else x
+            if c is not None and c < 0:
+                return MISMATCH
+        new.add((q.as_int() if isinstance(q, Degree) and q.as_int() is not None else q,
+                 r.as_int() if isinstance(r, Degree) and r.as_int() is not None else r))
+    if len(new) == 1:
+        ((q, r),) = new
+        return _tensor_sig_kind(q, r, bundle)
+    return Kind("tensor", bundle=bundle, parts=frozenset(new))
+
+
 def _tensor_sig_kind(q, r, bundle=None) -> Kind:
     """THE kind of a tensor of signature ``(q, r)`` (ints or :class:`Degree`):
     concrete entries as :func:`_tensor_kind`, a symbolic one in
@@ -1901,17 +1924,8 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             if inner.parts is not None:
                 # ι_X of an inhomogeneous tensor, component by component (each needs a
                 # covariant slot)
-                new = set()
-                for (pq, pr) in inner.parts:
-                    prc = pr.as_int() if isinstance(pr, Degree) else pr
-                    if prc is not None and prc < 1:
-                        return MISMATCH
-                    new.add((pq, pr - 1 if isinstance(pr, int) else pr - Degree.const(1)))
-                if len(new) == 1:
-                    (pq, pr), = new
-                    return _tensor_kind((pq, pr), inner.bundle) if isinstance(pr, int) and isinstance(pq, int) \
-                        else _tensor_sig_kind(pq, pr, inner.bundle)
-                return Kind("tensor", bundle=inner.bundle, parts=frozenset(new))
+                return _parts_kind([(pq, pr - 1 if isinstance(pr, int) else pr - Degree.const(1))
+                                    for (pq, pr) in inner.parts], inner.bundle)
             q, r = inner.signature if inner.signature is not None else inner.sym_signature or (None, None)
             if r is None:
                 return UNKNOWN
@@ -2335,7 +2349,16 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         v = _worst([_OK if _as_vector(a).kind == "vector" else _fits(a, "form", 1) for a in args])
         if v == _OK:
             v = _one_bundle([head] + args)[0]
-        return _verdict_kind(v, Kind("tensor", bundle=head.bundle))
+        if v != _OK:
+            return _verdict_kind(v, UNKNOWN)
+        # component by component (K-SAG F25-4 T5, F25G3 K4 K-1: the value carried no
+        # signature and no parts): each (q, r) on n_v vectors and n_c 1-forms is a
+        # (q − n_c, r − n_v) value; a component without the slots is a mismatch
+        nv = sum(1 for a in args if _as_vector(a).kind == "vector")
+        nc = len(args) - nv
+        return _parts_kind([(q - nc if isinstance(q, int) else q - Degree.const(nc),
+                             r - nv if isinstance(r, int) else r - Degree.const(nv)) for q, r in head.parts],
+                           head.bundle)
     if head.kind == "tensor":
         sig = head.signature
         if not sig or len(sig) != 2:

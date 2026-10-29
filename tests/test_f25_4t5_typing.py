@@ -32,6 +32,9 @@ the same family closes.
   dimension flavour is one bundle (declared dimensions must agree).
 * K4X-C M-3: the musical rule reads its argument by THE slot judgment (a
   1-vector is a vector).
+* K4 K-3: a partial evaluation of a symbolic-degree head names its degree
+  equation. K4 K-1: an inhomogeneous tensor's evaluation is component-wise
+  (no part without a signature, no exception).
 """
 
 from __future__ import annotations
@@ -584,3 +587,42 @@ def test_the_flat_of_a_one_vector_unfolds():
     assert prove(Pairing(Act(g.flat(), P1), Y), MultiEval(g, P1, Y), engine=eng, registry=reg).status == CLOSED
     assert prove(Pairing(Act(g.flat(), P1), Y), MultiEval(g, Y, Y), engine=eng, registry=reg).status != CLOSED
     assert kind_of(Act(g.flat(), P2), reg).kind == "mismatch"
+
+
+# --------------------------------------------------------------------- #
+# K4 K-3 / K-1                                                          #
+# --------------------------------------------------------------------- #
+
+
+def test_a_partial_evaluation_names_its_degree_equation():
+    from jacopy.central.objects import forms, vector_fields
+    from jacopy.central.objects.partial_eval import PartialEval
+    from jacopy.core.symbolic_degree import Degree
+
+    reg = PropertyRegistry()
+    (h,) = forms("h", degree=Degree.var("k"))
+    (Y,) = vector_fields("Y")
+    e = PartialEval(h, 2, {0: Y})
+    res = prove(_zero(e), Integer(0), registry=reg)
+    assert res.status == "INVALID" and "k = 2" in res.reason
+
+
+def test_an_inhomogeneous_tensor_evaluates_component_by_component():
+    from jacopy.algebra.derivation import Act
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.central.objects import tensors, vector_fields
+    from jacopy.central.objects.interior import Interior
+    from jacopy.core.multi_eval import MultiEval
+
+    reg = PropertyRegistry()
+    (T,) = tensors("T", upper=1, lower=1)
+    (S,) = tensors("S", upper=0, lower=2)
+    (S2,) = tensors("S2", upper=0, lower=2)
+    X, Y = vector_fields("X Y")
+    ev = MultiEval(Sum(T, S), Y)
+    assert kind_of(ev, reg).parts == frozenset({(1, 0), (0, 1)})
+    B = Act(Interior(X), Sum(ev, S2))
+    assert kind_of(B, reg).kind == "mismatch"  # ι_X of the vector component: no covariant slot
+    simplify(_zero(B), reg)  # no exception
+    assert prove(_zero(B), Integer(0), registry=reg).status == "INVALID"
+    assert kind_of(MultiEval(Sum(S, S2), X), reg).kind == "form"  # one signature: a 1-form
