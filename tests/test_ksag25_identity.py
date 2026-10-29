@@ -391,8 +391,12 @@ def test_L44_a_total_component_input_needs_a_dimension():
         ComponentInput(Frame("e"), total=True)
     with pytest.raises(ValueError):
         ComponentInput(Frame("e"), holonomic=True)
-    data = ComponentInput(Frame("e"), dim=2, total=True)
+    from jacopy.central.objects import connection
+
+    data = ComponentInput(Frame("e"), dim=2, total=True, connection=connection())
     assert data.gamma(("0", "0", "1")) == Integer(0)
+    # Γ zeros belong to a connection: a total set without one states none (K-SAG F25-4 lane R)
+    assert ComponentInput(Frame("e"), dim=2, total=True).gamma(("0", "0", "1")) is None
     assert data.gamma(("s", "0", "1")) is None  # a bound label is never a position
     assert ComponentInput(Frame("e")).gamma(("0", "0", "1")) is None
 

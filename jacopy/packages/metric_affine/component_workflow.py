@@ -113,7 +113,15 @@ class ComponentInput:
         return v
 
     def set_gamma(self, upper, first, second, value) -> None:
-        """``Γ^upper_{first second} := value``."""
+        """``Γ^upper_{first second} := value`` — the coefficients of THE
+        connection of this data set: Γ components belong to one connection
+        (``connection=``); without one they would be handed to every
+        connection on the frame (K-SAG F25-4 lane R: two different
+        connections were proved equal)."""
+        if self._connection is None:
+            raise ValueError(
+                "Γ components belong to a connection: pass connection= to ComponentInput"
+            )
         self._gamma[
             (str(upper), str(first), str(second))
         ] = self._value(value)
@@ -184,6 +192,8 @@ class ComponentInput:
         return all(k in self._indices for k in key)
 
     def gamma(self, key) -> Optional[Expr]:
+        if self._connection is None:
+            return None  # Γ values (a total set's zeros included) belong to a connection
         if key in self._gamma:
             return self._gamma[key]
         if self._total and self._concrete(key):
@@ -216,6 +226,24 @@ class ComponentInput:
     @property
     def frame(self) -> Frame:
         return self._frame
+
+    def __repr__(self) -> str:
+        return f"ComponentInput(frame {self._frame.name}" + (
+            f", connection {self._connection.name})" if self._connection is not None else ")")
+
+    def statement(self) -> str:
+        """The data set as the caller's assumption, in plain words: its frame,
+        its connection / metric / bivector and whether unset components are 0."""
+        parts = [f"frame {self._frame.name}"]
+        if self._connection is not None:
+            parts.append(f"connection {self._connection.name}")
+        if self._metric is not None:
+            parts.append(f"metric {getattr(self._metric, 'name', self._metric)}")
+        if self._pi is not None:
+            parts.append(f"bivector {self._pi._repr_inner()}")
+        total = "; every unset component 0" if self._total else (
+            "; holonomic frame" if self._holonomic else "")
+        return "user-supplied component data (" + ", ".join(parts) + total + ")"
 
     def _metric_context(self):
         from jacopy.packages.metric_affine.metric import as_metric_context
@@ -288,8 +316,10 @@ class SubstituteComponentsDefinition(Definition):
         if isinstance(expr, ConnectionCoefficient):
             if not fr.owns(expr):  # THE frame identity test (name + bundle; T2b L4-2)
                 return None
-            if d._connection is not None and not d._connection.owns(expr):
-                return None  # THE connection identity test (name + bundle)
+            if d._connection is None or not d._connection.owns(expr):
+                # Γ data (and a total set's zeros) belong to THE data set's
+                # connection only (THE connection identity test: name + bundle)
+                return None
             return d.gamma((expr.upper,) + expr.lower)
         if isinstance(expr, AnholonomyCoefficient):
             if not fr.owns(expr):  # THE frame identity test (name + bundle)
@@ -349,6 +379,11 @@ class SubstituteComponentsDefinition(Definition):
         return self._lookup(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
+        # the substituted value is the CALLER's datum: a recorded user
+        # assumption (one per data set, whatever atom it fills)
+        from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+        note_user_assumption(self._d, self._d.statement())
         return self._lookup(expr)
 
 

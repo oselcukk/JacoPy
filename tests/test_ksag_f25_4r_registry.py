@@ -299,3 +299,49 @@ def test_a_rule_without_its_own_registry_asks_the_engines():
     assert prove(node, with_reg, engine=eng, registry=reg).status == "CLOSED"
     # twin: no registry anywhere, f and g untyped, the rule stays inert
     assert eng.expand(node) == (node, [])
+
+
+# --------------------------------------------------------------------- #
+# SubstituteComponents: Γ data belongs to one connection, and is recorded #
+# --------------------------------------------------------------------- #
+
+
+def _components():
+    from jacopy.central.objects import connection, functions
+    from jacopy.central.objects import frame as mkframe
+    from jacopy.packages.metric_affine import frame_components as FC
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    fr = mkframe()
+    c1, c2 = connection(), connection("∇'")
+    G = lambda cn: FC.ConnectionCoefficient(cn.name, fr.name, "0", "0", "1")  # noqa: E731
+    return reg, f, fr, c1, c2, G
+
+
+def test_gamma_components_without_a_connection_are_refused():
+    from jacopy.packages.metric_affine.component_workflow import ComponentInput, SubstituteComponentsDefinition
+
+    reg, f, fr, c1, c2, G = _components()
+    data = ComponentInput(fr, dim=2, total=True)
+    with pytest.raises(ValueError, match="belong to a connection"):
+        data.set_gamma("0", "0", "1", f)
+    # a total data set without a connection fills no Γ (not even its zeros)
+    eng = ExpansionEngine([SubstituteComponentsDefinition(data)], registry=reg)
+    assert prove(G(c1), G(c2), engine=eng, registry=reg).status != "CLOSED"
+
+
+def test_substituted_components_are_a_recorded_caller_assumption():
+    from jacopy.packages.metric_affine.component_workflow import ComponentInput, SubstituteComponentsDefinition
+
+    reg, f, fr, c1, c2, G = _components()
+    data = ComponentInput(fr, dim=2, connection=c1, total=True)
+    data.set_gamma("0", "0", "1", f)
+    eng = ExpansionEngine([SubstituteComponentsDefinition(data)], registry=reg)
+    res = prove(G(c1), f, engine=eng, registry=reg)
+    assert res.status == "CLOSED"
+    recorded = [str(q) for q in res.requires if "user-supplied component data" in str(q)]
+    assert len(recorded) == 1 and "connection ∇" in recorded[0]
+    # the other connection's coefficient is not this data set's
+    assert prove(G(c1), G(c2), engine=eng, registry=reg).status != "CLOSED"
+    assert prove(G(c2), f, engine=eng, registry=reg).status != "CLOSED"
