@@ -166,7 +166,7 @@ class EKoszulDeclaration(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return self._split(expr) is not None
@@ -288,7 +288,7 @@ class AdmissibilityMetricPairCollection(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
@@ -430,7 +430,7 @@ def prove_e_koszul_admissible_implies_torsion_free(
     Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
     ``ᴸT(u,v) = 0`` (UNVERIFIED: the non-degeneracy step is narrative); a
     paired leg that does not close makes the verdict on that goal
-    (:func:`jacopy.packages._builder.leg_failed`)."""
+    (:func:`jacopy.proof.legs.leg_failed`)."""
     from jacopy.proof.result import Goal, certify
 
     engine = _engine(alg, fr, registry)
@@ -441,7 +441,7 @@ def prove_e_koszul_admissible_implies_torsion_free(
     paired = alg.metric(modified_torsion(alg, conn, fr, u, v), w)
     res = _kernel_prove(paired, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
     if not res.closed:
-        from jacopy.packages._builder import leg_failed
+        from jacopy.proof.legs import leg_failed
 
         return leg_failed(Goal(modified_torsion(alg, conn, fr, u, v), Integer(0)), "paired g(ᴸT(u,v), w) = 0", res)
     leg = res.chain
@@ -566,7 +566,7 @@ class NullLocalityDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.algebroid.context import LocalityOperator
@@ -606,7 +606,7 @@ def prove_e_koszul_unique_under_null_locality(
     Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
     ``∇¹_u v = ∇²_u v`` (UNVERIFIED: the non-degeneracy step is
     narrative); a paired leg that does not close makes the verdict on that
-    goal (:func:`jacopy.packages._builder.leg_failed`)."""
+    goal (:func:`jacopy.proof.legs.leg_failed`)."""
     from jacopy.proof.result import Goal, certify
     from jacopy.proof.step import ProofStep
 
@@ -620,7 +620,7 @@ def prove_e_koszul_unique_under_null_locality(
     )
     res = _kernel_prove(paired, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
     if not res.closed:
-        from jacopy.packages._builder import leg_failed
+        from jacopy.proof.legs import leg_failed
 
         return leg_failed(Goal(conn1(u, v), conn2(u, v)), "paired g(∇u v − ∇'u v, w) = 0", res)
     leg = res.chain

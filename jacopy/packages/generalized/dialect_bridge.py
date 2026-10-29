@@ -232,7 +232,7 @@ def prove_theta_form_jacobi_by_citation(
     JP = _poisson_jacobiator(N.pi, omega, eta, zeta, X)
     # 1. the bridge: JN = JP by THE proof entry (both dialects
     #    normalised together; declaration-free), the recorded transcript
-    from jacopy.packages._builder import leg_failed
+    from jacopy.proof.legs import leg_failed
     from jacopy.proof.result import Goal
 
     goal = Goal(JN, Integer(0))

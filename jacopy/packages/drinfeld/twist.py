@@ -1098,7 +1098,7 @@ def prove_nambu_double_jacobi_via_twist(
         source=_cite("CatalOzerDoganYetismisoglu2024", "Eq. (4.17)"),
     ).with_structural_requires(registry)
 
-    citing = ExpansionEngine()
+    citing = ExpansionEngine(registry=registry)
     for rule in (
         # the bridge is cited strictly (it must replay); the Dorfman
         # Jacobi strictly too when its kernel verdict is CLOSED (its
@@ -1129,7 +1129,7 @@ def prove_nambu_double_jacobi_via_twist(
 
 def _leg_failed(goal, leg: str, sub, *, owner=None) -> ProofResult:
     """THE builder verdict of a leg that did not reach its goal
-    (:func:`jacopy.packages._builder.leg_failed`)."""
-    from jacopy.packages._builder import leg_failed
+    (:func:`jacopy.proof.legs.leg_failed`)."""
+    from jacopy.proof.legs import leg_failed
 
     return leg_failed(goal, leg, sub, owner=owner)

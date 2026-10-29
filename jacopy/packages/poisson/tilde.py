@@ -534,7 +534,7 @@ class TildeAnholonomyDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, Pairing):
@@ -657,7 +657,7 @@ def prove_d_tilde_squared_on_exacts(
     cited = prove_poisson_jacobi(P, f, g, h, registry=registry)
     if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
         # the cited instance does not reach its goal: the verdict on THIS goal
-        from jacopy.packages._builder import leg_failed
+        from jacopy.proof.legs import leg_failed
         from jacopy.proof.result import Goal
 
         return leg_failed(Goal(lhs, Integer(0)), "cited Poisson-Jacobi instance", cited)

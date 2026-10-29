@@ -555,7 +555,7 @@ def prove_right_leibniz_from_metric(
     start = Act(alg.anchor(u), alg.metric(Product(f, v), w))
 
     # Leg A: C1 applied manually at the composite site, then normalize.
-    c1 = MetricInvarianceDeclaration(alg)
+    c1 = MetricInvarianceDeclaration(alg, registry)
     from jacopy.proof.registry_facts import registry_context  # noqa: WPS433
 
     # the rule types its site in the proof's registry (positive typing, F25G)
@@ -569,7 +569,7 @@ def prove_right_leibniz_from_metric(
     # applied at the composite site THROUGH the firing gate (licence
     # label computed by the gate, step minted), never hand-built
     with registry_context(registry):
-        step_c1 = ExpansionEngine([c1]).fire_at_root(c1, start)
+        step_c1 = ExpansionEngine([c1], registry=registry).fire_at_root(c1, start)
     after_c1 = step_c1.after
     n_a, steps_a = _normalize(after_c1, engine, registry)
     step_leg_a = ProofStep(
@@ -794,7 +794,19 @@ name=f"symmetric_part_swap_{alg.name}_{f._repr_inner()}"
         step_c2.add_child(s)
 
     # (2) the first identity for [v, f·u] — derived, then cited.
+    lhs = alg.bracket(fu, v)
+    rhs = Sum(
+        Product(f, alg.bracket(u, v)),
+        Neg(Product(Act(alg.anchor(v), f), u)),
+        Product(alg.metric(u, v), alg.sharp(alg.D(f))),
+    )
     _rl = prove_right_leibniz_from_metric(alg, v, u, f, w=w, registry=registry)
+    if _rl.status not in ("CLOSED", "UNVERIFIED") or _rl.theorem is None:
+        # the cited first identity does not reach its goal: the verdict on
+        # THIS goal (K-SAG F25-4 lane R; never a silent read of no theorem)
+        from jacopy.proof.legs import leg_failed
+
+        return leg_failed(Goal(lhs, rhs), "first identity (right Leibniz) for [v, f·u]", _rl, owner=alg)
     chain_rl, t_rl = _rl.chain, _rl.theorem
     step_rl = ProofStep(
         t_rl.lhs,
@@ -813,12 +825,6 @@ name=f"symmetric_part_swap_{alg.name}_{f._repr_inner()}"
     book.add(t_rl)
     engine = algebroid_engine(alg, registry=registry)
     cite(engine, book, t_c2.name, t_rl.name, allow_legacy=True)
-    lhs = alg.bracket(fu, v)
-    rhs = Sum(
-        Product(f, alg.bracket(u, v)),
-        Neg(Product(Act(alg.anchor(v), f), u)),
-        Product(alg.metric(u, v), alg.sharp(alg.D(f))),
-    )
     chain_final = ExpandAndSimplify().prove(
         lhs, rhs, registry=registry, engine=engine
     )
@@ -948,7 +954,7 @@ def prove_locality_anchor_annihilation(
     start = alg.anchor(alg.bracket(Product(f, u), v))
 
     # Leg A: anchor morphism applied manually at the composite site.
-    am = AnchorMorphismDeclaration(alg)
+    am = AnchorMorphismDeclaration(alg, registry)
     from jacopy.proof.registry_facts import registry_context  # noqa: WPS433
 
     # the rule types its site in the proof's registry (positive typing, F25G)
@@ -962,7 +968,7 @@ def prove_locality_anchor_annihilation(
     # applied at the composite site THROUGH the firing gate (licence
     # label computed by the gate, step minted), never hand-built
     with registry_context(registry):
-        step_am = ExpansionEngine([am]).fire_at_root(am, start)
+        step_am = ExpansionEngine([am], registry=registry).fire_at_root(am, start)
     after_am = step_am.after
     n_a, steps_a = _normalize(Act(after_am, h), _engine(), registry)
     step_leg_a = ProofStep(
@@ -1103,7 +1109,14 @@ def prove_anchor_predator_vanishes(
 
     from jacopy.central.algebroid.operators import anchor_predator
 
-    theorem = prove_anchor_morphism(alg, u, v, f, w=w, registry=registry).theorem
+    cited = prove_anchor_morphism(alg, u, v, f, w=w, registry=registry)
+    if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
+        # the cited anchor morphism does not reach its goal: the verdict on
+        # THIS goal (K-SAG F25-4 lane R)
+        from jacopy.proof.legs import leg_failed
+
+        return leg_failed(Goal(anchor_predator(alg, u, v), _Int(0)), "cited anchor morphism", cited, owner=alg)
+    theorem = cited.theorem
     book = TheoremBook()
     book.add(theorem)
     engine = algebroid_engine(alg, registry=registry)

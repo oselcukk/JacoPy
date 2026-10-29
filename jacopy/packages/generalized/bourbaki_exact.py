@@ -167,7 +167,7 @@ class SplitAnchorDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
@@ -317,7 +317,7 @@ class SymPartChiSwapDeclaration(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
@@ -351,7 +351,7 @@ class DopViaChiDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, BDop)
@@ -382,7 +382,7 @@ class Iota99Definition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
@@ -437,7 +437,7 @@ class IsotropyDeclaration(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, BMetric):
@@ -478,7 +478,7 @@ class BLieREChiDirectionVanishes(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, BLieRE) and isinstance(
@@ -527,7 +527,7 @@ def exact_bourbaki_engine(
     ]
     if isotropic:
         rules.append(IsotropyDeclaration(alg))
-    eng = ExpansionEngine(rules)
+    eng = ExpansionEngine(rules, registry=registry)
     from jacopy.packages.generalized.bourbaki_precalculus import (
         BDFirstOrderDefinition,
         BIotaBilinearityDefinition,
@@ -655,7 +655,7 @@ def _cited_zero_proof(
         # registry-declared f in f·z, f·U; K-SAG F25G3 K4X-E M-2)
         cited = try_fire_declared(BourbakiInvarianceDeclaration(alg, registry), lie)
         if cited is None:
-            from jacopy.packages._builder import leg_failed
+            from jacopy.proof.legs import leg_failed
             from jacopy.proof.result import Goal
 
             return leg_failed(Goal(target, Integer(0)), "declared (7.8) invariance at " + lie._repr_inner()[:80],
@@ -663,7 +663,7 @@ def _cited_zero_proof(
         from jacopy.proof.replay import replay
 
         after, _why = replay(sign(instance), [cited])
-        tail = recorded_normal_form(ExpansionEngine([]), after, registry)
+        tail = recorded_normal_form(ExpansionEngine([], registry=registry), after, registry)
         steps = list(leg.chain.steps) + [cited] + list(tail.chain)
         return certify_recorded(target, Integer(0), ProofChain(steps), registry, theorem=dict(
             name=name, statement=statement, from_axioms=from_axioms, notes=notes, source=source))

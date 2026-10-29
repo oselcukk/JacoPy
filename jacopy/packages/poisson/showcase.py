@@ -99,7 +99,7 @@ class SNBivectorExactEvalDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, MultiEval):
@@ -519,8 +519,8 @@ def prove_poisson_jacobi(
 
 def _leg_failed(goal, leg: str, sub) -> ProofResult:
     """THE builder verdict of a leg that did not reach its goal
-    (:func:`jacopy.packages._builder.leg_failed`)."""
-    from jacopy.packages._builder import leg_failed
+    (:func:`jacopy.proof.legs.leg_failed`)."""
+    from jacopy.proof.legs import leg_failed
 
     return leg_failed(goal, leg, sub)
 

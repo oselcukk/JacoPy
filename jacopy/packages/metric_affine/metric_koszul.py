@@ -136,7 +136,7 @@ def prove_levi_civita_unique(
     ``∇_X Y = ∇'_X Y`` (UNVERIFIED: the legs are combined by hand and the
     non-degeneracy step is narrative); ``result.theorem`` is the record.
     A Koszul leg that does not close makes the verdict on that goal
-    (:func:`jacopy.packages._builder.leg_failed`).
+    (:func:`jacopy.proof.legs.leg_failed`).
     """
     from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
     from jacopy.proof.result import Goal, certify
@@ -162,7 +162,7 @@ def prove_levi_civita_unique(
             ),
         )
 
-    from jacopy.packages._builder import leg_failed
+    from jacopy.proof.legs import leg_failed
 
     goal = Goal(conn1(X, Y), conn2(X, Y))
     res1 = _leg(conn1)

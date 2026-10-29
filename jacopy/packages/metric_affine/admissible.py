@@ -231,7 +231,7 @@ class ModifiedTorsionFreeDeclaration(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
@@ -290,7 +290,7 @@ class CourantLocalityDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
@@ -427,7 +427,7 @@ class MetricCompatibilityCollection(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Sum) and self._find_pair(expr) is not None
@@ -615,13 +615,13 @@ def prove_admissible_implies_metric_compatible(
     ``ρ(e_a)(g(u,v)) = g(∇_{e_a}u, v) + g(∇_{e_a}v, u)`` — UNVERIFIED (the
     combine / congruence / chaining steps are synthetic); a leg that does
     not close makes the verdict on that goal (its status, the leg named in
-    the reason: :func:`jacopy.packages._builder.leg_failed`)."""
+    the reason: :func:`jacopy.proof.legs.leg_failed`)."""
     from jacopy.central.tangent.definitions import (
         FrameDualityDefinition,
     )
     from jacopy.proof.result import Goal, certify
 
-    from jacopy.packages._builder import leg_failed
+    from jacopy.proof.legs import leg_failed
 
     e_dir = fr.field(direction)
     target_lhs = Act(alg.anchor(e_dir), alg.metric(u, v))
