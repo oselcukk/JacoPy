@@ -317,14 +317,17 @@ def check_bound_index(bound: str, *labels: IndexLike) -> None:
             )
 
 
-def bound_index_label(bound: Optional[str], *labels: IndexLike) -> str:
+def bound_index_label(bound: Optional[str], *labels: IndexLike, on_capture: str = "raise") -> str:
     """THE bound (summation) index label of a library index sum whose free
     indices are ``labels``: ``None`` a fresh label, an explicit one checked
     against capture (:func:`jacopy.core.binding.binder_label`; a free ``s``
-    of the caller is no reason to refuse the formula, K-SAG F25-4 lane R)."""
+    of the caller is no reason to refuse the formula, K-SAG F25-4 lanes R
+    and D). ``on_capture="fresh"``: a colliding PREFERRED label is replaced
+    by a fresh one (α-equivalent) instead of refused. The one helper of the
+    frame-component builders."""
     from jacopy.core.binding import binder_label
 
-    return binder_label(bound, tuple(frame_index_str(x) for x in labels))
+    return binder_label(bound, tuple(frame_index_str(x) for x in labels), on_capture=on_capture)
 
 
 def connection_form(
@@ -688,12 +691,11 @@ def curvature_component_formula(
     label never captures a free index (THE binding service
     :func:`jacopy.core.binding.binder_label`): ``None`` or a colliding
     preferred label gives a fresh one (α-equivalent)."""
-    from jacopy.core.binding import binder_label
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
 
     G = lambda u, m, n: connection_coefficient(conn, fr, u, m, n)  # identity: frame + connection bundles
-    s = binder_label(bound, tuple(frame_index_str(x) for x in (a, b, c, d)), on_capture="fresh")
+    s = bound_index_label(bound, a, b, c, d, on_capture="fresh")
     dummy = FrameIndex(s)
     return Sum(
         Act(fr.field(c), G(a, d, b)),
@@ -805,13 +807,12 @@ def ricci_component(
     omitted: a fresh label free in ``b``, ``d``
     (:func:`jacopy.core.binding.binder_label`); an explicit colliding one
     is refused."""
-    from jacopy.core.binding import binder_label
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
 
     if bound is not None:
         check_bound_index(bound, b, d)
-    bound = binder_label(bound, (frame_index_str(b), frame_index_str(d)))
+    bound = bound_index_label(bound, b, d)
     dummy = FrameIndex(bound)
     return IndexedSum(
         dummy,
@@ -838,13 +839,12 @@ def prove_ricci_components(
     − Σ_t Γ^s_bt Γ^t_sd − Σ_t Γ^s_td γ^t_sb ]`` — the trace of the
     component formula (nested sums; shadowing and capture handled by
     the α-machinery)."""
-    from jacopy.core.binding import binder_label
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.central.objects.frame import FrameIndex
 
     # both bound labels fresh for the caller's free b, d (never a fixed
     # "s" / "t" that would capture them; K-SAG F25G3 K4X-F M-2)
-    s = binder_label(None, (frame_index_str(b), frame_index_str(d)))
+    s = bound_index_label(None, b, d)
     dummy = FrameIndex(s)
     body = curvature_component_formula(conn, fr, s, d, s, b)
     rhs = IndexedSum(dummy, fr, body)
