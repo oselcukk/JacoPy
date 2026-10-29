@@ -18,6 +18,8 @@ the same family closes.
   curvature type every operand against the bundle of their own structure.
 * K4X-D2 K-1: the derivator / predator of a map off the algebroid's bundle is
   refused at construction (one check: the factories delegate to it).
+* K4X-D K-1: a repeated-item zero drops its neighbours only when they are
+  defined and typed (THE predicate ``symmetry_canon.zero_admitted``).
 """
 
 from __future__ import annotations
@@ -352,3 +354,45 @@ def test_a_derivator_and_predator_of_the_carriers_map_close():
     assert kind_of(D, reg).kind == "vector" and kind_of(P, reg).kind == "vector"
     for e in (D, P):
         assert prove(_zero(e), Integer(0), engine=eng, registry=reg).status == CLOSED, e
+
+
+# --------------------------------------------------------------------- #
+# K4X-D K-1: a repeated-item zero keeps an undefined neighbour          #
+# --------------------------------------------------------------------- #
+
+
+@pytest.fixture()
+def repeated():
+    from jacopy.central.objects import forms, vector_fields
+    from jacopy.core.expr import Power
+
+    reg = PropertyRegistry()
+    a, b = forms("a b", degree=1)
+    (th,) = forms("th", degree=3)
+    X, Y = vector_fields("X Y")
+    return reg, Power(Integer(0), Integer(-1)), a, b, th, X, Y
+
+
+def test_a_repeated_item_zero_keeps_an_undefined_neighbour(repeated):
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.algorithms.symmetry_canon import zero_admitted
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.wedge import Wedge
+
+    reg, U, a, b, th, X, Y = repeated
+    for e in (Wedge(U, a, a), MultiEval(th, X, X, Product(U, Y))):
+        assert simplify(e, reg) != Integer(0), e
+    assert not zero_admitted((X, X, Product(U, Y)), reg)
+
+
+def test_a_repeated_item_zero_of_defined_neighbours_still_drops(repeated):
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.algorithms.symmetry_canon import zero_admitted
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.wedge import Wedge
+
+    reg, U, a, b, th, X, Y = repeated
+    for e in (Wedge(b, a, a), MultiEval(th, X, X, Y), Product(b, a, a), Wedge(a, a)):
+        assert simplify(e, reg) == Integer(0), e
+        assert prove(e, Integer(0), registry=reg).status == CLOSED, e
+    assert zero_admitted((X, X, Y), reg)
