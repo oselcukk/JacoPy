@@ -57,7 +57,8 @@ from jacopy.packages.poisson.koszul_forms import (
     SharpVFLinearityDefinition,
     koszul_bracket,
 )
-from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.proof.result import Goal, ProofResult, prove as _kernel_prove, prover
+from jacopy.proof.legs import leg_failed, reached
 
 
 def _is_exact(expr: Expr) -> bool:
@@ -99,7 +100,7 @@ class SNBivectorExactEvalDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, MultiEval):
@@ -108,7 +109,7 @@ class SNBivectorExactEvalDefinition(Definition):
         if not (
             isinstance(head, BracketApply)
             and head.bracket is SN
-            and head.a == self._structure.pi
+            and _same_value(head.a, self._structure.pi)
             and _same_value(head.b, self._structure.pi)
         ):
             return False
@@ -173,7 +174,7 @@ class SNBivectorGeneralEvalDefinition(Definition):
         if not (
             isinstance(head, BracketApply)
             and head.bracket is SN
-            and head.a == self._structure.pi
+            and _same_value(head.a, self._structure.pi)
             and _same_value(head.b, self._structure.pi)
         ):
             return False
@@ -221,7 +222,7 @@ class SNBivectorGeneralEvalDefinition(Definition):
 def _contains_sharp(expr: Expr, P: PoissonStructure) -> bool:
     from jacopy.packages.poisson.core import SharpVF
 
-    if isinstance(expr, SharpVF) and expr.pi == P.pi:
+    if isinstance(expr, SharpVF) and _same_value(expr.pi, P.pi):
         return True
     for c in expr.children:
         if _contains_sharp(c, P):
@@ -443,7 +444,7 @@ def prove_poisson_jacobi(
         registry=registry,
         engine=eng_no_decl,
     )
-    if not leg1.closed:
+    if not reached(leg1):
         return _leg_failed(goal, "SN evaluation", leg1)
     step1 = ProofStep(
         sn_eval,
@@ -463,7 +464,7 @@ def prove_poisson_jacobi(
         registry=registry,
         engine=eng_decl,
     )
-    if not leg2.closed:
+    if not reached(leg2):
         return _leg_failed(goal, "declared [π,π] = 0", leg2)
     step2 = ProofStep(
         sn_eval,
@@ -518,15 +519,9 @@ def prove_poisson_jacobi(
 
 
 def _leg_failed(goal, leg: str, sub) -> ProofResult:
-    """The builder's verdict when one leg of a multi-leg argument does
-    not reach its own goal: that leg's status on the builder's goal (the
-    residual is the LEG's surviving difference, named in the reason)."""
-    why = f"the {leg} leg did not close ({sub.status}: {sub.reason or sub.goal})"
-    if sub.status == "INVALID" or sub.residual is None:
-        return ProofResult.invalid(goal, why) if sub.status == "INVALID" else ProofResult(
-            goal=goal, status="RESIDUAL", residual=Sum(goal.lhs, Neg(goal.rhs)), reason=why, chain=sub.chain)
-    return ProofResult(goal=goal, status=sub.status, residual=sub.residual, reason=why, chain=sub.chain,
-                       budget=sub.budget)
+    """THE builder verdict of a leg that did not reach its goal
+    (:func:`jacopy.proof.legs.leg_failed`)."""
+    return leg_failed(goal, leg, sub)
 
 
 @prover()
@@ -606,7 +601,13 @@ def prove_hamiltonian_morphism(
     from jacopy.proof.result import negated_chain
     from jacopy.proof.theorems import Theorem, TheoremBook, cite
 
-    thm = prove_poisson_jacobi(P, f, g, h, registry=registry).theorem
+    lhs = Act(P.hamiltonian(P.bracket(f, g)), h)
+    rhs = Act(LieBracketVF(P.hamiltonian(f), P.hamiltonian(g)), h)
+    cited = prove_poisson_jacobi(P, f, g, h, registry=registry)
+    if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
+        # the cited instance does not reach its goal: the verdict on THIS goal
+        return _leg_failed(Goal(lhs, rhs), "cited Poisson-Jacobi instance", cited)
+    thm = cited.theorem
     book = TheoremBook()
     book.add(thm)
     # the residual may surface with the opposite overall sign: the
@@ -624,6 +625,4 @@ def prove_hamiltonian_morphism(
     book.add(thm_neg)
     engine = showcase_engine(P, registry=registry)
     cite(engine, book, thm.name, thm_neg.name, allow_legacy=True)
-    lhs = Act(P.hamiltonian(P.bracket(f, g)), h)
-    rhs = Act(LieBracketVF(P.hamiltonian(f), P.hamiltonian(g)), h)
     return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)

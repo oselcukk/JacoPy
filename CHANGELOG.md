@@ -11,6 +11,49 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (breaking): the opaque nodes of the generalized package are bound to their structure
+
+An opaque node must know whose structure it is a datum of (K-SAG Faz 2.5 round 4, lane R
+bq; findings T1 K-4 / T2b L2-4 and the Ψ identity).
+
+- `PsiSec(psi, u)` / `PsiInvSec(psi, u)` (`jacopy.packages.generalized.general_twist`) take a
+  REQUIRED `TwistMorphism` — the new structure object `TwistMorphism(alg, label="Ψ")`
+  (`twist_morphism(alg)` is the canonical one), identified by the algebroid's carrier and its
+  label (`identity_fields()`, `jacopy.core.trust.same_structure`). The morphism is part of
+  the node's identity and survives `with_slots` and pickling; the value is a section of the
+  morphism's bundle and `u` is typed as a section of THAT bundle (`Ψ(w_F)` of another
+  algebroid's section is a type error: `INVALID`, no longer `CLOSED`). `Ψ⁻¹Ψ = id` fires only
+  for one morphism: `Ψ_A⁻¹Ψ_B u` is not rewritten. `twisted_metric(alg, u, v)` and
+  `twisted_d(alg, r)` take the algebroid; every builder accepts `psi=` (default the
+  algebroid's canonical twist; a morphism of another algebroid is refused).
+- `BourbakiAlgebroid(name, bundle, *, anchor_name, declare, quintet)` (an `Algebroid`
+  subclass, `jacopy.packages.generalized.bourbaki_precalculus` / re-exported from
+  `bourbaki_structure`) is a Bourbaki algebroid WITH its quintet `(R, Z)`
+  (`BourbakiPreCalculus`, now a structure object with `R`, `Z`, `identity_fields()`, `==`).
+  `bourbaki_structure_context(name, *, declare=(), quintet=None)` and
+  `exact_bourbaki_context(name, *, quintet=None)` return it (default quintet
+  `BourbakiPreCalculus()`); the quintet ENTERS the structural identity (`identity_fields()`,
+  `==`, `same_algebroid`): two Bourbaki structures on one carrier with different quintets share
+  no node and no rule. `with_declarations` and `stripped()` keep the quintet.
+- `BMetric(alg, u, v)`, `BDop(alg, r)`, `BSymbolL(alg, f, r)`, `BLieRE(alg, u, r)`
+  (`bourbaki_structure`) and `PhiSec(alg, U)`, `ChiSec(alg, z)` (`bourbaki_exact`) take their
+  `BourbakiAlgebroid` first (REQUIRED; a name, a carrier, `None` or a plain `Algebroid` is a
+  `TypeError`). Carrier and quintet are part of the node's identity (declarations are
+  hypotheses: the declaration-stripped copy owns the same nodes); section slots are typed as
+  sections of THAT algebroid's bundle, R-slots as R-sections of ITS quintet, `χ`'s slot as a
+  Z-section of ITS quintet, through `kind_of` — the node-class tables (`_PART_NODES["E"]`, the
+  `BMetric`/`BLieRE` entries of `"R"`) are gone. A `g`-value carries its R
+  (`kind_of(BMetric(alg, u, v)).bundle == alg.R`). `ℒ^R_{ρ_E(u_F)} …` with a section of another
+  algebroid and `g(χ_E z_{B2}, χ_E y_B)` with Z-sections of two quintets are `INVALID`.
+  `BourbakiInvarianceDeclaration`, `BLieREDerivationDefinition`, `BLieREChiDirectionVanishes`,
+  `SplitAnchorDefinition`, `LieZDefinitionRule`, `SymPartChiSwapDeclaration`,
+  `DopViaChiDefinition`, `Iota99Definition`, `IsotropyDeclaration`, `LSymbolViaChiDefinition`
+  and `PhiIsotropyDeclaration` fire only on their own structure's nodes (two structures on one
+  bundle do not share rules); the ones without a structure argument gained an optional `alg`.
+- The scoped splitting rules of `bourbaki_exact` (`SplitAnchorDefinition`,
+  `LieZDefinitionRule`, `SymPartChiSwapDeclaration`, and the newly scoped ones) accept an
+  `Algebroid` or `None` only: a bare-name scope raises `TypeError` instead of staying inert.
+
 ### Changed (breaking): one `prove`, one proof kernel
 
 There is one proof entry and one place a verdict is built.
@@ -386,6 +429,40 @@ Migration:
   over 1000 test-seconds fails the session (`tests/conftest.py::slow_tier_ratchet`);
   `tests/test_slow_tier.py` checks that every listed id names a test and that the CI jobs set the
   variables.
+
+### Changed (breaking): one registry per question, verdicts on the builder's own goal (K-SAG F25-4 lane R)
+
+- `ExpansionEngine(definitions, *, mode=…, registry=None)`: the engine's registry is the proof
+  context of its expansions when no proof context is active, so a rule gives the same verdict in
+  `prove(…)` and in a bare `engine.expand(…)`; a rule's own registry comes first. Copies, pickles
+  and `with_mode` keep it. `default_engine(registry=)` forwards it, and every library engine
+  factory passes its `registry`.
+- `BracketCalculus.is_section(expr, registry=None)`: the `section_test` hook is called as
+  `section_test(expr, registry)` (like `form_degree(expr, registry)`). A `CalculusHook` refuses a
+  registry as context: a registry is never part of a calculus' identity.
+- `lichnerowicz_calculus(N)` and `lichnerowicz_d(N, R)` take no `registry` (the operator is one per
+  `N`: equal across registries and pickling, so a declared closure `d_θR = 0` fires on the user's
+  `d_θR`).
+- `jacopy.proof.legs.leg_failed(goal, leg, sub)` is THE verdict of a builder whose leg does not
+  reach its goal: the builder's goal with the leg's status (never the leg's own equation, never an
+  exception, never a sealed status); `legs.reached(sub)` tells a leg that reached its goal.
+  `prove_admissible_implies_metric_compatible`, `prove_levi_civita_unique`, the E-Koszul builders,
+  `prove_theta_form_jacobi_by_citation`, `prove_911`/`prove_912`, `prove_r_twisted_jacobi`,
+  `prove_hamiltonian_morphism`, `prove_d_tilde_squared_on_exacts`, `prove_left_leibniz_from_metric`
+  and `prove_anchor_predator_vanishes` return it instead of a leg's result or a `TypeError`.
+- `ComponentInput`: Γ components belong to the data set's connection (`set_gamma` without
+  `connection=` raises `ValueError`; a data set without a connection fills no Γ, not even the zeros
+  of `total=True`). Every substituted component is recorded in `requires` as a caller assumption
+  naming the data set.
+- `NonMetricityExpansionDefinition(algebroid=None)`: off the tangent bundle `Q(u,v,w)` unfolds
+  through the given algebroid's anchor and is inert otherwise; `nonmetricity(∇, g, …)` refuses a
+  metric on another bundle than the connection's.
+- `TwistedFIDeclaration(N, H, registry=None)`, `PsiTwistedFIDeclaration(P, ψ, registry=None)`: the
+  constructor types `H` with the given registry.
+- The declared Nambu fundamental identity also reads its evaluated face `Π(L_{Πω}η, dh)` at
+  `p = 1`, so the Leibniz-Jacobi identity on exact forms closes under it.
+- A symbolic calculus-form degree is undetermined (`ValueError`), never a `TypeError`;
+  `NambuPoissonStructure` refuses a multivector of symbolic degree.
 
 ## [0.1.0] - 2026-10-14
 

@@ -75,7 +75,7 @@ def test_r_metric_is_not_scalar(setup):
     )
 
     reg, f, E, u, v = setup
-    assert not is_scalar_function(BMetric(u, v), reg)
+    assert not is_scalar_function(BMetric(E, u, v), reg)
 
 
 def test_lie_re_stays_inert_without_invariance(setup):
@@ -91,5 +91,5 @@ def test_lie_re_stays_inert_without_invariance(setup):
     eng = bourbaki_structure_engine(
         E, reg, invariance=False
     )
-    node = BLieRE(u, BMetric(v, w))
+    node = BLieRE(E, u, BMetric(E, v, w))
     assert _normalized_by(eng, node, reg) == node

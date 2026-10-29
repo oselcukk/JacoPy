@@ -29,7 +29,11 @@ def setup():
     (f,) = functions("f", registry=reg)
     # The transports CITE initial-bracket axioms, so the context
     # must genuinely declare them (2026-09-09 audit, finding 1).
-    E = algebroid(
+    # a BOURBAKI algebroid: the symmetric-part / invariance transports build
+    # its R-valued g, 𝔻, ℒ^R, which are bound to the structure (K-SAG F25-4R bq)
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    E = bourbaki_structure_context(
         "E",
         declare=(
             "right-leibniz",

@@ -90,7 +90,7 @@ class ConnectionFrameDecompositionDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not (isinstance(expr, Act) and isinstance(expr.op, CovariantOp)):
@@ -147,7 +147,7 @@ class BracketFrameDecompositionDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, LieBracketVF):
@@ -185,7 +185,7 @@ class IndexedSumOperatorPushDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.algebroid.context import AnchoredVF
@@ -240,7 +240,7 @@ class MetricIndexedSumPushDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.indexed_sum import IndexedSum

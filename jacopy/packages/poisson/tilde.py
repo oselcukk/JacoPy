@@ -32,6 +32,7 @@ from __future__ import annotations
 from typing import Any, Optional, Tuple
 
 from jacopy.algebra.derivation import Act, degree_of
+from jacopy.core.trust import same_value as _same_value
 from jacopy.bibliography import cite as bib_cite
 from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval
@@ -115,17 +116,18 @@ def _tilde_form_degree(P: PoissonStructure, expr: Expr, registry) -> Degree:
         # arity, so the rules stay honestly inert (type-hole
         # guard).
         try:
-            if degree_of(expr, registry).as_int() >= 1:
-                return Degree.const(-1)
+            k = degree_of(expr, registry).as_int()
         except ValueError:
-            pass
+            k = None
+        if k is not None and k >= 1:  # a symbolic degree is no concrete one
+            return Degree.const(-1)
         raise ValueError(
             f"multivector degree of {expr!r} undetermined"
         )
     return Degree.const(m)
 
 
-def _tilde_section_test(P: PoissonStructure, expr: Expr) -> bool:
+def _tilde_section_test(P: PoissonStructure, expr: Expr, reg) -> bool:
     """Is ``expr`` a section of the tilde calculus (a 1-FORM)?"""
     # tilde-sections are 1-FORMS. Anything with a determinable
     # TILDE-form degree (d̃s, L̃-/ι̃-compounds, vector fields) is
@@ -133,13 +135,10 @@ def _tilde_section_test(P: PoissonStructure, expr: Expr) -> bool:
     # reads a tilde-operator Act as +1 wedge degree and would
     # misclassify ``d̃s`` as an ordinary 1-form, turning
     # ``L̃_β(d̃s)`` into the ill-typed ``[β, d̃s]_π``.
-    # the proof's registry (the section test has no registry argument):
-    # THE typing types a pairing value only with its arguments declared
-    # (K-SAG F25), so a registry-free reading would miss d̃⟨X, df⟩
-    from jacopy.proof.registry_facts import current_context
-
-    ctx = current_context()
-    reg = ctx[0] if ctx is not None else None
+    # ``reg`` is the question's registry (BracketCalculus.is_section passes
+    # it, the proof context's when the caller gave none): THE typing types a
+    # pairing value only with its arguments declared (K-SAG F25), so a
+    # registry-free reading would miss d̃⟨X, df⟩
     if tilde_multivector_degree(P, expr, reg) is not None:
         return False
     try:
@@ -537,14 +536,14 @@ class TildeAnholonomyDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, Pairing):
             return False
         kb, X = expr.alpha, expr.X
         if not (
-            isinstance(kb, KoszulBracket) and kb.pi == self._P.pi
+            isinstance(kb, KoszulBracket) and _same_value(kb.pi, self._P.pi)
         ):
             return False
         if not (
@@ -650,7 +649,21 @@ def prove_d_tilde_squared_on_exacts(
     from jacopy.proof.theorems import Theorem
     from jacopy.packages.poisson.showcase import prove_poisson_jacobi
 
-    thm = prove_poisson_jacobi(P, f, g, h, registry=registry).theorem
+    lhs = MultiEval(
+        d_tilde(P, d_tilde(P, f)),
+        d(g),
+        d(h),
+        alternating=True,
+        slot_kind="covector",
+    )
+    cited = prove_poisson_jacobi(P, f, g, h, registry=registry)
+    if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
+        # the cited instance does not reach its goal: the verdict on THIS goal
+        from jacopy.proof.legs import leg_failed
+        from jacopy.proof.result import Goal
+
+        return leg_failed(Goal(lhs, Integer(0)), "cited Poisson-Jacobi instance", cited)
+    thm = cited.theorem
     book = TheoremBook()
     book.add(thm)
     neg_lhs, neg_chain = negated_chain(thm.lhs, thm.proof, registry)
@@ -666,13 +679,6 @@ def prove_d_tilde_squared_on_exacts(
     book.add(neg)
     engine = tilde_engine(P, registry=registry)
     cite(engine, book, thm.name, neg.name, allow_legacy=True)
-    lhs = MultiEval(
-        d_tilde(P, d_tilde(P, f)),
-        d(g),
-        d(h),
-        alternating=True,
-        slot_kind="covector",
-    )
     return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
@@ -760,7 +766,10 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
     book = TheoremBook()
     names = []
     for (a, b, c), d_lift in triples:
-        thm = prove_poisson_jacobi(P, a, b, c, registry=registry).theorem
+        cited = prove_poisson_jacobi(P, a, b, c, registry=registry)
+        if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
+            continue  # an instance that does not reach its goal is not cited (the citing rule stays inert)
+        thm = cited.theorem
         if thm.name not in book:
             book.add(thm)
             names.append(thm.name)

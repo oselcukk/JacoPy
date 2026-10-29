@@ -368,7 +368,7 @@ def _is_certified_form(expr: Expr, registry=None) -> bool:
         deg = k.degree.as_int() if k.kind == "form" else None
     except (ValueError, TypeError, AttributeError):
         return False
-    return isinstance(deg, int) and deg >= 1 and admits_alternation(expr)
+    return isinstance(deg, int) and deg >= 1 and admits_alternation(expr, registry)
 
 
 #: Calculus names owned by a canonical library instance. A calculus that
@@ -454,11 +454,14 @@ class CalculusHook:
     hook): ``hook(*args) = function(structure, *context, *args)``.
 
     Its identity is the library function's, the structure's identity fields
-    and the identity of the context objects (a registry it reads, by object):
-    a calculus built from hooks is identified by value, so two calculi of one
-    structure are the same calculus and those of two same-named structures
-    are not (K-SAG F25-I). ``function`` must be a library function; the hook
-    pickles by its constructor."""
+    and the identity of the context objects (by object): a calculus built
+    from hooks is identified by value, so two calculi of one structure are the
+    same calculus and those of two same-named structures are not (K-SAG
+    F25-I). A registry is never context: the hooks receive the registry of
+    each question (``form_degree(expr, registry)``, ``section_test(expr,
+    registry)``), and a registry in the identity would split one calculus by
+    the registry it was built with (K-SAG F25G3 K4X-E M-1). ``function``
+    must be a library function; the hook pickles by its constructor."""
 
     __slots__ = ("_fn", "_structure", "_context")
 
@@ -468,6 +471,13 @@ class CalculusHook:
         if not _library_function(function):
             raise TypeError("CalculusHook expects a library function")
         _structure_fields(structure)  # a library structure that states its identity (default reject)
+        from jacopy.core.registry import PropertyRegistry  # noqa: WPS433
+
+        if any(isinstance(c, PropertyRegistry) for c in context):
+            raise TypeError(
+                "a CalculusHook takes no registry as context: the hooks receive the registry of each "
+                "question, a registry is no part of a calculus' identity"
+            )
         object.__setattr__(self, "_fn", function)
         object.__setattr__(self, "_structure", structure)
         object.__setattr__(self, "_context", tuple(context))
@@ -638,9 +648,11 @@ class BracketCalculus:
         MULTIVECTORS — so the intrinsic d/L rules must ask the
         calculus, not assume the TM grading. ``form_degree(expr,
         registry) -> Degree`` resolves the calculus-form degree
-        (default: the ordinary form grading); ``section_test(expr) ->
-        bool`` recognizes the calculus' sections (default: the
-        wedge-degree-1 derivation protocol).
+        (default: the ordinary form grading); ``section_test(expr,
+        registry) -> bool`` recognizes the calculus' sections (default: the
+        wedge-degree-1 derivation protocol). Both hooks receive the registry
+        of the question; neither carries one of its own (a registry is no
+        part of a calculus' identity).
 
         ``skew`` — the bracket is skew-symmetric (by construction or by
         declaration); only then is ``d`` an alternating operator.
@@ -744,11 +756,18 @@ class BracketCalculus:
                 raise
             return Degree.const(w) if isinstance(w, int) else w
 
-    def is_section(self, expr: Expr) -> bool:
-        """Is ``expr`` a section of this calculus' bundle?"""
+    def is_section(self, expr: Expr, registry=None) -> bool:
+        """Is ``expr`` a section of this calculus' bundle? ``registry`` is the
+        question's registry (THE typing types a value only with its
+        declarations); ``None`` reads the proof context's."""
+        if registry is None:
+            from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+            ctx = current_context()
+            registry = ctx[0] if ctx is not None else None
         if self._section_test is not None:
-            return self._section_test(expr)
-        return isinstance(expr, Derivation) and self._typed_section(expr)
+            return self._section_test(expr, registry)
+        return isinstance(expr, Derivation) and self._typed_section(expr, registry)
 
     def _typed_section(self, expr: Expr, registry=None) -> bool:
         """``expr`` is POSITIVELY a section of the calculus' bundle by THE
@@ -887,7 +906,7 @@ class BracketCalculus:
             # THE typing (ordered products: ``X·f`` is X∘f, no section;
             # ``f·X``, sums, negations of sections are)
             return self._typed_section(expr, registry)
-        if self.is_section(expr):
+        if self.is_section(expr, registry):
             return True
         from jacopy.central.objects.multivector import PVector
 
@@ -976,7 +995,12 @@ def _slot_ok(
     with a 1-form ``γ`` in a vector-field bracket. An undeterminable degree is
     not shown to be a section: the rule stays inert (K-SAG F25-T4)."""
     try:
-        return calc.form_degree(slot, registry).as_int() < 1
+        k = calc.form_degree(slot, registry).as_int()
+        if k is None:
+            # a symbolic calculus-degree is no concrete degree (it is not
+            # compared with an int): undetermined, as below
+            raise ValueError("symbolic calculus-form degree")
+        return k < 1
     except ValueError:
         # the form degree is not determined: the slot fits only when the
         # calculus' own section test SHOWS it is a section — the evaluation's
@@ -1179,7 +1203,7 @@ class IntrinsicLDefinition(Definition):
         # Delegated to the calculus: the TM default is the
         # wedge-degree-1 derivation protocol; the tilde calculus
         # recognizes 1-FORMS as its sections.
-        return self._calc.is_section(expr)
+        return self._calc.is_section(expr, self._registry)
 
     def _degree_int(self, omega: Expr) -> Optional[int]:
         try:
@@ -1838,7 +1862,7 @@ class OperatorSlotAdditivityDefinition(Definition):
                 from jacopy.proof.kernel.extensionality import zero_by_linearity
 
                 others = tuple((o, "any") for j, o in enumerate(slots) if j != i)
-                if zero_by_linearity(s, "any", others):
+                if zero_by_linearity(s, "any", others, self._registry):
                     return i, slots
         return None
 

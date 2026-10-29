@@ -120,8 +120,9 @@ class TestECartanFirst:
         from jacopy.packages.metric_affine.e_cartan import prove_e_cartan_first
 
         reg, E, nabla, fr, _ = alg
+        # an EXPLICIT bound label that a free index would be captured by is refused
         with pytest.raises(ValueError):
-            prove_e_cartan_first(E, nabla, fr, "s", "b", "c", registry=reg).require()
+            prove_e_cartan_first(E, nabla, fr, "s", "b", "c", bound="s", registry=reg).require()
 
 
 class TestECartanSecond:
@@ -559,8 +560,26 @@ def test_component_formula_guards_the_bound_index(tm):
     )
 
     reg, f, X, nabla, g, fr = tm
-    with pytest.raises(ValueError):
-        nonmetricity_form_component_formula(nabla, g, fr, "s", "b", "c")
+    with pytest.raises(ValueError):  # an explicit capturing label is refused
+        nonmetricity_form_component_formula(nabla, g, fr, "s", "b", "c", bound="s")
+    # the default bound label is fresh: a free "s" is not captured (K-SAG F25-4 lane R)
+    out = nonmetricity_form_component_formula(nabla, g, fr, "s", "b", "c")
+    assert "s" not in {d.name for d in _bound_indices(out)}
+
+
+def _bound_indices(expr):
+    from jacopy.core.indexed_sum import IndexedSum
+
+    found = []
+
+    def walk(e):
+        if isinstance(e, IndexedSum):
+            found.append(e.dummy)
+        for c in getattr(e, "children", ()):
+            walk(c)
+
+    walk(expr)
+    return found
 
 
 def test_metric_push_registered_with_decompositions():

@@ -139,4 +139,5 @@ def algebroid_engine(
             *alg.engine_rules(registry, phase="expansion"),
         ],
         mode=mode,
+        registry=registry,
     )

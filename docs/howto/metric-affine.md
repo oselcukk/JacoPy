@@ -159,7 +159,10 @@ dimension (`dim=`, or a frame on a bundle with a dimension): only a label that n
 position (`"0"`, …, `str(dim-1)`) is set to 0, a bound summation label never is
 (`ComponentInput(fr, total=True)` without a dimension raises `ValueError`). Coefficients are
 matched to the data set by identity: frame name **and** bundle, connection name **and** bundle,
-metric name **and** bundle.
+metric name **and** bundle. $\Gamma$ components belong to one connection: `set_gamma` needs
+`ComponentInput(..., connection=nabla)` (`ValueError` otherwise), and a data set without a
+connection fills no $\Gamma$ (not even the zeros of `total=True`). Every substituted value is
+recorded in the proof's `requires` as a caller assumption naming the data set.
 
 ## $E$-connections, modified torsion and projected curvature
 

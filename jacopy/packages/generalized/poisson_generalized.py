@@ -50,6 +50,7 @@ from __future__ import annotations
 from typing import Optional, Tuple
 
 from jacopy.algebra.derivation import Act
+from jacopy.core.trust import same_value as _same_value
 from jacopy.core.order import precedes
 from jacopy.core.expr import (
     Expr,
@@ -710,14 +711,14 @@ class ThetaUnfoldDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.packages.poisson.showcase import is_exact_form
 
         return (
             isinstance(expr, MultiEval)
-            and expr.head == self._N.pi
+            and _same_value(expr.head, self._N.pi)
             and expr.arity == 2
             and not is_exact_form(expr.args[0])
             and not is_exact_form(expr.args[1])
@@ -752,7 +753,7 @@ class SharpPairingExactFoldDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.pairing import Pairing
@@ -761,7 +762,7 @@ class SharpPairingExactFoldDefinition(Definition):
         return (
             isinstance(expr, Pairing)
             and isinstance(expr.X, self._sharp_cls)
-            and expr.X.pi == self._N.pi
+            and _same_value(expr.X.pi, self._N.pi)
             and is_exact_form(expr.X.omega)
         )
 
@@ -797,7 +798,7 @@ class SharpPairingSideDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.pairing import Pairing
@@ -806,7 +807,7 @@ class SharpPairingSideDefinition(Definition):
         return (
             isinstance(expr, Pairing)
             and isinstance(expr.X, self._sharp_cls)
-            and expr.X.pi == self._N.pi
+            and _same_value(expr.X.pi, self._N.pi)
             and not is_exact_form(expr.X.omega)
             and not is_exact_form(expr.alpha)
             and precedes(expr.alpha, expr.X.omega)  # THE structural order (jacopy.core.order)

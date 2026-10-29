@@ -130,7 +130,8 @@ def _c3_engine(
     registry: Optional[PropertyRegistry],
 ) -> ExpansionEngine:
     eng = ExpansionEngine(
-        [TheoremDefinition(t, allow_legacy=True) for t in theorems]  # legacy records: explicit
+        [TheoremDefinition(t, allow_legacy=True) for t in theorems],  # legacy records: explicit
+        registry=registry,
     )
     for d in algebroid_engine(alg, registry=registry).definitions:
         eng.register(d)

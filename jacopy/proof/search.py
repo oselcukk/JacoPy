@@ -292,7 +292,7 @@ class SearchStrategy(Strategy):
             raise
 
     def _prove(self, lhs, rhs, registry, engine, stats) -> ProofChain:
-        eng = engine if engine is not None else default_engine()
+        eng = engine if engine is not None else default_engine(registry=registry)
         goal = Integer(0)
         start: Expr = Sum(lhs, Neg(rhs))
         if lhs == rhs:

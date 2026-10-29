@@ -33,6 +33,7 @@ Mechanical theorems (concrete ``p``; checked for p = 2 and p = 3):
 
 from __future__ import annotations
 from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.trust import same_value as _same_value
 from jacopy.core.trust import _bind_structure
 
 from typing import Any, Optional
@@ -89,7 +90,13 @@ class NambuPoissonStructure:
             raise TypeError(
                 "NambuPoissonStructure requires a PVector"
             )
-        order = pi.degree.as_int() - 1
+        n = pi.degree.as_int()
+        if n is None:
+            raise ValueError(
+                "a Nambu-Poisson structure needs a (p+1)-vector of concrete "
+                f"degree, got degree {pi.degree} (symbolic)"
+            )
+        order = n - 1
         if order < 1:
             raise ValueError(
                 "a Nambu-Poisson structure needs a (p+1)-vector "
@@ -312,7 +319,7 @@ class NambuSharpActionDefinition(Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, NambuSharpVF)
-            and expr.op.pi == self._N.pi
+            and _same_value(expr.op.pi, self._N.pi)
             and self._legs(expr.op.omega) is not None
             # a vector field acts on FUNCTIONS: Π(ω)(X) is no evaluation
             and is_scalar_function(expr.arg, self._registry)
@@ -381,7 +388,7 @@ class NambuSharpLinearityDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, NambuSharpVF)
-            and expr.pi == self._N.pi
+            and _same_value(expr.pi, self._N.pi)
         ):
             return False
         a = expr.omega
@@ -572,7 +579,7 @@ class NambuFIDeclaration(Definition):
 
     role = "assumption"  # a declared axiom, not a definition
 
-    anchor = Act
+    anchor = (Act, MultiEval)  # the action and, at p = 1, its evaluation
 
     def __init__(
         self,
@@ -600,18 +607,41 @@ class NambuFIDeclaration(Definition):
         )
 
     def _split(self, expr: Expr):
+        """``(ω₁, ω₂, h, sign)`` of the site, else ``None``. Two faces of ONE
+        value: the action ``(Π(L_{Πω}η))(h)``, and — at ``p = 1``, where the
+        sharp action unfolds it first — its evaluation ``Π(L_{Πω}η, dh)`` (in
+        either slot order, ``Π`` alternating). The declared identity is about
+        the value, so it reads both (K-SAG F25G3 math M-3: the p = 1 FI was
+        inert behind the action rule)."""
         from jacopy.central.calculus.bracket_calculus import (
             LieDerivative,
             belongs_to,
         )
 
-        if not (
+        sign = 1
+        if (
             isinstance(expr, Act)
             and isinstance(expr.op, NambuSharpVF)
-            and expr.op.pi == self._N.pi
+            and _same_value(expr.op.pi, self._N.pi)
         ):
+            w, h = expr.op.omega, expr.arg
+        elif (
+            self._N.p == 1
+            and isinstance(expr, MultiEval)
+            and _same_value(expr.head, self._N.pi)
+            and expr.arity == 2
+        ):
+            a, b = expr.args
+            if _exact_of(b) is not None:
+                w, h = a, _exact_of(b)
+            elif _exact_of(a) is not None:
+                w, h, sign = b, _exact_of(a), -1
+            else:
+                return None
+            if not is_scalar_function(h, self._registry):
+                return None
+        else:
             return None
-        w = expr.op.omega
         # the FI is a statement about the ORDINARY Lie derivative
         # L^{TM}; the L of another calculus in the same direction is a
         # different operator (e.g. a zero-anchor,
@@ -625,7 +655,7 @@ class NambuFIDeclaration(Definition):
         inner_vf = w.op.vector
         if not (
             isinstance(inner_vf, NambuSharpVF)
-            and inner_vf.pi == self._N.pi
+            and _same_value(inner_vf.pi, self._N.pi)
         ):
             return None
         omega1 = inner_vf.omega
@@ -634,7 +664,7 @@ class NambuFIDeclaration(Definition):
             self._exact_wedge(omega1) and self._exact_wedge(omega2)
         ):
             return None
-        return omega1, omega2, expr.arg
+        return omega1, omega2, h, sign
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
@@ -647,12 +677,22 @@ class NambuFIDeclaration(Definition):
         return self._split(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        omega1, omega2, h = self._split(expr)
+        omega1, omega2, h, sign = self._split(expr)
         X1 = NambuSharpVF(self._N.pi, omega1)
         X2 = NambuSharpVF(self._N.pi, omega2)
-        return Sum(
+        out = Sum(
             Act(X1, Act(X2, h)), Neg(Act(X2, Act(X1, h)))
         )
+        return out if sign == 1 else Neg(out)
+
+
+def _exact_of(x: Expr):
+    """``h`` when ``x`` is the ordinary differential ``d h``, else ``None``."""
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to
+
+    if isinstance(x, Act) and isinstance(x.op, ExteriorDerivative) and belongs_to(x.op, CARTAN_TM):
+        return x.arg
+    return None
 
 
 @prover()
@@ -754,10 +794,10 @@ class NambuToPoissonSharpDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
-        return isinstance(expr, NambuSharpVF) and expr.pi == self._N.pi
+        return isinstance(expr, NambuSharpVF) and _same_value(expr.pi, self._N.pi)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.packages.poisson.core import SharpVF

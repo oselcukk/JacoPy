@@ -112,8 +112,7 @@ class PartialEvalLinearityDefinition(Definition):
             or self._zero(expr)
         )
 
-    @staticmethod
-    def _zero(expr: Expr) -> bool:
+    def _zero(self, expr: Expr) -> bool:
         # a fixed zero slot kills the evaluation only by THE multilinear zero
         # (head and the other fixed values typed; K-SAG MERGE2)
         from jacopy.proof.kernel.extensionality import zero_by_linearity
@@ -126,7 +125,7 @@ class PartialEvalLinearityDefinition(Definition):
                 others = ((expr.head, "any"),) + tuple((w, "any") for j, w in enumerate(fixed) if j != i)
                 # and the partial map itself typed (THE typing: each fixed
                 # value of the slot kind; K-SAG F25, T2a S7)
-                return zero_by_linearity(v, "any", others) and typed_node(expr)
+                return zero_by_linearity(v, "any", others, self._registry) and typed_node(expr, self._registry)
         return False
 
     def rewrite(self, expr: Expr) -> Expr:

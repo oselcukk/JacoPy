@@ -39,7 +39,7 @@ def _lichnerowicz():
 
     N = NambuPoissonStructure(PVector("θ", degree=2))
     reg = PropertyRegistry()
-    L = lichnerowicz_calculus(N, reg)
+    L = lichnerowicz_calculus(N)
 
     def other_bracket(a, b):
         return a
@@ -54,7 +54,7 @@ def test_only_the_lichnerowicz_calculus_own_d_raises_its_degree():
 
     N, reg, L, foreign, Q = _lichnerowicz()
     assert L.form_degree(Act(L.d, Q), reg) == Degree.const(3)
-    assert L.form_degree(Act(lichnerowicz_calculus(N, reg).d, Q), reg) == Degree.const(3)  # rebuilt: same calculus
+    assert L.form_degree(Act(lichnerowicz_calculus(N).d, Q), reg) == Degree.const(3)  # rebuilt: same calculus
     # a calculus naming N with another bracket is ANOTHER calculus: its d is not graded here
     with pytest.raises(ValueError):
         L.form_degree(Act(foreign.d, Q), reg)

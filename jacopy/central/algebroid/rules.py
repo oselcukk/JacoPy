@@ -260,7 +260,7 @@ class BracketBilinearityDefinition(Definition):
             if kind is not None:
                 return True
         # a zero slot: THE multilinear zero (the other slot a section; K-SAG MERGE2)
-        return (expr.u == Integer(0) or expr.v == Integer(0)) and zero_node(expr)
+        return (expr.u == Integer(0) or expr.v == Integer(0)) and zero_node(expr, self._registry)
 
     def rewrite(self, expr: Expr) -> Expr:
         def br(a: Expr, b: Expr) -> Expr:
@@ -268,7 +268,7 @@ class BracketBilinearityDefinition(Definition):
             return expr.with_slots(a, b)
 
         u, v = expr.u, expr.v
-        if (u == Integer(0) or v == Integer(0)) and zero_node(expr):
+        if (u == Integer(0) or v == Integer(0)) and zero_node(expr, self._registry):
             return Integer(0)
         kind, payload = _split_real_linear(u)
         if kind == "sum":
@@ -628,7 +628,8 @@ class CoboundaryLinearityDefinition(Definition):
                 SlotZeroDefinition(),
                 AnchorLinearityDefinition(self._registry),
                 CoboundaryPairingDefinition(self._alg, self._registry),
-            ]
+            ],
+            registry=self._registry,
         )
 
     def theorem_proof_builder(self):

@@ -444,7 +444,10 @@ def test_general_twist_axiom_steps_are_sourced():
 
     reg = PropertyRegistry()
     functions("f", registry=reg)
-    E = algebroid("E", declare=("right-leibniz", "jacobi", "symmetric-part", "metric-invariance"))
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    # a Bourbaki algebroid: the transports build its R-valued g, 𝔻, ℒ^R (K-SAG F25-4R bq)
+    E = bourbaki_structure_context("E", declare=("right-leibniz", "jacobi", "symmetric-part", "metric-invariance"))
     u, v, w = E.sections("u v w")
     runs = (
         prove_general_twist_jacobi(E, u, v, w, registry=reg),

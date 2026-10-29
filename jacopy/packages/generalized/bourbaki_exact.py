@@ -35,7 +35,7 @@ exact pre-metric-Bourbaki algebroid induces a Bourbaki pre-calculus.
 
 from __future__ import annotations
 
-from jacopy.central.algebroid.context import scope_owns  # THE scope ownership test (K-SAG 2.5 lane K)
+from jacopy.central.algebroid.context import owned_by, scope_owns  # THE ownership tests (K-SAG 2.5 lane K)
 
 from typing import Any, List, Optional
 
@@ -65,7 +65,13 @@ from jacopy.packages.generalized.bourbaki_precalculus import (
     BD,
     BIota,
     BLieZ,
+    BourbakiAlgebroid,
+    BourbakiPreCalculus,
     _SlotAtom,
+    bound_algebroid,
+    same_algebroid,
+    structure_identity,
+    z_section_of,
 )
 from jacopy.packages.generalized.bourbaki_structure import (
     BDop,
@@ -77,55 +83,93 @@ from jacopy.packages.generalized.bourbaki_structure import (
 
 class PhiSec(_SlotAtom):
     """``φ(U) ∈ 𝔛(E)`` — the right-splitting's image of an M-vector
-    (``ρφ = id``)."""
+    (``ρφ = id``) in the exact algebroid ``alg`` (REQUIRED; identity: the
+    splitting is a datum of ONE structure, K-SAG F25-4R bq)."""
 
-    def __init__(self, U: Expr) -> None:
+    __slots__ = ("_alg",)
+
+    def __init__(self, alg: BourbakiAlgebroid, U: Expr) -> None:
         super().__init__(f"φ({U._repr_inner()})", U)
+        self._alg = bound_algebroid(alg, "PhiSec")
+
+    @property
+    def algebroid(self) -> BourbakiAlgebroid:
+        return self._alg
 
     @property
     def U(self) -> Expr:
         return self._slots[0]
 
     def with_slots(self, U: Expr) -> "PhiSec":
-        return PhiSec(U)
+        return PhiSec(self._alg, U)
+
+    def _key(self) -> Any:
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``φ(U)`` of an M-vector is a section (its bundle is not carried by the node)."""
+        """THE typing (K-SAG F25, F25-4R bq): ``φ(U)`` of an M-vector is a
+        section of the structure's OWN bundle E."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
         from jacopy.packages.generalized.bourbaki_precalculus import part_slot
 
-        return typed_from_operands(Kind("vector"), ((self.U, part_slot("TM")),), registry)
+        return typed_from_operands(Kind("vector", bundle=self._alg.bundle), ((self.U, part_slot("TM")),), registry)
 
 
 class ChiSec(_SlotAtom):
-    """``χ(z) ∈ 𝔛(E)`` — the inclusion of a Z-section
-    (``ρχ = 0``)."""
+    """``χ(z) ∈ 𝔛(E)`` — the inclusion of a Z-section (``ρχ = 0``) into
+    the exact algebroid ``alg`` (REQUIRED; identity)."""
 
-    def __init__(self, z: Expr) -> None:
+    __slots__ = ("_alg",)
+
+    def __init__(self, alg: BourbakiAlgebroid, z: Expr) -> None:
         super().__init__(f"χ({z._repr_inner()})", z)
+        self._alg = bound_algebroid(alg, "ChiSec")
+
+    @property
+    def algebroid(self) -> BourbakiAlgebroid:
+        return self._alg
 
     @property
     def z(self) -> Expr:
         return self._slots[0]
 
     def with_slots(self, z: Expr) -> "ChiSec":
-        return ChiSec(z)
+        return ChiSec(self._alg, z)
+
+    def _key(self) -> Any:
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25, F25-3): ``χ(z)`` of a SHOWN Z-section is a section of E (its bundle is not carried by the node); a function, a TM field, an R-value or an E-section under χ is a mismatch (F25G2 K1 S-1)."""
+        """THE typing (K-SAG F25, F25-3, F25-4R bq): ``χ(z)`` of a Z-section
+        of the structure's OWN quintet is a section of the structure's OWN
+        bundle E; a function, a TM field, an R-value, an E-section or a
+        Z-section of ANOTHER quintet under χ is a mismatch (F25G2 K1 S-1,
+        KS-NEW-2 (b))."""
         from jacopy.central.objects.kind import Kind, typed_from_operands
-        from jacopy.packages.generalized.bourbaki_precalculus import part_slot
 
-        return typed_from_operands(Kind("vector"), ((self.z, part_slot("Z")),), registry)
-
-
-def _register_roles() -> None:
-    from jacopy.packages.generalized import bourbaki_precalculus as _bp
-
-    _bp._PART_NODES["E"] = tuple(_bp._PART_NODES["E"]) + (PhiSec, ChiSec)
+        return typed_from_operands(Kind("vector", bundle=self._alg.bundle), ((self.z, z_section_of(self._alg)),), registry)
 
 
-_register_roles()
+def _own(alg, node) -> bool:
+    """``node`` is a structure node of ``alg`` (carrier identity)."""
+    return same_algebroid(alg, getattr(node, "algebroid", None))
+
+
+def _rule_scope(scope, cls_name: str):
+    """A splitting rule's scope: the :class:`Algebroid` whose splitting data
+    it states, or ``None`` (unscoped: every structure's own φ/χ nodes of its
+    shape). Anything else — a bare name in particular — is REFUSED (K-SAG
+    F25-4R: a name has no identity, so it could never own a node carrying
+    one; the silently inert legacy branch is gone)."""
+    if scope is None or isinstance(scope, Algebroid):
+        return scope
+    raise TypeError(f"{cls_name} expects an Algebroid (or None); got {type(scope).__name__}")
+
+
+def _scope_owns_node(scope, node) -> bool:
+    """A rule scope owns a structure node: unscoped, or the node's structure
+    is the scope's (carrier identity)."""
+    return scope is None or _own(scope, node)
 
 
 # ------------------------------------------------------------------ #
@@ -149,13 +193,14 @@ class SplitAnchorDefinition(Definition):
     anchor = AnchoredVF
 
     def __init__(
-        self, algebroid_name=None
+        self, algebroid=None
     ) -> None:
-        # an Algebroid (identity), a bare name (legacy: bare-name nodes only) or None (any)
-        self._scope = algebroid_name
-        self._alg = getattr(algebroid_name, "name", algebroid_name)
+        # an Algebroid (identity) or None (any structure's own φ/χ); a bare
+        # name is refused (K-SAG F25-4R bq)
+        self._scope = _rule_scope(algebroid, "SplitAnchorDefinition")
+        self._alg = getattr(self._scope, "name", None)
         scope = (
-            "any" if algebroid_name is None else self._alg
+            "any" if self._scope is None else self._alg
         )
         self.name = (
             "exact splitting anchors: ρ∘φ = id, ρ∘χ = 0 "
@@ -167,13 +212,17 @@ class SplitAnchorDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
+        # the anchor is the φ/χ node's OWN structure's anchor (ρ_E of a φ_E),
+        # and the rule's scope owns it (identity, not name; K-SAG 2.5 lane K,
+        # F25-4R bq)
         return (
             isinstance(expr, AnchoredVF)
             and isinstance(expr.section, (PhiSec, ChiSec))
-            and scope_owns(self._scope, expr)  # identity, not name (K-SAG 2.5 lane K)
+            and owned_by(expr.section.algebroid, expr)
+            and scope_owns(self._scope, expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -209,14 +258,14 @@ class LieZDefinitionRule(CitedTheoremMixin, Definition):
     anchor = AlgebroidBracket
 
     def __init__(self, alg=None) -> None:
-        self._scope = alg  # an Algebroid (identity), a bare name, or None
+        self._scope = _rule_scope(alg, "LieZDefinitionRule")  # an Algebroid (identity) or None
         if isinstance(alg, Algebroid):
             self._algebroid = alg
             self._alg = alg.name
             self.owner = alg
         else:
             self._algebroid = None
-            self._alg = alg
+            self._alg = None
         self.name = "(9.7): [φV, χz]_E = χ(ℒ^Z_V z)"
         self.source = (
             cite("CatalOzerDereliDogan2022", "Eq. (9.7)"),
@@ -239,16 +288,20 @@ class LieZDefinitionRule(CitedTheoremMixin, Definition):
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
 
     def _matches_shape(self, expr: Expr) -> bool:
+        # the bracket, φ and χ all of ONE structure, the rule's (identity, not
+        # name; K-SAG 2.5 lane K, F25-4R bq)
         return (
             isinstance(expr, AlgebroidBracket)
             and isinstance(expr.u, PhiSec)
             and isinstance(expr.v, ChiSec)
-            and scope_owns(self._scope, expr)  # identity, not name (K-SAG 2.5 lane K)
+            and owned_by(expr.u.algebroid, expr)
+            and _own(expr.u.algebroid, expr.v)
+            and scope_owns(self._scope, expr)
             and self._licensed()
         )
 
     def rewrite(self, expr: Expr) -> Expr:
-        return ChiSec(BLieZ(expr.u.U, expr.v.z))
+        return expr.v.with_slots(BLieZ(expr.u.U, expr.v.z))
 
 
 def _liez_well_defined_theorem(alg: Algebroid) -> Theorem:
@@ -258,13 +311,12 @@ def _liez_well_defined_theorem(alg: Algebroid) -> Theorem:
     structure, an explicit requirement of the record (the rule fires
     only when ``alg`` declares ``exact``)."""
     from jacopy.packages.generalized._cited_rule import private_function
-    from jacopy.packages.generalized.bourbaki_precalculus import BourbakiPreCalculus
 
     (h,), reg = private_function("h")
     (u,) = alg.sections("u")
-    # a generic Z-SECTION (K-SAG F25-3: χ takes a Z-section, F25G2 K1 S-1 —
-    # the record used d(k) of a FUNCTION k, an ill-typed χ(d k))
-    (z,) = BourbakiPreCalculus(f"{alg.name}-lemma-9.1").z_sections("z")
+    # a generic Z-SECTION of THE structure's own quintet (K-SAG F25-3: χ takes
+    # a Z-section, F25G2 K1 S-1; F25-4R bq: of this structure's Z)
+    (z,) = alg.quintet.z_sections("z")
     from jacopy.packages.generalized._cited_rule import cited_record
 
     lemma = cited_record(prove_lemma_91(alg, u, z, h, registry=reg))
@@ -303,11 +355,12 @@ class SymPartChiSwapDeclaration(Definition):
     anchor = AlgebroidBracket
 
     def __init__(
-        self, algebroid_name=None
+        self, algebroid=None
     ) -> None:
-        # an Algebroid (identity), a bare name (legacy: bare-name nodes only) or None (any)
-        self._scope = algebroid_name
-        self._alg = getattr(algebroid_name, "name", algebroid_name)
+        # an Algebroid (identity) or None (any structure's own χ-φ bracket); a
+        # bare name is refused (K-SAG F25-4R bq)
+        self._scope = _rule_scope(algebroid, "SymPartChiSwapDeclaration")
+        self._alg = getattr(self._scope, "name", None)
         self.name = (
             "(6.11) at χ-φ: [χz,φU] = −[φU,χz] + 𝔻g(χz,φU)"
         )
@@ -317,22 +370,27 @@ class SymPartChiSwapDeclaration(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
+        # the bracket, χ and φ all of ONE structure (identity, not name;
+        # K-SAG 2.5 lane K, F25-4R bq)
         return (
             isinstance(expr, AlgebroidBracket)
             and isinstance(expr.u, ChiSec)
             and isinstance(expr.v, PhiSec)
-            and scope_owns(self._scope, expr)  # identity, not name (K-SAG 2.5 lane K)
+            and owned_by(expr.u.algebroid, expr)
+            and _own(expr.u.algebroid, expr.v)
+            and scope_owns(self._scope, expr)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
+        alg = expr.u.algebroid  # the INPUT's structure: its 𝔻 and its g
         return Sum(
             Neg(
                 expr.with_slots(expr.v, expr.u)
             ),
-            BDop(BMetric(expr.u, expr.v)),
+            BDop(alg, BMetric(alg, expr.u, expr.v)),
         )
 
 
@@ -351,13 +409,20 @@ class DopViaChiDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def __init__(self, alg=None) -> None:
+        # the exact decomposition is a datum of ONE structure: scoped to it
+        # (None: every structure's own 𝔻 → its own χ; K-SAG F25-4R bq)
+        self._scope = _rule_scope(alg, "DopViaChiDefinition")
+        if self._scope is not None:
+            self.owner = self._scope
 
     def _matches_shape(self, expr: Expr) -> bool:
-        return isinstance(expr, BDop)
+        return isinstance(expr, BDop) and _scope_owns_node(self._scope, expr)
 
     def rewrite(self, expr: Expr) -> Expr:
-        return ChiSec(BD(expr.r))
+        return ChiSec(expr.algebroid, BD(expr.r))
 
 
 class Iota99Definition(Definition):
@@ -369,8 +434,18 @@ class Iota99Definition(Definition):
     source = cite("CatalOzerDereliDogan2022", "Eq. (9.9)")
     anchor = BMetric
 
+    def __init__(self, alg=None) -> None:
+        # (9.9) defines ι from ONE structure's g, χ, φ (None: every structure's
+        # own; K-SAG F25-4R bq)
+        self._scope = _rule_scope(alg, "Iota99Definition")
+        if self._scope is not None:
+            self.owner = self._scope
+
     def _parts(self, expr: Expr):
         u, v = expr.u, expr.v
+        alg = expr.algebroid
+        if not (_scope_owns_node(self._scope, expr) and _own(alg, u) and _own(alg, v)):
+            return None
         if isinstance(u, ChiSec) and isinstance(v, PhiSec):
             return v.U, u.z
         if isinstance(v, ChiSec) and isinstance(u, PhiSec):
@@ -382,7 +457,7 @@ class Iota99Definition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
@@ -437,7 +512,7 @@ class IsotropyDeclaration(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, BMetric):
@@ -446,8 +521,11 @@ class IsotropyDeclaration(Definition):
         if pair is None:
             return False
         chi, other = pair
+        # the isotropy is declared of ONE structure's g and χ (K-SAG F25-4R bq)
+        if not (_scope_owns_node(self._alg, expr) and _own(expr.algebroid, chi)):
+            return False
         if isinstance(other, ChiSec):
-            return self._zero(chi, other)
+            return _own(expr.algebroid, other) and self._zero(chi, other)
         return self._own_bracket(other)
 
     @staticmethod
@@ -478,11 +556,21 @@ class BLieREChiDirectionVanishes(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
+
+    def __init__(self, alg=None) -> None:
+        # exactness ρ∘χ = 0 is a datum of ONE structure (None: every
+        # structure's own ℒ^R in its own χ direction; K-SAG F25-4R bq)
+        self._scope = _rule_scope(alg, "BLieREChiDirectionVanishes")
+        if self._scope is not None:
+            self.owner = self._scope
 
     def _matches_shape(self, expr: Expr) -> bool:
-        return isinstance(expr, BLieRE) and isinstance(
-            expr.u, ChiSec
+        return (
+            isinstance(expr, BLieRE)
+            and isinstance(expr.u, ChiSec)
+            and _scope_owns_node(self._scope, expr)
+            and _own(expr.algebroid, expr.u)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -494,15 +582,20 @@ class BLieREChiDirectionVanishes(Definition):
 # ------------------------------------------------------------------ #
 
 
-def exact_bourbaki_context(name: str = "E") -> Algebroid:
-    """The exact pre-metric-Bourbaki data: an anchored E with the
-    ``anchor-morphism`` declaration (pre-Bourbaki level — needed by
-    Lemma 9.1 and (9.12)), the R-valued invariance (7.8)
-    (``bourbaki-invariance``, Def 7.1) and the exactness of (8.5)
-    (``exact``, Def 8.1). Right-Leibniz is NOT declared: it is the
-    proven (7.2)."""
-    return algebroid(
-        name, declare=("anchor-morphism", "bourbaki-invariance", "exact")
+def exact_bourbaki_context(
+    name: str = "E", *, quintet: Optional[BourbakiPreCalculus] = None
+) -> BourbakiAlgebroid:
+    """The exact pre-metric-Bourbaki data: an anchored E with its quintet
+    ``(R, Z)`` (default the library's default ``BourbakiPreCalculus()``;
+    the induced pre-calculus of §9 lives on it), the ``anchor-morphism``
+    declaration (pre-Bourbaki level — needed by Lemma 9.1 and (9.12)),
+    the R-valued invariance (7.8) (``bourbaki-invariance``, Def 7.1) and
+    the exactness of (8.5) (``exact``, Def 8.1). Right-Leibniz is NOT
+    declared: it is the proven (7.2)."""
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    return bourbaki_structure_context(
+        name, declare=("anchor-morphism", "bourbaki-invariance", "exact"), quintet=quintet
     )
 
 
@@ -519,15 +612,15 @@ def exact_bourbaki_engine(
     manually); ``isotropic`` opts into the declared g-isotropy."""
     rules: List[Definition] = [
         SplitAnchorDefinition(alg),
-        BLieREChiDirectionVanishes(),
+        BLieREChiDirectionVanishes(alg),
         SymPartChiSwapDeclaration(alg),
         LieZDefinitionRule(alg),
-        DopViaChiDefinition(),
-        Iota99Definition(),
+        DopViaChiDefinition(alg),
+        Iota99Definition(alg),
     ]
     if isotropic:
         rules.append(IsotropyDeclaration(alg))
-    eng = ExpansionEngine(rules)
+    eng = ExpansionEngine(rules, registry=registry)
     from jacopy.packages.generalized.bourbaki_precalculus import (
         BDFirstOrderDefinition,
         BIotaBilinearityDefinition,
@@ -565,10 +658,11 @@ def _invariance_instance(
     """The declared (7.8) instance
     ``ℒ^R_u g(v,w) − g([u,v],w) − g(v,[u,w])`` as a zero."""
     br = alg.bracket
+    g = lambda a, b: BMetric(alg, a, b)
     return Sum(
-        BLieRE(u, BMetric(v, w)),
-        Neg(BMetric(br(u, v), w)),
-        Neg(BMetric(v, br(u, w))),
+        BLieRE(alg, u, g(v, w)),
+        Neg(g(br(u, v), w)),
+        Neg(g(v, br(u, w))),
     )
 
 
@@ -592,7 +686,7 @@ def prove_lemma_91(
     paper's proof; ``ker ρ = im χ`` (8.5) gives the image)."""
     engine = exact_bourbaki_engine(alg, registry)
     node = Act(
-        alg.anchor(alg.bracket(u, ChiSec(z))), h
+        alg.anchor(alg.bracket(u, ChiSec(alg, z))), h
     )
     # the proof IS the library normalization chain (minted steps that
     # replay ρ([u, χz])(h) → 0): no hand-built wrapper step, so the record
@@ -639,7 +733,7 @@ def _cited_zero_proof(
     splitting rules; the sign is searched, both orientations of a zero
     are zeros), then the declared (7.8) rule FIRED by a library engine
     at ``ℒ^R_u g(v,w)`` and the recorded simplification ``… → 0``."""
-    from jacopy.packages.generalized._cited_rule import fire_declared
+    from jacopy.packages.generalized._cited_rule import try_fire_declared
     from jacopy.packages.generalized._recorded import certify_recorded, recorded_normal_form
     from jacopy.packages.generalized.bourbaki_structure import BourbakiInvarianceDeclaration
 
@@ -651,11 +745,19 @@ def _cited_zero_proof(
         last = leg
         if not leg.closed:
             continue
-        cited = fire_declared(BourbakiInvarianceDeclaration(alg), lie)
+        # the declaration types its site with THE registry of the proof (a
+        # registry-declared f in f·z, f·U; K-SAG F25G3 K4X-E M-2)
+        cited = try_fire_declared(BourbakiInvarianceDeclaration(alg, registry), lie)
+        if cited is None:
+            from jacopy.proof.legs import leg_failed
+            from jacopy.proof.result import Goal
+
+            return leg_failed(Goal(target, Integer(0)), "declared (7.8) invariance at " + lie._repr_inner()[:80],
+                              None)
         from jacopy.proof.replay import replay
 
         after, _why = replay(sign(instance), [cited])
-        tail = recorded_normal_form(ExpansionEngine([]), after, registry)
+        tail = recorded_normal_form(ExpansionEngine([], registry=registry), after, registry)
         steps = list(leg.chain.steps) + [cited] + list(tail.chain)
         return certify_recorded(target, Integer(0), ProofChain(steps), registry, theorem=dict(
             name=name, statement=statement, from_axioms=from_axioms, notes=notes, source=source))
@@ -686,7 +788,7 @@ def prove_911(
         BIota(V, Sum(BLieZ(U, z), Neg(BD(BIota(U, z))))),
     )
     instance = _invariance_instance(
-        alg, ChiSec(z), PhiSec(U), PhiSec(V)
+        alg, ChiSec(alg, z), PhiSec(alg, U), PhiSec(alg, V)
     )
     return _cited_zero_proof(
         f"bourbaki_911_{alg.name}",
@@ -729,12 +831,12 @@ def prove_912(
         alg, registry, isotropic=True
     )
     target = Sum(
-        BLieRE(PhiSec(U), BIota(V, z)),
+        BLieRE(alg, PhiSec(alg, U), BIota(V, z)),
         Neg(BIota(lie_bracket(U, V), z)),
         Neg(BIota(V, BLieZ(U, z))),
     )
     instance = _invariance_instance(
-        alg, PhiSec(U), PhiSec(V), ChiSec(z)
+        alg, PhiSec(alg, U), PhiSec(alg, V), ChiSec(alg, z)
     )
     return _cited_zero_proof(
         f"bourbaki_912_{alg.name}",

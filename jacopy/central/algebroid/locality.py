@@ -123,11 +123,11 @@ class LocalityProjector(SectionMap):
         definition)."""
         base = (
             LocalityProjectorAbsorptionDefinition(self, registry),
-            LocalityProjectorKernelDefinition(self),
+            LocalityProjectorKernelDefinition(self, registry),
         )
         if self._admissible:
             return base + (
-                LocalityProjectorIdempotenceDefinition(self),
+                LocalityProjectorIdempotenceDefinition(self, registry),
             )
         return base
 
@@ -194,7 +194,8 @@ class LocalityProjectorIdempotenceDefinition(Definition):
     anchor = MappedSection
     source = cite("DereliDogan2023", "Definition 3.8, condition 2")
 
-    def __init__(self, projector: LocalityProjector) -> None:
+    def __init__(self, projector: LocalityProjector, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing; K-SAG F25G3 K4X-D A-5)
         self._projector = projector
         alg = projector.algebroid
         self.name = (
@@ -207,7 +208,7 @@ class LocalityProjectorIdempotenceDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
 
     def _matches_shape(self, expr: Expr) -> bool:
         alg = self._projector.algebroid
@@ -238,7 +239,8 @@ class LocalityProjectorKernelDefinition(Definition):
         cite("DereliDogan2023", "Definition 3.8, condition 1"),
     )
 
-    def __init__(self, projector: LocalityProjector) -> None:
+    def __init__(self, projector: LocalityProjector, registry=None) -> None:
+        self._registry = registry  # THE typing's registry (positive site typing; K-SAG F25G3 K4X-D A-5)
         self._projector = projector
         alg = projector.algebroid
         self.name = (
@@ -251,7 +253,7 @@ class LocalityProjectorKernelDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
 
     def _matches_shape(self, expr: Expr) -> bool:
         alg = self._projector.algebroid

@@ -496,7 +496,7 @@ def prove_projector_differs_from_pr2_on_a_frame(
     co = fr.dual()
     e0, e1 = fr.field("0"), fr.field("1")
     B = Wedge(co.field("0"), co.field("1"))
-    gap_vec, gap_form = _pair_diff(b_field_projector(B, e0, Integer(0)), (Integer(0), Integer(0)))
+    gap_vec, gap_form = _pair_diff(b_field_projector(B, e0, Integer(0), registry=registry), (Integer(0), Integer(0)))
     engine = _engine(registry, concrete_frame=(fr, dim))
     # three claims, each its own goal (J-019) and the RECORDED engine
     # normalization: the witness ⟨gap, e₁⟩ = 1 (the theorem), then

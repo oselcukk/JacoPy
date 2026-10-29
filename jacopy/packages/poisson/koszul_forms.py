@@ -29,6 +29,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from jacopy.algebra.derivation import Act
+from jacopy.core.trust import same_value as _same_value
 from jacopy.bibliography import cite
 from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval
@@ -168,14 +169,14 @@ class KoszulBracketDefinition(Definition):
         # site — asked after the (cheap) shape test, where the rule would fire
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.algebra.derivation import degree_of
 
         if not (
             isinstance(expr, KoszulBracket)
-            and expr.pi == self._structure.pi
+            and _same_value(expr.pi, self._structure.pi)
         ):
             return False
         # The degree-1 formula only: a node carrying determinably
@@ -183,10 +184,9 @@ class KoszulBracketDefinition(Definition):
         # mis-expanding.
         from jacopy.central.objects.kind import kind_of
 
-        from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+        from jacopy.packages._registry import rule_registry  # noqa: WPS433
 
-        ctx = current_context()
-        reg = getattr(self, "_registry", None) or (ctx[0] if ctx is not None else None)
+        reg = rule_registry(self)
         for leg in (expr.alpha, expr.beta):
             k = kind_of(leg, reg)
             # positive typing (K-SAG F25G T2b K-3): each leg SHOWN to be a
@@ -257,7 +257,7 @@ class SharpVFLinearityDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         if not (
             isinstance(expr, SharpVF)
-            and expr.pi == self._structure.pi
+            and _same_value(expr.pi, self._structure.pi)
         ):
             return False
         a = expr.alpha

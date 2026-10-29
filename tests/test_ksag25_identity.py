@@ -248,9 +248,9 @@ def test_L22_symmetric_part_collection_ignores_foreign_brackets(reg):
     a, b, c = F.sections("aF bF cF")
     u, v = E.sections("u v")
     eng = V.severa_engine(E, reg)
-    rhs = S.BMetric(S.BDop(S.BMetric(a, b)), c)
-    assert _status(eng, S.BMetric(Sum(F.bracket(a, b), F.bracket(b, a)), c), rhs, reg) != "CLOSED"
-    assert _status(eng, S.BMetric(Sum(E.bracket(a, b), F.bracket(b, a)), c), rhs, reg) != "CLOSED"
+    rhs = S.BMetric(E, S.BDop(E, S.BMetric(E, a, b)), c)
+    assert _status(eng, S.BMetric(E, Sum(F.bracket(a, b), F.bracket(b, a)), c), rhs, reg) != "CLOSED"
+    assert _status(eng, S.BMetric(E, Sum(E.bracket(a, b), F.bracket(b, a)), c), rhs, reg) != "CLOSED"
     rule = V.SymPartCollectDeclaration(E)
     assert rule.matches(Sum(E.bracket(u, v), E.bracket(v, u)))
     assert not rule.matches(Sum(F.bracket(a, b), F.bracket(b, a)))
@@ -391,8 +391,12 @@ def test_L44_a_total_component_input_needs_a_dimension():
         ComponentInput(Frame("e"), total=True)
     with pytest.raises(ValueError):
         ComponentInput(Frame("e"), holonomic=True)
-    data = ComponentInput(Frame("e"), dim=2, total=True)
+    from jacopy.central.objects import connection
+
+    data = ComponentInput(Frame("e"), dim=2, total=True, connection=connection())
     assert data.gamma(("0", "0", "1")) == Integer(0)
+    # Γ zeros belong to a connection: a total set without one states none (K-SAG F25-4 lane R)
+    assert ComponentInput(Frame("e"), dim=2, total=True).gamma(("0", "0", "1")) is None
     assert data.gamma(("s", "0", "1")) is None  # a bound label is never a position
     assert ComponentInput(Frame("e")).gamma(("0", "0", "1")) is None
 

@@ -47,6 +47,7 @@ of the untwisted interior's C∞-linearity and anticommutation.
 
 from __future__ import annotations
 from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import same_value as _same_value
 
 from typing import Optional, Tuple
 
@@ -64,7 +65,6 @@ from jacopy.packages.generalized._recorded import component_results
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExplicitAssumption
 from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem
 from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
 from jacopy.central.objects.tilde_interior import TildeInterior
@@ -206,7 +206,7 @@ class TildeInteriorAnticommuteDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return self._parts(expr) is not None
@@ -481,19 +481,18 @@ def _tilde_multivector_degree(e: Expr, registry) -> Optional[int]:
     return multivector_degree(e, registry)
 
 
-def _lichnerowicz_form_degree(N, calc_registry, e, reg):
+def _lichnerowicz_form_degree(N, e, reg):
     """The Lichnerowicz calculus' form degree (Nambu-dialect multivector
-    degree); ``calc_registry`` is the registry the calculus was built with
-    (part of its identity)."""
+    degree), typed with the question's registry ``reg``."""
     from jacopy.core.symbolic_degree import Degree
 
-    m = _lichnerowicz_degree(N, calc_registry, e, reg)
+    m = _lichnerowicz_degree(N, e, reg)
     if m is None:
         raise ValueError("multivector degree undetermined")
     return Degree.const(m)
 
 
-def _lichnerowicz_degree(N, calc_registry, e, reg) -> Optional[int]:
+def _lichnerowicz_degree(N, e, reg) -> Optional[int]:
     """The Lichnerowicz calculus' multivector degree, OPERATOR-AWARE: ``d_θ``
     of N's calculus raises it by one, its ``L̃`` keeps it. Only the ``d_θ`` /
     ``L̃`` OF THAT calculus grade (THE calculus owner test,
@@ -503,31 +502,26 @@ def _lichnerowicz_degree(N, calc_registry, e, reg) -> Optional[int]:
     from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative, belongs_to
 
     if isinstance(e, Act) and isinstance(e.op, (ExteriorDerivative, LieDerivative)):
-        if not belongs_to(e.op, lichnerowicz_calculus(N, calc_registry)):
+        if not belongs_to(e.op, lichnerowicz_calculus(N)):
             return None
-        inner = _lichnerowicz_degree(N, calc_registry, e.arg, reg)
+        inner = _lichnerowicz_degree(N, e.arg, reg)
         if inner is None:
             return None
         return inner + 1 if isinstance(e.op, ExteriorDerivative) else inner
     if isinstance(e, Neg):
-        return _lichnerowicz_degree(N, calc_registry, e.arg, reg)
+        return _lichnerowicz_degree(N, e.arg, reg)
     return _tilde_multivector_degree(e, reg)
 
 
-def _lichnerowicz_section_test(N, registry, e) -> bool:
-    """Is ``e`` a section (a 1-form) of the Lichnerowicz calculus?"""
+def _lichnerowicz_section_test(N, e, registry) -> bool:
+    """Is ``e`` a section (a 1-form) of the Lichnerowicz calculus? ``registry``
+    is the question's (BracketCalculus.is_section passes it; THE typing types a
+    function only with its declaration, so a registry-free reading would miss
+    d(h) for a declared h)."""
     from jacopy.core.symbolic_degree import Degree
     from jacopy.algebra.derivation import degree_of
 
-    calc_registry = registry  # the calculus' own registry (its identity)
-    if registry is None:
-        # the proof's registry (THE typing types a function only with its
-        # declaration): a registry-free reading misses d(h) for a declared h
-        from jacopy.proof.registry_facts import current_context
-
-        ctx = current_context()
-        registry = ctx[0] if ctx is not None else None
-    if _lichnerowicz_degree(N, calc_registry, e, registry) is not None:
+    if _lichnerowicz_degree(N, e, registry) is not None:
         return False
     try:
         return degree_of(e, registry) == Degree.const(1)
@@ -535,20 +529,22 @@ def _lichnerowicz_section_test(N, registry, e) -> bool:
         return False
 
 
-def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
+def lichnerowicz_calculus(N: NambuPoissonStructure):
     """The tilde calculus of ``θ`` in the NAMBU dialect as a
     :class:`~jacopy.central.calculus.BracketCalculus`: anchor ``θ♯``
     (``N.sharp_vf``), bracket the Koszul bracket, forms = multivectors.
     Its ``d`` is the Lichnerowicz–Poisson differential ``d_θ = [θ,·]_SN``
     — evaluated on 1-forms by the intrinsic Palais rule. Its maps are N's
     (``N.sharp_vf`` and library hooks of N): the calculus is identified by
-    N's multivector (K-SAG F25-I)."""
+    N's multivector (K-SAG F25-I). No registry is part of it: its grading
+    hooks type with the registry of each question (one calculus per ``N``,
+    built with or without a registry, pickled or not; K-SAG F25G3 K4X-E M-1)."""
     from jacopy.central.calculus import BracketCalculus
     from jacopy.central.calculus.bracket_calculus import CalculusHook
     from jacopy.packages.poisson.nambu import nambu_koszul_bracket
 
-    form_degree = CalculusHook(_lichnerowicz_form_degree, N, registry)
-    section_test = CalculusHook(_lichnerowicz_section_test, N, registry)
+    form_degree = CalculusHook(_lichnerowicz_form_degree, N)
+    section_test = CalculusHook(_lichnerowicz_section_test, N)
 
     from jacopy.central.calculus.bracket_calculus import RIGHT_LEIBNIZ_CLAIM, SKEW_CLAIM
     from jacopy.core.trust import _by_construction
@@ -608,7 +604,7 @@ class RFluxClosureDeclaration(Definition):
 
         self._N, self._R = N, R
         self._registry = registry  # THE typed-site question's registry (K-SAG F25-3, R-7)
-        self._head = lichnerowicz_d(N, R, registry)
+        self._head = lichnerowicz_d(N, R)
         self.owner = N
         self.anchor = MultiEval
         self.name = f"declared closure d_θR = 0 ({N.pi._repr_inner()}, R = {R._repr_inner()})"
@@ -634,10 +630,10 @@ class RFluxClosureDeclaration(Definition):
         return Integer(0)
 
 
-def lichnerowicz_d(N: NambuPoissonStructure, R: Expr, registry=None) -> Expr:
+def lichnerowicz_d(N: NambuPoissonStructure, R: Expr) -> Expr:
     """``d_θ R`` — the Lichnerowicz–Poisson differential of a
     multivector (the intrinsic ``d`` of :func:`lichnerowicz_calculus`)."""
-    return Act(lichnerowicz_calculus(N, registry).d, R)
+    return Act(lichnerowicz_calculus(N).d, R)
 
 
 def _peel_tilde_contractions(e: Expr):
@@ -739,7 +735,7 @@ class ThetaEvalOfContractionInteriorDefinition(Definition):
         from jacopy.core.multi_eval import MultiEval
         from jacopy.central.objects.interior import Interior
 
-        if not (isinstance(e, MultiEval) and e.head == self._N.pi and e.arity == 2):
+        if not (isinstance(e, MultiEval) and _same_value(e.head, self._N.pi) and e.arity == 2):
             return None
         for i in (0, 1):
             b = e.args[i]
@@ -762,12 +758,9 @@ class ThetaEvalOfContractionInteriorDefinition(Definition):
         closed for a non-alternating g), nor a form of symbolic degree."""
         from jacopy.central.objects.kind import kind_of
         from jacopy.core.multi_eval import admits_alternation
-        from jacopy.proof.registry_facts import current_context
+        from jacopy.packages._registry import rule_registry
 
-        reg = self._r
-        if reg is None:
-            ctx = current_context()
-            reg = ctx[0] if ctx is not None else None
+        reg = self._r if self._r is not None else rule_registry(self)
         k = kind_of(beta, reg)
         return k.kind == "form" and k.concrete_degree == 2 and admits_alternation(beta, reg, arity=2)
 
@@ -799,7 +792,7 @@ def _lichnerowicz_engine(N, registry):
     from jacopy.central.calculus import IntrinsicDDefinition
 
     eng = _engine(N, registry, declare_fi=False)
-    eng.register(IntrinsicDDefinition(lichnerowicz_calculus(N, registry), registry))
+    eng.register(IntrinsicDDefinition(lichnerowicz_calculus(N), registry))
     eng.register(TildeContractionAsEvalDefinition(registry))
     eng.register(ThetaEvalOfContractionInteriorDefinition(N, registry))
     return eng
@@ -855,7 +848,7 @@ def prove_r_twisted_jacobi_defect_is_dtheta_r(
     vec_defect = Act(Sum(jac(BR, 0), Neg(jac(B0, 0))), h)
     form_defect = Sum(jac(BR, 1), Neg(jac(B0, 1)))
     dtheta = MultiEval(
-        lichnerowicz_d(N, R, registry), omega, eta, zeta, d(h),
+        lichnerowicz_d(N, R), omega, eta, zeta, d(h),
         alternating=True, slot_kind="covector",
     )
     engine = _lichnerowicz_engine(N, registry)
@@ -933,14 +926,9 @@ def prove_r_twisted_jacobi(
         theta_dorfman,
     )
 
-    defect_vec, defect_form = prove_r_twisted_jacobi_defect_is_dtheta_r(
-        N, R, U, omega, V, eta, W, zeta, h, registry=registry
-    )
-    if defect_vec.status not in ("CLOSED", "UNVERIFIED") or defect_form.status not in ("CLOSED", "UNVERIFIED"):
-        # the defect theorem did not reach its goal: no route to state
-        failed = defect_vec if defect_vec.status not in ("CLOSED", "UNVERIFIED") else defect_form
-        raise ProofFailure(f"r_twisted_jacobi: the defect theorem does not close — {failed.reason or failed.status}")
-    thm_d = defect_vec.theorem
+    from jacopy.proof.legs import leg_failed
+    from jacopy.proof.result import Goal
+
     x, y, z = (U, omega), (V, eta), (W, zeta)
 
     def BR(p, q):
@@ -954,8 +942,22 @@ def prove_r_twisted_jacobi(
 
     jr_vec, j0_vec = Act(jac(BR, 0), h), Act(jac(B0, 0), h)
     jr_form, j0_form = jac(BR, 1), jac(B0, 1)
+    goals = (Goal(jr_vec, Integer(0)), Goal(jr_form, Integer(0)))
+
+    def _not_reached(leg, results):
+        # a sub-theorem the argument rests on did not reach its goal: the
+        # builder's verdict on BOTH of its goals (each component rests on it)
+        failed = next(r for r in results if r.status not in ("CLOSED", "UNVERIFIED"))
+        return tuple(leg_failed(g, leg, failed, owner=N) for g in goals)
+
+    defect_vec, defect_form = prove_r_twisted_jacobi_defect_is_dtheta_r(
+        N, R, U, omega, V, eta, W, zeta, h, registry=registry
+    )
+    if any(r.status not in ("CLOSED", "UNVERIFIED") for r in (defect_vec, defect_form)):
+        return _not_reached("Jacobi defect theorem (J_R − J_θ = d_θR)", (defect_vec, defect_form))
+    thm_d = defect_vec.theorem
     dtheta = MultiEval(
-        lichnerowicz_d(N, R, registry), omega, eta, zeta, d(h),
+        lichnerowicz_d(N, R), omega, eta, zeta, d(h),
         alternating=True, slot_kind="covector",
     )
     if cite_theta_jacobi:
@@ -976,6 +978,9 @@ def prove_r_twisted_jacobi(
         t_vec, t_form = prove_theta_jacobi(
             N, U, omega, V, eta, W, zeta, h, X, registry=registry
         )
+        if any(r.status not in ("CLOSED", "UNVERIFIED") for r in (t_vec, t_form)):
+            # an unreached [C'1] is no "proven" step (K4X-E A-1)
+            return _not_reached("[C'1] of the θ-double (prove_theta_jacobi)", (t_vec, t_form))
         thm_t_vec, thm_t_form = t_vec.theorem, t_form.theorem
         c1_vec, c1_form = list(t_vec.chain.steps), list(t_form.chain.steps)
         assumptions = ("declared Poisson condition ([C'1] proven)", "declared closure d_θR = 0")
@@ -1050,7 +1055,7 @@ def prove_r_twisted_jacobi(
             from jacopy.proof.expansion import ExpansionEngine
             from jacopy.packages.generalized._recorded import recorded_normal_form
 
-            part = list(part) + list(recorded_normal_form(ExpansionEngine([]), final, registry).chain)
+            part = list(part) + list(recorded_normal_form(ExpansionEngine([], registry=registry), final, registry).chain)
         chain = ProofChain(part)
         theorem = Theorem(
             name=name,

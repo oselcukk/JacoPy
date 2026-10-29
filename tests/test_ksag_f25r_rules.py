@@ -462,7 +462,8 @@ def _isotropy_goal(alg_name, engine_alg, bracket_name=None):
     U, V = vector_fields("U V")
     (z,) = BP.BourbakiPreCalculus().z_sections("z")
     eng = BX.exact_bourbaki_engine(engine_alg, reg, isotropic=True)
-    lhs = BS.BMetric(BX.ChiSec(z), AlgebroidBracket(bracket_name or alg_name, BX.PhiSec(U), BX.PhiSec(V)))
+    lhs = BS.BMetric(engine_alg, BX.ChiSec(engine_alg, z),
+                     AlgebroidBracket(bracket_name or alg_name, BX.PhiSec(engine_alg, U), BX.PhiSec(engine_alg, V)))
     return prove(lhs, BP.BIota(BP.lie_bracket(U, V), z), engine=eng, registry=reg)
 
 
@@ -476,7 +477,9 @@ def test_isotropy_reaches_the_lie_bracket_only_through_the_declared_anchor_morph
     import jacopy.packages.generalized.bourbaki_exact as BX
     from jacopy.central.algebroid import algebroid
 
-    bare = algebroid("Eb")  # declares nothing: rho([phi U, phi V]) = [U, V] is not available
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    bare = bourbaki_structure_context("Eb")  # declares nothing: rho([phi U, phi V]) = [U, V] is not available
     assert _isotropy_goal("Eb", bare).status == "RESIDUAL"
     E = BX.exact_bourbaki_context("E")
     assert _isotropy_goal("F", E, bracket_name="F").status != "CLOSED"  # a foreign bracket
@@ -498,7 +501,9 @@ def test_wrong_fix_isotropy_with_the_lie_bracket_built_in(monkeypatch):
 
     monkeypatch.setattr(BX.IsotropyDeclaration, "rewrite", silent)
     monkeypatch.setattr(BX.IsotropyDeclaration, "_own_bracket", lambda self, u: True)
-    assert _isotropy_goal("Eb", algebroid("Eb")).status == "CLOSED"
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    assert _isotropy_goal("Eb", bourbaki_structure_context("Eb")).status == "CLOSED"
 
 
 # --------------------------------------------------------------------- #
@@ -520,10 +525,11 @@ def _section_atom_goals():
     E = BX.exact_bourbaki_context("E")
     Eg = algebroid("G")
     (u,) = Eg.sections("u")
+    psi = GT.twist_morphism(Eg)
     return [
-        (BX.exact_bourbaki_engine(E, reg), AlgebroidBracket("E", BX.PhiSec(U), BX.ChiSec(z)), BX.ChiSec(BP.BLieZ(U, z)), reg),
+        (BX.exact_bourbaki_engine(E, reg), AlgebroidBracket("E", BX.PhiSec(E, U), BX.ChiSec(E, z)), BX.ChiSec(E, BP.BLieZ(U, z)), reg),
         (BP.bourbaki_engine(reg), BP.BLieZ(U, Product(f, z)), Sum(Product(f, BP.BLieZ(U, z)), Product(Act(U, f), z)), reg),
-        (GT.general_twist_engine(Eg, reg), GT.PsiInvSec(GT.PsiSec(u)), u, reg),
+        (GT.general_twist_engine(Eg, reg), GT.PsiInvSec(psi, GT.PsiSec(psi, u)), u, reg),
     ]
 
 
@@ -559,12 +565,13 @@ def _bourbaki_constants():
     (r,) = B.r_sections("r")
     two = Integer(2)
     eng = BP.bourbaki_engine(reg)
+    Ex = BX.exact_bourbaki_context("E")
     true = [
         (eng, BP.BD(Product(two, r)), Product(two, BP.BD(r))),
         (eng, BP.BLieR(U, Product(two, r)), Product(two, BP.BLieR(U, r))),
         (eng, BP.BSymbol(Product(two, f), r), Product(two, BP.BSymbol(f, r))),
         (eng, BP.BLieZ(Product(two, U), z), Product(two, BP.BLieZ(U, z))),
-        (BS.bourbaki_structure_engine(BX.exact_bourbaki_context("E"), reg), BS.BDop(Product(two, r)), Product(two, BS.BDop(r))),
+        (BS.bourbaki_structure_engine(Ex, reg), BS.BDop(Ex, Product(two, r)), Product(two, BS.BDop(Ex, r))),
         (eng, BP.BLieZ(U, Product(z, f)), Sum(Product(f, BP.BLieZ(U, z)), Product(Act(U, f), z))),
         (eng, BP.BIota(U, Product(z, f)), Product(f, BP.BIota(U, z))),
     ]

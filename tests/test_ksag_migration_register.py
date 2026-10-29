@@ -274,9 +274,8 @@ def _honest_poisson_bracket():
     assert PoissonBracketDefinition(P, reg).matches(PoissonBracketValue(P.pi, f, g))
 
 
-@_entry("S-21, lanes B/D, J-512: PoissonSNDeclaration tests its first slot with expr.a == pi, so a caller's lying "
-        "PVector closes [sigma, pi]_SN = 0",
-        kind="soundness")
+# S-21 (J-512) flipped by K-SAG F25-4 lane R (E-1: every structure-value comparison asks
+# core.trust.same_value): a normal regression test now, its honest half kept
 def test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom():
     from jacopy.packages.poisson.core import poisson_engine, poisson_structure
 
@@ -287,9 +286,8 @@ def test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom():
     assert not prove(SN(_AnyBivector("σ", degree=2), P.pi), Integer(0), engine=eng, registry=reg).closed
 
 
-@_entry("S-21, lanes B/D, J-512: the Poisson definitional rules test expr.pi == pi, so {f,g}_sigma of a caller's "
-        "lying PVector unfolds as pi(df,dg)",
-        kind="soundness")
+# S-21 (J-512) flipped by K-SAG F25-4 lane R (E-1: every structure-value comparison asks
+# core.trust.same_value): a normal regression test now, its honest half kept
 def test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi():
     from jacopy.central.objects import functions
     from jacopy.packages.poisson.core import PoissonBracketDefinition, PoissonBracketValue, poisson_structure
@@ -751,7 +749,7 @@ def _split_anchor_case(A):
     # chi takes a Z-SECTION (K-SAG F25-3, F25G2 K1 S-1: chi(V) of a vector field is ill-typed)
     (V,) = BourbakiPreCalculus().z_sections("V")
     try:
-        r = prove(Act(A.anchor(ChiSec(V)), h), Integer(0), engine=exact_bourbaki_engine(A, reg), registry=reg)
+        r = prove(Act(A.anchor(ChiSec(A, V)), h), Integer(0), engine=exact_bourbaki_engine(A, reg), registry=reg)
     except ProofFailure:
         return "refused", []
     return r.status, [a.name for a in r.requires if a.kind in ("declared", "hypothesis")]
@@ -775,7 +773,9 @@ def test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement():
     _honest_split_anchor()
     status, declared = _split_anchor_case(exact_bourbaki_context("X"))
     assert any("8.5" in n or "exact" in n for n in declared), declared    # the exactness is SHOWN
-    bare_status, bare_declared = _split_anchor_case(algebroid("E"))
+    from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
+
+    bare_status, bare_declared = _split_anchor_case(bourbaki_structure_context("E"))
     assert bare_status != "CLOSED" or any("8.5" in n or "exact" in n for n in bare_declared), bare_status
 
 
@@ -1248,13 +1248,11 @@ A1 = "test_A1_lanesCD_B_J512_twin_calculus_m_uu_never_closes_without_antisymmetr
 
 #: wrong fix -> (patch, entries it must NOT flip green, what the entry raises under it)
 _WRONG_FIXES = {
-    "RG1 Poisson bracket definition never matches": (
-        _matches_never("jacopy.packages.poisson.core.PoissonBracketDefinition.matches"),
-        ["test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi"], AssertionError),
+    # (RG1 "Poisson bracket definition never matches": its only entry, S-21, flipped by F25-4 lane R;
+    # the honest half of that test, test_S21_…_bracket_is_not_unfolded_by_pi, now guards the wrong fix)
     "RG2 Poisson SN declaration never matches": (
         _matches_never("jacopy.packages.poisson.core.PoissonSNDeclaration.matches"),
-        ["test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom",
-         "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure"], AssertionError),
+        ["test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure"], AssertionError),
     # (RG3 "scalar contract switched off": its last entry, K-60 section of a TM subclass, closed by
     # phase 2.5 round 2 lane T — a normal test with its own control, test_K60_wrong_fix_section_value_by_isinstance)
     "W1 alternation never inherited by an operator": (_alternation_never_inherited, [S20, A1], AssertionError),
@@ -1355,8 +1353,6 @@ REGISTER = {
     "test_S19_laneD_J003_poisson_engine_default_does_not_declare_for_the_structure": ("S-19", "D", "J-003", "soundness"),
     "test_S19_laneD_J003_nambu_declare_fi_does_not_declare_for_the_structure": ("S-19", "D", "J-003", "soundness"),
     "test_A1c_lanesCD_B_J512_twin_d_is_unrolled_by_the_palais_formula": ("A-1 / S-20 completeness", "C/D + B", "J-512", "completeness"),
-    "test_S21_lanesBD_J512_a_lying_bivector_is_not_pi_in_the_SN_axiom": ("S-21", "B/D", "J-512", "soundness"),
-    "test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi": ("S-21", "B/D", "J-512", "soundness"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512", "soundness"),
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512", "completeness"),
     "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001", "soundness"),
@@ -1386,9 +1382,10 @@ def test_the_register_lists_exactly_its_entries():
         assert fid in mark.kwargs["reason"] and item in mark.kwargs["reason"], n
         # the class is pinned too, on the entry itself (machine-readable)
         assert getattr(vars(module)[n], "register_class", None) == kind, n
-    # the soundness entries (lead decision 2026-10-28): S-19 x2, S-21 x2, A-2 lane E, K-4
+    # the soundness entries (lead decision 2026-10-28): S-19 x2, A-2 lane E, K-4 (S-21 x2 flipped by
+    # K-SAG F25-4 lane R)
     assert sorted(REGISTER[n][0] for n in REGISTER if REGISTER[n][3] == "soundness") == sorted(
-        ["S-19", "S-19", "S-21", "S-21", "A-2", "K-4 (gate 3, lane A review)"])
+        ["S-19", "S-19", "A-2", "K-4 (gate 3, lane A review)"])
     assert {REGISTER[n][3] for n in REGISTER} <= set(ENTRY_CLASSES)
 
 

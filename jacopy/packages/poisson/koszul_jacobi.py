@@ -518,7 +518,7 @@ class _SeedProvers:
             unfold = _theorem(
                 "koszul seed Sbr: sharp evaluation",
                 pre, target,
-                ExpansionEngine([SharpEvaluationDefinition(self._P)]),
+                ExpansionEngine([SharpEvaluationDefinition(self._P)], registry=reg),
                 reg,
             )
             return _theorem(
@@ -558,7 +558,7 @@ class _SeedProvers:
                     SNBivectorGeneralEvalDefinition(P, reg),
                     SharpEvaluationDefinition(P),
                     SharpPairingLinearityDefinition(P, reg),
-                ]),
+                ], registry=reg),
                 reg,
             )
             return _theorem(
@@ -581,7 +581,7 @@ class _SeedProvers:
                 "koszul seed brD: ⟨c,[X,D]⟩ = X⟨c,D⟩ − ⟨L_X c, D⟩",
                 lhs,
                 Sum(Act(X, Pairing(c, Dv)), Neg(Pairing(Lc, Dv))),
-                ExpansionEngine([_InstanceOf(self._il, Pairing(Lc, Dv))]),
+                ExpansionEngine([_InstanceOf(self._il, Pairing(Lc, Dv))], registry=reg),
                 reg,
             )
             return _theorem(
@@ -678,7 +678,7 @@ class _SeedProvers:
         return _theorem(
             "koszul seed Xblift: ⟨a,[X,V]⟩ − X⟨a,V⟩ + ⟨L_X a, V⟩ = 0",
             expr, Integer(0),
-            ExpansionEngine([_InstanceOf(self._il, Pairing(self._L(X, a), V))]),
+            ExpansionEngine([_InstanceOf(self._il, Pairing(self._L(X, a), V))], registry=self._registry),
             self._registry,
         )
 
@@ -707,7 +707,7 @@ def _seed_records(
     sharp = pv._sharp
     trip = (alpha, beta, gamma)
     pairs = [(a, b) for a in trip for b in trip if a is not b]
-    sharp_only = ExpansionEngine([SharpEvaluationDefinition(P)])
+    sharp_only = ExpansionEngine([SharpEvaluationDefinition(P)], registry=registry)
     raw: List[Tuple[str, Expr, str, Callable]] = []
 
     def add(family, expr, origin, prover):
@@ -959,13 +959,11 @@ def prove_koszul_zero_by_certificate(
     if result.status not in ("CLOSED", "UNVERIFIED"):
         # the certificate's combination did not close: the verdict on the
         # TARGET keeps that leg's status and residual (named in the reason)
-        why = ("Koszul certificate: the cited zeros leave "
-               f"{getattr(result.residual, '_repr_inner', lambda: '?')()[:140]}"
-               + ("; " + "; ".join(final.assembly_report[:3]) if final.assembly_report else ""))
-        if result.status == "INVALID":
-            return ProofResult.invalid(goal, why)
-        return ProofResult(goal=goal, status=result.status, residual=result.residual, reason=why,
-                           chain=result.chain, budget=result.budget)
+        from jacopy.proof.legs import leg_failed
+
+        leg = ("Koszul certificate combination (the cited zeros"
+               + ("; " + "; ".join(final.assembly_report[:3]) if final.assembly_report else "") + ")")
+        return leg_failed(goal, leg, result)
     chain = ProofChain(steps + list(result.chain.steps))
     return certify(goal, chain, registry=registry, max_steps=max_steps, engine=final,
                    oracle_kw={"source": "prove_koszul_zero_by_certificate"})

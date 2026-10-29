@@ -73,7 +73,7 @@ from jacopy.packages.metric_affine.frame_components import (
     FrameConnectionCoefficientDefinition,
     FramePairingScalarDefinition,
     FramePairingSplitDefinition,
-    check_bound_index,
+    bound_index_label,
     connection_form,
 )
 from jacopy.packages.metric_affine.modified import (
@@ -163,7 +163,7 @@ def e_cartan_first_sides(
     b: IndexLike,
     c: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     projected_d: bool = False,
 ):
     """``(lhs, rhs, derived)`` of the first equation on ``(e_b, e_c)``:
@@ -175,7 +175,7 @@ def e_cartan_first_sides(
     from jacopy.core.wedge import Wedge
     from jacopy.central.objects.frame import FrameIndex
 
-    check_bound_index(bound, a, b, c)
+    bound = bound_index_label(bound, a, b, c)
     derived = derived_algebroid(base, projected=projected_d)
     e_up = fr.dual().field(a)
     eb, ec = fr.field(b), fr.field(c)
@@ -198,7 +198,7 @@ def prove_e_cartan_first(
     b: IndexLike,
     c: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     registry: Optional[PropertyRegistry] = None,
 ) -> ProofResult:
     """[ADM Prop 3.9, first of (3.48)], frame-evaluated:
@@ -223,7 +223,7 @@ def e_cartan_second_sides(
     c: IndexLike,
     d: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     projected_d: bool = True,
 ):
     """``(lhs, rhs, derived)`` of the second equation on ``(e_c, e_d)``:
@@ -235,7 +235,7 @@ def e_cartan_second_sides(
     from jacopy.core.wedge import Wedge
     from jacopy.central.objects.frame import FrameIndex
 
-    check_bound_index(bound, a, b, c, d)
+    bound = bound_index_label(bound, a, b, c, d)
     derived = derived_algebroid(base, projected=projected_d)
     ec, ed = fr.field(c), fr.field(d)
     lhs = Pairing(
@@ -268,7 +268,7 @@ def prove_e_cartan_second(
     c: IndexLike,
     d: IndexLike,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
     registry: Optional[PropertyRegistry] = None,
 ) -> ProofResult:
     """[ADM Prop 3.9, second of (3.48)], frame-evaluated:

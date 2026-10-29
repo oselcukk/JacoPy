@@ -73,6 +73,7 @@ from jacopy.packages.generalized.bourbaki_precalculus import (
     BLieZ,
     BSymbol,
     _split_scalar,
+    same_algebroid,
 )
 from jacopy.packages.generalized.bourbaki_structure import (
     BMetric,
@@ -280,7 +281,7 @@ class LeftLeibnizTheoremRule(CitedTheoremMixin, Definition):
                     Act(self._alg.anchor(expr.v), f), rest
                 )
             ),
-            BSymbolL(f, BMetric(rest, expr.v)),
+            BSymbolL(self._alg, f, BMetric(self._alg, rest, expr.v)),
         )
 
 
@@ -294,18 +295,29 @@ class LSymbolViaChiDefinition(Definition):
     )
     anchor = BSymbolL
 
+    def __init__(self, alg=None) -> None:
+        # the exact decomposition is a datum of ONE structure: scoped to it
+        # (None: every structure's own 𝕃 → its own χ; K-SAG F25-4R bq)
+        from jacopy.packages.generalized.bourbaki_exact import _rule_scope
+
+        self._scope = _rule_scope(alg, "LSymbolViaChiDefinition")
+        if self._scope is not None:
+            self.owner = self._scope
+
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
-        return isinstance(expr, BSymbolL)
+        return isinstance(expr, BSymbolL) and (
+            self._scope is None or same_algebroid(self._scope, expr.algebroid)
+        )
 
     def rewrite(self, expr: Expr) -> Expr:
-        return ChiSec(BSymbol(expr.f, expr.r))
+        return ChiSec(expr.algebroid, BSymbol(expr.f, expr.r))
 
 
 class SymPartCollectDeclaration(Definition):
@@ -356,7 +368,7 @@ class SymPartCollectDeclaration(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
@@ -371,7 +383,7 @@ class SymPartCollectDeclaration(Definition):
         )
 
         i, j, sign, core = self._find_pair(expr)
-        replacement = BDop(BMetric(core.u, core.v))
+        replacement = BDop(self._alg, BMetric(self._alg, core.u, core.v))
         if sign < 0:
             replacement = Neg(replacement)
         rest = [
@@ -394,18 +406,30 @@ class PhiIsotropyDeclaration(Definition):
     source = cite("CatalOzerDereliDogan2022", "Corollary 9.1")
     anchor = BMetric
 
+    def __init__(self, alg=None) -> None:
+        # declared of ONE structure's g and φ (None: every structure's own;
+        # K-SAG F25-4R bq)
+        from jacopy.packages.generalized.bourbaki_exact import _rule_scope
+
+        self._scope = _rule_scope(alg, "PhiIsotropyDeclaration")
+        if self._scope is not None:
+            self.owner = self._scope
+
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, BMetric)
             and isinstance(expr.u, PhiSec)
             and isinstance(expr.v, PhiSec)
+            and (self._scope is None or same_algebroid(self._scope, expr.algebroid))
+            and same_algebroid(expr.algebroid, expr.u.algebroid)
+            and same_algebroid(expr.algebroid, expr.v.algebroid)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -434,7 +458,7 @@ def severa_engine(
 
     rules: List[Definition] = [
         SplitLinearityDefinition(registry),
-        LSymbolViaChiDefinition(),
+        LSymbolViaChiDefinition(alg),
         SymPartCollectDeclaration(alg),
         LieBracketLeibnizDefinition(registry),
         BracketOrientationDefinition(registry),
@@ -443,8 +467,8 @@ def severa_engine(
         rules.append(RightLeibnizTheoremRule(alg, registry))
         rules.append(LeftLeibnizTheoremRule(alg, registry))
     if isotropic_phi:
-        rules.append(PhiIsotropyDeclaration())
-    eng = ExpansionEngine(rules)
+        rules.append(PhiIsotropyDeclaration(alg))
+    eng = ExpansionEngine(rules, registry=registry)
     for d_ in exact_bourbaki_engine(
         alg, registry, isotropic=isotropic_chi
     ).definitions:
@@ -464,8 +488,8 @@ def delta(alg: Algebroid, U: Expr, V: Expr) -> Expr:
     """``Δ(U,V) := [φU, φV]_E − φ([U,V])`` — the horizontal
     curvature of the splitting; ``χH = Δ``."""
     return Sum(
-        alg.bracket(PhiSec(U), PhiSec(V)),
-        Neg(PhiSec(lie_bracket(U, V))),
+        alg.bracket(PhiSec(alg, U), PhiSec(alg, V)),
+        Neg(PhiSec(alg, lie_bracket(U, V))),
     )
 
 
@@ -506,10 +530,10 @@ def prove_chi_phi_bracket(
         alg, registry, leibniz_rules=False
     )
     diff = Sum(
-        alg.bracket(ChiSec(z), PhiSec(V)),
+        alg.bracket(ChiSec(alg, z), PhiSec(alg, V)),
         Neg(
             ChiSec(
-                Sum(Neg(BLieZ(V, z)), BD(BIota(V, z)))
+                alg, Sum(Neg(BLieZ(V, z)), BD(BIota(V, z)))
             )
         ),
     )
@@ -556,7 +580,7 @@ def prove_chi_chi_bracket_vanishes(
         alg, registry, leibniz_rules=False
     )
     instance = _invariance_instance(
-        alg, ChiSec(z), ChiSec(y), w
+        alg, ChiSec(alg, z), ChiSec(alg, y), w
     )
     step_cite = ProofStep(
         instance,
@@ -582,7 +606,7 @@ def prove_chi_chi_bracket_vanishes(
         else Sum(*contributions),
         registry,
     )
-    target = alg.bracket(ChiSec(z), ChiSec(y))
+    target = alg.bracket(ChiSec(alg, z), ChiSec(alg, y))
     sign, core = (
         (1, X)
         if not isinstance(X, Neg)
@@ -679,11 +703,11 @@ def prove_delta_first_slot_anomaly(
     ``H(fU, V) = fH(U,V) + l_{df}F(U,V)`` (left-Leibniz cited;
     ``𝕃 = χl``)."""
     engine = severa_engine(alg, registry)
-    F = BMetric(PhiSec(U), PhiSec(V))
+    F = BMetric(alg, PhiSec(alg, U), PhiSec(alg, V))
     diff = Sum(
         delta(alg, Product(f, U), V),
         Neg(Product(f, delta(alg, U, V))),
-        Neg(ChiSec(BSymbol(f, F))),
+        Neg(ChiSec(alg, BSymbol(f, F))),
     )
     return _zero_theorem(
         f"severa_delta_first_anomaly_{alg.name}",
@@ -755,14 +779,14 @@ def prove_h_antisymmetric_for_isotropic_phi(
         leibniz_rules=False,
         isotropic_phi=isotropic_phi,
     )
-    F = BMetric(PhiSec(U), PhiSec(V))
+    F = BMetric(alg, PhiSec(alg, U), PhiSec(alg, V))
     diff = (
         Sum(delta(alg, U, V), delta(alg, V, U))
         if isotropic_phi
         else Sum(
             delta(alg, U, V),
             delta(alg, V, U),
-            Neg(ChiSec(BD(F))),
+            Neg(ChiSec(alg, BD(F))),
         )
     )
     label = (

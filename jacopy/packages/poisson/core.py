@@ -407,7 +407,7 @@ class PoissonBracketDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, PoissonBracketValue)
-            and expr.pi == self._structure.pi
+            and _same_value(expr.pi, self._structure.pi)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -449,7 +449,7 @@ class HamiltonianActionDefinition(Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, HamiltonianVF)
-            and expr.op.pi == self._structure.pi
+            and _same_value(expr.op.pi, self._structure.pi)
             and is_scalar_function(expr.arg, self._registry)
         )
 
@@ -478,13 +478,13 @@ class SharpEvaluationDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Pairing)
             and isinstance(expr.X, SharpVF)
-            and expr.X.pi == self._structure.pi
+            and _same_value(expr.X.pi, self._structure.pi)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -526,7 +526,7 @@ class SharpActionDefinition(Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, SharpVF)
-            and expr.op.pi == self._structure.pi
+            and _same_value(expr.op.pi, self._structure.pi)
             and is_scalar_function(expr.arg, self._registry)
         )
 
@@ -625,7 +625,7 @@ class PoissonSNDeclaration(Definition):
         return (
             isinstance(expr, BracketApply)
             and expr.bracket is SN
-            and expr.a == self._structure.pi
+            and _same_value(expr.a, self._structure.pi)
             and _same_value(expr.b, self._structure.pi)
         )
 

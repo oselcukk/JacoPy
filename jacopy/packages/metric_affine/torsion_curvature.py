@@ -247,7 +247,7 @@ ETorsionExpansionDefinition` with the algebroid bracket)."""
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Torsion) and is_tangent_bundle(expr.bundle)  # THE tangent-bundle test (K-60)
@@ -276,7 +276,7 @@ class CurvatureExpansionDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, Curvature) and is_tangent_bundle(expr.bundle)  # THE tangent-bundle test (K-60)
