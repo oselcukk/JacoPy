@@ -1847,6 +1847,14 @@ def _kind_of_zero_direction(op, arg, inner: Kind, registry) -> Kind:
     return ZERO if along.known else along
 
 
+def _differentiates(inner: Kind, bundle) -> bool:
+    """A derivative of ``bundle`` (a connection on it, its Lie derivative) acts on
+    ``inner``: a value of ``bundle`` or of its tensor bundles — its node's
+    bundle THE typing identity's ``bundle`` — or a value that carries no
+    bundle (a function). One judgment for ∇ and ℒ (K-SAG F25-4 T5)."""
+    return inner.bundle is None or _same_bundle_id(inner.bundle, bundle)
+
+
 def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     """``degree(Act(D, a)) = action_shift(D, domain(a)) + degree(a)`` —
     only when ``D``'s homogeneous shift on that domain is known:
@@ -2052,7 +2060,9 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
                     and not _same_bundle_id(vk.bundle, B):
                 return MISMATCH  # L^E along a section of another bundle (K-SAG F25G)
             if _of_tm_calculus(op):
-                if inner.bundle is not None and not _is_tangent_bundle(inner.bundle):
+                from jacopy.central.objects.bundle import TM
+
+                if not _differentiates(inner, TM):
                     return MISMATCH  # the TM Lie derivative of another bundle's value (T2a-V: L_X u_E)
                 # the DIRECTION is a section of the calculus' bundle, as ι_X's
                 # vector is (K-SAG F25-R: L_u α with u an E-section was a form)
@@ -2060,13 +2070,18 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
                     return MISMATCH
                 if vk.bundle is None and is_section_valued(op.vector):
                     return MISMATCH
-            elif vk.bundle is not None and inner.bundle is not None and not _same_bundle_id(vk.bundle, inner.bundle):
+            elif vk.bundle is not None and not _differentiates(inner, vk.bundle):
                 return MISMATCH  # a section of one bundle does not differentiate a value of another
         if isinstance(op, CovariantOp) and vk.bundle is not None and op.bundle is not None \
                 and not _same_bundle_id(vk.bundle, op.bundle):
             # ∇ of a connection on B differentiates along sections of B (TM for
             # an ordinary connection on TM, A for an A-connection): ∇_u f with u
             # an E-section and ∇ on TM is no derivative (K-SAG F25G T2a S2)
+            return MISMATCH
+        if isinstance(op, CovariantOp) and op.bundle is not None and not _differentiates(inner, op.bundle):
+            # ... and it differentiates sections of B and its tensor bundles only: ∇_X q
+            # (q ∈ Γ(F)), ∇_X u (u ∈ Γ(E)), ∇_X μ_E of a TM connection are no values
+            # (K-SAG F25-4 T5, KS-NEW-5: only the direction was asked)
             return MISMATCH
         return inner
     if isinstance(op, Flat):

@@ -865,3 +865,28 @@ def test_the_research_sections_use_the_typing_bundle_identity():
 
     assert sections._same_bundle(jacopy.tangent_bundle(dim=3), jacopy.tangent_bundle())
     assert not sections._same_bundle(jacopy.tangent_bundle(dim=3), jacopy.tangent_bundle(dim=4))
+
+
+def test_a_connection_differentiates_values_of_its_own_bundle_only():
+    # KS-NEW-5: the covariant derivative asked its direction only
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, forms, vector_fields
+    from jacopy.central.objects.connection import connection
+    from jacopy.packages.metric_affine.e_connection import e_connection
+    from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
+
+    reg = PropertyRegistry()
+    E = algebroid("E", Bundle("E"), declare=("local",))
+    u, v = E.sections("u v")
+    X, Y = vector_fields("X Y")
+    (q,) = vector_fields("q", bundle=Bundle("F"))
+    (mu,) = forms("mu", degree=1, bundle=E.bundle)
+    nab, nE = connection(), e_connection(E)
+    eng = metric_affine_engine(registry=reg)
+    for e in (Act(nab.op(X), q), Act(nab.op(X), u), Act(nab.op(X), mu)):
+        assert kind_of(e, reg).kind == "mismatch", e
+        assert prove(_zero(e), Integer(0), engine=eng, registry=reg).status == "INVALID", e
+    for e in (Act(nab.op(X), Y), Act(nE.op(u), v)):
+        assert kind_of(e, reg).kind == "vector", e
+        assert prove(_zero(e), Integer(0), engine=eng, registry=reg).status == CLOSED, e
