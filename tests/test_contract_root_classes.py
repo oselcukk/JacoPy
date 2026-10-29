@@ -82,28 +82,7 @@ ALLOWED_SWAP = {
 }
 
 #: (class, edge, variant) -> pending label
-PENDING_SWAP = {
-    ("Curvature", 0, "foreign"): "pending: lane T5, K4X-F S-1 (Curvature checks only Z; Torsion checks every slot)",
-    ("Curvature", 1, "foreign"): "pending: lane T5, K4X-F S-1 (Curvature checks only Z; Torsion checks every slot)",
-    ("MetricValue", "all", "foreign-all"): "pending: lane T5, K4X-F S-1 (slots compared with each other, "
-                                           "never with the metric's bundle: g_TM(u, v))",
-    ("NonMetricity", 0, "foreign"): "pending: lane T5, K4X-F S-1 (Q(X,Y,Z) checks no bundle)",
-    ("NonMetricity", 1, "foreign"): "pending: lane T5, K4X-F S-1 (Q(X,Y,Z) checks no bundle)",
-    ("NonMetricity", 2, "foreign"): "pending: lane T5, K4X-F S-1 (Q(X,Y,Z) checks no bundle)",
-    ("NonMetricity", "all", "foreign-all"): "pending: lane T5, K4X-F S-1 (Q(X,Y,Z) checks no bundle)",
-    ("Flat", 0, "wrong"): "pending: lane T5, K4X-G S-2 (Flat/Sharp do not check the carrier)",
-    ("Flat", 0, "undef"): "pending: lane T5, K4X-G S-2 (Flat/Sharp do not check the carrier; undefined carrier)",
-    ("Sharp", 0, "wrong"): "pending: lane T5, K4X-G S-2 (Flat/Sharp do not check the carrier)",
-    ("Sharp", 0, "undef"): "pending: lane T5, K4X-G S-2 (Flat/Sharp do not check the carrier; undefined carrier)",
-    ("PartialEval", 0, "undef"): "pending: lane T5, K4X-G S-2 (the musical view's head carrier is not checked "
-                                 "for definedness: PartialEval(0^(-1), 2, {0: X}) typed form:1)",
-    ("TildeInterior", 0, "foreign"): "pending: lane T5, KS-NEW-1 (bare iota~ types any contracting argument)",
-    ("TildeInterior", 0, "wrong"): "pending: lane T5, KS-NEW-1 (bare iota~_X typed operator; iota_a is a mismatch)",
-    ("TildeInterior", 0, "undef"): "pending: lane T5, KS-NEW-1 (bare iota~ of an undefined value typed operator)",
-    ("BMetric", 0, "foreign"): "pending: lane R, KS-NEW-2 (part_slot('E') accepts any non-tangent section)",
-    ("BMetric", 1, "foreign"): "pending: lane R, KS-NEW-2 (part_slot('E') accepts any non-tangent section)",
-    ("BLieRE", 0, "foreign"): "pending: lane R, KS-NEW-2 / R-S3 (part_slot('E') accepts any non-tangent section)",
-}
+PENDING_SWAP = {}  # emptied by the merge of lanes T5 and R (MERGE-F25-5)
 
 
 @pytest.fixture(scope="module")
@@ -124,9 +103,10 @@ def test_ks1_the_catalogue_is_well_typed():
 
     W = rc.world()
     untyped = {n: rc.show(kind_of(x, W["reg"])) for n, x in rc.catalogue(W).items() if not kind_of(x, W["reg"]).known}
-    # leaves of no kind (a bare symbol, an index, pattern wildcards) and the two Bourbaki symbols whose
-    # catalogue instance mixes the quintet with a TM function slot (a known mismatch, kept as one)
-    assert set(untyped) == {"Symbol", "FrameIndex", "Wildcard", "SeqWildcard", "BSymbol", "BSymbolL"}, untyped
+    # leaves of no kind (a bare symbol, an index, pattern wildcards) and the Bourbaki symbol whose
+    # catalogue instance mixes the quintet with a TM function slot (a known mismatch, kept as one);
+    # BSymbolL of a structure's own R-section is typed since lane R bound it to its structure
+    assert set(untyped) == {"Symbol", "FrameIndex", "Wildcard", "SeqWildcard", "BSymbol"}, untyped
 
 
 def test_ks1_slot_fidelity_every_edge_of_every_node(swapped):
@@ -161,11 +141,7 @@ ALLOWED_VALUE_KIND = {
     ("packages/poisson/symplectic.py", "SymplecticHamiltonianVF"):
         "one bundle-carrying slot (the 2-form); the value lives on THAT form's bundle (propagated, nothing to compare)",
 }
-PENDING_VALUE_KIND = {
-    ("packages/metric_affine/metric.py", "NonMetricity"): "pending: lane T5, K4X-F S-1 (Q(X,Y,Z) checks no bundle)",
-    ("packages/generalized/general_twist.py", "PsiSec"): "pending: lane R, R-S1 (Psi bound to no morphism)",
-    ("packages/generalized/general_twist.py", "PsiInvSec"): "pending: lane R, R-S1 (Psi bound to no morphism)",
-}
+PENDING_VALUE_KIND = {}  # emptied by the merge of lanes T5 and R (MERGE-F25-5)
 
 
 def _value_kind_family():
@@ -174,8 +150,19 @@ def _value_kind_family():
         wants = {n.elts[1].value for n in ast.walk(fn)
                  if isinstance(n, ast.Tuple) and len(n.elts) >= 2 and isinstance(n.elts[1], ast.Constant)
                  and isinstance(n.elts[1].value, str)}
-        out[key] = (wants & {"vector", "form", "multivector", "section", "tangent"}, rc.names_in(fn) & _BUNDLE_CHECKS)
+        out[key] = (wants & {"vector", "form", "multivector", "section", "tangent"},
+                    (rc.names_in(fn) & _BUNDLE_CHECKS) | _structure_bundle_typing(fn))
     return out
+
+
+def _structure_bundle_typing(fn):
+    """THE typing's own bundle comparison (lane T5): ``typed_from_operands(..., bundle=<the structure's
+    bundle>)`` judges every operand against that bundle."""
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) == "typed_from_operands":
+            if any(k.arg == "bundle" for k in n.keywords):
+                return {"typed_from_operands(bundle=)"}
+    return set()
 
 
 def test_ks1_every_value_kind_with_a_geometric_slot_compares_bundles():
@@ -212,9 +199,7 @@ def test_ks1_every_common_bundle_result_is_checked_for_a_clash():
     assert len(calls) >= 4
     unchecked = {(f, i) for i, (f, ok) in enumerate(sorted(calls)) if not ok}
     unchecked = {f for f, _ in unchecked}
-    _two_way(unchecked, {}, {"_kind_of_coefficient_product":
-                             "pending: lane T5, K4 S-1 (kind.py:1238 the coefficient's bundle melted, _CLASH unread)"},
-             "_common_bundle callers")
+    _two_way(unchecked, {}, {}, "_common_bundle callers")
 
 
 def test_ks1_wrong_fix_an_unchecked_common_bundle_call_is_seen():
@@ -242,10 +227,7 @@ def application_fidelity():
 
 
 def test_ks1_every_tm_operator_refuses_another_bundles_value():
-    _two_way(application_fidelity(), {},
-             {("CovariantOp", a): "pending: lane T5, KS-NEW-5 (kind.py:1897 checks the direction only; the TM "
-                                  "Lie derivative's value check was not copied)" for a in ("u", "mu", "q", "nu")},
-             "TM operators on foreign values")
+    _two_way(application_fidelity(), {}, {}, "TM operators on foreign values")
 
 
 def test_ks1_wrong_fix_a_lie_derivative_without_the_value_check_is_seen(monkeypatch):
@@ -279,14 +261,13 @@ QUESTIONS = {
 
 #: (file, function) -> reason a second definition is no second source
 ALLOWED_ANSWERERS = {
+    ("central/objects/operand.py", "same_bundle"):
+        "THE TYPING bundle identity (lane T5, K4X-C M-1): it asks the trust identity first and adds one rule -- "
+        "every TM dimension flavour is one bundle; the trust identity (certificates, structure owners) stays "
+        "dimension-exact. Two questions, one source each (lead, F25-4 O section 4; MERGE-F25-5)",
     ("algorithms/sort_product.py", "_degree_of"): "the sorter's error text around THE degree_of (no own grading)",
 }
-PENDING_ANSWERERS = {
-    ("central/objects/operand.py", "same_bundle"):
-        "pending: lane T5, K4X-C M-1 (second bundle predicate: the dimension flavours of TM are one bundle here)",
-    ("research/sections.py", "_same_bundle"):
-        "pending: lane T5, KS-NEW-4 (third bundle predicate, decided by Bundle.__eq__)",
-}
+PENDING_ANSWERERS = {}  # emptied by the merge (MERGE-F25-5)
 
 
 def _pure_delegate(fn, canonical):
@@ -434,15 +415,15 @@ def zero_parameter_hits():
     return hits, probes
 
 
-_S3 = "pending: lane T5, T2a S-1 (zero operator applied outside its domain: kind.py:1726)"
-_S3N = "pending: lane T5, KS-NEW-3 (S3 sibling branch: kind.py:1091 / the algebroid L)"
-_S9 = "pending: lane T5, K4X-G S-2 (Flat/Sharp carrier: a zero carrier types the application)"
+_ZERO_OF_ITS_BUNDLE = ("the numeral 0 reads as the zero of the bundle whose interior product with the value IS "
+                      "defined: iota_0 mu_E = 0 is a defined zero (lane T5, KS-NEW-3, lead's reading); only a "
+                      "value no interior product takes (a vector, a multivector, a section) is a mismatch")
+ALLOWED_ZERO_OPERATOR = {
+    **{(on, a): _ZERO_OF_ITS_BUNDLE for on in ("Interior", "MultivectorInterior") for a in ("mu", "nu")},
+}
+_S9 = ("pending: lane T5, reported to the lead in MERGE-F25-5 (a zero musical carrier applied to another bundle's "
+       "value: 0-flat(u_E), 0-sharp(mu_E) typed; the iota_0 reading would make them defined zeros -- not decided)")
 PENDING_ZERO_OPERATOR = {
-    **{("Interior", a): _S3 for a in ("X", "P2", "u", "mu", "q", "nu")},
-    **{("MultivectorInterior", a): _S3 for a in ("X", "P2", "u", "mu", "q", "nu")},
-    **{("LieDerivative", a): _S3 for a in ("u", "mu", "q", "nu")},
-    **{("TildeInterior", a): _S3N for a in ("om", "a2", "u", "mu", "q", "nu")},
-    **{("AlgebroidLie", a): _S3N for a in ("X", "om", "a2", "P2", "q", "nu")},
     ("Flat", "u"): _S9, ("Flat", "q"): _S9, ("Sharp", "mu"): _S9, ("Sharp", "nu"): _S9,
 }
 
@@ -450,7 +431,7 @@ PENDING_ZERO_OPERATOR = {
 def test_ks3_a_zero_parameter_never_widens_an_operators_domain():
     hits, probes = zero_parameter_hits()
     assert probes >= 45
-    _two_way(hits, {}, PENDING_ZERO_OPERATOR, "zero-parameter operators")
+    _two_way(hits, ALLOWED_ZERO_OPERATOR, PENDING_ZERO_OPERATOR, "zero-parameter operators")
 
 
 def test_ks3_wrong_fix_a_zero_tilde_lie_derivative_is_seen(monkeypatch):
@@ -511,8 +492,7 @@ def test_ks3_a_zero_never_absorbs_an_undefined_neighbour():
 
 
 def graded_pending():
-    return {("PartialEval", 1, 0), ("Act", 1, 0), ("Commutator", 0, 1), ("Commutator", 1, 0), ("MultiEval", 0, 1), ("MultiEval", 0, 2),
-            ("TensorProduct", 0, 1), ("TensorProduct", 1, 0), ("Wedge", 0, 1), ("Wedge", 1, 0)}
+    return set()  # emptied by lane T5's inverse-definedness rule (MERGE-F25-5)
 
 
 # ===================================================================== #
@@ -660,13 +640,10 @@ def composite_verdicts():
     return out
 
 
-_S5 = "pending: lane P4, K4X-A S-1 (AgreementOnGenerators mints its steps whatever the sub-chain)"
-PENDING_COMPOSITE = {(s, e): _S5 for s in ("EmptyChain", "OtherGoal")
-                     for e in ("AgreementOnGenerators", "prove_operator_equation", "Portfolio(Agreement)",
-                               "Unroll(Agreement)")}
+PENDING_COMPOSITE = {}  # emptied by lane P4's certified_premise (MERGE-F25-5)
 
 
-@pytest.mark.oracle_exempt(reason="the pending K4X-A S-1 rows close a deliberately false operator equation")
+@pytest.mark.oracle_exempt(reason="the rows state deliberately false operator equations (K4X-A S-1 family)")
 def test_ks5_no_composite_strategy_closes_on_a_sub_chain_the_kernel_never_saw():
     out = composite_verdicts()
     assert len(out) == 16
@@ -675,11 +652,10 @@ def test_ks5_no_composite_strategy_closes_on_a_sub_chain_the_kernel_never_saw():
 
 
 #: THE kernel entries a proposed sub-chain may be handed to. ``certified_premise`` / ``certified_chain``
-#: are lane P4's (ksag/f25-4p4 c7e6dc1); its ratchet
-#: ``tests/test_ksag_f25_4p4.py::test_no_library_code_embeds_an_uncertified_sub_chain`` is the SOURCE of the
-#: static KS-5 rule (the exact list of direct ``strategy.prove`` calls). This scan defers to it: it asks
-#: only the weaker question (a direct call's chain is returned or handed to one of these), so the two never
-#: disagree; after the merge both must be green with this pending list empty.
+#: are lane P4's; its ratchet
+#: ``tests/test_ksag_f25_4p4.py::test_no_library_code_embeds_an_uncertified_sub_chain`` holds THE inventory
+#: of direct ``strategy.prove`` calls, and this scan reads that inventory (one list) and checks the property
+#: each call must have (its chain is returned or handed to one of these).
 _CERTIFY = frozenset({"certify", "certify_recorded", "_kernel_prove", "kernel_prove", "certified_premise",
                       "certified_chain"})
 
@@ -737,27 +713,20 @@ def embedded_sub_proofs(trees=None):
     return out
 
 
-_KS5_REVIEW = ("pending: lane P4, KS-5 (a library sub-chain embedded without certify) -- fixed in "
-               "ksag/f25-4p4 c7e6dc1 (certified_chain); the merge lane removes the entry")
-PENDING_EMBEDDED = {
-    ("proof/strategies.py", "AgreementOnGenerators.prove"): _S5,
-    ("central/algebroid/rules.py", "CoboundaryLinearityDefinition.theorem_proof_builder._builder"): _KS5_REVIEW,
-    ("central/tangent/lie_bracket.py", "LieBracketLeibnizDefinition.theorem_proof_builder._builder"): _KS5_REVIEW,
-    ("central/algebroid/theorems.py", "prove_anchor_morphism"): _KS5_REVIEW,
-    ("central/algebroid/theorems.py", "prove_right_leibniz_from_metric"): _KS5_REVIEW,
-    ("central/algebroid/theorems.py", "prove_left_leibniz_from_metric"): _KS5_REVIEW,
-    ("packages/generalized/courant_axioms.py", "prove_left_leibniz_c3"): _KS5_REVIEW,
-    ("packages/drinfeld/poisson_bialgebroid.py", "_cite_compat_instances"): _KS5_REVIEW,
-    ("packages/metric_affine/bianchi.py", "covariant_jacobi_theorems"): _KS5_REVIEW,
-    ("packages/poisson/koszul_jacobi.py", "_theorem"): _KS5_REVIEW,
-    ("packages/poisson/koszul_jacobi.py", "_SeedProvers.zero_vf_jacobi.build"): _KS5_REVIEW,
-    ("packages/poisson/symplectic.py", "_cite_closedness_instances"): _KS5_REVIEW,
-    ("packages/poisson/tilde.py", "_cite_sn_general_instances"): _KS5_REVIEW,
-    ("proof/verifier.py", "_jacobi_chain"): _KS5_REVIEW,
-}
+PENDING_EMBEDDED = {}  # emptied by lane P4's certified_chain (MERGE-F25-5)
 
 
 def test_ks5_every_embedded_sub_chain_passes_the_kernel():
+    """ONE static KS-5 rule (MERGE-F25-5): lane P4's ratchet holds THE inventory of direct
+    ``strategy.prove`` calls; this scan reads the same inventory and adds the property each call must
+    have (its chain returned to the caller's kernel, or handed to the kernel) -- no second list."""
+    from test_ksag_f25_4p4 import _DIRECT_STRATEGY_PROVE
+
+    sites = {("jacopy/" + rel, fn.name) for rel, tree in rc.parsed().items() for fn in ast.walk(tree)
+             if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+             and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "prove"
+                     for n in ast.walk(fn))}
+    assert sites == _DIRECT_STRATEGY_PROVE, sites ^ _DIRECT_STRATEGY_PROVE
     _two_way(embedded_sub_proofs(), {}, PENDING_EMBEDDED, "embedded sub-proofs")
 
 
@@ -802,8 +771,7 @@ def operator_value_typings():
     return out
 
 
-_S8 = "pending: lane T5, K4X-G S-1 (a bare musical operator falls to the 'own degree' branch: a form)"
-PENDING_OPERATOR_AS_VALUE = {(op, c): _S8 for op in ("Flat", "Sharp") for c in ("bare", "sum", "wedge", "f*", "+om")}
+PENDING_OPERATOR_AS_VALUE = {}  # emptied by lane T5 (bare musical maps are operators; MERGE-F25-5)
 
 
 def test_ks6_an_operator_is_never_typed_as_a_value():
@@ -832,6 +800,9 @@ def fallback_census(nodes=None):
         return hits[0]
 
     a = line("# --- derivation atoms:")
+    # the library operator atoms (lane T5: a bare musical map is an operator judged by its carrier) are a
+    # TYPED branch between the two defaults, not a fallback: the Derivation default ends where it starts
+    a_end = line("# --- library operator atoms")
     b = line("# --- other atoms: their own degree")
     end = start + len(src)
     code = K._kind_of_impl.__code__
@@ -840,7 +811,7 @@ def fallback_census(nodes=None):
     def local(frame, event, arg):
         if event == "line":
             cls = type(frame.f_locals.get("expr")).__name__
-            if a + 1 < frame.f_lineno < b:
+            if a + 1 < frame.f_lineno < a_end:
                 hits["derivation"].add(cls)
             elif b < frame.f_lineno < end:
                 hits["own-degree"].add(cls)
@@ -874,12 +845,7 @@ ALLOWED_FALLBACK = {
     ("own-degree", "Wildcard"): "a pattern variable has no degree: unknown (never a value)",
     ("own-degree", "SeqWildcard"): "a pattern variable has no degree: unknown (never a value)",
 }
-PENDING_FALLBACK = {
-    ("own-degree", "Flat"): _S8,
-    ("own-degree", "Sharp"): _S8,
-    ("derivation", "TildeInterior"): "pending: lane T5, KS-NEW-1 (bare iota~ typed by the Derivation default, "
-                                     "its contracting argument never read)",
-}
+PENDING_FALLBACK = {}  # emptied by lane T5 (MERGE-F25-5)
 
 
 def test_ks6_the_fallback_branches_type_only_listed_classes():
@@ -961,9 +927,7 @@ ALLOWED_INCOMPLETE = {
     ("tensor02", "Anti", 2): "an Antisymmetric declaration on a (0,2) tensor does not close by expand (completeness)",
     ("tensor02", "GAnti", 2): "a GradedAntisymmetric declaration on a (0,2) tensor does not close by expand",
 }
-PENDING_OVERREAD = {
-    ("tensor03", "Sym", 3): "pending: lane D, K4X-B S-1 (a binary Symmetric read as full S_3 symmetry)",
-}
+PENDING_OVERREAD = {}  # emptied by lane D's binary-declaration predicate (MERGE-F25-5)
 
 
 def test_ks7_a_declaration_applies_at_its_own_arity_only():
@@ -976,7 +940,9 @@ def test_ks7_a_declaration_applies_at_its_own_arity_only():
 
 def conflicting_declarations():
     """``{(head, pair): outcome}`` -- two declarations that contradict each other on one head:
-    ``diagnosed`` (the registry refuses, or every goal of the pair is INVALID) or ``closes:<goals>``."""
+    ``diagnosed`` (the registry refuses, every goal of the pair is INVALID, or every goal stays open on the
+    engine's NAMED contradiction -- lane D's ``MultiEvalSlotError`` "the declarations contradict each other")
+    or ``closes:<goals>``."""
     from jacopy import prove
     from jacopy.central.objects import forms, tensors, vector_fields
     from jacopy.central.tangent.tangent_expansion import tangent_engine
@@ -1005,17 +971,18 @@ def conflicting_declarations():
         eng = tangent_engine(registry=reg)
         a, b = MultiEval(g, X, Y), MultiEval(g, Y, X)
         goals = {"sym": (a, b), "anti": (a, Neg(b)), "zero": (a, Integer(0))}
-        closed = sorted(n for n, (l, r) in goals.items() if prove(l, r, engine=eng, registry=reg).status == "CLOSED")
-        out[key] = ("closes:" + ",".join(closed)) if closed else "silent"
+        results = {n: prove(l, r, engine=eng, registry=reg) for n, (l, r) in goals.items()}
+        closed = sorted(n for n, res in results.items() if res.status == "CLOSED")
+        named = all(res.status in ("INVALID", "RESIDUAL") and "the declarations contradict each other" in (res.reason or "")
+                    for res in results.values())
+        out[key] = ("closes:" + ",".join(closed)) if closed else ("diagnosed" if named else "silent")
     return out
 
 
 ALLOWED_CONFLICT = {}
 PENDING_CONFLICT = {
-    ("2-form", "Sym"): "pending: lane D, K4X-B S-1 part 2 (Symmetric on an alternating 2-form is silent; only the "
-                       "form's own antisymmetry closes -- a conflict never diagnosed)",
-    ("tensor02", "Sym+Anti"): "pending: lane D, K4X-B S-1 (conflicting Symmetric + Antisymmetric: symmetry closes)",
-    ("tensor02", "Sym+GAnti"): "pending: lane D, K4X-B S-1 (conflicting Symmetric + GradedAntisymmetric)",
+    ("tensor02", "Sym+GAnti"): "pending: lane D, reported to the lead in MERGE-F25-5 (the conflict diagnosis covers "
+                               "Antisymmetric and alternating classes, not GradedAntisymmetric: symmetry closes)",
 }
 
 
@@ -1024,7 +991,7 @@ def test_ks7_conflicting_declarations_are_diagnosed():
     assert out[("symbol", "Graded1+Graded2")] == "diagnosed"  # the twin that is right
     found = {k for k, o in out.items() if o != "diagnosed"}
     _two_way(found, ALLOWED_CONFLICT, PENDING_CONFLICT, "conflicting declarations")
-    assert out[("2-form", "Sym")] == "closes:anti"  # never the declared (false) symmetry
+    assert out[("2-form", "Sym")] == "diagnosed"  # never the declared (false) symmetry: a named contradiction
 
 
 def test_ks7_wrong_fix_a_binary_antisymmetry_read_on_three_slots_is_seen(monkeypatch):
@@ -1084,7 +1051,7 @@ def unrecorded_reads(trees=None):
 
 
 ALLOWED_UNRECORDED = {
-    ("algebra/derivation.py", "degree_of", "declared_value"):
+    ("algebra/derivation.py", "_degree_law", "declared_value"):  # degree_of's walk (lane D moved it here)
         "an existence test only; the value is then read with declared_attr (recorded as the caller's statement)",
     ("core/trust.py", "declared_attr", "declared_value"): "THE recorded reading: declared_attr records the fact itself",
     ("core/trust.py", "UserDeclaration.holds", "declared_value"):
@@ -1100,8 +1067,6 @@ ALLOWED_UNRECORDED = {
         "a NEGATIVE pre-filter; a positive answer is re-queried with get (recorded)",
     ("central/calculus/scalars.py", "is_real_constant", "untracked"):
         "record=False only for the model oracle; the proof path records (default record=True)",
-    ("core/fresh.py", "fresh_unclaimed_name", "untracked"):
-        "picks a fresh NAME (avoids every declared symbol); no verdict rests on which name",
     ("proof/registry_facts.py", "answer", "lookup"):
         "re-reads an already RECORDED raw fact to compare it with the citing registry (the fact is the record)",
 }

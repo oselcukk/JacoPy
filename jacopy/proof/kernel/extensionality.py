@@ -293,7 +293,7 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) 
         # holding the name (f·h), makes it non-generic
         name = atom_name(f)
         if not declared and name is not None:
-            own = registry.peek(f, Graded)
+            own = registry.get(f, Graded)  # recorded: the probe's function typing is a certificate fact
             besides = (f, own) if own is not None and own.degree == 0 else None
             if name in registry.claimed_names(besides=besides):
                 reasons.append(

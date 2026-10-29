@@ -164,7 +164,8 @@ def world():
     B = BP.BourbakiPreCalculus()
     z, y = B.z_sections("z y")
     (r,) = B.r_sections("r")
-    XE = Xe.exact_bourbaki_context("XE")
+    # the structure carries its quintet (lane R, BourbakiAlgebroid): the world's z, y, r are its own
+    XE = Xe.exact_bourbaki_context("XE", quintet=B)
     undef = Power(Integer(0), Integer(-1))
     return dict(reg=reg, f=f, g=g, X=X, Y=Y, Z=Z, om=om, et=et, a2=a2, P2=P2, E=E, u=u, v=v, w=w, mu=mu,
                 F=F, q=q, nu=nu, PS=PS, N=N, SY=SY, B=B, z=z, y=y, r=r, XE=XE, undef=undef)
@@ -207,7 +208,7 @@ def catalogue(W=None):
     from jacopy.packages.generalized import bourbaki_precalculus as BP
     from jacopy.packages.generalized import bourbaki_structure as BS
     from jacopy.packages.generalized.courant_axioms import CourantD
-    from jacopy.packages.generalized.general_twist import PsiInvSec, PsiSec
+    from jacopy.packages.generalized.general_twist import PsiInvSec, PsiSec, twist_morphism
     from jacopy.packages.metric_affine.frame_components import ConnectionCoefficient, ConnectionForm
     from jacopy.packages.metric_affine.metric import InverseMetricComponent, MetricValue, NonMetricity
     from jacopy.packages.metric_affine.nonmetricity_forms import NonMetricityForm
@@ -218,6 +219,7 @@ def catalogue(W=None):
     W = W or world()
     f, g, X, Y, Z, om, et, a2, P2 = (W[k] for k in "f g X Y Z om et a2 P2".split())
     E, u, v, w, mu, PS, N, SY, z, y, r = (W[k] for k in "E u v w mu PS N SY z y r".split())
+    XE = W["XE"]
     fr = frame()
     co = fr.dual()
     phi_E = section_map("Phi", E.bundle, E.bundle)
@@ -271,10 +273,11 @@ def catalogue(W=None):
         "NonMetricityForm": NonMetricityForm("∇", "g", "e", "a", "b"),
         "CourantD": CourantD("E", f),
         "BD": BP.BD(r), "BIota": BP.BIota(X, z), "BLieR": BP.BLieR(X, r), "BLieZ": BP.BLieZ(X, z),
-        "BSymbol": BP.BSymbol(f, z), "BDop": BS.BDop(BS.BMetric(Xe.ChiSec(z), Xe.ChiSec(y))),
-        "BLieRE": BS.BLieRE(Xe.ChiSec(z), BS.BMetric(Xe.ChiSec(z), Xe.ChiSec(y))),
-        "BMetric": BS.BMetric(Xe.ChiSec(z), Xe.ChiSec(y)), "BSymbolL": BS.BSymbolL(f, Xe.ChiSec(z)),
-        "ChiSec": Xe.ChiSec(z), "PhiSec": Xe.PhiSec(X), "PsiSec": PsiSec(u), "PsiInvSec": PsiInvSec(u),
+        "BSymbol": BP.BSymbol(f, z), "BDop": BS.BDop(XE, BS.BMetric(XE, Xe.ChiSec(XE, z), Xe.ChiSec(XE, y))),
+        "BLieRE": BS.BLieRE(XE, Xe.ChiSec(XE, z), BS.BMetric(XE, Xe.ChiSec(XE, z), Xe.ChiSec(XE, y))),
+        "BMetric": BS.BMetric(XE, Xe.ChiSec(XE, z), Xe.ChiSec(XE, y)), "BSymbolL": BS.BSymbolL(XE, f, r),
+        "ChiSec": Xe.ChiSec(XE, z), "PhiSec": Xe.PhiSec(XE, X), "PsiSec": PsiSec(twist_morphism(E), u),
+        "PsiInvSec": PsiInvSec(twist_morphism(E), u),
         "ProbeFunction": ProbeFunction("h"),
     }
 
