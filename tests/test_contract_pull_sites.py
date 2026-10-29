@@ -35,7 +35,7 @@ ALLOWED_CLASSIFICATIONS = {
     ("central/tangent/lie_bracket.py", "ScalarActAsMultiplicationDefinition._matches_shape"): "s(x) = s·x: " + _TEST,
     ("packages/generalized/courant_axioms.py", "DLeibnizDefinition._split"):
         "D(f·g): the head is pulled by is_pullable_scalar, the rest is only TESTED to be a function",
-    ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition.matches"): _TEST,
+    ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition._matches_shape"): _TEST,
     ("packages/generalized/r_twisted.py", "TildeContractionAsEvalDefinition._matches_shape"): _TEST,
     ("packages/metric_affine/e_connection.py", "EConnectionScalarActionDefinition._matches_shape"): "∇_u f = ρ(u)(f): " + _TEST,
     ("packages/metric_affine/modified.py", "CoframeRecombinationDefinition._split"): _TEST,

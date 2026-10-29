@@ -86,7 +86,7 @@ ALLOWED_NAME_COMPARES = {
         "the metric NAME is an identity field of the metric family, compared together with carrier and structure",
     ("central/objects/endomorphism.py", "EndoInverseDefinition._matches_shape", "inner.endo_name == expr.endo_name"):
         "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K decision log, open items)",
-    ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition.matches",
+    ("packages/generalized/exact_locality_projector.py", "ProjectorAbsorbsExactFormsDefinition._matches_shape",
      "expr.endo_name == self._name"):
         "endomorphism identity (name only): outside root 3's fields; reported to the lead (F25-K decision log, open items)",
     ("oracle/realize_e.py", "_node_structure", 'c.anchor_name != env.model.anchors.get(name, "ρ")'):

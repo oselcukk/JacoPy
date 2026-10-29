@@ -65,16 +65,30 @@ def simplify(
     kept only when strictly smaller (or structurally zero). This
     catches residuals of the shape ``f·A + f·B`` without ever
     ping-ponging against ``distribute``.
+
+    An expression nested too deeply for the recursive passes raises
+    :class:`~jacopy.errors.ExpressionDepthError` (a ``RecursionError``
+    and a library error: a resource limit, nothing decided), never a
+    bare ``RecursionError`` from inside a pass.
     """
+    from jacopy.errors import ExpressionDepthError  # noqa: WPS433
     from jacopy.proof.registry_facts import current_context, registry_context  # noqa: WPS433 - the judgment's context
 
-    if registry is not None and current_context() is None:
-        # the registry the definedness / zero judgments read in the
-        # registry-free passes (canonicalization); without one they are
-        # conservative (K-SAG F25)
-        with registry_context(registry):
-            return _simplify(expr, registry, max_iterations)
-    return _simplify(expr, registry, max_iterations)
+    try:
+        if registry is not None and current_context() is None:
+            # the registry the definedness / zero judgments read in the
+            # registry-free passes (canonicalization); without one they are
+            # conservative (K-SAG F25)
+            with registry_context(registry):
+                return _simplify(expr, registry, max_iterations)
+        return _simplify(expr, registry, max_iterations)
+    except ExpressionDepthError:
+        raise
+    except RecursionError:
+        # the stack is unwound here: report the limit as what it is
+        raise ExpressionDepthError(
+            "simplify: the expression is nested too deeply for the recursive passes "
+            "(Python's recursion limit); nothing about it was decided") from None
 
 
 def _simplify(expr: Expr, registry, max_iterations: int) -> Expr:

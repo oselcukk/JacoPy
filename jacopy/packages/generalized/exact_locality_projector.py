@@ -162,7 +162,14 @@ class ProjectorAbsorbsExactFormsDefinition(Definition):
         self._registry = registry
         self.name = f"declared locality projector ({map_name}): {map_name}(dg) = dg on exact forms"
 
-    def matches(self, expr: Expr) -> bool:
+    def matches(self, expr) -> bool:
+        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to
         from jacopy.central.calculus.scalars import is_scalar_function
         from jacopy.central.tangent.exterior import CARTAN_TM

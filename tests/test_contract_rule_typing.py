@@ -43,12 +43,6 @@ ALLOWED = {
         "of the argument (both recorded)"),
     "jacopy.packages.poisson.koszul_jacobi._InstanceOf": (
         "a WRAPPER of another rule: the wrapped rule's own typing decides, it adds no rewrite of its own"),
-    "jacopy.central.calculus.bracket_calculus.SlotZeroDefinition": (
-        "the multilinear zero of a calculus node: asks THE typed structural zero judgment "
-        "(extensionality.multilinear_zero: the other operands typed for their slots); file of lane S3"),
-    "jacopy.packages.generalized.exact_locality_projector.ProjectorAbsorbsExactFormsDefinition": (
-        "lane S3 item 3 (F25G2 T1 K-3) rewrites its match with THE calculus owner test; the typed-site "
-        "question joins that change (lead hand-over) — listed until the merge"),
     "jacopy.central.algebroid.rules.OwnerResolutionDefinition": (
         "a BARE-NAME node has no identity and so no type by design (decision D4); the rule resolves it to its "
         "owner's node only when THE typing types the RESOLVED node (resolve_bare_name: kind_of(...).known)"),

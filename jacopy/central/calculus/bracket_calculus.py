@@ -1031,13 +1031,13 @@ class IntrinsicDDefinition(Definition):
     # ---- Definition API ---------------------------------------------- #
 
     def matches(self, expr: Expr) -> bool:
-        # positive typing (K-SAG F25G, lane T): a calculus that names its bundle
-        # is typed — the rule fires only on a TYPED site (asked after the shape
-        # test); an opaque calculus (the tilde ones, D5) types its own slots
+        # positive typing (K-SAG F25G, lane T; F25-3): the rule fires only on a
+        # TYPED site, asked after the shape test — for EVERY calculus: one that
+        # names its bundle is typed by THE kind table, one that names none (the
+        # tilde and Lichnerowicz calculi, a caller's) by its own hooks
+        # (kind._kind_of_hooked_act; the D5 opacity covers the value only)
         if not self._matches_shape(expr):
             return False
-        if self._calc.bundle is None:
-            return True
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
         # a symbolic form degree unrolls by the arity as the caller's recorded
@@ -1162,11 +1162,10 @@ class IntrinsicLDefinition(Definition):
     # ---- Definition API ---------------------------------------------- #
 
     def matches(self, expr: Expr) -> bool:
-        # positive typing (K-SAG F25G, lane T), as for the intrinsic d
+        # positive typing (K-SAG F25G, lane T; F25-3), as for the intrinsic d:
+        # every calculus, a bundle-less one typed by its own hooks
         if not self._matches_shape(expr):
             return False
-        if self._calc.bundle is None:
-            return True
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
         # a symbolic form degree unrolls by the arity as the caller's recorded
@@ -1463,7 +1462,7 @@ class SlotZeroDefinition(Definition):
         # operand typed for its slot — ⟨0, X⟩ with X a vector, ⟨α, 0⟩ with α
         # a form, an evaluation with typed head and arguments
         from jacopy.core.expr import Integer as _Int
-        from jacopy.proof.kernel.extensionality import typed_node, zero_by_linearity
+        from jacopy.proof.kernel.extensionality import typed_node, typed_site, zero_by_linearity
 
         zero = _Int(0)
         if isinstance(expr, Pairing):
@@ -1473,6 +1472,10 @@ class SlotZeroDefinition(Definition):
         else:
             return False
         if not any(p == zero for p in parts):
+            return False
+        # THE positive-typing question of every rule (ratchet R-7), then the
+        # rule's own sharper ones below
+        if not typed_site(expr):
             return False
         if not typed_node(expr):
             # the evaluation itself must be typed by THE typing (kind, arity,

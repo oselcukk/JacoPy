@@ -113,8 +113,9 @@ class LocalityProjector(SectionMap):
         from jacopy.core.trust import rely_on  # noqa: WPS433
         from jacopy.proof.declarations import Licence  # noqa: WPS433
 
-        rely_on(Licence(self._algebroid, "regular"), None, self,
-                f"exists: ker(rho) of {self._algebroid.name} is a subbundle (the regular precondition)")
+        rely_on(Licence(self._algebroid, "regular"), self._algebroid, self,
+                f"exists: ker(rho) of {self._algebroid.name} is a subbundle (the regular precondition)",
+                claim="regular")
 
     def rules(self, registry=None):
         """The projector's defining engine rules (two for

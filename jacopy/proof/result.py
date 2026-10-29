@@ -1378,7 +1378,7 @@ def prove(
                 result = _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle)
         except Exception as exc:  # noqa: BLE001 - THE engine boundary: a rule that raised is a reported residual
             result = engine_failure(goal, exc, generality=generality, owner=owner, max_steps=max_steps)
-    return with_incidents(result, incidents)
+    return with_order_conflicts(with_incidents(result, incidents), lhs, rhs, registry)
 
 
 def incidents_text(incidents) -> str:
@@ -1403,6 +1403,33 @@ def with_incidents(result: "ProofResult", incidents) -> "ProofResult":
     text = incidents_text(incidents)
     if not text or result.status not in ("RESIDUAL", "BUDGET"):
         return result
+    return dataclasses.replace(result, reason=(result.reason + "; " if result.reason else "") + text)
+
+
+def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofResult":
+    """``result`` with the goal's CONFLICTING DECLARATIONS named in the reason
+    of a goal that did not close: a factor declared both a function
+    (``Graded(0)``) and ``NonCommuting`` / ``AntiCommuting`` is never moved
+    past another factor — neither declaration is silently chosen
+    (:func:`jacopy.central.calculus.scalars.order_conflicts`, the judgment
+    :func:`~jacopy.central.calculus.scalars.scalar_split` asks; K-SAG F25-3,
+    F25G2 T2a M-1). A CLOSED / UNVERIFIED / INVALID verdict stays."""
+    import dataclasses
+
+    if result.status not in ("RESIDUAL", "BUDGET"):
+        return result
+    from jacopy.central.calculus.scalars import order_conflicts  # noqa: WPS433
+
+    reg = _context_registry(registry)
+    names = []
+    for side in (lhs, rhs):
+        for s in order_conflicts(side, reg):
+            if s._repr_inner() not in names:
+                names.append(s._repr_inner())
+    if not names:
+        return result
+    text = (f"conflicting declarations: {', '.join(names)} declared both a function (Graded(0)) and "
+            "NonCommuting / AntiCommuting; such a factor is never moved past another one")
     return dataclasses.replace(result, reason=(result.reason + "; " if result.reason else "") + text)
 
 

@@ -155,6 +155,34 @@ def _declared_noncommuting(c: Expr, registry: Optional[PropertyRegistry]) -> boo
         return any(registry.get(c, cls) is not None for cls in (NonCommuting, AntiCommuting))
 
 
+def order_conflicts(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:
+    """The symbols of ``expr`` whose declarations disagree on whether they may
+    move past another factor: a ``C^∞(M)`` function by THE type source
+    (:func:`is_pullable_scalar`) that the caller ALSO declared
+    ``NonCommuting`` / ``AntiCommuting`` (:func:`_declared_noncommuting`).
+    :func:`scalar_split` never moves such a factor (K-SAG F25-3, F25G2 T2a
+    M-1); a verdict that leaves the goal open names them. Sorted by display;
+    reads the registry untracked (a report, never a licence)."""
+    if registry is None:
+        return ()
+    from jacopy.core.expr import Symbol
+    from jacopy.core.fields import edges
+
+    found, stack, seen = {}, [expr], set()
+    with registry.untracked():
+        while stack:
+            n = stack.pop()
+            if not isinstance(n, Expr) or id(n) in seen:
+                continue
+            seen.add(id(n))
+            if isinstance(n, Symbol):
+                if _declared_noncommuting(n, registry) and is_pullable_scalar(n, registry):
+                    found.setdefault(n._repr_inner(), n)
+                continue
+            stack.extend(edges(n))
+    return tuple(found[k] for k in sorted(found))
+
+
 def declared_real_constant(
     expr: Expr, registry: Optional[PropertyRegistry], *, record: bool = True
 ) -> bool:

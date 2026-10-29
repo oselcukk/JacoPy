@@ -270,6 +270,15 @@ class ExpansionBudgetExceeded(ProofFailure, RuntimeError):
     ``RuntimeError``, as before."""
 
 
+class ExpressionDepthError(JacoPyError, RecursionError):
+    """An expression nested too deeply for a recursive algorithm
+    (:func:`jacopy.algorithms.simplify.simplify`) to traverse within
+    Python's recursion limit. A resource limit of the implementation, never
+    a mathematical verdict: nothing about the expression is decided. Still a
+    ``RecursionError`` (an ``except RecursionError`` sees it, as before); the
+    proof entries report such a goal ``RESIDUAL`` (THE engine boundary)."""
+
+
 class MultiEvalSlotError(ContractViolationError):
     """Slot kinds contradicting the evaluated head, or alternation
     requested over slots of different kinds."""
@@ -363,5 +372,6 @@ __all__ = [
     "ScalarContractError",
     "UngradedFactorError",
     "ExpansionBudgetExceeded",
+    "ExpressionDepthError",
     "UnknownDeclarationError",
 ]

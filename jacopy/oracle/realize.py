@@ -841,12 +841,34 @@ def _koszul(e, env, path):
     return norm(FormV({(i,): c for i, c in enumerate(V.koszul(R, pi, a, b)) if not c.is_zero}), R)
 
 
+def _carries_form(e, env, path) -> bool:
+    """Is ``e`` a differential FORM by the oracle's OWN reading (never a
+    library predicate: oracle independence)? Its realized value is a form,
+    or its value is the scalar 0 while a factor / summand of it is a form:
+    a zero multiple of a form (``0·a``, ``a − a``) is the zero FORM, not the
+    function 0, whose realized value has merely lost its type."""
+    v = env.value(e, path)
+    if isinstance(v, (FormV, EFormV)):
+        return True
+    if is_scalar(v) and v.is_zero:
+        if isinstance(e, (Product, Sum)):
+            return any(_carries_form(c, env, path + (i,)) for i, c in enumerate(e.children))
+        if isinstance(e, Neg):
+            return _carries_form(e.arg, env, path + (0,))
+    return False
+
+
 @register(BracketApply)
 def _bracket_apply(e, env, path):
     b = e.bracket
     if not (type(b).__name__ == "SchoutenBracket" and type(b).__module__ == "jacopy.central.tangent.schouten"):
         raise Unsupported(f"BracketApply[{type(b).__name__}]", path)
     R = env.R
+    # the Schouten-Nijenhuis bracket is defined on MULTIVECTORS: a form
+    # operand (its zero multiple ``0·a`` included) lies outside its domain
+    for i, operand in enumerate((e.a, e.b)):
+        if _carries_form(operand, env, path + (i,)):
+            raise DomainError("SN[on form]", path + (i,))
     P = as_multi(env.value(e.a, path + (0,)), R, path)
     Q = as_multi(env.value(e.b, path + (1,)), R, path)
     return norm(MultiV(V.schouten(R, P, Q)), R)

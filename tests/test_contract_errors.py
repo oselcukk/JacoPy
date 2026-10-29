@@ -70,6 +70,7 @@ def _samples():
         E.ContractViolationError: lambda: E.ContractViolationError("c"),
         E.MultiEvalSlotError: lambda: E.MultiEvalSlotError("slots"),
         E.ExpansionBudgetExceeded: lambda: E.ExpansionBudgetExceeded("budget"),
+        E.ExpressionDepthError: lambda: E.ExpressionDepthError("too deep"),
         E.BinderCaptureError: lambda: E.BinderCaptureError("capture"),
         E.AmbiguousOwnerError: lambda: E.AmbiguousOwnerError("ambiguous"),
         E.UnknownDeclarationError: lambda: E.UnknownDeclarationError("unknown"),
@@ -142,6 +143,7 @@ def test_builtin_compatibility_is_kept():
     from jacopy.proof.normalize import NormalizationBudgetExceeded
 
     assert issubclass(NormalizationBudgetExceeded, RuntimeError)
+    assert issubclass(E.ExpressionDepthError, RecursionError)
 
 
 def test_the_old_import_paths_are_the_same_classes():

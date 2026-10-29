@@ -217,9 +217,107 @@ Migration:
   modeled from its own structure's bivector.
 - `repr(Algebroid)` shows a non-default anchor (`Algebroid('E', bundle=Bundle('E'), anchor='σ')`).
 
-<!-- K-SAG F25 round 3, lane T3 (typing): its breaking changes are merged here. -->
+### Changed (breaking): slots are typed positively (tilde, Bourbaki quintet, zeros)
 
-<!-- K-SAG F25 round 3, lane S3 (structure declarations and calculus identity): its breaking changes are merged here. -->
+- **Typing (`kind_of`).** These are now `mismatch`, and the prove gate calls such goals `INVALID`:
+  - the tilde and Lichnerowicz operators type their slots by their calculus' own hooks:
+    `L̃_X f` (X a vector field), `d̃α` (α a 1-form), `⟨d̃f, X⟩`, `(d̃X)(α, Y)`;
+  - `ι̃_ω V` types its 1-form and its multivector;
+  - a form (the zero form `0·a` included) in a Schouten–Nijenhuis slot;
+  - a wedge, product or bracket of values over two different known bundles;
+  - the TM `d` of a vector / multivector / tensor / operator;
+  - `m̃` of a vector;
+  - `ι_P α` with P and α over different bundles.
+
+  `L̃_α f` and an evaluation of a calculus form on its sections are typed as functions.
+- **A calculus that names no bundle is typed by its own hooks.** Its sections are what its
+  `section_test` admits (by default the vector fields of M). With a bare
+  `BracketCalculus(..., skew=True)` that names no bundle, an E-section `u` is no section of the
+  calculus: `(d m)(u, u) = 0` is `INVALID` (it closed before, as a recorded caller
+  assumption). Pass `bundle=E.bundle` to type the calculus along E and the identity closes
+  again.
+- **Bourbaki.** `BourbakiPreCalculus` bundles are `RBundle` / `ZBundle` (new classes in
+  `bourbaki_precalculus`). Every quintet / structure / exact node types its slots by part:
+  - `χ` takes a Z-section, `d`/`l` an R-section, the metric E-sections;
+  - `ι_U z` is an R-section and `d r` a Z-section of the same quintet.
+
+  Migration: build Z/R sections with `B.z_sections` / `B.r_sections` (a vector field, a function
+  or a section of another bundle in those slots is `INVALID`). `χ(d k)` with a function `k`
+  becomes `χ(d r)` with an R-section `r`.
+- **`MappedSection` / `Derivator` / `Predator`** type their sections against the map's source
+  bundle.
+- **`typed_from_operands`** accepts a verdict function `(x, registry) -> "ok"|"unknown"|"mismatch"`
+  as a slot.
+- **`simplify`** absorbs a library node linear in a zero operand (`ι_0`, `L_0`, `[X, 0]_VF`,
+  `ρ(0)`) through the typed structural zero.
+- **`scalar_split`** never moves a factor that is also declared `NonCommuting` /
+  `AntiCommuting`: `a·f2 = f2·a` for `f2` declared both a function and `NonCommuting` is
+  `RESIDUAL`, and its reason names the conflicting declarations.
+- **Rules.** Every library rule's `matches` asks `typed_site` after its shape test (the shape
+  test is `_matches_shape`); so do `ProjectorAbsorbsExactFormsDefinition`,
+  `SlotZeroDefinition` and the intrinsic `d` / `L` of a calculus that names no bundle (a tilde,
+  Lichnerowicz or caller calculus: an undeclared operand no longer unrolls). Calling
+  `rule.matches(...)` outside a proof needs the registry: build the rule with `registry=` or
+  call it inside `registry_context(reg)`.
+
+Migration:
+
+| Before | After |
+|---|---|
+| `BracketCalculus(name, anchor=..., bracket=..., skew=True)` used on E-sections | add `bundle=E.bundle` |
+| `χ(d k)`, `k` a function | `χ(d r)`, `r` from `B.r_sections(...)` |
+| `rule.matches(e)` outside a proof | `rule.matches(e)` inside `registry_context(reg)`, or the rule built with `registry=` |
+
+### Changed (breaking): a calculus source speaks only for what it is about
+
+- **A by-construction fact names its claim and every map it rests on.** A `ConstructionFact`
+  now names its claim (`"antisymmetric"`, `"right-leibniz"`): skewness is bound to the bracket,
+  right Leibniz to the anchor and the bracket. A `BracketCalculus` that borrows a library fact
+  with another anchor (for example `CARTAN_TM.right_leibniz_source` with the anchor `2X`),
+  another bracket or for another claim no longer splits `L_X(fY)` silently: the split is
+  recorded as a caller assumption, like a bare `right_leibniz=True`.
+- **A structure's declaration licenses only that structure's own calculus.**
+  `Licence(C, "antisymmetric")` as `skew_source` makes `d` alternating by `C`'s declaration only
+  when the calculus is `algebroid_calculus(C)` (every identity field equal) and the flag is the
+  claim. For any other calculus it is your claim, recorded as a caller assumption (previously
+  recorded as `C`'s declaration).
+- `jacopy.core.trust.rely_on(source, of, subject, statement, *, claim=None)` and
+  `source_kind(source, of, claim=None)`: `of` is the object the claim is about (the calculus,
+  or the structure), no longer the bracket callable. `ConstructionFact(statement, claim,
+  subjects)` and `holds_for(subjects, claim)` replace `ConstructionFact(statement, subject)` and
+  `holds_for(subject)`.
+- `ProjectorAbsorbsExactFormsDefinition` (`P(dg) = dg`) fires only on the TM exterior
+  derivative, no longer on the `d` of a tilde or algebroid calculus.
+- A function whose module is not a file of the installed package is never a library function
+  (the same check as for library classes), even when its module is registered under a
+  `jacopy.` name.
+- The Lichnerowicz calculus grades only its OWN `d_θ` / `L̃` (THE owner test `belongs_to`): the
+  `d` of a calculus that names the same Nambu structure with other maps is not raised in its
+  degree. Its form-degree hook carries the calculus' registry, like its section test.
+
+Added: `jacopy.core.trust.is_library_definition`; `BracketCalculus.fact_subjects`,
+`is_object_of`, `source_kind_of`; `jacopy.central.calculus.bracket_calculus.SKEW_CLAIM`,
+`RIGHT_LEIBNIZ_CLAIM`.
+
+Migration:
+
+| Before | After |
+|---|---|
+| `ConstructionFact(statement, subject)` / `fact.holds_for(subject)` | `ConstructionFact(statement, claim, subjects)` / `fact.holds_for(subjects, claim)` |
+| `rely_on(source, bracket, subject, statement)` | `rely_on(source, calculus, subject, statement, claim=...)` |
+| a calculus borrowing `CARTAN_TM.right_leibniz_source` with its own anchor | pass `identity_anchor` (the library's map) or accept the recorded caller assumption |
+
+### Changed: the oracle, `simplify` and reasons (K-SAG F25 round 3 merge)
+
+- The model oracle realizes the Schouten–Nijenhuis bracket on multivectors only: a form
+  operand, its zero multiple `0·a` included, is outside its domain (`UNSUPPORTED`,
+  `"SN[on form]"`). `check_equal([0·a, Z]_SN, 0)` was `AGREE` (the zero form was read as the
+  function 0).
+- `simplify` on an expression nested too deeply for its recursive passes raises
+  `jacopy.errors.ExpressionDepthError` (a `JacoPyError` and still a `RecursionError`) instead of
+  a bare `RecursionError`. The prove entries report such a goal `RESIDUAL`, as before.
+- A `RESIDUAL` / `BUDGET` verdict names a goal's conflicting declarations (a factor declared
+  both a function and `NonCommuting` / `AntiCommuting`).
 
 ## [0.1.0] - 2026-10-14
 
