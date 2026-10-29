@@ -729,8 +729,8 @@ def embedded_sub_proofs(trees=None):
     return out
 
 
-_KS5_REVIEW = ("pending: lane P4, KS-5 inventory (a library sub-chain embedded as steps / a theorem proof "
-               "without certify; reported 2026-10-29, classification by P4)")
+_KS5_REVIEW = ("pending: lane P4, KS-5 (a library sub-chain embedded as steps / a theorem proof without "
+               "certify: one-kernel principle; to be routed through one certifying helper)")
 PENDING_EMBEDDED = {
     ("proof/strategies.py", "AgreementOnGenerators.prove"): _S5,
     ("central/algebroid/rules.py", "CoboundaryLinearityDefinition.theorem_proof_builder._builder"): _KS5_REVIEW,
