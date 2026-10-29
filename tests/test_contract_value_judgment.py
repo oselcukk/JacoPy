@@ -168,28 +168,85 @@ ALLOWED_MISMATCH_READS = {
     ("proof/validity.py", "_is_positive_form"): _REFUSE,
     ("central/objects/operand.py", "operand_verdict"): _REFUSE,
     ("research/sections.py", "accepts"): _REFUSE,
+    # through THE mismatch predicate (F25G3 K4X-G A-5: the first scanner saw only the literal)
+    ("algorithms/simplify.py", "_ill_typed"):
+        "THE predicate, asked by _absorb to UNDO an absorption on an ill-typed node (the node stays as it is)",
+    ("packages/generalized/bourbaki_precalculus.py", "value_part"):
+        "an ill-typed value is the part 'other', which no Bourbaki slot takes (its verdict is _BAD): refuses",
 }
 
 
-def _mismatch_reads():
+#: kind.py's mismatch predicates and its MISMATCH value: reading any of them reads a mismatch
+_PREDICATES = {"is_ill_typed", "_edge_mismatch"}
+
+
+def _mismatch_reads(sources=None):
+    """(file, function) of every READ of a mismatch outside kind.py: a comparison with the literal
+    ``"mismatch"`` or with ``MISMATCH``, or a call / reference of THE predicate (``is_ill_typed``,
+    ``_edge_mismatch``), through any import alias or attribute (F25G3 K4X-G A-5). Producing one
+    (``return MISMATCH`` in a typing hook) is no read."""
+    if sources is None:
+        sources = [(str(p.relative_to(ROOT)), p.read_text(encoding="utf-8")) for p in sorted(ROOT.rglob("*.py"))]
     found = set()
-    for p in sorted(ROOT.rglob("*.py")):
-        rel = str(p.relative_to(ROOT))
+    for rel, text in sources:
         if rel == "central/objects/kind.py":
             continue
-        tree = ast.parse(p.read_text(encoding="utf-8"))
+        tree = ast.parse(text)
+        preds, values = set(_PREDICATES), {"MISMATCH"}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.ImportFrom):
+                for a in n.names:
+                    if a.asname and a.name in _PREDICATES:
+                        preds.add(a.asname)
+                    if a.asname and a.name == "MISMATCH":
+                        values.add(a.asname)
+
+        def named(n, names):
+            return (isinstance(n, ast.Name) and n.id in names) or (isinstance(n, ast.Attribute) and n.attr in names)
 
         def visit(node, stack):
             for ch in ast.iter_child_nodes(node):
                 st = stack + [ch.name] if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)) else stack
+                hit = False
                 if isinstance(ch, ast.Compare):
-                    consts = [c for c in ast.walk(ch) if isinstance(c, ast.Constant) and c.value == "mismatch"]
-                    if consts:
-                        found.add((rel, st[-1] if st else "<module>"))
+                    hit = any((isinstance(c, ast.Constant) and c.value == "mismatch") or named(c, values)
+                              for c in ast.walk(ch))
+                elif named(ch, preds) and isinstance(getattr(ch, "ctx", None), ast.Load):
+                    hit = True
+                if hit:
+                    found.add((rel, st[-1] if st else "<module>"))
                 visit(ch, st)
 
         visit(tree, [])
     return found
+
+
+def test_wrong_fix_every_spelling_of_a_mismatch_read_is_seen():
+    """A-5: the predicate (aliased or not, called or passed), the MISMATCH value in a comparison; a typing
+    hook RETURNING MISMATCH is no read."""
+    src = '''
+from jacopy.central.objects import kind as K
+from jacopy.central.objects.kind import MISMATCH, is_ill_typed as bad, kind_of
+
+def a(x, r):
+    return bad(x, r)
+
+def b(x, r):
+    return K.is_ill_typed(x, r)
+
+def c(x, r):
+    return kind_of(x, r) is MISMATCH
+
+def d(xs, r):
+    return [x for x in xs if K.kind_of(x, r) == K.MISMATCH]
+
+def e(xs):
+    return filter(bad, xs)
+
+def hook(x, r):
+    return MISMATCH
+'''
+    assert _mismatch_reads([("s.py", src)]) == {("s.py", n) for n in "abcde"}
 
 
 def test_a_mismatch_is_read_outside_kind_only_to_refuse():
