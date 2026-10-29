@@ -804,7 +804,9 @@ def test_wrong_fix_the_form_degree_ignores_the_declaration(monkeypatch):
 
     monkeypatch.setattr(BracketCalculus, "form_degree", lambda self, expr, registry: degree_of(expr, registry))
     res, names = _k5_declared()
-    assert any("arity" in n for n in names)
+    # the declaration not read: the degree is not taken from the arity either (K-SAG F25-T4), so the
+    # Palais expansion does not run and the goal does not close -- the CLOSED above goes red
+    assert res.status != "CLOSED" and not any("arity" in n for n in names)
 
 
 # --------------------------------------------------------------------- #

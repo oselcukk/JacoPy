@@ -1356,12 +1356,15 @@ class _SymbolicFormDegree(Symbol):
     wedge_degree = Degree.var("k")
 
 
-def test_an_undeclared_degree_read_from_the_arity_is_a_recorded_assumption():
-    # T2a K5, narrowed by the MERGE25 lead decision (c): a degree read from the evaluation's arity is no
-    # declaration. A plain Symbol h stays untyped — RESIDUAL with a reason, nothing run (lane Y D1);
-    # a DECLARED h whose degree is symbolic (forms(..., degree=k), a caller class stating
-    # wedge_degree = k) unrolls by the arity as the caller's recorded assumption "h is a p-form";
-    # a declared 1-form needs no such record
+def test_no_degree_is_read_from_the_arity():
+    # T2a K5 -> MERGE25 lead decision (c) -> lead decision 2026-10-29 (K-SAG F25-T4): NO degree is read
+    # from an evaluation's arity, and no "h is a p-form" assumption is produced. A plain Symbol h stays
+    # untyped -- RESIDUAL "cannot be typed", nothing run (lane Y D1). A DECLARED h of symbolic degree k
+    # (forms(..., degree=k), a caller class stating wedge_degree = k): the Palais expansion of (dh)(X, Y)
+    # holds X(h(Y)), a (k - 1)-form in a function slot -- well typed only when k - 1 = 0, so the goal is
+    # INVALID and the reason names the equation and the declaration that would make it typed. Slot
+    # insertion (i_X h)(Y) = h(X, Y) holds at every degree: CLOSED, no assumption. A declared 1-form:
+    # CLOSED, no record.
     from jacopy.central.objects import forms
 
     reg = PropertyRegistry()
@@ -1373,28 +1376,58 @@ def test_an_undeclared_degree_read_from_the_arity_is_a_recorded_assumption():
     for h in (forms("h", degree=Degree.var("k"))[0], _SymbolicFormDegree("h")):
         (dpal, ie) = _k5_goals(h)
         res = prove(*dpal, engine=_tangent(reg), registry=reg)
-        assert res.status == "CLOSED" and any("h is a 1-form" in n for n in _caller_assumptions(res)), h
+        assert res.status == "INVALID", (h, res.status, res.reason)
+        assert "symbolic" in res.reason and "declare h with degree 1" in res.reason, res.reason
+        assert not _caller_assumptions(res)
         res = prove(*ie, engine=_tangent(reg), registry=reg)
-        assert res.status == "CLOSED" and any("h is a 2-form" in n for n in _caller_assumptions(res)), h
-    # the caller class's own declaration typed it at the gate: recorded too
-    res = prove(*_k5_goals(_SymbolicFormDegree("h"))[0], engine=_tangent(reg), registry=reg)
+        assert res.status == "CLOSED" and not _caller_assumptions(res), (h, res.status, res.reason)
+    # the caller class's own declaration typed it at the gate: recorded (the other half of decision (c))
+    res = prove(*_k5_goals(_SymbolicFormDegree("h"))[1], engine=_tangent(reg), registry=reg)
     assert any("wedge_degree" in a.name for a in _user_records(res))
     (om,) = forms("omega", degree=1)
     ok = prove(*_k5_goals(om)[0], engine=_tangent(reg), registry=reg)
     assert ok.status == "CLOSED" and not _caller_assumptions(ok)
 
 
+def test_no_rule_records_a_degree_from_the_arity():
+    # the rule layer asks THE one judgment: no note_user_assumption of a degree anywhere in the library
+    import pathlib
+
+    import jacopy
+
+    root = pathlib.Path(jacopy.__file__).parent
+    hits = [str(f.relative_to(root)) for f in root.rglob("*.py")
+            if any(m in f.read_text(encoding="utf-8") for m in ("-form (degree read from", "symbolic_degree=True"))]
+    assert not hits, hits
+
+
+def test_wrong_fix_a_symbolic_fit_read_as_unknown_closes_again(monkeypatch):
+    # the decision's judgment lifted (a symbolic slot fit not shown, as before T4) together with the old
+    # arity reading of the Palais rule: the symbolic goal is no longer INVALID -- the test above goes red
+    from jacopy.central.objects import forms
+    from jacopy.central.objects import kind as K
+
+    monkeypatch.setattr(K, "_function_slot_misfit", lambda inner: K.UNKNOWN)
+    reg = PropertyRegistry()
+    h = forms("h", degree=Degree.var("k"))[0]
+    res = prove(*_k5_goals(h)[0], engine=_tangent(reg), registry=reg)
+    assert res.status != "INVALID"
+
+
 def test_wrong_fix_a_degree_from_the_arity_types_a_plain_symbol(monkeypatch):
-    # the K5 reading at the gate (a plain symbol counts as typed): the plain-Symbol goal closes again
+    # the K5 reading at the gate (a plain symbol counts as typed) together with the rules' positive site
+    # typing lifted: the plain-Symbol interior goal closes again -- the RESIDUAL above goes red
     import jacopy.proof.result as result
 
     monkeypatch.setattr(result, "_untyped_leaf", lambda n, registry: False)
-    # the rules' own positive site typing (K-SAG F25G) is a second layer: lifted too
     import jacopy.proof.kernel.extensionality as ext
 
     monkeypatch.setattr(ext, "typed_site", lambda *a, **k: True)
+    import jacopy.central.calculus.interior_rules as ir
+
+    monkeypatch.setattr(ir.InteriorEvalDefinition, "_arg_degree", lambda self, omega: 2)
     reg = PropertyRegistry()
-    res = prove(*_k5_goals(Symbol("h"))[0], engine=_tangent(reg), registry=reg)
+    res = prove(*_k5_goals(Symbol("h"))[1], engine=_tangent(reg), registry=reg)
     assert res.status == "CLOSED"
 
 

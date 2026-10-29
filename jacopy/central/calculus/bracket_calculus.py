@@ -491,12 +491,13 @@ class CalculusHook:
 
 def _rebuild_calculus(name, anchor, bracket, d_name, lie_name, form_degree,
                       section_test, skew, right_leibniz, bundle=None, skew_source=None,
-                      right_leibniz_source=None, structure=None) -> "BracketCalculus":
+                      right_leibniz_source=None, structure=None, cotangent_of=None) -> "BracketCalculus":
     return BracketCalculus(
         name, anchor=anchor, bracket=bracket, d_name=d_name,
         lie_name=lie_name, form_degree=form_degree,
         section_test=section_test, skew=skew, right_leibniz=right_leibniz, bundle=bundle,
         skew_source=skew_source, right_leibniz_source=right_leibniz_source, structure=structure,
+        cotangent_of=cotangent_of,
     )
 
 
@@ -608,6 +609,7 @@ class BracketCalculus:
         "_structure",
         "_identity",
         "_kinds",
+        "_cotangent_of",
     )
 
     def __init__(
@@ -626,6 +628,7 @@ class BracketCalculus:
         skew_source=None,
         right_leibniz_source=None,
         structure=None,
+        cotangent_of=None,
     ) -> None:
         """``form_degree``/``section_test`` are the calculus' grading
         hooks: the TILDE calculus on ``T*M`` swaps the
@@ -657,7 +660,16 @@ class BracketCalculus:
         ``section_test``, a section is a value POSITIVELY typed as a vector of
         that bundle (:func:`~jacopy.central.objects.kind.kind_of`; K-SAG F25G
         T2a S2 / K2 S-3: an E-section, a composition ``X·Y``, ``X·f`` are no
-        TM directions)."""
+        TM directions).
+
+        ``cotangent_of`` — a :class:`~jacopy.central.objects.bundle.Bundle`
+        ``B`` when the calculus is that of a COTANGENT algebroid of ``B``
+        (the tilde and Lichnerowicz calculi): its sections are 1-forms of
+        ``B`` and its ``p``-forms are ``p``-vectors of ``B``, so THE kind
+        table types its values (``d̃f`` a vector field, ``L̃_α X`` a vector
+        field, ``d̃X`` a bivector; K-SAG F25-T4). ``None``: the calculus
+        does not say what its values are, and a value its hooks grade stays
+        of unknown kind (an undeclared structure)."""
         if not isinstance(name, str) or not name:
             raise ValueError("BracketCalculus name must be a non-empty str")
         _guard_reserved_name(name)
@@ -676,12 +688,22 @@ class BracketCalculus:
             if not isinstance(bundle, Bundle):
                 raise TypeError("bundle must be a Bundle")
         self._bundle = bundle
+        if cotangent_of is not None:
+            from jacopy.central.objects.bundle import Bundle  # noqa: WPS433
+
+            if not isinstance(cotangent_of, Bundle):
+                raise TypeError("cotangent_of must be a Bundle")
+        self._cotangent_of = cotangent_of
         self._structure = structure
         # THE identity of the calculus, fixed at construction (K-SAG F25-I): its
         # name and bundle, WHAT it computes with (anchor, bracket, grading
         # hooks: by their own identity, jacopy.core.order.callable_identity —
         # never by name), and the structure it is the calculus of
         self._identity = (name, bundle, anchor, bracket, form_degree, section_test) + _structure_fields(structure)
+        if cotangent_of is not None:
+            # what the calculus' values ARE is part of what it computes (two
+            # calculi typing their values differently are different calculi)
+            self._identity = self._identity + ("cotangent_of", cotangent_of)
         self._d = ExteriorDerivative(
             name, name=d_name, skew=skew, calculus=self
         )
@@ -694,6 +716,12 @@ class BracketCalculus:
         self._right_leibniz_source = right_leibniz_source if right_leibniz else None
         # the source kind of each claim, decided once (the calculus is immutable)
         self._kinds = {}
+
+    @property
+    def cotangent_of(self):
+        """The bundle ``B`` when this is the calculus of a cotangent algebroid
+        of ``B`` (sections 1-forms, ``p``-forms ``p``-vectors), else ``None``."""
+        return self._cotangent_of
 
     def form_degree(self, expr: Expr, registry) -> Degree:
         """The calculus-form degree of ``expr`` (raises
@@ -918,7 +946,7 @@ class BracketCalculus:
             self._name, self._anchor, self._bracket, self._d.name,
             self._lie_name, self._form_degree, self._section_test,
             self._skew, self._right_leibniz, self._bundle, self._skew_source,
-            self._right_leibniz_source, self._structure,
+            self._right_leibniz_source, self._structure, self._cotangent_of,
         ))
 
 
@@ -1040,9 +1068,10 @@ class IntrinsicDDefinition(Definition):
             return False
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        # a symbolic form degree unrolls by the arity as the caller's recorded
-        # assumption (lead decision (c)): a typed site for this rule
-        return typed_site(expr, self._registry, symbolic_degree=True)
+        # a symbolic form degree is never unrolled by the evaluation's arity
+        # (lead decision 2026-10-29, K-SAG F25-T4): the full-evaluation formula
+        # fires on a concrete degree only (see _matches_shape)
+        return typed_site(expr, self._registry)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
@@ -1059,14 +1088,11 @@ class IntrinsicDDefinition(Definition):
                 for a in expr.args
             ):
                 return False
-            p = self._degree_of_arg(expr.head.arg)
-            if p is None:
-                # an undeclared / symbolic degree: the caller's arity states
-                # it — recorded as the caller's assumption (T2a K5)
-                from jacopy.core.trust import note_user_assumption  # noqa: WPS433
-
-                note_user_assumption(expr.head.arg, f"is a {expr.arity - 1}-form (degree read from the evaluation arity)")
-            return p is None or p == expr.arity - 1
+            # the Palais formula is the FULL evaluation of d of a p-form on
+            # p + 1 sections: a concrete degree only — a symbolic one is never
+            # read from the arity (K-SAG F25-T4; X(ω(Y)) of a (k − 1)-form is
+            # ill-typed unless k = 1, and the prove gate names that equation)
+            return self._degree_of_arg(expr.head.arg) == expr.arity - 1
         return False
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -1168,9 +1194,10 @@ class IntrinsicLDefinition(Definition):
             return False
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        # a symbolic form degree unrolls by the arity as the caller's recorded
-        # assumption (lead decision (c)): a typed site for this rule
-        return typed_site(expr, self._registry, symbolic_degree=True)
+        # a symbolic form degree is never unrolled by the evaluation's arity
+        # (lead decision 2026-10-29, K-SAG F25-T4): the full-evaluation formula
+        # fires on a concrete degree only (see _matches_shape)
+        return typed_site(expr, self._registry)
 
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.calculus.scalars import is_scalar_function
@@ -1210,14 +1237,10 @@ class IntrinsicLDefinition(Definition):
                 for a in expr.args
             ):
                 return False
-            p = self._degree_int(expr.head.arg)
-            if p is None:
-                # an undeclared / symbolic degree: the caller's arity states
-                # it — recorded as the caller's assumption (T2a K5)
-                from jacopy.core.trust import note_user_assumption  # noqa: WPS433
-
-                note_user_assumption(expr.head.arg, f"is a {expr.arity}-form (degree read from the evaluation arity)")
-            return p is None or p == expr.arity
+            # the intrinsic formula is the FULL evaluation of L_X of a p-form on
+            # p sections: a concrete degree only — a symbolic one is never read
+            # from the arity (K-SAG F25-T4)
+            return self._degree_int(expr.head.arg) == expr.arity
         return False
 
     def rewrite(self, expr: Expr) -> Expr:

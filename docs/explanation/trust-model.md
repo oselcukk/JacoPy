@@ -353,13 +353,18 @@ function kills every function.
   carries the record too. A class that states its form degree
   (`wedge_degree`) is read as that degree by the evaluation rules, as
   your declaration, not as a degree read from the arity.
-  When an evaluation rule reads a degree the declaration leaves
-  symbolic from the arity you wrote (`(dh)(X, Y)` with
-  `h = forms("h", degree=k)[0]` unrolls as a 1-form), the result records
-  `caller assumption: h is a 1-form (degree read from the evaluation
-  arity)`. A plain `Symbol("h")` declares nothing: the arity is a use,
-  not a declaration, so `(dh)(X, Y)` with an undeclared `h` cannot be
-  typed and is `RESIDUAL` with a `reason`. Declare the degree
+  No degree is ever read from the arity of an evaluation. A form of
+  symbolic degree `k` (`h = forms("h", degree=k)[0]`, or a class stating
+  `wedge_degree = k`) evaluated on `n` vectors is a `(k - n)`-form; a
+  slot whose fit depends on an equation in `k` makes the goal `INVALID`,
+  and the reason names the equation: in the Palais expansion of
+  `(dh)(X, Y)`, `X(h(Y))` puts a `(k - 1)`-form in a function slot, so the
+  goal is well typed only when `k - 1 = 0` ("declare h with degree 1 to
+  prove it"). Identities that hold at every degree (slot insertion,
+  `(ι_X h)(Y) = h(X, Y)`) close without any record. A plain `Symbol("h")`
+  declares nothing: the arity is a use, not a declaration, so `(dh)(X, Y)`
+  with an undeclared `h` cannot be typed and is `RESIDUAL` with a
+  `reason`. Declare the degree
   (`forms("h", degree=1)`, `Graded(1)`) to make it a library or registry
   fact instead. Every such read goes through one accessor,
   `jacopy.core.trust.declared_attr`.

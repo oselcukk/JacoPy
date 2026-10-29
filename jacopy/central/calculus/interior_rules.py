@@ -24,6 +24,7 @@ from jacopy.core.expr import Expr, Integer
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
+from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.expansion import Definition
 from jacopy.central.calculus.bracket_calculus import _evaluate
 
@@ -102,7 +103,7 @@ class InteriorEvalDefinition(Definition):
         # site — asked after the (cheap) shape test, where the rule would fire
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None), symbolic_degree=True)
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
 
     def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
@@ -114,12 +115,16 @@ class InteriorEvalDefinition(Definition):
                 return False
             p = self._arg_degree(expr.head.arg)
             if p is None:
-                # an undeclared / symbolic degree: the caller's arity states
-                # it — recorded as the caller's assumption (T2a K5)
-                from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+                # a SYMBOLIC degree k (K-SAG F25-T4): slot insertion
+                # (ι_X ω)(Y…) = ω(X, Y…) holds at EVERY degree (both sides
+                # the (k − 1 − n)-form of THE typing), so nothing is assumed —
+                # no degree is read from the arity. An undeclared ω is no typed
+                # site (typed_site) and stays inert.
+                from jacopy.central.objects.kind import kind_of  # noqa: WPS433
 
-                note_user_assumption(expr.head.arg, f"is a {expr.arity + 1}-form (degree read from the evaluation arity)")
-            return p is None or p == expr.arity + 1
+                k = kind_of(expr.head.arg, self._registry)
+                return k.kind == "form" and isinstance(k.degree, Degree) and k.concrete_degree is None
+            return p == expr.arity + 1
         return False
 
     def rewrite(self, expr: Expr) -> Expr:

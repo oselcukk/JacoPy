@@ -203,6 +203,8 @@ def test_c_wrong_fix_a_bundleless_calculus_answering_true_is_seen(monkeypatch):
 
     reg, f, al, be, P, d_tilde, rule = _tilde()
     monkeypatch.setattr(ext, "typed_site", lambda *a, **k: True)
+    # no degree is read from the arity (K-SAG F25-T4): the wrong fix also hands the rule a degree
+    monkeypatch.setattr(type(rule), "_degree_of_arg", lambda self, omega: 1)
     assert rule.matches(MultiEval(d_tilde(P, Symbol("h")), al, be))
 
 

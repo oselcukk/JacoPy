@@ -47,8 +47,8 @@ def test_every_listed_rule_exists_and_is_a_rule():
     for q in pt.ALLOWED_UNTYPED_SITES:
         cls = _resolve(q)
         assert isinstance(cls, type) and issubclass(cls, Definition), q
-    for q in pt.SYMBOLIC_ARITY_RULES:
-        assert issubclass(_resolve(q), Definition), q
+    # no rule unrolls a symbolic degree by the arity (K-SAG F25-T4): the exemption list is gone
+    assert not hasattr(pt, "SYMBOLIC_ARITY_RULES")
 
 
 def test_every_allowance_has_a_reason():

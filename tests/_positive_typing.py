@@ -63,14 +63,6 @@ def exempt(rule, qualname, site=None) -> bool:
         return bool(entry[1](rule, site))
     return True
 
-#: rules that unroll an evaluation of a symbolic-degree form by its arity, recording "h is a p-form"
-#: as the caller's assumption (lead decision (c), T2a K5): such a site is typed for them
-SYMBOLIC_ARITY_RULES = frozenset({
-    "jacopy.central.calculus.bracket_calculus.IntrinsicDDefinition",
-    "jacopy.central.calculus.bracket_calculus.IntrinsicLDefinition",
-    "jacopy.central.calculus.interior_rules.InteriorEvalDefinition",
-})
-
 _STATE = {"violations": [], "on": False}
 
 
@@ -96,7 +88,7 @@ def install():
             if exempt(d, q, expr):
                 continue
             try:
-                ok = typed_site(expr, getattr(d, "_registry", None), symbolic_degree=q in SYMBOLIC_ARITY_RULES)
+                ok = typed_site(expr, getattr(d, "_registry", None))
             except Exception:  # noqa: BLE001 - a failing typing types nothing
                 ok = False
             if not ok:

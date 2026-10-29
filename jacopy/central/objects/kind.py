@@ -95,6 +95,15 @@ class Kind:
     #: graded zero folded into a product keeps the product's degree, not
     #: x's). Not part of the type's identity.
     zero: bool = field(default=False, compare=False)
+    #: on a ``mismatch`` whose cause is a SYMBOLIC degree (K-SAG F25-T4): the
+    #: equation ``(degree, wanted)`` under which the slot would fit — the
+    #: expression is well typed only at that value, and no degree is ever read
+    #: from an evaluation's arity. Not part of the type's identity.
+    equation: Optional[Tuple[object, int]] = field(default=None, compare=False)
+    #: the signature ``(q, r)`` of a tensor when an entry is a SYMBOLIC
+    #: :class:`Degree` (``h ⊗ a`` with ``h`` a ``k``-form: ``(0, k + 1)``);
+    #: ``signature`` stays the concrete-int signature (K-SAG F25-T4)
+    sym_signature: Optional[Tuple[object, object]] = None
 
     def __post_init__(self) -> None:
         deg = _as_degree(self.degree)
@@ -115,7 +124,7 @@ class Kind:
     def same_type(self, other: "Kind") -> bool:
         """Same kind, signature and degree (equal as polynomials, or
         both unknown); bundles agree when both known."""
-        if self.kind != other.kind or self.signature != other.signature:
+        if self.kind != other.kind or self.signature != other.signature or self.sym_signature != other.sym_signature:
             return False
         if self.degree != other.degree:
             return False
@@ -194,7 +203,7 @@ def _merge(kinds) -> Kind:
     degree = first.degree
     bundle = first.bundle
     for k in kinds[1:]:
-        if first.kind != k.kind or first.signature != k.signature:
+        if first.kind != k.kind or first.signature != k.signature or first.sym_signature != k.sym_signature:
             return MISMATCH
         merged = _merge_degree(degree, k.degree)
         if merged == "mismatch":
@@ -204,7 +213,7 @@ def _merge(kinds) -> Kind:
             bundle = k.bundle
         elif k.bundle is not None and (not _same_bundle_id(k.bundle, bundle)):
             return MISMATCH
-    return Kind(first.kind, degree, first.signature, bundle)
+    return Kind(first.kind, degree, first.signature, bundle, sym_signature=first.sym_signature)
 
 
 _ACTIVE_MEMO = None  # (registry, {expr: Kind}) for the call in progress
@@ -466,7 +475,8 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             whole = _kind_of_ordered_product([c for c, k in zip(expr.children, kinds) if k.kind != "zero"],
                                              nonzero, registry)
             if whole.known:
-                return Kind(whole.kind, whole.degree, whole.signature, whole.bundle, zero=True)
+                return Kind(whole.kind, whole.degree, whole.signature, whole.bundle, zero=True,
+                            sym_signature=whole.sym_signature)
             if all(_typed_parts(c, registry) for c in expr.children):
                 # 0·(a composition of typed factors, X·Y): the zero OPERATOR —
                 # of operator kind, like every other ``0·x`` (it is not the
@@ -552,9 +562,23 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             v = _worst([_fits(k, "form", 1) for k in fixed])
         else:
             v = _worst([_BAD if k.kind == "mismatch" else _OK for k in fixed])  # mixed slots: kinds per slot unknown
+        # the slot kind is the HEAD's: a form's / (0, r) tensor's slots take
+        # vectors, a multivector's / (q, 0) tensor's 1-forms (K-SAG F25-T4:
+        # P(Y, ·) of a bivector was typed a 1-form)
+        hv = _as_vector(head)
+        if sk == "vector" and (hv.kind in ("multivector", "vector") or (
+                head.kind == "tensor" and head.signature and head.signature[0] != 0)):
+            v = _BAD
+        if sk == "covector" and (head.kind == "form" or (
+                head.kind == "tensor" and head.signature and head.signature[1] != 0)):
+            v = _BAD
         if head.kind in ("form", "multivector") and head.concrete_degree is not None:
             if head.concrete_degree != expr.arity:
                 v = _BAD
+        elif head.kind in ("form", "multivector") and not head.zero:
+            # the node states the head's arity; a head of a SYMBOLIC degree k
+            # has it only when k = arity (K-SAG F25-T4) — not as written
+            v = _worst([_symbolic_misfit(head.degree, expr.arity), v])
         elif head.kind in ("function", "vector", "operator"):
             v = _BAD
         elif head.kind == "mismatch":
@@ -598,20 +622,44 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     if isinstance(expr, (Symmetrization, Antisymmetrization)):
         return kind_of(expr.arg, registry)
     if isinstance(expr, HodgeStar):
+        # ⋆ maps p-forms to (n − p)-forms of the metric's bundle — a function
+        # (a 0-form) to an n-form, ⋆f = f·vol; a vector, a multivector, a
+        # tensor, a form of another bundle is a known error (K-SAG F25-T4)
         inner = kind_of(expr.arg, registry)
-        if inner.kind == "form" and not is_unknown(inner.degree):
-            return Kind("form", expr.dim - inner.degree, bundle=inner.bundle)
-        return UNKNOWN
+        if inner.kind == "zero":
+            return ZERO
+        if inner.kind in ("unknown", "mismatch"):
+            return inner
+        mb = kind_of(expr.metric, registry).bundle if expr.metric is not None else None
+        if inner.kind == "function":
+            inner = Kind("form", 0, bundle=None)
+        if inner.kind != "form":
+            return MISMATCH
+        if _one_bundle([inner, Kind("form", bundle=mb)])[0] != _OK:
+            return MISMATCH
+        bundle = inner.bundle if inner.bundle is not None else mb
+        if is_unknown(inner.degree):
+            return Kind("form", bundle=bundle)  # an inhomogeneous form stays a form
+        return _form_or_lower(expr.dim - inner.degree, bundle)
     if isinstance(expr, Wedge):
         return _kind_of_wedge([kind_of(c, registry) for c in expr.children])
     if isinstance(expr, TensorProduct):
         parts = [kind_of(c, registry) for c in expr.children]
+        if any(p.kind == "zero" for p in parts):
+            return ZERO
+        if any(p.kind == "unknown" for p in parts):
+            return UNKNOWN
         sigs = [_as_signature(p) for p in parts]
         if all(s is not None for s in sigs):
-            q = sum(s[0] for s in sigs)
-            r = sum(s[1] for s in sigs)
-            return _bundled(Kind("tensor", signature=(q, r)), parts)
-        return UNKNOWN
+            q = sum((Degree.const(s[0]) if isinstance(s[0], int) else s[0] for s in sigs), Degree.const(0))
+            r = sum((Degree.const(s[1]) if isinstance(s[1], int) else s[1] for s in sigs), Degree.const(0))
+            # a factor of a SYMBOLIC degree gives a symbolic signature (K-SAG
+            # F25-T4: h ⊗ a with h a k-form is a (0, k + 1) tensor)
+            if q.as_int() is not None and r.as_int() is not None:
+                return _bundled(Kind("tensor", signature=(q.as_int(), r.as_int())), parts)
+            return _bundled(_tensor_sig_kind(q, r), parts)
+        # an operator factor, an inhomogeneous form: no tensor (K-SAG F25-T4)
+        return MISMATCH
 
     # --- operator applications --------------------------------------
     if isinstance(expr, Act):
@@ -627,11 +675,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     if isinstance(expr, BracketApply):
         return _kind_of_bracket(expr, registry)
     if isinstance(expr, Commutator):
-        # the commutator of two vector fields is their Lie bracket
-        a, b = kind_of(expr.a, registry), kind_of(expr.b, registry)
-        if a.kind == "vector" and b.kind == "vector":
-            return _bundled(Kind("vector"), [a, b])
-        return UNKNOWN
+        return _kind_of_commutator(expr, registry)
 
     # --- derivation atoms: vector-valued ones carry a wedge lift ----
     if isinstance(expr, Derivation):
@@ -649,6 +693,48 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             return FUNCTION
         return Kind("form", deg, bundle=getattr(expr, "bundle", None))
     return UNKNOWN
+
+
+def _kind_of_commutator(expr, registry) -> Kind:
+    """``[A, B] = A·B − (−1)^{|A||B|} B·A`` (K-SAG F25-T4): the graded
+    commutator in the algebra both operands live in —
+
+    * two TANGENT vector fields: their Lie bracket, a vector field;
+    * two elements of one graded algebra (functions, forms, abstract graded
+      symbols): an element of degree ``|A| + |B|`` (a function for two
+      functions);
+    * two OPERATORS (an operator, a tangent vector field acting on
+      functions, a function acting by multiplication, an abstract graded
+      symbol in operator position): an operator.
+
+    A value that is no operator (a form, a p-vector, a tensor, a section of
+    another bundle) beside an operator is in no common algebra: a mismatch."""
+    kinds = [_as_vector(kind_of(x, registry)) for x in (expr.a, expr.b)]
+    if any(k.kind == "zero" for k in kinds):
+        return ZERO
+    if any(k.kind == "mismatch" for k in kinds):
+        return MISMATCH
+    if any(not k.known for k in kinds):
+        return UNKNOWN
+    a, b = kinds
+    if a.kind == "vector" and b.kind == "vector":
+        if all(is_operator_factor(k, x) for k, x in zip(kinds, (expr.a, expr.b))):
+            return _bundled(Kind("vector"), kinds)
+        return MISMATCH  # sections of another bundle do not act: no Lie bracket of operators
+    if all(k.kind in ("function", "form") for k in kinds):
+        if all(k.kind == "function" for k in kinds):
+            return FUNCTION
+        if all(isinstance(k.degree, Degree) for k in kinds):
+            return _bundled(Kind("form", a.degree + b.degree), kinds)
+        return _bundled(Kind("form"), kinds)
+
+    def operator_like(k, x) -> bool:
+        return k.kind in ("operator", "function") or (k.kind == "vector" and is_operator_factor(k, x)) or (
+            isinstance(x, Symbol) and k.kind == "form")
+
+    if all(operator_like(k, x) for k, x in zip(kinds, (expr.a, expr.b))):
+        return Kind("operator")
+    return MISMATCH
 
 
 def _composes_function_operators(op, registry) -> bool:
@@ -754,12 +840,21 @@ def _calc_slot(calc, x, want: str, registry) -> str:
     ``"either"`` (the argument of ``L``: a form or a section). A value the
     calculus' hooks KNOW to be something else — a vector field in a section
     slot, a section or an ordinary 2-form under ``d̃`` — is a mismatch; one
-    they cannot tell about is not shown (unknown)."""
+    they cannot tell about is not shown (unknown). A calculus of a COTANGENT
+    algebroid (:attr:`BracketCalculus.cotangent_of`) types its slots by THE
+    kind table (:func:`_cotangent_slot`)."""
     k = kind_of(x, registry)
     if k.kind == "zero":
         return _OK
     if k.kind == "mismatch":
         return _BAD
+    B = getattr(calc, "cotangent_of", None)
+    if B is not None and not (k.kind == "operator" and isinstance(x, Product) and sum(
+            kind_of(c, registry).kind not in ("function", "zero") for c in x.children) == 1):
+        return _cotangent_slot(k, want, B)
+    # (an OPERATOR by the ordered product — X·u is X∘u — is read by the
+    # calculus' hooks, which grade it as the module product u·X: two readings,
+    # an open item of K-SAG F25-T4; the value stays of unknown kind)
     section = _calc_section(calc, x, registry)
     n = _calc_form_degree(calc, x, registry)
     if want == "section":
@@ -777,15 +872,72 @@ def _calc_slot(calc, x, want: str, registry) -> str:
     return _BAD if n is not None else _UNK
 
 
+def _cotangent_slot(k: Kind, want: str, B) -> str:
+    """A slot of the calculus of the COTANGENT algebroid of ``B`` (the tilde
+    and Lichnerowicz calculi; K-SAG F25-T4), by THE kind table: its SECTIONS
+    are 1-forms of ``B``, its FORMS functions, vectors and multivectors of
+    ``B`` (a ``p``-form of the calculus is a ``p``-vector). A form of a
+    symbolic degree ``k`` is a section only when ``k = 1`` and a calculus form
+    only when ``k = 0`` — not as written."""
+    if k.kind == "zero":
+        return _OK
+    if k.kind == "mismatch":
+        return _BAD
+    if not k.known:
+        return _UNK
+    if k.bundle is not None and not _same_bundle_id(k.bundle, B):
+        return _BAD
+    kv = _as_vector(k)
+    symbolic_form = kv.kind == "form" and kv.concrete_degree is None and not kv.zero
+    section = _fits(k, "form", 1)
+    calc_form = _OK if kv.kind in ("function", "vector", "multivector") else (
+        _symbolic_misfit(kv.degree, 0) if symbolic_form else _BAD)
+    if want == "section":
+        return section
+    if want == "form":
+        return calc_form
+    if section == _OK or calc_form == _OK:
+        return _OK
+    return _BAD
+
+
+def _cotangent_value(n, B) -> Kind:
+    """A ``n``-form of the cotangent algebroid calculus of ``B``: a function
+    (n = 0), a vector field (n = 1), an ``n``-vector (``n`` a :class:`Degree`
+    polynomial when symbolic); zero for a negative concrete ``n``."""
+    n = Degree.const(n) if isinstance(n, int) else n
+    c = n.as_int()
+    if c is not None and c < 0:
+        return ZERO
+    if c == 0:
+        return FUNCTION
+    return Kind("multivector", n, bundle=B)  # a 1-vector is a vector (_as_vector) and evaluates on 1-forms
+
+
+def _calc_form_kind_degree(k: Kind):
+    """The calculus-form degree of a value of kind ``k`` in a cotangent
+    algebroid calculus (a function 0, a vector 1, a ``p``-vector ``p``)."""
+    kv = _as_vector(k)
+    if kv.kind == "function":
+        return Degree.const(0)
+    if kv.kind == "vector":
+        return Degree.const(1)
+    return kv.degree
+
+
 def _hooked_value_calculus(x):
     """The hooked calculus whose FORM ``x`` is (``d̃ω``, ``L̃_α ω`` and their
-    negations), or ``None``."""
+    negations), or ``None`` — never a cotangent algebroid calculus, whose
+    values THE kind table types (K-SAG F25-T4)."""
     from jacopy.algebra.derivation import Act
 
     while isinstance(x, Neg):
         x = x.arg
     if isinstance(x, Act):
-        return _hooked_calculus(x.op)
+        calc = _hooked_calculus(x.op)
+        if calc is not None and getattr(calc, "cotangent_of", None) is not None:
+            return None
+        return calc
     return None
 
 
@@ -800,15 +952,33 @@ def _kind_of_hooked_act(op, arg, calc, registry) -> Kind:
     if isinstance(op, LieDerivative):
         v = _worst([_calc_slot(calc, op.vector, "section", registry), _calc_slot(calc, arg, "either", registry)])
         if v != _OK:
-            return MISMATCH if v == _BAD else UNKNOWN
+            return _verdict_kind(v, UNKNOWN)
         inner = kind_of(arg, registry)
         if inner.kind == "zero" or kind_of(op.vector, registry).kind == "zero":
             return ZERO
-        return FUNCTION if inner.kind == "function" else UNKNOWN
+        if inner.kind == "function":
+            return FUNCTION
+        B = getattr(calc, "cotangent_of", None)
+        if B is None:
+            return UNKNOWN  # a calculus that does not say what its values are
+        if _fits(inner, "form", 1) == _OK:
+            return Kind("form", 1, bundle=B)  # L̃_α β = [α, β]: a section, a 1-form
+        if _as_vector(inner).kind not in ("vector", "multivector"):
+            return UNKNOWN  # an operator read by the hooks (see _calc_slot)
+        return _cotangent_value(_calc_form_kind_degree(inner), B)  # L̃ keeps the calculus degree
     v = _calc_slot(calc, arg, "form", registry)
     if v != _OK:
-        return MISMATCH if v == _BAD else UNKNOWN
-    return ZERO if kind_of(arg, registry).kind == "zero" else UNKNOWN
+        return _verdict_kind(v, UNKNOWN)
+    inner = kind_of(arg, registry)
+    if inner.kind == "zero":
+        return ZERO
+    B = getattr(calc, "cotangent_of", None)
+    if B is None:
+        return UNKNOWN  # a calculus that does not say what its values are
+    if _as_vector(inner).kind not in ("function", "vector", "multivector") or not isinstance(
+            _calc_form_kind_degree(inner), Degree):
+        return UNKNOWN  # an operator read by the hooks (see _calc_slot), an inhomogeneous value
+    return _cotangent_value(_calc_form_kind_degree(inner) + Degree.const(1), B)
 
 
 def _kind_of_hooked_eval(calc, head, args, registry) -> Kind:
@@ -850,7 +1020,10 @@ def _kind_of_tilde_interior(op, arg, registry) -> Kind:
         if inner.bundle is not None and not _is_tangent_bundle(inner.bundle):
             iv, value = _BAD, UNKNOWN
         elif p is None:
-            iv, value = _OK, UNKNOWN
+            # a k-vector of a SYMBOLIC k: a (k − 1)-vector by Degree arithmetic
+            # (K-SAG F25-T4); of an undetermined degree: a multivector
+            iv, value = _OK, (Kind("multivector", inner.degree - Degree.const(1), bundle=inner.bundle)
+                              if isinstance(inner.degree, Degree) else Kind("multivector", bundle=inner.bundle))
         elif p == 1:
             iv, value = _OK, FUNCTION
         else:
@@ -887,6 +1060,7 @@ def is_operator_factor(k: Kind, expr=None) -> bool:
     (K-SAG F25G K3 S-1)."""
     if k.kind == "operator":
         return True
+    k = _as_vector(k)  # a 1-vector IS a vector field (d̃f, L̃_α X)
     if k.kind != "vector":
         return False
     if k.bundle is not None:
@@ -940,6 +1114,23 @@ def _kind_of_product(kinds) -> Kind:
         for k in rest:
             total = total + k.degree
         return _bundled(Kind("form", total), rest)
+    if any(not k.known for k in rest):
+        return UNKNOWN
+    if all(k.kind == "form" for k in rest):
+        return _bundled(Kind("form"), rest)  # a wedge of forms, one of them inhomogeneous
+    vs = [_as_vector(k) for k in rest]
+    if all(k.kind == "multivector" for k in vs) or all(k.kind == "tensor" for k in vs) or all(
+            k.kind == "vector" and k.bundle is not None and not _is_tangent_bundle(k.bundle) for k in vs):
+        # p-vectors (p ≥ 2), tensors or sections of another bundle multiplied: no
+        # product of the kind table — a wedge of multivectors is a Wedge node, a
+        # tensor product a TensorProduct node (a Product of two signatured
+        # factors is ambiguous, tensor.signature_of), and a section acts on
+        # nothing (K-SAG F25-T4)
+        return MISMATCH
+    # a form beside a vector, a section, a tensor or an operator (a vector-valued
+    # form, a graded coefficient of an operator: e^b·e_a, c·D, h·k·[u,v]_E are in
+    # use): the kind table has no kind for them yet — an OPEN lead decision of
+    # K-SAG F25-T4, not a guess
     return UNKNOWN
 
 
@@ -1136,18 +1327,50 @@ def _kind_of_bracket(expr, registry) -> Kind:
     return UNKNOWN
 
 
-def _as_signature(k: Kind) -> Optional[Tuple[int, int]]:
+def _tensor_kind(sig, bundle) -> Kind:
+    """THE kind of a value of tensor signature ``sig`` (as the partial
+    evaluation reads it): ``(0, 0)`` a function, ``(1, 0)`` a vector,
+    ``(0, 1)`` a 1-form, otherwise a tensor."""
+    if sig == (0, 0):
+        return FUNCTION
+    if sig == (1, 0):
+        return Kind("vector", bundle=bundle)
+    if sig == (0, 1):
+        return Kind("form", 1, bundle=bundle)
+    return Kind("tensor", signature=sig, bundle=bundle)
+
+
+def _as_signature(k: Kind):
+    """The tensor signature ``(q, r)`` of a value of kind ``k`` — entries
+    ints, or :class:`Degree` polynomials for a symbolic degree
+    (:attr:`Kind.sym_signature`); ``None`` when it has none."""
     if k.kind == "tensor":
-        return k.signature
+        return k.signature if k.signature is not None else k.sym_signature
     if k.kind == "vector":
         return (1, 0)
     if k.kind == "form" and k.concrete_degree is not None:
         return (0, k.concrete_degree)
     if k.kind == "multivector" and k.concrete_degree is not None:
         return (k.concrete_degree, 0)
+    if k.kind in ("form", "multivector") and isinstance(k.degree, Degree):
+        return (Degree.const(0), k.degree) if k.kind == "form" else (k.degree, Degree.const(0))
     if k.kind == "function":
         return (0, 0)
     return None
+
+
+def _tensor_sig_kind(q, r, bundle=None) -> Kind:
+    """THE kind of a tensor of signature ``(q, r)`` (ints or :class:`Degree`):
+    concrete entries as :func:`_tensor_kind`, a symbolic one in
+    :attr:`Kind.sym_signature`."""
+    q = Degree.const(q) if isinstance(q, int) else q
+    r = Degree.const(r) if isinstance(r, int) else r
+    cq, cr = q.as_int(), r.as_int()
+    if cq is not None and cr is not None:
+        if cq < 0 or cr < 0:
+            return MISMATCH
+        return _tensor_kind((cq, cr), bundle)
+    return Kind("tensor", bundle=bundle, sym_signature=(q, r))
 
 
 #: :func:`_common_bundle` of parts living over two DIFFERENT known bundles
@@ -1176,7 +1399,7 @@ def _bundled(k: Kind, parts) -> Kind:
     b = _common_bundle(parts)
     if b is _CLASH:
         return MISMATCH
-    return Kind(k.kind, k.degree, k.signature, b, zero=k.zero)
+    return Kind(k.kind, k.degree, k.signature, b, zero=k.zero, sym_signature=k.sym_signature)
 
 
 def _form_or_lower(degree: Degree, bundle) -> Kind:
@@ -1191,6 +1414,15 @@ def _form_or_lower(degree: Degree, bundle) -> Kind:
     if n < 0:
         return ZERO
     return Kind("form", degree, bundle=bundle)
+
+
+def _function_slot_misfit(inner: Kind) -> Kind:
+    """A KNOWN value of ``inner`` that is no function, in a function slot (the
+    argument of a vector field): a mismatch — carrying the equation ``k = 0``
+    when it is a form / multivector of a non-concrete degree ``k``."""
+    if inner.kind in ("form", "multivector") and inner.concrete_degree is None and not inner.zero:
+        return _misfit_kind(inner.degree, 0)
+    return MISMATCH
 
 
 def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
@@ -1296,6 +1528,13 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             elif is_section_valued(op.vector) and inner.bundle is not None and _is_tangent_bundle(inner.bundle):
                 return MISMATCH
             return _form_or_lower(inner.degree - 1, inner.bundle)
+        if inner.kind == "form":
+            return Kind("form", bundle=inner.bundle)  # an inhomogeneous form: ι_X keeps it a form
+        if inner.known:
+            # ι_X is the interior product of the exterior algebra: it acts on
+            # functions and forms only — ι_X of a vector, a multivector, a
+            # tensor, an operator is a known error (K-SAG F25-T4)
+            return MISMATCH
         return UNKNOWN
     if isinstance(op, MultivectorInterior):
         p = kind_of(op.multivector, registry)
@@ -1307,8 +1546,11 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             and as_concrete(p.degree) >= 1
         )
         if inner.kind == "function":
-            # ι_P f = 0 only for a certified p-vector P, p ≥ 1
-            return ZERO if p_ok else UNKNOWN
+            # ι_P f = 0 only for a certified p-vector P, p ≥ 1; for a k-vector of
+            # a SYMBOLIC k it is a function either way (0, or P·f at k = 0)
+            if p_ok:
+                return ZERO
+            return FUNCTION if p.kind in ("vector", "multivector") and isinstance(p.degree, Degree) else UNKNOWN
         if (
             inner.kind == "form"
             and p.kind in ("vector", "multivector")
@@ -1319,6 +1561,11 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
                 # (K-SAG F25-3, F25G2 T2a K-1: ι_{u∧v}(α∧β), u, v E-sections)
                 return MISMATCH
             return _form_or_lower(inner.degree - p.degree, inner.bundle)
+        if inner.kind == "form" and p.kind in ("vector", "multivector"):
+            return Kind("form", bundle=inner.bundle)  # an inhomogeneous form stays a form
+        if inner.known and p.known:
+            # ι_P acts on functions and forms only (K-SAG F25-T4)
+            return MISMATCH
         return UNKNOWN
     if isinstance(op, (LieDerivative, CovariantOp)):
         # type-preserving — along a CERTIFIED vector direction only
@@ -1354,14 +1601,23 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     if isinstance(op, Flat):
         # the musical maps act fibrewise: ♭X lives in the bundle of X, ♯a in
         # that of a (K-SAG F25G K3 K-3: a bundle-less ♯a was a direction of
-        # every base)
-        if inner.kind != "vector":
-            return UNKNOWN
-        return Kind("form", 1, bundle=inner.bundle if inner.bundle is not None else kind_of(op.metric, registry).bundle)
+        # every base). g♭ takes a VECTOR of the metric's bundle: a function, a
+        # form, a p-vector (p ≥ 2), a tensor is a known error, a k-vector of a
+        # symbolic k fits only when k = 1 (K-SAG F25-T4)
+        v = _fits(inner, "vector")
+        mb = kind_of(op.metric, registry).bundle
+        if v == _OK:
+            v = _one_bundle([_as_vector(inner), Kind("vector", bundle=mb)])[0]
+        return _verdict_kind(v, Kind("form", 1, bundle=_as_vector(inner).bundle if _as_vector(inner).bundle
+                                     is not None else mb))
     if isinstance(op, Sharp):
-        if not (inner.kind == "form" and inner.degree == Degree.const(1)):
-            return UNKNOWN
-        return Kind("vector", bundle=inner.bundle if inner.bundle is not None else kind_of(op.bivector, registry).bundle)
+        # π♯ takes a 1-FORM of the bivector's bundle (a k-form of a symbolic k
+        # fits only when k = 1; K-SAG F25-T4)
+        v = _fits(inner, "form", 1)
+        pb = kind_of(op.bivector, registry).bundle
+        if v == _OK:
+            v = _one_bundle([inner, Kind("form", 1, bundle=pb)])[0]
+        return _verdict_kind(v, Kind("vector", bundle=inner.bundle if inner.bundle is not None else pb))
     if isinstance(op, EndoVF):
         # m(X) IS a vector field (the image is held in the node): on a
         # function it gives a function; m(X) applied to a vector Y is a
@@ -1379,18 +1635,19 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         # shown — untyped
         return UNKNOWN
     if is_operator_factor(ok_kind, op) and ok_kind.kind == "vector" and inner.known \
-            and inner.kind not in ("function", "zero") \
-            and not (inner.kind in ("form", "multivector") and inner.concrete_degree is None):
+            and inner.kind not in ("function", "zero"):
         # a vector field acts on FUNCTIONS: X(u) with u a section, X(α) with α
-        # a form are no values (K-SAG F25G K2 K-3, K3 K-2)
-        return MISMATCH
+        # a form are no values (K-SAG F25G K2 K-3, K3 K-2); X(h) with h of a
+        # SYMBOLIC degree k is well typed only when k = 0 — not as written
+        # (K-SAG F25-T4: no degree is read from an evaluation's arity)
+        return _function_slot_misfit(inner)
     if isinstance(op, Product) and ok_kind.kind == "operator" and _composes_function_operators(op, registry):
         # a composition of vector fields and function multiplications (X·Y,
         # X·f) maps functions to functions — and acts on nothing else
         if inner.kind == "function":
             return FUNCTION
-        if inner.known and not (inner.kind in ("form", "multivector") and inner.concrete_degree is None):
-            return MISMATCH
+        if inner.known:
+            return _function_slot_misfit(inner)
     if not isinstance(op, Derivation) and inner.kind == "function":
         # a vector-valued operator node ([X,Y] = XY − YX of two vector
         # fields, Λ♯(dh), …) acting on a function is a function — only
@@ -1440,10 +1697,38 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
 _OK, _UNK, _BAD = "ok", "unknown", "mismatch"
 
 
+class _Misfit(str):
+    """A ``"mismatch"`` verdict that carries the symbolic degree equation
+    ``(degree, wanted)`` under which the slot would fit (K-SAG F25-T4)."""
+
+    equation = None
+
+    def __new__(cls, equation):
+        self = super().__new__(cls, _BAD)
+        self.equation = equation
+        return self
+
+
+def _symbolic_misfit(degree, wanted: int) -> "_Misfit":
+    """THE judgment of a slot that takes degree ``wanted`` and holds a value
+    whose degree is NOT concrete (a symbolic :class:`Degree`, or the unknown
+    degree of an inhomogeneous sum): the fit would depend on the equation
+    ``degree = wanted`` — the expression is not well typed as written (lead
+    decision 2026-10-29: no degree is read from an evaluation's arity, nor
+    assumed for a slot). A mismatch carrying that equation, so the prove gate
+    names it."""
+    return _Misfit((degree, wanted))
+
+
+def _misfit_kind(degree, wanted: int) -> Kind:
+    return Kind("mismatch", equation=(degree, wanted))
+
+
 def _worst(verdicts) -> str:
     verdicts = list(verdicts)
-    if _BAD in verdicts:
-        return _BAD
+    for v in verdicts:
+        if v == _BAD:
+            return v  # the first mismatch, with its equation when it has one
     if _UNK in verdicts:
         return _UNK
     return _OK
@@ -1451,7 +1736,8 @@ def _worst(verdicts) -> str:
 
 def _verdict_kind(verdict: str, value: Kind) -> Kind:
     if verdict == _BAD:
-        return MISMATCH
+        eq = getattr(verdict, "equation", None)
+        return MISMATCH if eq is None else Kind("mismatch", equation=eq)
     if verdict == _UNK:
         return UNKNOWN
     return value
@@ -1493,6 +1779,9 @@ def _fits(k: Kind, want: str, degree=None) -> str:
         return _OK if _same_bundle_id(k.bundle, bundle) else _BAD
     if want in ("vector", "section", "tangent") and k.kind == "multivector" and k.concrete_degree == 1:
         k = Kind("vector", bundle=k.bundle)  # a 1-vector is a vector
+    if want in ("vector", "section", "tangent") and k.kind == "multivector" and k.concrete_degree is None \
+            and not k.zero:
+        return _symbolic_misfit(k.degree, 1)  # a k-vector is a vector only when k = 1
     if want in ("section", "tangent"):
         if k.kind != "vector":
             return _BAD
@@ -1501,13 +1790,15 @@ def _fits(k: Kind, want: str, degree=None) -> str:
         tangent = _is_tangent_bundle(k.bundle)
         return _OK if tangent == (want == "tangent") else _BAD
     if want == "function":
+        if k.kind in ("form", "multivector") and k.concrete_degree is None and not k.zero:
+            return _symbolic_misfit(k.degree, 0)  # a k-form is a function only when k = 0
         return _OK if k.kind == "function" else _BAD
     if k.kind != want:
         return _BAD
     if degree is not None and not k.zero:
         c = k.concrete_degree
         if c is None:
-            return _UNK
+            return _symbolic_misfit(k.degree, degree)
         return _OK if c == degree else _BAD
     return _OK
 
@@ -1543,6 +1834,18 @@ def _kind_of_pairing(expr, registry) -> Kind:
             # argument is a SECTION of that calculus (K-SAG F25-3, F25G2 K2 S-4)
             return _kind_of_hooked_eval(hooked, head, (other,), registry)
     ka, kx = kind_of(expr.alpha, registry), kind_of(expr.X, registry)
+    # a form (multivector) of a SYMBOLIC degree k paired with a vector (a
+    # 1-form): the partial evaluation, a (k − 1)-form ((k − 1)-vector) by
+    # Degree arithmetic (K-SAG F25-T4) — never a degree read from the arity
+    for f, x in ((ka, kx), (kx, ka)):
+        if f.kind in ("form", "multivector") and isinstance(f.degree, Degree) and f.concrete_degree is None \
+                and not f.zero:
+            vx = _fits(x, "vector") if f.kind == "form" else _fits(x, "form", 1)
+            if vx == _OK:
+                return _verdict_kind(_one_bundle([f, x])[0],
+                                     Kind(f.kind, f.degree - Degree.const(1), bundle=f.bundle))
+            if vx == _UNK:
+                return UNKNOWN
     # the node stores the pair symmetrically (core.pairing): the 1-form may
     # stand in either slot
     v = _worst([_fits(ka, "form", 1), _fits(kx, "vector")])
@@ -1576,6 +1879,29 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         return MISMATCH
     if head.kind == "unknown":
         return UNKNOWN
+    if head.kind == "tensor" and head.signature is None and head.sym_signature is not None:
+        # a tensor of a SYMBOLIC signature (h ⊗ a): vectors fill lower slots,
+        # 1-forms upper ones; the value's signature by Degree arithmetic
+        # (K-SAG F25-T4) — never a degree read from the arity
+        if any(a.kind == "zero" for a in args):
+            return ZERO
+        q, r = head.sym_signature
+        verdicts, nv, nc = [], 0, 0
+        for a in args:
+            if _as_vector(a).kind == "vector":
+                nv += 1
+                verdicts.append(_OK)
+            else:
+                fv = _fits(a, "form", 1)
+                nc += fv == _OK
+                verdicts.append(fv)
+        for have, used in ((q, nc), (r, nv)):
+            if have.as_int() is not None and used > have.as_int():
+                verdicts.append(_BAD)
+        v = _worst(verdicts)
+        if v == _OK:
+            v = _one_bundle([head] + args)[0]
+        return _verdict_kind(v, _tensor_sig_kind(q - Degree.const(nc), r - Degree.const(nv), head.bundle))
     if head.kind == "tensor":
         sig = head.signature
         if not sig or len(sig) != 2:
@@ -1590,11 +1916,29 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         elif k > q + r:
             return MISMATCH  # more arguments than slots
         else:
-            # a MIXED (q, r) tensor: each argument a vector or a 1-form (the
-            # slot order is the tensor's own convention, not judged here)
-            v = _worst(_worst([_fits(a, "vector"), _fits(a, "form", 1)]) if a.kind not in ("vector", "form")
-                       else (_OK if a.kind == "vector" else _fits(a, "form", 1)) for a in args)
-            return _verdict_kind(v, FUNCTION) if (k == q + r or v != _OK) else UNKNOWN
+            # a MIXED (q, r) tensor: each argument a vector (it fills a lower
+            # slot) or a 1-form (an upper one) — the slot order is the tensor's
+            # own convention, not judged here, but the KINDS fix the value: on
+            # n_v vectors and n_c 1-forms a (q − n_c, r − n_v) tensor (K-SAG
+            # F25-T4: T(Y) of a (1, 1) tensor is a vector)
+            if any(a.kind == "zero" for a in args):
+                return ZERO
+            verdicts, nv, nc = [], 0, 0
+            for a in args:
+                av = _as_vector(a)
+                if av.kind == "vector":
+                    nv += 1
+                    verdicts.append(_OK)
+                else:
+                    fv = _fits(a, "form", 1)
+                    nc += fv == _OK
+                    verdicts.append(fv)
+            if nv > r or nc > q:
+                verdicts.append(_BAD)
+            v = _worst(verdicts)
+            if v == _OK:
+                v = _one_bundle([head] + args)[0]
+            return _verdict_kind(v, _tensor_kind((q - nc, r - nv), head.bundle))
         v = _worst(_fits(a, want, deg) for a in args)
         if v == _OK:
             v = _one_bundle([head] + args)[0] if head.bundle is not None else _worst(
@@ -1605,7 +1949,16 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         return MISMATCH  # a function / vector / operator is not evaluated on slots
     p = head.concrete_degree
     if p is None:
-        return UNKNOWN
+        # a SYMBOLIC degree k (K-SAG F25-T4): on n arguments of its slot kind
+        # the value is a (k − n)-form / (k − n)-vector by Degree arithmetic —
+        # whether the evaluation is full is never read from the arity
+        want, deg = ("vector", None) if head.kind == "form" else ("form", 1)
+        v = _worst([_fits(a, want, deg) for a in args] + [_OK if k >= 1 else _BAD])
+        if v == _OK:
+            v = _one_bundle([head] + args)[0]
+        if not isinstance(head.degree, Degree):
+            return _verdict_kind(v, Kind(head.kind, bundle=head.bundle))  # an inhomogeneous head
+        return _verdict_kind(v, Kind(head.kind, head.degree - Degree.const(k), bundle=head.bundle))
     if not 1 <= k <= p:
         return MISMATCH
     want, deg = ("vector", None) if head.kind == "form" else ("form", 1)
@@ -1825,6 +2178,80 @@ def not_a_form_factor(c, registry=None) -> bool:
     another calculus) is not decided here."""
     k = kind_of(c, registry)
     return k.kind not in ("form", "function", "zero", "unknown")
+
+
+def _solve_linear(poly: Degree):
+    """``(variable, value)`` when ``poly = 0`` is linear in ONE variable with
+    an integer root, else ``None``."""
+    names = sorted(poly.variables())
+    if len(names) != 1:
+        return None
+    var = names[0]
+    const = _evaluate_degree(poly, var, 0)
+    slope = _evaluate_degree(poly, var, 1)
+    if const is None or slope is None:
+        return None
+    coeff = slope - const
+    if poly != Degree.const(const) + Degree.const(coeff) * Degree.var(var) or coeff == 0 or (-const) % coeff:
+        return None
+    return var, -const // coeff
+
+
+def _evaluate_degree(poly: Degree, var: str, value: int) -> Optional[int]:
+    """``poly`` at ``var = value`` when that makes it concrete, else ``None``."""
+    total = Degree.const(0)
+    for mono, c in poly.terms:
+        term = Degree.const(c)
+        for name, power in mono:
+            factor = Degree.const(value ** power) if name == var else Degree({((name, power),): 1})
+            term = term * factor
+        total = total + term
+    return total.as_int()
+
+
+def degree_equation_reason(expr, registry=None) -> Optional[str]:
+    """Why ``expr`` is ill-typed when the cause is a SYMBOLIC degree (its
+    :func:`kind_of` carries the equation, K-SAG F25-T4), else ``None``: the
+    degree is symbolic and the expression is well typed only at one value —
+    naming the declared leaf whose degree would make it so ("declare h with
+    degree 1 to prove it"). The lead decision of 2026-10-29: no degree is ever
+    read from an evaluation's arity."""
+    k = kind_of(expr, registry)
+    if k.kind != "mismatch" or k.equation is None:
+        return None
+    degree, wanted = k.equation
+    where = expr._repr_inner()
+    if not isinstance(degree, Degree):
+        return (f"{where} is not well typed as written: an operand of undetermined (inhomogeneous) degree "
+                f"stands where degree {wanted} is needed")
+    text = (f"{where} is not well typed as written: the degree {degree!r} is symbolic and the slot needs "
+            f"degree {wanted}, so the expression is well typed only when {degree!r} = {wanted}")
+    solved = _solve_linear(degree - Degree.const(wanted))
+    if solved is None:
+        return text
+    var, value = solved
+    if value < 0:
+        return text + " (never, for a degree ≥ 0)"
+    from jacopy.core.fields import edges
+
+    stack, seen, names = [expr], set(), []
+    while stack:
+        n = stack.pop()
+        if not isinstance(n, Expr) or id(n) in seen:
+            continue
+        seen.add(id(n))
+        sub = [x for x in edges(n) if isinstance(x, Expr)]
+        if sub:
+            stack.extend(sub)
+            continue
+        nk = kind_of(n, registry)
+        if isinstance(nk.degree, Degree) and var in nk.degree.variables():
+            at = _evaluate_degree(nk.degree, var, value)
+            if at is not None and at >= 0:
+                names.append(f"{n._repr_inner()} with degree {at}")
+    if names:
+        return text + f" (declare {', '.join(sorted(set(names)))} to prove it)"
+    return text + f" ({var} = {value})"
 
 
 def is_ill_typed(expr, registry=None) -> bool:

@@ -186,8 +186,17 @@ def tilde_calculus(P: PoissonStructure) -> BracketCalculus:
         # WHOSE calculus: P's bivector enters the identity of d̃ / L̃ and P owns
         # the intrinsic rules (K-SAG F25-I)
         structure=P,
+        # the calculus of the cotangent algebroid T*M: its sections are 1-forms,
+        # its p-forms p-vectors (THE kind table types its values, K-SAG F25-T4)
+        cotangent_of=P.pi.bundle if P.pi.bundle is not None else _tm(),
     )
     return calc
+
+
+def _tm():
+    from jacopy.central.objects.bundle import TM
+
+    return TM
 
 
 def d_tilde(P: PoissonStructure, V: Expr) -> Act:

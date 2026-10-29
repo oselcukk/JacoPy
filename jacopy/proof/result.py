@@ -873,6 +873,12 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
             if k.kind == "mismatch":
                 bad = _deepest(e, registry, lambda n: kind_of(n, registry).kind == "mismatch")
                 where = f" at {bad._repr_inner()}" if bad is not None and bad is not e else ""
+                from jacopy.central.objects.kind import degree_equation_reason
+
+                symbolic = degree_equation_reason(bad, registry) if bad is not None else None
+                if symbolic is not None:
+                    # a slot fit that depends on a symbolic degree equation (K-SAG F25-T4)
+                    return f"the {side}-hand side is ill-typed: {symbolic}"
                 if isinstance(bad, Sum):
                     return f"the {side}-hand side is a sum of different known types{where}"
                 return f"the {side}-hand side is ill-typed{where} (an operand of a known wrong kind, degree, bundle or arity)"
@@ -887,8 +893,22 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     ca, cb = a.concrete_degree, b.concrete_degree
     if ca is not None and cb is not None and ca != cb and not (a.zero or b.zero):
         return f"the sides have different degrees: {ca} vs {cb}"
+    from jacopy.core.symbolic_degree import Degree as _Degree
+
+    if isinstance(a.degree, _Degree) and isinstance(b.degree, _Degree) and a.degree != b.degree \
+            and not (a.zero or b.zero):
+        # a symbolic degree on a side (K-SAG F25-T4): the sides agree in degree
+        # only under an equation — no degree is assumed for it
+        return (f"the sides have the degrees {a.degree!r} and {b.degree!r}: the goal is well typed only "
+                f"when {a.degree!r} = {b.degree!r} (a symbolic degree; declare it to prove the goal)")
     if a.signature is not None and b.signature is not None and a.signature != b.signature:
         return f"the sides have different tensor signatures: {a.signature} vs {b.signature}"
+    if a.kind == "tensor" and (a.sym_signature is not None or b.sym_signature is not None) \
+            and (a.signature, a.sym_signature) != (b.signature, b.sym_signature):
+        # a symbolic tensor signature on a side (K-SAG F25-T4): equal only under an equation
+        sa = a.sym_signature or a.signature
+        sb = b.sym_signature or b.signature
+        return f"the sides have the tensor signatures {sa!r} and {sb!r}: well typed only when they are equal"
     if a.bundle is not None and b.bundle is not None and not _same_bundle_id(a.bundle, b.bundle):
         return f"the sides live in different bundles: {a.bundle!r} vs {b.bundle!r}"
     return None

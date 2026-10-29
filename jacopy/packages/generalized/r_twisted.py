@@ -579,7 +579,18 @@ def lichnerowicz_calculus(N: NambuPoissonStructure, registry=None):
         # WHOSE calculus: N's multivector (its order included) enters the identity
         # of d_θ / L̃ and N owns the intrinsic rule (K-SAG F25-I)
         structure=N,
+        # the calculus of the cotangent algebroid of N's base: its sections are
+        # 1-forms, its p-forms p-vectors (THE kind table types its values)
+        cotangent_of=_base_bundle(N.pi),
     )
+
+
+def _base_bundle(pi):
+    """The bundle of the base whose cotangent algebroid a tilde-type calculus
+    of the multivector ``pi`` is (``pi``'s own bundle; TM when it names none)."""
+    from jacopy.central.objects.bundle import TM
+
+    return pi.bundle if pi.bundle is not None else TM
 
 
 class RFluxClosureDeclaration(Definition):

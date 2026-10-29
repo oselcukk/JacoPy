@@ -692,8 +692,8 @@ class UserDeclaration:
       caller class had ``value`` (for a hook, ``attr(*args)`` returned
       ``value``) — re-checkable: :meth:`holds`;
     * ``attr`` ``None``: an assumption fixed by the caller's input
-      (``statement``), e.g. an undeclared degree read from the arity the
-      caller wrote.
+      (``statement``), e.g. an evaluation slot whose calculus form degree
+      is not declared, read as a section of the calculus.
 
     Immutable and compared by content (the subject by its structural
     key, never by a caller ``__eq__``)."""
@@ -861,8 +861,10 @@ def note_user_declaration(obj, what: str, value=True) -> None:
 
 def note_user_assumption(subject, statement: str) -> None:
     """Record an assumption the caller's input fixes without a
-    declaration (an undeclared degree read from the arity the caller
-    wrote): a ``caller`` requirement, inherited by every citation."""
+    declaration (an evaluation slot whose form degree is not declared,
+    read as a section): a ``caller`` requirement, inherited by every
+    citation. No DEGREE is ever read from an evaluation's arity (K-SAG
+    F25-T4)."""
     _note(UserDeclaration(subject, None, None, None, statement, cls=type(subject)))
 
 

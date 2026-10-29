@@ -296,7 +296,10 @@ def test_5_compound_constants():
     assert st(Act(X, Neg(c)), Integer(0)) == "CLOSED"
     assert st(Act(X, Product(Integer(2), c)), Integer(0)) == "CLOSED"
     assert st(Act(X, Act(Y, c)), Integer(0)) == "CLOSED"
-    assert st(Act(X, p), Integer(0)) == "RESIDUAL"
+    # p of SYMBOLIC degree k in a function slot: well typed only when k = 0, so not as written
+    # (K-SAG F25-T4, lead decision 2026-10-29: was RESIDUAL as an unshown slot fit)
+    res = prove(Act(X, p), Integer(0), engine=eng, registry=reg)
+    assert res.status == "INVALID" and "symbolic" in res.reason, res.reason
     for lhs in (Product(f, g), Product(c, f), Sum(f, c), Act(Y, f), Act(Product(c, X), g), f):
         assert st(Act(X, lhs) if not isinstance(lhs, Act) or lhs.op is not Product else lhs, Integer(0)) == "RESIDUAL", lhs
 

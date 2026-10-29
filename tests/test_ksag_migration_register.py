@@ -542,9 +542,8 @@ def test_K1g3r10_laneD_J004_an_untyped_evaluation_is_not_a_function():
     assert derivation_signature(Product(Integer(0), Product(Pairing(a, b), X))) is None
 
 
-@_entry("K-2 (gate 3 round 10), lanes D/B, J-004: the Hodge star of a top form is typed Kind('form', 0) instead of "
-        "a function, so (*w)^2 is refused as a member",
-        kind="completeness")
+# K-2 (gate 3 round 10), lanes D/B, J-004 — CLOSED by K-SAG F25-T4 (THE Hodge typing: a concrete degree 0 is a
+# function, a negative one zero, as every lowering operator): a normal test now
 def test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function():
     from jacopy.central.objects import forms
     from jacopy.central.objects.kind import kind_of
@@ -1293,7 +1292,6 @@ REGISTER = {
     "test_S21_lanesBD_J512_a_lying_bivector_bracket_is_not_unfolded_by_pi": ("S-21", "B/D", "J-512", "soundness"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512", "soundness"),
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512", "completeness"),
-    "test_K2g3r10_laneDB_J004_a_hodge_star_zero_form_is_a_function": ("K-2 (gate 3 round 10)", "D/B", "J-004", "completeness"),
     "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001", "soundness"),
     "test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited": ("C-1", "D", "J-010", "completeness"),
     "test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero": ("Gm-1", "A", "completeness", "completeness"),
