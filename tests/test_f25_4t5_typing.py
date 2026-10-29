@@ -16,6 +16,8 @@ the same family closes.
   ♯: a (2,0)-tensor or bivector).
 * K4X-F S-1: a metric value, a non-metricity value, the torsion and the
   curvature type every operand against the bundle of their own structure.
+* K4X-D2 K-1: the derivator / predator of a map off the algebroid's bundle is
+  refused at construction (one check: the factories delegate to it).
 """
 
 from __future__ import annotations
@@ -311,3 +313,42 @@ def test_hodge_reads_a_declared_degree_from_the_registry():
     with pytest.raises(ValueError):
         hodge(s, g, registry=reg)  # a 3-form has no Hodge dual in dimension 2
     hodge(Symbol("t"), g)  # an undeclared degree: the range check is skipped
+
+
+# --------------------------------------------------------------------- #
+# K4X-D2 K-1: the derivator / predator map is the carrier's             #
+# --------------------------------------------------------------------- #
+
+
+def test_a_derivator_or_predator_of_a_foreign_map_is_refused():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.algebroid.operators import Derivator, Predator, derivator, predator, section_map
+    from jacopy.central.objects import Bundle, vector_fields
+    from jacopy.central.objects.bundle import TM
+
+    E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
+    F = Bundle("F")
+    p, q = vector_fields("p q", bundle=F)
+    for build in (lambda: Derivator(E, section_map("Φ", F, F), p, q), lambda: derivator(E, section_map("Φ", F, F), p, q),
+                  lambda: Derivator(E, section_map("Φ", E.bundle, F), p, q),
+                  lambda: Predator(E, section_map("Ψ", F, TM), p, q), lambda: predator(E, section_map("Ψ", F, TM), p, q),
+                  lambda: Predator(E, section_map("Ψ", E.bundle, F), p, q)):
+        with pytest.raises(ValueError):
+            build()
+
+
+def test_a_derivator_and_predator_of_the_carriers_map_close():
+    from jacopy.central.algebroid import algebroid, algebroid_engine
+    from jacopy.central.algebroid.operators import Derivator, Predator, section_map
+    from jacopy.central.objects import Bundle
+    from jacopy.central.objects.bundle import TM
+
+    reg = PropertyRegistry()
+    E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
+    u, v = E.sections("u v")
+    eng = algebroid_engine(E, registry=reg)
+    D = Derivator(E, section_map("Φ", E.bundle, E.bundle), u, v)
+    P = Predator(E, section_map("Ψ", E.bundle, TM), u, v)
+    assert kind_of(D, reg).kind == "vector" and kind_of(P, reg).kind == "vector"
+    for e in (D, P):
+        assert prove(_zero(e), Integer(0), engine=eng, registry=reg).status == CLOSED, e

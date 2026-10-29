@@ -465,6 +465,12 @@ class Derivator(Derivation):
                 raise TypeError("Derivator requires Expr sections")
         alg_name, carrier, _ = _structure_fields(algebroid)
         map_name, phi_map = _map_fields(phi)
+        if carrier is not None and phi_map is not None and (
+                not _same_bundle_id(phi_map.source, carrier.bundle) or not _same_bundle_id(phi_map.target, carrier.bundle)):
+            # THE construction check (K-SAG F25-4 T5, F25G3 K4X-D2 K-1: only the
+            # factory asked it, so D^E_Φ(p, q) with Φ: F → F was a typed section)
+            raise ValueError(
+                f"Derivator needs Φ: E → E on {carrier.bundle!r}; got {phi_map.source!r} → {phi_map.target!r}")
         super().__init__("Derivator", degree=0)
         self._init_display(name, (
                 f"D_{map_name}({u._repr_inner()},{v._repr_inner()})"
@@ -548,12 +554,7 @@ def derivator(
         raise TypeError("derivator expects an Algebroid")
     if not isinstance(phi, SectionMap):
         raise TypeError("derivator expects a SectionMap")
-    if (not _same_bundle_id(phi.source, alg.bundle)) or (not _same_bundle_id(phi.target, alg.bundle)):
-        raise ValueError(
-            f"derivator needs Φ: E → E on {alg.bundle!r}; got "
-            f"{phi.source!r} → {phi.target!r}"
-        )
-    return Derivator(alg, phi, u, v)
+    return Derivator(alg, phi, u, v)  # Φ: E → E is asked by the constructor (one check)
 
 
 class DerivatorExpansionDefinition(Definition):
@@ -637,6 +638,11 @@ class Predator(Derivation):
             map_name, phi_map = phi.anchor_name, phi
         else:
             map_name, phi_map = _map_fields(phi)
+            if carrier is not None and phi_map is not None and (
+                    not _same_bundle_id(phi_map.source, carrier.bundle) or not phi_map.targets_tangent):
+                # THE construction check (K-SAG F25-4 T5, F25G3 K4X-D2 K-1)
+                raise ValueError(
+                    f"Predator needs Φ: E → TM on {carrier.bundle!r}; got {phi_map.source!r} → {phi_map.target!r}")
         super().__init__("Predator", degree=0)
         self._init_display(name, (
                 f"P_{map_name}({u._repr_inner()},{v._repr_inner()})"
@@ -728,12 +734,7 @@ def predator(
         raise TypeError("predator expects an Algebroid")
     if not isinstance(phi, SectionMap):
         raise TypeError("predator expects a SectionMap")
-    if (not _same_bundle_id(phi.source, alg.bundle)) or not phi.targets_tangent:
-        raise ValueError(
-            f"predator needs Φ: E → TM; got {phi.source!r} → "
-            f"{phi.target!r}"
-        )
-    return Predator(alg, phi, u, v)
+    return Predator(alg, phi, u, v)  # Φ: E → TM is asked by the constructor (one check)
 
 
 def anchor_predator(alg: Algebroid, u: Expr, v: Expr) -> Predator:
