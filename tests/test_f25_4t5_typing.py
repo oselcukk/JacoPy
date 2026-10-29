@@ -5,6 +5,8 @@ the same family closes.
 
 * K4 S-1: a form coefficient over another base than a (non-flattened) valued
   form is a mismatch, never a Kind carrying the bundle-clash sentinel.
+* K3 S-1: a typed zero ``0·x`` is a term of a sum exactly when a nonzero ``x``
+  would be -- the bundle counts (``0·u + X`` is as ill-typed as ``u + X``).
 """
 
 from __future__ import annotations
@@ -65,3 +67,52 @@ def test_a_kind_never_carries_the_bundle_clash():
 
     with pytest.raises(TypeError):
         K.Kind("valued_form", 1, bundle=K._CLASH)
+
+
+# --------------------------------------------------------------------- #
+# K3 S-1: a typed zero of another bundle in a sum                       #
+# --------------------------------------------------------------------- #
+
+
+@pytest.fixture()
+def two_bundles():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.algebroid import algebroid_engine
+    from jacopy.central.objects import Bundle, forms, functions, vector_fields
+
+    reg = PropertyRegistry()
+    E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
+    u, v = E.sections("u v")
+    (f,) = functions("f", registry=reg)
+    X, Y = vector_fields("X Y")
+    a, c = forms("a c", degree=1)
+    (b,) = forms("b", degree=2)
+    (mu,) = forms("mu", degree=1, bundle=E.bundle)
+    return reg, algebroid_engine(E, registry=reg), dict(u=u, v=v, f=f, X=X, Y=Y, a=a, b=b, c=c, mu=mu)
+
+
+def _z(x):
+    return Product(Integer(0), x)
+
+
+def test_a_zero_of_another_bundle_is_no_term_of_a_sum(two_bundles):
+    reg, eng, W = two_bundles
+    u, f, X, a, mu = W["u"], W["f"], W["X"], W["a"], W["mu"]
+    # (goal lhs, rhs, the same sum with the zero's operand itself: one judgment)
+    for lhs, rhs, twin in ((Sum(_z(u), X), X, Sum(u, X)), (Sum(_z(X), u), u, Sum(X, u)),
+                           (Sum(_z(mu), a), a, Sum(mu, a)), (Sum(_z(a), mu), mu, Sum(a, mu)),
+                           (Sum(Product(f, _z(u)), X), X, Sum(Product(f, u), X)),
+                           (Sum(_z(u), _z(X)), _z(X), Sum(u, X)), (Sum(_z(u), f, X), Sum(f, X), Sum(u, f, X))):
+        assert kind_of(twin, reg).kind == "mismatch", twin
+        assert kind_of(lhs, reg).kind == "mismatch", lhs
+        assert prove(lhs, rhs, engine=eng, registry=reg).status == "INVALID", lhs
+
+
+def test_a_zero_of_the_same_space_still_drops_out(two_bundles):
+    reg, eng, W = two_bundles
+    u, v, f, X, a, b, mu = W["u"], W["v"], W["f"], W["X"], W["a"], W["b"], W["mu"]
+    # same bundle (any degree); a function beside a zero of Λ^•E / Ω^•(E) as u + f, mu + f are typed
+    for lhs, rhs in ((Sum(_z(v), u), u), (Sum(_z(W["Y"]), X), X), (Sum(_z(a), b), b), (Sum(_z(u), f), f),
+                     (Sum(_z(mu), f), f), (Sum(_z(X), f), f)):
+        assert kind_of(lhs, reg).known, lhs
+        assert prove(lhs, rhs, engine=eng, registry=reg).status == CLOSED, lhs

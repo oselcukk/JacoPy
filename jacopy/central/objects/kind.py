@@ -180,20 +180,12 @@ def _as_vector(k: Kind) -> Kind:
     return k
 
 
-#: kinds whose zero is the zero of the other's at some degree, in ONE graded
-#: algebra: the exterior algebra (a function is a 0-form) and the multivector
-#: algebra (a function is a 0-vector, a vector a 1-vector). The zero OPERATOR
-#: (``0·(X·Y)``) is the zero of the operators only — no term of a sum of
-#: values (K-SAG F25G K3 K-2)
-_ZERO_FAMILIES = ({"form", "function"}, {"vector", "multivector", "function"})
-
-
-def _zero_fits(z: Kind, k: Kind) -> bool:
-    """A zero ``0·x`` of kind ``z`` is a term of a sum of kind ``k``: the same
-    kind (at any degree, Kind.zero), or one family of the graded algebra."""
-    if z.kind == k.kind:
-        return True
-    return any(z.kind in fam and k.kind in fam for fam in _ZERO_FAMILIES)
+def _as_term(z: Kind) -> Kind:
+    """The zero ``0·x`` of kind ``z`` read as a term ``x`` of that kind (no zero
+    mark): a zero is a term of a sum exactly when a NONZERO value of its kind
+    would be (K-SAG F25-4 T5, F25G3 K3 S-1)."""
+    return Kind(z.kind, z.degree, z.signature, z.bundle, sym_signature=z.sym_signature, values=z.values,
+                parts=z.parts)
 
 
 def _graded_terms(kinds):
@@ -217,28 +209,31 @@ def _graded_terms(kinds):
 
 def _merge(kinds) -> Kind:
     """Combine the kinds of the terms of a sum: the numeral zero drops out;
-    a zero ``0·x`` of a kind drops out only beside terms of THAT kind (at any
-    degree) — ``0·(X·Y) + Z`` adds the zero operator to a vector (K-SAG F25G
-    K3 K-2); one unknown makes the sum unknown, two different known types
+    a zero ``0·x`` of a kind drops out only where a nonzero ``x`` would be a
+    term (at any degree) — ``0·(X·Y) + Z`` adds the zero operator to a vector
+    (K-SAG F25G K3 K-2), ``0·u + X`` a section of E to a vector field (F25G3
+    K3 S-1); one unknown makes the sum unknown, two different known types
     make it a MISMATCH (a known error, not an unknown). A 1-vector and a
     vector are one type (F25G K2 M-1: ``P1 + X``, ``[X,Y]_SN + Z``)."""
     kinds = [_as_vector(k) for k in kinds]
     zeros = [k for k in kinds if k.zero and k.kind != "zero"]
     kinds = [k for k in kinds if k.kind != "zero" and not k.zero]
+    if zeros:
+        # a zero 0·x is a term of the sum exactly when a NONZERO x would be: THE
+        # sum typing decides with every zero read as a term of its kind (kind,
+        # graded family AND bundle: ``0·u + X`` is as ill-typed as ``u + X``);
+        # the value is the sum of the nonzero terms (a zero's degree is any)
+        whole = _merge(kinds + [_as_term(z) for z in zeros])
+        if not whole.known:
+            return whole
+        return _merge(kinds) if kinds else zeros[0]
     if not kinds:
-        if not zeros:
-            return ZERO
-        first = zeros[0]
-        if any(not _zero_fits(z, first) for z in zeros[1:]):
-            return MISMATCH  # zeros of different kinds
-        return first
+        return ZERO
     if any(not k.known for k in kinds):
         if any(k.kind == "mismatch" for k in kinds):
             return MISMATCH
         return UNKNOWN
     kinds = _graded_terms(kinds)
-    if any(not _zero_fits(z, kinds[0]) for z in zeros):
-        return MISMATCH  # the zero of another kind is no term of this sum
     first = kinds[0]
     degree = first.degree
     bundle = first.bundle
