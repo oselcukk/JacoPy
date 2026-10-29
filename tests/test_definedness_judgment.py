@@ -6,7 +6,7 @@ a base that MAY be a zero as undefined (``0^(-1)``, ``(0*g)^(-1)``,
 ``X(1)^(-1)``), and every layer that drops or folds an operand on
 definedness asks it: cancellation ``x - x``, ``x^0 = 1``, ``1^e = 1``, the
 natural expansion ``b^0`` (Leibniz, degrees, kinds), the repeated-item zero
-of a slot symmetry. Undefined cases stay RESIDUAL; the defined twin of each
+of a slot symmetry. Undefined cases are INVALID (the inverse of a zero, K-SAG F25-4 T5); the defined twin of each
 family closes.
 """
 
@@ -144,7 +144,9 @@ def test_cancellation_and_powers(env):
         (Sum(Power(g, U), Neg(Power(g, U))), Z),
     ]
     for lhs, rhs in wrong:
-        assert _status(env, lhs, rhs) == "RESIDUAL", lhs
+        # the inverse of a zero is undefined: the goal is INVALID with that reason (K-SAG F25-4 T5,
+        # inverse-definedness rule of 2026-10-29; it was RESIDUAL, "cannot be shown")
+        assert _status(env, lhs, rhs) == "INVALID", lhs
     right = [
         (Sum(Interior(X), Neg(Interior(X))), Z),
         (Sum(Act(Interior(X), a), k, Neg(Act(Interior(X), a))), k),
@@ -177,7 +179,8 @@ def test_repeated_item_zero_asks_the_judgment(env):
         (Wedge(Ua, Ua), Z),
     ]
     for lhs, rhs in wrong:
-        assert _status(env, lhs, rhs) == "RESIDUAL", lhs
+        # an inverse of a zero: INVALID (K-SAG F25-4 T5); an untyped operand: RESIDUAL
+        assert _status(env, lhs, rhs) == ("RESIDUAL" if lhs == LieBracketVF(T, T) else "INVALID"), lhs
     right = [
         (MultiEval(w, X, X), Z),
         (Sum(MultiEval(P, a, a), k), k),
@@ -193,7 +196,7 @@ def test_declared_antisymmetry_zero_asks_the_judgment(env):
     E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
     u, v = E.sections("u v")
     eng = algebroid_engine(E, registry=env["reg"])
-    assert prove(E.bracket(U, U), Z, engine=eng, registry=env["reg"]).status == "RESIDUAL"
+    assert prove(E.bracket(U, U), Z, engine=eng, registry=env["reg"]).status == "INVALID"  # 0^(−1): undefined
     X = env["X"]
     assert prove(E.bracket(X, X), Z, engine=eng, registry=env["reg"]).status == "INVALID"  # a TM vector is not a section of E
     assert prove(E.bracket(u, u), Z, engine=eng, registry=env["reg"]).status == "CLOSED"

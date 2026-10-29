@@ -969,6 +969,62 @@ def _undeclared_structure(side: str, node: Expr) -> Optional[str]:
             "that declares no output kind or degree (declare it — e.g. wedge_degree, value_kind)")
 
 
+def _non_natural_powers(e: Expr):
+    """Every power of ``e`` (children and slots) whose exponent is no natural
+    number (``b^(−1)``, ``b^(1/2)``, ``b^k``): defined only for a nonzero base."""
+    from jacopy.core.expr import Power
+
+    for n in _walk(e):
+        if type(n) is Power and not (type(n.exp) is Integer and n.exp.value >= 0):
+            yield n
+
+
+def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, zero_test=None):
+    """THE inverse-definedness judgment of a goal (K-SAG F25-4 T5; Oğuzhan's
+    rule of 2026-10-29, bound to the defined-object rule): a non-natural power
+    ``b^e`` is defined only for a nonzero base.
+
+    * ``b`` IS a zero — structurally (:func:`~jacopy.proof.kernel.extensionality.zero_reason`:
+      ``0^(−1)``, ``(ι_X ι_X w)^(−1)``) or by ``zero_test(b)`` (THE engine's
+      own normal form of ``b`` is 0, decided once at the prove entry): the goal
+      is ``("INVALID", reason)``, the reason naming why ``b`` is zero;
+    * ``b`` MAY be a zero by the conservative reading only (no registry
+      known): ``("RESIDUAL", reason)`` — nothing about it can be shown;
+    * otherwise ``b`` is ASSUMED invertible: a caller assumption ``"b is
+      nonzero"`` recorded where the gate is read (the prove gate's step:
+      ``requires``), and ``None``.
+
+    Asked before any method runs: one verdict for every method and for
+    :func:`certify`."""
+    from jacopy.core.expr import Rational
+    from jacopy.core.trust import note_user_assumption
+    from jacopy.proof.kernel.extensionality import is_defined, may_be_zero, zero_reason
+
+    powers = [(side, p) for side, e in (("left", lhs), ("right", rhs)) for p in _non_natural_powers(e)]
+    for side, p in powers:
+        b = p.base
+        why = zero_reason(b, registry)
+        if why is None and zero_test is not None:
+            why = zero_test(b)
+        if why is not None:
+            return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, a non-natural power of "
+                               f"{b._repr_inner()}, which is zero ({why}): it is undefined")
+    pending = []
+    for side, p in powers:
+        b = p.base
+        if may_be_zero(b, registry):
+            # a zero by the conservative reading only (no registry known): nothing can be shown
+            return ("RESIDUAL", f"the {side}-hand side holds an undefined value (a non-natural power of a "
+                                "possible zero)")
+        if type(b) in (Integer, Rational) or not is_defined(b, registry):
+            continue  # a nonzero numeral; a base's own undefined power is judged where it stands
+        pending.append(p)
+    for p in pending:
+        note_user_assumption(p, f"{p.base._repr_inner()} is nonzero (invertible): {p._repr_inner()} is defined "
+                                "only then")
+    return None
+
+
 def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     """Why the goal CANNOT be typed (and so cannot close), or ``None``: a
     node whose library class types its value from its operands
@@ -1042,11 +1098,13 @@ def applied_generators(steps) -> Optional[Tuple[Expr, ...]]:
     return None
 
 
-def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
+def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None, zero_test=None):
     """THE prove gate (every prove entry and THE kernel :func:`certify`
     ask it): ``("INVALID", reason)`` for an ill-typed goal
-    (:func:`check_goal`), ``("RESIDUAL", reason)`` for a goal that cannot
-    be typed (:func:`untyped_goal`), ``None`` when the goal may run.
+    (:func:`check_goal`) or one holding the inverse of a zero
+    (:func:`undefined_goal`; ``zero_test``: the prove entry's engine zero
+    test of an inverse's base), ``("RESIDUAL", reason)`` for a goal that
+    cannot be typed (:func:`untyped_goal`), ``None`` when the goal may run.
 
     ``on`` (a sequence of generators) makes the goal an OPERATOR equation
     on the algebra they generate (agreement on generators): what is
@@ -1071,10 +1129,13 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
                 return ("RESIDUAL", "an operator equation on no generators states nothing that can be typed")
             for g in gens:
                 pair = tuple(Integer(0) if side == Integer(0) else Act(side, g) for side in (lhs, rhs))
-                verdict = goal_gate(pair[0], pair[1], registry)
+                verdict = goal_gate(pair[0], pair[1], registry, zero_test=zero_test)
                 if verdict is not None:
                     return (verdict[0], f"on the generator {g._repr_inner()}: {verdict[1]}")
             return None
+        verdict = undefined_goal(lhs, rhs, registry, zero_test=zero_test)
+        if verdict is not None:
+            return verdict
         reason = check_goal(lhs, rhs, registry)
         if reason is not None:
             return ("INVALID", reason)
@@ -1091,7 +1152,7 @@ def _exc_text(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
-def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None):
+def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None, zero_test=None):
     """THE gate of a prove entry (:func:`prove`, every strategy's gated
     ``prove``): the strategy's operator-equation generators
     (:meth:`~jacopy.proof.strategies.Strategy.gate_generators`, possibly a
@@ -1102,7 +1163,50 @@ def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None):
     except Exception as exc:  # noqa: BLE001 - THE engine boundary covers the strategy's gate
         return ("RESIDUAL", f"the goal could not be typed: {type(strategy).__name__}.gate_generators raised "
                             f"{_exc_text(exc)}")
-    return goal_gate(lhs, rhs, registry, on=on)
+    return goal_gate(lhs, rhs, registry, on=on, zero_test=zero_test)
+
+
+def engine_zeros(lhs: Expr, rhs: Expr, engine, registry, *, max_steps: int = 256) -> dict:
+    """``{base: reason}`` for every base of a non-natural power of the goal
+    whose zero :func:`engine_zero_test` shows (structurally defined bases
+    only; a structural zero is :func:`undefined_goal`'s own reading)."""
+    from jacopy.proof.kernel.extensionality import is_defined, zero_reason
+
+    out = {}
+    with registry_context(registry):
+        test = engine_zero_test(engine, registry, max_steps=max_steps)
+        for side in (lhs, rhs):
+            for p in _non_natural_powers(side):
+                b = p.base
+                if b in out or zero_reason(b, registry) is not None or not is_defined(b, registry):
+                    continue
+                why = test(b)
+                if why is not None:
+                    out[b] = why
+    return out
+
+
+def engine_zero_test(engine, registry, *, max_steps: int = 256):
+    """THE engine zero test of the inverse-definedness judgment
+    (:func:`undefined_goal`; K-SAG F25-4 T5): ``b ↦`` a reason when ``engine``'s
+    own normal form of ``b`` (THE expand pipeline: expansion, the product rule,
+    the simplifier) is 0, else ``None``. Fixed and budgeted (``max_steps``; an
+    exhausted or failing run is no proof of zero: ``None``, so the base is
+    assumed invertible, never INVALID); its steps are only read for the
+    decision — nothing is certified or sealed."""
+    from jacopy.proof.normalize import normalize
+
+    def test(b: Expr) -> Optional[str]:
+        try:
+            nf = normalize(engine, b, registry, rounds=8, inner_rounds=64, max_steps=max_steps,
+                           passes=("product_rule", "simplify"))
+        except Exception:  # noqa: BLE001 - THE engine boundary: a failed zero test proves nothing
+            return None
+        if nf.converged and nf.expr == Integer(0):
+            return "the engine's normal form of it is 0"
+        return None
+
+    return test
 
 
 def _difference(lhs: Expr, rhs: Expr) -> Expr:
@@ -1410,8 +1514,12 @@ def prove(
         engine = default_engine(registry=registry)
     # THE gate before anything runs (the kernel asks it again on the
     # proposed chain: one function, one answer)
+    # the engine zero test of every inverse's base, decided ONCE before the gate
+    # and before any method (one verdict for every method), outside the gate's
+    # read log: its reads are no declaration the goal is typed by
+    zeros = engine_zeros(lhs, rhs, engine, registry)
     with track_reads() as gate_log:
-        gate = entry_gate(lhs, rhs, registry, strategy=strategy)
+        gate = entry_gate(lhs, rhs, registry, strategy=strategy, zero_test=zeros.get)
     if gate is not None:
         status, reason = gate
         if status == "INVALID":

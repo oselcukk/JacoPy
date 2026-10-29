@@ -20,6 +20,10 @@ the same family closes.
   refused at construction (one check: the factories delegate to it).
 * K4X-D K-1: a repeated-item zero drops its neighbours only when they are
   defined and typed (THE predicate ``symmetry_canon.zero_admitted``).
+* Inverse definedness (Oğuzhan, 2026-10-29): the inverse of a zero the
+  engine shows (structurally or by its normal form) makes the goal INVALID
+  with the reason named, for every method; the inverse of a base of undecided
+  zeroness is defined under the caller assumption "it is nonzero" (requires).
 """
 
 from __future__ import annotations
@@ -396,3 +400,74 @@ def test_a_repeated_item_zero_of_defined_neighbours_still_drops(repeated):
         assert simplify(e, reg) == Integer(0), e
         assert prove(e, Integer(0), registry=reg).status == CLOSED, e
     assert zero_admitted((X, X, Y), reg)
+
+
+# --------------------------------------------------------------------- #
+# Inverse definedness                                                   #
+# --------------------------------------------------------------------- #
+
+
+@pytest.fixture()
+def inverses():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import forms, functions, vector_fields
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    (w,) = forms("w", degree=2)
+    (X,) = vector_fields("X")
+    structural = Act(Interior(X), Act(Interior(X), w))  # ι_X ι_X w
+    by_engine = Sum(Act(CARTAN_TM.lie(X), f), Neg(Act(X, f)))  # L_X f − X(f): zero only by the Cartan rule
+    return reg, tangent_engine(registry=reg), f, g, structural, by_engine
+
+
+def _goals(P):
+    from jacopy.core.expr import Power
+
+    return ((_zero(P), Integer(0)), (P, P), (Power(Integer(1), P), Integer(1)))
+
+
+def test_the_inverse_of_a_zero_is_invalid_for_every_method(inverses):
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.core.expr import Power
+
+    reg, eng, f, g, structural, by_engine = inverses
+    for base in (Integer(0), Product(Integer(0), f), structural, by_engine):
+        P = Power(base, Integer(-1))
+        for lhs, rhs in _goals(P):
+            for method in ("expand", "search"):
+                res = prove(lhs, rhs, engine=eng, registry=reg, method=method)
+                assert res.status == "INVALID", (base, lhs, method)
+                assert "which is zero" in res.reason and "undefined" in res.reason
+    # the structural zero is THE definedness reading: simplify does not cancel over it either
+    P = Power(structural, Integer(-1))
+    assert simplify(_zero(P), reg) != Integer(0)
+
+
+def test_the_inverse_of_an_undecided_base_is_assumed_nonzero(inverses):
+    from jacopy.core.expr import Power
+
+    reg, eng, f, g, structural, by_engine = inverses
+    for base in (f, Sum(f, g)):
+        P = Power(base, Integer(-1))
+        for lhs, rhs in _goals(P):
+            for method in ("expand", "search"):
+                res = prove(lhs, rhs, engine=eng, registry=reg, method=method)
+                assert res.status == CLOSED, (base, lhs, method)
+                assert any("is nonzero (invertible)" in str(r) and base._repr_inner() in str(r)
+                           for r in res.requires), res.requires
+    # a nonzero numeral base needs no assumption
+    res = prove(_zero(Power(Integer(2), Integer(-1))), Integer(0), engine=eng, registry=reg)
+    assert res.status == CLOSED and not any("nonzero" in str(r) for r in res.requires)
+
+
+def test_a_false_identity_over_an_inverse_stays_open(inverses):
+    from jacopy.core.expr import Power
+
+    reg, eng, f, g, structural, by_engine = inverses
+    P = Power(f, Integer(-1))
+    assert prove(Product(f, P), Integer(0), engine=eng, registry=reg).status != CLOSED
+    assert prove(P, f, engine=eng, registry=reg).status != CLOSED
