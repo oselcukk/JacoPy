@@ -331,6 +331,31 @@ def _subst(node, var, bv, value, value_free, memo):
     return rebuild(node, new_edges)
 
 
+def substitute_pattern(node: Expr, pattern: Expr, value: Expr) -> Expr:
+    """``node[pattern := value]`` for a COMPOUND ``pattern`` at a binder
+    ``node``, capture-avoiding (K-SAG F25G3 K4X-B K-3). The pattern's free
+    variables are free variables: when the bound dummy occurs free in
+    ``pattern``, no occurrence inside the body is the pattern (there the
+    dummy is the bound one) and ``node`` is returned; when it occurs free
+    in ``value``, the binder is α-renamed first; otherwise the body is
+    substituted (an inner binder applies the same rule)."""
+    if not is_binder(node):
+        raise JacoPyTypeError("substitute_pattern expects a binder")
+    if node == pattern:
+        return value
+    dummy, body = node.dummy, node.body
+    if occurs_free(dummy, pattern):
+        return node  # inside, the dummy is bound: the free pattern does not occur
+    if occurs_free(dummy, value):
+        new_dummy = fresh_var(dummy, avoid=(body, value, pattern))
+        body = substitute(body, dummy, new_dummy)
+        dummy = new_dummy
+    new_body = body.substitute_atom(pattern, value)
+    if dummy is node.dummy and new_body is node.body:
+        return node
+    return _make_binder(node, dummy, new_body)
+
+
 def substitute_many(expr: Expr, mapping: Mapping[Atom, Expr]) -> Expr:
     """Simultaneous capture-avoiding substitution (``a ↔ b`` swaps
     work): each variable first goes to a fresh placeholder of its
