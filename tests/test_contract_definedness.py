@@ -89,23 +89,26 @@ def definedness_sites(source, rel):
         counts[base] = n + 1
         out.append(((rel, scope, kind if n == 0 else f"{kind} #{n + 1}"), judged))
 
-    def visit(node, scope, fn):
+    def visit(node, scope, fn, guards=frozenset()):
         for ch in ast.iter_child_nodes(node):
-            sc, f = scope, fn
+            sc, f, g = scope, fn, guards
             if isinstance(ch, ast.ClassDef):
-                sc = scope + [ch.name]
+                sc, g = scope + [ch.name], frozenset()
             elif isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                sc, f = scope + [ch.name], ch
+                sc, f, g = scope + [ch.name], ch, frozenset()
             if isinstance(ch, ast.If):
                 rets = _returns(ch.body)
                 if any(r.value is not None and _is_one(r.value) for r in rets):
-                    add(".".join(scope), "fold to 1: " + ast.unparse(ch.test)[:90],
-                        bool((_calls(ch.test) | _calls(ch)) & DEFINEDNESS))
+                    # judged: asked in the branch's own test, in the branch itself, or in the test of an If
+                    # enclosing it; never in its ELSE branch, which a fold in the body does not pass through
+                    # (F25G3 K4X-G A-7)
+                    asked = _calls(ch.test) | set().union(*(_calls(s) for s in ch.body)) | guards
+                    add(".".join(scope), "fold to 1: " + ast.unparse(ch.test)[:90], bool(asked & DEFINEDNESS))
                 if _sentinel_test(ch.test) and any(r.value is not None and _is_zero(r.value) for r in rets):
                     used = _calls(f) if f is not None else set()
                     add(".".join(scope), "symmetry zero: " + ast.unparse(ch.test)[:90],
                         bool(used & SYMMETRY_JUDGED) and "canonical_order" not in used)
-            visit(ch, sc, f)
+            visit(ch, sc, f, (g | _calls(ch.test)) if isinstance(ch, ast.If) else g)
 
     visit(tree, [], None)
     return out
@@ -189,3 +192,14 @@ def test_wrong_fix_an_unjudged_fold_or_symmetry_zero_is_red():
         "canonical_order", "canonical_slots")
     sites = dict(definedness_sites(judged, "synthetic.py"))
     assert all(sites.values()), sites
+
+
+def test_wrong_fix_a_judgment_in_the_else_branch_does_not_judge_the_fold():
+    """A-7: the fold in the body is unjudged when only its ELSE branch asks; an enclosing test judges it."""
+    src = (
+        "def fold(base, exp):\n    if exp.value == 0:\n        return One\n    else:\n"
+        "        return is_defined(base)\n\n"
+        "def guarded(base, exp):\n    if is_defined(base):\n        if exp.value == 0:\n            return One\n"
+        "    return base\n")
+    sites = {k[1]: j for k, j in definedness_sites(src, "s.py")}
+    assert sites == {"fold": False, "guarded": True}, sites

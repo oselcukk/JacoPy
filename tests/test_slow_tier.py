@@ -7,10 +7,12 @@ and every source line it runs is run by a test that stays in the fast tier (or b
 
 Here:
 * the list names only tests that exist (both directions: a renamed or deleted test is red);
+* the list holds no static scanner (a test that reads source; its catch is invisible to the loss check);
 * the CI jobs that run on every push keep running the tier (``JACOPY_RUN_SLOW_TIER``), and the
   weekly slow job runs it through ``JACOPY_RUN_SLOW``;
 * the duration ratchet of the conftest fails a session whose fast-tier test, or whose fast suite in
-  total, is above its ceiling; wrong-fix controls run the conftest on a throw-away directory.
+  total, is above its ceiling, also with JACOPY_RUN_SLOW_TIER (so in CI's wheel job); wrong-fix controls
+  run the conftest on a throw-away directory.
 """
 
 import os
@@ -69,6 +71,56 @@ def test_stale_ids_are_reported(tmp_path):
     assert _c.slow_tier_stale(["tests/test_x.py::test_p[2]"], tmp_path, collected, set()) == []
 
 
+def test_no_static_scanner_is_listed(request):
+    """Rule 3 of tests/slow_tier.txt (F25G3 K1 K-1): a test that reads source (an AST ratchet) is not
+    moved; the loss check sees the lines a test runs, not the ones it reads."""
+    st = getattr(request.config, "slow_tier", None)
+    assert st is not None, "the slow-tier plugin is not registered (tests/conftest.py)"
+    bad = {i: r for i in st.ids if (r := _c.static_scanner_reason(i, st.rootdir))}
+    assert not bad, f"tests/slow_tier.txt lists static scanners: {bad}"
+
+
+def test_the_kernel_ratchets_are_seen_as_scanners(request):
+    """The two AST ratchets K-1 named are what the rule must see (were they listed, the test above is red)."""
+    root = request.config.slow_tier.rootdir
+    for nid in ("tests/test_contract_one_kernel.py::test_only_the_kernel_seals",
+                "tests/test_contract_one_kernel.py::test_every_minting_site_is_an_equality_producer"):
+        assert _c.static_scanner_reason(nid, root), nid
+
+
+_SCANNERS = {
+    "tests/_helper.py": "import ast as _a\n\ndef scan(src):\n    return list(_a.walk(_a.parse(src)))\n",
+    "tests/test_s.py": (
+        "import inspect\nfrom inspect import getsource as gs\nimport pathlib\nimport pytest\n"
+        "from _helper import scan\n\n"
+        "def _via_helper():\n    return scan('x = 1')\n\n"
+        "def test_helper_module():\n    _via_helper()\n\n"
+        "def test_inspect():\n    inspect.getsource(pathlib)\n\n"
+        "def test_from_import():\n    gs(pathlib)\n\n"
+        "def test_glob():\n    list(pathlib.Path('.').rglob('*.py'))\n\n"
+        "def test_compile():\n    compile('1', 'f', 'eval')\n\n"
+        "@pytest.fixture\ndef sources():\n    return scan('y = 2')\n\n"
+        "def test_fixture(sources):\n    pass\n\n"
+        "class TestK:\n    def _h(self):\n        return scan('z')\n\n"
+        "    @pytest.mark.parametrize('n', [1])\n    def test_method(self, n):\n        self._h()\n\n"
+        "    def test_plain(self):\n        assert 1 + 1 == 2\n\n"
+        "def test_runs_code():\n    assert sorted([2, 1]) == [1, 2]\n"),
+}
+
+
+def test_a_listed_scanner_is_reported(tmp_path):
+    """Wrong-fix control of the rule: each way of reading source is seen; running code is not."""
+    for rel, text in _SCANNERS.items():
+        (tmp_path / rel).parent.mkdir(exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    f = "tests/test_s.py::"
+    for name in ("test_helper_module", "test_inspect", "test_from_import", "test_glob", "test_compile",
+                 "test_fixture", "TestK::test_method[1]"):
+        assert _c.static_scanner_reason(f + name, tmp_path), name
+    for name in ("test_runs_code", "TestK::test_plain", "test_gone"):
+        assert _c.static_scanner_reason(f + name, tmp_path) is None, name
+
+
 def test_the_slow_suite_and_the_tier_variable_run_the_tier(monkeypatch):
     monkeypatch.delenv("JACOPY_RUN_SLOW", raising=False)
     monkeypatch.delenv("JACOPY_RUN_SLOW_TIER", raising=False)
@@ -97,6 +149,11 @@ def _pytest_steps(text: str) -> dict:
 def workflow_problems(text: str) -> list:
     jobs = _pytest_steps(text)
     out = []
+    # the duration ratchet runs in the per-push wheel job: no slow suite, no oracle there (F25G3 K4 K-2)
+    for s in jobs.get("wheel") or []:
+        code = "\n".join(ln.split("#", 1)[0] for ln in s.splitlines())  # YAML comments may name them
+        if re.search(r"^\s+JACOPY_RUN_SLOW:", code, re.M) or "--oracle" in code:
+            out.append("job 'wheel': the duration ratchet is off (JACOPY_RUN_SLOW or --oracle)")
     for job, var in (("wheel", "JACOPY_RUN_SLOW_TIER"), ("oracle", "JACOPY_RUN_SLOW_TIER"),
                      ("slow", "JACOPY_RUN_SLOW")):
         steps = jobs.get(job)
@@ -127,6 +184,10 @@ def test_a_workflow_without_the_variable_is_reported():
     assert probs and all("JACOPY_RUN_SLOW_TIER" in p for p in probs), probs
     assert workflow_problems(text.replace('JACOPY_RUN_SLOW: "1"', 'JACOPY_RUN_SLOWX: "1"')) == [
         "job 'slow': a pytest step without JACOPY_RUN_SLOW=1"]
+    wheel_off = text.replace("python -m pytest tests -q -p no:cacheprovider\n",
+                             "python -m pytest tests -q -p no:cacheprovider --oracle=warn\n", 1)
+    assert wheel_off != text
+    assert workflow_problems(wheel_off) == ["job 'wheel': the duration ratchet is off (JACOPY_RUN_SLOW or --oracle)"]
 
 
 # --------------------------------------------------------------------------- the duration ratchet
@@ -135,12 +196,18 @@ _INNER = '''
 import time
 
 
+def _spin(s):  # CPU seconds: the ratchet judges CPU time
+    t = time.process_time()
+    while time.process_time() - t < s:
+        pass
+
+
 def test_listed():
-    time.sleep(0.3)
+    _spin(0.3)
 
 
 def test_slow():
-    time.sleep(0.3)
+    _spin(0.3)
 
 
 def test_fast():
@@ -198,10 +265,21 @@ def test_the_ratchet_holds_under_xdist(tmp_path):
     assert "partial run" not in out, out  # the controller, which collects nothing, sees a full run
 
 
-def test_the_tier_runs_with_the_variable_and_is_not_judged(tmp_path):
+def test_the_tier_variable_runs_the_tier_and_keeps_the_ratchet(tmp_path):
+    """F25G3 K4 K-2: CI's per-push jobs set JACOPY_RUN_SLOW_TIER; the ratchet still judges the fast tier
+    (the listed test runs and is not judged)."""
     proc = _run(tmp_path, patch=_PER_TEST, env_set={"JACOPY_RUN_SLOW_TIER": "1"})
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 1 and "FAILED tests/conftest.py::slow_tier_ratchet" in out, out
     assert "3 passed" in proc.stdout, proc.stdout
+    assert "tests/test_inner.py::test_slow:" in out and "test_listed:" not in out.split("slow tier")[-1], out
+
+
+def test_the_slow_suite_and_the_oracle_are_not_judged(tmp_path):
+    proc = _run(tmp_path, patch=_PER_TEST, env_set={"JACOPY_RUN_SLOW": "1"})
+    assert proc.returncode == 0 and "3 passed" in proc.stdout, proc.stdout + proc.stderr
+    proc = _run(tmp_path, "tests", "--oracle=warn", "--oracle-report", str(tmp_path / "o.json"), patch=_PER_TEST)
+    assert proc.returncode == 0 and "2 passed" in proc.stdout, proc.stdout + proc.stderr
 
 
 def test_the_total_ceiling_holds_on_full_runs_only(tmp_path):
@@ -216,6 +294,45 @@ def test_the_total_ceiling_holds_on_full_runs_only(tmp_path):
 def test_the_unpatched_ceilings_pass_this_directory(tmp_path):
     proc = _run(tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+_WAITING = '''
+import subprocess
+import sys
+import time
+
+
+def test_short_wait():
+    time.sleep(0.3)  # 0.3 s wall, ~0 s CPU: under the 0.2 s CPU ceiling and the 0.4 s wall backstop
+
+
+def test_long_wait():
+    time.sleep(0.6)  # ~0 s CPU, but above the 0.4 s wall backstop
+
+
+def test_child_spins():
+    code = "import time\\nt = time.process_time()\\nwhile time.process_time() - t < 0.3: pass"
+    subprocess.run([sys.executable, "-c", code], check=True)  # the child's CPU counts
+'''
+
+
+@pytest.mark.parametrize("xdist", [False, True])
+def test_the_ceilings_are_cpu_time_with_a_wall_backstop(tmp_path, xdist):
+    """F25G3 K1 K-2 (load sensitivity): a test is judged on its CPU time, so waiting under load does not
+    fail it; a test that mostly waits is still bounded by the wall backstop (2x the ceiling); the CPU
+    of a child process the test waited for counts; under xdist the CPU time reaches the controller."""
+    if xdist:
+        pytest.importorskip("xdist")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_waiting.py").write_text(_WAITING, encoding="utf-8")
+    proc = _run(tmp_path, patch=_PER_TEST, xdist=xdist)
+    out = proc.stdout + proc.stderr
+    tail = out.split(" slow tier =")[-1].split("short test summary")[0]  # the conftest's section
+    assert proc.returncode == 1 and "FAILED tests/conftest.py::slow_tier_ratchet" in out, out
+    assert "tests/test_waiting.py::test_long_wait:" in tail and "wall backstop 0.4 s" in tail, out
+    assert "tests/test_waiting.py::test_child_spins:" in tail, out
+    assert "FAIL tests/test_waiting.py::test_short_wait" not in tail, out
+    assert "tests/test_inner.py::test_slow:" in tail, out
 
 
 def test_a_kept_slow_test_has_its_own_ceiling(tmp_path):

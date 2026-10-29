@@ -44,7 +44,9 @@ jobs:
           python -c "import jacopy, os; p = os.path.dirname(jacopy.__file__); assert 'site-packages' in p, p; print('jacopy', jacopy.__version__, 'from', p)"
       - name: Fast test suite
         env:
-          JACOPY_RUN_SLOW_TIER: "1"  # tests/slow_tier.txt runs on every push (tests/test_slow_tier.py)
+          # tests/slow_tier.txt runs on every push; the duration ratchet of tests/conftest.py judges the
+          # rest (node slow_tier_ratchet). No JACOPY_RUN_SLOW and no --oracle here (tests/test_slow_tier.py).
+          JACOPY_RUN_SLOW_TIER: "1"
         run: |
           cd "$RUNNER_TEMP/run"
           python -m pytest tests -q -p no:cacheprovider

@@ -407,6 +407,44 @@ def test_wrong_fix_theta_contraction_on_any_head(monkeypatch):
     monkeypatch.setattr(ext, "typed_site", lambda *a, **k: True)
     reg, rule, eng, theta, beta, false = _theta_setup()
     assert rule.matches(false[0])
+    # end to end (F25G3 K1 K-4): with the tilde rule's form-head test lifted as well, the false goal
+    # closes on every method, so these layers are what keeps it open
+    from jacopy.central.objects import PVector
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.packages.generalized.r_twisted import TildeContractionAsEvalDefinition
+
+    shape = TildeContractionAsEvalDefinition._matches_shape
+
+    def any_head(self, e):
+        if isinstance(e, MultiEval) and e.args:
+            return self._is_contraction_vector(e.args[-1]) and not isinstance(e.head, PVector)
+        return shape(self, e)
+
+    monkeypatch.setattr(TildeContractionAsEvalDefinition, "_matches_shape", any_head)
+    for method in ("expand", "search"):
+        assert prove(*false, engine=eng, registry=reg, method=method).status == "CLOSED", method
+
+
+def test_wrong_fix_the_theta_guard_alone_keeps_the_goal_open(monkeypatch):
+    """The other two layers lifted, the guard (alternating two-form head) still refuses end to end."""
+    import jacopy.proof.kernel.extensionality as ext
+    from jacopy.central.objects import PVector
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.packages.generalized.r_twisted import TildeContractionAsEvalDefinition
+
+    shape = TildeContractionAsEvalDefinition._matches_shape
+
+    def any_head(self, e):
+        if isinstance(e, MultiEval) and e.args:
+            return self._is_contraction_vector(e.args[-1]) and not isinstance(e.head, PVector)
+        return shape(self, e)
+
+    monkeypatch.setattr(ext, "typed_site", lambda *a, **k: True)
+    monkeypatch.setattr(TildeContractionAsEvalDefinition, "_matches_shape", any_head)
+    reg, rule, eng, theta, beta, false = _theta_setup()
+    assert not rule.matches(false[0])
+    for method in ("expand", "search"):
+        assert prove(*false, engine=eng, registry=reg, method=method).status == "RESIDUAL", method
 
 
 # --------------------------------------------------------------------- #

@@ -169,8 +169,24 @@ def test_the_alternating_keyword_does_not_split_a_value():
     r.declare(s, Antisymmetric())
     n1, n2 = MultiEval(s, X, Y), MultiEval(s, X, Y, alternating=False)
     assert n1 == n2
+    untyped = "declares a slot symmetry but no value type"
+    res = prove(n1, n2, engine=tangent_engine(registry=r), registry=r)
+    assert res.status == "RESIDUAL" and untyped in res.reason, res.reason  # F25G3 K1 K-4: the deleted check
     res = prove(Sum(n1, MultiEval(s, Y, X, alternating=False)), Integer(0), engine=tangent_engine(registry=r), registry=r)
-    assert res.status == "RESIDUAL" and "declares a slot symmetry but no value type" in res.reason, res.reason
+    assert res.status == "RESIDUAL" and untyped in res.reason, res.reason
+    # the same opaque antisymmetric head WITH a value type (Graded(2)): both goals close end to end, the
+    # wrong value does not; the keyword still splits nothing
+    r2, t = PropertyRegistry(), Symbol("t")
+    r2.declare(t, Antisymmetric())
+    r2.declare(t, Graded(2))
+    m1, m2 = MultiEval(t, X, Y), MultiEval(t, X, Y, alternating=False)
+    assert m1 == m2
+    flipped = Sum(m1, MultiEval(t, Y, X, alternating=False))
+    for method in ("expand", "search"):
+        eng2 = tangent_engine(registry=r2)
+        assert prove(m1, m2, engine=eng2, registry=r2, method=method).status == "CLOSED", method
+        assert prove(flipped, Integer(0), engine=eng2, registry=r2, method=method).status == "CLOSED", method
+        assert prove(flipped, Integer(1), engine=eng2, registry=r2, method=method).status == "RESIDUAL", method
     # alternating=True still refuses mixed slots
     with pytest.raises(MultiEvalSlotError):
         MultiEval(Tensor("M", upper=1, lower=1), a, X, alternating=True)

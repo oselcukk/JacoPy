@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextvars
 import sys
 import threading
+import time
 
 import pytest
 
@@ -63,6 +64,26 @@ def _verdict(res):
     return "closed, caller recorded" if any(a.kind == "caller" for a in res.requires) else "FALSE CLOSED"
 
 
+def run_threads_with_a_deadline(worker, n, deadline_s):
+    """Start ``worker(i)`` on ``n`` daemon threads under a tiny switch interval and join them against ONE
+    shared deadline. A thread still alive after it is a failed assert naming the threads (a wrong fix
+    that makes a proof loop is red in ``deadline_s``, not at the run's global time limit); daemon threads
+    cannot keep the interpreter alive after the session."""
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        threads = [threading.Thread(target=worker, args=(i,), daemon=True, name=f"race-{i}") for i in range(n)]
+        for t in threads:
+            t.start()
+        end = time.monotonic() + deadline_s
+        for t in threads:
+            t.join(max(0.0, end - time.monotonic()))
+    finally:
+        sys.setswitchinterval(old)
+    alive = [t.name for t in threads if t.is_alive()]
+    assert not alive, f"threads {alive} did not finish within {deadline_s} s (a proof does not terminate)"
+
+
 def test_threads_sharing_one_engine_never_lose_a_requirement():
     reg, T, goals = _setup()
     engine = ExpansionEngine([TheoremDefinition(T, modulo=ExpansionEngine([FalseFD()]))])
@@ -76,16 +97,7 @@ def test_threads_sharing_one_engine_never_lose_a_requirement():
             except Exception as exc:  # noqa: BLE001 — a crash is a finding
                 results[i].append(f"crash {type(exc).__name__}: {exc}")
 
-    old = sys.getswitchinterval()
-    sys.setswitchinterval(1e-6)
-    try:
-        threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(300)
-    finally:
-        sys.setswitchinterval(old)
+    run_threads_with_a_deadline(worker, 4, 300)
     flat = [v for r in results for v in r]
     assert len(flat) == 240
     assert set(flat) == {"closed, caller recorded"}, {v: flat.count(v) for v in set(flat)}

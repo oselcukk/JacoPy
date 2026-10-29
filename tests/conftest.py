@@ -193,17 +193,27 @@ def _positive_typing(request):
 # --------------------------------------------------------------------- #
 # The slow tier (lane TQ): tests/slow_tier.txt lists the slowest tests  #
 # of the fast suite. They run with JACOPY_RUN_SLOW=1 (the slow suite)   #
-# or JACOPY_RUN_SLOW_TIER=1 (only them; CI's per-push jobs) and are     #
-# skipped otherwise. A ``keep`` line names a slow test that must stay   #
-# in the fast tier (its loss check failed) with its own ceiling.        #
+# or JACOPY_RUN_SLOW_TIER=1 (the fast suite plus the tier; CI's         #
+# per-push jobs) and are skipped otherwise. A ``keep`` line names a     #
+# slow test that must stay in the fast tier (its loss check failed)     #
+# with its own ceiling.                                                 #
 # Ratchets: a fast-tier test or the whole fast suite above its ceiling  #
-# fails the session (node slow_tier_ratchet); a listed id that names no #
-# test fails tests/test_slow_tier.py.                                   #
+# fails the session (node slow_tier_ratchet), with or without           #
+# JACOPY_RUN_SLOW_TIER (the listed tests are not judged); it is off in  #
+# the slow suite and under the model oracle, whose costs the ceilings   #
+# do not describe. A listed id that names no test, or a listed static   #
+# scanner, fails tests/test_slow_tier.py.                               #
 # --------------------------------------------------------------------- #
 
 import ast as _ast  # noqa: E402
 import contextlib as _contextlib  # noqa: E402
 import pathlib as _pathlib  # noqa: E402
+import time as _time  # noqa: E402
+
+try:  # noqa: E402
+    import resource as _resource
+except ImportError:  # Windows: the process's own CPU time only
+    _resource = None
 
 SLOW_TIER_FILE = _pathlib.Path(__file__).with_name("slow_tier.txt")
 #: one fast-tier test above WARN seconds is reported, above FAIL seconds the session fails
@@ -212,7 +222,18 @@ SLOW_TIER_FAIL_S = 15.0
 #: the whole fast suite (sum of test durations; full runs only): reported above WARN, fails above FAIL
 FAST_TOTAL_WARN_S = 750.0
 FAST_TOTAL_FAIL_S = 1000.0
+#: the ceilings above are CPU seconds (the test's process, all its threads, and the child processes it
+#: waited for): the same tree is judged the same under any machine load (F25G3 K1 K-2). A test that
+#: mostly WAITS (sleep, lock, join) costs no CPU, so wall time has a backstop: this factor x each ceiling
+SLOW_TIER_WALL_FACTOR = 2.0
 SLOW_TIER_RATCHET_NODE = "tests/conftest.py::slow_tier_ratchet"
+
+
+def _cpu_now() -> float:
+    if _resource is None:
+        return _time.process_time()
+    s, c = _resource.getrusage(_resource.RUSAGE_SELF), _resource.getrusage(_resource.RUSAGE_CHILDREN)
+    return s.ru_utime + s.ru_stime + c.ru_utime + c.ru_stime
 
 
 def slow_tier_entries(path=SLOW_TIER_FILE):
@@ -277,6 +298,98 @@ def slow_tier_stale(ids, rootdir, collected=None, whole_files=()):
     return bad
 
 
+#: calls that read source instead of running it: a test reaching one of them is a static scanner
+_SCANNER_CALLS = {
+    "ast": {"parse", "walk", "iter_child_nodes", "iter_fields", "NodeVisitor", "NodeTransformer"},
+    "tokenize": {"tokenize", "generate_tokens", "open"},
+    "inspect": {"getsource", "getsourcelines", "getsourcefile", "findsource"},
+}
+
+
+def static_scanner_reason(nodeid, rootdir):
+    """Why the test ``nodeid`` is a static scanner (it reads source: ``ast``, ``tokenize``,
+    ``inspect.getsource*``, the builtin ``compile``, a ``*.py`` glob), or ``None``.
+
+    A static scanner never moves to the slow tier: the tier's loss check (recorded runs and the source
+    lines a test RUNS) cannot see what a scanner READS, so listing one hides the only catcher of the
+    pattern it scans for (F25G3 K1 K-1). The walk starts at the test function and follows every
+    module-level function, class, method and fixture it names, in its own file and in the local test
+    modules it imports from (``from test_x import f``, ``from _x import f``)."""
+    rootdir = _pathlib.Path(rootdir)
+    f, _, rest = nodeid.partition("::")
+    parts = rest.split("[", 1)[0].split("::")
+    modules: dict = {}
+
+    def load(path):
+        if path not in modules:
+            tree = _ast.parse(path.read_text(encoding="utf-8")) if path.is_file() else _ast.Module(body=[])
+            defs, aliases, local = {}, {}, {}
+            for n in tree.body:
+                if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+                    defs[n.name] = n
+                if isinstance(n, _ast.ClassDef):
+                    for m in n.body:
+                        if isinstance(m, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                            defs[f"{n.name}.{m.name}"] = m
+            for n in _ast.walk(tree):
+                if isinstance(n, _ast.Import):
+                    for a in n.names:
+                        if a.name in _SCANNER_CALLS:
+                            aliases[a.asname or a.name] = a.name
+                elif isinstance(n, _ast.ImportFrom) and n.module and n.level == 0:
+                    for a in n.names:
+                        if n.module in _SCANNER_CALLS and a.name in _SCANNER_CALLS[n.module]:
+                            aliases[a.asname or a.name] = (n.module, a.name)
+                        elif "." not in n.module and (path.parent / f"{n.module}.py").is_file():
+                            local[a.asname or a.name] = (path.parent / f"{n.module}.py", a.name)
+            modules[path] = (defs, aliases, local)
+        return modules[path]
+
+    start = rootdir / f
+    first = ".".join(parts[-2:]) if len(parts) > 1 else parts[0]
+    if first not in load(start)[0]:
+        return None
+    todo, seen = [(start, first, parts[-2] if len(parts) > 1 else None)], set()
+    while todo:
+        path, name, cls = todo.pop()
+        if (path, name) in seen:
+            continue
+        seen.add((path, name))
+        defs, aliases, local = load(path)
+        fn = defs.get(name)
+        if fn is None:
+            continue
+        where = f"{path.name}::{name}"
+        if isinstance(fn, _ast.ClassDef):  # a class it names: every method of it
+            names = [f"{fn.name}.{m.name}" for m in fn.body if isinstance(m, (_ast.FunctionDef, _ast.AsyncFunctionDef))]
+        else:
+            names = [a.arg for a in fn.args.args + fn.args.kwonlyargs]  # fixtures by name
+        for n in _ast.walk(fn):
+            if isinstance(n, _ast.Attribute) and isinstance(n.value, _ast.Name):
+                mod = aliases.get(n.value.id)
+                if isinstance(mod, str) and n.attr in _SCANNER_CALLS[mod]:
+                    return f"{where} calls {mod}.{n.attr}"
+                if n.value.id in ("self", "cls") and cls is not None:
+                    names.append(f"{cls}.{n.attr}")
+            elif isinstance(n, _ast.Name):
+                if isinstance(aliases.get(n.id), tuple):
+                    return f"{where} calls {'.'.join(aliases[n.id])}"
+                names.append(n.id)
+            if isinstance(n, _ast.Call):
+                if isinstance(n.func, _ast.Name) and n.func.id == "compile":
+                    return f"{where} calls compile"
+                if getattr(n.func, "attr", None) in ("glob", "rglob") and any(
+                        isinstance(a, _ast.Constant) and isinstance(a.value, str) and ".py" in a.value
+                        for a in n.args):
+                    return f"{where} globs Python sources"
+        for nm in names:
+            if nm in defs:
+                todo.append((path, nm, nm.split(".")[0] if "." in nm else cls))
+            elif nm in local:
+                todo.append((local[nm][0], local[nm][1], None))
+    return None
+
+
 class _SlowTier:
     """Registered by :func:`pytest_configure` when tests/slow_tier.txt exists."""
 
@@ -288,7 +401,9 @@ class _SlowTier:
         self.rootdir = _pathlib.Path(str(config.rootpath)).resolve()
         self.collected = None
         self.whole_files: set = self._whole()
-        self.durations: dict = {}
+        self.durations: dict = {}  # wall seconds per node id (the reports' durations)
+        self.cpu: dict = {}  # CPU seconds per node id (``jacopy_cpu_s``, carried by the reports)
+        self._mark = None
         self.summary = None
 
     def _whole(self) -> set:
@@ -321,36 +436,66 @@ class _SlowTier:
         self.collected = {i.nodeid for i in items}
         return (yield)
 
+    def pytest_runtest_logstart(self, nodeid, location):
+        self._mark = _cpu_now()
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_runtest_makereport(self, item, call):
+        # where the test runs (a worker under xdist): its phase's CPU time rides on the report, which
+        # xdist serializes with its attributes, to the controller that judges
+        rep = yield
+        now = _cpu_now()
+        if self._mark is not None:
+            rep.jacopy_cpu_s = now - self._mark
+        self._mark = now
+        return rep
+
     def pytest_runtest_logreport(self, report):
         if report.nodeid != SLOW_TIER_RATCHET_NODE:
-            self.durations[report.nodeid] = self.durations.get(report.nodeid, 0.0) + float(report.duration or 0.0)
+            wall = float(report.duration or 0.0)
+            cpu = getattr(report, "jacopy_cpu_s", None)
+            self.durations[report.nodeid] = self.durations.get(report.nodeid, 0.0) + wall
+            self.cpu[report.nodeid] = self.cpu.get(report.nodeid, 0.0) + (wall if cpu is None else float(cpu))
 
     @pytest.hookimpl(tryfirst=True)  # before the junit / outcome writers read the reports
     def pytest_sessionfinish(self, session, exitstatus):
         config = self.config
-        if hasattr(config, "workerinput") or slow_tier_runs():
+        # judged with JACOPY_RUN_SLOW_TIER too (CI's per-push wheel job; F25G3 K4 K-2): the listed tests are
+        # left out below. Not judged: a worker (the controller judges), the slow suite (its slow tests are
+        # not the fast tier) and the model oracle (every closure re-checked in models; other costs).
+        if hasattr(config, "workerinput") or os.environ.get("JACOPY_RUN_SLOW") or _STATE["on"]:
             return
         durs = {k: v for k, v in self.durations.items() if k not in self.listed}
+        cpus = {k: self.cpu.get(k, v) for k, v in durs.items()}
+        wf = SLOW_TIER_WALL_FACTOR
+
+        def over(k, ceiling):
+            cpu, wall = cpus[k], durs[k]
+            if cpu > ceiling or wall > wf * ceiling:
+                return f"{k}: {cpu:.1f} s CPU, {wall:.1f} s wall > {ceiling} s CPU (wall backstop {wf * ceiling:g} s)"
+            return None
+
         problems, notes = [], []
-        for k, v in sorted(durs.items(), key=lambda kv: -kv[1]):
+        for k in sorted(durs, key=lambda k: -cpus[k]):
             if k in self.keep:
-                if v > self.keep[k]:
-                    problems.append(f"{k}: {v:.1f} s > its keep ceiling {self.keep[k]} s (tests/slow_tier.txt)")
+                if (why := over(k, self.keep[k])):
+                    problems.append(f"{why}: its keep ceiling {self.keep[k]} s (tests/slow_tier.txt)")
                 continue
-            if v > SLOW_TIER_FAIL_S:
-                problems.append(f"{k}: {v:.1f} s > {SLOW_TIER_FAIL_S} s (list it in tests/slow_tier.txt with "
-                                f"its loss check, or make it faster)")
-            elif v > SLOW_TIER_WARN_S:
-                notes.append(f"{k}: {v:.1f} s > {SLOW_TIER_WARN_S} s")
+            if (why := over(k, SLOW_TIER_FAIL_S)):
+                problems.append(f"{why} (list it in tests/slow_tier.txt with its loss check, or make it faster)")
+            elif cpus[k] > SLOW_TIER_WARN_S:
+                notes.append(f"{k}: {cpus[k]:.1f} s CPU, {durs[k]:.1f} s wall > {SLOW_TIER_WARN_S} s CPU")
         files = {p.relative_to(self.rootdir).as_posix() for p in (self.rootdir / "tests").glob("test_*.py")}
         full = (bool(files) and files <= self.whole_files and not config.getoption("keyword")
                 and not config.getoption("markexpr"))
-        total = sum(durs.values())
-        if full and total > FAST_TOTAL_FAIL_S:
-            problems.append(f"fast suite total {total:.0f} test-s > {FAST_TOTAL_FAIL_S} test-s")
+        total, total_wall = sum(cpus.values()), sum(durs.values())
+        if full and (total > FAST_TOTAL_FAIL_S or total_wall > wf * FAST_TOTAL_FAIL_S):
+            problems.append(f"fast suite total {total:.0f} test-s CPU, {total_wall:.0f} test-s wall > "
+                            f"{FAST_TOTAL_FAIL_S} test-s CPU (wall backstop {wf * FAST_TOTAL_FAIL_S:g})")
         elif full and total > FAST_TOTAL_WARN_S:
-            notes.append(f"fast suite total {total:.0f} test-s > {FAST_TOTAL_WARN_S} test-s")
-        self.summary = {"total": total, "full": full, "problems": problems, "notes": notes}
+            notes.append(f"fast suite total {total:.0f} test-s CPU > {FAST_TOTAL_WARN_S} test-s")
+        self.summary = {"total": total, "total_wall": total_wall, "full": full, "problems": problems,
+                        "notes": notes}
         if not problems:
             return
         from _pytest.reports import TestReport
@@ -367,7 +512,8 @@ class _SlowTier:
             return
         tr = terminalreporter
         tr.section("slow tier")
-        tr.write_line(f"listed: {len(self.ids)}  fast-tier total: {s['total']:.0f} test-s"
+        tr.write_line(f"listed: {len(self.ids)}  fast-tier total: {s['total']:.0f} test-s CPU, "
+                      f"{s['total_wall']:.0f} test-s wall"
                       + ("" if s["full"] else " (partial run: no total ceiling)"))
         for line in s["problems"]:
             tr.write_line("  FAIL " + line)
