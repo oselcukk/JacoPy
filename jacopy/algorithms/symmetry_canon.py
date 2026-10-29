@@ -38,22 +38,24 @@ ZERO = "zero"
 
 
 def zero_admitted(items: Sequence[Expr], registry: Any = None, item_slot: Any = "any") -> bool:
-    """May a slot symmetry DROP ``items`` as a zero (``T(x, x) = 0``)? Only
-    when every REPEATED item is defined
+    """May a zero of REPEATED items DROP ``items`` (``T(x, x, y) = 0``,
+    ``a ∧ a ∧ y = 0``, ``a·a·y = 0``)? Only when EVERY item it drops — the
+    repeated ones and their neighbours — is defined
     (:func:`jacopy.proof.kernel.extensionality.is_defined`) and typed for
     ``item_slot`` (:func:`~jacopy.proof.kernel.extensionality.typed_value`;
-    default ``"any"``: a typed value of some slot) — the repeated-item
-    zero is an operand drop like ``x − x = 0`` (K-SAG F25, root 2:
-    ``w(0^(−1)·X, 0^(−1)·X)``, ``[T, T]_VF`` with ``T`` untyped are not
-    zero). ``registry`` ``None``: the proof context's registry (or the
+    default ``"any"``: a typed value of some slot): the zero is an operand
+    drop like ``x − x = 0`` (K-SAG F25, root 2: ``w(0^(−1)·X, 0^(−1)·X)``,
+    ``[T, T]_VF`` with ``T`` untyped are not zero; K-SAG F25-4 T5, F25G3
+    K4X-D K-1: ``0^(−1)·a·a``, ``0^(−1) ∧ a ∧ a``, ``θ(X, X, 0^(−1)·Y)``
+    dropped the undefined neighbour). THE predicate of every repeated-item
+    zero (slot symmetries, the wedge normal form, the product sort).
+    ``registry`` ``None``: the proof context's registry (or the
     conservative reading without one)."""
     from jacopy.proof.kernel.extensionality import is_defined, typed_value  # noqa: WPS433
 
-    keys = [structural_key(x) for x in items]
-    repeated = [x for x, k in zip(items, keys) if keys.count(k) > 1]
     if registry is None:
-        return all(is_defined(x) and typed_value(x, item_slot) for x in repeated)
-    return all(is_defined(x, registry) and typed_value(x, item_slot, registry) for x in repeated)
+        return all(is_defined(x) and typed_value(x, item_slot) for x in items)
+    return all(is_defined(x, registry) and typed_value(x, item_slot, registry) for x in items)
 
 
 def _sort_signed(items: List[Expr], keys: List[tuple], swap_sign) -> Optional[Tuple[int, List[int]]]:

@@ -139,7 +139,7 @@ def constructors(W):
     )
 
 
-def sweep(depth: int = 2, nodes=None):
+def sweep(depth: int = 2, nodes=None, leaves=None):
     """``{name: kind}`` for every node of the sweep up to ``depth`` (a node that
     cannot be constructed -- the constructor refuses it -- is recorded as
     ``"refused"``; a ``kind_of`` that raises as ``"RAISE <type>"``). ``nodes``:
@@ -150,7 +150,7 @@ def sweep(depth: int = 2, nodes=None):
     reg = W["reg"]
     ctors = constructors(W)
     out = {}
-    level = dict(W["leaves"])
+    level = dict(W["leaves"] if leaves is None else leaves(W))
     for _ in range(depth):
         nxt = {}
         for nm, e in level.items():
@@ -199,6 +199,77 @@ def reason_of(node, W) -> str:
     if "bare-symbol" in found:
         return "bare-symbol"
     return "undeclared-structure" if found else ""
+
+
+def coverage_leaves(W):
+    """The typed values of every class THE typing dispatches on, or that types
+    itself through a library ``value_kind`` hook, beyond the sweep's leaves
+    (K-SAG F25-4 T5, F25G3 T1 K-2 / R-15): swept at depth 1 (each building
+    block on each of them), so the sweep's coverage is checked two-way
+    (:func:`dispatch_classes`)."""
+    from jacopy.central.algebroid.operators import Derivator, MappedSection, Predator, section_map
+    from jacopy.central.objects.bundle import TM
+    from jacopy.central.objects.endomorphism import EndoForm, EndoVF
+    from jacopy.central.objects.metric import InverseMetric
+    from jacopy.core.expr import Integer, Product, Rational, Sum
+    from jacopy.core.symmetrize import Antisymmetrization
+    from jacopy.packages.generalized.courant_axioms import CourantD
+    from jacopy.packages.metric_affine.metric import MetricValue, NonMetricity
+    from jacopy.packages.metric_affine.torsion_curvature import Curvature, Torsion
+    from jacopy.packages.poisson.core import HamiltonianVF, PoissonBracketValue, SharpVF
+    from jacopy.packages.poisson.koszul_forms import KoszulBracket
+    from jacopy.packages.poisson.nambu import NambuSharpVF
+    from jacopy.packages.poisson.symplectic import SymplecticHamiltonianVF
+    from jacopy.central.objects import PVector
+
+    X, Y, f, a, b, P, u, E, g, mu = (W[n] for n in ("X", "Y", "f", "a", "b", "P", "u", "E", "g", "mu"))
+    P3 = PVector("Pi3", degree=3)
+    return {
+        "g": g, "ginv": InverseMetric("g"), "q": Rational(1, 2), "mX": EndoVF("m", X), "ma": EndoForm("m", a),
+        "au+bu": Sum(Product(a, u), Product(b, u)),  # an inhomogeneous E-valued form (F25G3 K4 M-1)
+        "mu(au+cu)": Product(mu, Sum(Product(a, u), Product(b, u))),  # two bases (F25G3 K4 S-1)
+        "0u+X": Sum(Product(Integer(0), u), X),  # a zero of another bundle (F25G3 K3 S-1)
+        "alt": Antisymmetrization(b),
+        "Psh": SharpVF(P, a), "Ham": HamiltonianVF(P, f), "PB": PoissonBracketValue(P, f, f),
+        "KB": KoszulBracket(P, a, a), "NS": NambuSharpVF(P3, b), "SH": SymplecticHamiltonianVF(b, f),
+        "gXY": MetricValue("g", X, Y), "Q": NonMetricity("n", "g", X, Y, Y), "Tor": Torsion("n", X, Y),
+        "Cur": Curvature("n", X, Y, X), "Der": Derivator(E, section_map("Phi", E.bundle, E.bundle), u, u),
+        "Pred": Predator(E, section_map("Psi", E.bundle, TM), u, u), "Map": MappedSection(section_map("Phi", E.bundle, TM), u),
+        "CD": CourantD("E", f),
+    }
+
+
+def dispatch_classes():
+    """The classes :func:`jacopy.central.objects.kind._kind_of_impl` dispatches
+    on (``isinstance`` / ``type(...) is``, read from its source) and the library
+    classes that define a ``value_kind`` hook."""
+    import ast
+    import importlib
+    import inspect
+    import pkgutil
+
+    import jacopy
+    from jacopy.central.objects import kind as K
+    from jacopy.core.expr import Expr
+
+    tree = ast.parse(inspect.getsource(K._kind_of_impl))
+    names = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "isinstance":
+            a = n.args[1]
+            names |= {x.id for x in (a.elts if isinstance(a, ast.Tuple) else [a]) if isinstance(x, ast.Name)}
+        if isinstance(n, ast.Compare) and isinstance(n.left, ast.Call) and getattr(n.left.func, "id", None) == "type":
+            names |= {c.id for c in n.comparators if isinstance(c, ast.Name)}
+    hooks = set()
+    for m in pkgutil.walk_packages(jacopy.__path__, "jacopy."):
+        try:
+            mod = importlib.import_module(m.name)
+        except Exception:  # noqa: BLE001 - an optional module that does not import holds no class here
+            continue
+        for _, c in inspect.getmembers(mod, inspect.isclass):
+            if c.__module__ == mod.__name__ and issubclass(c, Expr) and "value_kind" in vars(c):
+                hooks.add(c)
+    return names, hooks
 
 
 def summary(out):

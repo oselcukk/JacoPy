@@ -16,7 +16,6 @@ a probe function, a ``k``-form on ``k`` vector slots).
 
 from __future__ import annotations
 from jacopy.core.expr import slots_reduce_ex
-from jacopy.core.trust import is_tangent_bundle
 
 from dataclasses import dataclass
 from typing import Iterable, Optional, Tuple
@@ -87,15 +86,11 @@ class Slot:
 
 
 def _same_bundle(a, b) -> bool:
-    """Bundle identity for typing: the tangent bundle in any of its
-    dimension flavours is one bundle (``TM`` symbolic vs ``TM`` with a
-    declared dimension), two declared dimensions must agree."""
-    if a == b:
-        return True
-    if is_tangent_bundle(a) and is_tangent_bundle(b):
-        da, db = getattr(a, "dim", None), getattr(b, "dim", None)
-        return da is None or db is None or da == db
-    return False
+    """THE typing bundle identity (:func:`jacopy.central.objects.operand.same_bundle`;
+    one source, K-SAG F25-4 T5: this copy compared by an overridable ``==``)."""
+    from jacopy.central.objects.operand import same_bundle
+
+    return same_bundle(a, b)
 
 
 def _sup(n: int) -> str:

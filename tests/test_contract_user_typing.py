@@ -135,7 +135,9 @@ def test_no_made_up_declaration_reaches_requires():
     P = MyPV("P", degree=2)
     (w,) = forms("w", degree=2)
     res = prove(Sum(Product(Integer(0), P), w), w, engine=eng, registry=reg)
-    assert res.status != "CLOSED" and not _caller_records(res)
+    # a bivector beside a 2-form is an element of T(M) (Oguzhan's decision of 2026-10-29, K-SAG F25-4 T5):
+    # 0·P + w = w holds there; it closes on the caller class's own stated degree, no made-up record
+    assert res.status == "CLOSED" and not _caller_records(res)
 
 
 def test_a_proof_about_a_caller_subclass_records_no_inherited_attribute():

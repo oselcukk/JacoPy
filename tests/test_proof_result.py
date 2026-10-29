@@ -154,7 +154,11 @@ def test_invalid_goal_is_refused_without_running():
     # vector and a form is still a sum of different known types, and the inhomogeneous form in a 1-form
     # slot is ill-typed with the named reason
     assert check_goal(Sum(om, B), Integer(0), reg) is None
-    assert "different known types" in check_goal(Sum(X, om), Integer(0), reg)
+    # a vector plus a form of ONE base is an element of T(M) (Oguzhan's decision of 2026-10-29, K-SAG F25-4
+    # T5); a form of ANOTHER bundle is still a sum of different known types
+    assert check_goal(Sum(X, om), Integer(0), reg) is None
+    (eta,) = forms("η", degree=1, bundle=Bundle("E"))
+    assert "different known types" in check_goal(Sum(om, eta), Integer(0), reg)
     assert "inhomogeneous" in check_goal(Pairing(Sum(om, B), X), Integer(0), reg)
     res = prove(om, B, engine=tangent_engine(registry=reg), registry=reg)
     assert res.status == "INVALID" and not res.chain and res.budget.steps == 0  # nothing ran: an empty transcript

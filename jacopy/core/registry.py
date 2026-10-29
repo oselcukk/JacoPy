@@ -137,6 +137,20 @@ EVIDENCE_SCOPE_CALLERS = (
 Predicate = Callable[[Expr], bool]
 
 
+def same_fact(a: Property, b: Property) -> bool:
+    """Do two declarations state the SAME fact — the same property type with
+    the same parameters (provenance and proof aside)? Exact structural
+    equality, never "compatible" (K-SAG F25-4 T5)."""
+    import dataclasses
+
+    if type(a) is not type(b):
+        return False
+    if not dataclasses.is_dataclass(a):
+        return a == b
+    plain = dict(provenance=Provenance.AXIOM, proof=None)
+    return dataclasses.replace(a, **plain) == dataclasses.replace(b, **plain)
+
+
 class Declaration(NamedTuple):
     """A RAW declaration as :meth:`PropertyRegistry.lookup` reports it:
     the property (or ``None``), its ``level`` (``"exact"``, ``"class"``,
@@ -521,17 +535,21 @@ class PropertyRegistry:
         """Return the property of type ``prop_cls`` on ``expr``, or ``None``.
 
         Lookup cascades: exact → class (MRO) → predicate, each level
-        matching the property type exactly. The first VISIBLE hit
-        (strict mode, :meth:`axioms` whitelist) is returned — a hidden
-        declaration does not hide a less specific visible one, so
-        adding a fact never makes a visible axiom disappear (K1-11) —
-        except
+        matching the property type exactly. The MOST SPECIFIC declaration
+        answers, if it is VISIBLE (strict mode, :meth:`axioms` whitelist);
+        a hidden one answers ``None`` — it never falls back to a less
+        specific visible one (K-SAG F25-4 T5, revising K1-11): the more
+        specific declaration OVERRIDES the general rule for ``expr``, so the
+        general fact is false there (an exact ``Graded(2)`` hidden in strict
+        mode must not make ``x`` the ``Graded(1)`` of its class); a reader
+        sees the symbol as declared but hidden (:meth:`hides`) — except
         that a class/predicate-level :class:`~jacopy.core.properties.Scalar`
         shadowed by a strictly more specific ``Graded`` / ``NonCommuting``
         / ``AntiCommuting`` declaration answers ``None`` (the Scalar
         contract's specificity rule).
         """
         visible = None
+        hidden = []
         for prop, level in self._cascade(expr, prop_cls):
             if (
                 level != _EXACT
@@ -544,13 +562,45 @@ class PropertyRegistry:
                 # element (a function for Graded(0)), not a constant;
                 # the shadow is decided on RAW data and stops the cascade
                 break
-            visible = self._filter(prop)
-            if visible is not None:
-                break
+            seen = self._filter(prop)
+            if seen is None:
+                hidden.append(prop)
+                continue
+            # a less specific visible declaration answers only when it states the
+            # SAME fact as every hidden, more specific one (same property, same
+            # parameters): then it holds for expr too; otherwise the hidden one
+            # overrides it and nothing answers
+            visible = seen if all(same_fact(h, seen) for h in hidden) else None
+            break
         stack = getattr(_READS, "stack", None)
         if stack:
             stack[-1].append((expr, prop_cls, visible))
         return visible  # type: ignore[return-value]
+
+    def hides(self, expr: Expr) -> bool:
+        """Does ``expr`` carry a declaration (of any property type, at any
+        level) whose most specific instance the visibility filters hide (strict
+        mode, :meth:`axioms`)? Such an expression is DECLARED BUT HIDDEN for
+        every reader: no reader falls back to a less specific declaration or to
+        a default (functions commute, a symbol is a scalar …) — it does nothing
+        with it (K-SAG F25-4 T5)."""
+        if not self._strict and self._axiom_whitelist is None:
+            return False
+        types: Set[type] = set(self._props.get(expr, {}).keys())
+        for cls in type(expr).__mro__:
+            types.update(self._by_class.get(cls, {}).keys())
+        for pred, p in self._by_predicate:
+            try:
+                if pred(expr):
+                    types.add(type(p))
+            except Exception:  # noqa: BLE001 - a predicate that cannot answer declares nothing here
+                continue
+        with self.untracked():
+            for prop_cls in types:
+                first = next(iter(self._cascade(expr, prop_cls)), None)
+                if first is not None and self._filter(first[0]) is None and self.get(expr, prop_cls) is None:
+                    return True
+        return False
 
     def has(self, expr: Expr, prop_cls: Type[Property]) -> bool:
         return self.get(expr, prop_cls) is not None

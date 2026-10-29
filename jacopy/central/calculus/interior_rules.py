@@ -105,14 +105,30 @@ class InteriorEvalDefinition(Definition):
 
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
 
+    def _covariant_rank(self, omega: Expr) -> Optional[int]:
+        """``r`` when THE typing says ``omega`` is a ``(0, r)`` tensor (no
+        contravariant slot: ι_X T = T(X, ·) inserts into its first slot, the
+        convention of :func:`~jacopy.central.objects.kind.kind_of`); ``None``
+        otherwise — a mixed ``(q, r)`` tensor's slot order is its own
+        convention and stays inert (K-SAG F25-4 T5, F25G3 K3 M-4)."""
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+        k = kind_of(omega, self._registry)
+        if k.kind == "tensor" and k.signature is not None and k.signature[0] == 0:
+            return k.signature[1]
+        return None
+
     def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
             if not self._is_interior_act(expr.alpha):
                 return False
-            return self._arg_degree(expr.alpha.arg) == 2
+            return self._arg_degree(expr.alpha.arg) == 2 or self._covariant_rank(expr.alpha.arg) == 2
         if isinstance(expr, MultiEval):
             if not self._is_interior_act(expr.head):
                 return False
+            r = self._covariant_rank(expr.head.arg)
+            if r is not None:
+                return r == expr.arity + 1
             p = self._arg_degree(expr.head.arg)
             if p is None:
                 # a SYMBOLIC degree k (K-SAG F25-T4): slot insertion

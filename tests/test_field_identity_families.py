@@ -99,7 +99,10 @@ FAMILIES = {
                   dict(alg="E", m="Φ", a=u, b=v), dict(alg="F", m="Ψ", a=v, b=u), "name"),
     "Derivator[map]": (lambda alg, m, a, b, name=None: Derivator(alg, m, a, b, name=name),
                        dict(alg=_AE, m=section_map("Φ", E, E), a=u, b=v),
-                       dict(alg=_AE_F, m=section_map("Φ", F, F)), "name"),
+                       # one field at a time, each alternative well formed: Φ: E → E is the
+                       # constructor's check (K-SAG F25-4 T5), so the carrier varies by its
+                       # anchor and the map by its name
+                       dict(alg=_AE_sigma, m=section_map("Ψ", E, E)), "name"),
     "Predator": (lambda alg, m, a, b, name=None: Predator(alg, m, a, b, name=name),
                  dict(alg="E", m="Φ", a=u, b=v), dict(alg="F", m="Ψ", a=v, b=u), "name"),
     # a section map called like the anchor is not the anchor (T2a-S4)

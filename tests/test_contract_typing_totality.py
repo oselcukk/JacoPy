@@ -239,8 +239,6 @@ ALLOWED_UNKNOWN = {
     'D()(nX(a))': 'undeclared-structure',
     'D()(nX(b))': 'undeclared-structure',
     'D()(nX(h))': 'undeclared-structure',
-    'D()(nX(mu))': 'undeclared-structure',
-    'D()(nX(u))': 'undeclared-structure',
     'D()(neg(P))': 'undeclared-structure',
     'D()(neg(Q))': 'undeclared-structure',
     'D()(neg(S))': 'undeclared-structure',
@@ -275,6 +273,27 @@ ALLOWED_UNKNOWN = {
     'D()(sym(mu))': 'undeclared-structure',
     'D()(sym(u))': 'undeclared-structure',
     'D()(u)': 'undeclared-structure',
+    # a caller's undeclared operator on an element of T(M) of different signatures (X + a, S + f, ...):
+    # typed since Oguzhan's decision of 2026-10-29 (K-SAG F25-4 T5)
+    'D()(+S(P))': 'undeclared-structure',
+    'D()(+S(Q))': 'undeclared-structure',
+    'D()(+S(X))': 'undeclared-structure',
+    'D()(+S(a))': 'undeclared-structure',
+    'D()(+S(b))': 'undeclared-structure',
+    'D()(+S(f))': 'undeclared-structure',
+    'D()(+S(h))': 'undeclared-structure',
+    'D()(+X(S))': 'undeclared-structure',
+    'D()(+X(T))': 'undeclared-structure',
+    'D()(+X(a))': 'undeclared-structure',
+    'D()(+X(b))': 'undeclared-structure',
+    'D()(+X(h))': 'undeclared-structure',
+    'D()(+b(P))': 'undeclared-structure',
+    'D()(+b(Q))': 'undeclared-structure',
+    'D()(+b(S))': 'undeclared-structure',
+    'D()(+b(T))': 'undeclared-structure',
+    'D()(+b(X))': 'undeclared-structure',
+    'D()(+f(S))': 'undeclared-structure',
+    'D()(+f(T))': 'undeclared-structure',
 }
 
 def check(out, nodes, W, allowed=None):
@@ -395,7 +414,7 @@ def _nodes():
         ("vector plus function", Sum(X, f), Act(Interior(X), Sum(X, f))),
         ("applied vector plus function", Act(Sum(X, f), f), Act(Sum(X, a), f)),
         # T + S in the tensor algebra T(M) = ⊕ T^{q,r}
-        ("inhomogeneous tensor", Sum(T, S), Sum(T, a)),
+        ("inhomogeneous tensor", Sum(T, S), Sum(T, u)),  # another bundle (T + a is in T(M): K-SAG F25-4 T5)
         ("inhomogeneous tensor evaluation", MultiEval(Sum(T, S), X), MultiEval(Sum(T, S), f)),
     ]
 
@@ -623,11 +642,83 @@ def test_the_application_of_a_vector_plus_a_function_is_the_operator():
 
 
 def test_sums_across_different_spaces_stay_ill_typed():
+    # different BUNDLES are different spaces (K-SAG F25-4 T5: X + a, T + a, T + X of one base are elements of
+    # T(M) = ⊕ T^{q,r}, Oguzhan's decision of 2026-10-29 — test_sums_of_different_signatures_are_elements_of_tm)
     from jacopy.core.expr import Sum as _Sum
 
     W, _ = _nodes()
-    X, a, T, u, reg = W["X"], W["a"], W["T"], W["u"], W["reg"]
+    X, a, T, u, mu, reg = W["X"], W["a"], W["T"], W["u"], W["mu"], W["reg"]
     from jacopy.central.objects.kind import kind_of
 
-    for e in (_Sum(X, a), _Sum(T, a), _Sum(X, u), _Sum(T, X)):
+    for e in (_Sum(X, u), _Sum(T, u), _Sum(a, mu), _Sum(a, u)):
         assert kind_of(e, reg).kind == "mismatch", e
+
+
+def test_sums_of_different_signatures_are_elements_of_tm():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.expr import Sum as _Sum
+    from jacopy.core.pairing import Pairing
+
+    W, _ = _nodes()
+    X, Y, a, b, T, S, f, reg = (W[n] for n in ("X", "Y", "a", "b", "T", "S", "f", "reg"))
+    for e, parts in ((_Sum(X, a), {(1, 0), (0, 1)}), (_Sum(T, a), {(1, 1), (0, 1)}), (_Sum(T, X), {(1, 1), (1, 0)}),
+                     (_Sum(X, _Sum(a, b)), {(1, 0), (0, 1), (0, 2)}), (_Sum(S, f), {(0, 2), (0, 0)})):
+        k = kind_of(e, reg)
+        assert k.kind == "tensor" and k.parts == frozenset(parts), (e, k)
+    # a slot of ONE signature does not take it
+    for e in (Act(Interior(_Sum(X, a)), b), Pairing(_Sum(X, a), Y), Act(_Sum(X, a), f)):
+        assert kind_of(e, reg).kind == "mismatch", e
+
+
+# --------------------------------------------------------------------- #
+# Coverage, two-way (K-SAG F25-4 T5, F25G3 T1 K-2 / R-15)               #
+# --------------------------------------------------------------------- #
+
+#: dispatch names that are no node class of their own (abstract bases, a degree, an int)
+NOT_A_NODE = {"Degree": "a degree, not an expression", "Derivation": "the abstract base of the operator atoms",
+              "Expr": "the abstract base", "int": "a Python int (an evaluation's arity)"}
+#: library value_kind hooks the coverage leaves do not build, with the place that sweeps them
+HOOKS_SWEPT_ELSEWHERE = {
+    name: "a Bourbaki / twist quintet value: built from a package context (lane R), its typing is swept in "
+          "tests/test_f25_3t_typing.py"
+    for name in ("BD", "BDop", "BIota", "BLieR", "BLieRE", "BLieZ", "BMetric", "BSymbol", "BSymbolL", "ChiSec",
+                 "PhiSec", "PsiInvSec", "PsiSec")
+}
+
+
+@pytest.fixture(scope="module")
+def covered():
+    nodes = {}
+    out, W = tt.sweep(1, nodes, leaves=tt.coverage_leaves)
+    return out, nodes, W
+
+
+def _types(e, acc):
+    from jacopy.core.fields import edges
+
+    acc.add(type(e))
+    for x in edges(e):
+        if hasattr(x, "children"):
+            _types(x, acc)
+
+
+def test_every_dispatched_and_hooked_class_is_swept(covered):
+    out, nodes, W = covered
+    types = set()
+    for n in nodes.values():
+        _types(n, types)
+    names, hooks = tt.dispatch_classes()
+    seen = {t.__name__ for t in types}
+    assert set(names) - seen == set(NOT_A_NODE), sorted(set(names) - seen)
+    unswept = {h.__name__ for h in hooks if h not in types}
+    assert unswept == set(HOOKS_SWEPT_ELSEWHERE), sorted(unswept ^ set(HOOKS_SWEPT_ELSEWHERE))
+
+
+def test_the_coverage_leaves_are_typed_or_unknown_for_an_allowed_reason(covered):
+    out, nodes, W = covered
+    raised = sorted(t for t, k in out.items() if k.startswith("RAISE"))
+    assert not raised, raised
+    bad = sorted(t for t, k in out.items() if k == "unknown" and tt.reason_of(nodes[t], W) not in REASONS)
+    assert not bad, bad

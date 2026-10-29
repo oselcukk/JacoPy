@@ -152,7 +152,9 @@ def _declared_noncommuting(c: Expr, registry: Optional[PropertyRegistry]) -> boo
     if not isinstance(c, Symbol):
         return False
     with registry.untracked():
-        return any(registry.get(c, cls) is not None for cls in (NonCommuting, AntiCommuting))
+        # ONE reading with the product sort (K-SAG F25-4 T5, KS-2): a symbol whose
+        # declarations are hidden by the visibility filters is never moved either
+        return registry.hides(c) or any(registry.get(c, cls) is not None for cls in (NonCommuting, AntiCommuting))
 
 
 def order_conflicts(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:

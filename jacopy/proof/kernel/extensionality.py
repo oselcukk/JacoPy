@@ -985,42 +985,98 @@ def _maybe_zero(e, reg) -> bool:
     """``e`` MAY be a zero (the over-approximation :func:`is_defined`
     reads; module docstring there). ``reg`` a registry, ``None`` or
     :data:`_UNKNOWN_REGISTRY` (conservative)."""
+    return _zero_why(e, reg) is not None
+
+
+def may_be_zero(e, registry=_UNKNOWN_REGISTRY) -> bool:
+    """``e`` MAY be a zero by the reading of :func:`is_defined` (the registry:
+    the caller's, else the proof context's, else the conservative reading)."""
+    if registry is _UNKNOWN_REGISTRY:
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        registry = ctx[0] if ctx is not None else _UNKNOWN_REGISTRY
+    return _maybe_zero(e, registry)
+
+
+def zero_reason(e, registry=_UNKNOWN_REGISTRY) -> Optional[str]:
+    """WHY ``e`` IS a zero by the structural reading of :func:`is_defined`
+    (the numeral 0, a zero factor, a library node linear in a zero edge, an
+    operator on an ℝ-constant, ``d∘d``, a repeated item under an
+    antisymmetry, a repeated vector of nested interiors ``ι_X ι_X ω``, a
+    value THE typing decides is zero), or ``None`` — also ``None`` when it
+    only MAY be one (the conservative reading without a known registry: an
+    operator on an atom that may be a constant). THE reason a goal holding
+    the inverse of ``e`` is INVALID (K-SAG F25-4 T5, the inverse-definedness
+    rule of 2026-10-29)."""
+    if registry is _UNKNOWN_REGISTRY:
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        registry = ctx[0] if ctx is not None else _UNKNOWN_REGISTRY
+    why = _zero_why(e, registry)
+    if why is None or why[1] is False:
+        return None
+    return why[0]
+
+
+def _zero_why(e, reg):
+    """``(reason, certain)`` when ``e`` may be a zero (:func:`_maybe_zero`),
+    else ``None``; ``certain`` is False only for the conservative reading
+    without a known registry."""
     from jacopy.algebra.derivation import Act
     from jacopy.core.expr import Power
 
     t = type(e)
     if t is Integer:
-        return e.value == 0
+        return ("the numeral 0", True) if e.value == 0 else None
     if t is Rational:
-        return e == Integer(0)
+        return ("the numeral 0", True) if e == Integer(0) else None
     if t is Neg:
-        return _maybe_zero(e.arg, reg)
+        return _zero_why(e.arg, reg)
     if t is Sum:
-        return all(_maybe_zero(x, reg) for x in e.children)  # the empty sum is 0
+        whys = [_zero_why(x, reg) for x in e.children]  # the empty sum is 0
+        if any(w is None for w in whys):
+            return None
+        return ("a sum of zeros", all(w[1] for w in whys))
     if t is Product:
-        return any(_maybe_zero(x, reg) for x in e.children)
+        whys = [w for w in (_zero_why(x, reg) for x in e.children) if w is not None]
+        if not whys:
+            return None
+        certain = [w for w in whys if w[1]]
+        return (f"a zero factor ({(certain or whys)[0][0]})", bool(certain))
     if t is Power:
         exp = e.exp
         if type(exp) is Integer and exp.value >= 1:
-            return _maybe_zero(e.base, reg)
-        return False  # b^0 = 1, or not a zero (undefined at worst: is_defined's business)
+            return _zero_why(e.base, reg)
+        return None  # b^0 = 1, or not a zero (undefined at worst: is_defined's business)
     own = [x for x in edges(e) if isinstance(x, Expr)]
-    if any(_maybe_zero(x, reg) for x in own):
-        return True  # every library operation is linear in its edges
+    whys = [w for w in (_zero_why(x, reg) for x in own) if w is not None]
+    if whys:
+        # every library operation is linear in its edges
+        certain = [w for w in whys if w[1]]
+        return (f"linear in a zero operand ({(certain or whys)[0][0]})", bool(certain))
     if t is Act:
         arg = e.arg
         if reg is _UNKNOWN_REGISTRY:
             if arg.is_atom:
-                return True  # the atom may be a declared ℝ-constant: D(c) = 0
+                return ("an operator on an atom that may be a constant", False)  # D(c) = 0
         else:
             from jacopy.central.calculus.scalars import is_real_constant
 
             if is_real_constant(arg, reg):
-                return True  # D(c) = 0
+                return ("an operator on an ℝ-constant", True)  # D(c) = 0
         from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
 
         if type(e.op) is ExteriorDerivative and type(arg) is Act and type(arg.op) is ExteriorDerivative:
-            return True  # d∘d
+            # a zero for certain only for the de Rham d of TM (d² = 0); another
+            # calculus' d∘d MAY be one (the cautious side of definedness) — d² = 0
+            # needs its Jacobi identity, not read here
+            from jacopy.central.objects.kind import _of_tm_calculus
+
+            return ("d∘d of the de Rham differential", _of_tm_calculus(e.op) and _of_tm_calculus(arg.op))
+        if _repeated_interior(e, reg):
+            return ("a repeated vector of nested interior products (ι_X ι_X ω = 0)", True)
     if own:
         from jacopy.core.symmetry import symmetry_of
         from jacopy.core.order import structural_key
@@ -1032,8 +1088,38 @@ def _maybe_zero(e, reg) -> bool:
         if view is not None and view.symmetry.kind != "symmetric":
             keys = [structural_key(x) for x in view.items]
             if len(set(keys)) != len(keys):
-                return True  # a repeated item under an antisymmetry
-    return False
+                return ("a repeated item under an antisymmetry", True)
+    if reg is not _UNKNOWN_REGISTRY:
+        from jacopy.central.objects.kind import kind_of
+
+        try:
+            if kind_of(e, reg).kind == "zero":
+                return ("THE typing decides it is zero", True)  # ι_X f, ι_0 α, a form above the top degree
+        except JacoPyError:
+            return None
+    return None
+
+
+def _repeated_interior(e, reg) -> bool:
+    """``ι_{X_1} … ι_{X_k} ω`` (nested :class:`~jacopy.central.objects.interior.Interior`
+    applications) of a FORM ω (an alternating one: a form or a valued form —
+    ``ι_X ι_X g = g(X, X)`` of a metric is no zero) with a vector repeated:
+    zero by the alternation of ω."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.order import structural_key
+
+    keys = []
+    while type(e) is Act and type(e.op) is Interior:
+        keys.append(structural_key(e.op.vector))
+        e = e.arg
+    if len(keys) < 2 or len(set(keys)) == len(keys):
+        return False
+    try:
+        return kind_of(e, None if reg is _UNKNOWN_REGISTRY else reg).kind in ("form", "valued_form")
+    except JacoPyError:
+        return False
 
 
 def _coefficient(c, reg) -> bool:

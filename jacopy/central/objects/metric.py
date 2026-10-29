@@ -142,7 +142,7 @@ def metric(name: str = "g", *, bundle: Optional[Bundle] = None) -> Metric:
     return Metric(name, bundle=bundle)
 
 
-def hodge(omega: Expr, g: Metric) -> HodgeStar:
+def hodge(omega: Expr, g: Metric, *, registry=None) -> HodgeStar:
     """``⋆_g ω`` — the Hodge dual of ``ω`` w.r.t. ``g``
     (p-form → (n−p)-form).
 
@@ -157,6 +157,8 @@ def hodge(omega: Expr, g: Metric) -> HodgeStar:
     concrete integers, ``0 ≤ p ≤ n`` is enforced (the Hodge star is
     only defined on that range); when either is symbolic or
     undeterminable the check is skipped (symbolic proof mode).
+    ``registry``: where a declared symbol's degree is read (default: the
+    proof context's).
     """
     if not isinstance(omega, Expr):
         raise TypeError("hodge argument must be an Expr")
@@ -186,8 +188,15 @@ def hodge(omega: Expr, g: Metric) -> HodgeStar:
         # Late import: the algebra layer late-imports core.hodge, so an
         # eager top-level import here would tighten the cycle.
         from jacopy.algebra.derivation import degree_of
+        if registry is None:
+            # the registry the degree of a declared symbol lives in: the caller's,
+            # else the proof context's (K-SAG F25-4 T5: it was never passed)
+            from jacopy.proof.registry_facts import current_context
+
+            ctx = current_context()
+            registry = ctx[0] if ctx is not None else None
         try:
-            p = degree_of(omega).as_int()
+            p = degree_of(omega, registry).as_int()
         except ValueError:
             p = None
         if p is not None and not (0 <= p <= dim):

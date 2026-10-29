@@ -151,6 +151,9 @@ def _old_behaviour(monkeypatch):
     monkeypatch.setattr(K, "typed_site", lambda *a, **kw: True)
     monkeypatch.setattr(K, "multilinear_zero", lambda operands, *a, **kw: any(x == Z for x in operands))
     monkeypatch.setattr(S, "is_zero_product", lambda *a, **kw: True)
+    # THE typing reads the inverse of a structural zero as no object (K-SAG F25-4 T5): a third, independent
+    # layer over the same definedness judgment, lifted too
+    monkeypatch.setattr(K, "zero_reason", lambda *a, **kw: None)
     # the goal gate (K-SAG F25) refuses an untyped goal independently of the
     # judgment; it is lifted here so the control isolates the judgment
     G = importlib.import_module("jacopy.proof.result")
@@ -171,6 +174,9 @@ def test_wrong_fix_definedness_off_cancels_and_powers_the_undefined(monkeypatch)
 
     K = importlib.import_module("jacopy.proof.kernel.extensionality")
     monkeypatch.setattr(K, "is_defined", lambda c, *a, **k: True)  # also the prove gate's own reading
+    # the gate's inverse-definedness readers of the same judgment (K-SAG F25-4 T5)
+    monkeypatch.setattr(K, "zero_reason", lambda c, *a, **k: None)
+    monkeypatch.setattr(K, "may_be_zero", lambda c, *a, **k: False)
     assert canonicalize(Sum(U, Neg(U))) == Z
     assert canonicalize(Power(U, Z)) == Integer(1)
 

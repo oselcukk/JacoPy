@@ -235,7 +235,10 @@ class SharpVF(Derivation):
         from jacopy.central.objects.kind import Kind, MISMATCH, UNKNOWN, kind_of, typed_from_operands
         from jacopy.proof.kernel.extensionality import is_tangent_vector_field
 
-        if kind_of(self._alpha, registry).kind == "zero" and self._pi.degree == Degree.const(2):
+        ka = kind_of(self._alpha, registry)
+        if (ka.kind == "zero" or (ka.zero and ka.kind == "form")) and self._pi.degree == Degree.const(2):
+            # the numeral 0 or a typed zero form 0·w (the zero of every degree, Kind.zero:
+            # K-SAG F25-4 T5, F25G3 K3 K-4 / K2 K-1 — it was untyped, "a caller's structure")
             # π♯(0) = 0: the ZERO vector field of π's bundle (K-SAG F25-T4: it was
             # untyped and only the retired D5 exemption let (d̃f)(0·w) close)
             return Kind("vector", bundle=self._pi.bundle if self._pi.bundle is not None else TM, zero=True)
