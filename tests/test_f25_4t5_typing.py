@@ -7,6 +7,9 @@ the same family closes.
   form is a mismatch, never a Kind carrying the bundle-clash sentinel.
 * K3 S-1: a typed zero ``0·x`` is a term of a sum exactly when a nonzero ``x``
   would be -- the bundle counts (``0·u + X`` is as ill-typed as ``u + X``).
+* T2a S-1: the zero operator ``ι_0``, ``L_0`` (numeral direction) is the zero
+  only where the operator along a nonzero direction is defined; ``simplify``
+  folds it on exactly those arguments.
 """
 
 from __future__ import annotations
@@ -116,3 +119,64 @@ def test_a_zero_of_the_same_space_still_drops_out(two_bundles):
                      (Sum(_z(mu), f), f), (Sum(_z(X), f), f)):
         assert kind_of(lhs, reg).known, lhs
         assert prove(lhs, rhs, engine=eng, registry=reg).status == CLOSED, lhs
+
+
+# --------------------------------------------------------------------- #
+# T2a S-1: the numeral-zero operator off its domain                     #
+# --------------------------------------------------------------------- #
+
+
+@pytest.fixture()
+def zero_ops():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.algebroid import algebroid, algebroid_engine
+    from jacopy.central.objects import forms, functions, p_vectors, vector_fields
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.wedge import Wedge
+
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    (P,) = p_vectors("P", degree=2)
+    (a,) = forms("a", degree=1)
+    (w,) = forms("w", degree=2)
+    (f,) = functions("f", registry=reg)
+    E = algebroid("E", declare=("lie",))
+    (u,) = E.sections("u")
+    i0 = Interior(Integer(0))
+    L0 = CARTAN_TM.lie(Integer(0))
+    iP0 = MultivectorInterior(Integer(0), multivector_degree=2)
+    bad = (Act(i0, X), Act(i0, u), Act(i0, P), Act(i0, Wedge(X, Y)), Act(L0, u), Act(iP0, X))
+    good = (Act(i0, a), Act(i0, f), Act(L0, a), Act(L0, X), Act(iP0, w))
+    engines = (tangent_engine(registry=reg), algebroid_engine(E, registry=reg))
+    return reg, engines, bad, good, Act, Interior, Y, X
+
+
+def test_the_zero_operator_off_its_domain_is_ill_typed(zero_ops):
+    reg, engines, bad, good, Act, Interior, Y, X = zero_ops
+    for e in bad:
+        assert kind_of(e, reg).kind == "mismatch", e
+        for eng in engines:
+            for method in ("expand", "search"):
+                assert prove(e, Integer(0), engine=eng, registry=reg, method=method).status == "INVALID", e
+    # one judgment: the same zero operator written ι_{0·Y}
+    assert kind_of(Act(Interior(Product(Integer(0), Y)), X), reg).kind == kind_of(bad[0], reg).kind
+
+
+def test_the_zero_operator_on_its_domain_closes(zero_ops):
+    reg, engines, bad, good, *_ = zero_ops
+    for e in good:
+        assert kind_of(e, reg).kind == "zero", e
+        assert prove(e, Integer(0), engine=engines[0], registry=reg).status == CLOSED, e
+
+
+def test_simplify_folds_the_zero_operator_on_its_domain_only(zero_ops):
+    from jacopy.algorithms.simplify import simplify
+
+    reg, engines, bad, good, *_ = zero_ops
+    for e in bad:
+        assert simplify(e, reg) != Integer(0), e
+    for e in good:
+        assert simplify(e, reg) == Integer(0), e

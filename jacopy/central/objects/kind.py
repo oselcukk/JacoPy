@@ -1676,6 +1676,40 @@ def _function_slot_misfit(inner: Kind) -> Kind:
     return MISMATCH
 
 
+def _kind_of_zero_direction(op, arg, inner: Kind, registry) -> Kind:
+    """``ι_0 x``, ``L_0 x``, ``∇_0 x``, ``ι_{P=0} x`` with the numeral 0 as the
+    direction: the ZERO where the same operator along a nonzero direction is
+    defined on ``x``, and the very same mismatch / unknown where it is not (K-SAG
+    F25-4 T5, F25G3 T2a S-1: ``ι_0 X`` of a vector field, ``L_0 u`` of an
+    E-section were zero while ``ι_{0·Y} X``, ``L_Y u`` were ill-typed — one
+    operator, two judgments). The nonzero direction is a generic one of the
+    bundle the operator contracts / differentiates along."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import LieDerivative
+    from jacopy.central.objects.bundle import TM
+    from jacopy.central.objects.connection import CovariantOp
+    from jacopy.central.objects.multivector import p_vectors
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.central.objects.vector_field import vector_fields
+
+    if inner.kind == "unknown":
+        return UNKNOWN
+    if isinstance(op, CovariantOp):
+        bundle = op.bundle
+    elif isinstance(op, LieDerivative) and _of_tm_calculus(op):
+        bundle = TM
+    elif isinstance(op, LieDerivative) and _calculus_bundle(op) is not None:
+        bundle = _calculus_bundle(op)
+    else:
+        bundle = inner.bundle if inner.bundle is not None else TM
+    if isinstance(op, MultivectorInterior):
+        (direction,) = p_vectors("_0", degree=op.multivector_degree, bundle=bundle)
+    else:
+        (direction,) = vector_fields("_0", bundle=bundle)
+    along = kind_of(Act(op.with_slots(direction), arg), registry)
+    return ZERO if along.known else along
+
+
 def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     """``degree(Act(D, a)) = action_shift(D, domain(a)) + degree(a)`` —
     only when ``D``'s homogeneous shift on that domain is known:
@@ -1724,10 +1758,9 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         return kind_of(Product(op, arg), registry)
     if inner.kind == "zero":
         return ZERO
-    if isinstance(op, (Interior, LieDerivative, CovariantOp)) and kind_of(op.vector, registry).kind == "zero":
-        return ZERO if inner.kind != "unknown" else UNKNOWN  # ι_0, L_0, ∇_0: the zero operator
-    if isinstance(op, MultivectorInterior) and kind_of(op.multivector, registry).kind == "zero":
-        return ZERO if inner.kind != "unknown" else UNKNOWN
+    if (isinstance(op, (Interior, LieDerivative, CovariantOp)) and kind_of(op.vector, registry).kind == "zero") \
+            or (isinstance(op, MultivectorInterior) and kind_of(op.multivector, registry).kind == "zero"):
+        return _kind_of_zero_direction(op, arg, inner, registry)  # ι_0, L_0, ∇_0, ι_{P=0}
     if isinstance(op, ExteriorDerivative):
         from jacopy.central.tangent.exterior import CARTAN_TM
 
