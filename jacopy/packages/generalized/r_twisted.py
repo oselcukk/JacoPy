@@ -47,6 +47,7 @@ of the untwisted interior's C∞-linearity and anticommutation.
 
 from __future__ import annotations
 from jacopy.core.trust import key_of as _t_key_of
+from jacopy.core.trust import same_value as _same_value
 
 from typing import Optional, Tuple
 
@@ -734,7 +735,7 @@ class ThetaEvalOfContractionInteriorDefinition(Definition):
         from jacopy.core.multi_eval import MultiEval
         from jacopy.central.objects.interior import Interior
 
-        if not (isinstance(e, MultiEval) and e.head == self._N.pi and e.arity == 2):
+        if not (isinstance(e, MultiEval) and _same_value(e.head, self._N.pi) and e.arity == 2):
             return None
         for i in (0, 1):
             b = e.args[i]
