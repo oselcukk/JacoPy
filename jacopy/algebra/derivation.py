@@ -264,9 +264,17 @@ def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
     # Homogeneous Sum: all terms share one degree (the
     # 5-slot exceptional evaluations leave scalar Sums as collected
     # Product factors, and the sorting pass must grade them).
-    # A literal 0 term lies in every degree and does not decide it.
+    # A zero term lies in every degree and does not decide it: a literal 0 and
+    # every term THE typing types as a zero (ι_X f, 0·u: the sum's own typing
+    # absorbs them, K-SAG F25-4 T5) — one degree source (lanes D and T5).
     if isinstance(expr, Sum) and expr.children:
-        terms = [c for c in expr.children if c != Integer(0)] or [Integer(0)]
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - layering: the typing lives in central
+
+        def typed_zero(c) -> bool:
+            k = kind_of(c, registry)
+            return k.kind == "zero" or k.zero
+
+        terms = [c for c in expr.children if c != Integer(0) and not typed_zero(c)] or [Integer(0)]
         first = degree_of(terms[0], registry)
         for c in terms[1:]:
             if degree_of(c, registry) != first:

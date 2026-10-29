@@ -175,3 +175,28 @@ def test_wrong_fix_a_chain_whose_registry_reads_are_dropped_is_seen(monkeypatch)
     monkeypatch.setattr(R, "_classify", dropping)
     r = ProofResult.from_chain(r1.chain, Goal(lhs, rhs), registry=None)
     assert not any("Graded" in str(a) for a in r.requires)  # what the first test forbids
+
+
+# --------------------------------------------------------------------------- #
+# lanes D and T5: a typed zero term of a sum lies in every degree, for the    #
+# degree walk as for the typing (one degree source; KS-2's sign scan)         #
+# --------------------------------------------------------------------------- #
+
+
+def test_a_typed_zero_term_does_not_decide_a_sums_degree():
+    from jacopy import prove
+    from jacopy.algebra.derivation import degree_of
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.interior import Interior
+    from jacopy.core.expr import Neg, Product, Sum
+    from jacopy.core.symbolic_degree import Degree
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (X,) = vector_fields("X")
+    (a,) = forms("a", degree=1)
+    (b,) = forms("b", degree=2)
+    s = Sum(Act(Interior(X), f), b)  # ι_X f = 0: the sum is the 2-form b
+    assert degree_of(s, reg) == Degree.const(2)
+    assert prove(Product(s, a), Product(a, s), registry=reg).status == "CLOSED"  # an even form commutes
+    assert prove(Product(s, a), Neg(Product(a, s)), registry=reg).status != "CLOSED"
