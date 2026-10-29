@@ -343,3 +343,37 @@ def test_the_side_comparison_uses_the_typing_bundle_identity():
     (a4,) = forms("a4", degree=1, bundle=M4)
     assert check_goal(d(f), a3, reg) is None  # d f on TM against a 1-form on TM (dim 3): one bundle
     assert check_goal(a3, a4, reg) is not None  # two declared dimensions: different bundles
+
+
+def test_an_undeclared_structure_in_a_typed_slot_closes_on_no_entry():
+    """K1 K-5: the D5 exemption is retired on EVERY entry — a caller's operator
+    that declares no output kind, in the vector slot of a pairing, makes the
+    goal untyped (RESIDUAL naming it) through every method, strategy and the
+    kernel itself; outside a typed slot the same structure is free algebra."""
+    from jacopy.algebra.derivation import Act, Derivation
+    from jacopy.central.objects import forms
+    from jacopy.core.pairing import Pairing
+    from jacopy.proof.result import Goal, ProofResult, untyped_goal
+    from jacopy.proof.search import SearchStrategy
+
+    class UserOp(Derivation):
+        def __init__(self):
+            super().__init__("D")
+
+    reg = PropertyRegistry()
+    X, = vector_fields("X")
+    (a,) = forms("a", degree=1)
+    eng = tangent_engine(registry=reg)
+    x = Pairing(Act(UserOp(), a), X)
+    goal = Sum(x, Neg(x))
+    assert "declares no output kind" in (untyped_goal(goal, Integer(0), reg) or "")
+    for method in ("expand", "search", ExpandAndSimplify(), SearchStrategy(), UnrollToFoundations(ExpandAndSimplify()),
+                   PortfolioStrategy([SearchStrategy(), ExpandAndSimplify()])):
+        res = prove(goal, Integer(0), engine=eng, registry=reg, method=method)
+        assert res.status == "RESIDUAL" and "declares no output kind" in res.reason, (method, res)
+    free = Sum(Act(UserOp(), a), Neg(Act(UserOp(), a)))
+    closed = prove(free, Integer(0), engine=eng, registry=reg)
+    assert closed.closed
+    # the kernel refuses a transplanted chain of the same shape too
+    carried = ProofResult.from_chain(ProofChain([]), Goal(goal, goal), registry=reg)
+    assert carried.status == "RESIDUAL" and "declares no output kind" in carried.reason

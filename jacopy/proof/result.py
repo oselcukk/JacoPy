@@ -974,7 +974,7 @@ def _symmetry_only(n: Expr, registry) -> bool:
     return isinstance(n, Symbol) and registry is not None and bool(tuple(registry.all_for(n)))
 
 
-def _undeclared_structure(side: str, node: Expr) -> Optional[str]:
+def _undeclared_structure(side: str, node: Expr) -> str:
     """The reason a contract node whose leaves are all typed is still untyped:
     an operand is a caller's structure that declares no output kind or degree
     (K-SAG F25-T4: no value is "opaque" any more — the D5 exemption is gone)."""
@@ -995,9 +995,9 @@ def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     A contract node that is unknown while every leaf under it is typed is
     untyped too when an operand is a caller's structure that declares no output
     kind or degree (:func:`~jacopy.central.objects.kind.undeclared_structure_in`,
-    K-SAG F25-T4). A LIBRARY value the typing table does not compute yet (the
-    remaining D5 list, F25-T4-karar §9) is not refused here; a KNOWN wrong kind
-    is a mismatch (:func:`check_goal`)."""
+    K-SAG F25-T4). No value is exempt: decision D5 is retired (every library
+    value is typed), so a contract node of unknown kind is always refused here;
+    a KNOWN wrong kind is a mismatch (:func:`check_goal`)."""
     from jacopy.central.objects.kind import has_typing_contract, kind_cache
 
     def untyped_under(node) -> bool:
@@ -1023,10 +1023,7 @@ def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
                 # every library value is typed): a contract node of unknown kind
                 # whose leaves are typed holds a caller's structure that declares
                 # no output kind
-                why = _undeclared_structure(side, bad)
-                if why is not None:
-                    return why
-                bad = None
+                return _undeclared_structure(side, bad)
             if bad is not None:
                 sym = next((x for x in _walk(bad) if x is not bad and _untyped_leaf(x, registry)
                             and _symmetry_only(x, registry)), None)
