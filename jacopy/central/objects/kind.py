@@ -82,6 +82,12 @@ def _as_degree(value) -> DegreeOrUnknown:
     raise TypeError(f"a Kind degree must be an int, a Degree or Unknown; got {value!r}")
 
 
+#: :func:`_common_bundle` of parts living over two DIFFERENT known bundles. A
+#: verdict, never a bundle: :class:`Kind` refuses to carry it (K-SAG F25-4 T5,
+#: F25G3 K4 S-1 — a caller that forgot to test for it stored it as a bundle)
+_CLASH = object()
+
+
 _DEFAULT_DEGREES = {"function": Degree.const(0), "zero": Degree.const(0), "vector": Degree.const(1)}
 
 
@@ -116,6 +122,8 @@ class Kind:
     parts: Optional[frozenset] = None
 
     def __post_init__(self) -> None:
+        if self.bundle is _CLASH:
+            raise TypeError("a bundle clash is a mismatch, not a bundle: test _common_bundle's result")
         deg = _as_degree(self.degree)
         if is_unknown(deg) and self.kind in _DEFAULT_DEGREES:
             deg = _DEFAULT_DEGREES[self.kind]
@@ -1235,8 +1243,10 @@ def _kind_of_coefficient_product(children, kinds) -> Optional[Kind]:
     if kv.kind == "vector" and is_operator_factor(kv, c) and any(j > i for j, _ in coeff):
         return MISMATCH  # X·a: X∘(a·) — a vector field acts on functions only
     if k.kind == "valued_form":
-        return Kind("valued_form", degree + k.degree, bundle=_common_bundle([k, Kind("form", bundle=base)])
-                    if base is not None else k.bundle, values=k.values)
+        b = _common_bundle([k, Kind("form", bundle=base)])
+        if b is _CLASH:
+            return MISMATCH  # a coefficient form over another base than the valued form's
+        return Kind("valued_form", degree + k.degree, bundle=b, values=k.values)
     if kv.kind in ("vector", "multivector", "tensor"):
         if kv.kind == "vector" and kv.bundle is not None and base is not None and _is_tangent_bundle(kv.bundle) \
                 and not _same_bundle_id(kv.bundle, base):
@@ -1584,10 +1594,6 @@ def _tensor_sig_kind(q, r, bundle=None) -> Kind:
             return MISMATCH
         return _tensor_kind((cq, cr), bundle)
     return Kind("tensor", bundle=bundle, sym_signature=(q, r))
-
-
-#: :func:`_common_bundle` of parts living over two DIFFERENT known bundles
-_CLASH = object()
 
 
 def _common_bundle(parts):
