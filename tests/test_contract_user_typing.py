@@ -183,16 +183,38 @@ ALLOWED_TYPE_ATTR_READS = {
     ("central/calculus/bracket_calculus.py", "BracketCalculus.form_degree", "wedge_degree"): _DEGREE,
     ("central/calculus/indexed_rules.py", "WedgeEvalDefinition._factor_degree", "degree"): _DEGREE,
     ("core/multi_eval.py", "_maybe_scalar", "degree"): _DEGREE + " (a degree-0 operator on a scalar)",
+    # direct reads (getattr / hasattr / attribute; F25G3 K4X-G A-6: the first scanner saw accessors only)
+    ("central/calculus/slot_rules.py", "FormProductToWedgeDefinition._split", "wedge_degree"):
+        "a PRESENCE test that refuses the split (a factor that already is a wedge); the degree is degree_of's",
+    ("central/calculus/slot_rules.py", "WedgeSumScalarDefinition._site", "wedge_degree"):
+        "a PRESENCE test that passes over a wedge factor while it looks for the site; no type is read",
+    ("core/order.py", "_Encoder.degree", "degree"): "an ORDERING key of the canonical sort, no type judgment",
+    ("oracle/check.py", "_structure_info", "degree"):
+        "the oracle's own reading of a structure's bivector for its models (independent of the engine)",
+    ("oracle/check.py", "_poisson_bivector_owner", "degree"):
+        "the oracle's own reading of a structure's bivector for its models (independent of the engine)",
+    ("oracle/realize.py", "atom_key", "degree"): "the oracle's model cache key (class, degree, bundle), no type",
+    ("oracle/realize.py", "_declared_constant", "degree"):
+        "the oracle refuses a constant of non-zero degree in its own model (independent of the engine)",
 }
 
 
-def _reads():
+#: read by name: getattr / hasattr / inspect.getattr_static with a literal type attribute
+_BY_NAME = ("getattr", "hasattr", "getattr_static")
+#: read as an attribute: ``n.is_constant``, ``n.wedge_degree``. ``.degree`` is not one of them: it is also the
+#: degree field of a Kind and of every Degree-carrying record, so an attribute read cannot be told apart from
+#: those statically; by-name reads of it are seen above
+_AS_ATTRIBUTE = ("is_constant", "wedge_degree")
+
+
+def _reads(sources=None):
+    if sources is None:
+        sources = [(str(p.relative_to(ROOT)), p.read_text(encoding="utf-8")) for p in sorted(ROOT.rglob("*.py"))]
     out = []
-    for p in sorted(ROOT.rglob("*.py")):
-        rel = str(p.relative_to(ROOT))
+    for rel, text in sources:
         if rel in ("core/trust.py", "central/objects/kind.py"):
             continue
-        tree = ast.parse(p.read_text(encoding="utf-8"))
+        tree = ast.parse(text)
 
         def visit(node, stack):
             for ch in ast.iter_child_nodes(node):
@@ -200,9 +222,11 @@ def _reads():
                 if isinstance(ch, ast.Call):
                     f = ch.func
                     name = f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else "")
-                    if name.lstrip("_") in _ACCESSORS and len(ch.args) >= 2 and isinstance(ch.args[1], ast.Constant) \
-                            and ch.args[1].value in TYPE_ATTRS:
+                    if (name.lstrip("_") in _ACCESSORS or name in _BY_NAME) and len(ch.args) >= 2 \
+                            and isinstance(ch.args[1], ast.Constant) and ch.args[1].value in TYPE_ATTRS:
                         out.append((rel, ".".join(stack), ch.args[1].value))
+                elif isinstance(ch, ast.Attribute) and ch.attr in _AS_ATTRIBUTE and isinstance(ch.ctx, ast.Load):
+                    out.append((rel, ".".join(stack), ch.attr))
                 visit(ch, st)
 
         visit(tree, [])
@@ -218,6 +242,27 @@ def test_type_attributes_are_read_for_a_type_only_in_kind():
     found = _reads()
     assert found - set(ALLOWED_TYPE_ATTR_READS) == set(), "new type-attribute read outside kind.py"
     assert set(ALLOWED_TYPE_ATTR_READS) - found == set(), "stale allowance"
+
+
+def test_wrong_fix_direct_reads_are_seen():
+    """A-6: getattr / hasattr with a literal type attribute and an ``.is_constant`` / ``.wedge_degree``
+    attribute are reads too; an assignment is not."""
+    src = '''
+class R:
+    def a(self, n):
+        return getattr(n, "is_constant", False)
+
+    def b(self, n):
+        return n.wedge_degree
+
+    def c(self, n):
+        return hasattr(n, "degree")
+
+    def d(self, n):
+        n.is_constant = True
+'''
+    assert _reads([("s.py", src)]) == {("s.py", "R.a", "is_constant"), ("s.py", "R.b", "wedge_degree"),
+                                       ("s.py", "R.c", "degree")}
 
 
 def test_every_listed_read_has_a_reason():
