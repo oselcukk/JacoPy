@@ -239,8 +239,6 @@ ALLOWED_UNKNOWN = {
     'D()(nX(a))': 'undeclared-structure',
     'D()(nX(b))': 'undeclared-structure',
     'D()(nX(h))': 'undeclared-structure',
-    'D()(nX(mu))': 'undeclared-structure',
-    'D()(nX(u))': 'undeclared-structure',
     'D()(neg(P))': 'undeclared-structure',
     'D()(neg(Q))': 'undeclared-structure',
     'D()(neg(S))': 'undeclared-structure',
