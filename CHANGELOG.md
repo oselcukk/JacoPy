@@ -376,6 +376,17 @@ Migration:
   notebooks through the public API and pins every verdict they demonstrate (status, closing
   rows, `requires`); the long rows run in the slow suite.
 
+### Changed: the slowest fast tests form a listed slow tier (K-SAG F25 lane TQ)
+
+- `tests/slow_tier.txt` lists the slowest tests of the default suite whose lines other fast tests
+  (or a small twin in `tests/test_slow_tier_twins.py`) also run. They are skipped by default and
+  run with `JACOPY_RUN_SLOW=1` (the slow suite) or `JACOPY_RUN_SLOW_TIER=1` (only the tier; CI's
+  per-push `wheel` and `oracle` jobs set it, so their coverage is unchanged).
+- A default-suite test slower than 15 s, a kept slow test over its own ceiling, or a tier total
+  over 1000 test-seconds fails the session (`tests/conftest.py::slow_tier_ratchet`);
+  `tests/test_slow_tier.py` checks that every listed id names a test and that the CI jobs set the
+  variables.
+
 ## [0.1.0] - 2026-10-14
 
 The first public release. It contains every change below since the
