@@ -48,7 +48,6 @@ from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
-from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM, d
@@ -128,26 +127,10 @@ class MagicFormulaDefinition(Definition):
             d(Act(Interior(X), arg)),
         )
 
-    def theorem_proof_builder(self):
-        from jacopy.proof.chain import ProofChain
-        from jacopy.proof.step import ProofStep
-
-        def _builder(matched: Expr) -> ProofChain:
-            return ProofChain(
-                [
-                    ProofStep(
-                        matched,
-                        self.rewrite(matched),
-                        rule="Cartan magic (proven, Phase 2 + audit p ≤ 5)",
-                        justification=(
-                            "prove_cartan_magic_* close the eval-level "
-                            "statement mechanically"
-                        ),
-                    )
-                ]
-            )
-
-        return _builder
+    #: a theorem CITED without a derivation (K-SAG F25-4, C M-2): the library
+    #: proves special cases only (functions and 1-forms at evaluation level,
+    #: prove_cartan_magic_*); the general p-form derivation is open work
+    cited_theorem = True
 
 
 class LieIotaCommutatorDefinition(Definition):
@@ -196,25 +179,10 @@ class LieIotaCommutatorDefinition(Definition):
             ),
         )
 
-    def theorem_proof_builder(self):
-        from jacopy.proof.step import ProofStep
-
-        def _builder(matched: Expr) -> ProofChain:
-            return ProofChain(
-                [
-                    ProofStep(
-                        matched,
-                        self.rewrite(matched),
-                        rule="lie-iota Cartan relation (proven, Phase 2)",
-                        justification=(
-                            "the eval-level statement closes "
-                            "mechanically in the Cartan suite"
-                        ),
-                    )
-                ]
-            )
-
-        return _builder
+    #: a theorem CITED without a derivation (K-SAG F25-4, C M-2): the library
+    #: proves the 1-form case only (prove_L_iota_commutator); the general
+    #: derivation is open work
+    cited_theorem = True
 
 
 class DSquaredZeroDefinition(Definition):
@@ -254,26 +222,10 @@ class DSquaredZeroDefinition(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         return Integer(0)
 
-    def theorem_proof_builder(self):
-        from jacopy.proof.chain import ProofChain
-        from jacopy.proof.step import ProofStep
-
-        def _builder(matched: Expr) -> ProofChain:
-            return ProofChain(
-                [
-                    ProofStep(
-                        matched,
-                        Integer(0),
-                        rule="d² = 0 (proven to p = 5, cited Jacobi)",
-                        justification=(
-                            "prove_with_bracket_identities closes "
-                            "(ddω)(Y…) = 0 mechanically"
-                        ),
-                    )
-                ]
-            )
-
-        return _builder
+    #: a theorem CITED without a derivation (K-SAG F25-4, C M-2): the library
+    #: proves functions and 1-forms (prove_d_squared_zero_on_*); the general
+    #: (symbolic degree) derivation is open work
+    cited_theorem = True
 
 
 class DWedgeLeibnizDefinition(Definition):

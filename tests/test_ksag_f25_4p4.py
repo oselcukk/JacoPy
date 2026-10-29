@@ -464,3 +464,119 @@ def test_prove_jacobi_reports_on_the_jacobi_statement_when_its_signs_are_unknown
         assert len(terms) == 3 and all(isinstance(t, BracketApply) for t in terms), r.goal
         assert {(t.a, t.b.a, t.b.b) for t in terms} == {(a, b, c), (b, c, a), (c, a, b)}
         assert "Jacobi" in r.reason
+
+
+#: library theorems CITED without a derivation (``cited_theorem = True``, no
+#: builder): class path -> its literature citation, a verified
+#: ``jacopy.bibliography.Citation`` (or a tuple of them), or ``None`` — shown as
+#: "none recorded" in the foundational transcript. Their general derivation is
+#: open completeness work (K-SAG F25-4, C M-2), not closed.
+CITED_NOT_DERIVED = {
+    "jacopy.central.tangent.cartan_rules.MagicFormulaDefinition": None,
+    "jacopy.central.tangent.cartan_rules.LieIotaCommutatorDefinition": None,
+    "jacopy.central.tangent.cartan_rules.DSquaredZeroDefinition": None,
+}
+
+
+def _cited_theorem_classes():
+    import ast
+    import pathlib
+
+    root = pathlib.Path(jacopy.__file__).resolve().parent
+    out = set()
+    for path in sorted(root.rglob("*.py")):
+        mod = ".".join(path.relative_to(root.parent).with_suffix("").parts)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            for st in node.body:
+                if isinstance(st, ast.Assign) and any(getattr(t, "id", None) == "cited_theorem" for t in st.targets) \
+                        and isinstance(st.value, ast.Constant) and st.value.value is True:
+                    out.add(f"{mod}.{node.name}")
+    return out
+
+
+def test_every_cited_theorem_is_listed_with_its_citation():
+    """Ratchet (C M-2): a library rule cited as a theorem without a derivation
+    is on the two-way list with its citation (a verified Citation or None);
+    it has no proof builder; its ``source`` is the listed one."""
+    import importlib
+
+    from jacopy.bibliography import Citation
+    from jacopy.proof.expansion import Definition, is_cited_theorem
+
+    found = _cited_theorem_classes()
+    assert found == set(CITED_NOT_DERIVED), (found ^ set(CITED_NOT_DERIVED))
+    for path, citation in CITED_NOT_DERIVED.items():
+        mod, name = path.rsplit(".", 1)
+        cls = getattr(importlib.import_module(mod), name)
+        assert issubclass(cls, Definition)
+        assert cls.theorem_proof_builder is Definition.theorem_proof_builder, path  # no builder
+        cits = citation if isinstance(citation, tuple) else (() if citation is None else (citation,))
+        assert all(type(c) is Citation for c in cits), path
+        src = cls.source
+        assert (src if isinstance(src, tuple) else (() if src is None else (src,))) == cits, path
+
+
+def _foundational(env_reg, rule, lhs, rhs):
+    eng = tangent_engine(registry=env_reg)
+    eng.register(rule)
+    return (prove(lhs, rhs, engine=eng, registry=env_reg),
+            prove(lhs, rhs, engine=eng, registry=env_reg, method=UnrollToFoundations(ExpandAndSimplify())))
+
+
+def test_foundational_mode_closes_the_tangent_theorem_rules_and_says_what_is_cited():
+    """C M-2: the Cartan theorem rules close in foundational mode too (no
+    hand-built sub-proof); a cited theorem says so in the provenance
+    ("cited theorem, no derivation inlined … literature citation: none
+    recorded"); the Leibniz rule inlines THE library proof (agreement on a
+    certified generic function). False twins stay open."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import forms
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.tangent.cartan import L
+    from jacopy.central.tangent.cartan_rules import (
+        DSquaredZeroDefinition,
+        LieIotaCommutatorDefinition,
+        MagicFormulaDefinition,
+    )
+    from jacopy.central.tangent.exterior import d
+    from jacopy.central.tangent.lie_bracket import LieBracketLeibnizDefinition
+    from jacopy.core.expr import Product
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y = vector_fields("X Y")
+    (a,) = forms("a", degree=1)
+    (w,) = forms("w", degree=2)
+    lb = jacopy.lie_bracket
+    iota = lambda V, x: Act(Interior(V), x)  # noqa: E731
+    cited = [
+        (MagicFormulaDefinition(reg), L(X, a), Sum(iota(X, d(a)), d(iota(X, a)))),
+        (MagicFormulaDefinition(reg), L(X, w), Sum(iota(X, d(w)), d(iota(X, w)))),
+        (LieIotaCommutatorDefinition(), Sum(L(X, iota(Y, w)), Neg(iota(Y, L(X, w)))), iota(lb(X, Y), w)),
+        (DSquaredZeroDefinition(), d(d(a)), Integer(0)),
+    ]
+    for rule, lhs, rhs in cited:
+        eff, fnd = _foundational(reg, rule, lhs, rhs)
+        assert eff.closed and fnd.closed, (rule.name, eff, fnd)
+        notes = [p.name for p in fnd.provenance if p.name.startswith("cited theorem, no derivation inlined")]
+        assert notes and all("literature citation: none recorded" in n for n in notes), fnd.provenance
+        assert not any(p.name.startswith("cited theorem") for p in eff.provenance)
+    before = dict(reg._props)
+    lhs, rhs = lb(X, Product(f, Y)), Sum(Product(f, lb(X, Y)), Product(Act(X, f), Y))
+    eff, fnd = _foundational(reg, LieBracketLeibnizDefinition(reg), lhs, rhs)
+    assert eff.closed and fnd.closed, (eff, fnd)
+    assert not any(p.name.startswith("cited theorem") for p in fnd.provenance)
+    assert any(p.name == "AgreementOnGenerators" for p in fnd.provenance), fnd.provenance
+    # false twins
+    eff, fnd = _foundational(reg, MagicFormulaDefinition(reg), L(X, a), iota(X, d(a)))
+    assert not eff.closed and not fnd.closed
+    eff, fnd = _foundational(reg, LieBracketLeibnizDefinition(reg), lhs, Product(f, lb(X, Y)))
+    assert not eff.closed and not fnd.closed
+    # C K-1: the builder wrote nothing into the caller's registry
+    assert dict(reg._props) == before
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Graded
+
+    reg.declare(Symbol("h_aux1"), Graded(degree=0))  # never raises: no h_aux1 was declared behind the caller

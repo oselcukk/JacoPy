@@ -556,7 +556,10 @@ class UnrollToFoundations(Strategy):
     :class:`ProofStep` carries the theorem's own sub-proof attached as
     children rather than being taken as given. Axioms still appear as
     leaves, so the transcript bottoms out exactly at the declared
-    foundations of the theory.
+    foundations of the theory — and at the library theorems CITED without
+    a mechanized general proof (:attr:`Definition.cited_theorem`), whose
+    step says "cited theorem, no derivation inlined" with its literature
+    citation instead of a derivation.
 
     This is the proof mode the plan calls "full unroll": you pay the
     construction cost of every theorem's justification, but the chain

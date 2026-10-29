@@ -312,48 +312,21 @@ class LieBracketLeibnizDefinition(Definition):
         registry = self._registry
 
         def _builder(matched: Expr) -> ProofChain:
-            from jacopy.core.properties import Graded
-            from jacopy.core.expr import Symbol
-            from jacopy.proof.expansion import (
-                ActOverSumOpDefinition,
-                ExpansionEngine,
-            )
-            from jacopy.proof.step import ProofStep
+            # THE library proof (K-SAG F25-4, C M-2): agreement on a certified
+            # generic function, proposed by AgreementOnGenerators over the bare
+            # commutator engine (non-circular: this rule is not in it) and
+            # sealed by THE kernel — no hand-built step. The probe is a fresh
+            # ProbeFunction declared NOWHERE, so the caller's registry is never
+            # written to (C K-1: the h_auxN declarations are gone)
+            from jacopy.proof.strategies import AgreementOnGenerators
+            from jacopy.proof.validity import GenericFunctions
 
             after = self.rewrite(matched)
-            reg = registry if registry is not None else PropertyRegistry()
-            # a FRESH generic function: never a symbol of the claim nor one
-            # the caller's registry declares (J-013 / K3-1: no aliasing)
-            from jacopy.core.fresh import fresh_unclaimed_name
-
-            aux = Symbol(fresh_unclaimed_name("h_aux", avoid=(matched, after), registry=reg))
-            reg.declare(aux, Graded(degree=0))
-            bare = ExpansionEngine(
-                [
-                    ActOverSumOpDefinition(),
-                    LieBracketActionDefinition(reg),
-                    ScalarActAsMultiplicationDefinition(reg),
-                ]
-            )
-            sub = ExpandAndSimplify().prove(
-                Act(matched, aux),
-                Act(after, aux),
-                registry=reg,
-                engine=bare,
-            )
-            step = ProofStep(
-                matched,
-                after,
-                rule="agreement on generators (generic function)",
-                justification=(
-                    "both sides act equally on the generic function "
-                    "h_aux; vector fields agreeing on all functions "
-                    "are equal"
-                ),
-            )
-            for st in sub:
-                step.add_child(st)
-            return ProofChain([step])
+            probe = GenericFunctions(avoid=(matched, after), registry=registry, hint="h")
+            return _kernel_prove(
+                matched, after, method=AgreementOnGenerators(probe), registry=registry,
+                engine=_bare_commutator_engine(registry),
+            ).require()
 
         return _builder
 

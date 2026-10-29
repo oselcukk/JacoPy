@@ -417,6 +417,15 @@ class Definition(ABC, metaclass=_RuleMeta):
     #: classification reads it. ``None``: the rule names no source.
     source = None
 
+    #: A LIBRARY theorem the engine cites WITHOUT a derivation to inline (K-SAG
+    #: F25-4, C M-2): theorem-tagged, but its general proof is not mechanized
+    #: (open completeness work), so it has no :meth:`theorem_proof_builder`. In
+    #: foundational mode its step says so — a "cited theorem, no derivation
+    #: inlined" entry naming the rule and its :attr:`source` — and never
+    #: reads as derived from foundations. Honoured on library classes only (a
+    #: caller's class states its theorem with a builder).
+    cited_theorem = False
+
     @property
     def key(self):
         """The rule's structural key, SEALED when construction ends
@@ -450,8 +459,9 @@ class Definition(ABC, metaclass=_RuleMeta):
 
     @property
     def is_theorem(self) -> bool:
-        """True when this definition carries a sub-proof builder."""
-        return self.theorem_proof_builder() is not None
+        """True when this definition carries a sub-proof builder, or is a
+        library theorem cited without one (:attr:`cited_theorem`)."""
+        return self.theorem_proof_builder() is not None or is_cited_theorem(self)
 
 
 class ExplicitAssumption(Definition):
@@ -750,6 +760,29 @@ def effective_role(d) -> Optional[str]:
     from jacopy.core.trust import rule_role
 
     return rule_role(d)
+
+
+def is_cited_theorem(d) -> bool:
+    """``d`` is a LIBRARY rule that states a theorem cited without a derivation
+    (:attr:`Definition.cited_theorem`, no builder)."""
+    from jacopy.core.trust import is_library_class
+
+    return (getattr(type(d), "cited_theorem", False) is True and is_library_class(type(d))
+            and d.theorem_proof_builder() is None)
+
+
+def cited_theorem_note(d) -> str:
+    """The foundational transcript's entry for a cited theorem: the rule and
+    its literature citation (APA, :func:`jacopy.bibliography.in_text`), or
+    "none recorded" — visible, never a derivation."""
+    source = getattr(d, "source", None)
+    if source:
+        from jacopy.bibliography import in_text
+
+        cited = in_text(source)
+    else:
+        cited = "none recorded"
+    return f"cited theorem, no derivation inlined: {d.name}; literature citation: {cited}"
 
 
 def _step_role(d: Definition, tag: str) -> str:
@@ -1109,6 +1142,16 @@ class ExpansionEngine:
                 sub_chain = builder(expr)
                 for sub_step in sub_chain:
                     step.add_child(sub_step)
+            elif is_cited_theorem(d):
+                # no derivation to inline: the transcript SAYS so, as a named
+                # provenance entry (C M-2) — an identity step that rewrites
+                # nothing and is never a derivation from foundations
+                step.add_child(_mint(ProofStep(
+                    expr, expr, rule=cited_theorem_note(d),
+                    justification="the general proof of this theorem is not mechanized; it is cited",
+                    provenance_tag="theorem", key=("cited-theorem", _t_key_of(d)),
+                    source=getattr(d, "source", None),
+                )))
         # the licence label from the firing gate (sealed into the step's state)
         step._licence = label
         if is_library_engine(self):
