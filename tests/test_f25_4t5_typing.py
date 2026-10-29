@@ -24,6 +24,10 @@ the same family closes.
   engine shows (structurally or by its normal form) makes the goal INVALID
   with the reason named, for every method; the inverse of a base of undecided
   zeroness is defined under the caller assumption "it is nonzero" (requires).
+* K4 M-1 / K2 M-1 / K3 K-2 / T2b K-N4: inhomogeneous valued forms are typed
+  on every path (pairing, evaluation, ι, coefficients, an inhomogeneous
+  coefficient, a value beside its valued forms) and one judgment holds for a
+  product and its distributed terms.
 """
 
 from __future__ import annotations
@@ -471,3 +475,60 @@ def test_a_false_identity_over_an_inverse_stays_open(inverses):
     P = Power(f, Integer(-1))
     assert prove(Product(f, P), Integer(0), engine=eng, registry=reg).status != CLOSED
     assert prove(P, f, engine=eng, registry=reg).status != CLOSED
+
+
+# --------------------------------------------------------------------- #
+# Inhomogeneous valued forms                                            #
+# --------------------------------------------------------------------- #
+
+
+@pytest.fixture()
+def inhomogeneous():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, forms, functions, p_vectors, vector_fields
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg = PropertyRegistry()
+    E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
+    (u,) = E.sections("u")
+    (f,) = functions("f", registry=reg)
+    X, Y = vector_fields("X Y")
+    a, c = forms("a c", degree=1)
+    (b,) = forms("b", degree=2)
+    (P,) = p_vectors("P", degree=2)
+    return reg, tangent_engine(registry=reg), dict(u=u, f=f, X=X, Y=Y, a=a, b=b, c=c, P=P)
+
+
+def test_an_inhomogeneous_valued_form_is_typed_on_every_path(inhomogeneous):
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.interior import Interior
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+
+    reg, eng, W = inhomogeneous
+    u, f, X, a, b, c = W["u"], W["f"], W["X"], W["a"], W["b"], W["c"]
+    K = Sum(Product(a, u), Product(b, u))
+    for e in (Pairing(K, X), MultiEval(K, X), Product(c, K), Act(Interior(X), K), Product(Sum(a, b), X),
+              Product(Sum(f, a), X), Sum(Product(a, X), X)):
+        k = kind_of(e, reg)
+        assert k.kind == "valued_form", e
+        assert prove(_zero(e), Integer(0), engine=eng, registry=reg).status == CLOSED, e
+
+
+def test_one_judgment_for_a_product_and_its_terms(inhomogeneous):
+    reg, eng, W = inhomogeneous
+    u, f, X, P, a, b, c = W["u"], W["f"], W["X"], W["P"], W["a"], W["b"], W["c"]
+    for lhs, rhs in ((Sum(Product(a, X), Product(b, X)), Product(Sum(a, b), X)),
+                     (Product(Sum(f, a), X), Sum(Product(f, X), Product(a, X))),
+                     (Sum(Product(a, X), X), Sum(X, Product(a, X)))):
+        for method in ("expand", "search"):
+            assert prove(lhs, rhs, engine=eng, registry=reg, method=method).status == CLOSED, (lhs, method)
+    # false twins stay open
+    assert prove(Sum(Product(a, X), Product(b, X)), Product(Sum(a, c), X), engine=eng, registry=reg).status \
+        != CLOSED
+    # a value of ANOTHER fibre is no degree-0 part: a·X + u is ill-typed
+    assert kind_of(Sum(Product(a, X), u), reg).kind == "mismatch"
+    # (X + P)·b distributes to X·b + P·b, and X·b (X∘(b·)) is no value: both are mismatches
+    assert kind_of(Product(X, b), reg).kind == "mismatch"
+    assert kind_of(Product(Sum(X, P), b), reg).kind == "mismatch"
+    assert kind_of(Product(b, Sum(X, P)), reg).kind == "valued_form"

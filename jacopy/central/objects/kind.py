@@ -195,6 +195,17 @@ def _graded_terms(kinds):
     function stays as it is (``X + f`` reads both as a multivector and as a
     first-order operator: not decided here, a mismatch as before)."""
     names = {k.kind for k in kinds}
+    if "valued_form" in names:
+        # Ω^•(M; E): a value of E (a section, a vector, a multivector, a tensor)
+        # is the degree-0 part of the E-valued forms beside it — ``a·X + X`` is an
+        # inhomogeneous TM-valued form (K-SAG F25-4 T5, F25G3 K3 K-2); a value of
+        # another fibre stays what it is (a mismatch below)
+        values = {k.values for k in kinds if k.kind == "valued_form"}
+        if len(values) == 1:
+            (vals,) = values
+            return [Kind("valued_form", 0, bundle=None, values=vals)
+                    if k.kind != "valued_form" and _as_vector(k) == _as_vector(vals) else k for k in kinds]
+        return kinds
     if "form" in names and names <= {"form", "function"}:
         return [Kind("form", 0, bundle=None) if k.kind == "function" else k for k in kinds]
     if names <= {"multivector", "vector", "function"} and len(names) >= 2:
@@ -1199,6 +1210,16 @@ def _kind_of_ordered_product(children, kinds, registry, *, composition_only=Fals
     return _kind_of_product(kinds)
 
 
+def _valued_degree(degree, shift):
+    """THE degree arithmetic of valued forms (K-SAG F25-4 T5, F25G3 K4 M-1):
+    ``degree + shift`` (``shift`` a :class:`Degree`, negative to lower), or
+    ``Unknown`` for an INHOMOGENEOUS valued form (a sum of different degrees:
+    no single degree, and the result has none either)."""
+    if not isinstance(degree, Degree) or not isinstance(shift, Degree):
+        return Unknown
+    return degree + shift
+
+
 def _valued_form(degree, base, values: Kind) -> Kind:
     """A form of ``degree`` on ``base`` with values in ``values``' fibre
     (Ω^p(M; E)); degree 0 is the value itself (a section)."""
@@ -1233,9 +1254,9 @@ def _kind_of_coefficient_product(children, kinds) -> Optional[Kind]:
     i, c, k = other[0]
     degree = Degree.const(0)
     for _, fk in coeff:
-        if not isinstance(fk.degree, Degree):
-            return None  # an inhomogeneous coefficient: no single degree
-        degree = degree + fk.degree
+        # an INHOMOGENEOUS coefficient ((a + b)·X, (f + a)·X: K-SAG F25-4 T5, F25G3
+        # K2 M-1) gives an inhomogeneous valued form, as a·X + b·X is one
+        degree = _valued_degree(degree, fk.degree)
     base = _common_bundle([fk for _, fk in coeff])
     if base is _CLASH:
         return MISMATCH
@@ -1244,11 +1265,19 @@ def _kind_of_coefficient_product(children, kinds) -> Optional[Kind]:
     kv = _as_vector(k)
     if kv.kind == "vector" and is_operator_factor(kv, c) and any(j > i for j, _ in coeff):
         return MISMATCH  # X·a: X∘(a·) — a vector field acts on functions only
+    if kv.kind == "multivector" and not isinstance(kv.degree, Degree) and any(j > i for j, _ in coeff) \
+            and (kv.bundle is None or _is_tangent_bundle(kv.bundle)) and not is_section_valued(c):
+        # an INHOMOGENEOUS element of Λ^•TM to the left of a form coefficient may hold a
+        # vector field X, and X·a is the composition X∘(a·): no value — one judgment
+        # with its terms ((X + P)·w = X·w + P·w; K-SAG F25-4 T5, F25G3 T2b K-N4). Its
+        # components are not tracked, so an inhomogeneous multivector of no vector
+        # part is refused too (conservative)
+        return MISMATCH
     if k.kind == "valued_form":
         b = _common_bundle([k, Kind("form", bundle=base)])
         if b is _CLASH:
             return MISMATCH  # a coefficient form over another base than the valued form's
-        return Kind("valued_form", degree + k.degree, bundle=b, values=k.values)
+        return Kind("valued_form", _valued_degree(k.degree, degree), bundle=b, values=k.values)
     if kv.kind in ("vector", "multivector", "tensor"):
         if kv.kind == "vector" and kv.bundle is not None and base is not None and _is_tangent_bundle(kv.bundle) \
                 and not _same_bundle_id(kv.bundle, base):
@@ -1840,11 +1869,12 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             return _form_or_lower(inner.degree - 1, inner.bundle)
         if inner.kind == "form":
             return Kind("form", bundle=inner.bundle)  # an inhomogeneous form: ι_X keeps it a form
-        if inner.kind == "valued_form" and isinstance(inner.degree, Degree):
-            # ι_X of an E-valued p-form: an E-valued (p − 1)-form (K-SAG F25-T4)
+        if inner.kind == "valued_form":
+            # ι_X of an E-valued p-form: an E-valued (p − 1)-form (K-SAG F25-T4); of an
+            # inhomogeneous one, an inhomogeneous one (K-SAG F25-4 T5)
             if vk.bundle is not None and inner.bundle is not None and not _same_bundle_id(vk.bundle, inner.bundle):
                 return MISMATCH
-            return _valued_form(inner.degree - Degree.const(1), inner.bundle, inner.values)
+            return _valued_form(_valued_degree(inner.degree, Degree.const(-1)), inner.bundle, inner.values)
         if inner.kind == "tensor":
             # ι_X T = T(X, ·): insertion into the FIRST covariant slot of a
             # (q, r) tensor, r ≥ 1 — a (q, r − 1) tensor (K-SAG F25-T4: ι_v g of a
@@ -2209,7 +2239,7 @@ def _kind_of_pairing(expr, registry) -> Kind:
                 v = _one_bundle([Kind("form", bundle=f.bundle), x])[0]
             if f.concrete_degree is not None and f.concrete_degree < 1:
                 v = _BAD
-            return _verdict_kind(v, _valued_form(f.degree - Degree.const(1), f.bundle, f.values))
+            return _verdict_kind(v, _valued_form(_valued_degree(f.degree, Degree.const(-1)), f.bundle, f.values))
     # a form (multivector) of a SYMBOLIC degree k paired with a vector (a
     # 1-form): the partial evaluation, a (k − 1)-form ((k − 1)-vector) by
     # Degree arithmetic (K-SAG F25-T4) — never a degree read from the arity
@@ -2341,7 +2371,7 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         p = head.concrete_degree
         if p is not None and k > p:
             v = _BAD
-        return _verdict_kind(v, _valued_form(head.degree - Degree.const(k), head.bundle, head.values))
+        return _verdict_kind(v, _valued_form(_valued_degree(head.degree, Degree.const(-k)), head.bundle, head.values))
     if head.kind not in ("form", "multivector"):
         return MISMATCH  # a function / vector / operator is not evaluated on slots
     p = head.concrete_degree
