@@ -1,0 +1,195 @@
+"""The typing-totality generator (K-SAG F25-T4): every building block that
+:func:`jacopy.central.objects.kind.kind_of` recognises, applied to typed leaves,
+at depth 1 and 2.
+
+THE principle (lead decision 2026-10-29): when the inputs have a type, the
+result has one -- a definite kind, or ``mismatch`` when it is not well typed.
+``unknown`` is allowed for two reasons only:
+
+* ``bare-symbol``: an undeclared leaf (a plain :class:`Symbol`) somewhere in it;
+* ``undeclared-structure``: a caller's structure (an operator, a bracket, a
+  calculus) that does not declare the kind / degree of its output.
+
+The generator is deterministic: leaves and constructors in a fixed order, a
+node named by its constructor path (``"d(iX(h))"``)."""
+
+from __future__ import annotations
+
+import collections
+
+
+def _world():
+    from jacopy.algebra.commutator import Commutator  # noqa: F401
+    from jacopy.algebra.derivation import Derivation
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.algebroid.calculus import algebroid_calculus
+    from jacopy.central.objects import Bundle, forms, functions, metric, p_vectors, tensors, vector_fields
+    from jacopy.central.objects.connection import connection
+    from jacopy.core.expr import Symbol
+    from jacopy.core.registry import PropertyRegistry
+    from jacopy.core.symbolic_degree import Degree
+    from jacopy.packages.poisson.core import poisson_structure
+    from jacopy.packages.poisson.tilde import tilde_calculus
+
+    k = Degree.var("k")
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y = vector_fields("X Y")
+    (a,) = forms("a", degree=1)
+    (b,) = forms("b", degree=2)
+    (h,) = forms("h", degree=k)
+    (P,) = p_vectors("P", degree=2)
+    (Q,) = p_vectors("Q", degree=k)
+    (T,) = tensors("T", upper=1, lower=1)
+    (S,) = tensors("S", upper=0, lower=2)
+    g = metric("g")
+    nabla = connection("nabla")
+    E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
+    (u,) = E.sections("u")
+    (mu,) = forms("mu", degree=1, bundle=E.bundle)
+    PS = poisson_structure("pi")
+    tilde = tilde_calculus(PS)
+    calcE = algebroid_calculus(E)
+
+    class UserOp(Derivation):
+        """A caller's operator that declares no output degree."""
+
+        def __init__(self):
+            super().__init__("D")
+
+    w = Symbol("s")  # an undeclared leaf
+    leaves = {
+        "f": f, "X": X, "a": a, "b": b, "h": h, "P": P, "Q": Q, "T": T, "S": S,
+        "u": u, "mu": mu, "s": w,
+    }
+    return dict(reg=reg, f=f, X=X, Y=Y, a=a, b=b, h=h, P=P, Q=Q, T=T, S=S, g=g, nabla=nabla, E=E, u=u,
+                mu=mu, PS=PS, tilde=tilde, calcE=calcE, UserOp=UserOp, leaves=leaves, k=k)
+
+
+def constructors(W):
+    """``(name, build)`` pairs: ``build(e)`` makes the node of that block with
+    ``e`` in its (first) operand slot."""
+    from jacopy.algebra.commutator import Commutator
+    from jacopy.algebra.derivation import Act
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.central.objects.musical import Flat, Sharp
+    from jacopy.central.objects.partial_eval import PartialEval
+    from jacopy.central.objects.tilde_interior import TildeInterior
+    from jacopy.central.objects.frame import FrameIndex
+    from jacopy.brackets.base import BracketApply
+    from jacopy.central.tangent.exterior import CARTAN_TM, d
+    from jacopy.central.tangent.schouten import SN
+    from jacopy.core.expr import Integer, Neg, Power, Product, Sum
+    from jacopy.core.hodge import HodgeStar
+    from jacopy.core.indexed_sum import IndexedSum
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+    from jacopy.core.symbolic_degree import Degree
+    from jacopy.core.symmetrize import Antisymmetrization, Symmetrization
+    from jacopy.core.tensor_product import TensorProduct
+    from jacopy.core.wedge import Wedge
+
+    X, Y, f, a, P, g, u = W["X"], W["Y"], W["f"], W["a"], W["P"], W["g"], W["u"]
+    tilde, calcE, nabla, UserOp = W["tilde"], W["calcE"], W["nabla"], W["UserOp"]
+    i = FrameIndex("i")
+    return (
+        ("d", lambda e: d(e)),
+        ("iX", lambda e: Act(Interior(X), e)),
+        ("iP", lambda e: Act(MultivectorInterior(P), e)),
+        ("X()", lambda e: Act(X, e)),
+        ("ev1", lambda e: MultiEval(e, Y)),
+        ("ev2", lambda e: MultiEval(e, X, Y)),
+        ("pair", lambda e: Pairing(e, Y)),
+        ("pe", lambda e: PartialEval(e, 2, {0: Y})),
+        ("flat", lambda e: Act(Flat(g), e)),
+        ("sharp", lambda e: Act(Sharp(P), e)),
+        ("star", lambda e: HodgeStar(e, Degree.var("n"), metric=g)),
+        ("alt", lambda e: Antisymmetrization(e)),
+        ("sym", lambda e: Symmetrization(e)),
+        ("f*", lambda e: Product(f, e)),
+        ("neg", lambda e: Neg(e)),
+        ("+", lambda e: Sum(e, e)),
+        ("^a", lambda e: Wedge(e, a)),
+        ("(x)a", lambda e: TensorProduct(e, a)),
+        ("pow2", lambda e: Power(e, Integer(2))),
+        ("Sum_i", lambda e: IndexedSum(i, "n", e)),
+        ("[X,]", lambda e: LieBracketVF(X, e)),
+        ("[X,]c", lambda e: Commutator(X, e)),
+        ("[,P]SN", lambda e: BracketApply(SN, e, P)),
+        ("LX", lambda e: Act(CARTAN_TM.lie(X), e)),
+        ("nX", lambda e: Act(nabla.op(X), e)),
+        ("dt", lambda e: Act(tilde.d, e)),
+        ("Lt", lambda e: Act(tilde.lie(a), e)),
+        ("it", lambda e: Act(TildeInterior(a), e)),
+        ("dE", lambda e: Act(calcE.d, e)),
+        ("LE", lambda e: Act(calcE.lie(u), e)),
+        ("D()", lambda e: Act(UserOp(), e)),
+    )
+
+
+def sweep(depth: int = 2, nodes=None):
+    """``{name: kind}`` for every node of the sweep up to ``depth`` (a node that
+    cannot be constructed -- the constructor refuses it -- is recorded as
+    ``"refused"``; a ``kind_of`` that raises as ``"RAISE <type>"``). ``nodes``:
+    a dict that receives ``{name: node}``."""
+    from jacopy.central.objects.kind import kind_of
+
+    W = _world()
+    reg = W["reg"]
+    ctors = constructors(W)
+    out = {}
+    level = dict(W["leaves"])
+    for _ in range(depth):
+        nxt = {}
+        for nm, e in level.items():
+            for cn, mk in ctors:
+                tag = f"{cn}({nm})"
+                try:
+                    x = mk(e)
+                except Exception:  # noqa: BLE001 - a refused construction is a recorded outcome
+                    out[tag] = "refused"
+                    continue
+                if nodes is not None:
+                    nodes[tag] = x
+                try:
+                    kk = kind_of(x, reg).kind
+                except Exception as exc:  # noqa: BLE001 - recorded, never hidden
+                    out[tag] = "RAISE " + type(exc).__name__
+                    continue
+                out[tag] = kk
+                if kk not in ("mismatch", "unknown"):
+                    nxt[tag] = x
+        level = nxt
+    return out, W
+
+
+def reason_of(node, W) -> str:
+    """WHY ``node`` may be of unknown kind: ``"bare-symbol"`` (an undeclared
+    plain Symbol leaf in it), ``"undeclared-structure"`` (the caller's operator
+    that declares no output degree), or ``""`` (no allowed reason)."""
+    from jacopy.core.expr import Expr, Symbol
+    from jacopy.core.fields import edges
+
+    stack, seen, found = [node], set(), set()
+    while stack:
+        n = stack.pop()
+        if not isinstance(n, Expr) or id(n) in seen:
+            continue
+        seen.add(id(n))
+        if type(n) is Symbol and W["reg"] is not None and not tuple(W["reg"].all_for(n)):
+            found.add("bare-symbol")
+        if isinstance(n, W["UserOp"]):
+            found.add("undeclared-structure")
+        stack.extend(edges(n))
+        op = getattr(n, "op", None)
+        if isinstance(op, Expr):
+            stack.append(op)
+    if "bare-symbol" in found:
+        return "bare-symbol"
+    return "undeclared-structure" if found else ""
+
+
+def summary(out):
+    return collections.Counter(out.values())
