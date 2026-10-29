@@ -346,44 +346,45 @@ class kind_cache:  # noqa: N801 - used as a context manager
       computes afresh and stores nothing)."""
 
     class _Memo(dict):
+        import threading as _threading
+
+        from jacopy.core.registry import _READS as _READS  # noqa: WPS433 - the registry's own read log
+
+        _ident = staticmethod(_threading.get_ident)
         __slots__ = ("_registry", "_version", "_thread", "_reads", "_open")
 
         def __init__(self, registry) -> None:
-            import threading
-
             super().__init__()
             self._registry = registry
-            self._version = getattr(registry, "version", None)
-            self._thread = threading.get_ident()
+            self._version = registry.version if registry is not None else None
+            self._thread = self._ident()
             self._reads = {}
             self._open = []
 
         def _current(self) -> bool:
-            import threading
-
-            if threading.get_ident() != self._thread:
+            if self._ident() != self._thread:
                 return False
-            v = getattr(self._registry, "version", None)
-            if v != self._version:
+            reg = self._registry
+            if reg is not None and reg.version != self._version:
                 dict.clear(self)
                 self._reads.clear()
-                self._version = v
+                self._version = reg.version
             return True
 
-        @staticmethod
-        def _log():
-            from jacopy.core.registry import _READS  # noqa: WPS433 - the registry's own read log
-
-            stack = getattr(_READS, "stack", None)
+        @classmethod
+        def _log(cls):
+            stack = getattr(cls._READS, "stack", None)
             return stack[-1] if stack else None
 
         def get(self, key, default=None):
             if not self._current():
                 return default
             if dict.__contains__(self, key):
-                log = self._log()
-                if log is not None:
-                    log.extend(self._reads.get(key, ()))
+                reads = self._reads.get(key)
+                if reads:
+                    log = self._log()
+                    if log is not None:
+                        log.extend(reads)
                 return dict.__getitem__(self, key)
             log = self._log()
             self._open.append((key, log, len(log) if log is not None else 0, self._version))
@@ -402,7 +403,8 @@ class kind_cache:  # noqa: N801 - used as a context manager
                 return  # computed across a registry change (or not opened here): not stored
             _, log, start, _ = entry
             dict.__setitem__(self, key, value)
-            self._reads[key] = tuple(log[start:]) if log is not None else ()
+            if log is not None and len(log) > start:
+                self._reads[key] = tuple(log[start:])
 
     def __init__(self, registry=None) -> None:
         self._registry = registry

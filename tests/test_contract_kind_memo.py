@@ -173,7 +173,7 @@ def test_a_memoized_answer_replays_its_reads():
 
 
 def test_wrong_fix_without_the_replay_the_second_decision_records_nothing(monkeypatch):
-    monkeypatch.setattr(kind_cache._Memo, "_log", staticmethod(lambda: None))
+    monkeypatch.setattr(kind_cache._Memo, "_log", classmethod(lambda cls: None))
     reg = PropertyRegistry()
     s = Symbol("s")
     reg.declare(s, Graded(1))
