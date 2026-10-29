@@ -501,14 +501,21 @@ def modified_torsion(
     u: Expr,
     v: Expr,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``ᴸT(u,v) := T⁽⁰⁾(u,v) + Σ_s L(e^s, ∇_{e_s}u, v)``
-    [MC Def 3.7 with the canonical representative]."""
+    [MC Def 3.7 with the canonical representative].
+
+    The bound label never captures a free index of the operands (THE
+    binding service :func:`jacopy.core.binding.binder_label`): ``None`` or
+    a colliding preferred label gives a fresh one (α-equivalent)."""
     if (not _same_bundle_id(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (u, v), on_capture="fresh")
     dummy = FrameIndex(bound)
     return Sum(
         torsion(conn, u, v),
@@ -534,10 +541,14 @@ def projected_curvature(
     v: Expr,
     w: Expr,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``ᴸ̂R(u,v,w) := R⁽⁰⁾(u,v)w + Σ_s ∇_{𝒫(L(e^s, ∇_{e_s}u, v))} w``
-    [MC Def 3.11 / Cor 3.3]."""
+    [MC Def 3.11 / Cor 3.3].
+
+    The bound label never captures a free index of the operands (THE
+    binding service :func:`jacopy.core.binding.binder_label`): ``None`` or
+    a colliding preferred label gives a fresh one (α-equivalent)."""
     if not isinstance(projector, LocalityProjector):
         raise TypeError(
             "projected_curvature expects a LocalityProjector"
@@ -546,6 +557,9 @@ def projected_curvature(
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (u, v, w), on_capture="fresh")
     dummy = FrameIndex(bound)
     correction_body = Act(
         CovariantOp(
@@ -693,11 +707,18 @@ def generalized_ricci_anomaly(
     v: Expr,
     w: Expr,
     *,
-    bound: str = "s",
+    bound: Optional[str] = None,
 ) -> Expr:
     """``Σ_s [∇_{L(e^s,∇_{e_s}u,v)}w − ∇_{𝒫L(e^s,∇_{e_s}u,v)}w]`` —
     the ``(1−𝒫)``-anomaly of the generalized Ricci identity
-    [ADM eq (3.36)]."""
+    [ADM eq (3.36)].
+
+    The bound label never captures a free index of the operands (THE
+    binding service :func:`jacopy.core.binding.binder_label`): ``None`` or
+    a colliding preferred label gives a fresh one (α-equivalent)."""
+    from jacopy.core.binding import binder_label
+
+    bound = binder_label(bound, (u, v, w), on_capture="fresh")
     dummy = FrameIndex(bound)
     L_node = LocalityOperator(
         alg,
