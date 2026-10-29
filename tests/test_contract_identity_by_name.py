@@ -95,6 +95,14 @@ ALLOWED_NAME_COMPARES = {
         "the ORACLE's own reading of a metric node's name field (independence)",
     ("oracle/realize_e.py", "_predator", 'm.anchor_name == env.model.anchors.get(e.algebroid_name, "ρ")'):
         "the ORACLE's own reading of a predator's anchor map against its model (independence)",
+    # read through getattr (F25G3 K4X-G A-7: the first scanner saw attribute reads only)
+    ("central/algebroid/context.py", "scope_owns", 'getattr(node, "_algebroid_name", None) == scope'):
+        "the identity core's legacy bare-name STR scope: only a node WITHOUT a carrier (it has nothing but its "
+        "name) is owned by name; a carried node is refused (default reject)",
+    ("oracle/realize_e.py", "_calculus_structure", 'getattr(owner, "anchor_name", None) != env.model.anchors.get(alg, "ρ")'):
+        "the ORACLE's own reading of a calculus owner's anchor field against its model (independence)",
+    ("oracle/realize_e.py", "_own_anchor", 'getattr(e, "anchor_name", None) == env.model.anchors.get(e.algebroid_name, "ρ")'):
+        "the ORACLE's own reading of an anchor node's field against its model (independence)",
 }
 
 #: the library identity predicates the oracle must not call
@@ -129,7 +137,13 @@ OWNERSHIP_CALLS = frozenset({"owned_by", "scope_owns", "owns", "resolve_bare_nam
 
 
 def _attr(n):
-    return n.attr if isinstance(n, ast.Attribute) else None
+    """The field a comparison side reads: ``x.f`` or ``getattr(x, "f"[, default])``."""
+    if isinstance(n, ast.Attribute):
+        return n.attr
+    if isinstance(n, ast.Call) and _callee(n.func) == "getattr" and len(n.args) >= 2 \
+            and isinstance(n.args[1], ast.Constant) and isinstance(n.args[1].value, str):
+        return n.args[1].value
+    return None
 
 
 def _callee(f):
@@ -144,8 +158,11 @@ def name_compares(src: str):
     def visit(node, scope):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             scope = scope + (node.name,)
-        if isinstance(node, ast.Compare) and any(isinstance(o, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)) for o in node.ops):
-            names = [_attr(s) for s in [node.left] + node.comparators]
+        sides = [node.left] + node.comparators if isinstance(node, ast.Compare) else []
+        # ``is`` too (interned strings make it a name test, A-7); a test against None reads no name
+        if sides and any(isinstance(o, (ast.Eq, ast.NotEq, ast.In, ast.NotIn, ast.Is, ast.IsNot)) for o in node.ops) \
+                and not any(isinstance(s, ast.Constant) and s.value is None for s in sides):
+            names = [_attr(s) for s in sides]
             if any(a in NAME_ATTRS for a in names) or sum(1 for a in names if a in STRUCT_NAME) >= 2:
                 if not (set(scope) & DISPLAY_SCOPES):
                     out.append((".".join(scope), node.lineno, ast.get_source_segment(src, node)))
@@ -220,6 +237,16 @@ def test_every_name_comparison_is_a_source_or_listed():
     unlisted = sorted(set(found) - set(ALLOWED_NAME_COMPARES))
     stale = sorted(set(ALLOWED_NAME_COMPARES) - set(found))
     assert not unlisted and not stale, {"unlisted (identity decided by a name)": unlisted, "stale allowance": stale}
+
+
+def test_wrong_fix_other_spellings_of_a_name_comparison_are_seen():
+    """A-7: ``is`` / ``is not`` and a field read through ``getattr``; a None test is no name comparison."""
+    src = (
+        "def a(x, y):\n    return x.algebroid_name is y.algebroid_name\n\n"
+        "def b(x, s):\n    return getattr(x, 'anchor_name', None) == s\n\n"
+        "def c(x, y):\n    return getattr(x, 'name') is not getattr(y, 'name')\n\n"
+        "def d(x):\n    return x.algebroid_name is None\n")
+    assert {s for s, _, _ in name_compares(src)} == {"a", "b", "c"}
 
 
 def test_the_oracle_never_asks_the_library_identity_predicates():

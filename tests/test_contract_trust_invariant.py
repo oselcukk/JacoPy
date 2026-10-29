@@ -1512,5 +1512,5 @@ def test_a_caller_class_named_like_a_library_node_is_not_that_node():
 
     reg = PropertyRegistry()
     p = PartialEval(Symbol("s"))
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="Degree of s is not determined"):
         degree_of(p, reg)  # graded only by what the library knows about Neg(s): s is undeclared
