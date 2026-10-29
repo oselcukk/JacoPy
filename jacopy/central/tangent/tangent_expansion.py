@@ -114,6 +114,7 @@ def tangent_engine(
             MusicalAsPartialEvalDefinition(),
         ],
         mode=mode,
+        registry=registry,
     )
     for fr in holonomic_frames:
         engine.register(HolonomicFrameDefinition(fr))

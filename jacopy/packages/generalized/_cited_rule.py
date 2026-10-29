@@ -113,7 +113,7 @@ def try_fire_declared(rule, start):
     hand-made step must not turn a record's legacy requirement into a
     declared one. ``None`` when the rule does not fire at the root (a
     builder then returns its verdict on its own goal,
-    :func:`jacopy.packages._builder.leg_failed`)."""
+    :func:`jacopy.proof.legs.leg_failed`)."""
     from jacopy.proof.expansion import ExpansionEngine
 
     return ExpansionEngine([rule]).fire_at_root(rule, start)

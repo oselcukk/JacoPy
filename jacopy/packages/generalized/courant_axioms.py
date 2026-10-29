@@ -726,7 +726,7 @@ def courant_engine(
         # The composite-slot swap is useful exactly when a cited
         # right-Leibniz theorem can open the swapped bracket.
         rules.append(SkewSwapCompositeDefinition(alg, registry))
-    eng = ExpansionEngine(rules)
+    eng = ExpansionEngine(rules, registry=registry)
     for d in algebroid_engine(alg, registry=registry).definitions:
         eng.register(d)
     return eng
@@ -1373,7 +1373,8 @@ def prove_d_numeric_homogeneity(
         )
     D = lambda h: CourantD(alg, h)
     eng = ExpansionEngine(
-        [DPairingUnfoldDefinition(alg)]
+        [DPairingUnfoldDefinition(alg)],
+        registry=registry,
     )
     for d_ in algebroid_engine(
         alg, registry=registry
@@ -1470,10 +1471,12 @@ def prove_leibniz_from_c3(
     """
     base = algebroid_engine(alg, registry=registry).definitions
     eng_one = ExpansionEngine(
-        [C3IdentityDeclaration(alg, registry, peel="one")]
+        [C3IdentityDeclaration(alg, registry, peel="one")],
+        registry=registry,
     )
     eng_all = ExpansionEngine(
-        [C3IdentityDeclaration(alg, registry, peel="all")]
+        [C3IdentityDeclaration(alg, registry, peel="all")],
+        registry=registry,
     )
     for d in base:
         eng_one.register(d)
@@ -1644,7 +1647,8 @@ def prove_bracket_with_d(
     eng_a = courant_engine(alg, registry)
     eng_a.register(DDZeroDefinition(alg))
     eng_b = ExpansionEngine(
-        [DPairingUnfoldDefinition(alg), DDZeroDefinition(alg)]
+        [DPairingUnfoldDefinition(alg), DDZeroDefinition(alg)],
+        registry=registry,
     )
     for d_ in algebroid_engine(
         alg, registry=registry

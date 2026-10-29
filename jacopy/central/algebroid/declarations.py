@@ -269,7 +269,7 @@ class AntisymmetryDeclaration(Definition):
         from jacopy.core.symmetry import SlotSymmetry
 
         r = canonical_slots((expr.u, expr.v), SlotSymmetry("alternating", 2),
-                            item_slot=("section", self._alg.bundle))
+                            item_slot=("section", self._alg.bundle), registry=self._registry)
         if r is None:
             return None
         if r == ZERO:

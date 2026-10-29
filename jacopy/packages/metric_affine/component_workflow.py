@@ -256,7 +256,8 @@ class ComponentInput:
                 IndexedSumUnrollDefinition(self),
                 SubstituteComponentsDefinition(self),
                 ConcreteDeltaDefinition(self),
-            ]
+            ],
+            registry=registry,
         )
         for d_ in base.definitions:
             eng.register(d_)
@@ -342,7 +343,7 @@ class SubstituteComponentsDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         return self._lookup(expr) is not None

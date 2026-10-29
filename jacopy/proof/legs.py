@@ -1,11 +1,13 @@
-"""Shared verdict helpers of the package theorem builders (``prove_*``).
+"""THE verdict of a theorem builder (``prove_*``) whose leg fails.
 
 A ``@prover`` builder returns a :class:`~jacopy.proof.result.ProofResult` ON
 ITS OWN GOAL in every outcome after the pre-kernel refusals (wrong arguments,
 a missing declaration): a leg of a multi-leg argument that does not reach its
 own goal makes the builder's verdict, never the leg's result (whose goal is
 another equation) and never an exception. THE one helper for that verdict, so
-the builders of every package agree (K-SAG F25G3 K4X-F K-2, K4X-E K-1/K-2).
+the builders of central and of every package agree (K-SAG F25G3 K4X-F K-2,
+K4X-E K-1/K-2). The verdict is built by the ordinary result constructors:
+never CLOSED (that is :func:`~jacopy.proof.result.certify`'s alone).
 """
 from __future__ import annotations
 

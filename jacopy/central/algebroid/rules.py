@@ -627,7 +627,8 @@ class CoboundaryLinearityDefinition(Definition):
                 SlotZeroDefinition(),
                 AnchorLinearityDefinition(self._registry),
                 CoboundaryPairingDefinition(self._alg, self._registry),
-            ]
+            ],
+            registry=self._registry,
         )
 
     def theorem_proof_builder(self):

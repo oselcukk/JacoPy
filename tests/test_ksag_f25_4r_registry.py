@@ -154,7 +154,7 @@ def test_a_declared_rule_that_does_not_fire_is_the_builders_residual(monkeypatch
 
 def test_leg_failed_is_the_verdict_on_the_builders_goal():
     from jacopy.core.expr import Symbol
-    from jacopy.packages._builder import leg_failed
+    from jacopy.proof.legs import leg_failed
     from jacopy.proof.result import Goal, ProofResult
 
     a, b, c = Symbol("a"), Symbol("b"), Symbol("c")
@@ -222,3 +222,80 @@ def test_symplectic_hamiltonian_rule_types_with_its_own_registry():
     assert steps and str(out) == "Y(f)"
     out2, _ = eng.expand(Act(Interior(S.hamiltonian(f)), S.omega))  # twin: the operator shape
     assert out2 != Act(Interior(S.hamiltonian(f)), S.omega)
+
+
+# --------------------------------------------------------------------- #
+# The engine's registry (one source): prove() and a bare expand agree    #
+# --------------------------------------------------------------------- #
+
+
+def test_bracket_bilinearity_zero_is_typed_with_the_engines_registry():
+    from jacopy.central.algebroid import algebroid, algebroid_engine
+    from jacopy.central.objects import Bundle, functions
+    from jacopy.core.expr import Product
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    E = algebroid("E", Bundle("E"), declare=("metric",))
+    (u,) = E.sections("u")
+    eng = algebroid_engine(E, registry=reg)
+    node = E.bracket(Integer(0), Product(f, u))
+    out, _ = eng.expand(node)  # no proof context: the engine's registry is the context
+    assert out == Integer(0)
+    assert prove(node, Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    # twin: an engine built without the registry cannot type f·u outside a proof
+    bare, _ = algebroid_engine(E).expand(node)
+    assert bare == node
+
+
+def test_a_rules_own_registry_comes_before_the_context():
+    from jacopy.central.algebroid import algebroid, algebroid_engine
+    from jacopy.central.objects import Bundle, functions
+    from jacopy.core.expr import Product
+    from jacopy.proof.registry_facts import registry_context
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    E = algebroid("E", Bundle("E"), declare=("metric",))
+    (u,) = E.sections("u")
+    node = E.bracket(Integer(0), Product(f, u))
+    eng = algebroid_engine(E, registry=reg)
+    with registry_context(PropertyRegistry()):  # the proof's registry declares no f
+        out, _ = eng.expand(node)
+    # the rule's own registry still types it (its own registry is first)
+    assert out == Integer(0)
+
+
+def test_the_engines_registry_survives_copies_and_is_shared():
+    import copy
+
+    eng = ExpansionEngine([], registry=PropertyRegistry())
+    reg = eng.registry
+    assert copy.copy(eng).registry is reg
+    assert copy.deepcopy(eng).registry is reg
+    assert eng.with_mode("foundational").registry is reg
+    assert isinstance(pickle.loads(pickle.dumps(eng)).registry, PropertyRegistry)
+    with pytest.raises(TypeError):
+        ExpansionEngine([], registry=object())
+    assert ExpansionEngine([]).registry is None
+
+
+def test_a_rule_without_its_own_registry_asks_the_engines():
+    # SharpEvaluation stores no registry: it asks the context, which outside a
+    # proof is the engine's registry — the same verdict as in prove()
+    from jacopy.central.objects import functions
+    from jacopy.central.tangent.exterior import d
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.poisson.core import SharpEvaluationDefinition, poisson_structure
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    P = poisson_structure()
+    node = Pairing(d(g), P.sharp_vf(d(f)))
+    rule = SharpEvaluationDefinition(P)
+    with_reg, steps = ExpansionEngine([rule], registry=reg).expand(node)
+    assert steps and with_reg != node
+    eng = ExpansionEngine([rule])
+    assert prove(node, with_reg, engine=eng, registry=reg).status == "CLOSED"
+    # twin: no registry anywhere, f and g untyped, the rule stays inert
+    assert eng.expand(node) == (node, [])

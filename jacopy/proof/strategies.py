@@ -183,7 +183,7 @@ class ExpandAndSimplify(Strategy):
         engine: Optional[ExpansionEngine] = None,
         max_steps: int = 1024,
     ) -> ProofChain:
-        eng = engine if engine is not None else default_engine()
+        eng = engine if engine is not None else default_engine(registry=registry)
         chain = ProofChain()
 
         # Reflexive shortcut, syntactically identical, nothing to do.

@@ -173,7 +173,7 @@ class PsiInverseDefinition(Definition):
         # fires only on a TYPED site, asked after the shape test
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
+        return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, PsiInvSec):
@@ -230,7 +230,7 @@ def general_twist_engine(
         PsiInverseDefinition(),
         PsiLinearityDefinition(registry),
     ]
-    eng = ExpansionEngine(rules)
+    eng = ExpansionEngine(rules, registry=registry)
     plain = (
         alg
         if declared_rules
@@ -352,10 +352,10 @@ def _cited_transport_theorem(
             alg, *slots = jacobi_of
             start = PsiInvSec(Jacobiator(alg, *slots))
             unfold = _kernel_prove(instance, start, engine=ExpansionEngine(
-                [JacobiatorExpansionDefinition(alg), *engine.definitions]), registry=registry,
+                [JacobiatorExpansionDefinition(alg), *engine.definitions], registry=registry), registry=registry,
                 max_steps=10240)
             cited = _kernel_prove(start, Integer(0), engine=ExpansionEngine(
-                [JacobiDeclaration(alg, registry), PsiLinearityDefinition(registry)]), registry=registry)
+                [JacobiDeclaration(alg, registry), PsiLinearityDefinition(registry)], registry=registry), registry=registry)
             for part in (unfold, cited):
                 if not part.closed:
                     steps = None

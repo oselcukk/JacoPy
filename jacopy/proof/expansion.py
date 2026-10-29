@@ -792,6 +792,7 @@ class ExpansionEngine:
         "_owners",
         "_version",
         "assembly_report",
+        "_registry",
     )
 
     def __init__(
@@ -799,11 +800,19 @@ class ExpansionEngine:
         definitions: Optional[List[Definition]] = None,
         *,
         mode: str = "efficient",
+        registry: Optional[PropertyRegistry] = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
+        if registry is not None and not isinstance(registry, PropertyRegistry):
+            raise TypeError("ExpansionEngine registry must be a PropertyRegistry or None")
         self._definitions: List[Definition] = []
         self._mode = mode
+        # THE registry of the engine's questions (K-SAG F25-4 lane R): a rule
+        # built without its own registry asks the proof context's, and outside
+        # a proof the engine's expansion IS that context — so a rule gives the
+        # same verdict in prove() and in a bare engine.expand
+        self._registry = registry
         # Filled by jacopy.research.engine_assembly.assemble_engine:
         # one line per detected family / added rule. Lives ON the
         # engine so no side registry keeps discarded engines alive.
@@ -894,6 +903,9 @@ class ExpansionEngine:
 
         new = _engine_new(type(self))
         memo[id(self)] = new  # a state that refers back to the engine
+        reg = getattr(self, "_registry", None)
+        if reg is not None:
+            memo.setdefault(id(reg), reg)  # the registry is the caller's, shared (never cloned with the engine)
         state = _copy.deepcopy(self.__getstate__(), memo)
         return _engine_restore(new, (list(self._definitions), state))
 
@@ -959,9 +971,26 @@ class ExpansionEngine:
     def mode(self) -> str:
         return self._mode
 
+    @property
+    def registry(self) -> Optional[PropertyRegistry]:
+        """The engine's registry: the proof context of its expansions when no
+        proof context is active (``None``: none)."""
+        return getattr(self, "_registry", None)
+
+    def _context(self):
+        """The registry context of one expansion: the active proof context
+        when one is set (a proof's registry is THE registry), else the
+        engine's own registry."""
+        reg = getattr(self, "_registry", None)
+        if reg is None or current_context() is not None:
+            return _contextlib.nullcontext()
+        from jacopy.proof.registry_facts import registry_context  # noqa: WPS433
+
+        return registry_context(reg)
+
     def with_mode(self, mode: str) -> "ExpansionEngine":
         """Return a new engine with the same definitions but a different mode."""
-        return ExpansionEngine(list(self._definitions), mode=mode)
+        return ExpansionEngine(list(self._definitions), mode=mode, registry=self.registry)
 
     # -- single-step ----------------------------------------------------- #
 
@@ -1137,10 +1166,11 @@ class ExpansionEngine:
         :func:`jacopy.core.traverse.iter_sites` (shared with the proof
         search and the chain replay).
         """
-        for site, rebuild, bound in iter_sites(expr, scopes=True):
-            step = self._fire_and_build(site, bound=bound)
-            if step is not None:
-                return rebuild(step.after), step
+        with self._context():
+            for site, rebuild, bound in iter_sites(expr, scopes=True):
+                step = self._fire_and_build(site, bound=bound)
+                if step is not None:
+                    return rebuild(step.after), step
         return expr, None
 
     def _fire_and_build(self, expr: Expr, candidates=None, bound=()) -> Optional[ProofStep]:
@@ -1170,7 +1200,8 @@ class ExpansionEngine:
             if not rule.citable:
                 return None
         _assert_licensed(rule)
-        return self._fire_and_build(expr, (rule,))
+        with self._context():
+            return self._fire_and_build(expr, (rule,))
 
     # -- driver ---------------------------------------------------------- #
 
@@ -1188,12 +1219,13 @@ class ExpansionEngine:
         later.)"""
         steps: List[ProofStep] = []
         current = expr
-        for _ in range(max_steps):
-            nxt, step = self.expand_once(current)
-            if step is None:
-                return current, steps
-            steps.append(step)
-            current = nxt
+        with self._context():
+            for _ in range(max_steps):
+                nxt, step = self.expand_once(current)
+                if step is None:
+                    return current, steps
+                steps.append(step)
+                current = nxt
         from jacopy.errors import ExpansionBudgetExceeded
 
         raise ExpansionBudgetExceeded(
@@ -1211,7 +1243,8 @@ _ENGINE_TABLES = ("_definitions", "_index", "_unanchored", "_owners", "_version"
 def _engine_defaults(eng) -> None:
     """Empty rule tables and default state for every piece ``eng`` lacks."""
     for slot, make in (("_definitions", list), ("_index", dict), ("_unanchored", list), ("_owners", dict),
-                       ("_version", int), ("_mode", lambda: "efficient"), ("assembly_report", list)):
+                       ("_version", int), ("_mode", lambda: "efficient"), ("assembly_report", list),
+                       ("_registry", lambda: None)):
         try:
             object.__getattribute__(eng, slot)
         except AttributeError:
@@ -1313,11 +1346,10 @@ def default_engine(
     That way the proof engine stays independent of any geometry
     package.
 
-    ``registry`` is kept for signature compatibility for now (it will
-    be forwarded to registry-aware rules when the calculus rules
-    arrive).
+    ``registry`` is the engine's registry (:attr:`ExpansionEngine.registry`):
+    the context of its expansions outside a proof.
     """
-    return ExpansionEngine([ActOverSumOpDefinition()], mode=mode)
+    return ExpansionEngine([ActOverSumOpDefinition()], mode=mode, registry=registry)
 
 
 # the declaration licence builds on Definition (imported last: circular by design)
