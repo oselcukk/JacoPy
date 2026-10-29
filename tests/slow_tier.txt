@@ -7,6 +7,10 @@
 #   3. it is not a static scanner (it reads no source through ast / tokenize / inspect.getsource /
 #      compile / a *.py glob): a scanner's catch is invisible to 1 and 2, so it never moves here
 #      (tests/conftest.py::static_scanner_reason; ratchet tests/test_slow_tier.py).
+# Ceilings (tests/conftest.py, every fast run, also with JACOPY_RUN_SLOW_TIER): a fast-tier test 15 s, a keep line
+# its own ceiling, the full fast suite 1000 test-s; judged on CPU time (the test's process and the children it
+# waited for), with a wall-time backstop at 2x each ceiling for tests that mostly wait. The listed medians below
+# are wall seconds of the runs they were listed from.
 # Format: one pytest node id per line; after a TAB, the median fast-suite duration it was listed with.
 tests/test_generalized_r_twisted.py::test_r_twisted_jacobi_defect_is_dtheta_r	# 110.2 s
 tests/test_generalized_r_twisted.py::test_r_twisted_jacobi_records_the_jacobiator_as_target	# 95.2 s

@@ -196,12 +196,18 @@ _INNER = '''
 import time
 
 
+def _spin(s):  # CPU seconds: the ratchet judges CPU time
+    t = time.process_time()
+    while time.process_time() - t < s:
+        pass
+
+
 def test_listed():
-    time.sleep(0.3)
+    _spin(0.3)
 
 
 def test_slow():
-    time.sleep(0.3)
+    _spin(0.3)
 
 
 def test_fast():
@@ -288,6 +294,45 @@ def test_the_total_ceiling_holds_on_full_runs_only(tmp_path):
 def test_the_unpatched_ceilings_pass_this_directory(tmp_path):
     proc = _run(tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+_WAITING = '''
+import subprocess
+import sys
+import time
+
+
+def test_short_wait():
+    time.sleep(0.3)  # 0.3 s wall, ~0 s CPU: under the 0.2 s CPU ceiling and the 0.4 s wall backstop
+
+
+def test_long_wait():
+    time.sleep(0.6)  # ~0 s CPU, but above the 0.4 s wall backstop
+
+
+def test_child_spins():
+    code = "import time\\nt = time.process_time()\\nwhile time.process_time() - t < 0.3: pass"
+    subprocess.run([sys.executable, "-c", code], check=True)  # the child's CPU counts
+'''
+
+
+@pytest.mark.parametrize("xdist", [False, True])
+def test_the_ceilings_are_cpu_time_with_a_wall_backstop(tmp_path, xdist):
+    """F25G3 K1 K-2 (load sensitivity): a test is judged on its CPU time, so waiting under load does not
+    fail it; a test that mostly waits is still bounded by the wall backstop (2x the ceiling); the CPU
+    of a child process the test waited for counts; under xdist the CPU time reaches the controller."""
+    if xdist:
+        pytest.importorskip("xdist")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_waiting.py").write_text(_WAITING, encoding="utf-8")
+    proc = _run(tmp_path, patch=_PER_TEST, xdist=xdist)
+    out = proc.stdout + proc.stderr
+    tail = out.split(" slow tier =")[-1].split("short test summary")[0]  # the conftest's section
+    assert proc.returncode == 1 and "FAILED tests/conftest.py::slow_tier_ratchet" in out, out
+    assert "tests/test_waiting.py::test_long_wait:" in tail and "wall backstop 0.4 s" in tail, out
+    assert "tests/test_waiting.py::test_child_spins:" in tail, out
+    assert "FAIL tests/test_waiting.py::test_short_wait" not in tail, out
+    assert "tests/test_inner.py::test_slow:" in tail, out
 
 
 def test_a_kept_slow_test_has_its_own_ceiling(tmp_path):
