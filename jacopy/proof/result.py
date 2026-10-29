@@ -884,10 +884,19 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
                 return f"the {side}-hand side is ill-typed{where} (an operand of a known wrong kind, degree, bundle or arity)"
     if a.kind == "zero" or b.kind == "zero" or not (a.known and b.known):
         return None
-    from jacopy.central.objects.kind import Kind
+    from jacopy.algebra.grading import is_unknown
+    from jacopy.central.objects.kind import _as_vector, _graded_terms
 
-    # a 1-vector IS a vector (the multivector grading's degree-1 part)
-    a, b = (Kind("vector", bundle=k.bundle) if k.kind == "multivector" and k.concrete_degree == 1 else k for k in (a, b))
+    # a 1-vector IS a vector (the multivector grading's degree-1 part): THE
+    # identification the sum typing reads (kind._as_vector)
+    a, b = _as_vector(a), _as_vector(b)
+    if any(k.kind in ("form", "multivector") and is_unknown(k.degree) for k in (a, b)):
+        # an INHOMOGENEOUS side (an element of Ω^• or Λ^• of no single degree):
+        # the other side is compared in the SAME graded algebra, by THE reading
+        # the sum typing makes (kind._graded_terms: beside a form a function is a
+        # 0-form; beside a multivector a function is a 0-vector, a vector a
+        # 1-vector) — one judgment (K-SAG F25-4, T2a M-1 / K3 M-1)
+        a, b = _graded_terms([a, b])
     if a.kind != b.kind:
         return f"the sides have different kinds: {a.kind} vs {b.kind}"
     ca, cb = a.concrete_degree, b.concrete_degree

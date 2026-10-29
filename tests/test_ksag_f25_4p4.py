@@ -271,3 +271,56 @@ def test_a_premise_carried_from_another_registry_is_refused():
     with pytest.raises(ProofFailure, match="registry"):
         certified_premise(Goal(Product(g, h), Product(h, g)), even_chain, registry=odd)
     assert certified_premise(Goal(Product(g, h), Product(h, g)), even_chain, registry=even)
+
+
+@pytest.fixture(scope="module")
+def graded():
+    from jacopy.central.objects import forms, p_vectors
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    X, Y = vector_fields("X Y")
+    (al,) = forms("alpha", degree=1)
+    (om,) = forms("omega", degree=2)
+    (P,) = p_vectors("P", degree=2)
+    return dict(reg=reg, f=f, g=g, X=X, Y=Y, al=al, om=om, P=P, eng=tangent_engine(registry=reg))
+
+
+def test_an_inhomogeneous_side_is_compared_in_its_graded_algebra(graded):
+    """T2a M-1 / K3 M-1: a side of Ω^• or Λ^• of no single degree is compared
+    with the other side in the SAME graded algebra (the sum typing's reading:
+    a function is a 0-form / 0-vector, a vector a 1-vector) — true identities
+    close, false twins do not, and two kinds of no common algebra stay
+    INVALID."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.tangent.schouten import sn_bracket
+    from jacopy.core.pairing import Pairing
+
+    G = graded
+    reg, eng, f, g, X, Y, al, om, P = (G[k] for k in ("reg", "eng", "f", "g", "X", "Y", "al", "om", "P"))
+
+    def status(l, r):
+        return prove(l, r, engine=eng, registry=reg).status
+
+    true = [
+        (Sum(Sum(X, f), Neg(f)), X),
+        (Sum(Sum(X, P), Neg(P)), X),
+        (Sum(Act(Interior(X), Sum(al, om)), Neg(Act(Interior(X), om))), Pairing(al, X)),
+        (sn_bracket(Sum(X, f), g), Act(X, g)),
+        (sn_bracket(Sum(X, f), g), Sum(sn_bracket(X, g), sn_bracket(f, g))),
+    ]
+    for l, r in true:
+        assert status(l, r) == "CLOSED", (l, r)
+    false = [
+        (Sum(Sum(X, f), Neg(f)), f),
+        (sn_bracket(Sum(X, f), g), Act(Y, g)),
+        (Sum(X, f), X),
+        (Sum(al, om), f),
+    ]
+    for l, r in false:
+        assert status(l, r) not in ("CLOSED", "UNVERIFIED"), (l, r)
+    # no common graded algebra: still ill-typed
+    assert status(Sum(al, om), X) == "INVALID"
+    assert status(X, f) == "INVALID"
+    assert status(Sum(X, P), al) == "INVALID"
