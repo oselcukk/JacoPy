@@ -37,6 +37,8 @@ the same family closes.
   (no part without a signature, no exception).
 * K3 M-4: ``(ι_X S)(Y…) = S(X, Y…)`` for a (0, r) tensor S (insertion into the
   first slot, as THE typing reads ι_X S); a mixed tensor stays inert.
+* K3 K-4 / K2 K-1: ``π♯(0·w)`` of a typed zero form is the zero vector (it
+  was untyped), ``π♯(0·X)`` stays a mismatch.
 """
 
 from __future__ import annotations
@@ -658,3 +660,19 @@ def test_the_interior_of_a_covariant_tensor_evaluates():
         assert prove(lhs, wrong, engine=eng, registry=reg).status != CLOSED, lhs
     # a mixed (1, 2) tensor: its slot order is its own convention, nothing is unfolded
     assert prove(MultiEval(Act(iX, T), Y), MultiEval(T, X, Y), engine=eng, registry=reg).status != CLOSED
+
+
+def test_the_sharp_of_a_typed_zero_form_is_the_zero_vector():
+    from jacopy.central.objects import forms, p_vectors, vector_fields
+    from jacopy.packages.poisson.core import SharpVF
+
+    reg = PropertyRegistry()
+    (P,) = p_vectors("P", degree=2)
+    (w,) = forms("w", degree=2)
+    (a,) = forms("a", degree=1)
+    (X,) = vector_fields("X")
+    for alpha in (Product(Integer(0), w), Product(Integer(0), a), Integer(0)):
+        k = kind_of(SharpVF(P, alpha), reg)
+        assert k.kind == "vector" and k.zero, alpha
+    for alpha in (w, Product(Integer(0), X)):
+        assert kind_of(SharpVF(P, alpha), reg).kind == "mismatch", alpha
