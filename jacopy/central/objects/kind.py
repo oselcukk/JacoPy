@@ -251,23 +251,31 @@ def _merge(kinds) -> Kind:
     first = kinds[0]
     degree = first.degree
     bundle = first.bundle
-    if first.kind == "tensor" and all(k.kind == "tensor" for k in kinds) and (len(
-            {(k.signature, k.sym_signature) for k in kinds}) > 1 or any(k.parts is not None for k in kinds)):
-        # tensors of different signatures: an INHOMOGENEOUS element of the tensor
-        # algebra T(M) = ⊕ T^{q,r} (lead decision 2026-10-29): a tensor of no single
-        # signature (signature and sym_signature None)
+    tensorial = ("tensor", "vector", "form", "multivector", "function")
+    if all(k.kind in tensorial for k in kinds) and (
+            len({k.kind for k in kinds}) > 1
+            or (first.kind == "tensor" and (len({(k.signature, k.sym_signature) for k in kinds}) > 1
+                                            or any(k.parts is not None for k in kinds)))):
+        # values of different signatures over ONE base: an INHOMOGENEOUS element of
+        # the tensor algebra T(M) = ⊕ T^{q,r} (lead decision 2026-10-29; extended by
+        # Oğuzhan's decision of 2026-10-29, "whatever is mathematically correct":
+        # X + a, X + g, a + T are elements of T(M) exactly as T + S is) — a tensor of no
+        # single signature carrying its components (``parts``). One graded algebra
+        # (Ω^•, Λ^•) was read first (_graded_terms); a value of no single signature
+        # (an inhomogeneous form or multivector, whose components are not tracked)
+        # has no component to carry: a mismatch (K-SAG F25-4 T5)
         b = _common_bundle(kinds)
         parts = set()
         for k in kinds:
             if k.parts is not None:
                 parts |= set(k.parts)
-            elif k.signature is not None:
-                parts.add(k.signature)
-            elif k.sym_signature is not None:
-                parts.add(k.sym_signature)
-            else:
-                return UNKNOWN  # a tensor of no stated signature: no component to carry (F25G3 K4 K-1)
-        return MISMATCH if b is _CLASH else Kind("tensor", bundle=b, parts=frozenset(parts))
+                continue
+            sig = _as_signature(k)
+            if sig is None:
+                # a value of no single signature whose components are not stated
+                return MISMATCH if k.kind != "tensor" else UNKNOWN
+            parts.add(sig)
+        return MISMATCH if b is _CLASH else _parts_kind(parts, b)
     for k in kinds[1:]:
         if first.kind != k.kind or first.signature != k.signature or first.sym_signature != k.sym_signature \
                 or first.values != k.values:
@@ -288,7 +296,23 @@ def _merge(kinds) -> Kind:
             return MISMATCH
         else:
             bundle = _finer_bundle(bundle, k.bundle)
-    return Kind(first.kind, degree, first.signature, bundle, sym_signature=first.sym_signature, values=first.values)
+    parts = None
+    if first.kind in ("form", "multivector") and is_unknown(degree):
+        # an inhomogeneous element of Ω^• / Λ^•: its components, as signatures, when
+        # each term states them — so the sum is ONE element of T(M) however it is
+        # bracketed (X + (a + b) as X + a + b; K-SAG F25-4 T5)
+        sigs = []
+        for k in kinds:
+            if k.parts is not None:
+                sigs.extend(k.parts)
+            elif _as_signature(k) is not None:
+                sigs.append(_as_signature(k))
+            else:
+                sigs = None
+                break
+        parts = frozenset(sigs) if sigs else None
+    return Kind(first.kind, degree, first.signature, bundle, sym_signature=first.sym_signature, values=first.values,
+                parts=parts)
 
 
 def _finer_bundle(a, b):
@@ -1829,6 +1853,11 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         # (s(x) = s·x); a symbolic degree may be 0 — not decided here. An
         # abstract graded SYMBOL (a registry Graded(k)) and an operator class
         # (a Derivation, ♭, ♯, ι, …) are not values here: they may act.
+        return MISMATCH
+    if head.kind in ("tensor", "valued_form") and not head.zero and not isinstance(op, (Symbol, Derivation)) \
+            and type(op) not in _typed_operator_classes():
+        # a tensor value (an inhomogeneous element of T(M): X + a), a valued form in
+        # operator position acts on nothing: a known error (K-SAG F25-4 T5)
         return MISMATCH
     if head.kind == "function" and not head.zero and not isinstance(op, Derivation):
         # a function in operator position acts by multiplication: s(x) = s·x

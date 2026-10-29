@@ -1325,14 +1325,32 @@ class HeadSumDefinition(Definition):
             return isinstance(expr.head, Sum) and self._terms(expr) is not None
         return False
 
-    @staticmethod
-    def _terms(expr: Expr):
+    def _terms(self, expr: Expr):
         from jacopy.errors import JacoPyError  # noqa: WPS433
 
         try:
-            return tuple(MultiEval(term, *expr.args, slot_kind=expr.slot_kind) for term in expr.head.children)
+            return tuple(MultiEval(term, *expr.args, slot_kind=self._slot_kind_of(term, expr.slot_kind))
+                         for term in expr.head.children)
         except JacoPyError:
             return None
+
+    def _slot_kind_of(self, term: Expr, given: str) -> str:
+        """The slot kind of ``term``'s OWN evaluation, by THE typing (K-SAG F25-4
+        T5, F25G3 K3 M-2): the sum's slot kind is no term's — ``(T + S)(X)`` of a
+        (1, 1) and a (0, 2) tensor evaluates T on mixed slots, S on vector ones. A
+        term the typing gives no signature keeps the node's slot kind (its
+        evaluation node decides whether it is well formed)."""
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+        k = kind_of(term, getattr(self, "_registry", None))
+        if k.kind == "form":
+            return "vector"
+        if k.kind == "multivector":
+            return "covector"
+        if k.kind == "tensor" and k.signature is not None:
+            q, r = k.signature
+            return "vector" if q == 0 else "covector" if r == 0 else "mixed"
+        return given
 
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):

@@ -39,6 +39,10 @@ the same family closes.
   first slot, as THE typing reads ι_X S); a mixed tensor stays inert.
 * K3 K-4 / K2 K-1: ``π♯(0·w)`` of a typed zero form is the zero vector (it
   was untyped), ``π♯(0·X)`` stays a mismatch.
+* K3 M-2 (Oğuzhan's decision of 2026-10-29, option A): values of different
+  signatures over one base are elements of T(M) = ⊕ T^{q,r} (``X + a`` as
+  ``T + S``), evaluated component by component; a slot of one signature
+  does not take them; head linearity evaluates each term in its own slots.
 """
 
 from __future__ import annotations
@@ -676,3 +680,74 @@ def test_the_sharp_of_a_typed_zero_form_is_the_zero_vector():
         assert k.kind == "vector" and k.zero, alpha
     for alpha in (w, Product(Integer(0), X)):
         assert kind_of(SharpVF(P, alpha), reg).kind == "mismatch", alpha
+
+
+# --------------------------------------------------------------------- #
+# K3 M-2: T(M)                                                          #
+# --------------------------------------------------------------------- #
+
+
+@pytest.fixture()
+def tm():
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, forms, functions, metric, tensors, vector_fields
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg = PropertyRegistry()
+    E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
+    (u,) = E.sections("u")
+    (f,) = functions("f", registry=reg)
+    X, Y = vector_fields("X Y")
+    a, c = forms("a c", degree=1)
+    (b,) = forms("b", degree=2)
+    (T,) = tensors("T", upper=1, lower=1)
+    (S,) = tensors("S", upper=0, lower=2)
+    return reg, tangent_engine(registry=reg), dict(u=u, f=f, X=X, Y=Y, a=a, b=b, c=c, T=T, S=S, g=metric("g"))
+
+
+def test_tm_bilinearity_closes(tm):
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.interior import Interior
+    from jacopy.core.multi_eval import MultiEval
+
+    reg, eng, W = tm
+    T, S, X, a, g = W["T"], W["S"], W["X"], W["a"], W["g"]
+    iX = Interior(X)
+    for lhs, rhs in ((MultiEval(Sum(T, S), X), Sum(MultiEval(T, X), MultiEval(S, X))),
+                     (Act(iX, Sum(T, S)), Sum(Act(iX, T), Act(iX, S))),
+                     (Sum(MultiEval(T, X), MultiEval(S, X)), Sum(MultiEval(S, X), MultiEval(T, X))),
+                     (Sum(X, a), Sum(a, X)), (Sum(X, g), Sum(g, X)), (_zero(Sum(a, T)), Integer(0))):
+        for method in ("expand", "search"):
+            assert prove(lhs, rhs, engine=eng, registry=reg, method=method).status == CLOSED, (lhs, method)
+    # wrong twins: another term, a swapped evaluation
+    assert prove(MultiEval(Sum(T, S), X), Sum(MultiEval(T, X), MultiEval(S, W["Y"])), engine=eng,
+                 registry=reg).status != CLOSED
+    assert prove(Sum(X, a), Sum(X, W["c"]), engine=eng, registry=reg).status != CLOSED
+
+
+def test_a_one_signature_slot_refuses_a_tm_sum(tm):
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects.interior import Interior
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+
+    reg, eng, W = tm
+    X, Y, a, b, f, u, T = W["X"], W["Y"], W["a"], W["b"], W["f"], W["u"], W["T"]
+    for e in (Act(Interior(Sum(X, a)), b), Pairing(Sum(X, a), Y), Act(Sum(X, a), f), Sum(u, X),
+              MultiEval(Sum(T, a), X, X)):  # a 1-form on two vectors: its component has no second slot
+        assert kind_of(e, reg).kind == "mismatch", e
+        assert prove(_zero(e), Integer(0), engine=eng, registry=reg).status == "INVALID", e
+
+
+def test_head_linearity_evaluates_each_term_in_its_own_slots(tm):
+    from jacopy.central.calculus.bracket_calculus import HeadSumDefinition
+    from jacopy.core.multi_eval import MultiEval
+
+    reg, eng, W = tm
+    T, S, X, a = W["T"], W["S"], W["X"], W["a"]
+    rule = HeadSumDefinition(reg)
+    e = MultiEval(Sum(T, S), X)
+    assert rule.matches(e)
+    assert rule.rewrite(e) == Sum(MultiEval(T, X), MultiEval(S, X))
+    # a term evaluated in slots of the wrong signature does not match (a 1-form on two vectors)
+    assert not rule.matches(MultiEval(Sum(T, a), X, X))
