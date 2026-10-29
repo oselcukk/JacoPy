@@ -257,6 +257,40 @@ def _label_or_name(atom: Atom) -> str:
 # --------------------------------------------------------------------- #
 
 
+def _hidden_neighbours(node: Expr) -> list:
+    own = edges(node)
+    return [e for e in identity_neighbours(node) if not any(e is x for x in own)]
+
+
+def _default_occurs(var: Expr) -> Callable[[Expr], bool]:
+    if isinstance(var, Atom):
+        return lambda e: occurs_free(var, e)
+    from jacopy.core.fields import iter_identity_nodes  # noqa: WPS433
+
+    return lambda e: any(n == var for n in iter_identity_nodes(e))
+
+
+def occurs_unreachable(expr: Expr, var: Expr) -> bool:
+    """Does ``var`` occur somewhere in ``expr`` where a substitution cannot
+    reach it — in the non-edge identity (a structure reference, hidden
+    payload) of a node met along the edges? The question a caller asks
+    BEFORE substituting, instead of catching the refusal of
+    :func:`refuse_unreachable`."""
+    occurs = _default_occurs(var)
+    stack, seen = [expr], set()
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, Expr) or id(node) in seen:
+            continue
+        seen.add(id(node))
+        if node == var:
+            continue
+        if not is_binder(node) and any(occurs(e) for e in _hidden_neighbours(node)):
+            return True
+        stack.extend(edges(node))
+    return False
+
+
 def refuse_unreachable(node: Expr, var: Expr, occurs: Optional[Callable[[Expr], bool]] = None) -> None:
     """THE policy for a substitution target hidden from the edges (K-SAG
     F25G3 K4X-B K-4; one rule for :func:`substitute` and
@@ -268,19 +302,11 @@ def refuse_unreachable(node: Expr, var: Expr, occurs: Optional[Callable[[Expr], 
     make. ``occurs(e)`` decides an occurrence (default: ``var`` free in
     ``e`` for an atom, a structurally equal node in ``e``'s identity for
     a compound pattern)."""
-    own = edges(node)
-    hidden = [e for e in identity_neighbours(node) if not any(e is x for x in own)]
+    hidden = _hidden_neighbours(node)
     if not hidden:
         return
     if occurs is None:
-        if isinstance(var, Atom):
-            def occurs(e):
-                return occurs_free(var, e)
-        else:
-            from jacopy.core.fields import iter_identity_nodes  # noqa: WPS433
-
-            def occurs(e):
-                return any(n == var for n in iter_identity_nodes(e))
+        occurs = _default_occurs(var)
     for e in hidden:
         if occurs(e):
             raise PayloadSubstitutionError(

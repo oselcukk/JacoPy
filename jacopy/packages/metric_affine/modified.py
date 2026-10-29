@@ -42,7 +42,7 @@ from typing import Optional
 
 from jacopy.algebra.derivation import Act, Derivation
 from jacopy.bibliography import cite
-from jacopy.core.expr import Expr, Neg, Product, Sum, Symbol
+from jacopy.core.expr import Expr, Neg, Product, Sum
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
@@ -85,10 +85,6 @@ from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 #: Degree sentinel: the hole sits where the expression is NOT certified
 #: ``C^∞``-linear in it.
 _NONLINEAR = -1
-
-#: A fresh atom, used only to detect a hole hidden inside an atom whose
-#: ``substitute_atom`` reaches private state.
-_HOLE_PROBE = Symbol("⟪coframe-recombination hole probe⟫")
 
 # ---- the kind tables (the ONLY place classes are listed) ------------ #
 
@@ -273,7 +269,11 @@ class _LinearityCertifier:
         if e.children:
             degs = {self.degree(c) for c in e.children}
             return 0 if degs == {0} else _NONLINEAR
-        if e.substitute_atom(self._hole, _HOLE_PROBE) == e:
+        # the hole's absence, asked of the identity (never a substitution
+        # probe: a hole hidden in a reference is still there; K-SAG F25G3 K4X-B K-4)
+        from jacopy.core.fields import iter_identity_nodes  # noqa: WPS433
+
+        if not any(n == self._hole for n in iter_identity_nodes(e)):
             return 0
         return _NONLINEAR
 
@@ -464,6 +464,10 @@ class CoframeRecombinationDefinition(Definition):
             return False
         sign, f, rest, coframe_atom, factors, k = split
         dummy = expr.dummy.name  # an index-sort dummy (checked by _split)
+        from jacopy.core.binding import occurs_unreachable  # noqa: WPS433
+
+        if any(occurs_unreachable(r, coframe_atom) for r in rest):
+            return False  # e^s held by a reference: the substitution cannot consume it
         substituted = [
             r.substitute_atom(coframe_atom, self._alg.D(f))
             for r in rest

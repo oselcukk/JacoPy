@@ -294,8 +294,8 @@ ALLOWED_ZERO_DROPS = {
         "TYPING, not a drop: an operand of unknown kind is not judged for the multivector bracket's slots (F25G)",
     ("core/symbolic_degree.py", "Degree.as_int", "drop: not self._terms"): "integer coefficients of a degree polynomial, not expression terms",
     ("core/wedge.py", "Wedge.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
-        _KEPT + " (the numeral Zero only when no other factor is left)",
-    ("core/wedge.py", "Wedge.make", "drop: not rest"): _NUMERAL,
+        _KEPT + " (the numeral Zero only when no other factor, or only numerals, are left -- as Product.make)",
+    ("core/wedge.py", "Wedge.make", "drop: not rest or all((isinstance(x, (Integer, Rational)) for x in rest))"): _NUMERAL,
     ("core/wildcards.py", "binder_violation", "drop: not mentioned"): _NOT_ZERO,
     ("packages/generalized/bourbaki_structure.py", "prove_left_leibniz_bourbaki", "drop: not vec"): _NOT_ZERO + " (a certificate vector)",
     ("packages/generalized/courant_axioms.py", "_strip_generic_scalar_factor", "drop: not out"): _EMPTY,
@@ -324,7 +324,7 @@ ALLOWED_ZERO_DROPS = {
     ("research/sections.py", "_scale", "drop: _is_zero(a)"): _RESEARCH,
     ("research/sections.py", "sum_components", "drop: not kept"): _RESEARCH,
     ("research/sections.py", "sum_components", "filter: not _is_zero(t)"): _RESEARCH,
-    ("algebra/derivation.py", "degree_of", "filter: c != Integer(0)"):
+    ("algebra/derivation.py", "_degree_law", "filter: c != Integer(0)"):
         "reads a degree: a numeral 0 term has every degree and is skipped when computing it (no rewrite)",
     ("algorithms/canonicalize.py", "_combine_coeff", "drop: coeff == 0"):
         "called by like_terms_sum with a non-zero coefficient only (the zero case is decided there)",
