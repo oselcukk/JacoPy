@@ -931,3 +931,36 @@ def test_a_hidden_noncommuting_declaration_does_not_fall_back_to_commuting():
     h, k = functions("h k", registry=reg)  # plain functions still commute
     with reg.axioms([Graded]):
         assert prove(Product(h, k), Product(k, h), registry=reg).status == CLOSED
+
+
+def test_a_hidden_declaration_equal_to_the_visible_one_falls_back():
+    # the refinement: a hidden most specific declaration stating the SAME fact as a visible less specific
+    # one leaves that fact standing; a different one hides the symbol
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Graded, ProofRef, Provenance
+
+    class _S(Symbol):
+        pass
+
+    reg = PropertyRegistry(strict_axioms_only=True)
+    reg.declare_for_class(_S, Graded(1))
+    same, other = _S("same"), _S("other")
+    reg.declare(same, Graded(1, provenance=Provenance.DERIVED, proof=ProofRef("thm")))
+    reg.declare(other, Graded(2, provenance=Provenance.DERIVED, proof=ProofRef("thm")))
+    assert reg.get(same, Graded).degree == 1 and not reg.hides(same)
+    assert kind_of(same, reg).kind == "form"
+    assert reg.get(other, Graded) is None and reg.hides(other)
+    assert kind_of(other, reg).kind == "unknown"
+
+
+def test_one_noncommuting_reading_for_the_sort_and_the_scalar_split():
+    # KS-2: scalars._declared_noncommuting and the product sort read a hidden declaration alike
+    from jacopy.central.calculus.scalars import _declared_noncommuting
+    from jacopy.central.objects import functions
+    from jacopy.core.properties import Graded, NonCommuting
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    reg.declare(f, NonCommuting())
+    with reg.axioms([Graded]):
+        assert _declared_noncommuting(f, reg) and not _declared_noncommuting(g, reg)

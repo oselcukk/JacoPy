@@ -1,8 +1,9 @@
 """K1-11, revised by K-SAG F25-4 T5: the registry lookup cascade.
 
 ``get`` answers the MOST SPECIFIC declaration of exactly the asked type
-(exact → class by MRO → predicate) when it is visible, and ``None`` when
-it is hidden — never a less specific visible one: the more specific
+(exact → class by MRO → predicate) when it is visible; when it is hidden,
+a less specific visible one answers only if it states the SAME fact (same
+property, same parameters), else nothing: a different more specific
 declaration overrides the general rule for that expression, so the
 general fact is false there (an exact ``Graded(2)`` hidden in strict mode
 was answered by its class's ``Graded(1)``: ``x·y = −y·x`` closed). ``in``
@@ -52,10 +53,12 @@ def _expected(decls, strict, whitelist):
     """The table: the first visible declaration in specificity order."""
     order = {"exact": 0, "class": 1, "predicate": 2}
     for level, prov in sorted(decls, key=lambda d: order[d[0]]):
-        if strict and prov is DERIVED:
-            return None  # the most specific answers; hidden, it answers nothing (no fallback)
         if whitelist is not None and Symmetric not in whitelist:
-            return None
+            return None  # every declaration hidden
+        if strict and prov is DERIVED:
+            # hidden; a less specific visible one answers only when it states the SAME fact —
+            # every Symmetric() does (parameterless), so the next visible one answers
+            continue
         return level
     return None
 
@@ -99,7 +102,8 @@ def test_a_hidden_specific_declaration_is_no_fallback_to_the_general_one():
     reg.declare_for_class(Symbol, Symmetric())
     assert reg.get(z, Symmetric) is not None and not reg.hides(z)
     reg.declare(z, _prop(Symmetric, DERIVED))
-    assert reg.get(z, Symmetric) is None and reg.hides(z)
+    # the hidden exact declaration states the SAME fact as the visible class one: it still answers
+    assert reg.get(z, Symmetric) is not None and not reg.hides(z)
 
     x, y = _Sym2("x"), _Sym2("y")
     reg2 = PropertyRegistry()

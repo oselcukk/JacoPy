@@ -474,18 +474,38 @@ def _declared_constant(e, env) -> bool:
         return prop is not None and ((reg.strict_axioms_only and prop.provenance.name == "DERIVED")
                                      or (wl is not None and type(prop) not in wl))
 
-    # a declaration that exists but is hidden makes the atom DECLARED BUT HIDDEN:
-    # nothing is read from it, no fallback (K-SAG F25-4 T5, revising K1-11)
-    if any(hidden(p) for p in (graded, nc, ac)):
+    def same(a, b) -> bool:
+        # the same fact: one property type, the same parameters (provenance and proof aside)
+        import dataclasses
+
+        if type(a) is not type(b):
+            return False
+        return all(getattr(a, f.name) == getattr(b, f.name) for f in dataclasses.fields(a)
+                   if f.name not in ("provenance", "proof"))
+
+    def hidden_for(cls) -> bool:
+        # the most specific declaration hidden, and no visible one below it states the SAME
+        # fact: DECLARED BUT HIDDEN (K-SAG F25-4 T5, revising K1-11)
+        decls = [d.prop for d in reg.lookup_all(e, cls)]
+        if not decls or not hidden(decls[0]):
+            return False
+        i = next((j for j, p in enumerate(decls) if not hidden(p)), None)
+        return i is None or not all(same(h, decls[i]) for h in decls[:i])
+
+    if any(hidden_for(cls) for cls in (Graded, NonCommuting, AntiCommuting)):
         return False
     scalar = None
-    # the MOST SPECIFIC Scalar declaration answers: shadowed (raw data) or hidden,
-    # it answers "no constant" — never a less specific one
+    hidden_above = []
+    # the MOST SPECIFIC Scalar declaration answers: shadowed (raw data), it answers "no
+    # constant"; hidden, only a visible one below stating the same fact may answer
     for cand, _, rank in reg.lookup_all(e, Scalar):
         if any(other is not None and other_rank < rank
                for other, other_rank in ((graded, g_rank), (nc, nc_rank), (ac, ac_rank))):
             return False  # shadowed: a graded element, not a constant
         if hidden(cand):
+            hidden_above.append(cand)
+            continue
+        if not all(same(h, cand) for h in hidden_above):
             return False
         scalar = cand
         break

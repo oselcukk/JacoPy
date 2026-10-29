@@ -137,6 +137,20 @@ EVIDENCE_SCOPE_CALLERS = (
 Predicate = Callable[[Expr], bool]
 
 
+def same_fact(a: Property, b: Property) -> bool:
+    """Do two declarations state the SAME fact — the same property type with
+    the same parameters (provenance and proof aside)? Exact structural
+    equality, never "compatible" (K-SAG F25-4 T5)."""
+    import dataclasses
+
+    if type(a) is not type(b):
+        return False
+    if not dataclasses.is_dataclass(a):
+        return a == b
+    skip = {"provenance", "proof"}
+    return all(getattr(a, f.name) == getattr(b, f.name) for f in dataclasses.fields(a) if f.name not in skip)
+
+
 class Declaration(NamedTuple):
     """A RAW declaration as :meth:`PropertyRegistry.lookup` reports it:
     the property (or ``None``), its ``level`` (``"exact"``, ``"class"``,
@@ -519,6 +533,7 @@ class PropertyRegistry:
         contract's specificity rule).
         """
         visible = None
+        hidden = []
         for prop, level in self._cascade(expr, prop_cls):
             if (
                 level != _EXACT
@@ -531,8 +546,16 @@ class PropertyRegistry:
                 # element (a function for Graded(0)), not a constant;
                 # the shadow is decided on RAW data and stops the cascade
                 break
-            visible = self._filter(prop)
-            break  # the most specific declaration answers: hidden is None, never a fallback
+            seen = self._filter(prop)
+            if seen is None:
+                hidden.append(prop)
+                continue
+            # a less specific visible declaration answers only when it states the
+            # SAME fact as every hidden, more specific one (same property, same
+            # parameters): then it holds for expr too; otherwise the hidden one
+            # overrides it and nothing answers
+            visible = seen if all(same_fact(h, seen) for h in hidden) else None
+            break
         stack = getattr(_READS, "stack", None)
         if stack:
             stack[-1].append((expr, prop_cls, visible))
@@ -556,10 +579,11 @@ class PropertyRegistry:
                     types.add(type(p))
             except Exception:  # noqa: BLE001 - a predicate that cannot answer declares nothing here
                 continue
-        for prop_cls in types:
-            first = next(iter(self._cascade(expr, prop_cls)), None)
-            if first is not None and self._filter(first[0]) is None:
-                return True
+        with self.untracked():
+            for prop_cls in types:
+                first = next(iter(self._cascade(expr, prop_cls)), None)
+                if first is not None and self._filter(first[0]) is None and self.get(expr, prop_cls) is None:
+                    return True
         return False
 
     def has(self, expr: Expr, prop_cls: Type[Property]) -> bool:
