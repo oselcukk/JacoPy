@@ -387,6 +387,40 @@ Migration:
   `tests/test_slow_tier.py` checks that every listed id names a test and that the CI jobs set the
   variables.
 
+### Changed (breaking): one registry per question, verdicts on the builder's own goal (K-SAG F25-4 lane R)
+
+- `ExpansionEngine(definitions, *, mode=…, registry=None)`: the engine's registry is the proof
+  context of its expansions when no proof context is active, so a rule gives the same verdict in
+  `prove(…)` and in a bare `engine.expand(…)`; a rule's own registry comes first. Copies, pickles
+  and `with_mode` keep it. `default_engine(registry=)` forwards it, and every library engine
+  factory passes its `registry`.
+- `BracketCalculus.is_section(expr, registry=None)`: the `section_test` hook is called as
+  `section_test(expr, registry)` (like `form_degree(expr, registry)`). A `CalculusHook` refuses a
+  registry as context: a registry is never part of a calculus' identity.
+- `lichnerowicz_calculus(N)` and `lichnerowicz_d(N, R)` take no `registry` (the operator is one per
+  `N`: equal across registries and pickling, so a declared closure `d_θR = 0` fires on the user's
+  `d_θR`).
+- `jacopy.proof.legs.leg_failed(goal, leg, sub)` is THE verdict of a builder whose leg does not
+  reach its goal: the builder's goal with the leg's status (never the leg's own equation, never an
+  exception, never a sealed status); `legs.reached(sub)` tells a leg that reached its goal.
+  `prove_admissible_implies_metric_compatible`, `prove_levi_civita_unique`, the E-Koszul builders,
+  `prove_theta_form_jacobi_by_citation`, `prove_911`/`prove_912`, `prove_r_twisted_jacobi`,
+  `prove_hamiltonian_morphism`, `prove_d_tilde_squared_on_exacts`, `prove_left_leibniz_from_metric`
+  and `prove_anchor_predator_vanishes` return it instead of a leg's result or a `TypeError`.
+- `ComponentInput`: Γ components belong to the data set's connection (`set_gamma` without
+  `connection=` raises `ValueError`; a data set without a connection fills no Γ, not even the zeros
+  of `total=True`). Every substituted component is recorded in `requires` as a caller assumption
+  naming the data set.
+- `NonMetricityExpansionDefinition(algebroid=None)`: off the tangent bundle `Q(u,v,w)` unfolds
+  through the given algebroid's anchor and is inert otherwise; `nonmetricity(∇, g, …)` refuses a
+  metric on another bundle than the connection's.
+- `TwistedFIDeclaration(N, H, registry=None)`, `PsiTwistedFIDeclaration(P, ψ, registry=None)`: the
+  constructor types `H` with the given registry.
+- The declared Nambu fundamental identity also reads its evaluated face `Π(L_{Πω}η, dh)` at
+  `p = 1`, so the Leibniz-Jacobi identity on exact forms closes under it.
+- A symbolic calculus-form degree is undetermined (`ValueError`), never a `TypeError`;
+  `NambuPoissonStructure` refuses a multivector of symbolic degree.
+
 ## [0.1.0] - 2026-10-14
 
 The first public release. It contains every change below since the
