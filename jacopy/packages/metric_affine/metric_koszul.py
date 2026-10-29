@@ -41,6 +41,7 @@ from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.packages.metric_affine.metric import Metric, nonmetricity
 from jacopy.packages.metric_affine.torsion_curvature import torsion
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.proof.legs import leg_failed, reached
 
 
 def _koszul_rhs(
@@ -161,15 +162,12 @@ def prove_levi_civita_unique(
                 torsion_free=(conn,),
             ),
         )
-
-    from jacopy.proof.legs import leg_failed
-
     goal = Goal(conn1(X, Y), conn2(X, Y))
     res1 = _leg(conn1)
-    if not res1.closed:
+    if not reached(res1):
         return leg_failed(goal, f"Koszul formula for {conn1.name}", res1)
     res2 = _leg(conn2)
-    if not res2.closed:
+    if not reached(res2):
         return leg_failed(goal, f"Koszul formula for {conn2.name}", res2)
     leg1, leg2 = res1.chain, res2.chain
 

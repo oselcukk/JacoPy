@@ -59,6 +59,7 @@ from jacopy.packages.metric_affine.modified import (
     modified_torsion,
 )
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.proof.legs import leg_failed, reached
 
 
 def e_nonmetricity(
@@ -440,9 +441,7 @@ def prove_e_koszul_admissible_implies_torsion_free(
     )
     paired = alg.metric(modified_torsion(alg, conn, fr, u, v), w)
     res = _kernel_prove(paired, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
-    if not res.closed:
-        from jacopy.proof.legs import leg_failed
-
+    if not reached(res):
         return leg_failed(Goal(modified_torsion(alg, conn, fr, u, v), Integer(0)), "paired g(ᴸT(u,v), w) = 0", res)
     leg = res.chain
     step1 = ProofStep(
@@ -619,9 +618,7 @@ def prove_e_koszul_unique_under_null_locality(
         g(conn1(u, v), w), Neg(g(conn2(u, v), w))
     )
     res = _kernel_prove(paired, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
-    if not res.closed:
-        from jacopy.proof.legs import leg_failed
-
+    if not reached(res):
         return leg_failed(Goal(conn1(u, v), conn2(u, v)), "paired g(∇u v − ∇'u v, w) = 0", res)
     leg = res.chain
     step1 = ProofStep(

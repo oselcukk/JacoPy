@@ -58,6 +58,7 @@ from jacopy.packages.poisson.koszul_forms import (
     koszul_bracket,
 )
 from jacopy.proof.result import Goal, ProofResult, prove as _kernel_prove, prover
+from jacopy.proof.legs import leg_failed, reached
 
 
 def _is_exact(expr: Expr) -> bool:
@@ -443,7 +444,7 @@ def prove_poisson_jacobi(
         registry=registry,
         engine=eng_no_decl,
     )
-    if not leg1.closed:
+    if not reached(leg1):
         return _leg_failed(goal, "SN evaluation", leg1)
     step1 = ProofStep(
         sn_eval,
@@ -463,7 +464,7 @@ def prove_poisson_jacobi(
         registry=registry,
         engine=eng_decl,
     )
-    if not leg2.closed:
+    if not reached(leg2):
         return _leg_failed(goal, "declared [π,π] = 0", leg2)
     step2 = ProofStep(
         sn_eval,
@@ -520,8 +521,6 @@ def prove_poisson_jacobi(
 def _leg_failed(goal, leg: str, sub) -> ProofResult:
     """THE builder verdict of a leg that did not reach its goal
     (:func:`jacopy.proof.legs.leg_failed`)."""
-    from jacopy.proof.legs import leg_failed
-
     return leg_failed(goal, leg, sub)
 
 

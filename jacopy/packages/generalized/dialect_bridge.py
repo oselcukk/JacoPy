@@ -38,6 +38,7 @@ from jacopy.proof.step import ProofStep
 
 from jacopy.proof.theorems import Theorem
 from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
+from jacopy.proof.legs import leg_failed, reached
 from jacopy.packages.generalized._recorded import zero_result
 
 
@@ -232,12 +233,11 @@ def prove_theta_form_jacobi_by_citation(
     JP = _poisson_jacobiator(N.pi, omega, eta, zeta, X)
     # 1. the bridge: JN = JP by THE proof entry (both dialects
     #    normalised together; declaration-free), the recorded transcript
-    from jacopy.proof.legs import leg_failed
     from jacopy.proof.result import Goal
 
     goal = Goal(JN, Integer(0))
     leg = _kernel_prove(JN, JP, engine=engine, registry=registry, max_steps=60000)
-    if not leg.closed:
+    if not reached(leg):
         return leg_failed(goal, "Nambu-to-Poisson bridge", leg)
     cited = prove_general_koszul_jacobi(
         P,
@@ -249,7 +249,7 @@ def prove_theta_form_jacobi_by_citation(
         registry=registry,
         declare_poisson=declare_poisson,
     )
-    if not cited.closed:
+    if not reached(cited):
         # the cited theorem does not close: the builder's verdict on ITS goal
         # (UNVERIFIED included: an unreplayed citation proves nothing here)
         return leg_failed(goal, "cited general Koszul Jacobi", cited)

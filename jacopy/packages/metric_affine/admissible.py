@@ -70,6 +70,7 @@ from jacopy.packages.metric_affine.modified import (
     modified_torsion,
 )
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
+from jacopy.proof.legs import leg_failed, reached
 
 
 def _locality_sum(
@@ -620,9 +621,6 @@ def prove_admissible_implies_metric_compatible(
         FrameDualityDefinition,
     )
     from jacopy.proof.result import Goal, certify
-
-    from jacopy.proof.legs import leg_failed
-
     e_dir = fr.field(direction)
     target_lhs = Act(alg.anchor(e_dir), alg.metric(u, v))
     target_rhs = Sum(
@@ -642,7 +640,7 @@ def prove_admissible_implies_metric_compatible(
     res1 = _kernel_prove(
         S, c2_form, method=ExpandAndSimplify(), registry=registry, engine=eng1
     )
-    if not res1.closed:
+    if not reached(res1):
         return leg_failed(goal, "C2 symmetric part", res1)
     leg1 = res1.chain
     step1 = ProofStep(
@@ -659,7 +657,7 @@ def prove_admissible_implies_metric_compatible(
     res2 = _kernel_prove(
         S, adm_form, method=ExpandAndSimplify(), registry=registry, engine=eng2
     )
-    if not res2.closed:
+    if not reached(res2):
         return leg_failed(goal, "declared admissibility", res2)
     leg2 = res2.chain
     step2 = ProofStep(
@@ -692,7 +690,7 @@ def prove_admissible_implies_metric_compatible(
     res3 = _kernel_prove(
         lhs_paired, target_lhs, method=ExpandAndSimplify(), registry=registry, engine=eng3
     )
-    if not res3.closed:
+    if not reached(res3):
         return leg_failed(goal, "C2 side evaluation", res3)
     leg3 = res3.chain
     step5 = ProofStep(
@@ -710,7 +708,7 @@ def prove_admissible_implies_metric_compatible(
     res4 = _kernel_prove(
         rhs_paired, target_rhs, method=ExpandAndSimplify(), registry=registry, engine=eng4
     )
-    if not res4.closed:
+    if not reached(res4):
         return leg_failed(goal, "admissibility side evaluation", res4)
     leg4 = res4.chain
     step6 = ProofStep(
