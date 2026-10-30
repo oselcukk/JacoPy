@@ -43,6 +43,13 @@ def test_72_right_leibniz_from_r_valued_invariance(setup):
     # The generalized B (4.11): R-VALUED invariance + anchor-symbol
     # derivation + non-degeneracy ⟹ defect-free right-Leibniz.
     reg, f, E, u, v = setup
+    from jacopy.errors import MissingDeclarationError
+
+    # (7.8) is the structure's declaration (B Def 7.1; J-001): without it the
+    # prover is refused, never run on an unlicensed hypothesis
+    with pytest.raises(MissingDeclarationError):
+        prove_right_leibniz_from_r_invariance(E, u, v, f, registry=reg)
+    E = E.with_declarations("bourbaki-invariance")
     res = prove_right_leibniz_from_r_invariance(
         E, u, v, f, registry=reg
     )

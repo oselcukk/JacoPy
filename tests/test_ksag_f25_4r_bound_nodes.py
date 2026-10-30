@@ -245,7 +245,13 @@ def test_two_bourbaki_structures_on_one_bundle_do_not_share_rules():
     plain = E.stripped()
     assert plain.declarations == frozenset() and plain != E and P.same_algebroid(plain, E)
     assert S.BMetric(plain, u, v) == S.BMetric(E, u, v)
-    assert S.BourbakiInvarianceDeclaration(plain, reg).matches(_instance(E, u, v, w)[0])
+    # (7.8) is a DeclaredRule (J-001, K-SAG F25-5 lane R): not built for the
+    # stripped copy; a copy declaring it owns E's nodes
+    from jacopy.errors import MissingDeclarationError
+
+    with pytest.raises(MissingDeclarationError):
+        S.BourbakiInvarianceDeclaration(plain, reg)
+    assert S.BourbakiInvarianceDeclaration(plain.with_declarations("bourbaki-invariance"), reg).matches(_instance(E, u, v, w)[0])
     assert E.with_declarations("jacobi").quintet == E.quintet
 
 
@@ -253,7 +259,7 @@ def test_two_quintets_on_one_carrier_are_different_bourbaki_structures():
     # KS-NEW-2 (b)/(c): the quintet (R, Z) ENTERS the structural identity
     reg, E, F, u, v, w, uF, eng = _bourbaki()
     B2 = P.BourbakiPreCalculus("B2")
-    EB2 = _other(E, quintet=B2)  # the same carrier, another (R, Z)
+    EB2 = _other(E, quintet=B2).with_declarations("bourbaki-invariance")  # the same carrier, another (R, Z)
     assert EB2 != E and not P.same_algebroid(EB2, E) and P.same_algebroid(EB2, EB2.stripped())
     assert EB2.identity_fields() == E.identity_fields()[:3] + (B2.R, B2.Z)
     # they share no node ...

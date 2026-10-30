@@ -252,3 +252,34 @@ def test_l25_wrong_fix_chi_built_without_the_declaration(monkeypatch):
     Eb = _undeclared()
     (z,) = Eb.quintet.z_sections("z")
     X.ChiSec(Eb, z)  # built: the regression above would be red
+
+
+# --------------------------------------------------------------------- #
+# J-001: the (7.8) invariance is a DeclaredRule of its structure         #
+# --------------------------------------------------------------------- #
+
+
+def _invariance_goal(alg):
+    reg, _ = _reg()
+    u, v, w = alg.sections("u v w")
+    g = lambda a, b: S.BMetric(alg, a, b)  # noqa: E731
+    lhs = S.BLieRE(alg, u, g(v, w))
+    rhs = Sum(g(alg.bracket(u, v), w), g(v, alg.bracket(u, w)))
+    return prove(lhs, rhs, engine=S.bourbaki_structure_engine(alg, reg), registry=reg)
+
+
+def test_j001_the_invariance_fires_only_on_a_structure_declaring_it():
+    from jacopy.proof.declarations import LEGACY_ASSUMPTION_RULES, LEGACY_LICENCES, DeclaredRule
+
+    Eb = _undeclared()
+    assert _invariance_goal(Eb).status == "RESIDUAL"  # it used to CLOSE on an unlicensed "hypothesis"
+    with pytest.raises(MissingDeclarationError):
+        S.BourbakiInvarianceDeclaration(Eb)
+    with pytest.raises(MissingDeclarationError):
+        S.bourbaki_structure_engine(Eb, invariance=True)
+    r = _invariance_goal(Eb.with_declarations("bourbaki-invariance"))
+    assert r.status == "CLOSED"
+    assert any(a.kind == "declared" and a.name.startswith("(7.8) invariance (Eb)") for a in r.requires)
+    for cls in (S.BourbakiInvarianceDeclaration, X.SplitAnchorDefinition, X.BLieREChiDirectionVanishes):
+        q = f"{cls.__module__}.{cls.__qualname__}"
+        assert issubclass(cls, DeclaredRule) and q not in LEGACY_ASSUMPTION_RULES and q not in LEGACY_LICENCES

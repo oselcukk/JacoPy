@@ -577,7 +577,6 @@ LEGACY_ASSUMPTION_RULES = frozenset(
         "jacopy.packages.generalized.bourbaki_precalculus.Axiom914Declaration",
         "jacopy.packages.generalized.bourbaki_severa.PhiIsotropyDeclaration",
         "jacopy.packages.generalized.bourbaki_severa.SymPartCollectDeclaration",
-        "jacopy.packages.generalized.bourbaki_structure.BourbakiInvarianceDeclaration",
         "jacopy.packages.generalized.courant_axioms.C3IdentityDeclaration",
         "jacopy.packages.generalized.courant_axioms.CourantInvarianceDeclaration",
         "jacopy.packages.generalized.courant_axioms.DLeibnizDefinition",
@@ -739,7 +738,6 @@ LEGACY_LICENCES = {
     "jacopy.packages.drinfeld.tilde_calculus.NambuMorphismDeclaration": "fundamental-identity",
     "jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition": "fundamental-identity",
     "jacopy.packages.poisson.nambu.NambuFIDeclaration": "fundamental-identity",
-    "jacopy.packages.generalized.bourbaki_structure.BourbakiInvarianceDeclaration": "bourbaki-invariance",
     "jacopy.packages.generalized.courant_axioms.CourantInvarianceDeclaration": "courant-invariance",
     # the composite-slot swap is the structure's declared antisymmetry at another
     # site (it fires only while its owner declares it): a declaration, recorded
