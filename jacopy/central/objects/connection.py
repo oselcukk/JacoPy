@@ -189,6 +189,13 @@ class Connection:
         Display name; defaults to ``"∇"``.
     bundle
         Bundle the connection lives on; defaults to :data:`TM`.
+    algebroid
+        For an E-connection: the algebroid it is a connection OF (its anchor
+        acts on functions, ``∇_u f = ρ(u)(f)``). Its carrier enters the
+        identity, so two algebroids on one bundle have different
+        E-connections (:func:`~jacopy.packages.metric_affine.e_connection.e_connection`
+        passes it). ``None`` (default): a connection identified by name and
+        bundle; the tangent algebroid's connection is the ordinary one.
     """
 
     __slots__ = ("_name", "_bundle", "_structure")
