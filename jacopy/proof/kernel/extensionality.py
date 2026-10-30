@@ -442,7 +442,8 @@ def fresh_generic_form(*, bundle, avoid: Iterable[Expr], hint: str = "α", regis
     from jacopy.central.objects.form import Form
 
     avoid = tuple(avoid)
-    w = Form(fresh_unclaimed_name(hint, avoid=avoid, registry=registry), degree=1, bundle=bundle)
+    w = Form(fresh_unclaimed_name(hint, avoid=avoid, registry=registry,
+                                  make=lambda n: Form(n, degree=1, bundle=bundle)), degree=1, bundle=bundle)
     return require_generic_form(w, bundle=bundle, avoid=avoid, registry=registry)
 
 
@@ -1717,11 +1718,13 @@ def derivation_signature(op: Expr, registry=None):
             return None
         from jacopy.central.objects.kind import kind_of  # noqa: WPS433
 
-        live = [c for c, sg in zip(op.children, sigs) if sg != ZERO_SIGNATURE]
-        if len(live) >= 2 and kind_of(Sum(*live), registry).kind == "mismatch":
-            # ONE judgment with the prove gate (F25G4 K3a K-2): a sum of nonzero
-            # operators THE typing refuses (L_X + Y, an operator beside a vector
-            # field) is no derivation; a zero summand is the zero operator
+        if kind_of(op, registry).kind == "mismatch":
+            # ONE judgment with the prove gate (F25G4 K3a K-2): a sum THE typing
+            # refuses (L_X + Y, an operator beside a vector field) is no
+            # derivation. A TYPED zero summand has its value's type (the one
+            # zero rule, F25-5 Z/P): 0·X + 0·d is a vector beside an operator,
+            # refused like X + d; only the numeral 0 is the zero of any slot
+            # (MERGE-F25-6, one answer with structurally_zero)
             return None
         real = [sg for sg in sigs if sg != ZERO_SIGNATURE]
         if not real:
