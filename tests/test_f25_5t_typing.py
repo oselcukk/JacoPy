@@ -303,3 +303,27 @@ def test_a_bare_name_courant_d_is_no_vector_field_of_m():
     D = CourantD("C", f)  # a bare name: no bundle identity
     assert kind_of(lie_bracket(D, X), reg).kind == "unknown"
     assert prove(lie_bracket(D, X), Neg(lie_bracket(X, D)), registry=reg).status != CLOSED
+
+
+# --- T2a K-1: an inhomogeneous head is evaluated component by component ----
+
+
+def test_an_inhomogeneous_form_is_evaluated_component_by_component():
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    (b,) = forms("b", degree=1)
+    (w,) = forms("w", degree=2)
+    (t,) = forms("t", degree=3)
+    eng = tangent_engine(registry=reg)
+    bw = MultiEval(Sum(b, w), X, Y)
+    assert kind_of(bw, reg).kind == "mismatch"  # b(X, Y) of a 1-form is no value
+    assert prove(bw, MultiEval(w, X, Y), engine=eng, registry=reg).status == INVALID
+    wt = MultiEval(Sum(w, t), X, Y)
+    assert prove(wt, Sum(MultiEval(w, X, Y), MultiEval(t, X, Y)), engine=eng, registry=reg).status == CLOSED
+    (T,) = tensors("T", upper=1, lower=1)
+    (S,) = tensors("S", upper=0, lower=2)
+    ts = MultiEval(Sum(T, S), X, slot_kind="mixed")
+    rhs = Sum(MultiEval(T, X, slot_kind="mixed"), MultiEval(S, X, slot_kind="vector"))
+    assert prove(ts, rhs, engine=eng, registry=reg).status == CLOSED

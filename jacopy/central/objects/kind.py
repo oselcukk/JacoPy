@@ -2653,6 +2653,14 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         v = _worst([_fits(a, want, deg) for a in args] + [_OK if k >= 1 else _BAD])
         if v == _OK:
             v = _one_bundle([head] + args)[0]
+        if not isinstance(head.degree, Degree) and head.parts and v == _OK:
+            # an INHOMOGENEOUS head of known components (b + w): evaluated component
+            # by component (decision A) — THE typing of each term's own evaluation,
+            # unified; a component of fewer slots than arguments (b(X, Y) of a
+            # 1-form) is a mismatch, and so is the whole (K-SAG F25-5, F25G4 T2a K-1:
+            # it was typed a form and HeadSum produced the ill-typed term)
+            return _merge(_component_evaluation(head.kind, q if head.kind == "multivector" else r, k, head.bundle)
+                          for q, r in head.parts)
         if not isinstance(head.degree, Degree):
             return _verdict_kind(v, Kind(head.kind, bundle=head.bundle))  # an inhomogeneous head
         return _verdict_kind(v, Kind(head.kind, head.degree - Degree.const(k), bundle=head.bundle))
@@ -2665,6 +2673,19 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
     if k == p:
         return _verdict_kind(v, FUNCTION)
     return _verdict_kind(v, Kind(head.kind, p - k, bundle=head.bundle))
+
+
+def _component_evaluation(kind: str, degree, k: int, bundle) -> Kind:
+    """The evaluation on ``k`` arguments of the degree-``degree`` component of an
+    inhomogeneous form / multivector (``kind``): a function at ``degree = k``, a
+    ``(degree − k)``-form / -vector above, a MISMATCH below (the component has
+    no ``k`` slots); a symbolic degree by Degree arithmetic."""
+    d = degree.as_int() if isinstance(degree, Degree) else degree
+    if d is None:
+        return Kind(kind, degree - Degree.const(k), bundle=bundle)
+    if d < k:
+        return MISMATCH
+    return FUNCTION if d == k else Kind(kind, d - k, bundle=bundle)
 
 
 def _kind_of_lie_bracket_vf(expr, registry) -> Kind:
