@@ -445,3 +445,11 @@ def test_a_bare_name_section_wrong_fix(env, monkeypatch):
     Df = CourantD("C", f)
     monkeypatch.setattr(kind_mod, "unshown_sum_type", lambda sides, registry=None: None)
     assert prove(Sum(Df, X), Sum(X, Df), registry=reg).status == "CLOSED"
+
+
+def test_a_carrier_bound_section_closes_beside_its_bundle(env):
+    reg, X = env["reg"], env["X"]
+    CourantD, C, f, g, x, y = _courant(reg)
+    Df = CourantD(C, f)
+    assert prove(Sum(Df, x), Sum(x, Df), registry=reg).status == "CLOSED"
+    assert prove(Sum(Df, X), Sum(X, Df), registry=reg).status == "INVALID"  # a C-section beside a TM vector
