@@ -91,6 +91,12 @@ def tilde_multivector_degree(
         )
     if isinstance(expr, Act):
         op = expr.op
+        if not ((isinstance(op, (ExteriorDerivative, LieDerivative)) and belongs_to(op, calculus))
+                or isinstance(op, TildeInterior)):
+            # an application of any OTHER operator (a vector field on a function, X(g)) is
+            # graded by THE structural reading like any value: X(g) is a function, a tilde
+            # 0-form (MERGE-F25-6: lane D's role reading writes <X, dg> as X(g))
+            return multivector_degree(expr, registry)
         inner = tilde_multivector_degree(calculus, expr.arg, registry)
         if inner is None:
             return None

@@ -237,3 +237,42 @@ def test_a_bare_name_courant_d_is_no_section_of_a_known_bundle():
     assert prove(Sum(Df, x), Sum(x, Df), engine=eng, registry=reg).status == "CLOSED"
     assert kind_of(Pairing(mu, Df), reg).kind == "function"
     assert prove(Pairing(a, Df), Pairing(a, Df), registry=reg).status == "INVALID"  # a TM form on a C-section
+
+
+# --------------------------------------------------------------------- #
+# lanes D x R: the tilde calculus grades X(g) (lane D writes <X, dg> as    #
+# X(g)) as a tilde 0-form, so d~(X(g)) is a tilde 1-form, never a section #
+# --------------------------------------------------------------------- #
+
+
+def test_the_tilde_calculus_grades_a_vector_field_on_a_function_as_a_function():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.packages.poisson.core import poisson_structure
+    from jacopy.packages.poisson.tilde import d, tilde_calculus, tilde_multivector_degree
+
+    reg = PropertyRegistry()
+    (g,) = functions("g", registry=reg)
+    (X,) = vector_fields("X")
+    P = poisson_structure("pi")
+    calc = tilde_calculus(P)
+    phi = Act(X, g)
+    assert tilde_multivector_degree(P, phi, reg) == 0
+    assert tilde_multivector_degree(P, Act(calc.d, phi), reg) == 1
+    assert not calc.is_section(Act(calc.d, phi), reg)  # a tilde 1-form (a vector field of M)
+    assert calc.is_section(d(g), reg)  # the twin: a 1-form of M is a section of T*M
+
+
+@pytest.mark.parametrize("name", ["prove_lie_tilde_commutator_on_exacts",
+                                  "prove_lie_tilde_d_iota_commutation_on_exacts",
+                                  "prove_lie_tilde_d_iota_exact_on_exacts"])
+def test_the_q3_tilde_provers_reach_their_cited_jacobi_instance(name):
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.packages.poisson import tilde
+    from jacopy.packages.poisson.core import poisson_structure
+
+    reg = PropertyRegistry()
+    f, g, h = functions("f g h", registry=reg)
+    (X,) = vector_fields("X")
+    r = getattr(tilde, name)(poisson_structure("pi"), f, g, X, h, registry=reg)
+    assert r.status == "UNVERIFIED", (r.status, r.reason)  # the cited instance's record is hand-built (honest)
