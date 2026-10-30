@@ -70,10 +70,12 @@ def _distribute_wedge(factors: Tuple[Expr, ...]) -> Expr:
                 terms.append(distribute(sub))
             if not terms:
                 # an empty Sum factor (the numeral 0): kept for the typed zero
-                # judgment, as in a product (see _distribute_product)
+                # judgment, spelled by THE wedge constructor's zero rule
+                # (Wedge.make: a ∧ 0 ∧ c = 0·(a ∧ c), the zero OF the wedge's
+                # type; K-SAG F25-5 Z), never a raw Wedge with a numeral child
                 from jacopy.core.expr import Zero
 
-                return Wedge(*left, Zero, *right)
+                return Wedge.make(*left, Zero, *right)
             if len(terms) == 1:
                 return terms[0]
             return Sum.make(*terms)

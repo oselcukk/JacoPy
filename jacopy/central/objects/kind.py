@@ -43,7 +43,7 @@ from jacopy.core.trust import library_value as _library_value
 from jacopy.core.trust import user_stated as _user_stated
 
 import functools
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional, Tuple
 
 from jacopy.algebra.grading import DegreeOrUnknown, Unknown, as_concrete, is_unknown
@@ -100,11 +100,19 @@ class Kind:
     degree: DegreeOrUnknown = Unknown
     signature: Optional[Tuple[int, int]] = None
     bundle: object = None
-    #: a ZERO of this kind written ``0·x`` (K-SAG F25, D6): it fits a slot of
-    #: its kind at ANY degree (the numeral 0 is the zero of every degree; a
-    #: graded zero folded into a product keeps the product's degree, not
-    #: x's). Not part of the type's identity.
+    #: the value is a ZERO of this type (THE single zero rule, K-SAG F25-5 Z):
+    #: zeroness is computed AFTER the typing, so a zero is the zero OF the
+    #: computed type — ``0·x`` has exactly the type of ``x`` (kind, degree,
+    #: bundle) and fits exactly the slots ``x`` fits; ``0·w`` of a 2-form is no
+    #: 1-form. The bare numeral is :data:`ZERO` (the zero of whatever space its
+    #: slot asks for). Not part of the type's identity.
     zero: bool = field(default=False, compare=False)
+    #: on a ``zero``: its family and bundle are fixed but its DEGREE is not —
+    #: the bare numeral 0 under an operator that fixes the family of its value
+    #: but not the degree (``d(0)``, ``ι_X(0)``, ``ι_P(0)``, ``⋆0``). Such a zero
+    #: fits its family at any degree; a typed ``0·x`` never has it (its degree
+    #: is ``x``'s). Not part of the type's identity.
+    any_degree: bool = field(default=False, compare=False)
     #: on a ``mismatch`` whose cause is a SYMBOLIC degree (K-SAG F25-T4): the
     #: equation ``(degree, wanted)`` under which the slot would fit — the
     #: expression is well typed only at that value, and no degree is ever read
@@ -179,15 +187,54 @@ def _as_vector(k: Kind) -> Kind:
     """A 1-vector (the multivector grading's degree-1 part) IS a vector —
     THE identification (the prove gate's side comparison reads it too)."""
     if k.kind == "multivector" and k.concrete_degree == 1:
-        return Kind("vector", bundle=k.bundle, zero=k.zero)
+        return Kind("vector", bundle=k.bundle, zero=k.zero, any_degree=k.any_degree)
     return k
+
+
+def _zeroed(k: Kind) -> Kind:
+    """THE zero of the computed type ``k`` (the single zero rule: zeroness
+    after typing): ``k`` marked ``zero``; an unknown / mismatch / the numeral
+    :data:`ZERO` as it is."""
+    if not k.known or k.kind == "zero" or k.zero:
+        return k
+    return replace(k, zero=True, any_degree=False)
+
+
+def _free_zero(kind: str, bundle) -> Kind:
+    """The bare numeral 0 under an operator that fixes the FAMILY ``kind`` and
+    the ``bundle`` of its value but not its degree (``d(0)``, ``ι_X(0)``)."""
+    return Kind(kind, bundle=bundle, zero=True, any_degree=True)
+
+
+def _zero_of(value: Kind, zeros) -> Kind:
+    """THE zero of the computed type ``value`` of a node (multilinear in its
+    operands) whose zero operands are ``zeros``: of an OPEN degree when one of
+    them has an open degree and the value is graded (``d(0) ∧ a``)."""
+    z = _zeroed(value)
+    if z.zero and z.kind in ("form", "multivector") and any(k.any_degree for k in zeros):
+        return replace(z, degree=Unknown, parts=None, any_degree=True)
+    return z
+
+
+def _is_zero_kind(k: Kind) -> bool:
+    """A zero by THE typing: the numeral :data:`ZERO` or a typed zero."""
+    return k.kind == "zero" or k.zero
+
+
+def _fixed_degree(k: Kind) -> bool:
+    """Is the degree of ``k`` part of its type (everything but a zero whose
+    degree the expression leaves open, :attr:`Kind.any_degree`)?"""
+    return not (k.zero and k.any_degree)
 
 
 def _as_term(z: Kind) -> Kind:
     """The zero ``0·x`` of kind ``z`` read as a term ``x`` of that kind (no zero
     mark): a zero is a term of a sum exactly when a NONZERO value of its kind
-    would be (K-SAG F25-4 T5, F25G3 K3 S-1)."""
-    return Kind(z.kind, z.degree, z.signature, z.bundle, sym_signature=z.sym_signature, values=z.values,
+    would be (K-SAG F25-4 T5, F25G3 K3 S-1). A zero of an OPEN degree
+    (:attr:`Kind.any_degree`, ``d(0)``) is a term wherever some degree of its
+    family is: read at degree 0."""
+    degree = Degree.const(0) if z.any_degree else z.degree
+    return Kind(z.kind, degree, z.signature, z.bundle, sym_signature=z.sym_signature, values=z.values,
                 parts=z.parts)
 
 
@@ -240,7 +287,13 @@ def _merge(kinds) -> Kind:
         whole = _merge(kinds + [_as_term(z) for z in zeros])
         if not whole.known:
             return whole
-        return _merge(kinds) if kinds else zeros[0]
+        # the value is the sum of the nonzero terms; a sum of zeros only is THE
+        # zero of the sum's type (0·a + 0·w: a zero of Ω^•, not of Ω^1)
+        if kinds:
+            return _merge(kinds)
+        if all(z.any_degree for z in zeros) and whole.kind in ("form", "multivector"):
+            return replace(whole, degree=Unknown, parts=None, zero=True, any_degree=True)
+        return _zeroed(whole)
     if not kinds:
         return ZERO
     if any(not k.known for k in kinds):
@@ -678,8 +731,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             whole = _kind_of_ordered_product([c for c, k in zip(expr.children, kinds) if k.kind != "zero"],
                                              nonzero, registry)
             if whole.known:
-                return Kind(whole.kind, whole.degree, whole.signature, whole.bundle, zero=True,
-                            sym_signature=whole.sym_signature, values=whole.values, parts=whole.parts)
+                return replace(whole, zero=True, any_degree=False)  # 0·x: exactly x's type
             if all(_typed_parts(c, registry) for c in expr.children):
                 # 0·(a composition of typed factors, X·Y): the zero OPERATOR —
                 # of operator kind, like every other ``0·x`` (it is not the
@@ -687,7 +739,10 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
                 # K-SAG F25-R, item 12)
                 return Kind("operator", zero=True)
             return whole
-        return _kind_of_ordered_product(expr.children, kinds, registry)
+        whole = _kind_of_ordered_product(expr.children, kinds, registry)
+        # a TYPED zero factor (0·a, d(0)) makes the product THE zero of its
+        # computed type (the single zero rule: zeroness after typing)
+        return _zeroed(whole) if any(k.zero for k in kinds) else whole
     if isinstance(expr, Power):
         # a natural power IS its n-fold product (Power.natural_expansion,
         # K1-8): f^n a function, ω^n the product of forms; f⁻¹, f^½ are
@@ -786,7 +841,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         if head.kind in ("form", "multivector") and head.concrete_degree is not None:
             if head.concrete_degree != expr.arity:
                 v = _BAD
-        elif head.kind in ("form", "multivector") and not head.zero:
+        elif head.kind in ("form", "multivector") and not (head.zero and head.any_degree):
             # the node states the head's arity; a head of a SYMBOLIC degree k
             # has it only when k = arity (K-SAG F25-T4) — not as written
             v = _worst([_symbolic_misfit(head.degree, expr.arity), v])
@@ -843,40 +898,31 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         # (a 0-form) to an n-form, ⋆f = f·vol; a vector, a multivector, a
         # tensor, a form of another bundle is a known error (K-SAG F25-T4)
         inner = kind_of(expr.arg, registry)
-        if inner.kind == "zero":
-            return ZERO
         if inner.kind in ("unknown", "mismatch"):
             return inner
         mb = kind_of(expr.metric, registry).bundle if expr.metric is not None else None
-        if inner.kind == "function":
-            inner = Kind("form", 0, bundle=None)
-        if inner.kind != "form":
-            return MISMATCH
-        if _one_bundle([inner, Kind("form", bundle=mb)])[0] != _OK:
-            return MISMATCH
-        bundle = inner.bundle if inner.bundle is not None else mb
-        if is_unknown(inner.degree):
-            return Kind("form", bundle=bundle)  # an inhomogeneous form stays a form
-        return _form_or_lower(expr.dim - inner.degree, bundle)
+        if inner.kind == "zero":
+            # ⋆0: the numeral is a form of the metric's bundle of an open degree
+            # (THE single zero rule, K-SAG F25-5 Z)
+            return _free_zero("form", mb)
+        if inner.zero:
+            return _zero_of(_kind_of_hodge(_as_term(inner), mb, expr.dim), [inner])
+        return _kind_of_hodge(inner, mb, expr.dim)
     if isinstance(expr, Wedge):
         return _kind_of_wedge([kind_of(c, registry) for c in expr.children])
     if isinstance(expr, TensorProduct):
         parts = [kind_of(c, registry) for c in expr.children]
-        if any(p.kind == "zero" for p in parts):
+        # THE single zero rule (K-SAG F25-5 Z): the numeral 0 is a scalar factor
+        # (0 ⊗ x = 0·x), a product with a zero factor THE zero of its computed
+        # type — 0 ⊗ u of an E-section is no TM value, 0 ⊗ (X·Y) no tensor
+        zero = any(_is_zero_kind(p) for p in parts)
+        if any(p.any_degree for p in parts):
+            return UNKNOWN  # a factor of an open degree: no signature shown
+        parts = [_as_term(p) if p.zero else p for p in parts if p.kind != "zero"]
+        if not parts:
             return ZERO
-        if any(p.kind == "unknown" for p in parts):
-            return UNKNOWN
-        sigs = [_as_signature(p) for p in parts]
-        if all(s is not None for s in sigs):
-            q = sum((Degree.const(s[0]) if isinstance(s[0], int) else s[0] for s in sigs), Degree.const(0))
-            r = sum((Degree.const(s[1]) if isinstance(s[1], int) else s[1] for s in sigs), Degree.const(0))
-            # a factor of a SYMBOLIC degree gives a symbolic signature (K-SAG
-            # F25-T4: h ⊗ a with h a k-form is a (0, k + 1) tensor)
-            if q.as_int() is not None and r.as_int() is not None:
-                return _bundled(Kind("tensor", signature=(q.as_int(), r.as_int())), parts)
-            return _bundled(_tensor_sig_kind(q, r), parts)
-        # an operator factor, an inhomogeneous form: no tensor (K-SAG F25-T4)
-        return MISMATCH
+        value = parts[0] if len(parts) == 1 else _kind_of_tensor_factors(parts)
+        return _zeroed(value) if zero else value
 
     # --- operator applications --------------------------------------
     if isinstance(expr, Act):
@@ -924,6 +970,38 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     return UNKNOWN
 
 
+def _kind_of_hodge(inner: Kind, mb, dim) -> Kind:
+    """``⋆x`` for ``x`` of kind ``inner`` and a metric of bundle ``mb``."""
+    if inner.kind == "function":
+        inner = Kind("form", 0, bundle=None)
+    if inner.kind != "form":
+        return MISMATCH
+    if _one_bundle([inner, Kind("form", bundle=mb)])[0] != _OK:
+        return MISMATCH
+    bundle = inner.bundle if inner.bundle is not None else mb
+    if is_unknown(inner.degree):
+        return Kind("form", bundle=bundle)  # an inhomogeneous form stays a form
+    return _form_or_lower(dim - inner.degree, bundle)
+
+
+def _kind_of_tensor_factors(parts) -> Kind:
+    """``x_1 ⊗ … ⊗ x_n`` of factors of kinds ``parts``: signatures add; an
+    operator factor, an inhomogeneous form: no tensor."""
+    if any(p.kind == "unknown" for p in parts):
+        return UNKNOWN
+    sigs = [_as_signature(p) for p in parts]
+    if all(s is not None for s in sigs):
+        q = sum((Degree.const(s[0]) if isinstance(s[0], int) else s[0] for s in sigs), Degree.const(0))
+        r = sum((Degree.const(s[1]) if isinstance(s[1], int) else s[1] for s in sigs), Degree.const(0))
+        # a factor of a SYMBOLIC degree gives a symbolic signature (K-SAG
+        # F25-T4: h ⊗ a with h a k-form is a (0, k + 1) tensor)
+        if q.as_int() is not None and r.as_int() is not None:
+            return _bundled(Kind("tensor", signature=(q.as_int(), r.as_int())), parts)
+        return _bundled(_tensor_sig_kind(q, r), parts)
+    # an operator factor, an inhomogeneous form: no tensor (K-SAG F25-T4)
+    return MISMATCH
+
+
 def _kind_of_commutator(expr, registry) -> Kind:
     """``[A, B] = A·B − (−1)^{|A||B|} B·A`` (K-SAG F25-T4): the graded
     commutator in the algebra both operands live in —
@@ -939,15 +1017,36 @@ def _kind_of_commutator(expr, registry) -> Kind:
     A value that is no operator (a form, a p-vector, a tensor, a section of
     another bundle) beside an operator is in no common algebra: a mismatch."""
     kinds = [_as_vector(kind_of(x, registry)) for x in (expr.a, expr.b)]
-    if any(k.kind == "zero" for k in kinds):
-        return ZERO
+    xs = [expr.a, expr.b]
+    zeros = [k for k in kinds if _is_zero_kind(k)]
+    if zeros:
+        # THE single zero rule (K-SAG F25-5 Z): [0, B] is THE zero of the
+        # commutator's computed type — the numeral 0 is an element of the
+        # algebra B lives in (a 0-form beside a form or a function), so [0, u]
+        # of an E-section is as ill-typed as [u, u], [0, X·Y] an operator zero
+        if all(k.kind == "zero" for k in kinds):
+            return ZERO
+        for i, k in enumerate(kinds):
+            if k.kind == "zero":
+                o = kinds[1 - i]
+                kinds[i] = FUNCTION if o.kind in ("function", "form") else _as_term(o)
+                xs[i] = xs[1 - i]
+            elif k.zero:
+                kinds[i] = _as_term(k)
+        return _zero_of(_commutator_value(kinds, xs), [k for k in zeros if k.kind != "zero"])
+    return _commutator_value(kinds, xs)
+
+
+def _commutator_value(kinds, xs) -> Kind:
+    """The commutator of operands ``xs`` of kinds ``kinds``
+    (:func:`_kind_of_commutator`)."""
     if any(k.kind == "mismatch" for k in kinds):
         return MISMATCH
     if any(not k.known for k in kinds):
         return UNKNOWN
     a, b = kinds
     if a.kind == "vector" and b.kind == "vector":
-        if all(is_operator_factor(k, x) for k, x in zip(kinds, (expr.a, expr.b))):
+        if all(is_operator_factor(k, x) for k, x in zip(kinds, xs)):
             return _bundled(Kind("vector"), kinds)
         return MISMATCH  # sections of another bundle do not act: no Lie bracket of operators
     if all(k.kind in ("function", "form") for k in kinds):
@@ -961,7 +1060,7 @@ def _kind_of_commutator(expr, registry) -> Kind:
         return k.kind in ("operator", "function") or (k.kind == "vector" and is_operator_factor(k, x)) or (
             isinstance(x, Symbol) and k.kind == "form")
 
-    if all(operator_like(k, x) for k, x in zip(kinds, (expr.a, expr.b))):
+    if all(operator_like(k, x) for k, x in zip(kinds, xs)):
         return Kind("operator")
     return MISMATCH
 
@@ -1111,7 +1210,7 @@ def _cotangent_slot(k: Kind, want: str, B) -> str:
     if k.bundle is not None and not _same_bundle_id(k.bundle, B):
         return _BAD
     kv = _as_vector(k)
-    symbolic_form = kv.kind == "form" and kv.concrete_degree is None and not kv.zero
+    symbolic_form = kv.kind == "form" and kv.concrete_degree is None and _fixed_degree(kv)
     section = _fits(k, "form", 1)
     calc_form = _OK if kv.kind in ("function", "vector", "multivector") else (
         _symbolic_misfit(kv.degree, 0) if symbolic_form else _BAD)
@@ -1615,9 +1714,20 @@ def _registry_graded(expr, registry) -> Kind:
 def _kind_of_wedge(parts) -> Kind:
     """``∧`` adds exterior degrees: scalar factors are transparent
     (``f ∧ X = f·X``), all forms make a form, all vectors /
-    multivectors make a multivector; anything else is unknown."""
-    if any(p.kind == "zero" for p in parts):
-        return ZERO
+    multivectors make a multivector; anything else is unknown.
+
+    THE single zero rule (K-SAG F25-5 Z): the numeral 0 is a scalar factor —
+    ``a ∧ 0`` is ``0·a`` (as :meth:`Wedge.make` spells it) — and a wedge with a
+    zero factor is THE zero of the wedge's computed type: ``0 ∧ u`` of an
+    E-section is a zero of Λ^•E (``0 ∧ u + X`` is ill-typed as ``u + X``),
+    ``0 ∧ (X·Y)`` of an operator no value at all."""
+    rest = [p for p in parts if p.kind != "zero"]
+    if len(rest) != len(parts):
+        if not rest:
+            return ZERO
+        return _zeroed(_kind_of_wedge(rest))
+    if any(p.zero for p in parts):
+        return _zero_of(_kind_of_wedge([_as_term(p) for p in parts]), [p for p in parts if p.zero])
     parts = [_as_vector(p) for p in parts]
     geometric = [p for p in parts if p.kind != "function"]
     if not geometric:
@@ -1833,8 +1943,8 @@ def _bundled(k: Kind, parts) -> Kind:
     b = _common_bundle(parts)
     if b is _CLASH:
         return MISMATCH
-    return Kind(k.kind, k.degree, k.signature, b, zero=k.zero, sym_signature=k.sym_signature, values=k.values,
-                parts=k.parts)
+    return Kind(k.kind, k.degree, k.signature, b, zero=k.zero, any_degree=k.any_degree, sym_signature=k.sym_signature,
+                values=k.values, parts=k.parts)
 
 
 def _form_or_lower(degree: Degree, bundle) -> Kind:
@@ -1881,8 +1991,10 @@ def _kind_of_operator_combination(op, arg, registry) -> Optional[Kind]:
             return kind_of(applied, registry)
         if len(ops) == 1 and all(k.kind in ("function", "zero", "operator") for k in ks):
             applied = kind_of(_Act(ops[0], arg), registry)
-            if any(k.kind == "zero" for k in ks) and applied.known:
-                return ZERO  # the zero multiple of an operator that ACTS on x (0·(X·Y) does not act on a form)
+            if any(k.kind == "zero" for k in ks):
+                # the zero multiple of an operator that ACTS on x: THE zero of the
+                # value's type (0·(X·Y) does not act on a form)
+                return _zeroed(applied)
             return applied
     return None
 
@@ -1891,7 +2003,7 @@ def _function_slot_misfit(inner: Kind) -> Kind:
     """A KNOWN value of ``inner`` that is no function, in a function slot (the
     argument of a vector field): a mismatch — carrying the equation ``k = 0``
     when it is a form / multivector of a non-concrete degree ``k``."""
-    if inner.kind in ("form", "multivector") and inner.concrete_degree is None and not inner.zero:
+    if inner.kind in ("form", "multivector") and inner.concrete_degree is None and _fixed_degree(inner):
         return _misfit_kind(inner.degree, 0)
     return MISMATCH
 
@@ -1927,7 +2039,7 @@ def _kind_of_zero_direction(op, arg, inner: Kind, registry) -> Kind:
     else:
         (direction,) = vector_fields("_0", bundle=bundle)
     along = kind_of(Act(op.with_slots(direction), arg), registry)
-    return ZERO if along.known else along
+    return _zeroed(along)  # THE zero of the value's type along a nonzero direction
 
 
 def _differentiates(inner: Kind, bundle) -> bool:
@@ -1938,7 +2050,19 @@ def _differentiates(inner: Kind, bundle) -> bool:
     return inner.bundle is None or _same_bundle_id(inner.bundle, bundle)
 
 
-def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
+def _kind_of_act(expr, registry) -> Kind:
+    """THE typing of ``D(a)`` (:func:`_act_value`) with THE single zero rule
+    (K-SAG F25-5 Z): an application with a zero argument or a zero operator
+    is THE zero of its computed type, after every check of the operator and
+    its slot (``u(0)`` of an E-section, which acts on nothing, is no value)."""
+    value = _act_value(expr, registry)
+    zeros = [k for k in (kind_of(expr.op, registry), kind_of(expr.arg, registry)) if _is_zero_kind(k)]
+    if zeros:
+        return _zero_of(value, [k for k in zeros if k.kind != "zero"])
+    return value
+
+
+def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     """``degree(Act(D, a)) = action_shift(D, domain(a)) + degree(a)`` —
     only when ``D``'s homogeneous shift on that domain is known:
     ``X(f)`` a function, ``d: +1``, ``ι_X: −1``, ``ι_P: −p``,
@@ -1970,7 +2094,7 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     inner = kind_of(arg, registry)
     head = _as_vector(kind_of(op, registry))
     if head.kind in ("form", "multivector") and head.concrete_degree is not None and head.concrete_degree >= 1 \
-            and not head.zero and not isinstance(op, (Symbol, Derivation)) \
+            and not isinstance(op, (Symbol, Derivation)) \
             and type(op) not in _typed_operator_classes():
         # a VALUE of known non-operator kind in operator position — a p-form,
         # a p-vector (p ≥ 2) — acts on nothing: a known error (K-SAG F25G
@@ -1978,19 +2102,23 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         # gate refuses a = X on functions). A function acts by multiplication
         # (s(x) = s·x); a symbolic degree may be 0 — not decided here. An
         # abstract graded SYMBOL (a registry Graded(k)) and an operator class
-        # (a Derivation, ♭, ♯, ι, …) are not values here: they may act.
+        # (a Derivation, ♭, ♯, ι, …) are not values here: they may act. A
+        # typed zero 0·a is a value of a's type (the single zero rule, K-SAG
+        # F25-5 Z): (0·a)(X) acts on nothing either.
         return MISMATCH
-    if head.kind in ("tensor", "valued_form") and not head.zero and not isinstance(op, (Symbol, Derivation)) \
+    if head.kind in ("tensor", "valued_form") and not isinstance(op, (Symbol, Derivation)) \
             and type(op) not in _typed_operator_classes():
         # a tensor value (an inhomogeneous element of T(M): X + a), a valued form in
         # operator position acts on nothing: a known error (K-SAG F25-4 T5)
         return MISMATCH
-    if head.kind == "function" and not head.zero and not isinstance(op, Derivation):
+    if head.kind == "function" and not isinstance(op, Derivation):
         # a function in operator position acts by multiplication: s(x) = s·x
         # (ScalarActAsMultiplicationDefinition) — the kind of the product
         return kind_of(Product(op, arg), registry)
-    if inner.kind == "zero":
-        return ZERO
+    # the numeral 0 as the argument is NOT decided here: it is the zero of the
+    # space the operator's slot asks for, so every branch below checks the
+    # operator first (THE single zero rule, K-SAG F25-5 Z: u(0) of an E-section,
+    # which acts on nothing, was a zero)
     if (isinstance(op, (Interior, LieDerivative, CovariantOp)) and kind_of(op.vector, registry).kind == "zero") \
             or (isinstance(op, MultivectorInterior) and kind_of(op.multivector, registry).kind == "zero"):
         return _kind_of_zero_direction(op, arg, inner, registry)  # ι_0, L_0, ∇_0, ι_{P=0}
@@ -2006,6 +2134,8 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             B = _calculus_bundle(op)
             if B is None:
                 if getattr(op, "_calculus", None) is None:
+                    if inner.kind == "zero":
+                        return _free_zero("form", None)  # d(0): a form zero of an open degree
                     # a d built without a calculus (ExteriorDerivative(name, skew=…)):
                     # an exterior derivative of the DEFAULT grading — d f a 1-form,
                     # d of a p-form a (p + 1)-form of its bundle (K-SAG F25-T4: it
@@ -2018,6 +2148,8 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
                                     bundle=inner.bundle)
                     return MISMATCH if inner.known else UNKNOWN
                 return UNKNOWN
+            if inner.kind == "zero":
+                return _free_zero("form", B)  # d_E(0): an E-form zero of an open degree
             if inner.kind == "function":
                 return Kind("form", 1, bundle=B)
             if inner.kind == "form":
@@ -2029,9 +2161,11 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             if inner.known:
                 return MISMATCH
             return UNKNOWN
-        if inner.kind == "function":
+        if inner.kind in ("function", "zero"):
             from jacopy.central.objects.bundle import TM
 
+            if inner.kind == "zero":
+                return _free_zero("form", TM)  # d(0): a TM form zero of an open degree
             return Kind("form", 1, bundle=TM)  # d of a function: a TM 1-form
         if inner.bundle is not None and not _is_tangent_bundle(inner.bundle):
             return MISMATCH  # the TM d of a form of another bundle (K-SAG F25, T2a-V)
@@ -2053,6 +2187,9 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         vk = _as_vector(kind_of(op.vector, registry))  # a 1-vector is a vector (K-SAG F25-T4)
         if vk.kind != "vector":
             return UNKNOWN
+        if inner.kind == "zero":
+            # ι_X(0): a form zero of X's bundle, of an open degree
+            return _free_zero("form", vk.bundle)
         if inner.kind == "function":
             return ZERO
         if inner.kind == "form" and not is_unknown(inner.degree):
@@ -2102,11 +2239,20 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         p = kind_of(op.multivector, registry)
         if p.kind in ("vector", "multivector") and not is_unknown(p.degree) and p.degree != op.multivector_degree:
             return UNKNOWN  # the registry contradicts the node's stated degree
+        if p.kind == "function" and op.multivector_degree == Degree.const(0):
+            # ι_f x of a 0-vector f is the multiplication f·x (K-SAG F25G4 T2a M-1:
+            # ι_f θ = f·θ, and ι_0 θ = 0 along the zero 0-vector)
+            return kind_of(Product(op.multivector, arg), registry)
         p_ok = (
             p.kind in ("vector", "multivector")
             and as_concrete(p.degree) is not None
             and as_concrete(p.degree) >= 1
         )
+        if inner.kind == "zero":
+            # ι_P(0): a form zero of P's bundle, of an open degree
+            if p.kind in ("vector", "multivector"):
+                return _free_zero("form", p.bundle)
+            return MISMATCH if p.known else UNKNOWN
         if inner.kind == "function":
             # ι_P f = 0 only for a certified p-vector P, p ≥ 1; for a k-vector of
             # a SYMBOLIC k it is a function either way (0, or P·f at k = 0)
@@ -2191,7 +2337,7 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         # m(X) IS a vector field (the image is held in the node): on a
         # function it gives a function; m(X) applied to a vector Y is a
         # composition, not typed
-        return FUNCTION if inner.kind == "function" else UNKNOWN
+        return FUNCTION if inner.kind in ("function", "zero") else UNKNOWN
     ok_kind = _as_vector(kind_of(op, registry))  # a 1-vector acts as the vector field it is
     if ok_kind.kind == "vector" and ok_kind.bundle is not None and not _is_tangent_bundle(ok_kind.bundle):
         # a section of a bundle other than TM does not act on anything (only
@@ -2213,11 +2359,13 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     if isinstance(op, Product) and ok_kind.kind == "operator" and _composes_function_operators(op, registry):
         # a composition of vector fields and function multiplications (X·Y,
         # X·f) maps functions to functions — and acts on nothing else
-        if inner.kind == "function":
-            return FUNCTION
+        if inner.kind in ("function", "zero"):
+            return FUNCTION  # the numeral is the zero FUNCTION here
         if inner.known:
             return _function_slot_misfit(inner)
-    if not isinstance(op, Derivation) and inner.kind == "function":
+    if is_operator_factor(ok_kind, op) and ok_kind.kind == "vector" and inner.kind == "zero":
+        return FUNCTION  # X(0): the numeral is the zero function, X's slot
+    if not isinstance(op, Derivation) and inner.kind in ("function", "zero"):
         # a vector-valued operator node ([X,Y] = XY − YX of two vector
         # fields, Λ♯(dh), …) acting on a function is a function — only
         # when the vector is (or may be) TANGENT
@@ -2229,8 +2377,8 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     if isinstance(op, Derivation):
         lift = _type_attr(op, "wedge_degree", statement="has this exterior degree")
         if isinstance(lift, Degree) and lift == Degree.const(1):
-            # a vector field acting on a function is a function
-            return FUNCTION if inner.kind == "function" else UNKNOWN
+            # a vector field acting on a function (the numeral: the zero function)
+            return FUNCTION if inner.kind in ("function", "zero") else UNKNOWN
         if (
             not isinstance(lift, Degree)
             and _type_attr(op, "degree", statement="has this degree") == Degree.const(0)
@@ -2239,6 +2387,10 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             # a degree-0 derivation of C∞(M) maps functions to
             # functions (X(f), ∇_X f, [X,Y](f), L_X f)
             return FUNCTION
+        if inner.kind == "zero":
+            return ZERO  # D(0) of an operator of the caller's: the zero of its codomain
+    if inner.kind == "zero" and ok_kind.kind == "operator":
+        return ZERO  # an operator acting: the zero of its codomain, not decided further
     return UNKNOWN
 
 
@@ -2349,7 +2501,7 @@ def _fits(k: Kind, want: str, degree=None) -> str:
     if want in ("vector", "section", "tangent") and k.kind == "multivector" and k.concrete_degree == 1:
         k = Kind("vector", bundle=k.bundle)  # a 1-vector is a vector
     if want in ("vector", "section", "tangent") and k.kind == "multivector" and k.concrete_degree is None \
-            and not k.zero:
+            and not (k.zero and k.any_degree):
         return _symbolic_misfit(k.degree, 1)  # a k-vector is a vector only when k = 1
     if want in ("section", "tangent"):
         if k.kind != "vector":
@@ -2359,12 +2511,12 @@ def _fits(k: Kind, want: str, degree=None) -> str:
         tangent = _is_tangent_bundle(k.bundle)
         return _OK if tangent == (want == "tangent") else _BAD
     if want == "function":
-        if k.kind in ("form", "multivector") and k.concrete_degree is None and not k.zero:
+        if k.kind in ("form", "multivector") and k.concrete_degree is None and not (k.zero and k.any_degree):
             return _symbolic_misfit(k.degree, 0)  # a k-form is a function only when k = 0
         return _OK if k.kind == "function" else _BAD
     if k.kind != want:
         return _BAD
-    if degree is not None and not k.zero:
+    if degree is not None and not (k.zero and k.any_degree):
         c = k.concrete_degree
         if c is None:
             return _symbolic_misfit(k.degree, degree)
@@ -2440,7 +2592,7 @@ def _kind_of_pairing(expr, registry) -> Kind:
     # Degree arithmetic (K-SAG F25-T4) — never a degree read from the arity
     for f, x in ((ka, kx), (kx, ka)):
         if f.kind in ("form", "multivector") and isinstance(f.degree, Degree) and f.concrete_degree is None \
-                and not f.zero:
+                and not (f.zero and f.any_degree):
             vx = _fits(x, "vector") if f.kind == "form" else _fits(x, "form", 1)
             if vx == _OK:
                 return _verdict_kind(_one_bundle([f, x])[0],
@@ -2473,9 +2625,65 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         return _kind_of_hooked_eval(hooked, expr.head, expr.args, registry)
     head = kind_of(expr.head, registry)
     args = [kind_of(a, registry) for a in expr.args]
+    value = _multi_eval_value(head, args)
+    # THE single zero rule (K-SAG F25-5 Z): an evaluation with a zero head or a
+    # zero argument is THE zero of its computed type — after every slot check
+    zeros = [x for x in [head] + args if x.zero]
+    if zeros or any(x.kind == "zero" for x in args):
+        return _zero_of(value, zeros)
+    return value
+
+
+def _zero_head_value(head: Kind, args) -> Kind:
+    """``0(a_1, …, a_k)``: the numeral (or a form / multivector zero of an open
+    degree) as the head — a zero where the head's family takes the arguments
+    (each a vector or a 1-form, of one bundle; an operator, a 2-form, a
+    function is no argument of any evaluation). The value's degree is not
+    fixed by the expression: the numeral zero."""
+    verdicts = []
+    for a in args:
+        if a.kind == "zero":
+            verdicts.append(_OK)
+        elif head.kind == "form":
+            verdicts.append(_fits(a, "vector"))
+        elif head.kind == "multivector":
+            verdicts.append(_fits(a, "form", 1))
+        elif _as_vector(a).kind == "vector":
+            verdicts.append(_fits(a, "vector"))
+        else:
+            verdicts.append(_fits(a, "form", 1))
+    v = _worst(verdicts + [_OK if args else _BAD])
+    if v == _OK:
+        v = _one_bundle([head] + list(args))[0]
+    return _verdict_kind(v, ZERO)
+
+
+def _numeral_slots(n0: int, upper, lower):
+    """Where ``n0`` numeral arguments go among ``upper`` free 1-form slots and
+    ``lower`` free vector slots (ints): ``(n_c, n_v)`` when that is determined,
+    ``None`` when not (the value is then the numeral zero), :data:`_BAD` when
+    they do not fit."""
+    if n0 == 0:
+        return 0, 0
+    if n0 > upper + lower:
+        return _BAD
+    if upper == 0:
+        return 0, n0
+    if lower == 0:
+        return n0, 0
+    if n0 == upper + lower:
+        return upper, lower
+    return None
+
+
+def _multi_eval_value(head: Kind, args) -> Kind:
+    """The type of ``h(a_1, …, a_k)`` (:func:`_kind_of_multi_eval`), zeros
+    read as the typed values they are."""
     k = len(args)
-    if head.kind == "zero":
-        return ZERO
+    if head.kind == "zero" or (head.zero and head.any_degree):
+        if any(a.kind == "mismatch" for a in args):
+            return MISMATCH
+        return _zero_head_value(head, args)
     if head.kind == "mismatch" or any(a.kind == "mismatch" for a in args):
         return MISMATCH
     if head.kind == "unknown":
@@ -2484,11 +2692,12 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         # a tensor of a SYMBOLIC signature (h ⊗ a): vectors fill lower slots,
         # 1-forms upper ones; the value's signature by Degree arithmetic
         # (K-SAG F25-T4) — never a degree read from the arity
-        if any(a.kind == "zero" for a in args):
-            return ZERO
         q, r = head.sym_signature
         verdicts, nv, nc = [], 0, 0
+        n0 = sum(1 for a in args if a.kind == "zero")
         for a in args:
+            if a.kind == "zero":
+                continue  # a numeral fills some slot (counted below)
             if _as_vector(a).kind == "vector":
                 nv += 1
                 verdicts.append(_OK)
@@ -2502,17 +2711,24 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         v = _worst(verdicts)
         if v == _OK:
             v = _one_bundle([head] + args)[0]
+        if n0:
+            # a numeral in a slot of a symbolic signature: its slot is not
+            # determined, nor the value's signature — the numeral zero
+            return _verdict_kind(v, ZERO)
         return _verdict_kind(v, _tensor_sig_kind(q - Degree.const(nc), r - Degree.const(nv), head.bundle))
     if head.kind == "tensor" and head.parts is not None:
         # an inhomogeneous tensor (T + S of different signatures) on vectors / 1-forms:
         # the sum of the components' values, an inhomogeneous tensor (K-SAG F25-T4)
-        if any(a.kind == "zero" for a in args):
-            return ZERO
-        v = _worst([_OK if _as_vector(a).kind == "vector" else _fits(a, "form", 1) for a in args])
+        v = _worst([_OK if a.kind == "zero" or _as_vector(a).kind == "vector" else _fits(a, "form", 1)
+                    for a in args])
         if v == _OK:
             v = _one_bundle([head] + args)[0]
         if v != _OK:
             return _verdict_kind(v, UNKNOWN)
+        if any(a.kind == "zero" for a in args):
+            # a numeral in a slot of an inhomogeneous tensor: the component slot
+            # it fills is not determined — the numeral zero (after the checks)
+            return ZERO
         # component by component (K-SAG F25-4 T5, F25G3 K4 K-1: the value carried no
         # signature and no parts): each (q, r) on n_v vectors and n_c 1-forms is a
         # (q − n_c, r − n_v) value; a component without the slots is a mismatch
@@ -2540,10 +2756,11 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
             # own convention, not judged here, but the KINDS fix the value: on
             # n_v vectors and n_c 1-forms a (q − n_c, r − n_v) tensor (K-SAG
             # F25-T4: T(Y) of a (1, 1) tensor is a vector)
-            if any(a.kind == "zero" for a in args):
-                return ZERO
             verdicts, nv, nc = [], 0, 0
+            n0 = sum(1 for a in args if a.kind == "zero")
             for a in args:
+                if a.kind == "zero":
+                    continue  # a numeral fills a free slot (placed below)
                 av = _as_vector(a)
                 if av.kind == "vector":
                     nv += 1
@@ -2554,9 +2771,16 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
                     verdicts.append(fv)
             if nv > r or nc > q:
                 verdicts.append(_BAD)
+            placed = _numeral_slots(n0, max(q - nc, 0), max(r - nv, 0))
+            if placed == _BAD:
+                verdicts.append(_BAD)
             v = _worst(verdicts)
             if v == _OK:
                 v = _one_bundle([head] + args)[0]
+            if placed is None:
+                return _verdict_kind(v, ZERO)  # the numeral's slot is not determined
+            if placed != _BAD:
+                nc, nv = nc + placed[0], nv + placed[1]
             return _verdict_kind(v, _tensor_kind((q - nc, r - nv), head.bundle))
         v = _worst(_fits(a, want, deg) for a in args)
         if v == _OK:
@@ -2743,6 +2967,10 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
             return Kind("operator")
         if k.kind == "vector":
             v = _OK if expr.multivector_degree == Degree.const(1) else _BAD
+        elif k.kind == "function":
+            # a 0-vector IS a function (K-SAG F25G4 T2a M-1): ι_f along a 0-vector
+            # f is the multiplication by f
+            v = _OK if expr.multivector_degree == Degree.const(0) else _BAD
         elif k.kind == "multivector":
             v = _OK if k.degree == expr.multivector_degree else (_UNK if is_unknown(k.degree) else _BAD)
         else:

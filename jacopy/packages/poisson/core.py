@@ -230,25 +230,30 @@ class SharpVF(Derivation):
         kernel's vector-field judgment certifies it (the reviewed grant
         condition ``bivector-sharp``: a bivector on TM, a TM 1-form —
         one source); a known wrong operand is a mismatch, anything else
-        unknown."""
+        unknown.
+
+        THE single zero rule (K-SAG F25-5 Z): ``π♯`` is linear in its form,
+        so ``π♯(0·α)`` is THE zero of the type ``π♯(α)`` has — a zero
+        vector exactly where ``π♯(α)`` is a vector, and a mismatch where it
+        is one (``π♯(0·μ_E)`` of an E-form, ``π♯(0·w)`` of a 2-form). The
+        bare numeral is the zero of the slot's space (the 1-forms of π's
+        bundle): ``π♯(0)`` is the zero vector of that bundle."""
         from jacopy.central.objects.bundle import TM
         from jacopy.central.objects.kind import Kind, MISMATCH, UNKNOWN, kind_of, typed_from_operands
         from jacopy.proof.kernel.extensionality import is_tangent_vector_field
 
-        ka = kind_of(self._alpha, registry)
-        if (ka.kind == "zero" or (ka.zero and ka.kind == "form")) and self._pi.degree == Degree.const(2):
-            # the numeral 0 or a typed zero form 0·w (the zero of every degree, Kind.zero:
-            # K-SAG F25-4 T5, F25G3 K3 K-4 / K2 K-1 — it was untyped, "a caller's structure")
-            # π♯(0) = 0: the ZERO vector field of π's bundle (K-SAG F25-T4: it was
-            # untyped and only the retired D5 exemption let (d̃f)(0·w) close)
-            return Kind("vector", bundle=self._pi.bundle if self._pi.bundle is not None else TM, zero=True)
-        if is_tangent_vector_field(self, registry):
-            return Kind("vector", bundle=TM)
         if self._pi.degree != Degree.const(2):
             return MISMATCH
+        ka = kind_of(self._alpha, registry)
+        if ka.kind == "zero":
+            k = typed_from_operands(Kind("vector", bundle=self._pi.bundle if self._pi.bundle is not None else TM,
+                                         zero=True), ((self._pi, "multivector", 2),), registry)
+            return k
+        if is_tangent_vector_field(self, registry):
+            return Kind("vector", bundle=TM, zero=ka.zero)
         # π♯α of a bivector and a 1-form of ONE bundle is a vector of that
         # bundle (a section, not a vector field on M, off TM)
-        k = typed_from_operands(Kind("vector", bundle=self._pi.bundle),
+        k = typed_from_operands(Kind("vector", bundle=self._pi.bundle, zero=ka.zero),
                                 ((self._alpha, "form", 1), (self._pi, "multivector")), registry, one_bundle=True)
         from jacopy.core.trust import is_tangent_bundle
 

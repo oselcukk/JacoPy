@@ -209,7 +209,10 @@ def test_the_zero_operator_off_its_domain_is_ill_typed(zero_ops):
 def test_the_zero_operator_on_its_domain_closes(zero_ops):
     reg, engines, bad, good, *_ = zero_ops
     for e in good:
-        assert kind_of(e, reg).kind == "zero", e
+        # THE single zero rule (K-SAG F25-5 Z): the zero OF the computed type —
+        # ι_0 a is the zero function, L_0 X the zero vector, never a kind-less zero
+        k = kind_of(e, reg)
+        assert k.kind == "zero" or (k.known and k.zero), e
         assert prove(e, Integer(0), engine=engines[0], registry=reg).status == CLOSED, e
 
 
@@ -678,10 +681,13 @@ def test_the_sharp_of_a_typed_zero_form_is_the_zero_vector():
     (w,) = forms("w", degree=2)
     (a,) = forms("a", degree=1)
     (X,) = vector_fields("X")
-    for alpha in (Product(Integer(0), w), Product(Integer(0), a), Integer(0)):
+    for alpha in (Product(Integer(0), a), Integer(0)):
         k = kind_of(SharpVF(P, alpha), reg)
         assert k.kind == "vector" and k.zero, alpha
-    for alpha in (w, Product(Integer(0), X)):
+    # THE single zero rule (K-SAG F25-5 Z, F25G4 K1 S-1 / G4-8): the typed zero
+    # 0·w of a 2-form has w's type, so π♯(0·w) is as ill-typed as π♯(w) (this
+    # test used to pin the zero vector for it: the defect)
+    for alpha in (w, Product(Integer(0), w), Product(Integer(0), X)):
         assert kind_of(SharpVF(P, alpha), reg).kind == "mismatch", alpha
 
 
