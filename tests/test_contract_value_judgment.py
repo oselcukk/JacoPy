@@ -166,6 +166,8 @@ ALLOWED_MISMATCH_READS = {
     ("proof/result.py", "check_goal"): "THE goal typing: refuses the goal (INVALID)",
     ("algebra/derivation.py", "_degree_law"):
         "refuses: an ill-typed value has no degree (ValueError), one source with the type (K-SAG F25-5 P, K2 K-2)",
+    ("proof/kernel/extensionality.py", "_zero_kind"):
+        "refuses: a structural typed zero THE typing finds ill-typed is no zero (the single zero rule, K-SAG F25-5 P)",
     ("proof/kernel/extensionality.py", "_defined"):
         "refuses: a non-natural power the Power typing finds no object is undefined (K-SAG F25-5 P, K3a S-1)",
     ("proof/validity.py", "_generators_fit"): _REFUSE,
