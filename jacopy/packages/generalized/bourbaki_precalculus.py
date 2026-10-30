@@ -724,17 +724,29 @@ class Axiom914Declaration(Definition):
     (the ℒ^R node disappears). ``bracket`` parametrizes the base
     bracket: the Lie bracket for ``A = TM`` (default), or an
     ABSTRACT algebroid bracket for INDEPENDENT A-data (the
-    quintet never assumed A = TM structurally)."""
+    quintet never assumed A = TM structurally).
+
+    The axiom is declared of ONE quintet (``quintet``, default the
+    library's default :class:`BourbakiPreCalculus`): the rule fires only
+    on an instance whose ``z`` is a Z-section of THAT quintet, and its
+    record names the quintet (K-SAG F25G4 K3e K-2: two quintets in one
+    engine both took a nameless (9.14))."""
 
     role = "assumption"  # a declared axiom, not a definition
     source = cite("CatalOzerDereliDogan2022", "Definition 9.1, Eq. (9.14)")
 
     anchor = BLieR
 
-    def __init__(self, bracket=lie_bracket) -> None:
+    def __init__(self, bracket=lie_bracket, *, quintet: Optional["BourbakiPreCalculus"] = None) -> None:
+        if quintet is None:
+            quintet = BourbakiPreCalculus()
+        if not isinstance(quintet, BourbakiPreCalculus):
+            raise TypeError(f"Axiom914Declaration expects a BourbakiPreCalculus quintet; got {type(quintet).__name__}")
         self._bracket = bracket
+        self._quintet = quintet
+        self.owner = quintet
         self.name = (
-            "(9.14): ℒ^R_U ι_V z = ι_[U,V] z + ι_V ℒ^Z_U z"
+            f"(9.14) of the quintet {quintet.name}: ℒ^R_U ι_V z = ι_[U,V] z + ι_V ℒ^Z_U z"
         )
 
     def matches(self, expr) -> bool:
@@ -753,7 +765,14 @@ class Axiom914Declaration(Definition):
             and isinstance(expr.r, BIota)
             and _same_base(expr.base, expr.r.base)
             and _same_base(expr.base, _base_of(self._bracket))
+            and self._own_z(expr.r.z)
         )
+
+    def _own_z(self, z: Expr) -> bool:
+        # z is a Z-section of THIS quintet (THE typing: its kind's bundle)
+        from jacopy.packages._registry import rule_registry
+
+        return _quintet_bundle(z, rule_registry(self), partner=False) == self._quintet.Z
 
     def rewrite(self, expr: Expr) -> Expr:
         inner = expr.r
@@ -777,6 +796,13 @@ def axiom_915_instance(U: Expr, V: Expr, z: Expr, *, base=None) -> Expr:
         BIota(U, Sum(BLieZ(V, z, base=b), Neg(BD(BIota(V, z, base=b)))), base=b),
         BIota(V, Sum(BLieZ(U, z, base=b), Neg(BD(BIota(U, z, base=b)))), base=b),
     )
+
+
+def _quintet_of(z: Expr, registry=None) -> Optional[BourbakiPreCalculus]:
+    """The quintet a Z-section ``z`` belongs to (THE typing: its kind's
+    bundle), or ``None`` (the default quintet) when it is not shown."""
+    b = _quintet_bundle(z, registry, partner=False)
+    return BourbakiPreCalculus(b.quintet) if isinstance(b, ZBundle) else None
 
 
 def _base_of(bracket):
@@ -937,15 +963,17 @@ def bourbaki_engine(
     *,
     bracket=lie_bracket,
     base_engine=None,
+    quintet: Optional[BourbakiPreCalculus] = None,
 ) -> ExpansionEngine:
-    """Definitional rules of the quintet + the declared (9.14),
-    layered on the tangent engine (for ``[U,V]`` bookkeeping) —
-    or on ``base_engine`` for an INDEPENDENT abstract A (13k)."""
+    """Definitional rules of the quintet + the declared (9.14) of
+    ``quintet`` (default the library's default quintet), layered on the
+    tangent engine (for ``[U,V]`` bookkeeping) — or on ``base_engine`` for
+    an INDEPENDENT abstract A (13k)."""
     from jacopy.central.tangent.tangent_expansion import tangent_engine
 
     eng = ExpansionEngine(
         [
-            Axiom914Declaration(bracket),
+            Axiom914Declaration(bracket, quintet=quintet),
             BIotaBilinearityDefinition(registry),
             BSymbolBilinearityDefinition(registry),
             BLieRAdditivityDefinition(registry),
@@ -1018,7 +1046,7 @@ def prove_standard_symmetric_part(
     the rest; the vector side is the Lie antisymmetry. Returns
     ``(vector_result, z_result)``."""
     engine = bourbaki_engine(
-        registry, bracket=bracket, base_engine=base_engine
+        registry, bracket=bracket, base_engine=base_engine, quintet=_quintet_of(z, registry)
     )
     v12, z12 = standard_bracket(U, z, V, y, bracket=bracket)
     v21, z21 = standard_bracket(V, y, U, z, bracket=bracket)
@@ -1078,7 +1106,7 @@ def prove_standard_metric_invariance(
     — (9.14) opens the left side; the difference is exactly a
     combination of (9.15) instances, cited as declared zeros."""
     engine = bourbaki_engine(
-        registry, bracket=bracket, base_engine=base_engine
+        registry, bracket=bracket, base_engine=base_engine, quintet=_quintet_of(z, registry)
     )
     b = _base_of(bracket)
     lhs = BLieR(U, standard_metric(V, y, W, x, base=b), base=b)

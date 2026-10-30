@@ -312,3 +312,27 @@ def test_j001_the_twisted_identities_are_declarations_of_their_structure_and_twi
         ro.PsiTwistedFIDeclaration(Pd, nambu_structure("ψ2", p=2))
     with pytest.raises(ValueError):
         N.with_declarations(("twisted-fundamental-identity", "H"))  # the parameter is an Expr
+
+
+# --------------------------------------------------------------------- #
+# K3e K-2: (9.14) is declared of ONE quintet, and its record names it    #
+# --------------------------------------------------------------------- #
+
+
+def _axiom_914_goal(quintet, engine_quintet):
+    reg, _ = _reg()
+    U, V = vector_fields("U V")
+    (z,) = quintet.z_sections("z")
+    lhs = P.BLieR(U, P.BIota(V, z))
+    rhs = Sum(P.BIota(P.lie_bracket(U, V), z), P.BIota(V, P.BLieZ(U, z)))
+    return prove(lhs, rhs, engine=P.bourbaki_engine(reg, quintet=engine_quintet), registry=reg)
+
+
+def test_k2_axiom_914_of_one_quintet_never_covers_another():
+    B, B2 = P.BourbakiPreCalculus(), P.BourbakiPreCalculus("B2")
+    assert _axiom_914_goal(B2, None).status != "CLOSED"  # the default engine declares (9.14) of B only
+    for q in (B, B2):
+        r = _axiom_914_goal(q, q)
+        assert r.status == "CLOSED"
+        assert any(a.kind == "hypothesis" and a.name.startswith(f"(9.14) of the quintet {q.name}:") for a in r.requires), r.requires
+    assert _axiom_914_goal(B, B2).status != "CLOSED"

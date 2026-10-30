@@ -267,7 +267,7 @@ for trying an identity of your own with {py:func}`jacopy.show_equal` or
 | Engine | Call | Contents |
 |---|---|---|
 | LWX Courant | `courant_engine(E, reg, invariance=True)` | [C5] + (L) + skew + pairing rules |
-| Bourbaki pre-calculus | `bourbaki_engine(reg)` | quintuple laws + (9.14) |
+| Bourbaki pre-calculus | `bourbaki_engine(reg, quintet=B)` | quintuple laws + (9.14) of the quintet `B` (default: the library's default quintet) |
 | Bourbaki structure | `bourbaki_structure_engine(Eb, reg)` | $\mathbb D$, $\mathcal L^R$ laws + (7.8) when `Eb` declares `bourbaki-invariance` (`invariance=True` requires it, `False` omits it) |
 | Exact Bourbaki | `exact_bourbaki_engine(Ex, reg, isotropic=False)` | splitting ($\rho\varphi=\mathrm{id}$, $\rho\chi=0$), (8.3), (9.7), (9.9); `Ex` must declare `exact` and the splitting steps record (8.5) / (8.6) |
 | Ševera | `severa_engine(Ex, reg)` | the above + citation of the proven Leibniz rules |
