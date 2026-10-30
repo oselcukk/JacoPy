@@ -99,12 +99,8 @@ def fixed_reference_sites(trees=None):
 
 ALLOWED_FIXED_REFERENCE: dict = {}
 
-PENDING_FIXED_REFERENCE = {
-    ("central/objects/kind.py", "_one_bundle", "_same_bundle_id"):
-        "pending: lane B, G4-2 (F25G4 T1 S-1: every operand against the first bundle; unify_bundles)",
-    ("central/objects/kind.py", "_kind_of_lie_bracket_vf", "picked bundle=tm"):
-        "pending: lane B, G4-5 (F25G4 T1 S-2: [X3, Y2]_VF carries the first vector's bundle)",
-}
+#: empty since the F25-5 merge (lane B: G4-2 and G4-5 unify the operand bundles, operand.unify_bundles)
+PENDING_FIXED_REFERENCE: dict = {}
 
 
 def test_ks9_no_typing_compares_bundles_against_a_fixed_reference():
@@ -334,9 +330,13 @@ def test_ks11_wrong_fix_a_zero_shortcut_before_the_pairing_type_is_seen(monkeypa
 # ===================================================================== #
 #
 # R-17 (the KS-9 sweep over the TM dimension flavours of every multi-operand node) is lane B's
-# tests/test_ksag_f25_5b_bundle_unification.py::test_R17_sweep_* (one source; merge item: this module
-# imports it once the branches meet). R-19 (the KS-7 conflict matrix) is lane D's, in
+# tests/test_ksag_f25_5b_bundle_unification.py::test_R17_sweep_* (one source): it is imported here and
+# runs as this module's KS-9 runtime scan too. R-19 (the KS-7 conflict matrix) is lane D's, in
 # tests/test_contract_root_classes.py::conflicting_declarations.
+
+from test_ksag_f25_5b_bundle_unification import (  # noqa: E402,F401  (the KS-9 runtime scan, one source)
+    test_R17_sweep_mixed_dimensions_never_type_and_values_carry_the_finest_bundle as test_ks9_runtime_sweep_r17,
+)
 
 _NOT_A_PREDICATE = frozenset({None, "isinstance", "issubclass", "len", "getattr", "hasattr", "type", "str", "repr",
                               "any", "all", "tuple", "list", "set", "sorted", "bool", "int"})
@@ -390,11 +390,8 @@ ALLOWED_SPLIT_PRECONDITION = {
      ("effective_role", "is_library_rule", "rule_is_sealed")):
         "the firing gate's scope of the same rule_is_sealed question (see its twin entry)",
 }
-_T1_M1 = "pending: lane B, T1 M-1 (modified.py asks the trust identity, admissible.py the typing compatibility)"
-PENDING_SPLIT_PRECONDITION = {
-    ("the frame must live on the algebroid's bundle", ("_same_bundle_id",)): _T1_M1,
-    ("the frame must live on the algebroid's bundle", ("_typing_same_bundle",)): _T1_M1,
-}
+#: empty since the F25-5 merge (lane B, T1 M-1: modified.py and admissible.py ask one predicate)
+PENDING_SPLIT_PRECONDITION: dict = {}
 
 
 def test_r18_one_refusal_text_is_one_predicate():

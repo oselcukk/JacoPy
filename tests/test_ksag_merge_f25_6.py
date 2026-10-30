@@ -56,3 +56,48 @@ def test_a_sum_of_typed_zeros_the_typing_refuses_has_no_derivation_signature():
     # twins: the numeral zero is the zero of any slot; two typed zero vector fields are one type
     assert derivation_signature(Sum(zero, CARTAN_TM.lie(X)), reg) == derivation_signature(CARTAN_TM.lie(X), reg)
     assert derivation_signature(Sum(Product(zero, X), Product(zero, Y)), reg) == ZERO_SIGNATURE
+
+
+# --------------------------------------------------------------------- #
+# lane B x lane P: the goal-level tangent dimension check on every entry  #
+# --------------------------------------------------------------------- #
+
+
+def _dimension_goals():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.core.expr import Integer, Neg, Sum
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (X3, Z3) = vector_fields("X3 Z3", bundle=tangent_bundle(dim=3))
+    (Y2,) = vector_fields("Y2", bundle=tangent_bundle(dim=2))
+    bad = Act(X3, Act(Y2, f))  # a function: no bundle to unify at a node
+    good = Act(X3, Act(Z3, f))
+    return reg, (Sum(bad, Neg(bad)), Integer(0)), (Sum(good, Neg(good)), Integer(0))
+
+
+def test_two_declared_dimensions_of_tm_are_invalid_on_every_entry():
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.proof import Theorem, certify, prove
+    from jacopy.proof.chain import ProofChain
+    from jacopy.proof.result import Goal
+    from jacopy.proof.search import SearchStrategy
+    from jacopy.proof.strategies import ProofFailure
+    from jacopy.proof.verifier import show_equal
+
+    reg, (lhs, rhs), (glhs, grhs) = _dimension_goals()
+    eng = tangent_engine(registry=reg)
+    for method in ("expand", "search"):
+        r = prove(lhs, rhs, engine=eng, registry=reg, method=method)
+        assert r.status == "INVALID" and "contradictory dimension declarations" in r.reason, (method, r.status)
+    with pytest.raises(ProofFailure, match="INVALID"):
+        show_equal(lhs, rhs, engine=eng, registry=reg)
+    with pytest.raises(ProofFailure, match="INVALID"):
+        SearchStrategy().prove(lhs, rhs, registry=reg, engine=eng)
+    assert certify(Goal(lhs, rhs), ProofChain([]), registry=reg).status == "INVALID"
+    t = Theorem(name="t", statement="clash", lhs=lhs, rhs=rhs, proof=ProofChain([])).with_structural_requires(reg)
+    assert any("gate refuses" in r for r in t.unreplayed_reasons()), t.unreplayed_reasons()
+    # the twin: one declared dimension closes on the same entries
+    assert prove(glhs, grhs, engine=eng, registry=reg).status == "CLOSED"
+    show_equal(glhs, grhs, engine=eng, registry=reg)

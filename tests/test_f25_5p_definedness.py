@@ -377,8 +377,6 @@ def test_a_callers_exception_in_the_gate_is_a_residual(env):
 # ------------------------------------------------------------------ #
 
 
-@pytest.mark.xfail(strict=True, reason="lane B's goal-level tangent dimension check lands at the F25-6 merge "
-                                       "(check_goal, operand.tangent_dimension_clash); drop this marker there")
 def test_mixed_tangent_dimensions_are_invalid_on_every_path():
     from jacopy.core.multi_eval import MultiEval
 
