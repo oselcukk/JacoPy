@@ -1966,7 +1966,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     if lexh:
         return certify(goal, ProofChain(lsteps), exhausted=True, **seal)
     remaining = max(max_steps - lused, 1)
-    right, rsteps, rexh, _ = run(rhs, remaining)
+    right, rsteps, rexh, rused = run(rhs, remaining)
     if rexh:
         # the right-hand side ran out of budget: the goal is unchanged, the
         # left computation is the transcript, the right one a side
@@ -2000,6 +2000,22 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     # ``g`` and sealed a false CLOSED). The right-hand side's
     # normalization and the simplification of the difference are side
     # computations: their assumptions still count.
+    # the side-by-side comparison failed: THE difference ``lhs − rhs`` is one value
+    # of the space both sides live in (the gate typed them compatible: Ω^•, Λ^•,
+    # T(M)), so its own normal form 0 proves the goal — a term rule may fire on the
+    # sum that fires on neither side (K-SAG F25-5 P, F25G4 K3d M-2:
+    # [u,u]_E = ½ g⁻¹Dg(u,u)). The chain runs ``lhs − rhs → 0`` (an endpoint form
+    # the kernel replays), inside the remaining budget; a run that exhausts it or
+    # recurses too deep proves nothing and the goal keeps its residual.
+    if rhs != Integer(0):
+        budget_left = max(max_steps - lused - rused, 1)
+        try:
+            dnf = normalize(engine, _difference(lhs, rhs), registry, rounds=8, inner_rounds=64, max_steps=budget_left,
+                            passes=passes, record=True, whole_steps=True)
+        except RecursionError:
+            dnf = None
+        if dnf is not None and dnf.converged and dnf.steps <= budget_left and dnf.expr == Integer(0):
+            return certify(goal, ProofChain(list(dnf.chain)), **seal, **closing)
     side = list(rsteps)
     if diff != _difference(left, right) or facts:
         side.append(_mint(ProofStep(_difference(left, right), diff, rule="simplify",

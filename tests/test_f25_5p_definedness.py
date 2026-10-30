@@ -476,3 +476,34 @@ def test_a_numeral_exponent_is_read_by_its_value_however_it_is_spelled(env):
     assert Power(f, Neg(Neg(Integer(2)))).natural_expansion() == Product(f, f)
     res = prove(Power(f, Neg(One)), Power(f, Neg(One)), engine=eng, registry=reg)
     assert res.closed and any("nonzero" in r.name for r in res.requires)
+
+
+# ------------------------------------------------------------------ #
+# K3d M-2: the difference of the sides is normalized as one value      #
+# ------------------------------------------------------------------ #
+
+
+def test_a_goal_whose_difference_normalizes_to_zero_closes():
+    """``[u,u]_E = ½ g⁻¹Dg(u,u)`` in a metric algebroid: neither side's normal
+    form shows it, ``lhs − rhs`` does (a term rule on the sum). The chain runs
+    ``lhs − rhs → 0`` through the gate and the kernel; the wrong twin stays open."""
+    from jacopy.central.algebroid import algebroid_engine
+
+    reg = PropertyRegistry()
+    functions("f", registry=reg)
+    E = algebroid("E", Bundle("E"), declare=("metric",))
+    u, w = E.sections("u w")
+    eng = algebroid_engine(E, registry=reg)
+    S2 = E.sharp(E.D(E.metric(u, u)))
+    for lhs, rhs in ((E.bracket(u, u), Product(Rational(1, 2), S2)), (Product(Integer(2), E.bracket(u, u)), S2),
+                     (Act(E.anchor(u), E.metric(u, w)),
+                      Sum(E.metric(E.bracket(u, u), w), E.metric(u, E.bracket(u, w))))):
+        res = prove(lhs, rhs, engine=eng, registry=reg)
+        assert res.closed, (lhs, rhs, res.status, res.reason)
+    res = prove(E.bracket(u, u), Product(Rational(1, 2), S2), engine=eng, registry=reg)
+    assert res.chain.steps[-1].after == Z  # closed by the difference's own normal form
+    wrong = prove(E.bracket(u, u), S2, engine=eng, registry=reg)
+    assert not wrong.closed and wrong.status == "RESIDUAL", wrong.status
+    # the gate still comes first: an ill-typed difference never runs
+    X, = vector_fields("X")
+    assert prove(E.bracket(u, u), X, engine=eng, registry=reg).status == "INVALID"
