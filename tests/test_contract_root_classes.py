@@ -979,7 +979,7 @@ def conflicting_declarations():
     engine's NAMED contradiction -- lane D's ``MultiEvalSlotError`` "the declarations contradict each other")
     or ``closes:<goals>``."""
     from jacopy import prove
-    from jacopy.central.objects import forms, tensors, vector_fields
+    from jacopy.central.objects import forms, metric, tensors, vector_fields
     from jacopy.central.tangent.tangent_expansion import tangent_engine
     from jacopy.core.expr import Integer, Neg, Symbol
     from jacopy.core.multi_eval import MultiEval
@@ -989,6 +989,7 @@ def conflicting_declarations():
     X, Y = vector_fields("X Y")
     s02 = lambda: tensors("S", upper=0, lower=2)[0]  # noqa: E731
     w2 = lambda: forms("w", degree=2)[0]  # noqa: E731
+    gm = lambda: metric("g")  # noqa: E731
     slot_sym, slot_alt = SlotSymmetries(2, (((1, 0), 1),)), SlotSymmetries(2, (((1, 0), -1),))
     cases = {
         ("tensor02", "Sym+Anti"): (s02, (Symmetric(), Antisymmetric())),
@@ -1000,7 +1001,13 @@ def conflicting_declarations():
         ("2-form", "Slot(sym)"): (w2, (slot_sym,)),
         ("2-form", "GAnti+Sym"): (w2, (GradedAntisymmetric(), Symmetric())),
         ("symbol", "Graded1+Graded2"): (lambda: Symbol("h"), (Graded(1), Graded(2))),
+        # the library metric is symmetric by its class (lane T): an antisymmetry declaration on it is a
+        # contradiction of the one matrix (MERGE-F25-6 of lanes T and D)
+        ("metric", "Anti"): (gm, (Antisymmetric(),)),
+        ("metric", "Slot(alt)"): (gm, (slot_alt,)),
+        ("metric", "GAnti"): (gm, (GradedAntisymmetric(),)),
         # the twins that are right: declarations that agree are no contradiction
+        ("metric", "Sym"): (gm, (Symmetric(),)),
         ("tensor02", "Sym+Slot(sym)"): (s02, (Symmetric(), slot_sym)),
         ("2-form", "Slot(alt)"): (w2, (slot_alt,)),
         ("2-form", "GAnti"): (w2, (GradedAntisymmetric(),)),
@@ -1023,6 +1030,43 @@ def conflicting_declarations():
         named = all(res.status in ("INVALID", "RESIDUAL") and "the declarations contradict each other" in (res.reason or "")
                     for res in results.values())
         out[key] = ("closes:" + ",".join(closed)) if closed else ("diagnosed" if named else "silent")
+    out.update(mixed_slot_conflicts())
+    return out
+
+
+def mixed_slot_conflicts():
+    """The KS-7 matrix rows of a MIXED (1, 1) tensor (lane T's ``_mixed_slot_conflict``, merged into the one
+    conflict family at MERGE-F25-6): a slot symmetry that trades the covector slot for the vector slot
+    contradicts the head's type. ``diagnosed`` when the slot reading raises the family's
+    ``ConflictingSlotDeclarationError`` and no goal of the pair ``M(a, X)`` / ``M(X, a)`` closes."""
+    from jacopy import prove
+    from jacopy.central.objects import forms, tensors, vector_fields
+    from jacopy.core.expr import Integer, Neg
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.properties import Antisymmetric, GradedAntisymmetric, SlotSymmetries, Symmetric
+    from jacopy.core.registry import PropertyRegistry
+    from jacopy.errors import ConflictingSlotDeclarationError
+
+    (a,) = forms("a", degree=1)
+    (X,) = vector_fields("X")
+    cases = {
+        ("tensor11", "Sym"): Symmetric(), ("tensor11", "Anti"): Antisymmetric(),
+        ("tensor11", "GAnti"): GradedAntisymmetric(), ("tensor11", "Slot(cross)"): SlotSymmetries(2, (((1, 0), 1),)),
+    }
+    out = {}
+    for key, decl in cases.items():
+        reg = PropertyRegistry()
+        (M,) = tensors("M", upper=1, lower=1)
+        reg.declare(M, decl)
+        node, swapped = M(a, X), MultiEval(M, X, a, slot_kind="mixed")
+        goals = {"sym": (node, swapped), "anti": (node, Neg(swapped)), "zero": (node, Integer(0))}
+        closed = sorted(n for n, (l, r) in goals.items() if prove(l, r, registry=reg).status == "CLOSED")
+        try:
+            node.slot_symmetry(reg)
+            named = False
+        except ConflictingSlotDeclarationError:
+            named = True
+        out[key] = ("closes:" + ",".join(closed)) if closed else ("diagnosed" if named else "silent")
     return out
 
 
@@ -1030,6 +1074,7 @@ ALLOWED_CONFLICT = {}
 PENDING_CONFLICT = {}  # emptied by lane D's one conflict matrix (F25-5: GradedAntisymmetric by degree parity, R-19)
 #: agreeing declarations: never diagnosed, they close what they entitle
 CONSISTENT = {
+    ("metric", "Sym"): "closes:sym",
     ("tensor02", "Sym+Slot(sym)"): "closes:sym",
     ("2-form", "Slot(alt)"): "closes:anti",
     ("2-form", "GAnti"): "closes:anti",

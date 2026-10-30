@@ -466,10 +466,19 @@ def _symmetric_conflict(head: Expr, registry: PropertyRegistry, args: Optional[T
     if not declared:
         return
     alt_why = _alternating_by_type(head, registry)
-    if len(declared) + (alt_why is not None) < 2:
+    from jacopy.core.trust import class_grant
+
+    # a LIBRARY symmetric bilinear form (a metric, its inverse) is symmetric by its class (lane T's
+    # intrinsic symmetry, ``symmetric_values``): one more source of the matrix, never overridden by a
+    # declaration (MERGE-F25-6 of lanes T and D)
+    sym_why = "symmetric by its class (a symmetric bilinear form)" \
+        if class_grant(head, "symmetric_values") is True else None
+    if len(declared) + (alt_why is not None) + (sym_why is not None) < 2:
         return
     swap = (1, 0)
     sources = []  # (description, n, generators)
+    if sym_why is not None:
+        sources.append((sym_why, 2, ((swap, 1),)))
     if sym is not None:
         sources.append(("declared Symmetric", 2, ((swap, 1),)))
     if anti is not None:
@@ -574,7 +583,9 @@ def _mixed_slot_conflict(head: Expr, registry: PropertyRegistry) -> None:
     ``Antisymmetric`` (a binary map: on a (1, 1) tensor it swaps the covector
     and the vector slot) or a ``SlotSymmetries`` generator that does not keep
     the covector slots ``0 … q−1`` among themselves — contradicts the head's
-    type: :class:`~jacopy.errors.MultiEvalSlotError`, never read (K-SAG F25-5,
+    type: :class:`~jacopy.errors.ConflictingSlotDeclarationError` (the one
+    conflict family: a :class:`~jacopy.errors.MultiEvalSlotError` and a
+    :class:`~jacopy.errors.ConflictingDeclarationError`), never read (K-SAG F25-5,
     F25G4 K3c S-1; the slot order is the evaluation node's: covectors first)."""
     from jacopy.core.properties import Antisymmetric, GradedAntisymmetric, SlotSymmetries, Symmetric
 
@@ -590,24 +601,12 @@ def _mixed_slot_conflict(head: Expr, registry: PropertyRegistry) -> None:
     if decl is not None and any((perm[i] < q) != (i < q) for perm, _ in decl.generators for i in range(len(perm))):
         why = "declared a SlotSymmetries generator that moves a covector slot to a vector slot"
     if why is not None:
-        from jacopy.errors import MultiEvalSlotError  # noqa: WPS433
+        from jacopy.errors import ConflictingSlotDeclarationError  # noqa: WPS433
 
-        raise MultiEvalSlotError(
+        raise ConflictingSlotDeclarationError(
             f"{head!r} is a ({q}, {sig[3]})-tensor (covector slots first, then vector slots) "
             f"{why}: a 1-form slot and a vector slot do not trade places"
         )
-
-
-def _degree_product_parity(args, registry: PropertyRegistry) -> Optional[int]:
-    """Parity (0 even, 1 odd) of ``|a|·|b|`` for the two arguments by THE
-    degree source, ``None`` when a degree or the parity is not known."""
-    from jacopy.algebra.derivation import degree_of  # noqa: WPS433 - the degree source sits above core
-
-    try:
-        da, db = degree_of(args[0], registry), degree_of(args[1], registry)
-    except (TypeError, ValueError):
-        return None
-    return (da * db).parity()  # THE Koszul parity (Degree.parity: 2pq even, pq undecided)
 
 
 def _graded_swap(head: Expr, registry: PropertyRegistry, args) -> Optional[str]:

@@ -447,9 +447,6 @@ def test_the_identities_of_an_inverse_function_close_and_their_twins_do_not(env)
         assert prove(lhs, Integer(1), engine=eng, registry=reg).status == "INVALID", lhs
 
 
-@pytest.mark.xfail(strict=True, reason="merge item: lane T gives the library metric its intrinsic symmetric slot "
-                                       "symmetry; with it THE zero judgment sees g(X,Y) - g(Y,X) = 0 (drop this "
-                                       "marker at the F25-6 merge)")
 def test_the_inverse_of_a_metric_antisymmetrization_is_invalid(env):
     from jacopy.core.multi_eval import MultiEval
 
