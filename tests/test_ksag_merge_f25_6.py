@@ -358,6 +358,32 @@ def test_k3e_m1_the_schouten_square_evaluation_alternates():
         assert prove(l, r, engine=eng, registry=reg).status != "CLOSED", (l, r)
 
 
+def test_the_zero_operator_on_a_typed_value_is_zero():
+    """Lanes Z x D: the numeral 0 in the operator slot is the zero operator; 0(f) is THE zero, so the
+    generator f of [d, d] = 0 and [d, L_X] = 0 closes by agreement (the 1-form generator needs
+    d d a = 0, a later round's item)."""
+    from jacopy.algebra.commutator import Commutator
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Integer, Product
+    from jacopy.proof import prove
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    X, Y = vector_fields("X Y")
+    eng = tangent_engine(registry=reg)
+    zero = Integer(0)
+    assert kind_of(Act(zero, f), reg).kind == "zero"
+    assert kind_of(Act(zero, Product(X, Y)), reg).kind == "mismatch"  # an operator is no argument
+    d = CARTAN_TM.d
+    for op in (Commutator(d, d), Commutator(d, CARTAN_TM.lie(X))):
+        assert prove(Act(op, f), Act(zero, f), engine=eng, registry=reg).status == "CLOSED", op
+    assert prove(Act(Commutator(d, d), f), Act(d, f), engine=eng, registry=reg).status == "INVALID"
+
+
 def _noncommuting_world():
     from jacopy.central.objects import forms, functions
     from jacopy.core.properties import NonCommuting

@@ -2340,6 +2340,16 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     from jacopy.central.objects.musical import Flat, Sharp
 
     op, arg = expr.op, expr.arg
+    if op == Integer(0):
+        # the numeral 0 in the operator slot is the zero operator, of whatever degree its
+        # argument's space asks: 0(x) is THE zero (the numeral) for a typed x; an ill-typed
+        # or untyped argument stays what it is (the one zero rule: typing first; MERGE-F25-6,
+        # the sub-goal 0(f) of [d, d] = 0 by agreement on generators)
+        ka = kind_of(arg, registry)
+        if not ka.known:
+            return ka
+        # an operator (a composition X·Y) is no argument an operator acts on
+        return MISMATCH if ka.kind == "operator" else ZERO
     combined = _kind_of_operator_combination(op, arg, registry)
     if combined is not None:
         return combined
