@@ -371,6 +371,22 @@ def admits_alternation(
                 arg, registry, optimistic=optimistic, arity=_arg_arity(op, arity, registry)
             )
         return False
+    if not head.is_atom:
+        from jacopy.core.trust import is_library_class
+
+        if is_library_class(type(head)):
+            # any other LIBRARY node THE typing reads as a form / multivector of a
+            # degree (a Schouten bracket [P, Q]_SN, a Hodge dual, an alternating
+            # partial evaluation): an element of Ω^• / Λ^•, alternating by its type
+            # — one source with kind_of, never a class list (K-SAG F25-5, F25G4
+            # K3e M-1: [π, π](a, b, c) did not alternate). An operator application
+            # was judged above (the d of a non-skew calculus does not alternate).
+            from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+            from jacopy.core.symbolic_degree import Degree
+
+            k = kind_of(head, registry)
+            return k.kind in ("form", "multivector") and isinstance(k.degree, Degree) and not k.zero
+        return False
     if head.is_atom:
         from jacopy.core.trust import class_grant
 

@@ -356,3 +356,24 @@ def test_a_valued_form_evaluates_on_its_coefficients_and_carries_the_value(ctx):
     ]
     for lhs, rhs, e in false_twins:
         assert prove(lhs, rhs, engine=e, registry=reg).status != CLOSED, (lhs, rhs)
+
+
+# --- K3e M-1: a library node typed a multivector alternates ---------------
+
+
+def test_a_schouten_bracket_alternates_by_its_type():
+    from jacopy.central.tangent.schouten import sn_bracket
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg = PropertyRegistry()
+    (pi,) = p_vectors("pi", degree=2)
+    a, b, c = forms("a b c", degree=1)
+    eng = tangent_engine(registry=reg)
+    S = sn_bracket(pi, pi)
+
+    def ev(*xs):
+        return MultiEval(S, *xs, slot_kind="covector")
+
+    assert prove(ev(a, b, c), Neg(ev(b, a, c)), engine=eng, registry=reg).status == CLOSED
+    assert prove(ev(a, b, c), ev(b, c, a), engine=eng, registry=reg).status == CLOSED
+    assert prove(ev(a, b, c), ev(b, a, c), engine=eng, registry=reg).status != CLOSED
