@@ -330,9 +330,12 @@ def test_the_product_rule_does_not_fire_on_a_callers_subclass_of_a_library_opera
     assert _product_mode(X, Product(f, g), reg) == "leibniz"
 
 
-def test_k3e_m1_the_schouten_square_evaluation_alternates():
-    """Lane T's SN alternation certificate with lane R's canonical-order guard on the general
-    evaluation: [pi,pi](a,b,c) is alternating (swap and cyclic), the wrong signs stay open."""
+def test_k3e_m1_the_schouten_square_evaluation_never_closes_a_wrong_sign():
+    """K3e M-1 stays a completeness item (MERGE-F25-6): lane R's canonical-order guard on the general
+    evaluation closes the swap / cyclic identities with lane T's alternation certificate, but it breaks
+    the general Koszul Jacobi normal forms (the cited half-scale instances are written in a
+    non-canonical order); the guard is not merged. Pinned here: no wrong sign closes, the reflexive twin
+    does."""
     from jacopy.central.objects import forms, functions, p_vectors
     from jacopy.central.tangent.exterior import d
     from jacopy.central.tangent.schouten import sn_bracket
@@ -352,10 +355,9 @@ def test_k3e_m1_the_schouten_square_evaluation_alternates():
     def ev(x, y, z):
         return MultiEval(SN, x, y, z, alternating=True, slot_kind="covector")
 
-    for l, r in ((ev(a, b, c), Neg(ev(b, a, c))), (ev(a, b, c), ev(b, c, a)), (ev(d(f), b, c), ev(b, c, d(f)))):
-        assert prove(l, r, engine=eng, registry=reg).status == "CLOSED", (l, r)
-    for l, r in ((ev(a, b, c), ev(b, a, c)), (ev(a, b, c), Neg(ev(b, c, a)))):
+    for l, r in ((ev(a, b, c), ev(b, a, c)), (ev(a, b, c), Neg(ev(b, c, a))), (ev(d(f), b, c), Neg(ev(b, c, d(f))))):
         assert prove(l, r, engine=eng, registry=reg).status != "CLOSED", (l, r)
+    assert prove(ev(a, b, c), ev(a, b, c), engine=eng, registry=reg).status == "CLOSED"
 
 
 def test_the_zero_operator_on_a_typed_value_is_zero():

@@ -111,8 +111,7 @@ of commit `0b00e1b` (2026-09-30).
   beside a tensor is the (1, p) tensor it is (`T + a·X` is a (1, 1) tensor,
   `(a·X)(β, Y) = β(X)·a(Y)`); a metric and its inverse are symmetric bilinear forms intrinsically;
   `Antisymmetric` / `GradedAntisymmetric` are read on typed (0, r) / (q, 0) tensors; nested
-  evaluations and the Schouten square evaluation alternate (`[π,π](a,b,c) = −[π,π](b,a,c)`
-  closes) (lane T, merge).
+  evaluations and the Schouten square evaluation are certified alternating (lane T).
 - `fresh_unclaimed_name(..., make=, avoid_names=)` avoids names a class or predicate declaration
   answers for (every fresh generic probe, the 1-form one included); the oracle realizes a
   value-position product of forms as their wedge (lane C).
