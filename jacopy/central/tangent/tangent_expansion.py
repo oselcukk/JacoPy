@@ -39,6 +39,7 @@ from jacopy.central.calculus.partial_eval_rules import (
 )
 from jacopy.central.tangent.lie_bracket import (
     LieBracketActionDefinition,
+    LieBracketZeroDefinition,
     ScalarActAsMultiplicationDefinition,
 )
 from jacopy.central.tangent.definitions import (
@@ -98,6 +99,9 @@ def tangent_engine(
             SlotZeroDefinition(),
             FrameBracketCoefficientDefinition(),
             SymAltEvalDefinition(),
+            # the zero vector field in a bracket slot (a theorem of the
+            # commutator definition, before the orientation flips [X, 0])
+            LieBracketZeroDefinition(registry),
             # Theorem-backed canonical form (see the class docstring):
             # orientation normalization for Lie-bracket atoms.
             BracketOrientationDefinition(registry),

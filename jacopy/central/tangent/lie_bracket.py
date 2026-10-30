@@ -229,6 +229,59 @@ class BracketOrientationDefinition(Definition):
         return _builder
 
 
+def _zero_bracket(expr: Expr, registry: Optional[PropertyRegistry]) -> bool:
+    """``[0, Y]`` / ``[X, 0]`` with the other slot a typed vector field: THE
+    multilinear zero of the bracket (:func:`~jacopy.proof.kernel.extensionality.zero_node`,
+    the zero table every node shares; ``[0, a]`` of a 1-form ``a`` is no
+    zero, it is ill-typed)."""
+    from jacopy.proof.kernel.extensionality import zero_node
+
+    return (expr.X == Integer(0) or expr.Y == Integer(0)) and zero_node(expr, registry)
+
+
+class LieBracketZeroDefinition(Definition):
+    """``[0, Y] → 0`` and ``[X, 0] → 0`` for a typed vector field ``X`` / ``Y``.
+
+    The bracket is the commutator of derivations, ``[X, Y](f) = X(Y f) −
+    Y(X f)``; with one slot the zero derivation both terms vanish, so the
+    bracket is the zero vector field. A theorem of that definition: its
+    proof (agreement on a generic function over the bare commutator
+    engine, non-circular) is the rule's ``theorem_proof_builder``. Always on
+    in the tangent engine (F25-5 lane D, MERGE-F25-5 item: ``[0, Y]_VF`` was
+    inert under ``expand`` while ``prove`` closed it).
+    """
+
+    anchor = LieBracketVF
+    name = "Lie bracket of the zero vector field: [0, Y] = 0, [X, 0] = 0"
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+
+    def matches(self, expr: Expr) -> bool:
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return isinstance(expr, LieBracketVF) and _zero_bracket(expr, self._registry) \
+            and typed_site(expr, self._registry)
+
+    def rewrite(self, expr: Expr) -> Expr:
+        return Integer(0)
+
+    def theorem_proof_builder(self):
+        registry = self._registry
+
+        def _builder(matched: Expr) -> ProofChain:
+            from jacopy.proof.strategies import AgreementOnGenerators
+            from jacopy.proof.validity import GenericFunctions
+
+            probe = GenericFunctions(avoid=(matched,), registry=registry, hint="h")
+            return _kernel_prove(
+                matched, Integer(0), method=AgreementOnGenerators(probe), registry=registry,
+                engine=_bare_commutator_engine(registry),
+            ).require()
+
+        return _builder
+
+
 class LieBracketLeibnizDefinition(Definition):
     """The ``C^∞``-module structure of the Lie bracket — THEOREMS from
     the commutator definition, packaged as one derived rule:
@@ -266,10 +319,9 @@ class LieBracketLeibnizDefinition(Definition):
         return self._scalar_split(slot) is not None
 
     def _zero(self, expr: Expr) -> bool:
-        # [X, 0] = 0 drops X: THE multilinear zero (X a vector field; K-SAG MERGE2)
-        from jacopy.proof.kernel.extensionality import zero_node
-
-        return (expr.X == Integer(0) or expr.Y == Integer(0)) and zero_node(expr, self._registry)
+        # [X, 0] = 0 drops X: THE multilinear zero (X a vector field; K-SAG MERGE2), one
+        # predicate with LieBracketZeroDefinition
+        return _zero_bracket(expr, self._registry)
 
     def matches(self, expr: Expr) -> bool:
         # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
