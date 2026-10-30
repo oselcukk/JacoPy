@@ -127,7 +127,12 @@ def _degree_of(factor: Expr, registry: PropertyRegistry) -> Degree:
     from jacopy.errors import UngradedFactorError
 
     try:
-        return degree_of(factor, registry)
+        degree = degree_of(factor, registry)
+        if degree is None:
+            # an ill-typed value has no degree (THE degree law refuses a mismatch):
+            # it stops commutation like an undeclared one, never a default parity
+            raise ValueError("no degree")
+        return degree
     except ValueError:
         raise UngradedFactorError(
             f"Factor {factor!r} is neither Scalar nor Graded; "

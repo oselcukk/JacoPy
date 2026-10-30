@@ -487,6 +487,8 @@ def _degree_product_parity(args, registry: PropertyRegistry) -> Optional[int]:
         da, db = degree_of(args[0], registry), degree_of(args[1], registry)
     except (TypeError, ValueError):
         return None
+    if da is None or db is None:
+        return None  # an ill-typed argument has no degree: the parity is not known
     return (da * db).parity()  # THE Koszul parity (Degree.parity: 2pq even, pq undecided)
 
 

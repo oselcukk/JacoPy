@@ -287,3 +287,26 @@ def test_z7_wrong_fix_without_the_comparison_the_contradiction_closes(monkeypatc
     reg, ck = _scalars_ck()
     reg.declare(ck, Graded(1))
     assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
+
+
+# ===================================================================== #
+# merge item with lane P: a factor with no degree never commutes          #
+# ===================================================================== #
+
+
+def test_a_factor_without_a_degree_stops_commutation(monkeypatch):
+    import sys
+
+    from jacopy.algorithms.sort_product import sort_product
+
+    (a, b) = forms("a b", degree=1)
+    reg = PropertyRegistry()
+    assert prove(Product(a, b), Neg(Product(b, a)), registry=reg).status == "CLOSED"  # the twin that is right
+    derivation = sys.modules["jacopy.algebra.derivation"]
+    real = derivation.degree_of
+    monkeypatch.setattr(derivation, "degree_of", lambda e, r=None: None if e == b else real(e, r))
+    with pytest.raises(ValueError):
+        sort_product(Product(b, a), reg)
+    reg2, S = _s02(Symmetric(), GradedAntisymmetric())
+    with pytest.raises(ConflictingSlotDeclarationError, match="parity of"):
+        MultiEval(S, b, Y).slot_symmetry(reg2)
