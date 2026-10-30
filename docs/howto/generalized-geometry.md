@@ -210,8 +210,8 @@ u, v = Eb.sections("u v")            # sections of the Bourbaki algebroid
 | $g_S=\iota_Uy+\iota_Vz$ | `standard_metric(X, z, Y, y)` | same | R-section: $\iota_{X}(y) + \iota_{Y}(z)$ | |
 | $g(u,v)\in\mathfrak X(R)$ | `BMetric(Eb, u, v)` | Eb: the `BourbakiAlgebroid` (required; carrier and quintet are part of the node's identity); u, v: section of E (`Eb`) | R-section of `Eb.R`: $g(u,v)$ | `Eb.metric(u, v)` is a different node ($g_E$); a section of another algebroid in a slot is a type error (`INVALID`) |
 | $\mathbb D r$, $\mathbb L_{df}r$, $\mathcal L^R_{\rho u}r$ | `BDop(Eb, r)`, `BSymbolL(Eb, f, r)`, `BLieRE(Eb, u, r)` | Eb: the `BourbakiAlgebroid` (required); r: R-section of `Eb.R`; f: function; u: section of E | section of E / R-section of `Eb.R` | $\rho$ is `Eb`'s anchor; the rules of `bourbaki_structure_engine(Eb, reg)` fire only on `Eb`'s own nodes |
-| $\varphi(U)$ | `PhiSec(Ex, X)` | Ex: the exact `BourbakiAlgebroid` (required); U: vector field | section of E: $\phi(X)$ | right splitting of `Ex` |
-| $\chi(z)$ | `ChiSec(Ex, z)` | Ex: the exact `BourbakiAlgebroid` (required); z: Z-section of `Ex.Z` | section of E: $\chi(z)$ | $Z\hookrightarrow E$ of `Ex`; a Z-section of another quintet is a type error |
+| $\varphi(U)$ | `PhiSec(Ex, X)` | Ex: a `BourbakiAlgebroid` declaring `exact` (required; any other structure raises `MissingDeclarationError`); U: vector field | section of E: $\phi(X)$ | THE right splitting of `Ex` (one per structure; a second splitting is a second structure) |
+| $\chi(z)$ | `ChiSec(Ex, z)` | Ex: a `BourbakiAlgebroid` declaring `exact` (required; $\chi$ exists only on an exact structure, B Def 8.1); z: Z-section of `Ex.Z` | section of E: $\chi(z)$ | $Z\hookrightarrow E$ of `Ex`; a Z-section of another quintet is a type error |
 | $\Delta(U,V)=[\varphi U,\varphi V]_E-\varphi[U,V]$ | `delta(Ex, X, Y)` | Ex: `exact_bourbaki_context()`; U, V: vector field | section of E: $\left[\phi(X),\, \phi(Y)\right]_{E} - \phi(\left[X,\, Y\right])$ | $\chi H=\Delta$ in the Ševera classification |
 
 ## The general $\Psi$-twist
@@ -269,7 +269,7 @@ for trying an identity of your own with {py:func}`jacopy.show_equal` or
 | LWX Courant | `courant_engine(E, reg, invariance=True)` | [C5] + (L) + skew + pairing rules |
 | Bourbaki pre-calculus | `bourbaki_engine(reg)` | quintuple laws + (9.14) |
 | Bourbaki structure | `bourbaki_structure_engine(Eb, reg, invariance=True)` | $\mathbb D$, $\mathcal L^R$ laws + (7.8) |
-| Exact Bourbaki | `exact_bourbaki_engine(Ex, reg, isotropic=False)` | splitting ($\rho\varphi=\mathrm{id}$, $\rho\chi=0$), (8.3), (9.7), (9.9) |
+| Exact Bourbaki | `exact_bourbaki_engine(Ex, reg, isotropic=False)` | splitting ($\rho\varphi=\mathrm{id}$, $\rho\chi=0$), (8.3), (9.7), (9.9); `Ex` must declare `exact` and the splitting steps record (8.5) / (8.6) |
 | Ševera | `severa_engine(Ex, reg)` | the above + citation of the proven Leibniz rules |
 | General $\Psi$-twist | `general_twist_engine(Eg, reg)` | $\Psi$ invertibility and linearity |
 | E6 rotation | `exceptional_rotation_engine(N3, reg)` | Nambu/multiple interior product rules |
@@ -390,8 +390,8 @@ These rules are registered by the relevant engine or by the `prove_*` builder it
 | `BLieZLawsDefinition` | $\mathcal L^Z_V(fz)=f\mathcal L^Z_Vz+V(f)z$, $\mathcal L^Z_{fV}z=f\mathcal L^Z_Vz+l_{df}\iota_Vz$ |
 | `BDopFirstOrderDefinition` | $\mathbb D(fr)=f\,\mathbb Dr+\mathbb L_{df}r$ (6.8) |
 | `BLieREDerivationDefinition` | $\mathcal L^R_{\rho u}(fr)=f\mathcal L^R_{\rho u}r+\rho(u)(f)\,r$ (7.3) |
-| `SplitAnchorDefinition` | $\rho(\varphi U)=U$, $\rho(\chi z)=0$ (8.5) |
-| `DopViaChiDefinition` | $\mathbb D=\chi\circ d$ (8.3) |
+| `SplitAnchorDefinition` | declared (licence `exact`): $\rho(\varphi U)=U$ (8.6), $\rho(\chi z)=0$ (8.5) |
+| `DopViaChiDefinition` | declared (licence `exact`): $\mathbb D=\chi\circ d$ (8.3) |
 | `LieZDefinitionRule` | $[\varphi V,\chi z]_E\to\chi(\mathcal L^Z_Vz)$ (9.7; relies on Lemma 9.1) |
 | `Iota99Definition` | $g(\chi z,\varphi V)\to\iota_Vz$ (9.9) |
 | `RightLeibnizTheoremRule` | citation (7.2): $[u,fv]_E\to f[u,v]_E+\rho(u)(f)\,v$ |

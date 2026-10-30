@@ -890,7 +890,12 @@ class MetricSharp(Derivation):
 #: * ``courant-invariance``: the LWX pairing invariance
 #:   [Uchino Section 1, axiom [C5]; original definition LWX 1997].
 #: * ``exact``: the sequence 0 → Z → E → TM → 0 is exact, i.e.
-#:   ker ρ = im χ [B Definition 8.1, Eq. (8.5)].
+#:   ker ρ = im χ [B Definition 8.1, Eq. (8.5)]. It also licenses the
+#:   splitting data: χ exists only on an exact structure (it is a datum of
+#:   the Def 8.1 nonet) and the right splitting φ (ρφ = id) exists because
+#:   (8.5) splits [B Section 8, after Definition 8.1, Eq. (8.6)]; ``ChiSec``
+#:   / ``PhiSec`` of any other structure are refused, and the splitting
+#:   rules are declared rules with this licence.
 #: * ``positive-rank``: E has rank ≥ 1 (every fibre E_p ≠ 0). Implicit in
 #:   the LWX / Uchino definitions, never written there; it licenses the
 #:   kernel's generic pairing-factor cancellation (the ε-perturbation
