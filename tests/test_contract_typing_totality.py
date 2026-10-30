@@ -70,6 +70,7 @@ ALLOWED_UNKNOWN = {
     'D()((x)a(b))': 'undeclared-structure',
     'D()((x)a(f))': 'undeclared-structure',
     'D()((x)a(h))': 'undeclared-structure',
+    'D()((x)a(u))': 'undeclared-structure',  # u ⊗ a is a valued form since K-SAG F25-5
     'D()(*a(P))': 'undeclared-structure',
     'D()(*a(Q))': 'undeclared-structure',
     'D()(*a(S))': 'undeclared-structure',

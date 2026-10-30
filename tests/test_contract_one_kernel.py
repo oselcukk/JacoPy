@@ -205,7 +205,10 @@ def test_wrong_fix_without_the_gate_the_kernel_would_close(env, monkeypatch):
     entries close the F25G goals. The rules' own positive site typing
     (K-SAG F25 round 2 lane T, ``typed_site``) is a second layer below the
     gate: it is lifted too, or the rules would not fire on the ill-typed
-    site and the control would say nothing about the gate."""
+    site and the control would say nothing about the gate. So is the rules'
+    evaluation-slot typing (``bracket_calculus._slot_ok``, THE slot judgment
+    since K-SAG F25-5)."""
+    import jacopy.central.calculus.bracket_calculus as bc
     import jacopy.proof.kernel.extensionality as ext
     import jacopy.proof.result as result
     import jacopy.proof.strategies as strategies
@@ -214,6 +217,7 @@ def test_wrong_fix_without_the_gate_the_kernel_would_close(env, monkeypatch):
     label, lhs, rhs = _refused(env)[0]
     monkeypatch.setattr(result, "goal_gate", lambda *a, **k: None)
     monkeypatch.setattr(ext, "typed_site", lambda *a, **k: True)
+    monkeypatch.setattr(bc, "_slot_ok", lambda *a, **k: True)
     assert prove(lhs, rhs, engine=eng, registry=reg, method="search").status == "CLOSED", label
     assert strategies  # the strategies' gate imports the same function
 
