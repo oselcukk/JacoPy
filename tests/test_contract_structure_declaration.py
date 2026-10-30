@@ -449,14 +449,17 @@ def test_wrong_fix_the_scanner_sees_a_silent_source_read():
 # --------------------------------------------------------------------- #
 
 
-def _skew_swap_result():
+def _skew_swap_result(*, swap_only=False):
     from jacopy.packages.generalized import SkewSwapCompositeDefinition
+    from jacopy.proof.expansion import ExpansionEngine
 
     reg = PropertyRegistry()
     (f,) = functions("f", registry=reg)
     E = algebroid("E", Bundle("E"), declare=("antisymmetric",))
     x, y = E.sections("x y")
-    eng = algebroid_engine(E, registry=reg)
+    # swap_only: the courant layer's composite-slot swap on its own (the
+    # algebroid engine's declared antisymmetry takes that site first)
+    eng = ExpansionEngine([], registry=reg) if swap_only else algebroid_engine(E, registry=reg)
     eng.register(SkewSwapCompositeDefinition(E, reg))
     res = prove(E.bracket(Product(f, x), y), Neg(E.bracket(y, Product(f, x))), engine=eng, registry=reg)
     return res, E
@@ -471,7 +474,12 @@ def _rests_on(res, structure, rule_class):
 
 
 def test_the_composite_slot_skew_swap_is_the_structures_declaration():
+    # the swap at a composite left slot is the structure's declared
+    # antisymmetry (K-SAG F25-5 lane R, K3d M-1: AntisymmetryDeclaration
+    # itself takes that site, ahead of the courant layer's copy of it)
     res, E = _skew_swap_result()
+    assert res.closed and _rests_on(res, E, "AntisymmetryDeclaration")
+    res, E = _skew_swap_result(swap_only=True)
     assert res.closed and _rests_on(res, E, "SkewSwapCompositeDefinition")
 
 
@@ -482,7 +490,7 @@ def test_wrong_fix_an_unlicensed_skew_swap_is_seen(monkeypatch):
     table = dict(decl.LEGACY_LICENCES)
     table.pop("jacopy.packages.generalized.courant_axioms.SkewSwapCompositeDefinition")
     monkeypatch.setattr(decl, "LEGACY_LICENCES", table)
-    res, E = _skew_swap_result()
+    res, E = _skew_swap_result(swap_only=True)
     assert res.closed and not _rests_on(res, E, "SkewSwapCompositeDefinition")
 
 
@@ -861,6 +869,7 @@ DECLARATION_SITES = {
     ("packages/generalized/courant_axioms.py", "DPairingUnfoldDefinition._prove_cited"): _LAW,
     ("packages/generalized/courant_axioms.py", "DDZeroDefinition._prove_cited"): _LAW,
     ("packages/generalized/courant_axioms.py", "courant_engine"): _ASSEMBLY,
+    ("packages/generalized/bourbaki_structure.py", "bourbaki_structure_engine"): _ASSEMBLY,
     ("packages/generalized/general_twist.py", "prove_general_twist_jacobi"):
         "picks the theorem's form: with the declaration the proof runs on the structure's declared Jacobi rule "
         "(recorded where it fires); without it a CONDITIONAL theorem whose statement says so",

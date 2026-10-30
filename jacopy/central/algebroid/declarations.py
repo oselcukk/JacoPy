@@ -252,12 +252,31 @@ class AntisymmetryDeclaration(Definition):
             and _typed_site(expr, self._registry)  # positive typing (F25G T2a K1)
         ):
             return False
+        if self._composite_left(expr):
+            return True
         if not (self._plain(expr.u) and self._plain(expr.v)):
             return False
         if expr.u != expr.v:
             # two different slots: the canonical order is the structural order
             return precedes(expr.v, expr.u)
         return self._canonical(expr) is not None
+
+    def _composite_left(self, expr: Expr) -> bool:
+        """The same axiom at a COMPOSITE left slot: ``[f·u, v] → −[v, f·u]``
+        (a function multiple left, a plain right) — so the right-Leibniz
+        rule opens the swapped bracket and the left Leibniz
+        ``[f·u, v] = f[u,v] − ρ(v)(f)·u`` of a Lie algebroid follows
+        (K-SAG F25G4 K3d M-1; the courant layer's skew swap at a composite
+        slot is the same site). Terminating: the swapped bracket has a
+        plain left slot and a composite right one, where the swap never
+        fires."""
+        from jacopy.central.calculus.scalars import scalar_split
+
+        return (
+            isinstance(expr.u, Product)
+            and self._plain(expr.v)
+            and scalar_split(expr.u, self._registry) is not None
+        )
 
     def _canonical(self, expr: Expr):
         """THE canonical slot order of the declared alternating symmetry
@@ -281,6 +300,8 @@ class AntisymmetryDeclaration(Definition):
         return Neg(expr.with_slots(u, v))
 
     def rewrite(self, expr: Expr) -> Expr:
+        if self._composite_left(expr):
+            return Neg(expr.with_slots(expr.v, expr.u))
         out = self._canonical(expr)
         return expr if out is None else out
 
@@ -433,7 +454,6 @@ class SymmetricPartDeclaration(Definition):
             isinstance(expr, Sum)
             and self._find_collection(expr) is not None
         )
-
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Rational
