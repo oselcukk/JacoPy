@@ -564,18 +564,18 @@ def prove_right_leibniz_from_metric(
     c1 = MetricInvarianceDeclaration(alg, registry)
     from jacopy.proof.registry_facts import registry_context  # noqa: WPS433
 
-    # the rule types its site in the proof's registry (positive typing, F25G)
-    with registry_context(registry):
-        fires = c1.matches(start)
-    if not fires:
-        raise ProofFailure(  # pragma: no cover - shape is fixed above
-            "metric-family derivation: C1 does not apply to "
-            f"{start._repr_inner()}"
-        )
     # applied at the composite site THROUGH the firing gate (licence
-    # label computed by the gate, step minted), never hand-built
+    # label computed by the gate, step minted), never hand-built; the rule
+    # types its site in the proof's registry (positive typing, F25G). The
+    # gate is the only judge of whether it fires (a site holding a caller's
+    # subclass of a library node is refused there: MERGE-F25-6)
     with registry_context(registry):
         step_c1 = ExpansionEngine([c1], registry=registry).fire_at_root(c1, start)
+    if step_c1 is None:
+        raise ProofFailure(
+            "metric-family derivation: C1 does not fire at "
+            f"{start._repr_inner()}"
+        )
     after_c1 = step_c1.after
     n_a, steps_a = _normalize(after_c1, engine, registry)
     step_leg_a = ProofStep(
@@ -963,18 +963,17 @@ def prove_locality_anchor_annihilation(
     am = AnchorMorphismDeclaration(alg, registry)
     from jacopy.proof.registry_facts import registry_context  # noqa: WPS433
 
-    # the rule types its site in the proof's registry (positive typing, F25G)
-    with registry_context(registry):
-        fires = am.matches(start)
-    if not fires:
-        raise ProofFailure(  # pragma: no cover - guarded above
-            "locality-annihilation derivation: the anchor-morphism "
-            f"rule does not apply to {start._repr_inner()}"
-        )
     # applied at the composite site THROUGH the firing gate (licence
-    # label computed by the gate, step minted), never hand-built
+    # label computed by the gate, step minted), never hand-built; the rule
+    # types its site in the proof's registry (positive typing, F25G). The
+    # gate is the only judge of whether it fires (MERGE-F25-6)
     with registry_context(registry):
         step_am = ExpansionEngine([am], registry=registry).fire_at_root(am, start)
+    if step_am is None:
+        raise ProofFailure(
+            "locality-annihilation derivation: the anchor-morphism "
+            f"rule does not fire at {start._repr_inner()}"
+        )
     after_am = step_am.after
     n_a, steps_a = _normalize(Act(after_am, h), _engine(), registry)
     step_leg_a = ProofStep(

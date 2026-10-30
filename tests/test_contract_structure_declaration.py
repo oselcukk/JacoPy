@@ -868,7 +868,6 @@ DECLARATION_SITES = {
     ("packages/generalized/courant_axioms.py", "SkewSwapCompositeDefinition._matches_shape"): _LAW,
     ("packages/generalized/courant_axioms.py", "DPairingUnfoldDefinition._prove_cited"): _LAW,
     ("packages/generalized/courant_axioms.py", "DDZeroDefinition._prove_cited"): _LAW,
-    ("packages/generalized/courant_axioms.py", "courant_engine"): _ASSEMBLY,
     ("packages/generalized/bourbaki_structure.py", "bourbaki_structure_engine"): _ASSEMBLY,
     ("packages/generalized/general_twist.py", "prove_general_twist_jacobi"):
         "picks the theorem's form: with the declaration the proof runs on the structure's declared Jacobi rule "

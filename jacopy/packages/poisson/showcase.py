@@ -180,7 +180,28 @@ class SNBivectorGeneralEvalDefinition(Definition):
             return False
         return expr.arity == 3 and not all(
             _is_exact(a) for a in expr.args
-        )
+        ) and self._canonical(expr)
+
+    def _canonical(self, expr: Expr) -> bool:
+        """The arguments are in THE canonical order of the head's certified
+        alternation (lane T's SN alternation certificate, K3e M-1): the
+        expansion is not symmetrized, so it fires only on the representative
+        the alternation sorts to — ``[π,π](b,a,c)`` is first ``−[π,π](a,b,c)``
+        (lane R's guard, MERGE-F25-6). Without a certified alternation (or an
+        undecidable order) the rule fires as before."""
+        from jacopy.algorithms.symmetry_canon import ZERO, canonical_slots  # noqa: WPS433
+        from jacopy.core.symmetry import SlotSymmetry, symmetry_of  # noqa: WPS433
+
+        view = symmetry_of(expr, self._registry)
+        if view is None or view.symmetry.kind != "alternating":
+            return True
+        r = canonical_slots(expr.args, SlotSymmetry("alternating", 3), registry=self._registry)
+        if r is None:
+            return True
+        if r == ZERO:
+            return False
+        sign, items = r
+        return sign == 1 and tuple(items) == tuple(expr.args)
 
     def rewrite(self, expr: Expr) -> Expr:
         # The Leibniz-expanded equivalent of the defect pairing —

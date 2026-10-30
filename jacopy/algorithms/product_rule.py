@@ -356,6 +356,14 @@ def _product_mode(op: Expr, arg: Expr, registry) -> str:
         # has no meaning, so neither Leibniz nor a C∞ pull-out applies
         # — inert (default reject). The marker alone suffices.
         return "blocked"
+    from jacopy.core.trust import library_node, user_stated  # noqa: WPS433
+
+    if not library_node(op) and not (user_stated(op, "leibniz") or user_stated(op, "splits_over_product")):
+        # a caller's subclass of a CONCRETE library operator class that states nothing of its
+        # own: it keeps the library typing, but the library's product rule (its Leibniz or
+        # C∞-linearity) is a library rule and does not fire on it (THE library_node predicate,
+        # lane C's G4-7 pattern outside the engine; lead decision at MERGE-F25-6). Inert.
+        return "blocked"
     if _declared_attr(op, "leibniz", statement="is C∞-linear") is False:
         return "cinf-linear"
     if callable(_declared_value(op, "splits_over_product")):

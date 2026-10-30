@@ -287,6 +287,77 @@ def test_both_spellings_of_a_tilde_differential_pairing_give_one_verdict():
         assert prove(lhs, wrong, engine=eng, registry=reg).status != "CLOSED", lhs
 
 
+def test_the_product_rule_does_not_fire_on_a_callers_subclass_of_a_library_operator():
+    """Lead decision at MERGE-F25-6 (lane C's library_node, outside the engine): a caller's
+    subclass of a concrete library operator class keeps the typing, but the library product rule
+    does not expand it; a caller's own Derivation that states its Leibniz rule still expands."""
+    from jacopy.algebra.derivation import Act, Derivation
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.central.objects.vector_field import VectorField
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Product, Sum
+    from jacopy.proof import prove
+
+    class MyField(VectorField):
+        pass
+
+    class Squash(VectorField):  # a caller class that changes the semantics: M(h) = 0
+        pass
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    (X,) = vector_fields("X")
+    eng = tangent_engine(registry=reg)
+
+    def leibniz(D):
+        return Act(D, Product(f, g)), Sum(Product(f, Act(D, g)), Product(g, Act(D, f)))
+
+    for M in (MyField("M"), Squash("S")):
+        assert prove(*leibniz(M), engine=eng, registry=reg).status != "CLOSED", M
+    assert prove(*leibniz(X), engine=eng, registry=reg).status == "CLOSED"
+
+    class MyDer(Derivation):  # an extension base: the caller's own operator, its statement recorded
+        leibniz = True
+        degree = 0
+
+        def __init__(self):
+            super().__init__("Dm")
+
+    from jacopy.algorithms.product_rule import _product_mode
+
+    assert _product_mode(MyDer(), Product(f, g), reg) == "leibniz"
+    assert _product_mode(MyField("M"), Product(f, g), reg) == "blocked"
+    assert _product_mode(X, Product(f, g), reg) == "leibniz"
+
+
+def test_k3e_m1_the_schouten_square_evaluation_alternates():
+    """Lane T's SN alternation certificate with lane R's canonical-order guard on the general
+    evaluation: [pi,pi](a,b,c) is alternating (swap and cyclic), the wrong signs stay open."""
+    from jacopy.central.objects import forms, functions, p_vectors
+    from jacopy.central.tangent.exterior import d
+    from jacopy.central.tangent.schouten import sn_bracket
+    from jacopy.core.expr import Neg
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.packages.poisson.core import PoissonStructure
+    from jacopy.packages.poisson.showcase import showcase_engine
+    from jacopy.proof import prove
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    a, b, c = forms("a b c", degree=1)
+    (pi,) = p_vectors("π", degree=2)
+    eng = showcase_engine(PoissonStructure(pi), registry=reg, declare_poisson=False)
+    SN = sn_bracket(pi, pi)
+
+    def ev(x, y, z):
+        return MultiEval(SN, x, y, z, alternating=True, slot_kind="covector")
+
+    for l, r in ((ev(a, b, c), Neg(ev(b, a, c))), (ev(a, b, c), ev(b, c, a)), (ev(d(f), b, c), ev(b, c, d(f)))):
+        assert prove(l, r, engine=eng, registry=reg).status == "CLOSED", (l, r)
+    for l, r in ((ev(a, b, c), ev(b, a, c)), (ev(a, b, c), Neg(ev(b, c, a)))):
+        assert prove(l, r, engine=eng, registry=reg).status != "CLOSED", (l, r)
+
+
 def _noncommuting_world():
     from jacopy.central.objects import forms, functions
     from jacopy.core.properties import NonCommuting

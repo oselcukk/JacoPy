@@ -735,10 +735,11 @@ def courant_engine(
     rules.append(DLeibnizDefinition(alg, registry))
     for t in theorems:
         rules.append(TheoremDefinition(t, allow_legacy=True))  # legacy records: explicit
-    if theorems and alg.declares("antisymmetric"):
-        # The composite-slot swap is useful exactly when a cited
-        # right-Leibniz theorem can open the swapped bracket.
-        rules.append(SkewSwapCompositeDefinition(alg, registry))
+    # The composite-slot swap [f·x, y] = −[y, f·x] is the algebroid's own
+    # AntisymmetryDeclaration (lane R, K3d M-1: the declared antisymmetry at a
+    # composite left slot), registered by algebroid_engine below: ONE rule for
+    # one site (KS-2; SkewSwapCompositeDefinition is no longer registered here,
+    # MERGE-F25-6)
     eng = ExpansionEngine(rules, registry=registry)
     for d in algebroid_engine(alg, registry=registry).definitions:
         eng.register(d)
@@ -839,12 +840,10 @@ def prove_left_leibniz_c3(
         )
 
     c5 = CourantInvarianceDeclaration(alg, registry)
-    if not c5.matches(start):
-        raise ProofFailure(  # pragma: no cover - shape fixed above
-            "[C5] does not apply to " + start._repr_inner()
-        )
     # the declared [C5] rule FIRED by a library engine (a stamped step;
-    # a hand-built one would keep a legacy requirement)
+    # a hand-built one would keep a legacy requirement); the firing gate is
+    # the only judge of whether it fires — fire_declared raises ProofFailure
+    # otherwise (no separate .matches pre-check: MERGE-F25-6)
     step_c5 = fire_declared(c5, start)
     after_c5 = step_c5.after
     n_a, steps_a = _normalize(after_c5, engine, registry)
@@ -1167,12 +1166,9 @@ def prove_d_pairing_formula(
     )
 
     c5 = CourantInvarianceDeclaration(alg, registry)
-    if not c5.matches(start):
-        raise ProofFailure(  # pragma: no cover - shape fixed above
-            "[C5] does not apply to " + start._repr_inner()
-        )
     # the declared [C5] rule FIRED by a library engine (a stamped step;
-    # a hand-built one would keep a legacy requirement)
+    # a hand-built one would keep a legacy requirement); the firing gate is
+    # the only judge (fire_declared raises ProofFailure otherwise; MERGE-F25-6)
     step_c5 = fire_declared(c5, start)
     after_c5 = step_c5.after
     n_a, steps_a = _normalize(after_c5, engine, registry)

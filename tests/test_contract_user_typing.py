@@ -149,12 +149,14 @@ def test_a_proof_about_a_caller_subclass_records_no_inherited_attribute():
     V = MyVF("V")
     res = prove(MultiEval(w, V, V), Integer(0), engine=tangent_engine(registry=reg), registry=reg)
     assert res.status == "CLOSED" and not _caller_records(res)
-    # V(f·g): the product rule records that the caller's CLASS is a Derivation subclass (its choice),
-    # never VectorField's own degree as the caller's "declaration"
+    # V(f·g): V is a caller's subclass of the CONCRETE library class VectorField that states nothing of
+    # its own -- it keeps the typing, but the library product rule (Leibniz) does not fire on it (THE
+    # library_node predicate outside the engine; lead decision at MERGE-F25-6, as lane C's decision (A)
+    # for library rules: "V is a Derivation subclass" is no statement of the caller's). Never closed on
+    # an inherited attribute, and VectorField's own degree is never recorded as the caller's declaration
     res = prove(Act(V, Product(f, g)), Sum(Product(Act(V, f), g), Product(f, Act(V, g))), engine=tangent_engine(registry=reg), registry=reg)
-    assert res.status == "CLOSED"
+    assert res.status != "CLOSED"
     records = _caller_records(res)
-    assert any("Derivation subclass" in n for n in records)
     assert not any("has this degree" in n or "form degree" in n for n in records), records
 
 

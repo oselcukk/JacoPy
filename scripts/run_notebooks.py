@@ -32,7 +32,25 @@ def run_notebook(path: Path) -> bool:
     return True
 
 
+def imported_from_this_tree() -> bool:
+    """Is the ``jacopy`` the notebooks import the one of THIS tree? An editable
+    install elsewhere (another checkout) would run the notebooks against
+    other code and report its verdicts as this tree's."""
+    import jacopy
+
+    here = Path(jacopy.__file__).resolve()
+    return ROOT in here.parents
+
+
 def main() -> int:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    if not imported_from_this_tree():
+        import jacopy
+
+        print(f"refusing to run: jacopy is imported from {jacopy.__file__}, not from this tree {ROOT} "
+              f"(put the tree first on PYTHONPATH)")
+        return 2
     notebooks = sorted((ROOT / "examples").rglob("*.ipynb"))
     if not notebooks:
         print("no notebooks found under examples/")
