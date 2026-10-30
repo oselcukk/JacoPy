@@ -310,3 +310,35 @@ def test_a_factor_without_a_degree_stops_commutation(monkeypatch):
     reg2, S = _s02(Symmetric(), GradedAntisymmetric())
     with pytest.raises(ConflictingSlotDeclarationError, match="parity of"):
         MultiEval(S, b, Y).slot_symmetry(reg2)
+
+
+# ===================================================================== #
+# K3b K-2: a Graded declaration against an atom's own degree              #
+# ===================================================================== #
+
+
+def test_k3b_k2_graded_against_an_atoms_own_degree_is_refused():
+    from jacopy.central.objects import p_vectors, tensors
+    from jacopy.core.symbolic_degree import Degree
+
+    (a,) = forms("a", degree=1)
+    (P,) = p_vectors("P", degree=2)
+    for atom, wrong in ((a, 2), (a, 0), (P, 1), (X, 0)):
+        reg = PropertyRegistry()
+        with pytest.raises(ConflictingDeclarationError, match="contradicts the atom's own degree"):
+            reg.declare(atom, Graded(wrong))
+        assert reg.get(atom, Graded) is None  # nothing was recorded
+    # redundant declarations of the atom's own degree are accepted
+    for atom, right in ((a, 1), (P, 2), (X, 1)):
+        reg = PropertyRegistry()
+        reg.declare(atom, Graded(right))
+        assert reg.get(atom, Graded).degree == right
+    # a symbolic own degree against a number is an equation (p = 2), not a contradiction: accepted;
+    # an atom the typing does not grade by itself (a (0,2) tensor) is not compared
+    (th,) = forms("th", degree=Degree.var("p"))
+    (T,) = tensors("T", upper=0, lower=2)
+    reg = PropertyRegistry()
+    reg.declare(th, Graded(2))
+    reg.declare(T, Graded(2))
+    # a symbol's Graded is its type: never refused here
+    reg.declare(Symbol("s"), Graded(3))

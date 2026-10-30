@@ -260,6 +260,7 @@ class PropertyRegistry:
             raise TypeError("Registry key must be an Expr")
         if not isinstance(prop, Property):
             raise TypeError("Can only declare Property instances")
+        self._own_degree_conflict(expr, prop)
         self._version += 1
         bucket = self._props[expr]
         if type(prop) in bucket:
@@ -279,6 +280,38 @@ class PropertyRegistry:
             except Exception:
                 del bucket[type(prop)]
                 raise
+
+    @staticmethod
+    def _own_degree_conflict(expr: Expr, prop: Property) -> None:
+        """A ``Graded(k)`` declared on an atom that CARRIES its own degree (a
+        form, a p-vector, a vector field as a 1-vector: THE registry-free
+        typing grades it) must state that degree: ``Graded(2)`` on a 1-form
+        is a contradiction, :class:`~jacopy.errors.ConflictingDeclarationError`
+        (F25G4 K3b K-2; the family of the compound-node check, Z-7). The
+        same degree is a redundant declaration (accepted). A gap that is not
+        a constant (a symbolic own degree ``p`` against ``Graded(2)``) is an
+        equation on the degree variable, not a contradiction: accepted, as
+        for a compound node. A symbol and an atom the typing does not grade
+        by itself (a tensor, a caller's atom) are not compared."""
+        from jacopy.core.expr import Symbol
+        from jacopy.core.properties import Graded
+
+        if not isinstance(prop, Graded) or not expr.is_atom or type(expr) is Symbol:
+            return
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+        from jacopy.core.symbolic_degree import Degree
+
+        own = kind_of(expr, None)
+        if own.kind not in ("form", "vector", "multivector") or not isinstance(own.degree, Degree):
+            return
+        gap = (prop.degree - own.degree).as_int()
+        if gap is not None and gap != 0:
+            from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+            raise ConflictingDeclarationError(
+                f"Graded({prop.degree}) declared on {expr!r}, a {own.kind} of degree {own.degree}: "
+                "the declaration contradicts the atom's own degree"
+            )
 
     # ---- Scalar contract: levels, shadowing, validation -------------- #
 
