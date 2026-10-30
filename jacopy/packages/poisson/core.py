@@ -41,7 +41,7 @@ from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.strategies import ExpandAndSimplify
-from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
+from jacopy.central.calculus.scalars import is_scalar_function, scalar_split
 from jacopy.central.objects.multivector import PVector, bivector
 from jacopy.central.objects.musical import Sharp
 from jacopy.central.tangent.exterior import d
@@ -590,18 +590,13 @@ class PVectorEvalLinearityDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, slot: Expr):
-        if not (isinstance(slot, Product) and len(slot.children) >= 2):
+        # THE scalar pull-out (scalars.scalar_split): a numeral 0 stays in the slot (THE
+        # multilinear zero's decision, K-SAG MERGE2), and a function declared NonCommuting is
+        # never moved past another factor (K-SAG F25-5 T5-D2)
+        split = scalar_split(slot, self._registry, anywhere=True, single_core=True)
+        if split is None:
             return None
-        def pulled(c):
-            # a numeral 0 stays in the slot: the zero slot is THE multilinear
-            # zero's decision, not a scalar pulled out (K-SAG MERGE2)
-            return is_pullable_scalar(c, self._registry)  # THE pull-out judgment
-
-        scalars = [c for c in slot.children if pulled(c)]
-        rest = [c for c in slot.children if not pulled(c)]
-        if scalars and len(rest) == 1:
-            return scalars, rest[0]
-        return None
+        return [split[0]], split[1]
 
     def _splittable(self, slot: Expr) -> bool:
         if isinstance(slot, Sum):

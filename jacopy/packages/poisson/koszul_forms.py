@@ -39,7 +39,7 @@ from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ExpandAndSimplify
-from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
+from jacopy.central.calculus.scalars import is_scalar_function, scalar_split
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.packages.poisson.core import (
     PoissonStructure,
@@ -237,20 +237,12 @@ class SharpVFLinearityDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, expr: Expr):
-        if isinstance(expr, Product) and len(expr.children) >= 2:
-            scalars = [
-                c
-                for c in expr.children
-                if is_pullable_scalar(c, self._registry)
-            ]
-            rest = [
-                c
-                for c in expr.children
-                if not is_pullable_scalar(c, self._registry)
-            ]
-            if scalars and len(rest) == 1:
-                return scalars, rest[0]
-        return None
+        # THE scalar pull-out (scalars.scalar_split): every pullable factor, one core left; a
+        # function declared NonCommuting is never moved past another factor (K-SAG F25-5 T5-D2)
+        split = scalar_split(expr, self._registry, anywhere=True, single_core=True)
+        if split is None:
+            return None
+        return [split[0]], split[1]
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule

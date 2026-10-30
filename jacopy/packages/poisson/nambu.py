@@ -47,7 +47,7 @@ from jacopy.core.wedge import Wedge
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.strategies import ExpandAndSimplify
-from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function
+from jacopy.central.calculus.scalars import is_scalar_function, scalar_split
 from jacopy.central.objects.interior import Interior
 from jacopy.central.objects.multivector import PVector
 from jacopy.central.tangent.exterior import CARTAN_TM, d
@@ -384,24 +384,13 @@ class NambuSharpLinearityDefinition(Definition):
         out of a Product slot, whatever their position (scalars are
         central: degree-0 factors commute with everything, so the
         split is value-preserving)."""
-        from jacopy.core.expr import Product
-
-        if not (
-            isinstance(a, Product) and len(a.children) >= 2
-        ):
+        # THE scalar pull-out (scalars.scalar_split): a numeral 0 stays in the slot (THE
+        # multilinear zero types it there — K-SAG F25, the §9.4 rule), and a function declared
+        # NonCommuting is never moved past another factor (K-SAG F25-5 T5-D2)
+        split = scalar_split(a, self._registry, anywhere=True)
+        if split is None:
             return None
-        # a numeral 0 stays in the slot (THE multilinear zero types it there;
-        # pulled out it would leave Π(x) with x of the slipped degree — K-SAG
-        # F25, the §9.4 rule "numeral 0 is not pulled out")
-        def scalar(c):
-            return is_pullable_scalar(c, self._registry)  # THE pull-out judgment
-
-        scalars = [c for c in a.children if scalar(c)]
-        if not scalars or len(scalars) == len(a.children):
-            return None
-        rest = [c for c in a.children if not scalar(c)]
-        core = rest[0] if len(rest) == 1 else Product(*rest)
-        return scalars, core
+        return [split[0]], split[1]
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule

@@ -287,6 +287,91 @@ def test_both_spellings_of_a_tilde_differential_pairing_give_one_verdict():
         assert prove(lhs, wrong, engine=eng, registry=reg).status != "CLOSED", lhs
 
 
+def _noncommuting_world():
+    from jacopy.central.objects import forms, functions
+    from jacopy.core.properties import NonCommuting
+
+    reg = PropertyRegistry()
+    f2, g2 = functions("f2 g2", registry=reg)
+    reg.declare(f2, NonCommuting())
+    b, c = forms("b c", degree=1)
+    return reg, f2, g2, b, c
+
+
+def _package_slots(reg):
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.packages.poisson.core import poisson_engine, poisson_structure
+    from jacopy.packages.poisson.nambu import nambu_engine, nambu_structure
+
+    P = poisson_structure("pi")
+    N = nambu_structure(p=1)
+    return [
+        (lambda x, c: MultiEval(P.pi, x, c, alternating=True, slot_kind="covector"),
+         poisson_engine(registry=reg, structures=[P])),
+        (lambda x, c: N.sharp_vf(x), nambu_engine(N, registry=reg)),
+    ]
+
+
+def test_t5d2_no_package_pull_out_moves_a_noncommuting_function():
+    """T5-D2 (lane D's finding, an S on the base 09fdf2e: pi(b.f2, c) = pi(f2.b, c) and
+    Pi#(b.f2) = Pi#(f2.b) CLOSED with f2 declared NonCommuting): every package pull-out is THE
+    scalar_split."""
+    from jacopy.core.expr import Product
+    from jacopy.proof import prove
+
+    reg, f2, g2, b, c = _noncommuting_world()
+    for mk, eng in _package_slots(reg):
+        bad = prove(mk(Product(b, f2), c), mk(Product(f2, b), c), engine=eng, registry=reg)
+        assert bad.status != "CLOSED", bad.goal
+        twin = prove(mk(Product(b, g2), c), mk(Product(g2, b), c), engine=eng, registry=reg)
+        assert twin.status == "CLOSED", twin.goal
+
+
+def test_t5d2_wrong_fix_a_pull_out_that_ignores_noncommuting(monkeypatch):
+    import jacopy.central.calculus.scalars as S
+    import jacopy.packages.poisson.core as core
+    import jacopy.packages.poisson.nambu as nambu
+    from jacopy.core.expr import Product
+    from jacopy.proof import prove
+
+    def lax(expr, registry=None, *, anywhere=False, single_core=False, constants_only=False):
+        if not (isinstance(expr, Product) and len(expr.children) >= 2):
+            return None
+        kids = expr.children
+        scal = [k for k in kids if S.is_pullable_scalar(k, registry)]
+        rest = [k for k in kids if not S.is_pullable_scalar(k, registry)]
+        if not scal or not rest or (single_core and len(rest) != 1):
+            return None
+        return (scal[0] if len(scal) == 1 else Product(*scal)), (rest[0] if len(rest) == 1 else Product(*rest))
+
+    monkeypatch.setattr(core, "scalar_split", lax)
+    monkeypatch.setattr(nambu, "scalar_split", lax)
+    reg, f2, g2, b, c = _noncommuting_world()
+    closed = [prove(mk(Product(b, f2), c), mk(Product(f2, b), c), engine=eng, registry=reg).status
+              for mk, eng in _package_slots(reg)]
+    assert "CLOSED" in closed, closed
+
+
+def test_a_pairing_has_one_node_whatever_the_order():
+    """Lane T (K3e K-1, lead option A), applied after the role reads of lanes R and D."""
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.objects import Bundle, forms, vector_fields
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.pairing import Pairing
+    from jacopy.proof import prove
+
+    reg = PropertyRegistry()
+    (a,) = forms("a", degree=1)
+    (X,) = vector_fields("X")
+    assert Pairing(X, a) == Pairing(a, X) and Pairing(X, a).alpha is a
+    assert prove(Pairing(X, a), Pairing(a, X), registry=reg).status == "CLOSED"
+    E = algebroid("E", Bundle("E"), declare=("lie",))
+    (mu,) = forms("mu", degree=1, bundle=E.bundle)
+    assert kind_of(Pairing(X, mu), reg).kind == "mismatch"  # still a bundle clash, in either order
+    (u,) = E.sections("u")
+    assert Pairing(u, mu).alpha is mu and kind_of(Pairing(u, mu), reg).kind == "function"
+
+
 def test_the_package_role_read_is_the_central_one(monkeypatch):
     import jacopy.core.pairing as central
     from jacopy.central.objects import forms, vector_fields
