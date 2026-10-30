@@ -875,6 +875,10 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     every kind). An UNKNOWN type is not an error here — it is judged by
     :func:`untyped_goal` (the goal cannot close)."""
     from jacopy.central.objects.kind import kind_cache
+    from jacopy.central.objects.operand import tangent_dimension_clash  # one M: K-SAG F25-5 B (KS-9)
+
+    if (clash := tangent_dimension_clash((lhs, rhs))) is not None:
+        return clash
 
     with kind_cache(registry):
         a, b = kind_of(lhs, registry), kind_of(rhs, registry)
