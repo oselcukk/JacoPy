@@ -30,8 +30,6 @@ ALLOWED = {
     ("proof/result.py", "goal_gate"):
         "THE engine boundary of the prove gate (F25G2 K2 K-1): a goal whose typing raises is a RESIDUAL naming "
         "the exception, never a goal that may run",
-    ("algebra/commutator.py", "is_certified_derivation"):
-        "refusal: an operator whose typing raises is not certified a derivation (the cautious side)",
     ("core/multi_eval.py", "_is_form"): "refusal: an untypable value is not certified a form (the cautious side)",
     ("core/multi_eval.py", "_kind_of_args"):
         "the constructor's DEFAULT slot kind when the arguments cannot be typed (the node's own typing then decides)",

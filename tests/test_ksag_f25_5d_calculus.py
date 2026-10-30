@@ -325,3 +325,33 @@ def test_the_orientation_probe_avoids_a_callers_f_aux(engine_registry):
     probe = chain.steps[0].before.arg  # [A, B](h) of the auxiliary function h
     assert probe != f_aux and getattr(probe, "name", None) != "f_aux", probe
     assert type(probe).__name__ == "ProbeFunction" and reg.get(probe, Scalar) is None  # declared nowhere
+
+
+# ===================================================================== #
+# the broad except of the derivation certificate is narrowed              #
+# ===================================================================== #
+
+
+def test_the_derivation_certificate_hides_only_the_librarys_named_refusals(monkeypatch):
+    import sys
+
+    from jacopy.algebra.commutator import is_certified_derivation
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
+    from jacopy.errors import ConflictingDeclarationError
+
+    op = ExteriorDerivative("d2")  # a library Derivation THE kernel's table does not certify
+    assert is_certified_derivation(op, None) is True
+    kind = sys.modules["jacopy.central.objects.kind"]
+
+    def refuse(expr, registry=None):
+        raise ConflictingDeclarationError("named refusal")
+
+    monkeypatch.setattr(kind, "kind_of", refuse)
+    assert is_certified_derivation(op, None) is False
+
+    def bug(expr, registry=None):
+        raise RuntimeError("a library bug")
+
+    monkeypatch.setattr(kind, "kind_of", bug)
+    with pytest.raises(RuntimeError):
+        is_certified_derivation(op, None)
