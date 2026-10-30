@@ -507,3 +507,18 @@ def test_a_goal_whose_difference_normalizes_to_zero_closes():
     # the gate still comes first: an ill-typed difference never runs
     X, = vector_fields("X")
     assert prove(E.bracket(u, u), X, engine=eng, registry=reg).status == "INVALID"
+
+
+def test_a_defined_power_of_a_function_is_a_function_coefficient(env):
+    """One reading of f^(-1) in the structural zero judgment too (KS-2 copy of the
+    old "not a function" reading in extensionality._coefficient): 0·h^(-1) is the
+    zero exactly as 0·h is; 0·0^(-1) is not."""
+    from jacopy.proof.kernel.extensionality import structurally_zero
+
+    reg, f = env["reg"], env["f"]
+    for slot in ("operator", "function"):
+        assert structurally_zero(Product(Z, f), reg, slot)
+        assert structurally_zero(Product(Z, Power(f, Integer(-1))), reg, slot)
+        assert structurally_zero(Product(Z, Power(f, Rational(1, 2))), reg, slot)
+        assert not structurally_zero(Product(Z, Power(Z, Integer(-1))), reg, slot)
+        assert not structurally_zero(Product(Z, Power(f, Symbol("k"))), reg, slot)

@@ -1177,8 +1177,10 @@ def _repeated_interior(e, reg) -> bool:
 def _coefficient(c, reg) -> bool:
     """A function coefficient: a library function ATOM (not an evaluation
     like ⟨α,β⟩, whose kind is not checked: migration register, lane D),
-    ℝ-constants, and their sums / negatives / products / positive integer
-    powers."""
+    ℝ-constants, and their sums / negatives / products / numeral powers — a
+    non-natural numeral power of a coefficient is a function where it is
+    DEFINED (THE Power typing, K-SAG F25-5 P: ``h^(−1)`` of a function; not
+    ``0^(−1)``, not ``X(1)^(−1)`` without a registry)."""
     from jacopy.central.calculus.scalars import is_real_constant
     from jacopy.core.expr import Power
 
@@ -1190,7 +1192,10 @@ def _coefficient(c, reg) -> bool:
     if t is Neg:
         return _coefficient(c.arg, reg)
     if t is Power:
-        return type(c.exp) is Integer and c.exp.value >= 1 and _coefficient(c.base, reg)
+        v = c.exponent_value()
+        if v is None or v == 0 or not _coefficient(c.base, reg):
+            return False
+        return v >= 1 and v.denominator == 1 or _defined(c, reg)
     return isinstance(c, Atom) and _is_function(c, reg)
 
 
