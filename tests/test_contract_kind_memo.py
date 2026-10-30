@@ -192,7 +192,7 @@ def test_another_thread_does_not_use_the_memo():
     reg.declare(t, Graded(2))
     with kind_cache(reg):
         kind_of(s, reg)
-        memo = K._ACTIVE_MEMO[1]
+        memo = K._active_memo()[1]
         out = {}
         th = threading.Thread(target=lambda: out.setdefault("k", kind_of(t, reg).kind))
         th.start()
