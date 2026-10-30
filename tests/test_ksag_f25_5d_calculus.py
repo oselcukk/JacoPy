@@ -293,10 +293,7 @@ def test_wrong_fix_an_acting_commutator_left_inert_stays_open(monkeypatch):
 
     pr = sys.modules["jacopy.algorithms.product_rule"]
 
-    def inert(node, registry=None):
-        raise ValueError("kept inert")
-
-    monkeypatch.setattr(pr, "expand_commutator", inert)
+    monkeypatch.setattr(pr, "unfolded_commutator", lambda node, registry=None: None)
     reg = PropertyRegistry()
     (f,) = functions("f", registry=reg)
     label, lhs, good, _ = _commutator_cases(f)[0]

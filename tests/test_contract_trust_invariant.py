@@ -1076,7 +1076,6 @@ ALLOWED_PROTOCOL_READS = {
     ("algebra/commutator.py", "is_certified_derivation", "getattr:section_value"): _RESTRICTING,
     ("algebra/derivation.py", "Derivation.leibniz", "attr:section_value"): "the library class deriving its own marker from its own field",
     ("algorithms/product_rule.py", "_product_mode", "getattr:section_value"): _RESTRICTING,
-    ("central/calculus/slot_rules.py", "FormProductToWedgeDefinition._split", "hasattr:wedge_degree"): _RESTRICTING,
     ("central/calculus/slot_rules.py", "WedgeSumScalarDefinition._site", "hasattr:wedge_degree"): _RESTRICTING,
     ("central/objects/kind.py", "is_section_valued", "getattr:section_value"): _RESTRICTING,
     ("core/order.py", "_Encoder.degree", "getattr:degree"): "structural key: a degree only makes keys FINER (distinguishes), never equates",

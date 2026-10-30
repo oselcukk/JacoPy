@@ -795,12 +795,19 @@ def test_review3_commutator_respects_component_veto_and_symbolic_degree():
     node = Act(C, Product(f, g))
     assert product_rule(node, reg) == node
     D1 = Derivation("D1", degree=Degree.var("p"))
+    D2 = Derivation("D2", degree=Degree.var("q"))
     x, y = Symbol("x"), Symbol("y")
     reg.declare(x, Graded(Degree.var("q")))
     reg.declare(y, Graded(1))
     node2 = Act(Commutator(D1, X), Product(x, y))
     assert ActExpansionDefinition(reg).matches(node2) in (True, False)
-    assert product_rule(node2, reg) == node2
+    # |D1|·|X| = p·0 is even: the commutator's sign is decided and it unfolds by its
+    # definition (K-SAG F25-5 lane D, F25G4 K3c M-5); a truly symbolic parity
+    # (|D1|·|D2| = pq) stays inert
+    product_rule(node2, reg)
+    node3 = Act(Commutator(D1, D2), Product(x, y))
+    assert ActExpansionDefinition(reg).matches(node3) in (True, False)
+    assert product_rule(node3, reg) == node3
 
 
 def test_review3_multivector_interior_on_function_needs_certified_p():

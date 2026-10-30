@@ -49,7 +49,7 @@ from __future__ import annotations
 
 from typing import List, Optional, Tuple
 
-from jacopy.algebra.commutator import Commutator, expand_commutator, is_certified_derivation
+from jacopy.algebra.commutator import Commutator, is_certified_derivation, unfolded_commutator
 from jacopy.algebra.derivation import Act, Derivation, degree_of
 from jacopy.algorithms.base import Algorithm
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
@@ -172,10 +172,10 @@ def _expand_act(
     if type(op) is Commutator:
         # the graded commutator acting is its definition, [A, B](x) =
         # A(B(x)) − (−1)^{|A||B|} B(A(x)) (expand_commutator, THE sign);
-        # a symbolic parity keeps it inert (K-SAG F25G4 K3c M-5, K3a K-1)
-        try:
-            unfolded = expand_commutator(op, registry)
-        except ValueError:
+        # a symbolic parity or a caller's operand keeps it inert (K-SAG F25G4
+        # K3c M-5, K3a K-1; THE predicate unfolded_commutator)
+        unfolded = unfolded_commutator(op, registry)
+        if unfolded is None:
             return Act(op, arg)
         return _expand_act(unfolded, arg, registry)
     from jacopy.central.calculus.scalars import is_pullable_scalar, is_scalar_function

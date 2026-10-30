@@ -1901,16 +1901,14 @@ def _kind_of_operator_combination(op, arg, registry) -> Optional[Kind]:
 
     if isinstance(op, Neg) and kind_of(op.arg, registry).kind == "operator":
         return kind_of(_Act(op.arg, arg), registry)
-    from jacopy.algebra.commutator import Commutator, expand_commutator
+    from jacopy.algebra.commutator import Commutator, unfolded_commutator
 
     if type(op) is Commutator and kind_of(op, registry).kind == "operator":
-        # [A, B](x) IS A(B(x)) − (−1)^{|A||B|} B(A(x)) (expand_commutator: the
-        # sign the product rule unfolds it with; K-SAG F25G4 K3c M-5): typed as
-        # that combination; a symbolic parity leaves it untyped here
-        try:
-            return kind_of(_Act(expand_commutator(op, registry), arg), registry)
-        except ValueError:
-            return None
+        # [A, B](x) IS A(B(x)) − (−1)^{|A||B|} B(A(x)) (THE unfolding the product
+        # rule applies; K-SAG F25G4 K3c M-5): typed as that combination; where it
+        # is not licensed (a symbolic parity, a caller's operand) not typed here
+        unfolded = unfolded_commutator(op, registry)
+        return None if unfolded is None else kind_of(_Act(unfolded, arg), registry)
     if isinstance(op, Sum) and op.children and all(
             kind_of(c, registry).kind in ("operator", "zero", "function")
             or (_as_vector(kind_of(c, registry)).kind == "vector" and is_operator_factor(_as_vector(kind_of(c, registry)), c))
