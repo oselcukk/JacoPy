@@ -89,31 +89,15 @@ class FormProductToWedgeDefinition(Definition):
         self.anchor = Product
 
     def _split(self, expr: Expr):
-        from jacopy.algebra.derivation import degree_of
-        from jacopy.core.expr import Product
+        # THE reading of a product as an exterior product
+        # (algorithms.normalize_alternating.product_wedge_split, the
+        # simplifier's normal form): two or more forms, scalars in front
+        from jacopy.algorithms.normalize_alternating import product_wedge_split
 
-        if not (
-            isinstance(expr, Product) and len(expr.children) >= 2
-        ):
+        split = product_wedge_split(expr, self._registry)
+        if split is None or len(split[1]) < 2:
             return None
-        from jacopy.central.objects.kind import not_a_form_factor
-
-        scalars, formfs = [], []
-        for c in expr.children:
-            if hasattr(c, "wedge_degree"):
-                return None
-            if not_a_form_factor(c, self._registry):
-                return None  # a bivector / vector factor: a composition, no wedge (T2a K2)
-            try:
-                k = degree_of(c, self._registry).as_int()
-            except ValueError:
-                return None
-            if k is None:
-                return None
-            (scalars if k == 0 else formfs).append(c)
-        if len(formfs) < 2:
-            return None
-        return scalars, formfs
+        return split
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule

@@ -30,6 +30,7 @@ from jacopy.central.calculus import (
     SlotNegDefinition,
     SlotZeroDefinition,
 )
+from jacopy.central.calculus.indexed_rules import WedgeEvalDefinition
 from jacopy.central.calculus.symmetrize_rules import SymAltEvalDefinition
 from jacopy.central.calculus.partial_eval_rules import (
     AlternatingPartialEvalAsInteriorDefinition,
@@ -99,6 +100,9 @@ def tangent_engine(
             SlotZeroDefinition(),
             FrameBracketCoefficientDefinition(),
             SymAltEvalDefinition(),
+            # the evaluation of a wedge (its definition: the shuffle /
+            # determinant convention; K-SAG F25G4 K3d M-3)
+            WedgeEvalDefinition(registry),
             # the zero vector field in a bracket slot (a theorem of the
             # commutator definition, before the orientation flips [X, 0])
             LieBracketZeroDefinition(registry),

@@ -54,6 +54,59 @@ def _certainly_scalar(child: Expr, registry) -> bool:
     return exterior_degree(child, registry) == Degree.const(0)
 
 
+def product_wedge_split(node: Expr, registry):
+    """A :class:`~jacopy.core.expr.Product` read as an exterior product:
+    ``(scalars, factors)`` when its certainly-scalar factors
+    (:func:`_certainly_scalar`) are coefficients and the rest is ONE
+    factor (``f·α``, ``2·X``) or two or more FORMS whose wedge THE typing
+    types a form (a product of forms IS their wedge, in that order: the
+    library's canonical graded product of forms is :class:`Wedge`, a raw
+    product of forms is its transient spelling). ``None`` otherwise — a
+    product of vectors / multivectors / operators is a composition, and a
+    numeral zero factor is left to THE typed zero judgment."""
+    from jacopy.core.expr import Product
+
+    if not isinstance(node, Product) or len(node.children) < 2:
+        return None
+    if any(c == Integer(0) for c in node.children):
+        return None
+    scalars, factors = [], []
+    for c in node.children:
+        (scalars if _certainly_scalar(c, registry) else factors).append(c)
+    if not factors:
+        return None
+    if len(factors) == 1:
+        return scalars, factors
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above algorithms
+    from jacopy.core.wedge import Wedge
+
+    if all(kind_of(c, registry).kind == "form" for c in factors) \
+            and kind_of(Wedge(*factors), registry).kind == "form":
+        return scalars, factors
+    return None
+
+
+def _one_slot_pairing(node: MultiEval, registry):
+    """THE normal form of a 1-form evaluated on ONE vector: the pairing
+    ``α(X) = ⟨α, X⟩`` (the spelling every engine rule produces — the
+    intrinsic ``d``, the wedge evaluation, ι; K-SAG F25G4 K3a M-1: the
+    Palais and Lie-derivative identities written with ``α(X)`` were
+    another element). Only where THE typing types the head a 1-form and
+    BOTH spellings a function (the slot fits); otherwise ``None``."""
+    if len(node.args) != 1:
+        return None
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above algorithms
+    from jacopy.core.pairing import Pairing
+
+    head = kind_of(node.head, registry)
+    if head.kind != "form" or head.concrete_degree != 1:
+        return None
+    pairing = Pairing(node.head, node.args[0])
+    if kind_of(node, registry).kind != "function" or kind_of(pairing, registry).kind != "function":
+        return None
+    return pairing
+
+
 def _normalize_wedge(node: Expr, registry=None) -> Expr:
     """Canonical form for a Wedge: pull child Negs out (multilinearity),
     extract certainly-scalar factors as ordinary coefficients
@@ -81,6 +134,15 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
             # the SN wedge-Leibniz
             # recursion builds (a ∧ b) ∧ c shapes.
             stack[idx:idx] = list(c.children)
+            flattened_nested = True
+            continue
+        split = product_wedge_split(c, registry)
+        if split is not None:
+            # a scalar prefix of a factor is a coefficient of the wedge
+            # ((f·α) ∧ β = f·(α ∧ β), multilinearity), and a product of forms
+            # is their wedge (K-SAG F25G4 K3c M-3, M-4)
+            scalars.extend(split[0])
+            stack[idx:idx] = split[1]
             flattened_nested = True
             continue
         if c == Integer(0):
@@ -152,8 +214,20 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     rebuilt = expr._rebuild(new_children)
     if isinstance(rebuilt, Wedge):
         return _normalize_wedge(rebuilt, registry)
+    split = product_wedge_split(rebuilt, registry)
+    if split is not None and len(split[1]) >= 2:
+        # THE normal form of a product of forms is their wedge (``df·α`` and
+        # ``df ∧ α`` are one element; K-SAG F25G4 K3c M-4, K3a M-1)
+        from jacopy.core.expr import Product
+
+        scalars, factors = split
+        wedge = _normalize_wedge(Wedge(*factors), registry)
+        return Product(*scalars, wedge) if scalars else wedge
     if not isinstance(rebuilt, MultiEval):
         return rebuilt
+    as_pairing = _one_slot_pairing(rebuilt, registry)
+    if as_pairing is not None:
+        return as_pairing
     # THE declaration (MultiEval.slot_symmetry: alternating by THE
     # judgment ``alternation`` in this registry, or a declared
     # Symmetric / SlotSymmetries head) and THE canonical slot order

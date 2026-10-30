@@ -1774,29 +1774,20 @@ class HeadFormProductLiftDefinition(Definition):
         self._registry = registry
 
     def _form_factors(self, expr: "MultiEval"):
-        from jacopy.core.expr import Product as _Product
+        # THE reading of a product as an exterior product
+        # (algorithms.normalize_alternating.product_wedge_split): two or more
+        # forms and no scalar prefix (HeadScalarDefinition strips it first),
+        # whose degrees fill the evaluation's slots
+        from jacopy.algorithms.normalize_alternating import product_wedge_split
+        from jacopy.central.objects.kind import kind_of
 
-        head = expr.head
-        if not (
-            isinstance(head, _Product) and len(head.children) >= 2
-        ):
+        split = product_wedge_split(expr.head, self._registry)
+        if split is None or split[0] or len(split[1]) < 2:
             return None
-        from jacopy.central.objects.kind import not_a_form_factor
-
-        total = 0
-        for c in head.children:
-            if not_a_form_factor(c, self._registry):
-                return None  # a bivector / vector factor: a composition, no wedge (T2a K2)
-            try:
-                k = degree_of(c, self._registry).as_int()
-            except ValueError:
-                return None
-            if k is None or k < 1:
-                return None
-            total += k
-        if total != expr.arity:
+        degrees = [kind_of(c, self._registry).concrete_degree for c in split[1]]
+        if any(k is None for k in degrees) or sum(degrees) != expr.arity:
             return None
-        return head.children
+        return split[1]
 
     def matches(self, expr: Expr) -> bool:
         # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
