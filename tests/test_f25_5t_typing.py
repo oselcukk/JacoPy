@@ -377,3 +377,19 @@ def test_a_schouten_bracket_alternates_by_its_type():
     assert prove(ev(a, b, c), Neg(ev(b, a, c)), engine=eng, registry=reg).status == CLOSED
     assert prove(ev(a, b, c), ev(b, c, a), engine=eng, registry=reg).status == CLOSED
     assert prove(ev(a, b, c), ev(b, a, c), engine=eng, registry=reg).status != CLOSED
+
+
+# --- K3d: the multivector degree and the evaluation slot read THE typing ---
+
+
+def test_the_sn_degree_and_the_evaluation_slot_are_not_bundle_blind(ctx):
+    from jacopy.central.calculus.bracket_calculus import _slot_ok
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.central.tangent.schouten import multivector_degree
+
+    reg, X, P, u, f = ctx["reg"], ctx["X"], ctx["P"], ctx["u"], ctx["f"]
+    assert [multivector_degree(x, reg) for x in (X, P, f)] == [1, 2, 0]
+    assert multivector_degree(u, reg) is None  # an E-section is no multivector of M
+    assert _slot_ok(CARTAN_TM, X, reg)
+    assert not _slot_ok(CARTAN_TM, u, reg)
+    assert not _slot_ok(CARTAN_TM, ctx["a"], reg)

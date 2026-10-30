@@ -993,7 +993,20 @@ def _slot_ok(
     calculus-degree ≥ 1) is ill-typed — the intrinsic rules must stay
     inert instead of unrolling it into nonsense like ``[X, γ]_VF``
     with a 1-form ``γ`` in a vector-field bracket. An undeterminable degree is
-    not shown to be a section: the rule stays inert (K-SAG F25-T4)."""
+    not shown to be a section: the rule stays inert (K-SAG F25-T4).
+
+    A calculus that names its bundle asks THE typing (one source with the
+    typed-site judgment; K-SAG F25-5, F25G4 K3d: the form-degree reading was
+    bundle-blind — an E-section passed a TM slot): a vector field of M for
+    the tangent calculus, a section of that bundle otherwise. A calculus
+    graded by its own hooks (no bundle named) asks those hooks."""
+    bundle = getattr(calc, "bundle", None)
+    if bundle is not None:
+        from jacopy.central.objects.kind import kind_of, slot_fit  # noqa: WPS433
+        from jacopy.core.trust import is_tangent_bundle  # noqa: WPS433
+
+        want = "tangent" if is_tangent_bundle(bundle) else ("section", bundle)
+        return slot_fit(kind_of(slot, registry), want) == "ok"
     try:
         k = calc.form_degree(slot, registry).as_int()
         if k is None:
