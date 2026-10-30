@@ -17,6 +17,8 @@
   refused, ``0·x`` is refused too; an untyped numeral ``0`` in one slot of a node is the zero of
   the slot's space and never drops the bundle the node's other operands carry.
 
+Also the F25G4 T1 ratchet draft R-18 (KS-1): one refusal text is stated after one predicate.
+
 Same conventions as ``tests/test_contract_root_classes.py``: two-way lists, ``ALLOWED_*``
 (safe, with a reason) and ``PENDING_*`` (real violations another lane of the round fixes,
 ``"pending: lane <X>, <finding>"``; empty after the merge), and a wrong-fix test per scan."""
@@ -327,3 +329,84 @@ def test_ks11_wrong_fix_a_zero_shortcut_before_the_pairing_type_is_seen(monkeypa
     monkeypatch.setattr(K, "_kind_of_pairing", shortcut)
     hits = zero_twin_hits()
     assert any(k[0] == "Pairing" and k[2].startswith("typed-zero") for k in hits), hits
+
+
+# ===================================================================== #
+# R-17 / R-18 (F25G4 T1 drafts): one precondition, one predicate          #
+# ===================================================================== #
+#
+# R-17 (the KS-9 sweep over the TM dimension flavours of every multi-operand node) is lane B's
+# tests/test_ksag_f25_5b_bundle_unification.py::test_R17_sweep_* (one source; merge item: this module
+# imports it once the branches meet). R-19 (the KS-7 conflict matrix) is lane D's, in
+# tests/test_contract_root_classes.py::conflicting_declarations.
+
+_NOT_A_PREDICATE = frozenset({None, "isinstance", "issubclass", "len", "getattr", "hasattr", "type", "str", "repr",
+                              "any", "all", "tuple", "list", "set", "sorted", "bool", "int"})
+
+
+def _raise_text(node):
+    c = node.exc
+    if isinstance(c, ast.Call) and c.args:
+        a = c.args[0]
+        if isinstance(a, ast.Constant) and isinstance(a.value, str):
+            return a.value.strip()
+        if isinstance(a, ast.JoinedStr):
+            return "".join(v.value for v in a.values if isinstance(v, ast.Constant)).strip()
+    return None
+
+
+def precondition_predicates(trees=None):
+    """``{error text: {(predicates the guarding test calls, file)}}`` for every ``if <test>: raise X("<text>")``
+    whose text (its constant part) is at least 25 characters -- the same refusal stated by its words. A
+    guard that calls no predicate (a comparison) counts as the empty predicate tuple."""
+    trees = rc.parsed() if trees is None else trees
+    out = {}
+    for rel, tree in trees.items():
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.If):
+                continue
+            preds = tuple(sorted({_name(c.func) for c in ast.walk(node.test) if isinstance(c, ast.Call)}
+                                 - _NOT_A_PREDICATE))
+            for st in node.body:
+                text = _raise_text(st) if isinstance(st, ast.Raise) else None
+                if text and len(text) >= 25:
+                    out.setdefault(text, set()).add((preds, rel))
+    return out
+
+
+def split_preconditions(trees=None):
+    """``{(error text, predicate tuple)}``: an error text stated after DIFFERENT predicates."""
+    return {(text[:80], p) for text, sites in precondition_predicates(trees).items()
+            if len({p for p, _ in sites}) > 1 for p, _ in sites}
+
+
+_TWO_STEPS = ("one validation in two steps of one constructor (perm_canon DummyPairs): the TYPE check (_is_int, "
+              "a JacoPyTypeError) then the VALUE check (in (None, 1, -1), a JacoPyValueError), one message")
+ALLOWED_SPLIT_PRECONDITION = {
+    ("metric must be None, +1 or -1, got", ()): _TWO_STEPS,
+    ("metric must be None, +1 or -1, got", ("_is_int",)): _TWO_STEPS,
+    ("was not constructed through its class: it has no sealed licence owner", ("rule_is_sealed",)):
+        "licence_of judges a DeclaredRule only (its docstring: the firing gate handles every rule); the gate "
+        "asks the same rule_is_sealed and widens it to library assumption rules -- one predicate, two scopes",
+    ("was not constructed through its class: it has no sealed licence owner",
+     ("effective_role", "is_library_rule", "rule_is_sealed")):
+        "the firing gate's scope of the same rule_is_sealed question (see its twin entry)",
+}
+_T1_M1 = "pending: lane B, T1 M-1 (modified.py asks the trust identity, admissible.py the typing compatibility)"
+PENDING_SPLIT_PRECONDITION = {
+    ("the frame must live on the algebroid's bundle", ("_same_bundle_id",)): _T1_M1,
+    ("the frame must live on the algebroid's bundle", ("_typing_same_bundle",)): _T1_M1,
+}
+
+
+def test_r18_one_refusal_text_is_one_predicate():
+    _two_way(split_preconditions(), ALLOWED_SPLIT_PRECONDITION, PENDING_SPLIT_PRECONDITION, "split preconditions")
+
+
+def test_r18_wrong_fix_a_second_predicate_for_one_refusal_is_seen():
+    src = (
+        "def a(x, y):\n    if not same_bundle(x, y):\n        raise ValueError('the frame must live on the bundle E')\n"
+        "def b(x, y):\n    if x.name != y.name:\n        raise ValueError('the frame must live on the bundle E')\n"
+    )
+    found = split_preconditions({"m.py": ast.parse(src)})
+    assert ("the frame must live on the bundle E", ("same_bundle",)) in found

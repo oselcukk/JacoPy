@@ -664,6 +664,17 @@ def test_ks5_no_composite_strategy_closes_on_a_sub_chain_the_kernel_never_saw():
     _two_way(closed, {}, PENDING_COMPOSITE, "composite strategies")
 
 
+@pytest.mark.oracle_exempt(reason="the rows state deliberately false operator equations (K4X-A S-1 family)")
+def test_ks5_wrong_fix_a_premise_taken_without_the_kernel_is_seen(monkeypatch):
+    """MERGE-F25-5 section 10.6: put K4X-A S-1 back (a composite premise attached on the proposer's word,
+    certified_premise not asking certify) -- the runtime scan sees a CLOSED false operator equation."""
+    from jacopy.proof import result
+
+    monkeypatch.setattr(result, "certified_premise", lambda goal, chain, **kw: chain)
+    verdicts = composite_verdicts()
+    assert any(v == "CLOSED" for v in verdicts.values()), verdicts
+
+
 #: THE kernel entries a proposed sub-chain may be handed to. ``certified_premise`` / ``certified_chain``
 #: are lane P4's; its ratchet
 #: ``tests/test_ksag_f25_4p4.py::test_no_library_code_embeds_an_uncertified_sub_chain`` holds THE inventory
@@ -865,6 +876,16 @@ def test_ks6_the_fallback_branches_type_only_listed_classes():
     hits = fallback_census()
     found = {(b, c) for b, cs in hits.items() for c in cs}
     _two_way(found, ALLOWED_FALLBACK, PENDING_FALLBACK, "kind_of fallback branches")
+
+
+def test_ks6_wrong_fix_a_class_reaching_a_fallback_branch_is_counted(monkeypatch):
+    """MERGE-F25-5 section 10.6: put F25G3 K4X-G S-1 back (the bare musical maps lose their typed operator
+    branch and fall to "other atoms: their own degree") -- the fallback census sees them."""
+    from jacopy.central.objects import kind as K
+
+    monkeypatch.setattr(K, "_typed_operator_classes", lambda: ())
+    hits = fallback_census()
+    assert {"Flat", "Sharp"} & hits["own-degree"], hits
 
 
 def test_ks6_wrong_fix_an_operator_falling_to_the_own_degree_branch_is_seen(monkeypatch):
