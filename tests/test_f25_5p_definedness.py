@@ -522,3 +522,21 @@ def test_a_defined_power_of_a_function_is_a_function_coefficient(env):
         assert structurally_zero(Product(Z, Power(f, Rational(1, 2))), reg, slot)
         assert not structurally_zero(Product(Z, Power(Z, Integer(-1))), reg, slot)
         assert not structurally_zero(Product(Z, Power(f, Symbol("k"))), reg, slot)
+
+
+def test_a_typed_zero_is_a_zero_only_where_the_typing_types_it(env, monkeypatch):
+    """THE single zero rule in the structural zero judgment (lane Z's report):
+    ``_zero_kind`` answers "typed" only for a node THE typing does not find
+    ill-typed. Control: a typing that calls the node ill-typed withdraws the
+    structural zero; the unchanged typing keeps it."""
+    import jacopy.central.objects.kind as kind
+    from jacopy.proof.kernel.extensionality import structurally_zero
+
+    reg, X, Y = env["reg"], env["X"], env["Y"]
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+
+    node = LieBracketVF(Product(Z, X), Y)
+    assert structurally_zero(node, reg, "tangent")
+    real = kind.kind_of
+    monkeypatch.setattr(kind, "kind_of", lambda e, r=None: kind.MISMATCH if e == node else real(e, r))
+    assert not structurally_zero(node, reg, "tangent")

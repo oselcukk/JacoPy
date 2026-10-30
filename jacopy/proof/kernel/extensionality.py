@@ -865,9 +865,36 @@ def structurally_zero(e, registry=None, slot: str = "operator") -> bool:
     return _zero_kind(e, slot, registry) is not None
 
 
+_IN_ZERO_TYPING = __import__("contextvars").ContextVar("jacopy_in_zero_typing", default=False)
+
+
 def _zero_kind(e, slot, reg):
     """``None`` (not a structural zero of ``slot``), ``"numeral"`` (an
-    ℝ-zero: the zero of any slot) or ``"typed"``."""
+    ℝ-zero: the zero of any slot) or ``"typed"``.
+
+    A TYPED zero is THE single zero rule's (K-SAG F25-5 P, from lane Z's
+    report): ``0·x`` carries ``x``'s type — kind, degree, bundle — so a node
+    the structure reads as a typed zero but THE typing
+    (:func:`~jacopy.central.objects.kind.kind_of`) finds ill-typed (a zero of
+    the wrong degree or bundle inside it) is no zero: one zero judgment, never
+    a second one that ignores the degree."""
+    k = _zero_kind_structural(e, slot, reg)
+    if k != "typed" or _IN_ZERO_TYPING.get():
+        return k
+    from jacopy.central.objects.kind import kind_of
+
+    token = _IN_ZERO_TYPING.set(True)
+    try:
+        typed = kind_of(e, None if reg is _UNKNOWN_REGISTRY else reg)
+    except JacoPyError:
+        return None
+    finally:
+        _IN_ZERO_TYPING.reset(token)
+    return None if typed.kind == "mismatch" else k
+
+
+def _zero_kind_structural(e, slot, reg):
+    """The structural reading of :func:`_zero_kind` (its recursion)."""
     from jacopy.central.calculus.scalars import is_real_constant
 
     t = type(e)

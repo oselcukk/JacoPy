@@ -653,7 +653,7 @@ ALLOWED_FACTOR_CLASSIFICATIONS = {
     ("proof/kernel/extensionality.py", "scaled_operator", "is_real_constant(c)"): "the kernel's operator reading: " + _CLASSIFY,
     ("proof/kernel/extensionality.py", "function_coefficients", "is_real_constant(c)"): "the kernel's coefficient reading: " + _CLASSIFY,
     ("proof/kernel/extensionality.py", "_anchored_section_ok", "is_real_constant(c)"): "a typing test: " + _CLASSIFY,
-    ("proof/kernel/extensionality.py", "_zero_kind", "is_real_constant(c)"): "THE zero judgment itself: " + _CLASSIFY,
+    ("proof/kernel/extensionality.py", "_zero_kind_structural", "is_real_constant(c)"): "THE zero judgment itself: " + _CLASSIFY,
     ("proof/kernel/extensionality.py", "_typed_operator", "is_real_constant(x)"): "the zero judgment's operator typing: " + _CLASSIFY,
 }
 
