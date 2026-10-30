@@ -376,13 +376,19 @@ def test_5_raw_declaration_on_the_compound_node_wins(prop):
     assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
     reg.declare(ck, prop)
     assert not is_real_constant(ck, reg)
-    # the node is not a constant BY ITS OWN DECLARATION (above); X(c·k) = 0 still
-    # holds through its parts (c, k Scalar, product rule) on every prove path
-    # (K-SAG A, gate 3 K-3: result.prove used to stall without the product rule)
     res = prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg)
-    assert res.status == "CLOSED"
-    names = [a.name for a in res.requires]
-    assert any("Scalar" in n and "on c" in n for n in names) and any("Scalar" in n and "on k" in n for n in names), names
+    if isinstance(prop, Graded):
+        # Graded(1) on a node its operands type a function contradicts the typing (K-SAG F25-4 D Z-7,
+        # F25-5 lane D): the goal stays open on the NAMED contradiction, never on one of the two silently
+        assert res.status == "RESIDUAL"
+        assert "ConflictingDeclarationError" in res.reason and "declared Graded(1)" in res.reason, res.reason
+    else:
+        # the node is not a constant BY ITS OWN DECLARATION (above); X(c·k) = 0 still
+        # holds through its parts (c, k Scalar, product rule) on every prove path
+        # (K-SAG A, gate 3 K-3: result.prove used to stall without the product rule)
+        assert res.status == "CLOSED"
+        names = [a.name for a in res.requires]
+        assert any("Scalar" in n and "on c" in n for n in names) and any("Scalar" in n and "on k" in n for n in names), names
     reg2 = PropertyRegistry()
     reg2.declare(c, Scalar())
     reg2.declare(k, Scalar())

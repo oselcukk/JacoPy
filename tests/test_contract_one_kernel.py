@@ -738,6 +738,9 @@ def test_every_step_of_every_transcript_is_an_equality(env):
 MINT_SITES = {
     ("proof/expansion.py", "_build_step"): (2, "the library engine's fired rule: the rule's own rewrite before → after; "
                                                "in foundational mode a cited theorem's identity note expr → expr (C M-2)"),
+    ("proof/kernel/form_agreement.py", "prove"): (4, "agreement on k generic vector fields (equality of k-forms) / on a "
+                                                      "generic 1-form (equality of vectors) and the evaluated check, "
+                                                      "each minted over certified_premise"),
     ("proof/kernel/record.py", "_infer"): (1, "a kernel inference of the closed set INFERENCE_NAMES (equality logic), re-run by its checker"),
     ("proof/normalize.py", "apply"): (1, "a LIBRARY normalization pass: after = pass(before)"),
     ("proof/result.py", "_whole_step"): (1, "congruence: the whole-expression form of a minted local equality"),

@@ -181,6 +181,25 @@ def _contract_types():
     return Scalar, Graded, NonCommuting, AntiCommuting
 
 
+def type_properties():
+    """The property types that state what an expression IS (its kind, its
+    degree, whether it is an ℝ-constant): the ones THE typing
+    (:func:`~jacopy.central.objects.kind.kind_of`) reads of a declared
+    symbol. A reader of the type asks :meth:`PropertyRegistry.hides` of
+    exactly these (K-SAG F25G4 K4 M-1)."""
+    return _contract_types()
+
+
+def order_properties():
+    """The property types the product sort reads to decide whether two
+    factors may trade places and with which sign: the type properties
+    plus :class:`~jacopy.core.properties.GradedCommutative` (K-SAG F25G4
+    K4 M-1; :func:`~jacopy.algorithms.sort_product._swap_behavior`)."""
+    from jacopy.core.properties import GradedCommutative
+
+    return _contract_types() + (GradedCommutative,)
+
+
 class PropertyRegistry:
     """Stores properties keyed by expression, class, or predicate.
 
@@ -241,6 +260,7 @@ class PropertyRegistry:
             raise TypeError("Registry key must be an Expr")
         if not isinstance(prop, Property):
             raise TypeError("Can only declare Property instances")
+        self._own_degree_conflict(expr, prop)
         self._version += 1
         bucket = self._props[expr]
         if type(prop) in bucket:
@@ -260,6 +280,38 @@ class PropertyRegistry:
             except Exception:
                 del bucket[type(prop)]
                 raise
+
+    @staticmethod
+    def _own_degree_conflict(expr: Expr, prop: Property) -> None:
+        """A ``Graded(k)`` declared on an atom that CARRIES its own degree (a
+        form, a p-vector, a vector field as a 1-vector: THE registry-free
+        typing grades it) must state that degree: ``Graded(2)`` on a 1-form
+        is a contradiction, :class:`~jacopy.errors.ConflictingDeclarationError`
+        (F25G4 K3b K-2; the family of the compound-node check, Z-7). The
+        same degree is a redundant declaration (accepted). A gap that is not
+        a constant (a symbolic own degree ``p`` against ``Graded(2)``) is an
+        equation on the degree variable, not a contradiction: accepted, as
+        for a compound node. A symbol and an atom the typing does not grade
+        by itself (a tensor, a caller's atom) are not compared."""
+        from jacopy.core.expr import Symbol
+        from jacopy.core.properties import Graded
+
+        if not isinstance(prop, Graded) or not expr.is_atom or type(expr) is Symbol:
+            return
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+        from jacopy.core.symbolic_degree import Degree
+
+        own = kind_of(expr, None)
+        if own.kind not in ("form", "vector", "multivector") or not isinstance(own.degree, Degree):
+            return
+        gap = (prop.degree - own.degree).as_int()
+        if gap is not None and gap != 0:
+            from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+            raise ConflictingDeclarationError(
+                f"Graded({prop.degree}) declared on {expr!r}, a {own.kind} of degree {own.degree}: "
+                "the declaration contradicts the atom's own degree"
+            )
 
     # ---- Scalar contract: levels, shadowing, validation -------------- #
 
@@ -577,26 +629,30 @@ class PropertyRegistry:
             stack[-1].append((expr, prop_cls, visible))
         return visible  # type: ignore[return-value]
 
-    def hides(self, expr: Expr) -> bool:
-        """Does ``expr`` carry a declaration (of any property type, at any
-        level) whose most specific instance the visibility filters hide (strict
-        mode, :meth:`axioms`)? Such an expression is DECLARED BUT HIDDEN for
-        every reader: no reader falls back to a less specific declaration or to
-        a default (functions commute, a symbol is a scalar …) — it does nothing
-        with it (K-SAG F25-4 T5)."""
+    def hides(self, expr: Expr, prop_classes) -> bool:
+        """Does ``expr`` carry a declaration of one of ``prop_classes`` (a
+        property type or an iterable of them; at any level) whose most
+        specific instance the visibility filters hide (strict mode,
+        :meth:`axioms`)? For a reader of those types the expression is
+        DECLARED BUT HIDDEN: it falls back neither to a less specific
+        declaration nor to a default (functions commute, a symbol is a
+        scalar …) — it does nothing with it (K-SAG F25-4 T5).
+
+        The question is asked PER TYPE (K-SAG F25G4 K4 M-1, KS-7): a reader
+        names the property types it reads (:func:`type_properties`,
+        :func:`order_properties`), and a hidden declaration of another
+        type (``Closed`` under ``axioms([Graded])``) hides nothing from it.
+        There is no "any type" form of the question: ``prop_classes`` is
+        required and must name at least one :class:`Property` subclass."""
+        if isinstance(prop_classes, type):
+            prop_classes = (prop_classes,)
+        wanted = tuple(prop_classes)
+        if not wanted or not all(isinstance(c, type) and issubclass(c, Property) for c in wanted):
+            raise TypeError("hides(expr, prop_classes) needs one or more Property types")
         if not self._strict and self._axiom_whitelist is None:
             return False
-        types: Set[type] = set(self._props.get(expr, {}).keys())
-        for cls in type(expr).__mro__:
-            types.update(self._by_class.get(cls, {}).keys())
-        for pred, p in self._by_predicate:
-            try:
-                if pred(expr):
-                    types.add(type(p))
-            except Exception:  # noqa: BLE001 - a predicate that cannot answer declares nothing here
-                continue
         with self.untracked():
-            for prop_cls in types:
+            for prop_cls in wanted:
                 first = next(iter(self._cascade(expr, prop_cls)), None)
                 if first is not None and self._filter(first[0]) is None and self.get(expr, prop_cls) is None:
                     return True

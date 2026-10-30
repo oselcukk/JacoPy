@@ -201,7 +201,8 @@ def test_constructors_keep_the_zero_factor():
     _, g, k, X, Y, a, b, *_ = _cast()
     assert Product.make(Z, a) == Product(Z, a)
     assert Product.make(Z, Integer(2)) == Z  # numerals only
-    assert Wedge.make(a, Z, b) == Product(Z, Wedge(a, b))
+    # the zero factor stays in the wedge: its degree is the context's, never fixed at |a|+|b| (F25-5 lane D)
+    assert Wedge.make(a, Z, b) == Wedge(a, Z, b)
     reg = PropertyRegistry()
     assert simplify(Wedge.make(a, Z, b), reg) == Z
     assert simplify(Wedge.make(U, Z), reg) != Z

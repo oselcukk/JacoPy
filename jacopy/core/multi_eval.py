@@ -224,7 +224,7 @@ class MultiEval(Expr):
             return self.with_args(*items)
 
         if registry is not None and self._head.is_atom:
-            _symmetric_conflict(self._head, registry)
+            _symmetric_conflict(self._head, registry, self._args)
         if alternation(self, registry):
             return SymmetryView(SlotSymmetry("alternating", n), self._args, rebuild)
         if registry is not None and self._head.is_atom:
@@ -389,38 +389,129 @@ def _binary_declared(head: Expr, registry: PropertyRegistry, prop, arity: Option
     return True
 
 
-def _symmetric_conflict(head: Expr, registry: PropertyRegistry) -> None:
-    """A head declared :class:`~jacopy.core.properties.Symmetric` that is
-    ALSO alternating — declared ``Antisymmetric``, granted alternating
-    values by its library class, or typed a form / multivector by THE
-    typing — carries contradicting declarations (a map both symmetric and
-    alternating is zero): :class:`~jacopy.errors.MultiEvalSlotError`,
-    never one of the two silently."""
-    from jacopy.core.properties import Antisymmetric, Symmetric
+def _symmetric_conflict(head: Expr, registry: PropertyRegistry, args: Optional[Tuple[Expr, ...]] = None) -> None:
+    """THE conflict judgment of the slot-symmetry declarations of ``head``
+    (KS-7, one matrix): the declared ``Symmetric`` (``B(a, b) = B(b, a)``),
+    ``Antisymmetric`` (``B(a, b) = −B(b, a)``), ``GradedAntisymmetric``
+    (``B(a, b) = −(−1)^{|a||b|} B(b, a)``), ``SlotSymmetries`` and the
+    head's alternation by its library class or by THE typing (a form /
+    multivector) each generate a signed permutation group of the slots.
+    When the group they generate TOGETHER contains the identity with sign
+    −1 — the map is zero — while none of them does alone, the declarations
+    contradict each other: :class:`~jacopy.errors.ConflictingSlotDeclarationError`
+    (a :class:`~jacopy.errors.MultiEvalSlotError`), never one of them
+    silently. A single declaration saying the map is zero (``SlotSymmetries``
+    with ``(id, −1)``) is the caller's statement, not a contradiction.
 
-    if registry.get(head, Symmetric) is None:
+    ``GradedAntisymmetric`` is a symmetry or an antisymmetry depending on
+    the parity of ``|a||b|`` (MERGE-F25-5 §10 (b)): it is read with the
+    evaluation's arguments ``args`` by THE degree source
+    (:func:`~jacopy.algebra.derivation.degree_of`; the registry reads are
+    the step's hypotheses). Beside another declaration and with the parity
+    unknown, whether they contradict cannot be decided: the same error,
+    naming the undecided parity. Without ``args`` (a head judged apart from
+    an evaluation) it is not read."""
+    from jacopy.core.properties import Antisymmetric, GradedAntisymmetric, SlotSymmetries, Symmetric
+
+    sym = registry.get(head, Symmetric)
+    anti = registry.get(head, Antisymmetric)
+    slots = registry.get(head, SlotSymmetries)
+    graded = registry.get(head, GradedAntisymmetric) if args is not None and len(args) == 2 else None
+    declared = [d for d in (sym, anti, slots, graded) if d is not None]
+    if not declared:
         return
-    why = None
-    if registry.get(head, Antisymmetric) is not None:
-        why = "also declared Antisymmetric"
-    else:
-        from jacopy.core.trust import class_grant
+    alt_why = _alternating_by_type(head, registry)
+    if len(declared) + (alt_why is not None) < 2:
+        return
+    swap = (1, 0)
+    sources = []  # (description, n, generators)
+    if sym is not None:
+        sources.append(("declared Symmetric", 2, ((swap, 1),)))
+    if anti is not None:
+        sources.append(("declared Antisymmetric", 2, ((swap, -1),)))
+    if graded is not None:
+        parity = _degree_product_parity(args, registry)
+        if parity is None:
+            from jacopy.errors import ConflictingSlotDeclarationError  # noqa: WPS433
 
-        if class_grant(head, "alternating_values") is True:
-            why = "alternating by its class"
-        else:
-            from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+            others = ", ".join(d for d, _n, _g in sources) or alt_why
+            raise ConflictingSlotDeclarationError(
+                f"{head!r} is declared GradedAntisymmetric beside ({others}): whether the declarations "
+                f"contradict each other depends on the parity of |a||b| for the arguments "
+                f"{', '.join(repr(x) for x in args)}, which is not known; declare their degrees"
+            )
+        sources.append((f"declared GradedAntisymmetric (|a||b| {'odd' if parity else 'even'}: "
+                        f"{'symmetric' if parity else 'antisymmetric'})", 2, ((swap, 1 if parity else -1),)))
+    if slots is not None:
+        gens = ", ".join(f"{perm}->{'+' if sign > 0 else '-'}" for perm, sign in slots.generators)
+        sources.append((f"declared SlotSymmetries({slots.n}: {gens})", slots.n, slots.generators))
+    arities = sorted({n for _d, n, _g in sources} | ({len(args)} if args is not None else set()))
+    for n in arities:
+        here = [(d, g) for d, nn, g in sources if nn == n]
+        if alt_why is not None and n >= 2:
+            here.append((alt_why, tuple(((tuple(range(i)) + (i + 1, i) + tuple(range(i + 2, n))), -1)
+                                         for i in range(n - 1))))
+        if len(here) < 2 or any(_signed_group_is_zero(g, n) for _d, g in here):
+            continue
+        if _signed_group_is_zero(tuple(x for _d, g in here for x in g), n):
+            from jacopy.errors import ConflictingSlotDeclarationError  # noqa: WPS433
 
-            k = kind_of(head, registry).kind
-            if k in ("form", "multivector"):
-                why = f"typed a {k} (alternating)"
-    if why is not None:
-        from jacopy.errors import MultiEvalSlotError  # noqa: WPS433
+            raise ConflictingSlotDeclarationError(
+                f"{head!r} is {here[0][0]} but is also {' and '.join(d for d, _g in here[1:])} on {n} slots: "
+                "the declarations contradict each other (together they make the map zero)"
+            )
 
-        raise MultiEvalSlotError(
-            f"{head!r} is declared Symmetric but is {why}: the declarations contradict "
-            "each other (a map both symmetric and alternating is zero)"
-        )
+
+def _alternating_by_type(head: Expr, registry: PropertyRegistry) -> Optional[str]:
+    """Why ``head`` is alternating apart from any slot declaration: its
+    LIBRARY class grants alternating values, or THE typing types it a form
+    / multivector. ``None`` when neither."""
+    from jacopy.core.trust import class_grant
+
+    if class_grant(head, "alternating_values") is True:
+        return "alternating by its class"
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+
+    k = kind_of(head, registry).kind
+    if k in ("form", "multivector"):
+        return f"typed a {k} (alternating)"
+    return None
+
+
+def _degree_product_parity(args, registry: PropertyRegistry) -> Optional[int]:
+    """Parity (0 even, 1 odd) of ``|a|·|b|`` for the two arguments by THE
+    degree source, ``None`` when a degree or the parity is not known."""
+    from jacopy.algebra.derivation import degree_of  # noqa: WPS433 - the degree source sits above core
+
+    try:
+        da, db = degree_of(args[0], registry), degree_of(args[1], registry)
+    except (TypeError, ValueError):
+        return None
+    if da is None or db is None:
+        return None  # an ill-typed argument has no degree: the parity is not known
+    return (da * db).parity()  # THE Koszul parity (Degree.parity: 2pq even, pq undecided)
+
+
+def _signed_group_is_zero(generators, n: int) -> bool:
+    """Does the group of signed slot permutations generated by
+    ``generators`` (``(perm, sign)`` over ``n`` slots) contain the
+    identity with sign −1 (one permutation reached with both signs)?"""
+    start = tuple(range(n))
+    seen = {start: 1}
+    todo = [start]
+    while todo:
+        p = todo.pop()
+        sp = seen[p]
+        for perm, sign in generators:
+            q = tuple(p[perm[i]] for i in range(n))
+            sq = sp * sign
+            if q in seen:
+                if seen[q] != sq:
+                    return True
+            else:
+                seen[q] = sq
+                todo.append(q)
+    return False
 
 
 def _declared_total_alternation(head: Expr, registry: PropertyRegistry, arity: Optional[int]) -> bool:

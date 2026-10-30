@@ -20,7 +20,7 @@ depend on any geometry package.
 
 from __future__ import annotations
 
-from typing import Any, Tuple
+from typing import Any, Optional, Tuple
 
 from jacopy.core.expr import Expr
 
@@ -60,6 +60,27 @@ class Pairing(Expr):
 
     def _repr_inner(self) -> str:
         return f"⟨{self._alpha._repr_inner()}, {self._X._repr_inner()}⟩"
+
+
+def pairing_roles(node: "Pairing", is_role) -> Optional[Tuple[Expr, Expr]]:
+    """THE role read of a pairing: ``(x, other)`` where ``x`` is the operand
+    for which ``is_role(x)`` holds (the operator-headed slot a rule unrolls,
+    the covector of a calculus …) — first the stored first slot, then the
+    second: the storage order of ``⟨·, ·⟩`` carries no meaning, a rule never
+    reads a slot by position. ``None`` when neither operand has the role."""
+    for x, other in ((node.alpha, node.X), (node.X, node.alpha)):
+        if is_role(x):
+            return x, other
+    return None
+
+
+def with_role_replaced(node: "Pairing", old: Expr, new: Expr) -> "Pairing":
+    """``node`` with the operand ``old`` (one :func:`pairing_roles` returned)
+    replaced by ``new``, in its own slot: a role rewrite keeps the pairing's
+    storage order (the order decides identity only)."""
+    if node.alpha is old:
+        return Pairing(new, node.X)
+    return Pairing(node.alpha, new)
 
 
 def pairing(alpha: Expr, X: Expr) -> Pairing:

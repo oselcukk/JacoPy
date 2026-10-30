@@ -42,7 +42,7 @@ from typing import Any, Optional, Tuple
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.core.expr import Atom, Expr, Integer, Neg, Sum
 from jacopy.core.multi_eval import MultiEval
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
@@ -192,9 +192,11 @@ class FrameBracketCoefficientDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, Pairing):
             return False
-        alpha, X = expr.alpha, expr.X
-        if not isinstance(alpha, CoframeField):
+        # the coframe slot by ROLE (pairing_roles)
+        roles = pairing_roles(expr, lambda x: isinstance(x, CoframeField))
+        if roles is None:
             return False
+        alpha, X = roles
         if not isinstance(X, LieBracketVF):
             return False
         if not (
@@ -207,8 +209,7 @@ class FrameBracketCoefficientDefinition(Definition):
         return fr.owns(X.X) and fr.owns(X.Y)
 
     def rewrite(self, expr: Expr) -> Expr:
-        alpha = expr.alpha
-        br = expr.X
+        alpha, br = pairing_roles(expr, lambda x: isinstance(x, CoframeField))
         fr = Frame(alpha.base_name, bundle=alpha.bundle)
         return anholonomy_coefficient(fr, alpha.index, br.X.index, br.Y.index)
 

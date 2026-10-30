@@ -407,14 +407,28 @@ def tilde_engine(
         IntrinsicLDefinition,
     )
 
-    engine = showcase_engine(
+    from jacopy.proof.expansion import ExpansionEngine
+
+    base = showcase_engine(
         P, registry=registry, declare_poisson=declare_poisson
     )
     calc = tilde_calculus(P)
-    engine.register(IntrinsicDDefinition(calc, registry))
-    engine.register(IntrinsicLDefinition(calc, registry))
-    engine.register(TildeInteriorActDefinition(P, registry))
-    engine.register(TildeInteriorEvalDefinition(P, registry))
+    # the tilde calculus' rules register BEFORE the showcase (TM) rules: on a
+    # pairing both read by role (⟨L̃_α Y, dh⟩: the tilde L on one slot, the TM d
+    # on the other) both readings are sound, and the tilde world's normal form
+    # is the tilde reading (a known confluence point, F25-5 lane D ledger)
+    engine = ExpansionEngine(
+        [
+            IntrinsicDDefinition(calc, registry),
+            IntrinsicLDefinition(calc, registry),
+            TildeInteriorActDefinition(P, registry),
+            TildeInteriorEvalDefinition(P, registry),
+            *base.definitions,
+        ],
+        mode=base.mode,
+        registry=registry,
+    )
+    engine.assembly_report = list(base.assembly_report)
     engine.register(LieDCommutationDefinition(registry))
     return engine
 
@@ -791,11 +805,13 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
         if not d_lift:
             continue
         jac = _cyclic_jacobi_sum(P, a, b, c)
+        lifter = CARTAN_TM.d if d_lift is True else d_lift
         lift = ProofStep(
-            Act(CARTAN_TM.d, jac),
+            Act(lifter, jac),
             Integer(0),
-            rule="differential of a proven-zero scalar",
-            justification="Jacobiator = 0 (cited), hence d(Jac) = 0",
+            rule="differential of a proven-zero scalar" if d_lift is True else "a vector field on a proven-zero scalar",
+            justification="Jacobiator = 0 (cited), hence d(Jac) = 0" if d_lift is True
+            else "Jacobiator = 0 (cited), hence X(Jac) = 0",
         )
         for s in thm.proof:
             lift.add_child(s)
@@ -810,7 +826,7 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
                     statement=f"{'-' if tag == 'neg' else ''}"
                     "d(Jacobiator) = 0",
                     lhs=_normalized_by(
-                        engine, sign(Act(CARTAN_TM.d, jac)), registry
+                        engine, sign(Act(lifter, jac)), registry
                     ),
                     rhs=Integer(0),
                     proof=lift_chain,
@@ -845,8 +861,8 @@ def prove_lie_tilde_commutator_on_exacts(
         engine,
         P,
         (
-            ((f, g, Pairing(X, d(h))), False),
-            ((f, g, h), True),
+            ((f, g, Act(X, h)), False),  # <X, dh> = X(h): the normal form the engine reaches
+            ((f, g, h), X),  # <X, d Jac> = X(Jac): the lift the engine reaches
         ),
         registry,
     )
@@ -888,7 +904,7 @@ def prove_lie_tilde_d_iota_commutation_on_exacts(
     Jacobiator on ``(f, h, ⟨X, dg⟩)`` (cited)."""
     engine = tilde_engine(P, registry=registry)
     _cite_jacobi_instances(
-        engine, P, (((f, h, Pairing(X, d(g))), False),), registry
+        engine, P, (((f, h, Act(X, g)), False),), registry  # <X, dg> = X(g)
     )
     calc = tilde_calculus(P)
     alpha, beta, gamma = d(f), d(g), d(h)
@@ -945,7 +961,7 @@ def prove_lie_tilde_d_iota_exact_on_exacts(
     Jacobiator on ``(g, h, ⟨X, df⟩)`` (cited)."""
     engine = tilde_engine(P, registry=registry)
     _cite_jacobi_instances(
-        engine, P, (((g, h, Pairing(X, d(f))), False),), registry
+        engine, P, (((g, h, Act(X, f)), False),), registry  # <X, df> = X(f)
     )
     calc = tilde_calculus(P)
     alpha, beta, gamma = d(f), d(g), d(h)

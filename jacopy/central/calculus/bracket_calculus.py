@@ -54,7 +54,7 @@ from typing import Any, Callable, Optional, Tuple
 from jacopy.algebra.derivation import Act, Derivation, degree_of
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval, admits_alternation
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.expansion import Definition
@@ -883,7 +883,9 @@ class BracketCalculus:
     @property
     def bundle(self):
         """The bundle the calculus differentiates along (``None``: not named —
-        the calculus is opaque to THE typing, decision D5)."""
+        THE typing then reads the calculus' own hooks, ``form_degree`` /
+        ``section_test``, :func:`~jacopy.central.objects.kind._kind_of_hooked_act`;
+        nothing is opaque)."""
         return self._bundle
 
     @property
@@ -1089,7 +1091,7 @@ class IntrinsicDDefinition(Definition):
         # TYPED site, asked after the shape test — for EVERY calculus: one that
         # names its bundle is typed by THE kind table, one that names none (the
         # tilde and Lichnerowicz calculi, a caller's) by its own hooks
-        # (kind._kind_of_hooked_act; the D5 opacity covers the value only)
+        # (kind._kind_of_hooked_act; an untyped site never fires the rule)
         if not self._matches_shape(expr):
             return False
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
@@ -1101,11 +1103,14 @@ class IntrinsicDDefinition(Definition):
 
     def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
-            if not self._is_this_d(expr.alpha):
+            # the d-headed slot by ROLE, never by position (pairing_roles)
+            roles = pairing_roles(expr, self._is_this_d)
+            if roles is None:
                 return False
-            if not _slot_ok(self._calc, expr.X, self._registry):
+            head, section = roles
+            if not _slot_ok(self._calc, section, self._registry):
                 return False
-            return self._degree_of_arg(expr.alpha.arg) == 0
+            return self._degree_of_arg(head.arg) == 0
         if isinstance(expr, MultiEval):
             if not self._is_this_d(expr.head):
                 return False
@@ -1123,8 +1128,8 @@ class IntrinsicDDefinition(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
-            omega = expr.alpha.arg
-            return Act(self._calc.anchor(expr.X), omega)
+            head, section = pairing_roles(expr, self._is_this_d)
+            return Act(self._calc.anchor(section), head.arg)
         omega = expr.head.arg
         args = expr.args
         # whether ω(args) alternates is a property of ω, decided where it
@@ -1228,8 +1233,11 @@ class IntrinsicLDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.calculus.scalars import is_scalar_function
 
-        head = expr if isinstance(expr, Act) else (expr.alpha if isinstance(expr, Pairing) else
-                                                    (expr.head if isinstance(expr, MultiEval) else None))
+        if isinstance(expr, Pairing):
+            roles = pairing_roles(expr, self._is_this_L)
+            head = roles[0] if roles is not None else None
+        else:
+            head = expr if isinstance(expr, Act) else (expr.head if isinstance(expr, MultiEval) else None)
         if isinstance(head, Act) and isinstance(head.op, LieDerivative) and belongs_to(head.op, self._calc):
             # positive typing (K-SAG F25G K2 S-3): L_X differentiates along a
             # SECTION of the calculus — never along a composition X·Y, an
@@ -1250,11 +1258,13 @@ class IntrinsicLDefinition(Definition):
                 self._calc.is_section_valued(expr.arg, self._registry)
             )
         if isinstance(expr, Pairing):
-            if not self._is_this_L(expr.alpha):
+            roles = pairing_roles(expr, self._is_this_L)
+            if roles is None:
                 return False
-            if not _slot_ok(self._calc, expr.X, self._registry):
+            lie, section = roles
+            if not _slot_ok(self._calc, section, self._registry):
                 return False
-            return self._degree_int(expr.alpha.arg) == 1
+            return self._degree_int(lie.arg) == 1
         if isinstance(expr, MultiEval):
             if not self._is_this_L(expr.head):
                 return False
@@ -1278,9 +1288,9 @@ class IntrinsicLDefinition(Definition):
                 return Act(self._calc.anchor(X), expr.arg)
             return self._calc.bracket(X, expr.arg)
         if isinstance(expr, Pairing):
-            X = expr.alpha.op.vector
-            omega = expr.alpha.arg
-            Y = expr.X
+            lie, Y = pairing_roles(expr, self._is_this_L)
+            X = lie.op.vector
+            omega = lie.arg
             return Sum(
                 Act(self._calc.anchor(X), Pairing(omega, Y)),
                 Neg(Pairing(omega, self._calc.bracket(X, Y))),
@@ -1406,24 +1416,19 @@ class HeadScalarDefinition(Definition):
         self._registry = registry
 
     def _split(self, head: Expr):
-        from jacopy.central.calculus.scalars import is_pullable_scalar
+        # THE scalar pull-out (scalars.scalar_split, K-SAG F25-5 lane D: this rule
+        # had its own copy): a ZERO multiple stays in the head slot (whether
+        # ⟨0·α, Y⟩ is 0 is THE typed zero judgment's — pulled out, 0·⟨α, Y⟩ would
+        # hide a typed form behind an evaluation, K-SAG MERGE2), and a function
+        # declared NonCommuting / AntiCommuting, or one behind an operator, never
+        # moves
+        from jacopy.central.calculus.scalars import scalar_split
 
-        if not (isinstance(head, Product) and len(head.children) >= 2):
+        split = scalar_split(head, self._registry, anywhere=True)
+        if split is None:
             return None
-        scalars = []
-        rest = []
-        for c in head.children:
-            # a ZERO multiple stays in the head slot: whether ⟨0·α, Y⟩ is 0 is
-            # THE typed zero judgment's (simplifier absorption, then the slot
-            # zero rule) — pulled out, 0·⟨α, Y⟩ would hide a typed form behind
-            # an evaluation (K-SAG MERGE2)
-            if c == Integer(0):
-                rest.append(c)
-                continue
-            (scalars if is_pullable_scalar(c, self._registry) else rest).append(c)
-        if not scalars or not rest:
-            return None
-        return scalars, (rest[0] if len(rest) == 1 else Product(*rest))
+        scalar, rest = split
+        return (list(scalar.children) if isinstance(scalar, Product) else [scalar]), rest
 
     def matches(self, expr: Expr) -> bool:
         # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
@@ -1666,30 +1671,23 @@ class PairingVectorScalarDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def _split(self, expr: Expr):
-        from jacopy.core.expr import Product
-        from jacopy.central.calculus.scalars import (
-            is_pullable_scalar,
-        )
+    def _slot_split(self, v: Expr):
+        # THE scalar pull-out (scalars.scalar_split): a function declared
+        # NonCommuting / AntiCommuting, or one behind an operator, never moves
+        # (K-SAG F25-5 lane D: this rule had its own copy of the pull-out)
+        from jacopy.central.calculus.scalars import scalar_split
 
-        v = expr.X
-        if not (
-            isinstance(v, Product) and len(v.children) >= 2
-        ):
+        return scalar_split(v, self._registry, anywhere=True, single_core=True)
+
+    def _split(self, expr: Expr):
+        # the slot holding a scalar multiple, by ROLE (pairing_roles): the pairing
+        # is C∞-linear in each slot
+        roles = pairing_roles(expr, lambda x: self._slot_split(x) is not None)
+        if roles is None:
             return None
-        scalars = [
-            c
-            for c in v.children
-            if is_pullable_scalar(c, self._registry)
-        ]
-        rest = [
-            c
-            for c in v.children
-            if not is_pullable_scalar(c, self._registry)
-        ]
-        if scalars and len(rest) == 1:
-            return scalars, rest[0]
-        return None
+        slot, _ = roles
+        scalar, core = self._slot_split(slot)
+        return slot, scalar, core
 
     def matches(self, expr: Expr) -> bool:
         # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
@@ -1707,8 +1705,8 @@ class PairingVectorScalarDefinition(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product
 
-        scalars, core = self._split(expr)
-        return Product(*scalars, Pairing(expr.alpha, core))
+        slot, scalar, core = self._split(expr)
+        return Product(scalar, with_role_replaced(expr, slot, core))
 
 
 class ActExpansionDefinition(Definition):
@@ -1774,29 +1772,20 @@ class HeadFormProductLiftDefinition(Definition):
         self._registry = registry
 
     def _form_factors(self, expr: "MultiEval"):
-        from jacopy.core.expr import Product as _Product
+        # THE reading of a product as an exterior product
+        # (algorithms.normalize_alternating.product_wedge_split): two or more
+        # forms and no scalar prefix (HeadScalarDefinition strips it first),
+        # whose degrees fill the evaluation's slots
+        from jacopy.algorithms.normalize_alternating import product_wedge_split
+        from jacopy.central.objects.kind import kind_of
 
-        head = expr.head
-        if not (
-            isinstance(head, _Product) and len(head.children) >= 2
-        ):
+        split = product_wedge_split(expr.head, self._registry)
+        if split is None or split[0] or len(split[1]) < 2:
             return None
-        from jacopy.central.objects.kind import not_a_form_factor
-
-        total = 0
-        for c in head.children:
-            if not_a_form_factor(c, self._registry):
-                return None  # a bivector / vector factor: a composition, no wedge (T2a K2)
-            try:
-                k = degree_of(c, self._registry).as_int()
-            except ValueError:
-                return None
-            if k is None or k < 1:
-                return None
-            total += k
-        if total != expr.arity:
+        degrees = [kind_of(c, self._registry).concrete_degree for c in split[1]]
+        if any(k is None for k in degrees) or sum(degrees) != expr.arity:
             return None
-        return head.children
+        return split[1]
 
     def matches(self, expr: Expr) -> bool:
         # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED

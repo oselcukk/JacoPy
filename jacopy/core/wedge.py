@@ -76,10 +76,11 @@ class Wedge(Expr):
         """Smart constructor.
 
         * Flattens nested wedges (associativity).
-        * A factor equal to the integer ``0`` is pulled out as the
-          coefficient ``0`` (multilinearity): ``0·(the other factors)``,
-          kept for THE typed zero judgment (``a ∧ 0`` is the zero form
-          only for a defined, typed ``a``; the simplifier absorbs it); with
+        * A factor equal to the integer ``0`` stays a FACTOR of the wedge
+          (``a ∧ 0``), for THE typed zero judgment: the untyped zero takes its
+          slot's degree, so the wedge is the zero of degree ``|a| + k`` for
+          whatever ``k`` its context asks — never ``0·a``, which would fix
+          the degree at ``|a|`` (K-SAG F25-5, the single zero rule); with
           numerals only (always defined) it is ``0``, as in
           :meth:`~jacopy.core.expr.Product.make`.
         * Drops integer-``1`` factors (the wedge unit).
@@ -101,7 +102,8 @@ class Wedge(Expr):
                 # 0·2 (one rule for both smart constructors; K-SAG F25G3 K4X-B K-5)
                 return Zero
 
-            return Product(Zero, rest[0] if len(rest) == 1 else cls(*rest))
+            kept = [x for x in flat if not _is_integer_value(x, 1)]
+            return cls(*kept)  # the zero factor in place (its position carries no sign)
         flat = [x for x in flat if not _is_integer_value(x, 1)]
         if not flat:
             return One

@@ -151,10 +151,12 @@ def _declared_noncommuting(c: Expr, registry: Optional[PropertyRegistry]) -> boo
         return _declared_noncommuting(c.base, registry)
     if not isinstance(c, Symbol):
         return False
+    from jacopy.core.registry import order_properties
+
     with registry.untracked():
         # ONE reading with the product sort (K-SAG F25-4 T5, KS-2): a symbol whose
         # declarations are hidden by the visibility filters is never moved either
-        return registry.hides(c) or any(registry.get(c, cls) is not None for cls in (NonCommuting, AntiCommuting))
+        return registry.hides(c, order_properties()) or any(registry.get(c, cls) is not None for cls in (NonCommuting, AntiCommuting))
 
 
 def order_conflicts(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:

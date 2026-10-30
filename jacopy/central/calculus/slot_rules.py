@@ -30,7 +30,7 @@ from __future__ import annotations
 from typing import Optional
 
 from jacopy.core.expr import Expr, Integer, Neg, Sum
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
 from jacopy.proof.expansion import Definition
@@ -62,11 +62,13 @@ class PairingArgSplitDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
 
     def _matches_shape(self, expr: Expr) -> bool:
-        return isinstance(expr, Pairing) and isinstance(expr.X, Sum)
+        # the summed slot by ROLE (pairing_roles): the pairing is additive in each
+        return isinstance(expr, Pairing) and pairing_roles(expr, lambda x: isinstance(x, Sum)) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
+        summed, _ = pairing_roles(expr, lambda x: isinstance(x, Sum))
         return Sum(
-            *(Pairing(expr.alpha, t) for t in expr.X.children)
+            *(with_role_replaced(expr, summed, t) for t in summed.children)
         )
 
 
@@ -89,31 +91,15 @@ class FormProductToWedgeDefinition(Definition):
         self.anchor = Product
 
     def _split(self, expr: Expr):
-        from jacopy.algebra.derivation import degree_of
-        from jacopy.core.expr import Product
+        # THE reading of a product as an exterior product
+        # (algorithms.normalize_alternating.product_wedge_split, the
+        # simplifier's normal form): two or more forms, scalars in front
+        from jacopy.algorithms.normalize_alternating import product_wedge_split
 
-        if not (
-            isinstance(expr, Product) and len(expr.children) >= 2
-        ):
+        split = product_wedge_split(expr, self._registry)
+        if split is None or len(split[1]) < 2:
             return None
-        from jacopy.central.objects.kind import not_a_form_factor
-
-        scalars, formfs = [], []
-        for c in expr.children:
-            if hasattr(c, "wedge_degree"):
-                return None
-            if not_a_form_factor(c, self._registry):
-                return None  # a bivector / vector factor: a composition, no wedge (T2a K2)
-            try:
-                k = degree_of(c, self._registry).as_int()
-            except ValueError:
-                return None
-            if k is None:
-                return None
-            (scalars if k == 0 else formfs).append(c)
-        if len(formfs) < 2:
-            return None
-        return scalars, formfs
+        return split
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule

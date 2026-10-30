@@ -22,7 +22,7 @@ from typing import Optional
 from jacopy.algebra.derivation import Act, degree_of
 from jacopy.core.expr import Expr, Integer
 from jacopy.core.multi_eval import MultiEval
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.expansion import Definition
@@ -120,9 +120,12 @@ class InteriorEvalDefinition(Definition):
 
     def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
-            if not self._is_interior_act(expr.alpha):
+            # the ι-headed slot by ROLE, never by position (pairing_roles)
+            roles = pairing_roles(expr, self._is_interior_act)
+            if roles is None:
                 return False
-            return self._arg_degree(expr.alpha.arg) == 2 or self._covariant_rank(expr.alpha.arg) == 2
+            head = roles[0]
+            return self._arg_degree(head.arg) == 2 or self._covariant_rank(head.arg) == 2
         if isinstance(expr, MultiEval):
             if not self._is_interior_act(expr.head):
                 return False
@@ -145,9 +148,8 @@ class InteriorEvalDefinition(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
-            omega = expr.alpha.arg
-            X = expr.alpha.op.vector
-            return _evaluate(omega, (X, expr.X))
+            head, Y = pairing_roles(expr, self._is_interior_act)
+            return _evaluate(head.arg, (head.op.vector, Y))
         omega = expr.head.arg
         X = expr.head.op.vector
         # Flags are INHERITED from the node being unrolled (same policy

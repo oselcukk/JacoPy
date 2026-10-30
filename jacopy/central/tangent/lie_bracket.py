@@ -208,25 +208,65 @@ class BracketOrientationDefinition(Definition):
         registry = self._registry
 
         def _builder(matched: Expr) -> "ProofChain":
-            # Antisymmetry proved on a generic auxiliary function
-            # (agreement on generators), for the matched operands, in the
-            # caller's registry (the operands' types) — the auxiliary
-            # declaration rolled back afterwards
-            from jacopy.core.expr import Symbol
-            from jacopy.core.fresh import fresh_unclaimed_name
-            from jacopy.core.properties import Graded
+            # Antisymmetry proved on a generic auxiliary function (agreement on
+            # generators), for the matched operands, in the caller's registry
+            # (the operands' types). The probe comes from THE generic-function
+            # judge: a fresh ProbeFunction avoiding the matched operands and
+            # every name the registry speaks of, declared NOWHERE (F25-5 lane D,
+            # C probe sweep: the registry-free branch built Symbol("f_aux")
+            # without any avoid check)
+            from jacopy.proof.kernel.extensionality import fresh_generic_function
+            from jacopy.proof.registry_facts import current_context
 
-            if registry is None:
-                reg = PropertyRegistry()
-                aux = Symbol("f_aux")
-                reg.declare(aux, Graded(degree=0))
-                return prove_antisymmetry(matched.X, matched.Y, aux, registry=reg).require()
-            with registry.scope():
-                aux = Symbol(fresh_unclaimed_name("f_aux", avoid=(matched,), registry=registry))
-                registry.declare(aux, Graded(degree=0))
-                return prove_antisymmetry(matched.X, matched.Y, aux, registry=registry).require()
+            reg = registry
+            if reg is None:
+                # an engine built without a registry: the proof's own registry types
+                # the operands (as zero_node reads it)
+                ctx = current_context()
+                reg = ctx[0] if ctx is not None else None
+            probe = fresh_generic_function(avoid=(matched,), hint="f_aux", registry=reg)
+            return prove_antisymmetry(matched.X, matched.Y, probe.atom, registry=reg).require()
 
         return _builder
+
+
+def _zero_bracket(expr: Expr, registry: Optional[PropertyRegistry]) -> bool:
+    """``[0, Y]`` / ``[X, 0]`` with the other slot a typed vector field: THE
+    multilinear zero of the bracket (:func:`~jacopy.proof.kernel.extensionality.zero_node`,
+    the zero table every node shares; ``[0, a]`` of a 1-form ``a`` is no
+    zero, it is ill-typed)."""
+    from jacopy.proof.kernel.extensionality import zero_node
+
+    return (expr.X == Integer(0) or expr.Y == Integer(0)) and zero_node(expr, registry)
+
+
+class LieBracketZeroDefinition(Definition):
+    """``[0, Y] → 0`` and ``[X, 0] → 0`` for a typed vector field ``X`` / ``Y``.
+
+    A DEFINITIONAL rule of the tangent engine (definition policy: the
+    tangent engine carries definitions only): the bracket is the commutator
+    of derivations, ``[X, Y](f) = X(Y f) − Y(X f)``, and the zero vector
+    field is the zero derivation, so both terms vanish on every function —
+    the commutator definition read at the zero direction, with THE
+    multilinear zero judgment (:func:`_zero_bracket`) deciding that the
+    other slot is a typed vector field (F25-5 lane D, MERGE-F25-5 item:
+    ``[0, Y]_VF`` was inert under ``expand`` while ``prove`` closed it).
+    """
+
+    anchor = LieBracketVF
+    name = "Lie bracket of the zero vector field: [0, Y] = 0, [X, 0] = 0"
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+
+    def matches(self, expr: Expr) -> bool:
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return isinstance(expr, LieBracketVF) and _zero_bracket(expr, self._registry) \
+            and typed_site(expr, self._registry)
+
+    def rewrite(self, expr: Expr) -> Expr:
+        return Integer(0)
 
 
 class LieBracketLeibnizDefinition(Definition):
@@ -266,10 +306,9 @@ class LieBracketLeibnizDefinition(Definition):
         return self._scalar_split(slot) is not None
 
     def _zero(self, expr: Expr) -> bool:
-        # [X, 0] = 0 drops X: THE multilinear zero (X a vector field; K-SAG MERGE2)
-        from jacopy.proof.kernel.extensionality import zero_node
-
-        return (expr.X == Integer(0) or expr.Y == Integer(0)) and zero_node(expr, self._registry)
+        # [X, 0] = 0 drops X: THE multilinear zero (X a vector field; K-SAG MERGE2), one
+        # predicate with LieBracketZeroDefinition
+        return _zero_bracket(expr, self._registry)
 
     def matches(self, expr: Expr) -> bool:
         # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED

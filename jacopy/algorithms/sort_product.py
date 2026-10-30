@@ -38,7 +38,7 @@ from jacopy.core.properties import (
     GradedCommutative,
     NonCommuting,
 )
-from jacopy.core.registry import PropertyRegistry
+from jacopy.core.registry import PropertyRegistry, order_properties
 from jacopy.core.symbolic_degree import Degree
 
 
@@ -127,7 +127,12 @@ def _degree_of(factor: Expr, registry: PropertyRegistry) -> Degree:
     from jacopy.errors import UngradedFactorError
 
     try:
-        return degree_of(factor, registry)
+        degree = degree_of(factor, registry)
+        if degree is None:
+            # an ill-typed value has no degree (THE degree law refuses a mismatch):
+            # it stops commutation like an undeclared one, never a default parity
+            raise ValueError("no degree")
+        return degree
     except ValueError:
         raise UngradedFactorError(
             f"Factor {factor!r} is neither Scalar nor Graded; "
@@ -197,10 +202,13 @@ def _swap_behavior(
       multivectors — the implicit Koszul default), swap produces
       ``(-1)^{|a||b|}``.
     """
-    if registry.hides(a) or registry.hides(b):
-        # a factor DECLARED but hidden by the visibility filters (strict mode,
-        # axioms()): no default ("functions commute") stands in for the hidden
-        # declaration — it is never moved (K-SAG F25-4 T5)
+    order = order_properties()
+    if registry.hides(a, order) or registry.hides(b, order):
+        # a factor whose ORDER declarations (what it is, whether it commutes) are
+        # hidden by the visibility filters (strict mode, axioms()): no default
+        # ("functions commute") stands in for the hidden declaration — it is never
+        # moved (K-SAG F25-4 T5); a hidden declaration of another type (Closed)
+        # changes nothing here (F25G4 K4 M-1)
         return (False, Degree.const(0))
     if constants is None:
         a_const = _is_real_constant(a, registry)

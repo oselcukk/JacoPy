@@ -171,6 +171,8 @@ ALLOWED_MISMATCH_READS = {
     ("proof/kernel/extensionality.py", "_defined"):
         "refuses: a non-natural power the Power typing finds no object is undefined (K-SAG F25-5 P, K3a S-1)",
     ("proof/validity.py", "_generators_fit"): _REFUSE,
+    ("proof/kernel/extensionality.py", "derivation_signature"):
+        "one judgment with the prove gate: a sum of nonzero operators THE typing refuses has no signature (refuses)",
     ("proof/validity.py", "_is_positive_form"): _REFUSE,
     ("central/objects/operand.py", "operand_verdict"): _REFUSE,
     ("research/sections.py", "accepts"): _REFUSE,

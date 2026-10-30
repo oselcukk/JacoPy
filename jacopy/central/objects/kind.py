@@ -354,6 +354,8 @@ def kind_of(expr: Expr, registry=None) -> Kind:
             hit = _kind_of_impl(expr, registry)
             if hit.kind != "mismatch" and _edge_mismatch(expr, registry):
                 hit = MISMATCH  # a known type error inside is carried up (K-SAG F25)
+            if registry is not None and not expr.is_atom:
+                _compound_graded_conflict(expr, registry, hit)
             memo[expr] = hit
         return hit
     _MEMO_STATE.active = (registry, {})
@@ -361,6 +363,40 @@ def kind_of(expr: Expr, registry=None) -> Kind:
         return kind_of(expr, registry)
     finally:
         _MEMO_STATE.active = active
+
+
+def _compound_graded_conflict(expr, registry, typed: Kind) -> None:
+    """A COMPOUND node's own ``Graded`` declaration must agree with the
+    type its operands give it (K-SAG F25-4 D Z-7, the principle of the
+    slot-declaration conflicts): ``c·k`` of two ``Scalar`` symbols is a
+    function, so ``Graded(1)`` on it contradicts the typing —
+    :class:`~jacopy.errors.ConflictingDeclarationError`, never one of the
+    two silently. Compared only where the typing grades the node by a
+    degree (a function: 0; a form / valued form of a known degree) and the
+    two degrees differ by a nonzero CONSTANT; a symbolic difference is an
+    equation on the degree variables, not a contradiction. The negative
+    answer is pre-filtered unrecorded (``peek``); a declaration that is
+    there is re-read with ``get`` (a recorded read)."""
+    from jacopy.core.properties import Graded
+
+    if typed.kind == "function":
+        degree = Degree.const(0)
+    elif typed.kind in ("form", "valued_form") and isinstance(typed.degree, Degree):
+        degree = typed.degree
+    else:
+        return
+    if registry.peek(expr, Graded) is None:
+        return
+    declared = registry.get(expr, Graded)
+    gap = (declared.degree - degree).as_int()
+    if gap is not None and gap != 0:
+        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+        what = "a function" if typed.kind == "function" else f"a {typed.kind.replace('_', ' ')} of degree {degree}"
+        raise ConflictingDeclarationError(
+            f"{expr!r} is declared Graded({declared.degree}) but its operands type it {what}: "
+            "the declaration contradicts the typing"
+        )
 
 
 def _edge_mismatch(expr, registry) -> bool:
@@ -693,6 +729,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     """Uncached dispatch of :func:`kind_of`."""
     from jacopy.algebra.derivation import Act, Derivation
     from jacopy.core.expr import Power
+    from jacopy.core.registry import type_properties
 
     if not isinstance(expr, Expr):
         raise TypeError("kind_of expects an Expr")
@@ -700,10 +737,11 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     # --- literals and symbols ---------------------------------------
     if isinstance(expr, (Integer, Rational)):
         return ZERO if expr == Integer(0) else FUNCTION
-    if expr.is_atom and registry is not None and registry.hides(expr):
-        # declared but hidden by the visibility filters (strict mode, axioms()): no
-        # reading of it — neither a less specific declaration nor a default
-        # (K-SAG F25-4 T5)
+    if expr.is_atom and registry is not None and registry.hides(expr, type_properties()):
+        # a declaration of what the atom IS (its type properties) hidden by the
+        # visibility filters (strict mode, axioms()): no reading of it — neither a
+        # less specific declaration nor a default (K-SAG F25-4 T5); a hidden
+        # declaration of another type hides nothing from the typing (F25G4 K4 M-1)
         return UNKNOWN
     if isinstance(expr, Symbol):
         graded = _registry_graded(expr, registry)
@@ -1918,6 +1956,14 @@ def _kind_of_operator_combination(op, arg, registry) -> Optional[Kind]:
 
     if isinstance(op, Neg) and kind_of(op.arg, registry).kind == "operator":
         return kind_of(_Act(op.arg, arg), registry)
+    from jacopy.algebra.commutator import Commutator, unfolded_commutator
+
+    if type(op) is Commutator and kind_of(op, registry).kind == "operator":
+        # [A, B](x) IS A(B(x)) − (−1)^{|A||B|} B(A(x)) (THE unfolding the product
+        # rule applies; K-SAG F25G4 K3c M-5): typed as that combination; where it
+        # is not licensed (a symbolic parity, a caller's operand) not typed here
+        unfolded = unfolded_commutator(op, registry)
+        return None if unfolded is None else kind_of(_Act(unfolded, arg), registry)
     if isinstance(op, Sum) and op.children and all(
             kind_of(c, registry).kind in ("operator", "zero", "function")
             or (_as_vector(kind_of(c, registry)).kind == "vector" and is_operator_factor(_as_vector(kind_of(c, registry)), c))

@@ -100,10 +100,10 @@ def test_a_hidden_specific_declaration_is_no_fallback_to_the_general_one():
     z = Symbol("z")
     reg = PropertyRegistry(strict_axioms_only=True)
     reg.declare_for_class(Symbol, Symmetric())
-    assert reg.get(z, Symmetric) is not None and not reg.hides(z)
+    assert reg.get(z, Symmetric) is not None and not reg.hides(z, Symmetric)
     reg.declare(z, _prop(Symmetric, DERIVED))
     # the hidden exact declaration states the SAME fact as the visible class one: it still answers
-    assert reg.get(z, Symmetric) is not None and not reg.hides(z)
+    assert reg.get(z, Symmetric) is not None and not reg.hides(z, Symmetric)
 
     x, y = _Sym2("x"), _Sym2("y")
     reg2 = PropertyRegistry()
@@ -113,7 +113,7 @@ def test_a_hidden_specific_declaration_is_no_fallback_to_the_general_one():
     assert reg2.get(x, Graded).degree == 2  # outside strict mode the exact declaration wins
     assert prove(Product(x, y), Product(y, x), registry=reg2).status == "CLOSED"  # (−1)^{2·2}
     reg2.set_strict(True)
-    assert reg2.get(x, Graded) is None and reg2.hides(x)
+    assert reg2.get(x, Graded) is None and reg2.hides(x, Graded)
     assert prove(Product(x, y), Neg(Product(y, x)), registry=reg2).status != "CLOSED"
     # with no exact declaration the class one is used
     w, t = _Sym2("w"), _Sym2("t")

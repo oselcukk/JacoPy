@@ -119,6 +119,31 @@ def expand_commutator(
     return Sum(ab, ba)
 
 
+def unfolded_commutator(node: Commutator, registry: Optional[PropertyRegistry] = None) -> Optional[Expr]:
+    """THE definitional unfolding of an ACTING commutator,
+    ``A·B − (−1)^{|A||B|} B·A`` (:func:`expand_commutator`), or ``None``
+    when it is not licensed: an operand tree holding a CALLER's class (its
+    degree is the caller's word, and a class vetoing its own splitting is
+    left as it is; K-SAG A review 3 (6)) or a symbolic sign parity. One
+    predicate for the product rule (that unfolds it) and THE typing (that
+    types it as the unfolding)."""
+    from jacopy.core.fields import edges
+    from jacopy.core.trust import is_library_class
+
+    stack = [node.a, node.b]
+    while stack:
+        x = stack.pop()
+        if not isinstance(x, Expr):
+            continue
+        if not is_library_class(type(x)):
+            return None
+        stack.extend(edges(x))
+    try:
+        return expand_commutator(node, registry)
+    except ValueError:
+        return None
+
+
 def is_certified_derivation(op: Expr, registry=None) -> bool:
     """Leibniz certificate, DEFAULT-REJECT — ONE judgment with the kernel
     (K-SAG F25, T1-M1): a LIBRARY operator is certified exactly when THE
@@ -166,9 +191,14 @@ def is_certified_derivation(op: Expr, registry=None) -> bool:
             return False
         from jacopy.central.objects.kind import kind_of  # noqa: WPS433
 
+        from jacopy.errors import JacoPyError  # noqa: WPS433
+
         try:
             return kind_of(op, reg).known
-        except Exception:  # noqa: BLE001 - an untypeable operator is not certified
+        except JacoPyError:
+            # the library's NAMED refusal (a contradiction, a slot error, a depth
+            # limit) of typing the operator: not certified. Any other exception is
+            # a bug and is not hidden (F25-4 T5 broad-except list, F25-5 lane D)
             return False
     # a caller's class (outside the library; K-SAG F25 lane U, kept by lane Y §7)
     from jacopy.core.trust import declared_attr, note_user_declaration  # noqa: WPS433

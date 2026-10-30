@@ -809,7 +809,10 @@ def _honest_operator_linearity():
     (g,) = functions("g", registry=reg)
     A, B = vector_fields("Y1 Y")
     both = Sum(LieBracketVF(A, B), LieBracketVF(B, A))
-    assert prove(both, Integer(0), engine=tangent_engine(registry=reg), registry=reg).closed
+    res = prove(both, Integer(0), engine=tangent_engine(registry=reg), registry=reg)
+    # BY the orientation rule (F25-5 lane D: a vector-field identity may also close by agreement on a
+    # generic function, so the sensor names the rule)
+    assert res.closed and "bracket orientation" in str(res)
 
 
 # closed in K-SAG phase 2 (lane A, 6edc8eb; MERGE2): operator linearity on every proof path (a regular test now)
@@ -985,9 +988,7 @@ def test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero():
     assert _status(eng, node, Integer(0), reg) == "CLOSED"
 
 
-@_entry("Gm-2 (B gate 3), lane B, completeness: the tangent engine has no wedge-determinant evaluation, so "
-        "(a^b)(X,Y) = a(X)b(Y) - a(Y)b(X) and (i_X(a^b))(Y) stay RESIDUAL",
-        kind="completeness")
+# Gm-2 flipped by K-SAG F25-5 lane D (F25G4 K3d M-3): the tangent engine evaluates wedges
 def test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant():
     from jacopy.core.wedge import Wedge
 
@@ -1000,9 +1001,8 @@ def test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant(
     assert _status(eng, MultiEval(Act(Interior(X), Wedge(a, b)), Y), det, reg) == "CLOSED"
 
 
-@_entry("Gm-3 (B gate 3), lane B, completeness: MultivectorInterior has no rule for i_{X^Y}(f t) = f i_{X^Y} t, "
-        "i_{Y^X} = -i_{X^Y} or i_{X^X} = 0 (multivector_interior.py), so these true identities stay RESIDUAL",
-        kind="completeness")
+# Gm-3 flipped by K-SAG F25-5 lane D: the operator-level identities of i_P close by agreement on
+# generic vector fields (AgreementOnVectorFields)
 def test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating():
     from jacopy.central.objects.multivector_interior import MultivectorInterior
     from jacopy.core.wedge import Wedge
@@ -1358,8 +1358,6 @@ REGISTER = {
     "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001", "soundness"),
     "test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited": ("C-1", "D", "J-010", "completeness"),
     "test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero": ("Gm-1", "A", "completeness", "completeness"),
-    "test_Gm2_laneB_completeness_a_wedge_of_one_forms_evaluates_as_a_determinant": ("Gm-2", "B", "completeness", "completeness"),
-    "test_Gm3_laneB_completeness_multivector_interior_is_linear_and_alternating": ("Gm-3", "B", "completeness", "completeness"),
 }
 
 

@@ -1746,6 +1746,7 @@ def prove(
     (``max_steps`` ran out), ``UNVERIFIED`` (the proposed chain reaches
     the goal but cannot be replayed), ``CLOSED``."""
     from jacopy.oracle.hook import oracle_mode
+    from jacopy.proof.kernel.form_agreement import with_form_agreement
     from jacopy.proof.strategies import Strategy
 
     goal = Goal(lhs, rhs)
@@ -1788,6 +1789,7 @@ def prove(
             if method == "expand":
                 result = _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner,
                                 simplify_normal_forms, oracle, gate_step=gate_step)
+                result = with_form_agreement(result, goal, engine, registry, max_steps, generality, owner, oracle)
             else:
                 if strategy is None:
                     from jacopy.proof.search import SearchStrategy

@@ -29,7 +29,7 @@ from typing import Optional
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.expansion import Definition
 
@@ -68,18 +68,16 @@ class PartialEvalCollapseDefinition(Definition):
         if isinstance(expr, MultiEval):
             return isinstance(expr.head, PE) and expr.arity == expr.head.n_open
         if isinstance(expr, Pairing):
-            return (isinstance(expr.alpha, PE) and expr.alpha.n_open == 1) or (
-                isinstance(expr.X, PE) and expr.X.n_open == 1
-            )
+            # the partially evaluated slot by ROLE (pairing_roles)
+            return pairing_roles(expr, lambda x: isinstance(x, PE) and x.n_open == 1) is not None
         return False
 
     def rewrite(self, expr: Expr) -> Expr:
         PE = _pe_cls()
         if isinstance(expr, MultiEval):
             return expr.head(*expr.args)
-        if isinstance(expr.alpha, PE):
-            return expr.alpha(expr.X)
-        return expr.X(expr.alpha)
+        pe, other = pairing_roles(expr, lambda x: isinstance(x, PE) and x.n_open == 1)
+        return pe(other)
 
 
 class PartialEvalLinearityDefinition(Definition):
