@@ -737,32 +737,41 @@ def is_library_engine(engine) -> bool:
     return type(engine) is ExpansionEngine
 
 
+#: ``id(node) -> (node, answer)`` of :func:`_holds_foreign_node` (the node is kept alive so its id is
+#: not reused; an answer depends only on the immutable node). Bounded: cleared when it grows large.
+_FOREIGN_MEMO: dict = {}
+_FOREIGN_MEMO_MAX = 20_000
+
+
 def _holds_foreign_node(expr) -> bool:
     """Does ``expr`` (the site and everything under it, edge by edge) hold an
     object that is not the library's own (:func:`jacopy.core.trust.library_node`):
     a caller's subclass of a concrete library node class? A caller node whose
-    edges cannot be read holds nothing seen here (its own class answers)."""
+    edges cannot be read holds nothing seen here (its own class answers).
+    Memoized per node object (every site of an expansion asks it)."""
+    hit = _FOREIGN_MEMO.get(id(expr))
+    if hit is not None and hit[0] is expr:
+        return hit[1]
     from jacopy.core.fields import edges
     from jacopy.core.trust import is_library_class, library_node
 
-    stack, seen = [expr], set()
-    while stack:
-        x = stack.pop()
-        if id(x) in seen:
-            continue
-        seen.add(id(x))
-        if not library_node(x):
-            return True
-        if not isinstance(x, Expr):
-            continue
-        if is_library_class(type(x)):
-            stack.extend(e for e in edges(x) if isinstance(e, Expr))
-            continue
-        try:
-            stack.extend(e for e in edges(x) if isinstance(e, Expr))
-        except Exception:  # noqa: BLE001 - a caller node whose accessors fail exposes no edges
-            continue
-    return False
+    if not library_node(expr):
+        answer = True
+    elif not isinstance(expr, Expr):
+        answer = False
+    else:
+        if is_library_class(type(expr)):
+            kids = edges(expr)
+        else:
+            try:
+                kids = edges(expr)
+            except Exception:  # noqa: BLE001 - a caller node whose accessors fail exposes no edges
+                kids = ()
+        answer = any(_holds_foreign_node(e) for e in kids if isinstance(e, Expr))
+    if len(_FOREIGN_MEMO) >= _FOREIGN_MEMO_MAX:
+        _FOREIGN_MEMO.clear()
+    _FOREIGN_MEMO[id(expr)] = (expr, answer)
+    return answer
 
 
 def is_library_rule(d) -> bool:
