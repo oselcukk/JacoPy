@@ -336,3 +336,29 @@ def test_k2_axiom_914_of_one_quintet_never_covers_another():
         assert r.status == "CLOSED"
         assert any(a.kind == "hypothesis" and a.name.startswith(f"(9.14) of the quintet {q.name}:") for a in r.requires), r.requires
     assert _axiom_914_goal(B, B2).status != "CLOSED"
+
+
+def test_k6_every_package_declaration_states_its_own_role():
+    # K3e K-6: AdmissibilityDeclaration inherited its role from the C2 rule; a
+    # declaration's role is its own (or the DeclaredRule contract's)
+    import importlib
+    import pkgutil
+
+    import jacopy
+    from jacopy.proof.declarations import DeclaredRule
+    from jacopy.proof.expansion import Definition
+
+    found, inherited = 0, []
+    for m in pkgutil.walk_packages(jacopy.__path__, "jacopy."):
+        if not m.name.startswith(("jacopy.packages", "jacopy.central.algebroid")):
+            continue
+        mod = importlib.import_module(m.name)
+        for name, cls in vars(mod).items():
+            if isinstance(cls, type) and issubclass(cls, Definition) and cls.__module__ == m.name and name.endswith("Declaration"):
+                found += 1
+                if "role" not in cls.__dict__ and not issubclass(cls, DeclaredRule):
+                    inherited.append(f"{m.name}.{name}")
+    assert found > 20 and not inherited, inherited
+    from jacopy.packages.metric_affine.admissible import AdmissibilityDeclaration
+
+    assert AdmissibilityDeclaration.__dict__["role"] == "assumption"

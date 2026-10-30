@@ -137,6 +137,9 @@ class AdmissibilityDeclaration(SymmetricPartDeclaration):
     and cycle-avoidance rationale inherited from the C2
     :class:`SymmetricPartDeclaration`."""
 
+    # its OWN role (K-SAG F25G4 K3e K-6: it was inherited from the C2 rule,
+    # so a change there would silently reclassify a different axiom)
+    role = "assumption"  # a declared axiom, not a definition
     # overrides the inherited C2 source: this is a different axiom
     source = cite("DereliDogan2023", "Definition 3.4")
 
