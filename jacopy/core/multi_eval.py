@@ -487,12 +487,7 @@ def _degree_product_parity(args, registry: PropertyRegistry) -> Optional[int]:
         da, db = degree_of(args[0], registry), degree_of(args[1], registry)
     except (TypeError, ValueError):
         return None
-    pa, pb = da.parity(), db.parity()
-    if pa == 0 or pb == 0:
-        return 0
-    if pa is None or pb is None:
-        return None
-    return 1
+    return (da * db).parity()  # THE Koszul parity (Degree.parity: 2pq even, pq undecided)
 
 
 def _signed_group_is_zero(generators, n: int) -> bool:

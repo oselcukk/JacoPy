@@ -43,12 +43,15 @@ def form_signature(lhs: Expr, rhs: Expr, registry=None) -> Optional[Tuple[int, o
     """``(k, bundle)`` when both sides are forms of ONE concrete degree
     ``k ≥ 1`` on one bundle by THE typing (``bundle`` ``None`` = the
     tangent bundle's cotangent forms); a numeral ``0`` side takes the other
-    side's space. ``None`` for anything else — the strategy does not apply."""
+    side's space, and so does a side typed as the untyped zero. ``None`` for
+    anything else — the strategy does not apply."""
     from jacopy.central.objects.kind import kind_of
     from jacopy.central.objects.operand import same_bundle
 
     kinds = [None if side == Integer(0) else kind_of(side, registry) for side in (lhs, rhs)]
-    typed = [k for k in kinds if k is not None]
+    # a numeral 0, or a side THE typing reads as the untyped zero (``0(f)``), is the
+    # zero of the other side's space (the zero rule: an untyped zero takes its slot's)
+    typed = [k for k in kinds if k is not None and k.kind != "zero"]
     if not typed:
         return None
     degrees = set()
@@ -116,10 +119,8 @@ class AgreementOnVectorFields(Strategy):
         facts = tuple(dict.fromkeys(facts_from_log(log) + tuple(f for c in probes for f in c.registry_facts)))
         vs = tuple(c.atom for c in probes)
 
-        def evaluate(side: Expr) -> Expr:
-            return Integer(0) if side == Integer(0) else MultiEval(side, *vs, slot_kind="vector")
-
-        sub_lhs, sub_rhs = evaluate(lhs), evaluate(rhs)
+        # the zero map evaluates to zero by THE typed zero judgment, like any head
+        sub_lhs, sub_rhs = (MultiEval(side, *vs, slot_kind="vector") for side in (lhs, rhs))
         names = ", ".join(v._repr_inner() for v in vs)
         try:
             sub_chain = self._sub.prove(sub_lhs, sub_rhs, registry=registry, engine=engine)

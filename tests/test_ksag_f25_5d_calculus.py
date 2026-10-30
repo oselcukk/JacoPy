@@ -221,3 +221,83 @@ def test_wrong_fix_an_uncertified_sub_proof_would_close_a_false_form_identity(mo
     assert prove(a, b, method=method, engine=eng, registry=reg).status != "CLOSED"
     monkeypatch.setattr(result, "certified_premise", lambda goal, chain, **kw: chain)
     assert prove(a, b, method=method, engine=eng, registry=reg).status == "CLOSED"
+
+
+# ===================================================================== #
+# K3c M-5 / K3a K-1: a commutator of operators acts by its definition     #
+# ===================================================================== #
+
+from jacopy.algebra.commutator import Commutator  # noqa: E402
+
+
+def _commutator_cases(f):
+    iX, iY = Interior(X), Interior(Y)
+    XY = lie_bracket(X, Y)
+    return [
+        ("[d,iX]a = d iX a + iX d a", Act(Commutator(d, iX), a), Sum(Act(d, Act(iX, a)), Act(iX, Act(d, a))),
+         Sum(Act(d, Act(iX, a)), Neg(Act(iX, Act(d, a))))),
+        ("[LX,iY]a = LX iY a - iY LX a", Act(Commutator(L(X), iY), a), Sum(Act(L(X), Act(iY, a)), Neg(Act(iY, Act(L(X), a)))),
+         Sum(Act(L(X), Act(iY, a)), Act(iY, Act(L(X), a)))),
+        ("[iX,iY]w = 0", Act(Commutator(iX, iY), w), Integer(0), Act(iX, Act(iY, w))),
+        ("[d,iX]a = LX a", Act(Commutator(d, iX), a), Act(L(X), a), Neg(Act(L(X), a))),
+        ("[LX,iY]a = i[X,Y] a", Act(Commutator(L(X), iY), a), Act(Interior(XY), a), Neg(Act(Interior(XY), a))),
+        ("[LX,LY]f = L[X,Y] f", Act(Commutator(L(X), L(Y)), f), Act(L(XY), f), Neg(Act(L(XY), f))),
+    ]
+
+
+@pytest.mark.parametrize("i", range(6))
+def test_k3c_m5_an_acting_commutator_unfolds_by_its_graded_sign(i):
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    eng = tangent_engine(registry=reg)
+    label, lhs, good, twin = _commutator_cases(f)[i]
+    assert prove(lhs, good, engine=eng, registry=reg).status == "CLOSED", label
+    assert prove(lhs, twin, engine=eng, registry=reg).status != "CLOSED", label
+    assert check_equal(lhs, good, registry=reg).verdict == "AGREE", label
+
+
+def test_k3c_m5_an_acting_commutator_is_typed_as_its_expansion():
+    from jacopy.central.objects.kind import kind_of
+
+    reg = PropertyRegistry()
+    k = kind_of(Act(Commutator(d, Interior(X)), a), reg)
+    assert (k.kind, k.concrete_degree) == ("form", 1)
+    assert kind_of(Act(Commutator(d, Interior(X)), w), reg).concrete_degree == 2
+
+
+def test_k3a_k1_operator_commutators_close_by_agreement_on_generators():
+    from jacopy.proof.kernel.form_agreement import AgreementOnVectorFields
+    from jacopy.proof.strategies import AgreementOnGenerators, ExpandAndSimplify, PortfolioStrategy
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    eng = tangent_engine(registry=reg)
+
+    class Alg:
+        def __init__(self, *gens):
+            self.generators = gens
+
+    sub = PortfolioStrategy([ExpandAndSimplify(), AgreementOnVectorFields()])
+    iX, iY = Interior(X), Interior(Y)
+    XY = lie_bracket(X, Y)
+    for lhs, good, twin in ((Commutator(d, iX), L(X), Neg(L(X))),
+                            (Commutator(L(X), iY), Interior(XY), Neg(Interior(XY)))):
+        assert prove(lhs, good, method=AgreementOnGenerators(Alg(f)), engine=eng, registry=reg).status == "CLOSED"
+        method = AgreementOnGenerators(Alg(f, a, w), sub_strategy=sub)
+        assert prove(lhs, good, method=method, engine=eng, registry=reg).status == "CLOSED"
+        assert prove(lhs, twin, method=method, engine=eng, registry=reg).status != "CLOSED"
+
+
+def test_wrong_fix_an_acting_commutator_left_inert_stays_open(monkeypatch):
+    import sys
+
+    pr = sys.modules["jacopy.algorithms.product_rule"]
+
+    def inert(node, registry=None):
+        raise ValueError("kept inert")
+
+    monkeypatch.setattr(pr, "expand_commutator", inert)
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    label, lhs, good, _ = _commutator_cases(f)[0]
+    assert prove(lhs, good, engine=tangent_engine(registry=reg), registry=reg).status != "CLOSED"
