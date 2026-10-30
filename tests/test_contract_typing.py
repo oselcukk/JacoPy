@@ -246,4 +246,7 @@ def test_the_lie_derivative_direction_is_typed_like_the_interior_vector(monkeypa
     magic = MagicFormulaDefinition()
     assert not magic.matches(Act(CARTAN_TM.lie(u), a)) and magic.matches(Act(CARTAN_TM.lie(X), a))
     monkeypatch.setattr(K, "_is_tangent_bundle", lambda b: True)  # wrong fix: the direction's bundle unread
+    # ... by both readings of it: the direction test and the unification of the direction with
+    # the calculus' bundle (K-SAG F25-5 B, KS-9), which now sees an E-section direction too
+    monkeypatch.setattr(K, "_unify_bundles", lambda bundles: (True, None))
     assert K.kind_of(Act(CARTAN_TM.lie(u), a)).kind == "form" and magic.matches(Act(CARTAN_TM.lie(u), a))

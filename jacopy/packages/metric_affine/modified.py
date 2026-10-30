@@ -36,7 +36,7 @@ slot-walking substitution protocol.
 from __future__ import annotations
 
 from jacopy.central.algebroid.context import owned_by  # THE ownership test (K-SAG 2.5 lane K)
-from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.central.objects.operand import same_bundle as _typing_same_bundle  # one predicate (K-SAG F25-5 B)
 
 from typing import Optional
 
@@ -513,7 +513,7 @@ def modified_torsion(
     The bound label never captures a free index of the operands (THE
     binding service :func:`jacopy.core.binding.binder_label`): ``None`` or
     a colliding preferred label gives a fresh one (α-equivalent)."""
-    if (not _same_bundle_id(fr.bundle, alg.bundle)):
+    if (not _typing_same_bundle(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )
@@ -557,7 +557,7 @@ def projected_curvature(
         raise TypeError(
             "projected_curvature expects a LocalityProjector"
         )
-    if (not _same_bundle_id(fr.bundle, alg.bundle)):
+    if (not _typing_same_bundle(fr.bundle, alg.bundle)):
         raise ValueError(
             "the frame must live on the algebroid's bundle"
         )

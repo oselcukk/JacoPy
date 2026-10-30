@@ -876,6 +876,10 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     every kind). An UNKNOWN type is not an error here — it is judged by
     :func:`untyped_goal` (the goal cannot close)."""
     from jacopy.central.objects.kind import kind_cache
+    from jacopy.central.objects.operand import tangent_dimension_clash  # one M: K-SAG F25-5 B (KS-9)
+
+    if (clash := tangent_dimension_clash((lhs, rhs))) is not None:
+        return clash
 
     with kind_cache(registry):
         a, b = kind_of(lhs, registry), kind_of(rhs, registry)
@@ -1208,7 +1212,7 @@ def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     K-SAG F25-T4). No value is exempt: decision D5 is retired (every library
     value is typed), so a contract node of unknown kind is always refused here;
     a KNOWN wrong kind is a mismatch (:func:`check_goal`)."""
-    from jacopy.central.objects.kind import has_typing_contract, kind_cache
+    from jacopy.central.objects.kind import has_typing_contract, kind_cache, unshown_sum_type
 
     def untyped_under(node) -> bool:
         return any(_untyped_leaf(x, registry) for x in _walk(node) if x is not node)
@@ -1244,7 +1248,7 @@ def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
                 return (f"the {side}-hand side cannot be typed at {bad._repr_inner()}: an operand has no shown "
                         "type for its slot (declare it — e.g. functions(..., registry=…), forms(..., degree=…), "
                         "the bundle of a section)")
-    return None
+    return unshown_sum_type((lhs, rhs), registry)  # a sum of typed terms of no shown type (K-SAG F25-5 B)
 
 
 def applied_generators(steps) -> Optional[Tuple[Expr, ...]]:

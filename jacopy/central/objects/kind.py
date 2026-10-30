@@ -37,6 +37,10 @@ from __future__ import annotations
 # every dimension flavour is one bundle (two declared dimensions must agree) — d f of the dimensionless TM
 # pairs with a vector of tangent_bundle(dim=3). core.trust.same_bundle stays the trust identity.
 from jacopy.central.objects.operand import same_bundle as _same_bundle_id
+# THE unification of several operands' bundles (K-SAG F25-5 B, root class KS-9): the typing identity is a
+# compatibility (TM ≈ TM(dim=3), TM ≈ TM(dim=2), not TM(dim=3) ≈ TM(dim=2)), so a multi-operand check unifies,
+# carrying the most specific bundle, and never compares each operand with a fixed reference.
+from jacopy.central.objects.operand import unify_bundles as _unify_bundles
 from jacopy.core.trust import declared_attr as _declared_attr
 from jacopy.core.trust import declared_value as _declared_value
 from jacopy.core.trust import library_value as _library_value
@@ -45,6 +49,7 @@ from jacopy.core.trust import user_stated as _user_stated
 import functools
 import threading
 from dataclasses import dataclass, field
+from dataclasses import replace as _with_fields
 from typing import Optional, Tuple
 
 from jacopy.algebra.grading import DegreeOrUnknown, Unknown, as_concrete, is_unknown
@@ -204,12 +209,22 @@ def _graded_terms(kinds):
         # is the degree-0 part of the E-valued forms beside it — ``a·X + X`` is an
         # inhomogeneous TM-valued form (K-SAG F25-4 T5, F25G3 K3 K-2); a value of
         # another fibre stays what it is (a mismatch below)
-        values = {k.values for k in kinds if k.kind == "valued_form"}
-        if len(values) == 1:
-            (vals,) = values
-            return [Kind("valued_form", 0, bundle=None, values=vals)
-                    if k.kind != "valued_form" and _as_vector(k) == _as_vector(vals) else k for k in kinds]
-        return kinds
+        # The fibres are UNIFIED, not compared by ``==`` (K-SAG F25-5 B, F25G4 K3b M-2,
+        # KS-9): ``a·X3 + X`` with X3 on TM(dim=3) and X on the dimensionless TM is a
+        # TM(dim=3)-valued form whichever term comes first; every term then carries
+        # the one most specific fibre
+        vals = _unify_value_kinds([k.values for k in kinds if k.kind == "valued_form"])
+        if vals is None:
+            return kinds
+        out = []
+        for k in kinds:
+            if k.kind == "valued_form":
+                out.append(Kind("valued_form", k.degree, k.signature, k.bundle, sym_signature=k.sym_signature,
+                                values=vals, parts=k.parts))
+                continue
+            joined = _unify_value_kinds([vals, k])
+            out.append(Kind("valued_form", 0, bundle=None, values=joined) if joined is not None else k)
+        return out
     if "form" in names and names <= {"form", "function"}:
         return [Kind("form", 0, bundle=None) if k.kind == "function" else k for k in kinds]
     if names <= {"multivector", "vector", "function"} and len(names) >= 2:
@@ -220,6 +235,33 @@ def _graded_terms(kinds):
         return [Kind("multivector", 0 if k.kind == "function" else 1, bundle=k.bundle)
                 if k.kind in ("function", "vector") else k for k in kinds]
     return kinds
+
+
+def _unify_value_kinds(kinds) -> Optional["Kind"]:
+    """The values of several terms read as ONE value type: the same kind,
+    degree, signature, components and (recursively) fibre, with their bundles
+    UNIFIED (:func:`_unify_bundles`; the most specific is carried). ``None`` when
+    they are not one type. A 1-vector is a vector (:func:`_as_vector`)."""
+    kinds = [_as_vector(k) for k in kinds]
+    if not kinds:
+        return None
+    first = kinds[0]
+    for k in kinds[1:]:
+        if (k.kind, k.degree, k.signature, k.sym_signature, k.parts) != \
+                (first.kind, first.degree, first.signature, first.sym_signature, first.parts):
+            return None
+        if (k.values is None) != (first.values is None):
+            return None
+    values = None
+    if first.values is not None:
+        values = _unify_value_kinds([k.values for k in kinds])
+        if values is None:
+            return None
+    ok, bundle = _unify_bundles(k.bundle for k in kinds)
+    if not ok:
+        return None
+    return Kind(first.kind, first.degree, first.signature, bundle, sym_signature=first.sym_signature,
+                values=values, parts=first.parts)
 
 
 def _merge(kinds) -> Kind:
@@ -276,7 +318,14 @@ def _merge(kinds) -> Kind:
                 # a value of no single signature whose components are not stated
                 return MISMATCH if k.kind != "tensor" else UNKNOWN
             parts.add(sig)
-        return MISMATCH if b is _CLASH else _parts_kind(parts, b)
+        if b is _CLASH:
+            return MISMATCH
+        if b is not None and any(k.kind == "vector" and k.bundle is None for k in kinds):
+            # a section whose bundle is NOT KNOWN beside a value of a known bundle: not
+            # shown to be of it — unknown, never glued onto the known bundle ("has no
+            # bundle" is a function's; KS-9 / KS-1, K-SAG F25-5 B)
+            return UNKNOWN
+        return _parts_kind(parts, b)
     for k in kinds[1:]:
         if first.kind != k.kind or first.signature != k.signature or first.sym_signature != k.sym_signature \
                 or first.values != k.values:
@@ -291,12 +340,15 @@ def _merge(kinds) -> Kind:
             # it is a mismatch with a named reason (_symbolic_misfit)
             merged = Unknown
         degree = merged
-        if bundle is None:
-            bundle = k.bundle
-        elif k.bundle is not None and (not _same_bundle_id(k.bundle, bundle)):
+        ok, bundle = _unify_bundles([bundle, k.bundle])  # THE unification (KS-9, K-SAG F25-5 B)
+        if not ok:
             return MISMATCH
-        else:
-            bundle = _finer_bundle(bundle, k.bundle)
+    if first.kind == "vector" and bundle is not None and any(k.bundle is None for k in kinds):
+        # a section whose bundle is NOT KNOWN (a bare-name ``D f``) beside a section of a
+        # known bundle: not shown to be of it — the sum is unknown, never the known
+        # bundle's (a function legitimately has no bundle; a section always has one;
+        # KS-9 / KS-1, K-SAG F25-5 B)
+        return UNKNOWN
     parts = None
     if first.kind in ("form", "multivector") and is_unknown(degree):
         # an inhomogeneous element of Ω^• / Λ^•: its components, as signatures, when
@@ -314,18 +366,6 @@ def _merge(kinds) -> Kind:
         parts = frozenset(sigs) if sigs else None
     return Kind(first.kind, degree, first.signature, bundle, sym_signature=first.sym_signature, values=first.values,
                 parts=parts)
-
-
-def _finer_bundle(a, b):
-    """Of two bundles THE typing identifies (:func:`_same_bundle_id`), the one
-    that states more: a tangent bundle of a declared dimension over the
-    dimensionless TM (``d f + a`` with ``a`` on ``tangent_bundle(dim=3)`` lives
-    there, whichever term comes first; K-SAG F25-4 T5, F25G3 K4X-C M-1)."""
-    if b is None:
-        return a
-    if a is None:
-        return b
-    return b if getattr(a, "dim", None) is None and getattr(b, "dim", None) is not None else a
 
 
 #: the memo of the call (or :func:`kind_cache` block) in progress, PER THREAD: ``.active`` is
@@ -892,7 +932,8 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             # node's stated one fits no component of another signature (K-SAG F25-4 T5)
             v = _BAD
         if v == _OK:
-            v = _one_bundle([head] + fixed)[0]
+            ok_b, bundle = _carried_bundle(head.bundle, *_bundles_of(fixed))  # KS-9 (K-SAG F25-5 B)
+            v = _OK if ok_b else _BAD
         if v != _OK:
             # the verdict with its symbolic degree equation, when it has one (K-SAG
             # F25-4 T5, F25G3 K4 K-3: the gate names "k = arity" as for MultiEval)
@@ -945,9 +986,9 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             inner = Kind("form", 0, bundle=None)
         if inner.kind != "form":
             return MISMATCH
-        if _one_bundle([inner, Kind("form", bundle=mb)])[0] != _OK:
+        bv, bundle = _one_bundle([inner, Kind("form", bundle=mb)])  # KS-9: unified (K-SAG F25-5 B)
+        if bv != _OK:
             return MISMATCH
-        bundle = inner.bundle if inner.bundle is not None else mb
         if is_unknown(inner.degree):
             return Kind("form", bundle=bundle)  # an inhomogeneous form stays a form
         return _form_or_lower(expr.dim - inner.degree, bundle)
@@ -1201,7 +1242,7 @@ def _cotangent_slot(k: Kind, want: str, B) -> str:
         return _BAD
     if not k.known:
         return _UNK
-    if k.bundle is not None and not _same_bundle_id(k.bundle, B):
+    if not _unify_bundles([k.bundle, B])[0]:
         return _BAD
     kv = _as_vector(k)
     symbolic_form = kv.kind == "form" and kv.concrete_degree is None and not kv.zero
@@ -1303,6 +1344,11 @@ def _kind_of_hooked_act(op, arg, calc, registry) -> Kind:
         B = getattr(calc, "cotangent_of", None)
         if B is None:
             return _default_grading_value(calc, inner, "L")
+        # the direction, the argument and the calculus' bundle are ONE bundle, unified;
+        # the value carries the most specific (KS-9, K-SAG F25-5 B)
+        ok, B = _unify_bundles([B, kind_of(op.vector, registry).bundle, inner.bundle])
+        if not ok:
+            return MISMATCH
         if _fits(inner, "form", 1) == _OK:
             return Kind("form", 1, bundle=B)  # L̃_α β = [α, β]: a section, a 1-form
         if _as_vector(inner).kind not in ("vector", "multivector"):
@@ -1331,6 +1377,9 @@ def _kind_of_hooked_eval(calc, head, args, registry) -> Kind:
     mismatch."""
     p = _calc_form_degree(calc, head, registry)
     verdicts = [_calc_slot(calc, a, "section", registry) for a in args]
+    # the head and its arguments are of ONE bundle, unified (KS-9, K-SAG F25-5 B)
+    verdicts.append(_OK if _unify_bundles([kind_of(head, registry).bundle]
+                                          + [kind_of(a, registry).bundle for a in args])[0] else _BAD)
     if p is not None:
         verdicts.append(_OK if p == len(args) else _BAD)
     else:
@@ -1535,9 +1584,12 @@ def _kind_of_coefficient_product(children, kinds) -> Optional[Kind]:
             return MISMATCH  # a coefficient form over another base than the valued form's
         return Kind("valued_form", _valued_degree(k.degree, degree), bundle=b, values=k.values)
     if kv.kind in ("vector", "multivector", "tensor"):
-        if kv.kind == "vector" and kv.bundle is not None and base is not None and _is_tangent_bundle(kv.bundle) \
-                and not _same_bundle_id(kv.bundle, base):
-            return MISMATCH  # a TM vector over a form of another base
+        if kv.kind == "vector" and kv.bundle is not None and base is not None and _is_tangent_bundle(kv.bundle):
+            # a TM vector over a form of the same base: the base is the most specific of
+            # the two (a·X3 with a dimensionless a lives on TM(dim=3); KS-9, K-SAG F25-5 B)
+            ok, base = _unify_bundles([base, kv.bundle])
+            if not ok:
+                return MISMATCH  # a TM vector over a form of another base
         return _valued_form(degree, base, kv)
     return MISMATCH
 
@@ -1907,17 +1959,8 @@ def _common_bundle(parts):
     part carries one), or :data:`_CLASH` when two known bundles differ —
     ``μ_E ∧ w`` of an E-form and a TM form lives in no one exterior algebra
     (K-SAG F25-3, F25G2 K3 K-1: it used to be melted into "no bundle")."""
-    bundle = None
-    for p in parts:
-        if p.bundle is None:
-            continue
-        if bundle is None:
-            bundle = p.bundle
-        elif (not _same_bundle_id(bundle, p.bundle)):
-            return _CLASH
-        else:
-            bundle = _finer_bundle(bundle, p.bundle)
-    return bundle
+    ok, bundle = _unify_bundles(p.bundle for p in parts)
+    return bundle if ok else _CLASH
 
 
 def _bundled(k: Kind, parts) -> Kind:
@@ -2159,40 +2202,50 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         if inner.kind == "form" and not is_unknown(inner.degree):
             # the vector must be a section of the form's bundle: an
             # E-section (or [u,v]_E) does not contract a TM form
+            ok, carried = _carried_bundle(inner.bundle, vk.bundle)  # KS-9: unified (K-SAG F25-5 B)
             if vk.bundle is not None and inner.bundle is not None:
-                if (not _same_bundle_id(vk.bundle, inner.bundle)):
+                if not ok:
                     return MISMATCH  # a section of one bundle does not contract a form of another
             elif is_section_valued(op.vector) and inner.bundle is not None and _is_tangent_bundle(inner.bundle):
                 return MISMATCH
-            return _form_or_lower(inner.degree - 1, inner.bundle)
+            return _form_or_lower(inner.degree - 1, carried)
         if inner.kind == "form":
-            return Kind("form", bundle=inner.bundle)  # an inhomogeneous form: ι_X keeps it a form
+            ok, carried = _carried_bundle(inner.bundle, vk.bundle)  # KS-9: unified (K-SAG F25-5 B)
+            if not ok:
+                return MISMATCH
+            return Kind("form", bundle=carried)  # an inhomogeneous form: ι_X keeps it a form
         if inner.kind == "valued_form":
             # ι_X of an E-valued p-form: an E-valued (p − 1)-form (K-SAG F25-T4); of an
             # inhomogeneous one, an inhomogeneous one (K-SAG F25-4 T5)
-            if vk.bundle is not None and inner.bundle is not None and not _same_bundle_id(vk.bundle, inner.bundle):
+            ok, carried = _carried_bundle(inner.bundle, vk.bundle)  # KS-9: unified (K-SAG F25-5 B)
+            if not ok:
                 return MISMATCH
-            return _valued_form(_valued_degree(inner.degree, Degree.const(-1)), inner.bundle, inner.values)
+            return _valued_form(_valued_degree(inner.degree, Degree.const(-1)), carried, inner.values)
         if inner.kind == "tensor":
             # ι_X T = T(X, ·): insertion into the FIRST covariant slot of a
             # (q, r) tensor, r ≥ 1 — a (q, r − 1) tensor (K-SAG F25-T4: ι_v g of a
             # metric is g(v, ·)); a (q, 0) tensor has no covariant slot
             if inner.parts is not None:
                 # ι_X of an inhomogeneous tensor, component by component (each needs a
-                # covariant slot)
+                # covariant slot); the vector is a section of the tensor's bundle, as for a
+                # homogeneous one (KS-1/KS-9, K-SAG F25-5 B)
+                ok, carried = _carried_bundle(inner.bundle, vk.bundle)
+                if not ok:
+                    return MISMATCH
                 return _parts_kind([(pq, pr - 1 if isinstance(pr, int) else pr - Degree.const(1))
-                                    for (pq, pr) in inner.parts], inner.bundle)
+                                    for (pq, pr) in inner.parts], carried)
             q, r = inner.signature if inner.signature is not None else inner.sym_signature or (None, None)
             if r is None:
                 return UNKNOWN
             rc = r.as_int() if isinstance(r, Degree) else r
             if rc is not None and rc < 1:
                 return MISMATCH
-            if vk.bundle is not None and inner.bundle is not None and not _same_bundle_id(vk.bundle, inner.bundle):
+            ok, carried = _carried_bundle(inner.bundle, vk.bundle)  # KS-9: unified (K-SAG F25-5 B)
+            if not ok:
                 return MISMATCH
             if inner.signature is not None:
-                return _tensor_kind((q, r - 1), inner.bundle)
-            return _tensor_sig_kind(q, r - Degree.const(1), inner.bundle)
+                return _tensor_kind((q, r - 1), carried)
+            return _tensor_sig_kind(q, r - Degree.const(1), carried)
         if inner.known:
             # ι_X is the interior product: it acts on functions, forms, valued
             # forms and covariant tensor slots — ι_X of a vector, a multivector,
@@ -2219,13 +2272,17 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             and p.kind in ("vector", "multivector")
             and not (is_unknown(inner.degree) or is_unknown(p.degree))
         ):
-            if p.bundle is not None and inner.bundle is not None and not _same_bundle_id(p.bundle, inner.bundle):
+            ok, carried = _carried_bundle(inner.bundle, p.bundle)  # KS-9: unified (K-SAG F25-5 B)
+            if not ok:
                 # a multivector of one bundle does not contract a form of another
                 # (K-SAG F25-3, F25G2 T2a K-1: ι_{u∧v}(α∧β), u, v E-sections)
                 return MISMATCH
-            return _form_or_lower(inner.degree - p.degree, inner.bundle)
+            return _form_or_lower(inner.degree - p.degree, carried)
         if inner.kind == "form" and p.kind in ("vector", "multivector"):
-            return Kind("form", bundle=inner.bundle)  # an inhomogeneous form stays a form
+            ok, carried = _carried_bundle(inner.bundle, p.bundle)  # KS-9: unified (K-SAG F25-5 B)
+            if not ok:
+                return MISMATCH
+            return Kind("form", bundle=carried)  # an inhomogeneous form stays a form
         if inner.known and p.known:
             # ι_P acts on functions and forms only (K-SAG F25-T4)
             return MISMATCH
@@ -2267,6 +2324,23 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             # (q ∈ Γ(F)), ∇_X u (u ∈ Γ(E)), ∇_X μ_E of a TM connection are no values
             # (K-SAG F25-4 T5, KS-NEW-5: only the direction was asked)
             return MISMATCH
+        # the direction, the value and the bundle the operator acts on are ONE bundle:
+        # unified, never each compared with the operator's bundle alone (``L_X3 a2``,
+        # ``∇_X3 Y2`` of TM(dim=3) and TM(dim=2) objects are no values), and the value
+        # carries the most specific one (K-SAG F25-5 B, F25G4 T1 S-2, KS-9)
+        if isinstance(op, CovariantOp):
+            acting = op.bundle
+        elif _of_tm_calculus(op):
+            from jacopy.central.objects.bundle import TM
+
+            acting = TM
+        else:
+            acting = _calculus_bundle(op)
+        ok, carried = _unify_bundles([acting, vk.bundle, inner.bundle])
+        if not ok:
+            return MISMATCH
+        if inner.bundle is not None and carried is not None:
+            return _with_fields(inner, bundle=carried)
         return inner
     if isinstance(op, Flat):
         # the musical maps act fibrewise: ♭X lives in the bundle of X, ♯a in
@@ -2276,18 +2350,19 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         # symbolic k fits only when k = 1 (K-SAG F25-T4)
         v = _worst([musical_carrier_fit(op, registry), _fits(inner, "vector")])
         mb = kind_of(op.metric, registry).bundle
+        bv, carried = _one_bundle([_as_vector(inner), Kind("vector", bundle=mb)])  # KS-9 (K-SAG F25-5 B)
         if v == _OK:
-            v = _one_bundle([_as_vector(inner), Kind("vector", bundle=mb)])[0]
-        return _verdict_kind(v, Kind("form", 1, bundle=_as_vector(inner).bundle if _as_vector(inner).bundle
-                                     is not None else mb))
+            v = bv
+        return _verdict_kind(v, Kind("form", 1, bundle=carried))
     if isinstance(op, Sharp):
         # π♯ takes a 1-FORM of the bivector's bundle (a k-form of a symbolic k
         # fits only when k = 1; K-SAG F25-T4)
         v = _worst([musical_carrier_fit(op, registry), _fits(inner, "form", 1)])
         pb = kind_of(op.bivector, registry).bundle
+        bv, carried = _one_bundle([inner, Kind("form", 1, bundle=pb)])  # KS-9 (K-SAG F25-5 B)
         if v == _OK:
-            v = _one_bundle([inner, Kind("form", 1, bundle=pb)])[0]
-        return _verdict_kind(v, Kind("vector", bundle=inner.bundle if inner.bundle is not None else pb))
+            v = bv
+        return _verdict_kind(v, Kind("vector", bundle=carried))
     if isinstance(op, EndoVF):
         # m(X) IS a vector field (the image is held in the node): on a
         # function it gives a function; m(X) applied to a vector Y is a
@@ -2507,15 +2582,25 @@ def _one_bundle(kinds) -> Tuple[str, object]:
     bundle (an abstract ``Graded`` symbol, ``d`` of a calculus that does
     not name its bundle, a section value of a structure that records only
     its name) is not judged on the bundle — the J-004 boundary: such nodes
-    hold no bundle identity to compare (K-SAG F25 decision D4)."""
-    bundles = [b for b in _bundles_of(kinds) if b is not None]
-    if not bundles:
-        return _OK, None
-    first = bundles[0]
-    for b in bundles[1:]:
-        if not _same_bundle_id(first, b):
-            return _BAD, None
-    return _OK, first
+    hold no bundle identity to compare (K-SAG F25 decision D4).
+
+    The bundles are UNIFIED (:func:`jacopy.central.objects.operand.unify_bundles`),
+    never compared with the first one only: the typing identity is a
+    compatibility, not an equivalence (TM ≈ TM(dim=3) and TM ≈ TM(dim=2), but
+    not TM(dim=3) ≈ TM(dim=2)), and the bundle returned is the MOST SPECIFIC one, which
+    a value typed from these operands carries (K-SAG F25-5 B, F25G4 T1 S-1, KS-9)."""
+    ok, bundle = _unify_bundles(_bundles_of(kinds))
+    return (_OK, bundle) if ok else (_BAD, None)
+
+
+def _carried_bundle(value_bundle, *others) -> Tuple[bool, object]:
+    """``(ok, bundle)`` for a value typed from an operand of ``value_bundle`` and
+    operands of ``others``: THE unification (:func:`_unify_bundles`) of all of
+    them, the value carrying the most specific bundle — or no bundle when its own
+    operand states none (a bundle-free form is not given one by its partner;
+    K-SAG F25-5 B, KS-9)."""
+    ok, b = _unify_bundles((value_bundle,) + others)
+    return ok, (b if ok and value_bundle is not None else None)
 
 
 def _kind_of_pairing(expr, registry) -> Kind:
@@ -2531,11 +2616,13 @@ def _kind_of_pairing(expr, registry) -> Kind:
     for f, x in ((ka, kx), (kx, ka)):
         if f.kind == "valued_form":
             v = _fits(x, "vector")
+            bv, carried = _one_bundle([Kind("form", bundle=f.bundle), x])  # KS-9 (K-SAG F25-5 B)
             if v == _OK:
-                v = _one_bundle([Kind("form", bundle=f.bundle), x])[0]
+                v = bv
             if f.concrete_degree is not None and f.concrete_degree < 1:
                 v = _BAD
-            return _verdict_kind(v, _valued_form(_valued_degree(f.degree, Degree.const(-1)), f.bundle, f.values))
+            return _verdict_kind(v, _valued_form(_valued_degree(f.degree, Degree.const(-1)),
+                                                 carried if f.bundle is not None else None, f.values))
     # a form (multivector) of a SYMBOLIC degree k paired with a vector (a
     # 1-form): the partial evaluation, a (k − 1)-form ((k − 1)-vector) by
     # Degree arithmetic (K-SAG F25-T4) — never a degree read from the arity
@@ -2544,8 +2631,9 @@ def _kind_of_pairing(expr, registry) -> Kind:
                 and not f.zero:
             vx = _fits(x, "vector") if f.kind == "form" else _fits(x, "form", 1)
             if vx == _OK:
-                return _verdict_kind(_one_bundle([f, x])[0],
-                                     Kind(f.kind, f.degree - Degree.const(1), bundle=f.bundle))
+                bv, carried = _carried_bundle(f.bundle, *_bundles_of([x]))  # KS-9 (K-SAG F25-5 B)
+                return _verdict_kind(_OK if bv else _BAD,
+                                     Kind(f.kind, f.degree - Degree.const(1), bundle=carried))
             if vx == _UNK:
                 return UNKNOWN
     # the node stores the pair symmetrically (core.pairing): the 1-form may
@@ -2575,6 +2663,9 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
     head = kind_of(expr.head, registry)
     args = [kind_of(a, registry) for a in expr.args]
     k = len(args)
+    # the value carries the MOST SPECIFIC bundle of the head and its arguments (THE
+    # unification, KS-9; K-SAG F25-5 B): t(X3) of a dimensionless t lives on TM(dim=3)
+    _, carried = _carried_bundle(head.bundle, *_bundles_of(args))
     if head.kind == "zero":
         return ZERO
     if head.kind == "mismatch" or any(a.kind == "mismatch" for a in args):
@@ -2603,7 +2694,7 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         v = _worst(verdicts)
         if v == _OK:
             v = _one_bundle([head] + args)[0]
-        return _verdict_kind(v, _tensor_sig_kind(q - Degree.const(nc), r - Degree.const(nv), head.bundle))
+        return _verdict_kind(v, _tensor_sig_kind(q - Degree.const(nc), r - Degree.const(nv), carried))
     if head.kind == "tensor" and head.parts is not None:
         # an inhomogeneous tensor (T + S of different signatures) on vectors / 1-forms:
         # the sum of the components' values, an inhomogeneous tensor (K-SAG F25-T4)
@@ -2621,7 +2712,7 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         nc = len(args) - nv
         return _parts_kind([(q - nc if isinstance(q, int) else q - Degree.const(nc),
                              r - nv if isinstance(r, int) else r - Degree.const(nv)) for q, r in head.parts],
-                           head.bundle)
+                           carried)
     if head.kind == "tensor":
         sig = head.signature
         if not sig or len(sig) != 2:
@@ -2658,14 +2749,14 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
             v = _worst(verdicts)
             if v == _OK:
                 v = _one_bundle([head] + args)[0]
-            return _verdict_kind(v, _tensor_kind((q - nc, r - nv), head.bundle))
+            return _verdict_kind(v, _tensor_kind((q - nc, r - nv), carried))
         v = _worst(_fits(a, want, deg) for a in args)
         if v == _OK:
             v = _one_bundle([head] + args)[0] if head.bundle is not None else _worst(
                 [_one_bundle(args)[0]])
         # THE normalization of a partial evaluation's signature (_tensor_kind:
         # (0, 1) a 1-form, (1, 0) a vector), shared with PartialEval (K-SAG F25-T4)
-        value = _tensor_kind((0, rest) if q == 0 else (rest, 0), head.bundle)
+        value = _tensor_kind((0, rest) if q == 0 else (rest, 0), carried)
         return _verdict_kind(v, value)
     if head.kind == "valued_form":
         # an E-valued p-form on n ≤ p vectors: an E-valued (p − n)-form, its
@@ -2676,7 +2767,7 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         p = head.concrete_degree
         if p is not None and k > p:
             v = _BAD
-        return _verdict_kind(v, _valued_form(_valued_degree(head.degree, Degree.const(-k)), head.bundle, head.values))
+        return _verdict_kind(v, _valued_form(_valued_degree(head.degree, Degree.const(-k)), carried, head.values))
     if head.kind not in ("form", "multivector"):
         return MISMATCH  # a function / vector / operator is not evaluated on slots
     p = head.concrete_degree
@@ -2689,8 +2780,8 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         if v == _OK:
             v = _one_bundle([head] + args)[0]
         if not isinstance(head.degree, Degree):
-            return _verdict_kind(v, Kind(head.kind, bundle=head.bundle))  # an inhomogeneous head
-        return _verdict_kind(v, Kind(head.kind, head.degree - Degree.const(k), bundle=head.bundle))
+            return _verdict_kind(v, Kind(head.kind, bundle=carried))  # an inhomogeneous head
+        return _verdict_kind(v, Kind(head.kind, head.degree - Degree.const(k), bundle=carried))
     if not 1 <= k <= p:
         return MISMATCH
     want, deg = ("vector", None) if head.kind == "form" else ("form", 1)
@@ -2699,15 +2790,18 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
         v = _one_bundle([head] + args)[0]
     if k == p:
         return _verdict_kind(v, FUNCTION)
-    return _verdict_kind(v, Kind(head.kind, p - k, bundle=head.bundle))
+    return _verdict_kind(v, Kind(head.kind, p - k, bundle=carried))
 
 
 def _kind_of_lie_bracket_vf(expr, registry) -> Kind:
-    """``[X, Y]_VF``: a vector field on M for two vector fields on M."""
-    kx, ky = kind_of(expr.X, registry), kind_of(expr.Y, registry)
+    """``[X, Y]_VF``: a vector field on M for two vector fields on M — of ONE
+    tangent bundle: the two bundles are unified, never each compared with TM
+    alone (``[X3, Y2]`` of TM(dim=3) and TM(dim=2) fields is no bracket), and the
+    bracket lives on the most specific one (K-SAG F25-5 B, F25G4 T1 S-2, KS-9)."""
+    kx, ky = _as_vector(kind_of(expr.X, registry)), _as_vector(kind_of(expr.Y, registry))
     v = _worst([_fits(kx, "tangent"), _fits(ky, "tangent")])
-    tm = next((k.bundle for k in (kx, ky) if k.kind == "vector" and k.bundle is not None), None)
-    return _verdict_kind(v, Kind("vector", bundle=tm))
+    bv, tm = _one_bundle([kx, ky])
+    return _verdict_kind(_worst([v, bv]), Kind("vector", bundle=tm))
 
 
 def _node_section_bundle(expr, registry):
@@ -2828,7 +2922,7 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
         k = kind_of(expr.vector, registry)
         v = _fits(k, "vector")
         if v == _OK and k.kind == "vector" and k.bundle is not None and expr.bundle is not None:
-            v = _OK if _same_bundle_id(k.bundle, expr.bundle) else _BAD
+            v = _OK if _unify_bundles([k.bundle, expr.bundle])[0] else _BAD
         return _verdict_kind(v, Kind("operator"))
     if t is Interior:
         return _verdict_kind(_fits(kind_of(expr.vector, registry), "vector"), Kind("operator"))
@@ -3006,6 +3100,29 @@ def is_ill_typed(expr, registry=None) -> bool:
     (F25G T1 K-1 / R-3: the prove gate's ``check_goal`` and the normalizers
     give one answer). Unknown is not ill-typed."""
     return kind_of(expr, registry).kind == "mismatch"
+
+
+def unshown_sum_type(sides, registry=None) -> Optional[str]:
+    """The reason a goal's sum has NOT shown its type, or ``None``: a library
+    ``Sum`` of UNKNOWN kind whose every term is of a KNOWN kind — the terms are
+    typed, but not shown to be of one type (a section whose bundle is not shown
+    beside a section of a known bundle: ``D f + X`` of a bare-name ``D f``). Such
+    a sum cannot close (it is not ill-typed either: the bundles may agree). A sum
+    with an unknown term (a free-algebra sum) is judged at that term, not here
+    (K-SAG F25-5 B, KS-9 / KS-1)."""
+    from jacopy.core.expr import Sum
+    from jacopy.core.fields import iter_edge_nodes
+
+    with kind_cache(registry):
+        for side, e in zip(("left", "right"), sides):
+            for n in iter_edge_nodes(e):
+                if type(n) is not Sum or kind_of(n, registry).kind != "unknown":
+                    continue
+                if all(kind_of(c, registry).known for c in n.children):
+                    return (f"the {side}-hand side cannot be typed at {n._repr_inner()}: its terms are typed but "
+                            "not shown to be of one type (a section whose bundle is not shown beside a section "
+                            "of a known bundle)")
+    return None
 
 
 def has_typing_contract(expr, registry=None) -> bool:

@@ -54,9 +54,11 @@ def is_tangent_bundle(b) -> bool:
 
 
 def same_bundle(a, b) -> bool:
-    """Bundle identity for typing: equal bundles; the tangent bundle in
+    """Bundle COMPATIBILITY for typing: equal bundles; the tangent bundle in
     any of its dimension flavours is one bundle (two declared
-    dimensions must agree)."""
+    dimensions must agree). Not transitive (TM ≈ TM(dim=3), TM ≈ TM(dim=2),
+    not TM(dim=3) ≈ TM(dim=2)): a check over several operands asks
+    :func:`unify_bundles`, never this predicate against a fixed reference."""
     from jacopy.core.trust import same_bundle as _identity
 
     if _identity(a, b):
@@ -65,6 +67,79 @@ def same_bundle(a, b) -> bool:
         da, db = getattr(a, "dim", None), getattr(b, "dim", None)
         return da is None or db is None or da == db
     return False
+
+
+# ``same_bundle`` is a COMPATIBILITY, not an equivalence: the dimensionless TM is
+# compatible with TM(dim=3) and with TM(dim=2), which are not compatible with each
+# other. A check over several operands therefore never compares each of them with a
+# fixed reference (the first operand, the dimensionless TM, a default bundle): it
+# UNIFIES them (:func:`unify_bundles`), carrying the most specific bundle and asking
+# every further operand against it (K-SAG F25-5 B, F25G4 T1 S-1/S-2, root class KS-9).
+
+
+def finer_bundle(a, b):
+    """Of two bundles :func:`same_bundle` identifies, the one that states more
+    (a tangent bundle of a declared dimension over the dimensionless TM);
+    ``None`` stands for "no bundle stated" and yields the other."""
+    if b is None:
+        return a
+    if a is None:
+        return b
+    return b if getattr(a, "dim", None) is None and getattr(b, "dim", None) is not None else a
+
+
+def unify_bundles(bundles: Iterable) -> Tuple[bool, Any]:
+    """THE bundle unification of several operands: ``(True, most specific)`` when
+    every stated bundle is compatible with the most specific one met so far,
+    ``(False, None)`` otherwise; ``None`` entries (no bundle stated) are not judged
+    and an empty unification is ``(True, None)``. Order independent: the result
+    does not depend on which operand comes first."""
+    acc = None
+    for b in bundles:
+        if b is None:
+            continue
+        if acc is None:
+            acc = b
+        elif not same_bundle(acc, b):
+            return False, None
+        else:
+            acc = finer_bundle(acc, b)
+    return True, acc
+
+
+def tangent_dimension_clash(exprs: Iterable[Expr]) -> Optional[str]:
+    """The reason the expressions ``exprs`` (the two sides of a goal) are
+    meaningless together, or ``None``: every tangent bundle of the library is the
+    ``TM`` of the ONE manifold M (:class:`~jacopy.central.objects.bundle.TangentBundle`
+    has no other base), so a declared dimension is a statement about ``dim M``, and
+    two different declared dimensions are contradictory declarations — whatever
+    nodes carry them, bundle-free values included (``X3(Y2 f)`` with ``X3`` on
+    ``tangent_bundle(dim=3)``, ``Y2`` on ``tangent_bundle(dim=2)``). THE goal-level
+    half of the KS-9 unification (K-SAG F25-5 B; the node-level half is
+    :func:`unify_bundles`). Every node reached through edges, references and
+    identity payload is read, with the structures its references hold."""
+    from jacopy.central.objects.bundle import Bundle
+    from jacopy.core.fields import iter_identity_nodes, references
+
+    dims = {}
+    for e in exprs:
+        for node in iter_identity_nodes(e):
+            try:
+                holders = (node,) + tuple(references(node))
+            except Exception:  # noqa: BLE001 - a node whose references cannot be read holds none here
+                holders = (node,)
+            for h in holders:
+                try:
+                    b = getattr(h, "bundle", None)
+                except Exception:  # noqa: BLE001 - a caller attribute that raises states no bundle
+                    continue
+                if isinstance(b, Bundle) and is_tangent_bundle(b) and b.dim is not None:
+                    dims.setdefault(b.dim, node)
+    if len(dims) < 2:
+        return None
+    (d1, n1), (d2, n2) = sorted(dims.items())[:2]
+    return (f"contradictory dimension declarations for M: {n1._repr_inner()} is on TM(dim={d1}) and "
+            f"{n2._repr_inner()} on TM(dim={d2}) — every tangent bundle is TM of the one manifold M")
 
 
 def combine(verdicts: Iterable[str]) -> str:
@@ -236,6 +311,7 @@ def operand_roles(*, owner: Optional[str] = None, probes: Tuple[str, ...] = (), 
             struct = values[owner] if owner else None
             reg = values.get(registry)
             operands = []
+            tangent = []  # (role, operand) asked against a tangent bundle: unified below
             for group, names in groups.items():
                 k = ROLE_KINDS[group]
                 for n in names:
@@ -245,6 +321,23 @@ def operand_roles(*, owner: Optional[str] = None, probes: Tuple[str, ...] = (), 
                     b = getattr(struct, "bundle", None) if k == "section" else None
                     require_operand(v, kind=k, role=n, bundle=b, registry=reg)
                     operands.append(v)
+                    if k != "function" and (b is None or is_tangent_bundle(b)):
+                        tangent.append((n, v, b))
+            if tangent:
+                # every operand fits its role's bundle; together they must fit ONE bundle:
+                # the roles' bundles and the operands' are UNIFIED, never each compared with
+                # TM alone (X3, Y2 of TM(dim=3) and TM(dim=2); K-SAG F25-5 B, KS-9)
+                from jacopy.central.objects.bundle import TM
+                from jacopy.central.objects.kind import kind_of
+
+                bundles = [b if b is not None else TM for _, _, b in tangent]
+                bundles += [kind_of(v, reg).bundle for _, v, _ in tangent]
+                if not unify_bundles(bundles)[0]:
+                    roles = ", ".join(n for n, _, _ in tangent)
+                    first = tangent[0][1]
+                    raise ForeignOperandError(
+                        f"the operands {roles} do not live on one tangent bundle (two declared dimensions of M)",
+                        operand=first, role=tangent[0][0], verdict=INVALID)
             if probes:
                 from jacopy.proof.kernel.extensionality import require_generic_function
 
@@ -277,5 +370,8 @@ __all__ = [
     "owns",
     "require_operand",
     "is_tangent_bundle",
+    "finer_bundle",
     "same_bundle",
+    "tangent_dimension_clash",
+    "unify_bundles",
 ]
