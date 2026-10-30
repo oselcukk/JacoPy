@@ -263,6 +263,48 @@ def test_the_tilde_calculus_grades_a_vector_field_on_a_function_as_a_function():
     assert calc.is_section(d(g), reg)  # the twin: a 1-form of M is a section of T*M
 
 
+def test_both_spellings_of_a_tilde_differential_pairing_give_one_verdict():
+    """Lanes R and D: the package role read is THE central pairing_roles; the IntrinsicD role is "starts
+    with this calculus' d" (never kind_of(x).kind == "form": in the tilde calculus d~f is a vector field)."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import forms, functions
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.poisson.core import poisson_structure
+    from jacopy.packages.poisson.tilde import d, tilde_calculus, tilde_engine
+    from jacopy.proof import prove
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (a,) = forms("a", degree=1)
+    P = poisson_structure("pi")
+    dt = Act(tilde_calculus(P).d, f)
+    eng = tilde_engine(P, registry=reg)
+    right = MultiEval(P.pi, a, d(f), alternating=True, slot_kind="covector")
+    wrong = MultiEval(P.pi, d(f), a, alternating=True, slot_kind="covector")
+    for lhs in (Pairing(dt, a), Pairing(a, dt)):
+        assert prove(lhs, right, engine=eng, registry=reg).status == "CLOSED", lhs
+        assert prove(lhs, wrong, engine=eng, registry=reg).status != "CLOSED", lhs
+
+
+def test_the_package_role_read_is_the_central_one(monkeypatch):
+    import jacopy.core.pairing as central
+    from jacopy.central.objects import forms, vector_fields
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.poisson.core import pairing_roles
+
+    (a,) = forms("a", degree=1)
+    (X,) = vector_fields("X")
+    is_x = lambda x: x is X  # noqa: E731
+    for node in (Pairing(a, X), Pairing(X, a)):
+        carrier, other, rebuild = pairing_roles(node, is_x)
+        assert (carrier, other) == (X, a) and rebuild(X, a) == node
+    assert pairing_roles(Pairing(X, X), is_x) is None  # exactly one slot is the carrier
+    # one source: the package read goes through the central helper
+    monkeypatch.setattr(central, "pairing_roles", lambda node, is_role: None)
+    assert pairing_roles(Pairing(a, X), is_x) is None
+
+
 @pytest.mark.parametrize("name", ["prove_lie_tilde_commutator_on_exacts",
                                   "prove_lie_tilde_d_iota_commutation_on_exacts",
                                   "prove_lie_tilde_d_iota_exact_on_exacts"])

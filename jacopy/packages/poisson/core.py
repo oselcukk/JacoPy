@@ -478,18 +478,22 @@ def pairing_roles(expr, is_carrier):
     the input's slot order — never a read by position (a pairing is stored
     in the order given and may be canonicalized: ``⟨β, π♯α⟩`` and
     ``⟨π♯α, β⟩`` are one pairing; K-SAG F25-5 lane R, T K3e K-1). ``None``
-    unless exactly one slot is the carrier."""
+    unless exactly one slot is the carrier. The read itself is THE central one
+    (:func:`jacopy.core.pairing.pairing_roles`, lane D; one source since
+    MERGE-F25-6); this adds the package rules' "exactly one" condition and the
+    order-keeping rebuild."""
     from jacopy.core.pairing import Pairing
+    from jacopy.core.pairing import pairing_roles as _central_roles
 
     if not isinstance(expr, Pairing):
         return None
-    first, second = expr.alpha, expr.X
-    in_first, in_second = bool(is_carrier(first)), bool(is_carrier(second))
-    if in_first == in_second:
+    roles = _central_roles(expr, lambda x: bool(is_carrier(x)))
+    if roles is None or is_carrier(roles[1]):
         return None
-    if in_second:
-        return second, first, (lambda carrier, other: Pairing(other, carrier))
-    return first, second, (lambda carrier, other: Pairing(carrier, other))
+    carrier, other = roles
+    if carrier is expr.X:
+        return carrier, other, (lambda c, o: Pairing(o, c))
+    return carrier, other, (lambda c, o: Pairing(c, o))
 
 
 class SharpEvaluationDefinition(Definition):
