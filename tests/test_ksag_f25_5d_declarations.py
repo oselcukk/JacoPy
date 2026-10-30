@@ -85,3 +85,137 @@ def test_k4_m1_hides_has_no_any_type_form():
         reg.hides(Symbol("w"), ())
     with pytest.raises(TypeError):
         reg.hides(Symbol("w"), (int,))
+
+
+# ===================================================================== #
+# KS-7: one conflict matrix of the slot-symmetry declarations             #
+# ===================================================================== #
+
+from jacopy.central.objects import tensors, vector_fields  # noqa: E402
+from jacopy.central.objects.multivector import bivector  # noqa: E402
+from jacopy.core.expr import Integer, Sum  # noqa: E402
+from jacopy.core.multi_eval import MultiEval  # noqa: E402
+from jacopy.core.properties import SlotSymmetries  # noqa: E402
+from jacopy.errors import ConflictingDeclarationError, ConflictingSlotDeclarationError, MultiEvalSlotError  # noqa: E402
+
+X, Y = vector_fields("X Y")
+SLOT_SYM = SlotSymmetries(2, (((1, 0), 1),))
+SLOT_ALT = SlotSymmetries(2, (((1, 0), -1),))
+
+
+def _s02(*decls):
+    reg = PropertyRegistry()
+    (S,) = tensors("S", upper=0, lower=2)
+    for d in decls:
+        reg.declare(S, d)
+    return reg, S
+
+
+def _verdicts(reg, head, a, b):
+    goals = {"sym": MultiEval(head, b, a), "anti": Neg(MultiEval(head, b, a)), "zero": Integer(0)}
+    return {n: prove(MultiEval(head, a, b), rhs, registry=reg) for n, rhs in goals.items()}
+
+
+def _named(results):
+    return all(r.status != "CLOSED" and "the declarations contradict each other" in (r.reason or "")
+               for r in results.values())
+
+
+def test_conflict_errors_are_one_family():
+    assert issubclass(ConflictingSlotDeclarationError, ConflictingDeclarationError)
+    assert issubclass(ConflictingSlotDeclarationError, MultiEvalSlotError)
+
+
+def test_symmetric_and_graded_antisymmetric_on_degree_zero_arguments_contradict():
+    # MERGE-F25-5 §10 (b): B(a, b) = -(-1)^{|a||b|} B(b, a) with |X| = |Y| = 0 is B(X, Y) = -B(Y, X)
+    reg, S = _s02(Symmetric(), GradedAntisymmetric())
+    with pytest.raises(ConflictingSlotDeclarationError, match=r"GradedAntisymmetric \(\|a\|\|b\| even"):
+        MultiEval(S, X, Y).slot_symmetry(reg)
+    assert _named(_verdicts(reg, S, X, Y))
+
+
+def test_graded_antisymmetric_on_odd_arguments_agrees_with_symmetric():
+    # |x| = |y| = 1: -(-1)^1 = +1, the graded antisymmetry IS the symmetry; no contradiction, and the
+    # degree reading is a recorded registry read
+    reg = PropertyRegistry()
+    g, x, y = Symbol("g"), Symbol("x"), Symbol("y")
+    for s in (x, y):
+        reg.declare(s, Graded(1))
+    reg.declare(g, Symmetric())
+    reg.declare(g, GradedAntisymmetric())
+    view = MultiEval(g, x, y).slot_symmetry(reg)
+    assert view is not None and view.symmetry.kind == "symmetric"
+
+
+def test_graded_antisymmetric_beside_another_declaration_needs_the_parity():
+    reg = PropertyRegistry()
+    g, x, y = Symbol("g"), Symbol("x"), Symbol("y")
+    reg.declare(y, Graded(1))
+    reg.declare(g, Symmetric())
+    reg.declare(g, GradedAntisymmetric())
+    with pytest.raises(ConflictingSlotDeclarationError, match="parity of"):
+        MultiEval(g, x, y).slot_symmetry(reg)
+
+
+def test_graded_antisymmetric_on_a_bivector_of_one_forms_contradicts_its_alternation():
+    (a, b) = forms("a b", degree=1)
+    P = bivector("P")
+    reg = PropertyRegistry()
+    reg.declare(P, GradedAntisymmetric())
+    assert _named(_verdicts(reg, P, a, b))
+
+
+@pytest.mark.parametrize("decls", [(Symmetric(), SLOT_ALT), (Antisymmetric(), SLOT_SYM)],
+                         ids=["Sym+Slot(alt)", "Anti+Slot(sym)"])
+def test_a_binary_declaration_against_a_slot_group_is_diagnosed(decls):
+    reg, S = _s02(*decls)
+    assert _named(_verdicts(reg, S, X, Y))
+
+
+def test_a_form_with_a_symmetric_slot_group_is_diagnosed():
+    (w,) = forms("w", degree=2)
+    reg = PropertyRegistry()
+    reg.declare(w, SLOT_SYM)
+    assert _named(_verdicts(reg, w, X, Y))
+
+
+def test_agreeing_declarations_are_no_contradiction():
+    reg, S = _s02(Symmetric(), SLOT_SYM)
+    r = _verdicts(reg, S, X, Y)
+    assert r["sym"].status == "CLOSED" and r["anti"].status != "CLOSED" and r["zero"].status != "CLOSED"
+    (w,) = forms("w", degree=2)
+    reg = PropertyRegistry()
+    reg.declare(w, GradedAntisymmetric())
+    r = _verdicts(reg, w, X, Y)
+    assert r["anti"].status == "CLOSED" and r["sym"].status != "CLOSED" and r["zero"].status != "CLOSED"
+
+
+def test_one_declaration_saying_the_map_is_zero_is_the_callers_statement():
+    # a single source generating (id, -1) is no contradiction between declarations: Q = -Q says Q = 0
+    reg, S = _s02(SlotSymmetries(2, (((0, 1), -1),)))
+    assert MultiEval(S, X, Y).slot_symmetry(reg) is not None
+    assert prove(MultiEval(S, X, Y), Integer(0), registry=reg).status == "CLOSED"
+
+
+def test_wrong_fix_without_the_degree_parity_reading_symmetry_closes(monkeypatch):
+    import sys
+
+    me = sys.modules["jacopy.core.multi_eval"]
+    monkeypatch.setattr(me, "_degree_product_parity", lambda args, registry: 1)
+    reg, S = _s02(Symmetric(), GradedAntisymmetric())
+    assert prove(MultiEval(S, X, Y), MultiEval(S, Y, X), registry=reg).status == "CLOSED"
+
+
+def test_metric_and_antisymmetric_are_no_contradiction_and_close_nothing_false():
+    # lead decision (F25-5): together they constrain (rho(v) g(u, u) = 0), they do not contradict
+    from jacopy.central.algebroid import algebroid, algebroid_engine
+    from jacopy.central.objects import Bundle
+
+    reg = PropertyRegistry()
+    E = algebroid("E", Bundle("E"), declare=("metric", "antisymmetric"))
+    u, v = E.sections("u v")
+    eng = algebroid_engine(E, registry=reg)
+    swap = Sum(E.bracket(u, v), E.bracket(v, u))
+    assert prove(swap, Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    for false in ((E.bracket(u, v), E.bracket(v, u)), (swap, E.bracket(u, v)), (E.metric(u, v), Integer(0))):
+        assert prove(*false, engine=eng, registry=reg).status != "CLOSED", false

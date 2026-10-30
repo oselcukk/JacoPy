@@ -948,15 +948,27 @@ def conflicting_declarations():
     from jacopy.central.tangent.tangent_expansion import tangent_engine
     from jacopy.core.expr import Integer, Neg, Symbol
     from jacopy.core.multi_eval import MultiEval
-    from jacopy.core.properties import Antisymmetric, Graded, GradedAntisymmetric, Symmetric
+    from jacopy.core.properties import Antisymmetric, Graded, GradedAntisymmetric, SlotSymmetries, Symmetric
     from jacopy.core.registry import PropertyRegistry
 
     X, Y = vector_fields("X Y")
+    s02 = lambda: tensors("S", upper=0, lower=2)[0]  # noqa: E731
+    w2 = lambda: forms("w", degree=2)[0]  # noqa: E731
+    slot_sym, slot_alt = SlotSymmetries(2, (((1, 0), 1),)), SlotSymmetries(2, (((1, 0), -1),))
     cases = {
-        ("tensor02", "Sym+Anti"): (lambda: tensors("S", upper=0, lower=2)[0], (Symmetric(), Antisymmetric())),
-        ("tensor02", "Sym+GAnti"): (lambda: tensors("S", upper=0, lower=2)[0], (Symmetric(), GradedAntisymmetric())),
-        ("2-form", "Sym"): (lambda: forms("w", degree=2)[0], (Symmetric(),)),
+        ("tensor02", "Sym+Anti"): (s02, (Symmetric(), Antisymmetric())),
+        # vector arguments have degree 0: B(a, b) = -(-1)^0 B(b, a) is a plain antisymmetry (MERGE-F25-5 §10 (b))
+        ("tensor02", "Sym+GAnti"): (s02, (Symmetric(), GradedAntisymmetric())),
+        ("tensor02", "Sym+Slot(alt)"): (s02, (Symmetric(), slot_alt)),
+        ("tensor02", "Anti+Slot(sym)"): (s02, (Antisymmetric(), slot_sym)),
+        ("2-form", "Sym"): (w2, (Symmetric(),)),
+        ("2-form", "Slot(sym)"): (w2, (slot_sym,)),
+        ("2-form", "GAnti+Sym"): (w2, (GradedAntisymmetric(), Symmetric())),
         ("symbol", "Graded1+Graded2"): (lambda: Symbol("h"), (Graded(1), Graded(2))),
+        # the twins that are right: declarations that agree are no contradiction
+        ("tensor02", "Sym+Slot(sym)"): (s02, (Symmetric(), slot_sym)),
+        ("2-form", "Slot(alt)"): (w2, (slot_alt,)),
+        ("2-form", "GAnti"): (w2, (GradedAntisymmetric(),)),
     }
     out = {}
     for key, (mk, decl) in cases.items():
@@ -980,15 +992,20 @@ def conflicting_declarations():
 
 
 ALLOWED_CONFLICT = {}
-PENDING_CONFLICT = {
-    ("tensor02", "Sym+GAnti"): "pending: lane D, reported to the lead in MERGE-F25-5 (the conflict diagnosis covers "
-                               "Antisymmetric and alternating classes, not GradedAntisymmetric: symmetry closes)",
+PENDING_CONFLICT = {}  # emptied by lane D's one conflict matrix (F25-5: GradedAntisymmetric by degree parity, R-19)
+#: agreeing declarations: never diagnosed, they close what they entitle
+CONSISTENT = {
+    ("tensor02", "Sym+Slot(sym)"): "closes:sym",
+    ("2-form", "Slot(alt)"): "closes:anti",
+    ("2-form", "GAnti"): "closes:anti",
 }
 
 
 def test_ks7_conflicting_declarations_are_diagnosed():
     out = conflicting_declarations()
     assert out[("symbol", "Graded1+Graded2")] == "diagnosed"  # the twin that is right
+    for k, expected in CONSISTENT.items():
+        assert out.pop(k) == expected, k
     found = {k for k, o in out.items() if o != "diagnosed"}
     _two_way(found, ALLOWED_CONFLICT, PENDING_CONFLICT, "conflicting declarations")
     assert out[("2-form", "Sym")] == "diagnosed"  # never the declared (false) symmetry: a named contradiction

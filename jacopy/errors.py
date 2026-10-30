@@ -47,6 +47,14 @@ changes what an ``except ValueError`` / ``except TypeError`` sees):
 
   * :class:`MultiEvalSlotError` — slot kinds contradicting the head,
     alternation over mixed slots.
+  * :class:`ConflictingDeclarationError` — two declarations on one
+    expression (or a declaration and the expression's own typing) that
+    contradict each other.
+
+    * :class:`ConflictingSlotDeclarationError` (also
+      :class:`MultiEvalSlotError`) — slot-symmetry declarations of one
+      head whose combined group makes the map zero (``Symmetric`` with
+      ``Antisymmetric``, a form with a symmetric ``SlotSymmetries``, …).
   * :class:`BinderCaptureError` — a binder rename / substitution that
     would capture a free variable.
   * :class:`AmbiguousOwnerError` — two different structures share one
@@ -284,6 +292,21 @@ class MultiEvalSlotError(ContractViolationError):
     requested over slots of different kinds."""
 
 
+class ConflictingDeclarationError(ContractViolationError):
+    """Two declarations on one expression contradict each other, or a
+    declaration contradicts the expression's own typing (a compound node
+    declared ``Graded(1)`` that its operands type as a function). The
+    engine never reads one of the two silently: a goal that needs them
+    stays open on this named contradiction."""
+
+
+class ConflictingSlotDeclarationError(ConflictingDeclarationError, MultiEvalSlotError):
+    """The slot-symmetry declarations of one evaluated head (with its
+    alternation by class or typing) generate a group containing the
+    identity with sign −1: together they say the map is zero, although
+    none of them says so alone."""
+
+
 class BinderCaptureError(ContractViolationError):
     """A binder rename or substitution that would capture a free
     variable (``Σ_i (i·j).with_dummy(j)``)."""
@@ -351,6 +374,8 @@ __all__ = [
     "AmbiguousOwnerError",
     "BinderCaptureError",
     "BrokenDerivationError",
+    "ConflictingDeclarationError",
+    "ConflictingSlotDeclarationError",
     "ContractViolationError",
     "ForeignOperandError",
     "HandBuiltStepError",

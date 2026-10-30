@@ -104,7 +104,7 @@ def test_wrong_fix_the_unscoped_symmetric_read_closes(monkeypatch):
 def test_wrong_fix_without_the_conflict_check_a_symmetric_form_closes(monkeypatch):
     me = sys.modules["jacopy.core.multi_eval"]  # the package re-exports a function of that name
 
-    monkeypatch.setattr(me, "_symmetric_conflict", lambda head, registry: None)
+    monkeypatch.setattr(me, "_symmetric_conflict", lambda head, registry, args=None: None)
     reg = PropertyRegistry()
     g = Symbol("g")
     reg.declare(g, Graded(2))
