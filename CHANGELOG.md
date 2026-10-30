@@ -11,6 +11,123 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG Faz 2.5 round 5: lanes C, D, B, Z, T, R and the merge MERGE-F25-6)
+
+- **A caller's subclass of a concrete library node class keeps the typing, but library rules do not
+  fire on it** (`jacopy.core.trust.library_node`, `EXTENSION_BASES`): register your own Definitions.
+  This holds for the engine's rules and for the library rewrites outside it (the product rule's
+  Leibniz / C∞-linearity: `M(f·g)` of a caller's `VectorField` subclass that states nothing stays
+  inert). A caller's subclass of the Schouten-Nijenhuis bracket is unfolded by its own `expand`
+  only, recorded as a `caller` requirement (lane C).
+- **`ChiSec` / `PhiSec` require a `BourbakiAlgebroid` that declares `exact`** (B Definition 8.1; the
+  splitting φ exists because (8.5) splits): on any other structure their construction raises
+  `MissingDeclarationError`, and so do `exact_bourbaki_engine` and `severa_engine`. One structure has
+  one splitting. `SplitAnchorDefinition`, `BLieREChiDirectionVanishes`, `DopViaChiDefinition`,
+  `LSymbolViaChiDefinition` are declared rules (licence `exact`); their steps record "(8.5) exact"
+  and "(8.6) φ is a right splitting of ρ". `BourbakiInvarianceDeclaration`, `TwistedFIDeclaration`,
+  `PsiTwistedFIDeclaration` are declared rules (licences `bourbaki-invariance`,
+  `("twisted-fundamental-identity", H)`, `("psi-twisted-fundamental-identity", ψ)`); their provers
+  require the declaration (lane R).
+- **E-connections are bound to their algebroid** (`Connection(..., algebroid=)`, `e_connection(alg)`;
+  `CovariantOp`, `Torsion`, `Curvature`, `NonMetricity`, `ConnectionCoefficient`, `ConnectionForm`
+  carry the structure in their identity): two algebroids on one bundle have different E-connections
+  (a false CLOSED `∇^{E2}_u f = ρ_E(u)(f)` with E's engine is gone). Plain and TM connections are
+  unchanged (lane R).
+- **`Axiom914Declaration(bracket, quintet=)` / `bourbaki_engine(quintet=)`**: (9.14) is declared of
+  one quintet and fires only on its Z-sections (lane R).
+- **Theorem statements are qualified from the goal**: a record that proves an operator identity
+  applied to one function says "[proved applied to the given function h]" (or, for a certified
+  generic probe, "[applied to the certified generic probe h: the operator identity]") (lane R).
+- **A zero is the zero of its computed type** (lane Z): `0·x` has exactly the type of `x` (kind,
+  degree, bundle) and fits only where `x` fits — `⟨0·w, X⟩` of a 2-form, `π♯(0·μ)` of another
+  bundle's form, `Π(0·a)`, `0∧u + X`, `0⊗u + X`, `[0, u]`, `T(0, u)`, `0(X·Y)`, `u(0)`,
+  `d(0) + u`, `(0·a)(X)` are `INVALID`. The bare numeral is the zero of its slot's space (an open
+  degree under `d`, `ι_X`, `ι_P`, `⋆` and as a wedge factor: `Kind.any_degree`); in the operator
+  slot it is the zero operator (`0(f)` is the zero). `Wedge.make` keeps a numeral zero as a factor
+  (no longer `0·rest`, lane D).
+- **Tangent bundles of different declared dimensions in one goal make it `INVALID`**
+  ("contradictory dimension declarations for M"; every tangent bundle is the TM of the one
+  manifold M), on every entry (`prove`, `certify`, `show_equal`, a strategy's `prove`, a theorem
+  record). Multi-operand typing unifies the operand bundles (`operand.unify_bundles`) and the value
+  carries the most specific one: `w(X3, Y2)`, `[X3, Y2]`, `L_X3 a2`, `∇_X3 Y2` are ill-typed. A sum
+  or a pairing with a section whose bundle is not shown (a bare-name `CourantD("C", f)`) beside a
+  known bundle is `RESIDUAL` / unknown, never glued onto that bundle (lane B; pairing at the merge).
+- **`M(X, a)` of a (1, 1) tensor is ill-typed**: a mixed tensor takes its covector slots first; a
+  `Symmetric` / `Antisymmetric` / `GradedAntisymmetric` / `SlotSymmetries` declaration that trades a
+  covector slot for a vector slot raises `ConflictingSlotDeclarationError` (a `MultiEvalSlotError`)
+  (lane T, one conflict family at the merge).
+- **Slot-symmetry declarations are judged by one conflict matrix** (`ConflictingDeclarationError`,
+  `ConflictingSlotDeclarationError`): Symmetric, Antisymmetric, GradedAntisymmetric (by the
+  arguments' degree parity), SlotSymmetries, alternation by class or typing, and the intrinsic
+  symmetry of the library metric and its inverse (an antisymmetry declared on `metric("g")` is a
+  named contradiction, merge). A compound node's `Graded` that contradicts its typing and a
+  `Graded` that contradicts a form / p-vector / vector field's own degree are contradictions (lane D).
+- **`PropertyRegistry.hides(expr, prop_classes)`** takes the property types the reader reads
+  (required); `type_properties()` / `order_properties()` (lane D).
+- **A pairing has one node**: a vector given beside a 1-form is stored 1-form first
+  (`Pairing(X, a) == Pairing(a, X)`, displayed `⟨a, X⟩`); rules read pairing slots by role
+  (`jacopy.core.pairing.pairing_roles`, one helper for the core and the packages) (lane T, merge).
+- **`derivation_signature` refuses a sum the typing refuses**, typed zero summands included
+  (`X + L_X`, `0·X + 0·d`, `ι_0 + ρ(0)` are no derivations) (lane D, merge).
+
+### Fixed (K-SAG Faz 2.5 round 5)
+
+- `AxiomSuite` certifies every probe through the generic-probe judge; a constant or declared probe
+  raises `NonGenericProbeError`; the default probe is a fresh `ProbeFunction` (lane C).
+- `kind_of`'s active memo is per thread: another thread's in-flight call can no longer answer, nor
+  drop a registry read from a proof's record (lane C).
+- Bourbaki splitting rules are scoped by the structure identity of the φ/χ node; a typed zero in a
+  quintet slot has the type of its value (lane R).
+- `π♯(0·μ_E)` is no longer the zero vector (lane Z); a graded Leibniz term `ι_V(f)·ω` is dropped as
+  the zero of its own degree (lane Z).
+- A partial evaluation of a valued form keeps its values and its arity; TM derivatives of an
+  E-valued form are refused like those of an E-section; `D f` of a Courant algebroid is a section of
+  its bundle; a bundle-less value is not shown to fit a tangent slot (lane T).
+- The package pull-outs of the Poisson pairing, the Nambu sharp and the Koszul bracket are THE
+  `scalar_split`: a function declared `NonCommuting` is never moved past a form (T5-D2, merge).
+- The tilde calculus grades an application of any other operator by THE typing (`X(g)` is a tilde
+  0-form), so `L̃_{df} d̃(X(g))` is no longer the ill-typed Koszul bracket `[df, d̃(X(g))]_π`; the Q3
+  tilde provers reach their cited Jacobi instance again (merge).
+- The Koszul bracket's typing unifies both operands' bundles; a numeral head of a partial
+  evaluation is the zero of the space its fixed values give it (merge).
+- `LieDCommutationDefinition`'s foundational derivation no longer raises `TypeError`; package
+  pairing rules read their slots by role; in a Lie algebroid `[f·u, v]_E = f[u,v]_E − ρ(v)(f)·u`
+  closes; `DNumericHomogeneityDeclaration` is documented as the opt-in assumption it is (lane R).
+
+### Added (K-SAG Faz 2.5 round 5)
+
+- `ι_f x = f·x` along a 0-vector (`MultivectorInteriorLinearityDefinition` in `tangent_engine`);
+  `π♯(0) = 0`, `ι̃_0 P = 0`, `0♭(u) = 0`, `[0, X] + Y = Y`, `0⊗X + Y = Y` close (zero table rows
+  for the linear slots only; lane Z).
+- `LieBracketZeroDefinition` and `WedgeEvalDefinition` in `tangent_engine`;
+  `jacopy.proof.kernel.form_agreement.AgreementOnVectorFields` and `AgreementOnCovectors` (an open
+  identity between two k-forms / two vector fields is proposed to agreement on generic probes;
+  `extensionality.fresh_generic_form`); products of forms, wedge scalar prefixes and one-slot
+  evaluations of 1-forms have one normal form; an acting commutator of library operators unfolds
+  (lane D).
+- `ValuedHeadEvaluationDefinition` (a valued form evaluates on its coefficients and carries its
+  value) and `FormTensorValueDefinition` (`α ⊗ v → α·v` for a form written first and a value of
+  E or TM; `v ⊗ α` is never rewritten) in the tangent and algebroid engines; a TM-valued p-form
+  beside a tensor is the (1, p) tensor it is (`T + a·X` is a (1, 1) tensor,
+  `(a·X)(β, Y) = β(X)·a(Y)`); a metric and its inverse are symmetric bilinear forms intrinsically;
+  `Antisymmetric` / `GradedAntisymmetric` are read on typed (0, r) / (q, 0) tensors; nested
+  evaluations and the Schouten square evaluation alternate (`[π,π](a,b,c) = −[π,π](b,a,c)`
+  closes) (lane T, merge).
+- `fresh_unclaimed_name(..., make=, avoid_names=)` avoids names a class or predicate declaration
+  answers for (every fresh generic probe, the 1-form one included); the oracle realizes a
+  value-position product of forms as their wedge (lane C).
+- `jacopy.errors.ConflictingDeclarationError`, `ConflictingSlotDeclarationError` (lane D).
+
+### Changed (K-SAG Faz 2.5 round 5)
+
+- `modified_torsion` / `projected_curvature` accept a frame of any dimension flavour of the
+  algebroid's TM; `a·X3 + X` is a TM(dim=3)-valued form (lane B).
+- The tensor product keeps the written factor order; its slot convention is documented
+  (`docs/reference/math-content-table.md`) (lane T, merge).
+- `scripts/run_notebooks.py` refuses to run a `jacopy` imported from another tree.
+- Tests: root-class scans for KS-9, KS-10, KS-11 and R-18 (their pending lists are empty); the
+  slow-tier ratchet does not judge runs traced by the affected-test map tool (lane C).
+
 ### Changed (breaking): definedness is a property of the goal, not of the method
 
 K-SAG Faz 2.5 round 5, lane P (findings F25G4 K4 S-1 / K2 S-1, K3a S-1 / K3b S-6, T2a M-2,
