@@ -117,7 +117,11 @@ def test_non_natural_powers(cast):
     assert degree_of(Power(f, g), reg) == 0
     with pytest.raises(ValueError):
         degree_of(Power(a, Integer(-1)), reg)  # a form to a non-natural power has no degree
-    assert kind_of(Power(f, Integer(-1)), reg).kind == "unknown"  # f⁻¹ is not smooth in general
+    # f⁻¹ is a function where it is defined; its condition (f ≠ 0) is the gate's recorded
+    # assumption (T2a M-2, K-SAG F25-5 P: one reading of one object)
+    assert kind_of(Power(f, Integer(-1)), reg).kind == "function"
+    # a non-natural power of a form is no object (F25G4 K3a S-1)
+    assert kind_of(Power(a, Integer(-1)), reg).kind == "mismatch"
     with pytest.raises(ValueError):
         degree_of(Power(Symbol("u"), Integer(2)), reg)  # an undeclared base stays undetermined
 

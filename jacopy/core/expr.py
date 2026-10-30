@@ -665,6 +665,33 @@ class Power(Expr):
             return self._base
         return Product(*([self._base] * n))
 
+    def exponent_class(self) -> str:
+        """THE domain class of the exponent: what the power is defined on, for
+        a SCALAR base (a function or an ℝ-constant; a non-natural power of any
+        other value is no object — :func:`~jacopy.central.objects.kind.kind_of`).
+
+        * ``"natural"`` — a numeral ``n ≥ 1``: the ``n``-fold product, defined
+          wherever the product is;
+        * ``"zero"`` — the numeral 0: ``b^0 = 1`` (``0^0 = 1``);
+        * ``"negative"`` — a negative integer: defined for ``b ≠ 0``;
+        * ``"root"`` — a positive non-integer rational ``p/q``: a real root,
+          defined for ``b ≥ 0`` (``0^(p/q) = 0``);
+        * ``"negative_root"`` — a negative non-integer rational: defined for
+          ``b > 0``;
+        * ``"symbolic"`` — any other exponent ``e``: a real power, defined for
+          ``b > 0`` (``0^e`` only for ``e > 0``).
+
+        One reading for the typing, the definedness judgment and the gate's
+        recorded condition."""
+        e = self._exp
+        if type(e) is Integer:
+            if e.value >= 1:
+                return "natural"
+            return "zero" if e.value == 0 else "negative"
+        if type(e) is Rational:
+            return "root" if e.p > 0 else "negative_root"
+        return "symbolic"
+
     def _key(self) -> Any:
         return (self._base, self._exp)
 

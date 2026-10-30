@@ -164,6 +164,10 @@ _REFUSE = "reads a mismatch only to REFUSE (an error or an inert answer), never 
 #: (file, function) -> reason: a mismatch read outside kind.py
 ALLOWED_MISMATCH_READS = {
     ("proof/result.py", "check_goal"): "THE goal typing: refuses the goal (INVALID)",
+    ("algebra/derivation.py", "_degree_law"):
+        "refuses: an ill-typed value has no degree (ValueError), one source with the type (K-SAG F25-5 P, K2 K-2)",
+    ("proof/kernel/extensionality.py", "_defined"):
+        "refuses: a non-natural power the Power typing finds no object is undefined (K-SAG F25-5 P, K3a S-1)",
     ("proof/validity.py", "_generators_fit"): _REFUSE,
     ("proof/validity.py", "_is_positive_form"): _REFUSE,
     ("central/objects/operand.py", "operand_verdict"): _REFUSE,
