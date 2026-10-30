@@ -54,7 +54,7 @@ from typing import Any, Callable, Optional, Tuple
 from jacopy.algebra.derivation import Act, Derivation, degree_of
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval, admits_alternation
-from jacopy.core.pairing import Pairing, pairing_roles
+from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.expansion import Definition
@@ -1416,24 +1416,19 @@ class HeadScalarDefinition(Definition):
         self._registry = registry
 
     def _split(self, head: Expr):
-        from jacopy.central.calculus.scalars import is_pullable_scalar
+        # THE scalar pull-out (scalars.scalar_split, K-SAG F25-5 lane D: this rule
+        # had its own copy): a ZERO multiple stays in the head slot (whether
+        # ⟨0·α, Y⟩ is 0 is THE typed zero judgment's — pulled out, 0·⟨α, Y⟩ would
+        # hide a typed form behind an evaluation, K-SAG MERGE2), and a function
+        # declared NonCommuting / AntiCommuting, or one behind an operator, never
+        # moves
+        from jacopy.central.calculus.scalars import scalar_split
 
-        if not (isinstance(head, Product) and len(head.children) >= 2):
+        split = scalar_split(head, self._registry, anywhere=True)
+        if split is None:
             return None
-        scalars = []
-        rest = []
-        for c in head.children:
-            # a ZERO multiple stays in the head slot: whether ⟨0·α, Y⟩ is 0 is
-            # THE typed zero judgment's (simplifier absorption, then the slot
-            # zero rule) — pulled out, 0·⟨α, Y⟩ would hide a typed form behind
-            # an evaluation (K-SAG MERGE2)
-            if c == Integer(0):
-                rest.append(c)
-                continue
-            (scalars if is_pullable_scalar(c, self._registry) else rest).append(c)
-        if not scalars or not rest:
-            return None
-        return scalars, (rest[0] if len(rest) == 1 else Product(*rest))
+        scalar, rest = split
+        return (list(scalar.children) if isinstance(scalar, Product) else [scalar]), rest
 
     def matches(self, expr: Expr) -> bool:
         # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
@@ -1676,30 +1671,23 @@ class PairingVectorScalarDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def _split(self, expr: Expr):
-        from jacopy.core.expr import Product
-        from jacopy.central.calculus.scalars import (
-            is_pullable_scalar,
-        )
+    def _slot_split(self, v: Expr):
+        # THE scalar pull-out (scalars.scalar_split): a function declared
+        # NonCommuting / AntiCommuting, or one behind an operator, never moves
+        # (K-SAG F25-5 lane D: this rule had its own copy of the pull-out)
+        from jacopy.central.calculus.scalars import scalar_split
 
-        v = expr.X
-        if not (
-            isinstance(v, Product) and len(v.children) >= 2
-        ):
+        return scalar_split(v, self._registry, anywhere=True, single_core=True)
+
+    def _split(self, expr: Expr):
+        # the slot holding a scalar multiple, by ROLE (pairing_roles): the pairing
+        # is C∞-linear in each slot
+        roles = pairing_roles(expr, lambda x: self._slot_split(x) is not None)
+        if roles is None:
             return None
-        scalars = [
-            c
-            for c in v.children
-            if is_pullable_scalar(c, self._registry)
-        ]
-        rest = [
-            c
-            for c in v.children
-            if not is_pullable_scalar(c, self._registry)
-        ]
-        if scalars and len(rest) == 1:
-            return scalars, rest[0]
-        return None
+        slot, _ = roles
+        scalar, core = self._slot_split(slot)
+        return slot, scalar, core
 
     def matches(self, expr: Expr) -> bool:
         # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
@@ -1717,8 +1705,8 @@ class PairingVectorScalarDefinition(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product
 
-        scalars, core = self._split(expr)
-        return Product(*scalars, Pairing(expr.alpha, core))
+        slot, scalar, core = self._split(expr)
+        return Product(scalar, with_role_replaced(expr, slot, core))
 
 
 class ActExpansionDefinition(Definition):

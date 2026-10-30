@@ -601,3 +601,19 @@ def test_the_tilde_d_slot_is_read_by_operator_identity_in_either_position():
         assert steps, spelled
         assert prove(spelled, good, engine=eng, registry=reg).status == "CLOSED", spelled
         assert prove(spelled, twin, engine=eng, registry=reg).status != "CLOSED", spelled
+
+
+def test_no_normal_form_or_pairing_rule_moves_a_noncommuting_function():
+    from jacopy.core.pairing import Pairing
+    from jacopy.core.properties import NonCommuting
+
+    reg = PropertyRegistry()
+    f2, g2 = functions("f2 g2", registry=reg)
+    reg.declare(f2, NonCommuting())
+    eng = tangent_engine(registry=reg)
+    assert prove(Product(a, f2), Product(f2, a), engine=eng, registry=reg).status != "CLOSED"
+    assert prove(Pairing(b, Product(X, f2)), Product(f2, Pairing(b, X)), engine=eng, registry=reg).status != "CLOSED"
+    assert prove(Wedge(Product(a, f2), b), Product(f2, Wedge(a, b)), engine=eng, registry=reg).status != "CLOSED"
+    # the twins that are right: a commuting function moves
+    assert prove(Product(a, g2), Product(g2, a), engine=eng, registry=reg).status == "CLOSED"
+    assert prove(Pairing(b, Product(g2, X)), Product(g2, Pairing(b, X)), engine=eng, registry=reg).status == "CLOSED"

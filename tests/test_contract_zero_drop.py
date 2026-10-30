@@ -340,7 +340,6 @@ ALLOWED_ZERO_DROPS = {
     ("central/algebroid/rules.py", "AnchorLinearityDefinition.rewrite", "drop: sec == Integer(0)"): _SINGLE + " (ρ(0))",
     ("central/algebroid/rules.py", "MetricSharpLinearityDefinition", "rule: matches a zero operand, rewrites to 0"): _SINGLE + " (g⁻¹(0))",
     ("central/algebroid/rules.py", "MetricSharpLinearityDefinition.rewrite", "drop: form == Integer(0)"): _SINGLE + " (g⁻¹(0))",
-    ("central/calculus/bracket_calculus.py", "HeadScalarDefinition._split", "drop: c == Integer(0)"): _KEPT,
     ("central/calculus/indexed_rules.py", "IndexedSumLinearityDefinition", "rule: matches a zero operand, rewrites to 0"):
         "Σ_a 0 = 0: the body is the numeral 0, only the binder is dropped",
     ("central/calculus/indexed_rules.py", "IndexedSumLinearityDefinition.rewrite", "drop: body == Integer(0)"):

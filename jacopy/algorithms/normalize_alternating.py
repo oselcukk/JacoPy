@@ -70,9 +70,21 @@ def product_wedge_split(node: Expr, registry):
         return None
     if any(c == Integer(0) for c in node.children):
         return None
-    scalars, factors = [], []
-    for c in node.children:
-        (scalars if _certainly_scalar(c, registry) else factors).append(c)
+    # the coefficients are THE scalar pull-out's (central.calculus.scalars.scalar_split):
+    # a function declared NonCommuting / AntiCommuting, or one behind an operator,
+    # is never moved; when nothing may be pulled, a degree-0 factor left in place
+    # makes no exterior product
+    from jacopy.central.calculus.scalars import scalar_split  # noqa: WPS433 - calculus sits above algorithms
+
+    split = scalar_split(node, registry, anywhere=True)
+    if split is not None:
+        scalar, rest = split
+        scalars = list(scalar.children) if isinstance(scalar, Product) else [scalar]
+        factors = list(rest.children) if isinstance(rest, Product) else [rest]
+    elif any(_certainly_scalar(c, registry) for c in node.children):
+        return None
+    else:
+        scalars, factors = [], list(node.children)
     if not factors:
         return None
     if len(factors) == 1:
@@ -114,9 +126,15 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
     every remaining child is certainly of odd wedge-degree, sort the
     children antisymmetrically (adjacent swaps flip the sign; a
     repeated child kills the node)."""
+    from jacopy.central.calculus.scalars import _declared_noncommuting  # noqa: WPS433 - THE order reading
     from jacopy.core.expr import Product
     from jacopy.core.wedge import Wedge
 
+    if any(_declared_noncommuting(c, registry) for c in node.children):
+        # a factor declared NonCommuting / AntiCommuting is never moved past
+        # another one (the product sort's reading, scalars.order_conflicts): the
+        # wedge is left as it is
+        return node
     sign = 0
     children = []
     scalars = []
