@@ -4,9 +4,11 @@ field into a scalar.
 
 This is a core *evaluation primitive* (just like
 :class:`~jacopy.core.multi_eval.MultiEval`): it takes two arguments and
-produces a degree-0 (scalar) expression. Structurally it stores the
-pair symmetrically — the semantic order (first slot: 1-form; second
-slot: vector field) is the caller's responsibility.
+produces a degree-0 (scalar) expression. The pairing is symmetric in
+meaning, so it has ONE node: a vector given beside a 1-form is stored
+1-form first (``Pairing(X, a)`` is ``⟨a, X⟩``; K-SAG F25-5 lane T, K3e
+K-1, merged at MERGE-F25-6). Any other pair is stored in the order given;
+rules read the slots by role (:func:`pairing_roles`), never by position.
 
 The pairing is bilinear; algorithms that distribute over
 :class:`~jacopy.core.expr.Sum` or pull out scalar factors process this
@@ -20,6 +22,7 @@ depend on any geometry package.
 
 from __future__ import annotations
 
+import functools
 from typing import Any, Optional, Tuple
 
 from jacopy.core.expr import Expr
@@ -28,9 +31,10 @@ from jacopy.core.expr import Expr
 class Pairing(Expr):
     """Canonical pairing ``⟨α, X⟩``.
 
-    Children ``(alpha, X)`` are stored in the order given; equality is
-    structural. The semantic order (1-form, vector field) is under the
-    caller's control.
+    Children ``(alpha, X)``: a vector (1-vector) given first beside a 1-form
+    is swapped to the canonical order (1-form, vector field), so ``⟨X, a⟩``
+    and ``⟨a, X⟩`` are one node; otherwise stored in the order given.
+    Equality is structural.
     """
 
     __slots__ = ("_alpha", "_X")
@@ -40,6 +44,8 @@ class Pairing(Expr):
             raise TypeError("Pairing first argument must be an Expr")
         if not isinstance(X, Expr):
             raise TypeError("Pairing second argument must be an Expr")
+        if _vector_beside_one_form(alpha, X):
+            alpha, X = X, alpha
         self._alpha = alpha
         self._X = X
 
@@ -81,6 +87,36 @@ def with_role_replaced(node: "Pairing", old: Expr, new: Expr) -> "Pairing":
     if node.alpha is old:
         return Pairing(new, node.X)
     return Pairing(node.alpha, new)
+
+
+def _vector_beside_one_form(first: Expr, second: Expr) -> bool:
+    """Is ``first`` a vector (a 1-vector) and ``second`` a 1-form, by THE
+    typing (:func:`~jacopy.central.objects.kind.kind_of`, no registry: the
+    types the nodes themselves carry)?"""
+    return _slot_class(first) == "vector" and _slot_class(second) == "1-form"
+
+
+@functools.lru_cache(maxsize=8192)
+def _slot_class(x: Expr) -> Optional[str]:
+    """``"vector"`` / ``"1-form"`` / ``None`` for ``x`` by THE registry-free
+    typing. Only the storage ORDER of the symmetric pairing depends on it, never
+    a verdict, so the reading is not a proof dependency: it is asked outside the
+    proof's read log and remembered per node (immutable; a pairing is rebuilt
+    many times in a replay)."""
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+    from jacopy.core import registry as _registry  # noqa: WPS433
+
+    stack = getattr(_registry._READS, "stack", None)
+    _registry._READS.stack = None
+    try:
+        k = kind_of(x)
+    finally:
+        _registry._READS.stack = stack
+    if k.kind == "vector" or (k.kind == "multivector" and k.concrete_degree == 1):
+        return "vector"
+    if k.kind == "form" and k.concrete_degree == 1:
+        return "1-form"
+    return None
 
 
 def pairing(alpha: Expr, X: Expr) -> Pairing:
