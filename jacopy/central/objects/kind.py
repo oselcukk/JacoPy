@@ -1002,8 +1002,13 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             # node's stated one fits no component of another signature (K-SAG F25-4 T5)
             v = _BAD
         if v == _OK:
-            ok_b, bundle = _carried_bundle(head.bundle, *_bundles_of(fixed))  # KS-9 (K-SAG F25-5 B)
-            v = _OK if ok_b else _BAD
+            if head.kind == "zero":
+                # the numeral 0 as the head is the zero of the space the fixed values give it
+                # (the one zero rule: the other operands decide; KS-11, MERGE-F25-6)
+                v, bundle = _one_bundle(fixed)
+            else:
+                ok_b, bundle = _carried_bundle(head.bundle, *_bundles_of(fixed))  # KS-9 (K-SAG F25-5 B)
+                v = _OK if ok_b else _BAD
         if v != _OK:
             # the verdict with its symbolic degree equation, when it has one (K-SAG
             # F25-4 T5, F25G3 K4 K-3: the gate names "k = arity" as for MultiEval)

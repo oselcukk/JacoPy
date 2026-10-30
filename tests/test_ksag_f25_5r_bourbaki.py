@@ -167,7 +167,10 @@ def test_g4_17_wrong_fix_every_zero_fits_every_slot(monkeypatch):
     monkeypatch.setattr(P, "value_part", old)
     reg, Xv, a, z, r, z2 = _quintet()
     eng = X.exact_bourbaki_engine(X.exact_bourbaki_context("E"), reg)
-    assert prove(Sum(P.BIota(Xv, _zero(a)), r), r, engine=eng, registry=reg).status == "CLOSED"
+    # (on the merged tree a sum with a bundle-less term is no longer glued onto r's bundle (lane B's
+    # _merge), so the S reopens on the goals without such a sum: MERGE-F25-6)
+    assert prove(P.BIota(Xv, _zero(a)), Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    assert prove(Sum(P.BD(_zero(z)), r), r, engine=eng, registry=reg).status == "CLOSED"
 
 
 def test_k4_value_part_reads_the_bracket_through_the_one_typing():

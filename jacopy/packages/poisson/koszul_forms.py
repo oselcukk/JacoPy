@@ -93,8 +93,13 @@ class KoszulBracket(Atom):
         """THE typing (K-SAG F25): the Koszul bracket of two 1-forms of one
         bundle is a 1-form there."""
         from jacopy.central.objects.kind import Kind, kind_of, typed_from_operands
+        from jacopy.central.objects.operand import unify_bundles
 
-        b = kind_of(self._alpha, registry).bundle
+        # THE unification of both operands' bundles (KS-9): a numeral 0 in either slot is the
+        # zero of the other's space and never drops the bundle (KS-11, MERGE-F25-6)
+        ok, b = unify_bundles([kind_of(self._alpha, registry).bundle, kind_of(self._beta, registry).bundle])
+        if not ok:
+            b = None  # typed_from_operands below refuses the two bundles
         return typed_from_operands(Kind("form", 1, bundle=b),
                                    ((self._alpha, "form", 1), (self._beta, "form", 1)), registry, one_bundle=True)
 

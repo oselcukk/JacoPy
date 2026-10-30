@@ -285,20 +285,17 @@ ALLOWED_ZERO_TWIN = {
         "[f, X]_SN = -X(f) is a function; the zero function is a well-defined value",
     ("BracketApply", 1, "numeral-0"):
         "[X, 0]_SN reads the numeral as the zero FUNCTION (a 0-vector): [X, f]_SN = X(f) is a function",
+    **{(c, 1, "numeral-0"): (
+        "a quintet node (iota_U z, L^R_U r, L^Z_V z) does not carry its quintet: the quintet is read from its "
+        "section operand (bourbaki_precalculus._quintet_bundle), and neither the node nor the direction U names "
+        "which (R, Z) the numeral 0 belongs to -- the value is a section whose bundle is NOT shown, never one of "
+        "a known bundle (lane B's sum typing keeps it apart: iota_X(0) + r is unknown); iota_X(0) = 0 closes")
+       for c in ("BIota", "BLieR", "BLieZ")},
 }
 
-_G4_17 = "pending: lane R, G4-17 (F25G4 K3e S-3: the Bourbaki quintet slots take every typed zero)"
-PENDING_ZERO_TWIN = {
-    # lane Z's G4-3 (SharpVF) and G4-12 (Wedge, TensorProduct, Commutator) rows: closed at the F25-5 merge
-    **{(c, e, f"typed-zero {v}"): _G4_17 for c, e in (("BD", 0), ("BIota", 1), ("BLieR", 1), ("BLieZ", 1))
-       for v in ("foreign", "wrong")},
-    **{("PhiSec", 0, f"typed-zero {v}"): _G4_17 for v in ("foreign", "wrong")},
-    **{(c, e, "numeral-0"): _G4_17 for c, e in (("BIota", 1), ("BLieR", 1), ("BLieZ", 1))},
-    ("KoszulBracket", 0, "numeral-0"):
-        "pending: lane Z, the zero rule (an untyped 0 is the zero of the slot's space: the bundle stays)",
-    ("PartialEval", 0, "numeral-0"):
-        "pending: lane Z, the zero rule (a zero head of a partial evaluation keeps the node's bundle; T's branch)",
-}
+#: empty since the F25-5 merge (lane R: G4-17; KoszulBracket and the PartialEval numeral head keep the
+#: bundle the other operands give the numeral, MERGE-F25-6)
+PENDING_ZERO_TWIN: dict = {}
 
 
 def test_ks11_a_zero_carries_the_type_its_slot_refuses_or_keeps():
