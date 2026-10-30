@@ -200,9 +200,10 @@ def _positive_typing(request):
 # Ratchets: a fast-tier test or the whole fast suite above its ceiling  #
 # fails the session (node slow_tier_ratchet), with or without           #
 # JACOPY_RUN_SLOW_TIER (the listed tests are not judged); it is off in  #
-# the slow suite and under the model oracle, whose costs the ceilings   #
-# do not describe. A listed id that names no test, or a listed static   #
-# scanner, fails tests/test_slow_tier.py.                               #
+# the slow suite, under the model oracle and in a run traced by the     #
+# affected-test map tool, whose costs the ceilings do not describe. A  #
+# listed id that names no test, or a listed static scanner, fails       #
+# tests/test_slow_tier.py.                                              #
 # --------------------------------------------------------------------- #
 
 import ast as _ast  # noqa: E402
@@ -223,10 +224,22 @@ SLOW_TIER_FAIL_S = 15.0
 FAST_TOTAL_WARN_S = 750.0
 FAST_TOTAL_FAIL_S = 1000.0
 #: the ceilings above are CPU seconds (the test's process, all its threads, and the child processes it
-#: waited for): the same tree is judged the same under any machine load (F25G3 K1 K-2). A test that
+#: waited for): the same tree is judged the same under ordinary machine load (F25G3 K1 K-2) -- not under
+#: heavy swapping, whose page faults are system CPU time of the test (K-SAG F25-5 C: on a machine swapping
+#: ~7.7 GB the wall time of every test rose ~1.45x and one test's CPU time from 14.2 s to 16.4 s). A test that
 #: mostly WAITS (sleep, lock, join) costs no CPU, so wall time has a backstop: this factor x each ceiling
 SLOW_TIER_WALL_FACTOR = 2.0
 SLOW_TIER_RATCHET_NODE = "tests/conftest.py::slow_tier_ratchet"
+
+
+#: the plugin name under which the affected-test map tool loads its line tracer
+MAP_TRACER_PLUGIN = "_affected_plugin"
+
+
+def _traced_by_the_map_tool(config) -> bool:
+    """Is this session traced by the affected-test map tool (its tracer plugin is loaded)? Its timings
+    are the tracer's, not the suite's: the slow-tier ceilings do not judge them."""
+    return config.pluginmanager.has_plugin(MAP_TRACER_PLUGIN)
 
 
 def _cpu_now() -> float:
@@ -463,7 +476,12 @@ class _SlowTier:
         # judged with JACOPY_RUN_SLOW_TIER too (CI's per-push wheel job; F25G3 K4 K-2): the listed tests are
         # left out below. Not judged: a worker (the controller judges), the slow suite (its slow tests are
         # not the fast tier) and the model oracle (every closure re-checked in models; other costs).
-        if hasattr(config, "workerinput") or os.environ.get("JACOPY_RUN_SLOW") or _STATE["on"]:
+        # Not judged either: a run traced by the affected-test map tool (audit/tools/affected.py loads its
+        # line tracer as the plugin ``_affected_plugin``), which inflates every test's CPU time ~1.6x (K-SAG
+        # F25-5 C: the 09fdf2e map build measured 1328 test-s CPU where the plain fast run of the same tree
+        # measured 822). The ceilings judge every plain fast run unchanged.
+        if (hasattr(config, "workerinput") or os.environ.get("JACOPY_RUN_SLOW") or _STATE["on"]
+                or _traced_by_the_map_tool(config)):
             return
         durs = {k: v for k, v in self.durations.items() if k not in self.listed}
         cpus = {k: self.cpu.get(k, v) for k, v in durs.items()}

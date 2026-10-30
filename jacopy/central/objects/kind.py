@@ -43,6 +43,7 @@ from jacopy.core.trust import library_value as _library_value
 from jacopy.core.trust import user_stated as _user_stated
 
 import functools
+import threading
 from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
@@ -327,7 +328,15 @@ def _finer_bundle(a, b):
     return b if getattr(a, "dim", None) is None and getattr(b, "dim", None) is not None else a
 
 
-_ACTIVE_MEMO = None  # (registry, {expr: Kind}) for the call in progress
+#: the memo of the call (or :func:`kind_cache` block) in progress, PER THREAD: ``.active`` is
+#: ``(registry, {expr: Kind})`` or absent. One module-wide memo let another thread's in-flight
+#: call answer (stale, and without its registry reads on this thread's log: K-SAG F25-5 T5-C2)
+_MEMO_STATE = threading.local()
+
+
+def _active_memo():
+    """This thread's active ``(registry, memo)``, or ``None``."""
+    return getattr(_MEMO_STATE, "active", None)
 
 
 def kind_of(expr: Expr, registry=None) -> Kind:
@@ -337,8 +346,7 @@ def kind_of(expr: Expr, registry=None) -> Kind:
     every node is typed once, so walking a tree and asking each node is
     linear, not quadratic. The memo never outlives the call/block, so a
     later registry declaration is always seen."""
-    global _ACTIVE_MEMO
-    active = _ACTIVE_MEMO
+    active = _active_memo()
     if active is not None and active[0] is registry:
         memo = active[1]
         hit = memo.get(expr)
@@ -348,11 +356,11 @@ def kind_of(expr: Expr, registry=None) -> Kind:
                 hit = MISMATCH  # a known type error inside is carried up (K-SAG F25)
             memo[expr] = hit
         return hit
-    _ACTIVE_MEMO = (registry, {})
+    _MEMO_STATE.active = (registry, {})
     try:
         return kind_of(expr, registry)
     finally:
-        _ACTIVE_MEMO = active
+        _MEMO_STATE.active = active
 
 
 def _edge_mismatch(expr, registry) -> bool:
@@ -468,15 +476,13 @@ class kind_cache:  # noqa: N801 - used as a context manager
         self._prev = None
 
     def __enter__(self):
-        global _ACTIVE_MEMO
-        self._prev = _ACTIVE_MEMO
+        self._prev = _active_memo()
         if not (self._prev is not None and self._prev[0] is self._registry):
-            _ACTIVE_MEMO = (self._registry, kind_cache._Memo(self._registry))
+            _MEMO_STATE.active = (self._registry, kind_cache._Memo(self._registry))
         return self
 
     def __exit__(self, *exc) -> None:
-        global _ACTIVE_MEMO
-        _ACTIVE_MEMO = self._prev
+        _MEMO_STATE.active = self._prev
 
 
 def is_section_valued(expr: Expr) -> bool:

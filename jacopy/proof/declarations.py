@@ -821,16 +821,27 @@ def rule_licence_label(rule) -> Optional[str]:
     return "declared"
 
 
+def caller_code_classes(producers) -> Tuple[str, ...]:
+    """THE caller-code test of a rewrite's producers (K-SAG F25G4 S-2, one
+    helper for the engine's fired rule and the verifier's bracket
+    unfolding): the qualified names of the caller-defined (non-library)
+    classes among ``producers``, in order, without repeats. A caller's
+    subclass of a library class is the caller's code: its rewrite is the
+    caller's definition, recorded as such, never the library's."""
+    from jacopy.core.trust import is_library_class
+
+    out = []
+    for p in producers:
+        name = _qualname(type(p))
+        if not is_library_class(type(p)) and name not in out:
+            out.append(name)
+    return tuple(out)
+
+
 def caller_declared_rule_classes(rule) -> Tuple[str, ...]:
     """Qualified names of the caller-defined (non-library)
     :class:`DeclaredRule` classes among ``rule`` and the rules it holds."""
-    from jacopy.core.trust import is_library_class
-
-    return tuple(
-        _qualname(type(r))
-        for r in contained_rules(rule)
-        if isinstance(r, DeclaredRule) and not is_library_class(type(r))
-    )
+    return caller_code_classes(r for r in contained_rules(rule) if isinstance(r, DeclaredRule))
 
 
 def step_licence_label(step) -> Optional[str]:

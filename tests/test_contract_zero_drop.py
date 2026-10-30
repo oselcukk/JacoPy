@@ -317,7 +317,6 @@ ALLOWED_ZERO_DROPS = {
         "the factors the pullability judgment refused (a zero among them) STAY in the slot: nothing is dropped",
     ("proof/strategies.py", "AgreementOnGenerators.prove", "filter: not is_zero and (not _is_derivation_expr(side, registry, self._algebra.generators))"):
         _NOT_ZERO + " (selects the side to name in an error message)",
-    ("research/axiom_suite.py", "AxiomSuite._fresh_probe", "filter: c not in avoid and self._scalar_degree(Symbol(c)) in (0, None)"): _DEGREE,
     ("research/block_matrix.py", "BlockMatrix.apply", "filter: not op.is_zero"): _RESEARCH,
     ("research/block_matrix.py", "NegOperator.apply", "drop: out == Integer(0)"): _RESEARCH,
     ("research/block_matrix.py", "Operator.__neg__", "drop: self.is_zero"): _RESEARCH,

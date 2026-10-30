@@ -570,7 +570,14 @@ def test_probe_must_be_a_declared_scalar_and_default_avoids_form_names():
     suite.symmetric_part(e, e)
     probe = suite._fresh_probe(set())
     assert reg.get(reserved, Graded).degree.as_int() == 2
-    assert reg.get(probe, Graded).degree.as_int() == 0
+    # the default probe is THE judge's fresh generic function (K-SAG F25-5
+    # T5-C1): a function by its type, nothing declared in the caller's registry
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.proof.kernel.extensionality import require_generic_function
+
+    assert kind_of(probe, reg).kind == "function"
+    assert reg.get(probe, Graded) is None
+    require_generic_function(probe, avoid=(), registry=reg)
     assert probe != reserved
 
 

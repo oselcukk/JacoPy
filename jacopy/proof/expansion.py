@@ -737,6 +737,43 @@ def is_library_engine(engine) -> bool:
     return type(engine) is ExpansionEngine
 
 
+#: ``id(node) -> (node, answer)`` of :func:`_holds_foreign_node` (the node is kept alive so its id is
+#: not reused; an answer depends only on the immutable node). Bounded: cleared when it grows large.
+_FOREIGN_MEMO: dict = {}
+_FOREIGN_MEMO_MAX = 20_000
+
+
+def _holds_foreign_node(expr) -> bool:
+    """Does ``expr`` (the site and everything under it, edge by edge) hold an
+    object that is not the library's own (:func:`jacopy.core.trust.library_node`):
+    a caller's subclass of a concrete library node class? A caller node whose
+    edges cannot be read holds nothing seen here (its own class answers).
+    Memoized per node object (every site of an expansion asks it)."""
+    hit = _FOREIGN_MEMO.get(id(expr))
+    if hit is not None and hit[0] is expr:
+        return hit[1]
+    from jacopy.core.fields import edges
+    from jacopy.core.trust import is_library_class, library_node
+
+    if not library_node(expr):
+        answer = True
+    elif not isinstance(expr, Expr):
+        answer = False
+    else:
+        if is_library_class(type(expr)):
+            kids = edges(expr)
+        else:
+            try:
+                kids = edges(expr)
+            except Exception:  # noqa: BLE001 - a caller node whose accessors fail exposes no edges
+                kids = ()
+        answer = any(_holds_foreign_node(e) for e in kids if isinstance(e, Expr))
+    if len(_FOREIGN_MEMO) >= _FOREIGN_MEMO_MAX:
+        _FOREIGN_MEMO.clear()
+    _FOREIGN_MEMO[id(expr)] = (expr, answer)
+    return answer
+
+
 def is_library_rule(d) -> bool:
     """True when ``d``'s class is one of the package's own rule classes
     (the reviewed role inventory, ``tests/test_rule_roles.py``) — decided
@@ -1091,9 +1128,18 @@ class ExpansionEngine:
         ctx = current_context()
         memo = kind_cache(ctx[0] if ctx else None)
         memo.__enter__()
+        foreign = None  # does the site hold a caller's subclass of a concrete library class? (asked once)
         try:
             for _, d in candidates:
                 start = len(log)
+                if is_library_rule(d):
+                    # a LIBRARY rule rewrites only the library's own objects (K-SAG F25-5 C,
+                    # THE predicate jacopy.core.trust.library_node): a caller's subclass of a
+                    # concrete library class keeps its typing, never the library's rules
+                    if foreign is None:
+                        foreign = _holds_foreign_node(expr)
+                    if foreign:
+                        continue
                 try:
                     hit = d.matches(expr)
                 except budget:

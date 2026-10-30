@@ -575,7 +575,7 @@ def prove_chi_chi_bracket_vanishes(
     )
 
     if w is None:
-        w = _fresh_section(alg, z, y)
+        w = _fresh_section(alg, z, y, registry=registry)
     engine = severa_engine(
         alg, registry, leibniz_rules=False
     )

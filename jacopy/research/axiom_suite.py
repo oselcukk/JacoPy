@@ -350,19 +350,35 @@ class AxiomSuite:
         return set(names_in(*exprs))
 
     def _fresh_vectors(self, k: int, avoid: set):
+        """``k`` fresh evaluation vector fields: names outside ``avoid`` and
+        nobody's in the registry (no declaration involves them, no class or
+        predicate declaration answers for them; K-SAG F25G4 T1 K-2)."""
         from jacopy.central.objects import vector_fields
-        from jacopy.core.fresh import fresh_names
+        from jacopy.central.objects.vector_field import VectorField
+        from jacopy.core.fresh import fresh_unclaimed_name
 
         if not k:
             return ()
-        names = fresh_names([f"ξ{_sub(i)}" for i in range(1, k + 1)], avoid_names=avoid)
+        taken = set(avoid)
+        names = []
+        for i in range(1, k + 1):
+            n = fresh_unclaimed_name(f"ξ{_sub(i)}", avoid_names=taken, registry=self.registry, make=VectorField)
+            taken.add(n)
+            names.append(n)
         return vector_fields(" ".join(names))
 
-    def _fresh_probe(self, avoid: set) -> Expr:
-        from jacopy.central.objects import functions
-
+    def _fresh_probe(self, avoid: set, exprs=()) -> Expr:
+        """THE probe of a vector-valued component: a generic function
+        certified by THE judge (:func:`jacopy.proof.kernel.extensionality.
+        require_generic_function` for a given probe,
+        :func:`~jacopy.proof.kernel.extensionality.fresh_generic_function`
+        for the default). A probe carrying any property besides being a
+        function (a constant, a declared ``Scalar``) is not a faithful test
+        of a vector identity: a vector field acting on it may vanish
+        (K-SAG F25-5 T5-C1). ``exprs`` are the expressions checked (the
+        certificate's claim); ``avoid`` the names they hold."""
         from jacopy.core.expr import Symbol
-        from jacopy.core.properties import Graded
+        from jacopy.proof.kernel.extensionality import fresh_generic_function, require_generic_function
 
         if self._probe_given:
             if not isinstance(self.probe, Symbol):
@@ -395,30 +411,11 @@ class AxiomSuite:
                     f"the probe {self.probe._repr_inner()!r} is not a "
                     "declared degree-0 scalar function on this registry"
                 )
+            # THE judge: a generic function (no other property, its name
+            # nobody else's); its refusal says why
+            require_generic_function(self.probe, avoid=tuple(exprs), registry=self.registry)
             return self.probe
-        from jacopy.core.fresh import candidates
-
-        # skip names in the expression AND names the registry already
-        # grades as something other than a scalar function (a user's
-        # 2-form generator called ħ must be neither reused nor
-        # re-declared); the candidates are THE fresh-name sequence
-        full = next(
-            c for c in candidates("ħ")
-            if c not in avoid and self._scalar_degree(Symbol(c)) in (0, None)
-        )
-        # one declaration per name and REGISTRY: a symbol already
-        # declared on this registry (by an earlier suite sharing it)
-        # is reused rather than re-declared
-        cache = getattr(self, "_probe_cache", None)
-        if cache is None:
-            cache = self._probe_cache = {}
-        if full not in cache:
-            sym = Symbol(full)
-            if self._scalar_degree(sym) == 0:
-                cache[full] = sym
-            else:
-                (cache[full],) = functions(full, registry=self.registry)
-        return cache[full]
+        return fresh_generic_function(avoid=tuple(exprs), hint="ħ", registry=self.registry).atom
 
     def _scalar_degree(self, sym) -> Optional[int]:
         """The registry's declared degree of ``sym`` as an int, or
@@ -465,7 +462,7 @@ class AxiomSuite:
         it)."""
         avoid = self._names_in(comp) if avoid is None else avoid
         if slot.kind == "vector":
-            return Act(comp, self._fresh_probe(avoid))
+            return Act(comp, self._fresh_probe(avoid, (comp,)))
         if slot.kind == "function":
             return comp
         k = slot.degree
@@ -574,7 +571,7 @@ class AxiomSuite:
 
         br, rho = self.data.bracket, self.data.anchor
         body = Sum(rho(br(e1, e2)), Neg(lie_bracket(rho(e1), rho(e2))))
-        node = Act(body, self._fresh_probe(self._names_in(body)))
+        node = Act(body, self._fresh_probe(self._names_in(body), (body,)))
         eng = self.engine_for(node)
         t = time.time()
         res = self._normalize(eng, node)
@@ -613,7 +610,7 @@ class AxiomSuite:
                 res = prove_with_bracket_identities(
                     node,
                     Integer(0),
-                    self._fresh_probe(avoid),
+                    self._fresh_probe(avoid, (comp,)),
                     registry=self.registry,
                     engine=eng,
                     max_steps=max_steps,

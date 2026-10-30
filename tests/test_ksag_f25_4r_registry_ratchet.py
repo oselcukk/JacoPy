@@ -61,25 +61,7 @@ def _getattr_reg(n):
 # --------------------------------------------------------------------- #
 
 #: (module, class) -> owner lane / reason it is still open (may only shrink)
-UNSTORED_REGISTRY_READS = {
-    ("jacopy/research/engine_assembly.py", "ZeroProductDefinition"): "outside lane R",
-    ("jacopy/central/tangent/definitions.py", "FrameDualityDefinition"): "outside lane R",
-    ("jacopy/central/tangent/cartan_rules.py", "LieIotaCommutatorDefinition"): "outside lane R",
-    ("jacopy/central/tangent/cartan_rules.py", "DSquaredZeroDefinition"): "outside lane R",
-    ("jacopy/central/tangent/anholonomy.py", "FrameBracketCoefficientDefinition"): "outside lane R",
-    ("jacopy/central/tangent/anholonomy.py", "HolonomicFrameDefinition"): "outside lane R",
-    ("jacopy/central/algebroid/operators.py", "JacobiatorExpansionDefinition"): "outside lane R",
-    ("jacopy/central/algebroid/operators.py", "DerivatorExpansionDefinition"): "outside lane R",
-    ("jacopy/central/algebroid/operators.py", "PredatorExpansionDefinition"): "outside lane R",
-    ("jacopy/central/objects/multivector_interior.py", "MultivectorInteriorDecomposableDefinition"): "outside lane R",
-    ("jacopy/central/objects/multivector_interior.py", "MultivectorWedgeEvalDefinition"): "outside lane R",
-    ("jacopy/central/objects/endomorphism.py", "EndoInverseDefinition"): "outside lane R",
-    ("jacopy/central/calculus/indexed_rules.py", "IndexedSumEvalPushInDefinition"): "outside lane R",
-    ("jacopy/central/calculus/symmetrize_rules.py", "SymAltEvalDefinition"): "outside lane R",
-    ("jacopy/central/calculus/partial_eval_rules.py", "PartialEvalCollapseDefinition"): "outside lane R",
-    ("jacopy/central/calculus/partial_eval_rules.py", "AlternatingPartialEvalAsInteriorDefinition"): "outside lane R",
-    ("jacopy/central/calculus/partial_eval_rules.py", "MusicalAsPartialEvalDefinition"): "outside lane R",
-}
+UNSTORED_REGISTRY_READS: dict = {}  # emptied by K-SAG F25-5 lane C: the 17 rules ask typed_site(expr), the context
 
 
 def _unstored_reads():

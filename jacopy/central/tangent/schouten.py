@@ -147,6 +147,19 @@ class SchoutenBracket(GradedBracket):
 SN = SchoutenBracket()
 
 
+def is_library_schouten(bracket) -> bool:
+    """THE test that ``bracket`` is the library's Schouten-Nijenhuis
+    bracket: its exact library class. A caller's subclass is the caller's
+    bracket, defined by the caller's own ``expand`` (unfolded as a caller
+    requirement by the verifier), never by the library's SN formula
+    (K-SAG F25G4 S-2): THE library-object question
+    (:func:`jacopy.core.trust.library_node`) asked of an SN bracket. The
+    oracle restates it independently (exact type)."""
+    from jacopy.core.trust import library_node
+
+    return isinstance(bracket, SchoutenBracket) and library_node(bracket)
+
+
 def sn_bracket(a: Expr, b: Expr) -> BracketApply:
     """``[a, b]_SN`` — an inert node; expansion is definitional."""
     if not isinstance(a, Expr) or not isinstance(b, Expr):
@@ -243,7 +256,7 @@ class SNExpansionDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, BracketApply)
-            and isinstance(expr.bracket, SchoutenBracket)
+            and is_library_schouten(expr.bracket)
             and _sn_expand(expr.a, expr.b, self._registry) is not None
         )
 
