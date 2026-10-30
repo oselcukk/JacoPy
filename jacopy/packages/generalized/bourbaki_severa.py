@@ -45,6 +45,7 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.result import Goal, ProofResult, certify, prover
 from jacopy.packages.generalized._recorded import recorded_normal_form, zero_result
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.declarations import DeclaredRule
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ProofFailure
@@ -285,24 +286,26 @@ class LeftLeibnizTheoremRule(CitedTheoremMixin, Definition):
         )
 
 
-class LSymbolViaChiDefinition(Definition):
-    """(8.3): the symbol decomposes as ``𝕃_{df} r → χ(l_{df} r)``."""
+class LSymbolViaChiDefinition(DeclaredRule):
+    """(8.3): the symbol decomposes as ``𝕃_{df} r → χ(l_{df} r)`` — a datum
+    of the exact almost-Bourbaki algebroid (B Definition 8.1: ``L = χl``). A
+    DECLARED rule of ONE exact structure (licence ``exact``): it mints a
+    ``χ`` node, which exists only there (K-SAG F25G4 L2-5)."""
 
-    name = "(8.3): 𝕃 = χ∘l"
+    licence = "exact"
     source = (
         cite("CatalOzerDereliDogan2022", "Eq. (8.3)"),
         cite("CatalOzerDereliDogan2022", "Definition 8.1 (L = χl)"),
     )
     anchor = BSymbolL
 
-    def __init__(self, alg=None) -> None:
-        # the exact decomposition is a datum of ONE structure: scoped to it
-        # (None: every structure's own 𝕃 → its own χ; K-SAG F25-4R bq)
-        from jacopy.packages.generalized.bourbaki_exact import _rule_scope
+    def __init__(self, alg) -> None:
+        # the exact decomposition is a datum of ONE exact structure: its owner
+        from jacopy.packages.generalized.bourbaki_exact import EXACTNESS_TEXT, _exact_owner
 
-        self._scope = _rule_scope(alg, "LSymbolViaChiDefinition")
-        if self._scope is not None:
-            self.owner = self._scope
+        self._scope = _exact_owner(alg, "LSymbolViaChiDefinition")
+        self.owner = self._scope
+        self.name = f"(8.3): 𝕃 = χ∘l ({self._scope.name}, Definition 8.1; {EXACTNESS_TEXT})"
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
@@ -312,12 +315,10 @@ class LSymbolViaChiDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
-        return isinstance(expr, BSymbolL) and (
-            self._scope is None or same_algebroid(self._scope, expr.algebroid)
-        )
+        return isinstance(expr, BSymbolL) and same_algebroid(self._scope, expr.algebroid)
 
     def rewrite(self, expr: Expr) -> Expr:
-        return ChiSec(expr.algebroid, BSymbol(expr.f, expr.r))
+        return ChiSec(self._scope, BSymbol(expr.f, expr.r))
 
 
 class SymPartCollectDeclaration(Definition):

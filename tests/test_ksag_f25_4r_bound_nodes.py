@@ -245,7 +245,13 @@ def test_two_bourbaki_structures_on_one_bundle_do_not_share_rules():
     plain = E.stripped()
     assert plain.declarations == frozenset() and plain != E and P.same_algebroid(plain, E)
     assert S.BMetric(plain, u, v) == S.BMetric(E, u, v)
-    assert S.BourbakiInvarianceDeclaration(plain, reg).matches(_instance(E, u, v, w)[0])
+    # (7.8) is a DeclaredRule (J-001, K-SAG F25-5 lane R): not built for the
+    # stripped copy; a copy declaring it owns E's nodes
+    from jacopy.errors import MissingDeclarationError
+
+    with pytest.raises(MissingDeclarationError):
+        S.BourbakiInvarianceDeclaration(plain, reg)
+    assert S.BourbakiInvarianceDeclaration(plain.with_declarations("bourbaki-invariance"), reg).matches(_instance(E, u, v, w)[0])
     assert E.with_declarations("jacobi").quintet == E.quintet
 
 
@@ -253,7 +259,7 @@ def test_two_quintets_on_one_carrier_are_different_bourbaki_structures():
     # KS-NEW-2 (b)/(c): the quintet (R, Z) ENTERS the structural identity
     reg, E, F, u, v, w, uF, eng = _bourbaki()
     B2 = P.BourbakiPreCalculus("B2")
-    EB2 = _other(E, quintet=B2)  # the same carrier, another (R, Z)
+    EB2 = _other(E, quintet=B2).with_declarations("bourbaki-invariance")  # the same carrier, another (R, Z)
     assert EB2 != E and not P.same_algebroid(EB2, E) and P.same_algebroid(EB2, EB2.stripped())
     assert EB2.identity_fields() == E.identity_fields()[:3] + (B2.R, B2.Z)
     # they share no node ...
@@ -373,7 +379,7 @@ def test_phi_chi_of_another_structure_never_mix_with_this_ones_rules():
     reg, E, F, u, v, w, uF, eng = _bourbaki()
     (z,) = E.quintet.z_sections("z")
     (U,) = vector_fields("U")
-    E2 = _other(E, "E2")
+    E2 = _other(E, "E2").with_declarations("exact")  # χ, φ exist on an exact structure only (F25G4 L2-5)
     xeng = X.exact_bourbaki_engine(E, reg, isotropic=True)
     # E2's φ, χ are sections of the same bundle: well-typed in E's g, but no
     # rule of E's splitting data applies to them
@@ -441,20 +447,29 @@ def test_e_is_typed_from_the_structure_not_from_a_node_table():
 def test_splitting_rule_scopes_refuse_a_bare_name():
     # lane R addition: a str scope has no identity — refused, never silently inert
     reg, E, F, u, v, w, uF, eng = _bourbaki()
-    for cls in (X.SplitAnchorDefinition, X.LieZDefinitionRule, X.SymPartChiSwapDeclaration,
-                X.DopViaChiDefinition, X.Iota99Definition, X.BLieREChiDirectionVanishes):
+    from jacopy.errors import MissingDeclarationError
+    from jacopy.packages.generalized.bourbaki_severa import LSymbolViaChiDefinition, PhiIsotropyDeclaration
+
+    for cls in (X.LieZDefinitionRule, X.SymPartChiSwapDeclaration, X.Iota99Definition):
         with pytest.raises(TypeError):
             cls("E")
         with pytest.raises(TypeError):
             cls(E.carrier)
         cls(None)
         cls(E)
-    from jacopy.packages.generalized.bourbaki_severa import LSymbolViaChiDefinition, PhiIsotropyDeclaration
-
-    for cls in (LSymbolViaChiDefinition, PhiIsotropyDeclaration):
-        with pytest.raises(TypeError):
-            cls("E")
+    # the rules licensed by the exactness (8.5) are DeclaredRules of ONE exact
+    # structure (K-SAG F25-5 lane R, F25G4 L2-5, J-001): an owner is required,
+    # and a structure that does not declare "exact" is refused
+    for cls in (X.SplitAnchorDefinition, X.DopViaChiDefinition, X.BLieREChiDirectionVanishes, LSymbolViaChiDefinition):
+        for bad in ("E", E.carrier, None):
+            with pytest.raises(TypeError):
+                cls(bad)
+        with pytest.raises(MissingDeclarationError):
+            cls(E.stripped())
         cls(E)
+    with pytest.raises(TypeError):
+        PhiIsotropyDeclaration("E")
+    PhiIsotropyDeclaration(E)
 
 
 def test_wrong_fix_structure_check_dropped(monkeypatch):

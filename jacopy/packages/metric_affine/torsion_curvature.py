@@ -37,7 +37,7 @@ from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.central.objects.bundle import Bundle, TM, TangentBundle
-from jacopy.central.objects.connection import Connection
+from jacopy.central.objects.connection import Connection, connection_structure
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
@@ -46,7 +46,7 @@ class Torsion(Derivation):
     """``T(X, Y)`` — the torsion of a connection, itself a section
     (degree-0 atom, wedge degree 1; slot protocol on ``X, Y``)."""
 
-    __slots__ = ("_connection_name", "_bundle", "_X", "_Y")
+    __slots__ = ("_connection_name", "_bundle", "_X", "_Y", "_structure")
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -60,6 +60,7 @@ class Torsion(Derivation):
         *,
         bundle: Optional[Bundle] = None,
         name: Optional[str] = None,
+        structure=None,
     ) -> None:
         for s in (X, Y):
             if not isinstance(s, Expr):
@@ -68,6 +69,9 @@ class Torsion(Derivation):
         self._init_display(name, f"T({X._repr_inner()},{Y._repr_inner()})")
         self._connection_name = connection_name
         self._bundle = bundle if bundle is not None else TM
+        # the connection's structure (an E-connection's algebroid carrier;
+        # KS-4, K-SAG F25-5 lane R T5-R1)
+        self._structure = connection_structure(structure, self._bundle)
         self._X = X
         self._Y = Y
 
@@ -87,6 +91,11 @@ class Torsion(Derivation):
         return self._bundle
 
     @property
+    def connection_structure(self):
+        """The connection's structure (an algebroid carrier, or ``None``)."""
+        return self._structure
+
+    @property
     def arguments(self) -> Tuple[Expr, Expr]:
         return (self._X, self._Y)
 
@@ -102,7 +111,8 @@ class Torsion(Derivation):
         from jacopy.core.fields import rebuilt_display_name
 
         return Torsion(
-            self._connection_name, X, Y, bundle=self._bundle, name=rebuilt_display_name(self, (X, Y)))
+            self._connection_name, X, Y, bundle=self._bundle, name=rebuilt_display_name(self, (X, Y)),
+            structure=self._structure)
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``T(X, Y)`` of two sections of the connection's bundle is a section there."""
@@ -116,6 +126,7 @@ class Torsion(Derivation):
             self._degree,
             self._connection_name,
             self._bundle,
+            self._structure,
             self._X,
             self._Y,
         )
@@ -125,7 +136,7 @@ class Curvature(Derivation):
     """``R(X, Y)Z`` — the curvature of a connection applied to ``Z``,
     itself a section (degree-0 atom, wedge degree 1)."""
 
-    __slots__ = ("_connection_name", "_bundle", "_X", "_Y", "_Z")
+    __slots__ = ("_connection_name", "_bundle", "_X", "_Y", "_Z", "_structure")
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -140,6 +151,7 @@ class Curvature(Derivation):
         *,
         bundle: Optional[Bundle] = None,
         name: Optional[str] = None,
+        structure=None,
     ) -> None:
         for s in (X, Y, Z):
             if not isinstance(s, Expr):
@@ -151,6 +163,9 @@ class Curvature(Derivation):
             ))
         self._connection_name = connection_name
         self._bundle = bundle if bundle is not None else TM
+        # the connection's structure (an E-connection's algebroid carrier;
+        # KS-4, K-SAG F25-5 lane R T5-R1)
+        self._structure = connection_structure(structure, self._bundle)
         self._X = X
         self._Y = Y
         self._Z = Z
@@ -171,6 +186,11 @@ class Curvature(Derivation):
         return self._bundle
 
     @property
+    def connection_structure(self):
+        """The connection's structure (an algebroid carrier, or ``None``)."""
+        return self._structure
+
+    @property
     def arguments(self) -> Tuple[Expr, Expr, Expr]:
         return (self._X, self._Y, self._Z)
 
@@ -186,7 +206,8 @@ class Curvature(Derivation):
         from jacopy.core.fields import rebuilt_display_name
 
         return Curvature(
-            self._connection_name, X, Y, Z, bundle=self._bundle, name=rebuilt_display_name(self, (X, Y, Z)))
+            self._connection_name, X, Y, Z, bundle=self._bundle, name=rebuilt_display_name(self, (X, Y, Z)),
+            structure=self._structure)
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``R(X, Y)Z`` of three sections of the connection's bundle is a section
@@ -203,6 +224,7 @@ class Curvature(Derivation):
             self._degree,
             self._connection_name,
             self._bundle,
+            self._structure,
             self._X,
             self._Y,
             self._Z,
@@ -213,21 +235,21 @@ def torsion(conn: Connection, X: Expr, Y: Expr) -> Torsion:
     """``T(X, Y)`` of the given connection."""
     if not isinstance(conn, Connection):
         raise TypeError("torsion expects a Connection")
-    return Torsion(conn.name, X, Y, bundle=conn.bundle)
+    return Torsion(conn.name, X, Y, bundle=conn.bundle, structure=conn.structure)
 
 
 def curvature(conn: Connection, X: Expr, Y: Expr, Z: Expr) -> Curvature:
     """``R(X, Y)Z`` of the given connection."""
     if not isinstance(conn, Connection):
         raise TypeError("curvature expects a Connection")
-    return Curvature(conn.name, X, Y, Z, bundle=conn.bundle)
+    return Curvature(conn.name, X, Y, Z, bundle=conn.bundle, structure=conn.structure)
 
 
 def _nabla(node, X: Expr, T: Expr) -> Expr:
     from jacopy.central.objects.connection import CovariantOp
 
     return Act(
-        CovariantOp(node.connection_name, X, bundle=node.bundle), T
+        CovariantOp(node.connection_name, X, bundle=node.bundle, structure=node.connection_structure), T
     )
 
 

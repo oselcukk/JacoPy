@@ -643,24 +643,26 @@ def _dd_zero_theorem(alg: Algebroid) -> Theorem:
 
 
 class DNumericHomogeneityDeclaration(Definition):
-    """THEOREM-classified rule: ``D(c·h) = c·D(h)`` and ``D(c) = 0``
-    for NUMERIC ``c``.
+    """ASSUMPTION rule (an opt-in hypothesis, recorded as such on every
+    step): ``D(c·h) = c·D(h)`` and ``D(c) = 0`` for NUMERIC ``c``.
 
-    The bare (L) alone does not provide this — but under the same
-    assumptions as Prop 2.2 it is DERIVED, not declared:
+    The bare (L) alone does not provide this. Under the assumptions of
+    Uchino's Proposition 2.2 ([C5] + (L), the LWX data) it is a theorem:
 
         ⟨D(c·f) − c·D(f), y⟩ = ½ρ(y)(c·f) − c·½ρ(y)(f) = 0
 
     for every generic ``y`` (Prop 2.2 twice + ℝ-linearity of the
-    vector-field action), hence ``D(c·f) = c·D(f)`` by
-    non-degeneracy; ``D(c) = 0`` is the ``f = 1`` case combined with
-    ``D(1) = 0`` (from (L): ``D(1·1) = 2·D(1)``). The mechanical
-    derivation is :func:`prove_d_numeric_homogeneity`; the classical
-    Remark 2.2 corollary therefore needs NO extra axiom. (The class
-    name is kept for API stability; ``Declaration`` is historical —
-    the rule cites a theorem.)"""
+    vector-field action), hence ``D(c·f) = c·D(f)`` by non-degeneracy;
+    ``D(c) = 0`` is the ``f = 1`` case combined with ``D(1) = 0`` (from
+    (L): ``D(1·1) = 2·D(1)``). That derivation is mechanized separately,
+    one numeric ``c`` per call (:func:`prove_d_numeric_homogeneity`); THIS
+    rule does not cite it (it fires for every numeric ``c``), so it is an
+    assumption, not a theorem citation (K-SAG F25-5 lane R, T2b L3-4: the
+    docstring called it "THEOREM-classified" and the rule had no
+    source)."""
 
-    role = "assumption"  # a declared axiom, not a definition
+    role = "assumption"  # an opt-in hypothesis; the derivation is the separate prover
+    source = cite("Uchino2002", "Proposition 2.2")
 
     anchor = CourantD
 
@@ -668,8 +670,8 @@ class DNumericHomogeneityDeclaration(Definition):
         self._alg = alg
         self.owner = alg
         self.name = (
-            f"ℝ-homogeneity of D ({alg.name}) — DERIVED from "
-            "Prop 2.2 + non-degeneracy: D(c·h) = c·D(h), D(c) = 0"
+            f"ℝ-homogeneity of D ({alg.name}) — assumed (derivable from "
+            "Prop 2.2 + non-degeneracy): D(c·h) = c·D(h), D(c) = 0"
         )
 
     def matches(self, expr: Expr) -> bool:

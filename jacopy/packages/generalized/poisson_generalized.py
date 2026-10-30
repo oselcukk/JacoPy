@@ -757,20 +757,23 @@ class SharpPairingExactFoldDefinition(Definition):
 
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.pairing import Pairing
+        from jacopy.packages.poisson.core import pairing_roles
+
+        return isinstance(expr, Pairing) and pairing_roles(expr, self._exact_sharp) is not None  # by ROLE
+
+    def _exact_sharp(self, x) -> bool:
         from jacopy.packages.poisson.showcase import is_exact_form
 
-        return (
-            isinstance(expr, Pairing)
-            and isinstance(expr.X, self._sharp_cls)
-            and _same_value(expr.X.pi, self._N.pi)
-            and is_exact_form(expr.X.omega)
-        )
+        return isinstance(x, self._sharp_cls) and _same_value(x.pi, self._N.pi) and is_exact_form(x.omega)
 
     def rewrite(self, expr: Expr) -> Expr:
+        from jacopy.packages.poisson.core import pairing_roles
+
+        sharp, b, _ = pairing_roles(expr, self._exact_sharp)
         return MultiEval(
             self._N.pi,
-            expr.X.omega,
-            expr.alpha,
+            sharp.omega,
+            b,
             alternating=True,
             slot_kind="covector",
         )
@@ -804,24 +807,26 @@ class SharpPairingSideDefinition(Definition):
         from jacopy.core.pairing import Pairing
         from jacopy.packages.poisson.showcase import is_exact_form
 
+        from jacopy.packages.poisson.core import pairing_roles
+
+        roles = pairing_roles(expr, self._sharp) if isinstance(expr, Pairing) else None  # by ROLE
+        if roles is None:
+            return False
+        sharp, a, _ = roles
         return (
-            isinstance(expr, Pairing)
-            and isinstance(expr.X, self._sharp_cls)
-            and _same_value(expr.X.pi, self._N.pi)
-            and not is_exact_form(expr.X.omega)
-            and not is_exact_form(expr.alpha)
-            and precedes(expr.alpha, expr.X.omega)  # THE structural order (jacopy.core.order)
+            not is_exact_form(sharp.omega)
+            and not is_exact_form(a)
+            and precedes(a, sharp.omega)  # THE structural order (jacopy.core.order)
         )
+
+    def _sharp(self, x) -> bool:
+        return isinstance(x, self._sharp_cls) and _same_value(x.pi, self._N.pi)
 
     def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.core.pairing import Pairing
+        from jacopy.packages.poisson.core import pairing_roles
 
-        return Neg(
-            Pairing(
-                expr.X.omega,
-                self._N.sharp_vf(expr.alpha),
-            )
-        )
+        sharp, a, pair = pairing_roles(expr, self._sharp)
+        return Neg(pair(self._N.sharp_vf(a), sharp.omega))
 
 
 def _invariance_engine(N, registry, *, declare_poisson: bool):

@@ -35,7 +35,7 @@ exact pre-metric-Bourbaki algebroid induces a Bourbaki pre-calculus.
 
 from __future__ import annotations
 
-from jacopy.central.algebroid.context import owned_by, scope_owns  # THE ownership tests (K-SAG 2.5 lane K)
+from jacopy.central.algebroid.context import owned_by  # THE carrier ownership test (K-SAG 2.5 lane K)
 
 from typing import Any, List, Optional
 
@@ -48,6 +48,7 @@ from jacopy.core.expr import (
 )
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.declarations import DeclaredRule
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.theorems import Theorem
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
@@ -81,20 +82,63 @@ from jacopy.packages.generalized.bourbaki_structure import (
 )
 
 
+#: The splitting texts every step resting on the exact data records (B,
+#: local PDF of arXiv:2210.00548: Definition 8.1, Eq. (8.5); the sentence
+#: after Definition 8.1, Eq. (8.6)).
+EXACTNESS_TEXT = "(8.5) exact: 0 → Z →χ E →ρ T(M) → 0 (ker ρ = im χ)"
+SPLITTING_TEXT = (
+    "(8.6) φ is a right splitting of ρ (ρφ = id; it exists on a paracompact manifold, "
+    "B Section 8 after Definition 8.1)"
+)
+
+
+def exact_structure(alg, cls_name: str) -> "BourbakiAlgebroid":
+    """THE route of every splitting datum to its structure: ``alg`` is a
+    :class:`BourbakiAlgebroid` (:func:`bound_algebroid`) that DECLARES
+    ``exact``. ``χ`` exists only in an exact almost-Bourbaki algebroid
+    (B Definition 8.1: it is a datum of the nonet, absent from Definitions
+    6.2 / 7.1), and the right splitting ``φ`` exists because the exact
+    sequence (8.5) splits (B Section 8, after Definition 8.1). On any other
+    structure ``χ`` and ``φ`` are undefined objects, so no node of them is
+    ever built (defined-object rule, K-SAG F25G4 K3e L2-5):
+    :class:`~jacopy.errors.MissingDeclarationError` through THE declaration
+    check (:func:`~jacopy.proof.declarations.require_declarations`)."""
+    from jacopy.proof.declarations import require_declarations
+
+    alg = bound_algebroid(alg, cls_name)
+    require_declarations(alg, "exact", what=cls_name)
+    return alg
+
+
 class PhiSec(_SlotAtom):
-    """``φ(U) ∈ 𝔛(E)`` — the right-splitting's image of an M-vector
-    (``ρφ = id``) in the exact algebroid ``alg`` (REQUIRED; identity: the
-    splitting is a datum of ONE structure, K-SAG F25-4R bq)."""
+    """``φ(U) ∈ 𝔛(E)`` — the right splitting's image of an M-vector
+    (``ρφ = id``, (8.6)) in the EXACT algebroid ``alg`` (REQUIRED, declaring
+    ``exact``; identity: the splitting is a datum of ONE structure, K-SAG
+    F25-4R bq, F25G4 L2-5).
+
+    One structure, one splitting: the structure carries exactly one right
+    splitting ``φ`` and one inclusion ``χ`` (no splitting parameter), so the
+    node is keyed by the structure identity (carrier + quintet,
+    :func:`structure_identity`); a SECOND splitting is a second structure
+    (another name), never a second ``φ`` of this one."""
 
     __slots__ = ("_alg",)
 
     def __init__(self, alg: BourbakiAlgebroid, U: Expr) -> None:
         super().__init__(f"φ({U._repr_inner()})", U)
-        self._alg = bound_algebroid(alg, "PhiSec")
+        # every route to the node (constructor, with_slots, pickle / copy via
+        # __reduce__) goes through THE exact-structure check
+        self._alg = exact_structure(alg, "PhiSec")
 
     @property
     def algebroid(self) -> BourbakiAlgebroid:
         return self._alg
+
+    def __reduce__(self):
+        return (type(self), (self._alg, self._slots[0]))
+
+    def _key(self) -> Any:
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     @property
     def U(self) -> Expr:
@@ -102,9 +146,6 @@ class PhiSec(_SlotAtom):
 
     def with_slots(self, U: Expr) -> "PhiSec":
         return PhiSec(self._alg, U)
-
-    def _key(self) -> Any:
-        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25-4R bq): ``φ(U)`` of an M-vector is a
@@ -116,18 +157,27 @@ class PhiSec(_SlotAtom):
 
 
 class ChiSec(_SlotAtom):
-    """``χ(z) ∈ 𝔛(E)`` — the inclusion of a Z-section (``ρχ = 0``) into
-    the exact algebroid ``alg`` (REQUIRED; identity)."""
+    """``χ(z) ∈ 𝔛(E)`` — the inclusion of a Z-section (``ρχ = 0``, (8.5))
+    into the EXACT algebroid ``alg`` (REQUIRED, declaring ``exact``;
+    identity)."""
 
     __slots__ = ("_alg",)
 
     def __init__(self, alg: BourbakiAlgebroid, z: Expr) -> None:
         super().__init__(f"χ({z._repr_inner()})", z)
-        self._alg = bound_algebroid(alg, "ChiSec")
+        # every route to the node (constructor, with_slots, pickle / copy via
+        # __reduce__) goes through THE exact-structure check
+        self._alg = exact_structure(alg, "ChiSec")
 
     @property
     def algebroid(self) -> BourbakiAlgebroid:
         return self._alg
+
+    def __reduce__(self):
+        return (type(self), (self._alg, self._slots[0]))
+
+    def _key(self) -> Any:
+        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     @property
     def z(self) -> Expr:
@@ -135,9 +185,6 @@ class ChiSec(_SlotAtom):
 
     def with_slots(self, z: Expr) -> "ChiSec":
         return ChiSec(self._alg, z)
-
-    def _key(self) -> Any:
-        return (type(self).__name__, self._slots, structure_identity(self._alg))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25-3, F25-4R bq): ``χ(z)`` of a Z-section
@@ -151,7 +198,9 @@ class ChiSec(_SlotAtom):
 
 
 def _own(alg, node) -> bool:
-    """``node`` is a structure node of ``alg`` (carrier identity)."""
+    """``node`` is a structure node of ``alg``: THE structure identity
+    (:func:`same_algebroid`: carrier AND quintet; a carrier test alone
+    cannot tell two structures on one carrier apart, K-SAG F25G4 T2b S-1)."""
     return same_algebroid(alg, getattr(node, "algebroid", None))
 
 
@@ -167,9 +216,25 @@ def _rule_scope(scope, cls_name: str):
 
 
 def _scope_owns_node(scope, node) -> bool:
-    """A rule scope owns a structure node: unscoped, or the node's structure
-    is the scope's (carrier identity)."""
+    """A rule scope owns a structure node (φ, χ, g, 𝔻, ℒ^R): unscoped, or
+    the node's structure is the scope's (structure identity, :func:`_own`).
+    The ONE scope test of the splitting rules: a bracket or an anchor node
+    is a datum of the CARRIER (shared by every structure on it), so a rule
+    is scoped by the φ/χ node it rewrites, never by the bracket or anchor
+    around it (K-SAG F25G4 T2b S-1, K-N5)."""
     return scope is None or _own(scope, node)
+
+
+def _exact_owner(alg, cls_name: str):
+    """The OWNER of a rule licensed by the exactness (8.5): the
+    :class:`Algebroid` whose exact data it states — required (a
+    :class:`~jacopy.proof.declarations.DeclaredRule` has an owner; no
+    unscoped form, no bare name, no carrier). Its licence ``exact`` is
+    checked by the declared-rule contract at construction and at every
+    firing (K-SAG F25G4 L2-5, J-001)."""
+    if not isinstance(alg, Algebroid):
+        raise TypeError(f"{cls_name} expects the exact Algebroid it is a datum of; got {type(alg).__name__}")
+    return alg
 
 
 # ------------------------------------------------------------------ #
@@ -177,34 +242,34 @@ def _scope_owns_node(scope, node) -> bool:
 # ------------------------------------------------------------------ #
 
 
-class SplitAnchorDefinition(Definition):
+class SplitAnchorDefinition(DeclaredRule):
     """Exactness + splitting on the anchor: ``ρ(φU) → U`` and
-    ``ρ(χz) → 0`` (8.5).
+    ``ρ(χz) → 0`` — a DECLARED rule of ONE exact structure (licence
+    ``exact``, owner the structure): (8.5) is the exactness of
+    ``0 → Z →χ E →ρ T(M) → 0`` (``ρχ = 0``) and ``ρφ = id`` is the right
+    splitting (8.6) that exactness provides. Both hypotheses are the
+    structure's declaration, so every step records them (the rule's name,
+    ``"declared"``; K-SAG F25G4 K3e L2-5: they used to close silently).
 
-    The splitting data belongs to ONE structure: when constructed
-    with an ``algebroid_name`` the rule fires only on THAT
-    algebroid's anchor — a foreign anchor applied to a φ/χ atom
-    stays symbolic instead of inheriting the splitting equations."""
+    Scope: the φ/χ node's structure is the owner's (structure identity,
+    carrier AND quintet) and the anchor is that structure's anchor — a
+    foreign anchor applied to a φ/χ atom, or another structure's φ/χ on
+    the same carrier, stays symbolic (K-SAG F25G4 T2b K-N5)."""
 
+    licence = "exact"
     source = (
         cite("CatalOzerDereliDogan2022", "Definition 8.1, Eq. (8.5)"),
-        cite("CatalOzerDereliDogan2022", "Section 8, splitting ρ_E φ = id after Eq. (8.5)"),
+        cite("CatalOzerDereliDogan2022", "Section 8, right splitting ρ_E φ = id after Definition 8.1, Eq. (8.6)"),
     )
     anchor = AnchoredVF
 
-    def __init__(
-        self, algebroid=None
-    ) -> None:
-        # an Algebroid (identity) or None (any structure's own φ/χ); a bare
-        # name is refused (K-SAG F25-4R bq)
-        self._scope = _rule_scope(algebroid, "SplitAnchorDefinition")
-        self._alg = getattr(self._scope, "name", None)
-        scope = (
-            "any" if self._scope is None else self._alg
-        )
+    def __init__(self, algebroid) -> None:
+        self._scope = _exact_owner(algebroid, "SplitAnchorDefinition")
+        self.owner = self._scope
+        self._alg = self._scope.name
         self.name = (
-            "exact splitting anchors: ρ∘φ = id, ρ∘χ = 0 "
-            f"(8.5; algebroid {scope})"
+            f"exact splitting anchors ({self._alg}): ρ∘χ = 0 by {EXACTNESS_TEXT}; "
+            f"ρ∘φ = id by {SPLITTING_TEXT}"
         )
 
     def matches(self, expr) -> bool:
@@ -216,13 +281,13 @@ class SplitAnchorDefinition(Definition):
 
     def _matches_shape(self, expr: Expr) -> bool:
         # the anchor is the φ/χ node's OWN structure's anchor (ρ_E of a φ_E),
-        # and the rule's scope owns it (identity, not name; K-SAG 2.5 lane K,
-        # F25-4R bq)
+        # and the rule's scope owns the φ/χ node (structure identity: carrier
+        # AND quintet — the anchor is a carrier datum; K-SAG F25G4 T2b S-1)
         return (
             isinstance(expr, AnchoredVF)
             and isinstance(expr.section, (PhiSec, ChiSec))
             and owned_by(expr.section.algebroid, expr)
-            and scope_owns(self._scope, expr)
+            and _scope_owns_node(self._scope, expr.section)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -288,15 +353,16 @@ class LieZDefinitionRule(CitedTheoremMixin, Definition):
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
 
     def _matches_shape(self, expr: Expr) -> bool:
-        # the bracket, φ and χ all of ONE structure, the rule's (identity, not
-        # name; K-SAG 2.5 lane K, F25-4R bq)
+        # the bracket, φ and χ all of ONE structure, the rule's (structure
+        # identity of the φ node, not the carrier of the bracket; K-SAG F25G4
+        # T2b S-1)
         return (
             isinstance(expr, AlgebroidBracket)
             and isinstance(expr.u, PhiSec)
             and isinstance(expr.v, ChiSec)
             and owned_by(expr.u.algebroid, expr)
             and _own(expr.u.algebroid, expr.v)
-            and scope_owns(self._scope, expr)
+            and _scope_owns_node(self._scope, expr.u)
             and self._licensed()
         )
 
@@ -373,15 +439,15 @@ class SymPartChiSwapDeclaration(Definition):
         return self._matches_shape(expr) and typed_site(expr)
 
     def _matches_shape(self, expr: Expr) -> bool:
-        # the bracket, χ and φ all of ONE structure (identity, not name;
-        # K-SAG 2.5 lane K, F25-4R bq)
+        # the bracket, χ and φ all of ONE structure, the rule's (structure
+        # identity of the χ node; K-SAG F25G4 T2b K-N5)
         return (
             isinstance(expr, AlgebroidBracket)
             and isinstance(expr.u, ChiSec)
             and isinstance(expr.v, PhiSec)
             and owned_by(expr.u.algebroid, expr)
             and _own(expr.u.algebroid, expr.v)
-            and scope_owns(self._scope, expr)
+            and _scope_owns_node(self._scope, expr.u)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -394,10 +460,13 @@ class SymPartChiSwapDeclaration(Definition):
         )
 
 
-class DopViaChiDefinition(Definition):
-    """(8.3): ``𝔻r → χ(d r)`` — the exact decomposition of 𝔻."""
+class DopViaChiDefinition(DeclaredRule):
+    """(8.3): ``𝔻r → χ(d r)`` — the exact decomposition of 𝔻, a datum of
+    the exact almost-Bourbaki algebroid (B Definition 8.1: ``D = χd``). A
+    DECLARED rule of ONE exact structure (licence ``exact``): it mints a
+    ``χ`` node, which exists only there (K-SAG F25G4 L2-5)."""
 
-    name = "(8.3): 𝔻 = χ∘d"
+    licence = "exact"
     source = (
         cite("CatalOzerDereliDogan2022", "Eq. (8.3)"),
         cite("CatalOzerDereliDogan2022", "Definition 8.1 (D = χd)"),
@@ -411,18 +480,16 @@ class DopViaChiDefinition(Definition):
 
         return self._matches_shape(expr) and typed_site(expr)
 
-    def __init__(self, alg=None) -> None:
-        # the exact decomposition is a datum of ONE structure: scoped to it
-        # (None: every structure's own 𝔻 → its own χ; K-SAG F25-4R bq)
-        self._scope = _rule_scope(alg, "DopViaChiDefinition")
-        if self._scope is not None:
-            self.owner = self._scope
+    def __init__(self, alg) -> None:
+        self._scope = _exact_owner(alg, "DopViaChiDefinition")
+        self.owner = self._scope
+        self.name = f"(8.3): 𝔻 = χ∘d ({self._scope.name}, Definition 8.1; {EXACTNESS_TEXT})"
 
     def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, BDop) and _scope_owns_node(self._scope, expr)
 
     def rewrite(self, expr: Expr) -> Expr:
-        return ChiSec(expr.algebroid, BD(expr.r))
+        return ChiSec(self._scope, BD(expr.r))
 
 
 class Iota99Definition(Definition):
@@ -542,12 +609,13 @@ class IsotropyDeclaration(Definition):
         return BIota(self._alg.anchor(other), chi.z)
 
 
-class BLieREChiDirectionVanishes(Definition):
+class BLieREChiDirectionVanishes(DeclaredRule):
     """``ℒ^R`` in a ``ρ∘χ = 0`` direction vanishes: exactness plus
     the ℝ-linearity of ``ℒ^R`` in the direction slot —
-    ``ℒ^R_{ρ(χz)} r = ℒ^R_0 r = 0``."""
+    ``ℒ^R_{ρ(χz)} r = ℒ^R_0 r = 0``. A DECLARED rule of ONE exact structure
+    (licence ``exact``; the exactness (8.5) is recorded on every step)."""
 
-    name = "exactness: ℒ^R_{ρχz} = 0 (ℝ-linearity in the direction)"
+    licence = "exact"
     source = cite("CatalOzerDereliDogan2022", "Proposition 9.1, proof (exactness and ℝ-linearity of ℒ^R)")
     anchor = BLieRE
 
@@ -558,12 +626,13 @@ class BLieREChiDirectionVanishes(Definition):
 
         return self._matches_shape(expr) and typed_site(expr)
 
-    def __init__(self, alg=None) -> None:
-        # exactness ρ∘χ = 0 is a datum of ONE structure (None: every
-        # structure's own ℒ^R in its own χ direction; K-SAG F25-4R bq)
-        self._scope = _rule_scope(alg, "BLieREChiDirectionVanishes")
-        if self._scope is not None:
-            self.owner = self._scope
+    def __init__(self, alg) -> None:
+        self._scope = _exact_owner(alg, "BLieREChiDirectionVanishes")
+        self.owner = self._scope
+        self.name = (
+            f"exactness ({self._scope.name}): ℒ^R_{{ρχz}} = 0 by {EXACTNESS_TEXT} "
+            "and the ℝ-linearity in the direction"
+        )
 
     def _matches_shape(self, expr: Expr) -> bool:
         return (
@@ -609,7 +678,13 @@ def exact_bourbaki_engine(
     """The splitting rules layered over the Bourbaki structure
     engine. ``invariance`` controls the (7.8) auto-rewrite (kept
     OFF inside the Prop 9.1 provers, which cite the instance
-    manually); ``isotropic`` opts into the declared g-isotropy."""
+    manually); ``isotropic`` opts into the declared g-isotropy.
+
+    The structure must declare ``exact`` (MissingDeclarationError
+    otherwise, THE declaration check): the splitting data ``φ``, ``χ`` exist
+    only on an exact structure (B Definition 8.1; K-SAG F25G4 L2-5), so an
+    "exact engine" of any other structure has nothing to state."""
+    exact_structure(alg, "exact_bourbaki_engine")
     rules: List[Definition] = [
         SplitAnchorDefinition(alg),
         BLieREChiDirectionVanishes(alg),

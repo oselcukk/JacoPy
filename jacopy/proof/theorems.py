@@ -87,6 +87,74 @@ def _requirement_signature(reqs):
     )
 
 
+def _applied_terms(e: Expr):
+    """The top-level terms of ``e`` (through Sum, Neg and products with
+    numeric factors): each an ``Act(op, h)`` gives ``h``; ``0`` gives
+    nothing; anything else gives ``None`` (not a probe application)."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.core.expr import Integer, Neg, Product, Rational, Sum
+
+    if isinstance(e, Integer) and e == Integer(0):
+        return []
+    if isinstance(e, Sum):
+        out = []
+        for c in e.children:
+            sub = _applied_terms(c)
+            if sub is None:
+                return None
+            out.extend(sub)
+        return out
+    if isinstance(e, Neg):
+        return _applied_terms(e.arg)
+    if isinstance(e, Product):
+        rest = [c for c in e.children if not isinstance(c, (Integer, Rational))]
+        return _applied_terms(rest[0]) if len(rest) == 1 else None
+    if isinstance(e, Act) and not isinstance(e.arg, Act) and e.arg.is_atom and not isinstance(e.arg, (Integer, Rational)):
+        return [e.arg]
+    return None
+
+
+def probe_function_of(lhs: Expr, rhs: Expr):
+    """The ONE function ``h`` a goal ``lhs = rhs`` is an operator identity
+    applied to (every top-level term on both sides ``Act(op, h)`` with the
+    same atom ``h``, or ``0``), else ``None``."""
+    hs = []
+    for side in (lhs, rhs):
+        terms = _applied_terms(side)
+        if terms is None:
+            return None
+        hs.extend(terms)
+    if not hs or any(h != hs[0] for h in hs):
+        return None
+    return hs[0]
+
+
+def probe_qualifier(lhs: Expr, rhs: Expr) -> str:
+    """The statement qualifier of a probe-application goal (``""`` for any
+    other goal): the operator identity is CLAIMED only for a certified
+    generic probe (THE probe judge: a fresh :class:`ProbeFunction` that
+    :func:`~jacopy.proof.kernel.extensionality.function_probe_conditions`
+    accepts); for any other function the record is about that function."""
+    h = probe_function_of(lhs, rhs)
+    if h is None:
+        return ""
+    from jacopy.central.objects.probe import ProbeFunction
+    from jacopy.proof.kernel.extensionality import function_probe_conditions
+
+    name = h._repr_inner()
+    if isinstance(h, ProbeFunction) and not function_probe_conditions(h, avoid=(), registry=None):
+        return f" [applied to the certified generic probe {name}: the operator identity]"
+    return f" [proved applied to the given function {name}]"
+
+
+def qualified_statement(statement: str, lhs: Expr, rhs: Expr) -> str:
+    """``statement`` with the goal's probe qualifier appended (once)."""
+    q = probe_qualifier(lhs, rhs)
+    if q and q not in statement:
+        statement = statement + q
+    return statement
+
+
 @dataclass(frozen=True)
 class Theorem:
     """A named, proven equation.
@@ -150,6 +218,12 @@ class Theorem:
             raise TypeError("Theorem.statement must be a string")
         if not isinstance(self.lhs, Expr) or not isinstance(self.rhs, Expr):
             raise TypeError("Theorem.lhs / Theorem.rhs must be Exprs")
+        # the statement says no more than the goal: a goal that is an
+        # operator identity APPLIED to one function says so (appended, from
+        # the goal, idempotent; K-SAG F25-5 lane R, lane C sweep)
+        qualified = qualified_statement(self.statement, self.lhs, self.rhs)
+        if qualified != self.statement:
+            object.__setattr__(self, "statement", qualified)
         if not isinstance(self.proof, ProofChain):
             raise TypeError("Theorem.proof must be a ProofChain")
         if self.generality not in GENERALITY_TAGS:

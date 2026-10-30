@@ -67,7 +67,24 @@ def e_connection(alg: Algebroid, name: str = "∇") -> Connection:
     connection (the reduction is literal)."""
     if not isinstance(alg, Algebroid):
         raise TypeError("e_connection expects an Algebroid")
-    return Connection(name, bundle=alg.bundle)
+    # bound to the algebroid (its carrier: name, bundle, ANCHOR): two
+    # algebroids on one bundle have different E-connections — the anchored
+    # Leibniz rule ∇_u f = ρ(u)(f) is the anchor's (K-SAG F25-5 lane R T5-R1,
+    # F25G4 T2b K-N6, KS-4)
+    return Connection(name, bundle=alg.bundle, algebroid=alg)
+
+
+def owns_connection_node(alg: Algebroid, structure, bundle) -> bool:
+    """THE ownership test of the E-connection rules: a connection-bound node
+    (``∇_u``, ``T⁰``, ``R⁰``, ``Q``) whose connection is an E-connection OF
+    ``alg`` — its structure is ``alg``'s carrier (the tangent algebroid: its
+    connection is the ordinary affine one, structure ``None`` on TM). The
+    bundle alone does not decide: two algebroids on one bundle share it."""
+    from jacopy.central.objects.connection import connection_structure, same_connection_structure
+
+    return _same_bundle_id(bundle, alg.bundle) and same_connection_structure(
+        structure, connection_structure(alg, alg.bundle)
+    )
 
 
 class EConnectionScalarActionDefinition(Definition):
@@ -108,7 +125,7 @@ class EConnectionScalarActionDefinition(Definition):
         return (
             isinstance(expr, Act)
             and isinstance(expr.op, CovariantOp)
-            and _same_bundle_id(expr.op.bundle, self._alg.bundle)
+            and owns_connection_node(self._alg, expr.op.structure, expr.op.bundle)
             and is_scalar_function(expr.arg, self._registry)
         )
 
@@ -141,7 +158,7 @@ class ETorsionExpansionDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Torsion)
-            and _same_bundle_id(expr.bundle, self._alg.bundle)
+            and owns_connection_node(self._alg, expr.connection_structure, expr.bundle)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -150,7 +167,7 @@ class ETorsionExpansionDefinition(Definition):
         def nabla(a: Expr, b: Expr) -> Expr:
             return Act(
                 CovariantOp(
-                    expr.connection_name, a, bundle=expr.bundle
+                    expr.connection_name, a, bundle=expr.bundle, structure=expr.connection_structure
                 ),
                 b,
             )
@@ -187,7 +204,7 @@ class ECurvatureExpansionDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         return (
             isinstance(expr, Curvature)
-            and _same_bundle_id(expr.bundle, self._alg.bundle)
+            and owns_connection_node(self._alg, expr.connection_structure, expr.bundle)
         )
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -196,7 +213,7 @@ class ECurvatureExpansionDefinition(Definition):
         def nabla(a: Expr, b: Expr) -> Expr:
             return Act(
                 CovariantOp(
-                    expr.connection_name, a, bundle=expr.bundle
+                    expr.connection_name, a, bundle=expr.bundle, structure=expr.connection_structure
                 ),
                 b,
             )

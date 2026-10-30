@@ -82,7 +82,7 @@ class ConnectionDirectionLinearityDefinition(Definition):
         def nabla(direction: Expr) -> Expr:
             return Act(
                 CovariantOp(
-                    op.connection_name, direction, bundle=op.bundle
+                    op.connection_name, direction, bundle=op.bundle, structure=op.structure
                 ),
                 T,
             )

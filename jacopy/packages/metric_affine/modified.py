@@ -577,6 +577,7 @@ def projected_curvature(
                 )
             ),
             bundle=conn.bundle,
+            structure=conn.structure,
         ),
         w,
     )
@@ -735,15 +736,11 @@ def generalized_ricci_anomaly(
         fr,
         Sum(
             Act(
-                CovariantOp(conn.name, L_node, bundle=conn.bundle), w
+                conn.op(L_node), w
             ),
             Neg(
                 Act(
-                    CovariantOp(
-                        conn.name,
-                        projector(L_node),
-                        bundle=conn.bundle,
-                    ),
+                    conn.op(projector(L_node)),
                     w,
                 )
             ),
@@ -779,7 +776,7 @@ def prove_generalized_ricci_identity(
 
     def cov(direction: Expr, arg: Expr) -> Expr:
         return Act(
-            CovariantOp(conn.name, direction, bundle=conn.bundle),
+            conn.op(direction),
             arg,
         )
 

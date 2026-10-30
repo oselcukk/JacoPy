@@ -44,6 +44,7 @@ from jacopy.core.expr import (
 )
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
+from jacopy.proof.declarations import DeclaredRule
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ProofFailure
@@ -498,12 +499,15 @@ class BLieREDerivationDefinition(Definition):
         )
 
 
-class BourbakiInvarianceDeclaration(Definition):
+class BourbakiInvarianceDeclaration(DeclaredRule):
     """DECLARED metric invariance (7.8):
     ``ℒ^R_{ρu}(g(v, w)) → g([u,v], w) + g(v, [u,w])`` — terminating
-    (the ℒ^R node disappears)."""
+    (the ℒ^R node disappears). A declared rule of ONE structure (licence
+    ``bourbaki-invariance``, B Definition 7.1): it is built only for a
+    structure declaring it and fires only while that holds (J-001; it used
+    to fire as an unlicensed "hypothesis" on any structure)."""
 
-    role = "assumption"  # a declared axiom, not a definition
+    licence = "bourbaki-invariance"
     source = cite("CatalOzerDereliDogan2022", "Definition 7.1, Eq. (7.8)")
 
     anchor = BLieRE
@@ -573,9 +577,16 @@ def bourbaki_structure_engine(
     alg: Algebroid,
     registry: Optional[PropertyRegistry] = None,
     *,
-    invariance: bool = True,
+    invariance: Optional[bool] = None,
 ) -> ExpansionEngine:
+    """The Bourbaki structure rules of ``alg``. ``invariance``: ``None``
+    (default) registers the (7.8) invariance exactly when ``alg`` declares
+    ``bourbaki-invariance``; ``True`` requires it
+    (:class:`~jacopy.errors.MissingDeclarationError` otherwise); ``False``
+    leaves it out (the provers that cite an instance by hand)."""
     rules: List[Definition] = []
+    if invariance is None:
+        invariance = alg.declares("bourbaki-invariance")
     if invariance:
         rules.append(BourbakiInvarianceDeclaration(alg, registry))
     rules.extend(

@@ -282,11 +282,11 @@ class PoissonStructure:
                 "a Poisson structure needs a bivector (degree 2)"
             )
         self._pi = pi
-        decl = frozenset(declare)
-        unknown = sorted(decl - set(POISSON_DECLARATIONS))
-        if unknown:
-            raise ValueError(f"unknown Poisson declaration(s) {unknown}; known: {POISSON_DECLARATIONS}")
-        self._declarations = decl
+        from jacopy.packages.poisson.nambu import _checked_declarations
+
+        self._declarations = _checked_declarations(
+            declare, POISSON_DECLARATIONS, POISSON_PARAMETRIC_DECLARATIONS, "Poisson"
+        )
 
     @property
     def pi(self) -> PVector:
@@ -304,7 +304,7 @@ class PoissonStructure:
     def declares(self, key: str) -> bool:
         return key in self._declarations
 
-    def with_declarations(self, *declare: str) -> "PoissonStructure":
+    def with_declarations(self, *declare) -> "PoissonStructure":
         """The same structure with additional declared axioms."""
         return PoissonStructure(self._pi, declare=tuple(self._declarations) + tuple(declare))
 
@@ -367,13 +367,20 @@ class PoissonStructure:
         return hash(("poisson-structure", self._pi, self._declarations))
 
     def __repr__(self) -> str:
-        decl = f", declare={sorted(self._declarations)}" if self._declarations else ""
+        decl = f", declare={sorted(self._declarations, key=repr)}" if self._declarations else ""
         return f"PoissonStructure({self._pi!r}{decl})"
 
 
 #: The declarable axioms of a Poisson structure:
 #: ``"poisson"`` — the Poisson condition ``[π, π]_SN = 0``.
 POISSON_DECLARATIONS = ("poisson",)
+
+#: The PARAMETRIC declarations of a Poisson structure, as ``(key, ψ)``
+#: pairs: ``("psi-twisted-fundamental-identity", ψ)`` — the ψ-twisted
+#: (quasi-Poisson) fundamental identity ``[π♯ω, π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)``
+#: (TW (3.12)) for the trivector ``ψ`` (the ``pi`` of a p = 2 Nambu host),
+#: licensing :class:`~jacopy.packages.drinfeld.roytenberg.PsiTwistedFIDeclaration`.
+POISSON_PARAMETRIC_DECLARATIONS = ("psi-twisted-fundamental-identity",)
 
 
 def poisson_structure(name: str = "π", *, declare=()) -> PoissonStructure:
@@ -464,6 +471,27 @@ class HamiltonianActionDefinition(Definition):
         )
 
 
+def pairing_roles(expr, is_carrier):
+    """THE role read of a pairing ``⟨·,·⟩`` by a package rule: the slot whose
+    value ``is_carrier`` accepts (the sharp vector field, the tilde-interior
+    head, the Koszul bracket …) and the other slot, plus a rebuild that keeps
+    the input's slot order — never a read by position (a pairing is stored
+    in the order given and may be canonicalized: ``⟨β, π♯α⟩`` and
+    ``⟨π♯α, β⟩`` are one pairing; K-SAG F25-5 lane R, T K3e K-1). ``None``
+    unless exactly one slot is the carrier."""
+    from jacopy.core.pairing import Pairing
+
+    if not isinstance(expr, Pairing):
+        return None
+    first, second = expr.alpha, expr.X
+    in_first, in_second = bool(is_carrier(first)), bool(is_carrier(second))
+    if in_first == in_second:
+        return None
+    if in_second:
+        return second, first, (lambda carrier, other: Pairing(other, carrier))
+    return first, second, (lambda carrier, other: Pairing(carrier, other))
+
+
 class SharpEvaluationDefinition(Definition):
     """``⟨β, π♯(α)⟩ → π(α, β)`` — the defining evaluation of the
     sharp vector field."""
@@ -485,18 +513,18 @@ class SharpEvaluationDefinition(Definition):
 
         return self._matches_shape(expr) and typed_site(expr)
 
+    def _sharp(self, x) -> bool:
+        return isinstance(x, SharpVF) and _same_value(x.pi, self._structure.pi)
+
     def _matches_shape(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, Pairing)
-            and isinstance(expr.X, SharpVF)
-            and _same_value(expr.X.pi, self._structure.pi)
-        )
+        return pairing_roles(expr, self._sharp) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
+        sharp, beta, _ = pairing_roles(expr, self._sharp)
         return MultiEval(
             self._structure.pi,
-            expr.X.alpha,
-            expr.alpha,
+            sharp.alpha,
+            beta,
             alternating=True,
             slot_kind="covector",
         )

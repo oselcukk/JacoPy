@@ -731,10 +731,10 @@ def test_M3_laneB_K1_16_alpha_equivalent_through_a_reference():
 
 def _split_anchor_case(A):
     """ρ(χV)(h) = 0 on ``A`` under the exact Bourbaki engine: ``(status,
-    declared requirement names)`` (a refusal by a missing declaration is
-    reported as ``"refused"``)."""
+    declared requirement names)`` (the refusal of χ / the exact engine on a
+    structure that does not declare ``exact`` is reported as ``"refused"``)."""
     from jacopy.central.objects import functions
-    from jacopy.errors import ProofFailure
+    from jacopy.errors import MissingDeclarationError
     from jacopy.packages.generalized.bourbaki_exact import ChiSec, exact_bourbaki_engine
 
     reg = PropertyRegistry()
@@ -745,7 +745,7 @@ def _split_anchor_case(A):
     (V,) = BourbakiPreCalculus().z_sections("V")
     try:
         r = prove(Act(A.anchor(ChiSec(A, V)), h), Integer(0), engine=exact_bourbaki_engine(A, reg), registry=reg)
-    except ProofFailure:
+    except MissingDeclarationError:  # chi of a structure not declaring exactness: undefined, not built
         return "refused", []
     return r.status, [a.name for a in r.requires if a.kind in ("declared", "hypothesis")]
 
@@ -758,20 +758,20 @@ def _honest_split_anchor():
     assert _split_anchor_case(exact_bourbaki_context("X"))[0] == "CLOSED"
 
 
-@_entry("K-4 (gate 3, lane A review), lane C, J-001 (S-candidate): SplitAnchorDefinition is an undeclared "
-        "DEFINITION, so rho(chi V) = 0 closes with no requirement on a bare algebroid (rho o chi = 0 is the "
-        "exactness (8.5), a declaration of the structure)",
-        kind="soundness")
 def test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement():
+    # FLIPPED by K-SAG F25-5 lane R (F25G4 K3e L2-5, J-001): the splitting
+    # rule is a DeclaredRule of an exact structure (licence "exact"), its
+    # steps record (8.5) / (8.6); on a structure that does not declare
+    # exactness chi does not exist — its construction is refused
     from jacopy.packages.generalized.bourbaki_exact import exact_bourbaki_context
 
     _honest_split_anchor()
     status, declared = _split_anchor_case(exact_bourbaki_context("X"))
-    assert any("8.5" in n or "exact" in n for n in declared), declared    # the exactness is SHOWN
+    assert any("8.5" in n and "exact" in n for n in declared), declared    # the exactness is SHOWN
     from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
 
     bare_status, bare_declared = _split_anchor_case(bourbaki_structure_context("E"))
-    assert bare_status != "CLOSED" or any("8.5" in n or "exact" in n for n in bare_declared), bare_status
+    assert bare_status == "refused", bare_status
 
 
 # ===================================================================== #
@@ -1348,7 +1348,6 @@ REGISTER = {
     "test_A1c_lanesCD_B_J512_twin_d_is_unrolled_by_the_palais_formula": ("A-1 / S-20 completeness", "C/D + B", "J-512", "completeness"),
     "test_A2_laneE_J512_the_oracle_shortcut_does_not_ask_a_callers_eq": ("A-2", "E", "J-512", "soundness"),
     "test_A2r10_laneD_J512_a_copied_SN_goal_still_closes": ("A-2 (gate 2 round 10)", "D", "J-512", "completeness"),
-    "test_K4g3A_laneC_J001_the_exact_splitting_is_a_declared_requirement": ("K-4 (gate 3, lane A review)", "C", "J-001", "soundness"),
     "test_C1_laneD_J010_distinct_triples_with_one_display_are_both_cited": ("C-1", "D", "J-010", "completeness"),
     "test_Gm1_laneA_completeness_dd_of_a_one_form_evaluates_to_zero": ("Gm-1", "A", "completeness", "completeness"),
 }
@@ -1373,10 +1372,10 @@ def test_the_register_lists_exactly_its_entries():
         assert fid in mark.kwargs["reason"] and item in mark.kwargs["reason"], n
         # the class is pinned too, on the entry itself (machine-readable)
         assert getattr(vars(module)[n], "register_class", None) == kind, n
-    # the soundness entries (lead decision 2026-10-28): S-19 x2, A-2 lane E, K-4 (S-21 x2 flipped by
-    # K-SAG F25-4 lane R)
+    # the soundness entries (lead decision 2026-10-28): S-19 x2, A-2 lane E (S-21 x2 flipped by
+    # K-SAG F25-4 lane R; K-4 (gate 3, lane A review) flipped by K-SAG F25-5 lane R)
     assert sorted(REGISTER[n][0] for n in REGISTER if REGISTER[n][3] == "soundness") == sorted(
-        ["S-19", "S-19", "A-2", "K-4 (gate 3, lane A review)"])
+        ["S-19", "S-19", "A-2"])
     assert {REGISTER[n][3] for n in REGISTER} <= set(ENTRY_CLASSES)
 
 

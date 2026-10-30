@@ -82,7 +82,8 @@ class ConnectionCoefficient(Atom):
     function on the base (degree 0, not constant). No index symmetry
     is imposed."""
 
-    __slots__ = ("_connection_name", "_frame_name", "_upper", "_first", "_second", "_bundle", "_connection_bundle")
+    __slots__ = ("_connection_name", "_frame_name", "_upper", "_first", "_second", "_bundle", "_connection_bundle",
+                 "_connection_structure")
 
     def __init__(
         self,
@@ -94,6 +95,7 @@ class ConnectionCoefficient(Atom):
         *,
         bundle: Optional[Bundle] = None,
         connection_bundle: Optional[Bundle] = None,
+        connection_structure=None,
     ) -> None:
         self._connection_name = connection_name
         self._frame_name = frame_name
@@ -105,6 +107,11 @@ class ConnectionCoefficient(Atom):
         # defaults are TM, the default of Frame / Connection
         self._bundle = _bundle_or_tm(bundle)
         self._connection_bundle = _bundle_or_tm(connection_bundle)
+        # the connection's structure (an E-connection's algebroid carrier;
+        # K-SAG F25-5 lane R T5-R1, KS-4)
+        from jacopy.central.objects.connection import connection_structure as _structure
+
+        self._connection_structure = _structure(connection_structure, self._connection_bundle)
 
     @property
     def connection_name(self) -> str:
@@ -122,6 +129,11 @@ class ConnectionCoefficient(Atom):
     @property
     def connection_bundle(self) -> Bundle:
         return self._connection_bundle
+
+    @property
+    def connection_structure(self):
+        """The connection's structure (an algebroid carrier, or ``None``)."""
+        return self._connection_structure
 
     @property
     def frame_identity(self):
@@ -153,6 +165,7 @@ class ConnectionCoefficient(Atom):
             self._second,
             self._bundle,
             self._connection_bundle,
+            self._connection_structure,
         )
 
     def _repr_inner(self) -> str:
@@ -178,6 +191,7 @@ class ConnectionCoefficient(Atom):
         return ConnectionCoefficient(
             self._connection_name, self._frame_name, *renamed,
             bundle=self._bundle, connection_bundle=self._connection_bundle,
+            connection_structure=self._connection_structure,
         )
 
 
@@ -201,6 +215,7 @@ def connection_coefficient(
         frame_index_str(second),
         bundle=fr.bundle,
         connection_bundle=conn.bundle,
+        connection_structure=conn.structure,
     )
 
 
@@ -208,7 +223,8 @@ class ConnectionForm(Atom):
     """``ω^a_b`` — the connection 1-form on a frame (degree 1), defined
     by its evaluation ``ω^a_b(X) := ⟨e^a, ∇_X e_b⟩``."""
 
-    __slots__ = ("_connection_name", "_frame_name", "_upper", "_lower", "_bundle", "_connection_bundle")
+    __slots__ = ("_connection_name", "_frame_name", "_upper", "_lower", "_bundle", "_connection_bundle",
+                 "_connection_structure")
 
     #: Alternation certificate (``admits_alternation``): ω^a_b is a
     #: 1-form — one slot, so trivially alternating; its tensoriality
@@ -226,6 +242,7 @@ class ConnectionForm(Atom):
         *,
         bundle: Optional[Bundle] = None,
         connection_bundle: Optional[Bundle] = None,
+        connection_structure=None,
     ) -> None:
         self._connection_name = connection_name
         self._frame_name = frame_name
@@ -234,6 +251,11 @@ class ConnectionForm(Atom):
         # identity (T2b L4-2): frame (name, bundle) and connection (name, bundle)
         self._bundle = _bundle_or_tm(bundle)
         self._connection_bundle = _bundle_or_tm(connection_bundle)
+        # the connection's structure (an E-connection's algebroid carrier;
+        # K-SAG F25-5 lane R T5-R1, KS-4)
+        from jacopy.central.objects.connection import connection_structure as _structure
+
+        self._connection_structure = _structure(connection_structure, self._connection_bundle)
 
     @property
     def connection_name(self) -> str:
@@ -251,6 +273,11 @@ class ConnectionForm(Atom):
     @property
     def connection_bundle(self) -> Bundle:
         return self._connection_bundle
+
+    @property
+    def connection_structure(self):
+        """The connection's structure (an algebroid carrier, or ``None``)."""
+        return self._connection_structure
 
     @property
     def frame_identity(self):
@@ -281,6 +308,7 @@ class ConnectionForm(Atom):
             self._lower,
             self._bundle,
             self._connection_bundle,
+            self._connection_structure,
         )
 
     def _repr_inner(self) -> str:
@@ -303,6 +331,7 @@ class ConnectionForm(Atom):
         return ConnectionForm(
             self._connection_name, self._frame_name, *renamed,
             bundle=self._bundle, connection_bundle=self._connection_bundle,
+            connection_structure=self._connection_structure,
         )
 
 
@@ -340,7 +369,7 @@ def connection_form(
         raise TypeError("connection_form expects a Frame")
     return ConnectionForm(
         conn.name, fr.name, frame_index_str(upper), frame_index_str(lower),
-        bundle=fr.bundle, connection_bundle=conn.bundle,
+        bundle=fr.bundle, connection_bundle=conn.bundle, connection_structure=conn.structure,
     )
 
 
@@ -350,7 +379,7 @@ def connection_form(
 
 
 def _is_frame_covariant(node: Expr, alpha: CoframeField):
-    """``(conn_name, conn_bundle, b, c)`` for ``∇_{e_b} e_c`` on the
+    """``(conn_name, conn_bundle, conn_structure, b, c)`` for ``∇_{e_b} e_c`` on the
     coframe's frame (THE frame identity test, :meth:`Frame.owns`), else
     ``None``."""
     if not (isinstance(node, Act) and isinstance(node.op, CovariantOp)):
@@ -364,7 +393,7 @@ def _is_frame_covariant(node: Expr, alpha: CoframeField):
     fr = _frame_of(alpha)
     if not all(fr.owns(leg) for leg in (direction, arg)):
         return None
-    return node.op.connection_name, node.op.bundle, direction.index, arg.index
+    return node.op.connection_name, node.op.bundle, node.op.structure, direction.index, arg.index
 
 
 def _frame_of(alpha: CoframeField) -> Frame:
@@ -395,10 +424,10 @@ class FrameConnectionCoefficientDefinition(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         alpha = expr.alpha
-        conn_name, conn_bundle, b, c = _is_frame_covariant(expr.X, alpha)
+        conn_name, conn_bundle, conn_structure, b, c = _is_frame_covariant(expr.X, alpha)
         return ConnectionCoefficient(
             conn_name, alpha.base_name, alpha.index, b, c,
-            bundle=alpha.bundle, connection_bundle=conn_bundle,
+            bundle=alpha.bundle, connection_bundle=conn_bundle, connection_structure=conn_structure,
         )
 
 

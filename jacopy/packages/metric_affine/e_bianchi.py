@@ -76,7 +76,7 @@ def _cyc(f, u, v, w):
 
 def _cov(conn: Connection, direction: Expr, arg: Expr) -> Expr:
     return Act(
-        CovariantOp(conn.name, direction, bundle=conn.bundle), arg
+        conn.op(direction), arg
     )
 
 
@@ -268,7 +268,7 @@ def prove_e_bianchi_second_identity(
 
     def cov(direction, arg):
         return Act(
-            CovariantOp(conn.name, direction, bundle=conn.bundle),
+            conn.op(direction),
             arg,
         )
 

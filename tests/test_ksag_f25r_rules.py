@@ -479,7 +479,9 @@ def test_isotropy_reaches_the_lie_bracket_only_through_the_declared_anchor_morph
 
     from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
 
-    bare = bourbaki_structure_context("Eb")  # declares nothing: rho([phi U, phi V]) = [U, V] is not available
+    # declares exactness (chi, phi exist; F25G4 L2-5) but no anchor morphism:
+    # rho([phi U, phi V]) = [U, V] is not available
+    bare = bourbaki_structure_context("Eb", declare=("exact",))
     assert _isotropy_goal("Eb", bare).status == "RESIDUAL"
     E = BX.exact_bourbaki_context("E")
     assert _isotropy_goal("F", E, bracket_name="F").status != "CLOSED"  # a foreign bracket
@@ -503,7 +505,7 @@ def test_wrong_fix_isotropy_with_the_lie_bracket_built_in(monkeypatch):
     monkeypatch.setattr(BX.IsotropyDeclaration, "_own_bracket", lambda self, u: True)
     from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
 
-    assert _isotropy_goal("Eb", bourbaki_structure_context("Eb")).status == "CLOSED"
+    assert _isotropy_goal("Eb", bourbaki_structure_context("Eb", declare=("exact",))).status == "CLOSED"
 
 
 # --------------------------------------------------------------------- #
@@ -1040,7 +1042,8 @@ def test_L1_nambu_and_koszul_legs_are_one_forms_and_rules_never_raise():
     ev = tl.TildeInteriorEvalDefinition(Pp, reg)
     assert _fires(ev, Pairing(Act(TildeInterior(a), P), b), reg)
     assert not _fires(ev, Pairing(Act(TildeInterior(a), om), b), reg)
-    psi = ro.PsiTwistedFIDeclaration(Pp, nb.nambu_structure("ψ", p=2))
+    psi_host = nb.nambu_structure("ψ", p=2)
+    psi = ro.PsiTwistedFIDeclaration(Pp.with_declarations(("psi-twisted-fundamental-identity", psi_host.pi)), psi_host)
     assert _fires(psi, LieBracketVF(Pp.sharp_vf(a), Pp.sharp_vf(b)), reg)
     assert not _fires(psi, LieBracketVF(Pp.sharp_vf(om), Pp.sharp_vf(b)), reg)
     # L1-7: the constructors check the twist's degree
