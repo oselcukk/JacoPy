@@ -154,11 +154,14 @@ class AgreementOnVectorFields(Strategy):
 def _tangent_vector_sides(lhs: Expr, rhs: Expr, registry=None) -> bool:
     """Both sides TANGENT vector fields by THE judge
     (:func:`~jacopy.proof.kernel.extensionality.is_tangent_vector_field`;
-    a numeral ``0`` side is the zero vector field), at least one not zero."""
+    a side typed as the untyped zero is the zero vector field), at least one
+    not zero."""
+    from jacopy.central.objects.kind import kind_of
     from jacopy.proof.kernel.extensionality import is_tangent_vector_field
 
-    sides = [s for s in (lhs, rhs) if s != Integer(0)]
-    return bool(sides) and all(is_tangent_vector_field(s, registry) for s in sides)
+    judged = [is_tangent_vector_field(s, registry) for s in (lhs, rhs)]
+    # a side THE typing reads as the untyped zero is the zero vector field
+    return any(judged) and all(j or kind_of(s, registry).kind == "zero" for j, s in zip(judged, (lhs, rhs)))
 
 
 def with_form_agreement(result, goal, engine, registry, max_steps, generality, owner, oracle):

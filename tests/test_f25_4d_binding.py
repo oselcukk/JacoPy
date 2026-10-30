@@ -98,7 +98,8 @@ def test_a_wedge_with_a_zero_and_numerals_only_is_zero():
     assert Wedge.make(Integer(0), Rational(1, 2)) == Integer(0)
     assert Product.make(Integer(0), Integer(2)) == Integer(0)
     f = Symbol("f")
-    assert Wedge.make(Integer(0), f) == Product(Integer(0), f)  # a symbol's definedness is the judgment's
+    # a symbol's definedness is the judgment's: the zero stays a factor (F25-5 lane D: never 0·rest)
+    assert Wedge.make(Integer(0), f) == Wedge(Integer(0), f)
 
 
 # ---- M-1 ----------------------------------------------------------------

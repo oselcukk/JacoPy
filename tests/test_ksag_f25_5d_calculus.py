@@ -387,3 +387,25 @@ def test_vector_field_identities_close_by_agreement_on_a_generic_function():
 
     u = VectorField("u", bundle=Bundle("E"))
     assert not _tangent_vector_sides(u, u, reg) and _tangent_vector_sides(lhs, good, reg)
+
+
+# ===================================================================== #
+# Wedge.make keeps a zero factor in place (the single zero rule)          #
+# ===================================================================== #
+
+
+def test_wedge_make_never_fixes_the_degree_of_a_zero_factor():
+    from jacopy.core.pairing import Pairing
+
+    reg = PropertyRegistry()
+    eng = tangent_engine(registry=reg)
+    assert Wedge.make(a, Integer(0)) == Wedge(a, Integer(0))
+    assert Wedge.make(Integer(0), Integer(2)) == Integer(0)  # numerals only
+    # a typed zero 1-form: a ∧ 0_1 is a 2-form, its pairing with a vector is ill-typed
+    zero_1 = Product(Integer(0), b)
+    assert prove(Pairing(Wedge.make(a, zero_1), X), Integer(0), engine=eng, registry=reg).status == "INVALID"
+    # the twins that are right
+    assert prove(Wedge.make(a, Integer(0)), Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    assert prove(Wedge.make(a, zero_1), Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    # the untyped zero takes the degree its context asks: (a ∧ 0) is no 1-form fixed at |a|
+    assert prove(MultiEval(Wedge.make(a, Integer(0)), X, Y), Integer(0), engine=eng, registry=reg).status != "INVALID"
