@@ -5,8 +5,8 @@ A library rule fires only on a TYPED site
 edge it reads of a known kind). The recorder below wraps the engine's ONE
 firing point (``ExpansionEngine._firings``) for the whole test session; every
 test that makes a library rule fire on an untyped site fails (conftest), unless
-the rule class is listed here with its reason. The list is the ledger's D5
-inventory: rule families whose sites carry no slot information THE typing could
+the rule class is listed here with its reason. The list is the inventory of
+rule families whose sites carry no slot information THE typing could
 check (the caller's own stated equation, a definition true for every operand, a
 wrapper). The tilde / Lichnerowicz calculi type their slots and are no longer
 exempt (K-SAG F25-3). The static twin of this ratchet is
@@ -23,13 +23,13 @@ _CALLER = ("the CALLER's own stated equation (an explicit assumption, a cited th
 
 
 def opaque_site(site) -> bool:
-    """Decision D5 (K-SAG F25-3, lead decision 2026-10-28 on F25G2 K2 S-4):
-    the exemption covers only nodes that carry NO slot information. The tilde
-    / Lichnerowicz calculi (d̃, L̃, d_θ), the tilde contraction ι̃ and the
-    Koszul brackets type their slots now (``kind_of``), so no site is exempt
-    for holding them: a rule firing there must find a typed site like any
-    other (:func:`jacopy.proof.kernel.extensionality.typed_site`, whose D5
-    reading still admits an unknown VALUE with typed, defined leaves)."""
+    """No site is exempt for the calculus it sits in (K-SAG F25-3; the former
+    "opaque calculus" exemption is retired). The tilde / Lichnerowicz calculi
+    (d̃, L̃, d_θ), the tilde contraction ι̃ and the Koszul brackets type their
+    slots (``kind_of``): a rule firing there must find a typed site like any
+    other (:func:`jacopy.proof.kernel.extensionality.typed_site`: the site and
+    every edge it reads of a known kind). Always ``False``; kept as the
+    recorder's hook (F25G3 T1 K-3)."""
     return False
 
 
@@ -52,8 +52,8 @@ ALLOWED_UNTYPED_SITES = {
 
 def exempt(rule, qualname, site=None) -> bool:
     """Is a firing of ``rule`` exempt from the typed-site check: a listed
-    class (possibly for some instances only), or a site inside an opaque
-    calculus (D5 — :func:`opaque_site`, for every rule)."""
+    class (possibly for some instances only); :func:`opaque_site` exempts
+    no site."""
     if site is not None and opaque_site(site):
         return True
     entry = ALLOWED_UNTYPED_SITES.get(qualname)

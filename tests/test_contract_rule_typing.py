@@ -50,7 +50,11 @@ ALLOWED = {
     "jacopy.central.calculus.indexed_rules.IndexedSumLinearityDefinition": _STRUCTURAL,
     "jacopy.central.calculus.slot_rules.TrivialZeroSumDefinition": _STRUCTURAL,
     "jacopy.central.calculus.slot_rules.WedgeZeroNegDefinition": _STRUCTURAL,
-    "jacopy.packages.generalized.courant_axioms.DNumericHomogeneityDeclaration": _STRUCTURAL,
+    "jacopy.packages.generalized.courant_axioms.DNumericHomogeneityDeclaration": (
+        "a DERIVED law of its owner's declared axioms (Prop 2.2 + non-degeneracy; role 'assumption', licensed by "
+        "the owner and recorded), not structural algebra: D(c·h) = c·D(h) holds on the FUNCTION slot only. The "
+        "rule matches D of a numeral or a numeral multiple of the owner's own CourantD and types nothing; THE "
+        "gate types the goal (D(2·X), D(2·a) are INVALID there, an undeclared h RESIDUAL; F25G3 T1 K-1)"),
     "jacopy.packages.metric_affine.component_workflow.ConcreteDeltaDefinition": _STRUCTURAL,
     "jacopy.packages.metric_affine.component_workflow.IndexedSumUnrollDefinition": _STRUCTURAL,
 }
