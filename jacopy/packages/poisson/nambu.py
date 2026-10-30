@@ -71,6 +71,35 @@ from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 #: pairing-swap consequence. Nothing else is ever assumed.
 NAMBU_DECLARATIONS = ("fundamental-identity",)
 
+#: The PARAMETRIC declarations of a Nambu-Poisson structure, as
+#: ``(key, parameter)`` pairs: ``("twisted-fundamental-identity", H)`` — the
+#: H-twisted fundamental identity (TW (7.25) with H: ``R′_H = 0``) for the
+#: twist ``H`` (an Expr, a ``(p+2)``-form), licensing
+#: :class:`~jacopy.packages.drinfeld.roytenberg.TwistedFIDeclaration`.
+NAMBU_PARAMETRIC_DECLARATIONS = ("twisted-fundamental-identity",)
+
+
+def _checked_declarations(declare, plain, parametric, what: str) -> frozenset:
+    """THE validation of a structure's declarations: a plain key of
+    ``plain``, or a ``(key, Expr)`` pair with ``key`` in ``parametric``
+    (shared by the Nambu and Poisson structures)."""
+    from jacopy.core.expr import Expr
+
+    decl = frozenset(declare)
+    bad = [
+        d for d in decl
+        if not (
+            (isinstance(d, str) and d in plain)
+            or (isinstance(d, tuple) and len(d) == 2 and d[0] in parametric and isinstance(d[1], Expr))
+        )
+    ]
+    if bad:
+        raise ValueError(
+            f"unknown {what} declaration(s) {sorted(bad, key=repr)}; known: {plain}, "
+            f"parametric (key, Expr): {parametric}"
+        )
+    return decl
+
 
 class NambuPoissonStructure:
     """``(M, Π)`` — a Nambu-Poisson structure of order ``p``
@@ -104,11 +133,7 @@ class NambuPoissonStructure:
             )
         self._pi = pi
         self._p = order
-        decl = frozenset(declare)
-        unknown = sorted(decl - set(NAMBU_DECLARATIONS))
-        if unknown:
-            raise ValueError(f"unknown Nambu declaration(s) {unknown}; known: {NAMBU_DECLARATIONS}")
-        self._declarations = decl
+        self._declarations = _checked_declarations(declare, NAMBU_DECLARATIONS, NAMBU_PARAMETRIC_DECLARATIONS, "Nambu")
 
     @property
     def pi(self) -> PVector:
@@ -131,7 +156,7 @@ class NambuPoissonStructure:
     def declares(self, key: str) -> bool:
         return key in self._declarations
 
-    def with_declarations(self, *declare: str) -> "NambuPoissonStructure":
+    def with_declarations(self, *declare) -> "NambuPoissonStructure":
         """The same structure with additional declared axioms."""
         return NambuPoissonStructure(self._pi, declare=tuple(self._declarations) + tuple(declare))
 
@@ -195,7 +220,7 @@ class NambuPoissonStructure:
         return hash(("nambu-structure", self._pi, self._declarations))
 
     def __repr__(self) -> str:
-        decl = f", declare={sorted(self._declarations)}" if self._declarations else ""
+        decl = f", declare={sorted(self._declarations, key=repr)}" if self._declarations else ""
         return f"NambuPoissonStructure({self._pi!r}, p={self._p}{decl})"
 
 

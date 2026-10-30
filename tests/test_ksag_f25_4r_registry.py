@@ -430,7 +430,9 @@ def test_twisted_fi_constructor_types_h_with_the_given_registry():
     N = nambu_structure(p=1)
     with pytest.raises(JacoPyValueError):
         TwistedFIDeclaration(N, h, reg)  # a known function is no 3-form
-    TwistedFIDeclaration(N, h)  # registry-free: not shown wrong, the rule stays inert (positive typing)
+    # a declared rule of its structure (J-001, K-SAG F25-5 lane R): the structure
+    # declares the twisted FI for THIS twist
+    TwistedFIDeclaration(N.with_declarations(("twisted-fundamental-identity", h)), h)  # registry-free: not shown wrong, inert
 
 
 # --------------------------------------------------------------------- #

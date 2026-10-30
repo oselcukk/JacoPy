@@ -277,11 +277,11 @@ class PoissonStructure:
                 "a Poisson structure needs a bivector (degree 2)"
             )
         self._pi = pi
-        decl = frozenset(declare)
-        unknown = sorted(decl - set(POISSON_DECLARATIONS))
-        if unknown:
-            raise ValueError(f"unknown Poisson declaration(s) {unknown}; known: {POISSON_DECLARATIONS}")
-        self._declarations = decl
+        from jacopy.packages.poisson.nambu import _checked_declarations
+
+        self._declarations = _checked_declarations(
+            declare, POISSON_DECLARATIONS, POISSON_PARAMETRIC_DECLARATIONS, "Poisson"
+        )
 
     @property
     def pi(self) -> PVector:
@@ -299,7 +299,7 @@ class PoissonStructure:
     def declares(self, key: str) -> bool:
         return key in self._declarations
 
-    def with_declarations(self, *declare: str) -> "PoissonStructure":
+    def with_declarations(self, *declare) -> "PoissonStructure":
         """The same structure with additional declared axioms."""
         return PoissonStructure(self._pi, declare=tuple(self._declarations) + tuple(declare))
 
@@ -362,13 +362,20 @@ class PoissonStructure:
         return hash(("poisson-structure", self._pi, self._declarations))
 
     def __repr__(self) -> str:
-        decl = f", declare={sorted(self._declarations)}" if self._declarations else ""
+        decl = f", declare={sorted(self._declarations, key=repr)}" if self._declarations else ""
         return f"PoissonStructure({self._pi!r}{decl})"
 
 
 #: The declarable axioms of a Poisson structure:
 #: ``"poisson"`` — the Poisson condition ``[π, π]_SN = 0``.
 POISSON_DECLARATIONS = ("poisson",)
+
+#: The PARAMETRIC declarations of a Poisson structure, as ``(key, ψ)``
+#: pairs: ``("psi-twisted-fundamental-identity", ψ)`` — the ψ-twisted
+#: (quasi-Poisson) fundamental identity ``[π♯ω, π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)``
+#: (TW (3.12)) for the trivector ``ψ`` (the ``pi`` of a p = 2 Nambu host),
+#: licensing :class:`~jacopy.packages.drinfeld.roytenberg.PsiTwistedFIDeclaration`.
+POISSON_PARAMETRIC_DECLARATIONS = ("psi-twisted-fundamental-identity",)
 
 
 def poisson_structure(name: str = "π", *, declare=()) -> PoissonStructure:

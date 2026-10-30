@@ -170,11 +170,17 @@ class TestMasterEquationDictionary:
         bosonic TW (3.11), which is the bi-degree (1,3) A-sector (audit
         0b00e1b V-M4 / M4-1): under the declared H-twisted FI the
         corrected R-twist R′_H vanishes."""
+        from jacopy.errors import MissingDeclarationError
+
         reg, f, h, U, V, W, om, et, B, H, slots, N = _setup(p)
-        chain = ro.prove_twisted_fi_kills_r_twist_h(
-            N, H, om, et, h, registry=reg
-        ).require()
+        # the twisted FI is the structure's declaration for THIS twist (J-001)
+        with pytest.raises(MissingDeclarationError):
+            ro.prove_twisted_fi_kills_r_twist_h(N, H, om, et, h, registry=reg)
+        N = N.with_declarations(("twisted-fundamental-identity", H))
+        res = ro.prove_twisted_fi_kills_r_twist_h(N, H, om, et, h, registry=reg)
+        chain = res.require()
         assert chain.steps
+        assert any(a.kind == "declared" and a.name.startswith("declared H-twisted FI") for a in res.requires)
 
     def test_h_correction_is_bilinear(self, p):
         """The H-correction of R′_H is C∞-bilinear — the TW (7.26)
@@ -232,11 +238,17 @@ class TestFreePsiMasterEquations:
     def test_psi_twisted_fi_consistency(self):
         """TW (3.12) quasi-Poisson face: under the declared ψ-twisted
         FI, the anchor defect IS the free R-twist."""
+        from jacopy.errors import MissingDeclarationError
+
         reg, f, h, om, et, P, PSI = self._hosts()
-        chain = ro.prove_psi_twisted_fi_consistency(
-            P, PSI, om, et, h, registry=reg
-        ).require()
+        # the ψ-twisted FI is the structure's declaration for THIS ψ (J-001)
+        with pytest.raises(MissingDeclarationError):
+            ro.prove_psi_twisted_fi_consistency(P, PSI, om, et, h, registry=reg)
+        P = P.with_declarations(("psi-twisted-fundamental-identity", PSI.pi))
+        res = ro.prove_psi_twisted_fi_consistency(P, PSI, om, et, h, registry=reg)
+        chain = res.require()
         assert chain.steps
+        assert any(a.kind == "declared" and a.name.startswith("declared ψ-twisted FI") for a in res.requires)
 
     def test_sn_compat_node_structural(self):
         """TW (3.15) carrier [π,ψ]_SN exists as a node."""

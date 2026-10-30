@@ -45,6 +45,7 @@ from jacopy.core.trust import same_value as _same_value
 from jacopy.bibliography import cite
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
+from jacopy.proof.declarations import DeclaredRule
 from jacopy.proof.expansion import Definition
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM, d
@@ -399,16 +400,22 @@ def r_twist_h(N, H: Expr, omega: Expr, eta: Expr) -> Expr:
     )
 
 
-class TwistedFIDeclaration(Definition):
+class TwistedFIDeclaration(DeclaredRule):
     """DECLARED H-twisted fundamental identity (the twisted-Poisson
     condition ``R′ = 0`` of TW (7.25) with H; it is NOT the bosonic
     TW (3.11) — see the dictionary comment above):
 
         [Πω, Πη]_Lie → Π[ω,η]_Kos + Π( ι_{Πη} ι_{Πω} H ).
 
-    Opt-in; reduces to :class:`NambuMorphismDeclaration` at H = 0."""
+    A declared rule of ONE Nambu structure, its owner: licence
+    ``("twisted-fundamental-identity", H)`` — the structure declares the
+    identity FOR THIS twist (``N.with_declarations(("twisted-fundamental-identity", H))``);
+    built for any other structure or twist it raises
+    :class:`~jacopy.errors.MissingDeclarationError` (J-001, T2b L1-7: it
+    used to fire, unowned, as a legacy hypothesis). Reduces to
+    :class:`NambuMorphismDeclaration` at H = 0."""
 
-    role = "assumption"  # a declared axiom, not a definition
+    licence = "twisted-fundamental-identity"
     source = cite(
         "CatalOzerDoganYetismisoglu2025",
         "Eq. (7.25)",
@@ -433,13 +440,18 @@ class TwistedFIDeclaration(Definition):
         if k.known and (k.kind != "form" or (k.concrete_degree is not None and k.concrete_degree != structure.p + 2)):
             raise JacoPyValueError(f"the twist H must be a {structure.p + 2}-form for a p = {structure.p} structure; got {H!r} ({k.kind})")
         self._N = structure
+        self.owner = structure
         self._H = H
         self._VF = LieBracketVF
         self._Sharp = NambuSharpVF
         self.anchor = LieBracketVF
         self.name = (
-            "declared H-twisted FI: [Πω,Πη] = Π[ω,η]_Kos + Π H(Πω,Πη)"
+            f"declared H-twisted FI ({structure.name}, H = {H._repr_inner()}): "
+            "[Πω,Πη] = Π[ω,η]_Kos + Π H(Πω,Πη)"
         )
+
+    def licence_args(self):
+        return (self._H,)
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
@@ -621,15 +633,21 @@ def r_twist_psi(psi_host, omega: Expr, eta: Expr) -> Expr:
     return psi_host.sharp_vf(Wedge(omega, eta))
 
 
-class PsiTwistedFIDeclaration(Definition):
+class PsiTwistedFIDeclaration(DeclaredRule):
     """DECLARED ψ-twisted fundamental identity (the bosonic TW (3.12)
     quasi-Poisson face):
 
         [π♯ω, π♯η]_Lie → π♯[ω,η]_π + ψ♯(ω ∧ η).
 
-    Opt-in; at ψ = 0 it is the plain FI."""
+    A declared rule of ONE Poisson structure ``P``, its owner: licence
+    ``("psi-twisted-fundamental-identity", ψ)`` with ``ψ`` the trivector of
+    the host (``P.with_declarations(("psi-twisted-fundamental-identity", psi_host.pi))``);
+    built for any other structure or ψ it raises
+    :class:`~jacopy.errors.MissingDeclarationError` (J-001, T2b L1-7: it
+    used to fire, unowned, as a legacy hypothesis). At ψ = 0 it is the
+    plain FI."""
 
-    role = "assumption"  # a declared axiom, not a definition
+    licence = "psi-twisted-fundamental-identity"
 
     anchor = None  # set in __init__
 
@@ -645,13 +663,18 @@ class PsiTwistedFIDeclaration(Definition):
             # ψ♯(ω∧η) is a vector field only for a p = 2 host (T2b L1-7)
             raise JacoPyValueError("the ψ host must be a p = 2 Nambu structure (ψ♯ of a 2-form is a vector field)")
         self._P = P
+        self.owner = P
         self._psi = psi_host
         self._VF = LieBracketVF
         self._Sharp = SharpVF
         self.anchor = LieBracketVF
         self.name = (
-            "declared ψ-twisted FI: [π♯ω,π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)"
+            f"declared ψ-twisted FI ({P.name}, ψ = {psi_host.name}): "
+            "[π♯ω,π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)"
         )
+
+    def licence_args(self):
+        return (self._psi.pi,)
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule

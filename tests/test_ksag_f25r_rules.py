@@ -1042,7 +1042,8 @@ def test_L1_nambu_and_koszul_legs_are_one_forms_and_rules_never_raise():
     ev = tl.TildeInteriorEvalDefinition(Pp, reg)
     assert _fires(ev, Pairing(Act(TildeInterior(a), P), b), reg)
     assert not _fires(ev, Pairing(Act(TildeInterior(a), om), b), reg)
-    psi = ro.PsiTwistedFIDeclaration(Pp, nb.nambu_structure("ψ", p=2))
+    psi_host = nb.nambu_structure("ψ", p=2)
+    psi = ro.PsiTwistedFIDeclaration(Pp.with_declarations(("psi-twisted-fundamental-identity", psi_host.pi)), psi_host)
     assert _fires(psi, LieBracketVF(Pp.sharp_vf(a), Pp.sharp_vf(b)), reg)
     assert not _fires(psi, LieBracketVF(Pp.sharp_vf(om), Pp.sharp_vf(b)), reg)
     # L1-7: the constructors check the twist's degree

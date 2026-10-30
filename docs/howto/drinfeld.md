@@ -84,8 +84,8 @@ registered, and they appear in the `requires` list of the result.
 | Declaration (`Name`) | Axiom | How it is declared | `.name` |
 |---|---|---|---|
 | `NambuMorphismDeclaration` | $[\Pi\omega,\Pi\eta]=\Pi[\omega,\eta]_{\mathrm{Kos}}$ (the bracket-morphism face of FI, $R'=0$) | On the structure: `nambu_structure(p=1, declare=("fundamental-identity",))`, then `nambu_tilde_engine(NFI, reg)`; or `declare_fi=True` (default) in a `prove_*` call | `'declared FI (bracket morphism): [Πω, Πη] = Π[ω,η]_Kos'` |
-| `TwistedFIDeclaration` | $[\Pi\omega,\Pi\eta]=\Pi[\omega,\eta]_{\mathrm{Kos}}+\Pi\big(\iota_{\Pi\eta}\iota_{\Pi\omega}H\big)$ | `eng = nambu_tilde_engine(N, reg)`; `eng.register(TwistedFIDeclaration(N, H))` | `'declared H-twisted FI: [Πω,Πη] = Π[ω,η]_Kos + Π H(Πω,Πη)'` |
-| `PsiTwistedFIDeclaration` | $[\pi^\sharp\omega,\pi^\sharp\eta]=\pi^\sharp[\omega,\eta]_\pi+\psi^\sharp(\omega\wedge\eta)$ (quasi-Poisson) | `PsiTwistedFIDeclaration(P, PSI)`; `prove_psi_twisted_fi_consistency` registers it itself | `'declared ψ-twisted FI: [π♯ω,π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)'` |
+| `TwistedFIDeclaration` | $[\Pi\omega,\Pi\eta]=\Pi[\omega,\eta]_{\mathrm{Kos}}+\Pi\big(\iota_{\Pi\eta}\iota_{\Pi\omega}H\big)$ | `N = N.with_declarations(("twisted-fundamental-identity", H))`; `eng = nambu_tilde_engine(N, reg)`; `eng.register(TwistedFIDeclaration(N, H))` (a structure not declaring the twisted FI for this `H` raises `MissingDeclarationError`) | `'declared H-twisted FI (Π, H = H): [Πω,Πη] = Π[ω,η]_Kos + Π H(Πω,Πη)'` |
+| `PsiTwistedFIDeclaration` | $[\pi^\sharp\omega,\pi^\sharp\eta]=\pi^\sharp[\omega,\eta]_\pi+\psi^\sharp(\omega\wedge\eta)$ (quasi-Poisson) | `P = P.with_declarations(("psi-twisted-fundamental-identity", PSI.pi))`; `PsiTwistedFIDeclaration(P, PSI)`; `prove_psi_twisted_fi_consistency` registers it itself (the declaration is required) | `'declared ψ-twisted FI (π, ψ = ψ): [π♯ω,π♯η] = π♯[ω,η]_π + ψ♯(ω∧η)'` |
 
 Both twisted declarations check their twist when built: `H` must be a $(p+2)$-form for a
 $p$-structure and `PSI` a $p = 2$ Nambu structure; a twist of another known kind or degree
@@ -96,7 +96,7 @@ Using them:
 | Math | In code | Result |
 |---|---|---|
 | $R'(\omega,\eta)(h)=0$ under FI | `jacopy.show_equal(Act(r_twist(NFI, omega, eta), h), jacopy.Integer(0), registry=reg, engine=nambu_tilde_engine(NFI, reg))` | closes |
-| $R'_H(\omega,\eta)(h)=0$ under H-twisted FI | `eng = nambu_tilde_engine(N, reg); eng.register(TwistedFIDeclaration(N, H))`; `jacopy.show_equal(Act(r_twist_h(N, H, omega, eta), h), jacopy.Integer(0), registry=reg, engine=eng)` | closes |
+| $R'_H(\omega,\eta)(h)=0$ under H-twisted FI | `N = N.with_declarations(("twisted-fundamental-identity", H)); eng = nambu_tilde_engine(N, reg); eng.register(TwistedFIDeclaration(N, H))`; `jacopy.show_equal(Act(r_twist_h(N, H, omega, eta), h), jacopy.Integer(0), registry=reg, engine=eng)` | closes |
 
 `Act` (`jacopy.Act`) applies a vector field to the function $h$.
 
@@ -283,10 +283,10 @@ proof relies on, or the source equation.
 | `drinfeld.prove_h_closure_for_exact_h` | if $H=dB$, TW (5.13) holds | `N, B, U, V, W, slots` | `ProofResult` | slow for $p=2$ |
 | `drinfeld.prove_h_twisted_jacobi_measures_dh` | form$(\mathrm{Jac}_H(e_1,e_2,e_3))=\iota_W\iota_V\iota_U\,dH$ | `N, H, U, omega, V, eta, W, mu, f, slots` | `ProofResult` (`.lemmas`) | "twisted Courant ⇔ $dH=0$" |
 | `drinfeld.prove_fi_collapses_twisted_compat` | $H(U,R(\eta,\mu))=0$ under FI | `N, H, U, eta, mu, slots` | `ProofResult` | FI |
-| `drinfeld.prove_twisted_fi_kills_r_twist_h` | $R'_H(\omega,\eta)=0$ under H-twisted FI | `N, H, omega, eta, h` | `ProofResult` | `TwistedFIDeclaration` |
+| `drinfeld.prove_twisted_fi_kills_r_twist_h` | $R'_H(\omega,\eta)=0$ under H-twisted FI | `N, H, omega, eta, h` (`N` declares `("twisted-fundamental-identity", H)`) | `ProofResult` | `TwistedFIDeclaration` |
 | `drinfeld.prove_r_twist_h_correction_bilinear` | $\Pi H(\Pi\omega,\Pi\eta)$ is $C^\infty$-bilinear | `N, H, omega, eta, f, h` | `(ProofResult, ProofResult)` |  |
 | `drinfeld.prove_r_twist_psi_properties` | $R_\psi$ is antisymmetric and $C^\infty$-bilinear | `psi_host, omega, eta, f, h` | `(ProofResult, ProofResult, ProofResult)` |  |
-| `drinfeld.prove_psi_twisted_fi_consistency` | $R'(\omega,\eta)-R_\psi(\omega,\eta)=0$ under ψ-twisted FI | `P, psi_host, omega, eta, h` | `ProofResult` | `PsiTwistedFIDeclaration` |
+| `drinfeld.prove_psi_twisted_fi_consistency` | $R'(\omega,\eta)-R_\psi(\omega,\eta)=0$ under ψ-twisted FI | `P, psi_host, omega, eta, h` (`P` declares `("psi-twisted-fundamental-identity", psi_host.pi)`) | `ProofResult` | `PsiTwistedFIDeclaration` |
 | `drinfeld.prove_bn_symmetric_part` | symmetric part of $B_n$ $=(0,0,dg_E)$ | `U, f, omega, V, g, eta`; `Y`: probe | `(ProofResult, ProofResult, ProofResult)` |  |
 | `drinfeld.prove_bn_right_leibniz` | $[e_1,se_2]=s[e_1,e_2]+(Us)e_2$ | `U, f, omega, V, g, eta`; `s`: function; `Y` | `(ProofResult, ProofResult, ProofResult)` |  |
 | `drinfeld.prove_bn_twist_symmetric_part` | $g\,df+f\,dg=d(fg)$ | `f, g, Y` | `ProofResult` | TW (5.21) |

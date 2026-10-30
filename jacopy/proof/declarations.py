@@ -568,8 +568,6 @@ LEGACY_ASSUMPTION_RULES = frozenset(
         "jacopy.central.algebroid.declarations.RightLeibnizDeclaration",
         "jacopy.central.algebroid.declarations.SymmetricPartDeclaration",
         "jacopy.central.tangent.anholonomy.HolonomicFrameDefinition",
-        "jacopy.packages.drinfeld.roytenberg.PsiTwistedFIDeclaration",
-        "jacopy.packages.drinfeld.roytenberg.TwistedFIDeclaration",
         "jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition",
         "jacopy.packages.drinfeld.tilde_calculus.NambuMorphismDeclaration",
         "jacopy.packages.generalized.bourbaki_exact.IsotropyDeclaration",

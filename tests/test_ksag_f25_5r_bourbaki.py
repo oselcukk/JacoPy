@@ -280,6 +280,35 @@ def test_j001_the_invariance_fires_only_on_a_structure_declaring_it():
     r = _invariance_goal(Eb.with_declarations("bourbaki-invariance"))
     assert r.status == "CLOSED"
     assert any(a.kind == "declared" and a.name.startswith("(7.8) invariance (Eb)") for a in r.requires)
-    for cls in (S.BourbakiInvarianceDeclaration, X.SplitAnchorDefinition, X.BLieREChiDirectionVanishes):
+    from jacopy.packages.drinfeld import roytenberg as ro
+
+    for cls in (S.BourbakiInvarianceDeclaration, X.SplitAnchorDefinition, X.BLieREChiDirectionVanishes,
+                ro.TwistedFIDeclaration, ro.PsiTwistedFIDeclaration):
         q = f"{cls.__module__}.{cls.__qualname__}"
         assert issubclass(cls, DeclaredRule) and q not in LEGACY_ASSUMPTION_RULES and q not in LEGACY_LICENCES
+
+
+def test_j001_the_twisted_identities_are_declarations_of_their_structure_and_twist():
+    from jacopy.central.objects import forms as _forms
+    from jacopy.packages.drinfeld import roytenberg as ro
+    from jacopy.packages.poisson import poisson_structure
+    from jacopy.packages.poisson.nambu import nambu_structure
+
+    N = nambu_structure("Π", p=1)
+    H, H2 = _forms("H H2", degree=3)
+    with pytest.raises(MissingDeclarationError):
+        ro.TwistedFIDeclaration(N, H)
+    NH = N.with_declarations(("twisted-fundamental-identity", H))
+    rule = ro.TwistedFIDeclaration(NH, H)
+    assert rule.owner is NH
+    with pytest.raises(MissingDeclarationError):  # declared for H, not for H2
+        ro.TwistedFIDeclaration(NH, H2)
+    P, psi = poisson_structure("π"), nambu_structure("ψ", p=2)
+    with pytest.raises(MissingDeclarationError):
+        ro.PsiTwistedFIDeclaration(P, psi)
+    Pd = P.with_declarations(("psi-twisted-fundamental-identity", psi.pi))
+    assert ro.PsiTwistedFIDeclaration(Pd, psi).owner is Pd
+    with pytest.raises(MissingDeclarationError):
+        ro.PsiTwistedFIDeclaration(Pd, nambu_structure("ψ2", p=2))
+    with pytest.raises(ValueError):
+        N.with_declarations(("twisted-fundamental-identity", "H"))  # the parameter is an Expr
