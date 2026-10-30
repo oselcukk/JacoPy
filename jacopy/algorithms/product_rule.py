@@ -639,15 +639,26 @@ def _zero_leibniz_term(new_factors: List[Expr], i: int, registry) -> bool:
     product itself: ``d(0·η)``) and every other factor is typed — THE
     multilinear zero (``D(1)·0^(−1)`` is not 0). The term is then the zero
     OF ITS DEGREE; written as ``0·(the others)`` it would carry the degree of
-    the others alone (``ι_U(f)·dη``)."""
+    the others alone (``ι_U(f)·dη``).
+
+    ``D(a_i)`` is moreover a zero when THE typing decides it is the zero of a
+    trivial space (kind ``"zero"`` after every slot check: ``ι_U(f)`` of a
+    function, the zero of Ω^{-1}) — THE single zero rule (K-SAG F25-5 Z): a
+    typed zero carries its type, so ``ι_U(f)·dη`` folded to ``0·dη`` would be
+    a zero of the WRONG degree in its slot."""
     zeros = [j for j, x in enumerate(new_factors) if isinstance(x, Integer) and x == Integer(0)]
-    if not zeros:
-        return False
     from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
 
-    z = zeros[0]
-    others = tuple((x, "any") for j, x in enumerate(new_factors) if j != z)
-    return zero_by_linearity(new_factors[z], "any", others, registry)
+    if zeros:
+        z = zeros[0]
+        others = tuple((x, "any") for j, x in enumerate(new_factors) if j != z)
+        return zero_by_linearity(new_factors[z], "any", others, registry)
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - layering: the typing lives in central
+
+    if kind_of(new_factors[i], registry).kind != "zero":
+        return False
+    others = tuple((x, "any") for j, x in enumerate(new_factors) if j != i)
+    return zero_by_linearity(Integer(0), "any", others, registry)
 
 
 def _leibniz_term(

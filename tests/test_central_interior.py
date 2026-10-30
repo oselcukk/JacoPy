@@ -260,12 +260,12 @@ class TestActExpansionDefinition:
         rule = ActExpansionDefinition(reg)
         node = Act(Interior(U), Product(f, sigma))
         assert rule.matches(node)
-        # Leibniz split: ι_U(f)·σ + f·ι_U(σ) — the ι_U(f) leg dies
-        # downstream (interior of a 0-form; InteriorActDefinition).
-        assert rule.rewrite(node) == Sum(
-            Product(Act(Interior(U), f), sigma),
-            Product(f, Act(Interior(U), sigma)),
-        )
+        # Leibniz split: ι_U(f)·σ + f·ι_U(σ) — the ι_U(f) leg is the zero of
+        # Ω^{-1} by THE typing, so the term is dropped as the zero of its degree
+        # at the split (K-SAG F25-5 Z: folded later to 0·σ it would be a zero of
+        # the wrong degree, a 2-form zero standing for a 1-form one)
+        assert rule.rewrite(node) == Product(f, Act(Interior(U), sigma))
+        assert Sum in (type(rule.rewrite(Act(Interior(U), Product(sigma, sigma)))),)
 
     def test_inert_act_does_not_match(self):
         from jacopy.algebra.derivation import Act

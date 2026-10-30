@@ -301,6 +301,9 @@ ALLOWED_ZERO_DROPS = {
         "h·0 is the zero of the slot: the numeral zero section is kept as the numeral (nothing typed is dropped)",
     ("central/calculus/scalars.py", "scalar_split", "drop: not ok"):
         "not a drop: the ORDER test of the pull-out visits the pulled factors only (F25G K3 S-1)",
+    ("central/objects/kind.py", "_zeroed", "drop: not k.known or k.kind == 'zero' or k.zero"):
+        "TYPING, not a drop: THE zero of a computed type is that type marked zero; an unknown, a mismatch "
+        "or an already-zero kind is returned as it is (K-SAG F25-5 Z, the single zero rule)",
     ("central/objects/kind.py", "_kind_of_bracket", "drop: not k.known"):
         "TYPING, not a drop: an operand of unknown kind is not judged for the multivector bracket's slots (F25G)",
     ("core/symbolic_degree.py", "Degree.as_int", "drop: not self._terms"): "integer coefficients of a degree polynomial, not expression terms",

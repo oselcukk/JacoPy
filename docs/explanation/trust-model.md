@@ -66,7 +66,20 @@ type"); declare the value type (a tensor, a form, `Graded`) and the
 symmetry on it. A sum of forms of different degrees ($\alpha + \beta$,
 $f + \alpha$) is an inhomogeneous element of $\Omega^\bullet(M)$ (of
 $\Lambda^\bullet TM$ for multivectors): typed, of no single degree; in a
-slot of one degree it is a known type error, and the reason says so. The
+slot of one degree it is a known type error, and the reason says so.
+A zero is typed like everything else: whether a value is zero is decided
+AFTER its type, and the zero is the zero OF that type. A typed zero
+$0\cdot x$ has exactly the type of $x$ (kind, degree, bundle), so it fits
+exactly the slots $x$ fits: $\langle 0\cdot w, X\rangle$ with a 2-form
+$w$, $\pi^\sharp(0\cdot\mu)$ with an $E$-form $\mu$, $0\wedge u + X$
+with a section $u$ of $E$, $T(0, u)$, and $u(0)$ (a section acts on
+nothing) are known type errors, as the same expressions without the zero
+are. The bare numeral $0$ is the zero of the space its slot asks for:
+$X(0)$ is the zero function, $\pi^\sharp(0)$ the zero vector field. Under an
+operator that fixes the family and bundle of its value but not its degree
+($d(0)$, $\iota_X(0)$, a numeral factor of a wedge), it is a zero form of
+that bundle of any degree. Two zeros of different degrees are one element
+of $\Omega^\bullet(M)$: $0\cdot w = 0\cdot a$ holds. The
 values of the library's calculi are typed: the tilde and Lichnerowicz
 calculi declare that their forms are multivectors
 (`BracketCalculus(cotangent_of=...)`), and a product of form

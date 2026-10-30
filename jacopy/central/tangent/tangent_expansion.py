@@ -126,4 +126,10 @@ def tangent_engine(
     )
     for fr in holonomic_frames:
         engine.register(HolonomicFrameDefinition(fr))
+    # the multivector interior's linearity in its multivector (definitional;
+    # along a 0-vector f it is the multiplication ι_f x = f·x, K-SAG F25G4
+    # T2a M-1)
+    from jacopy.central.objects.multivector_interior import MultivectorInteriorLinearityDefinition
+
+    engine.register(MultivectorInteriorLinearityDefinition(registry))
     return engine
