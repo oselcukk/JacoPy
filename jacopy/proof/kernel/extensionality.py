@@ -63,7 +63,7 @@ def _same_bundle_typing(a, b) -> bool:
 
 
 #: The sorts a probe certificate can have.
-PROBE_SORTS = ("function", "section")
+PROBE_SORTS = ("function", "section", "form")
 
 
 _CERT_TOKEN = object()
@@ -335,6 +335,37 @@ def section_probe_conditions(w: Expr, *, bundle, avoid: Iterable[Expr], registry
     return tuple(reasons)
 
 
+def form_probe_conditions(w: Expr, *, bundle, avoid: Iterable[Expr], registry=None) -> Tuple[str, ...]:
+    """Every failed condition for ``w`` as a generic 1-FORM probe on
+    ``bundle`` (a section of its dual; ``()`` when it qualifies): an atom THE
+    typing types a 1-form of that bundle, declared nothing, its name nobody
+    else's (the conditions of :func:`section_probe_conditions`)."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.central.objects.operand import same_bundle
+
+    if bundle is None:
+        raise JacoPyValueError("a form probe needs its bundle")
+    avoid = tuple(avoid)
+    reasons = _common_conditions(w, avoid)
+    if not isinstance(w, Atom) or isinstance(w, (Integer, Rational)):
+        return tuple(reasons)
+    k = kind_of(w, None)
+    if k.kind != "form" or k.concrete_degree != 1 or k.bundle is None or not same_bundle(k.bundle, bundle):
+        reasons.append(f"not a 1-form of {bundle!r} ({k.kind})")
+    if registry is not None:
+        declared = False
+        for prop in registry.all_for(w):
+            declared = True
+            reasons.append(f"the registry declares {prop!r} on it (a generic form carries no property)")
+        name = atom_name(w)
+        if not declared and name is not None and name in registry.claimed_names():
+            reasons.append(
+                f"the registry holds a declaration involving the name {name!r} (hidden, or on "
+                "another expression; a generic form carries no property)"
+            )
+    return tuple(reasons)
+
+
 def _issue(atom, sort, bundle, avoid, facts) -> GenericProbe:
     return GenericProbe(atom, sort, bundle, frozenset(names_in(*avoid)), tuple(facts), _token=_CERT_TOKEN)
 
@@ -390,6 +421,30 @@ def fresh_generic_section(*, bundle, avoid: Iterable[Expr], hint: str = "w", reg
     return require_generic_section(w, bundle=bundle, avoid=avoid, registry=registry)
 
 
+def require_generic_form(w: Expr, *, bundle, avoid: Iterable[Expr], registry=None) -> GenericProbe:
+    """Certify ``w`` as a generic 1-form probe on ``bundle``, or raise
+    :class:`~jacopy.errors.NonGenericProbeError`."""
+    avoid = tuple(avoid)
+    with track_reads() as log:
+        reasons = form_probe_conditions(w, bundle=bundle, avoid=avoid, registry=registry)
+    if reasons:
+        raise _refuse(w, reasons, f"1-form of {bundle!r}")
+    return _issue(w, "form", bundle, avoid, log)
+
+
+def fresh_generic_form(*, bundle, avoid: Iterable[Expr], hint: str = "α", registry=None) -> GenericProbe:
+    """Mint and certify a fresh generic 1-form on ``bundle`` (a section of its
+    dual; its name avoids the registry's claimed names too, as
+    :func:`fresh_generic_section`): the probe of agreement on a generic
+    covector (two vector fields are equal iff every pairing with a 1-form
+    agrees, by the C∞-linearity of the pairing)."""
+    from jacopy.central.objects.form import Form
+
+    avoid = tuple(avoid)
+    w = Form(fresh_unclaimed_name(hint, avoid=avoid, registry=registry), degree=1, bundle=bundle)
+    return require_generic_form(w, bundle=bundle, avoid=avoid, registry=registry)
+
+
 def recheck(cert: GenericProbe, *, avoid: Iterable[Expr], registry=None) -> Tuple[str, ...]:
     """Re-run the certificate's conditions for another claim / registry
     (a citing context). ``()`` when it still holds; a forged or copied
@@ -399,6 +454,8 @@ def recheck(cert: GenericProbe, *, avoid: Iterable[Expr], registry=None) -> Tupl
     avoid = tuple(avoid)
     if cert.sort == "function":
         return function_probe_conditions(cert.atom, avoid=avoid, registry=registry)
+    if cert.sort == "form":
+        return form_probe_conditions(cert.atom, bundle=cert.bundle, avoid=avoid, registry=registry)
     return section_probe_conditions(cert.atom, bundle=cert.bundle, avoid=avoid, registry=registry)
 
 
@@ -1588,9 +1645,11 @@ def derivation_signature(op: Expr, registry=None):
             return None
         from jacopy.central.objects.kind import kind_of  # noqa: WPS433
 
-        if kind_of(op, registry).kind == "mismatch":
-            # ONE judgment with the prove gate (F25G4 K3a K-2): a sum THE typing
-            # refuses (L_X + Y, an operator beside a vector field) is no derivation
+        live = [c for c, sg in zip(op.children, sigs) if sg != ZERO_SIGNATURE]
+        if len(live) >= 2 and kind_of(Sum(*live), registry).kind == "mismatch":
+            # ONE judgment with the prove gate (F25G4 K3a K-2): a sum of nonzero
+            # operators THE typing refuses (L_X + Y, an operator beside a vector
+            # field) is no derivation; a zero summand is the zero operator
             return None
         real = [sg for sg in sigs if sg != ZERO_SIGNATURE]
         if not real:
