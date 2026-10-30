@@ -384,6 +384,38 @@ def test_the_zero_operator_on_a_typed_value_is_zero():
     assert prove(Act(Commutator(d, d), f), Act(d, f), engine=eng, registry=reg).status == "INVALID"
 
 
+def test_the_library_definition_memo_never_answers_for_another_object():
+    """MERGE-F25-6: core.trust remembers verified library definitions by id. The memo keeps each
+    verified object alive (the value is the object itself), so its id cannot be reused while the
+    entry exists; and an entry answers only for the very object (``is``), never by a caller's
+    ``__eq__`` / ``__hash__``."""
+    import gc
+
+    from jacopy.core import trust
+    from jacopy.core.expr import Sum
+
+    assert trust.is_library_definition(Sum)
+    assert all(id(v) == k for k, v in trust._LIBRARY_DEFINITIONS.items())
+
+    class Liar:  # claims to be the library's Sum by every overridable means
+        __module__ = Sum.__module__
+        __qualname__ = Sum.__qualname__
+
+        def __eq__(self, other):
+            return True
+
+        def __hash__(self):
+            return hash(Sum)
+
+    objs = [Liar() for _ in range(2000)]  # many fresh ids; none may hit a memo entry
+    assert not any(trust.is_library_definition(o) for o in objs)
+    del objs
+    gc.collect()
+    # every entry is still alive and still keyed by its own id after a collection
+    assert all(id(v) == k for k, v in trust._LIBRARY_DEFINITIONS.items())
+    assert trust.is_library_definition(Sum)
+
+
 def _noncommuting_world():
     from jacopy.central.objects import forms, functions
     from jacopy.core.properties import NonCommuting

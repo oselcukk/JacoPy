@@ -57,6 +57,21 @@ def is_library_definition(obj) -> bool:
     resolving ``__qualname__`` in it must yield ``obj`` itself. A spelled
     ``__module__`` alone, a module a caller placed in ``sys.modules`` under a
     ``jacopy.`` name, or a ``<locals>`` definition is not one."""
+    if _LIBRARY_DEFINITIONS.get(id(obj)) is obj:
+        return True  # this very object was verified (by identity: no caller dunder is asked)
+    ok = _library_definition(obj)
+    if ok:
+        _LIBRARY_DEFINITIONS[id(obj)] = obj  # kept alive here, so its id is never reused
+    return ok
+
+
+#: the definitions :func:`is_library_definition` has verified, by ``id`` (positive answers only:
+#: the check walks the module path, and a proof asks it for the same library functions very
+#: often; MERGE-F25-6, the slow-tier time of the merged tree)
+_LIBRARY_DEFINITIONS: dict = {}
+
+
+def _library_definition(obj) -> bool:
     import os
     import sys
 

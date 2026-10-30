@@ -303,10 +303,16 @@ def test_every_spelling_of_zero_is_the_zero_operator():
         assert derivation_signature(op, reg) == ZERO_SIGNATURE, op
     # a real section is not zero
     assert derivation_signature(rho(Sum(u, Z)), reg) == (0, "functions")
-    # composites with a zero summand / operand keep the other operator's signature
     d, iX = CARTAN_TM.d, Interior(X)
-    assert derivation_signature(Sum(d, rho(Z)), reg) == (1, "forms")
-    assert derivation_signature(Sum(iX, rho(Z)), reg) == (-1, "forms")
+    # MERGE-F25-6 (lead decision (A), a correction of the expected verdict, not a relaxation): rho(0) is
+    # the anchor of the zero section -- the zero VECTOR FIELD, a typed zero of TM under the single zero
+    # rule (F25-5 Z), not the zero operator on forms; a vector field and an operator on forms are not
+    # added (K3a K-2, one judgment with the prove gate): d + rho(0) and iota_X + rho(0) have no signature
+    assert derivation_signature(Sum(d, rho(Z)), reg) is None
+    assert derivation_signature(Sum(iX, rho(Z)), reg) is None
+    # the honest twin: a genuine zero OPERATOR summand keeps the other operator's signature
+    assert derivation_signature(Sum(d, Product(Z, d)), reg) == (1, "forms")
+    assert derivation_signature(Sum(iX, Interior(Z)), reg) == (-1, "forms")
     assert derivation_signature(Commutator(d, rho(Z)), reg) == ZERO_SIGNATURE
     # the oracle agrees: ρ(h·0·u) and ρ(0·u) act as zero
     f0 = Form("p0", degree=0)

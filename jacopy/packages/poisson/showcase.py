@@ -188,7 +188,8 @@ class SNBivectorGeneralEvalDefinition(Definition):
         expansion is not symmetrized, so it fires only on the representative
         the alternation sorts to — ``[π,π](b,a,c)`` is first ``−[π,π](a,b,c)``
         (lane R's guard, MERGE-F25-6). Without a certified alternation (or an
-        undecidable order) the rule fires as before."""
+        undecidable order, or a repeated argument the alternation does not drop
+        here) the rule fires as before: the guard only defers to a REORDERING."""
         from jacopy.algorithms.symmetry_canon import ZERO, canonical_slots  # noqa: WPS433
         from jacopy.core.symmetry import SlotSymmetry, symmetry_of  # noqa: WPS433
 
@@ -196,10 +197,8 @@ class SNBivectorGeneralEvalDefinition(Definition):
         if view is None or view.symmetry.kind != "alternating":
             return True
         r = canonical_slots(expr.args, SlotSymmetry("alternating", 3), registry=self._registry)
-        if r is None:
+        if r is None or r == ZERO:
             return True
-        if r == ZERO:
-            return False
         sign, items = r
         return sign == 1 and tuple(items) == tuple(expr.args)
 

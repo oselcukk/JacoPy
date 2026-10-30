@@ -164,13 +164,21 @@ def test_a_nested_zero_section_is_a_section_factor():
         assert derivation_signature(rho(s), reg) == ZERO_SIGNATURE, s
     op = rho(Product(h, zu))
     d = CARTAN_TM.d
-    assert derivation_signature(Sum(d, op), reg) == (1, "forms")
+    # MERGE-F25-6 (lead decision (A), a corrected expected verdict, not a relaxation): rho(h·(0·u)) is a
+    # zero VECTOR FIELD (the single zero rule), and a vector field beside an operator on forms is no sum
+    # (K3a K-2): d + rho(h·(0·u)) has no signature; a zero OPERATOR summand keeps d's (the twin)
+    assert derivation_signature(Sum(d, op), reg) is None
+    assert derivation_signature(Sum(d, Product(Z, d)), reg) == (1, "forms")
     assert derivation_signature(Commutator(d, op), reg) == ZERO_SIGNATURE
     assert derivation_signature(Interior(op), reg) == ZERO_SIGNATURE
     a, b = forms("α β", degree=1)
     G = GeneratedSubalgebra((a, b))
     assert isinstance(generators_validity(G, Sum(d, op), d, registry=reg), OnDomain)
-    assert generators_validity(G, Sum(d, op), d, registry=reg) == generators_validity(G, d, d, registry=reg)
+    # (MERGE-F25-6, the same correction: no signature, so no certified domain for d + rho(h·(0·u));
+    # the zero OPERATOR twin d + 0·d keeps d's domain)
+    assert generators_validity(G, Sum(d, op), d, registry=reg) != generators_validity(G, d, d, registry=reg)
+    assert generators_validity(G, Sum(d, Product(Z, d)), d, registry=reg) == generators_validity(G, d, d,
+                                                                                                registry=reg)
     # the round-13 closures hold
     F = algebroid("F", Bundle("F"), declare=("lie",))
     (w,) = F.sections("w")

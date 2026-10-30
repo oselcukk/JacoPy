@@ -2318,6 +2318,8 @@ def _kind_of_act(expr, registry) -> Kind:
     is THE zero of its computed type, after every check of the operator and
     its slot (``u(0)`` of an E-section, which acts on nothing, is no value)."""
     value = _act_value(expr, registry)
+    if not value.known:
+        return value  # an unknown / a mismatch is never zeroed (_zeroed): no operand is asked again
     zeros = [k for k in (kind_of(expr.op, registry), kind_of(expr.arg, registry)) if _is_zero_kind(k)]
     if zeros:
         return _zero_of(value, [k for k in zeros if k.kind != "zero"])
