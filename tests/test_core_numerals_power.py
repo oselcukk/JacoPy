@@ -131,8 +131,13 @@ def test_leibniz_on_a_natural_power_is_leibniz_on_its_product(cast):
     for n in (0, 1, 2, 3):
         p = Power(f, Integer(n))
         assert expand_product_rule(Act(X, p), reg) == expand_product_rule(Act(X, p.natural_expansion()), reg)
-    inert = Act(X, Power(f, Integer(-1)))
-    assert expand_product_rule(inert, reg) == inert
+    # a numeral non-natural power of a FUNCTION follows the power rule the Leibniz
+    # rule gives on b^e·b^(-e) = 1 (T2a M-2, K-SAG F25-5 P): X(f^(-1)) = -f^(-2)·X(f)
+    assert expand_product_rule(Act(X, Power(f, Integer(-1))), reg) == \
+        Product(Integer(-1), Power(f, Integer(-2)), Act(X, f))
+    # a symbolic exponent, or a base of no shown type, stays inert
+    for inert in (Act(X, Power(f, Symbol("k"))), Act(X, Power(Symbol("u"), Integer(-1)))):
+        assert expand_product_rule(inert, reg) == inert
 
 
 def test_simplify_of_a_power_times_its_base_does_not_crash(cast):

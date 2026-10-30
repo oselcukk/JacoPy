@@ -412,3 +412,38 @@ def test_an_ill_typed_factor_has_no_parity_and_is_never_moved(env):
         assert Wedge(c, bad).slot_symmetry(reg).parities[1] is None
         left, right = simplify(Product(bad, c), reg), simplify(Product(c, bad), reg)
         assert left != right and left != Neg(right), (bad, left, right)
+
+
+def test_the_identities_of_an_inverse_function_close_and_their_twins_do_not(env):
+    """T2a M-2 / K2 K-5: f·f^(-1) = 1, f^2·f^(-1) = f, (f^(-1))^(-1) = f,
+    X(f^(-1)) = -f^(-2)·X(f), (f^(1/2))^2 = f and 0^(1/2) = 0 close, each with
+    the power's recorded condition; the false twins and the non-scalar ones
+    do not."""
+    reg, f, g, X, a, eng = env["reg"], env["f"], env["g"], env["X"], env["a"], env["eng"]
+    inv = Power(f, Integer(-1))
+    root = Power(f, Rational(1, 2))
+    true = [
+        (Product(f, inv), Integer(1), "nonzero"),
+        (Product(inv, f), Integer(1), "nonzero"),
+        (Product(g, f, inv), g, "nonzero"),
+        (Product(Power(f, Integer(2)), inv), f, "nonzero"),
+        (Power(inv, Integer(-1)), f, "nonzero"),
+        (Act(X, inv), Neg(Product(Power(f, Integer(-2)), Act(X, f))), "nonzero"),
+        (Power(root, Integer(2)), f, "≥ 0"),
+        (Power(Product(Z, f), Rational(1, 2)), Z, None),
+    ]
+    for lhs, rhs, cond in true:
+        res = prove(lhs, rhs, engine=eng, registry=reg)
+        assert res.closed, (lhs, rhs, res.status, res.reason)
+        if cond is not None:
+            assert any(cond in r.name for r in res.requires), (lhs, [r.name for r in res.requires])
+    false = [
+        (Product(f, inv), Z),
+        (Act(X, inv), Product(Power(f, Integer(-2)), Act(X, f))),
+        (Power(Power(f, Integer(2)), Rational(1, 2)), f),  # |f|, not f
+        (Product(Power(f, Integer(2)), inv), g),
+    ]
+    for lhs, rhs in false:
+        assert not prove(lhs, rhs, engine=eng, registry=reg).closed, (lhs, rhs)
+    for lhs in (Product(a, Power(a, Integer(-1))), Product(X, Power(X, Integer(-1)))):
+        assert prove(lhs, Integer(1), engine=eng, registry=reg).status == "INVALID", lhs

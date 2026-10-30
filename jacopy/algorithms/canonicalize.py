@@ -328,6 +328,7 @@ def _canon_product(children: Tuple[Expr, ...]) -> Expr:
             continue
         rest.append(c)
 
+    rest = _merge_scalar_powers(rest)
     if coeff == 0:
         # ``0·x`` is NOT absorbed here: whether it is the zero depends on
         # x being defined and typed (``0·0^(−1)``, ``0·⟨α,β⟩`` are not
@@ -350,8 +351,93 @@ def _canon_product(children: Tuple[Expr, ...]) -> Expr:
 # --------------------------------------------------------------------- #
 
 
+def _scalar_value(e: Expr) -> bool:
+    """``e`` is a VALUE (:func:`is_value`) THE typing reads as a function, in
+    the proof context's registry: a scalar, which commutes with every scalar
+    factor of a product. Registry-free (no context): ``False`` — nothing is
+    merged on a guess."""
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the typing sits above algorithms
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    ctx = current_context()
+    reg = ctx[0] if ctx is not None else None
+    if reg is None:
+        return False
+    return kind_of(e, reg).kind == "function" and is_value(e)
+
+
+def _power_parts(e: Expr):
+    """``(base, exponent as a Fraction)`` of a factor: a power with a numeral
+    exponent, else the factor itself to the power 1."""
+    if isinstance(e, Power):
+        f = _as_fraction(e.exp)
+        if f is not None:
+            return e.base, f
+    return e, Fraction(1)
+
+
+def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
+    """``b^m · b^n = b^(m+n)`` among the SCALAR factors of a product (a run of
+    consecutive functions commutes), when a non-natural exponent takes part
+    (``f·f^(−1) = 1``, ``f^2·f^(−1) = f``; K-SAG F25-5 P, F25G4 T2a M-2 / K2
+    K-5). Every factor is a value of the domain the gate records the powers'
+    conditions on (``f ≠ 0``, ``f ≥ 0``), so the merge holds there; a
+    product of natural powers only keeps its written form."""
+    if len(factors) < 2 or not any(isinstance(c, Power) and not _natural_numeral(c.exp) for c in factors):
+        return factors
+    out: List[Expr] = []
+    run: List[Expr] = []
+
+    def flush():
+        if len(run) < 2 or not any(isinstance(c, Power) and not _natural_numeral(c.exp) for c in run):
+            out.extend(run)
+            run.clear()
+            return
+        exps: Dict[Expr, Fraction] = {}
+        order: List[Expr] = []
+        nonnatural = set()
+        for c in run:
+            b, e = _power_parts(c)
+            if b not in exps:
+                exps[b] = Fraction(0)
+                order.append(b)
+            exps[b] += e
+            if isinstance(c, Power) and not _natural_numeral(c.exp):
+                nonnatural.add(b)
+        for b in order:
+            if b not in nonnatural:
+                # untouched: keep every factor of this base as written
+                out.extend(c for c in run if _power_parts(c)[0] == b)
+                continue
+            e = exps[b]
+            if e == 0:
+                continue  # b^0 = 1 for the value b
+            out.append(b if e == 1 else Power(b, _from_fraction(e)))
+        run.clear()
+
+    for c in factors:
+        if _scalar_value(c):
+            run.append(c)
+        else:
+            flush()
+            out.append(c)
+    flush()
+    return out
+
+
+def _natural_numeral(e: Expr) -> bool:
+    return isinstance(e, Integer) and e.value >= 0
+
+
 def _canon_power(base: Expr, exp: Expr) -> Expr:
     """Fold trivial powers and concrete numeric powers with small exponents."""
+    if isinstance(base, Power) and isinstance(exp, Integer) and exp.value != 0 \
+            and _as_fraction(base.exp) is not None \
+            and not (_natural_numeral(base.exp) and exp.value > 0) and _scalar_value(base):
+        # (b^m)^n = b^(m·n) for an INTEGER n of a scalar power on its domain:
+        # (f^(−1))^(−1) = f, (f^(1/2))^2 = f (f ≥ 0 recorded) — never for a
+        # root of a power, (f^2)^(1/2) = |f| (K-SAG F25-5 P, F25G4 T2a M-2)
+        return _canon_power(base.base, _from_fraction(_as_fraction(base.exp) * exp.value))
     if isinstance(exp, Integer):
         if exp.value == 0 and is_value(base):
             # x^0 = 1 for a VALUE x (0^0 = 1 by convention; (0^(−1))^0 and (π♯w)^0
@@ -364,6 +450,8 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
     if base == Zero:
         if isinstance(exp, Integer) and exp.value > 0:
             return Zero
+        if isinstance(exp, Rational) and exp.p > 0:
+            return Zero  # a real root of zero is zero (0^(1/2) = 0; K-SAG F25-5 P, F25G4 K2 M-2)
     if isinstance(exp, Integer) and exp.value > 0:
         frac = _as_fraction(base)
         if frac is not None:
