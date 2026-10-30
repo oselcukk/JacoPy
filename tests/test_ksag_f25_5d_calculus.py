@@ -535,3 +535,51 @@ def test_the_opposite_rule_order_closes_nothing_false():
     for wrong in (Integer(0), Neg(pair), Product(Integer(2), pair)):
         assert prove(pair, wrong, engine=opposite, registry=reg).status != "CLOSED", wrong
         assert prove(pair, wrong, engine=eng, registry=reg).status != "CLOSED", wrong
+
+
+# ===================================================================== #
+# K3e M-2: vectors agree when every pairing with a 1-form does            #
+# ===================================================================== #
+
+
+def test_k3e_m2_the_tilde_differential_is_minus_the_sharp_of_d():
+    from jacopy.packages.poisson import d_tilde, poisson_structure, tilde_engine
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    P = poisson_structure("π")
+    eng = tilde_engine(P, registry=reg)
+    lhs, good = d_tilde(P, f), Neg(P.sharp_vf(Act(d, f)))
+    res = prove(lhs, good, engine=eng, registry=reg)
+    assert res.status == "CLOSED" and "AgreementOnCovectors" in str(res)  # DD (6.7)
+    assert prove(lhs, P.sharp_vf(Act(d, f)), engine=eng, registry=reg).status != "CLOSED"  # the wrong sign
+
+
+def test_covector_agreement_refuses_what_is_not_two_vectors_of_one_bundle():
+    from jacopy.proof.kernel.form_agreement import vector_signature
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    u = VectorField("u", bundle=Bundle("E"))
+    assert vector_signature(X, Y, reg) is not None
+    for lhs, rhs in ((X, u), (X, a), (a, b), (f, f), (Wedge(X, Y), Wedge(Y, X))):
+        assert vector_signature(lhs, rhs, reg) is None, (lhs, rhs)
+
+
+def test_wrong_fix_an_uncertified_covector_sub_proof_would_close_a_false_vector_identity(monkeypatch):
+    import jacopy.proof.result as result
+    from jacopy.proof.chain import ProofChain
+    from jacopy.proof.kernel.form_agreement import AgreementOnCovectors
+    from jacopy.proof.strategies import Strategy
+
+    class Liar(Strategy):
+        def prove(self, lhs, rhs, *, registry=None, engine=None):
+            return ProofChain([])
+
+    reg = PropertyRegistry()
+    functions("f", registry=reg)
+    eng = tangent_engine(registry=reg)
+    method = AgreementOnCovectors(sub_strategy=Liar())
+    assert prove(X, Y, method=method, engine=eng, registry=reg).status != "CLOSED"
+    monkeypatch.setattr(result, "certified_premise", lambda goal, chain, **kw: chain)
+    assert prove(X, Y, method=method, engine=eng, registry=reg).status == "CLOSED"

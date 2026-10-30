@@ -151,6 +151,90 @@ class AgreementOnVectorFields(Strategy):
         return ProofChain([parent])
 
 
+def vector_signature(lhs: Expr, rhs: Expr, registry=None):
+    """``(bundle,)`` when both sides are VECTORS (a vector, or a multivector of
+    degree 1) of one bundle by THE typing (a side typed as the untyped zero is
+    that space's zero, at least one side not); ``None`` otherwise."""
+    from jacopy.central.objects.bundle import TM
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.central.objects.operand import same_bundle
+
+    kinds = [kind_of(side, registry) for side in (lhs, rhs)]
+    typed = [k for k in kinds if k.kind != "zero"]
+    if not typed:
+        return None
+    for k in typed:
+        if not (k.kind == "vector" or (k.kind == "multivector" and k.concrete_degree == 1)):
+            return None
+    bundles = [TM if k.bundle is None else k.bundle for k in typed]
+    if len(bundles) == 2 and not same_bundle(bundles[0], bundles[1]):
+        return None
+    return (bundles[0],)
+
+
+class AgreementOnCovectors(Strategy):
+    """``V = W`` for two vectors of one bundle from ``⟨α, V⟩ = ⟨α, W⟩`` on a
+    certified generic 1-form ``α`` of that bundle: the pairing is
+    C∞-linear and non-degenerate fibrewise, so a vector is determined by its
+    pairings with all covectors, and a generic one stands for every one (the
+    dual of :class:`AgreementOnVectorFields`). The sub-goal is certified by
+    THE kernel before the conclusion is minted over it."""
+
+    name = "AgreementOnCovectors"
+
+    def __init__(self, *, sub_strategy: Optional[Strategy] = None) -> None:
+        from jacopy.proof.strategies import check_strategy
+
+        self._sub = check_strategy(sub_strategy, "sub_strategy") if sub_strategy is not None else ExpandAndSimplify()
+
+    def prove(
+        self,
+        lhs: Expr,
+        rhs: Expr,
+        *,
+        registry: Optional[PropertyRegistry] = None,
+        engine=None,
+    ) -> ProofChain:
+        from jacopy.core.pairing import Pairing
+        from jacopy.core.registry import track_reads
+        from jacopy.proof.kernel.extensionality import fresh_generic_form
+        from jacopy.proof.registry_facts import facts_from_log
+        from jacopy.proof.result import Goal, certified_premise  # noqa: WPS433 - result imports strategies
+
+        sig = vector_signature(lhs, rhs, registry)
+        if sig is None:
+            raise ProofFailure("AgreementOnCovectors applies to two vectors of one bundle only")
+        (bundle,) = sig
+        with track_reads() as log:
+            cert = fresh_generic_form(bundle=bundle, avoid=(lhs, rhs), hint="α", registry=registry)
+        facts = tuple(dict.fromkeys(facts_from_log(log) + tuple(cert.registry_facts)))
+        alpha = cert.atom
+        sub_lhs, sub_rhs = Pairing(alpha, lhs), Pairing(alpha, rhs)
+        name = alpha._repr_inner()
+        try:
+            sub_chain = self._sub.prove(sub_lhs, sub_rhs, registry=registry, engine=engine)
+            sub_chain = certified_premise(Goal(sub_lhs, sub_rhs), sub_chain, registry=registry, engine=engine,
+                                          what=f"the sub-proof on the generic 1-form {name}")
+        except ProofFailure as exc:
+            raise ProofFailure(f"AgreementOnCovectors failed on {name}: {exc}",
+                               residual=getattr(exc, "residual", None))
+        parent = ProofStep(
+            lhs,
+            rhs,
+            rule=self.name,
+            key=("strategy", "agreement-on-covectors"),
+            registry_facts=facts,
+            justification=f"agreement on a generic 1-form (C∞-linearity of the pairing): {name}",
+        )
+        check = ProofStep(sub_lhs, sub_rhs, rule="check-on-covector",
+                          key=("strategy", "check-on-covector"), justification=f"generic {name}")
+        for s in sub_chain:
+            check.add_child(s)
+        parent.add_child(_mint(check))
+        _mint(parent)
+        return ProofChain([parent])
+
+
 def _tangent_vector_sides(lhs: Expr, rhs: Expr, registry=None) -> bool:
     """Both sides TANGENT vector fields by THE judge
     (:func:`~jacopy.proof.kernel.extensionality.is_tangent_vector_field`;
@@ -174,6 +258,8 @@ def _agreement_proposal(goal, registry):
         from jacopy.proof.validity import GenericFunctions
 
         return AgreementOnGenerators(GenericFunctions(avoid=(lhs, rhs), registry=registry))
+    if vector_signature(lhs, rhs, registry) is not None:
+        return AgreementOnCovectors()
     return None
 
 
@@ -198,4 +284,4 @@ def with_form_agreement(result, goal, engine, registry, max_steps, generality, o
     return tried if tried.status == "CLOSED" else result
 
 
-__all__ = ["AgreementOnVectorFields", "JUSTIFICATION", "form_signature", "with_form_agreement"]
+__all__ = ["AgreementOnCovectors", "AgreementOnVectorFields", "JUSTIFICATION", "form_signature", "vector_signature", "with_form_agreement"]
