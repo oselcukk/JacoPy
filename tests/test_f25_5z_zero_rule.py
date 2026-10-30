@@ -311,3 +311,42 @@ def test_a_zero_operand_never_types_a_node_its_other_operand_breaks(ctx):
                 if k.kind != "mismatch":
                     failures.append((name, y, z, k.kind))
     assert not failures, failures[:10]
+
+
+def test_a_graded_zero_leibniz_term_is_the_zero_of_its_degree(ctx):
+    """``ι_V(f·w) = ι_V(f)·w + f·ι_V w``: ``ι_V(f)`` is the zero of Ω^{-1}, so the
+    term is a zero 1-form — never ``0·w``, a zero 2-form, in the 1-form slot of
+    ⟨·, Y⟩ (the single zero rule makes that spelling a mismatch)."""
+    from jacopy.central.objects.interior import Interior
+
+    reg, f, w, X, Y = (ctx[k] for k in ("reg", "f", "w", "X", "Y"))
+    lhs = Pairing(Act(Interior(X), Product(f, w)), Y)
+    rhs = Product(f, Pairing(Act(Interior(X), w), Y))
+    assert prove(lhs, rhs, engine=ctx["eng"], registry=reg).status == CLOSED
+    assert prove(lhs, Pairing(Act(Interior(X), w), Y), engine=ctx["eng"], registry=reg).status != CLOSED
+
+
+def test_a_numeral_wedge_factor_has_an_open_degree(ctx):
+    reg, a, b, X, Y = (ctx[k] for k in ("reg", "a", "b", "X", "Y"))
+    k = kind_of(Wedge(a, I0), reg)
+    assert k.kind == "form" and k.zero and k.any_degree
+    # an open-degree zero form fits a 2-form evaluation; the typed 0·a does not
+    assert kind_of(MultiEval(Wedge(a, I0), X, Y, alternating=True, slot_kind="vector"), reg).known
+    assert kind_of(MultiEval(_z(a), X, Y, alternating=True, slot_kind="vector"), reg).kind == "mismatch"
+
+
+def test_a_leibniz_term_drops_only_on_the_typing_zero_with_typed_neighbours(ctx):
+    """``_zero_leibniz_term``: D(a_i) dropped only when THE typing says it is a zero
+    (kind "zero") and every other factor is typed; a nonzero D(a_i), an ill-typed
+    neighbour or a foreign-bundle zero never drops the term; the expansion of a
+    foreign-bundle value stays a mismatch."""
+    from jacopy.algorithms.product_rule import _zero_leibniz_term
+    from jacopy.central.objects.interior import Interior
+
+    reg, f, a, w, X, mu = (ctx[k] for k in ("reg", "f", "a", "w", "X", "mu"))
+    iX = Interior(X)
+    assert _zero_leibniz_term([Act(iX, f), w], 0, reg)  # ι_X f: the zero of Ω^{-1}
+    assert not _zero_leibniz_term([Act(iX, a), w], 0, reg)  # ι_X a = a(X): a function, no zero
+    assert not _zero_leibniz_term([Act(iX, f), Act(iX, mu)], 0, reg)  # an ill-typed neighbour
+    assert kind_of(Act(iX, Product(f, mu)), reg).kind == "mismatch"
+    assert prove(Act(iX, Product(f, mu)), Product(f, Act(iX, mu)), engine=ctx["eng"], registry=reg).status == INVALID

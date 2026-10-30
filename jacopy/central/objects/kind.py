@@ -216,6 +216,10 @@ def _zero_of(value: Kind, zeros) -> Kind:
     return z
 
 
+#: the numeral read as a factor of a graded product (a wedge): a zero of an open degree
+ZERO_OPEN = Kind("zero", zero=True, any_degree=True)
+
+
 def _is_zero_kind(k: Kind) -> bool:
     """A zero by THE typing: the numeral :data:`ZERO` or a typed zero."""
     return k.kind == "zero" or k.zero
@@ -1727,7 +1731,10 @@ def _kind_of_wedge(parts) -> Kind:
     if len(rest) != len(parts):
         if not rest:
             return ZERO
-        return _zeroed(_kind_of_wedge(rest))
+        # the numeral factor is a zero of an OPEN degree (0 ∈ Ω^k for every k):
+        # the wedge is THE zero of the family and bundle of the other factors,
+        # its degree not fixed by the expression
+        return _zero_of(_kind_of_wedge(rest), [ZERO_OPEN])
     if any(p.zero for p in parts):
         return _zero_of(_kind_of_wedge([_as_term(p) for p in parts]), [p for p in parts if p.zero])
     parts = [_as_vector(p) for p in parts]

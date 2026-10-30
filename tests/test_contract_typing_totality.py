@@ -596,8 +596,12 @@ def test_the_sharp_of_zero_is_the_zero_vector_field():
     f, b, reg, PS = W["f"], W["b"], W["reg"], W["PS"]
     k = kind_of(PS.sharp_vf(Integer(0)), reg)
     assert k.kind == "vector" and k.zero
-    e = MultiEval(d_tilde(PS, f), Product(Integer(0), b), alternating=True, slot_kind="covector")
+    e = MultiEval(d_tilde(PS, f), Product(Integer(0), W["a"]), alternating=True, slot_kind="covector")
     assert prove(e, Integer(0), engine=tilde_engine(PS, registry=reg), registry=reg).status == "CLOSED"
+    # THE single zero rule (K-SAG F25-5 Z, F25G4 G4-8): the typed zero 0·b of the 2-form b has b's type, so
+    # it is no section (1-form) of the tilde calculus -- this test used to close it (the defect)
+    e2 = MultiEval(d_tilde(PS, f), Product(Integer(0), b), alternating=True, slot_kind="covector")
+    assert prove(e2, Integer(0), engine=tilde_engine(PS, registry=reg), registry=reg).status == "INVALID"
     # the broken input: a vector field in the tilde section slot
     bad = MultiEval(d_tilde(PS, f), W["X"], alternating=True, slot_kind="covector")
     assert prove(bad, Integer(0), engine=tilde_engine(PS, registry=reg), registry=reg).status == "INVALID"
@@ -678,7 +682,7 @@ def test_sums_of_different_signatures_are_elements_of_tm():
 
 #: dispatch names that are no node class of their own (abstract bases, a degree, an int)
 NOT_A_NODE = {"Degree": "a degree, not an expression", "Derivation": "the abstract base of the operator atoms",
-              "Expr": "the abstract base", "int": "a Python int (an evaluation's arity)"}
+              "Expr": "the abstract base"}
 #: library value_kind hooks the coverage leaves do not build, with the place that sweeps them
 HOOKS_SWEPT_ELSEWHERE = {
     name: "a Bourbaki / twist quintet value: built from a package context (lane R), its typing is swept in "

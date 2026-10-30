@@ -109,7 +109,9 @@ def _second_degree_answers(nodes, reg):
     second, seen = [], 0
     for tag, x in nodes.items():
         k = kind_of(x, reg)
-        if k.kind not in ("function", "form"):
+        if k.kind not in ("function", "form") or (k.zero and k.any_degree):
+            # a zero of an OPEN degree (d(0), d(ι_X f): the numeral under a graded operator; K-SAG F25-5 Z)
+            # is the zero of every degree of its family -- no single degree to compare, as the numeral
             continue
         want = Degree.const(0) if k.kind == "function" else k.degree
         try:
@@ -150,8 +152,8 @@ def test_ratchet_every_koszul_swap_of_a_value_past_a_one_form_has_the_typing_sig
     wrong, swaps = [], 0
     for tag, A in nodes.items():
         k = kind_of(A, reg)
-        if k.kind not in ("function", "form"):
-            continue
+        if k.kind not in ("function", "form") or (k.zero and k.any_degree):
+            continue  # an open-degree zero: every sign is its sign (its value is 0), as for the numeral
         p = Degree.const(0) if k.kind == "function" else k.degree
         for prod in (Product(A, a), Product(a, A)):
             try:
