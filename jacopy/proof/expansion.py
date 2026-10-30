@@ -737,6 +737,34 @@ def is_library_engine(engine) -> bool:
     return type(engine) is ExpansionEngine
 
 
+def _holds_foreign_node(expr) -> bool:
+    """Does ``expr`` (the site and everything under it, edge by edge) hold an
+    object that is not the library's own (:func:`jacopy.core.trust.library_node`):
+    a caller's subclass of a concrete library node class? A caller node whose
+    edges cannot be read holds nothing seen here (its own class answers)."""
+    from jacopy.core.fields import edges
+    from jacopy.core.trust import is_library_class, library_node
+
+    stack, seen = [expr], set()
+    while stack:
+        x = stack.pop()
+        if id(x) in seen:
+            continue
+        seen.add(id(x))
+        if not library_node(x):
+            return True
+        if not isinstance(x, Expr):
+            continue
+        if is_library_class(type(x)):
+            stack.extend(e for e in edges(x) if isinstance(e, Expr))
+            continue
+        try:
+            stack.extend(e for e in edges(x) if isinstance(e, Expr))
+        except Exception:  # noqa: BLE001 - a caller node whose accessors fail exposes no edges
+            continue
+    return False
+
+
 def is_library_rule(d) -> bool:
     """True when ``d``'s class is one of the package's own rule classes
     (the reviewed role inventory, ``tests/test_rule_roles.py``) — decided
@@ -1091,9 +1119,18 @@ class ExpansionEngine:
         ctx = current_context()
         memo = kind_cache(ctx[0] if ctx else None)
         memo.__enter__()
+        foreign = None  # does the site hold a caller's subclass of a concrete library class? (asked once)
         try:
             for _, d in candidates:
                 start = len(log)
+                if is_library_rule(d):
+                    # a LIBRARY rule rewrites only the library's own objects (K-SAG F25-5 C,
+                    # THE predicate jacopy.core.trust.library_node): a caller's subclass of a
+                    # concrete library class keeps its typing, never the library's rules
+                    if foreign is None:
+                        foreign = _holds_foreign_node(expr)
+                    if foreign:
+                        continue
                 try:
                     hit = d.matches(expr)
                 except budget:

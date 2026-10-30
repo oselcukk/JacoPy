@@ -120,6 +120,41 @@ def rule_role(rule):
     return role if isinstance(role, str) else None
 
 
+#: library classes MADE for a caller to subclass (the documented extension route): a caller's class
+#: whose nearest library ancestor is one of these is the caller's own node / bracket / rule, judged
+#: through its recorded protocol. Every other library class is CONCRETE: a caller's subclass of it
+#: inherits its typing but is not the library's object (K-SAG F25-5 C, F25G4 S-2 / G4-14). Two-way
+#: reviewed list: tests/test_ksag_f25_5c.py.
+EXTENSION_BASES = frozenset({
+    "jacopy.core.expr.Expr",
+    "jacopy.core.expr.Atom",
+    "jacopy.core.expr.Symbol",
+    "jacopy.algebra.derivation.Derivation",
+    "jacopy.brackets.base.GradedBracket",
+    "jacopy.proof.expansion.Definition",
+    "jacopy.proof.declarations.DeclaredRule",
+    "jacopy.proof.strategies.Strategy",
+})
+
+
+def library_node(x) -> bool:
+    """THE "is this the library's own object" question a library rule asks
+    of what it rewrites (K-SAG F25-5 C): ``x``'s class is a library class,
+    or a caller's class built on an extension base (:data:`EXTENSION_BASES`,
+    the caller's own object). A caller's subclass of a CONCRETE library class
+    (``class MyFlat(Flat): pass``, a ``SchoutenBracket`` subclass with its own
+    ``expand``) is not: it may override the semantics the library's rule
+    rests on, and nothing the caller declared says it does not. Such an object
+    keeps the library class's typing; library rules do not fire on it."""
+    cls = type(x)
+    if is_library_class(cls):
+        return True
+    for k in cls.__mro__[1:]:
+        if is_library_class(k):
+            return f"{k.__module__}.{k.__qualname__}" in EXTENSION_BASES
+    return True  # no library ancestor: no library class to stand in for
+
+
 def is_tangent_bundle(b) -> bool:
     """THE tangent-bundle test: the library ``TangentBundle`` class
     exactly (never a caller's ``is_tangent`` attribute or subclass)."""
@@ -1179,6 +1214,8 @@ def source_kind(source, of, claim=None) -> str:
 
 
 __all__ = [
+    "EXTENSION_BASES",
+    "library_node",
     "USER_READ",
     "UserDeclaration",
     "declared_attr",

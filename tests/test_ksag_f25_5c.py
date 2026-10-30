@@ -353,3 +353,89 @@ def test_wrong_fix_one_memo_shared_by_every_thread_is_seen(monkeypatch):
     monkeypatch.setattr(K, "_MEMO_STATE", types.SimpleNamespace())  # the module-wide memo again
     with pytest.raises(AssertionError):
         _the_race_is_harmless()
+
+
+# --------------------------------------------------------------------- #
+# G4-7 generalized: a library rule fires only on the library's objects    #
+# --------------------------------------------------------------------- #
+
+#: the library's extension bases and why a caller subclasses them (two-way with
+#: jacopy.core.trust.EXTENSION_BASES)
+EXTENSION_BASE_REASONS = {
+    "jacopy.core.expr.Expr": "the root of every node: a caller's own node class (its typing is its declarations)",
+    "jacopy.core.expr.Atom": "a caller's own childless node (documented: user atoms state degree / kind)",
+    "jacopy.core.expr.Symbol": "a caller's named symbol class (leibniz, degree as recorded declarations)",
+    "jacopy.algebra.derivation.Derivation": "a caller's operator (UserOp): Leibniz and degree as declarations",
+    "jacopy.brackets.base.GradedBracket": "a caller's bracket: its expand is the caller's definition (recorded)",
+    "jacopy.proof.expansion.Definition": "a caller's rule: an assumption by role, always recorded",
+    "jacopy.proof.declarations.DeclaredRule": "a caller's declared rule: licensed by a structure, named in the step",
+    "jacopy.proof.strategies.Strategy": "a caller's strategy: proposes only, the kernel judges",
+}
+
+
+def test_the_extension_bases_are_the_reviewed_list():
+    import importlib
+
+    from jacopy.core.trust import EXTENSION_BASES, is_library_class
+
+    assert set(EXTENSION_BASES) == set(EXTENSION_BASE_REASONS)
+    for q in EXTENSION_BASES:
+        mod, _, name = q.rpartition(".")
+        cls = getattr(importlib.import_module(mod), name)
+        assert is_library_class(cls), q
+
+
+def _caller_vector_field():
+    from jacopy.central.objects.vector_field import VectorField
+
+    class MyVF(VectorField):
+        """a caller's subclass of a CONCRETE library node class (decision (c): typed as a vector field)."""
+
+    return MyVF("M")
+
+
+def _orientation_goals():
+    from jacopy.algebra.lie_bracket_vf import LieBracketVF
+
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    M = _caller_vector_field()
+    return reg, (LieBracketVF(M, Y), Neg(LieBracketVF(Y, M))), (LieBracketVF(X, Y), Neg(LieBracketVF(Y, X)))
+
+
+def test_no_library_rule_fires_on_a_callers_subclass_of_a_concrete_node_class():
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.trust import library_node
+
+    reg, mine, lib = _orientation_goals()
+    eng = tangent_engine(registry=reg)
+    assert kind_of(mine[0].X, reg).kind == "vector"  # the typing is inherited (decision (c))
+    assert not library_node(mine[0].X) and library_node(lib[0].X)
+    assert prove(*mine, engine=eng, registry=reg).status != "CLOSED"
+    assert prove(*lib, engine=eng, registry=reg).status == "CLOSED"  # the right twin
+
+
+def test_wrong_fix_without_the_library_object_question_the_rule_fires_again(monkeypatch):
+    import jacopy.proof.expansion as E
+
+    reg, mine, _ = _orientation_goals()
+    monkeypatch.setattr(E, "_holds_foreign_node", lambda expr: False)
+    assert prove(*mine, engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
+
+
+def test_a_callers_flat_subclass_is_not_the_librarys_flat():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import Metric, forms
+    from jacopy.central.objects.musical import Flat
+
+    class MyFlat(Flat):
+        pass
+
+    reg = PropertyRegistry()
+    X, _ = vector_fields("X Y")
+    (a,) = forms("a", degree=1)
+    g = Metric("g")
+    eng = tangent_engine(registry=reg)
+    mine, lib = Act(MyFlat(g), X), Act(Flat(g), X)
+    assert prove(mine, lib, engine=eng, registry=reg).status != "CLOSED"
+    assert prove(Sum(lib, a), Sum(a, lib), engine=eng, registry=reg).status == "CLOSED"

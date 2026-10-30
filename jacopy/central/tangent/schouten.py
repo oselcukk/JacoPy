@@ -152,8 +152,12 @@ def is_library_schouten(bracket) -> bool:
     bracket: its exact library class. A caller's subclass is the caller's
     bracket, defined by the caller's own ``expand`` (unfolded as a caller
     requirement by the verifier), never by the library's SN formula
-    (K-SAG F25G4 S-2). One predicate for the expansion rule and the oracle."""
-    return type(bracket) is SchoutenBracket
+    (K-SAG F25G4 S-2): THE library-object question
+    (:func:`jacopy.core.trust.library_node`) asked of an SN bracket. The
+    oracle restates it independently (exact type)."""
+    from jacopy.core.trust import library_node
+
+    return isinstance(bracket, SchoutenBracket) and library_node(bracket)
 
 
 def sn_bracket(a: Expr, b: Expr) -> BracketApply:
