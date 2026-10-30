@@ -1586,6 +1586,12 @@ def derivation_signature(op: Expr, registry=None):
         sigs = [derivation_signature(c, registry) for c in op.children]
         if any(sg is None for sg in sigs):
             return None
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+        if kind_of(op, registry).kind == "mismatch":
+            # ONE judgment with the prove gate (F25G4 K3a K-2): a sum THE typing
+            # refuses (L_X + Y, an operator beside a vector field) is no derivation
+            return None
         real = [sg for sg in sigs if sg != ZERO_SIGNATURE]
         if not real:
             return ZERO_SIGNATURE

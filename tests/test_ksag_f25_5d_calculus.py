@@ -355,3 +355,17 @@ def test_the_derivation_certificate_hides_only_the_librarys_named_refusals(monke
     monkeypatch.setattr(kind, "kind_of", bug)
     with pytest.raises(RuntimeError):
         is_certified_derivation(op, None)
+
+
+def test_k3a_k2_the_derivation_signature_of_a_sum_follows_the_gate():
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.proof.kernel.extensionality import derivation_signature
+
+    reg = PropertyRegistry()
+    mixed = Sum(L(X), Y)
+    assert kind_of(mixed, reg).kind == "mismatch"
+    assert derivation_signature(mixed, reg) is None
+    assert prove(mixed, Sum(X, Y), registry=reg).status == "INVALID"
+    # the twins that are right: sums the typing accepts keep their signature
+    assert derivation_signature(Sum(L(X), L(Y)), reg) == (0, "forms")
+    assert derivation_signature(Sum(X, Y), reg) == (0, "functions")
