@@ -583,3 +583,21 @@ def test_wrong_fix_an_uncertified_covector_sub_proof_would_close_a_false_vector_
     assert prove(X, Y, method=method, engine=eng, registry=reg).status != "CLOSED"
     monkeypatch.setattr(result, "certified_premise", lambda goal, chain, **kw: chain)
     assert prove(X, Y, method=method, engine=eng, registry=reg).status == "CLOSED"
+
+
+def test_the_tilde_d_slot_is_read_by_operator_identity_in_either_position():
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.poisson import d_tilde, poisson_structure, tilde_engine
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    P = poisson_structure("π")
+    eng = tilde_engine(P, registry=reg)
+    dtf = d_tilde(P, f)
+    good = MultiEval(P.pi, a, Act(d, f), alternating=True, slot_kind="covector")  # π(a, df)
+    twin = MultiEval(P.pi, Act(d, f), a, alternating=True, slot_kind="covector")  # π(df, a)
+    for spelled in (Pairing(dtf, a), Pairing(a, dtf)):
+        _, steps = eng.expand(spelled)
+        assert steps, spelled
+        assert prove(spelled, good, engine=eng, registry=reg).status == "CLOSED", spelled
+        assert prove(spelled, twin, engine=eng, registry=reg).status != "CLOSED", spelled
