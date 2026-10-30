@@ -1516,12 +1516,14 @@ def _kind_of_coefficient_product(children, kinds) -> Optional[Kind]:
     if kv.kind == "vector" and is_operator_factor(kv, c) and any(j > i for j, _ in coeff):
         return MISMATCH  # X·a: X∘(a·) — a vector field acts on functions only
     if kv.kind == "multivector" and not isinstance(kv.degree, Degree) and any(j > i for j, _ in coeff) \
-            and (kv.bundle is None or _is_tangent_bundle(kv.bundle)) and not is_section_valued(c):
+            and (kv.bundle is None or _is_tangent_bundle(kv.bundle)) and not is_section_valued(c) \
+            and not (kv.parts is not None and all(isinstance(q, int) and q >= 2 for q, _ in kv.parts)):
         # an INHOMOGENEOUS element of Λ^•TM to the left of a form coefficient may hold a
         # vector field X, and X·a is the composition X∘(a·): no value — one judgment
         # with its terms ((X + P)·w = X·w + P·w; K-SAG F25-4 T5, F25G3 T2b K-N4). Its
-        # components are not tracked, so an inhomogeneous multivector of no vector
-        # part is refused too (conservative)
+        # components are not tracked (no ``parts``) it is refused too (conservative); of
+        # known components of degree ≥ 2 only ((P + Q)·w) it holds no vector field and
+        # is a value — a valued form with those values (K-SAG F25-5, F25-4 T5 remainder)
         return MISMATCH
     if k.kind == "valued_form":
         b = _common_bundle([k, Kind("form", bundle=base)])

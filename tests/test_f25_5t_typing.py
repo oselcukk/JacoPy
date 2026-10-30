@@ -413,3 +413,19 @@ def test_a_form_tensor_a_section_is_the_valued_form(ctx):
     assert _valued_as_tensor(kind_of(Product(a, X), reg)) == kind_of(TensorProduct(a, X), reg)
     assert _valued_as_tensor(kind_of(Product(w, X), reg)).signature == (1, 2)
     assert _valued_as_tensor(kind_of(Product(a, u), reg)) is None
+
+
+def test_an_inhomogeneous_multivector_without_a_vector_part_is_a_value_beside_a_form():
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg = PropertyRegistry()
+    (X,) = vector_fields("X")
+    (w,) = forms("w", degree=2)
+    (P,) = p_vectors("P", degree=2)
+    (Q,) = p_vectors("Q", degree=3)
+    eng = tangent_engine(registry=reg)
+    pq = Product(Sum(P, Q), w)
+    assert kind_of(pq, reg).kind == "valued_form"
+    assert prove(Sum(pq, Neg(pq)), Integer(0), engine=eng, registry=reg).status == CLOSED
+    assert prove(Sum(pq, X), Sum(X, pq), engine=eng, registry=reg).status == INVALID
+    assert kind_of(Product(Sum(X, P), w), reg).kind == "mismatch"  # X·w is a composition
