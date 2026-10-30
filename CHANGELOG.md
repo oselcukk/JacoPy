@@ -11,6 +11,40 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (breaking): definedness is a property of the goal, not of the method
+
+K-SAG Faz 2.5 round 5, lane P (findings F25G4 K4 S-1 / K2 S-1, K3a S-1 / K3b S-6, T2a M-2,
+K2 M-1 / M-2 / K-1 / K-2 / K-3 / K-5, K3b M-1, T2a K-3).
+
+- **One zero judgment, inside the gate.** The zero test of an inverse's base
+  (`jacopy.proof.result.inverse_base_zero`: the structural zero, then THE library's normal form of
+  the base with the central tangent calculus and a fixed budget) sits inside `undefined_goal`, so
+  `prove` (every method, every engine — `None`, an empty one, a caller's), `certify` (any chain),
+  `show_equal`, a strategy's gated `prove` and a theorem record give ONE verdict: the inverse of
+  `L_X f − X(f)` is `INVALID` everywhere (it closed through `certify` / `show_equal` before).
+  `goal_gate`, `entry_gate` and `undefined_goal` lose their `zero_test` argument;
+  `engine_zeros` and `engine_zero_test` are removed.
+- **A non-natural power is an operation of the scalars** (`Power.exponent_class`). `f**-1`,
+  `f**(1/2)` of a function are functions (no longer unknown); `a**-1`, `X**-1`, `u**-1`,
+  `(a∧c)**-1`, `a**(1/2)`, `a**k` are type errors (`INVALID`; they closed with a meaningless
+  "invertible" record before). The recorded condition follows the exponent: `b ≠ 0` for a
+  negative integer, `b ≥ 0` for a real root, `b > 0` for a negative root or a symbolic
+  exponent, `e > 0` for a symbolic power of a zero; `0**(1/2) = 0` is defined. `b**0` is typed
+  only where `b·b` is (`(X + a)**0 = 1` is `INVALID`).
+- `degree_of` and `wedge_factor_degree` raise `ValueError` for an ill-typed value (`X**-1`,
+  `(X + a)∧c`, `[X + a, Y]`, `0·u + a`) instead of returning a degree.
+- The canonical form merges powers of one scalar base when a non-natural exponent takes part
+  (`f·f**-1 = 1`, `f**2·f**-1 = f`), folds `(b**m)**n = b**(m·n)` for an integer `n`, and
+  `0**(p/q) = 0`; `product_rule` applies `D(b**e) = e·b**(e−1)·D(b)` for a numeral exponent of
+  a function.
+- A goal side that is an element of T(M) (`X + a`, `T + S`) is compared with the other side in
+  T(M): `(X + a) − a = X`, `(a + g) − g = a`, `L_X(X + a) = L_X a`, `(a + g)(X) = a(X) + g(X)`
+  close.
+- `prove(..., engine=e)` without `registry=` proves in the engine's registry.
+- The prove gate answers only `RecursionError`, a `JacoPyError` and an exception a caller's code
+  took part in (`result.raised_in_callers_code`) with a `RESIDUAL`; an exception raised by library
+  code alone propagates.
+
 ### Changed (breaking): the opaque nodes of the generalized package are bound to their structure
 
 An opaque node must know whose structure it is a datum of (K-SAG Faz 2.5 round 4, lane R

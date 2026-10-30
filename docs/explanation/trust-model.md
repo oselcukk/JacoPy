@@ -208,6 +208,35 @@ it. A declaration that contradicts the contract (`Scalar` together with
 `ScalarContractError`. The registry facts the predicate read become
 `registry` requirements of the step.
 
+**Inverses and other non-natural powers.** A power `b**e` whose
+exponent is not a natural number (`b**-1`, `b**(1/2)`, `b**k`) is an
+operation on scalars only. For a function `b` it is a function. For a
+form, a vector field, a section, a tensor or an operator it is not an
+object at all, so a goal holding one is `INVALID`. The power is defined
+only on part of its domain. The goal gate (`jacopy.proof.result.goal_gate`)
+asks this question once for every entry: `prove` with any method and any
+engine, the kernel `certify` with any proposed chain, `show_equal`, a
+strategy's own `prove`, and a theorem record. All of them get one
+verdict. The verdict is a property of the goal, never of the method:
+
+- a negative power of a base the library shows to be zero is `INVALID`,
+  and the reason names why the base is zero. The library shows a zero
+  structurally (`0`, `0·g`, `ι_X ι_X ω`) or by its own normal form of the
+  base (`jacopy.proof.result.inverse_base_zero`). That normal form uses
+  the central tangent calculus and a fixed budget, whatever engine the
+  caller proves with;
+- otherwise the power's condition becomes a `caller` assumption in
+  `requires`: `b is nonzero (invertible)` for a negative integer
+  exponent, `b ≥ 0` for a real root (`0**(1/2) = 0` needs nothing),
+  `b > 0` for a negative root or a symbolic exponent, and `e > 0` for a
+  symbolic power of a zero.
+
+The zero test has a stated scope: the record names it ("library zero
+test: the central tangent calculus found no zero"). A base that is zero
+only under a structure's own hypotheses, which a package engine knows and
+the central calculus does not, is assumed nonzero. The assumption sits in
+`requires`, and every method gives the same verdict.
+
 ## Default reject: citing a theorem elsewhere
 
 A proved result enters another proof only through a citation, and
