@@ -252,7 +252,7 @@ def _section_values():
 
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)
-    A = bourbaki_structure_context("Asv")  # an algebroid WITH its quintet (the Bourbaki nodes need it)
+    A = bourbaki_structure_context("Asv", declare=("exact",))  # WITH its quintet; exact: χ, φ exist (F25G4 L2-5)
     psi = twist_morphism(A)
     u, v, w = A.sections("u v w")
     X, Y = vector_fields("X Y")

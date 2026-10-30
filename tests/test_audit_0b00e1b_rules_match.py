@@ -166,8 +166,10 @@ def test_right_leibniz_rule_needs_the_declared_invariance():
     (f,) = functions("f", registry=reg)
     from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
 
-    for E, closes in ((bourbaki_structure_context("E"), False),
-                      (bourbaki_structure_context("E2", declare=("bourbaki-invariance",)), True)):
+    # the Ševera engine is the engine of an EXACT structure (its splitting
+    # data exist only there; K-SAG F25-5 lane R, F25G4 L2-5)
+    for E, closes in ((bourbaki_structure_context("E", declare=("exact",)), False),
+                      (bourbaki_structure_context("E2", declare=("exact", "bourbaki-invariance")), True)):
         u, v = E.sections("u v")
         lhs = E.bracket(u, Product(f, v))
         rhs = Sum(Product(f, E.bracket(u, v)), Product(Act(E.anchor(u), f), v))
@@ -314,9 +316,21 @@ def test_liez_definition_rule_cites_lemma_91():
     (V,) = vector_fields("V")
     from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
 
-    bare = bourbaki_structure_context("E")  # declares nothing; has its quintet (the φ/χ nodes need it)
-    lhs = Act(bare.anchor(bare.bracket(PhiSec(bare, V), ChiSec(bare, BD(rk)))), h)
-    eng = exact_bourbaki_engine(bare, reg)
+    from jacopy.errors import MissingDeclarationError
+
+    # a structure declaring nothing has no φ, χ (B Def 8.1: they are data of an
+    # EXACT structure; K-SAG F25-5 lane R, F25G4 L2-5): never built
+    bare = bourbaki_structure_context("E")
+    with pytest.raises(MissingDeclarationError):
+        PhiSec(bare, V)
+    with pytest.raises(MissingDeclarationError):
+        ChiSec(bare, BD(rk))
+    with pytest.raises(MissingDeclarationError):
+        exact_bourbaki_engine(bare, reg)
+    # exact, but no anchor morphism: the (9.7) citation (Lemma 9.1) never fires
+    ex = bourbaki_structure_context("Ex", declare=("exact",))
+    lhs = Act(ex.anchor(ex.bracket(PhiSec(ex, V), ChiSec(ex, BD(rk)))), h)
+    eng = exact_bourbaki_engine(ex, reg)
     assert prove(lhs, Integer(0), engine=eng, registry=reg).status == "RESIDUAL"
     with pytest.raises(ProofFailure):
         ExpandAndSimplify().prove(lhs, Integer(0), registry=reg, engine=eng)
@@ -329,23 +343,12 @@ def test_liez_definition_rule_cites_lemma_91():
     # ker ρ = im χ (8.5): declared, and carried as a requirement (review
     # of 3a38eb2: it was implicit)
     assert any(kd == "textual" and "exactness (8.5) (X, declared)" in n for kd, n in _kinds(r))
+    # the anchor morphism without exactness: χ, φ do not exist (the old
+    # "other route" used ρ∘χ = 0, which IS the undeclared exactness (8.5);
+    # K-SAG F25-5 lane R, F25G4 L2-5)
     P = bourbaki_structure_context("P", declare=("anchor-morphism",))
-    lhs_p = Act(P.anchor(P.bracket(PhiSec(P, V), ChiSec(P, BD(rk)))), h)
-    # without exactness the (9.7) citation never fires on P. The goal itself
-    # is TRUE there by another route — the declared anchor morphism and the
-    # splitting ρ∘χ = 0 (χ includes ker ρ): ρ([φV, χz]) = [V, 0] = 0 — and
-    # both proof paths agree (K-SAG A, J-512 (f): result.prove used to stall
-    # on the zero operator 0(h) that ExpandAndSimplify already reduced)
-    r_p = prove(lhs_p, Integer(0), engine=exact_bourbaki_engine(P, reg), registry=reg)
-    def all_rules(steps):
-        for s in steps:
-            yield s.rule
-            yield from all_rules(s.children)
-
-    assert not any("(9.7)" in rule for rule in all_rules(r_p.chain.steps))   # nested sub-steps too
-    ExpandAndSimplify().prove(lhs_p, Integer(0), registry=reg, engine=exact_bourbaki_engine(P, reg))
-    assert r_p.status == "CLOSED"
-    assert any(kd == "declared" and n.startswith("anchor morphism (P)") for kd, n in _kinds(r_p))
+    with pytest.raises(MissingDeclarationError):
+        ChiSec(P, BD(rk))
 
 
 # --------------------------------------------------------------------- #

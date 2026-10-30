@@ -146,7 +146,7 @@ def _recipes():
     N = nambu_structure("Π₃", p=2)
     from jacopy.packages.generalized.bourbaki_structure import bourbaki_structure_context
 
-    E = bourbaki_structure_context("E", declare=("lie",))  # an algebroid WITH its quintet (the Bourbaki nodes need it)
+    E = bourbaki_structure_context("E", declare=("lie", "exact"))  # an algebroid WITH its quintet; exact: χ, φ exist (F25G4 L2-5)
     u, v, w = E.sections("u v w")
 
     return {
