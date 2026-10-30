@@ -921,7 +921,9 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         parts = [_as_term(p) if p.zero else p for p in parts if p.kind != "zero"]
         if not parts:
             return ZERO
-        value = parts[0] if len(parts) == 1 else _kind_of_tensor_factors(parts)
+        value = _kind_of_tensor_factors(parts)
+        if len(parts) == 1 and value.known:
+            value = parts[0]  # 0 ⊗ x = 0·x: x's own type (a vector, not a (1, 0) tensor)
         return _zeroed(value) if zero else value
 
     # --- operator applications --------------------------------------

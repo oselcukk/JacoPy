@@ -255,3 +255,59 @@ def test_a_caller_bracket_object_is_not_read_as_bilinear(ctx):
 
     _, _, valid, cond = _zero_operands()[BracketApply]
     assert cond is not None
+
+
+# --------------------------------------------------------------------- #
+# KS-3 sweep: a zero never makes an ill-typed node typed                #
+# --------------------------------------------------------------------- #
+
+
+def test_a_zero_operand_never_types_a_node_its_other_operand_breaks(ctx):
+    """For every two-operand node: when the node is ill-typed for EVERY
+    nonzero first operand of the samples (the second operand is to blame), it
+    stays ill-typed with the numeral 0 or a typed zero in the first slot —
+    the zero shortcut never stands before the slot checks (F25G4 K3b S-3,
+    S-4, S-5; K1 S-1)."""
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.musical import Flat, Sharp
+    from jacopy.central.tangent.exterior import CARTAN_TM
+
+    c = ctx
+    reg = c["reg"]
+    T = c["T"]
+    samples = [c[k] for k in ("f", "X", "a", "w", "u", "mu", "P2")] + [Product(c["X"], c["Y"])]
+    builders = {
+        "wedge": lambda x, y: Wedge(x, y),
+        "tensor": lambda x, y: TensorProduct(x, y),
+        "commutator": lambda x, y: Commutator(x, y),
+        "pairing": lambda x, y: Pairing(x, y),
+        "T(x, y)": lambda x, y: T(x, y),
+        "act": lambda x, y: Act(x, y),
+        "act-rev": lambda x, y: Act(y, x),
+        "interior": lambda x, y: Act(Interior(y), x),
+        "d-sum": lambda x, y: Sum(Act(CARTAN_TM.d, x), y),
+        "flat": lambda x, y: Act(Flat(x), y),
+        "sharp": lambda x, y: Act(Sharp(x), y),
+        "pi#": lambda x, y: Sum(c["P"].sharp_vf(x), y),
+    }
+    failures = []
+    for name, b in builders.items():
+        for y in samples:
+            try:
+                nonzero = [kind_of(b(x, y), reg).kind for x in samples]
+            except Exception:  # noqa: BLE001 - a builder refusing the pair at construction
+                continue
+            if any(k != "mismatch" for k in nonzero):
+                continue
+            # the bare numeral as a musical CARRIER is the zero carrier of the
+            # value's bundle (MERGE-F25-5 section 10 (a): the node's slot space
+            # comes from the other operand), so only typed zero carriers there
+            numeral = [] if name in ("flat", "sharp") else [I0]
+            for z in numeral + [_z(x) for x in samples]:
+                try:
+                    k = kind_of(b(z, y), reg)
+                except Exception:  # noqa: BLE001
+                    continue
+                if k.kind != "mismatch":
+                    failures.append((name, y, z, k.kind))
+    assert not failures, failures[:10]
