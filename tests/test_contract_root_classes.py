@@ -1082,6 +1082,9 @@ ALLOWED_UNRECORDED = {
         "record=False only for the model oracle; the proof path records (default record=True)",
     ("central/calculus/scalars.py", "declared_real_constant", "peek"):
         "a NEGATIVE pre-filter; a positive answer is re-queried with get (recorded)",
+    ("central/objects/kind.py", "_compound_graded_conflict", "peek"):
+        "Z-7: a NEGATIVE pre-filter only; a Graded declaration that is there is re-read with get (recorded), "
+        "so a compound node with no declaration adds no hypothesis to every step",
     ("central/calculus/scalars.py", "is_real_constant", "untracked"):
         "record=False only for the model oracle; the proof path records (default record=True)",
     ("proof/registry_facts.py", "answer", "lookup"):

@@ -1,0 +1,165 @@
+"""
+Agreement on generic vector fields: equality of k-forms from their values.
+
+Two k-forms on one bundle are equal exactly when they take the same value
+on every k-tuple of sections: a k-form is :math:`C^\\infty(M)`-multilinear
+and alternating, so it is determined pointwise by its values, and k
+GENERIC sections (fresh, declared nowhere, avoiding every name of the claim
+and every name the registry speaks of) stand for arbitrary ones — whatever
+the evaluated identity uses of them holds of every k-tuple. This is how the
+library's Cartan theorems are stated (``prove_cartan_magic_on_one_forms``:
+``⟨L_X ω, Y⟩ = ⟨ι_X dω, Y⟩ + ⟨d ι_X ω, Y⟩``); the strategy lets the
+operator-level spelling (``L_X ω = ι_X dω + d ι_X ω``) close by the same
+derivation.
+
+Scope (default reject): both sides are typed by THE typing as forms of ONE
+concrete degree ``k ≥ 1`` on one bundle (a numeral ``0`` side is that
+space's zero). Never for an inhomogeneous side, a valued form, a symbolic
+degree, a mixed tensor or an operator.
+
+Kernel discipline (KS-5): the evaluated sub-goal is proposed by
+:class:`~jacopy.proof.strategies.ExpandAndSimplify` and judged by THE
+kernel (:func:`~jacopy.proof.result.certified_premise`) before the
+conclusion is minted over it; the probes are certified by THE generic
+section judge (:func:`~jacopy.proof.kernel.extensionality.fresh_generic_section`)
+and their registry reads are the step's hypotheses.
+"""
+
+from __future__ import annotations
+
+from typing import Optional, Tuple
+
+from jacopy.core.expr import Expr, Integer
+from jacopy.core.registry import PropertyRegistry
+from jacopy.proof.chain import ProofChain
+from jacopy.proof.step import ProofStep, _mint
+from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure, Strategy
+
+#: the justification every agreement step records
+JUSTIFICATION = "agreement on {k} generic vector field(s) (C∞-multilinearity and alternation of {k}-forms)"
+
+
+def form_signature(lhs: Expr, rhs: Expr, registry=None) -> Optional[Tuple[int, object]]:
+    """``(k, bundle)`` when both sides are forms of ONE concrete degree
+    ``k ≥ 1`` on one bundle by THE typing (``bundle`` ``None`` = the
+    tangent bundle's cotangent forms); a numeral ``0`` side takes the other
+    side's space. ``None`` for anything else — the strategy does not apply."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.central.objects.operand import same_bundle
+
+    kinds = [None if side == Integer(0) else kind_of(side, registry) for side in (lhs, rhs)]
+    typed = [k for k in kinds if k is not None]
+    if not typed:
+        return None
+    degrees = set()
+    for k in typed:
+        if k.kind != "form" or k.concrete_degree is None or k.concrete_degree < 1:
+            return None
+        degrees.add(k.concrete_degree)
+    if len(degrees) != 1:
+        return None
+    bundles = [k.bundle for k in typed]
+    if len(bundles) == 2 and bundles[0] is not None and bundles[1] is not None \
+            and not same_bundle(bundles[0], bundles[1]):
+        return None
+    if len(bundles) == 2 and (bundles[0] is None) != (bundles[1] is None):
+        from jacopy.central.objects.operand import is_tangent_bundle
+
+        other = bundles[0] if bundles[0] is not None else bundles[1]
+        if not is_tangent_bundle(other):
+            return None
+    bundle = next((b for b in bundles if b is not None), None)
+    return degrees.pop(), bundle
+
+
+class AgreementOnVectorFields(Strategy):
+    """``α = β`` for two k-forms from ``α(V₁, …, V_k) = β(V₁, …, V_k)`` on
+    k certified generic sections (see the module docstring). The sub-proof
+    runs with ``sub_strategy`` (default :class:`ExpandAndSimplify`) and is
+    certified by THE kernel before the conclusion step is minted."""
+
+    name = "AgreementOnVectorFields"
+
+    def __init__(self, *, sub_strategy: Optional[Strategy] = None) -> None:
+        from jacopy.proof.strategies import check_strategy
+
+        self._sub = check_strategy(sub_strategy, "sub_strategy") if sub_strategy is not None else ExpandAndSimplify()
+
+    def prove(
+        self,
+        lhs: Expr,
+        rhs: Expr,
+        *,
+        registry: Optional[PropertyRegistry] = None,
+        engine=None,
+    ) -> ProofChain:
+        from jacopy.central.objects.bundle import TM
+        from jacopy.core.multi_eval import MultiEval
+        from jacopy.core.registry import track_reads
+        from jacopy.proof.kernel.extensionality import fresh_generic_section
+        from jacopy.proof.registry_facts import facts_from_log
+        from jacopy.proof.result import Goal, certified_premise  # noqa: WPS433 - result imports strategies
+
+        sig = form_signature(lhs, rhs, registry)
+        if sig is None:
+            raise ProofFailure(
+                "AgreementOnVectorFields applies to two forms of one concrete degree k >= 1 on one bundle only"
+            )
+        k, bundle = sig
+        section_bundle = TM if bundle is None else bundle
+        probes, avoid = [], [lhs, rhs]
+        with track_reads() as log:
+            for _ in range(k):
+                cert = fresh_generic_section(bundle=section_bundle, avoid=tuple(avoid), hint="V", registry=registry)
+                probes.append(cert)
+                avoid.append(cert.atom)
+        facts = tuple(dict.fromkeys(facts_from_log(log) + tuple(f for c in probes for f in c.registry_facts)))
+        vs = tuple(c.atom for c in probes)
+
+        def evaluate(side: Expr) -> Expr:
+            return Integer(0) if side == Integer(0) else MultiEval(side, *vs, slot_kind="vector")
+
+        sub_lhs, sub_rhs = evaluate(lhs), evaluate(rhs)
+        names = ", ".join(v._repr_inner() for v in vs)
+        try:
+            sub_chain = self._sub.prove(sub_lhs, sub_rhs, registry=registry, engine=engine)
+            sub_chain = certified_premise(Goal(sub_lhs, sub_rhs), sub_chain, registry=registry, engine=engine,
+                                          what=f"the sub-proof on the generic vector fields {names}")
+        except ProofFailure as exc:
+            raise ProofFailure(f"AgreementOnVectorFields failed on {names}: {exc}",
+                               residual=getattr(exc, "residual", None))
+        parent = ProofStep(
+            lhs,
+            rhs,
+            rule=self.name,
+            key=("strategy", "agreement-on-vector-fields"),
+            registry_facts=facts,
+            justification=JUSTIFICATION.format(k=k) + f": {names}",
+        )
+        check = ProofStep(sub_lhs, sub_rhs, rule="check-on-vector-fields",
+                          key=("strategy", "check-on-vector-fields"), justification=f"generic {names}")
+        for s in sub_chain:
+            check.add_child(s)
+        parent.add_child(_mint(check))
+        _mint(parent)
+        return ProofChain([parent])
+
+
+def with_form_agreement(result, goal, engine, registry, max_steps, generality, owner, oracle):
+    """THE default proposal of :class:`AgreementOnVectorFields` (the
+    expansion pipeline's fallback): a goal the normal forms left open whose
+    sides are k-forms of one degree on one bundle is tried once by agreement
+    on k generic vector fields; THE kernel judges the proposal. Any other
+    verdict, and a proposal that does not close, leaves ``result`` as it is."""
+    if result.status != "RESIDUAL" or form_signature(goal.lhs, goal.rhs, registry) is None:
+        return result
+    from jacopy.proof.result import _prove_by  # noqa: WPS433 - result calls this module
+
+    try:
+        tried = _prove_by(AgreementOnVectorFields(), goal, registry, engine, max_steps, generality, owner, oracle)
+    except Exception:  # noqa: BLE001 - THE engine boundary: a proposal that raised changes nothing
+        return result
+    return tried if tried.status == "CLOSED" else result
+
+
+__all__ = ["AgreementOnVectorFields", "JUSTIFICATION", "form_signature", "with_form_agreement"]

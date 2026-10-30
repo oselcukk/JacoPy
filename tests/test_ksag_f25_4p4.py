@@ -590,6 +590,7 @@ _DIRECT_STRATEGY_PROVE = {
     ("jacopy/proof/result.py", "certified_chain"),  # THE helper: certified_premise right after
     ("jacopy/proof/result.py", "_prove_by"),  # prove(method=…): certify right after
     ("jacopy/proof/verifier.py", "show_equal"),  # certify right after
+    ("jacopy/proof/kernel/form_agreement.py", "prove"),  # AgreementOnVectorFields (certified_premise right after)
     ("jacopy/proof/strategies.py", "prove"),  # AgreementOnGenerators (certified_premise right after);
     # UnrollToFoundations / Portfolio return the member's chain to THEIR caller's kernel
 }
