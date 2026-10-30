@@ -369,3 +369,21 @@ def test_k3a_k2_the_derivation_signature_of_a_sum_follows_the_gate():
     # the twins that are right: sums the typing accepts keep their signature
     assert derivation_signature(Sum(L(X), L(Y)), reg) == (0, "forms")
     assert derivation_signature(Sum(X, Y), reg) == (0, "functions")
+
+
+def test_vector_field_identities_close_by_agreement_on_a_generic_function():
+    reg = PropertyRegistry()
+    functions("f", registry=reg)
+    eng = tangent_engine(registry=reg)
+    lhs = lie_bracket(X, lie_bracket(Y, Z))
+    good = Sum(lie_bracket(lie_bracket(X, Y), Z), lie_bracket(Y, lie_bracket(X, Z)))
+    twin = Sum(lie_bracket(lie_bracket(X, Y), Z), Neg(lie_bracket(Y, lie_bracket(X, Z))))
+    res = prove(lhs, good, engine=eng, registry=reg)
+    assert res.status == "CLOSED" and "AgreementOnGenerators" in str(res)
+    assert prove(lhs, twin, engine=eng, registry=reg).status != "CLOSED"
+    assert check_equal(lhs, good, registry=reg).verdict == "AGREE"
+    # sections of another bundle are no derivations of C^inf(M): never proposed
+    from jacopy.proof.kernel.form_agreement import _tangent_vector_sides
+
+    u = VectorField("u", bundle=Bundle("E"))
+    assert not _tangent_vector_sides(u, u, reg) and _tangent_vector_sides(lhs, good, reg)

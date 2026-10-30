@@ -809,7 +809,10 @@ def _honest_operator_linearity():
     (g,) = functions("g", registry=reg)
     A, B = vector_fields("Y1 Y")
     both = Sum(LieBracketVF(A, B), LieBracketVF(B, A))
-    assert prove(both, Integer(0), engine=tangent_engine(registry=reg), registry=reg).closed
+    res = prove(both, Integer(0), engine=tangent_engine(registry=reg), registry=reg)
+    # BY the orientation rule (F25-5 lane D: a vector-field identity may also close by agreement on a
+    # generic function, so the sensor names the rule)
+    assert res.closed and "bracket orientation" in str(res)
 
 
 # closed in K-SAG phase 2 (lane A, 6edc8eb; MERGE2): operator linearity on every proof path (a regular test now)

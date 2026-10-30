@@ -17,6 +17,11 @@ concrete degree ``k ≥ 1`` on one bundle (a numeral ``0`` side is that
 space's zero). Never for an inhomogeneous side, a valued form, a symbolic
 degree, a mixed tensor or an operator.
 
+The expansion pipeline's fallback (:func:`with_form_agreement`) also proposes,
+for two TANGENT vector fields, agreement on a generic function (a vector
+field is the derivation of C∞(M) it is): the vector-field Jacobi identity
+``[X, [Y, Z]] = [[X, Y], Z] + [Y, [X, Z]]`` closes by it.
+
 Kernel discipline (KS-5): the evaluated sub-goal is proposed by
 :class:`~jacopy.proof.strategies.ExpandAndSimplify` and judged by THE
 kernel (:func:`~jacopy.proof.result.certified_premise`) before the
@@ -146,18 +151,41 @@ class AgreementOnVectorFields(Strategy):
         return ProofChain([parent])
 
 
+def _tangent_vector_sides(lhs: Expr, rhs: Expr, registry=None) -> bool:
+    """Both sides TANGENT vector fields by THE judge
+    (:func:`~jacopy.proof.kernel.extensionality.is_tangent_vector_field`;
+    a numeral ``0`` side is the zero vector field), at least one not zero."""
+    from jacopy.proof.kernel.extensionality import is_tangent_vector_field
+
+    sides = [s for s in (lhs, rhs) if s != Integer(0)]
+    return bool(sides) and all(is_tangent_vector_field(s, registry) for s in sides)
+
+
 def with_form_agreement(result, goal, engine, registry, max_steps, generality, owner, oracle):
-    """THE default proposal of :class:`AgreementOnVectorFields` (the
-    expansion pipeline's fallback): a goal the normal forms left open whose
-    sides are k-forms of one degree on one bundle is tried once by agreement
-    on k generic vector fields; THE kernel judges the proposal. Any other
+    """THE default agreement proposals of the expansion pipeline (its
+    fallback for a goal its normal forms left open): two k-forms of one
+    degree on one bundle are tried by :class:`AgreementOnVectorFields`; two
+    TANGENT vector fields by agreement on a generic function
+    (:class:`~jacopy.proof.strategies.AgreementOnGenerators` over
+    :class:`~jacopy.proof.validity.GenericFunctions`: a vector field is the
+    derivation of C∞(M) it is). THE kernel judges the proposal. Any other
     verdict, and a proposal that does not close, leaves ``result`` as it is."""
-    if result.status != "RESIDUAL" or form_signature(goal.lhs, goal.rhs, registry) is None:
+    if result.status != "RESIDUAL":
+        return result
+    lhs, rhs = goal.lhs, goal.rhs
+    if form_signature(lhs, rhs, registry) is not None:
+        strategy = AgreementOnVectorFields()
+    elif _tangent_vector_sides(lhs, rhs, registry):
+        from jacopy.proof.strategies import AgreementOnGenerators
+        from jacopy.proof.validity import GenericFunctions
+
+        strategy = AgreementOnGenerators(GenericFunctions(avoid=(lhs, rhs), registry=registry))
+    else:
         return result
     from jacopy.proof.result import _prove_by  # noqa: WPS433 - result calls this module
 
     try:
-        tried = _prove_by(AgreementOnVectorFields(), goal, registry, engine, max_steps, generality, owner, oracle)
+        tried = _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle)
     except Exception:  # noqa: BLE001 - THE engine boundary: a proposal that raised changes nothing
         return result
     return tried if tried.status == "CLOSED" else result
