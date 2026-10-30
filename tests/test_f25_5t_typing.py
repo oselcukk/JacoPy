@@ -393,3 +393,23 @@ def test_the_sn_degree_and_the_evaluation_slot_are_not_bundle_blind(ctx):
     assert _slot_ok(CARTAN_TM, X, reg)
     assert not _slot_ok(CARTAN_TM, u, reg)
     assert not _slot_ok(CARTAN_TM, ctx["a"], reg)
+
+
+# --- K3b K-1: a form tensor a value of another bundle is a valued form ----
+
+
+def test_a_form_tensor_a_section_is_the_valued_form(ctx):
+    from jacopy.central.objects.kind import _valued_as_tensor
+    from jacopy.core.tensor_product import TensorProduct
+
+    reg, a, c, u, X, w = ctx["reg"], ctx["a"], ctx["c"], ctx["u"], ctx["X"], ctx["w"]
+    au = TensorProduct(a, u)
+    assert kind_of(au, reg) == kind_of(Product(a, u), reg)
+    assert prove(Sum(au, X), Sum(X, au), engine=ctx["engE"], registry=reg).status == INVALID
+    assert prove(Sum(au, Neg(au)), Integer(0), engine=ctx["engE"], registry=reg).status == CLOSED
+    assert kind_of(TensorProduct(a, X), reg).signature == (1, 1)  # one base: a tensor
+    assert kind_of(TensorProduct(a, c, u), reg).kind == "mismatch"  # no valued FORM
+    # THE identification Ω^p(M; TM) ≅ (1, p) tensors (sites call it at the merge)
+    assert _valued_as_tensor(kind_of(Product(a, X), reg)) == kind_of(TensorProduct(a, X), reg)
+    assert _valued_as_tensor(kind_of(Product(w, X), reg)).signature == (1, 2)
+    assert _valued_as_tensor(kind_of(Product(a, u), reg)) is None

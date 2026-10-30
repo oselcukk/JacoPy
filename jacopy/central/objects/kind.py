@@ -874,6 +874,9 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             return ZERO
         if any(p.kind == "unknown" for p in parts):
             return UNKNOWN
+        valued = _valued_tensor_product(parts)
+        if valued is not None:
+            return valued
         sigs = [_as_signature(p) for p in parts]
         if all(s is not None for s in sigs):
             q = sum((Degree.const(s[0]) if isinstance(s[0], int) else s[0] for s in sigs), Degree.const(0))
@@ -936,6 +939,50 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             return FUNCTION
         return Kind("form", deg, bundle=getattr(expr, "bundle", None))
     return UNKNOWN
+
+
+def _valued_as_tensor(k: Kind) -> Optional[Kind]:
+    """THE identification of a TM-valued ``p``-form with a ``(1, p)`` tensor
+    (Ω^p(M; TM) ≅ Γ(Λ^p T*M ⊗ TM); lead decision on F25G4 K3b K-1): the
+    ``(1, p)`` tensor Kind of a valued form whose base and values are the
+    tangent bundle (a TM vector), ``p ≥ 1`` concrete; ``None`` otherwise. In
+    THE slot convention (covector slots first) ``a·X`` reads as the (1, 1)
+    tensor ``T(β, Y) = β(X)·a(Y)``. For ``p ≥ 2`` the image is antisymmetric in
+    its lower slots: the identification gives the Kind of a SUM (``T + w·X`` is a
+    (1, 2) tensor), never the equality of a general (1, p) tensor with a valued
+    form. ONE rule: the sum typing and the prove gate's side comparison call it
+    (merge item MERGE-F25-6), nothing re-implements it."""
+    if k.kind != "valued_form" or k.values is None:
+        return None
+    vals = _as_vector(k.values)
+    p = k.concrete_degree
+    if vals.kind != "vector" or p is None or p < 1:
+        return None
+    for b in (k.bundle, vals.bundle):
+        if b is None or not _is_tangent_bundle(b):
+            return None
+    if not _same_bundle_id(k.bundle, vals.bundle):
+        return None
+    return Kind("tensor", signature=(1, p), bundle=_finer_bundle(k.bundle, vals.bundle))
+
+
+def _valued_tensor_product(parts) -> Optional[Kind]:
+    """``α ⊗ v`` of ONE form ``α`` (over a base) and ONE value ``v`` of ANOTHER
+    bundle (a section of E, a multivector or tensor of it): an element of
+    Ω^p(M) ⊗ Γ(F) = Ω^p(M; F) — the very valued form ``α·v`` is (K-SAG F25-5,
+    F25G4 K3b K-1: the bundle clash made it a mismatch). ``None`` for any
+    other product (the tensor typing below; functions are coefficients)."""
+    rows = [p for p in parts if p.kind != "function"]
+    if len(rows) != 2:
+        return None
+    forms_ = [p for p in rows if p.kind == "form"]
+    values = [p for p in rows if _as_vector(p).kind in ("vector", "multivector", "tensor")]
+    if len(forms_) != 1 or len(values) != 1:
+        return None
+    form, value = forms_[0], _as_vector(values[0])
+    if form.bundle is None or value.bundle is None or _same_bundle_id(form.bundle, value.bundle):
+        return None  # one base: a tensor of that base (below)
+    return _valued_form(form.degree, form.bundle, value)
 
 
 def _kind_of_valued_partial_eval(expr, head: Kind, registry) -> Kind:
