@@ -57,7 +57,7 @@ def same_bundle(a, b) -> bool:
     """Bundle COMPATIBILITY for typing: equal bundles; the tangent bundle in
     any of its dimension flavours is one bundle (two declared
     dimensions must agree). Not transitive (TM ≈ TM(dim=3), TM ≈ TM(dim=2),
-    TM(dim=3) ≉ TM(dim=2)): a check over several operands asks
+    not TM(dim=3) ≈ TM(dim=2)): a check over several operands asks
     :func:`unify_bundles`, never this predicate against a fixed reference."""
     from jacopy.core.trust import same_bundle as _identity
 

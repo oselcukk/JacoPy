@@ -38,9 +38,8 @@ from __future__ import annotations
 # pairs with a vector of tangent_bundle(dim=3). core.trust.same_bundle stays the trust identity.
 from jacopy.central.objects.operand import same_bundle as _same_bundle_id
 # THE unification of several operands' bundles (K-SAG F25-5 B, root class KS-9): the typing identity is a
-# compatibility (TM ≈ TM(dim=3), TM ≈ TM(dim=2), TM(dim=3) ≉ TM(dim=2)), so a multi-operand check unifies,
+# compatibility (TM ≈ TM(dim=3), TM ≈ TM(dim=2), not TM(dim=3) ≈ TM(dim=2)), so a multi-operand check unifies,
 # carrying the most specific bundle, and never compares each operand with a fixed reference.
-from jacopy.central.objects.operand import finer_bundle as _finer_bundle
 from jacopy.central.objects.operand import unify_bundles as _unify_bundles
 from jacopy.core.trust import declared_attr as _declared_attr
 from jacopy.core.trust import declared_value as _declared_value
@@ -318,7 +317,14 @@ def _merge(kinds) -> Kind:
                 # a value of no single signature whose components are not stated
                 return MISMATCH if k.kind != "tensor" else UNKNOWN
             parts.add(sig)
-        return MISMATCH if b is _CLASH else _parts_kind(parts, b)
+        if b is _CLASH:
+            return MISMATCH
+        if b is not None and any(k.kind == "vector" and k.bundle is None for k in kinds):
+            # a section whose bundle is NOT KNOWN beside a value of a known bundle: not
+            # shown to be of it — unknown, never glued onto the known bundle ("has no
+            # bundle" is a function's; KS-9 / KS-1, K-SAG F25-5 B)
+            return UNKNOWN
+        return _parts_kind(parts, b)
     for k in kinds[1:]:
         if first.kind != k.kind or first.signature != k.signature or first.sym_signature != k.sym_signature \
                 or first.values != k.values:
@@ -333,12 +339,15 @@ def _merge(kinds) -> Kind:
             # it is a mismatch with a named reason (_symbolic_misfit)
             merged = Unknown
         degree = merged
-        if bundle is None:
-            bundle = k.bundle
-        elif k.bundle is not None and (not _same_bundle_id(k.bundle, bundle)):
+        ok, bundle = _unify_bundles([bundle, k.bundle])  # THE unification (KS-9, K-SAG F25-5 B)
+        if not ok:
             return MISMATCH
-        else:
-            bundle = _finer_bundle(bundle, k.bundle)
+    if first.kind == "vector" and bundle is not None and any(k.bundle is None for k in kinds):
+        # a section whose bundle is NOT KNOWN (a bare-name ``D f``) beside a section of a
+        # known bundle: not shown to be of it — the sum is unknown, never the known
+        # bundle's (a function legitimately has no bundle; a section always has one;
+        # KS-9 / KS-1, K-SAG F25-5 B)
+        return UNKNOWN
     parts = None
     if first.kind in ("form", "multivector") and is_unknown(degree):
         # an inhomogeneous element of Ω^• / Λ^•: its components, as signatures, when
@@ -2477,7 +2486,7 @@ def _one_bundle(kinds) -> Tuple[str, object]:
     The bundles are UNIFIED (:func:`jacopy.central.objects.operand.unify_bundles`),
     never compared with the first one only: the typing identity is a
     compatibility, not an equivalence (TM ≈ TM(dim=3) and TM ≈ TM(dim=2), but
-    TM(dim=3) ≉ TM(dim=2)), and the bundle returned is the MOST SPECIFIC one, which
+    not TM(dim=3) ≈ TM(dim=2)), and the bundle returned is the MOST SPECIFIC one, which
     a value typed from these operands carries (K-SAG F25-5 B, F25G4 T1 S-1, KS-9)."""
     ok, bundle = _unify_bundles(_bundles_of(kinds))
     return (_OK, bundle) if ok else (_BAD, None)
