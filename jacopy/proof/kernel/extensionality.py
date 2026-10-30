@@ -920,9 +920,12 @@ def _zero_kind(e, slot, reg):
     if entry is None or not is_library_class(t):
         return None
     operands, slots, valid_in, cond = entry
-    if slot not in valid_in or (cond is not None and not cond(e, reg)):
+    valid = valid_in(e, slot, reg) if callable(valid_in) else slot in valid_in
+    if not valid or (cond is not None and not cond(e, reg)):
         return None
     ops = operands(e)
+    if callable(slots):
+        slots = slots(e)
     kinds = [_zero_kind(x, sl, reg) for x, sl in zip(ops, slots)]
     if all(k is None for k in kinds):
         return None
@@ -1505,8 +1508,30 @@ def _zero_operands():
     from jacopy.central.objects.interior import Interior
     from jacopy.central.objects.multivector_interior import MultivectorInterior
 
+    from jacopy.algebra.commutator import Commutator
+    from jacopy.brackets.base import BracketApply
+    from jacopy.central.objects.musical import Flat, Sharp
+    from jacopy.central.objects.tilde_interior import TildeInterior
+    from jacopy.core.tensor_product import TensorProduct
+    from jacopy.packages.poisson.core import SharpVF
+
     op = ("operator",)
+    # THE single zero rule (K-SAG F25-5 Z): a node LINEAR in an operand (a
+    # theorem of the node, never of an inverse or a power) whose TYPE THE
+    # typing computes (kind_of: known, of the slot asked) is the zero of that
+    # slot when the operand is a zero; the typing comes first, so a zero of a
+    # foreign bundle or of a wrong degree (π♯(0·μ_E), π♯(0·w)) is no zero
+    any_ = lambda n: ("any",) * len(n.children)  # noqa: E731 - one slot per factor
     return {
+        SharpVF: (lambda n: (n.alpha,), ("any",), _typed_as, None),  # π♯ is linear in its form
+        TildeInterior: (lambda n: (n.form,), ("any",), _typed_as, None),  # ι̃_ω is linear in ω
+        Flat: (lambda n: (n.metric,), ("any",), _typed_as, None),  # g♭ is linear in its carrier g
+        Sharp: (lambda n: (n.bivector,), ("any",), _typed_as, None),  # π♯ is linear in its carrier π
+        TensorProduct: (lambda n: tuple(n.children), any_, _typed_as, None),  # multilinear in each factor
+        Commutator: (lambda n: (n.a, n.b), ("any", "any"), _typed_as, None),  # [A, B] = AB ∓ BA: bilinear
+        # a LIBRARY bracket is bilinear (a caller's bracket object states nothing here)
+        BracketApply: (lambda n: (n.a, n.b), ("any", "any"), _typed_as,
+                       lambda n, reg=None: is_library_class(type(n.bracket))),
         AnchoredVF: (lambda n: (n.section,), ("section",), ("operator", "tangent"), _anchored_section_ok),
         Interior: (lambda n: (n.vector,), ("tangent",), op, None),
         LieDerivative: (lambda n: (n.vector,), ("tangent",), op, lambda n, reg=None: _cartan(n)),
@@ -1517,6 +1542,33 @@ def _zero_operands():
         EMetric: (lambda n: (n.u, n.v), ("section", "section"), ("function",), _sections_of_node),
         LocalityOperator: (lambda n: tuple(n.rewritable_slots), ("form", "section", "section"), ("section",), _sections_of_node),
     }
+
+
+def _typed_as(e, slot, reg) -> bool:
+    """The zero table's typing condition of a node typed by THE typing
+    (:func:`~jacopy.central.objects.kind.kind_of`): its kind is known — no
+    mismatch, nothing unknown — and is an element of ``slot``."""
+    from jacopy.central.objects.kind import _as_vector, kind_of
+    from jacopy.core.trust import is_tangent_bundle
+
+    try:
+        k = _as_vector(kind_of(e, reg))
+    except JacoPyError:
+        return False
+    if not k.known:
+        return False
+    if k.kind == "zero" or slot == "any":
+        return True
+    tangent = k.kind == "vector" and (k.bundle is None or is_tangent_bundle(k.bundle))
+    if slot == "operator":
+        return k.kind == "operator" or tangent
+    if slot in ("tangent", "vector_field"):
+        return tangent
+    if slot == "section":
+        return k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)
+    if slot == "multivector":
+        return k.kind in ("multivector", "vector")
+    return k.kind == slot  # "form", "function"
 
 
 def is_zero_operator(op, registry=None) -> bool:
