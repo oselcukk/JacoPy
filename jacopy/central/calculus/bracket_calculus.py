@@ -54,7 +54,7 @@ from typing import Any, Callable, Optional, Tuple
 from jacopy.algebra.derivation import Act, Derivation, degree_of
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval, admits_alternation
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.expansion import Definition
@@ -1103,11 +1103,14 @@ class IntrinsicDDefinition(Definition):
 
     def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
-            if not self._is_this_d(expr.alpha):
+            # the d-headed slot by ROLE, never by position (pairing_roles)
+            roles = pairing_roles(expr, self._is_this_d)
+            if roles is None:
                 return False
-            if not _slot_ok(self._calc, expr.X, self._registry):
+            head, section = roles
+            if not _slot_ok(self._calc, section, self._registry):
                 return False
-            return self._degree_of_arg(expr.alpha.arg) == 0
+            return self._degree_of_arg(head.arg) == 0
         if isinstance(expr, MultiEval):
             if not self._is_this_d(expr.head):
                 return False
@@ -1125,8 +1128,8 @@ class IntrinsicDDefinition(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
-            omega = expr.alpha.arg
-            return Act(self._calc.anchor(expr.X), omega)
+            head, section = pairing_roles(expr, self._is_this_d)
+            return Act(self._calc.anchor(section), head.arg)
         omega = expr.head.arg
         args = expr.args
         # whether ω(args) alternates is a property of ω, decided where it
@@ -1230,8 +1233,11 @@ class IntrinsicLDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.central.calculus.scalars import is_scalar_function
 
-        head = expr if isinstance(expr, Act) else (expr.alpha if isinstance(expr, Pairing) else
-                                                    (expr.head if isinstance(expr, MultiEval) else None))
+        if isinstance(expr, Pairing):
+            roles = pairing_roles(expr, self._is_this_L)
+            head = roles[0] if roles is not None else None
+        else:
+            head = expr if isinstance(expr, Act) else (expr.head if isinstance(expr, MultiEval) else None)
         if isinstance(head, Act) and isinstance(head.op, LieDerivative) and belongs_to(head.op, self._calc):
             # positive typing (K-SAG F25G K2 S-3): L_X differentiates along a
             # SECTION of the calculus — never along a composition X·Y, an
@@ -1252,11 +1258,13 @@ class IntrinsicLDefinition(Definition):
                 self._calc.is_section_valued(expr.arg, self._registry)
             )
         if isinstance(expr, Pairing):
-            if not self._is_this_L(expr.alpha):
+            roles = pairing_roles(expr, self._is_this_L)
+            if roles is None:
                 return False
-            if not _slot_ok(self._calc, expr.X, self._registry):
+            lie, section = roles
+            if not _slot_ok(self._calc, section, self._registry):
                 return False
-            return self._degree_int(expr.alpha.arg) == 1
+            return self._degree_int(lie.arg) == 1
         if isinstance(expr, MultiEval):
             if not self._is_this_L(expr.head):
                 return False
@@ -1280,9 +1288,9 @@ class IntrinsicLDefinition(Definition):
                 return Act(self._calc.anchor(X), expr.arg)
             return self._calc.bracket(X, expr.arg)
         if isinstance(expr, Pairing):
-            X = expr.alpha.op.vector
-            omega = expr.alpha.arg
-            Y = expr.X
+            lie, Y = pairing_roles(expr, self._is_this_L)
+            X = lie.op.vector
+            omega = lie.arg
             return Sum(
                 Act(self._calc.anchor(X), Pairing(omega, Y)),
                 Neg(Pairing(omega, self._calc.bracket(X, Y))),

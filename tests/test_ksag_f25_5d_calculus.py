@@ -406,3 +406,35 @@ def test_wedge_make_never_fixes_the_degree_of_a_zero_factor():
     assert prove(Wedge.make(a, zero_1), Integer(0), engine=eng, registry=reg).status == "CLOSED"
     # the untyped zero takes the degree its context asks: (a ∧ 0) is no 1-form fixed at |a|
     assert prove(MultiEval(Wedge.make(a, Integer(0)), X, Y), Integer(0), engine=eng, registry=reg).status != "INVALID"
+
+
+# ===================================================================== #
+# a pairing's operator-headed slot is read by role, not by position       #
+# ===================================================================== #
+
+
+def test_the_intrinsic_rules_read_a_pairing_by_role():
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.poisson import d_tilde, poisson_structure, tilde_engine
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    P = poisson_structure("π", declare=("poisson",))
+    eng = tangent_engine(registry=reg)
+    teng = tilde_engine(P, registry=reg)
+    dtf = d_tilde(P, f)
+    rhs = MultiEval(P.pi, a, Act(d, f), alternating=True, slot_kind="covector")
+    for lhs in (Pairing(dtf, a), Pairing(a, dtf)):
+        assert prove(lhs, rhs, engine=teng, registry=reg).status == "CLOSED", lhs
+        assert prove(lhs, Neg(rhs), engine=teng, registry=reg).status != "CLOSED", lhs
+    # the tangent calculus: <df, X> and <X, df>; <L_X a, Y> and <Y, L_X a>; <i_X w, Y> and <Y, i_X w>
+    for lhs, good, twin in (
+        (Act(d, f), Act(X, f), Neg(Act(X, f))),
+        (Act(L(X), a), Sum(Act(X, Pairing(a, Y)), Neg(Pairing(a, lie_bracket(X, Y)))),
+         Sum(Act(X, Pairing(a, Y)), Pairing(a, lie_bracket(X, Y)))),
+        (_iota(X, w), MultiEval(w, X, Y), MultiEval(w, Y, X)),
+    ):
+        other = X if lhs == Act(d, f) else Y
+        for pairing_ in (Pairing(lhs, other), Pairing(other, lhs)):
+            assert prove(pairing_, good, engine=eng, registry=reg).status == "CLOSED", pairing_
+            assert prove(pairing_, twin, engine=eng, registry=reg).status != "CLOSED", pairing_
