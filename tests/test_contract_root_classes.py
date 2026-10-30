@@ -262,9 +262,11 @@ QUESTIONS = {
 #: (file, function) -> reason a second definition is no second source
 ALLOWED_ANSWERERS = {
     ("central/objects/operand.py", "same_bundle"):
-        "THE TYPING bundle identity (lane T5, K4X-C M-1): it asks the trust identity first and adds one rule -- "
-        "every TM dimension flavour is one bundle; the trust identity (certificates, structure owners) stays "
-        "dimension-exact. Two questions, one source each (lead, F25-4 O section 4; MERGE-F25-5)",
+        "THE TYPING bundle COMPATIBILITY (lane T5, K4X-C M-1): it asks the trust identity first and adds one "
+        "rule -- every TM dimension flavour is one bundle; the trust identity (certificates, structure owners) "
+        "stays dimension-exact. NOT transitive (TM ~ TM(dim=3), TM ~ TM(dim=2), TM(dim=3) !~ TM(dim=2)): a "
+        "multi-operand check asks operand.unify_bundles, never this predicate against a fixed reference "
+        "(K-SAG F25-5 B, KS-9). Two questions, one source each",
     ("algorithms/sort_product.py", "_degree_of"): "the sorter's error text around THE degree_of (no own grading)",
 }
 PENDING_ANSWERERS = {}  # emptied by the merge (MERGE-F25-5)
@@ -328,13 +330,23 @@ def bundle_predicate_disagreements():
     return out
 
 
+_TM_FLAVOUR = ("the typing compatibility's one rule (ALLOWED_ANSWERERS, operand.same_bundle): a TM of no "
+               "declared dimension is compatible with every TM dimension flavour; the trust identity is "
+               "dimension-exact. Two flavours of DIFFERENT dimensions agree with the identity (not compatible)")
+_DELEGATE = ("research/sections._same_bundle is a pure delegate of operand.same_bundle (KS-NEW-4 closed in "
+             "F25-4): it inherits exactly the typing compatibility's TM flavour rule")
+#: (predicate, a, b) -> reason the predicate may answer otherwise than the trust identity; judged pair by
+#: pair (K-SAG F25G4 K1 K-1: a group-level list let a name-only predicate pass)
+ALLOWED_BUNDLE_DISAGREEMENTS = {
+    **{("operand.same_bundle", a, b): _TM_FLAVOUR
+       for a, b in (("TM", "TM3"), ("TM3", "TM"), ("TM", "TM4"), ("TM4", "TM"))},
+    **{("research._same_bundle", a, b): _DELEGATE
+       for a, b in (("TM", "TM3"), ("TM3", "TM"), ("TM", "TM4"), ("TM4", "TM"))},
+}
+
+
 def test_ks2_the_bundle_predicates_agree_with_the_one_identity():
-    found = bundle_predicate_disagreements()
-    groups = {p for p, _, _ in found}
-    pend = {"operand.same_bundle": "pending: lane T5, K4X-C M-1 (TM in two dimension flavours: one bundle here)",
-            "research._same_bundle": "pending: lane T5, KS-NEW-4 (copy of operand.same_bundle)"}
-    _two_way(groups, {}, pend, "bundle predicates")
-    assert ("operand.same_bundle", "TM", "TM3") in found  # the disagreement IS the dimension flavour
+    _two_way(bundle_predicate_disagreements(), ALLOWED_BUNDLE_DISAGREEMENTS, {}, "bundle predicates")
 
 
 def test_ks2_wrong_fix_a_name_only_bundle_predicate_is_seen(monkeypatch):
@@ -421,8 +433,9 @@ _ZERO_OF_ITS_BUNDLE = ("the numeral 0 reads as the zero of the bundle whose inte
 ALLOWED_ZERO_OPERATOR = {
     **{(on, a): _ZERO_OF_ITS_BUNDLE for on in ("Interior", "MultivectorInterior") for a in ("mu", "nu")},
 }
-_S9 = ("pending: lane T5, reported to the lead in MERGE-F25-5 (a zero musical carrier applied to another bundle's "
-       "value: 0-flat(u_E), 0-sharp(mu_E) typed; the iota_0 reading would make them defined zeros -- not decided)")
+_S9 = ("pending: lane Z, MERGE-F25-5 section 10 (a) as decided by the lead's one zero rule (F25-5-GIRDI K1): a "
+       "zero musical carrier bound to a bundle, applied to another bundle's value (0-flat(u_E), 0-sharp(mu_E)), "
+       "is a mismatch")
 PENDING_ZERO_OPERATOR = {
     ("Flat", "u"): _S9, ("Flat", "q"): _S9, ("Sharp", "mu"): _S9, ("Sharp", "nu"): _S9,
 }
@@ -1069,6 +1082,9 @@ ALLOWED_UNRECORDED = {
         "record=False only for the model oracle; the proof path records (default record=True)",
     ("proof/registry_facts.py", "answer", "lookup"):
         "re-reads an already RECORDED raw fact to compare it with the citing registry (the fact is the record)",
+    ("core/fresh.py", "_answered_for", "untracked"):
+        "fresh-name SELECTION only (skip a candidate a class / predicate declaration answers for): it decides no "
+        "verdict; the minted object's certificate re-reads the registry, recorded (K-SAG F25G4 K4 K-1)",
 }
 
 

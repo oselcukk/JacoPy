@@ -122,3 +122,234 @@ def test_the_oracle_realizes_sn_on_the_same_predicate(env):
     for b in (SN, SchoutenBracket(), ZeroSN(), TwinSN()):
         r = check_equal(BracketApply(b, env["X"], env["Y"]), LieBracketVF(env["X"], env["Y"]), registry=env["reg"])
         assert (r.verdict == "AGREE") == is_library_schouten(b), (type(b).__name__, r.verdict)
+
+
+# --------------------------------------------------------------------- #
+# K4 K-1: a fresh name avoids class / predicate declarations too          #
+# --------------------------------------------------------------------- #
+
+
+def test_a_fresh_unclaimed_name_avoids_a_name_testing_predicate():
+    from jacopy.central.objects.probe import ProbeFunction
+    from jacopy.core.fresh import fresh_unclaimed_name
+    from jacopy.core.properties import Graded
+
+    reg = PropertyRegistry()
+    reg.declare_for_predicate(lambda e: getattr(e, "name", "").startswith("f"), Graded(1))
+    name = fresh_unclaimed_name("f", registry=reg, make=ProbeFunction)
+    assert not name.startswith("f")
+    with reg.untracked():
+        assert not list(reg.all_for(ProbeFunction(name)))
+    # without a predicate the caller's own family comes first, unchanged
+    assert fresh_unclaimed_name("f", registry=PropertyRegistry(), make=ProbeFunction) == "f"
+    assert fresh_unclaimed_name("f", avoid=(ProbeFunction("f"),), registry=PropertyRegistry(),
+                                make=ProbeFunction) == "f1"
+
+
+def test_a_declaration_answering_for_every_candidate_still_terminates():
+    from jacopy.central.objects.probe import ProbeFunction
+    from jacopy.core.fresh import fresh_unclaimed_name
+    from jacopy.core.properties import Graded
+
+    reg = PropertyRegistry()
+    reg.declare_for_predicate(lambda e: True, Graded(1))
+    # total: the first name-unclaimed candidate; its certificate refuses it
+    assert fresh_unclaimed_name("f", registry=reg, make=ProbeFunction) == "f"
+
+
+# --------------------------------------------------------------------- #
+# KS-8: a rule that stores no registry types its site with THE context    #
+# --------------------------------------------------------------------- #
+
+
+def test_a_rule_without_its_own_registry_types_with_the_proof_context():
+    from jacopy.central.tangent.cartan_rules import DSquaredZeroDefinition
+    from jacopy.central.tangent.exterior import d
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Graded
+    from jacopy.proof.expansion import ExpansionEngine
+    from jacopy.proof.registry_facts import registry_context
+
+    regA, regB = PropertyRegistry(), PropertyRegistry()
+    h = Symbol("h")
+    regA.declare(h, Graded(1))
+    site = d(d(h))
+    eng = ExpansionEngine([DSquaredZeroDefinition()], registry=regA)
+    assert eng.expand(site)[0] == Integer(0)  # no proof context: the engine's registry
+    with registry_context(regB):
+        assert eng.expand(site)[0] == site  # another scoped registry: h is not typed there
+    r = prove(site, Integer(0), engine=eng, registry=regA)
+    assert r.status == "CLOSED" and any("Graded(degree=1) on h" in str(x) for x in r.requires)
+    assert prove(site, Integer(0), engine=eng, registry=regB).status != "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# T5-C1 (in-round S, KS-1): the AxiomSuite probe is certified generic     #
+# --------------------------------------------------------------------- #
+
+
+def _broken_dorfman(reg, poison_default=False):
+    from jacopy.central.objects import forms
+    from jacopy.core.properties import Scalar
+    from jacopy.packages.drinfeld.double import dorfman_double
+    from jacopy.packages.poisson.nambu import nambu_structure
+    from jacopy.research import AlgebroidData, Bracket, SectionType
+
+    f, h = functions("f h", registry=reg)
+    U, V = vector_fields("U V")
+    om, et = forms("ω η", degree=1)
+    N = nambu_structure("θ", p=1)
+    T = SectionType.generalized_tangent()
+    if poison_default:
+        (hb,) = functions("ħ", registry=reg)
+        reg.declare(hb, Scalar())
+    data = AlgebroidData(bracket=Bracket.from_components(T, dorfman_double),
+                         anchor=lambda e: Sum(e[0], N.sharp_vf(e[1])))  # a wrong anchor for Dorfman
+    return data, (T.section(U, om), T.section(V, et), f), h, N
+
+
+def test_a_constant_symbol_named_like_the_default_probe_is_not_the_probe():
+    from jacopy.research import AxiomSuite
+
+    reg = PropertyRegistry()
+    data, args, _, N = _broken_dorfman(reg, poison_default=True)
+    rep = AxiomSuite(data, registry=reg, structures=(N,)).right_leibniz(*args)
+    assert all(r.status != "CLOSED" for r in rep.results), [r.status for r in rep.results]
+
+
+def test_a_given_constant_probe_is_refused_by_the_generic_probe_judge():
+    from jacopy.core.properties import Scalar
+    from jacopy.errors import NonGenericProbeError
+    from jacopy.research import AxiomSuite
+
+    reg = PropertyRegistry()
+    data, args, h, N = _broken_dorfman(reg)
+    reg.declare(h, Scalar())
+    with pytest.raises(NonGenericProbeError, match="constant"):
+        AxiomSuite(data, registry=reg, probe=h, structures=(N,)).right_leibniz(*args)
+
+
+def test_the_suite_twin_closes_the_standard_dorfman_on_a_generic_probe():
+    from jacopy.central.objects import forms
+    from jacopy.central.tangent.exterior import d
+    from jacopy.packages.drinfeld.double import dorfman_double
+    from jacopy.packages.poisson.nambu import nambu_structure
+    from jacopy.research import AlgebroidData, AxiomSuite, Bracket, SectionType
+
+    reg = PropertyRegistry()
+    f, h = functions("f h", registry=reg)
+    U, V = vector_fields("U V")
+    om, et = forms("ω η", degree=1)
+    N = nambu_structure("θ", p=1)
+    T = SectionType.generalized_tangent()
+    std = AlgebroidData(bracket=Bracket.from_components(T, dorfman_double), anchor=lambda e: e[0],
+                        D=lambda p: T.section(Integer(0), d(p)), name="standard")
+    e1, e2 = T.section(U, om), T.section(V, et)
+    assert AxiomSuite(std, registry=reg, structures=(N,)).right_leibniz(e1, e2, f).all_closed
+    assert AxiomSuite(std, registry=reg, probe=h, structures=(N,)).right_leibniz(e1, e2, f).all_closed
+
+
+# --------------------------------------------------------------------- #
+# F25G4 K3c K: the oracle realizes a product of forms (their wedge)       #
+# --------------------------------------------------------------------- #
+
+
+def test_the_oracle_realizes_a_product_of_forms_as_their_wedge():
+    from jacopy.central.objects import forms
+    from jacopy.central.tangent.exterior import d
+    from jacopy.core.expr import Product
+    from jacopy.core.wedge import Wedge
+    from jacopy.oracle.check import check_equal
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    a, b = forms("a b", degree=1)
+    (w,) = forms("w", degree=2)
+    agree = [(Product(a, b), Neg(Product(b, a))), (Product(a, a), Integer(0)), (Product(a, b), Wedge(a, b)),
+             (Product(a, w), Product(w, a)), (d(Product(a, b)), Sum(Product(d(a), b), Neg(Product(a, d(b)))))]
+    for lhs, rhs in agree:
+        assert check_equal(lhs, rhs, registry=reg).verdict == "AGREE", (lhs, rhs)
+    # the false twins are refuted, no longer UNSUPPORTED
+    for lhs, rhs in [(Product(a, b), Product(b, a)), (Product(Integer(2), a, b), Product(Integer(2), b, a)),
+                     (Product(a, w), Neg(Product(w, a)))]:
+        assert check_equal(lhs, rhs, registry=reg).verdict == "DISAGREE", (lhs, rhs)
+
+
+# --------------------------------------------------------------------- #
+# T5-C2 (in-round S, KS-2 + KS-8): kind_of's memo is per thread           #
+# --------------------------------------------------------------------- #
+
+
+def _race_while_another_thread_types(reg, w, in_b):
+    """Run ``in_b()`` on thread B while thread A is inside kind_of on ``reg`` (blocked in a caller
+    hook, its memo holding ``w``); return what ``in_b`` returned."""
+    import threading
+
+    from jacopy.algebra.derivation import Derivation
+    from jacopy.central.objects.kind import kind_of
+
+    inside, done = threading.Event(), threading.Event()
+
+    class Blocking(Derivation):
+        @property
+        def wedge_degree(self):
+            inside.set()
+            done.wait(10)
+            return None
+
+    out = {}
+
+    def a():
+        kind_of(Sum(w, Blocking("H")), reg)
+
+    def b():
+        inside.wait(10)
+        try:
+            out["b"] = in_b()
+        finally:
+            done.set()
+
+    ta, tb = threading.Thread(target=a), threading.Thread(target=b)
+    ta.start(), tb.start()
+    ta.join(30), tb.join(30)
+    return out["b"]
+
+
+def _the_race_is_harmless():
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Graded
+    from jacopy.core.wedge import Wedge
+    from jacopy.proof.result import Goal, certify
+
+    # a declaration made on thread B is seen by B while A's call is in flight
+    reg, w = PropertyRegistry(), Symbol("w")
+
+    def declare_then_type():
+        reg.declare(w, Graded(1))
+        return kind_of(w, reg)
+
+    k = _race_while_another_thread_types(reg, w, declare_then_type)
+    assert (k.kind, str(k.degree)) == ("form", "1"), k
+    # B's proof records the declaration it rests on, so its chain is refused where w is a 2-form
+    reg, w = PropertyRegistry(), Symbol("w")
+    reg.declare(w, Graded(1))
+    r = _race_while_another_thread_types(reg, w, lambda: prove(Wedge(w, w), Integer(0), registry=reg))
+    assert r.status == "CLOSED" and any("Graded(degree=1) on w" in str(x) for x in r.requires), r.requires
+    reg2 = PropertyRegistry()
+    reg2.declare(w, Graded(2))
+    assert certify(Goal(Wedge(w, w), Integer(0)), r.chain, registry=reg2).status != "CLOSED"
+
+
+def test_another_threads_kind_of_call_never_answers_for_this_thread():
+    _the_race_is_harmless()
+
+
+def test_wrong_fix_one_memo_shared_by_every_thread_is_seen(monkeypatch):
+    import types
+
+    from jacopy.central.objects import kind as K
+
+    monkeypatch.setattr(K, "_MEMO_STATE", types.SimpleNamespace())  # the module-wide memo again
+    with pytest.raises(AssertionError):
+        _the_race_is_harmless()
