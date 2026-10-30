@@ -19,7 +19,7 @@ from jacopy.central.objects import Bundle, forms, functions, vector_fields
 from jacopy.central.objects.vector_field import VectorField
 from jacopy.central.tangent.lie_bracket import LieBracketZeroDefinition
 from jacopy.central.tangent.tangent_expansion import tangent_engine
-from jacopy.core.expr import Integer, Neg, Power, Product, Sum
+from jacopy.core.expr import Integer, Neg, Power, Product, Sum, Symbol
 from jacopy.core.registry import PropertyRegistry
 
 X, Y = vector_fields("X Y")
@@ -438,3 +438,56 @@ def test_the_intrinsic_rules_read_a_pairing_by_role():
         for pairing_ in (Pairing(lhs, other), Pairing(other, lhs)):
             assert prove(pairing_, good, engine=eng, registry=reg).status == "CLOSED", pairing_
             assert prove(pairing_, twin, engine=eng, registry=reg).status != "CLOSED", pairing_
+
+
+def _both_spellings(lhs_of, good, twin, eng, reg):
+    """Both storage orders of a pairing give the same verdicts (the role read)."""
+    for spelled in lhs_of:
+        assert prove(spelled, good, engine=eng, registry=reg).status == "CLOSED", spelled
+        assert prove(spelled, twin, engine=eng, registry=reg).status != "CLOSED", spelled
+
+
+def test_the_remaining_pairing_rules_read_by_role():
+    from jacopy.central.objects import frame
+    from jacopy.central.tangent.anholonomy import anholonomy_coefficient
+    from jacopy.core.indexed_sum import IndexedSum
+    from jacopy.core.pairing import Pairing
+    from jacopy.core.symbolic_degree import Degree
+    from jacopy.core.symmetrize import Antisymmetrization, Symmetrization
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    eng = tangent_engine(registry=reg)
+    e = frame()
+    co, ea, eb = e.dual().field("c"), e.field("a"), e.field("b")
+    # frame duality and anholonomy
+    _both_spellings((Pairing(co, e.field("c")), Pairing(e.field("c"), co)), Integer(1), Integer(0), eng, reg)
+    br = lie_bracket(ea, eb)
+    gamma = anholonomy_coefficient(e, "c", "a", "b")
+    _both_spellings((Pairing(co, br), Pairing(br, co)), gamma, Neg(gamma), eng, reg)
+    # Sym / Alt on one slot are the identity; the rewrite keeps the pairing's storage order (which
+    # decides identity only: T's canonical constructor joins <a, X> and <X, a> at the merge)
+    for proj in (Symmetrization(a), Antisymmetrization(a)):
+        _both_spellings((Pairing(proj, X),), Pairing(a, X), Neg(Pairing(a, X)), eng, reg)
+        _both_spellings((Pairing(X, proj),), Pairing(X, a), Neg(Pairing(X, a)), eng, reg)
+    # an indexed sum in either slot is pushed in (the rule's shape and rewrite, both spellings)
+    from jacopy.central.calculus.indexed_rules import IndexedSumEvalPushInDefinition
+
+    i = Symbol("i")
+    s = IndexedSum(i, (0, 1), Product(i, a))
+    rule = IndexedSumEvalPushInDefinition()
+    for spelled, body in ((Pairing(s, X), Pairing(Product(i, a), X)), (Pairing(X, s), Pairing(X, Product(i, a)))):
+        assert rule._matches_shape(spelled)
+        assert rule.rewrite(spelled) == IndexedSum(i, (0, 1), body)
+
+
+def test_pairing_argument_additivity_reads_the_summed_slot_by_role():
+    from jacopy.central.calculus.slot_rules import PairingArgSplitDefinition
+    from jacopy.core.pairing import Pairing
+
+    rule = PairingArgSplitDefinition()
+    for spelled, parts in ((Pairing(a, Sum(X, Y)), (Pairing(a, X), Pairing(a, Y))),
+                           (Pairing(Sum(X, Y), a), (Pairing(X, a), Pairing(Y, a)))):
+        assert rule._matches_shape(spelled)
+        assert rule.rewrite(spelled) == Sum(*parts)
+    assert not rule._matches_shape(Pairing(a, X))

@@ -32,7 +32,7 @@ from typing import Optional
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.multi_eval import MultiEval
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.wedge import Wedge
@@ -160,21 +160,21 @@ class IndexedSumEvalPushInDefinition(Definition):
 
     def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
-            head = expr.alpha
-        elif isinstance(expr, MultiEval):
-            head = expr.head
-        else:
-            return False
-        return isinstance(head, IndexedSum)
+            # the summed slot by ROLE (pairing_roles)
+            return pairing_roles(expr, lambda x: isinstance(x, IndexedSum)) is not None
+        if isinstance(expr, MultiEval):
+            return isinstance(expr.head, IndexedSum)
+        return False
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.binding import push_into_binder
 
         if isinstance(expr, Pairing):
-            head, args = expr.alpha, (expr.X,)
+            head, other = pairing_roles(expr, lambda x: isinstance(x, IndexedSum))
+            args = (other,)
 
             def build(body: Expr) -> Expr:
-                return Pairing(body, expr.X)
+                return with_role_replaced(expr, head, body)
         else:
             head, args = expr.head, expr.args
 

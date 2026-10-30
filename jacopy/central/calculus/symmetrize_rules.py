@@ -18,7 +18,7 @@ from math import factorial
 
 from jacopy.core.expr import Expr, Neg, Product, Rational, Sum
 from jacopy.core.multi_eval import MultiEval
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
 from jacopy.core.symmetrize import Antisymmetrization, Symmetrization
 from jacopy.proof.expansion import Definition
 
@@ -53,7 +53,11 @@ class SymAltEvalDefinition(Definition):
 
     def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
-            head, arity = expr.alpha, 1
+            # the projection-headed slot by ROLE (pairing_roles)
+            roles = pairing_roles(expr, lambda x: isinstance(x, (Symmetrization, Antisymmetrization)))
+            if roles is None:
+                return False
+            head, arity = roles[0], 1
         elif isinstance(expr, MultiEval):
             head, arity = expr.head, expr.arity
         else:
@@ -69,7 +73,8 @@ class SymAltEvalDefinition(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
             # One slot: both projections are the identity.
-            return Pairing(expr.alpha.arg, expr.X)
+            head, _ = pairing_roles(expr, lambda x: isinstance(x, (Symmetrization, Antisymmetrization)))
+            return with_role_replaced(expr, head, head.arg)
         head = expr.head
         inner = head.arg
         args = expr.args

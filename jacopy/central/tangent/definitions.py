@@ -45,7 +45,7 @@ from typing import Optional
 from jacopy.algebra.derivation import Act, Derivation, degree_of
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum, Symbol
 from jacopy.core.multi_eval import MultiEval
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.expansion import Definition
@@ -119,17 +119,22 @@ class FrameDualityDefinition(Definition):
 
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
 
+    @staticmethod
+    def _roles(expr: Expr):
+        # the coframe slot by ROLE (pairing_roles), never by position
+        return pairing_roles(expr, lambda x: isinstance(x, CoframeField)) if isinstance(expr, Pairing) else None
+
     def _matches_shape(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, Pairing)
-            and isinstance(expr.alpha, CoframeField)
-            and isinstance(expr.X, FrameField)
-            # THE frame identity test (name + bundle): e_b of the coframe's own frame
-            and Frame(expr.alpha.base_name, bundle=expr.alpha.bundle).owns(expr.X)
-        )
+        roles = self._roles(expr)
+        if roles is None:
+            return False
+        co, field = roles
+        # THE frame identity test (name + bundle): e_b of the coframe's own frame
+        return isinstance(field, FrameField) and Frame(co.base_name, bundle=co.bundle).owns(field)
 
     def rewrite(self, expr: Expr) -> Expr:
-        return kronecker_delta(expr.alpha.index, expr.X.index)
+        co, field = self._roles(expr)
+        return kronecker_delta(co.index, field.index)
 
 
 # --------------------------------------------------------------------- #

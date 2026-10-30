@@ -30,7 +30,7 @@ from __future__ import annotations
 from typing import Optional
 
 from jacopy.core.expr import Expr, Integer, Neg, Sum
-from jacopy.core.pairing import Pairing
+from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
 from jacopy.proof.expansion import Definition
@@ -62,11 +62,13 @@ class PairingArgSplitDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
 
     def _matches_shape(self, expr: Expr) -> bool:
-        return isinstance(expr, Pairing) and isinstance(expr.X, Sum)
+        # the summed slot by ROLE (pairing_roles): the pairing is additive in each
+        return isinstance(expr, Pairing) and pairing_roles(expr, lambda x: isinstance(x, Sum)) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
+        summed, _ = pairing_roles(expr, lambda x: isinstance(x, Sum))
         return Sum(
-            *(Pairing(expr.alpha, t) for t in expr.X.children)
+            *(with_role_replaced(expr, summed, t) for t in summed.children)
         )
 
 

@@ -74,6 +74,15 @@ def pairing_roles(node: "Pairing", is_role) -> Optional[Tuple[Expr, Expr]]:
     return None
 
 
+def with_role_replaced(node: "Pairing", old: Expr, new: Expr) -> "Pairing":
+    """``node`` with the operand ``old`` (one :func:`pairing_roles` returned)
+    replaced by ``new``, in its own slot: a role rewrite keeps the pairing's
+    storage order (the order decides identity only)."""
+    if node.alpha is old:
+        return Pairing(new, node.X)
+    return Pairing(node.alpha, new)
+
+
 def pairing(alpha: Expr, X: Expr) -> Pairing:
     """Build the pairing ``⟨α, X⟩`` (readable helper function)."""
     return Pairing(alpha, X)
