@@ -651,10 +651,10 @@ class Power(Expr):
         ``b**1 = b``); ``None`` for any other exponent.
         Every degree / kind / Leibniz law of :class:`Power` is read off
         this expansion (K1-8), so no dispatch table re-decides it."""
-        e = self._exp
-        if type(e) is not Integer or e.value < 0:
+        v = self.exponent_value()  # THE numeral reading (Neg(Neg(2)) is 2)
+        if v is None or v.denominator != 1 or v < 0:
             return None
-        n = e.value
+        n = int(v)
         if n == 0:
             # b**0 = 1 only for a DEFINED base (THE definedness judgment,
             # which sits above core: ``(0^(−1))**0`` is not 1, K-SAG F25)
@@ -682,15 +682,31 @@ class Power(Expr):
           ``b > 0`` (``0^e`` only for ``e > 0``).
 
         One reading for the typing, the definedness judgment and the gate's
-        recorded condition."""
-        e = self._exp
-        if type(e) is Integer:
-            if e.value >= 1:
+        recorded condition; a numeral exponent is read by its VALUE
+        (:meth:`exponent_value`: ``Neg(1)`` is ``−1``, never "symbolic")."""
+        v = self.exponent_value()
+        if v is None:
+            return "symbolic"
+        if v.denominator == 1:
+            if v >= 1:
                 return "natural"
-            return "zero" if e.value == 0 else "negative"
+            return "zero" if v == 0 else "negative"
+        return "root" if v > 0 else "negative_root"
+
+    def exponent_value(self):
+        """The exponent as a :class:`fractions.Fraction` when it is a numeral
+        expression (an Integer, a Rational, a negation of one, nested), else
+        ``None``: THE numeral reading of the exponent."""
+        from fractions import Fraction
+
+        e, sign = self._exp, 1
+        while type(e) is Neg:
+            e, sign = e.arg, -sign
+        if type(e) is Integer:
+            return sign * Fraction(e.value)
         if type(e) is Rational:
-            return "root" if e.p > 0 else "negative_root"
-        return "symbolic"
+            return sign * Fraction(e.p, e.q)
+        return None
 
     def _key(self) -> Any:
         return (self._base, self._exp)

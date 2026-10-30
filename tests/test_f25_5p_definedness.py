@@ -460,3 +460,19 @@ def test_the_inverse_of_a_metric_antisymmetrization_is_invalid(env):
     P = Power(Sum(MultiEval(g, X, Y), Neg(MultiEval(g, Y, X))), Integer(-1))
     assert prove(P, P, engine=eng, registry=reg).status == "INVALID"
     assert certify(Goal(P, P), ProofChain([]), registry=reg).status == "INVALID"
+
+
+def test_a_numeral_exponent_is_read_by_its_value_however_it_is_spelled(env):
+    """One numeral reading of the exponent (Power.exponent_value): Neg(1) is -1,
+    never a symbolic exponent -- 0^(Neg(1)) is the inverse of zero (found by the
+    lane's own differential: M-F1-r7/s1_typed_zero.py builds 0^(-1) so)."""
+    from jacopy.core.expr import One
+
+    reg, f, a, eng = env["reg"], env["f"], env["a"], env["eng"]
+    for p in (Power(Z, Neg(One)), Power(Z, Neg(Rational(1, 2))), Power(a, Neg(One))):
+        assert p.exponent_class() in ("negative", "negative_root")
+        assert kind_of(p, reg).kind == "mismatch" and not is_defined(p, reg), p
+        assert prove(p, p, engine=eng, registry=reg).status == "INVALID", p
+    assert Power(f, Neg(Neg(Integer(2)))).natural_expansion() == Product(f, f)
+    res = prove(Power(f, Neg(One)), Power(f, Neg(One)), engine=eng, registry=reg)
+    assert res.closed and any("nonzero" in r.name for r in res.requires)

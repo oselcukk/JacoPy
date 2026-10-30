@@ -1160,7 +1160,8 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
             continue  # untyped (untyped_goal) or ill-typed (check_goal): judged there
         value = _numeral_value(b)
         if value is not None:
-            if value < 0 and (cls == "symbolic" or (cls in ("root", "negative_root") and p.exp.q % 2 == 0)):
+            if value < 0 and (cls == "symbolic"
+                              or (cls in ("root", "negative_root") and p.exponent_value().denominator % 2 == 0)):
                 if cls != "symbolic":
                     return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, an even root of a negative "
                                        "numeral: it is undefined")

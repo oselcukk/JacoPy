@@ -666,7 +666,7 @@ def _kind_of_power(expr, registry) -> Kind:
         return UNKNOWN
     if not _scalar_kind(base):
         return MISMATCH
-    if type(expr.exp) not in (Integer, Rational):
+    if expr.exponent_value() is None:
         ek = kind_of(expr.exp, registry)
         if ek.kind == "mismatch" or (ek.known and not _scalar_kind(ek)):
             return MISMATCH

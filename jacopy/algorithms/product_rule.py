@@ -308,17 +308,11 @@ def _power_rule(op: Expr, arg, registry) -> Expr:
     this on the domain the gate records the power's condition on (K-SAG F25-5
     P, F25G4 T2a M-2: ``X(f^(−1)) = −f^(−2)·X(f)``). Anything else stays
     inert (a symbolic exponent, a non-scalar base, a non-Leibniz operator)."""
-    from fractions import Fraction
-
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433
     from jacopy.core.expr import Integer as _Int, Power as _Power, Rational as _Rat
 
-    e = arg.exp
-    if type(e) is _Int:
-        frac = Fraction(e.value)
-    elif type(e) is _Rat:
-        frac = Fraction(e.p, e.q)
-    else:
+    frac = arg.exponent_value()  # THE numeral reading of the exponent (Neg(1) is −1)
+    if frac is None:
         return Act(op, arg)
     base = arg.base
     if kind_of(base, registry).kind != "function" or kind_of(arg, registry).kind != "function":
