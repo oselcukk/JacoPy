@@ -197,12 +197,12 @@ def _positive_typing(request):
 # per-push jobs) and are skipped otherwise. A ``keep`` line names a     #
 # slow test that must stay in the fast tier (its loss check failed)     #
 # with its own ceiling.                                                 #
-# Ratchets: a fast-tier test or the whole fast suite above its ceiling  #
-# fails the session (node slow_tier_ratchet), with or without           #
-# JACOPY_RUN_SLOW_TIER (the listed tests are not judged); it is off in  #
-# the slow suite, under the model oracle and in a run traced by the     #
-# affected-test map tool, whose costs the ceilings do not describe. A  #
-# listed id that names no test, or a listed static scanner, fails       #
+# Timing ceilings are ADVISORY (Oğuzhan's decision, 2026-10-30): a     #
+# fast-tier test or the whole fast suite above its ceiling is printed   #
+# in the "slow tier" summary (OVER / WARN), never a failure; the report #
+# is off in the slow suite, under the model oracle and in a run traced  #
+# by the affected-test map tool. The list itself stays a failing check: #
+# a listed id that names no test, or a listed static scanner, fails     #
 # tests/test_slow_tier.py.                                              #
 # --------------------------------------------------------------------- #
 
@@ -512,17 +512,10 @@ class _SlowTier:
                             f"{FAST_TOTAL_FAIL_S} test-s CPU (wall backstop {wf * FAST_TOTAL_FAIL_S:g})")
         elif full and total > FAST_TOTAL_WARN_S:
             notes.append(f"fast suite total {total:.0f} test-s CPU > {FAST_TOTAL_WARN_S} test-s")
+        # the timing ceilings are ADVISORY (Oğuzhan's decision, 2026-10-30, MERGE-F25-6): a test or the
+        # whole fast suite over its ceiling is reported, never a failing session node
         self.summary = {"total": total, "total_wall": total_wall, "full": full, "problems": problems,
                         "notes": notes}
-        if not problems:
-            return
-        from _pytest.reports import TestReport
-
-        rep = TestReport(nodeid=SLOW_TIER_RATCHET_NODE, location=("tests/conftest.py", 0, "slow_tier_ratchet"),
-                         keywords={}, outcome="failed", when="call", duration=0.0,
-                         longrepr="slow-tier ratchet (tests/conftest.py):\n" + "\n".join(problems))
-        config.hook.pytest_runtest_logreport(report=rep)
-        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
     def pytest_terminal_summary(self, terminalreporter):
         s = self.summary
@@ -534,7 +527,7 @@ class _SlowTier:
                       f"{s['total_wall']:.0f} test-s wall"
                       + ("" if s["full"] else " (partial run: no total ceiling)"))
         for line in s["problems"]:
-            tr.write_line("  FAIL " + line)
+            tr.write_line("  OVER " + line + " [advisory: timing ceilings never fail the run]")
         for line in s["notes"]:
             tr.write_line("  WARN " + line)
 

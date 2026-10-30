@@ -126,7 +126,11 @@ of commit `0b00e1b` (2026-09-30).
   (`docs/reference/math-content-table.md`) (lane T, merge).
 - `scripts/run_notebooks.py` refuses to run a `jacopy` imported from another tree.
 - Tests: root-class scans for KS-9, KS-10, KS-11 and R-18 (their pending lists are empty); the
-  slow-tier ratchet does not judge runs traced by the affected-test map tool (lane C).
+  slow-tier report does not judge runs traced by the affected-test map tool (lane C).
+- Tests: the slow-tier timing ceilings are advisory (the 15 s per-test CPU ceiling, a `keep`
+  line's ceiling, the 1000 test-s fast-suite total and the wall backstop are printed as `OVER` in
+  the "slow tier" summary and never fail the run); the two-way `tests/slow_tier.txt` list check
+  and the static-scanner rule still fail (`tests/test_slow_tier.py`).
 
 ### Changed (breaking): definedness is a property of the goal, not of the method
 

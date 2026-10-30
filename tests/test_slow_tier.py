@@ -10,9 +10,10 @@ Here:
 * the list holds no static scanner (a test that reads source; its catch is invisible to the loss check);
 * the CI jobs that run on every push keep running the tier (``JACOPY_RUN_SLOW_TIER``), and the
   weekly slow job runs it through ``JACOPY_RUN_SLOW``;
-* the duration ratchet of the conftest fails a session whose fast-tier test, or whose fast suite in
-  total, is above its ceiling, also with JACOPY_RUN_SLOW_TIER (so in CI's wheel job); wrong-fix controls
-  run the conftest on a throw-away directory.
+* the duration report of the conftest prints (OVER) a fast-tier test, or a fast suite in total, above
+  its ceiling, also with JACOPY_RUN_SLOW_TIER (so in CI's wheel job); the timing ceilings are ADVISORY
+  and never fail the run (Oğuzhan's decision, 2026-10-30); the controls run the conftest on a
+  throw-away directory.
 """
 
 import os
@@ -245,34 +246,41 @@ _PER_TEST = (("SLOW_TIER_FAIL_S = 15.0", "SLOW_TIER_FAIL_S = 0.2"),
              ("SLOW_TIER_WARN_S = 10.0", "SLOW_TIER_WARN_S = 0.1"))
 
 
-def test_a_slow_fast_tier_test_fails_the_session_and_the_listed_one_is_skipped(tmp_path):
+# The timing ceilings are ADVISORY (Oğuzhan's decision, 2026-10-30, MERGE-F25-6): a test over its ceiling is
+# printed as OVER in the "slow tier" summary and the run passes; the list checks above stay failing checks.
+_OVER = "  OVER "
+_ADVISORY = "[advisory: timing ceilings never fail the run]"
+
+
+def test_a_slow_fast_tier_test_is_reported_and_the_listed_one_is_skipped(tmp_path):
     proc = _run(tmp_path, patch=_PER_TEST)
     out = proc.stdout + proc.stderr
-    assert proc.returncode == 1, out
+    assert proc.returncode == 0, out
     assert "SKIPPED" in out and "slow tier (tests/slow_tier.txt)" in out, out
-    assert "FAILED tests/conftest.py::slow_tier_ratchet" in out, out
-    assert "tests/test_inner.py::test_slow:" in out and "test_listed:" not in out.split("slow tier")[-1], out
+    assert "slow_tier_ratchet" not in out, out  # no failing session node
+    assert _OVER + "tests/test_inner.py::test_slow:" in out and _ADVISORY in out, out
+    assert "test_listed:" not in out.split("slow tier")[-1], out
 
 
-def test_the_ratchet_holds_under_xdist(tmp_path):
-    """The runner's mode: the workers report, the controller judges and writes the red node."""
+def test_the_report_holds_under_xdist(tmp_path):
+    """The runner's mode: the workers report, the controller judges and prints (no red node)."""
     pytest.importorskip("xdist")
     junit = tmp_path / "junit.xml"
     proc = _run(tmp_path, "tests", f"--junitxml={junit}", patch=_PER_TEST, xdist=True)
     out = proc.stdout + proc.stderr
-    assert proc.returncode == 1 and "FAILED tests/conftest.py::slow_tier_ratchet" in out, out
-    assert "slow_tier_ratchet" in junit.read_text(encoding="utf-8")
+    assert proc.returncode == 0 and _OVER + "tests/test_inner.py::test_slow:" in out, out
+    assert "slow_tier_ratchet" not in junit.read_text(encoding="utf-8")
     assert "partial run" not in out, out  # the controller, which collects nothing, sees a full run
 
 
-def test_the_tier_variable_runs_the_tier_and_keeps_the_ratchet(tmp_path):
-    """F25G3 K4 K-2: CI's per-push jobs set JACOPY_RUN_SLOW_TIER; the ratchet still judges the fast tier
+def test_the_tier_variable_runs_the_tier_and_keeps_the_report(tmp_path):
+    """F25G3 K4 K-2: CI's per-push jobs set JACOPY_RUN_SLOW_TIER; the report still judges the fast tier
     (the listed test runs and is not judged)."""
     proc = _run(tmp_path, patch=_PER_TEST, env_set={"JACOPY_RUN_SLOW_TIER": "1"})
     out = proc.stdout + proc.stderr
-    assert proc.returncode == 1 and "FAILED tests/conftest.py::slow_tier_ratchet" in out, out
+    assert proc.returncode == 0 and _OVER + "tests/test_inner.py::test_slow:" in out, out
     assert "3 passed" in proc.stdout, proc.stdout
-    assert "tests/test_inner.py::test_slow:" in out and "test_listed:" not in out.split("slow tier")[-1], out
+    assert "test_listed:" not in out.split("slow tier")[-1], out
 
 
 def test_the_slow_suite_and_the_oracle_are_not_judged(tmp_path):
@@ -286,9 +294,10 @@ def test_the_total_ceiling_holds_on_full_runs_only(tmp_path):
     patch = (("FAST_TOTAL_FAIL_S = 1000.0", "FAST_TOTAL_FAIL_S = 0.2"),
              ("FAST_TOTAL_WARN_S = 750.0", "FAST_TOTAL_WARN_S = 0.1"))
     proc = _run(tmp_path, patch=patch)
-    assert proc.returncode == 1 and "fast suite total" in proc.stdout, proc.stdout + proc.stderr
+    assert proc.returncode == 0 and _OVER + "fast suite total" in proc.stdout, proc.stdout + proc.stderr
     part = _run(tmp_path, "tests/test_inner.py::test_slow", patch=patch)
     assert part.returncode == 0 and "partial run" in part.stdout, part.stdout + part.stderr
+    assert "fast suite total" not in part.stdout, part.stdout
 
 
 def test_the_unpatched_ceilings_pass_this_directory(tmp_path):
@@ -328,20 +337,21 @@ def test_the_ceilings_are_cpu_time_with_a_wall_backstop(tmp_path, xdist):
     proc = _run(tmp_path, patch=_PER_TEST, xdist=xdist)
     out = proc.stdout + proc.stderr
     tail = out.split(" slow tier =")[-1].split("short test summary")[0]  # the conftest's section
-    assert proc.returncode == 1 and "FAILED tests/conftest.py::slow_tier_ratchet" in out, out
-    assert "tests/test_waiting.py::test_long_wait:" in tail and "wall backstop 0.4 s" in tail, out
-    assert "tests/test_waiting.py::test_child_spins:" in tail, out
-    assert "FAIL tests/test_waiting.py::test_short_wait" not in tail, out
-    assert "tests/test_inner.py::test_slow:" in tail, out
+    assert proc.returncode == 0 and "slow_tier_ratchet" not in out, out
+    assert _OVER + "tests/test_waiting.py::test_long_wait:" in tail and "wall backstop 0.4 s" in tail, out
+    assert _OVER + "tests/test_waiting.py::test_child_spins:" in tail, out
+    assert "OVER tests/test_waiting.py::test_short_wait" not in tail, out
+    assert _OVER + "tests/test_inner.py::test_slow:" in tail, out
 
 
 def test_a_kept_slow_test_has_its_own_ceiling(tmp_path):
     keep_ok = _LIST + "keep\t5.0\ttests/test_inner.py::test_slow\t# loss check failed\n"
     proc = _run(tmp_path, patch=_PER_TEST, listing=keep_ok)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.returncode == 0 and "OVER tests/test_inner.py::test_slow" not in proc.stdout, (
+        proc.stdout + proc.stderr)
     keep_low = _LIST + "keep\t0.2\ttests/test_inner.py::test_slow\n"
     proc = _run(tmp_path, patch=_PER_TEST, listing=keep_low)
-    assert proc.returncode == 1 and "its keep ceiling 0.2 s" in proc.stdout, proc.stdout + proc.stderr
+    assert proc.returncode == 0 and "its keep ceiling 0.2 s" in proc.stdout, proc.stdout + proc.stderr
 
 
 def _map_tracer_sides(tmp_path, patch=()):
@@ -351,10 +361,10 @@ def _map_tracer_sides(tmp_path, patch=()):
                                                    encoding="utf-8")
     env = {"PYTHONPATH": str(tmp_path)}
     plain = _run(tmp_path, patch=_PER_TEST + tuple(patch), env_set=env)
-    assert plain.returncode == 1 and "FAILED tests/conftest.py::slow_tier_ratchet" in plain.stdout, (
+    assert plain.returncode == 0 and _OVER + "tests/test_inner.py::test_slow:" in plain.stdout, (
         plain.stdout + plain.stderr)
     traced = _run(tmp_path, "-p", "_affected_plugin", "tests", patch=_PER_TEST + tuple(patch), env_set=env)
-    assert traced.returncode == 0 and "slow_tier_ratchet" not in traced.stdout, traced.stdout + traced.stderr
+    assert traced.returncode == 0 and "OVER " not in traced.stdout, traced.stdout + traced.stderr
 
 
 def test_a_run_traced_by_the_map_tool_is_not_judged_and_a_plain_run_is(tmp_path):
