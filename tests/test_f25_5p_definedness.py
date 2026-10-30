@@ -447,3 +447,16 @@ def test_the_identities_of_an_inverse_function_close_and_their_twins_do_not(env)
         assert not prove(lhs, rhs, engine=eng, registry=reg).closed, (lhs, rhs)
     for lhs in (Product(a, Power(a, Integer(-1))), Product(X, Power(X, Integer(-1)))):
         assert prove(lhs, Integer(1), engine=eng, registry=reg).status == "INVALID", lhs
+
+
+@pytest.mark.xfail(strict=True, reason="merge item: lane T gives the library metric its intrinsic symmetric slot "
+                                       "symmetry; with it THE zero judgment sees g(X,Y) - g(Y,X) = 0 (drop this "
+                                       "marker at the F25-6 merge)")
+def test_the_inverse_of_a_metric_antisymmetrization_is_invalid(env):
+    from jacopy.core.multi_eval import MultiEval
+
+    reg, X, Y, eng = env["reg"], env["X"], env["Y"], env["eng"]
+    g = metric("g")
+    P = Power(Sum(MultiEval(g, X, Y), Neg(MultiEval(g, Y, X))), Integer(-1))
+    assert prove(P, P, engine=eng, registry=reg).status == "INVALID"
+    assert certify(Goal(P, P), ProofChain([]), registry=reg).status == "INVALID"
