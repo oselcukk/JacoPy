@@ -562,6 +562,10 @@ def wedge_factor_degree(fac: Expr, registry=None) -> Degree:
     if isinstance(lift, Degree):
         return lift
     k = kind_of(fac, registry)
+    if k.kind == "mismatch":
+        # an ill-typed factor has no exterior degree (one source with degree_of:
+        # never a degree walked past the error, K-SAG F25-5 P, F25G4 K2 K-2)
+        raise ValueError(f"{fac!r} is ill-typed: it has no exterior degree")
     if k.kind in ("function", "zero"):
         return Degree.const(0)
     if k.kind in ("form", "vector", "multivector") and isinstance(k.degree, Degree):
@@ -624,6 +628,65 @@ def _certified_wedge_shift(op, registry):
         if p.kind in ("vector", "multivector") and isinstance(p.degree, Degree) and p.degree == op.multivector_degree:
             return op.degree
     return None
+
+
+def _scalar_kind(k: Kind) -> bool:
+    """``k`` is a scalar's kind — a function, an ℝ-constant (typed a function)
+    or the numeral zero: an element of the unital algebra C^∞(M) where a
+    non-natural power is an operation at all."""
+    return k.kind in ("function", "zero")
+
+
+def _kind_of_power(expr, registry) -> Kind:
+    """THE typing contract of a power ``b^e`` (K-SAG F25-5 P; F25G4 K3a S-1,
+    K3b S-6, T2a M-2, K2 K-1 / M-2). One reading of the exponent
+    (:meth:`~jacopy.core.expr.Power.exponent_class`):
+
+    * a natural ``n ≥ 1``: the ``n``-fold product (:meth:`~jacopy.core.expr.Power.natural_expansion`);
+    * ``b^0 = 1``: the unit of the algebra ``b``'s products live in — typed
+      only where ``b·b`` is (``(X + a)^0`` is no more defined than
+      ``(X + a)·(X + a)``);
+    * any other exponent (``b^(−1)``, ``b^(1/2)``, ``b^k``): a real power,
+      an operation of the SCALARS only — a function's (a function, whatever
+      condition on ``b`` its definedness needs: THE gate records it) or a
+      MISMATCH for every other known kind (a form, a vector, a section, a
+      tensor, an operator have no inverse and no root: no unit). Of a zero
+      base it is a zero for a positive rational exponent (``0^(1/2) = 0``) and
+      no object for a negative one (``0^(−1)``). The exponent is a scalar
+      itself. Unknown only when an operand is."""
+    cls = expr.exponent_class()
+    if cls == "natural":
+        return kind_of(expr.natural_expansion(), registry)
+    base = kind_of(expr.base, registry)
+    if base.kind == "mismatch":
+        return MISMATCH
+    if cls == "zero":
+        unit = expr.natural_expansion()
+        square = kind_of(Product(expr.base, expr.base), registry)
+        if square.kind == "mismatch":
+            return MISMATCH
+        if unit is None or not square.known:
+            return UNKNOWN
+        return kind_of(unit, registry)
+    if base.kind == "unknown":
+        return UNKNOWN
+    if not _scalar_kind(base):
+        return MISMATCH
+    if expr.exponent_value() is None:
+        ek = kind_of(expr.exp, registry)
+        if ek.kind == "mismatch" or (ek.known and not _scalar_kind(ek)):
+            return MISMATCH
+        if not ek.known:
+            return UNKNOWN
+    from jacopy.proof.kernel.extensionality import zero_reason  # noqa: WPS433 - the judgment sits above the typing
+
+    # THE structural zero judgment (one source with the gate and is_defined)
+    if zero_reason(expr.base, registry) is not None:
+        if cls in ("negative", "negative_root"):
+            return MISMATCH  # 0^(−1), 0^(−1/2): no object (THE inverse-definedness rule)
+        if cls == "root":
+            return base if base.zero or base.kind == "zero" else Kind("function", bundle=base.bundle, zero=True)
+    return Kind("function", bundle=base.bundle)
 
 
 def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispatch table
@@ -695,21 +758,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             return whole
         return _kind_of_ordered_product(expr.children, kinds, registry)
     if isinstance(expr, Power):
-        # a natural power IS its n-fold product (Power.natural_expansion,
-        # K1-8): f^n a function, ω^n the product of forms; f⁻¹, f^½ are
-        # not smooth in general (0⁻¹ is undefined) — unknown
-        expansion = expr.natural_expansion()
-        if expansion is None:
-            # a non-natural power is defined only for a nonzero base (THE inverse-definedness
-            # rule, K-SAG F25-4 T5): of a base THE structural reading shows zero (0^(−1),
-            # (ι_X ι_X w)^(−1)) it is no object at all — a known error, never a typed value
-            # (Flat(0^(−1)), PartialEval(0^(−1), …)); any other non-natural power as before
-            from jacopy.proof.kernel.extensionality import zero_reason  # noqa: WPS433
-
-            if zero_reason(expr.base, registry) is not None:
-                return MISMATCH
-            return UNKNOWN
-        return kind_of(expansion, registry)
+        return _kind_of_power(expr, registry)
 
     # --- a caller's class: ITS OWN statement first (one source with the gate
     # and the zero judgment); stating nothing, it is typed by its library class
@@ -2981,13 +3030,15 @@ def _contract_classes():
     from jacopy.central.objects.interior import Interior
     from jacopy.central.objects.multivector_interior import MultivectorInterior
     from jacopy.central.objects.partial_eval import PartialEval
+    from jacopy.core.expr import Power
     from jacopy.core.multi_eval import MultiEval
     from jacopy.core.pairing import Pairing
 
+    # Power: typed from its base and exponent (_kind_of_power, K-SAG F25-5 P)
     return frozenset({
         LieBracketVF, AlgebroidBracket, AnchoredVF, CoboundaryForm, EMetric, LocalityOperator,
         MetricSharp, LieDerivative, CovariantOp, Interior, MultivectorInterior, MultiEval, Pairing, PartialEval,
-        EndoVF,
+        EndoVF, Power,
     })
 
 

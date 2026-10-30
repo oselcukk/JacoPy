@@ -216,6 +216,15 @@ def degree_of(
 
 def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
     """The body of :func:`degree_of` (inside one :func:`kind_cache` block)."""
+    from jacopy.central.objects.kind import kind_of as _kind_of  # noqa: WPS433 - layering: the typing lives in central
+
+    if _kind_of(expr, registry).kind == "mismatch":
+        # a value THE typing knows is ill-typed (``X^(−1)``, ``(X + a)∧c``,
+        # ``[X + a, Y]``, ``0·u + a``) is no element of any graded algebra: no
+        # degree — one source with the type, never a degree walked past the
+        # error (K-SAG F25-5 P, F25G4 K2 K-2 and K3b's ``degree_of(X^(−1)) = 0``)
+        raise ValueError(f"{expr!r} is ill-typed (an operand of a wrong kind, degree, bundle or arity): "
+                         "it has no degree")
     # Atoms that carry their own degree on the instance: Derivation
     # (and its subclass VectorField), Form, later PVector / Tensor …
     # (core.expr.Atom subclasses may carry a Degree ``degree``

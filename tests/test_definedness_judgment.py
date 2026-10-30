@@ -68,8 +68,7 @@ def test_undefined_values(env):
         Power(Product(Z, Symbol("T")), Integer(-1)),  # (0*T)^(-1): may be a zero
         Power(Act(X, Integer(1)), Integer(-1)),       # X(1)^(-1): D(c) = 0
         Power(Sum(), Integer(-1)),                    # the empty sum is 0
-        Power(Z, Rational(1, 2)),                     # 0^(1/2): not a natural power
-        Power(Z, Symbol("n")),                        # symbolic exponent
+        Power(Z, Rational(-1, 2)),                    # 0^(-1/2): a negative power of a zero
         Power(g, U),                                  # an undefined exponent
         Interior(Product(U, X)),                      # hidden in a SLOT (K2 S-2)
         LieBracketVF(Product(U, X), X),
@@ -82,7 +81,11 @@ def test_undefined_values(env):
 def test_defined_values(env):
     g, X, a, reg = env["g"], env["X"], env["a"], env["reg"]
     for e in (g, Power(g, Integer(-1)), Power(Act(X, g), Integer(-1)), Power(Z, Integer(2)),
-              Interior(X), Act(Interior(X), a), Power(Sum(g, env["k"]), Integer(-1))):
+              Interior(X), Act(Interior(X), a), Power(Sum(g, env["k"]), Integer(-1)),
+              # a real root of a zero is a zero (0^(1/2) = 0); a symbolic power of one is
+              # defined under the condition the gate records (e > 0) -- lead decision on
+              # F25G4 K2 M-2 (K-SAG F25-5 P)
+              Power(Z, Rational(1, 2)), Power(Z, Symbol("n"))):
         assert is_defined(e, reg) is True, e
 
 

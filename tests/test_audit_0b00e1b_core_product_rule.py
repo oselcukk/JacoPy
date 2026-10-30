@@ -546,7 +546,9 @@ def test_review2_interior_needs_a_certified_vector():
 
 
 def test_review2_power_needs_nonnegative_integer_exponent():
-    # (2) f⁻¹ and f^½ are not C∞ in general; 0⁻¹ is undefined.
+    # (2) 0⁻¹ is undefined; a power of a vector field is no function. f⁻¹ and f^½
+    # ARE functions where they are defined: their conditions (f ≠ 0, f ≥ 0) are the
+    # gate's recorded assumptions (T2a M-2, K2 M-2; K-SAG F25-5 P, one reading).
     from jacopy.central.calculus.scalars import is_scalar_function
     from jacopy.central.objects import functions
     from jacopy.core.expr import Integer, Power, Rational
@@ -557,9 +559,9 @@ def test_review2_power_needs_nonnegative_integer_exponent():
     (X,) = vector_fields("X")
     assert is_scalar_function(Power(f, Integer(2)), reg)
     assert is_scalar_function(Power(f, Integer(0)), reg)
+    assert is_scalar_function(Power(f, Integer(-1)), reg)
+    assert is_scalar_function(Power(f, Rational(1, 2)), reg)
     for bad in (
-        Power(f, Integer(-1)),
-        Power(f, Rational(1, 2)),
         Power(Integer(0), Integer(-1)),
         Power(X, Integer(2)),
     ):

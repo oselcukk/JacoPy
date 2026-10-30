@@ -866,9 +866,36 @@ def structurally_zero(e, registry=None, slot: str = "operator") -> bool:
     return _zero_kind(e, slot, registry) is not None
 
 
+_IN_ZERO_TYPING = __import__("contextvars").ContextVar("jacopy_in_zero_typing", default=False)
+
+
 def _zero_kind(e, slot, reg):
     """``None`` (not a structural zero of ``slot``), ``"numeral"`` (an
-    ℝ-zero: the zero of any slot) or ``"typed"``."""
+    ℝ-zero: the zero of any slot) or ``"typed"``.
+
+    A TYPED zero is THE single zero rule's (K-SAG F25-5 P, from lane Z's
+    report): ``0·x`` carries ``x``'s type — kind, degree, bundle — so a node
+    the structure reads as a typed zero but THE typing
+    (:func:`~jacopy.central.objects.kind.kind_of`) finds ill-typed (a zero of
+    the wrong degree or bundle inside it) is no zero: one zero judgment, never
+    a second one that ignores the degree."""
+    k = _zero_kind_structural(e, slot, reg)
+    if k != "typed" or _IN_ZERO_TYPING.get():
+        return k
+    from jacopy.central.objects.kind import kind_of
+
+    token = _IN_ZERO_TYPING.set(True)
+    try:
+        typed = kind_of(e, None if reg is _UNKNOWN_REGISTRY else reg)
+    except JacoPyError:
+        return None
+    finally:
+        _IN_ZERO_TYPING.reset(token)
+    return None if typed.kind == "mismatch" else k
+
+
+def _zero_kind_structural(e, slot, reg):
+    """The structural reading of :func:`_zero_kind` (its recursion)."""
     from jacopy.central.calculus.scalars import is_real_constant
 
     t = type(e)
@@ -970,8 +997,10 @@ _UNKNOWN_REGISTRY = object()
 
 def is_defined(c, registry=_UNKNOWN_REGISTRY) -> bool:
     """THE definedness judgment (K-SAG F25, root 2): ``c`` holds no power
-    with a natural-number-free exponent (negative, zero, rational or
-    symbolic) of a base that MAY be a zero, anywhere among its EDGES
+    with a NEGATIVE exponent (an integer or a rational,
+    :meth:`~jacopy.core.expr.Power.exponent_class`; ``0^(1/2) = 0`` and
+    ``0^0 = 1`` are defined, a symbolic exponent's condition is the gate's)
+    of a base that MAY be a zero, anywhere among its EDGES
     (:func:`jacopy.core.fields.edges`: children AND rewritable slots —
     ``ι_(0^(−1)·X)`` hides the undefined value in a slot). ``0^(−1)``,
     ``(0·g)^(−1)``, ``X(1)^(−1)`` are undefined; ``b^0`` is defined for a
@@ -1006,10 +1035,21 @@ def _defined(c, reg=None) -> bool:
     from jacopy.core.expr import Power
 
     if type(c) is Power:
-        exp = c.exp
-        # a natural exponent (n ≥ 1), or 0 by the convention b^0 = 1 (0^0 = 1)
-        if not (type(exp) is Integer and exp.value >= 0) and _maybe_zero(c.base, reg):
+        # THE exponent reading (Power.exponent_class): a negative exponent is
+        # undefined at a zero; a natural one, b^0 = 1 (0^0 = 1), a real root
+        # (0^(1/2) = 0) and a symbolic one (0^e for e > 0, the gate's recorded
+        # condition) are not (K-SAG F25-5 P, F25G4 K2 M-2)
+        cls = c.exponent_class()
+        if cls in ("negative", "negative_root") and _maybe_zero(c.base, reg):
             return False
+        if cls not in ("natural", "zero"):
+            # a non-natural power is an operation of the scalars only: of a form,
+            # a vector, a section … it is no object — THE typing's answer (one
+            # source: kind_of's Power contract, K-SAG F25-5 P, F25G4 K3a S-1)
+            from jacopy.central.objects.kind import kind_of
+
+            if kind_of(c, None if reg is _UNKNOWN_REGISTRY else reg).kind == "mismatch":
+                return False
     return all(_defined(x, reg) for x in edges(c) if isinstance(x, Expr))
 
 
@@ -1078,9 +1118,17 @@ def _zero_why(e, reg):
         certain = [w for w in whys if w[1]]
         return (f"a zero factor ({(certain or whys)[0][0]})", bool(certain))
     if t is Power:
-        exp = e.exp
-        if type(exp) is Integer and exp.value >= 1:
+        cls = e.exponent_class()
+        if cls == "natural":
             return _zero_why(e.base, reg)
+        if cls == "root":
+            # 0^(p/q) = 0 (a real root of a zero, K-SAG F25-5 P, F25G4 K2 M-2)
+            why = _zero_why(e.base, reg)
+            return None if why is None else (f"a real root of a zero ({why[0]})", why[1])
+        if cls == "symbolic":
+            # 0^e = 0 only for e > 0 (the gate's recorded condition): MAY be a zero
+            why = _zero_why(e.base, reg)
+            return None if why is None else (f"a symbolic power of a zero ({why[0]})", False)
         return None  # b^0 = 1, or not a zero (undefined at worst: is_defined's business)
     own = [x for x in edges(e) if isinstance(x, Expr)]
     whys = [w for w in (_zero_why(x, reg) for x in own) if w is not None]
@@ -1157,8 +1205,10 @@ def _repeated_interior(e, reg) -> bool:
 def _coefficient(c, reg) -> bool:
     """A function coefficient: a library function ATOM (not an evaluation
     like ⟨α,β⟩, whose kind is not checked: migration register, lane D),
-    ℝ-constants, and their sums / negatives / products / positive integer
-    powers."""
+    ℝ-constants, and their sums / negatives / products / numeral powers — a
+    non-natural numeral power of a coefficient is a function where it is
+    DEFINED (THE Power typing, K-SAG F25-5 P: ``h^(−1)`` of a function; not
+    ``0^(−1)``, not ``X(1)^(−1)`` without a registry)."""
     from jacopy.central.calculus.scalars import is_real_constant
     from jacopy.core.expr import Power
 
@@ -1170,8 +1220,29 @@ def _coefficient(c, reg) -> bool:
     if t is Neg:
         return _coefficient(c.arg, reg)
     if t is Power:
-        return type(c.exp) is Integer and c.exp.value >= 1 and _coefficient(c.base, reg)
+        v = c.exponent_value()
+        if v is None or v == 0 or not _coefficient(c.base, reg):
+            return False
+        if v >= 1 and v.denominator == 1:
+            return True
+        # a non-natural power: of a MONOMIAL base only (no sum, which may cancel to
+        # 0 — (1 − 1)^(−1), (g − g)^(−1) are the inverse of zero: a structural
+        # reading never decides a cancellation), and where defined
+        return _monomial(c.base) and _defined(c, reg)
     return isinstance(c, Atom) and _is_function(c, reg)
+
+
+def _monomial(c) -> bool:
+    """``c`` has no sum anywhere (atoms, numerals, products, negations,
+    powers): it cannot cancel to zero."""
+    from jacopy.core.expr import Power
+
+    t = type(c)
+    if t is Sum:
+        return False
+    if t in (Product, Neg, Power):
+        return all(_monomial(x) for x in c.children)
+    return True
 
 
 def _typed(c, slot, reg) -> bool:

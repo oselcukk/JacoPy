@@ -197,7 +197,7 @@ def _expand_act(
         expansion = arg.natural_expansion()
         if expansion is not None:
             return _expand_act(op, expansion, registry)
-        return Act(op, arg)
+        return _power_rule(op, arg, registry)
     from jacopy.core.wedge import Wedge as _Wedge
 
     if isinstance(arg, Product):
@@ -298,6 +298,31 @@ def _annihilates(op: Expr, arg: Expr, registry: PropertyRegistry) -> bool:
 
 #: the Leibniz certificate (one definition, in the algebra layer)
 _is_certified_derivation = is_certified_derivation
+
+
+def _power_rule(op: Expr, arg, registry) -> Expr:
+    """``D(b^e) = e·b^(e−1)·D(b)`` for a numeral, non-natural ``e`` (``b^(−1)``,
+    ``b^(1/2)``) of a FUNCTION ``b`` and an operator that is Leibniz on the
+    products of ``b`` (:func:`_product_mode`): the Leibniz rule on
+    ``b^e·b^(−e) = 1`` (``D(1) = 0``) and on ``(b^(1/q))^q = b`` gives exactly
+    this on the domain the gate records the power's condition on (K-SAG F25-5
+    P, F25G4 T2a M-2: ``X(f^(−1)) = −f^(−2)·X(f)``). Anything else stays
+    inert (a symbolic exponent, a non-scalar base, a non-Leibniz operator)."""
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+    from jacopy.core.expr import Integer as _Int, Power as _Power, Rational as _Rat
+
+    frac = arg.exponent_value()  # THE numeral reading of the exponent (Neg(1) is −1)
+    if frac is None:
+        return Act(op, arg)
+    base = arg.base
+    if kind_of(base, registry).kind != "function" or kind_of(arg, registry).kind != "function":
+        return Act(op, arg)
+    if _product_mode(op, Product(base, base), registry) != "leibniz":
+        return Act(op, arg)
+    low = frac - 1
+    coeff = _Int(frac.numerator) if frac.denominator == 1 else _Rat(frac.numerator, frac.denominator)
+    lowered = _Power(base, _Int(low.numerator) if low.denominator == 1 else _Rat(low.numerator, low.denominator))
+    return Product(coeff, lowered, _expand_act(op, base, registry))
 
 
 def _product_mode(op: Expr, arg: Expr, registry) -> str:

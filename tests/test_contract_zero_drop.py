@@ -260,6 +260,14 @@ ALLOWED_ZERO_DROPS = {
     # K-SAG F25 round 2 (lane P): the goal gate of an operator equation types the APPLIED sides; the numeral 0
     # (the zero operator) applied to a generator is the numeral 0 — nothing is dropped from a term
     ("proof/result.py", "goal_gate", "drop: side == Integer(0)"): _NUMERAL + " (the zero operator's applied value)",
+    ("algorithms/canonicalize.py", "_merge_scalar_powers.flush", "drop: e == 0"):
+        "an EXPONENT sum of 0 (b^m * b^(-m) = b^0 = 1 for a value b every factor of which is_value admits): "
+        "no zero operand is dropped (K-SAG F25-5 P)",
+    ("proof/result.py", "undefined_goal", "drop: value != 0"):
+        _NOT_ZERO + " (a NONZERO numeral base: defined, its sign read above; nothing is dropped)",
+    ("proof/result.py", "undefined_goal", "drop: not kind_of(b, registry).known"):
+        _NOT_ZERO + " (a base of unknown or ill-typed kind is judged by untyped_goal / check_goal: nothing is "
+        "dropped, the goal is refused there)",
     ("proof/result.py", "with_incidents", "drop: not text or result.status not in ('RESIDUAL', 'BUDGET')"): _NOT_ZERO,
     ("proof/result.py", "_registry_of_requirements", "filter: f.declared and (not f.raw)"): _NOT_ZERO + " (fact flags)",
     # K-SAG F25 (lane Y): the scan now sees every depth, IfExp bodies, `not x`,
@@ -644,7 +652,7 @@ ALLOWED_FACTOR_CLASSIFICATIONS = {
     ("proof/kernel/extensionality.py", "scaled_operator", "is_real_constant(c)"): "the kernel's operator reading: " + _CLASSIFY,
     ("proof/kernel/extensionality.py", "function_coefficients", "is_real_constant(c)"): "the kernel's coefficient reading: " + _CLASSIFY,
     ("proof/kernel/extensionality.py", "_anchored_section_ok", "is_real_constant(c)"): "a typing test: " + _CLASSIFY,
-    ("proof/kernel/extensionality.py", "_zero_kind", "is_real_constant(c)"): "THE zero judgment itself: " + _CLASSIFY,
+    ("proof/kernel/extensionality.py", "_zero_kind_structural", "is_real_constant(c)"): "THE zero judgment itself: " + _CLASSIFY,
     ("proof/kernel/extensionality.py", "_typed_operator", "is_real_constant(x)"): "the zero judgment's operator typing: " + _CLASSIFY,
 }
 

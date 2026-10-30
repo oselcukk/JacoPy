@@ -1090,6 +1090,10 @@ ALLOWED_UNRECORDED = {
     ("core/trust.py", "declared_attr", "declared_value"): "THE recorded reading: declared_attr records the fact itself",
     ("core/trust.py", "UserDeclaration.holds", "declared_value"):
         "re-checks a RECORDED fact against the citing context (the record exists already)",
+    ("proof/result.py", "inverse_base_zero", "untracked"):
+        "THE library zero judgment of a non-natural power's base (inside undefined_goal, so on every entry): a "
+        "zero it finds refuses the goal (INVALID); no zero found leaves the base's condition recorded as a caller "
+        "assumption -- nothing rests on its normalization reads (K-SAG F25-5 P, granted by the lead)",
     ("algorithms/canonicalize.py", "is_value", "untracked"):
         "can only BLOCK x - x -> 0 (an undeclared symbol cancels too): no verdict rests on the read",
     ("central/calculus/scalars.py", "_declared_noncommuting", "untracked"):
