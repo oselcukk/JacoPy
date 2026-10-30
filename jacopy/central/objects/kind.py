@@ -2916,6 +2916,12 @@ def _kind_of_pairing(expr, registry) -> Kind:
         if swapped == _OK or (swapped == _UNK and v == _BAD):
             v = swapped
     if v == _OK:
+        if any(_as_vector(x).kind == "vector" and x.bundle is None and not x.zero and f.bundle is not None
+               for f, x in ((ka, kx), (kx, ka))):
+            # a section whose bundle is NOT KNOWN (a bare-name ``D f``) is not shown to be a
+            # vector of the form's bundle: unknown, never paired by skipping its bundle (the
+            # rule of the sum typing, lane B's _merge; MERGE-F25-6 of lanes B and T)
+            return UNKNOWN
         v = _one_bundle([ka, kx])[0]
     return _verdict_kind(v, FUNCTION)
 

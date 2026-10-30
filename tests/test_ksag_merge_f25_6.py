@@ -205,3 +205,35 @@ def test_wrong_fix_without_the_definition_a_tensor_x_stays_open(monkeypatch):
     reg, a, X = W["reg"], W["a"], W["X"]
     assert prove(TensorProduct(a, X), Product(a, X), engine=tangent_engine(registry=reg),
                  registry=reg).status == "RESIDUAL"
+
+
+# --------------------------------------------------------------------- #
+# lane B x lane T: a bare-name CourantD has no bundle identity            #
+# --------------------------------------------------------------------- #
+
+
+def test_a_bare_name_courant_d_is_no_section_of_a_known_bundle():
+    from jacopy.central.objects import forms, functions, vector_fields
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.expr import Sum
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.generalized.courant_axioms import CourantD, courant_context, courant_engine
+    from jacopy.proof import prove
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (X,) = vector_fields("X")
+    (a,) = forms("a", degree=1)
+    bare = CourantD("C", f)
+    for lhs, rhs in ((Sum(bare, X), Sum(X, bare)), (Pairing(a, bare), Pairing(a, bare))):
+        assert prove(lhs, rhs, registry=reg).status != "CLOSED", lhs
+    assert not kind_of(Pairing(a, bare), reg).known
+    # the carrier-bound twins: a section of C's bundle
+    C = courant_context("C")
+    (x,) = C.sections("x")
+    (mu,) = forms("mu", degree=1, bundle=C.bundle)
+    Df = CourantD(C, f)
+    eng = courant_engine(C, registry=reg)
+    assert prove(Sum(Df, x), Sum(x, Df), engine=eng, registry=reg).status == "CLOSED"
+    assert kind_of(Pairing(mu, Df), reg).kind == "function"
+    assert prove(Pairing(a, Df), Pairing(a, Df), registry=reg).status == "INVALID"  # a TM form on a C-section
