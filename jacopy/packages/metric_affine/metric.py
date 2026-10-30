@@ -29,7 +29,7 @@ The metric layer of the metric-affine package.
 from __future__ import annotations
 from jacopy.core.order import precedes
 from jacopy.core.expr import slots_reduce_ex
-from jacopy.core.trust import same_bundle as _same_bundle_id
+from jacopy.central.objects.operand import unify_bundles as _unify_bundles  # KS-9 (K-SAG F25-5 B)
 
 from typing import Any, Optional, Tuple
 
@@ -491,10 +491,7 @@ class MetricInverseContractionDefinition(Definition):
         # identity check reaches the bundle too: g^{as} of one
         # bundle must not contract a same-named metric's values on
         # another bundle's frame.
-        if (
-            (not _same_bundle_id(g_inv.bundle, g_val.X.bundle))
-            or (not _same_bundle_id(g_inv.bundle, g_val.Y.bundle))
-        ):
+        if not _unify_bundles([g_inv.bundle, g_val.X.bundle, g_val.Y.bundle])[0]:  # ONE bundle (KS-9)
             return None
         up = [n for n in g_inv.index_names if n != dummy]
         low = [
