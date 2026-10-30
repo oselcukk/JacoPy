@@ -96,15 +96,22 @@ class CitedTheoremMixin:
 
 
 def private_function(name: str = "f"):
-    """A generic scalar function declared in a PRIVATE registry, for
-    proving a cited theorem without writing helper symbols into the
-    caller's registry. Returns ``(function, registry)``."""
-    from jacopy.central.objects import functions
+    """Generic scalar functions for proving a cited theorem without writing
+    helper symbols into the caller's registry: one FRESH, CERTIFIED generic
+    probe per name (:func:`~jacopy.proof.kernel.extensionality.fresh_generic_function`,
+    THE probe judge), in a fresh private registry that declares nothing.
+    A fixed name declared in a private registry put that private declaration
+    (``Graded(0) on h``) into every citing result's requirements and relied
+    on the name not meeting the caller's (K-SAG F25-5 lane R, lane C sweep).
+    Returns ``(functions, registry)``."""
     from jacopy.core.registry import PropertyRegistry
+    from jacopy.proof.kernel.extensionality import fresh_generic_function
 
     reg = PropertyRegistry()
-    fns = functions(name, registry=reg)
-    return fns, reg
+    out = []
+    for hint in name.split():
+        out.append(fresh_generic_function(avoid=tuple(out), hint=hint, registry=reg).atom)
+    return tuple(out), reg
 
 
 def try_fire_declared(rule, start):
