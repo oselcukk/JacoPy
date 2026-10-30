@@ -183,7 +183,18 @@ def test_wrong_fix_an_evaluation_read_as_a_scalar_again_is_red(monkeypatch):
     reg, a, cases = _world()
     A, _ = cases["bY"]
     assert degree_of(A, reg) == Degree.const(0)
-    assert prove(Product(A, a), Product(a, A), registry=reg).status == "CLOSED"
+    # the product sort (THE reader of degree_of's sign) swaps the two 1-forms without a sign; a
+    # product of forms now normalizes to their wedge, whose sign the typing gives (F25-5 lane D), so
+    # the sensor reads the sort itself
+    assert _swap_sign_parity(Product(A, a), reg) == 0
+
+
+def _swap_sign_parity(product, reg):
+    from jacopy.algorithms.sort_product import sort_product
+
+    out, sign = sort_product(product, reg)
+    assert out != product  # the factors were swapped
+    return sign.parity()
 
 
 def test_wrong_fix_the_operator_walk_for_a_typed_value_is_red(monkeypatch):
@@ -194,4 +205,4 @@ def test_wrong_fix_the_operator_walk_for_a_typed_value_is_red(monkeypatch):
     reg, a, cases = _world()
     A, _ = cases["flat"]
     assert degree_of(A, reg) == Degree.const(2)
-    assert prove(Product(A, a), Product(a, A), registry=reg).status == "CLOSED"
+    assert _swap_sign_parity(Product(A, a), reg) == 0

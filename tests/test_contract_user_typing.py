@@ -186,8 +186,6 @@ ALLOWED_TYPE_ATTR_READS = {
     ("central/calculus/indexed_rules.py", "WedgeEvalDefinition._factor_degree", "degree"): _DEGREE,
     ("core/multi_eval.py", "_maybe_scalar", "degree"): _DEGREE + " (a degree-0 operator on a scalar)",
     # direct reads (getattr / hasattr / attribute; F25G3 K4X-G A-6: the first scanner saw accessors only)
-    ("central/calculus/slot_rules.py", "FormProductToWedgeDefinition._split", "wedge_degree"):
-        "a PRESENCE test that refuses the split (a factor that already is a wedge); the degree is degree_of's",
     ("central/calculus/slot_rules.py", "WedgeSumScalarDefinition._site", "wedge_degree"):
         "a PRESENCE test that passes over a wedge factor while it looks for the site; no type is read",
     ("core/order.py", "_Encoder.degree", "degree"): "an ORDERING key of the canonical sort, no type judgment",

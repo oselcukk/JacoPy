@@ -164,6 +164,19 @@ def _tangent_vector_sides(lhs: Expr, rhs: Expr, registry=None) -> bool:
     return any(judged) and all(j or kind_of(s, registry).kind == "zero" for j, s in zip(judged, (lhs, rhs)))
 
 
+def _agreement_proposal(goal, registry):
+    """The agreement strategy for ``goal``'s sides, or ``None``."""
+    lhs, rhs = goal.lhs, goal.rhs
+    if form_signature(lhs, rhs, registry) is not None:
+        return AgreementOnVectorFields()
+    if _tangent_vector_sides(lhs, rhs, registry):
+        from jacopy.proof.strategies import AgreementOnGenerators
+        from jacopy.proof.validity import GenericFunctions
+
+        return AgreementOnGenerators(GenericFunctions(avoid=(lhs, rhs), registry=registry))
+    return None
+
+
 def with_form_agreement(result, goal, engine, registry, max_steps, generality, owner, oracle):
     """THE default agreement proposals of the expansion pipeline (its
     fallback for a goal its normal forms left open): two k-forms of one
@@ -173,17 +186,8 @@ def with_form_agreement(result, goal, engine, registry, max_steps, generality, o
     :class:`~jacopy.proof.validity.GenericFunctions`: a vector field is the
     derivation of C∞(M) it is). THE kernel judges the proposal. Any other
     verdict, and a proposal that does not close, leaves ``result`` as it is."""
-    if result.status != "RESIDUAL":
-        return result
-    lhs, rhs = goal.lhs, goal.rhs
-    if form_signature(lhs, rhs, registry) is not None:
-        strategy = AgreementOnVectorFields()
-    elif _tangent_vector_sides(lhs, rhs, registry):
-        from jacopy.proof.strategies import AgreementOnGenerators
-        from jacopy.proof.validity import GenericFunctions
-
-        strategy = AgreementOnGenerators(GenericFunctions(avoid=(lhs, rhs), registry=registry))
-    else:
+    strategy = _agreement_proposal(goal, registry) if result.status == "RESIDUAL" else None
+    if strategy is None:
         return result
     from jacopy.proof.result import _prove_by  # noqa: WPS433 - result calls this module
 

@@ -55,7 +55,8 @@ class TestWedge:
         from jacopy.core.registry import PropertyRegistry
 
         (a,) = forms("α", degree=1)
-        assert wedge(a, Zero) == Product(Zero, a)
+        # the zero stays a factor (K-SAG F25-5 lane D: an untyped zero takes its slot's degree)
+        assert wedge(a, Zero) == Wedge(a, Zero)
         assert simplify(wedge(a, Zero), PropertyRegistry()) == Zero
         undefined = Power(Zero, Integer(-1))
         assert simplify(wedge(undefined, Zero), PropertyRegistry()) != Zero

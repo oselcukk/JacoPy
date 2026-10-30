@@ -243,13 +243,14 @@ def _zero_bracket(expr: Expr, registry: Optional[PropertyRegistry]) -> bool:
 class LieBracketZeroDefinition(Definition):
     """``[0, Y] → 0`` and ``[X, 0] → 0`` for a typed vector field ``X`` / ``Y``.
 
-    The bracket is the commutator of derivations, ``[X, Y](f) = X(Y f) −
-    Y(X f)``; with one slot the zero derivation both terms vanish, so the
-    bracket is the zero vector field. A theorem of that definition: its
-    proof (agreement on a generic function over the bare commutator
-    engine, non-circular) is the rule's ``theorem_proof_builder``. Always on
-    in the tangent engine (F25-5 lane D, MERGE-F25-5 item: ``[0, Y]_VF`` was
-    inert under ``expand`` while ``prove`` closed it).
+    A DEFINITIONAL rule of the tangent engine (definition policy: the
+    tangent engine carries definitions only): the bracket is the commutator
+    of derivations, ``[X, Y](f) = X(Y f) − Y(X f)``, and the zero vector
+    field is the zero derivation, so both terms vanish on every function —
+    the commutator definition read at the zero direction, with THE
+    multilinear zero judgment (:func:`_zero_bracket`) deciding that the
+    other slot is a typed vector field (F25-5 lane D, MERGE-F25-5 item:
+    ``[0, Y]_VF`` was inert under ``expand`` while ``prove`` closed it).
     """
 
     anchor = LieBracketVF
@@ -266,21 +267,6 @@ class LieBracketZeroDefinition(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         return Integer(0)
-
-    def theorem_proof_builder(self):
-        registry = self._registry
-
-        def _builder(matched: Expr) -> ProofChain:
-            from jacopy.proof.strategies import AgreementOnGenerators
-            from jacopy.proof.validity import GenericFunctions
-
-            probe = GenericFunctions(avoid=(matched,), registry=registry, hint="h")
-            return _kernel_prove(
-                matched, Integer(0), method=AgreementOnGenerators(probe), registry=registry,
-                engine=_bare_commutator_engine(registry),
-            ).require()
-
-        return _builder
 
 
 class LieBracketLeibnizDefinition(Definition):

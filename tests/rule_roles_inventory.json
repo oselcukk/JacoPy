@@ -71,6 +71,7 @@
  "jacopy.central.tangent.lie_bracket.BracketOrientationDefinition": "definition",
  "jacopy.central.tangent.lie_bracket.LieBracketActionDefinition": "definition",
  "jacopy.central.tangent.lie_bracket.LieBracketLeibnizDefinition": "definition",
+ "jacopy.central.tangent.lie_bracket.LieBracketZeroDefinition": "definition",
  "jacopy.central.tangent.lie_bracket.ScalarActAsMultiplicationDefinition": "definition",
  "jacopy.central.tangent.schouten.LieOnMultivectorDefinition": "definition",
  "jacopy.central.tangent.schouten.SNExpansionDefinition": "definition",
