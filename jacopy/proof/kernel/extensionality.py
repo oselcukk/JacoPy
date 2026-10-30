@@ -376,7 +376,7 @@ def fresh_generic_function(*, avoid: Iterable[Expr], hint: str = "f", registry=N
     (:func:`~jacopy.core.fresh.fresh_unclaimed_name`): a generic probe's name
     is nobody else's (:func:`function_probe_conditions`)."""
     avoid = tuple(avoid)
-    f = ProbeFunction(fresh_unclaimed_name(hint, avoid=avoid, registry=registry))
+    f = ProbeFunction(fresh_unclaimed_name(hint, avoid=avoid, registry=registry, make=ProbeFunction))
     return require_generic_function(f, avoid=avoid, registry=registry)
 
 
@@ -386,7 +386,8 @@ def fresh_generic_section(*, bundle, avoid: Iterable[Expr], hint: str = "w", reg
     from jacopy.central.objects.vector_field import VectorField
 
     avoid = tuple(avoid)
-    w = VectorField(fresh_unclaimed_name(hint, avoid=avoid, registry=registry), bundle=bundle)
+    w = VectorField(fresh_unclaimed_name(hint, avoid=avoid, registry=registry,
+                                         make=lambda n: VectorField(n, bundle=bundle)), bundle=bundle)
     return require_generic_section(w, bundle=bundle, avoid=avoid, registry=registry)
 
 

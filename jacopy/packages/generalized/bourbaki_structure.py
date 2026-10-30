@@ -729,7 +729,7 @@ def prove_right_leibniz_from_r_invariance(
 
     via the two-leg tactic on ``ℒ^R_{ρu}(g(f·v, w))``."""
     if w is None:
-        w = _fresh_section(alg, u, v, f)
+        w = _fresh_section(alg, u, v, f, registry=registry)
     engine = bourbaki_structure_engine(alg, registry)
     inv = BourbakiInvarianceDeclaration(alg, registry)
 

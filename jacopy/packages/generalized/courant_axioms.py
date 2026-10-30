@@ -813,7 +813,7 @@ def prove_left_leibniz_c3(
         )
 
     if w is None:
-        w = _fresh_section(alg, x, y, f)
+        w = _fresh_section(alg, x, y, f, registry=registry)
     engine = courant_engine(alg, registry, invariance=invariance)
 
     start = Act(alg.anchor(x), alg.metric(Product(f, y), w))
@@ -1631,7 +1631,7 @@ def prove_bracket_with_d(
             d for d in _t_structure_declarations(alg) if d != "anchor-morphism"
         ),
     )
-    aux = _fresh_section(alg, x, y, f)
+    aux = _fresh_section(alg, x, y, f, registry=registry)
     cited_record(prove_d_pairing_formula(
         alg_no_c2,
         aux,

@@ -28,7 +28,7 @@ draw their names from here.
 
 from __future__ import annotations
 
-from typing import FrozenSet, Iterable, Iterator, Optional, Sequence, Set
+from typing import Callable, FrozenSet, Iterable, Iterator, Optional, Sequence, Set
 
 from jacopy.core.expr import Expr
 from jacopy.errors import JacoPyTypeError, JacoPyValueError
@@ -126,12 +126,24 @@ def fresh_name(
     raise JacoPyValueError("unreachable: the candidate sequence is infinite")  # pragma: no cover
 
 
+#: how many candidates :func:`fresh_unclaimed_name` builds and tests against
+#: a registry's class and predicate declarations before it gives up avoiding
+#: them (a declaration answering for every candidate cannot be avoided)
+PREDICATE_SCAN_LIMIT = 64
+
+#: the second candidate family of :func:`fresh_unclaimed_name` (tried only
+#: when class or predicate declarations answer for the first one)
+FALLBACK_BASES = ("p", "q", "s", "t", "u", "v", "w", "z")
+
+
 def fresh_unclaimed_name(
     hint: Optional[str] = None,
     *,
     avoid: Iterable[Expr] = (),
+    avoid_names: Iterable[str] = (),
     registry=None,
     pool: Sequence[str] = (),
+    make: Optional[Callable[[str], Expr]] = None,
 ) -> str:
     """:func:`fresh_name` that ALSO avoids every name a property
     registry has an exact declaration about
@@ -140,15 +152,56 @@ def fresh_unclaimed_name(
     name of an auxiliary object a library helper declares in a CALLER's
     registry: it can never be one of the caller's own symbols, declared or
     used, so an idempotent re-declaration can never alias them (J-013 /
-    K3-1). Class and predicate declarations claim no name, so the service
-    stays total (they cover every candidate alike)."""
+    K3-1). ``avoid_names`` as for :func:`fresh_name`.
+
+    ``make`` builds the atom the name will become (``ProbeFunction``, a
+    section of a bundle): a candidate whose atom a class or predicate
+    declaration answers for (``registry.all_for`` is not empty; a predicate
+    that raises answers too) is skipped as well (K-SAG F25G4 K4 K-1: a
+    predicate can test a NAME, ``name.startswith("f")``). Total: after
+    :data:`PREDICATE_SCAN_LIMIT` such candidates per family the first name-unclaimed
+    candidate is returned, and the certificate of the minted object (THE
+    judge, :mod:`jacopy.proof.kernel.extensionality`) refuses it with the
+    declaration as its reason — a declaration answering for every
+    candidate (a class declaration, a predicate matching all of them)
+    leaves no generic object to mint. The search tries the caller's
+    candidate family, then :data:`FALLBACK_BASES`. Not recorded as a read."""
     taken = set(names_in(*tuple(avoid)))
+    for n in avoid_names:
+        if not isinstance(n, str):
+            raise JacoPyTypeError("avoid_names must be strings")
+        taken.add(n)
     if registry is not None:
         taken |= registry.claimed_names()
-    for cand in candidates(hint, pool):
-        if cand not in taken:
-            return cand
-    raise JacoPyValueError("unreachable: the candidate sequence is infinite")  # pragma: no cover
+    first = None
+    # the caller's own family first (hint, pool, numbered variants), then the
+    # fallback family: a name-testing predicate that claims the whole first
+    # family (every name starting with the hint) does not claim them all
+    for family in ((hint, pool), (None, FALLBACK_BASES)):
+        tested = 0
+        for cand in candidates(*family):
+            if cand in taken:
+                continue
+            if make is None or registry is None:
+                return cand
+            if first is None:
+                first = cand
+            if not _answered_for(registry, make(cand)):
+                return cand
+            tested += 1
+            if tested >= PREDICATE_SCAN_LIMIT:
+                break
+    return first
+
+
+def _answered_for(registry, atom: Expr) -> bool:
+    """Does a declaration of ``registry`` answer for ``atom`` (a fresh atom:
+    only a class or a predicate declaration can)? Unrecorded."""
+    try:
+        with registry.untracked():
+            return any(True for _ in registry.all_for(atom))
+    except Exception:  # noqa: BLE001 - a predicate that cannot answer may claim the atom
+        return True
 
 
 def fresh_names(

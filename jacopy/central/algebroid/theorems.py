@@ -194,13 +194,18 @@ def _coefficient_of_generic_section(
     return tuple(coeffs)
 
 
-def _fresh_section(alg: Algebroid, *taken: Expr) -> Expr:
+def _fresh_section(alg: Algebroid, *taken: Expr, registry=None) -> Expr:
     """A generic auxiliary section whose name occurs nowhere in ``taken``
     (every name reachable through their identity, not their printed
-    form): THE fresh-name service :func:`jacopy.core.fresh.fresh_name`."""
-    from jacopy.core.fresh import fresh_name
+    form) and is nobody's in ``registry`` (no declaration involves it, and
+    no class or predicate declaration answers for the section): THE
+    fresh-name service :func:`jacopy.core.fresh.fresh_unclaimed_name`
+    (K-SAG F25G4 T1 K-2)."""
+    from jacopy.core.fresh import fresh_unclaimed_name
 
-    (sec,) = alg.sections(fresh_name("w", avoid=taken, pool=("z", "s", "r", "q", "t")))
+    name = fresh_unclaimed_name("w", avoid=taken, registry=registry, pool=("z", "s", "r", "q", "t"),
+                                make=lambda n: alg.sections(n)[0])
+    (sec,) = alg.sections(name)
     return sec
 
 
@@ -270,7 +275,7 @@ def prove_anchor_morphism(
         )
 
     if w is None:
-        w = _fresh_section(alg, u, v, f)
+        w = _fresh_section(alg, u, v, f, registry=registry)
 
     full = algebroid_engine(alg, registry=registry)
     noJ = algebroid_engine(_without_jacobi(alg), registry=registry)
@@ -550,7 +555,7 @@ def prove_right_leibniz_from_metric(
         )
 
     if w is None:
-        w = _fresh_section(alg, u, v, f)
+        w = _fresh_section(alg, u, v, f, registry=registry)
     engine = algebroid_engine(alg, registry=registry)
 
     start = Act(alg.anchor(u), alg.metric(Product(f, v), w))
