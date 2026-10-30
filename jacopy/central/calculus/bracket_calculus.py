@@ -883,7 +883,9 @@ class BracketCalculus:
     @property
     def bundle(self):
         """The bundle the calculus differentiates along (``None``: not named —
-        the calculus is opaque to THE typing, decision D5)."""
+        THE typing then reads the calculus' own hooks, ``form_degree`` /
+        ``section_test``, :func:`~jacopy.central.objects.kind._kind_of_hooked_act`;
+        nothing is opaque)."""
         return self._bundle
 
     @property
@@ -1089,7 +1091,7 @@ class IntrinsicDDefinition(Definition):
         # TYPED site, asked after the shape test — for EVERY calculus: one that
         # names its bundle is typed by THE kind table, one that names none (the
         # tilde and Lichnerowicz calculi, a caller's) by its own hooks
-        # (kind._kind_of_hooked_act; the D5 opacity covers the value only)
+        # (kind._kind_of_hooked_act; an untyped site never fires the rule)
         if not self._matches_shape(expr):
             return False
         from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
