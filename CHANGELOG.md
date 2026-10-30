@@ -14,7 +14,7 @@ of commit `0b00e1b` (2026-09-30).
 ### Changed (breaking): definedness is a property of the goal, not of the method
 
 K-SAG Faz 2.5 round 5, lane P (findings F25G4 K4 S-1 / K2 S-1, K3a S-1 / K3b S-6, T2a M-2,
-K2 M-1 / M-2 / K-1 / K-2 / K-3 / K-5, K3b M-1, T2a K-3).
+K2 M-1 / M-2 / K-1 / K-2 / K-3 / K-5, K3b M-1, K3d M-2, T2a K-3).
 
 - **One zero judgment, inside the gate.** The zero test of an inverse's base
   (`jacopy.proof.result.inverse_base_zero`: the structural zero, then THE library's normal form of
@@ -41,6 +41,13 @@ K2 M-1 / M-2 / K-1 / K-2 / K-3 / K-5, K3b M-1, T2a K-3).
   T(M): `(X + a) − a = X`, `(a + g) − g = a`, `L_X(X + a) = L_X a`, `(a + g)(X) = a(X) + g(X)`
   close.
 - `prove(..., engine=e)` without `registry=` proves in the engine's registry.
+- The expand method normalizes `lhs − rhs` as one value (remaining budget) when the two sides'
+  normal forms differ; a normal form 0 closes the goal with the chain `lhs − rhs → 0`
+  (`[u,u]_E = ½ g⁻¹Dg(u,u)` in a metric algebroid; F25G4 K3d M-2).
+- A numeral exponent is read by its value however it is spelled (`Power.exponent_value`:
+  `0**Neg(1)` is the inverse of zero). A defined numeral power of a function coefficient is a
+  coefficient (`0·h**-1` is the zero `0·h` is). The structural zero judgment answers a typed zero
+  only where `kind_of` does not find the node ill-typed (the single zero rule).
 - The prove gate answers only `RecursionError`, a `JacoPyError` and an exception a caller's code
   took part in (`result.raised_in_callers_code`) with a `RESIDUAL`; an exception raised by library
   code alone propagates.
