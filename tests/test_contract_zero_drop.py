@@ -260,6 +260,9 @@ ALLOWED_ZERO_DROPS = {
     # K-SAG F25 round 2 (lane P): the goal gate of an operator equation types the APPLIED sides; the numeral 0
     # (the zero operator) applied to a generator is the numeral 0 — nothing is dropped from a term
     ("proof/result.py", "goal_gate", "drop: side == Integer(0)"): _NUMERAL + " (the zero operator's applied value)",
+    ("algorithms/canonicalize.py", "_merge_scalar_powers.flush", "drop: e == 0"):
+        "an EXPONENT sum of 0 (b^m * b^(-m) = b^0 = 1 for a value b every factor of which is_value admits): "
+        "no zero operand is dropped (K-SAG F25-5 P)",
     ("proof/result.py", "undefined_goal", "drop: value != 0"):
         _NOT_ZERO + " (a NONZERO numeral base: defined, its sign read above; nothing is dropped)",
     ("proof/result.py", "undefined_goal", "drop: not kind_of(b, registry).known"):
