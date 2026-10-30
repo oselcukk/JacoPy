@@ -1222,8 +1222,26 @@ def _coefficient(c, reg) -> bool:
         v = c.exponent_value()
         if v is None or v == 0 or not _coefficient(c.base, reg):
             return False
-        return v >= 1 and v.denominator == 1 or _defined(c, reg)
+        if v >= 1 and v.denominator == 1:
+            return True
+        # a non-natural power: of a MONOMIAL base only (no sum, which may cancel to
+        # 0 — (1 − 1)^(−1), (g − g)^(−1) are the inverse of zero: a structural
+        # reading never decides a cancellation), and where defined
+        return _monomial(c.base) and _defined(c, reg)
     return isinstance(c, Atom) and _is_function(c, reg)
+
+
+def _monomial(c) -> bool:
+    """``c`` has no sum anywhere (atoms, numerals, products, negations,
+    powers): it cannot cancel to zero."""
+    from jacopy.core.expr import Power
+
+    t = type(c)
+    if t is Sum:
+        return False
+    if t in (Product, Neg, Power):
+        return all(_monomial(x) for x in c.children)
+    return True
 
 
 def _typed(c, slot, reg) -> bool:

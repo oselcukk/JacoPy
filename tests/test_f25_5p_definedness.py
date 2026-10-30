@@ -540,3 +540,18 @@ def test_a_typed_zero_is_a_zero_only_where_the_typing_types_it(env, monkeypatch)
     real = kind.kind_of
     monkeypatch.setattr(kind, "kind_of", lambda e, r=None: kind.MISMATCH if e == node else real(e, r))
     assert not structurally_zero(node, reg, "tangent")
+
+
+def test_a_power_of_a_sum_that_may_cancel_is_no_coefficient(env):
+    """(1 - 1)^(-1) and (f - f)^(-1) are inverses of zero: the structural zero
+    judgment never reads them as function coefficients (a cancellation is not
+    structural); the gate refuses the goal (found by the lane differential,
+    M-F1-r8 d1_diff)."""
+    from jacopy.proof.kernel.extensionality import structurally_zero
+
+    reg, f, eng = env["reg"], env["f"], env["eng"]
+    for base in (Sum(Integer(1), Neg(Integer(1))), Sum(f, Neg(f))):
+        node = Product(Z, Power(base, Integer(-1)))
+        for slot in ("operator", "function"):
+            assert not structurally_zero(node, reg, slot), (base, slot)
+        assert prove(Sum(node, f), f, engine=eng, registry=reg).status == "INVALID"
