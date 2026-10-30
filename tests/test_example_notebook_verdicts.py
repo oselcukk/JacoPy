@@ -406,7 +406,8 @@ class TestProofSystemDemo:
         with registry_context(reg):
             out, steps = cited.expand(Act(lie_bracket(X, Y), f))
         assert [(s.rule, s.provenance_tag) for s in steps] == [
-            ("theorem lie_antisymmetry ⇒: [X, Y](f) = -[Y, X](f)", "theorem")]
+            # the statement says what the goal is: applied to the given f (K-SAG F25-5 lane R)
+            ("theorem lie_antisymmetry ⇒: [X, Y](f) = -[Y, X](f) [proved applied to the given function f]", "theorem")]
         assert out._repr_inner() == "(-[Y,X]_VF(f))"
 
         cited_f = cite(ExpansionEngine([], mode="foundational"), book, "lie_antisymmetry")
