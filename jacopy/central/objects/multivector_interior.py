@@ -191,7 +191,9 @@ class MultivectorInterior(Derivation):
 
 class MultivectorInteriorLinearityDefinition(Definition):
     """Tensoriality of ``ι_P`` in the MULTIVECTOR slot:
-    ``ι_{f·P + Q} = f·ι_P + ι_Q`` (Act level)."""
+    ``ι_{f·P + Q} = f·ι_P + ι_Q`` (Act level). Along a 0-VECTOR ``f`` (a
+    function, ``multivector_degree`` 0) the contraction is the multiplication:
+    ``ι_f x = f·x``."""
 
     name = "multivector interior linearity: ι_{fP+Q} = f·ι_P + ι_Q"
     anchor = Act
@@ -230,6 +232,14 @@ class MultivectorInteriorLinearityDefinition(Definition):
                 return False
         return True
 
+    def _zero_vector(self, op: "MultivectorInterior") -> bool:
+        """``op`` contracts along a 0-vector: a FUNCTION by THE typing at the
+        node's stated degree 0 (K-SAG F25G4 T2a M-1)."""
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+        from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
+
+        return op.multivector_degree == Degree.const(0) and kind_of(op.multivector, self._registry).kind == "function"
+
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
         # fires only on a TYPED site, asked after the shape test
@@ -245,6 +255,8 @@ class MultivectorInteriorLinearityDefinition(Definition):
             from jacopy.proof.kernel.extensionality import zero_by_linearity
 
             return zero_by_linearity(expr.op.multivector, "multivector", ((expr.arg, "any"),), self._registry)
+        if self._zero_vector(expr.op):
+            return True
         pieces = self._pieces(expr.op.multivector)
         return pieces is not None and self._homogeneous(expr.op, pieces)
 
@@ -258,6 +270,8 @@ class MultivectorInteriorLinearityDefinition(Definition):
         x = expr.arg
         if P == Integer(0):
             return Integer(0)
+        if self._zero_vector(op):
+            return Product(P, x)  # ι_f x = f·x along a 0-vector
         if isinstance(P, Sum):
             return Sum(*(Act(op.with_slots(c), x) for c in P.children))
         if isinstance(P, Neg):
