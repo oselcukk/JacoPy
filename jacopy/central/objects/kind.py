@@ -624,6 +624,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     """Uncached dispatch of :func:`kind_of`."""
     from jacopy.algebra.derivation import Act, Derivation
     from jacopy.core.expr import Power
+    from jacopy.core.registry import type_properties
 
     if not isinstance(expr, Expr):
         raise TypeError("kind_of expects an Expr")
@@ -631,10 +632,11 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     # --- literals and symbols ---------------------------------------
     if isinstance(expr, (Integer, Rational)):
         return ZERO if expr == Integer(0) else FUNCTION
-    if expr.is_atom and registry is not None and registry.hides(expr):
-        # declared but hidden by the visibility filters (strict mode, axioms()): no
-        # reading of it — neither a less specific declaration nor a default
-        # (K-SAG F25-4 T5)
+    if expr.is_atom and registry is not None and registry.hides(expr, type_properties()):
+        # a declaration of what the atom IS (its type properties) hidden by the
+        # visibility filters (strict mode, axioms()): no reading of it — neither a
+        # less specific declaration nor a default (K-SAG F25-4 T5); a hidden
+        # declaration of another type hides nothing from the typing (F25G4 K4 M-1)
         return UNKNOWN
     if isinstance(expr, Symbol):
         graded = _registry_graded(expr, registry)

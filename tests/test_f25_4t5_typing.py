@@ -947,9 +947,9 @@ def test_a_hidden_declaration_equal_to_the_visible_one_falls_back():
     same, other = _S("same"), _S("other")
     reg.declare(same, Graded(1, provenance=Provenance.DERIVED, proof=ProofRef("thm")))
     reg.declare(other, Graded(2, provenance=Provenance.DERIVED, proof=ProofRef("thm")))
-    assert reg.get(same, Graded).degree == 1 and not reg.hides(same)
+    assert reg.get(same, Graded).degree == 1 and not reg.hides(same, Graded)
     assert kind_of(same, reg).kind == "form"
-    assert reg.get(other, Graded) is None and reg.hides(other)
+    assert reg.get(other, Graded) is None and reg.hides(other, Graded)
     assert kind_of(other, reg).kind == "unknown"
 
 
