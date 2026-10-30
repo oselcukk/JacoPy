@@ -208,23 +208,24 @@ class BracketOrientationDefinition(Definition):
         registry = self._registry
 
         def _builder(matched: Expr) -> "ProofChain":
-            # Antisymmetry proved on a generic auxiliary function
-            # (agreement on generators), for the matched operands, in the
-            # caller's registry (the operands' types) — the auxiliary
-            # declaration rolled back afterwards
-            from jacopy.core.expr import Symbol
-            from jacopy.core.fresh import fresh_unclaimed_name
-            from jacopy.core.properties import Graded
+            # Antisymmetry proved on a generic auxiliary function (agreement on
+            # generators), for the matched operands, in the caller's registry
+            # (the operands' types). The probe comes from THE generic-function
+            # judge: a fresh ProbeFunction avoiding the matched operands and
+            # every name the registry speaks of, declared NOWHERE (F25-5 lane D,
+            # C probe sweep: the registry-free branch built Symbol("f_aux")
+            # without any avoid check)
+            from jacopy.proof.kernel.extensionality import fresh_generic_function
+            from jacopy.proof.registry_facts import current_context
 
-            if registry is None:
-                reg = PropertyRegistry()
-                aux = Symbol("f_aux")
-                reg.declare(aux, Graded(degree=0))
-                return prove_antisymmetry(matched.X, matched.Y, aux, registry=reg).require()
-            with registry.scope():
-                aux = Symbol(fresh_unclaimed_name("f_aux", avoid=(matched,), registry=registry))
-                registry.declare(aux, Graded(degree=0))
-                return prove_antisymmetry(matched.X, matched.Y, aux, registry=registry).require()
+            reg = registry
+            if reg is None:
+                # an engine built without a registry: the proof's own registry types
+                # the operands (as zero_node reads it)
+                ctx = current_context()
+                reg = ctx[0] if ctx is not None else None
+            probe = fresh_generic_function(avoid=(matched,), hint="f_aux", registry=reg)
+            return prove_antisymmetry(matched.X, matched.Y, probe.atom, registry=reg).require()
 
         return _builder
 

@@ -301,3 +301,27 @@ def test_wrong_fix_an_acting_commutator_left_inert_stays_open(monkeypatch):
     (f,) = functions("f", registry=reg)
     label, lhs, good, _ = _commutator_cases(f)[0]
     assert prove(lhs, good, engine=tangent_engine(registry=reg), registry=reg).status != "CLOSED"
+
+
+# ===================================================================== #
+# the orientation theorem's probe comes from THE generic-function judge   #
+# ===================================================================== #
+
+
+@pytest.mark.parametrize("engine_registry", [False, True], ids=["registry-free engine", "engine registry"])
+def test_the_orientation_probe_avoids_a_callers_f_aux(engine_registry):
+    from jacopy.central.tangent.lie_bracket import BracketOrientationDefinition
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Scalar
+    from jacopy.proof.registry_facts import registry_context
+
+    reg = PropertyRegistry()
+    f_aux = Symbol("f_aux")
+    reg.declare(f_aux, Scalar())
+    rule = BracketOrientationDefinition(reg if engine_registry else None)
+    matched = lie_bracket(Product(f_aux, X), Y)
+    with registry_context(reg):
+        chain = rule.theorem_proof_builder()(matched)
+    probe = chain.steps[0].before.arg  # [A, B](h) of the auxiliary function h
+    assert probe != f_aux and getattr(probe, "name", None) != "f_aux", probe
+    assert type(probe).__name__ == "ProbeFunction" and reg.get(probe, Scalar) is None  # declared nowhere
