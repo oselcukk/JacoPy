@@ -913,6 +913,12 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     # a 1-vector IS a vector (the multivector grading's degree-1 part): THE
     # identification the sum typing reads (kind._as_vector)
     a, b = _as_vector(a), _as_vector(b)
+    if {a.kind, b.kind} == {"tensor", "valued_form"}:
+        # a TM-valued p-form beside a tensor is the (1, p) tensor it is: THE identification
+        # the sum typing reads (kind._valued_as_tensor; lane T, F25G4 K3b K-1, MERGE-F25-6)
+        from jacopy.central.objects.kind import _valued_as_tensor
+
+        a, b = ((_valued_as_tensor(k) or k) if k.kind == "valued_form" else k for k in (a, b))
     if any(k.kind in ("form", "multivector") and is_unknown(k.degree) for k in (a, b)):
         # an INHOMOGENEOUS side (an element of Ω^• or Λ^• of no single degree):
         # the other side is compared in the SAME graded algebra, by THE reading

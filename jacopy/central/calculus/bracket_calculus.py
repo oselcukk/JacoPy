@@ -57,6 +57,7 @@ from jacopy.core.multi_eval import MultiEval, admits_alternation
 from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
+from jacopy.core.tensor_product import TensorProduct
 from jacopy.proof.expansion import Definition
 
 #: The claims a calculus' flags make, named by the declaration flag that
@@ -1539,7 +1540,26 @@ class ValuedHeadEvaluationDefinition(Definition):
 
         # the coefficients' evaluation must itself be a value (THE typing): a
         # rewrite never produces an ill-typed term
-        return kind_of(self._evaluate(expr, split[0]), self._registry).known
+        return kind_of(self._result(expr, *split), self._registry).known
+
+    def _covector_first(self, expr: Expr, head: Expr) -> bool:
+        """A TM-valued form evaluated with a 1-form in its first slot: the (1, p)
+        tensor reading (``kind._valued_as_tensor``; covector slots first)."""
+        from jacopy.central.objects.kind import _valued_as_tensor, kind_of  # noqa: WPS433
+
+        if not (isinstance(expr, MultiEval) and expr.args):
+            return False
+        k0 = kind_of(expr.args[0], self._registry)
+        return k0.kind == "form" and k0.concrete_degree == 1 \
+            and _valued_as_tensor(kind_of(head, self._registry)) is not None
+
+    def _result(self, expr: Expr, coeff: Expr, value: Expr) -> Expr:
+        if self._covector_first(expr, self._head(expr)):
+            # (α·X)(β, Y…) = β(X)·α(Y…) (MERGE-F25-6: the (1, p) tensor reading)
+            beta, rest = expr.args[0], expr.args[1:]
+            tail = MultiEval(coeff, *rest) if rest else coeff  # the form's slots take vectors
+            return Product(Pairing(beta, value), tail)
+        return Product(self._evaluate(expr, coeff), value)
 
     def _evaluate(self, expr: Expr, coeff: Expr) -> Expr:
         """The same evaluation applied to the coefficients: ``⟨α, Y⟩`` of a 1-form
@@ -1554,12 +1574,57 @@ class ValuedHeadEvaluationDefinition(Definition):
                 return Pairing(coeff, expr.X)
             return Act(Interior(expr.X), coeff)
         if isinstance(expr, MultiEval):
+            if expr.slot_kind == "mixed":
+                # the node was built on a tensor (a ⊗ X rewritten to a·X, MERGE-F25-6): the
+                # form coefficients take vector slots
+                return MultiEval(coeff, *expr.args)
             return MultiEval(coeff, *expr.args, slot_kind=expr.slot_kind)
         return Act(expr.op, coeff)
 
     def rewrite(self, expr: Expr) -> Expr:
         coeff, value = self._split(self._head(expr))
-        return Product(self._evaluate(expr, coeff), value)
+        return self._result(expr, coeff, value)
+
+
+class FormTensorValueDefinition(Definition):
+    """A form tensor a value IS the valued form: ``α ⊗ v → α·v`` for ONE
+    form ``α`` of a concrete degree ``p ≥ 1`` written FIRST and ONE value ``v``
+    (a section of a bundle E, or a vector of TM). Definitional:
+    Ω^p(M; E) ≅ Γ(Λ^p T*M ⊗ E), and for E = TM the (1, p) tensor of the
+    library's slot convention (covector slots first: ``(α ⊗ X)(β, Y) =
+    β(X)·α(Y) = (α·X)(β, Y)``; :func:`jacopy.central.objects.kind._valued_as_tensor`).
+    ``v ⊗ α`` is never rewritten: the written order of a tensor product is
+    kept (K-SAG F25-5 lane T, F25G4 K3b K-1; lead decision (A) at MERGE-F25-6).
+    Fires only on a TYPED site whose product THE typing reads as a valued
+    form."""
+
+    name = "a form tensor a value is the valued form (Omega^p(M; E) = Gamma(Lambda^p T*M (x) E))"
+    anchor = TensorProduct
+
+    def __init__(self, registry=None) -> None:
+        self._registry = registry
+
+    def matches(self, expr: Expr) -> bool:
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        from jacopy.central.objects.kind import _as_vector, kind_of  # noqa: WPS433
+
+        if type(expr) is not TensorProduct or len(expr.children) != 2:
+            return False
+        form, value = expr.children
+        kf, kv = kind_of(form, self._registry), _as_vector(kind_of(value, self._registry))
+        if kf.kind != "form" or kf.zero or kf.concrete_degree is None or kf.concrete_degree < 1:
+            return False
+        if kv.kind != "vector" or kv.zero:
+            return False
+        return kind_of(Product(form, value), self._registry).kind == "valued_form"
+
+    def rewrite(self, expr: Expr) -> Expr:
+        form, value = expr.children
+        return Product(form, value)
 
 
 class SlotNegDefinition(Definition):

@@ -98,6 +98,110 @@ def test_two_declared_dimensions_of_tm_are_invalid_on_every_entry():
     assert certify(Goal(lhs, rhs), ProofChain([]), registry=reg).status == "INVALID"
     t = Theorem(name="t", statement="clash", lhs=lhs, rhs=rhs, proof=ProofChain([])).with_structural_requires(reg)
     assert any("gate refuses" in r for r in t.unreplayed_reasons()), t.unreplayed_reasons()
-    # the twin: one declared dimension closes on the same entries
+    # the twin: one declared dimension closes on the same entries (below)
     assert prove(glhs, grhs, engine=eng, registry=reg).status == "CLOSED"
     show_equal(glhs, grhs, engine=eng, registry=reg)
+
+
+# --------------------------------------------------------------------- #
+# lane T (K3b K-1) x lanes Z/B/P: a TM-valued p-form beside a tensor is   #
+# its (1, p) tensor; a form tensor a value is the valued form             #
+# --------------------------------------------------------------------- #
+
+
+def _tensor_world():
+    from jacopy.central.objects import Bundle, forms, tensors, vector_fields
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    (a, b) = forms("a b", degree=1)
+    (w,) = forms("w", degree=2)
+    (T,) = tensors("T", upper=1, lower=1)
+    (S,) = tensors("S", upper=1, lower=2)
+    (u,) = vector_fields("u", bundle=Bundle("E"))
+    return dict(reg=reg, eng=tangent_engine(registry=reg), X=X, Y=Y, a=a, b=b, w=w, T=T, S=S, u=u)
+
+
+def test_a_tm_valued_form_beside_a_tensor_is_its_tensor():
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.expr import Neg, Product, Sum
+    from jacopy.proof import prove
+
+    W = _tensor_world()
+    reg, eng, a, X, T, S, w, u = (W[k] for k in ("reg", "eng", "a", "X", "T", "S", "w", "u"))
+    aX, wX = Product(a, X), Product(w, X)
+    k = kind_of(Sum(T, aX), reg)
+    assert (k.kind, k.signature) == ("tensor", (1, 1))
+    assert prove(Sum(aX, T), Sum(T, aX), engine=eng, registry=reg).status == "CLOSED"
+    assert prove(Sum(T, aX, Neg(aX)), T, engine=eng, registry=reg).status == "CLOSED"
+    assert prove(Sum(S, wX), Sum(wX, S), engine=eng, registry=reg).status == "CLOSED"
+    # a general (1, 1) / (1, 2) tensor is never claimed equal to a valued form (typed, not closed)
+    for lhs, rhs in ((T, aX), (S, wX)):
+        assert prove(lhs, rhs, engine=eng, registry=reg).status == "RESIDUAL"
+    # an E-valued form is no tensor of TM
+    assert prove(Sum(T, Product(a, u)), Sum(Product(a, u), T), engine=eng, registry=reg).status == "INVALID"
+
+
+def test_a_form_tensor_a_value_is_the_valued_form():
+    from jacopy.core.expr import Product
+    from jacopy.core.tensor_product import TensorProduct
+    from jacopy.proof import prove
+
+    W = _tensor_world()
+    reg, eng, a, X, u = (W[k] for k in ("reg", "eng", "a", "X", "u"))
+    assert prove(TensorProduct(a, X), Product(a, X), engine=eng, registry=reg).status == "CLOSED"
+    assert prove(TensorProduct(a, u), Product(a, u), engine=eng, registry=reg).status == "CLOSED"
+    # the written order is kept: X (x) a is never rewritten, never identified with a (x) X
+    assert prove(TensorProduct(a, X), TensorProduct(X, a), engine=eng, registry=reg).status == "RESIDUAL"
+    assert prove(TensorProduct(X, a), Product(a, X), engine=eng, registry=reg).status != "CLOSED"
+
+
+def test_a_form_tensor_a_value_evaluates_as_the_valued_form():
+    """The documented slot convention (covector slots first): (a (x) X)(b, Y) and (a.X)(b, Y)
+    are one scalar, <b, X>.<a, Y>."""
+    from jacopy.core.expr import Product
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.core.pairing import Pairing
+    from jacopy.core.tensor_product import TensorProduct
+    from jacopy.oracle import check_equal
+    from jacopy.proof import prove
+
+    W = _tensor_world()
+    reg, eng, a, b, X, Y = (W[k] for k in ("reg", "eng", "a", "b", "X", "Y"))
+    want = Product(Pairing(b, X), Pairing(a, Y))
+    wrong = Product(Pairing(b, Y), Pairing(a, X))
+    for head in (TensorProduct(a, X), Product(a, X)):
+        for ev in (MultiEval(head, b, Y, slot_kind="mixed"), Pairing(b, MultiEval(head, Y))):
+            assert prove(ev, want, engine=eng, registry=reg).status == "CLOSED", ev
+            assert prove(ev, wrong, engine=eng, registry=reg).status != "CLOSED", ev
+            # the oracle does not realize valued forms / tensor products today (UNSUPPORTED is honest)
+            assert check_equal(ev, want, registry=reg).verdict in ("AGREE", "UNSUPPORTED"), ev
+            assert check_equal(ev, wrong, registry=reg).verdict in ("DISAGREE", "UNSUPPORTED"), ev
+
+
+def test_a_callers_tensor_product_subclass_is_not_rewritten():
+    from jacopy.core.expr import Product
+    from jacopy.core.tensor_product import TensorProduct
+    from jacopy.proof import prove
+
+    class MyTensorProduct(TensorProduct):
+        pass
+
+    W = _tensor_world()
+    reg, eng, a, X = (W[k] for k in ("reg", "eng", "a", "X"))
+    assert prove(MyTensorProduct(a, X), Product(a, X), engine=eng, registry=reg).status != "CLOSED"
+
+
+def test_wrong_fix_without_the_definition_a_tensor_x_stays_open(monkeypatch):
+    from jacopy.central.calculus.bracket_calculus import FormTensorValueDefinition
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.core.expr import Product
+    from jacopy.core.tensor_product import TensorProduct
+    from jacopy.proof import prove
+
+    monkeypatch.setattr(FormTensorValueDefinition, "matches", lambda self, expr: False)
+    W = _tensor_world()
+    reg, a, X = W["reg"], W["a"], W["X"]
+    assert prove(TensorProduct(a, X), Product(a, X), engine=tangent_engine(registry=reg),
+                 registry=reg).status == "RESIDUAL"

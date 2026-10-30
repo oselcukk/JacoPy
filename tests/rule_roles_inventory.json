@@ -27,6 +27,7 @@
  "jacopy.central.calculus.bracket_calculus.ActExpansionDefinition": "definition",
  "jacopy.central.calculus.bracket_calculus.HeadFormProductLiftDefinition": "definition",
  "jacopy.central.calculus.bracket_calculus.HeadScalarDefinition": "definition",
+ "jacopy.central.calculus.bracket_calculus.FormTensorValueDefinition": "definition",
  "jacopy.central.calculus.bracket_calculus.HeadSumDefinition": "definition",
  "jacopy.central.calculus.bracket_calculus.IntrinsicDDefinition": "definition",
  "jacopy.central.calculus.bracket_calculus.IntrinsicLDefinition": "definition",

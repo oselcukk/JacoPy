@@ -35,6 +35,7 @@ from jacopy.central.calculus import (
     SlotNegDefinition,
     SlotZeroDefinition,
     ValuedHeadEvaluationDefinition,
+    FormTensorValueDefinition,
 )
 from jacopy.central.calculus.interior_rules import (
     InteriorActDefinition,
@@ -125,6 +126,7 @@ def algebroid_engine(
             HeadSumDefinition(registry),
             HeadScalarDefinition(registry),
             ValuedHeadEvaluationDefinition(registry),
+            FormTensorValueDefinition(registry),
             PairingVectorScalarDefinition(registry),
             SlotNegDefinition(registry),
             SlotZeroDefinition(),

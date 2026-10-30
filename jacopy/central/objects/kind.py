@@ -347,6 +347,10 @@ def _merge(kinds) -> Kind:
         if any(k.kind == "mismatch" for k in kinds):
             return MISMATCH
         return UNKNOWN
+    if any(k.kind == "tensor" for k in kinds) and any(k.kind == "valued_form" for k in kinds):
+        # beside a tensor, a TM-valued p-form is the (1, p) tensor it is (THE identification,
+        # _valued_as_tensor; lane T, F25G4 K3b K-1, merged at MERGE-F25-6): T + a·X is a (1, 1) tensor
+        kinds = [(_valued_as_tensor(k) or k) if k.kind == "valued_form" else k for k in kinds]
     kinds = _graded_terms(kinds)
     first = kinds[0]
     degree = first.degree
@@ -3087,6 +3091,12 @@ def _multi_eval_value(head: Kind, args) -> Kind:
         value = _tensor_kind((0, rest) if q == 0 else (rest, 0), carried)
         return _verdict_kind(v, value)
     if head.kind == "valued_form":
+        as_tensor = _valued_as_tensor(head)
+        if as_tensor is not None and args and _as_vector(args[0]).kind != "vector" and args[0].kind != "zero":
+            # a TM-valued p-form evaluated with a covector in its first slot is the
+            # (1, p) tensor it is, in THE slot convention (covector slots first):
+            # (a·X)(β, Y) = β(X)·a(Y), as (a ⊗ X)(β, Y) (MERGE-F25-6, lead decision (A))
+            return _multi_eval_value(as_tensor, args)
         # an E-valued p-form on n ≤ p vectors: an E-valued (p − n)-form, its
         # value (a section of E) at n = p (K-SAG F25-T4)
         v = _worst([_fits(a, "vector") for a in args])

@@ -30,6 +30,7 @@ from jacopy.central.calculus import (
     SlotNegDefinition,
     SlotZeroDefinition,
     ValuedHeadEvaluationDefinition,
+    FormTensorValueDefinition,
 )
 from jacopy.central.calculus.indexed_rules import WedgeEvalDefinition
 from jacopy.central.calculus.symmetrize_rules import SymAltEvalDefinition
@@ -97,6 +98,7 @@ def tangent_engine(
             HeadSumDefinition(registry),
             HeadScalarDefinition(registry),
             ValuedHeadEvaluationDefinition(registry),
+            FormTensorValueDefinition(registry),
             PairingVectorScalarDefinition(registry),
             SlotNegDefinition(registry),
             SlotZeroDefinition(),
