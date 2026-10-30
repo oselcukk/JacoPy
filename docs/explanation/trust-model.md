@@ -386,6 +386,18 @@ function kills every function.
   (`forms("h", degree=1)`, `Graded(1)`) to make it a library or registry
   fact instead. Every such read goes through one accessor,
   `jacopy.core.trust.declared_attr`.
+* **A bracket of your class is your definition.** A bracket is not an
+  attribute: it is a definition (its `expand`, and the hooks its Jacobi
+  sum and signs are built from). A bracket of your class, a
+  `GradedBracket` subclass or a subclass of a library bracket such as
+  `SchoutenBracket` (with or without its own `expand`), is your bracket.
+  The library's rule for a library bracket (the Schouten-Nijenhuis
+  expansion) fires only on the library class itself, never on a
+  subclass. `prove_jacobi` and `prove_equivalence` unfold your bracket by
+  its own `expand` and record that as a `caller` requirement,
+  `user declaration: MySN('[·,·]_SN') — defines the expansion of its
+  bracket nodes`; the unfolding step names the class
+  (`[caller bracket …MySN]`), as a step of your own rule class does.
 * **Replay.** `jacopy.proof.replay.chain_verdict` checks that a
   theorem's chain is connected and runs between the two sides of the
   claim. `Theorem.chain_replayed` is true only when the requirements

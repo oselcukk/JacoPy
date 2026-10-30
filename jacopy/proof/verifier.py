@@ -195,21 +195,32 @@ def _recorded_unfold(expr: Expr, registry):
     — every :class:`BracketApply` in ``expr`` replaced by its definition
     (:func:`_expand_all_brackets`) as ONE minted ``bracket-expand`` step whose
     registry facts are the reads the unfolding made; ``step`` is ``None``
-    when nothing unfolds."""
+    when nothing unfolds.
+
+    A bracket whose class is the CALLER's (a caller subclass of a library
+    bracket included) unfolds by the caller's own definition: the step
+    records it as a ``caller`` requirement and names the class, exactly as
+    the engine records a caller's rule class (K-SAG F25G4 S-2 / K2 K-4; one
+    caller-code test, :func:`jacopy.proof.declarations.caller_code_classes`).
+    The library's definition never stands in for the caller's."""
     from jacopy.core.registry import track_reads
     from jacopy.proof.registry_facts import facts_from_log
 
+    callers: list = []
     with track_reads() as _log:
-        flattened = _expand_all_brackets(expr, registry)
+        flattened = _expand_all_brackets(expr, registry, callers)
     if flattened == expr:
         return flattened, None
+    justification = "expand bracket nodes by definition"
+    if callers:
+        justification += f" [caller bracket {', '.join(callers)}]"
     return flattened, _mint(ProofStep(
         expr,
         flattened,
         rule="bracket-expand",
         key=("strategy", "bracket-expand"),
         registry_facts=facts_from_log(_log),
-        justification="expand bracket nodes by definition",
+        justification=justification,
     ))
 
 
@@ -324,7 +335,7 @@ def prove_equivalence(
 
 
 def _expand_all_brackets(
-    expr: Expr, registry: Optional[PropertyRegistry]
+    expr: Expr, registry: Optional[PropertyRegistry], callers: Optional[list] = None
 ) -> Expr:
     """Recursively replace every :class:`BracketApply` with its expansion.
 
@@ -332,12 +343,16 @@ def _expand_all_brackets(
     bracket's own :meth:`~jacopy.brackets.base.GradedBracket.expand`
     produces the defining formula, which is then re-walked so nested
     bracket nodes inside the expansion get unfolded too. Non-bracket
-    nodes rebuild structurally via :meth:`Expr._rebuild`.
+    nodes rebuild structurally via :meth:`Expr._rebuild`. A caller's
+    bracket that unfolds is noted on the open read log (a ``caller``
+    requirement) and its class name appended to ``callers``.
     """
+    if callers is None:
+        callers = []
     if isinstance(expr, BracketApply):
-        expanded = expr.expand(registry)
+        expanded = _unfold_once(expr, registry, callers)
         if expanded != expr:
-            return _expand_all_brackets(expanded, registry)
+            return _expand_all_brackets(expanded, registry, callers)
         # an INERT bracket (unsupported shape: expand() returns the
         # node itself) — re-walking it would never terminate
         # (RecursionError). Expand its operands; if they
@@ -345,21 +360,37 @@ def _expand_all_brackets(
         # (its operands may now have a supported shape). Terminates:
         # every recursive call is on a strictly expanded operand or on
         # an expansion result, as in the non-inert case.
-        a = _expand_all_brackets(expr.a, registry)
-        b = _expand_all_brackets(expr.b, registry)
+        a = _expand_all_brackets(expr.a, registry, callers)
+        b = _expand_all_brackets(expr.b, registry, callers)
         if a == expr.a and b == expr.b:
             return expr
         rebuilt = BracketApply(expr.bracket, a, b)
-        again = rebuilt.expand(registry)
+        again = _unfold_once(rebuilt, registry, callers)
         if again != rebuilt:
-            return _expand_all_brackets(again, registry)
+            return _expand_all_brackets(again, registry, callers)
         return rebuilt
     if expr.is_atom:
         return expr
-    new_children = tuple(_expand_all_brackets(c, registry) for c in expr.children)
+    new_children = tuple(_expand_all_brackets(c, registry, callers) for c in expr.children)
     if new_children == tuple(expr.children):
         return expr
     return expr._rebuild(new_children)
+
+
+def _unfold_once(node: BracketApply, registry, callers: list) -> Expr:
+    """``node`` by its bracket's definition; a caller's bracket that
+    unfolds is noted (a ``caller`` requirement on the read log, its class
+    name in ``callers``)."""
+    from jacopy.core.trust import note_user_declaration
+    from jacopy.proof.declarations import caller_code_classes
+
+    out = node.expand(registry)
+    if out != node:
+        for name in caller_code_classes((node.bracket,)):
+            note_user_declaration(node.bracket, "defines the expansion of its bracket nodes")
+            if name not in callers:
+                callers.append(name)
+    return out
 
 
 def prove_operator_equation(
