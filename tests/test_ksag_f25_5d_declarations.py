@@ -219,3 +219,71 @@ def test_metric_and_antisymmetric_are_no_contradiction_and_close_nothing_false()
     assert prove(swap, Integer(0), engine=eng, registry=reg).status == "CLOSED"
     for false in ((E.bracket(u, v), E.bracket(v, u)), (swap, E.bracket(u, v)), (E.metric(u, v), Integer(0))):
         assert prove(*false, engine=eng, registry=reg).status != "CLOSED", false
+
+
+# ===================================================================== #
+# Z-7: a compound node's own Graded declaration against its typing        #
+# ===================================================================== #
+
+
+def _scalars_ck():
+    from jacopy.core.properties import Scalar
+
+    reg = PropertyRegistry()
+    c, k = Symbol("c"), Symbol("k")
+    reg.declare(c, Scalar())
+    reg.declare(k, Scalar())
+    return reg, Product(c, k)
+
+
+def test_z7_a_compound_declared_graded_against_its_typing_is_a_named_contradiction():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg, ck = _scalars_ck()
+    reg.declare(ck, Graded(1))
+    with pytest.raises(ConflictingDeclarationError, match=r"declared Graded\(1\) but its operands type it a function"):
+        kind_of(ck, reg)
+    for lhs, rhs in ((Act(X, ck), Integer(0)), (ck, ck), (Sum(ck, ck), Product(Integer(2), ck))):
+        res = prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
+        assert res.status == "RESIDUAL" and "ConflictingDeclarationError" in res.reason, (lhs, res.reason)
+    (a, b) = forms("a b", degree=1)
+    reg = PropertyRegistry()
+    reg.declare(Sum(a, b), Graded(3))
+    assert prove(Sum(a, b), Sum(b, a), registry=reg).status == "RESIDUAL"
+
+
+def test_z7_twin_an_agreeing_compound_declaration_is_no_contradiction():
+    reg, ck = _scalars_ck()
+    reg.declare(ck, Graded(0))
+    assert kind_of(ck, reg).kind == "function"
+    (a, b) = forms("a b", degree=1)
+    reg = PropertyRegistry()
+    ab = Product(a, b)
+    reg.declare(ab, Graded(2))
+    assert prove(Sum(ab, ab), Product(Integer(2), ab), registry=reg).status == "CLOSED"
+    # the false twin stays open
+    assert prove(Sum(ab, ab), ab, registry=reg).status != "CLOSED"
+
+
+def test_z7_a_symbolic_degree_gap_is_an_equation_not_a_contradiction():
+    from jacopy.core.symbolic_degree import Degree
+
+    (a,) = forms("a", degree=1)
+    reg = PropertyRegistry()
+    na = Neg(a)
+    reg.declare(na, Graded(Degree.var("p")))
+    assert kind_of(na, reg).kind == "form"
+
+
+def test_z7_wrong_fix_without_the_comparison_the_contradiction_closes(monkeypatch):
+    import sys
+
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    kind = sys.modules["jacopy.central.objects.kind"]
+    monkeypatch.setattr(kind, "_compound_graded_conflict", lambda expr, registry, typed: None)
+    reg, ck = _scalars_ck()
+    reg.declare(ck, Graded(1))
+    assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
