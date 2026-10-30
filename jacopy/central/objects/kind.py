@@ -717,13 +717,12 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         if any(k.kind == "mismatch" for k in kinds):
             return MISMATCH
         if any(k.kind == "zero" for k in kinds):
-            # ``0·x`` is a zero OF x's KIND (K-SAG F25: ``0·β`` is a zero form,
-            # not a vector; ``0·h`` a zero function, not a section), marked
-            # ``zero``: it fits a slot of that kind at ANY degree — the numeral
-            # 0 is the zero of every degree, and a graded zero folded to it
-            # (``ι_X(f)·η`` with ``ι_X f = 0``) has the degree of the whole
-            # product, not of ``η``. Numerals and ℝ-constants only: the zero of
-            # every slot.
+            # ``0·x`` is THE zero of x's TYPE (K-SAG F25: ``0·β`` is a zero form,
+            # not a vector; ``0·h`` a zero function, not a section; F25-5 Z: of
+            # x's degree and bundle too — ``0·w`` of a 2-form is no 1-form). A
+            # graded zero (``ι_X(f)·η``) is dropped as the zero of ITS degree
+            # where it is made (product_rule._zero_leibniz_term), never folded to
+            # ``0·η``. Numerals and ℝ-constants only: the numeral zero.
             nonzero = [k for k in kinds if k.kind != "zero"]
             if not nonzero:
                 return ZERO
