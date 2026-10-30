@@ -3001,6 +3001,29 @@ def is_ill_typed(expr, registry=None) -> bool:
     return kind_of(expr, registry).kind == "mismatch"
 
 
+def unshown_sum_type(sides, registry=None) -> Optional[str]:
+    """The reason a goal's sum has NOT shown its type, or ``None``: a library
+    ``Sum`` of UNKNOWN kind whose every term is of a KNOWN kind — the terms are
+    typed, but not shown to be of one type (a section whose bundle is not shown
+    beside a section of a known bundle: ``D f + X`` of a bare-name ``D f``). Such
+    a sum cannot close (it is not ill-typed either: the bundles may agree). A sum
+    with an unknown term (a free-algebra sum) is judged at that term, not here
+    (K-SAG F25-5 B, KS-9 / KS-1)."""
+    from jacopy.core.expr import Sum
+    from jacopy.core.fields import iter_edge_nodes
+
+    with kind_cache(registry):
+        for side, e in zip(("left", "right"), sides):
+            for n in iter_edge_nodes(e):
+                if type(n) is not Sum or kind_of(n, registry).kind != "unknown":
+                    continue
+                if all(kind_of(c, registry).known for c in n.children):
+                    return (f"the {side}-hand side cannot be typed at {n._repr_inner()}: its terms are typed but "
+                            "not shown to be of one type (a section whose bundle is not shown beside a section "
+                            "of a known bundle)")
+    return None
+
+
 def has_typing_contract(expr, registry=None) -> bool:
     """Does ``expr``'s (library) class type its value from its operands
     (the composite typing above, or the ``value_kind`` protocol)? Such a

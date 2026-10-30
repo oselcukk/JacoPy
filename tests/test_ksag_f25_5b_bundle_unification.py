@@ -403,3 +403,45 @@ def test_algebroid_bracket_of_two_dimensions_is_ill_typed(env):
         twin = A.bracket(X3, Z3)
         assert kind_of(twin, reg).bundle == TM3
         assert prove(*_zero_goal(twin), registry=reg).status == "CLOSED"
+
+
+# --------------------------------------------------------------------------- #
+# a section of unknown bundle is never glued onto a known bundle (_merge)     #
+# --------------------------------------------------------------------------- #
+
+
+def _courant(reg):
+    from jacopy.packages.generalized.courant_axioms import CourantD, courant_context
+
+    (f, g) = functions("f g", registry=reg)
+    C = courant_context("C")
+    x, y = C.sections("x y")
+    return CourantD, C, f, g, x, y
+
+
+def test_a_bare_name_section_beside_a_known_bundle_does_not_close(env):
+    reg, X = env["reg"], env["X"]
+    CourantD, C, f, g, x, y = _courant(reg)
+    Df = CourantD("C", f)
+    assert kind_of(Sum(Df, X), reg).kind == "unknown"
+    r = prove(Sum(Df, X), Sum(X, Df), registry=reg)
+    assert r.status == "RESIDUAL" and "not shown to be of one type" in r.reason
+
+
+def test_a_bare_name_section_twins_close(env):
+    reg = env["reg"]
+    CourantD, C, f, g, x, y = _courant(reg)
+    # two sections of one known bundle; two of no stated bundle (nothing glued)
+    assert prove(Sum(x, y), Sum(y, x), registry=reg).status == "CLOSED"
+    assert prove(Sum(CourantD("C", f), CourantD("C", g)), Sum(CourantD("C", g), CourantD("C", f)),
+                 registry=reg).status == "CLOSED"
+
+
+def test_a_bare_name_section_wrong_fix(env, monkeypatch):
+    import jacopy.central.objects.kind as kind_mod
+
+    reg, X = env["reg"], env["X"]
+    CourantD, C, f, g, x, y = _courant(reg)
+    Df = CourantD("C", f)
+    monkeypatch.setattr(kind_mod, "unshown_sum_type", lambda sides, registry=None: None)
+    assert prove(Sum(Df, X), Sum(X, Df), registry=reg).status == "CLOSED"
