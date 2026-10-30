@@ -34,6 +34,7 @@ from jacopy.central.calculus import (
     PairingVectorScalarDefinition,
     SlotNegDefinition,
     SlotZeroDefinition,
+    ValuedHeadEvaluationDefinition,
 )
 from jacopy.central.calculus.interior_rules import (
     InteriorActDefinition,
@@ -123,6 +124,7 @@ def algebroid_engine(
             SymAltEvalDefinition(),
             HeadSumDefinition(registry),
             HeadScalarDefinition(registry),
+            ValuedHeadEvaluationDefinition(registry),
             PairingVectorScalarDefinition(registry),
             SlotNegDefinition(registry),
             SlotZeroDefinition(),

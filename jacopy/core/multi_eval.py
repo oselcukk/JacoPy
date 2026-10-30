@@ -227,14 +227,26 @@ class MultiEval(Expr):
             _symmetric_conflict(self._head, registry, self._args)
         if alternation(self, registry):
             return SymmetryView(SlotSymmetry("alternating", n), self._args, rebuild)
+        if n == 2 and self._head.is_atom:
+            from jacopy.core.trust import class_grant
+
+            if class_grant(self._head, "symmetric_values") is True:
+                # a LIBRARY symmetric bilinear form (a metric, its inverse): the
+                # symmetry is intrinsic, not an assumption (K-SAG F25-5, K2 K-5:
+                # g(X, Y) − g(Y, X) stayed open)
+                return SymmetryView(SlotSymmetry("symmetric", n), self._args, rebuild)
         if registry is not None and self._head.is_atom:
             from jacopy.core.properties import SlotSymmetries, Symmetric
 
+            _mixed_slot_conflict(self._head, registry)
             # THE scope of a binary declaration (one predicate with
             # Antisymmetric): Symmetric says B(a, b) = B(b, a) of a binary
             # map — nothing about three slots (K-SAG F25G3 K4X-B S-1)
             if _binary_declared(self._head, registry, Symmetric, n):
                 return SymmetryView(SlotSymmetry("symmetric", n), self._args, rebuild)
+            graded = _graded_swap(self._head, registry, self._args)
+            if graded is not None:
+                return SymmetryView(SlotSymmetry(graded, n), self._args, rebuild)
             decl = registry.get(self._head, SlotSymmetries)
             if decl is not None and decl.n == n:
                 return SymmetryView(SlotSymmetry("group", n, generators=decl.generators), self._args, rebuild)
@@ -338,6 +350,19 @@ def admits_alternation(
         return bool(rest) and all(
             _is_form(c, registry) and admits_alternation(c, registry, optimistic=optimistic) for c in rest
         )
+    if isinstance(head, MultiEval):
+        # ``t(X)(Y, Z)``: the remaining slots of a partial evaluation of an
+        # alternating head alternate — the head evaluated on ITS arguments and
+        # these ones together, one judgment with ``(ι_X t)(Y, Z)`` (K-SAG F25-5,
+        # F25G4 K3c M-2: a MultiEval head was never certified)
+        inner = None if arity is None else arity + len(head.args)
+        if not admits_alternation(head.head, registry, optimistic=optimistic, arity=inner):
+            return False
+        if optimistic:
+            return True
+        sig = head_signature(head.head, registry)
+        return sig is not None and sig[0] != "mixed" and _slot_kind_fits(sig, head.slot_kind) and (
+            sig[1] is None or inner is None or sig[1] == inner)
     op = getattr(head, "op", None)
     arg = getattr(head, "arg", None)
     if op is not None and isinstance(arg, Expr):
@@ -346,6 +371,22 @@ def admits_alternation(
                 arg, registry, optimistic=optimistic, arity=_arg_arity(op, arity, registry)
             )
         return False
+    if not head.is_atom:
+        from jacopy.core.trust import is_library_class
+
+        if is_library_class(type(head)):
+            # any other LIBRARY node THE typing reads as a form / multivector of a
+            # degree (a Schouten bracket [P, Q]_SN, a Hodge dual, an alternating
+            # partial evaluation): an element of Ω^• / Λ^•, alternating by its type
+            # — one source with kind_of, never a class list (K-SAG F25-5, F25G4
+            # K3e M-1: [π, π](a, b, c) did not alternate). An operator application
+            # was judged above (the d of a non-skew calculus does not alternate).
+            from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+            from jacopy.core.symbolic_degree import Degree
+
+            k = kind_of(head, registry)
+            return k.kind in ("form", "multivector") and isinstance(k.degree, Degree) and not k.zero
+        return False
     if head.is_atom:
         from jacopy.core.trust import class_grant
 
@@ -353,9 +394,13 @@ def admits_alternation(
             return True
         if optimistic:
             return _opaque(head)
-        if registry is not None and _opaque(head):
+        if registry is not None and (_opaque(head) or _pure_tensor(head, registry)):
+            # an opaque head, or a typed tensor whose slots are all of one kind (a
+            # (0, r) / (q, 0) tensor: the declaration reads as Symmetric does on it;
+            # K-SAG F25-5, F25G4 T2a M-3 / K3c M-1)
             from jacopy.core.properties import Antisymmetric
 
+            _mixed_slot_conflict(head, registry)
             if registry.get(head, Antisymmetric) is None:
                 return _declared_total_alternation(head, registry, arity)
             _symmetric_conflict(head, registry)
@@ -514,6 +559,76 @@ def _signed_group_is_zero(generators, n: int) -> bool:
     return False
 
 
+def _pure_tensor(head: Expr, registry: Optional[PropertyRegistry]) -> bool:
+    """A typed LIBRARY tensor head whose slots are all of ONE kind: a ``(0, r)``
+    tensor (vector slots) or a ``(q, 0)`` tensor (covector slots)."""
+    sig = head_signature(head, registry)
+    return sig is not None and sig[0] == "mixed" and (sig[2] == 0 or sig[3] == 0)
+
+
+def _mixed_slot_conflict(head: Expr, registry: PropertyRegistry) -> None:
+    """A slot symmetry of a MIXED ``(q, r)`` tensor head (``q, r ≥ 1``) that maps
+    a covector slot to a vector slot is no symmetry at all: without a metric a
+    1-form and a vector do not trade places (``M(a, X) = M(X, a)`` relates a
+    value to an ill-typed one). Such a declaration — ``Symmetric`` /
+    ``Antisymmetric`` (a binary map: on a (1, 1) tensor it swaps the covector
+    and the vector slot) or a ``SlotSymmetries`` generator that does not keep
+    the covector slots ``0 … q−1`` among themselves — contradicts the head's
+    type: :class:`~jacopy.errors.MultiEvalSlotError`, never read (K-SAG F25-5,
+    F25G4 K3c S-1; the slot order is the evaluation node's: covectors first)."""
+    from jacopy.core.properties import Antisymmetric, GradedAntisymmetric, SlotSymmetries, Symmetric
+
+    sig = head_signature(head, registry)
+    if sig is None or sig[0] != "mixed" or not sig[2] or not sig[3]:
+        return
+    q = sig[2]
+    why = None
+    for prop in (Symmetric, Antisymmetric, GradedAntisymmetric):
+        if registry.get(head, prop) is not None:
+            why = f"declared {prop.__name__}, a swap of two slots"
+    decl = registry.get(head, SlotSymmetries)
+    if decl is not None and any((perm[i] < q) != (i < q) for perm, _ in decl.generators for i in range(len(perm))):
+        why = "declared a SlotSymmetries generator that moves a covector slot to a vector slot"
+    if why is not None:
+        from jacopy.errors import MultiEvalSlotError  # noqa: WPS433
+
+        raise MultiEvalSlotError(
+            f"{head!r} is a ({q}, {sig[3]})-tensor (covector slots first, then vector slots) "
+            f"{why}: a 1-form slot and a vector slot do not trade places"
+        )
+
+
+def _degree_product_parity(args, registry: PropertyRegistry) -> Optional[int]:
+    """Parity (0 even, 1 odd) of ``|a|·|b|`` for the two arguments by THE
+    degree source, ``None`` when a degree or the parity is not known."""
+    from jacopy.algebra.derivation import degree_of  # noqa: WPS433 - the degree source sits above core
+
+    try:
+        da, db = degree_of(args[0], registry), degree_of(args[1], registry)
+    except (TypeError, ValueError):
+        return None
+    return (da * db).parity()  # THE Koszul parity (Degree.parity: 2pq even, pq undecided)
+
+
+def _graded_swap(head: Expr, registry: PropertyRegistry, args) -> Optional[str]:
+    """A :class:`~jacopy.core.properties.GradedAntisymmetric` declaration of a
+    typed tensor head whose slots are all of one kind, evaluated on TWO
+    arguments: ``B(a, b) = −(−1)^{|a||b|} B(b, a)`` is the antisymmetry
+    (``"alternating"``) when ``|a||b|`` is even — vector arguments, of degree
+    0 — and the symmetry (``"symmetric"``) when it is odd; ``None`` when not
+    declared, not two arguments, or the parity is not known (not read). Read
+    as ``Antisymmetric`` is on the same heads (K-SAG F25-5, lead decision on
+    the KS-7 matrix row ``(tensor02, GAnti, 2)``)."""
+    from jacopy.core.properties import GradedAntisymmetric
+
+    if len(args) != 2 or not _pure_tensor(head, registry) or registry.get(head, GradedAntisymmetric) is None:
+        return None
+    parity = _degree_product_parity(args, registry)
+    if parity is None:
+        return None
+    return "alternating" if parity == 0 else "symmetric"
+
+
 def _declared_total_alternation(head: Expr, registry: PropertyRegistry, arity: Optional[int]) -> bool:
     """``head`` carries a :class:`~jacopy.core.properties.SlotSymmetries`
     declaration on exactly ``arity`` slots whose group is the FULL
@@ -555,7 +670,7 @@ def _arg_arity(op, arity: Optional[int], registry=None) -> Optional[int]:
 
     try:
         k = degree_of(op, registry).as_int()
-    except Exception:  # noqa: BLE001 - an ungradable operator: arity unknown
+    except ValueError:  # the degree law's documented signal (an ungradable operator): arity unknown
         return None
     return None if k is None else arity - k
 
@@ -564,9 +679,11 @@ def _is_form(e: Expr, registry=None) -> bool:
     """``e`` is typed a differential form (THE type source, kind_of)."""
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
 
+    from jacopy.errors import JacoPyError  # noqa: WPS433
+
     try:
         return kind_of(e, registry).kind == "form"
-    except Exception:  # noqa: BLE001 - untypable: not certified a form
+    except JacoPyError:  # the typing's documented signal (a declaration conflict): not certified a form
         return False
 
 
@@ -576,9 +693,11 @@ def _kind_of_args(args) -> str:
     all 1-forms give ``"covector"``; otherwise the default ``"vector"``."""
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
 
+    from jacopy.errors import JacoPyError  # noqa: WPS433
+
     try:
         kinds = [kind_of(x) for x in args]
-    except Exception:  # noqa: BLE001 - an untypable argument: the default
+    except JacoPyError:  # the typing's documented signal: the default (the node's own typing then decides)
         return "vector"
     if all(k.kind == "form" and k.concrete_degree == 1 for k in kinds):
         return "covector"
@@ -677,9 +796,11 @@ def head_signature(head: Expr, registry: Optional[PropertyRegistry] = None) -> O
     stands). The number is ``None`` for a symbolic degree."""
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
 
+    from jacopy.errors import JacoPyError  # noqa: WPS433
+
     try:
         k = kind_of(head, registry)
-    except Exception:  # noqa: BLE001 - an untypable head has no signature
+    except JacoPyError:  # the typing's documented signal: no signature, the caller's slot kind stands
         return None
     if k.kind == "form":
         return ("vector", k.concrete_degree)
@@ -725,8 +846,10 @@ def alternation(node: "MultiEval", registry: Optional[PropertyRegistry] = None) 
         return False
     sig = head_signature(head, registry)
     if sig is not None:
-        if sig[0] == "mixed" or not _slot_kind_fits(sig, kind):
-            return False  # a tensor's slots carry no alternation; a misfit slot kind none either
+        if (sig[0] == "mixed" and sig[2] and sig[3]) or not _slot_kind_fits(sig, kind):
+            # a mixed tensor's slots carry no alternation; a misfit slot kind none
+            # either (a (0, r) / (q, 0) tensor's may, by declaration: admits_alternation)
+            return False
         n = sig[1]
         if n is not None and n != arity:
             return False

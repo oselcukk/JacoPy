@@ -995,7 +995,20 @@ def _slot_ok(
     calculus-degree ≥ 1) is ill-typed — the intrinsic rules must stay
     inert instead of unrolling it into nonsense like ``[X, γ]_VF``
     with a 1-form ``γ`` in a vector-field bracket. An undeterminable degree is
-    not shown to be a section: the rule stays inert (K-SAG F25-T4)."""
+    not shown to be a section: the rule stays inert (K-SAG F25-T4).
+
+    A calculus that names its bundle asks THE typing (one source with the
+    typed-site judgment; K-SAG F25-5, F25G4 K3d: the form-degree reading was
+    bundle-blind — an E-section passed a TM slot): a vector field of M for
+    the tangent calculus, a section of that bundle otherwise. A calculus
+    graded by its own hooks (no bundle named) asks those hooks."""
+    bundle = getattr(calc, "bundle", None)
+    if bundle is not None:
+        from jacopy.central.objects.kind import kind_of, slot_fit  # noqa: WPS433
+        from jacopy.core.trust import is_tangent_bundle  # noqa: WPS433
+
+        want = "tangent" if is_tangent_bundle(bundle) else ("section", bundle)
+        return slot_fit(kind_of(slot, registry), want) == "ok"
     try:
         k = calc.form_degree(slot, registry).as_int()
         if k is None:
@@ -1454,6 +1467,99 @@ class HeadScalarDefinition(Definition):
                 slot_kind=expr.slot_kind,
             ),
         )
+
+
+class ValuedHeadEvaluationDefinition(Definition):
+    """Evaluation of a VALUED form ``α·v`` (form coefficients ``α`` times ONE
+    value ``v`` — a vector, a section of E, a multivector or a tensor; an
+    element of Ω^p(M; F)): the form slots are the coefficients' slots, the
+    value is carried —
+
+    * ``⟨α·v, Y⟩ → ⟨α, Y⟩·v``;
+    * ``(α·v)(Y₁, …, Y_k) → α(Y₁, …, Y_k)·v``;
+    * ``ι_Y(α·v) → (ι_Y α)·v``.
+
+    Definitional (Ω^p(M; F) = Ω^p(M) ⊗ Γ(F); K-SAG F25-5, F25G4 K3b K-4 /
+    F25G3 T2a K-2). Fires only on a TYPED site whose head THE typing reads as
+    a valued form (:func:`~jacopy.central.objects.kind.kind_of`)."""
+
+    name = "valued forms: an evaluation acts on the form coefficients and carries the value"
+    anchor = (Pairing, MultiEval, Act)
+
+    def __init__(self, registry=None) -> None:
+        self._registry = registry
+
+    def _split(self, head: Expr):
+        """``(coefficients, value)`` of a valued-form product head, else ``None``."""
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+        if not (isinstance(head, Product) and len(head.children) >= 2):
+            return None
+        if kind_of(head, self._registry).kind != "valued_form":
+            return None
+        values, coeff = [], []
+        for c in head.children:
+            k = kind_of(c, self._registry)
+            if k.kind in ("form", "function"):
+                coeff.append(c)
+            elif k.kind in ("vector", "multivector", "tensor") and not k.zero:
+                values.append(c)
+            else:
+                return None
+        if len(values) != 1 or not coeff:
+            return None
+        return (coeff[0] if len(coeff) == 1 else Product(*coeff)), values[0]
+
+    def _head(self, expr: Expr):
+        from jacopy.central.objects.interior import Interior  # noqa: WPS433
+
+        if isinstance(expr, Pairing):
+            return expr.alpha
+        if isinstance(expr, MultiEval):
+            return expr.head
+        if isinstance(expr, Act) and type(expr.op) is Interior:
+            return expr.arg
+        return None
+
+    def matches(self, expr: Expr) -> bool:
+        # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
+        # site — asked after the (cheap) shape test, where the rule would fire
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        head = self._head(expr)
+        if head is None:
+            return False
+        split = self._split(head)
+        if split is None:
+            return False
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+        # the coefficients' evaluation must itself be a value (THE typing): a
+        # rewrite never produces an ill-typed term
+        return kind_of(self._evaluate(expr, split[0]), self._registry).known
+
+    def _evaluate(self, expr: Expr, coeff: Expr) -> Expr:
+        """The same evaluation applied to the coefficients: ``⟨α, Y⟩`` of a 1-form
+        (``ι_Y α`` of a higher form: the pairing of a p-form with one vector is
+        its insertion, as THE typing reads ``⟨w·u, Y⟩``), ``α(Y…)``, ``ι_Y α``."""
+        from jacopy.central.objects.interior import Interior  # noqa: WPS433
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+
+        if isinstance(expr, Pairing):
+            k = kind_of(coeff, self._registry)
+            if k.kind == "form" and k.concrete_degree == 1:
+                return Pairing(coeff, expr.X)
+            return Act(Interior(expr.X), coeff)
+        if isinstance(expr, MultiEval):
+            return MultiEval(coeff, *expr.args, slot_kind=expr.slot_kind)
+        return Act(expr.op, coeff)
+
+    def rewrite(self, expr: Expr) -> Expr:
+        coeff, value = self._split(self._head(expr))
+        return Product(self._evaluate(expr, coeff), value)
 
 
 class SlotNegDefinition(Definition):

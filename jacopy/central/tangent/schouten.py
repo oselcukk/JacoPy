@@ -39,7 +39,6 @@ from __future__ import annotations
 from typing import Optional
 
 from jacopy.algebra.derivation import Act, degree_of
-from jacopy.algebra.lie_bracket_vf import LieBracketVF
 from jacopy.brackets.base import BracketApply, GradedBracket
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
@@ -50,7 +49,6 @@ from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.central.calculus.scalars import is_scalar_function, scalar_split
 from jacopy.central.objects.multivector import PVector
-from jacopy.central.objects.vector_field import VectorField
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
@@ -196,17 +194,17 @@ def multivector_degree(
     """The multivector degree ``m`` (functions 0, vectors 1, wedges
     additive), or ``None`` when undeterminable.
 
-    Structural: vector fields and their brackets are 1-vectors,
-    :class:`PVector` carries its own degree, a :class:`Wedge` sums its
-    children, a certain scalar function is 0. Anything else — symbolic
-    degrees included — is ``None`` (the SN expansion then stays inert).
+    A :class:`Wedge` sums its children and an SN bracket reports
+    ``|a| + |b| − 1``; every other value is read from THE typing
+    (:func:`~jacopy.central.objects.kind.kind_of`): a vector field of M is a
+    1-vector, a multivector of TM of a concrete degree has it, a function
+    is 0. A section of another bundle (``VectorField(bundle=E)``) is no
+    multivector of M (K-SAG F25-5, F25G4 K3d: this was a second, bundle-blind
+    degree source). Anything else — symbolic degrees included — is
+    ``None`` (the SN expansion then stays inert).
     """
     if isinstance(expr, Neg):
         return multivector_degree(expr.arg, registry)
-    if isinstance(expr, (VectorField, LieBracketVF)):
-        return 1
-    if isinstance(expr, PVector):
-        return expr.degree.as_int()
     if isinstance(expr, Wedge):
         total = 0
         for c in expr.children:
@@ -229,6 +227,15 @@ def multivector_degree(
     if split is not None:
         # f·P (f a function — a 0-vector — and P one multivector): |f·P| = |P|
         return multivector_degree(split[1], registry)
+    from jacopy.central.objects.kind import kind_of, slot_fit  # noqa: WPS433
+    from jacopy.core.trust import is_tangent_bundle  # noqa: WPS433
+
+    k = kind_of(expr, registry)
+    if k.kind == "vector":
+        return 1 if slot_fit(k, "tangent") == "ok" else None
+    if k.kind == "multivector" and k.concrete_degree is not None and k.bundle is not None \
+            and is_tangent_bundle(k.bundle):
+        return k.concrete_degree
     return None
 
 

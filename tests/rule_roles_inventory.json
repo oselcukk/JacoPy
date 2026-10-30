@@ -35,6 +35,7 @@
  "jacopy.central.calculus.bracket_calculus.PairingVectorScalarDefinition": "definition",
  "jacopy.central.calculus.bracket_calculus.SlotNegDefinition": "definition",
  "jacopy.central.calculus.bracket_calculus.SlotZeroDefinition": "definition",
+ "jacopy.central.calculus.bracket_calculus.ValuedHeadEvaluationDefinition": "definition",
  "jacopy.central.calculus.indexed_rules.IndexedSumEvalPushInDefinition": "definition",
  "jacopy.central.calculus.indexed_rules.IndexedSumLinearityDefinition": "definition",
  "jacopy.central.calculus.indexed_rules.KroneckerContractionDefinition": "definition",

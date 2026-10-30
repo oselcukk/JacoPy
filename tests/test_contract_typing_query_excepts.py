@@ -32,10 +32,6 @@ ALLOWED = {
         "documented JacoPyError are RESIDUAL naming them; the broad handler answers only an exception a CALLER's "
         "code took part in (result.raised_in_callers_code) and re-raises one raised by library code alone, so a "
         "library typing bug turns a test red (test_f25_5p_definedness)",
-    ("core/multi_eval.py", "_is_form"): "refusal: an untypable value is not certified a form (the cautious side)",
-    ("core/multi_eval.py", "_kind_of_args"):
-        "the constructor's DEFAULT slot kind when the arguments cannot be typed (the node's own typing then decides)",
-    ("core/multi_eval.py", "head_signature"): "no signature for an untypable head: the caller's slot kind stands",
 }
 
 

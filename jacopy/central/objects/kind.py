@@ -951,6 +951,8 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     if isinstance(expr, PartialEval):
         head = kind_of(expr.head, registry)
         bundle = head.bundle
+        if head.kind == "valued_form":
+            return _kind_of_valued_partial_eval(expr, head, registry)
         # the fixed values fill slots of the head's slot kind (K-SAG F25,
         # T2a S7: a 1-form fixed in a vector slot is a known error)
         sk = expr.slot_kind
@@ -962,6 +964,12 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             v = _worst([_fits(k, "vector") for k in fixed])
         elif sk == "covector":
             v = _worst([_fits(k, "form", 1) for k in fixed])
+        elif head.kind == "tensor" and head.signature:
+            # a mixed (q, r) tensor: the covector slots first, then the vector slots
+            # (THE slot order of the evaluation nodes; K-SAG F25-5, F25G4 K3c S-1)
+            q = head.signature[0]
+            v = _worst([_fits(kind_of(x, registry), "form", 1) if pos < q else _fits(kind_of(x, registry), "vector")
+                        for pos, x in expr.fixed])
         else:
             v = _worst([_BAD if k.kind == "mismatch" else _OK for k in fixed])  # mixed slots: kinds per slot unknown
         # the slot kind is the HEAD's: a form's / (0, r) tensor's slots take
@@ -1092,10 +1100,16 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     # operator, never an exterior degree of a value — an operator (K-SAG
     # F25-4 T5, F25G3 K4X-G S-1: g♭ was a 1-form, π♯ a (−1)-form, so g♭∧g♭ = 0
     # and g♭ + a = a + g♭ closed) ---
-    if type(expr) in _typed_operator_classes():
+    if _is_typed_operator(expr):
+        # a caller's subclass that states nothing (a library instance was typed
+        # above, by _composite_kind): THE library typing of its class (K-SAG
+        # F25-5, F25G4 K3b S-7) — the parametric operators from their parameter
         from jacopy.central.objects.musical import Flat, Sharp
 
-        if type(expr) in (Flat, Sharp):
+        own = _operator_kind(expr, registry)
+        if own is not None:
+            return own
+        if isinstance(expr, (Flat, Sharp)):
             # the bare musical map exists only for its carrier (THE carrier judgment)
             return _verdict_kind(musical_carrier_fit(expr, registry), Kind("operator"))
         return Kind("operator")
@@ -1125,9 +1139,13 @@ def _kind_of_hodge(inner: Kind, mb, dim) -> Kind:
 
 def _kind_of_tensor_factors(parts) -> Kind:
     """``x_1 ⊗ … ⊗ x_n`` of factors of kinds ``parts``: signatures add; an
-    operator factor, an inhomogeneous form: no tensor."""
+    operator factor, an inhomogeneous form: no tensor; a form times a value of
+    another bundle: the valued form (lane T, :func:`_valued_tensor_product`)."""
     if any(p.kind == "unknown" for p in parts):
         return UNKNOWN
+    valued = _valued_tensor_product(parts)
+    if valued is not None:
+        return valued
     sigs = [_as_signature(p) for p in parts]
     if all(s is not None for s in sigs):
         q = sum((Degree.const(s[0]) if isinstance(s[0], int) else s[0] for s in sigs), Degree.const(0))
@@ -1139,6 +1157,80 @@ def _kind_of_tensor_factors(parts) -> Kind:
         return _bundled(_tensor_sig_kind(q, r), parts)
     # an operator factor, an inhomogeneous form: no tensor (K-SAG F25-T4)
     return MISMATCH
+
+
+def _valued_as_tensor(k: Kind) -> Optional[Kind]:
+    """THE identification of a TM-valued ``p``-form with a ``(1, p)`` tensor
+    (Ω^p(M; TM) ≅ Γ(Λ^p T*M ⊗ TM); lead decision on F25G4 K3b K-1): the
+    ``(1, p)`` tensor Kind of a valued form whose base and values are the
+    tangent bundle (a TM vector), ``p ≥ 1`` concrete; ``None`` otherwise. In
+    THE slot convention (covector slots first) ``a·X`` reads as the (1, 1)
+    tensor ``T(β, Y) = β(X)·a(Y)``. For ``p ≥ 2`` the image is antisymmetric in
+    its lower slots: the identification gives the Kind of a SUM (``T + w·X`` is a
+    (1, 2) tensor), never the equality of a general (1, p) tensor with a valued
+    form. ONE rule: the sum typing and the prove gate's side comparison call it
+    (merge item MERGE-F25-6), nothing re-implements it."""
+    if k.kind != "valued_form" or k.values is None:
+        return None
+    vals = _as_vector(k.values)
+    p = k.concrete_degree
+    if vals.kind != "vector" or p is None or p < 1:
+        return None
+    for b in (k.bundle, vals.bundle):
+        if b is None or not _is_tangent_bundle(b):
+            return None
+    ok, bundle = _unify_bundles([k.bundle, vals.bundle])  # THE unification (KS-9, K-SAG F25-5 B)
+    if not ok:
+        return None
+    return Kind("tensor", signature=(1, p), bundle=bundle)
+
+
+def _valued_tensor_product(parts) -> Optional[Kind]:
+    """``α ⊗ v`` of ONE form ``α`` (over a base) and ONE value ``v`` of ANOTHER
+    bundle (a section of E, a multivector or tensor of it): an element of
+    Ω^p(M) ⊗ Γ(F) = Ω^p(M; F) — the very valued form ``α·v`` is (K-SAG F25-5,
+    F25G4 K3b K-1: the bundle clash made it a mismatch). ``None`` for any
+    other product (the tensor typing below; functions are coefficients)."""
+    rows = [p for p in parts if p.kind != "function"]
+    if len(rows) != 2:
+        return None
+    forms_ = [p for p in rows if p.kind == "form"]
+    values = [p for p in rows if _as_vector(p).kind in ("vector", "multivector", "tensor")]
+    if len(forms_) != 1 or len(values) != 1:
+        return None
+    form, value = forms_[0], _as_vector(values[0])
+    if form.bundle is None or value.bundle is None or _same_bundle_id(form.bundle, value.bundle):
+        return None  # one base: a tensor of that base (below)
+    return _valued_form(form.degree, form.bundle, value)
+
+
+def _kind_of_valued_partial_eval(expr, head: Kind, registry) -> Kind:
+    """A partial evaluation of an E-valued ``p``-form (Ω^p(M; E), ``w·u``) with
+    ``j`` vectors fixed: an E-valued ``(p − j)``-form — the VALUES are carried,
+    as in the evaluation and pairing typings of the same head (K-SAG F25-5,
+    F25G4 K3b S-1: the values were dropped and ``(w·u)(X, ·) + c`` was typed a
+    sum of 1-forms). The node's arity is the form degree (``(a·u)(X, ·)`` of a
+    1-form ``a`` in a 2-slot node is no object; of an inhomogeneous valued form
+    no single arity fits); its slots take vectors of the form's base."""
+    fixed = [kind_of(v, registry) for _, v in expr.fixed]
+    verdicts = [_BAD if expr.slot_kind == "covector" else _OK]  # a form's slots take vectors
+    verdicts += [_fits(k, "vector") for k in fixed]
+    p = head.concrete_degree
+    if p is not None:
+        verdicts.append(_OK if p == expr.arity else _BAD)
+    elif not isinstance(head.degree, Degree):
+        verdicts.append(_BAD)  # an inhomogeneous valued form has no single arity
+    elif not (head.zero and head.any_degree):
+        # only a zero of an OPEN degree is exempt (the one zero rule, lane Z; merge item)
+        verdicts.append(_symbolic_misfit(head.degree, expr.arity))
+    v = _worst(verdicts)
+    bundle = head.bundle
+    if v == _OK:
+        # THE unification of the base with the fixed vectors (KS-9, lane B; merge item):
+        # the value carries the most specific bundle
+        v, bundle = _one_bundle([Kind("form", bundle=head.bundle)] + fixed)
+    value = _valued_form(_valued_degree(head.degree, Degree.const(-len(fixed))), bundle, head.values)
+    return _verdict_kind(v, value)
 
 
 def _kind_of_commutator(expr, registry) -> Kind:
@@ -1433,7 +1525,8 @@ def _kind_of_hooked_act(op, arg, calc, registry) -> Kind:
     typed by the calculus' own hooks (:func:`_calc_slot`); ``L_c(V) f`` of a
     function is a function (``ρ(V)(f)``), every other value of the calculus
     is one of ITS forms or sections, which THE kind table does not grade —
-    unknown, never guessed (decision D5 now covers the value only)."""
+    unknown, never guessed: the node has a typing contract, so an unknown value
+    is UNTYPED and the prove gate refuses it (no exemption remains)."""
     from jacopy.central.calculus.bracket_calculus import LieDerivative  # noqa: WPS433
 
     if isinstance(op, LieDerivative):
@@ -1675,12 +1768,14 @@ def _kind_of_coefficient_product(children, kinds) -> Optional[Kind]:
     if kv.kind == "vector" and is_operator_factor(kv, c) and any(j > i for j, _ in coeff):
         return MISMATCH  # X·a: X∘(a·) — a vector field acts on functions only
     if kv.kind == "multivector" and not isinstance(kv.degree, Degree) and any(j > i for j, _ in coeff) \
-            and (kv.bundle is None or _is_tangent_bundle(kv.bundle)) and not is_section_valued(c):
+            and (kv.bundle is None or _is_tangent_bundle(kv.bundle)) and not is_section_valued(c) \
+            and not (kv.parts is not None and all(isinstance(q, int) and q >= 2 for q, _ in kv.parts)):
         # an INHOMOGENEOUS element of Λ^•TM to the left of a form coefficient may hold a
         # vector field X, and X·a is the composition X∘(a·): no value — one judgment
         # with its terms ((X + P)·w = X·w + P·w; K-SAG F25-4 T5, F25G3 T2b K-N4). Its
-        # components are not tracked, so an inhomogeneous multivector of no vector
-        # part is refused too (conservative)
+        # components are not tracked (no ``parts``) it is refused too (conservative); of
+        # known components of degree ≥ 2 only ((P + Q)·w) it holds no vector field and
+        # is a value — a valued form with those values (K-SAG F25-5, F25-4 T5 remainder)
         return MISMATCH
     if k.kind == "valued_form":
         b = _common_bundle([k, Kind("form", bundle=base)])
@@ -2198,7 +2293,13 @@ def _differentiates(inner: Kind, bundle) -> bool:
     """A derivative of ``bundle`` (a connection on it, its Lie derivative) acts on
     ``inner``: a value of ``bundle`` or of its tensor bundles — its node's
     bundle THE typing identity's ``bundle`` — or a value that carries no
-    bundle (a function). One judgment for ∇ and ℒ (K-SAG F25-4 T5)."""
+    bundle (a function). One judgment for ∇ and ℒ (K-SAG F25-4 T5). A valued
+    form (Ω^p(M; F)) is a value of its base AND of its fibre: the derivative
+    differentiates both, so the fibre is asked too — ``L_X(a·u)``, ``∇_X(a·u)``
+    with ``u`` an E-section are no values, exactly as ``L_X u``, ``∇_X u`` are
+    not (K-SAG F25-5, F25G4 K3b S-2: only the base was asked)."""
+    if inner.values is not None and not _differentiates(inner.values, bundle):
+        return False
     return inner.bundle is None or _same_bundle_id(inner.bundle, bundle)
 
 
@@ -2240,14 +2341,15 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         # the TM table (K-SAG F25-3, lead decision on F25G2 K2 S-4)
         return _kind_of_hooked_act(op, arg, hooked, registry)
     from jacopy.central.objects.tilde_interior import TildeInterior
+    from jacopy.core.trust import is_nominal
 
-    if type(op) is TildeInterior:
+    if is_nominal(op, TildeInterior):
         return _kind_of_tilde_interior(op, arg, registry)
     inner = kind_of(arg, registry)
     head = _as_vector(kind_of(op, registry))
     if head.kind in ("form", "multivector") and head.concrete_degree is not None and head.concrete_degree >= 1 \
             and not isinstance(op, (Symbol, Derivation)) \
-            and type(op) not in _typed_operator_classes():
+            and not _is_typed_operator(op):
         # a VALUE of known non-operator kind in operator position — a p-form,
         # a p-vector (p ≥ 2) — acts on nothing: a known error (K-SAG F25G
         # positive typing; P lane: a(g) with a 1-form, so the operator-equation
@@ -2259,7 +2361,7 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         # F25-5 Z): (0·a)(X) acts on nothing either.
         return MISMATCH
     if head.kind in ("tensor", "valued_form") and not isinstance(op, (Symbol, Derivation)) \
-            and type(op) not in _typed_operator_classes():
+            and not _is_typed_operator(op):
         # a tensor value (an inhomogeneous element of T(M): X + a), a valued form in
         # operator position acts on nothing: a known error (K-SAG F25-4 T5)
         return MISMATCH
@@ -2282,7 +2384,10 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             # algebroid's E*-forms are typed when the calculus names its
             # bundle (K-SAG F25G: d_E f is an E 1-form, d_E of an E p-form an
             # E (p+1)-form, of a value of another bundle a mismatch); the tilde
-            # / Lichnerowicz calculi name none — opaque (K-SAG F25, D5)
+            # / Lichnerowicz calculi name none and are typed by their hooks above
+            # (_kind_of_hooked_act); a calculus naming no bundle and grading by no
+            # hooks has no typing contract (has_typing_contract): unknown, an
+            # opaque value of the free algebra (K-SAG F25)
             B = _calculus_bundle(op)
             if B is None:
                 if getattr(op, "_calculus", None) is None:
@@ -2691,7 +2796,10 @@ def _fits(k: Kind, want: str, degree=None) -> str:
         if k.kind != "vector":
             return _BAD
         if k.bundle is None:
-            return _OK  # the node does not carry its bundle: not judged on it (see _one_bundle)
+            # positive typing, ONE answer with the named-bundle slot above (K-SAG
+            # F25-5, F25G4 K3e S-1): a value whose node carries no bundle is not
+            # shown to be a vector field of M, nor a section of another bundle
+            return _UNK
         tangent = _is_tangent_bundle(k.bundle)
         return _OK if tangent == (want == "tangent") else _BAD
     if want == "function":
@@ -2855,24 +2963,6 @@ def _zero_head_value(head: Kind, args) -> Kind:
     return _verdict_kind(v, ZERO)
 
 
-def _numeral_slots(n0: int, upper, lower):
-    """Where ``n0`` numeral arguments go among ``upper`` free 1-form slots and
-    ``lower`` free vector slots (ints): ``(n_c, n_v)`` when that is determined,
-    ``None`` when not (the value is then the numeral zero), :data:`_BAD` when
-    they do not fit."""
-    if n0 == 0:
-        return 0, 0
-    if n0 > upper + lower:
-        return _BAD
-    if upper == 0:
-        return 0, n0
-    if lower == 0:
-        return n0, 0
-    if n0 == upper + lower:
-        return upper, lower
-    return None
-
-
 def _multi_eval_value(head: Kind, args) -> Kind:
     """The type of ``h(a_1, …, a_k)`` (:func:`_kind_of_multi_eval`), zeros
     read as the typed values they are."""
@@ -2952,35 +3042,41 @@ def _multi_eval_value(head: Kind, args) -> Kind:
             return MISMATCH  # more arguments than slots
         else:
             # a MIXED (q, r) tensor: each argument a vector (it fills a lower
-            # slot) or a 1-form (an upper one) — the slot order is the tensor's
-            # own convention, not judged here, but the KINDS fix the value: on
+            # slot) or a 1-form (an upper one), and the KINDS fix the value: on
             # n_v vectors and n_c 1-forms a (q − n_c, r − n_v) tensor (K-SAG
-            # F25-T4: T(Y) of a (1, 1) tensor is a vector)
+            # F25-T4: T(Y) of a (1, 1) tensor is a vector). The slot ORDER is the
+            # one convention of the evaluation node (core.multi_eval, Tensor.__call__):
+            # the covector slots first, then the vector slots — a 1-form after a
+            # vector stands in a vector slot, a known error (K-SAG F25-5, F25G4
+            # K3c S-1: M(X, a) of a (1, 1) tensor was typed a function). With the
+            # order judged, a numeral's slot is its POSITION: it is the zero of that
+            # slot's space, and the value is typed before it is zeroed (the one zero
+            # rule, lane Z; merge MERGE-F25-6 of lanes T and Z)
             verdicts, nv, nc = [], 0, 0
-            n0 = sum(1 for a in args if a.kind == "zero")
             for a in args:
-                if a.kind == "zero":
-                    continue  # a numeral fills a free slot (placed below)
                 av = _as_vector(a)
-                if av.kind == "vector":
+                if a.kind == "zero":
+                    # the numeral 0 is the zero of the slot it stands in: a
+                    # covector slot while those last, a vector slot after
+                    if nv == 0 and nc < q:
+                        nc += 1
+                    else:
+                        nv += 1
+                    verdicts.append(_OK)
+                elif av.kind == "vector":
                     nv += 1
                     verdicts.append(_OK)
                 else:
                     fv = _fits(a, "form", 1)
+                    if fv == _OK and nv:
+                        fv = _BAD  # a 1-form in a vector slot
                     nc += fv == _OK
                     verdicts.append(fv)
             if nv > r or nc > q:
                 verdicts.append(_BAD)
-            placed = _numeral_slots(n0, max(q - nc, 0), max(r - nv, 0))
-            if placed == _BAD:
-                verdicts.append(_BAD)
             v = _worst(verdicts)
             if v == _OK:
                 v = _one_bundle([head] + args)[0]
-            if placed is None:
-                return _verdict_kind(v, ZERO)  # the numeral's slot is not determined
-            if placed != _BAD:
-                nc, nv = nc + placed[0], nv + placed[1]
             return _verdict_kind(v, _tensor_kind((q - nc, r - nv), carried))
         v = _worst(_fits(a, want, deg) for a in args)
         if v == _OK:
@@ -3011,6 +3107,14 @@ def _multi_eval_value(head: Kind, args) -> Kind:
         v = _worst([_fits(a, want, deg) for a in args] + [_OK if k >= 1 else _BAD])
         if v == _OK:
             v = _one_bundle([head] + args)[0]
+        if not isinstance(head.degree, Degree) and head.parts and v == _OK:
+            # an INHOMOGENEOUS head of known components (b + w): evaluated component
+            # by component (decision A) — THE typing of each term's own evaluation,
+            # unified; a component of fewer slots than arguments (b(X, Y) of a
+            # 1-form) is a mismatch, and so is the whole (K-SAG F25-5, F25G4 T2a K-1:
+            # it was typed a form and HeadSum produced the ill-typed term)
+            return _merge(_component_evaluation(head.kind, q if head.kind == "multivector" else r, k, head.bundle)
+                          for q, r in head.parts)
         if not isinstance(head.degree, Degree):
             return _verdict_kind(v, Kind(head.kind, bundle=carried))  # an inhomogeneous head
         return _verdict_kind(v, Kind(head.kind, head.degree - Degree.const(k), bundle=carried))
@@ -3023,6 +3127,19 @@ def _multi_eval_value(head: Kind, args) -> Kind:
     if k == p:
         return _verdict_kind(v, FUNCTION)
     return _verdict_kind(v, Kind(head.kind, p - k, bundle=carried))
+
+
+def _component_evaluation(kind: str, degree, k: int, bundle) -> Kind:
+    """The evaluation on ``k`` arguments of the degree-``degree`` component of an
+    inhomogeneous form / multivector (``kind``): a function at ``degree = k``, a
+    ``(degree − k)``-form / -vector above, a MISMATCH below (the component has
+    no ``k`` slots); a symbolic degree by Degree arithmetic."""
+    d = degree.as_int() if isinstance(degree, Degree) else degree
+    if d is None:
+        return Kind(kind, degree - Degree.const(k), bundle=bundle)
+    if d < k:
+        return MISMATCH
+    return FUNCTION if d == k else Kind(kind, d - k, bundle=bundle)
 
 
 def _kind_of_lie_bracket_vf(expr, registry) -> Kind:
@@ -3121,18 +3238,17 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
     from jacopy.central.calculus.bracket_calculus import LieDerivative
     from jacopy.central.objects.connection import CovariantOp
     from jacopy.central.objects.interior import Interior
-    from jacopy.central.objects.multivector_interior import MultivectorInterior
-
-    t = type(expr)
     from jacopy.central.objects.endomorphism import EndoVF
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.core.trust import is_nominal
 
-    if t is EndoVF:
+    if is_nominal(expr, EndoVF):
         # m(X): the image of a vector under a bundle endomorphism — a vector of
         # X's bundle (K-SAG F25G positive typing: typed from its operand, so a
         # direction m(U) is a section of U's bundle)
         k = _as_vector(kind_of(expr.arg, registry))
         return _verdict_kind(_fits(k, "vector"), Kind("vector", bundle=k.bundle if k.kind == "vector" else None))
-    if t is LieDerivative:
+    if is_nominal(expr, LieDerivative):
         from jacopy.central.tangent.exterior import CARTAN_TM
 
         if not _of_tm_calculus(expr):
@@ -3146,25 +3262,25 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
                 return _verdict_kind(_calc_slot(hooked, expr.vector, "section", registry), Kind("operator"))
             # an algebroid's L^E along a section of E (K-SAG F25G)
             return _verdict_kind(_fits(kind_of(expr.vector, registry), ("section", B)), Kind("operator"))
-    if t is LieDerivative:
+    if is_nominal(expr, LieDerivative):
         # the Cartan-TM L differentiates along a vector field of M (K-SAG F25G
         # K3 K-1: L_u with u an E-section is no operator of this calculus)
         return _verdict_kind(_fits(kind_of(expr.vector, registry), "tangent"), Kind("operator"))
-    if t is CovariantOp:
+    if is_nominal(expr, CovariantOp):
         k = kind_of(expr.vector, registry)
         v = _fits(k, "vector")
         if v == _OK and k.kind == "vector" and k.bundle is not None and expr.bundle is not None:
             v = _OK if _unify_bundles([k.bundle, expr.bundle])[0] else _BAD
         return _verdict_kind(v, Kind("operator"))
-    if t is Interior:
+    if is_nominal(expr, Interior):
         return _verdict_kind(_fits(kind_of(expr.vector, registry), "vector"), Kind("operator"))
     from jacopy.central.objects.tilde_interior import TildeInterior
 
-    if t is TildeInterior:
+    if is_nominal(expr, TildeInterior):
         # ι̃_ω along a 1-form: the same judgment as its application (K-SAG F25-4 T5: a bare
         # ι̃_X, ι̃_P, ι̃_f, ι̃_{μ_E} was an operator whatever its argument)
         return _verdict_kind(_tilde_form_fit(expr.form, registry), Kind("operator"))
-    if t is MultivectorInterior:
+    if is_nominal(expr, MultivectorInterior):
         k = kind_of(expr.multivector, registry)
         if k.kind == "zero":
             return Kind("operator")
@@ -3370,16 +3486,19 @@ def has_typing_contract(expr, registry=None) -> bool:
     ``L``, ``ι_P``, ``∇``, ``♯``, ``♭``, an endomorphism, ``ι̃``) or a
     vector (field); an opaque operator (a symbol, an abstract
     ``Derivation``, a composition) has none — free algebra."""
-    from jacopy.core.trust import class_grant, is_library_class
+    from jacopy.core.trust import class_grant, is_library_class, is_nominal
 
     t = type(expr)
     if not is_library_class(t):
-        return False
+        # a caller's subclass of a typed operator that states nothing of its own
+        # has its library class' contract (one judgment with kind_of; K-SAG F25-5)
+        return user_declared_kind(expr) is None and _is_typed_operator(expr) and any(
+            is_nominal(expr, c) for c in _contract_classes())
     from jacopy.algebra.derivation import Act
 
     if t is Act:
         op = expr.op
-        if type(op) in _typed_operator_classes():
+        if _is_typed_operator(op):
             # d and L of ANOTHER bracket calculus (an algebroid's, the tilde
             # / Lichnerowicz calculi) act on that calculus' own forms, which
             # this table does not type: opaque there
@@ -3392,12 +3511,25 @@ def has_typing_contract(expr, registry=None) -> bool:
             return True
         from jacopy.central.objects.tilde_interior import TildeInterior
 
-        if type(op) is TildeInterior:
+        if is_nominal(op, TildeInterior):
             return True  # ι̃_ω V types its 1-form and its multivector (K-SAG F25-3)
         return kind_of(op, registry).kind == "vector"  # a raise is a typing bug, never "no contract"
     if t in _contract_classes():
         return True
     return callable(class_grant(expr, "value_kind"))
+
+
+def _is_typed_operator(x) -> bool:
+    """Is ``x`` an operator of a library class whose action this module types
+    (``d``, ``L``, ``∇``, ``ι``, ``ι_P``, ``♭``, ``♯``, an endomorphism)? A
+    caller's subclass that states no type of its own IS such an operator and
+    inherits the library typing — one judgment for the atom, its action and the
+    typing contract (K-SAG F25-5, F25G4 K3b S-7: the atom was read by exact
+    type and fell to the "own degree" fallback — ``MyFlat(g)`` a 1-form —
+    while its action was read by ``isinstance``)."""
+    from jacopy.core.trust import is_nominal
+
+    return any(is_nominal(x, c) for c in _typed_operator_classes())
 
 
 @functools.cache

@@ -47,6 +47,11 @@ class Metric(Atom):
 
     __slots__ = ("_name", "_bundle")
 
+    #: a metric is a SYMMETRIC bilinear form by definition: its evaluation
+    #: g(X, Y) = g(Y, X) is intrinsic, not a declaration (read through
+    #: :func:`jacopy.core.trust.class_grant` by ``MultiEval.slot_symmetry``)
+    symmetric_values = True
+
     def __init__(self, name: str = "g", *, bundle: Optional[Bundle] = None) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("Metric name must be a non-empty str")
@@ -98,6 +103,9 @@ class InverseMetric(Atom):
     """
 
     __slots__ = ("_name", "_bundle")
+
+    #: the inverse of a symmetric form is symmetric: g⁻¹(α, β) = g⁻¹(β, α)
+    symmetric_values = True
 
     def __init__(self, name: str = "g⁻¹", *, bundle: Optional[Bundle] = None) -> None:
         if not isinstance(name, str) or not name:

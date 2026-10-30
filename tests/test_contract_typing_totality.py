@@ -17,7 +17,7 @@ from jacopy import prove
 from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Integer, Neg, Sum
 
-REASONS = ("bare-symbol", "undeclared-structure")
+REASONS = ("bare-symbol", "undeclared-structure", "no-identity")
 
 ALLOWED_UNKNOWN = {
     '(x)a(s)': 'bare-symbol',
@@ -70,6 +70,7 @@ ALLOWED_UNKNOWN = {
     'D()((x)a(b))': 'undeclared-structure',
     'D()((x)a(f))': 'undeclared-structure',
     'D()((x)a(h))': 'undeclared-structure',
+    'D()((x)a(u))': 'undeclared-structure',  # u ⊗ a is a valued form since K-SAG F25-5
     'D()(*a(P))': 'undeclared-structure',
     'D()(*a(Q))': 'undeclared-structure',
     'D()(*a(S))': 'undeclared-structure',
