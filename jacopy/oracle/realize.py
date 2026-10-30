@@ -19,7 +19,8 @@ Product has two meanings in the library (``algebra/derivation.py``:
 
 * in ``Act`` operator position a Product is a composition;
 * in value position, children that are all values multiply (scalars
-  commute; one non-scalar factor is scaled);
+  commute; one non-scalar factor is scaled; several TM forms are their
+  wedge, in factor order);
 * a value-position Product containing an operator-capable child (an
   operator or a vector field) with a NON-CONSTANT scalar factor after it
   has two readings — scalar multiplication vs composition. ``env.mode``
@@ -591,6 +592,15 @@ def _product(e, env, path):
             return c
         if len(rest) == 1:
             return norm(scale(c, rest[0], R), R)
+        if all(isinstance(v, FormV) for v in rest):
+            # a value-position product of TM forms IS their wedge, in factor
+            # order (central/objects/kind.py, the Product typing: "a product of
+            # forms is their wedge (degrees add)"; the sorter's Koszul swap of
+            # two graded values is that wedge's graded commutativity)
+            out = {(): R.one()}
+            for v in rest:
+                out = V.dwedge(out, as_form(v, R, path))
+            return norm(scale(c, FormV(out), R), R)
         raise Unsupported("Product[non-scalar·non-scalar]", path)
     if any(not is_scalar(v) and not o for v, o in zip(vals, opish)):
         raise Unsupported("Product[operator·form/multivector]", path)
