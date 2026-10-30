@@ -17,7 +17,13 @@ the same family closes.
   head's type and is never read.
 * T2a M-3 / K3c M-1: ``Antisymmetric`` is read on a typed (0, 2) tensor as
   ``Symmetric`` is. K3c M-2: a nested evaluation ``t(X)(Y, Z)`` of a form
-  alternates in its remaining slots.
+  alternates in its remaining slots. ``GradedAntisymmetric`` on such a tensor
+  reads by the parity of its arguments' degrees.
+* K2 K-5: a library metric (and its inverse) is a symmetric bilinear form by
+  definition -- an intrinsic slot symmetry.
+* G4-16 (K3e S-1): ``D f`` of a Courant algebroid is a section of the
+  algebroid's bundle; a value whose node carries no bundle is not shown to fit
+  a tangent or section slot (one answer with the named-bundle slot).
 """
 
 from __future__ import annotations
@@ -39,7 +45,7 @@ from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
-from jacopy.core.properties import Antisymmetric, SlotSymmetries, Symmetric
+from jacopy.core.properties import Antisymmetric, GradedAntisymmetric, SlotSymmetries, Symmetric
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
 from jacopy.errors import MultiEvalSlotError
@@ -229,3 +235,71 @@ def test_a_nested_evaluation_of_a_form_alternates_in_its_remaining_slots():
     assert prove(MultiEval(tX, Y, Z), Neg(MultiEval(tX, Z, Y)), registry=reg).status == CLOSED
     assert prove(MultiEval(tX, Y, Y), Integer(0), registry=reg).status == CLOSED
     assert prove(MultiEval(tX, Y, Z), MultiEval(tX, Z, Y), registry=reg).status != CLOSED
+
+
+def test_graded_antisymmetric_on_a_covariant_tensor_reads_by_parity():
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    (A,) = tensors("A", upper=0, lower=2)
+    reg.declare(A, GradedAntisymmetric())
+    assert prove(A(X, Y), Neg(A(Y, X)), registry=reg).status == CLOSED  # vectors: degree 0, even
+    assert prove(A(X, X), Integer(0), registry=reg).status == CLOSED
+    assert prove(A(X, Y), A(Y, X), registry=reg).status != CLOSED
+
+
+# --- K2 K-5: the intrinsic symmetry of a metric ----------------------------
+
+
+def test_a_metric_is_symmetric_by_definition(ctx):
+    reg, X, Y, g = ctx["reg"], ctx["X"], ctx["Y"], ctx["g"]
+    gxy, gyx = MultiEval(g, X, Y), MultiEval(g, Y, X)
+    assert prove(Sum(gxy, Neg(gyx)), Integer(0), registry=reg).status == CLOSED
+    assert prove(Sum(gxy, gyx), Integer(0), registry=reg).status != CLOSED
+    assert prove(MultiEval(g, ctx["u"], Y), MultiEval(g, Y, ctx["u"]), registry=reg).status == INVALID
+    from jacopy.central.objects.metric import InverseMetric
+
+    gi = InverseMetric("h")
+    a, c = ctx["a"], ctx["c"]
+    assert prove(MultiEval(gi, a, c), MultiEval(gi, c, a), registry=reg).status == CLOSED
+
+
+# --- G4-16: CourantD carries its bundle ------------------------------------
+
+
+def test_courant_d_is_a_section_of_its_algebroid():
+    from jacopy.packages.generalized.courant_axioms import CourantD, courant_context, courant_engine
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (X,) = vector_fields("X")
+    C = courant_context("C")
+    (x,) = C.sections("x")
+    C2 = courant_context("C2")
+    (x2,) = C2.sections("x2")
+    Df = CourantD(C, f)
+    engC, engC2 = courant_engine(C, registry=reg), courant_engine(C2, registry=reg)
+    assert prove(Sum(Df, X), Sum(X, Df), engine=engC, registry=reg).status == INVALID
+    assert prove(Sum(Df, x2), Sum(x2, Df), engine=engC2, registry=reg).status == INVALID
+    assert prove(Sum(Df, x), Sum(x, Df), engine=engC, registry=reg).status == CLOSED
+
+
+def test_a_bundleless_value_is_not_shown_to_fit_a_tangent_slot():
+    from jacopy.central.objects.kind import slot_fit
+    from jacopy.central.objects.kind import Kind
+
+    bare = Kind("vector")
+    assert slot_fit(bare, "tangent") == "unknown"
+    assert slot_fit(bare, "section") == "unknown"
+    assert slot_fit(bare, ("section", Bundle("E"))) == "unknown"
+
+
+def test_a_bare_name_courant_d_is_no_vector_field_of_m():
+    from jacopy.central.tangent.lie_bracket import lie_bracket
+    from jacopy.packages.generalized.courant_axioms import CourantD
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    (X,) = vector_fields("X")
+    D = CourantD("C", f)  # a bare name: no bundle identity
+    assert kind_of(lie_bracket(D, X), reg).kind == "unknown"
+    assert prove(lie_bracket(D, X), Neg(lie_bracket(X, D)), registry=reg).status != CLOSED

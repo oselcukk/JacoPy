@@ -924,8 +924,6 @@ ENTITLED = {
 }
 #: (head, declaration, arity) -> reason the matrix may close less than entitled (completeness, not soundness)
 ALLOWED_INCOMPLETE = {
-    ("tensor02", "Anti", 2): "an Antisymmetric declaration on a (0,2) tensor does not close by expand (completeness)",
-    ("tensor02", "GAnti", 2): "a GradedAntisymmetric declaration on a (0,2) tensor does not close by expand",
 }
 PENDING_OVERREAD = {}  # emptied by lane D's binary-declaration predicate (MERGE-F25-5)
 

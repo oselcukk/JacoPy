@@ -227,6 +227,14 @@ class MultiEval(Expr):
             _symmetric_conflict(self._head, registry)
         if alternation(self, registry):
             return SymmetryView(SlotSymmetry("alternating", n), self._args, rebuild)
+        if n == 2 and self._head.is_atom:
+            from jacopy.core.trust import class_grant
+
+            if class_grant(self._head, "symmetric_values") is True:
+                # a LIBRARY symmetric bilinear form (a metric, its inverse): the
+                # symmetry is intrinsic, not an assumption (K-SAG F25-5, K2 K-5:
+                # g(X, Y) − g(Y, X) stayed open)
+                return SymmetryView(SlotSymmetry("symmetric", n), self._args, rebuild)
         if registry is not None and self._head.is_atom:
             from jacopy.core.properties import SlotSymmetries, Symmetric
 
@@ -236,6 +244,9 @@ class MultiEval(Expr):
             # map — nothing about three slots (K-SAG F25G3 K4X-B S-1)
             if _binary_declared(self._head, registry, Symmetric, n):
                 return SymmetryView(SlotSymmetry("symmetric", n), self._args, rebuild)
+            graded = _graded_swap(self._head, registry, self._args)
+            if graded is not None:
+                return SymmetryView(SlotSymmetry(graded, n), self._args, rebuild)
             decl = registry.get(self._head, SlotSymmetries)
             if decl is not None and decl.n == n:
                 return SymmetryView(SlotSymmetry("group", n, generators=decl.generators), self._args, rebuild)
@@ -458,14 +469,14 @@ def _mixed_slot_conflict(head: Expr, registry: PropertyRegistry) -> None:
     the covector slots ``0 … q−1`` among themselves — contradicts the head's
     type: :class:`~jacopy.errors.MultiEvalSlotError`, never read (K-SAG F25-5,
     F25G4 K3c S-1; the slot order is the evaluation node's: covectors first)."""
-    from jacopy.core.properties import Antisymmetric, SlotSymmetries, Symmetric
+    from jacopy.core.properties import Antisymmetric, GradedAntisymmetric, SlotSymmetries, Symmetric
 
     sig = head_signature(head, registry)
     if sig is None or sig[0] != "mixed" or not sig[2] or not sig[3]:
         return
     q = sig[2]
     why = None
-    for prop in (Symmetric, Antisymmetric):
+    for prop in (Symmetric, Antisymmetric, GradedAntisymmetric):
         if registry.get(head, prop) is not None:
             why = f"declared {prop.__name__}, a swap of two slots"
     decl = registry.get(head, SlotSymmetries)
@@ -478,6 +489,37 @@ def _mixed_slot_conflict(head: Expr, registry: PropertyRegistry) -> None:
             f"{head!r} is a ({q}, {sig[3]})-tensor (covector slots first, then vector slots) "
             f"{why}: a 1-form slot and a vector slot do not trade places"
         )
+
+
+def _degree_product_parity(args, registry: PropertyRegistry) -> Optional[int]:
+    """Parity (0 even, 1 odd) of ``|a|·|b|`` for the two arguments by THE
+    degree source, ``None`` when a degree or the parity is not known."""
+    from jacopy.algebra.derivation import degree_of  # noqa: WPS433 - the degree source sits above core
+
+    try:
+        da, db = degree_of(args[0], registry), degree_of(args[1], registry)
+    except (TypeError, ValueError):
+        return None
+    return (da * db).parity()  # THE Koszul parity (Degree.parity: 2pq even, pq undecided)
+
+
+def _graded_swap(head: Expr, registry: PropertyRegistry, args) -> Optional[str]:
+    """A :class:`~jacopy.core.properties.GradedAntisymmetric` declaration of a
+    typed tensor head whose slots are all of one kind, evaluated on TWO
+    arguments: ``B(a, b) = −(−1)^{|a||b|} B(b, a)`` is the antisymmetry
+    (``"alternating"``) when ``|a||b|`` is even — vector arguments, of degree
+    0 — and the symmetry (``"symmetric"``) when it is odd; ``None`` when not
+    declared, not two arguments, or the parity is not known (not read). Read
+    as ``Antisymmetric`` is on the same heads (K-SAG F25-5, lead decision on
+    the KS-7 matrix row ``(tensor02, GAnti, 2)``)."""
+    from jacopy.core.properties import GradedAntisymmetric
+
+    if len(args) != 2 or not _pure_tensor(head, registry) or registry.get(head, GradedAntisymmetric) is None:
+        return None
+    parity = _degree_product_parity(args, registry)
+    if parity is None:
+        return None
+    return "alternating" if parity == 0 else "symmetric"
 
 
 def _declared_total_alternation(head: Expr, registry: PropertyRegistry, arity: Optional[int]) -> bool:

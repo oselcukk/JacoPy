@@ -1234,7 +1234,8 @@ def _kind_of_hooked_act(op, arg, calc, registry) -> Kind:
     typed by the calculus' own hooks (:func:`_calc_slot`); ``L_c(V) f`` of a
     function is a function (``ρ(V)(f)``), every other value of the calculus
     is one of ITS forms or sections, which THE kind table does not grade —
-    unknown, never guessed (decision D5 now covers the value only)."""
+    unknown, never guessed: the node has a typing contract, so an unknown value
+    is UNTYPED and the prove gate refuses it (no exemption remains)."""
     from jacopy.central.calculus.bracket_calculus import LieDerivative  # noqa: WPS433
 
     if isinstance(op, LieDerivative):
@@ -2048,7 +2049,10 @@ def _kind_of_act(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             # algebroid's E*-forms are typed when the calculus names its
             # bundle (K-SAG F25G: d_E f is an E 1-form, d_E of an E p-form an
             # E (p+1)-form, of a value of another bundle a mismatch); the tilde
-            # / Lichnerowicz calculi name none — opaque (K-SAG F25, D5)
+            # / Lichnerowicz calculi name none and are typed by their hooks above
+            # (_kind_of_hooked_act); a calculus naming no bundle and grading by no
+            # hooks has no typing contract (has_typing_contract): unknown, an
+            # opaque value of the free algebra (K-SAG F25)
             B = _calculus_bundle(op)
             if B is None:
                 if getattr(op, "_calculus", None) is None:
@@ -2401,7 +2405,10 @@ def _fits(k: Kind, want: str, degree=None) -> str:
         if k.kind != "vector":
             return _BAD
         if k.bundle is None:
-            return _OK  # the node does not carry its bundle: not judged on it (see _one_bundle)
+            # positive typing, ONE answer with the named-bundle slot above (K-SAG
+            # F25-5, F25G4 K3e S-1): a value whose node carries no bundle is not
+            # shown to be a vector field of M, nor a section of another bundle
+            return _UNK
         tangent = _is_tangent_bundle(k.bundle)
         return _OK if tangent == (want == "tangent") else _BAD
     if want == "function":

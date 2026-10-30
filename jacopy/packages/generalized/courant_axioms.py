@@ -151,10 +151,18 @@ class CourantD(Derivation):
         return CourantD(self._carrier or self._algebroid_name, f, name=rebuilt_display_name(self, (f,)))
 
     def value_kind(self, registry=None):
-        """THE typing (K-SAG F25): ``D(f)`` of a function is a section (its bundle is not carried by the node)."""
+        """THE typing (K-SAG F25): ``D(f)`` of a function is a section of the
+        algebroid's bundle — the bundle of the carrier the node records (THE
+        identity, :func:`~jacopy.central.algebroid.context.section_bundle`), as
+        for every section-valued algebroid node (K-SAG F25-5, F25G4 K3e S-1: the
+        node dropped it, and ``D f + X`` was typed a vector field of M). A
+        bare-name node records no bundle: its value is a section of an
+        unnamed bundle, judged by no slot of a named one."""
+        from jacopy.central.algebroid.context import section_bundle
         from jacopy.central.objects.kind import Kind, typed_from_operands
 
-        return typed_from_operands(Kind("vector"), ((self.function, "function"),), registry)
+        return typed_from_operands(Kind("vector", bundle=section_bundle(self, registry)),
+                                   ((self.function, "function"),), registry)
 
     def _key(self) -> Any:
         return (
