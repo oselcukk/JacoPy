@@ -389,3 +389,17 @@ def test_R17_sweep_mixed_dimensions_never_type_and_values_carry_the_finest_bundl
             if ok and k.known and k.bundle is not None and k.bundle != finest:
                 bad.append((label, n1, n2, n3, n4, f"carries {k.bundle!r}, finest {finest!r}"))
     assert bad == []
+
+
+def test_algebroid_bracket_of_two_dimensions_is_ill_typed(env):
+    from jacopy.central.algebroid import algebroid
+
+    X3, Z3, Y2, reg = env["X3"], env["Z3"], env["Y2"], env["reg"]
+    for B in (TangentBundle(), TangentBundle(dim=3)):
+        A = algebroid("A", B, declare=("metric", "antisymmetric"))
+        e = A.bracket(X3, Y2)
+        assert kind_of(e, reg).kind == "mismatch"
+        assert prove(*_zero_goal(e), registry=reg).status == "INVALID"
+        twin = A.bracket(X3, Z3)
+        assert kind_of(twin, reg).bundle == TM3
+        assert prove(*_zero_goal(twin), registry=reg).status == "CLOSED"
