@@ -288,14 +288,12 @@ ALLOWED_ZERO_TWIN = {
 }
 
 _G4_17 = "pending: lane R, G4-17 (F25G4 K3e S-3: the Bourbaki quintet slots take every typed zero)"
-_G4_12 = "pending: lane Z, G4-12 (F25G4 K3b S-4: a zero child before the type; ZERO is the computed kind's zero)"
 PENDING_ZERO_TWIN = {
-    ("SharpVF", 0, "typed-zero foreign"): "pending: lane Z, G4-3 (F25G4 K1 S-1: the zero branch of SharpVF.value_kind)",
+    # lane Z's G4-3 (SharpVF) and G4-12 (Wedge, TensorProduct, Commutator) rows: closed at the F25-5 merge
     **{(c, e, f"typed-zero {v}"): _G4_17 for c, e in (("BD", 0), ("BIota", 1), ("BLieR", 1), ("BLieZ", 1))
        for v in ("foreign", "wrong")},
     **{("PhiSec", 0, f"typed-zero {v}"): _G4_17 for v in ("foreign", "wrong")},
     **{(c, e, "numeral-0"): _G4_17 for c, e in (("BIota", 1), ("BLieR", 1), ("BLieZ", 1))},
-    **{(c, e, "numeral-0"): _G4_12 for c in ("Wedge", "TensorProduct", "Commutator") for e in (0, 1)},
     ("KoszulBracket", 0, "numeral-0"):
         "pending: lane Z, the zero rule (an untyped 0 is the zero of the slot's space: the bundle stays)",
     ("PartialEval", 0, "numeral-0"):

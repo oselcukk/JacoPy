@@ -430,15 +430,18 @@ def zero_parameter_hits():
 _ZERO_OF_ITS_BUNDLE = ("the numeral 0 reads as the zero of the bundle whose interior product with the value IS "
                       "defined: iota_0 mu_E = 0 is a defined zero (lane T5, KS-NEW-3, lead's reading); only a "
                       "value no interior product takes (a vector, a multivector, a section) is a mismatch")
+_ZERO_CARRIER = ("the lead's one zero rule (F25-5-GIRDI K1, MERGE-F25-5 section 10 (a); lane Z): the bare "
+                 "numeral 0 as a musical carrier is bound to NO bundle, so it is the zero metric of the value's "
+                 "own bundle -- 0-flat(u_E) = 0 and 0-sharp(mu_E) = 0 are defined zeros; a carrier bound to a "
+                 "bundle (a typed zero 0*g) applied to another bundle's value stays a mismatch "
+                 "(test_f25_5z_zero_rule)")
 ALLOWED_ZERO_OPERATOR = {
     **{(on, a): _ZERO_OF_ITS_BUNDLE for on in ("Interior", "MultivectorInterior") for a in ("mu", "nu")},
+    ("Flat", "u"): _ZERO_CARRIER, ("Flat", "q"): _ZERO_CARRIER,
+    ("Sharp", "mu"): _ZERO_CARRIER, ("Sharp", "nu"): _ZERO_CARRIER,
 }
-_S9 = ("pending: lane Z, MERGE-F25-5 section 10 (a) as decided by the lead's one zero rule (F25-5-GIRDI K1): a "
-       "zero musical carrier bound to a bundle, applied to another bundle's value (0-flat(u_E), 0-sharp(mu_E)), "
-       "is a mismatch")
-PENDING_ZERO_OPERATOR = {
-    ("Flat", "u"): _S9, ("Flat", "q"): _S9, ("Sharp", "mu"): _S9, ("Sharp", "nu"): _S9,
-}
+#: empty since the F25-5 merge (lane Z decided MERGE-F25-5 section 10 (a) by the one zero rule)
+PENDING_ZERO_OPERATOR: dict = {}
 
 
 def test_ks3_a_zero_parameter_never_widens_an_operators_domain():
