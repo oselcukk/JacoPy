@@ -177,6 +177,10 @@ def test_wrong_fix_definedness_off_cancels_and_powers_the_undefined(monkeypatch)
     # the gate's inverse-definedness readers of the same judgment (K-SAG F25-4 T5)
     monkeypatch.setattr(K, "zero_reason", lambda c, *a, **k: None)
     monkeypatch.setattr(K, "may_be_zero", lambda c, *a, **k: False)
+    # THE library zero judgment the gate asks (K-SAG F25-5 P: inside undefined_goal, on every
+    # entry) reads the same base: a reader of the same judgment, lifted too
+    R = importlib.import_module("jacopy.proof.result")
+    monkeypatch.setattr(R, "inverse_base_zero", lambda b, registry=None: None)
     assert canonicalize(Sum(U, Neg(U))) == Z
     assert canonicalize(Power(U, Z)) == Integer(1)
 

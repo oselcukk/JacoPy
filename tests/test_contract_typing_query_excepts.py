@@ -28,8 +28,10 @@ BROAD = frozenset({"Exception", "BaseException", "<bare>"})
 
 ALLOWED = {
     ("proof/result.py", "goal_gate"):
-        "THE engine boundary of the prove gate (F25G2 K2 K-1): a goal whose typing raises is a RESIDUAL naming "
-        "the exception, never a goal that may run",
+        "THE engine boundary of the prove gate (F25G2 K2 K-1), NARROWED (K-SAG F25-5 P): RecursionError and a "
+        "documented JacoPyError are RESIDUAL naming them; the broad handler answers only an exception a CALLER's "
+        "code took part in (result.raised_in_callers_code) and re-raises one raised by library code alone, so a "
+        "library typing bug turns a test red (test_f25_5p_definedness)",
     ("algebra/commutator.py", "is_certified_derivation"):
         "refusal: an operator whose typing raises is not certified a derivation (the cautious side)",
     ("core/multi_eval.py", "_is_form"): "refusal: an untypable value is not certified a form (the cautious side)",

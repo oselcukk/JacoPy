@@ -64,7 +64,8 @@ from typing import Iterable, List, Optional, Sequence, Tuple
 from jacopy.algorithms.simplify import simplify
 from jacopy.central.objects.kind import kind_of
 from jacopy.core.expr import Expr, Integer, Neg, Sum
-from jacopy.core.registry import track_reads
+from jacopy.core.registry import PropertyRegistry, track_reads
+from jacopy.errors import JacoPyError
 from jacopy.proof.expansion import is_library_engine
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
@@ -894,8 +895,17 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
     if a.kind == "zero" or b.kind == "zero" or not (a.known and b.known):
         return None
     from jacopy.algebra.grading import is_unknown
-    from jacopy.central.objects.kind import _as_vector, _graded_terms
+    from jacopy.central.objects.kind import _as_vector, _graded_terms, _merge
 
+    if any(k.kind == "tensor" and k.parts is not None for k in (a, b)):
+        # a side that is an element of T(M) = ⊕ T^{q,r} (X + a, T + S): the other
+        # side is compared in the SAME algebra, by THE reading the sum typing makes
+        # (kind._merge: a function, a vector, a form, a tensor over the base are
+        # its elements) — the inclusion Ω^• / Λ^• get below, for T(M) (K-SAG
+        # F25-5 P, F25G4 K2 M-1 / K3b M-1: (X + a) − a = X is well typed)
+        if not _merge([a, b]).known:
+            return f"the sides are values no sum types together: {a.kind} vs {b.kind}"
+        return None
     # a 1-vector IS a vector (the multivector grading's degree-1 part): THE
     # identification the sum typing reads (kind._as_vector)
     a, b = _as_vector(a), _as_vector(b)
@@ -993,57 +1003,191 @@ def _undeclared_structure(side: str, node: Expr) -> str:
 
 def _non_natural_powers(e: Expr):
     """Every power of ``e`` (children and slots) whose exponent is no natural
-    number (``b^(−1)``, ``b^(1/2)``, ``b^k``): defined only for a nonzero base."""
+    number (``b^(−1)``, ``b^(1/2)``, ``b^k``): defined only on its domain
+    (:meth:`~jacopy.core.expr.Power.exponent_class`)."""
     from jacopy.core.expr import Power
 
     for n in _walk(e):
-        if type(n) is Power and not (type(n.exp) is Integer and n.exp.value >= 0):
+        if type(n) is Power and n.exponent_class() not in ("natural", "zero"):
             yield n
 
 
-def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, zero_test=None):
-    """THE inverse-definedness judgment of a goal (K-SAG F25-4 T5; Oğuzhan's
-    rule of 2026-10-29, bound to the defined-object rule): a non-natural power
-    ``b^e`` is defined only for a nonzero base.
+#: inside THE library zero judgment's own normalization (nested gate questions —
+#: the canonical form asks :func:`goal_gate` before it cancels — read the
+#: structural zero only: no judgment re-enters itself)
+_IN_ZERO_JUDGMENT: contextvars.ContextVar = contextvars.ContextVar("jacopy_in_zero_judgment", default=False)
 
-    * ``b`` IS a zero — structurally (:func:`~jacopy.proof.kernel.extensionality.zero_reason`:
-      ``0^(−1)``, ``(ι_X ι_X w)^(−1)``) or by ``zero_test(b)`` (THE engine's
-      own normal form of ``b`` is 0, decided once at the prove entry): the goal
-      is ``("INVALID", reason)``, the reason naming why ``b`` is zero;
-    * ``b`` MAY be a zero by the conservative reading only (no registry
-      known): ``("RESIDUAL", reason)`` — nothing about it can be shown;
-    * otherwise ``b`` is ASSUMED invertible: a caller assumption ``"b is
-      nonzero"`` recorded where the gate is read (the prove gate's step:
-      ``requires``), and ``None``.
+#: ``registry -> {(version, base): reason}`` (and ``None``'s own map): the
+#: judgment is a function of the base and the registry's declarations
+_ZERO_MEMO: "weakref.WeakKeyDictionary" = None  # built on first use
+_ZERO_MEMO_NONE: dict = {}
 
-    Asked before any method runs: one verdict for every method and for
-    :func:`certify`."""
+#: the budget of THE library zero judgment (fixed: the verdict is the goal's,
+#: never the caller's choice)
+ZERO_JUDGMENT_STEPS = 256
+
+
+def inverse_base_zero(b: Expr, registry=None) -> Optional[str]:
+    """THE zero judgment of a base whose non-natural power a goal holds (K-SAG
+    F25-5 P, F25G4 K4 S-1 / K2 S-1, lead decision on K2 K-3: definedness is a
+    property of the GOAL, not of the method): why ``b`` IS a zero, or
+    ``None``.
+
+    Structurally (:func:`~jacopy.proof.kernel.extensionality.zero_reason`:
+    ``0``, ``0·g``, ``ι_X ι_X w``), else by THE LIBRARY's normal form of ``b``
+    in ``registry`` — the central calculus' definitional rules
+    (:func:`~jacopy.central.tangent.tangent_expansion.tangent_engine`), the
+    product rule and the simplifier, with a fixed budget
+    (:data:`ZERO_JUDGMENT_STEPS`) — never the engine a caller proves with: one
+    verdict for every method, every engine (``None``, an empty one, a
+    caller's) and every entry (:func:`prove`, :func:`certify`, a strategy's
+    ``prove``, :func:`~jacopy.proof.verifier.show_equal`, a theorem record),
+    because every one of them asks it through :func:`goal_gate`. A budget that
+    runs out shows no zero (``None``: the base is assumed nonzero and the
+    assumption recorded). Its reads are no requirement: nothing rests on a
+    zero that was not found, and a zero found refuses the goal."""
+    from jacopy.proof.kernel.extensionality import is_defined, zero_reason
+
+    why = zero_reason(b, registry)
+    if why is not None or _IN_ZERO_JUDGMENT.get() or not is_defined(b, registry):
+        return why
+    global _ZERO_MEMO
+    if registry is None:
+        memo, key = _ZERO_MEMO_NONE, b
+    else:
+        import weakref
+
+        if _ZERO_MEMO is None:
+            _ZERO_MEMO = weakref.WeakKeyDictionary()
+        memo, key = _ZERO_MEMO.setdefault(registry, {}), (registry.version, b)
+    if key in memo:
+        return memo[key]
+    from contextlib import nullcontext
+
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.proof.normalize import normalize
+
+    token = _IN_ZERO_JUDGMENT.set(True)
+    try:
+        with (registry.untracked() if registry is not None else nullcontext()), registry_context(registry):
+            try:
+                nf = normalize(tangent_engine(registry=registry), b, registry, rounds=8, inner_rounds=64,
+                               max_steps=ZERO_JUDGMENT_STEPS, passes=("product_rule", "simplify"))
+            except RecursionError:
+                nf = None  # a base too deep to normalize shows no zero (the gate types it as it stands)
+    finally:
+        _IN_ZERO_JUDGMENT.reset(token)
+    why = "THE library's normal form of it is 0" if nf is not None and nf.converged and nf.expr == Integer(0) else None
+    if len(memo) > 4096:
+        memo.clear()
+    memo[key] = why
+    return why
+
+
+def _numeral_value(e: Expr):
+    """The value of a numeral ``e`` (an Integer, a Rational), else ``None``."""
+    from fractions import Fraction
+
     from jacopy.core.expr import Rational
+
+    if type(e) is Integer:
+        return Fraction(e.value)
+    if type(e) is Rational:
+        return Fraction(e.p, e.q)
+    return None
+
+
+def _power_condition(p, zero: bool) -> Optional[str]:
+    """The condition under which the non-natural power ``p`` of a SCALAR base
+    is defined (:meth:`~jacopy.core.expr.Power.exponent_class`), ``None`` when
+    it always is; ``zero``: the base is a zero."""
+    b, e, cls = p.base, p.exp, p.exponent_class()
+    bs, ps = b._repr_inner(), p._repr_inner()
+    if cls == "negative":
+        return (f"{bs} is nonzero (invertible): {ps} is defined only then (library zero test: the central "
+                "tangent calculus found no zero)")
+    if cls == "root":
+        return None if zero else f"{bs} ≥ 0 (a real root): {ps} is defined only then"
+    if cls == "negative_root":
+        return (f"{bs} > 0: {ps} is defined only then (library zero test: the central tangent calculus "
+                "found no zero)")
+    if zero:
+        return f"{e._repr_inner()} > 0: {ps}, a power of a zero, is defined only then"
+    return f"{bs} > 0 (a real power): {ps} is defined only then"
+
+
+def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
+    """THE definedness judgment of a goal's non-natural powers (K-SAG F25-4
+    T5, F25-5 P; Oğuzhan's defined-object rule of 2026-10-29). ``b^e`` with
+    ``e`` no natural number is an operation of the SCALARS on its domain
+    (:meth:`~jacopy.core.expr.Power.exponent_class`):
+
+    * ``b`` a KNOWN non-scalar (a form, a vector, a section, a tensor, an
+      operator): no object at all — ``("INVALID", reason)`` (no unit, no
+      inverse, no root: ``a^(−1)``, ``X^(1/2)``, ``u^k``);
+    * a negative exponent of a ``b`` that IS a zero (:func:`inverse_base_zero`:
+      structurally or by THE library's normal form, whatever engine the caller
+      proves with): ``("INVALID", reason)`` naming why;
+    * a negative exponent of a ``b`` that MAY be a zero by the conservative
+      reading only (no registry known): ``("RESIDUAL", reason)``;
+    * a negative numeral with an even root (``(−1)^(1/2)``): ``INVALID``;
+    * otherwise the power's CONDITION is a caller assumption recorded where
+      the gate is read (the prove gate's step: ``requires``) and ``None``:
+      ``b ≠ 0`` for a negative integer, ``b ≥ 0`` for a real root (``0^(1/2) =
+      0`` needs nothing), ``b > 0`` for a negative root or a symbolic
+      exponent, ``e > 0`` for a symbolic power of a zero.
+
+    A base of UNKNOWN kind is not judged here: the power is then untyped
+    (:func:`untyped_goal`). Asked before any method runs, inside
+    :func:`goal_gate`: one verdict for every method, every engine and every
+    entry, :func:`certify` included."""
+    from jacopy.central.objects.kind import _scalar_kind
     from jacopy.core.trust import note_user_assumption
-    from jacopy.proof.kernel.extensionality import is_defined, may_be_zero, zero_reason
+    from jacopy.proof.kernel.extensionality import may_be_zero
 
     powers = [(side, p) for side, e in (("left", lhs), ("right", rhs)) for p in _non_natural_powers(e)]
     for side, p in powers:
         b = p.base
-        why = zero_reason(b, registry)
-        if why is None and zero_test is not None:
-            why = zero_test(b)
-        if why is not None:
+        k = kind_of(b, registry)
+        if k.known and not _scalar_kind(k):
             return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, a non-natural power of "
-                               f"{b._repr_inner()}, which is zero ({why}): it is undefined")
+                               f"{b._repr_inner()}, which is a {k.kind}: a non-natural power is defined for a "
+                               "scalar (a function) only")
     pending = []
     for side, p in powers:
-        b = p.base
-        if may_be_zero(b, registry):
-            # a zero by the conservative reading only (no registry known): nothing can be shown
-            return ("RESIDUAL", f"the {side}-hand side holds an undefined value (a non-natural power of a "
-                                "possible zero)")
-        if type(b) in (Integer, Rational) or not is_defined(b, registry):
-            continue  # a nonzero numeral; a base's own undefined power is judged where it stands
-        pending.append(p)
-    for p in pending:
-        note_user_assumption(p, f"{p.base._repr_inner()} is nonzero (invertible): {p._repr_inner()} is defined "
-                                "only then")
+        b, cls = p.base, p.exponent_class()
+        if not kind_of(b, registry).known:
+            continue  # untyped (untyped_goal) or ill-typed (check_goal): judged there
+        value = _numeral_value(b)
+        if value is not None:
+            if value < 0 and (cls == "symbolic" or (cls in ("root", "negative_root") and p.exp.q % 2 == 0)):
+                if cls != "symbolic":
+                    return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, an even root of a negative "
+                                       "numeral: it is undefined")
+                pending.append((p, f"{p.exp._repr_inner()} is an integer: {p._repr_inner()} is defined only then"))
+            if value != 0:
+                continue  # a nonzero numeral: defined (its sign read above)
+        if cls in ("negative", "negative_root"):
+            why = inverse_base_zero(b, registry)
+            if why is not None:
+                return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, a negative power of "
+                                   f"{b._repr_inner()}, which is zero ({why}): it is undefined")
+            if may_be_zero(b, registry):
+                # a zero by the conservative reading only (no registry known): nothing can be shown
+                return ("RESIDUAL", f"the {side}-hand side holds an undefined value (a negative power of a "
+                                    "possible zero)")
+            pending.append((p, _power_condition(p, False)))
+            continue
+        # a real root of a zero needs nothing; a symbolic power of one needs e > 0
+        # (never "b > 0" of a zero: a recorded condition never contradicts THE
+        # judgment's own zero, F25G4 K2 S-1)
+        zero = inverse_base_zero(b, registry) is not None
+        cond = _power_condition(p, zero)
+        if cond is not None:
+            pending.append((p, cond))
+    for p, cond in pending:
+        if cond is not None:
+            note_user_assumption(p, cond)
     return None
 
 
@@ -1117,12 +1261,12 @@ def applied_generators(steps) -> Optional[Tuple[Expr, ...]]:
     return None
 
 
-def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None, zero_test=None):
+def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
     """THE prove gate (every prove entry and THE kernel :func:`certify`
     ask it): ``("INVALID", reason)`` for an ill-typed goal
     (:func:`check_goal`) or one holding the inverse of a zero
-    (:func:`undefined_goal`; ``zero_test``: the prove entry's engine zero
-    test of an inverse's base), ``("RESIDUAL", reason)`` for a goal that
+    (:func:`undefined_goal`: THE library zero judgment, whatever engine the
+    caller proves with), ``("RESIDUAL", reason)`` for a goal that
     cannot be typed (:func:`untyped_goal`), ``None`` when the goal may run.
 
     ``on`` (a sequence of generators) makes the goal an OPERATOR equation
@@ -1148,11 +1292,11 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None, zero_test=None):
                 return ("RESIDUAL", "an operator equation on no generators states nothing that can be typed")
             for g in gens:
                 pair = tuple(Integer(0) if side == Integer(0) else Act(side, g) for side in (lhs, rhs))
-                verdict = goal_gate(pair[0], pair[1], registry, zero_test=zero_test)
+                verdict = goal_gate(pair[0], pair[1], registry)
                 if verdict is not None:
                     return (verdict[0], f"on the generator {g._repr_inner()}: {verdict[1]}")
             return None
-        verdict = undefined_goal(lhs, rhs, registry, zero_test=zero_test)
+        verdict = undefined_goal(lhs, rhs, registry)
         if verdict is not None:
             return verdict
         reason = check_goal(lhs, rhs, registry)
@@ -1162,8 +1306,49 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None, zero_test=None):
         if reason is not None:
             return ("RESIDUAL", reason)
         return None
-    except Exception as exc:  # noqa: BLE001 - THE engine boundary covers the gate
+    except (RecursionError, JacoPyError) as exc:
+        # a goal too deep for the recursive judgments; a documented refusal of the
+        # typing (a conflicting declaration …): a RESIDUAL naming it
         return ("RESIDUAL", f"the goal could not be typed: the gate raised {_exc_text(exc)}")
+    except Exception as exc:  # noqa: BLE001 - narrowed below: only an exception a caller's code raised
+        if not raised_in_callers_code(exc):
+            raise  # a library typing bug is never a verdict: seen, not swallowed
+        return ("RESIDUAL", f"the goal could not be typed: the gate raised {_exc_text(exc)}")
+
+
+def _library_roots() -> Tuple[str, ...]:
+    import os
+    import sysconfig
+
+    import jacopy
+
+    roots = {os.path.dirname(os.path.abspath(jacopy.__file__))}
+    for key in ("stdlib", "platstdlib"):
+        path = sysconfig.get_paths().get(key)
+        if path:
+            roots.add(os.path.abspath(path))
+    return tuple(r.rstrip(os.sep) + os.sep for r in roots)
+
+
+def raised_in_callers_code(exc: BaseException) -> bool:
+    """Did a CALLER's code take part in raising ``exc`` — a frame of its
+    traceback outside the library (the ``jacopy`` package) and the standard
+    library: a caller's node class, hook or property? THE engine boundary of
+    the prove gate covers exactly that (F25G2 K2 K-1; K-SAG F25-5 P narrowed
+    it, F25-4 T5's broad-except list): an exception raised in library code
+    alone is a library bug and propagates."""
+    import os
+
+    roots = _library_roots()
+    tb = exc.__traceback__
+    while tb is not None:
+        raw = tb.tb_frame.f_code.co_filename
+        # generated code (``<string>``: a dataclass's methods; ``<frozen …>``) is
+        # its generator's, never a caller's file
+        if not raw.startswith("<") and not os.path.abspath(raw).startswith(roots):
+            return True
+        tb = tb.tb_next
+    return False
 
 
 def _exc_text(exc: BaseException) -> str:
@@ -1171,7 +1356,7 @@ def _exc_text(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
-def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None, zero_test=None):
+def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None):
     """THE gate of a prove entry (:func:`prove`, every strategy's gated
     ``prove``): the strategy's operator-equation generators
     (:meth:`~jacopy.proof.strategies.Strategy.gate_generators`, possibly a
@@ -1182,50 +1367,7 @@ def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None, zero_test=
     except Exception as exc:  # noqa: BLE001 - THE engine boundary covers the strategy's gate
         return ("RESIDUAL", f"the goal could not be typed: {type(strategy).__name__}.gate_generators raised "
                             f"{_exc_text(exc)}")
-    return goal_gate(lhs, rhs, registry, on=on, zero_test=zero_test)
-
-
-def engine_zeros(lhs: Expr, rhs: Expr, engine, registry, *, max_steps: int = 256) -> dict:
-    """``{base: reason}`` for every base of a non-natural power of the goal
-    whose zero :func:`engine_zero_test` shows (structurally defined bases
-    only; a structural zero is :func:`undefined_goal`'s own reading)."""
-    from jacopy.proof.kernel.extensionality import is_defined, zero_reason
-
-    out = {}
-    with registry_context(registry):
-        test = engine_zero_test(engine, registry, max_steps=max_steps)
-        for side in (lhs, rhs):
-            for p in _non_natural_powers(side):
-                b = p.base
-                if b in out or zero_reason(b, registry) is not None or not is_defined(b, registry):
-                    continue
-                why = test(b)
-                if why is not None:
-                    out[b] = why
-    return out
-
-
-def engine_zero_test(engine, registry, *, max_steps: int = 256):
-    """THE engine zero test of the inverse-definedness judgment
-    (:func:`undefined_goal`; K-SAG F25-4 T5): ``b ↦`` a reason when ``engine``'s
-    own normal form of ``b`` (THE expand pipeline: expansion, the product rule,
-    the simplifier) is 0, else ``None``. Fixed and budgeted (``max_steps``; an
-    exhausted or failing run is no proof of zero: ``None``, so the base is
-    assumed invertible, never INVALID); its steps are only read for the
-    decision — nothing is certified or sealed."""
-    from jacopy.proof.normalize import normalize
-
-    def test(b: Expr) -> Optional[str]:
-        try:
-            nf = normalize(engine, b, registry, rounds=8, inner_rounds=64, max_steps=max_steps,
-                           passes=("product_rule", "simplify"))
-        except Exception:  # noqa: BLE001 - THE engine boundary: a failed zero test proves nothing
-            return None
-        if nf.converged and nf.expr == Integer(0):
-            return "the engine's normal form of it is 0"
-        return None
-
-    return test
+    return goal_gate(lhs, rhs, registry, on=on)
 
 
 def _difference(lhs: Expr, rhs: Expr) -> Expr:
@@ -1619,19 +1761,17 @@ def prove(
         from jacopy.proof.expansion import default_engine
 
         engine = default_engine(registry=registry)
+    elif registry is None and isinstance(getattr(engine, "registry", None), PropertyRegistry):
+        # no registry given: the engine's registry is the proof's context (its
+        # rules read it) — the gate, the kernel and the rules judge the goal in
+        # ONE registry, so a goal is not judged twice by the same engine
+        # (K-SAG F25-5 P, F25G4 T2a K-3)
+        registry = engine.registry
     # THE gate before anything runs (the kernel asks it again on the
-    # proposed chain: one function, one answer)
-    # the engine zero test of every inverse's base, decided ONCE before the gate
-    # and before any method (one verdict for every method), outside the gate's
-    # read log: its reads are no declaration the goal is typed by. Inside THE
-    # engine boundary: a test that raises (a goal too deep to walk) proves no
-    # zero, and the gate reports the goal as it would without it
-    try:
-        zeros = engine_zeros(lhs, rhs, engine, registry)
-    except Exception:  # noqa: BLE001 - THE engine boundary covers the zero test
-        zeros = {}
+    # proposed chain: one function, one answer — its definedness judgment is
+    # THE library's, never this entry's engine: one verdict for every method)
     with track_reads() as gate_log:
-        gate = entry_gate(lhs, rhs, registry, strategy=strategy, zero_test=zeros.get)
+        gate = entry_gate(lhs, rhs, registry, strategy=strategy)
     if gate is not None:
         status, reason = gate
         if status == "INVALID":
