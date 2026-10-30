@@ -73,9 +73,16 @@ class CovariantOp(Derivation):
         yield distinct operators. Defaults to :data:`TM`.
     name
         Optional display name; defaults to ``"∇_X"``.
+    structure
+        The algebroid CARRIER an E-connection is a connection of (its
+        anchor supplies the function action ``∇_u f = ρ(u)(f)``), or
+        ``None`` (a connection identified by name and bundle only — every
+        affine / TM connection). Part of the identity: two algebroids on one
+        bundle with different anchors have different E-connections
+        (K-SAG F25-5 lane R, T5-R1 / F25G4 T2b K-N6, KS-4).
     """
 
-    __slots__ = ("_connection_name", "_vector", "_bundle")
+    __slots__ = ("_connection_name", "_vector", "_bundle", "_structure")
 
     #: Parametric operator: (connection, X, bundle) is the identity, the name only displays it (K1-16).
     display_name_is_identity = False
@@ -87,6 +94,7 @@ class CovariantOp(Derivation):
         *,
         bundle: Optional[Bundle] = None,
         name: Optional[str] = None,
+        structure=None,
     ) -> None:
         if not isinstance(X, Expr):
             raise TypeError("CovariantOp requires an Expr direction vector")
@@ -97,6 +105,7 @@ class CovariantOp(Derivation):
         self._connection_name = connection_name
         self._vector = X
         self._bundle = bundle if bundle is not None else TM
+        self._structure = connection_structure(structure, self._bundle)
 
     @property
     def vector(self) -> Expr:
@@ -111,6 +120,11 @@ class CovariantOp(Derivation):
         return self._bundle
 
     @property
+    def structure(self):
+        """The algebroid carrier of an E-connection, or ``None``."""
+        return self._structure
+
+    @property
     def rewritable_slots(self):
         """Slot protocol: rules fire on the direction —
         e.g. the bracket module structure inside ``∇_{[fX,Y]}``."""
@@ -120,7 +134,8 @@ class CovariantOp(Derivation):
         from jacopy.core.fields import rebuilt_display_name
 
         return CovariantOp(
-            self._connection_name, X, bundle=self._bundle, name=rebuilt_display_name(self, (X,))
+            self._connection_name, X, bundle=self._bundle, name=rebuilt_display_name(self, (X,)),
+            structure=self._structure,
         )
 
     def _key(self) -> Any:
@@ -129,7 +144,37 @@ class CovariantOp(Derivation):
             self._connection_name,
             self._vector,
             self._bundle,
+            self._structure,
         )
+
+
+def connection_structure(structure, bundle: Bundle):
+    """THE normalization of a connection's structure field: ``None``, or
+    the :class:`~jacopy.central.algebroid.context.AlgebroidCarrier` of the
+    algebroid (an ``Algebroid`` is reduced to its carrier: the declarations
+    are hypotheses, not identity) whose bundle is ``bundle``. The tangent
+    algebroid's connection IS the ordinary affine connection (the
+    reduction is literal): ``None``."""
+    if structure is None:
+        return None
+    from jacopy.central.algebroid.context import Algebroid, AlgebroidCarrier
+    from jacopy.core.trust import is_tangent_bundle
+
+    if isinstance(structure, Algebroid):
+        structure = Algebroid.carrier.fget(structure)
+    if not isinstance(structure, AlgebroidCarrier):
+        raise TypeError(f"a connection's structure is an Algebroid (or its carrier); got {type(structure).__name__}")
+    if not _same_bundle_id(structure.bundle, bundle):
+        raise ValueError("a connection's structure must be an algebroid on the connection's bundle")
+    return None if is_tangent_bundle(bundle) else structure
+
+
+def same_connection_structure(a, b) -> bool:
+    """THE structure comparison of two connection-bound nodes / connections
+    (their ``structure`` fields: carriers, or ``None``)."""
+    if a is None or b is None:
+        return a is None and b is None
+    return a == b
 
 
 class Connection:
@@ -146,16 +191,21 @@ class Connection:
         Bundle the connection lives on; defaults to :data:`TM`.
     """
 
-    __slots__ = ("_name", "_bundle")
+    __slots__ = ("_name", "_bundle", "_structure")
     __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
-    def __init__(self, name: str = "∇", *, bundle: Optional[Bundle] = None) -> None:
+    def __init__(self, name: str = "∇", *, bundle: Optional[Bundle] = None, algebroid=None) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("Connection name must be a non-empty str")
         if bundle is not None and not isinstance(bundle, Bundle):
             raise TypeError("bundle must be a Bundle instance")
+        if bundle is None and algebroid is not None:
+            bundle = getattr(algebroid, "bundle", None)
         self._name = name
         self._bundle = bundle if bundle is not None else TM
+        # an E-connection is a connection OF one algebroid (its anchor acts
+        # on functions): bound to its carrier (KS-4; ``None`` otherwise)
+        self._structure = connection_structure(algebroid, self._bundle)
 
     @property
     def name(self) -> str:
@@ -165,9 +215,14 @@ class Connection:
     def bundle(self) -> Bundle:
         return self._bundle
 
+    @property
+    def structure(self):
+        """The algebroid carrier of an E-connection, or ``None``."""
+        return self._structure
+
     def op(self, X: Expr) -> CovariantOp:
         """Build the operator ``∇_X`` (direction ``X``)."""
-        return CovariantOp(self._name, X, bundle=self._bundle)
+        return CovariantOp(self._name, X, bundle=self._bundle, structure=self._structure)
 
     def __call__(self, X: Expr, T: Expr) -> Act:
         """``∇_X T`` — covariant derivative along ``X`` (degree ``|T|``)."""
@@ -186,12 +241,16 @@ class Connection:
 
         if isinstance(node, CovariantOp):
             fields = (node.connection_name, node.bundle)
+            structure = node.structure
         else:
             name = getattr(node, "connection_name", None) if isinstance(node, Expr) else None
             bundle = getattr(node, "connection_bundle", None)
             if not isinstance(name, str) or not isinstance(bundle, Bundle):
                 return False
             fields = (name, bundle)
+            structure = getattr(node, "connection_structure", None)
+        if not same_connection_structure(self._structure, structure):
+            return False
         if not isinstance(fields[1], Bundle):
             return False
         return same_identity((self._name, self._bundle), fields)
@@ -199,13 +258,18 @@ class Connection:
     def __eq__(self, other: object) -> bool:
         from jacopy.core.order import same_identity  # THE identity-fields core
 
-        return isinstance(other, Connection) and same_identity((self._name, self._bundle), (other._name, other._bundle))
+        return (
+            isinstance(other, Connection)
+            and same_identity((self._name, self._bundle), (other._name, other._bundle))
+            and same_connection_structure(self._structure, other._structure)
+        )
 
     def __hash__(self) -> int:
-        return hash((self._name, self._bundle))
+        return hash((self._name, self._bundle, self._structure))
 
     def __repr__(self) -> str:
-        return f"Connection({self._name!r}, bundle={self._bundle!r})"
+        of = "" if self._structure is None else f", algebroid={self._structure.name!r}"
+        return f"Connection({self._name!r}, bundle={self._bundle!r}{of})"
 
 
 def connection(name: str = "∇", *, bundle: Optional[Bundle] = None) -> Connection:

@@ -537,7 +537,7 @@ class NonMetricity(Atom):
     ``C^∞`` function (canonical definition
     ``Q(X,Y,Z) := X(g(Y,Z)) − g(∇_X Y, Z) − g(Y, ∇_X Z)``)."""
 
-    __slots__ = ("_connection_name", "_bundle", "_metric_name", "_X", "_Y", "_Z")
+    __slots__ = ("_connection_name", "_bundle", "_metric_name", "_X", "_Y", "_Z", "_structure")
 
     def __init__(
         self,
@@ -548,12 +548,18 @@ class NonMetricity(Atom):
         Z: Expr,
         *,
         bundle: Optional[Bundle] = None,
+        structure=None,
     ) -> None:
+        from jacopy.central.objects.connection import connection_structure
+
         for s in (X, Y, Z):
             if not isinstance(s, Expr):
                 raise TypeError("NonMetricity requires Expr arguments")
         self._connection_name = connection_name
         self._bundle = bundle if bundle is not None else TM
+        # the connection's structure (an E-connection's algebroid carrier):
+        # the anchor that differentiates g (K-SAG F25-5 lane R, T2b K-N6)
+        self._structure = connection_structure(structure, self._bundle)
         self._metric_name = metric_name
         self._X = X
         self._Y = Y
@@ -566,6 +572,11 @@ class NonMetricity(Atom):
     @property
     def metric_name(self) -> str:
         return self._metric_name
+
+    @property
+    def connection_structure(self):
+        """The connection's structure (an algebroid carrier, or ``None``)."""
+        return self._structure
 
     @property
     def bundle(self) -> Bundle:
@@ -587,6 +598,7 @@ class NonMetricity(Atom):
             Y,
             Z,
             bundle=self._bundle,
+            structure=self._structure,
         )
 
     def value_kind(self, registry=None):
@@ -606,6 +618,7 @@ class NonMetricity(Atom):
         return (
             self._connection_name,
             self._bundle,
+            self._structure,
             self._metric_name,
             self._X,
             self._Y,
@@ -634,7 +647,7 @@ def nonmetricity(
         # g(Y, Z) of that bundle; K-SAG F25-4 lane R)
         raise ValueError(f"nonmetricity: the metric {g.name} lives on {gb!r}, the connection on {conn.bundle!r}")
     return NonMetricity(
-        conn.name, g.name, X, Y, Z, bundle=conn.bundle
+        conn.name, g.name, X, Y, Z, bundle=conn.bundle, structure=conn.structure
     )
 
 
@@ -648,7 +661,9 @@ class NonMetricityExpansionDefinition(Definition):
 
     def __init__(self, algebroid=None) -> None:
         # the algebroid whose anchor differentiates g on a NON-tangent bundle
-        # (Q(u,v,w) = ρ(u)(g(v,w)) − …); on TM the direction acts itself
+        # (Q(u,v,w) = ρ(u)(g(v,w)) − …) — for the Q of ITS E-connection only
+        # (structure identity, not the bundle: two algebroids on one bundle
+        # have different anchors; T2b K-N6); on TM the direction acts itself
         self._alg = algebroid
 
     def _direction(self, expr: Expr, X: Expr):
@@ -656,13 +671,13 @@ class NonMetricityExpansionDefinition(Definition):
         tangent bundle, ``ρ(X)`` of THE algebroid of the bundle, else
         ``None`` (an E-section acts on nothing without its anchor: the rule
         stays inert instead of writing an ill-typed ``u(g(v,w))``)."""
-        from jacopy.central.objects.operand import same_bundle  # noqa: WPS433  (THE typing identity, lane T5)
         from jacopy.core.trust import is_tangent_bundle  # noqa: WPS433
+        from jacopy.packages.metric_affine.e_connection import owns_connection_node  # noqa: WPS433
 
         B = expr.bundle
         if B is None or is_tangent_bundle(B):
             return X
-        if self._alg is not None and same_bundle(self._alg.bundle, B):
+        if self._alg is not None and owns_connection_node(self._alg, expr.connection_structure, B):
             return self._alg.anchor(X)
         return None
 
@@ -682,7 +697,7 @@ class NonMetricityExpansionDefinition(Definition):
 
         def nabla(a: Expr, b: Expr) -> Expr:
             return Act(
-                CovariantOp(expr.connection_name, a, bundle=expr.bundle), b
+                CovariantOp(expr.connection_name, a, bundle=expr.bundle, structure=expr.connection_structure), b
             )
 
         B = expr.bundle  # the pair's bundle (identity of ∇ and of g)

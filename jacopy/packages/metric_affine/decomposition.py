@@ -115,6 +115,7 @@ class ConnectionFrameDecompositionDefinition(Definition):
                 ConnectionCoefficient(
                     self._conn.name, self._frame.name, s, b, c,
                     bundle=self._frame.bundle, connection_bundle=self._conn.bundle,
+                    connection_structure=self._conn.structure,
                 ),
                 self._frame.field(s),
             ),
