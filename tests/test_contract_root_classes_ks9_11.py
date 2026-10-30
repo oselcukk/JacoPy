@@ -144,11 +144,14 @@ def partial_operations(W):
     node on one operand."""
     from jacopy.algebra.derivation import Act
     from jacopy.central.objects.interior import Interior
-    from jacopy.core.expr import Integer, Power, Rational, Symbol
+    from jacopy.central.objects import functions
+    from jacopy.core.expr import Integer, Power, Rational
     from jacopy.core.multi_eval import MultiEval
     from jacopy.core.pairing import Pairing
 
-    k = Symbol("k_exp")
+    # the twin's exponent is a declared function: an undeclared exponent is an untyped leaf, and
+    # a power with an untyped leaf is honestly unknown (type integrity)
+    (k,) = functions("k_exp", registry=W["reg"])
     return {
         "inverse": (lambda b: Power(b, Integer(-1)), W["f"]),
         "square root": (lambda b: Power(b, Rational(1, 2)), W["f"]),
@@ -203,13 +206,8 @@ def domain_hits():
 
 ALLOWED_DOMAIN: dict = {}
 
-_G4_6 = "pending: lane P, G4-6 (F25G4 K3a S-1: Power's typing contract and domain, only a scalar base)"
-PENDING_DOMAIN = {
-    **{(op, name): _G4_6 for op in ("inverse", "square root", "symbolic power")
-       for name in ("1-form", "2-form", "E-section", "bivector", "vector")},
-    **{(op, "twin"): "pending: lane P, T2a M-2 (f^(-1), f^(1/2), f^k of a function is a function)"
-       for op in ("inverse", "square root", "symbolic power")},
-}
+#: empty since the F25-5 merge (lane P: G4-6 Power's typing contract and domain; T2a M-2)
+PENDING_DOMAIN: dict = {}
 
 
 def test_ks10_no_partial_operation_is_typed_outside_its_domain():
