@@ -342,3 +342,27 @@ def test_a_kept_slow_test_has_its_own_ceiling(tmp_path):
     keep_low = _LIST + "keep\t0.2\ttests/test_inner.py::test_slow\n"
     proc = _run(tmp_path, patch=_PER_TEST, listing=keep_low)
     assert proc.returncode == 1 and "its keep ceiling 0.2 s" in proc.stdout, proc.stdout + proc.stderr
+
+
+def _map_tracer_sides(tmp_path, patch=()):
+    """K-SAG F25-5 C: a run traced by the affected-test map tool (its tracer loaded as the plugin
+    ``_affected_plugin``) is not judged; the same tests in a plain run are."""
+    (tmp_path / "_affected_plugin.py").write_text("# a stand-in for audit/tools/_affected_plugin.py\n",
+                                                   encoding="utf-8")
+    env = {"PYTHONPATH": str(tmp_path)}
+    plain = _run(tmp_path, patch=_PER_TEST + tuple(patch), env_set=env)
+    assert plain.returncode == 1 and "FAILED tests/conftest.py::slow_tier_ratchet" in plain.stdout, (
+        plain.stdout + plain.stderr)
+    traced = _run(tmp_path, "-p", "_affected_plugin", "tests", patch=_PER_TEST + tuple(patch), env_set=env)
+    assert traced.returncode == 0 and "slow_tier_ratchet" not in traced.stdout, traced.stdout + traced.stderr
+
+
+def test_a_run_traced_by_the_map_tool_is_not_judged_and_a_plain_run_is(tmp_path):
+    _map_tracer_sides(tmp_path)
+
+
+def test_wrong_fix_a_map_tracer_guard_that_matches_plain_runs_is_seen(tmp_path):
+    # the guard widened to every run: the plain side must turn red
+    widened = (("    return config.pluginmanager.has_plugin(MAP_TRACER_PLUGIN)", "    return True"),)
+    with pytest.raises(AssertionError):
+        _map_tracer_sides(tmp_path, widened)

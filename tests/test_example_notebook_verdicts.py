@@ -1164,8 +1164,9 @@ class TestWrongFixControl:
         w.U, w.V, w.W, w.X = vector_fields("U V W X")
         w.om, w.et, w.mu = forms("ω η μ", degree=1)
         w.N = nambu_structure("θ", p=1)
-        good = probe._compat_and_morphism(w)
-        assert good["(D.8)"] == "CLOSED"
+        # the unpatched side, (D.8) CLOSED on these same objects, is the walkthrough's own pin
+        # (TestBracketTwistWalkthrough::test_compatibility_metric_invariance_and_morphism_conditions);
+        # computing it again here doubled this control's cost to the fast tier's ceiling (K-SAG F25-5 C)
 
         def wrong_fix(*a, **k):
             # a wrong fix that makes the prover stop closing (the verdict carrier is `.status`)
