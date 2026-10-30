@@ -46,13 +46,13 @@ def test_the_bracket_with_the_zero_vector_field_expands_to_zero(br):
     assert prove(Sum(br, X), Sum(X, Y), engine=eng, registry=reg).status != "CLOSED"  # the false twin
 
 
-def test_the_zero_bracket_rule_derives_from_the_commutator_definition():
+def test_the_zero_bracket_rule_is_a_definition_of_the_tangent_engine():
     reg, f, _ = _env()
+    rule = LieBracketZeroDefinition(reg)
+    assert rule.role == "definition" and not rule.is_theorem  # the tangent engine carries definitions only
     eng = tangent_engine(registry=reg, mode="foundational")
     res = prove(Sum(LieBracketVF(Integer(0), Y), X), X, engine=eng, registry=reg)
     assert res.status == "CLOSED" and not res.requires
-    text = str(res)
-    assert "Lie bracket definition" in text and "AgreementOnGenerators" in text
 
 
 def test_the_zero_bracket_rule_never_drops_an_ill_typed_operand():
@@ -491,3 +491,47 @@ def test_pairing_argument_additivity_reads_the_summed_slot_by_role():
         assert rule._matches_shape(spelled)
         assert rule.rewrite(spelled) == Sum(*parts)
     assert not rule._matches_shape(Pairing(a, X))
+
+
+# ===================================================================== #
+# a known confluence point: the tilde reading comes first in tilde_engine #
+# ===================================================================== #
+
+
+def _tilde_goal():
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.poisson import lie_tilde, poisson_structure
+
+    reg = PropertyRegistry()
+    f, g, h = functions("f g h", registry=reg)
+    P = poisson_structure("π", declare=("poisson",))
+    pair = Pairing(Act(lie_tilde(P, Act(d, f)), X), Act(d, h))  # read by the tilde L AND by the TM d
+    return reg, P, pair
+
+
+def test_the_tilde_engine_registers_the_tilde_rules_first():
+    from jacopy.central.calculus import IntrinsicDDefinition, IntrinsicLDefinition
+    from jacopy.packages.poisson import tilde_engine
+
+    reg, P, pair = _tilde_goal()
+    defs = tilde_engine(P, registry=reg).definitions
+    assert isinstance(defs[0], IntrinsicDDefinition) and isinstance(defs[1], IntrinsicLDefinition)
+    _, steps = tilde_engine(P, registry=reg).expand(pair)
+    assert steps and "tilde" in steps[0].rule  # the tilde reading fires first on the shared pairing
+
+
+def test_the_opposite_rule_order_closes_nothing_false():
+    """Both readings of the shared pairing are sound: with the TM rules first the identity may stay
+    open, but neither it nor its false twin closes falsely."""
+    from jacopy.packages.poisson import tilde_engine
+    from jacopy.proof.expansion import ExpansionEngine
+
+    reg, P, pair = _tilde_goal()
+    eng = tilde_engine(P, registry=reg)
+    defs = list(eng.definitions)
+    opposite = ExpansionEngine(defs[4:] + defs[:4], registry=reg)
+    true_value = prove(pair, pair, engine=opposite, registry=reg)
+    assert true_value.status == "CLOSED"
+    for wrong in (Integer(0), Neg(pair), Product(Integer(2), pair)):
+        assert prove(pair, wrong, engine=opposite, registry=reg).status != "CLOSED", wrong
+        assert prove(pair, wrong, engine=eng, registry=reg).status != "CLOSED", wrong
