@@ -773,6 +773,12 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             v = _worst([_fits(k, "vector") for k in fixed])
         elif sk == "covector":
             v = _worst([_fits(k, "form", 1) for k in fixed])
+        elif head.kind == "tensor" and head.signature:
+            # a mixed (q, r) tensor: the covector slots first, then the vector slots
+            # (THE slot order of the evaluation nodes; K-SAG F25-5, F25G4 K3c S-1)
+            q = head.signature[0]
+            v = _worst([_fits(kind_of(x, registry), "form", 1) if pos < q else _fits(kind_of(x, registry), "vector")
+                        for pos, x in expr.fixed])
         else:
             v = _worst([_BAD if k.kind == "mismatch" else _OK for k in fixed])  # mixed slots: kinds per slot unknown
         # the slot kind is the HEAD's: a form's / (0, r) tensor's slots take
@@ -2576,20 +2582,33 @@ def _kind_of_multi_eval(expr, registry) -> Kind:
             return MISMATCH  # more arguments than slots
         else:
             # a MIXED (q, r) tensor: each argument a vector (it fills a lower
-            # slot) or a 1-form (an upper one) — the slot order is the tensor's
-            # own convention, not judged here, but the KINDS fix the value: on
+            # slot) or a 1-form (an upper one), and the KINDS fix the value: on
             # n_v vectors and n_c 1-forms a (q − n_c, r − n_v) tensor (K-SAG
-            # F25-T4: T(Y) of a (1, 1) tensor is a vector)
+            # F25-T4: T(Y) of a (1, 1) tensor is a vector). The slot ORDER is the
+            # one convention of the evaluation node (core.multi_eval, Tensor.__call__):
+            # the covector slots first, then the vector slots — a 1-form after a
+            # vector stands in a vector slot, a known error (K-SAG F25-5, F25G4
+            # K3c S-1: M(X, a) of a (1, 1) tensor was typed a function)
             if any(a.kind == "zero" for a in args):
                 return ZERO
             verdicts, nv, nc = [], 0, 0
             for a in args:
                 av = _as_vector(a)
-                if av.kind == "vector":
+                if a.kind == "zero":
+                    # the numeral 0 is the zero of the slot it stands in: a
+                    # covector slot while those last, a vector slot after
+                    if nv == 0 and nc < q:
+                        nc += 1
+                    else:
+                        nv += 1
+                    verdicts.append(_OK)
+                elif av.kind == "vector":
                     nv += 1
                     verdicts.append(_OK)
                 else:
                     fv = _fits(a, "form", 1)
+                    if fv == _OK and nv:
+                        fv = _BAD  # a 1-form in a vector slot
                     nc += fv == _OK
                     verdicts.append(fv)
             if nv > r or nc > q:

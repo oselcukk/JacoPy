@@ -11,6 +11,13 @@ the same family closes.
 * G4-14 (K3b S-7): a caller's subclass of a typed library operator that
   states nothing is typed as its library class (atom, action and typing
   contract: one judgment), never by the "own degree" fallback.
+* G4-15 (K3c S-1): a mixed (q, r) tensor takes its covector slots first, then
+  its vector slots (one slot order for MultiEval and PartialEval); a slot
+  symmetry that trades a covector slot for a vector slot contradicts the
+  head's type and is never read.
+* T2a M-3 / K3c M-1: ``Antisymmetric`` is read on a typed (0, 2) tensor as
+  ``Symmetric`` is. K3c M-2: a nested evaluation ``t(X)(Y, Z)`` of a form
+  alternates in its remaining slots.
 """
 
 from __future__ import annotations
@@ -20,7 +27,7 @@ import pytest
 from jacopy import prove
 from jacopy.algebra.derivation import Act
 from jacopy.central.algebroid import algebroid, algebroid_engine
-from jacopy.central.objects import Bundle, forms, functions, p_vectors, vector_fields
+from jacopy.central.objects import Bundle, forms, functions, p_vectors, tensors, vector_fields
 from jacopy.central.objects.connection import connection
 from jacopy.central.objects.interior import Interior
 from jacopy.central.objects.kind import has_typing_contract, kind_of
@@ -30,9 +37,12 @@ from jacopy.central.objects.partial_eval import PartialEval
 from jacopy.central.tangent.exterior import CARTAN_TM
 from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Integer, Neg, Product, Sum
+from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
+from jacopy.core.properties import Antisymmetric, SlotSymmetries, Symmetric
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
+from jacopy.errors import MultiEvalSlotError
 
 CLOSED = "CLOSED"
 INVALID = "INVALID"
@@ -151,3 +161,71 @@ def test_a_callers_operator_subclass_has_one_judgment_with_its_library_class(ctx
 def test_a_callers_flat_subclass_value_closes_as_the_library_one(ctx):
     mf, a, X = _MyFlat(ctx["g"]), ctx["a"], ctx["X"]
     assert _status(Sum(Act(mf, X), a), Sum(a, Act(mf, X)), ctx["eng"], ctx["reg"]) == CLOSED
+
+
+# --- G4-15: slot order and slot symmetries of a mixed tensor ---------------
+
+
+def test_a_mixed_tensor_takes_its_covector_slots_first(ctx):
+    reg, a, X = ctx["reg"], ctx["a"], ctx["X"]
+    (M,) = tensors("M", upper=1, lower=1)
+    assert kind_of(M(a, X), reg).kind == "function"
+    assert kind_of(MultiEval(M, X, a, slot_kind="mixed"), reg).kind == "mismatch"
+    assert kind_of(MultiEval(M, X, slot_kind="mixed"), reg).kind == "vector"  # T(Y) of a (1, 1) tensor
+    (T,) = tensors("T", upper=1, lower=2)
+    assert kind_of(PartialEval(T, 3, {0: a}, slot_kind="mixed"), reg).kind == "tensor"
+    assert kind_of(PartialEval(T, 3, {0: X}, slot_kind="mixed"), reg).kind == "mismatch"
+    assert kind_of(PartialEval(T, 3, {1: a}, slot_kind="mixed"), reg).kind == "mismatch"
+
+
+@pytest.mark.parametrize("decl", [
+    Symmetric(), Antisymmetric(), SlotSymmetries(2, (((1, 0), 1),)), SlotSymmetries(2, (((1, 0), -1),)),
+])
+def test_a_slot_symmetry_across_slot_kinds_is_never_read(decl):
+    reg = PropertyRegistry()
+    (a,) = forms("a", degree=1)
+    (X,) = vector_fields("X")
+    (M,) = tensors("M", upper=1, lower=1)
+    reg.declare(M, decl)
+    swapped = MultiEval(M, X, a, slot_kind="mixed")
+    assert prove(M(a, X), swapped, registry=reg).status == INVALID
+    assert prove(M(a, X), Neg(swapped), registry=reg).status == INVALID
+    assert prove(M(a, X), Integer(0), registry=reg).status != CLOSED
+    with pytest.raises(MultiEvalSlotError, match="do not trade places"):
+        M(a, X).slot_symmetry(reg)
+
+
+def test_a_slot_symmetry_within_one_slot_kind_closes():
+    reg = PropertyRegistry()
+    (a,) = forms("a", degree=1)
+    X, Y = vector_fields("X Y")
+    (T,) = tensors("T", upper=1, lower=2)
+    reg.declare(T, SlotSymmetries(3, (((0, 2, 1), 1),)))
+    assert prove(T(a, X, Y), T(a, Y, X), registry=reg).status == CLOSED
+    (M,) = tensors("M", upper=1, lower=1)
+    assert prove(Sum(M(a, X), Neg(M(a, X))), Integer(0), registry=reg).status == CLOSED
+
+
+# --- T2a M-3 / K3c M-1, K3c M-2: alternation of typed and nested heads ------
+
+
+def test_antisymmetric_is_read_on_a_typed_covariant_tensor():
+    reg = PropertyRegistry()
+    X, Y = vector_fields("X Y")
+    (A,) = tensors("A", upper=0, lower=2)
+    (B,) = tensors("B", upper=0, lower=2)
+    reg.declare(A, Antisymmetric())
+    assert prove(A(X, Y), Neg(A(Y, X)), registry=reg).status == CLOSED
+    assert prove(A(X, X), Integer(0), registry=reg).status == CLOSED
+    assert prove(A(X, Y), A(Y, X), registry=reg).status != CLOSED
+    assert prove(B(X, Y), Neg(B(Y, X)), registry=reg).status != CLOSED
+
+
+def test_a_nested_evaluation_of_a_form_alternates_in_its_remaining_slots():
+    reg = PropertyRegistry()
+    X, Y, Z = vector_fields("X Y Z")
+    (t,) = forms("t", degree=3)
+    tX = MultiEval(t, X)
+    assert prove(MultiEval(tX, Y, Z), Neg(MultiEval(tX, Z, Y)), registry=reg).status == CLOSED
+    assert prove(MultiEval(tX, Y, Y), Integer(0), registry=reg).status == CLOSED
+    assert prove(MultiEval(tX, Y, Z), MultiEval(tX, Z, Y), registry=reg).status != CLOSED
