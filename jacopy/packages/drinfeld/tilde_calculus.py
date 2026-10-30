@@ -316,6 +316,9 @@ class FISharpPairingSwapDefinition(Definition):
         return _builder
 
 
+from jacopy.packages.poisson.core import pairing_roles  # noqa: E402  (THE role read of a pairing)
+
+
 class NambuSharpPairingEvalDefinition(Definition):
     """Evaluation view of the sharp: ``⟨β, Πω⟩ → Π(α₁,…,α_p, β)``
     when ``ω = α₁∧…∧α_p`` decomposes into 1-forms (a single 1-form
@@ -368,20 +371,20 @@ class NambuSharpPairingEvalDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         from jacopy.core.pairing import Pairing
 
-        return (
-            isinstance(expr, Pairing)
-            and isinstance(expr.X, NambuSharpVF)
-            and _same_value(expr.X.pi, self._N.pi)
-            and self._legs(expr.X.omega) is not None
-        )
+        return isinstance(expr, Pairing) and pairing_roles(expr, self._sharp) is not None
+
+    def _sharp(self, x) -> bool:
+        # the Nambu sharp read by ROLE, either slot (pairing_roles)
+        return isinstance(x, NambuSharpVF) and _same_value(x.pi, self._N.pi) and self._legs(x.omega) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.multi_eval import MultiEval
 
+        sharp, beta, _ = pairing_roles(expr, self._sharp)
         return MultiEval(
             self._N.pi,
-            *self._legs(expr.X.omega),
-            expr.alpha,
+            *self._legs(sharp.omega),
+            beta,
             alternating=True,
             slot_kind="covector",
         )

@@ -299,19 +299,24 @@ class TildeInteriorEvalDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
 
     def _matches_shape(self, expr: Expr) -> bool:
+        from jacopy.packages.poisson.core import pairing_roles
+
         if isinstance(expr, Pairing):
-            return self._is_tilde_interior_act(expr.alpha)
+            # the tilde-interior head read by ROLE, either slot (pairing_roles)
+            return pairing_roles(expr, self._is_tilde_interior_act) is not None
         if isinstance(expr, MultiEval):
             return self._is_tilde_interior_act(expr.head)
         return False
 
     def rewrite(self, expr: Expr) -> Expr:
+        from jacopy.packages.poisson.core import pairing_roles
+
         if isinstance(expr, Pairing):
-            head = expr.alpha
+            head, beta, _ = pairing_roles(expr, self._is_tilde_interior_act)
             return MultiEval(
                 head.arg,
                 head.op.form,
-                expr.X,
+                beta,
                 alternating=True,
                 slot_kind="covector",
             )
@@ -385,10 +390,18 @@ class LieDCommutationDefinition(Definition):
                 prove_L_commutes_with_d_on_functions,
             )
 
+            from jacopy.central.objects.bundle import TM
+            from jacopy.proof.kernel.extensionality import fresh_generic_section
+
             X = matched.op.vector
             f = matched.arg.arg
+            # the 1-form identity L_X(df) = d(X f) is proved on a GENERIC
+            # direction Y (⟨·, Y⟩, extensionality): a fresh, certified probe
+            # vector field, never a fixed name (K-SAG F25-5 lane R: the call
+            # lacked Y and raised TypeError in foundational mode)
+            Y = fresh_generic_section(bundle=TM, avoid=(matched,), hint="Y", registry=registry).atom
             return prove_L_commutes_with_d_on_functions(
-                X, f, registry=registry
+                X, f, Y, registry=registry
             ).require()
 
         return _builder
@@ -538,14 +551,16 @@ class TildeAnholonomyDefinition(Definition):
 
         return self._matches_shape(expr) and typed_site(expr)
 
+    def _kb(self, x) -> bool:
+        return isinstance(x, KoszulBracket) and _same_value(x.pi, self._P.pi)
+
     def _matches_shape(self, expr: Expr) -> bool:
-        if not isinstance(expr, Pairing):
+        from jacopy.packages.poisson.core import pairing_roles
+
+        roles = pairing_roles(expr, self._kb)  # the bracket read by ROLE, either slot
+        if roles is None:
             return False
-        kb, X = expr.alpha, expr.X
-        if not (
-            isinstance(kb, KoszulBracket) and _same_value(kb.pi, self._P.pi)
-        ):
-            return False
+        kb, X, _ = roles
         if not (
             isinstance(kb.alpha, CoframeField)
             and isinstance(kb.beta, CoframeField)
@@ -558,13 +573,15 @@ class TildeAnholonomyDefinition(Definition):
         return coframe.owns(kb.alpha) and coframe.owns(kb.beta) and self._frame.owns(X)
 
     def rewrite(self, expr: Expr) -> Expr:
-        kb = expr.alpha
+        from jacopy.packages.poisson.core import pairing_roles
+
+        kb, X, _ = pairing_roles(expr, self._kb)
         return tilde_anholonomy_coefficient(
             self._P,
             self._frame,
             kb.alpha.index,
             kb.beta.index,
-            expr.X.index,
+            X.index,
         )
 
 

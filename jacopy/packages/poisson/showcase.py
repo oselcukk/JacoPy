@@ -289,27 +289,32 @@ class SharpPairingLinearityDefinition(Definition):
 
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
 
+    def _roles(self, expr):
+        # the slot carrying the sharp, read by ROLE (pairing_roles)
+        from jacopy.packages.poisson.core import pairing_roles
+
+        return pairing_roles(expr, lambda x: _contains_sharp(x, self._structure))
+
     def _matches_shape(self, expr: Expr) -> bool:
-        if not isinstance(expr, Pairing):
+        roles = self._roles(expr)
+        if roles is None:
             return False
-        X = expr.X
-        if not _contains_sharp(X, self._structure):
-            return False
+        X = roles[0]
         if isinstance(X, (Sum, Neg)):
             return True
         _, scalars, _ = self._scalar_split(X)
         return bool(scalars)
 
     def rewrite(self, expr: Expr) -> Expr:
-        X = expr.X
+        X, alpha, pair = self._roles(expr)
         if isinstance(X, Sum):
             return Sum(
-                *(Pairing(expr.alpha, t) for t in X.children)
+                *(pair(t, alpha) for t in X.children)
             )
         if isinstance(X, Neg):
-            return Neg(Pairing(expr.alpha, X.arg))
+            return Neg(pair(X.arg, alpha))
         sign, scalars, core = self._scalar_split(X)
-        out: Expr = Product(*scalars, Pairing(expr.alpha, core))
+        out: Expr = Product(*scalars, pair(core, alpha))
         return Neg(out) if sign else out
 
 

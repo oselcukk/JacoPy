@@ -466,6 +466,27 @@ class HamiltonianActionDefinition(Definition):
         )
 
 
+def pairing_roles(expr, is_carrier):
+    """THE role read of a pairing ``⟨·,·⟩`` by a package rule: the slot whose
+    value ``is_carrier`` accepts (the sharp vector field, the tilde-interior
+    head, the Koszul bracket …) and the other slot, plus a rebuild that keeps
+    the input's slot order — never a read by position (a pairing is stored
+    in the order given and may be canonicalized: ``⟨β, π♯α⟩`` and
+    ``⟨π♯α, β⟩`` are one pairing; K-SAG F25-5 lane R, T K3e K-1). ``None``
+    unless exactly one slot is the carrier."""
+    from jacopy.core.pairing import Pairing
+
+    if not isinstance(expr, Pairing):
+        return None
+    first, second = expr.alpha, expr.X
+    in_first, in_second = bool(is_carrier(first)), bool(is_carrier(second))
+    if in_first == in_second:
+        return None
+    if in_second:
+        return second, first, (lambda carrier, other: Pairing(other, carrier))
+    return first, second, (lambda carrier, other: Pairing(carrier, other))
+
+
 class SharpEvaluationDefinition(Definition):
     """``⟨β, π♯(α)⟩ → π(α, β)`` — the defining evaluation of the
     sharp vector field."""
@@ -487,18 +508,18 @@ class SharpEvaluationDefinition(Definition):
 
         return self._matches_shape(expr) and typed_site(expr)
 
+    def _sharp(self, x) -> bool:
+        return isinstance(x, SharpVF) and _same_value(x.pi, self._structure.pi)
+
     def _matches_shape(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, Pairing)
-            and isinstance(expr.X, SharpVF)
-            and _same_value(expr.X.pi, self._structure.pi)
-        )
+        return pairing_roles(expr, self._sharp) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
+        sharp, beta, _ = pairing_roles(expr, self._sharp)
         return MultiEval(
             self._structure.pi,
-            expr.X.alpha,
-            expr.alpha,
+            sharp.alpha,
+            beta,
             alternating=True,
             slot_kind="covector",
         )
