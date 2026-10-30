@@ -327,3 +327,32 @@ def test_an_inhomogeneous_form_is_evaluated_component_by_component():
     ts = MultiEval(Sum(T, S), X, slot_kind="mixed")
     rhs = Sum(MultiEval(T, X, slot_kind="mixed"), MultiEval(S, X, slot_kind="vector"))
     assert prove(ts, rhs, engine=eng, registry=reg).status == CLOSED
+
+
+# --- K3b K-4 / F25G3 T2a K-2: evaluating a valued form ---------------------
+
+
+def test_a_valued_form_evaluates_on_its_coefficients_and_carries_the_value(ctx):
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    reg, a, X, Y, w, u = ctx["reg"], ctx["a"], ctx["X"], ctx["Y"], ctx["w"], ctx["u"]
+    eng, engE = tangent_engine(registry=reg), ctx["engE"]
+    au, aY, wu = Product(a, u), Product(a, Y), Product(w, u)
+    closed = [
+        (Act(Interior(X), au), Product(Pairing(a, X), u), engE),
+        (Act(Interior(X), aY), Product(Pairing(a, X), Y), eng),
+        (Pairing(aY, X), Product(Pairing(a, X), Y), eng),
+        (MultiEval(aY, X), Product(MultiEval(a, X), Y), eng),
+        (MultiEval(wu, X, Y), Product(MultiEval(w, X, Y), u), engE),
+        (MultiEval(wu, X, Y), Neg(MultiEval(wu, Y, X)), engE),
+        (Pairing(wu, X), Product(Act(Interior(X), w), u), engE),
+    ]
+    for lhs, rhs, e in closed:
+        assert prove(lhs, rhs, engine=e, registry=reg).status == CLOSED, (lhs, rhs)
+    false_twins = [
+        (Pairing(aY, X), Product(Pairing(a, Y), X), eng),
+        (MultiEval(wu, X, Y), MultiEval(wu, Y, X), engE),
+        (Act(Interior(X), au), Pairing(a, X), engE),
+    ]
+    for lhs, rhs, e in false_twins:
+        assert prove(lhs, rhs, engine=e, registry=reg).status != CLOSED, (lhs, rhs)

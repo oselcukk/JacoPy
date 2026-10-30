@@ -29,6 +29,7 @@ from jacopy.central.calculus import (
     PairingVectorScalarDefinition,
     SlotNegDefinition,
     SlotZeroDefinition,
+    ValuedHeadEvaluationDefinition,
 )
 from jacopy.central.calculus.symmetrize_rules import SymAltEvalDefinition
 from jacopy.central.calculus.partial_eval_rules import (
@@ -93,6 +94,7 @@ def tangent_engine(
             InteriorEvalDefinition(registry),
             HeadSumDefinition(registry),
             HeadScalarDefinition(registry),
+            ValuedHeadEvaluationDefinition(registry),
             PairingVectorScalarDefinition(registry),
             SlotNegDefinition(registry),
             SlotZeroDefinition(),

@@ -178,7 +178,9 @@ def sweep(depth: int = 2, nodes=None, leaves=None):
 def reason_of(node, W) -> str:
     """WHY ``node`` may be of unknown kind: ``"bare-symbol"`` (an undeclared
     plain Symbol leaf in it), ``"undeclared-structure"`` (the caller's operator
-    that declares no output degree), or ``""`` (no allowed reason)."""
+    that declares no output degree), ``"no-identity"`` (a structure node built
+    from a bare name: it records no bundle, so no slot of a named or tangent
+    bundle is shown to take it -- K-SAG F25-5), or ``""`` (no allowed reason)."""
     from jacopy.core.expr import Expr, Symbol
     from jacopy.core.fields import edges
 
@@ -192,13 +194,17 @@ def reason_of(node, W) -> str:
             found.add("bare-symbol")
         if isinstance(n, W["UserOp"]):
             found.add("undeclared-structure")
+        if isinstance(getattr(n, "_algebroid_name", None), str) and getattr(n, "_carrier", None) is None:
+            found.add("no-identity")
         stack.extend(edges(n))
         op = getattr(n, "op", None)
         if isinstance(op, Expr):
             stack.append(op)
     if "bare-symbol" in found:
         return "bare-symbol"
-    return "undeclared-structure" if found else ""
+    if "undeclared-structure" in found:
+        return "undeclared-structure"
+    return "no-identity" if found else ""
 
 
 def coverage_leaves(W):
