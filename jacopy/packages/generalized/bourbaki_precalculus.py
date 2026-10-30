@@ -124,7 +124,8 @@ def value_part(x: Expr, registry=None) -> Optional[str]:
     (a section of another non-tangent bundle — the structure nodes χ, φ, 𝔻,
     𝕃 carry THEIR algebroid's bundle in their kind, so they are read here
     through ``kind_of`` like any section; K-SAG F25-4R bq),
-    ``"TM"`` (a vector field of M), ``"zero"`` (a zero: of every slot),
+    ``"TM"`` (a vector field of M), ``"zero"`` (the untyped numeral ``0``: the
+    zero of every slot; a typed zero ``0·x`` has the part of ``x``),
     ``"other"`` (a known value of another kind — a function, a form, an
     operator — or a known type error), or ``None`` (not shown). One reading
     of THE typing (:func:`kind_of`: kind and bundle) plus the node class of
@@ -137,7 +138,12 @@ def value_part(x: Expr, registry=None) -> Optional[str]:
     if is_ill_typed(x, registry):
         return "other"
     k = kind_of(x, registry)
-    if k.kind == "zero" or k.zero:
+    if k.kind == "zero":
+        # the UNTYPED numeral 0: the zero of whichever slot it fills (THE zero
+        # rule). A TYPED zero ``0·x`` carries the type of ``x`` (bundle and
+        # degree) and is read below like ``x`` — a TM zero is no Z-section, an
+        # R zero no Z-section, another quintet's zero is that quintet's
+        # (K-SAG F25G4 K3e S-3, G4-17)
         return "zero"
     if not k.known:
         return None
@@ -170,15 +176,9 @@ def value_part(x: Expr, registry=None) -> Optional[str]:
     for part, classes in _PART_NODES.items():
         if type(core) in classes:
             return part
-    from jacopy.central.algebroid.context import AlgebroidBracket
-
-    if type(core) is AlgebroidBracket:
-        # the algebroid's bracket maps E × E → E: a bracket of two E-values is an
-        # E-value — the structure gives the type explicitly (K-SAG F25-T4: the
-        # node of [φU, φV]_E does not carry E, so the part was "not shown")
-        parts = {value_part(core.u, registry), value_part(core.v, registry)} - {"zero"}
-        if parts == {"E"}:
-            return "E"
+    # no node-class special case beyond the quintet nodes: an algebroid
+    # bracket is typed by THE typing (``kind_of([u, v]_E)`` carries E), so it
+    # never reaches this point (K-SAG F25G3 T1 K-4)
     from jacopy.proof.kernel.extensionality import is_tangent_vector_field
 
     return "TM" if is_tangent_vector_field(core, registry) else None
