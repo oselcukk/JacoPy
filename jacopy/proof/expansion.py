@@ -120,6 +120,10 @@ class _RuleMeta(type(ABC)):
         if init is not None and not is_one_shot_init(init):
             ns["__init__"] = _one_shot(init)
         cls = super().__new__(mcls, name, bases, ns, **kw)
+        # does the rule class (or a rule base of it) declare its requirements? (the undeclared-rule
+        # ratchet, tests/test_contract_rule_requirements.py; K-SAG F25-6 pilot P1)
+        req = getattr(cls, "requirements", None)
+        type.__setattr__(cls, "REQUIRES_DECLARED", req is not None and not getattr(req, "_undeclared", False))
         # an __init__ inherited from a mixin that is not a rule: guard it here
         for klass in cls.__mro__:
             if "__init__" in klass.__dict__:
@@ -456,6 +460,24 @@ class Definition(ABC, metaclass=_RuleMeta):
         marks the definition as a pure axiom.
         """
         return None
+
+    def requirements(self, expr: Expr):
+        """What this rule NEEDS to fire at ``expr`` (K-SAG F25-6 pilot P1,
+        :mod:`jacopy.proof.judgment`): a sequence of
+        :class:`~jacopy.proof.judgment.Requirement` instances — asked after
+        :meth:`matches` said yes and before :meth:`rewrite`; the engine fires
+        the rule only when :func:`~jacopy.proof.judgment.admit` admits them
+        all (an UNDEFINED or UNRECOGNIZED requirement is no match; a
+        CONDITIONAL one is recorded as the firing's own hypothesis).
+        ``()`` declares "no precondition"; ``None`` (the default) declares
+        NOTHING — the undeclared path, unchanged. A rule that needs its
+        bindings reads them off ``expr`` again, as :meth:`rewrite` does.
+        :attr:`REQUIRES_DECLARED` (set by the metaclass) says whether a rule
+        class overrides this method."""
+        return None
+
+    requirements._undeclared = True  # the base method: "nothing declared" (the metaclass reads it)
+    REQUIRES_DECLARED: bool = False
 
     @property
     def is_theorem(self) -> bool:
@@ -1156,6 +1178,27 @@ class ExpansionEngine:
                     except MissingDeclarationError:
                         if first_only:
                             raise
+                        continue
+                    # the rule's DECLARED requirements (K-SAG F25-6 pilot P1): judged by THE central
+                    # judgments before the rewrite; a refusal is "no match" (first_only raises nothing);
+                    # the recorded conditions land in this firing's own log (its hypotheses below)
+                    try:
+                        reqs = d.requirements(expr)
+                        if reqs is not None:
+                            from jacopy.proof.judgment import STRUCTURAL, admit  # noqa: WPS433
+
+                            admitted = admit(reqs, ctx[0] if ctx else None, mode=STRUCTURAL, site=d.name)
+                        else:
+                            admitted = True
+                    except budget:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 - THE engine boundary (a caller's requirements, an
+                        # unknown Requirement class): reported, the rule does not fire
+                        _rule_raised(d, exc)
+                        _discard_side(d, expr)
+                        continue
+                    if not admitted:
+                        _discard_side(d, expr)
                         continue
                     try:
                         after = d.rewrite(expr)

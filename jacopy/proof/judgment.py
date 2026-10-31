@@ -207,6 +207,7 @@ def admit(reqs: Sequence[Requirement], registry, *, mode: Mode = STRUCTURAL, sit
     (module docstring) and ``True``."""
     from jacopy.core.trust import note_user_assumption
 
+    check_requirements(reqs, site)  # loud (Q4): an unknown Requirement class is an error, not a silent refusal
     verdicts = [judge(r, registry, mode=mode) for r in reqs]
     for v in verdicts:
         if not v.admits:
