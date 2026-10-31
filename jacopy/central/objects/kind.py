@@ -1082,7 +1082,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
 
     # --- operator applications --------------------------------------
     if isinstance(expr, Act):
-        return _kind_of_act(expr, registry)
+        from jacopy.central.objects.signature import shadow_act; return shadow_act(expr, _kind_of_act(expr, registry), registry)  # noqa: E702,E501
 
     # --- brackets ---------------------------------------------------
     from jacopy.algebra.commutator import Commutator
