@@ -488,6 +488,20 @@ def _is_exp(n, names) -> bool:
     return (isinstance(n, ast.Attribute) and n.attr == "exp") or (isinstance(n, ast.Name) and n.id in names)
 
 
+def test_k_r2_positive_asks_the_subjects_definedness_first():
+    """KP K-r2: ``Positive((f − f)^(−1))`` was CONDITIONAL; an undefined subject is not positive."""
+    from jacopy.proof.judgment import FULL, STRUCTURAL, Positive, Status, judge
+
+    env = _env()
+    f = env["f"]
+    v = judge(Positive(Power(Sum(f, Neg(f)), Integer(-1))), env["reg"], mode=FULL)
+    assert v.status is Status.UNDEFINED and v.code == "undefined_value", v
+    v = judge(Positive(Power(Integer(0), Integer(-1))), env["reg"], mode=STRUCTURAL)
+    assert v.status is Status.UNDEFINED, v
+    assert judge(Positive(Power(f, Integer(-1))), env["reg"], mode=FULL).status is Status.CONDITIONAL
+    assert _gate(Power(Integer(0), Power(Sum(f, Neg(f)), Integer(-1))), env)[0] == "INVALID"
+
+
 def test_ratchet_only_the_reader_reads_the_exponent_by_its_class():
     found = _exp_class_reads()
     allowed = set(ALLOWED_EXP_CLASS_READS)

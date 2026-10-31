@@ -107,6 +107,8 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
         return Verdict(Status.UNDEFINED, "undefined_exponent")
     if ev.kind == "unevaluated" and ev.why == "foreign node":
         return Verdict(Status.UNRECOGNIZED, "foreign_node")  # a caller's numeral node: not read (M-E)
+    if ev.kind == "unevaluated" and ev.why == "budget":
+        return Verdict(Status.UNRECOGNIZED, "budget")  # over THE size budget of the reading (KP K-r1): no verdict
     n: Optional[Fraction] = ev.value if ev.kind == "exact" else None
     exponent_untyped = False
     if numeral_value(e).kind == "symbolic":
@@ -138,6 +140,8 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
         return Verdict(Status.UNDEFINED, "undefined_base")
     if bv.kind == "unevaluated" and bv.why == "foreign node":
         return Verdict(Status.UNRECOGNIZED, "foreign_node")
+    if bv.kind == "unevaluated" and bv.why == "budget":
+        return Verdict(Status.UNRECOGNIZED, "budget")
     zero = (bv.kind == "exact" and bv.value == 0) or is_zero(b, registry, mode)
     if zero and n is not None and n < 0:
         return Verdict(Status.UNDEFINED, "inverse_of_zero")  # 0^(−1), (0·T)^(−1): no object, whatever the kind
@@ -205,6 +209,41 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
         return _conditional("nonzero", nonzero, p, budget)
     return _conditional("positive", f"{bs} > 0: {ps} is defined only then (library zero test: the central "
                         "tangent calculus found no zero)", p, budget)
+
+
+def refuted_record(subject: Expr, statement: str, registry) -> Optional[str]:
+    """THE kernel's check of a RECORDED condition (K-SAG F25-6 pilot P1
+    correction round 2, rule (ii): the record form of G4-1). ``subject`` is
+    the power a judge recorded ``statement`` about (``e > 0: …``, ``b is
+    nonzero …``, ``b ≥ 0 …``, ``b > 0 …``). Read in FULL mode — THE library's
+    normal form of the exponent / base — the condition may be REFUTED: the
+    exponent of an ``e > 0`` record is a zero or a non-positive number, the
+    base of a ``b ≠ 0`` / ``b > 0`` record is a zero, the base of a
+    ``b ≥ 0`` / ``b > 0`` record is a negative number. Returns why, or ``None``
+    when the record stands (the library cannot read the subject: the honest
+    caller assumption). A proof under a refuted assumption is no proof."""
+    if not isinstance(subject, Power):
+        return None
+    b, e = subject.base, subject.exp
+    es, bs = e._repr_inner(), b._repr_inner()
+    if statement.startswith(f"{es} > 0"):
+        ev = base_value(e, registry, mode=FULL)
+        if (ev.kind == "exact" and ev.value <= 0) or (ev.kind == "unevaluated" and ev.sign == -1) \
+                or is_zero(e, registry, FULL):
+            return f"the recorded condition '{es} > 0' is refuted: THE library reads {es} as a zero or a non-positive number"
+        return None
+    about_base = (statement.startswith(f"{bs} is nonzero") or statement.startswith(f"{bs} > 0")
+                  or statement.startswith(f"{bs} ≥ 0"))
+    if not about_base:
+        return None
+    bv = base_value(b, registry, mode=FULL)
+    if statement.startswith(f"{bs} is nonzero") or statement.startswith(f"{bs} > 0"):
+        if (bv.kind == "exact" and bv.value == 0) or is_zero(b, registry, FULL):
+            return f"the recorded condition on {bs} is refuted: THE library reads {bs} as a zero"
+    if statement.startswith(f"{bs} ≥ 0") or statement.startswith(f"{bs} > 0"):
+        if (bv.kind == "exact" and bv.value < 0) or (bv.kind == "unevaluated" and bv.sign == -1):
+            return f"the recorded condition on {bs} is refuted: THE library reads {bs} as a negative number"
+    return None
 
 
 def non_natural_powers(e: Expr, visited: Optional[set] = None):

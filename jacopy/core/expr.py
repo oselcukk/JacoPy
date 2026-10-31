@@ -617,6 +617,10 @@ class FactorContext:
         return f"FactorContext(before={self.before!r}, after={self.after!r})"
 
 
+#: the largest natural exponent :meth:`Power.natural_expansion` expands into a product (the size budget)
+NATURAL_EXPANSION_LIMIT = 4096
+
+
 class Power(Expr):
     """Exponentiation ``base ** exp``.
 
@@ -663,6 +667,14 @@ class Power(Expr):
             return One if is_defined(self._base) else None
         if n == 1:
             return self._base
+        if n > NATURAL_EXPANSION_LIMIT:
+            # THE size budget of a natural power (K-SAG F25-6 pilot P1 correction round 2, KP K-r1): the
+            # n-fold product of 2^(2^20) factors is no object the library builds; a named error, never an
+            # OverflowError / MemoryError out of a prove entry (the gate reports a library error as RESIDUAL)
+            from jacopy.errors import JacoPyValueError  # noqa: WPS433
+
+            raise JacoPyValueError(f"a natural power with exponent {n} exceeds the expansion budget "
+                                   f"({NATURAL_EXPANSION_LIMIT} factors)")
         return Product(*([self._base] * n))
 
     def exponent_class(self) -> str:

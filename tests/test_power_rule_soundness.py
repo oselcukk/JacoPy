@@ -194,3 +194,8 @@ def test_k6_the_model_differentiates_through_a_zero_of_the_base(env):
     # DEFINEDNESS_MISMATCH at f = x², x = 0 (√f = |x| is not differentiable there although (√f)² = x² is); never a
     # false AGREE, but a condition broken only at such a point is not detected as unnecessary
     assert PW.compare(Act(X, Power(Power(f, H), Integer(2))), Act(X, f), at0)[0] == PW.DEFINEDNESS_MISMATCH
+    # KP K-r6: where the real power is defined on one side or at the point only, the model gives no derivative
+    neg = PW.Model({f: -PW.x ** 2, g: PW.x}, {X: 1 + 0 * PW.x}, [Fraction(0)])
+    assert PW.derivative_at(Power(f, Rational(3, 2)), neg, Fraction(0)) is None  # domain {0}
+    assert PW.derivative_at(Power(g, Rational(3, 2)), neg, Fraction(0)) is None  # domain [0, oo): one-sided
+    assert PW.derivative_at(Power(f, Rational(5, 3)), neg, Fraction(0)) == 0  # an odd root: two-sided, fine

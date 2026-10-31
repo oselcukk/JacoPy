@@ -133,9 +133,19 @@ def _judge_positive(req: Positive, registry, mode: Mode) -> Verdict:
     from jacopy.proof.kernel.power_domain import base_value, is_zero
 
     e = req.value
+    # the subject's own definedness first (KP K-r2): (f − f)^(−1) is no positive number; in FULL mode its
+    # inner powers are judged with THE library normal form (is_defined alone reads structurally)
+    from jacopy.proof.kernel.extensionality import is_defined
+    from jacopy.proof.kernel.power_domain import expression_conditions
+
+    if not is_defined(e, registry) or any(v.status is Status.UNDEFINED
+                                          for _, v in expression_conditions(e, registry, mode=mode)):
+        return Verdict(Status.UNDEFINED, "undefined_value")
     r = base_value(e, registry, mode=mode)
     if r.kind == "undefined":
         return Verdict(Status.UNDEFINED, "undefined_value")
+    if r.kind == "unevaluated" and r.why == "budget":
+        return Verdict(Status.UNRECOGNIZED, "budget")
     if r.kind == "unevaluated":
         if r.why == "foreign node":
             return Verdict(Status.UNRECOGNIZED, "foreign_node")
@@ -227,15 +237,24 @@ def admit(reqs: Sequence[Requirement], registry, *, mode: Mode = STRUCTURAL, sit
     """May the rewrite at ``site`` fire? ``False`` when any requirement is
     ``UNDEFINED`` or ``UNRECOGNIZED`` (counted); else every ``CONDITIONAL``
     condition is recorded as a caller assumption in the current reads log
-    (module docstring) and ``True``."""
+    (module docstring) and ``True``.
+
+    A CONDITIONAL verdict is admitted in ``FULL`` mode only (K-SAG F25-6
+    pilot P1 correction round 2, S-α: the structural judgment cannot test the
+    assumption it would record against THE library's own zero / sign reading
+    — ``0^e → 0`` with ``e > 0`` recorded while the library knows ``e = 0``;
+    the G4-1 rule). In ``STRUCTURAL`` mode it is a refusal (counted as
+    ``conditional_structural``): a rewrite folds a value on a DEFINED verdict
+    only."""
     from jacopy.core.trust import note_user_assumption
 
     check_requirements(reqs, site)  # loud (Q4): an unknown Requirement class is an error, not a silent refusal
     verdicts = [judge(r, registry, mode=mode) for r in reqs]
     for v in verdicts:
-        if not v.admits:
+        conditional_structural = v.status is Status.CONDITIONAL and mode is not FULL
+        if not v.admits or conditional_structural:
             if _STATS_ON:
-                key = (site, v.status.name, v.code)
+                key = (site, v.status.name, "conditional_structural" if conditional_structural else v.code)
                 _STATS[key] = _STATS.get(key, 0) + 1
             return False
     for v in verdicts:

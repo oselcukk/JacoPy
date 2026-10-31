@@ -793,6 +793,10 @@ def _kind_of_power(expr, registry) -> Kind:
       itself. Unknown only when an operand is."""
     cls = expr.exponent_class()
     if cls == "natural":
+        from jacopy.core.expr import NATURAL_EXPANSION_LIMIT  # noqa: WPS433
+
+        if expr.exponent_value() > NATURAL_EXPANSION_LIMIT:
+            return UNKNOWN  # over THE expansion budget (KP K-r1): no product to type; the gate refuses (untyped)
         return kind_of(expr.natural_expansion(), registry)
     base = kind_of(expr.base, registry)
     if base.kind == "mismatch":

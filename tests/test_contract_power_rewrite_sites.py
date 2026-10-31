@@ -331,3 +331,112 @@ def test_k1_k1_the_power_rule_declares_the_lowered_power_itself():
     # and the rule itself refuses when the lowered power is undefined: X((f−f)^(1/2)) does not produce (f−f)^(−1/2)
     res = prove(Act(X, Power(Sum(f, Neg(f)), H)), Integer(0), engine=env["eng"], registry=env["reg"])
     assert res.status == "CLOSED" and not any("(-1/2)" in s.after._repr_inner() for s in res.chain.steps)
+
+
+def _full_zero_exponents(env):
+    """Exponents that are no structural zero but THE library's normal form reduces to 0 (K1 R1-S1, KP S-r1)."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import forms
+    from jacopy.central.objects.interior import Interior
+
+    f, g, X = env["f"], env["g"], env["X"]
+    (w,) = forms("w", degree=2)
+    return [Act(Interior(X), Act(Interior(X), w)),
+            Sum(Act(X, Product(f, g)), Neg(Product(f, Act(X, g))), Neg(Product(g, Act(X, f)))),
+            Sum(Act(X, Power(f, Integer(2))), Neg(Product(Integer(2), f, Act(X, f))))]
+
+
+@pytest.mark.parametrize("method", ["expand", "search"])
+def test_s_alpha_no_conditional_fold_on_a_library_zero_exponent(method):
+    """Correction round 2, S-α: ``0^e → 0`` closed with the record "e > 0" while THE library knows e = 0
+    (``e = ι_Xι_X w``, ``X(f·g) − f·X(g) − g·X(f)``): the value rule asks Positive(e) in FULL mode and is
+    refused; ``0^e = 1`` (0^0) closes without a record."""
+    from jacopy.proof import prove
+
+    env = _env()
+    for e in _full_zero_exponents(env):
+        res = prove(Power(Integer(0), e), Integer(0), engine=env["eng"], registry=env["reg"], method=method)
+        assert res.status in ("RESIDUAL", "INVALID"), (e, method, res.status, res.reason)
+        assert not any("> 0" in a.name for a in res.requires), [a.name for a in res.requires]
+        res = prove(Power(Integer(0), e), Integer(1), engine=env["eng"], registry=env["reg"], method=method)
+        assert res.status == "CLOSED" and not any("defined only" in a.name for a in res.requires), (e, method, res.status)
+    # the structural-zero exponents of round 1 behave the same (0^(0·g) = 1)
+    assert _prove(env, Power(Integer(0), Product(Integer(0), env["g"])), Integer(1)) == ("CLOSED", [])
+    # a true symbol still folds with its record (K2 K-1: (f − f)^k = 0, k > 0), judged in FULL mode
+    assert _prove(env, Power(Sum(env["f"], Neg(env["f"])), env["k"]), Integer(0))[0] == "CLOSED"
+
+
+def test_rule_ii_a_refuted_record_never_closes():
+    """Correction round 2, rule (ii): the kernel reads every recorded condition's subject in FULL mode; a
+    refuted one (``e > 0`` of a zero exponent, ``b ≠ 0`` of a zero base) makes the result INVALID."""
+    from jacopy.core.registry import track_reads
+    from jacopy.core.trust import note_user_assumption
+    from jacopy.proof import certify
+    from jacopy.proof.chain import ProofChain
+    from jacopy.proof.result import Goal, gate_declarations_step
+    from jacopy.proof.step import ProofStep
+
+    env = _env()
+    f = env["f"]
+    e = _full_zero_exponents(env)[1]
+    p = Power(Integer(0), e)
+    # a chain whose carried record a structural judge would have made: refuted in FULL
+    with track_reads() as log:
+        note_user_assumption(p, f"{e._repr_inner()} > 0: {p._repr_inner()}, a power of a zero, is defined only then")
+    carrier = gate_declarations_step(p, log)
+    res = certify(Goal(p, Integer(0)), ProofChain([carrier, ProofStep(p, Integer(0), rule="hand")]), registry=env["reg"])
+    assert res.status == "INVALID" and "refuted" in res.reason, (res.status, res.reason)
+    # the same with a zero base recorded nonzero
+    zero = Sum(f, Neg(f))
+    q = Power(zero, Integer(-1))
+    with track_reads() as log:
+        note_user_assumption(q, f"{zero._repr_inner()} is nonzero (invertible): {q._repr_inner()} is defined only then")
+    carrier = gate_declarations_step(Product(q, zero), log)
+    res = certify(Goal(Product(q, zero), Integer(1)),
+                  ProofChain([carrier, ProofStep(Product(q, zero), Integer(1), rule="hand")]), registry=env["reg"])
+    assert res.status == "INVALID", (res.status, res.reason)
+    # a record THE library cannot refute stands (f is a free function): the kernel keeps the honest assumption
+    with track_reads() as log:
+        note_user_assumption(Power(f, Integer(-1)), "f is nonzero (invertible): (f**-1) is defined only then")
+    carrier = gate_declarations_step(f, log)
+    res = certify(Goal(f, f), ProofChain([carrier, ProofStep(f, f, rule="hand")]), registry=env["reg"])
+    assert res.status != "INVALID"
+
+
+def test_the_size_budget_refuses_without_hanging():
+    """KP K-r1: huge powers / roots are UNRECOGNIZED (budget) in the reader, the judgment and the gate; a huge
+    natural exponent is a named library error the gate reports as RESIDUAL; nothing hangs or overflows."""
+    import time
+
+    from jacopy.core.numeral import numeral_value
+    from jacopy.errors import JacoPyValueError
+    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.kernel.power_domain import power_domain
+
+    env = _env()
+    f = env["f"]
+    big = [Power(Integer(2), Power(Integer(2), Integer(40))),
+           Power(Sum(Integer(1), Rational(1, 10 ** 30)), Power(Integer(10), Integer(40))),
+           Power(Integer(2), Rational(1, 1000001)), Power(Integer(2), Rational(10 ** 6, 3)),
+           Power(Integer(2), Power(Integer(2), Integer(20)))]
+    t0 = time.monotonic()
+    for e in big:
+        r = numeral_value(e)
+        assert r.kind == "unevaluated" and r.why == "budget" and r.sign is None, (e, r)
+        v = power_domain(Power(f, e), env["reg"], mode=FULL)
+        assert v.status is Status.UNRECOGNIZED and v.code == "budget", (e, v)
+        assert _prove(env, Power(f, e), Power(f, e))[0] == "RESIDUAL"
+    assert numeral_value(Power(Power(Integer(2), H), Power(Integer(10), Integer(6)))).sign is None
+    huge = Power(Sum(Power(Integer(2), Power(Integer(2), Integer(20))), f), Integer(-1))
+    assert _prove(env, huge, huge)[0] == "RESIDUAL"
+    assert time.monotonic() - t0 < 10
+    # a huge natural exponent: a named error at the expansion, RESIDUAL at the gate
+    with pytest.raises(JacoPyValueError):
+        Power(f, Integer(5000)).natural_expansion()
+    assert Power(f, Integer(4096)).natural_expansion() is not None
+    assert _prove(env, Power(f, Power(Integer(2), Integer(20))), Power(f, Power(Integer(2), Integer(20))))[0] == "RESIDUAL"
+    # within budget everything still reads
+    assert numeral_value(Power(Integer(2), Integer(64))).value == 2 ** 64
+    assert numeral_value(Power(Integer(-8), Rational(1, 3))).value == -2
+    assert numeral_value(Power(Integer(2), Rational(1, 1000))).sign == 1
+    assert numeral_value(Power(Integer(2), Rational(1, 1025))).why == "budget"

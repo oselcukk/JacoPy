@@ -80,18 +80,39 @@ def _RANK(r: Reading) -> int:  # noqa: N802 - a key function
         return 0
     if r.kind == "unevaluated" and r.why == "foreign node":
         return 1
+    if r.kind == "unevaluated" and r.why == "budget":
+        return 2  # over budget: nothing is known (before a symbol: the whole numeral is unreadable)
     if r.kind == "symbolic":
-        return 2
-    return 3
+        return 3
+    return 4
+
+
+#: THE size budget of the numeral reading (K-SAG F25-6 pilot P1 correction round 2, KP K-r1): a power whose
+#: result would exceed this many bits, a root of a higher degree, or an interval scale beyond it is not
+#: evaluated — ``Reading("unevaluated", why="budget")``, unsigned: every consumer refuses (UNRECOGNIZED
+#: ``budget``), none hangs or overflows
+BUDGET_BITS = 1 << 16
+BUDGET_ROOT_DEGREE = 1 << 10
+_BUDGET = Reading("unevaluated", why="budget")
+
+
+def _within_budget(b: Fraction, n: int) -> bool:
+    """``b^n`` (an integer ``n``) stays under :data:`BUDGET_BITS` bits (numerator and denominator)."""
+    bits = max(abs(b.numerator).bit_length(), b.denominator.bit_length())
+    return bits * abs(n) <= BUDGET_BITS
 
 
 def exact_root(v: Fraction, q: int) -> Optional[Fraction]:
     """The exact ``q``-th root of ``v`` (``q ≥ 1``) when it is rational, else
     ``None``: the real root — for an odd ``q`` of a negative ``v`` too
     (``(−8)^(1/3) = −2``); for an even ``q`` of a negative ``v`` there is none
-    (the caller decides that it is undefined, not merely irrational)."""
+    (the caller decides that it is undefined, not merely irrational). A root
+    degree above :data:`BUDGET_ROOT_DEGREE` is not attempted (``None``; the
+    caller reads the budget)."""
     if q == 1:
         return v
+    if q > BUDGET_ROOT_DEGREE:
+        return None
     if v < 0:
         if q % 2 == 0:
             return None
@@ -127,6 +148,10 @@ def _power_value(b: Fraction, e: Fraction) -> Reading:
             return Reading("undefined", why="the inverse of the numeral 0")
         if b == 0 and n == 0:
             return Reading("exact", Fraction(1))  # 0^0 = 1 (lead decision, K4 K-1)
+        if abs(b) == 1:
+            return Reading("exact", b ** (n % 2) if b < 0 else Fraction(1))
+        if not _within_budget(b, n):
+            return _BUDGET
         return Reading("exact", b ** n)
     if b == 0:
         if e > 0:
@@ -134,6 +159,8 @@ def _power_value(b: Fraction, e: Fraction) -> Reading:
         return Reading("undefined", why="a negative power of the numeral 0")
     if b < 0 and e.denominator % 2 == 0:
         return Reading("undefined", why="an even root of a negative numeral")
+    if e.denominator > BUDGET_ROOT_DEGREE or not _within_budget(b, e.numerator):
+        return _BUDGET
     root = exact_root(b, e.denominator)
     if root is None:
         return _IRRATIONAL
@@ -231,6 +258,10 @@ def numeral_bounds(e: Expr, digits: int):
                 bounds[id(node)] = None
                 continue
             ex = elo
+            widest = max(abs(blo), abs(bhi), Fraction(1))
+            if ex.denominator > BUDGET_ROOT_DEGREE or ex.denominator * digits * 4 > BUDGET_BITS \
+                    or not _within_budget(widest, ex.numerator):
+                return None  # over THE size budget: no bounds, no sign (the reading says "budget")
             if ex.denominator == 1:
                 bounds[id(node)] = _pow_bounds(blo, bhi, int(ex))
                 continue

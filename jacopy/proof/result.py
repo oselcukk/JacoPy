@@ -1498,6 +1498,14 @@ def certify(
             Assumption("legacy", f"hand-built step (not produced by a library producer): {rule}", instances=n)
             for rule, n in hand.items()
         )
+    # THE record check (K-SAG F25-6 pilot P1 correction round 2, rule (ii) — G4-1 in its record form): every
+    # caller condition a judge recorded about a power is read again in FULL mode; one THE library refutes
+    # (``e > 0`` of a zero exponent, ``b ≠ 0`` of a zero base, ``b ≥ 0`` of a negative base) makes the goal no
+    # proof — the chain used an object that does not exist — INVALID, whatever the chain says
+    refuted = _refuted_requirement(req, reg)
+    if refuted is not None:
+        return ProofResult.invalid(goal, refuted, chain=chain, generality=generality, owner=owner,
+                                   budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas))
     # a caller declaration already recorded by a step is one record (its key)
     have = {(_t_record_kind(a), _t_key_of(a)) for a in req if user_facts_of((a,))}
     req = req + tuple(a for a in extra
@@ -2000,6 +2008,22 @@ def step_definedness(steps: Sequence[ProofStep], registry):
         return None
 
     return walk(tuple(steps), "")
+
+
+def _refuted_requirement(req, registry) -> Optional[str]:
+    """The first caller record of ``req`` whose condition THE library refutes
+    (:func:`~jacopy.proof.kernel.power_domain.refuted_record`), as the
+    INVALID reason, or ``None``."""
+    from jacopy.core.trust import UserDeclaration
+    from jacopy.proof.kernel.power_domain import refuted_record
+
+    for a in req:
+        for fact in user_facts_of((a,)):
+            if type(fact) is UserDeclaration and fact.attr is None and isinstance(fact.statement, str):
+                why = refuted_record(fact.subject, fact.statement, registry)
+                if why is not None:
+                    return why
+    return None
 
 
 def step_conditions_step(start: Expr, step_log, steps: Sequence[ProofStep] = ()) -> Optional[ProofStep]:

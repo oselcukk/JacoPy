@@ -15,6 +15,7 @@ admit it (K-SAG F25-6 pilot P1, design section 4; ``jacopy.proof.judgment``).
 """
 from __future__ import annotations
 
+import ast
 import importlib
 import pkgutil
 
@@ -320,9 +321,10 @@ def test_a_declared_rule_does_not_fire_on_an_undefined_power():
     for e in (Power(Integer(0), Integer(-1)), Power(Product(Integer(0), g), Integer(-1))):
         assert _fire(ExpansionEngine([_Inverse(True)]), e, reg) == []
         assert len(_fire(ExpansionEngine([_Inverse(False)]), e, reg)) == 1  # the undeclared path: as before
-    # STRUCTURAL in the engine: f - f is no structural zero, the condition is recorded (the gate refuses the goal)
-    fired = _fire(ExpansionEngine([_Inverse(True)]), Power(zero, Integer(-1)), reg)
-    assert len(fired) == 1
+    # FULL in the engine (correction round 2, rule (i)): f - f is THE library's zero, so (f - f)^(-1) is undefined
+    # and the declared rule does not fire — the undeclared one does, as before
+    assert _fire(ExpansionEngine([_Inverse(True)]), Power(zero, Integer(-1)), reg) == []
+    assert len(_fire(ExpansionEngine([_Inverse(False)]), Power(zero, Integer(-1)), reg)) == 1
 
 
 def test_a_declared_rule_does_not_fire_on_an_unrecognized_power():
@@ -442,11 +444,11 @@ def test_admit_records_only_when_every_requirement_is_admitted():
     reg, f, g = _env()
     with track_reads() as log:
         assert admit([PowerDefined(Power(f, Integer(-1))), PowerDefined(Power(Integer(0), Integer(-1)))], reg,
-                     mode=STRUCTURAL, site="t") is False
+                     mode=FULL, site="t") is False
     assert not assumptions(log)  # a refused admission records no assumption
     with track_reads() as log:
         assert admit([PowerDefined(Power(f, Integer(-1))), PowerDefined(Power(f, Rational(1, 2)))], reg,
-                     mode=STRUCTURAL, site="t") is True
+                     mode=FULL, site="t") is True
     texts = assumptions(log)
     assert any("nonzero" in t for t in texts) and any("≥ 0" in t for t in texts), texts
 
@@ -487,10 +489,15 @@ def _code_readers():
                 return
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for n in ast.walk(node):
-                    if isinstance(n, ast.Attribute) and n.attr == "code" and isinstance(n.ctx, ast.Load) \
-                            and isinstance(n.value, ast.Name) and n.value.id in ("v", "verdict", "code") \
-                            or (isinstance(n, ast.Attribute) and n.attr == "code" and isinstance(n.ctx, ast.Load)
-                                and isinstance(n.value, ast.Name) and _is_verdict_name(node, n.value.id)):
+                    if not (isinstance(n, ast.Attribute) and n.attr == "code" and isinstance(n.ctx, ast.Load)):
+                        continue
+                    # name-independent (K1 K-2): the receiver is a call of a judge (`power_domain(...).code`), a
+                    # name bound to one (any name), or an element the judgment's own iterators yield; the old
+                    # name heuristic stays as a backstop
+                    receiver = n.value
+                    if (isinstance(receiver, ast.Call) and _call_name(receiver) in _PRODUCERS) \
+                            or (isinstance(receiver, ast.Name) and (receiver.id in ("v", "verdict", "code")
+                                                                    or _is_verdict_name(node, receiver.id))):
                         found.add((rel, q + node.name))
                 return
             for c in ast.iter_child_nodes(node):
@@ -501,28 +508,83 @@ def _code_readers():
     return found
 
 
-def _is_verdict_name(fn, name: str) -> bool:
-    """``name`` is bound in ``fn`` to a call of judge / power_domain / Verdict / expression_conditions."""
-    import ast
+#: the producers of a Verdict: the judges, the constructor, the kernel's condition iterators
+_PRODUCERS = {"judge", "power_domain", "Verdict", "_conditional", "_judge_power", "_judge_positive", "_judge_commutes"}
+_ITERATORS = {"expression_conditions", "step_definedness"}
 
-    producers = {"judge", "power_domain", "Verdict", "_conditional"}
+
+def _call_name(call):
+    f = call.func
+    return f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else None)
+
+
+def _is_verdict_name(fn, name: str) -> bool:
+    """``name`` is bound in ``fn`` to a Verdict: assigned from a producer call, unpacked from one (a tuple
+    target), the element of a loop / comprehension over the kernel's condition iterators, or a parameter
+    annotated ``Verdict``."""
+    for a in fn.args.args + fn.args.kwonlyargs:
+        if a.arg == name and a.annotation is not None and "Verdict" in ast.unparse(a.annotation):
+            return True
     for n in ast.walk(fn):
-        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in n.targets):
-            v = n.value
-            if isinstance(v, ast.Call):
-                f = v.func
-                fname = f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else None)
-                if fname in producers:
+        if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and _call_name(n.value) in _PRODUCERS | _ITERATORS:
+            for t in n.targets:
+                if any(isinstance(x, ast.Name) and x.id == name for x in ast.walk(t)):
                     return True
         if isinstance(n, (ast.For, ast.comprehension)):
-            target = n.target
-            names = [t.id for t in ast.walk(target) if isinstance(t, ast.Name)]
-            if name in names and isinstance(n.iter, ast.Call):
-                f = n.iter.func
-                fname = f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else None)
-                if fname == "expression_conditions":
-                    return True
+            names = [t.id for t in ast.walk(n.target) if isinstance(t, ast.Name)]
+            if name in names and isinstance(n.iter, ast.Call) and _call_name(n.iter) in _ITERATORS:
+                return True
     return False
+
+
+# ------------------------------------------------------------------ #
+# ratchet: a CONDITIONAL verdict is admitted in FULL mode only         #
+# ------------------------------------------------------------------ #
+
+
+def test_ratchet_every_admit_call_is_full_mode():
+    """Correction round 2, rule (i): no STRUCTURAL caller of admit accepts a condition — admit itself refuses
+    a CONDITIONAL verdict outside FULL, and every library call site passes mode=FULL (two-way list)."""
+    import pathlib
+
+    root = pathlib.Path(__import__("jacopy").__file__).parent
+    calls = {}
+    for path in sorted(root.rglob("*.py")):
+        rel = str(path.relative_to(root))
+        if rel == "proof/judgment.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        # only the judgment's admit (imported from jacopy.proof.judgment): a local `admit` of another module
+        # (the search's node admission) is another function
+        imports_admit = any(isinstance(n, ast.ImportFrom) and n.module == "jacopy.proof.judgment"
+                            and any(a.name == "admit" for a in n.names) for n in ast.walk(tree))
+        if not imports_admit:
+            continue
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and _call_name(n) == "admit":
+                modes = [ast.unparse(k.value) for k in n.keywords if k.arg == "mode"]
+                calls[(rel, n.lineno)] = modes[0] if modes else "<default: STRUCTURAL>"
+    assert calls, "no admit call site found"
+    not_full = {k: v for k, v in calls.items() if v != "FULL"}
+    assert not not_full, not_full
+    assert {k[0] for k in calls} == {"algorithms/canonicalize.py", "algorithms/product_rule.py", "algorithms/rewrite.py",
+                                     "proof/expansion.py"}, sorted(calls)
+
+
+def test_admit_refuses_a_conditional_verdict_in_structural_mode():
+    from jacopy.core.registry import track_reads
+    from jacopy.core.trust import UserDeclaration
+    from jacopy.proof.registry_facts import facts_from_log
+
+    reg, f, g = _env()
+    with track_reads() as log:
+        assert admit([PowerDefined(Power(f, Integer(-1)))], reg, mode=STRUCTURAL, site="t") is False
+    assert not [x for x in facts_from_log(log) if isinstance(x, UserDeclaration)]
+    with track_reads() as log:
+        assert admit([PowerDefined(Power(f, Integer(-1)))], reg, mode=FULL, site="t") is True
+    assert [x for x in facts_from_log(log) if isinstance(x, UserDeclaration)]
+    # a DEFINED verdict is admitted in either mode
+    assert admit([PowerDefined(Power(f, Rational(1, 3)))], reg, mode=STRUCTURAL, site="t") is True
 
 
 def test_ratchet_no_consumer_derives_a_value_from_a_verdict_code():

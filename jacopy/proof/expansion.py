@@ -1185,9 +1185,11 @@ class ExpansionEngine:
                     try:
                         reqs = d.requirements(expr)
                         if reqs is not None:
-                            from jacopy.proof.judgment import STRUCTURAL, admit  # noqa: WPS433
+                            from jacopy.proof.judgment import FULL, admit  # noqa: WPS433
 
-                            admitted = admit(reqs, ctx[0] if ctx else None, mode=STRUCTURAL, site=d.name)
+                            # FULL: a conditional requirement is admitted only against THE library's own
+                            # reading of its subject (correction round 2, S-α)
+                            admitted = admit(reqs, ctx[0] if ctx else None, mode=FULL, site=d.name)
                         else:
                             admitted = True
                     except budget:

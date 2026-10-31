@@ -117,9 +117,9 @@ class Rule:
         if self.guard is not None and not self.guard(bindings, registry):
             return None
         if self.requires is not None:
-            from jacopy.proof.judgment import STRUCTURAL, admit  # noqa: WPS433 - the judgment sits above algorithms
+            from jacopy.proof.judgment import FULL, admit  # noqa: WPS433 - the judgment sits above algorithms
 
-            if not admit(self.requires(bindings, registry), registry, mode=STRUCTURAL, site=self.name or "Rule"):
+            if not admit(self.requires(bindings, registry), registry, mode=FULL, site=self.name or "Rule"):
                 return None
         # a right-hand-side wildcard the match did not bind would be
         # left literal: the rule does not fire, whatever the target

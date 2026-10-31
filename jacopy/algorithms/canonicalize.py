@@ -504,13 +504,16 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
 
 def _admit(requirements, site: str) -> bool:
     """THE judgment of a declared requirement list (:func:`jacopy.proof.judgment.admit`,
-    STRUCTURAL mode, in the proof context's registry); a CONDITIONAL requirement is recorded
-    into the pass's reads log, so it becomes the pass step's hypothesis."""
-    from jacopy.proof.judgment import STRUCTURAL, admit  # noqa: WPS433 - the judgment sits above algorithms
+    FULL mode, in the proof context's registry): a CONDITIONAL requirement is admitted only
+    against THE library's own reading of its subject (correction round 2, S-α) and recorded
+    into the pass's reads log, so it becomes the pass step's hypothesis. (Inside the library
+    zero judgment's own normalization FULL falls back to the structural reading and admits
+    no condition: a conservative normal form.)"""
+    from jacopy.proof.judgment import FULL, admit  # noqa: WPS433 - the judgment sits above algorithms
     from jacopy.proof.registry_facts import current_context  # noqa: WPS433
 
     ctx = current_context()
-    return admit(requirements, ctx[0] if ctx is not None else None, mode=STRUCTURAL, site=site)
+    return admit(requirements, ctx[0] if ctx is not None else None, mode=FULL, site=site)
 
 
 def _PowerDefined(p):  # noqa: N802 - the requirement class, imported lazily (the judgment sits above algorithms)

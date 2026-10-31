@@ -205,9 +205,13 @@ def derivative_at(e: Expr, model: Model, point: Fraction) -> Optional[sympy.Expr
         if ex.denominator == 1 and ex > 0:
             return ex.numerator * b ** (ex.numerator - 1) * db
         # (b^e)' = e·b^(e−1)·b': the real power b^(e−1) must exist at the point (t^(1/3), √t at 0: no)
-        lowered = real_power(b, ex - 1)
-        if lowered is not None:
-            return sympy.Rational(ex.numerator, ex.denominator) * lowered * db
+        if b != 0:
+            lowered = real_power(b, ex - 1)
+            return None if lowered is None else sympy.Rational(ex.numerator, ex.denominator) * lowered * db
+        if db != 0:
+            # a simple zero of the base: f^e ~ c·(x − x0) to the e: differentiable only for e > 1 (then 0),
+            # and for an even root only on the side where f ≥ 0 (KP K-r6): no two-sided derivative
+            return sympy.Integer(0) if ex > 1 and ex.denominator % 2 == 1 else None
         if b == 0 and db == 0:
             # the base has a zero of order m ≥ 2 at the point: f ~ c·(x − x0)^m, so f^e ~ c^e·(x − x0)^(m·e)
             # (the real power); differentiable there with derivative 0 when m·e > 1, with derivative c^e
@@ -227,6 +231,11 @@ def derivative_at(e: Expr, model: Model, point: Fraction) -> Optional[sympy.Expr
                 m += 1
             if c is None:
                 return sympy.Integer(0)  # the zero polynomial: f^e = 0 identically
+            if ex.denominator % 2 == 0 and not (m % 2 == 0 and c > 0):
+                # an even root: the real power exists where f ≥ 0 only; with f ~ c·(x − x0)^m that is a
+                # one-sided neighbourhood (m odd) or the point alone (m even, c < 0) — no two-sided
+                # derivative (KP K-r6: the model is honest about the domain, not only about the value)
+                return None
             me = Fraction(m) * ex
             if me > 1:
                 return sympy.Integer(0)
