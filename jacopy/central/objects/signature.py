@@ -38,7 +38,7 @@ from __future__ import annotations
 import os
 import threading
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from jacopy.algebra.grading import Unknown
@@ -326,27 +326,21 @@ def _operand_degree(k):
     return k.degree if isinstance(k.degree, Degree) else Unknown
 
 
-def _same_bundle(a, b) -> bool:
-    """Bundle identity through THE helper (never a caller's ``__eq__``)."""
-    if a is None or b is None:
-        return a is None and b is None
-    from jacopy.central.objects.operand import same_bundle
-
-    return same_bundle(a, b)
-
-
 def _same_kind(a, b) -> bool:
     """Two kinds are the same type, zero marks included; bundles (and the
-    values' bundles) compared by :func:`_same_bundle`."""
-    from dataclasses import replace
+    values' bundles) by THE bundle identity, :func:`jacopy.core.trust.same_bundle`."""
+    from jacopy.core.trust import same_bundle
 
+    if (a.bundle is None) != (b.bundle is None):
+        return False
+    if a.bundle is not None and not same_bundle(a.bundle, b.bundle):
+        return False
     if (a.values is None) != (b.values is None):
         return False
     if a.values is not None and not _same_kind(a.values, b.values):
         return False
     bare_a, bare_b = replace(a, bundle=None, values=None), replace(b, bundle=None, values=None)
-    return bare_a == bare_b and a.zero == b.zero and a.any_degree == b.any_degree \
-        and _same_bundle(a.bundle, b.bundle)
+    return bare_a == bare_b and a.zero == b.zero and a.any_degree == b.any_degree
 
 
 def _join(results):
@@ -362,9 +356,7 @@ def _join(results):
         if _same_kind(out, K.ZERO):
             out = r
             continue
-        if out.kind == r.kind and out.known and _same_bundle(out.bundle, r.bundle) \
-                and (out.values is None) == (r.values is None) \
-                and (out.values is None or _same_kind(out.values, r.values)):
+        if out.known and _same_kind(replace(out, degree=Unknown), replace(r, degree=Unknown)):
             out = K.Kind(out.kind, Unknown, bundle=out.bundle, values=out.values)
             continue
         return K.UNKNOWN
