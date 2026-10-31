@@ -27,6 +27,7 @@ from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.core.expr import Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
+from jacopy.packages.generalized.courant_axioms import CourantD
 
 
 def corpus():
@@ -67,6 +68,8 @@ def corpus():
         ("mv_X", MultivectorInterior.of(X, reg)), ("mv_P2", MultivectorInterior.of(P2, reg)),
         ("mv_Q", MultivectorInterior.of(Q, reg)), ("mv_f-f", MultivectorInterior.of(Sum(f, Neg(f)), reg)),
         ("mv_0*P2", MultivectorInterior.of(Product(zero, P2), reg)), ("mv_X3", MultivectorInterior.of(X3, reg)),
+        # found by the F25G5 probes: a bare-name section value (no bundle stated) and a 1-form as the operand
+        ("i_Df", Interior(CourantD("C", f))), ("mv_a", MultivectorInterior.of(a, reg)),
     ]
     return [(f"{ol} {al}", Act(op, arg), reg) for ol, op in ops for al, arg in args]
 
@@ -103,6 +106,20 @@ EXPECTED_DIVERGENCES = {
     # iota_0(0): the legacy zero direction is a TM vector by default, so the zero carries TM (the kinds agree, the
     # bundle differs); iota_0 of an E-form is typed by the form's bundle, and iota_0(0) + mu_E = mu_E is INVALID
     "i_0 0": ("form0", "form0", "legacy_gap"),
+    # a bare-name section value (CourantD("C", f), no bundle stated) does not contract a TM form in the legacy
+    # branch (is_section_valued, K3b S-4); the declaration language has no slot for "an unstated bundle of a
+    # section value" and types the contraction
+    "i_Df a": ("mismatch", "function", "inexpressible"),
+    "i_Df w": ("mismatch", "form", "inexpressible"),
+    "i_Df om": ("mismatch", "form", "inexpressible"),
+    "i_Df h_k": ("mismatch", "form", "inexpressible"),
+    "i_Df 0*w": ("mismatch", "form0", "inexpressible"),
+    "i_Df a2_TM2": ("mismatch", "function", "inexpressible"),
+    "i_Df w3_TM3": ("mismatch", "form", "inexpressible"),
+    # iota^MV of a 1-form operand: the legacy dispatch is unknown on a function (a mismatch on every other known
+    # argument), the signature a mismatch; kind_of returns a mismatch for both (the operator node is ill-typed)
+    "mv_a g": ("unknown", "mismatch", "edge_masked:mismatch"),
+    "mv_a f-f": ("unknown", "mismatch", "edge_masked:mismatch"),
 }
 
 
@@ -115,7 +132,12 @@ def _divergences():
         top = [e for e in shadow_log() if e["node"] == repr(expr)]
         assert shadow_stats()["raised"] == 0, (label, shadow_log())
         if top:
-            found[label] = (_kind(legacy), top[0]["shadow"][0] + ("0" if top[0]["shadow"][3] else ""))
+            # the logged legacy value is the dispatch value; kind_of may carry an edge's known error over it
+            e = top[0]
+            found[label] = (e["legacy"][0] + ("0" if e["legacy"][3] else ""),
+                            e["shadow"][0] + ("0" if e["shadow"][3] else ""))
+            if legacy.kind != e["legacy"][0]:
+                found[label] += ("edge_masked:" + _kind(legacy),)
     return found
 
 
@@ -123,8 +145,11 @@ def test_shadow_divergences_are_the_expected_ones():
     found = _divergences()
     unexpected = {k: v for k, v in found.items() if k not in EXPECTED_DIVERGENCES}
     vanished = sorted(k for k in EXPECTED_DIVERGENCES if k not in found)
-    changed = {k: (found[k], EXPECTED_DIVERGENCES[k][:2]) for k in found
-               if k in EXPECTED_DIVERGENCES and found[k] != EXPECTED_DIVERGENCES[k][:2]}
+    def expected(k):
+        legacy, shadow, cls = EXPECTED_DIVERGENCES[k]
+        return (legacy, shadow) + ((cls,) if cls.startswith("edge_masked") else ())
+
+    changed = {k: (found[k], expected(k)) for k in found if k in EXPECTED_DIVERGENCES and found[k] != expected(k)}
     assert not unexpected and not vanished and not changed, (unexpected, vanished, changed)
 
 

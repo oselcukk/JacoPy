@@ -39,7 +39,7 @@ import os
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from jacopy.algebra.grading import Unknown
 from jacopy.core.symbolic_degree import Degree
@@ -145,11 +145,11 @@ class Var:
 @dataclass(frozen=True)
 class ZeroDirection:
     """The numeral 0 as the operand: typed as a generic nonzero operand of the
-    slot — of degree ``degree_from`` (a node attribute) or ``degree`` — then
+    slot — of the degree ``degree_from(node)`` states, or ``degree`` — then
     zeroed. Its bundle is unstated (the argument's bundle decides)."""
 
     degree_name: Optional[str] = None
-    degree_from: Optional[str] = None
+    degree_from: Optional[Callable] = None
     degree: int = 1
 
 
@@ -239,20 +239,36 @@ class Signature:
     """The declared typing of one operator node class."""
 
     node: str
-    operand: str
+    #: the operand slot of the node (an accessor: no attribute is read by a computed name)
+    operand: Callable
     operand_kinds: Mapping[str, object]
     cases: Tuple[Case, ...]
-    #: the node attribute that states the operand degree; a contradiction is unknown
-    agrees: Optional[Tuple[str, str]] = None
+    #: ``(degree name, accessor)``: the degree the node states for its operand; a contradiction is unknown
+    agrees: Optional[Tuple[str, Callable]] = None
     #: the argument kinds the operator is defined on (``None``: the cases decide)
     domain: Optional[Tuple[str, ...]] = None
     otherwise_known: str = MISMATCH_RESULT
     otherwise_unknown: str = UNKNOWN_RESULT
+    #: a KNOWN operand of a kind outside ``operand_kinds`` on a known argument: unknown (an operand
+    #: another convention may read, ι_Λ of a bivector) or a mismatch (an operand the node cannot have)
+    operand_otherwise_known: str = UNKNOWN_RESULT
+
+
+def _vector_slot(op):
+    return op.vector
+
+
+def _multivector_slot(op):
+    return op.multivector
+
+
+def _stated_multivector_degree(op):
+    return op.multivector_degree
 
 
 INTERIOR = Signature(
     node="Interior",
-    operand="vector",
+    operand=_vector_slot,
     operand_kinds={"vector": Var(degree=None, bundle="B"), "zero": ZeroDirection(degree=1)},
     cases=(
         Case(Arg("zero"), FreeZero("form", bundle="B")),
@@ -269,14 +285,15 @@ INTERIOR = Signature(
 
 MULTIVECTOR_INTERIOR = Signature(
     node="MultivectorInterior",
-    operand="multivector",
+    operand=_multivector_slot,
     operand_kinds={
         "function": Var(degree="p"),
         "vector": Var(degree="p", bundle="B"),
         "multivector": Var(degree="p", bundle="B"),
-        "zero": ZeroDirection(degree_name="p", degree_from="multivector_degree"),
+        "zero": ZeroDirection(degree_name="p", degree_from=_stated_multivector_degree),
     },
-    agrees=("p", "multivector_degree"),
+    agrees=("p", _stated_multivector_degree),
+    operand_otherwise_known=MISMATCH_RESULT,  # a form, a tensor, an operator is no multivector
     # lead decision (F25-6, K3d S-1): ι_P, P ∈ Γ(Λ^p TM) with p = 0 included, acts on Ω^•(M) only
     domain=("zero", "function", "form"),
     cases=(
@@ -309,18 +326,45 @@ def _operand_degree(k):
     return k.degree if isinstance(k.degree, Degree) else Unknown
 
 
+def _same_bundle(a, b) -> bool:
+    """Bundle identity through THE helper (never a caller's ``__eq__``)."""
+    if a is None or b is None:
+        return a is None and b is None
+    from jacopy.central.objects.operand import same_bundle
+
+    return same_bundle(a, b)
+
+
+def _same_kind(a, b) -> bool:
+    """Two kinds are the same type, zero marks included; bundles (and the
+    values' bundles) compared by :func:`_same_bundle`."""
+    from dataclasses import replace
+
+    if (a.values is None) != (b.values is None):
+        return False
+    if a.values is not None and not _same_kind(a.values, b.values):
+        return False
+    bare_a, bare_b = replace(a, bundle=None, values=None), replace(b, bundle=None, values=None)
+    return bare_a == bare_b and a.zero == b.zero and a.any_degree == b.any_degree \
+        and _same_bundle(a.bundle, b.bundle)
+
+
 def _join(results):
+    """THE join of the results of the cases an undecided condition leaves
+    open: equal types stay; the type of the bare numeral (a value of every
+    space) gives way to the other; one kind of different degrees is that kind
+    of an unknown degree; anything else is unknown."""
     K = _kinds()
     out = results[0]
     for r in results[1:]:
-        if out == r and out.zero == r.zero:
+        if _same_kind(out, r) or _same_kind(r, K.ZERO):
             continue
-        if r.kind == "zero" and not r.zero:
-            continue
-        if out.kind == "zero" and not out.zero:
+        if _same_kind(out, K.ZERO):
             out = r
             continue
-        if out.kind == r.kind and out.known and out.bundle == r.bundle and out.values == r.values:
+        if out.kind == r.kind and out.known and _same_bundle(out.bundle, r.bundle) \
+                and (out.values is None) == (r.values is None) \
+                and (out.values is None or _same_kind(out.values, r.values)):
             out = K.Kind(out.kind, Unknown, bundle=out.bundle, values=out.values)
             continue
         return K.UNKNOWN
@@ -412,7 +456,7 @@ def _value(sig: Signature, op, arg, registry):
     """The typing of ``Act(op, arg)`` by ``sig`` BEFORE the zero rule: ``(kind,
     case, code, zero_direction)``."""
     K = _kinds()
-    operand = getattr(op, sig.operand)
+    operand = sig.operand(op)
     ok_ = K._as_vector(K.kind_of(operand, registry))
     slot = sig.operand_kinds.get(ok_.kind)
     b: dict = {}
@@ -420,17 +464,19 @@ def _value(sig: Signature, op, arg, registry):
     if isinstance(slot, ZeroDirection):
         zero_direction = True
         if slot.degree_name is not None:
-            b[slot.degree_name] = getattr(op, slot.degree_from) if slot.degree_from else Degree.const(slot.degree)
+            b[slot.degree_name] = slot.degree_from(op) if slot.degree_from is not None else Degree.const(slot.degree)
     elif isinstance(slot, Var):
         if slot.degree is not None:
             b[slot.degree] = _operand_degree(ok_)
         if slot.bundle is not None:
             b.setdefault("bundles:" + slot.bundle, []).append(ok_.bundle)
     else:
+        if ok_.known and sig.operand_otherwise_known == MISMATCH_RESULT and K.kind_of(arg, registry).known:
+            return K.MISMATCH, "operand", "operand_outside_signature", False
         return K.UNKNOWN, "operand", "operand_outside_signature", False
     if sig.agrees is not None and not zero_direction:
-        name, attr = sig.agrees
-        stated = getattr(op, attr)
+        name, stated_of = sig.agrees
+        stated = stated_of(op)
         mine = b.get(name, Unknown)
         if isinstance(mine, Degree) and isinstance(stated, Degree) and mine != stated:
             return K.UNKNOWN, "agrees", "operand_degree_contradicts_node", False
@@ -470,7 +516,9 @@ def _value(sig: Signature, op, arg, registry):
 
 def check_signature(sig: Signature, expr, registry=None):
     """THE checker: ``(Kind, case_id, code)`` of ``Act(op, arg)`` by ``sig``,
-    with the zero rule applied after the typing."""
+    with the zero rule applied after the typing. Compared with the legacy
+    dispatch value: :func:`kind_of` carries an edge's known error up after the
+    dispatch, for both alike, so a divergence it masks is recorded too."""
     K = _kinds()
     kind, case, code, zero_direction = _value(sig, expr.op, expr.arg, registry)
     if zero_direction:
@@ -500,7 +548,7 @@ def _describe(k) -> tuple:
 
 
 def _same(a, b) -> bool:
-    return a == b and a.zero == b.zero and a.any_degree == b.any_degree
+    return _same_kind(a, b)
 
 
 def _signature_of(op) -> Optional[Signature]:
@@ -525,6 +573,7 @@ def shadow_act(expr, legacy, registry=None):
         return legacy
     try:
         shadow, case, code = check_signature(sig, expr, registry)
+        legacy_seen = legacy
     except Exception as exc:  # noqa: BLE001 - the shadow never raises into the typing
         with _LOCK:
             _STATS["raised"] += 1
@@ -533,11 +582,11 @@ def shadow_act(expr, legacy, registry=None):
                          "registry_version": getattr(registry, "version", None)})
         return legacy
     with _LOCK:
-        if _same(legacy, shadow):
+        if _same(legacy_seen, shadow):
             _STATS["agree"] += 1
         else:
             _STATS["diverge"] += 1
-            _LOG.append({"node": repr(expr), "op": sig.node, "legacy": _describe(legacy),
+            _LOG.append({"node": repr(expr), "op": sig.node, "legacy": _describe(legacy_seen),
                          "shadow": _describe(shadow), "case": case, "code": code,
                          "registry_version": getattr(registry, "version", None)})
     return legacy
