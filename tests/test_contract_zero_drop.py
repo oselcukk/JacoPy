@@ -274,6 +274,11 @@ ALLOWED_ZERO_DROPS = {
     # zero-tested variable, and asks WHAT the judgment is asked about
     ("algorithms/canonicalize.py", "_canon_power", "drop: base == Zero and n is not None and (n > 0)"):
         _NUMERAL + " (0^n = 0 for a positive rational n read by THE numeral reading)",
+    ("algorithms/canonicalize.py", "_canon_power", "drop: base == Zero and n is None and _zero_power_admitted(exp, ev)"):
+        _NUMERAL + " (0^e = 0 on the domain THE power judgment records, e > 0: admitted through admit, K2 K-1)",
+    ("proof/expansion.py", "ExpansionEngine._firings", "drop: not admitted"):
+        _NOT_ZERO + " (a rule whose declared requirements THE judgment refuses does not fire: no operand is "
+        "dropped, the site stays as written)",
     ("algorithms/canonicalize.py", "like_terms_sum", "drop: coeff == 0"):
         "a cancelled core (coefficients summing to 0) is dropped only when THE value judgment (_cancels -> "
         "is_value: the prove gate admits x = x — defined, no mismatch anywhere below, no untyped contract node) "

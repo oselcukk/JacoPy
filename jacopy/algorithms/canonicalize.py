@@ -383,9 +383,14 @@ def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
     """``b^m · b^n = b^(m+n)`` among the SCALAR factors of a product (a run of
     consecutive functions commutes), when a non-natural exponent takes part
     (``f·f^(−1) = 1``, ``f^2·f^(−1) = f``; K-SAG F25-5 P, F25G4 T2a M-2 / K2
-    K-5). Every factor is a value of the domain the gate records the powers'
-    conditions on (``f ≠ 0``, ``f ≥ 0``), so the merge holds there; a
-    product of natural powers only keeps its written form."""
+    K-5). The merge DECLARES what it needs (K-SAG F25-6 pilot P1, F25G5 K4
+    S-1 / G5-1): every written power of the base is defined (THE judgment
+    records ``f ≠ 0``, ``f ≥ 0`` as the pass's hypotheses — the INPUTS'
+    conditions, not the result's: ``f·f^(−1) = 1`` records ``f ≠ 0``) and
+    the base's factors commute with every factor of the run they pass
+    (a ``NonCommuting`` factor between them refuses the merge). A base the
+    judgment refuses keeps its written form; a product of natural powers
+    only keeps its written form."""
     if len(factors) < 2 or not any(isinstance(c, Power) and not _natural_numeral(c.exp) for c in factors):
         return factors
     out: List[Expr] = []
@@ -407,6 +412,22 @@ def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
             exps[b] += e
             if isinstance(c, Power) and not _natural_numeral(c.exp):
                 nonnatural.add(b)
+        # what the regrouping needs: every base's factors are gathered at the first one, so each passes
+        # the factors strictly between them (Commutes; a NonCommuting one refuses — F25G5 K4 S-1, also in
+        # the "untouched" regrouping of a natural base); every merged power is defined (PowerDefined).
+        # One refusal keeps the WHOLE run as written: a partial regrouping would still move factors.
+        reqs = []
+        for b in order:
+            where = [i for i, c in enumerate(run) if _power_parts(c)[0] == b]
+            own = [run[i] for i in where]
+            passed = [c for i, c in enumerate(run) if where[0] < i < where[-1] and _power_parts(c)[0] != b]
+            reqs += [_Commutes(c, x) for c in own for x in passed]
+            if b in nonnatural:
+                reqs += [_PowerDefined(c) for c in own if isinstance(c, Power) and not _natural_numeral(c.exp)]
+        if not _admit(reqs, "canonicalize._merge_scalar_powers"):
+            out.extend(run)
+            run.clear()
+            return
         for b in order:
             if b not in nonnatural:
                 # untouched: keep every factor of this base as written
@@ -440,16 +461,22 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
 
     ev = numeral_value(exp)
     n = ev.value if ev.kind == "exact" else None
-    if isinstance(base, Power) and n is not None and n.denominator == 1 and n != 0:
+    if isinstance(base, Power) and n is not None and n != 0 and n.denominator % 2 == 1:
         m = base.exponent_value()
-        if m is not None and not (m.denominator == 1 and m >= 0 and n > 0) and _scalar_value(base):
-            # (b^m)^n = b^(m·n) for an INTEGER n of a scalar power on its domain:
-            # (f^(−1))^(−1) = f, (f^(1/2))^2 = f (f ≥ 0 recorded) — never for a
-            # root of a power, (f^2)^(1/2) = |f| (K-SAG F25-5 P, F25G4 T2a M-2)
-            return _canon_power(base.base, _from_fraction(m * n))
-    if n == 0 and is_value(base):
-        # x^0 = 1 for a VALUE x (0^0 = 1 by convention; (0^(−1))^0 and (π♯w)^0
-        # for a 2-form w are not 1: THE judgment of the cancellation)
+        if m is not None and not (m.denominator == 1 and m >= 0 and n.denominator == 1 and n > 0) \
+                and _scalar_value(base):
+            # (b^m)^n = b^(m·n) of a scalar power, for an INTEGER n or an n with an ODD denominator
+            # (the real odd root; lead decision Q1 / K3c K-2: (f^3)^(1/3) = f, (f^(−1))^(−1) = f,
+            # (f^(1/2))^2 = f) — never for an even root of a power, (f^2)^(1/2) = |f| (K-SAG F25-5 P,
+            # F25G4 T2a M-2; F25-6 pilot P1). The rewrite DECLARES what it needs: the written power
+            # and the result are defined (THE judgment records their conditions: f ≥ 0 for (f^(1/2))^2)
+            folded = Power(base.base, _from_fraction(m * n))
+            if _admit([_PowerDefined(base), _PowerDefined(folded)], "canonicalize._canon_power"):
+                return _canon_power(folded.base, folded.exp)
+    if n == 0 and is_value(base) and _power_defined_or_unknown(Power(base, exp)):
+        # x^0 = 1 for a VALUE x whose square is typed (THE judgment's zero_exponent row, lead decision
+        # Q5; 0^0 = 1 by convention; (0^(−1))^0 and (π♯w)^0 for a 2-form w are not 1: THE judgment of
+        # the cancellation)
         return One
     if n == 1:
         return base
@@ -457,11 +484,60 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
         return One  # 1^e = 1 for a defined exponent (1^(0^(−1)) is not 1)
     if base == Zero and n is not None and n > 0:
         return Zero  # 0^n = 0; a real root of zero is zero (0^(1/2) = 0; K-SAG F25-5 P, F25G4 K2 M-2)
-    if n is not None and n.denominator == 1 and n > 0:
-        frac = _as_fraction(base)
-        if frac is not None:
-            return _from_fraction(frac ** int(n))
+    if base == Zero and n is None and _zero_power_admitted(exp, ev):
+        return Zero  # 0^e = 0 on the domain THE judgment records (e > 0; K2 K-1: (f − f)^k = 0 with k > 0)
+    if n is not None and _as_fraction(base) is not None:
+        # two numerals: THE numeral reading folds the exact value ((−8)^(1/3) = −2, 2^(−1) = 1/2, K3a
+        # K-4); an undefined value (0^(−1)) and an irrational one (2^(1/2)) stay written
+        value = numeral_value(Power(base, exp))
+        if value.kind == "exact":
+            return _from_fraction(value.value)
     return Power(base, exp)
+
+
+def _admit(requirements, site: str) -> bool:
+    """THE judgment of a declared requirement list (:func:`jacopy.proof.judgment.admit`,
+    STRUCTURAL mode, in the proof context's registry); a CONDITIONAL requirement is recorded
+    into the pass's reads log, so it becomes the pass step's hypothesis."""
+    from jacopy.proof.judgment import STRUCTURAL, admit  # noqa: WPS433 - the judgment sits above algorithms
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    ctx = current_context()
+    return admit(requirements, ctx[0] if ctx is not None else None, mode=STRUCTURAL, site=site)
+
+
+def _PowerDefined(p):  # noqa: N802 - the requirement class, imported lazily (the judgment sits above algorithms)
+    from jacopy.proof.judgment import PowerDefined  # noqa: WPS433
+
+    return PowerDefined(p)
+
+
+def _Commutes(a, b):  # noqa: N802 - the requirement class, imported lazily
+    from jacopy.proof.judgment import Commutes  # noqa: WPS433
+
+    return Commutes(a, b)
+
+
+def _zero_power_admitted(exp: Expr, reading) -> bool:
+    """``0^e`` with a symbolic (or irrational) exponent ``e`` is ``0`` on the domain THE judgment
+    records (``e > 0``: its ``power_of_zero`` row, recorded as the pass's hypothesis); an exponent
+    the judgment refuses (undefined, unrecognized) keeps the power written."""
+    if reading.kind not in ("symbolic", "unevaluated"):
+        return False
+    return _admit([_PowerDefined(Power(Zero, exp))], "canonicalize._canon_power")
+
+
+def _power_defined_or_unknown(p) -> bool:
+    """``x^0 = 1`` asks THE judgment's ``zero_exponent`` row: not when the judgment shows the power
+    undefined (an ill-typed square, an undefined base). An UNRECOGNIZED base (no registry, an
+    undeclared symbol) keeps the earlier behaviour (``is_value`` already admitted it) until the
+    differential shows the stricter reading equivalent (design section 8)."""
+    from jacopy.proof.judgment import STRUCTURAL, Status  # noqa: WPS433
+    from jacopy.proof.kernel.power_domain import power_domain  # noqa: WPS433
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    ctx = current_context()
+    return power_domain(p, ctx[0] if ctx is not None else None, mode=STRUCTURAL).status is not Status.UNDEFINED
 
 
 # --------------------------------------------------------------------- #
