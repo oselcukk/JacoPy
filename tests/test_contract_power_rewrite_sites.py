@@ -31,9 +31,9 @@ POWER_REWRITE_SITES = {
     ("algorithms/canonicalize.py", "_merge_scalar_powers.flush"),
     ("algorithms/product_rule.py", "_power_rule"),
 }
-#: sites that build a Power only as a PROBE for THE judgment (no rewrite): the typing judges a caller's
-#: Power subclass as the library's power (decision (c): the typing is inherited)
-POWER_PROBE_SITES = {("central/objects/kind.py", "_kind_of_power")}
+#: sites that build a Power only as a PROBE for THE judgment (no rewrite). Empty since the correction round:
+#: the typing hands a caller's Power subclass to the judgment as it is (UNRECOGNIZED -> UNKNOWN, S-D)
+POWER_PROBE_SITES: set = set()
 #: layers the ratchet scans (the kernel's own judgment and the reader build probe powers: exempt)
 SCANNED = ("algorithms/", "central/calculus/", "proof/", "central/objects/kind.py")
 EXEMPT = ("proof/kernel/power_domain.py", "proof/judgment.py")
@@ -247,3 +247,87 @@ def test_x_to_the_zero_is_the_unit_of_a_typed_square():
     assert _prove(env, Power(X, Integer(0)), Integer(1)) == ("CLOSED", [])
     assert _prove(env, Power(Sum(X, f), Integer(0)), Integer(1))[0] == "INVALID"  # (X + f)^0: no algebra
     assert _prove(env, Power(Power(Integer(0), Integer(-1)), Integer(0)), Integer(1))[0] == "INVALID"
+
+
+def test_s_a_zero_to_a_zero_exponent_is_one_not_zero():
+    """K1 S-1 = KP S-1 / M-1: ``0^(0·g) = 0`` closed (the normalizer read "defined" as "0"); it is ``0^0 = 1``."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.algorithms.canonicalize import canonicalize
+    from jacopy.central.objects import forms
+    from jacopy.central.objects.interior import Interior
+    from jacopy.proof.registry_facts import registry_context
+
+    env = _env()
+    f, g, k, X = env["f"], env["g"], env["k"], env["X"]
+    (w,) = forms("w", degree=2)
+    zero_exps = [Product(Integer(0), g), Sum(g, Neg(g)), Act(Interior(X), Act(Interior(X), w))]
+    for e in zero_exps:
+        for base in (Integer(0), Sum(f, Neg(f)), Product(Integer(0), f)):
+            assert _prove(env, Power(base, e), Integer(1)) == ("CLOSED", []), (base, e)
+            assert _prove(env, Power(base, e), Integer(0))[0] == "RESIDUAL", (base, e)
+    assert _prove(env, Sum(Power(Integer(0), Product(Integer(0), k)), Integer(1)), Integer(2)) == ("CLOSED", [])
+    assert _prove(env, Sum(Power(Integer(0), Product(Integer(0), k)), Integer(1)), Integer(1))[0] == "RESIDUAL"
+    with registry_context(env["reg"]):
+        assert canonicalize(Power(Integer(0), Product(Integer(0), g))) == Integer(1)
+        assert canonicalize(Power(Integer(0), k)) == Integer(0)  # the value rule: k > 0 recorded
+
+
+def test_k5_a_non_scalar_exponent_is_no_object_anywhere():
+    """KP K-5: ``0^X`` folded to 0 and ``f^X`` was conditional: the exponent's type is asked."""
+    from jacopy.algorithms.canonicalize import canonicalize
+    from jacopy.central.objects import forms
+    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.kernel.power_domain import power_domain
+    from jacopy.proof.registry_facts import registry_context
+
+    env = _env()
+    f, X = env["f"], env["X"]
+    (a,) = forms("a", degree=1)
+    for p in (Power(Integer(0), X), Power(f, X), Power(f, a), Power(f, Product(Integer(0), X)), Power(X, Product(Integer(0), X))):
+        v = power_domain(p, env["reg"], mode=FULL)
+        assert v.status is Status.UNDEFINED and v.code == "nonscalar_exponent", (p, v)
+        assert _prove(env, p, p)[0] == "INVALID", p
+    with registry_context(env["reg"]):
+        assert canonicalize(Power(Integer(0), X)) == Power(Integer(0), X)
+    assert _prove(env, Power(Integer(0), X), Integer(0))[0] == "INVALID"
+
+
+def test_s_c_a_hidden_noncommuting_symbol_is_never_passed():
+    """KP S-3 (G5-1's remainder): the symbol hidden in a sum or an application; `_declared_noncommuting`
+    reads the whole tree."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.scalars import _declared_noncommuting
+
+    env = _env()
+    f, g, h, X, nc, ac = env["f"], env["g"], env["f"], env["X"], env["nc"], env["ac"]
+    (h,) = __import__("jacopy.central.objects", fromlist=["functions"]).functions("h", registry=env["reg"])
+    for s in (nc, ac):
+        assert _declared_noncommuting(Sum(f, s), env["reg"]) and _declared_noncommuting(Act(X, s), env["reg"])
+        assert _declared_noncommuting(Power(Sum(f, s), Integer(-1)), env["reg"])
+    assert not _declared_noncommuting(Sum(f, g), env["reg"]) and not _declared_noncommuting(Act(X, f), env["reg"])
+    inv = Power(Sum(f, nc), Integer(-1))
+    for lhs, rhs in ((Product(inv, h, Sum(f, nc)), h), (Product(Sum(f, nc), h, inv), h),
+                     (Product(f, Sum(nc, g), Power(f, Integer(-1))), Sum(nc, g)),
+                     (Product(f, Act(X, nc), Power(f, Integer(-1))), Act(X, nc)),
+                     (Act(X, inv), Neg(Product(Power(Sum(f, nc), Integer(-2)), Act(X, Sum(f, nc))))),
+                     (Product(Power(Sum(f, ac), Integer(-1)), h, Sum(f, ac)), h)):
+        assert _prove(env, lhs, rhs)[0] == "RESIDUAL", lhs
+    # the twins with a plain function in the way close
+    assert _prove(env, Product(Power(Sum(f, g), Integer(-1)), h, Sum(f, g)), h)[0] == "CLOSED"
+
+
+def test_k1_k1_the_power_rule_declares_the_lowered_power_itself():
+    """K1 K-1: `_power_rule`'s own PowerDefined(b^(e−1)) requirement, locked at the pass level (independent of
+    the kernel's step definedness): the product-rule step carries f > 0 for X(√f)."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.proof import prove
+
+    env = _env()
+    X, f = env["X"], env["f"]
+    res = prove(Act(X, Power(f, H)), Product(H, Power(f, Neg(H)), Act(X, f)), engine=env["eng"], registry=env["reg"])
+    assert res.status == "CLOSED"
+    pr = [s for s in res.chain.steps if s.rule == "product-rule"]
+    assert pr and any("f > 0" in str(x) for x in pr[0].registry_facts), [str(x) for x in pr[0].registry_facts]
+    # and the rule itself refuses when the lowered power is undefined: X((f−f)^(1/2)) does not produce (f−f)^(−1/2)
+    res = prove(Act(X, Power(Sum(f, Neg(f)), H)), Integer(0), engine=env["eng"], registry=env["reg"])
+    assert res.status == "CLOSED" and not any("(-1/2)" in s.after._repr_inner() for s in res.chain.steps)

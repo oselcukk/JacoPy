@@ -61,7 +61,7 @@ from jacopy.core.expr import Expr, Power, Product
 from jacopy.core.numeral import Reading, numeral_value
 from jacopy.proof.judgment import FULL, Mode, Status, Verdict
 
-__all__ = ["power_domain", "base_value", "expression_conditions", "non_natural_powers"]
+__all__ = ["power_domain", "base_value", "is_zero", "expression_conditions", "non_natural_powers"]
 
 
 def base_value(b: Expr, registry, *, mode: Mode) -> Reading:
@@ -76,7 +76,7 @@ def base_value(b: Expr, registry, *, mode: Mode) -> Reading:
     return library_reading(b, registry)
 
 
-def _is_zero(b: Expr, registry, mode: Mode) -> bool:
+def is_zero(b: Expr, registry, mode: Mode) -> bool:
     """THE zero judgment of ``b``: structural, and in ``FULL`` mode THE library's normal form."""
     from jacopy.proof.kernel.extensionality import zero_reason
 
@@ -99,17 +99,29 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
         return Verdict(Status.UNRECOGNIZED, "foreign_node")
     b, e = p.base, p.exp
     bs, ps = b._repr_inner(), p._repr_inner()
-    ev = base_value(e, registry, mode=mode)
-    if ev.kind == "undefined":
-        return Verdict(Status.UNDEFINED, "undefined_exponent")
-    n: Optional[Fraction] = ev.value if ev.kind == "exact" else None
-    if n is None and ev.kind == "symbolic" and _is_zero(e, registry, mode):
-        n = Fraction(0)  # 0·g, f − f as an exponent: the exponent 0 (K4 K-1)
-    if n is not None and n.denominator == 1 and n >= 1:
-        return Verdict(Status.DEFINED, "natural")
     from jacopy.central.objects.kind import _scalar_kind, kind_of  # noqa: WPS433 - the typing sits above core
     from jacopy.proof.kernel.extensionality import is_defined, may_be_zero
 
+    ev = base_value(e, registry, mode=mode)
+    if ev.kind == "undefined":
+        return Verdict(Status.UNDEFINED, "undefined_exponent")
+    if ev.kind == "unevaluated" and ev.why == "foreign node":
+        return Verdict(Status.UNRECOGNIZED, "foreign_node")  # a caller's numeral node: not read (M-E)
+    n: Optional[Fraction] = ev.value if ev.kind == "exact" else None
+    exponent_untyped = False
+    if numeral_value(e).kind == "symbolic":
+        # the exponent's own type (KP K-5), asked of the exponent AS WRITTEN (its normal form may be the
+        # numeral 0 while the typing says "a zero vector": 0·X): a real power has a scalar exponent; a
+        # non-scalar one is no object at once, an untyped one is not recognized — after the base's own
+        # verdict below (a non-scalar base is no object whatever the exponent)
+        ke = kind_of(e, registry)
+        if ke.kind == "mismatch" or (ke.known and not _scalar_kind(ke)):
+            return Verdict(Status.UNDEFINED, "nonscalar_exponent")
+        exponent_untyped = not ke.known
+        if ev.kind == "symbolic" and not exponent_untyped and is_zero(e, registry, mode):
+            n = Fraction(0)  # 0·g, f − f as an exponent: the exponent 0 (K4 K-1)
+    if n is not None and n.denominator == 1 and n >= 1:
+        return Verdict(Status.DEFINED, "natural")
     if n == 0:
         # b^0 = 1: the unit of the algebra b's products live in (lead decision Q5), for a defined b
         if not is_defined(b, registry):
@@ -124,7 +136,9 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
     budget = bv.why == "budget"
     if bv.kind == "undefined":
         return Verdict(Status.UNDEFINED, "undefined_base")
-    zero = (bv.kind == "exact" and bv.value == 0) or _is_zero(b, registry, mode)
+    if bv.kind == "unevaluated" and bv.why == "foreign node":
+        return Verdict(Status.UNRECOGNIZED, "foreign_node")
+    zero = (bv.kind == "exact" and bv.value == 0) or is_zero(b, registry, mode)
     if zero and n is not None and n < 0:
         return Verdict(Status.UNDEFINED, "inverse_of_zero")  # 0^(−1), (0·T)^(−1): no object, whatever the kind
     kb = kind_of(b, registry)
@@ -134,26 +148,48 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
         return Verdict(Status.UNRECOGNIZED, "unknown_base_kind")
     if not _scalar_kind(kb):
         return Verdict(Status.UNDEFINED, "nonscalar_base")
+    if exponent_untyped:
+        return Verdict(Status.UNRECOGNIZED, "unknown_exponent_kind")
     es = e._repr_inner()
-    if bv.kind == "exact" and bv.value != 0:
-        v = bv.value
+    # the exponent's sign when it is a closed numeral (exact, or irrational with a proved sign); None: a symbol
+    # or an unsigned constant
+    e_sign = ev.sign if ev.kind in ("exact", "unevaluated") else None
+    if bv.kind in ("exact", "unevaluated") and not zero:
+        # a closed numeral base: exact, or irrational with a PROVED sign (S-B: no condition is ever recorded
+        # about a closed constant — its sign is shown, or the power is not recognized)
+        sign = bv.sign
+        if sign is None:
+            return Verdict(Status.UNRECOGNIZED, "sign_unknown")
         if n is None:
-            if v > 0:
+            if sign > 0:
                 return Verdict(Status.DEFINED, "numeral_base")
             if ev.kind == "symbolic":
                 return _conditional("integer_exponent", f"{es} is an integer: {ps} is defined only then", p, False)
             return Verdict(Status.UNDEFINED, "irrational_power_of_negative")
-        if v < 0 and n.denominator % 2 == 0:
+        if sign < 0 and n.denominator % 2 == 0:
             return Verdict(Status.UNDEFINED, "even_root_of_negative")
         return Verdict(Status.DEFINED, "numeral_base")
     if zero:
         if n is None:
-            return _conditional("power_of_zero", f"{es} > 0: {ps}, a power of a zero, is defined only then", p, False)
+            if ev.kind == "symbolic":
+                return _conditional("power_of_zero", f"{es} > 0: {ps}, a power of a zero, is defined only then",
+                                    p, False)
+            if e_sign is None:
+                return Verdict(Status.UNRECOGNIZED, "sign_unknown")
+            return Verdict(Status.DEFINED, "root_of_zero") if e_sign > 0 else Verdict(Status.UNDEFINED, "inverse_of_zero")
         if n < 0:
             return Verdict(Status.UNDEFINED, "inverse_of_zero")
         return Verdict(Status.DEFINED, "root_of_zero")
     if n is None:
-        return _conditional("real_power", f"{bs} > 0 (a real power): {ps} is defined only then", p, budget)
+        if ev.kind == "symbolic":
+            return _conditional("real_power", f"{bs} > 0 (a real power): {ps} is defined only then", p, budget)
+        if e_sign is None:
+            return Verdict(Status.UNRECOGNIZED, "sign_unknown")
+        if e_sign > 0:  # a positive irrational exponent: 0^e = 0, so b ≥ 0 is enough (KP K-2)
+            return _conditional("nonnegative", f"{bs} ≥ 0 (a real power with a positive exponent): {ps} is "
+                                "defined only then", p, budget)
+        return _conditional("positive", f"{bs} > 0: {ps} is defined only then (library zero test: the central "
+                            "tangent calculus found no zero)", p, budget)
     if n < 0 and may_be_zero(b, registry):
         # a zero by the conservative reading only (no registry known): nothing can be shown
         return Verdict(Status.UNRECOGNIZED, "maybe_zero_no_registry")
@@ -189,7 +225,9 @@ def non_natural_powers(e: Expr, visited: Optional[set] = None):
         if not isinstance(n, Expr):
             continue
         if expanded:
-            if type(n) is Power and n.exponent_class() not in ("natural", "zero"):
+            # a caller's Power subclass is collected too: the judgment says UNRECOGNIZED (foreign_node), the
+            # gate RESIDUAL — a node that may be undefined never closes (S-D)
+            if isinstance(n, Power) and n.exponent_class() not in ("natural", "zero"):
                 order.append(n)
             continue
         if id(n) in seen:

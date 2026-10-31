@@ -267,6 +267,10 @@ ALLOWED_ZERO_DROPS = {
         _NOT_ZERO + " (the work list of THE numeral reading: a node seen the first time is expanded)",
     ("core/numeral.py", "exact_root.iroot", "drop: n in (0, 1)"):
         _NUMERAL + " (the integer root of 0 or 1 is itself: the base case of the exact root)",
+    ("core/numeral.py", "numeral_bounds", "drop: not expanded"):
+        _NOT_ZERO + " (the work list of the interval arithmetic: a node seen the first time is expanded)",
+    ("core/numeral.py", "numeral_bounds", "drop: q % 2 == 0 and blo < 0"):
+        _NOT_ZERO + " (an even root of an interval reaching below 0 has no bounds: nothing is said, nothing dropped)",
     ("proof/result.py", "with_incidents", "drop: not text or result.status not in ('RESIDUAL', 'BUDGET')"): _NOT_ZERO,
     ("proof/result.py", "_registry_of_requirements", "filter: f.declared and (not f.raw)"): _NOT_ZERO + " (fact flags)",
     # K-SAG F25 (lane Y): the scan now sees every depth, IfExp bodies, `not x`,

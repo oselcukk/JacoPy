@@ -158,8 +158,7 @@ def test_one_gate_ratchet_no_entry_hands_the_gate_a_zero_test():
     # THE library zero judgment has ONE seat for powers: the definedness judgment of a power
     # (jacopy.proof.kernel.power_domain, asked by undefined_goal, the step definedness and the
     # normalizers' declared requirements) and the Nonzero judge (K-SAG F25-6 pilot P1)
-    assert callers["inverse_base_zero"] == {("proof/kernel/power_domain.py", "_is_zero"),
-                                            ("proof/judgment.py", "_judge_nonzero")}, callers
+    assert callers["inverse_base_zero"] == {("proof/kernel/power_domain.py", "is_zero")}, callers
     assert callers["undefined_goal"] == {("proof/result.py", "goal_gate")}, callers
     assert callers["check_goal"] == {("proof/result.py", "goal_gate")}, callers
     assert callers["untyped_goal"] == {("proof/result.py", "goal_gate")}, callers

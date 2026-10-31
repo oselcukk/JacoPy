@@ -206,7 +206,33 @@ def derivative_at(e: Expr, model: Model, point: Fraction) -> Optional[sympy.Expr
             return ex.numerator * b ** (ex.numerator - 1) * db
         # (b^e)' = e·b^(e−1)·b': the real power b^(e−1) must exist at the point (t^(1/3), √t at 0: no)
         lowered = real_power(b, ex - 1)
-        return None if lowered is None else sympy.Rational(ex.numerator, ex.denominator) * lowered * db
+        if lowered is not None:
+            return sympy.Rational(ex.numerator, ex.denominator) * lowered * db
+        if b == 0 and db == 0:
+            # the base has a zero of order m ≥ 2 at the point: f ~ c·(x − x0)^m, so f^e ~ c^e·(x − x0)^(m·e)
+            # (the real power); differentiable there with derivative 0 when m·e > 1, with derivative c^e
+            # when m·e = 1 and m is odd (|x − x0| when m is even: not differentiable), not when m·e < 1
+            # (KP K-6: |x|^(4/3) has derivative 0 at 0). Read off the polynomial model of the base.
+            g = _symbolic(e.base, model)
+            if g is None:
+                return None
+            x0 = sympy.Rational(point.numerator, point.denominator)
+            degree = sympy.Poly(sympy.expand(g), x).degree()
+            m, c = 0, None
+            while m <= degree:
+                d = sympy.diff(g, x, m).subs(x, x0)
+                if d != 0:
+                    c = d / sympy.factorial(m)
+                    break
+                m += 1
+            if c is None:
+                return sympy.Integer(0)  # the zero polynomial: f^e = 0 identically
+            me = Fraction(m) * ex
+            if me > 1:
+                return sympy.Integer(0)
+            if me == 1 and m % 2 == 1:
+                return real_power(sympy.nsimplify(c), ex)
+        return None
     if t is Act and e.op in model.vectors:
         # (c·g')' = c'·g' + c·g'' for a polynomial model of g: symbolic, exact
         g = _symbolic(e.arg, model)

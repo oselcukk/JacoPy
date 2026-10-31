@@ -91,7 +91,7 @@ def test_closed_numeral_arithmetic():
     assert numeral_value(Power(R(4, 9), R(3, 2))) == Reading("exact", Fraction(8, 27))
     assert numeral_value(Power(I(0), R(1, 2))) == Reading("exact", Fraction(0))
     assert numeral_value(Power(I(0), I(0))) == Reading("exact", Fraction(1))
-    assert numeral_value(Power(I(2), R(1, 2))) == Reading("unevaluated", why="irrational")
+    assert numeral_value(Power(I(2), R(1, 2))) == Reading("unevaluated", why="irrational", sign=1)
     assert numeral_value(Power(I(-1), R(1, 2))).kind == "undefined"
     assert numeral_value(Power(I(0), I(-1))).kind == "undefined"
     assert numeral_value(Power(I(0), Sum(I(1), I(-2)))).kind == "undefined"
@@ -295,6 +295,114 @@ def test_a_callers_power_subclass_is_not_recognized():
     env = _env()
     v = power_domain(MyPower(env["f"], Integer(-1)), env["reg"], mode=FULL)
     assert v.status is Status.UNRECOGNIZED and v.code == "foreign_node"
+    # S-D (KP S-4 / K-8): the gate and the kernel see the caller's node too: never CLOSED, RESIDUAL on every path
+    from jacopy.proof import certify, prove
+    from jacopy.proof.chain import ProofChain
+    from jacopy.proof.result import Goal
+    from jacopy.proof.verifier import show_equal
+
+    f = env["f"]
+    for p in (MyPower(Sum(f, Neg(f)), Integer(-1)), MyPower(f, Rational(1, 2)), Power(MyPower(f, Integer(-1)), Integer(0))):
+        goal = (p, p) if type(p) is MyPower else (p, Integer(1))
+        res = prove(*goal, engine=env["eng"], registry=env["reg"])
+        assert res.status == "RESIDUAL" and "not recognized" in res.reason, (p, res.status, res.reason)
+        assert certify(Goal(*goal), ProofChain([]), registry=env["reg"]).status == "RESIDUAL"
+        with pytest.raises(Exception, match="RESIDUAL|not recognized"):
+            show_equal(*goal, engine=env["eng"], registry=env["reg"])
+        assert not res.requires or not any("≥ 0" in a.name for a in res.requires)
+    # the typing says UNKNOWN for it (never a kind the gate could close on)
+    from jacopy.central.objects.kind import kind_of
+
+    assert kind_of(MyPower(f, Integer(-1)), env["reg"]).kind == "unknown"
+
+
+def test_a_callers_numeral_node_is_not_recognized():
+    """M-E (KP M-2): a foreign numeral in the exponent (or the base) is UNRECOGNIZED, never UNDEFINED: the two
+    codes never merge; the gate says RESIDUAL, the typing UNKNOWN."""
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.proof import prove
+    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.kernel.power_domain import power_domain
+
+    class MyInteger(Integer):
+        pass
+
+    env = _env()
+    for p in (Power(Integer(-1), MyInteger(2)), Power(env["f"], MyInteger(5)), Power(MyInteger(7), Rational(1, 2))):
+        v = power_domain(p, env["reg"], mode=FULL)
+        assert v.status is Status.UNRECOGNIZED and v.code == "foreign_node", (p, v)
+        assert kind_of(p, env["reg"]).kind == "unknown", p
+    res = prove(Power(Integer(-1), MyInteger(2)), Integer(1), engine=env["eng"], registry=env["reg"])
+    assert res.status == "RESIDUAL", (res.status, res.reason)
+
+
+# ------------------------------------------------------------------ #
+# S-B: closed irrational constants carry a proved sign, never a record  #
+# ------------------------------------------------------------------ #
+
+R2 = Power(Integer(2), Rational(1, 2))
+
+
+def test_closed_irrationals_are_signed_or_unrecognized():
+    assert numeral_value(R2).sign == 1
+    assert numeral_value(Neg(R2)).sign == -1
+    assert numeral_value(Sum(Integer(1), Neg(R2))).sign == -1
+    assert numeral_value(Sum(R2, Integer(-2))).sign == -1
+    assert numeral_value(Sum(R2, Rational(-7, 5))).sign == 1  # √2 − 1.4 > 0 (second digit)
+    assert numeral_value(Sum(R2, Rational(-14142135623730951, 10 ** 16))).sign is not None  # decided at 30 digits
+    unsigned = numeral_value(Sum(R2, Neg(R2)))  # 0 exactly: the bounds never leave 0 -> unsigned
+    assert unsigned.kind == "unevaluated" and unsigned.sign is None
+    # a closed irrational shown undefined by its bounds
+    assert numeral_value(Power(Neg(R2), Rational(1, 2))).kind == "undefined"
+    assert numeral_value(Power(Integer(0), Neg(R2))).kind == "undefined"
+    assert numeral_value(Power(Sum(R2, Integer(-2)), Rational(1, 2))).kind == "undefined"
+
+
+def test_no_condition_is_recorded_about_a_closed_constant():
+    """KP S-2 / K1 S-2: ``(−√2)^(1/2) = itself`` closed with the record "−√2 ≥ 0"; a closed constant is shown or
+    refused, never assumed."""
+    env = _env()
+    f = env["f"]
+    zero = Sum(f, Neg(f))
+    invalid = [Power(Neg(R2), Rational(1, 2)), Power(Neg(R2), Rational(-1, 2)), Power(Sum(Integer(1), Neg(R2)), Rational(1, 2)),
+               Power(Sum(R2, Integer(-2)), Rational(1, 2)), Power(Integer(0), Neg(R2)), Power(zero, Neg(R2)),
+               Power(Neg(R2), R2), Power(Integer(0), Sum(R2, Integer(-2)))]
+    for p in invalid:
+        status, codes = _gate(p, env)
+        assert status == "INVALID", (p, status, codes)
+    # 0^(√2 − 2) = 0 is false (undefined): INVALID, not CLOSED with a record
+    from jacopy.proof import prove
+
+    res = prove(Power(Integer(0), Sum(R2, Integer(-2))), Integer(0), engine=env["eng"], registry=env["reg"])
+    assert res.status == "INVALID", (res.status, res.reason)
+    # defined ones close WITHOUT a record (KP K-1): 0^√2 = 0, (√2)^(1/2), (−√2)^(1/3) = itself
+    for lhs, rhs in ((Power(Integer(0), R2), Integer(0)), (Power(R2, Rational(1, 2)),) * 2,
+                     (Power(Neg(R2), Rational(1, 3)),) * 2):
+        res = prove(lhs, rhs, engine=env["eng"], registry=env["reg"])
+        assert res.status == "CLOSED" and not any("defined only" in a.name for a in res.requires), (lhs, res.status)
+    # an unsigned closed constant: not recognized (RESIDUAL), no record
+    res = prove(Power(Sum(R2, Neg(R2)), Rational(1, 2)), Power(Sum(R2, Neg(R2)), Rational(1, 2)),
+                engine=env["eng"], registry=env["reg"])
+    assert res.status == "RESIDUAL" and not any("defined only" in a.name for a in res.requires), (res.status, res.reason)
+    # a positive irrational exponent needs f >= 0 only (KP K-2), a negative one f > 0
+    res = prove(Power(f, R2), Power(f, R2), engine=env["eng"], registry=env["reg"])
+    assert res.status == "CLOSED" and any("f ≥ 0" in a.name for a in res.requires), [a.name for a in res.requires]
+    res = prove(Power(f, Neg(R2)), Power(f, Neg(R2)), engine=env["eng"], registry=env["reg"])
+    assert res.status == "CLOSED" and any("f > 0" in a.name for a in res.requires), [a.name for a in res.requires]
+
+
+@pytest.mark.parametrize("v", VALUES, ids=str)
+def test_irrational_spellings_of_a_numeral_base_agree_with_the_literal(v):
+    """The spelling generator of the attack list (a): a base spelled through a closed irrational (``√2 − √2 + v``
+    is unsigned; ``v + (√2 − 1)·0``-free spellings are proved): the gate's verdict agrees with the literal's."""
+    env = _env()
+    spelled = Sum(R2, Rational(-7, 5), _literal(v - Fraction(1, 100)))  # (√2 − 1.4) + (v − 0.01): same sign as v
+    for e in (Rational(1, 2), Rational(-1, 2), Rational(1, 3)):
+        want = _gate(Power(_literal(v), e), env)[0]
+        got = _gate(Power(spelled, e), env)[0]
+        if v == 0:
+            continue  # the spelled base is a nonzero irrational: the literal 0 is another number
+        assert got == want, (v, e, want, got)
 
 
 # ------------------------------------------------------------------ #

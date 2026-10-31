@@ -175,3 +175,22 @@ def test_a_false_identity_disagrees(env):
     assert PW.compare(Power(Power(f, Integer(2)), H), f, m2)[0] == PW.DISAGREE
     m3 = PW.random_model([f, g], seed=5, positive=True)
     assert PW.compare(Sum(f, g), Product(f, g), m3)[0] == PW.DISAGREE
+
+
+def test_k6_the_model_differentiates_through_a_zero_of_the_base(env):
+    """KP K-6: where the base and its derivative vanish the chain rule has no value, but the real power may still
+    be differentiable (|x|^(4/3) at 0: derivative 0); the model reads the order of the base's zero."""
+    X, f, g = env["X"], env["f"], env["g"]
+    at0 = PW.Model({f: PW.x ** 2, g: PW.x ** 3}, {X: 1 + 0 * PW.x}, [Fraction(0)])
+    assert PW.derivative_at(Power(f, Rational(2, 3)), at0, Fraction(0)) == 0  # |x|^(4/3)
+    assert PW.derivative_at(Power(f, Rational(3, 2)), at0, Fraction(0)) == 0  # |x|^3
+    assert PW.derivative_at(Power(f, H), at0, Fraction(0)) is None  # |x|
+    assert PW.derivative_at(Power(g, Rational(1, 3)), at0, Fraction(0)) == 1  # (x^3)^(1/3) = x
+    assert PW.derivative_at(Power(g, Rational(2, 3)), at0, Fraction(0)) == 0  # x^2
+    assert PW.derivative_at(Power(f, Rational(1, 3)), at0, Fraction(0)) is None  # |x|^(2/3)
+    # the true identity X((f − f)^(1/2)) = 0 AGREEs at the zero (no definedness mismatch)
+    assert PW.compare(Act(X, Power(Sum(f, Neg(f)), H)), Integer(0), at0)[0] == PW.AGREE
+    # the remaining blind spot (documented): the derivative is taken node by node, so X((√f)²) = X(f) is still a
+    # DEFINEDNESS_MISMATCH at f = x², x = 0 (√f = |x| is not differentiable there although (√f)² = x² is); never a
+    # false AGREE, but a condition broken only at such a point is not detected as unnecessary
+    assert PW.compare(Act(X, Power(Power(f, H), Integer(2))), Act(X, f), at0)[0] == PW.DEFINEDNESS_MISMATCH

@@ -170,8 +170,10 @@ ALLOWED_MISMATCH_READS = {
         "refuses: a structural typed zero THE typing finds ill-typed is no zero (the single zero rule, K-SAG F25-5 P)",
     ("proof/kernel/power_domain.py", "power_domain"):
         "refuses: THE power definedness judgment leaves an ill-typed base to check_goal (UNRECOGNIZED, never "
-        "DEFINED) and calls a non-scalar base no object (K-SAG F25-5 P, K3a S-1; F25-6 pilot P1 moved it here "
-        "from extensionality._defined)",
+        "DEFINED) and calls a non-scalar base or exponent no object (K-SAG F25-5 P, K3a S-1; F25-6 pilot P1 "
+        "moved it here from extensionality._defined)",
+    ("proof/judgment.py", "_judge_positive"):
+        "refuses: an ill-typed or non-scalar value is not positive (the precondition of 0^e = 0 fails: no fold)",
     ("proof/validity.py", "_generators_fit"): _REFUSE,
     ("proof/kernel/extensionality.py", "derivation_signature"):
         "one judgment with the prove gate: a sum of nonzero operators THE typing refuses has no signature (refuses)",

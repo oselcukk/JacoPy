@@ -42,12 +42,25 @@ class Reading:
       root of a negative numeral, ``0^(−1/2)``); ``why`` names it;
     * ``"unevaluated"`` — a closed numeral the exact arithmetic does not
       decide (``2^(1/2)``: an irrational real; a foreign node); ``why`` is
-      ``"irrational"`` or ``"foreign node"``.
+      ``"irrational"`` or ``"foreign node"``. For an irrational one ``sign``
+      is its PROVED sign (``+1`` / ``−1``: shown by interval arithmetic at
+      increasing precision, :func:`numeral_bounds`) or ``None`` when the
+      interval never left 0 — then nothing about the number is known, and no
+      judgment records an assumption about it (K-SAG F25-6 pilot P1
+      correction round, S-B: a closed numeral is never the subject of a
+      recorded condition).
+
+    ``sign`` of an exact reading is the sign of its value.
     """
 
     kind: Literal["exact", "symbolic", "undefined", "unevaluated"]
     value: Optional[Fraction] = None
     why: str = ""
+    sign: Optional[int] = None
+
+    def __post_init__(self):
+        if self.kind == "exact" and self.value is not None and self.sign is None:
+            object.__setattr__(self, "sign", (self.value > 0) - (self.value < 0))
 
     @property
     def exact(self) -> bool:
@@ -56,7 +69,10 @@ class Reading:
 
 _SYMBOLIC = Reading("symbolic")
 _FOREIGN = Reading("unevaluated", why="foreign node")
+_IRRATIONAL = Reading("unevaluated", why="irrational")
 _NUMERAL_CLASSES = (Integer, Rational, Neg, Sum, Product, Power)
+#: the decimal digits the interval arithmetic tries before it gives the sign up
+_PRECISIONS = (12, 30, 60)
 
 
 def _RANK(r: Reading) -> int:  # noqa: N802 - a key function
@@ -120,8 +136,126 @@ def _power_value(b: Fraction, e: Fraction) -> Reading:
         return Reading("undefined", why="an even root of a negative numeral")
     root = exact_root(b, e.denominator)
     if root is None:
-        return Reading("unevaluated", why="irrational")
+        return _IRRATIONAL
     return Reading("exact", root ** e.numerator)
+
+
+def _iroot_floor(n: int, q: int) -> int:
+    """``floor(n^(1/q))`` for ``n ≥ 0``."""
+    if n < 2:
+        return n
+    lo, hi = 0, 1
+    while hi ** q <= n:
+        hi *= 2
+    while lo < hi - 1:
+        mid = (lo + hi) // 2
+        if mid ** q <= n:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def _root_bounds(x: Fraction, q: int, scale: int):
+    """Rational bounds ``lo ≤ x^(1/q) ≤ hi`` of width ``1/scale`` (the real root; ``x < 0`` needs an odd ``q``)."""
+    if x < 0:
+        lo, hi = _root_bounds(-x, q, scale)
+        return -hi, -lo
+    n = (x * scale ** q).numerator // (x * scale ** q).denominator  # floor(x·scale^q)
+    r = _iroot_floor(n, q)
+    lo = Fraction(r, scale)
+    hi = lo if lo ** q == x else Fraction(r + 1, scale)
+    return lo, hi
+
+
+def _pow_bounds(lo: Fraction, hi: Fraction, p: int):
+    """Bounds of ``x^p`` for an integer ``p`` over ``[lo, hi]``; ``None`` when ``p < 0`` and the interval holds 0."""
+    if p == 0:
+        return Fraction(1), Fraction(1)
+    if p < 0 and lo <= 0 <= hi:
+        return None
+    ends = [lo ** p, hi ** p]
+    if p > 0 and p % 2 == 0 and lo < 0 < hi:
+        ends.append(Fraction(0))
+    return min(ends), max(ends)
+
+
+def numeral_bounds(e: Expr, digits: int):
+    """Rational bounds ``(lo, hi)`` of the closed numeral ``e`` by interval
+    arithmetic with roots to ``digits`` decimal digits, or ``None`` when ``e``
+    is no closed numeral, is undefined, or an interval holding 0 is raised to
+    a negative power (nothing can be said). Children before parents on an
+    explicit work list."""
+    if not isinstance(e, Expr):
+        raise TypeError("numeral_bounds expects an Expr")
+    scale = 10 ** digits
+    bounds: dict = {}
+    stack = [(e, False)]
+    while stack:
+        node, expanded = stack.pop()
+        if id(node) in bounds:
+            continue
+        t = type(node)
+        if t is Integer:
+            v = Fraction(node.value)
+            bounds[id(node)] = (v, v)
+            continue
+        if t is Rational:
+            v = Fraction(node.p, node.q)
+            bounds[id(node)] = (v, v)
+            continue
+        if t not in _NUMERAL_CLASSES:
+            return None
+        if not expanded:
+            stack.append((node, True))
+            stack.extend((c, False) for c in node.children)
+            continue
+        kids = [bounds[id(c)] for c in node.children]
+        if any(k is None for k in kids):
+            bounds[id(node)] = None
+            continue
+        if t is Neg:
+            lo, hi = kids[0]
+            bounds[id(node)] = (-hi, -lo)
+        elif t is Sum:
+            bounds[id(node)] = (sum(k[0] for k in kids), sum(k[1] for k in kids))
+        elif t is Product:
+            lo, hi = Fraction(1), Fraction(1)
+            for klo, khi in kids:
+                ends = [lo * klo, lo * khi, hi * klo, hi * khi]
+                lo, hi = min(ends), max(ends)
+            bounds[id(node)] = (lo, hi)
+        else:  # Power: the exponent must be an exact rational (an irrational exponent: no bounds here)
+            (blo, bhi), (elo, ehi) = kids
+            if elo != ehi:
+                bounds[id(node)] = None
+                continue
+            ex = elo
+            if ex.denominator == 1:
+                bounds[id(node)] = _pow_bounds(blo, bhi, int(ex))
+                continue
+            q = ex.denominator
+            if q % 2 == 0 and blo < 0:
+                bounds[id(node)] = None  # an even root of an interval reaching below 0: undefined or unknown
+                continue
+            rlo, _ = _root_bounds(blo, q, scale)
+            _, rhi = _root_bounds(bhi, q, scale)
+            bounds[id(node)] = _pow_bounds(rlo, rhi, ex.numerator)
+    return bounds[id(e)]
+
+
+def _signed(e: Expr, reading: Reading) -> Reading:
+    """The irrational reading with its sign proved by :func:`numeral_bounds` at increasing precision."""
+    for digits in _PRECISIONS:
+        bounds = numeral_bounds(e, digits)
+        if bounds is None:
+            return reading
+        lo, hi = bounds
+        if lo > 0:
+            return Reading(reading.kind, None, reading.why, 1)
+        if hi < 0:
+            return Reading(reading.kind, None, reading.why, -1)
+    return reading
 
 
 def numeral_value(e: Expr) -> Reading:
@@ -177,4 +311,28 @@ def numeral_value(e: Expr) -> Reading:
             values[id(node)] = Reading("exact", acc)
         else:  # Power
             values[id(node)] = _power_value(kids[0].value, kids[1].value)
-    return values[id(e)]
+    out = values[id(e)]
+    if out.kind == "exact":
+        return Reading("exact", out.value, "", (out.value > 0) - (out.value < 0))
+    if out.kind == "unevaluated" and out.why == "irrational":
+        # a closed irrational: its sign by interval arithmetic (S-B); an even root of an interval reaching
+        # below 0 or a negative power of an interval holding 0 is left unsigned (nothing is recorded about it)
+        signed = _signed(e, out)
+        if signed.sign is None:
+            return _undefined_by_bounds(e) or signed
+        return signed
+    return out
+
+
+def _undefined_by_bounds(e: Expr) -> Optional[Reading]:
+    """A closed irrational shown undefined by bounds: the even root of a numeral proved negative, or a negative
+    power of a numeral proved 0 (exact zero is read exactly; this catches ``(−√2)^(1/2)``, ``0^(−√2)``)."""
+    if type(e) is not Power:
+        return None
+    ev = numeral_value(e.exp)
+    bv = numeral_value(e.base)
+    if ev.kind == "exact" and ev.value.denominator % 2 == 0 and bv.sign == -1:
+        return Reading("undefined", why="an even root of a negative numeral")
+    if bv.kind == "exact" and bv.value == 0 and ev.sign == -1:
+        return Reading("undefined", why="a negative power of the numeral 0")
+    return None

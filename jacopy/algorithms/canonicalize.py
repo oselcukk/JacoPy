@@ -450,7 +450,11 @@ def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
 
 
 def _natural_numeral(e: Expr) -> bool:
-    return isinstance(e, Integer) and e.value >= 0
+    """``e`` reads as a natural numeral (0 included) by THE numeral reading (K1 K-2: no second reader)."""
+    from jacopy.core.numeral import numeral_value  # noqa: WPS433 - THE numeral reading
+
+    r = numeral_value(e)
+    return r.kind == "exact" and r.value.denominator == 1 and r.value >= 0
 
 
 def _canon_power(base: Expr, exp: Expr) -> Expr:
@@ -461,6 +465,8 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
 
     ev = numeral_value(exp)
     n = ev.value if ev.kind == "exact" else None
+    if n is None and ev.kind == "symbolic" and _structural_zero(exp):
+        n = Fraction(0)  # 0·g, k − k as an exponent: THE zero judgment reads the exponent 0 (x^0 = 1 below)
     if isinstance(base, Power) and n is not None and n != 0 and n.denominator % 2 == 1:
         m = base.exponent_value()
         if m is not None and not (m.denominator == 1 and m >= 0 and n.denominator == 1 and n > 0) \
@@ -480,12 +486,13 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
         return One
     if n == 1:
         return base
-    if base == One and _is_defined(exp):
+    if base == One and _is_defined(exp) and _power_defined_or_unknown(Power(base, exp)):
+        # (1^X with a vector exponent is no object: THE judgment's nonscalar_exponent row, KP K-5)
         return One  # 1^e = 1 for a defined exponent (1^(0^(−1)) is not 1)
     if base == Zero and n is not None and n > 0:
         return Zero  # 0^n = 0; a real root of zero is zero (0^(1/2) = 0; K-SAG F25-5 P, F25G4 K2 M-2)
     if base == Zero and n is None and _zero_power_admitted(exp, ev):
-        return Zero  # 0^e = 0 on the domain THE judgment records (e > 0; K2 K-1: (f − f)^k = 0 with k > 0)
+        return Zero  # 0^e = 0 is a VALUE rule with the precondition e > 0 (Positive; K2 K-1: (f − f)^k = 0, k > 0)
     if n is not None and _as_fraction(base) is not None:
         # two numerals: THE numeral reading folds the exact value ((−8)^(1/3) = −2, 2^(−1) = 1/2, K3a
         # K-4); an undefined value (0^(−1)) and an irrational one (2^(1/2)) stay written
@@ -519,12 +526,29 @@ def _Commutes(a, b):  # noqa: N802 - the requirement class, imported lazily
 
 
 def _zero_power_admitted(exp: Expr, reading) -> bool:
-    """``0^e`` with a symbolic (or irrational) exponent ``e`` is ``0`` on the domain THE judgment
-    records (``e > 0``: its ``power_of_zero`` row, recorded as the pass's hypothesis); an exponent
-    the judgment refuses (undefined, unrecognized) keeps the power written."""
+    """``0^e → 0`` is a VALUE rule: it DECLARES ``e > 0`` (:class:`~jacopy.proof.judgment.Positive`;
+    a symbol: recorded as the pass's hypothesis, the gate's record of the same power; a zero, a
+    negative or a non-scalar exponent: refused; an unsigned closed constant or a foreign node:
+    refused). It never reads "the power is defined" as "the value is 0" (pilot P1 correction round,
+    S-A: ``0^(0·g)`` is ``0^0 = 1``, the ``x^0`` row above)."""
     if reading.kind not in ("symbolic", "unevaluated"):
         return False
-    return _admit([_PowerDefined(Power(Zero, exp))], "canonicalize._canon_power")
+    return _admit([_Positive(exp, Power(Zero, exp))], "canonicalize._canon_power")
+
+
+def _Positive(e, power):  # noqa: N802 - the requirement class, imported lazily
+    from jacopy.proof.judgment import Positive  # noqa: WPS433
+
+    return Positive(e, power)
+
+
+def _structural_zero(e: Expr) -> bool:
+    """THE structural zero judgment of ``e`` in the proof context's registry (``0·g`` is one, ``f − f`` is not)."""
+    from jacopy.proof.kernel.extensionality import zero_reason  # noqa: WPS433 - the judgment sits above algorithms
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    ctx = current_context()
+    return zero_reason(e, ctx[0] if ctx is not None else None) is not None
 
 
 def _power_defined_or_unknown(p) -> bool:

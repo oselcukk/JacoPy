@@ -78,7 +78,7 @@ class Rule:
     ``requires`` (K-SAG F25-6 pilot P1) is an optional callable
     ``(bindings, registry) -> Sequence[Requirement]`` declaring what the
     rewrite NEEDS (:mod:`jacopy.proof.judgment`: ``PowerDefined``,
-    ``Nonzero``, ``Commutes``); after the guard, THE central judgments
+    ``Positive``, ``Commutes``); after the guard, THE central judgments
     :func:`~jacopy.proof.judgment.admit` them — an undefined or unrecognized
     requirement is no match, a conditional one is recorded as a caller
     assumption in the current reads log. ``None`` declares nothing.

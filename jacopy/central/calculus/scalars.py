@@ -139,24 +139,38 @@ def scalar_split(
 
 
 def _declared_noncommuting(c: Expr, registry: Optional[PropertyRegistry]) -> bool:
-    """Is a factor of ``c`` (a product's factors, a power's base) a symbol the
-    registry declares ``NonCommuting`` or ``AntiCommuting``?"""
+    """Does ``c`` hold, anywhere in its tree (children and slots: a product's
+    factors, a power's base, a sum's terms, an operator's argument, a slot),
+    a symbol the registry declares ``NonCommuting`` or ``AntiCommuting``?
+    Such a factor is never moved (conservative; one function — lane O's order
+    judgment replaces its body; K-SAG F25-6 pilot P1 correction round S-C:
+    ``(f + nc)^(−1)·h·(f + nc)`` and ``f·X(nc)·f^(−1)`` hid the symbol in a
+    sum / an application)."""
     if registry is None:
         return False
-    from jacopy.core.expr import Power, Symbol
-
-    if isinstance(c, Product):
-        return any(_declared_noncommuting(x, registry) for x in c.children)
-    if isinstance(c, Power):
-        return _declared_noncommuting(c.base, registry)
-    if not isinstance(c, Symbol):
-        return False
+    from jacopy.core.expr import Symbol
+    from jacopy.core.fields import edges
     from jacopy.core.registry import order_properties
 
+    stack, seen = [c], set()
     with registry.untracked():
-        # ONE reading with the product sort (K-SAG F25-4 T5, KS-2): a symbol whose
-        # declarations are hidden by the visibility filters is never moved either
-        return registry.hides(c, order_properties()) or any(registry.get(c, cls) is not None for cls in (NonCommuting, AntiCommuting))
+        while stack:
+            n = stack.pop()
+            if not isinstance(n, Expr) or id(n) in seen:
+                continue
+            seen.add(id(n))
+            if isinstance(n, Symbol):
+                # ONE reading with the product sort (K-SAG F25-4 T5, KS-2): a symbol whose
+                # declarations are hidden by the visibility filters is never moved either
+                if registry.hides(n, order_properties()) or any(registry.get(n, cls) is not None
+                                                               for cls in (NonCommuting, AntiCommuting)):
+                    return True
+                continue
+            try:
+                stack.extend(edges(n))
+            except Exception:  # noqa: BLE001 - a failing slot accessor holds no symbol we can see
+                continue
+    return False
 
 
 def order_conflicts(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:

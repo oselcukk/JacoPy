@@ -815,17 +815,22 @@ def _kind_of_power(expr, registry) -> Kind:
             return MISMATCH
         if not ek.known:
             return UNKNOWN
-    from jacopy.core.expr import Power  # noqa: WPS433
+    from jacopy.core.numeral import numeral_value  # noqa: WPS433
     from jacopy.proof.judgment import STRUCTURAL, Status  # noqa: WPS433 - the judgment sits above the typing
+    from jacopy.proof.kernel.extensionality import zero_reason  # noqa: WPS433
     from jacopy.proof.kernel.power_domain import power_domain  # noqa: WPS433
 
-    # THE definedness judgment (structural mode: one source with the gate and is_defined); a caller's
-    # subclass inherits the library typing (decision (c)), so it is judged as the library's power
-    probe = expr if type(expr) is Power else Power(expr.base, expr.exp)
-    verdict = power_domain(probe, registry, mode=STRUCTURAL)
+    # THE definedness judgment (structural mode: one source with the gate and is_defined). A caller's
+    # Power subclass, a foreign numeral and an unsigned closed constant are UNRECOGNIZED there: the
+    # typing says UNKNOWN (never a kind the gate could close on; pilot P1 correction round S-D / M-E)
+    verdict = power_domain(expr, registry, mode=STRUCTURAL)
     if verdict.status is Status.UNDEFINED:
         return MISMATCH  # 0^(−1), 0^(−1/2): no object (THE inverse-definedness rule)
-    if verdict.code == "root_of_zero":
+    if verdict.status is Status.UNRECOGNIZED:
+        return UNKNOWN
+    # a positive power of a structural zero is a zero (0^(1/2) = 0): THE zero judgment and THE numeral
+    # reading's sign, never the verdict's reason code
+    if numeral_value(expr.exp).sign == 1 and zero_reason(expr.base, registry) is not None:
         return base if base.zero or base.kind == "zero" else Kind("function", bundle=base.bundle, zero=True)
     return Kind("function", bundle=base.bundle)
 

@@ -325,7 +325,9 @@ def _power_rule(op: Expr, arg, registry) -> Expr:
     conditions ``b > 0`` / ``b ≠ 0`` of ``b^(e−1)`` for ``e < 1`` are recorded
     as this pass's hypotheses: G5-3) — and ``b`` commutes with ``D(b)`` (a
     ``NonCommuting`` base keeps the Act inert: ``d(f2^(−1)) ≠ −f2^(−2)·df2``,
-    G5-1)."""
+    G5-1). Note (KP K-9): on ``b ≥ 0`` a power ``b^e`` with ``e > 1`` and an
+    even denominator (``f^(3/2)``) is C¹ but not C^∞ (``|x|³`` for ``f = x²``);
+    the rule is the C¹ chain rule, exact on the recorded domain."""
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433
     from jacopy.core.expr import Integer as _Int, Power as _Power, Rational as _Rat
     from jacopy.proof.judgment import FULL, Commutes, PowerDefined, admit  # noqa: WPS433 - above algorithms

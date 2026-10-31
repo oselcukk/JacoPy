@@ -3,7 +3,7 @@ F25-6 pilot P, lane P1; design ``PILOT-P-TASARIM`` sections 1 and 4).
 
 A rewrite that holds only on a domain — a power law, a merge of scalar
 powers, the derivative of a power — DECLARES what it needs as data
-(:class:`Requirement` instances: :class:`PowerDefined`, :class:`Nonzero`,
+(:class:`Requirement` instances: :class:`PowerDefined`, :class:`Positive`,
 :class:`Commutes`) and asks ONE place, :func:`admit`, whether it may fire.
 :func:`admit` hands each requirement to its judge (:data:`JUDGES`) and reads
 the :class:`Verdict`:
@@ -40,7 +40,7 @@ from typing import Callable, Dict, Optional, Sequence, Type
 
 from jacopy.core.expr import Expr
 
-__all__ = ["Mode", "STRUCTURAL", "FULL", "Status", "Verdict", "Requirement", "PowerDefined", "Nonzero",
+__all__ = ["Mode", "STRUCTURAL", "FULL", "Status", "Verdict", "Requirement", "PowerDefined", "Positive",
            "Commutes", "JUDGES", "judge", "admit", "judgment_stats", "reset_judgment_stats"]
 
 
@@ -97,10 +97,15 @@ class PowerDefined(Requirement):
 
 
 @dataclass(frozen=True)
-class Nonzero(Requirement):
-    """``value`` is not a zero."""
+class Positive(Requirement):
+    """``value`` is a positive scalar: the precondition of the VALUE rule
+    ``0^e = 0`` (K-SAG F25-6 pilot P1 correction round, S-A: a rewrite that
+    needs ``e > 0`` declares ``e > 0``, never "the power is defined").
+    ``power`` (optional) is the power the condition is about: the recorded
+    condition then reads as the gate's record of the same power (one record)."""
 
     value: Expr
+    power: Optional[Expr] = None
 
 
 @dataclass(frozen=True)
@@ -119,20 +124,38 @@ def _judge_power(req: PowerDefined, registry, mode: Mode) -> Verdict:
     return power_domain(req.power, registry, mode=mode)
 
 
-def _judge_nonzero(req: Nonzero, registry, mode: Mode) -> Verdict:
-    from jacopy.proof.kernel.extensionality import may_be_zero, zero_reason
+def _judge_positive(req: Positive, registry, mode: Mode) -> Verdict:
+    """``e > 0``: by THE numeral reading (an exact or a signed irrational value decides; a value the
+    reading cannot sign is not recognized), by THE zero judgment (a zero is not positive) and by the
+    typing (a non-scalar is not positive; an untyped value is not recognized); a true symbol is
+    CONDITIONAL with the record ``e > 0``."""
+    from jacopy.central.objects.kind import _scalar_kind, kind_of
+    from jacopy.proof.kernel.power_domain import base_value, is_zero
 
-    b = req.value
-    why = zero_reason(b, registry)
-    if why is None and mode is FULL:
-        from jacopy.proof.result import inverse_base_zero
-
-        why = inverse_base_zero(b, registry)
-    if why is not None:
-        return Verdict(Status.UNDEFINED, "zero")
-    if may_be_zero(b, registry):
-        return Verdict(Status.UNRECOGNIZED, "maybe_zero_no_registry")
-    return Verdict(Status.CONDITIONAL, "nonzero", f"{b._repr_inner()} is nonzero (invertible)", b)
+    e = req.value
+    r = base_value(e, registry, mode=mode)
+    if r.kind == "undefined":
+        return Verdict(Status.UNDEFINED, "undefined_value")
+    if r.kind == "unevaluated":
+        if r.why == "foreign node":
+            return Verdict(Status.UNRECOGNIZED, "foreign_node")
+        if r.sign is None:
+            return Verdict(Status.UNRECOGNIZED, "sign_unknown")
+        return Verdict(Status.DEFINED, "positive_numeral") if r.sign > 0 else Verdict(Status.UNDEFINED, "not_positive")
+    if r.kind == "exact":
+        return Verdict(Status.DEFINED, "positive_numeral") if r.value > 0 else Verdict(Status.UNDEFINED, "not_positive")
+    k = kind_of(e, registry)
+    if k.kind == "mismatch" or (k.known and not _scalar_kind(k)):
+        return Verdict(Status.UNDEFINED, "nonscalar")
+    if not k.known:
+        return Verdict(Status.UNRECOGNIZED, "unknown_kind")
+    if is_zero(e, registry, mode):
+        return Verdict(Status.UNDEFINED, "not_positive")
+    es = e._repr_inner()
+    if req.power is not None:
+        return Verdict(Status.CONDITIONAL, "positive_symbol",
+                       f"{es} > 0: {req.power._repr_inner()}, a power of a zero, is defined only then", req.power)
+    return Verdict(Status.CONDITIONAL, "positive_symbol", f"{es} > 0", e)
 
 
 def _judge_commutes(req: Commutes, registry, mode: Mode) -> Verdict:
@@ -158,7 +181,7 @@ def _judge_commutes(req: Commutes, registry, mode: Mode) -> Verdict:
 
 JUDGES: Dict[Type[Requirement], Callable[..., Verdict]] = {
     PowerDefined: _judge_power,
-    Nonzero: _judge_nonzero,
+    Positive: _judge_positive,
     Commutes: _judge_commutes,
 }
 
