@@ -179,19 +179,24 @@ def non_natural_powers(e: Expr):
     names the innermost undefined object: ``0^(−1)`` inside ``1^(0^(−1))``)."""
     from jacopy.core.fields import edges
 
-    order, stack, seen = [], [e], set()
-    while stack:
-        n = stack.pop()
-        if not isinstance(n, Expr) or n in seen:
+    order, stack, seen = [], [(e, False)], set()
+    while stack:  # iterative post-order: a node is emitted after its edges
+        n, expanded = stack.pop()
+        if not isinstance(n, Expr):
+            continue
+        if expanded:
+            if type(n) is Power and n.exponent_class() not in ("natural", "zero"):
+                order.append(n)
+            continue
+        if n in seen:
             continue
         seen.add(n)
-        if type(n) is Power and n.exponent_class() not in ("natural", "zero"):
-            order.append(n)
+        stack.append((n, True))
         try:
-            stack.extend(reversed(edges(n)))
+            stack.extend((x, False) for x in reversed(edges(n)))
         except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
             continue
-    return reversed(order)
+    return iter(order)
 
 
 def expression_conditions(e: Expr, registry, *, mode: Mode) -> Tuple[Tuple[Power, Verdict], ...]:

@@ -1463,6 +1463,26 @@ def certify(
                                       and set(steps[0].registry_facts) >= set(gate_step.registry_facts)):
         chain = ProofChain([gate_step, *steps])
         steps = tuple(chain.steps)
+    # THE step definedness (K-SAG F25-6 pilot P1, design section 5; G5-3 / K2 S-2, T1 K-4): every step's
+    # ends, children and side steps included, hold defined objects — judged like the goal (FULL); the
+    # conditions of the powers born and dissolved on the way are recorded as a step of the chain
+    with track_reads() as step_log:
+        bad = step_definedness(steps + tuple(side_steps), reg)
+    if bad is not None:
+        from jacopy.proof.judgment import Status
+
+        where, p, verdict = bad
+        return ProofResult(goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), chain=chain,
+                           reason=f"step {where} holds {p._repr_inner()}, which is "
+                                  f"{'undefined' if verdict.status is Status.UNDEFINED else 'not recognized'} "
+                                  f"({verdict.code}): the chain passes through no object",
+                           budget=Budget(len(chain), max_steps), generality=generality, owner=owner,
+                           theorem=theorem, lemmas=tuple(lemmas))
+    cond_step = step_conditions_step(steps[0].before if steps else lhs, step_log, steps)
+    if cond_step is not None:
+        at = 1 if steps and _is_gate_step(steps[0]) else 0
+        chain = ProofChain([*steps[:at], cond_step, *steps[at:]])
+        steps = tuple(chain.steps)
     if derived is not None:
         req, prov = derived
         req = tuple(req)
@@ -1932,6 +1952,81 @@ def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
         justification=f"{whose[1]} declarations the typing gate read (recorded, not used to rewrite)",
         key=("pass", "gate"), registry_facts=facts,
     ))
+
+
+STEP_DEFINEDNESS_KEY = ("pass", "step-definedness")
+
+
+def step_definedness(steps: Sequence[ProofStep], registry):
+    """THE definedness of a chain's intermediate objects (K-SAG F25-6 pilot
+    P1, design section 5): every non-natural power at the ends (``before``,
+    ``after``) of every step — children and side steps included — is judged
+    like the goal's (:func:`~jacopy.proof.kernel.power_domain.power_domain`,
+    FULL mode: THE library normal form of the base). A CONDITIONAL verdict is
+    recorded as a caller assumption into the current reads log (the caller
+    wraps the call in :func:`~jacopy.core.registry.track_reads`, so the
+    conditions become :func:`step_conditions_step`); the first UNDEFINED or
+    UNRECOGNIZED power is returned as ``(step index, power, verdict)`` — the
+    chain passes through no object, the result is RESIDUAL (not INVALID: the
+    goal may hold; Oğuzhan's defined-object rule). An untyped or ill-typed
+    base is the typing's business (the gate's), not reported here.
+    ``None`` when every object is defined."""
+    from jacopy.core.trust import note_user_assumption
+    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.kernel.power_domain import expression_conditions
+
+    seen: set = set()
+
+    def walk(seq, prefix):
+        for i, s in enumerate(seq):
+            label = f"{prefix}{i + 1}"
+            for e in (s.before, s.after):
+                if not isinstance(e, Expr):
+                    continue
+                for p, v in expression_conditions(e, registry, mode=FULL):
+                    if p in seen:
+                        continue
+                    seen.add(p)
+                    if v.status is Status.CONDITIONAL and v.condition is not None:
+                        note_user_assumption(p, v.condition)
+                    elif v.status is Status.UNDEFINED:
+                        return (label, p, v)
+                    elif v.status is Status.UNRECOGNIZED and v.code not in ("unknown_base_kind", "mismatched_base"):
+                        return (label, p, v)
+            bad = walk(s.children, label + ".")
+            if bad is not None:
+                return bad
+        return None
+
+    return walk(tuple(steps), "")
+
+
+def step_conditions_step(start: Expr, step_log, steps: Sequence[ProofStep] = ()) -> Optional[ProofStep]:
+    """THE step-definedness step (:func:`step_definedness`; the pattern of
+    :func:`gate_declarations_step`): the conditions under which the chain's
+    intermediate powers are defined, read in ``step_log``, as a library step
+    ``start → start`` carrying them as its registry facts, so the ONE place
+    requirements are derived from a chain (:func:`_classify`) records them.
+    A fact a step of the chain already carries (the gate step's record of
+    the same power, an earlier step-definedness step) is not repeated;
+    ``None`` when nothing new was read."""
+    facts = tuple(f for f in facts_from_log(step_log) if _is_user_fact(f))
+    carried = set()
+    for s in steps:
+        if _is_gate_step(s) or _is_step_conditions_step(s):
+            carried.update(s.registry_facts)
+    facts = tuple(f for f in facts if f not in carried)
+    if not facts:
+        return None
+    return _mint(ProofStep(
+        start, start, rule="step definedness: the chain's intermediate powers are defined only under conditions",
+        justification="the conditions of the non-natural powers at the steps' ends (recorded, not used to rewrite)",
+        key=STEP_DEFINEDNESS_KEY, registry_facts=facts,
+    ))
+
+
+def _is_step_conditions_step(s: ProofStep) -> bool:
+    return s.before == s.after and _t_key_of(s) == STEP_DEFINEDNESS_KEY and is_minted(s)
 
 
 def _tracked_simplify(expr: Expr, registry):
