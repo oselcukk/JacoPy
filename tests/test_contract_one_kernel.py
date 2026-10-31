@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import ast
 import pathlib
+import re
 
 import pytest
 
@@ -896,18 +897,26 @@ def test_a_goal_too_deep_to_type_is_a_reported_residual(env, depth):
     the kernel itself."""
     reg, eng, g, h = env["reg"], env["eng"], env["g"], env["h"]
     e = _deep(g, h, depth)
+    # the depth guard that trips first is either Python's recursion limit or the library's own identity-graph
+    # depth guard (JacoPyValueError "nested deeper than 1000 levels"): since the gate's power walk no longer
+    # hashes deep trees (K-SAG F25-6 pilot P1), a 1500-deep goal reaches the latter first. Both are reported.
+    too_deep = "RecursionError|nested deeper than"
+
+    def reported(reason: str) -> bool:
+        return re.search(too_deep, reason) is not None
+
     for method in ("expand", "search", ExpandAndSimplify()):
         for rhs in (e, Z):
             res = prove(e, rhs, engine=eng, registry=reg, method=method)
-            assert res.status == "RESIDUAL" and "RecursionError" in res.reason, (method, res.status, res.reason)
-    with pytest.raises(ProofFailure, match="RecursionError"):
+            assert res.status == "RESIDUAL" and reported(res.reason), (method, res.status, res.reason)
+    with pytest.raises(ProofFailure, match=too_deep):
         ExpandAndSimplify().prove(e, Z, registry=reg, engine=eng)
-    with pytest.raises(ProofFailure, match="RecursionError"):
+    with pytest.raises(ProofFailure, match=too_deep):
         show_equal(e, e, registry=reg, engine=eng)
     res = certify(Goal(e, e), ProofChain([]), registry=reg)
-    assert res.status == "RESIDUAL" and "RecursionError" in res.reason
+    assert res.status == "RESIDUAL" and reported(res.reason)
     verdict = goal_gate(e, Z, reg)
-    assert verdict[0] == "RESIDUAL" and "RecursionError" in verdict[1]
+    assert verdict[0] == "RESIDUAL" and reported(verdict[1])
 
 
 def test_a_strategy_whose_gate_generators_raises_is_a_residual(env):
