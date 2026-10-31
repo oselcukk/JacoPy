@@ -1976,6 +1976,7 @@ def step_definedness(steps: Sequence[ProofStep], registry):
     from jacopy.proof.kernel.power_domain import expression_conditions
 
     seen: set = set()
+    visited: set = set()  # ids of the nodes walked (a chain's steps share their subtrees: walked once)
 
     def walk(seq, prefix):
         for i, s in enumerate(seq):
@@ -1983,7 +1984,7 @@ def step_definedness(steps: Sequence[ProofStep], registry):
             for e in (s.before, s.after):
                 if not isinstance(e, Expr):
                     continue
-                for p, v in expression_conditions(e, registry, mode=FULL):
+                for p, v in expression_conditions(e, registry, mode=FULL, visited=visited):
                     if p in seen:
                         continue
                     seen.add(p)

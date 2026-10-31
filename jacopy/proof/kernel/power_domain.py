@@ -171,15 +171,19 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
                         "tangent calculus found no zero)", p, budget)
 
 
-def non_natural_powers(e: Expr):
+def non_natural_powers(e: Expr, visited: Optional[set] = None):
     """Every library power of ``e`` (children and slots) whose exponent is
     no natural number ``n ≥ 1`` and not the numeral 0 (``b^(−1)``, ``b^(1/2)``,
     ``b^k``, ``b^(0·g)``): the powers :func:`power_domain` has something to
     say about. Inner powers come before the powers holding them (the gate
-    names the innermost undefined object: ``0^(−1)`` inside ``1^(0^(−1))``)."""
+    names the innermost undefined object: ``0^(−1)`` inside ``1^(0^(−1))``).
+    ``visited`` (ids of the nodes already walked, shared by a caller scanning
+    many expressions that share subtrees — a chain's steps) skips a subtree
+    seen before: its powers were reported then."""
     from jacopy.core.fields import edges
 
-    order, stack, seen = [], [(e, False)], set()
+    order, stack = [], [(e, False)]
+    seen = visited if visited is not None else set()
     while stack:  # iterative post-order: a node is emitted after its edges
         n, expanded = stack.pop()
         if not isinstance(n, Expr):
@@ -188,9 +192,9 @@ def non_natural_powers(e: Expr):
             if type(n) is Power and n.exponent_class() not in ("natural", "zero"):
                 order.append(n)
             continue
-        if n in seen:
+        if id(n) in seen:
             continue
-        seen.add(n)
+        seen.add(id(n))
         stack.append((n, True))
         try:
             stack.extend((x, False) for x in reversed(edges(n)))
@@ -199,7 +203,8 @@ def non_natural_powers(e: Expr):
     return iter(order)
 
 
-def expression_conditions(e: Expr, registry, *, mode: Mode) -> Tuple[Tuple[Power, Verdict], ...]:
+def expression_conditions(e: Expr, registry, *, mode: Mode,
+                          visited: Optional[set] = None) -> Tuple[Tuple[Power, Verdict], ...]:
     """``(power, verdict)`` for every non-natural power of ``e``
-    (:func:`non_natural_powers`), in walk order."""
-    return tuple((p, power_domain(p, registry, mode=mode)) for p in non_natural_powers(e))
+    (:func:`non_natural_powers`, with its ``visited`` set), in walk order."""
+    return tuple((p, power_domain(p, registry, mode=mode)) for p in non_natural_powers(e, visited))
