@@ -235,6 +235,12 @@ def test_wrong_fix_children_only_walk_reopens_the_slot_case(env, monkeypatch):
     # K-SAG F25-4 T5: THE typing reads the inverse of a structural zero as no object (a mismatch), the
     # gate as INVALID; the wrong fix is the old judgment, which had neither reading
     monkeypatch.setattr(ext, "zero_reason", lambda c, *a, **k: None)
+    # K-SAG F25-6 pilot P1: the typing and is_defined ask THE power judgment, which reads the numeral 0 of
+    # 0^(-1) itself (jacopy.core.numeral): the wrong fix lifts that judgment too
+    import jacopy.proof.judgment as J
+    import jacopy.proof.kernel.power_domain as PD
+
+    monkeypatch.setattr(PD, "power_domain", lambda p, registry, *, mode: J.Verdict(J.Status.DEFINED, "lifted"))
     iU = Interior(Product(U, env["X"]))
     assert ext.is_defined(iU, env["reg"]) is True
     assert simplify(Sum(iU, Neg(iU)), env["reg"]) == Z

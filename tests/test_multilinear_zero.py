@@ -158,6 +158,16 @@ def _old_behaviour(monkeypatch):
     # judgment; it is lifted here so the control isolates the judgment
     G = importlib.import_module("jacopy.proof.result")
     monkeypatch.setattr(G, "goal_gate", lambda *a, **kw: None)
+    # THE power definedness judgment (K-SAG F25-6 pilot P1) reads the same zero: lifted too
+    _lift_power_judgment(monkeypatch)
+
+
+def _lift_power_judgment(monkeypatch):
+    import importlib
+
+    PD = importlib.import_module("jacopy.proof.kernel.power_domain")
+    J = importlib.import_module("jacopy.proof.judgment")
+    monkeypatch.setattr(PD, "power_domain", lambda p, registry, *, mode: J.Verdict(J.Status.DEFINED, "lifted"))
 
 
 @pytest.mark.parametrize("family", [f for f in sorted(_FAMILIES) if f not in ("cancellation x − x", "power x^0")])
@@ -181,6 +191,8 @@ def test_wrong_fix_definedness_off_cancels_and_powers_the_undefined(monkeypatch)
     # entry) reads the same base: a reader of the same judgment, lifted too
     R = importlib.import_module("jacopy.proof.result")
     monkeypatch.setattr(R, "inverse_base_zero", lambda b, registry=None: None)
+    # THE power definedness judgment (K-SAG F25-6 pilot P1) reads the same zero: lifted too
+    _lift_power_judgment(monkeypatch)
     assert canonicalize(Sum(U, Neg(U))) == Z
     assert canonicalize(Power(U, Z)) == Integer(1)
 

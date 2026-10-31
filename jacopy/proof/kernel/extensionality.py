@@ -1095,22 +1095,20 @@ def _defined(c, reg=None) -> bool:
     declared) or :data:`_UNKNOWN_REGISTRY`."""
     from jacopy.core.expr import Power
 
-    if type(c) is Power:
-        # THE exponent reading (Power.exponent_class): a negative exponent is
-        # undefined at a zero; a natural one, b^0 = 1 (0^0 = 1), a real root
-        # (0^(1/2) = 0) and a symbolic one (0^e for e > 0, the gate's recorded
-        # condition) are not (K-SAG F25-5 P, F25G4 K2 M-2)
-        cls = c.exponent_class()
-        if cls in ("negative", "negative_root") and _maybe_zero(c.base, reg):
-            return False
-        if cls not in ("natural", "zero"):
-            # a non-natural power is an operation of the scalars only: of a form,
-            # a vector, a section … it is no object — THE typing's answer (one
-            # source: kind_of's Power contract, K-SAG F25-5 P, F25G4 K3a S-1)
-            from jacopy.central.objects.kind import kind_of
+    if type(c) is Power and c.exponent_class() not in ("natural", "zero"):
+        # THE definedness judgment of a power (structural mode; one source with the gate and the
+        # typing, jacopy.proof.kernel.power_domain): undefined (a negative power of a zero, the even
+        # root of a negative numeral, a non-scalar base) or, with no registry known, a negative power
+        # of a possible zero — not defined here (K-SAG F25-5 P, F25G4 K2 M-2; F25-6 pilot P1)
+        from jacopy.proof.judgment import STRUCTURAL, Status
+        from jacopy.proof.kernel.power_domain import power_domain
 
-            if kind_of(c, None if reg is _UNKNOWN_REGISTRY else reg).kind == "mismatch":
-                return False
+        v = power_domain(c, None if reg is _UNKNOWN_REGISTRY else reg, mode=STRUCTURAL)
+        if v.status is Status.UNDEFINED or v.code in ("maybe_zero_no_registry", "mismatched_base"):
+            return False  # (an ill-typed base: no object, as the typing's MISMATCH said before)
+        if reg is _UNKNOWN_REGISTRY and c.exponent_class() in ("negative", "negative_root") \
+                and _maybe_zero(c.base, reg):
+            return False  # the conservative reading without a registry (the judgment asked with None)
     return all(_defined(x, reg) for x in edges(c) if isinstance(x, Expr))
 
 
@@ -1186,7 +1184,7 @@ def _zero_why(e, reg):
             # 0^(p/q) = 0 (a real root of a zero, K-SAG F25-5 P, F25G4 K2 M-2)
             why = _zero_why(e.base, reg)
             return None if why is None else (f"a real root of a zero ({why[0]})", why[1])
-        if cls == "symbolic":
+        if cls in ("symbolic", "irrational"):
             # 0^e = 0 only for e > 0 (the gate's recorded condition): MAY be a zero
             why = _zero_why(e.base, reg)
             return None if why is None else (f"a symbolic power of a zero ({why[0]})", False)

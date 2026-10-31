@@ -815,14 +815,18 @@ def _kind_of_power(expr, registry) -> Kind:
             return MISMATCH
         if not ek.known:
             return UNKNOWN
-    from jacopy.proof.kernel.extensionality import zero_reason  # noqa: WPS433 - the judgment sits above the typing
+    from jacopy.core.expr import Power  # noqa: WPS433
+    from jacopy.proof.judgment import STRUCTURAL, Status  # noqa: WPS433 - the judgment sits above the typing
+    from jacopy.proof.kernel.power_domain import power_domain  # noqa: WPS433
 
-    # THE structural zero judgment (one source with the gate and is_defined)
-    if zero_reason(expr.base, registry) is not None:
-        if cls in ("negative", "negative_root"):
-            return MISMATCH  # 0^(−1), 0^(−1/2): no object (THE inverse-definedness rule)
-        if cls == "root":
-            return base if base.zero or base.kind == "zero" else Kind("function", bundle=base.bundle, zero=True)
+    # THE definedness judgment (structural mode: one source with the gate and is_defined); a caller's
+    # subclass inherits the library typing (decision (c)), so it is judged as the library's power
+    probe = expr if type(expr) is Power else Power(expr.base, expr.exp)
+    verdict = power_domain(probe, registry, mode=STRUCTURAL)
+    if verdict.status is Status.UNDEFINED:
+        return MISMATCH  # 0^(−1), 0^(−1/2): no object (THE inverse-definedness rule)
+    if verdict.code == "root_of_zero":
+        return base if base.zero or base.kind == "zero" else Kind("function", bundle=base.bundle, zero=True)
     return Kind("function", bundle=base.bundle)
 
 

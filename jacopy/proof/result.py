@@ -1014,12 +1014,10 @@ def _undeclared_structure(side: str, node: Expr) -> str:
 def _non_natural_powers(e: Expr):
     """Every power of ``e`` (children and slots) whose exponent is no natural
     number (``b^(−1)``, ``b^(1/2)``, ``b^k``): defined only on its domain
-    (:meth:`~jacopy.core.expr.Power.exponent_class`)."""
-    from jacopy.core.expr import Power
+    (THE judgment, :mod:`jacopy.proof.kernel.power_domain`)."""
+    from jacopy.proof.kernel.power_domain import non_natural_powers
 
-    for n in _walk(e):
-        if type(n) is Power and n.exponent_class() not in ("natural", "zero"):
-            yield n
+    return non_natural_powers(e)
 
 
 #: inside THE library zero judgment's own normalization (nested gate questions —
@@ -1027,8 +1025,9 @@ def _non_natural_powers(e: Expr):
 #: structural zero only: no judgment re-enters itself)
 _IN_ZERO_JUDGMENT: contextvars.ContextVar = contextvars.ContextVar("jacopy_in_zero_judgment", default=False)
 
-#: ``registry -> {(version, base): reason}`` (and ``None``'s own map): the
+#: ``registry -> {(version, base): Reading}`` (and ``None``'s own map): the
 #: judgment is a function of the base and the registry's declarations
+#: (:func:`library_reading`)
 _ZERO_MEMO: "weakref.WeakKeyDictionary" = None  # built on first use
 _ZERO_MEMO_NONE: dict = {}
 
@@ -1056,11 +1055,33 @@ def inverse_base_zero(b: Expr, registry=None) -> Optional[str]:
     runs out shows no zero (``None``: the base is assumed nonzero and the
     assumption recorded). Its reads are no requirement: nothing rests on a
     zero that was not found, and a zero found refuses the goal."""
-    from jacopy.proof.kernel.extensionality import is_defined, zero_reason
+    from jacopy.proof.kernel.extensionality import zero_reason
 
     why = zero_reason(b, registry)
-    if why is not None or _IN_ZERO_JUDGMENT.get() or not is_defined(b, registry):
+    if why is not None:
         return why
+    r = library_reading(b, registry)
+    return "THE library's normal form of it is 0" if r.kind == "exact" and r.value == 0 else None
+
+
+def library_reading(b: Expr, registry=None):
+    """THE library's numeral reading of ``b`` through its normal form (the
+    motor of :func:`inverse_base_zero`, generalized for the definedness
+    judgment, K-SAG F25-6 pilot P1 / lead decision K2 S-1: a base the normal
+    form reduces to a number IS that number — ``(f − f − 1)`` is ``−1``,
+    ``0·g`` is ``0``): a :class:`~jacopy.core.numeral.Reading` — ``"exact"``
+    when the normal form is a closed numeral with a value, else
+    ``"symbolic"`` (``why`` ``"budget"`` when the fixed budget ran out or the
+    base was too deep: no zero and no number is shown, the base is read as
+    it stands). Not asked inside the judgment's own normalization
+    (:data:`_IN_ZERO_JUDGMENT`) nor of an undefined base. Memoized per
+    ``(registry version, base)`` (and in ``None``'s own map); its reads are no
+    requirement (:func:`inverse_base_zero`)."""
+    from jacopy.core.numeral import Reading, numeral_value
+    from jacopy.proof.kernel.extensionality import is_defined
+
+    if _IN_ZERO_JUDGMENT.get() or not is_defined(b, registry):
+        return Reading("symbolic")
     global _ZERO_MEMO
     if registry is None:
         memo, key = _ZERO_MEMO_NONE, b
@@ -1087,43 +1108,15 @@ def inverse_base_zero(b: Expr, registry=None) -> Optional[str]:
                 nf = None  # a base too deep to normalize shows no zero (the gate types it as it stands)
     finally:
         _IN_ZERO_JUDGMENT.reset(token)
-    why = "THE library's normal form of it is 0" if nf is not None and nf.converged and nf.expr == Integer(0) else None
+    if nf is None or not nf.converged:
+        reading = Reading("symbolic", why="budget")
+    else:
+        value = numeral_value(nf.expr)
+        reading = value if value.kind == "exact" else Reading("symbolic")
     if len(memo) > 4096:
         memo.clear()
-    memo[key] = why
-    return why
-
-
-def _numeral_value(e: Expr):
-    """The value of a numeral ``e`` (an Integer, a Rational), else ``None``."""
-    from fractions import Fraction
-
-    from jacopy.core.expr import Rational
-
-    if type(e) is Integer:
-        return Fraction(e.value)
-    if type(e) is Rational:
-        return Fraction(e.p, e.q)
-    return None
-
-
-def _power_condition(p, zero: bool) -> Optional[str]:
-    """The condition under which the non-natural power ``p`` of a SCALAR base
-    is defined (:meth:`~jacopy.core.expr.Power.exponent_class`), ``None`` when
-    it always is; ``zero``: the base is a zero."""
-    b, e, cls = p.base, p.exp, p.exponent_class()
-    bs, ps = b._repr_inner(), p._repr_inner()
-    if cls == "negative":
-        return (f"{bs} is nonzero (invertible): {ps} is defined only then (library zero test: the central "
-                "tangent calculus found no zero)")
-    if cls == "root":
-        return None if zero else f"{bs} ≥ 0 (a real root): {ps} is defined only then"
-    if cls == "negative_root":
-        return (f"{bs} > 0: {ps} is defined only then (library zero test: the central tangent calculus "
-                "found no zero)")
-    if zero:
-        return f"{e._repr_inner()} > 0: {ps}, a power of a zero, is defined only then"
-    return f"{bs} > 0 (a real power): {ps} is defined only then"
+    memo[key] = reading
+    return reading
 
 
 def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
@@ -1151,55 +1144,53 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
     (:func:`untyped_goal`). Asked before any method runs, inside
     :func:`goal_gate`: one verdict for every method, every engine and every
     entry, :func:`certify` included."""
-    from jacopy.central.objects.kind import _scalar_kind
     from jacopy.core.trust import note_user_assumption
-    from jacopy.proof.kernel.extensionality import may_be_zero
+    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.kernel.power_domain import expression_conditions
 
-    powers = [(side, p) for side, e in (("left", lhs), ("right", rhs)) for p in _non_natural_powers(e)]
-    for side, p in powers:
-        b = p.base
-        k = kind_of(b, registry)
-        if k.known and not _scalar_kind(k):
-            return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, a non-natural power of "
-                               f"{b._repr_inner()}, which is a {k.kind}: a non-natural power is defined for a "
-                               "scalar (a function) only")
     pending = []
-    for side, p in powers:
-        b, cls = p.base, p.exponent_class()
-        if not kind_of(b, registry).known:
-            continue  # untyped (untyped_goal) or ill-typed (check_goal): judged there
-        value = _numeral_value(b)
-        if value is not None:
-            if value < 0 and (cls == "symbolic"
-                              or (cls in ("root", "negative_root") and p.exponent_value().denominator % 2 == 0)):
-                if cls != "symbolic":
-                    return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, an even root of a negative "
-                                       "numeral: it is undefined")
-                pending.append((p, f"{p.exp._repr_inner()} is an integer: {p._repr_inner()} is defined only then"))
-            if value != 0:
-                continue  # a nonzero numeral: defined (its sign read above)
-        if cls in ("negative", "negative_root"):
-            why = inverse_base_zero(b, registry)
-            if why is not None:
-                return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, a negative power of "
-                                   f"{b._repr_inner()}, which is zero ({why}): it is undefined")
-            if may_be_zero(b, registry):
-                # a zero by the conservative reading only (no registry known): nothing can be shown
-                return ("RESIDUAL", f"the {side}-hand side holds an undefined value (a negative power of a "
-                                    "possible zero)")
-            pending.append((p, _power_condition(p, False)))
-            continue
-        # a real root of a zero needs nothing; a symbolic power of one needs e > 0
-        # (never "b > 0" of a zero: a recorded condition never contradicts THE
-        # judgment's own zero, F25G4 K2 S-1)
-        zero = inverse_base_zero(b, registry) is not None
-        cond = _power_condition(p, zero)
-        if cond is not None:
-            pending.append((p, cond))
+    for side, e in (("left", lhs), ("right", rhs)):
+        for p, v in expression_conditions(e, registry, mode=FULL):
+            if v.status is Status.UNDEFINED:
+                return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, which is undefined: "
+                                   f"{undefined_power_reason(p, v.code, registry)}")
+            if v.status is Status.UNRECOGNIZED:
+                if v.code in ("unknown_base_kind", "mismatched_base"):
+                    continue  # untyped (untyped_goal) or ill-typed (check_goal): judged there
+                return ("RESIDUAL", f"the {side}-hand side holds {p._repr_inner()}, whose definedness is not "
+                                    f"recognized ({v.code})")
+            if v.status is Status.CONDITIONAL:
+                pending.append((p, v.condition))
     for p, cond in pending:
-        if cond is not None:
-            note_user_assumption(p, cond)
+        note_user_assumption(p, cond)
     return None
+
+
+def undefined_power_reason(p, code: str, registry=None) -> str:
+    """The sentence behind an UNDEFINED verdict ``code`` of
+    :func:`~jacopy.proof.kernel.power_domain.power_domain` on ``p``."""
+    b = p.base
+    bs = b._repr_inner()
+    if code == "nonscalar_base":
+        k = kind_of(b, registry)
+        return (f"a non-natural power of {bs}, which is a {k.kind}: a non-natural power is defined for a scalar "
+                "(a function) only")
+    if code == "even_root_of_negative":
+        return "an even root of a negative numeral"
+    if code == "irrational_power_of_negative":
+        return "an irrational power of a negative numeral"
+    if code == "inverse_of_zero":
+        from jacopy.proof.kernel.extensionality import zero_reason
+
+        why = zero_reason(b, registry) or "THE library's normal form of it is 0"
+        return f"a negative power of {bs}, which is zero ({why})"
+    if code == "undefined_exponent":
+        return f"its exponent {p.exp._repr_inner()} has no value"
+    if code == "undefined_base":
+        return f"its base {bs} has no value"
+    if code == "no_unit":
+        return f"{bs}·{bs} is ill-typed: {bs}^0 is the unit of no algebra"
+    return code.replace("_", " ")
 
 
 def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:

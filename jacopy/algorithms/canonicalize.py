@@ -77,7 +77,10 @@ def canonicalize(expr: Expr) -> Expr:
 
 
 def _as_fraction(x: Expr) -> Optional[Fraction]:
-    """Return ``x`` as a :class:`Fraction` if it's a numeric atom."""
+    """Return ``x`` as a :class:`Fraction` if it's a numeric atom. THE numeral
+    reading is :func:`jacopy.core.numeral.numeral_value`; this is its atom
+    case, enough here because the canonical form works bottom-up on
+    canonical children (a numeral sum / product is already folded)."""
     if isinstance(x, Integer):
         return Fraction(x.value)
     if isinstance(x, Rational):
@@ -370,7 +373,7 @@ def _power_parts(e: Expr):
     """``(base, exponent as a Fraction)`` of a factor: a power with a numeral
     exponent, else the factor itself to the power 1."""
     if isinstance(e, Power):
-        f = _as_fraction(e.exp)
+        f = e.exponent_value()  # THE numeral reading of the exponent
         if f is not None:
             return e.base, f
     return e, Fraction(1)
@@ -430,32 +433,34 @@ def _natural_numeral(e: Expr) -> bool:
 
 
 def _canon_power(base: Expr, exp: Expr) -> Expr:
-    """Fold trivial powers and concrete numeric powers with small exponents."""
-    if isinstance(base, Power) and isinstance(exp, Integer) and exp.value != 0 \
-            and _as_fraction(base.exp) is not None \
-            and not (_natural_numeral(base.exp) and exp.value > 0) and _scalar_value(base):
-        # (b^m)^n = b^(m·n) for an INTEGER n of a scalar power on its domain:
-        # (f^(−1))^(−1) = f, (f^(1/2))^2 = f (f ≥ 0 recorded) — never for a
-        # root of a power, (f^2)^(1/2) = |f| (K-SAG F25-5 P, F25G4 T2a M-2)
-        return _canon_power(base.base, _from_fraction(_as_fraction(base.exp) * exp.value))
-    if isinstance(exp, Integer):
-        if exp.value == 0 and is_value(base):
-            # x^0 = 1 for a VALUE x (0^0 = 1 by convention; (0^(−1))^0 and (π♯w)^0
-            # for a 2-form w are not 1: THE judgment of the cancellation)
-            return One
-        if exp.value == 1:
-            return base
+    """Fold trivial powers and concrete numeric powers with small exponents.
+    The exponent is read by THE numeral reading (:mod:`jacopy.core.numeral`),
+    never by its node class."""
+    from jacopy.core.numeral import numeral_value  # noqa: WPS433 - THE numeral reading
+
+    ev = numeral_value(exp)
+    n = ev.value if ev.kind == "exact" else None
+    if isinstance(base, Power) and n is not None and n.denominator == 1 and n != 0:
+        m = base.exponent_value()
+        if m is not None and not (m.denominator == 1 and m >= 0 and n > 0) and _scalar_value(base):
+            # (b^m)^n = b^(m·n) for an INTEGER n of a scalar power on its domain:
+            # (f^(−1))^(−1) = f, (f^(1/2))^2 = f (f ≥ 0 recorded) — never for a
+            # root of a power, (f^2)^(1/2) = |f| (K-SAG F25-5 P, F25G4 T2a M-2)
+            return _canon_power(base.base, _from_fraction(m * n))
+    if n == 0 and is_value(base):
+        # x^0 = 1 for a VALUE x (0^0 = 1 by convention; (0^(−1))^0 and (π♯w)^0
+        # for a 2-form w are not 1: THE judgment of the cancellation)
+        return One
+    if n == 1:
+        return base
     if base == One and _is_defined(exp):
         return One  # 1^e = 1 for a defined exponent (1^(0^(−1)) is not 1)
-    if base == Zero:
-        if isinstance(exp, Integer) and exp.value > 0:
-            return Zero
-        if isinstance(exp, Rational) and exp.p > 0:
-            return Zero  # a real root of zero is zero (0^(1/2) = 0; K-SAG F25-5 P, F25G4 K2 M-2)
-    if isinstance(exp, Integer) and exp.value > 0:
+    if base == Zero and n is not None and n > 0:
+        return Zero  # 0^n = 0; a real root of zero is zero (0^(1/2) = 0; K-SAG F25-5 P, F25G4 K2 M-2)
+    if n is not None and n.denominator == 1 and n > 0:
         frac = _as_fraction(base)
         if frac is not None:
-            return _from_fraction(frac ** exp.value)
+            return _from_fraction(frac ** int(n))
     return Power(base, exp)
 
 

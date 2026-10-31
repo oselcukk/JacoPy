@@ -678,15 +678,32 @@ class Power(Expr):
           defined for ``b ≥ 0`` (``0^(p/q) = 0``);
         * ``"negative_root"`` — a negative non-integer rational: defined for
           ``b > 0``;
-        * ``"symbolic"`` — any other exponent ``e``: a real power, defined for
-          ``b > 0`` (``0^e`` only for ``e > 0``).
+        * ``"irrational"`` — a closed numeral with no exact value
+          (``2^(1/2)``): a real power whose sign the reading does not
+          decide, defined for ``b > 0`` like a symbolic one (named apart so
+          that no text calls a numeral "symbolic");
+        * ``"undefined"`` — a closed numeral with no value (``0^(−1)`` as an
+          exponent): the power is undefined whatever the base;
+        * ``"symbolic"`` — an exponent holding a symbol: a real power, defined
+          for ``b > 0`` (``0^e`` only for ``e > 0``).
 
         One reading for the typing, the definedness judgment and the gate's
         recorded condition; a numeral exponent is read by its VALUE
-        (:meth:`exponent_value`: ``Neg(1)`` is ``−1``, never "symbolic")."""
-        v = self.exponent_value()
-        if v is None:
+        (:meth:`exponent_value`: ``Neg(1)``, ``Sum(1, −2)``, ``Product(−1, 1)``
+        are ``−1``, never "symbolic"; "symbolic" is THE reading's word for a
+        symbol, :mod:`jacopy.core.numeral`)."""
+        from jacopy.core.numeral import numeral_value  # noqa: WPS433 - the reader imports this module
+
+        r = numeral_value(self._exp)
+        if r.kind == "symbolic":
             return "symbolic"
+        if r.kind == "undefined":
+            return "undefined"
+        if r.kind == "unevaluated":
+            # an irrational numeral, or a caller's numeral node the library does
+            # not read: a real power the reading cannot place
+            return "irrational"
+        v = r.value
         if v.denominator == 1:
             if v >= 1:
                 return "natural"
@@ -694,19 +711,14 @@ class Power(Expr):
         return "root" if v > 0 else "negative_root"
 
     def exponent_value(self):
-        """The exponent as a :class:`fractions.Fraction` when it is a numeral
-        expression (an Integer, a Rational, a negation of one, nested), else
-        ``None``: THE numeral reading of the exponent."""
-        from fractions import Fraction
+        """The exponent as a :class:`fractions.Fraction` when it is a closed
+        numeral with an exact value (THE numeral reading,
+        :func:`jacopy.core.numeral.numeral_value`: an Integer, a Rational, a
+        negation, a numeral sum / product / power of them), else ``None``."""
+        from jacopy.core.numeral import numeral_value  # noqa: WPS433 - the reader imports this module
 
-        e, sign = self._exp, 1
-        while type(e) is Neg:
-            e, sign = e.arg, -sign
-        if type(e) is Integer:
-            return sign * Fraction(e.value)
-        if type(e) is Rational:
-            return sign * Fraction(e.p, e.q)
-        return None
+        r = numeral_value(self._exp)
+        return r.value if r.kind == "exact" else None
 
     def _key(self) -> Any:
         return (self._base, self._exp)

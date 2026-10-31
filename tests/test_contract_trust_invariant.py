@@ -236,6 +236,8 @@ ALLOWED_NAME_USES = {
     ("oracle/check.py", "_owner_identity", "carried:assign"):
         "a STRUCTURE name: the name under which two owners must agree on every identity field (lane I, M-1)",
     ("oracle/check.py", "check_chain", "carried:assign"): "the first refuted step's rule, kept for the REPORT",
+    ("proof/judgment.py", "admit", "carried:assign"):
+        "the refusing SITE's name in the completeness counter (JACOPY_JUDGMENT_STATS, a REPORT): no verdict reads it",
     ("oracle/hook.py", "_requires_key", "GeneratorExp"): "record names in the oracle's dedup CACHE key (stricter only)",
     ("oracle/realize_e.py", "_calculus_structure", "compare"):
         "the ORACLE's own reading of a calculus operator's structure fields (name, anchor) against its model (lane I)",

@@ -1,0 +1,200 @@
+"""THE definedness judgment of a power (K-SAG F25-6 pilot P, lane P1; design
+``PILOT-P-TASARIM`` section 3; lead decisions F25G5 K2 S-1, K3a S-1, T1 K-4,
+K4 K-1, K2 S-2 and Q1 / Q5 of the pilot).
+
+``b^e`` with ``e`` no natural number is an operation of the SCALARS on its
+domain. Every place that asked this question on its own before — the prove
+gate (``undefined_goal``), the typing (``_kind_of_power``), the structural
+definedness (``extensionality._defined``), the canonical form's power laws,
+the product rule's power rule — asks :func:`power_domain` and reads one
+:class:`~jacopy.proof.judgment.Verdict` (status, code, recorded condition).
+
+The base and the exponent are read by THE numeral reading
+(:func:`jacopy.core.numeral.numeral_value`); in ``FULL`` mode a base (or an
+exponent) the reading calls symbolic is also read through THE library's
+normal form (:func:`jacopy.proof.result.inverse_base_zero` and its memo), so
+``(f − f − 1)^(1/2)`` is the even root of ``−1``: UNDEFINED, and ``0^(0·g)``
+is ``0^0 = 1``. A recorded condition never contradicts the judgment's own
+normal form (G4-1, the sign case): when the base reads as a number no
+CONDITIONAL is produced.
+
+Decision table (``v(e)`` the exponent's value, ``v(b)`` the base's, ``z(b)``
+the zero judgment of the base; ``p/q`` reduced):
+
+================================================  ============  ==========================
+case                                              status        code
+================================================  ============  ==========================
+not the library's ``Power`` class                 UNRECOGNIZED  ``foreign_node``
+``v(e)`` undefined (``0^(−1)`` as exponent)       UNDEFINED     ``undefined_exponent``
+``v(e) = n ≥ 1``                                  DEFINED       ``natural``
+``v(e) = 0`` (any spelling, ``0·g`` included)     DEFINED       ``zero_exponent`` — ``b·b`` typed, ``b`` defined
+``v(e) = 0``, ``b·b`` ill-typed                   UNDEFINED     ``no_unit`` (``(X + f)^0``)
+``kind_of(b)`` unknown / mismatch                 UNRECOGNIZED  ``unknown_base_kind`` / ``mismatched_base``
+``b`` a known non-scalar                          UNDEFINED     ``nonscalar_base``
+``v(b)`` undefined                                UNDEFINED     ``undefined_base``
+``v(b) < 0``, ``q`` even                          UNDEFINED     ``even_root_of_negative``
+``v(b) < 0``, irrational ``e``                    UNDEFINED     ``irrational_power_of_negative``
+``v(b) < 0``, symbolic ``e``                      CONDITIONAL   ``integer_exponent`` (``e ∈ ℤ``)
+``v(b) ≠ 0`` otherwise (``q`` odd included)       DEFINED       ``numeral_base``
+``z(b)``, ``e < 0``                               UNDEFINED     ``inverse_of_zero``
+``z(b)``, ``e = p/q > 0``                         DEFINED       ``root_of_zero`` (``0^(1/2) = 0``)
+``z(b)``, ``e`` symbolic / irrational             CONDITIONAL   ``power_of_zero`` (``e > 0``)
+``b`` may be zero, no registry, ``e < 0``         UNRECOGNIZED  ``maybe_zero_no_registry``
+``b`` symbolic, ``e`` a negative integer          CONDITIONAL   ``nonzero`` (``b ≠ 0``)
+``b`` symbolic, ``e = p/q > 0``, ``q`` odd        DEFINED       ``odd_root`` (T1 K-4: the real odd root)
+``b`` symbolic, ``e = p/q > 0``, ``q`` even       CONDITIONAL   ``nonnegative`` (``b ≥ 0``)
+``b`` symbolic, ``e = p/q < 0``, ``q`` odd        CONDITIONAL   ``nonzero`` (``b ≠ 0``)
+``b`` symbolic, ``e = p/q < 0``, ``q`` even       CONDITIONAL   ``positive`` (``b > 0``)
+``b`` symbolic, ``e`` symbolic / irrational       CONDITIONAL   ``real_power`` (``b > 0``)
+================================================  ============  ==========================
+
+A ``FULL`` reading whose normal form ran out of budget appends ``:budget``
+to a CONDITIONAL code (the base is then assumed nonzero and the assumption
+recorded, as before).
+"""
+from __future__ import annotations
+
+from fractions import Fraction
+from typing import Optional, Tuple
+
+from jacopy.core.expr import Expr, Power, Product
+from jacopy.core.numeral import Reading, numeral_value
+from jacopy.proof.judgment import FULL, Mode, Status, Verdict
+
+__all__ = ["power_domain", "base_value", "expression_conditions", "non_natural_powers"]
+
+
+def base_value(b: Expr, registry, *, mode: Mode) -> Reading:
+    """THE numeral reading of ``b``; in ``FULL`` mode a symbolic reading is
+    refined by THE library's normal form (a base the normal form reduces to
+    a number IS that number: lead decision K2 S-1)."""
+    r = numeral_value(b)
+    if r.kind != "symbolic" or mode is not FULL:
+        return r
+    from jacopy.proof.result import library_reading  # noqa: WPS433 - THE library normal form sits in the kernel
+
+    return library_reading(b, registry)
+
+
+def _is_zero(b: Expr, registry, mode: Mode) -> bool:
+    """THE zero judgment of ``b``: structural, and in ``FULL`` mode THE library's normal form."""
+    from jacopy.proof.kernel.extensionality import zero_reason
+
+    if zero_reason(b, registry) is not None:
+        return True
+    if mode is FULL:
+        from jacopy.proof.result import inverse_base_zero  # noqa: WPS433
+
+        return inverse_base_zero(b, registry) is not None
+    return False
+
+
+def _conditional(code: str, text: str, p: Power, budget: bool) -> Verdict:
+    return Verdict(Status.CONDITIONAL, code + (":budget" if budget else ""), text, p)
+
+
+def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
+    """THE definedness verdict of the power ``p`` (module docstring)."""
+    if type(p) is not Power:
+        return Verdict(Status.UNRECOGNIZED, "foreign_node")
+    b, e = p.base, p.exp
+    bs, ps = b._repr_inner(), p._repr_inner()
+    ev = base_value(e, registry, mode=mode)
+    if ev.kind == "undefined":
+        return Verdict(Status.UNDEFINED, "undefined_exponent")
+    n: Optional[Fraction] = ev.value if ev.kind == "exact" else None
+    if n is None and ev.kind == "symbolic" and _is_zero(e, registry, mode):
+        n = Fraction(0)  # 0·g, f − f as an exponent: the exponent 0 (K4 K-1)
+    if n is not None and n.denominator == 1 and n >= 1:
+        return Verdict(Status.DEFINED, "natural")
+    from jacopy.central.objects.kind import _scalar_kind, kind_of  # noqa: WPS433 - the typing sits above core
+    from jacopy.proof.kernel.extensionality import is_defined, may_be_zero
+
+    if n == 0:
+        # b^0 = 1: the unit of the algebra b's products live in (lead decision Q5), for a defined b
+        if not is_defined(b, registry):
+            return Verdict(Status.UNDEFINED, "undefined_base")
+        square = kind_of(Product(b, b), registry)
+        if square.kind == "mismatch":
+            return Verdict(Status.UNDEFINED, "no_unit")
+        if not square.known:
+            return Verdict(Status.UNRECOGNIZED, "unknown_base_kind")
+        return Verdict(Status.DEFINED, "zero_exponent")
+    bv = base_value(b, registry, mode=mode)
+    budget = bv.why == "budget"
+    if bv.kind == "undefined":
+        return Verdict(Status.UNDEFINED, "undefined_base")
+    zero = (bv.kind == "exact" and bv.value == 0) or _is_zero(b, registry, mode)
+    if zero and n is not None and n < 0:
+        return Verdict(Status.UNDEFINED, "inverse_of_zero")  # 0^(−1), (0·T)^(−1): no object, whatever the kind
+    kb = kind_of(b, registry)
+    if kb.kind == "mismatch":
+        return Verdict(Status.UNRECOGNIZED, "mismatched_base")
+    if not kb.known:
+        return Verdict(Status.UNRECOGNIZED, "unknown_base_kind")
+    if not _scalar_kind(kb):
+        return Verdict(Status.UNDEFINED, "nonscalar_base")
+    es = e._repr_inner()
+    if bv.kind == "exact" and bv.value != 0:
+        v = bv.value
+        if n is None:
+            if v > 0:
+                return Verdict(Status.DEFINED, "numeral_base")
+            if ev.kind == "symbolic":
+                return _conditional("integer_exponent", f"{es} is an integer: {ps} is defined only then", p, False)
+            return Verdict(Status.UNDEFINED, "irrational_power_of_negative")
+        if v < 0 and n.denominator % 2 == 0:
+            return Verdict(Status.UNDEFINED, "even_root_of_negative")
+        return Verdict(Status.DEFINED, "numeral_base")
+    if zero:
+        if n is None:
+            return _conditional("power_of_zero", f"{es} > 0: {ps}, a power of a zero, is defined only then", p, False)
+        if n < 0:
+            return Verdict(Status.UNDEFINED, "inverse_of_zero")
+        return Verdict(Status.DEFINED, "root_of_zero")
+    if n is None:
+        return _conditional("real_power", f"{bs} > 0 (a real power): {ps} is defined only then", p, budget)
+    if n < 0 and may_be_zero(b, registry):
+        # a zero by the conservative reading only (no registry known): nothing can be shown
+        return Verdict(Status.UNRECOGNIZED, "maybe_zero_no_registry")
+    nonzero = (f"{bs} is nonzero (invertible): {ps} is defined only then (library zero test: the central "
+               "tangent calculus found no zero)")
+    if n.denominator == 1:
+        return _conditional("nonzero", nonzero, p, budget)
+    if n > 0:
+        if n.denominator % 2 == 1:
+            return Verdict(Status.DEFINED, "odd_root")
+        return _conditional("nonnegative", f"{bs} ≥ 0 (a real root): {ps} is defined only then", p, budget)
+    if n.denominator % 2 == 1:
+        return _conditional("nonzero", nonzero, p, budget)
+    return _conditional("positive", f"{bs} > 0: {ps} is defined only then (library zero test: the central "
+                        "tangent calculus found no zero)", p, budget)
+
+
+def non_natural_powers(e: Expr):
+    """Every library power of ``e`` (children and slots) whose exponent is
+    no natural number ``n ≥ 1`` and not the numeral 0 (``b^(−1)``, ``b^(1/2)``,
+    ``b^k``, ``b^(0·g)``): the powers :func:`power_domain` has something to
+    say about. Inner powers come before the powers holding them (the gate
+    names the innermost undefined object: ``0^(−1)`` inside ``1^(0^(−1))``)."""
+    from jacopy.core.fields import edges
+
+    order, stack, seen = [], [e], set()
+    while stack:
+        n = stack.pop()
+        if not isinstance(n, Expr) or n in seen:
+            continue
+        seen.add(n)
+        if type(n) is Power and n.exponent_class() not in ("natural", "zero"):
+            order.append(n)
+        try:
+            stack.extend(reversed(edges(n)))
+        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            continue
+    return reversed(order)
+
+
+def expression_conditions(e: Expr, registry, *, mode: Mode) -> Tuple[Tuple[Power, Verdict], ...]:
+    """``(power, verdict)`` for every non-natural power of ``e``
+    (:func:`non_natural_powers`), in walk order."""
+    return tuple((p, power_domain(p, registry, mode=mode)) for p in non_natural_powers(e))

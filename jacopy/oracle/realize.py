@@ -568,12 +568,14 @@ def _sum(e, env, path):
 
 @register(Power)
 def _power(e, env, path):
-    if not isinstance(e.exp, Integer) or e.exp.value < 0:
+    v = e.exponent_value()  # THE numeral reading of the exponent (jacopy.core.numeral)
+    if v is None or v.denominator != 1 or v < 0:
+        # a non-natural power is no polynomial: the pointwise model (jacopy.oracle.pointwise) is its place
         raise Unsupported("Power[non-natural exponent]", path)
     b = env.value(e.base, path + (0,))
     if not is_scalar(b):
         raise Unsupported(f"Power[{kind(b)}]", path)
-    return b ** e.exp.value
+    return b ** int(v)
 
 
 @register(Product)

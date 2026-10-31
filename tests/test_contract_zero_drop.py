@@ -263,17 +263,17 @@ ALLOWED_ZERO_DROPS = {
     ("algorithms/canonicalize.py", "_merge_scalar_powers.flush", "drop: e == 0"):
         "an EXPONENT sum of 0 (b^m * b^(-m) = b^0 = 1 for a value b every factor of which is_value admits): "
         "no zero operand is dropped (K-SAG F25-5 P)",
-    ("proof/result.py", "undefined_goal", "drop: value != 0"):
-        _NOT_ZERO + " (a NONZERO numeral base: defined, its sign read above; nothing is dropped)",
-    ("proof/result.py", "undefined_goal", "drop: not kind_of(b, registry).known"):
-        _NOT_ZERO + " (a base of unknown or ill-typed kind is judged by untyped_goal / check_goal: nothing is "
-        "dropped, the goal is refused there)",
+    ("core/numeral.py", "numeral_value", "drop: not expanded"):
+        _NOT_ZERO + " (the work list of THE numeral reading: a node seen the first time is expanded)",
+    ("core/numeral.py", "exact_root.iroot", "drop: n in (0, 1)"):
+        _NUMERAL + " (the integer root of 0 or 1 is itself: the base case of the exact root)",
     ("proof/result.py", "with_incidents", "drop: not text or result.status not in ('RESIDUAL', 'BUDGET')"): _NOT_ZERO,
     ("proof/result.py", "_registry_of_requirements", "filter: f.declared and (not f.raw)"): _NOT_ZERO + " (fact flags)",
     # K-SAG F25 (lane Y): the scan now sees every depth, IfExp bodies, `not x`,
     # `x in (0, …)`, local `_is_zero` / `.is_zero`, module aliases, a returned
     # zero-tested variable, and asks WHAT the judgment is asked about
-    ("algorithms/canonicalize.py", "_canon_power", "drop: base == Zero"): _NUMERAL + " (0^n = 0 for a natural n)",
+    ("algorithms/canonicalize.py", "_canon_power", "drop: base == Zero and n is not None and (n > 0)"):
+        _NUMERAL + " (0^n = 0 for a positive rational n read by THE numeral reading)",
     ("algorithms/canonicalize.py", "like_terms_sum", "drop: coeff == 0"):
         "a cancelled core (coefficients summing to 0) is dropped only when THE value judgment (_cancels -> "
         "is_value: the prove gate admits x = x — defined, no mismatch anywhere below, no untyped contract node) "
