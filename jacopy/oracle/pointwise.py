@@ -35,7 +35,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import sympy
 
 from jacopy.core.expr import Expr, Integer, Neg, Power, Product, Rational, Sum
-from jacopy.core.numeral import numeral_value
+from jacopy.oracle.values import Unsupported
 
 __all__ = ["AGREE", "DISAGREE", "DEFINEDNESS_MISMATCH", "BOTH_UNDEFINED", "UNSUPPORTED", "Unsupported",
            "Model", "random_model", "value_at", "derivative_at", "compare", "x"]
@@ -50,8 +50,33 @@ UNSUPPORTED = "UNSUPPORTED"
 x = sympy.Symbol("x", real=True)
 
 
-class Unsupported(Exception):
-    """A node the pointwise model does not evaluate (the verdict is UNSUPPORTED, never AGREE)."""
+def _fraction(node: Expr) -> Optional[Fraction]:
+    """The exact value of a closed numeral node, else ``None``. The oracle is
+    independent of the library by design (``tests/test_oracle_independence.py``:
+    only node classes are imported from the library), so it reads a numeral on
+    its own rather than through :func:`jacopy.core.numeral.numeral_value`."""
+    t = type(node)
+    if t is Integer:
+        return Fraction(node.value)
+    if t is Rational:
+        return Fraction(node.p, node.q)
+    if t is Neg:
+        v = _fraction(node.arg)
+        return None if v is None else -v
+    if t in (Sum, Product):
+        vals = [_fraction(c) for c in node.children]
+        if any(v is None for v in vals):
+            return None
+        acc = Fraction(0 if t is Sum else 1)
+        for v in vals:
+            acc = acc + v if t is Sum else acc * v
+        return acc
+    if t is Power:
+        b, e = _fraction(node.base), _fraction(node.exp)
+        if b is None or e is None or e.denominator != 1 or (b == 0 and e < 0):
+            return None
+        return b ** int(e)
+    return None
 
 
 @dataclass
@@ -82,7 +107,7 @@ def random_model(functions: Iterable[Expr], vectors: Iterable[Expr] = (), *, see
     fs = {}
     for f in functions:
         p = _poly(rng, rng.randint(1, 2))
-        fs[f] = sympy.expand(1 + p ** 2) if positive else p
+        fs[f] = 1 + p ** 2 if positive else p
     vs = {v: _poly(rng, rng.randint(0, 2)) for v in vectors}
     pts = [Fraction(rng.randint(-7, 7), rng.randint(1, 4)) for _ in range(points)]
     return Model(fs, vs, pts, label=f"random(seed={seed}{', positive' if positive else ''})")
@@ -109,10 +134,10 @@ def real_power(b: sympy.Expr, e: Fraction) -> Optional[sympy.Expr]:
 
 
 def _exponent(p: Power) -> Fraction:
-    r = numeral_value(p.exp)
-    if r.kind != "exact":
-        raise Unsupported(f"Power[exponent {r.kind}]")
-    return r.value
+    v = _fraction(p.exp)
+    if v is None:
+        raise Unsupported("Power[exponent not a closed numeral]", (), "the pointwise model")
+    return v
 
 
 def value_at(e: Expr, model: Model, point: Fraction) -> Optional[sympy.Expr]:
@@ -142,7 +167,7 @@ def value_at(e: Expr, model: Model, point: Fraction) -> Optional[sympy.Expr]:
     if t is Act and e.op in model.vectors:
         d = derivative_at(e.arg, model, point)
         return None if d is None else _at(model.vectors[e.op], point) * d
-    raise Unsupported(t.__name__)
+    raise Unsupported(t.__name__, (), "outside the pointwise model")
 
 
 def derivative_at(e: Expr, model: Model, point: Fraction) -> Optional[sympy.Expr]:
@@ -186,10 +211,10 @@ def derivative_at(e: Expr, model: Model, point: Fraction) -> Optional[sympy.Expr
         # (c·g')' = c'·g' + c·g'' for a polynomial model of g: symbolic, exact
         g = _symbolic(e.arg, model)
         if g is None:
-            raise Unsupported("Act[second derivative of a non-polynomial argument]")
+            raise Unsupported("Act[second derivative]", (), "a non-polynomial argument")
         c = model.vectors[e.op]
         return _at(sympy.diff(c * sympy.diff(g, x), x), point)
-    raise Unsupported(t.__name__)
+    raise Unsupported(t.__name__, (), "outside the pointwise model (derivative)")
 
 
 def _symbolic(e: Expr, model: Model) -> Optional[sympy.Expr]:
