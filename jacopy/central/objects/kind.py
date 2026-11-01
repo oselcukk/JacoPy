@@ -2359,9 +2359,18 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     ``X(f)`` a function, ``d: +1``, ``ι_X: −1``, ``ι_P: −p``,
     ``ℒ, ∇: 0``, ``♭/♯`` between vectors and 1-forms, an endomorphism
     on a vector. A vector field's ``Act`` on a form is NOT a Lie
-    derivative — unknown."""
+    derivative — unknown.
+
+    A caller's subclass of a concrete library operator class (``class
+    MyInterior(Interior)``) inherits the TYPE of its value, never a VALUE
+    claim: where the library operator's own value is the zero (``ι_X f``,
+    ``ι_P f``, ``d(0)``, ``ι_X(0)``), the caller's is a function / a form of
+    that family, not the zero (K-SAG F26 C, K3b M-4: ``MyInterior(X)(f) = 0``
+    and ``(MyInterior(X)(f))^(−1)`` are judged alike; THE predicate
+    :func:`jacopy.core.trust.library_node`)."""
     from jacopy.algebra.derivation import Derivation
     from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
+    from jacopy.core.trust import library_node
     from jacopy.central.objects.connection import CovariantOp
     from jacopy.central.objects.endomorphism import EndoVF
     from jacopy.central.objects.interior import Interior
@@ -2369,6 +2378,13 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     from jacopy.central.objects.musical import Flat, Sharp
 
     op, arg = expr.op, expr.arg
+    own = library_node(op)
+
+    def _op_zero(kind, bundle):
+        # the library operator's value on the numeral 0 is that zero; a caller's operator's is
+        # a value of the same family and bundle, of an open degree, NOT the zero
+        return _free_zero(kind, bundle) if own else Kind(kind, bundle=bundle, any_degree=True)
+
     if op == Integer(0):
         # the numeral 0 in the operator slot is the zero operator, of whatever degree its
         # argument's space asks: 0(x) is THE zero (the numeral) for a typed x; an ill-typed
@@ -2440,7 +2456,7 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             if B is None:
                 if getattr(op, "_calculus", None) is None:
                     if inner.kind == "zero":
-                        return _free_zero("form", None)  # d(0): a form zero of an open degree
+                        return _op_zero("form", None)  # d(0): a form zero of an open degree
                     # a d built without a calculus (ExteriorDerivative(name, skew=…)):
                     # an exterior derivative of the DEFAULT grading — d f a 1-form,
                     # d of a p-form a (p + 1)-form of its bundle (K-SAG F25-T4: it
@@ -2454,7 +2470,7 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
                     return MISMATCH if inner.known else UNKNOWN
                 return UNKNOWN
             if inner.kind == "zero":
-                return _free_zero("form", B)  # d_E(0): an E-form zero of an open degree
+                return _op_zero("form", B)  # d_E(0): an E-form zero of an open degree
             if inner.kind == "function":
                 return Kind("form", 1, bundle=B)
             if inner.kind == "form":
@@ -2470,7 +2486,7 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             from jacopy.central.objects.bundle import TM
 
             if inner.kind == "zero":
-                return _free_zero("form", TM)  # d(0): a TM form zero of an open degree
+                return _op_zero("form", TM)  # d(0): a TM form zero of an open degree
             return Kind("form", 1, bundle=TM)  # d of a function: a TM 1-form
         if inner.bundle is not None and not _is_tangent_bundle(inner.bundle):
             return MISMATCH  # the TM d of a form of another bundle (K-SAG F25, T2a-V)
@@ -2494,9 +2510,9 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             return UNKNOWN
         if inner.kind == "zero":
             # ι_X(0): a form zero of X's bundle, of an open degree
-            return _free_zero("form", vk.bundle)
+            return _op_zero("form", vk.bundle)
         if inner.kind == "function":
-            return ZERO
+            return ZERO if own else FUNCTION
         if inner.kind == "form" and not is_unknown(inner.degree):
             # the vector must be a section of the form's bundle: an
             # E-section (or [u,v]_E) does not contract a TM form
@@ -2566,13 +2582,13 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         if inner.kind == "zero":
             # ι_P(0): a form zero of P's bundle, of an open degree
             if p.kind in ("vector", "multivector"):
-                return _free_zero("form", p.bundle)
+                return _op_zero("form", p.bundle)
             return MISMATCH if p.known else UNKNOWN
         if inner.kind == "function":
             # ι_P f = 0 only for a certified p-vector P, p ≥ 1; for a k-vector of
             # a SYMBOLIC k it is a function either way (0, or P·f at k = 0)
             if p_ok:
-                return ZERO
+                return ZERO if own else FUNCTION
             return FUNCTION if p.kind in ("vector", "multivector") and isinstance(p.degree, Degree) else UNKNOWN
         if (
             inner.kind == "form"
@@ -3545,18 +3561,21 @@ def has_typing_contract(expr, registry=None) -> bool:
     its operator's action is declared: a calculus operator (``d``, ``ι``,
     ``L``, ``ι_P``, ``∇``, ``♯``, ``♭``, an endomorphism, ``ι̃``) or a
     vector (field); an opaque operator (a symbol, an abstract
-    ``Derivation``, a composition) has none — free algebra."""
+    ``Derivation``, a composition) has none — free algebra.
+
+    ONE rule for a caller's class (K-SAG F26 C, K3b K-5): a caller's subclass
+    of a library class that states no type of its own has exactly its library
+    class's contract (``MyPairing`` as ``Pairing``, ``MyFlat`` as ``Flat``,
+    ``MyInterior`` as ``Interior``: one judgment with ``kind_of``, which types
+    it as the library class); one that states its own type has none here."""
     from jacopy.core.trust import class_grant, is_library_class, is_nominal
 
     t = type(expr)
-    if not is_library_class(t):
-        # a caller's subclass of a typed operator that states nothing of its own
-        # has its library class' contract (one judgment with kind_of; K-SAG F25-5)
-        return user_declared_kind(expr) is None and _is_typed_operator(expr) and any(
-            is_nominal(expr, c) for c in _contract_classes())
+    if not is_library_class(t) and user_declared_kind(expr) is not None:
+        return False
     from jacopy.algebra.derivation import Act
 
-    if t is Act:
+    if is_nominal(expr, Act):
         op = expr.op
         if _is_typed_operator(op):
             # d and L of ANOTHER bracket calculus (an algebroid's, the tilde
@@ -3574,7 +3593,7 @@ def has_typing_contract(expr, registry=None) -> bool:
         if is_nominal(op, TildeInterior):
             return True  # ι̃_ω V types its 1-form and its multivector (K-SAG F25-3)
         return kind_of(op, registry).kind == "vector"  # a raise is a typing bug, never "no contract"
-    if t in _contract_classes():
+    if any(is_nominal(expr, c) for c in _contract_classes()):
         return True
     return callable(class_grant(expr, "value_kind"))
 
