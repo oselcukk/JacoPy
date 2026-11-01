@@ -351,9 +351,11 @@ def _join(results):
     K = _kinds()
     out = results[0]
     for r in results[1:]:
-        if _same_kind(out, r) or _same_kind(r, K.ZERO):
+        if _same_kind(out, r):
             continue
-        if _same_kind(out, K.ZERO):
+        if r.kind == "zero" and not r.zero:
+            continue
+        if out.kind == "zero" and not out.zero:
             out = r
             continue
         if out.known and _same_kind(replace(out, degree=Unknown), replace(r, degree=Unknown)):

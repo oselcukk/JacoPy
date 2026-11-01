@@ -306,6 +306,12 @@ ALLOWED_ZERO_DROPS = {
     ("central/objects/kind.py", "_merge", "drop: not whole.known"):
         "TYPING, not a drop: a sum whose zero terms, read as terms of their kind, are ill-typed or untyped is "
         "that verdict (K-SAG F25-4 T5, F25G3 K3 S-1)",
+    ("central/objects/signature.py", "_join", "drop: r.kind == 'zero' and (not r.zero)"):
+        "TYPING: a join of signature cases, not a drop: the type of the bare numeral (a value of every space) "
+        "gives way to the other case's type; no term is removed (K-SAG pilot P2, the shadow signature checker)",
+    ("central/objects/signature.py", "_join", "drop: out.kind == 'zero' and (not out.zero)"):
+        "TYPING: a join of signature cases, not a drop: the joined type so far is the bare numeral's, so the "
+        "other case's type replaces it; no term is removed (K-SAG pilot P2, the shadow signature checker)",
     ("packages/generalized/exact_locality_projector.py", "_scale", "drop: x == Integer(0)"):
         "h·0 is the zero of the slot: the numeral zero section is kept as the numeral (nothing typed is dropped)",
     ("central/calculus/scalars.py", "scalar_split", "drop: not ok"):
