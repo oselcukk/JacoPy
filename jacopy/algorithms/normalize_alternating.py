@@ -126,14 +126,31 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
     every remaining child is certainly of odd wedge-degree, sort the
     children antisymmetrically (adjacent swaps flip the sign; a
     repeated child kills the node)."""
-    from jacopy.central.calculus.scalars import _declared_noncommuting  # noqa: WPS433 - THE order reading
+    from jacopy.central.calculus.scalars import (  # noqa: WPS433 - THE order judgment
+        is_nonzero_function,
+        order_movable,
+        order_permits_permutation,
+    )
     from jacopy.core.expr import Product
     from jacopy.core.wedge import Wedge
 
-    if any(_declared_noncommuting(c, registry) for c in node.children):
-        # a factor declared NonCommuting / AntiCommuting is never moved past
-        # another one (the product sort's reading, scalars.order_conflicts): the
-        # wedge is left as it is
+    first = node.children[0]
+    if isinstance(first, Product) and len(first.children) >= 2 and is_nonzero_function(first.children[0], registry) \
+            and not order_movable(first.children[0], registry).admits:
+        # the LEADING factor of the leading child is already the wedge's leading factor:
+        # ``(f·α) ∧ β = f·(α ∧ β)`` moves nothing, so a function the order judgment keeps in
+        # place still leads, as in the product spelling ``f·α·β`` (K-SAG F26-KO K-2, KS-7);
+        # the rest is normalized on its own
+        lead, tail = first.children[0], first.children[1:]
+        inner = _normalize_wedge(Wedge(tail[0] if len(tail) == 1 else Product(*tail), *node.children[1:]),
+                                 registry)
+        if isinstance(inner, Neg):
+            return Neg(Product(lead, inner.arg))
+        return Product(lead, inner)
+    if not order_permits_permutation(node.children, registry):
+        # THE order judgment refuses a reordering of the children (a conflicting, a
+        # NonCommuting, an AntiCommuting factor of no shown parity): the wedge is left as it
+        # is; consistently odd AntiCommuting factors sort with THE degree law's sign
         return node
     sign = 0
     children = []

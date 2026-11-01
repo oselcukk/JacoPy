@@ -134,13 +134,9 @@ def scalar_split(
         for i, ok in enumerate(flags):
             if not ok:
                 continue
-            if any(not flags[j] for j in range(i)) and _declared_noncommuting(kids[i], registry):
-                # a degree-0 factor the caller ALSO declared NonCommuting /
-                # AntiCommuting: the declarations disagree on whether it may
-                # move, and neither is silently chosen — it is never moved
-                # past another factor (K-SAG F25-3, F25G2 T2a M-1: a·f2 = f2·a
-                # closed on the Graded(0) reading alone); the goal stays open
-                return None
+            # a degree-0 factor the caller ALSO declared NonCommuting / AntiCommuting is not pullable
+            # (order_movable, above); every move past a factor before it is THE order judgment's
+            # (K-SAG F25-3, F25G2 T2a M-1; the legacy guard retired in lane O step 9)
             for j in range(i):
                 if flags[j]:
                     continue
@@ -711,8 +707,8 @@ def _declared_noncommuting(c: Expr, registry: Optional[PropertyRegistry]) -> boo
     """Does ``c`` hold, anywhere in its tree, an order declaration that
     restricts a move (``NonCommuting``, ``AntiCommuting``, a hidden order
     declaration; :func:`order_profile`)? The legacy guard of
-    :func:`scalar_split` and of the wedge normal form, kept until the order
-    judgment's equivalence is shown (lane O step 9); reads untracked."""
+    :func:`scalar_split` and of the wedge normal form, retired in lane O step 9
+    (both now ask THE order judgment); kept as a report; reads untracked."""
     return order_profile(c, registry).declared
 
 
