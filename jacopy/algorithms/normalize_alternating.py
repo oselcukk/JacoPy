@@ -127,26 +127,33 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
     children antisymmetrically (adjacent swaps flip the sign; a
     repeated child kills the node)."""
     from jacopy.central.calculus.scalars import (  # noqa: WPS433 - THE order judgment
-        is_nonzero_function,
+        order_leading_pull,
         order_movable,
         order_permits_permutation,
+        record_order_permutation,
     )
     from jacopy.core.expr import Product
     from jacopy.core.wedge import Wedge
 
-    first = node.children[0]
-    if isinstance(first, Product) and len(first.children) >= 2 and is_nonzero_function(first.children[0], registry) \
-            and not order_movable(first.children[0], registry).admits:
-        # the LEADING factor of the leading child is already the wedge's leading factor:
-        # ``(f·α) ∧ β = f·(α ∧ β)`` moves nothing, so a function the order judgment keeps in
-        # place still leads, as in the product spelling ``f·α·β`` (K-SAG F26-KO K-2, KS-7);
-        # the rest is normalized on its own
-        lead, tail = first.children[0], first.children[1:]
-        inner = _normalize_wedge(Wedge(tail[0] if len(tail) == 1 else Product(*tail), *node.children[1:]),
-                                 registry)
-        if isinstance(inner, Neg):
-            return Neg(Product(lead, inner.arg))
-        return Product(lead, inner)
+    first, lead_sign = node.children[0], 0
+    while isinstance(first, Neg):
+        first, lead_sign = first.arg, lead_sign ^ 1
+    if isinstance(first, Product) and len(first.children) >= 2:
+        # THE order-preserving pull (scalars.order_leading_pull): the LEADING functions of the
+        # leading child are already the wedge's leading factors: ``(f·α) ∧ β = f·(α ∧ β)``,
+        # ``(−(f·α)) ∧ β = −f·(α ∧ β)``, ``(g·f·α) ∧ β = g·f·(α ∧ β)`` move nothing, so a function
+        # declared NonCommuting still leads, in its written order, as in the product spelling
+        # (K-SAG F26-KO K-2, r2 M-2, KS-7); the rest is normalized on its own. Taken only when
+        # the order judgment would not move one of them (otherwise the general path pulls).
+        n = order_leading_pull(first.children[:-1], registry)
+        if n and not all(order_movable(c, registry).admits for c in first.children[:n]):
+            lead, tail = first.children[:n], first.children[n:]
+            inner = _normalize_wedge(Wedge(tail[0] if len(tail) == 1 else Product(*tail), *node.children[1:]),
+                                     registry)
+            if isinstance(inner, Neg):
+                inner, lead_sign = inner.arg, lead_sign ^ 1
+            core = Product(*lead, inner)
+            return Neg(core) if lead_sign else core
     if not order_permits_permutation(node.children, registry):
         # THE order judgment refuses a reordering of the children (a conflicting, a
         # NonCommuting, an AntiCommuting factor of no shown parity): the wedge is left as it
@@ -200,7 +207,11 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
 
     if len(children) >= 2:
         # THE wedge declaration (Wedge.slot_symmetry: graded-commutative
-        # by exterior parity) and THE canonical slot order
+        # by exterior parity) and THE canonical slot order; THE order
+        # judgment admitted every pair of the written children with THE
+        # degree law's exponent above (order_permits_permutation: a child
+        # holding a NonCommuting node is refused beside any other child,
+        # and beside a copy of itself by the exponent)
         from jacopy.algorithms.symmetry_canon import ZERO, canonical_slots
 
         from jacopy.core.symmetry import symmetry_of
@@ -208,9 +219,12 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
         view = symmetry_of(Wedge(*children), registry)
         r = canonical_slots(view.items, view.symmetry, parities=view.parities, registry=registry)
         if r == ZERO:
+            record_order_permutation(children, registry)  # the zero rests on the factors' order reading
             return Integer(0)
         if r is not None:
             s, ordered = r
+            if any(a is not b for a, b in zip(ordered, children)) or s == -1:
+                record_order_permutation(children, registry)  # an accepted move records (KS-8, r2 M-1)
             if any(a is not b for a, b in zip(ordered, children)):
                 children = list(ordered)
                 changed_neg = True

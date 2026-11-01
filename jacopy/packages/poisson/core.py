@@ -649,7 +649,7 @@ class PVectorEvalLinearityDefinition(Definition):
             if isinstance(slot, Sum):
                 return ()
             scalars, _ = self._scalar_split(slot)
-            return pull_requirements(slot, scalars)
+            return pull_requirements(slot, scalars, registry=self._registry)
         return ()
 
     def rewrite(self, expr: Expr) -> Expr:

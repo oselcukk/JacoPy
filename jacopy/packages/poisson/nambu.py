@@ -420,7 +420,7 @@ class NambuSharpLinearityDefinition(Definition):
         if isinstance(a, (Sum, Neg)) or a == Integer(0):
             return ()
         split = self._scalar_split(a)
-        return () if split is None else pull_requirements(a, split[0])
+        return () if split is None else pull_requirements(a, split[0], registry=self._registry)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product

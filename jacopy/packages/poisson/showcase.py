@@ -310,7 +310,7 @@ class SharpPairingLinearityDefinition(Definition):
             return ()
         X = roles[0]
         _, scalars, _ = self._scalar_split(X)
-        return pull_requirements(X, scalars)
+        return pull_requirements(X, scalars, registry=self._registry)
 
     def rewrite(self, expr: Expr) -> Expr:
         X, alpha, pair = self._roles(expr)

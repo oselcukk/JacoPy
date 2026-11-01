@@ -1438,7 +1438,10 @@ class HeadScalarDefinition(Definition):
         # moves
         from jacopy.central.calculus.scalars import scalar_split
 
-        split = scalar_split(head, self._registry, anywhere=True)
+        # the head slot LEADS the evaluation (nothing is written before it): its leading
+        # functions are pulled in place, a NonCommuting one included (THE order-preserving
+        # pull; K-SAG F26-KO r2 M-3, lead decision A)
+        split = scalar_split(head, self._registry, anywhere=True, leads=True)
         if split is None:
             return None
         scalar, rest = split
@@ -1462,7 +1465,7 @@ class HeadScalarDefinition(Definition):
 
         head = expr.alpha if isinstance(expr, Pairing) else expr.head
         split = self._split(head)
-        return () if split is None else pull_requirements(head, split[0])
+        return () if split is None else pull_requirements(head, split[0], leads=True, registry=self._registry)
 
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
@@ -1892,7 +1895,8 @@ class PairingVectorScalarDefinition(Definition):
         if split is None:
             return ()
         slot, scalar, _ = split
-        return pull_requirements(slot, list(scalar.children) if isinstance(scalar, Product) else [scalar])
+        return pull_requirements(slot, list(scalar.children) if isinstance(scalar, Product) else [scalar],
+                                 registry=self._registry)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product

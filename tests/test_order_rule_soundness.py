@@ -26,7 +26,7 @@ from jacopy.central.objects.multivector import PVector  # noqa: E402
 from jacopy.core.expr import Product  # noqa: E402
 from jacopy.core.multi_eval import MultiEval  # noqa: E402
 from jacopy.core.pairing import Pairing  # noqa: E402
-from jacopy.core.properties import NonCommuting  # noqa: E402
+from jacopy.core.properties import AntiCommuting, NonCommuting  # noqa: E402
 from jacopy.core.registry import PropertyRegistry  # noqa: E402
 from jacopy.proof.judgment import admit  # noqa: E402
 
@@ -49,8 +49,9 @@ def _cases():
     from jacopy.packages.poisson.showcase import SharpPairingLinearityDefinition
 
     reg = PropertyRegistry()
-    f, nc = functions("f nc", registry=reg)
+    f, nc, ac = functions("f nc ac", registry=reg)
     reg.declare(nc, NonCommuting())
+    reg.declare(ac, AntiCommuting())
     (X,) = vector_fields("X")
     a, b = forms("a b", degree=1)
     (pi,) = p_vectors("pi", degree=2)
@@ -59,8 +60,10 @@ def _cases():
     rows = []
     for s, label in ((f, "plain"), (nc, "broken")):
         rows += [
-            ("HeadScalarDefinition", label, HeadScalarDefinition(reg), Pairing(Product(s, a), X),
-             Product(s, Pairing(a, X))),
+            # the head slot LEADS the evaluation: a NonCommuting function is pulled in place (THE
+            # order-preserving pull, lead decision A of correction round 2) — "leading", not "broken"
+            ("HeadScalarDefinition", "leading" if label == "broken" else label, HeadScalarDefinition(reg),
+             Pairing(Product(s, a), X), Product(s, Pairing(a, X))),
             ("PairingVectorScalarDefinition", label, PairingVectorScalarDefinition(reg), Pairing(a, Product(s, X)),
              Product(s, Pairing(a, X))),
             ("PVectorEvalLinearityDefinition", label, PVectorEvalLinearityDefinition(reg),
@@ -72,6 +75,9 @@ def _cases():
             ("SharpPairingLinearityDefinition", label, SharpPairingLinearityDefinition(P, reg),
              Pairing(b, Product(s, P.sharp_vf(a))), Product(s, Pairing(b, P.sharp_vf(a)))),
         ]
+    # the head slot's broken condition: a function also declared AntiCommuting (no one degree) never leads
+    rows.append(("HeadScalarDefinition", "broken", HeadScalarDefinition(reg), Pairing(Product(ac, a), X),
+                 Product(ac, Pairing(a, X))))
     return reg, rows
 
 
@@ -89,6 +95,14 @@ def test_declared_order_requirements_are_sound(name, label, rule, expr, pulled):
         assert rule._matches_shape(expr) and admitted, name
         verdict = check_equal(expr, rule.rewrite(expr), registry=REG, samples=2, timeout=120).verdict
         assert verdict == ("UNSUPPORTED" if name in UNSUPPORTED_WHEN_PLAIN else "AGREE"), (name, verdict)
+    elif label == "leading":
+        # pulled in place (requirement Leads): the rule fires; the oracle has no model of the declaration
+        from jacopy.proof.judgment import Leads
+
+        assert rule._matches_shape(expr) and admitted and any(isinstance(r, Leads) for r in reqs), name
+        assert rule.rewrite(expr) == pulled, name
+        verdict = check_equal(expr, pulled, registry=REG, samples=2, timeout=120).verdict
+        assert name in UNSUPPORTED_WHEN_BROKEN and verdict == "UNSUPPORTED", (name, verdict)
     else:
         # the condition broken: the rule never fires, and the oracle never AGREEs
         assert not (rule._matches_shape(expr) and admitted), name

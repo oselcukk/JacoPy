@@ -41,7 +41,7 @@ from typing import Callable, Dict, Optional, Sequence, Type
 from jacopy.core.expr import Expr
 
 __all__ = ["Mode", "STRUCTURAL", "FULL", "Status", "Verdict", "Requirement", "PowerDefined", "Positive",
-           "Commutes", "Movable", "JUDGES", "judge", "admit", "judgment_stats", "reset_judgment_stats"]
+           "Commutes", "Movable", "Leads", "JUDGES", "judge", "admit", "judgment_stats", "reset_judgment_stats"]
 
 
 class Mode(Enum):
@@ -155,6 +155,19 @@ class Movable(Requirement):
     factor: Expr
 
 
+@dataclass(frozen=True)
+class Leads(Requirement):
+    """``factor``, a LEADING factor of the written expression (nothing
+    order-relevant is written before it), is pulled out to the front in
+    place: THE order-preserving pull admits it
+    (:func:`jacopy.central.calculus.scalars.order_leads`; a function
+    declared ``NonCommuting`` leads, one also declared ``AntiCommuting``
+    never; K-SAG F26-KO r2 M-3, lead decision A). The rule that declares
+    it vouches for the position; the judge decides the factor."""
+
+    factor: Expr
+
+
 def _judge_power(req: PowerDefined, registry, mode: Mode) -> Verdict:
     from jacopy.proof.kernel.power_domain import power_domain
 
@@ -240,11 +253,22 @@ def _judge_movable(req: Movable, registry, mode: Mode) -> Verdict:
         return Verdict(Status.UNRECOGNIZED, "order_unknown")
 
 
+def _judge_leads(req: Leads, registry, mode: Mode) -> Verdict:
+    """THE order-preserving pull of a leading factor (:func:`~jacopy.central.calculus.scalars.order_leads`)."""
+    from jacopy.central.calculus.scalars import order_leads
+
+    try:
+        return order_leads(req.factor, registry)
+    except (ValueError, TypeError, RecursionError):
+        return Verdict(Status.UNRECOGNIZED, "order_unknown")
+
+
 JUDGES: Dict[Type[Requirement], Callable[..., Verdict]] = {
     PowerDefined: _judge_power,
     Positive: _judge_positive,
     Commutes: _judge_commutes,
     Movable: _judge_movable,
+    Leads: _judge_leads,
 }
 
 

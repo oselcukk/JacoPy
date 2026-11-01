@@ -192,7 +192,13 @@ OPEN = [
     ("slot: pull a conflicting factor to the right", _ev(X, Product(nc, Y)), Product(_ev(X, Y), nc)),
     ("slot: pairing pull", Pairing(a, Product(nc, X)), Product(nc, Pairing(a, X))),
     ("C-linear operator: pull a conflicting factor", Act(_IP, Product(nc, w)), Product(nc, Act(_IP, w))),
-    ("interior: pull a conflicting factor", Act(Interior(X), Product(nc, a)), Product(nc, Act(Interior(X), a))),
+    # a function also declared AntiCommuting has no one degree: never pulled, not even when it leads (lead
+    # decision A, correction round 2); the NonCommuting one leads in place (CLOSED below)
+    ("interior: pull an ambiguous factor", Act(Interior(X), Product(h1, a)), Product(h1, Act(Interior(X), a))),
+    ("head slot: pull an ambiguous factor", Pairing(Product(h1, a), X), Product(h1, Pairing(a, X))),
+    # the vector slot is read behind the form (a(nc·X)): pulling nc out passes the form, a move
+    ("interior vector slot: pull a NonCommuting factor past the form", Act(Interior(Product(nc, X)), a),
+     Product(nc, Pairing(a, X))),
 ]
 
 CLOSED = [
@@ -212,6 +218,13 @@ CLOSED = [
     ("Leibniz: graded sign over a wedge", d(Wedge(a, b)), Sum(Wedge(d(a), b), Neg(Wedge(a, d(b))))),
     ("C-linear operator: pull a plain function", Act(_IP, Product(f, w)), Product(f, Act(_IP, w))),
     ("interior: pull a plain function", Act(Interior(X), Product(f, a)), Product(f, Act(Interior(X), a))),
+    # THE order-preserving pull (lead decision A, correction round 2): a LEADING function declared
+    # NonCommuting is pulled out in place, nothing is passed (before the decision this was the OPEN row
+    # "interior: pull a conflicting factor")
+    ("interior: a leading NonCommuting function is pulled in place", Act(Interior(X), Product(nc, a)),
+     Product(nc, Act(Interior(X), a))),
+    ("head slot: a leading NonCommuting function is pulled in place", Pairing(Product(nc, a), X),
+     Product(nc, Pairing(a, X))),
 ]
 
 

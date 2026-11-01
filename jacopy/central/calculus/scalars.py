@@ -82,6 +82,7 @@ def scalar_split(
     anywhere: bool = False,
     single_core: bool = False,
     constants_only: bool = False,
+    leads: bool = False,
 ):
     """THE scalar pull-out of a product in a ``C^∞``-linear slot:
     ``(scalar, rest)`` with ``expr = scalar · rest``, or ``None``.
@@ -100,10 +101,17 @@ def scalar_split(
     A product of pullable factors only has nothing to pull out of
     (``None``). One function for every linearity rule: a zero factor is
     never a scalar here (it stays in the slot for THE typed zero
-    judgment)."""
+    judgment).
+
+    ``leads=True``: the slot LEADS the written expression (the head slot of
+    an evaluation, ``⟨f·α, X⟩``): its leading functions are pulled out in
+    their written order by THE order-preserving pull
+    (:func:`order_leading_pull`), a function declared ``NonCommuting``
+    included — nothing is passed (K-SAG F26-KO r2 M-3, lead decision A)."""
     if not (isinstance(expr, Product) and len(expr.children) >= 2):
         return None
     kids = expr.children
+    lead_n = order_leading_pull(kids[:-1], registry) if leads and not constants_only else 0
 
     def pullable(c):
         # THE order judgment's one-factor half (order_movable): a function the caller ALSO declared
@@ -113,11 +121,11 @@ def scalar_split(
                 and order_movable(c, registry).admits)
 
     if not anywhere:
-        if not pullable(kids[0]):
+        if not (lead_n or pullable(kids[0])):
             return None
         rest = kids[1:]
         return kids[0], (rest[0] if len(rest) == 1 else Product(*rest))
-    flags = [pullable(c) for c in kids]
+    flags = [i < lead_n or pullable(c) for i, c in enumerate(kids)]
     scalars = [c for c, ok in zip(kids, flags) if ok]
     rest = [c for c, ok in zip(kids, flags) if not ok]
     if not scalars or not rest or (single_core and len(rest) != 1):
@@ -199,11 +207,14 @@ class OrderProfile:
     node of the factor's tree (:func:`record_order_scan`)."""
 
     __slots__ = ("conflicting", "noncommuting", "anticommuting", "odd_nodes", "odd", "hidden", "budget", "even",
-                 "lawful")
+                 "lawful", "ambiguous")
 
     def __init__(self, conflicting=(), noncommuting=(), anticommuting=(), odd_nodes=(), odd=False, hidden=False,
-                 budget=False, even=(), lawful=False):
+                 budget=False, even=(), lawful=False, ambiguous=()):
         self.conflicting = tuple(conflicting)
+        # the conflicting nodes ALSO declared AntiCommuting: a function whose declarations give it no one
+        # degree (Graded(0) and odd); a function declared only NonCommuting keeps its degree 0
+        self.ambiguous = tuple(ambiguous)
         self.noncommuting = tuple(noncommuting)
         self.anticommuting = tuple(anticommuting)
         self.odd_nodes = tuple(odd_nodes)
@@ -298,6 +309,7 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
     from jacopy.core.registry import order_properties
 
     conflicting, noncommuting, anticommuting, odd_nodes, even, lawful_nodes = [], [], [], [], [], []
+    ambiguous = []
     hidden = budget = False
     order = order_properties()
     with registry.untracked():
@@ -316,6 +328,8 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                     continue
                 if is_nonzero_function(n, registry):
                     conflicting.append(n)
+                    if ac:
+                        ambiguous.append(n)
                 elif nc:
                     noncommuting.append(n)
                 else:
@@ -342,7 +356,8 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
         if odd_nodes or conflicting or noncommuting or anticommuting or even:
             anticommuting.append(c)
             odd = lawful = False
-    profile = OrderProfile(conflicting, noncommuting, anticommuting, odd_nodes, odd, hidden, budget, even, lawful)
+    profile = OrderProfile(conflicting, noncommuting, anticommuting, odd_nodes, odd, hidden, budget, even, lawful,
+                           ambiguous)
     if not profile.declared:
         profile = _CLEAN
     if len(_PROFILE_CACHE) >= _PROFILE_CACHE_LIMIT:
@@ -472,12 +487,70 @@ def order_passable(c: Expr, registry: Optional[PropertyRegistry]):
         return Verdict(Status.UNRECOGNIZED, "budget")
     if p.hidden:
         return Verdict(Status.UNRECOGNIZED, "order_hidden")
-    if p.conflicting or p.even:
+    if p.ambiguous or p.even:
+        # a function also declared AntiCommuting, an even value also declared AntiCommuting: no one
+        # degree, no sign (a function declared only NonCommuting keeps degree 0: D passes it with +,
+        # the order of the factors is kept; K-SAG F26-KO r2 M-3, lead decision A)
         return Verdict(Status.UNRECOGNIZED, "order_conflict")
     if p.anticommuting:
         return Verdict(Status.UNRECOGNIZED, "order_parity_unknown")
     record_order_scan(c, registry)
     return Verdict(Status.DEFINED, "degree_law")
+
+
+def order_leading_pull(factors, registry: Optional[PropertyRegistry]) -> int:
+    """THE order-preserving pull (K-SAG F26-KO r2 M-2/M-3, lead decision A):
+    how many LEADING factors of ``factors`` (the children of a product
+    that itself leads the written expression: nothing order-relevant is
+    written before it) may be pulled out to the front as coefficients,
+    in their written order. Nothing is passed, so a function declared
+    ``NonCommuting`` (degree 0, no order law with anything) is pulled
+    like a plain one: ``(f·α) ∧ β = f·(α ∧ β)``, ``⟨f·α, X⟩ = f·⟨α, X⟩``.
+    The run stops at the first factor that is no nonzero function by THE
+    type source, or whose tree holds a function also declared
+    ``AntiCommuting`` (no one degree: never pulled), an even-degree
+    ``AntiCommuting`` value, an ``AntiCommuting`` node of no shown parity,
+    a hidden declaration or exceeds the budget. A factor NOT leading (one
+    written behind another, or behind a slot's head) is no business of
+    this helper: its pull is a move, THE order judgment's. Records what
+    the accepted pull relies on."""
+    n = 0
+    for c in factors:
+        if not order_leads(c, registry).admits:
+            break
+        n += 1
+    return n
+
+
+def order_leads(c: Expr, registry: Optional[PropertyRegistry]):
+    """The one-factor verdict of :func:`order_leading_pull`: may ``c``, a
+    LEADING factor (nothing order-relevant written before it), be pulled
+    out to the front in place? ``DEFINED`` (``real_constant``,
+    ``leading_pull``) for a nonzero function by THE type source whose tree
+    holds no ambiguous function, even-degree ``AntiCommuting`` value,
+    ``AntiCommuting`` node of no shown parity, hidden declaration and fits
+    the budget; ``UNRECOGNIZED`` otherwise (``not_a_function``,
+    ``order_conflict``, ``order_parity_unknown``, ``order_hidden``,
+    ``budget``). Never CONDITIONAL."""
+    from jacopy.proof.judgment import Status, Verdict  # noqa: WPS433 - the judgment sits above this module
+
+    if not is_nonzero_function(c, registry):
+        return Verdict(Status.UNRECOGNIZED, "not_a_function")
+    if is_real_constant(c, registry):
+        return Verdict(Status.DEFINED, "real_constant")
+    p = order_profile(c, registry)
+    if p.declared:
+        _record_order_reads(p, registry)
+        if p.budget:
+            return Verdict(Status.UNRECOGNIZED, "budget")
+        if p.hidden:
+            return Verdict(Status.UNRECOGNIZED, "order_hidden")
+        if p.ambiguous or p.even:
+            return Verdict(Status.UNRECOGNIZED, "order_conflict")
+        if p.anticommuting:
+            return Verdict(Status.UNRECOGNIZED, "order_parity_unknown")
+    record_order_scan(c, registry)
+    return Verdict(Status.DEFINED, "leading_pull")
 
 
 def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, constants=None,
@@ -627,23 +700,30 @@ def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bo
     return Verdict(Status.UNRECOGNIZED, "order_unknown"), None
 
 
-def pull_requirements(product: Expr, scalars) -> list:
+def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=None) -> list:
     """What pulling ``scalars`` (factors of ``product``) out of a linear slot
     NEEDS, as data for :meth:`~jacopy.proof.expansion.Definition.requirements`
     (K-SAG F25-6 lane O): each pulled factor may move at all
     (:class:`~jacopy.proof.judgment.Movable`) and commutes with every
-    remaining factor written before it (:class:`~jacopy.proof.judgment.Commutes`)."""
-    from jacopy.proof.judgment import Commutes, Movable  # noqa: WPS433 - the judgment sits above this module
+    remaining factor written before it (:class:`~jacopy.proof.judgment.Commutes`).
+    ``leads=True`` (the slot leads the expression, :func:`scalar_split`):
+    a factor of the leading run (:func:`order_leading_pull`) that the order
+    judgment would not move is pulled in place
+    (:class:`~jacopy.proof.judgment.Leads`)."""
+    from jacopy.proof.judgment import Commutes, Leads, Movable  # noqa: WPS433 - the judgment sits above this module
 
     kids = product.children if isinstance(product, Product) else (product,)
     pulled = []
     for s in scalars:  # the product scalar_split builds of several pulled factors: its factors
         pulled.extend(s.children if isinstance(s, Product) and s not in kids else (s,))
+    lead_n = order_leading_pull(kids[:-1], registry) if leads else 0
     reqs = []
     for i, c in enumerate(kids):
         if c not in pulled:
             continue
-        reqs.append(Movable(c))
+        # a factor of the leading run the order judgment would not move is pulled IN PLACE
+        in_place = i < lead_n and not order_movable(c, registry).admits
+        reqs.append(Leads(c) if in_place else Movable(c))
         reqs.extend(Commutes(kids[j], c) for j in range(i) if kids[j] not in pulled)
     reqs.extend(Movable(s) for s in pulled if s not in kids)  # a pulled factor not written as one factor
     return reqs
@@ -657,16 +737,49 @@ def order_permits_permutation(factors, registry: Optional[PropertyRegistry]) -> 
     ``AntiCommuting`` factor sorts with its ``-1`` (the degree law's sign),
     a conflicting one (a function, or an even-degree value, also declared
     ``AntiCommuting``), a ``NonCommuting`` one, one of no shown parity
-    stops the reordering (K-SAG F26-KO M-1, lane O step 9)."""
+    stops the reordering (K-SAG F26-KO M-1, lane O step 9).
+
+    The normal form then signs and zeroes by THE degree law, so the
+    judgment's sign must BE the degree law's for every pair: a pair the
+    judgment admits with another exponent (``same_base``: a ``NonCommuting``
+    1-form with itself, ``an·an = an·an`` with exponent 0, never the
+    degree law's 1) stops the reordering, and no repeated factor is
+    zeroed (K-SAG F26-KO r2 S-1: ``an ∧ an`` is no zero; a matrix-valued
+    connection form has ``A ∧ A ≠ 0``)."""
     factors = tuple(factors)
     if not any(order_profile(c, registry).declared for c in factors):
         return True
     status = _defined()
     for i in range(len(factors)):
         for j in range(i + 1, len(factors)):
-            if order_judgment(factors[i], factors[j], registry)[0].status is not status:
+            verdict, delta = order_judgment(factors[i], factors[j], registry)
+            if verdict.status is not status:
+                return False
+            law = _degree_law_parity(factors[i], factors[j], registry)
+            if law is None or delta is None or delta.parity() != law:
                 return False
     return True
+
+
+def _degree_law_parity(a: Expr, b: Expr, registry: Optional[PropertyRegistry]):
+    """The parity of THE degree law's exponent ``|a|·|b|`` (``None`` when a
+    degree is unknown or symbolic)."""
+    from jacopy.algorithms.sort_product import _degree_of  # noqa: WPS433 - THE degree law (the sort's reader)
+
+    try:
+        return (_degree_of(a, registry) * _degree_of(b, registry)).parity()
+    except Exception:  # noqa: BLE001 - an unreadable degree shows no parity (never a permission)
+        return None
+
+
+def record_order_permutation(factors, registry: Optional[PropertyRegistry]) -> None:
+    """A normal form that DID reorder or zero ``factors`` (the children of a
+    graded product) records what the move rests on: the absent / present
+    order declarations of every factor's tree (:func:`record_order_scan`;
+    K-SAG F26-KO r2 M-1: ``a ∧ b = −b ∧ a`` is unmet once ``a`` is declared
+    ``NonCommuting``). Once per factor per read log."""
+    for c in factors:
+        record_order_scan(c, registry)
 
 
 def order_agreement_refusal(lhs: Expr, rhs: Expr, registry: Optional[PropertyRegistry]) -> Optional[str]:

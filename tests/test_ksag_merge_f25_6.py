@@ -479,7 +479,7 @@ def test_t5d2_wrong_fix_a_pull_out_that_ignores_noncommuting(monkeypatch):
     monkeypatch.setattr(nambu, "scalar_split", lax)
     # the rules also DECLARE the pull's order requirements since lane O (K-SAG F25-6): the wrong fix drops
     # that declaration too, or the judgment would still refuse the move
-    monkeypatch.setattr(S, "pull_requirements", lambda product, scalars: [])
+    monkeypatch.setattr(S, "pull_requirements", lambda product, scalars, **kw: [])
     reg, f2, g2, b, c = _noncommuting_world()
     closed = [prove(mk(Product(b, f2), c), mk(Product(f2, b), c), engine=eng, registry=reg).status
               for mk, eng in _package_slots(reg)]
