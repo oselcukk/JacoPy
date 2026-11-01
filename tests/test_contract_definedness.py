@@ -149,7 +149,8 @@ def test_every_listed_site_has_a_reason():
 
 def test_the_judged_sites_exist():
     judged = {key for key, j in _library_sites() if j}
-    for site in (("algorithms/canonicalize.py", "_canon_power", "fold to 1: exp.value == 0 and is_value(base)"),
+    for site in (("algorithms/canonicalize.py", "_canon_power",
+                  "fold to 1: n == 0 and is_value(base) and _power_defined_or_unknown(Power(base, exp))"),
                  ("algorithms/symmetry_canon.py", "apply_view", "symmetry zero: r == ZERO")):
         assert site in judged, (site, sorted(judged))
 

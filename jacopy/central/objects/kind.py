@@ -793,6 +793,17 @@ def _kind_of_power(expr, registry) -> Kind:
       itself. Unknown only when an operand is."""
     cls = expr.exponent_class()
     if cls == "natural":
+        from jacopy.core.expr import NATURAL_EXPANSION_LIMIT  # noqa: WPS433
+
+        if expr.exponent_value() > NATURAL_EXPANSION_LIMIT:
+            from jacopy.core.numeral import numeral_value  # noqa: WPS433
+
+            closed = numeral_value(expr)
+            if closed.kind == "exact" or (closed.kind == "unevaluated" and closed.why in ("irrational", "budget")):
+                # a closed numeral of the library's nodes is a number whatever its size: its TYPE needs no
+                # value (correction round 5, K-r23: (2^(1/2))^40000, 2^20000); the zero only when read as 0
+                return ZERO if closed.kind == "exact" and closed.value == 0 else FUNCTION
+            return UNKNOWN  # over THE expansion budget (KP K-r1): no product to type; the gate refuses (untyped)
         return kind_of(expr.natural_expansion(), registry)
     base = kind_of(expr.base, registry)
     if base.kind == "mismatch":
@@ -815,14 +826,30 @@ def _kind_of_power(expr, registry) -> Kind:
             return MISMATCH
         if not ek.known:
             return UNKNOWN
-    from jacopy.proof.kernel.extensionality import zero_reason  # noqa: WPS433 - the judgment sits above the typing
+    from jacopy.core.numeral import numeral_value  # noqa: WPS433
+    from jacopy.proof.judgment import FULL, STRUCTURAL, Status  # noqa: WPS433 - the judgment sits above the typing
+    from jacopy.proof.kernel.extensionality import zero_reason  # noqa: WPS433
+    from jacopy.proof.kernel.power_domain import power_domain  # noqa: WPS433
 
-    # THE structural zero judgment (one source with the gate and is_defined)
-    if zero_reason(expr.base, registry) is not None:
-        if cls in ("negative", "negative_root"):
-            return MISMATCH  # 0^(−1), 0^(−1/2): no object (THE inverse-definedness rule)
-        if cls == "root":
-            return base if base.zero or base.kind == "zero" else Kind("function", bundle=base.bundle, zero=True)
+    # THE definedness judgment (structural mode: one source with the gate and is_defined). A caller's
+    # Power subclass, a foreign numeral and an unsigned closed constant are UNRECOGNIZED there: the
+    # typing says UNKNOWN (never a kind the gate could close on; pilot P1 correction round S-D / M-E)
+    verdict = power_domain(expr, registry, mode=STRUCTURAL)
+    if verdict.status is Status.UNRECOGNIZED and expr.exponent_class() in ("negative", "negative_root",
+                                                                          "irrational"):
+        # a negative power of a STRUCTURALLY possible zero (0^e, e symbolic): THE library's normal form
+        # refines it, as is_defined does (correction round 3, M-r2; FULL only refines UNRECOGNIZED); so is
+        # an unsigned closed exponent, which THE zero judgment may read as 0 ((2^(1/2))^2 - 2: b^0, round 5
+        # M-r5). An unsigned closed constant under a positive root stays UNKNOWN (KP S-2: shown or refused)
+        verdict = power_domain(expr, registry, mode=FULL)
+    if verdict.status is Status.UNDEFINED:
+        return MISMATCH  # 0^(−1), 0^(−1/2): no object (THE inverse-definedness rule)
+    if verdict.status is Status.UNRECOGNIZED:
+        return UNKNOWN
+    # a positive power of a structural zero is a zero (0^(1/2) = 0): THE zero judgment and THE numeral
+    # reading's sign, never the verdict's reason code
+    if numeral_value(expr.exp).sign == 1 and zero_reason(expr.base, registry) is not None:
+        return base if base.zero or base.kind == "zero" else Kind("function", bundle=base.bundle, zero=True)
     return Kind("function", bundle=base.bundle)
 
 

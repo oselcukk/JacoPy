@@ -72,6 +72,9 @@ def product_rule(
     Bottom-up: children are expanded first, so inner ``Act`` nodes are
     simplified before their outer enclosing ``Act`` looks at them.
     Atoms pass through untouched.
+
+    Outside a proof, a rewrite may use generic conditions (e.g. k > 0) that
+    are not recorded; only prove/certify results carry recorded requirements.
     """
     if expr.is_atom:
         return expr
@@ -316,9 +319,21 @@ def _power_rule(op: Expr, arg, registry) -> Expr:
     ``b^e·b^(−e) = 1`` (``D(1) = 0``) and on ``(b^(1/q))^q = b`` gives exactly
     this on the domain the gate records the power's condition on (K-SAG F25-5
     P, F25G4 T2a M-2: ``X(f^(−1)) = −f^(−2)·X(f)``). Anything else stays
-    inert (a symbolic exponent, a non-scalar base, a non-Leibniz operator)."""
+    inert (a symbolic exponent, a non-scalar base, a non-Leibniz operator).
+
+    The rewrite DECLARES what it needs (K-SAG F25-6 pilot P1; lead decisions
+    Q2 and Q3): ``b^e`` and ``b^(e−1)`` are defined — judged in FULL mode
+    (THE library normal form of the base: ``X((f − f)^(1/2))`` is the
+    derivative of ``0^(1/2) = 0``, no ``0^(−1/2)`` is produced; the
+    conditions ``b > 0`` / ``b ≠ 0`` of ``b^(e−1)`` for ``e < 1`` are recorded
+    as this pass's hypotheses: G5-3) — and ``b`` commutes with ``D(b)`` (a
+    ``NonCommuting`` base keeps the Act inert: ``d(f2^(−1)) ≠ −f2^(−2)·df2``,
+    G5-1). Note (KP K-9): on ``b ≥ 0`` a power ``b^e`` with ``e > 1`` and an
+    even denominator (``f^(3/2)``) is C¹ but not C^∞ (``|x|³`` for ``f = x²``);
+    the rule is the C¹ chain rule, exact on the recorded domain."""
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433
     from jacopy.core.expr import Integer as _Int, Power as _Power, Rational as _Rat
+    from jacopy.proof.judgment import FULL, Commutes, PowerDefined, admit  # noqa: WPS433 - above algorithms
 
     frac = arg.exponent_value()  # THE numeral reading of the exponent (Neg(1) is −1)
     if frac is None:
@@ -331,7 +346,11 @@ def _power_rule(op: Expr, arg, registry) -> Expr:
     low = frac - 1
     coeff = _Int(frac.numerator) if frac.denominator == 1 else _Rat(frac.numerator, frac.denominator)
     lowered = _Power(base, _Int(low.numerator) if low.denominator == 1 else _Rat(low.numerator, low.denominator))
-    return Product(coeff, lowered, _expand_act(op, base, registry))
+    derivative = _expand_act(op, base, registry)
+    if not admit([PowerDefined(arg), PowerDefined(lowered), Commutes(base, derivative)], registry, mode=FULL,
+                 site="product_rule._power_rule", record=True):
+        return Act(op, arg)
+    return Product(coeff, lowered, derivative)
 
 
 def _product_mode(op: Expr, arg: Expr, registry) -> str:

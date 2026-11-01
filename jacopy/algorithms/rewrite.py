@@ -37,6 +37,8 @@ from jacopy.core.wildcards import (
 
 
 Guard = Callable[[Bindings, Optional[PropertyRegistry]], bool]
+#: ``(bindings, registry) -> Sequence[Requirement]`` (:mod:`jacopy.proof.judgment`): what a rule needs to fire
+Requires = Callable[[Bindings, Optional[PropertyRegistry]], Sequence[object]]
 
 
 # --------------------------------------------------------------------- #
@@ -72,12 +74,21 @@ class Rule:
     only when a side condition holds ("only if ?n is an odd integer",
     "only if ?f is scalar"). It receives the bindings dict and the
     registry, and returning ``False`` rejects the match.
+
+    ``requires`` (K-SAG F25-6 pilot P1) is an optional callable
+    ``(bindings, registry) -> Sequence[Requirement]`` declaring what the
+    rewrite NEEDS (:mod:`jacopy.proof.judgment`: ``PowerDefined``,
+    ``Positive``, ``Commutes``); after the guard, THE central judgments
+    :func:`~jacopy.proof.judgment.admit` them — an undefined or unrecognized
+    requirement is no match, a conditional one is recorded as a caller
+    assumption in the current reads log. ``None`` declares nothing.
     """
 
     lhs: Expr
     rhs: Expr
     name: str = ""
     guard: Optional[Guard] = field(default=None, compare=False)
+    requires: Optional[Requires] = field(default=None, compare=False)
 
     _rhs_names: frozenset = field(default=frozenset(), init=False, repr=False, compare=False)
     _occurrences: dict = field(default_factory=dict, init=False, repr=False, compare=False)
@@ -99,12 +110,22 @@ class Rule:
     def try_at(
         self, expr: Expr, registry: Optional[PropertyRegistry] = None
     ) -> Optional[Expr]:
-        """Attempt to rewrite ``expr`` at its root. ``None`` on no match."""
+        """Attempt to rewrite ``expr`` at its root. ``None`` on no match.
+
+        Outside a proof, a rewrite may use generic conditions (e.g. k > 0)
+        that are not recorded; only prove/certify results carry recorded
+        requirements."""
         bindings = match(self.lhs, expr, registry)
         if bindings is None:
             return None
         if self.guard is not None and not self.guard(bindings, registry):
             return None
+        if self.requires is not None:
+            from jacopy.proof.judgment import FULL, admit  # noqa: WPS433 - the judgment sits above algorithms
+
+            if not admit(self.requires(bindings, registry), registry, mode=FULL, site=self.name or "Rule",
+                         record=True):
+                return None
         # a right-hand-side wildcard the match did not bind would be
         # left literal: the rule does not fire, whatever the target
         # contains; nor does it when a

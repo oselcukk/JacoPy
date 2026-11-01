@@ -208,6 +208,11 @@ def test_wrong_fix_kind_of_by_class_reopens_the_composite_zero(env, monkeypatch)
     import jacopy.proof.kernel.extensionality as ext
 
     monkeypatch.setattr(ext, "zero_reason", lambda *a, **k: None)
+    # and THE power definedness judgment (K-SAG F25-6 pilot P1) reads the numeral 0 of 0^(-1) itself: lifted too
+    import jacopy.proof.judgment as J
+    import jacopy.proof.kernel.power_domain as PD
+
+    monkeypatch.setattr(PD, "power_domain", lambda p, registry, *, mode: J.Verdict(J.Status.DEFINED, "lifted"))
     assert structurally_zero(node, e["reg"], "section")
 
 

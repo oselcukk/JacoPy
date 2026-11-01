@@ -1014,12 +1014,10 @@ def _undeclared_structure(side: str, node: Expr) -> str:
 def _non_natural_powers(e: Expr):
     """Every power of ``e`` (children and slots) whose exponent is no natural
     number (``b^(−1)``, ``b^(1/2)``, ``b^k``): defined only on its domain
-    (:meth:`~jacopy.core.expr.Power.exponent_class`)."""
-    from jacopy.core.expr import Power
+    (THE judgment, :mod:`jacopy.proof.kernel.power_domain`)."""
+    from jacopy.proof.kernel.power_domain import non_natural_powers
 
-    for n in _walk(e):
-        if type(n) is Power and n.exponent_class() not in ("natural", "zero"):
-            yield n
+    return non_natural_powers(e)
 
 
 #: inside THE library zero judgment's own normalization (nested gate questions —
@@ -1027,8 +1025,9 @@ def _non_natural_powers(e: Expr):
 #: structural zero only: no judgment re-enters itself)
 _IN_ZERO_JUDGMENT: contextvars.ContextVar = contextvars.ContextVar("jacopy_in_zero_judgment", default=False)
 
-#: ``registry -> {(version, base): reason}`` (and ``None``'s own map): the
+#: ``registry -> {(version, base): Reading}`` (and ``None``'s own map): the
 #: judgment is a function of the base and the registry's declarations
+#: (:func:`library_reading`)
 _ZERO_MEMO: "weakref.WeakKeyDictionary" = None  # built on first use
 _ZERO_MEMO_NONE: dict = {}
 
@@ -1056,11 +1055,33 @@ def inverse_base_zero(b: Expr, registry=None) -> Optional[str]:
     runs out shows no zero (``None``: the base is assumed nonzero and the
     assumption recorded). Its reads are no requirement: nothing rests on a
     zero that was not found, and a zero found refuses the goal."""
-    from jacopy.proof.kernel.extensionality import is_defined, zero_reason
+    from jacopy.proof.kernel.extensionality import zero_reason
 
     why = zero_reason(b, registry)
-    if why is not None or _IN_ZERO_JUDGMENT.get() or not is_defined(b, registry):
+    if why is not None:
         return why
+    r = library_reading(b, registry)
+    return "THE library's normal form of it is 0" if r.kind == "exact" and r.value == 0 else None
+
+
+def library_reading(b: Expr, registry=None):
+    """THE library's numeral reading of ``b`` through its normal form (the
+    motor of :func:`inverse_base_zero`, generalized for the definedness
+    judgment, K-SAG F25-6 pilot P1 / lead decision K2 S-1: a base the normal
+    form reduces to a number IS that number — ``(f − f − 1)`` is ``−1``,
+    ``0·g`` is ``0``): a :class:`~jacopy.core.numeral.Reading` — ``"exact"``
+    when the normal form is a closed numeral with a value, else
+    ``"symbolic"`` (``why`` ``"budget"`` when the fixed budget ran out or the
+    base was too deep: no zero and no number is shown, the base is read as
+    it stands). Not asked inside the judgment's own normalization
+    (:data:`_IN_ZERO_JUDGMENT`) nor of an undefined base. Memoized per
+    ``(registry version, base)`` (and in ``None``'s own map); its reads are no
+    requirement (:func:`inverse_base_zero`)."""
+    from jacopy.core.numeral import Reading, numeral_value
+    from jacopy.proof.kernel.extensionality import is_defined
+
+    if _IN_ZERO_JUDGMENT.get() or not is_defined(b, registry):
+        return Reading("symbolic")
     global _ZERO_MEMO
     if registry is None:
         memo, key = _ZERO_MEMO_NONE, b
@@ -1087,43 +1108,15 @@ def inverse_base_zero(b: Expr, registry=None) -> Optional[str]:
                 nf = None  # a base too deep to normalize shows no zero (the gate types it as it stands)
     finally:
         _IN_ZERO_JUDGMENT.reset(token)
-    why = "THE library's normal form of it is 0" if nf is not None and nf.converged and nf.expr == Integer(0) else None
+    if nf is None or not nf.converged:
+        reading = Reading("symbolic", why="budget")
+    else:
+        value = numeral_value(nf.expr)
+        reading = value if value.kind == "exact" else Reading("symbolic")
     if len(memo) > 4096:
         memo.clear()
-    memo[key] = why
-    return why
-
-
-def _numeral_value(e: Expr):
-    """The value of a numeral ``e`` (an Integer, a Rational), else ``None``."""
-    from fractions import Fraction
-
-    from jacopy.core.expr import Rational
-
-    if type(e) is Integer:
-        return Fraction(e.value)
-    if type(e) is Rational:
-        return Fraction(e.p, e.q)
-    return None
-
-
-def _power_condition(p, zero: bool) -> Optional[str]:
-    """The condition under which the non-natural power ``p`` of a SCALAR base
-    is defined (:meth:`~jacopy.core.expr.Power.exponent_class`), ``None`` when
-    it always is; ``zero``: the base is a zero."""
-    b, e, cls = p.base, p.exp, p.exponent_class()
-    bs, ps = b._repr_inner(), p._repr_inner()
-    if cls == "negative":
-        return (f"{bs} is nonzero (invertible): {ps} is defined only then (library zero test: the central "
-                "tangent calculus found no zero)")
-    if cls == "root":
-        return None if zero else f"{bs} ≥ 0 (a real root): {ps} is defined only then"
-    if cls == "negative_root":
-        return (f"{bs} > 0: {ps} is defined only then (library zero test: the central tangent calculus "
-                "found no zero)")
-    if zero:
-        return f"{e._repr_inner()} > 0: {ps}, a power of a zero, is defined only then"
-    return f"{bs} > 0 (a real power): {ps} is defined only then"
+    memo[key] = reading
+    return reading
 
 
 def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
@@ -1151,55 +1144,57 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
     (:func:`untyped_goal`). Asked before any method runs, inside
     :func:`goal_gate`: one verdict for every method, every engine and every
     entry, :func:`certify` included."""
-    from jacopy.central.objects.kind import _scalar_kind
+    from jacopy.core.numeral import written
     from jacopy.core.trust import note_user_assumption
-    from jacopy.proof.kernel.extensionality import may_be_zero
+    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.kernel.power_domain import expression_conditions
 
-    powers = [(side, p) for side, e in (("left", lhs), ("right", rhs)) for p in _non_natural_powers(e)]
-    for side, p in powers:
-        b = p.base
-        k = kind_of(b, registry)
-        if k.known and not _scalar_kind(k):
-            return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, a non-natural power of "
-                               f"{b._repr_inner()}, which is a {k.kind}: a non-natural power is defined for a "
-                               "scalar (a function) only")
     pending = []
-    for side, p in powers:
-        b, cls = p.base, p.exponent_class()
-        if not kind_of(b, registry).known:
-            continue  # untyped (untyped_goal) or ill-typed (check_goal): judged there
-        value = _numeral_value(b)
-        if value is not None:
-            if value < 0 and (cls == "symbolic"
-                              or (cls in ("root", "negative_root") and p.exponent_value().denominator % 2 == 0)):
-                if cls != "symbolic":
-                    return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, an even root of a negative "
-                                       "numeral: it is undefined")
-                pending.append((p, f"{p.exp._repr_inner()} is an integer: {p._repr_inner()} is defined only then"))
-            if value != 0:
-                continue  # a nonzero numeral: defined (its sign read above)
-        if cls in ("negative", "negative_root"):
-            why = inverse_base_zero(b, registry)
-            if why is not None:
-                return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, a negative power of "
-                                   f"{b._repr_inner()}, which is zero ({why}): it is undefined")
-            if may_be_zero(b, registry):
-                # a zero by the conservative reading only (no registry known): nothing can be shown
-                return ("RESIDUAL", f"the {side}-hand side holds an undefined value (a negative power of a "
-                                    "possible zero)")
-            pending.append((p, _power_condition(p, False)))
-            continue
-        # a real root of a zero needs nothing; a symbolic power of one needs e > 0
-        # (never "b > 0" of a zero: a recorded condition never contradicts THE
-        # judgment's own zero, F25G4 K2 S-1)
-        zero = inverse_base_zero(b, registry) is not None
-        cond = _power_condition(p, zero)
-        if cond is not None:
-            pending.append((p, cond))
+    for side, e in (("left", lhs), ("right", rhs)):
+        for p, v in expression_conditions(e, registry, mode=FULL):
+            # the reason's text converts no literal over THE literal budget (correction round 5, K-r24)
+            if v.status is Status.UNDEFINED:
+                return ("INVALID", f"the {side}-hand side holds {written(p)}, which is undefined: "
+                                   f"{undefined_power_reason(p, v.code, registry)}")
+            if v.status is Status.UNRECOGNIZED:
+                if v.code in ("unknown_base_kind", "mismatched_base"):
+                    continue  # untyped (untyped_goal) or ill-typed (check_goal): judged there
+                return ("RESIDUAL", f"the {side}-hand side holds {written(p)}, whose definedness is not "
+                                    f"recognized ({v.code})")
+            if v.status is Status.CONDITIONAL:
+                pending.append((p, v.condition))
     for p, cond in pending:
-        if cond is not None:
-            note_user_assumption(p, cond)
+        note_user_assumption(p, cond)
     return None
+
+
+def undefined_power_reason(p, code: str, registry=None) -> str:
+    """The sentence behind an UNDEFINED verdict ``code`` of
+    :func:`~jacopy.proof.kernel.power_domain.power_domain` on ``p``."""
+    from jacopy.core.numeral import written
+
+    b = p.base
+    bs = written(b)
+    if code == "nonscalar_base":
+        k = kind_of(b, registry)
+        return (f"a non-natural power of {bs}, which is a {k.kind}: a non-natural power is defined for a scalar "
+                "(a function) only")
+    if code == "even_root_of_negative":
+        return "an even root of a negative numeral"
+    if code == "irrational_power_of_negative":
+        return "an irrational power of a negative numeral"
+    if code == "inverse_of_zero":
+        from jacopy.proof.kernel.extensionality import zero_reason
+
+        why = zero_reason(b, registry) or "THE library's normal form of it is 0"
+        return f"a negative power of {bs}, which is zero ({why})"
+    if code == "undefined_exponent":
+        return f"its exponent {written(p.exp)} has no value"
+    if code == "undefined_base":
+        return f"its base {bs} has no value"
+    if code == "no_unit":
+        return f"{bs}·{bs} is ill-typed: {bs}^0 is the unit of no algebra"
+    return code.replace("_", " ")
 
 
 def untyped_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
@@ -1472,6 +1467,26 @@ def certify(
                                       and set(steps[0].registry_facts) >= set(gate_step.registry_facts)):
         chain = ProofChain([gate_step, *steps])
         steps = tuple(chain.steps)
+    # THE step definedness (K-SAG F25-6 pilot P1, design section 5; G5-3 / K2 S-2, T1 K-4): every step's
+    # ends, children and side steps included, hold defined objects — judged like the goal (FULL); the
+    # conditions of the powers born and dissolved on the way are recorded as a step of the chain
+    with track_reads() as step_log:
+        bad = step_definedness(steps + tuple(side_steps), reg)
+    if bad is not None:
+        from jacopy.proof.judgment import Status
+
+        where, p, verdict = bad
+        return ProofResult(goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), chain=chain,
+                           reason=f"step {where} holds {p._repr_inner()}, which is "
+                                  f"{'undefined' if verdict.status is Status.UNDEFINED else 'not recognized'} "
+                                  f"({verdict.code}): the chain passes through no object",
+                           budget=Budget(len(chain), max_steps), generality=generality, owner=owner,
+                           theorem=theorem, lemmas=tuple(lemmas))
+    cond_step = step_conditions_step(steps[0].before if steps else lhs, step_log, steps)
+    if cond_step is not None:
+        at = 1 if steps and _is_gate_step(steps[0]) else 0
+        chain = ProofChain([*steps[:at], cond_step, *steps[at:]])
+        steps = tuple(chain.steps)
     if derived is not None:
         req, prov = derived
         req = tuple(req)
@@ -1487,6 +1502,14 @@ def certify(
             Assumption("legacy", f"hand-built step (not produced by a library producer): {rule}", instances=n)
             for rule, n in hand.items()
         )
+    # THE record check (K-SAG F25-6 pilot P1 correction round 2, rule (ii) — G4-1 in its record form): every
+    # caller condition a judge recorded about a power is read again in FULL mode; one THE library refutes
+    # (``e > 0`` of a zero exponent, ``b ≠ 0`` of a zero base, ``b ≥ 0`` of a negative base) makes the goal no
+    # proof — the chain used an object that does not exist — INVALID, whatever the chain says
+    refuted = _refuted_requirement(req, reg)
+    if refuted is not None:
+        return ProofResult.invalid(goal, refuted, chain=chain, generality=generality, owner=owner,
+                                   budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas))
     # a caller declaration already recorded by a step is one record (its key)
     have = {(_t_record_kind(a), _t_key_of(a)) for a in req if user_facts_of((a,))}
     req = req + tuple(a for a in extra
@@ -1941,6 +1964,98 @@ def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
         justification=f"{whose[1]} declarations the typing gate read (recorded, not used to rewrite)",
         key=("pass", "gate"), registry_facts=facts,
     ))
+
+
+STEP_DEFINEDNESS_KEY = ("pass", "step-definedness")
+
+
+def step_definedness(steps: Sequence[ProofStep], registry):
+    """THE definedness of a chain's intermediate objects (K-SAG F25-6 pilot
+    P1, design section 5): every non-natural power at the ends (``before``,
+    ``after``) of every step — children and side steps included — is judged
+    like the goal's (:func:`~jacopy.proof.kernel.power_domain.power_domain`,
+    FULL mode: THE library normal form of the base). A CONDITIONAL verdict is
+    recorded as a caller assumption into the current reads log (the caller
+    wraps the call in :func:`~jacopy.core.registry.track_reads`, so the
+    conditions become :func:`step_conditions_step`); the first UNDEFINED or
+    UNRECOGNIZED power is returned as ``(step index, power, verdict)`` — the
+    chain passes through no object, the result is RESIDUAL (not INVALID: the
+    goal may hold; Oğuzhan's defined-object rule). An untyped or ill-typed
+    base is the typing's business (the gate's), not reported here.
+    ``None`` when every object is defined."""
+    from jacopy.core.trust import note_user_assumption
+    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.kernel.power_domain import expression_conditions
+
+    seen: set = set()
+    visited: set = set()  # ids of the nodes walked (a chain's steps share their subtrees: walked once)
+
+    def walk(seq, prefix):
+        for i, s in enumerate(seq):
+            label = f"{prefix}{i + 1}"
+            for e in (s.before, s.after):
+                if not isinstance(e, Expr):
+                    continue
+                for p, v in expression_conditions(e, registry, mode=FULL, visited=visited):
+                    if p in seen:
+                        continue
+                    seen.add(p)
+                    if v.status is Status.CONDITIONAL and v.condition is not None:
+                        note_user_assumption(p, v.condition)
+                    elif v.status is Status.UNDEFINED:
+                        return (label, p, v)
+                    elif v.status is Status.UNRECOGNIZED and v.code not in ("unknown_base_kind", "mismatched_base"):
+                        return (label, p, v)
+            bad = walk(s.children, label + ".")
+            if bad is not None:
+                return bad
+        return None
+
+    return walk(tuple(steps), "")
+
+
+def _refuted_requirement(req, registry) -> Optional[str]:
+    """The first caller record of ``req`` whose condition THE library refutes
+    (:func:`~jacopy.proof.kernel.power_domain.refuted_record`), as the
+    INVALID reason, or ``None``."""
+    from jacopy.core.trust import UserDeclaration
+    from jacopy.proof.kernel.power_domain import refuted_record
+
+    for a in req:
+        for fact in user_facts_of((a,)):
+            if type(fact) is UserDeclaration and fact.attr is None and isinstance(fact.statement, str):
+                why = refuted_record(fact.subject, fact.statement, registry)
+                if why is not None:
+                    return why
+    return None
+
+
+def step_conditions_step(start: Expr, step_log, steps: Sequence[ProofStep] = ()) -> Optional[ProofStep]:
+    """THE step-definedness step (:func:`step_definedness`; the pattern of
+    :func:`gate_declarations_step`): the conditions under which the chain's
+    intermediate powers are defined, read in ``step_log``, as a library step
+    ``start → start`` carrying them as its registry facts, so the ONE place
+    requirements are derived from a chain (:func:`_classify`) records them.
+    A fact a step of the chain already carries (the gate step's record of
+    the same power, an earlier step-definedness step) is not repeated;
+    ``None`` when nothing new was read."""
+    facts = tuple(f for f in facts_from_log(step_log) if _is_user_fact(f))
+    carried = set()
+    for s in steps:
+        if _is_gate_step(s) or _is_step_conditions_step(s):
+            carried.update(s.registry_facts)
+    facts = tuple(f for f in facts if f not in carried)
+    if not facts:
+        return None
+    return _mint(ProofStep(
+        start, start, rule="step definedness: the chain's intermediate powers are defined only under conditions",
+        justification="the conditions of the non-natural powers at the steps' ends (recorded, not used to rewrite)",
+        key=STEP_DEFINEDNESS_KEY, registry_facts=facts,
+    ))
+
+
+def _is_step_conditions_step(s: ProofStep) -> bool:
+    return s.before == s.after and _t_key_of(s) == STEP_DEFINEDNESS_KEY and is_minted(s)
 
 
 def _tracked_simplify(expr: Expr, registry):

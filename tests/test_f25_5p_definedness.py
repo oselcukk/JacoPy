@@ -111,7 +111,12 @@ def test_wrong_fix_a_zero_test_outside_the_gate_reopens_show_equal(env, monkeypa
 
     reg = env["reg"]
     P = Power(_engine_zeros(env)["L_X f - X(f)"], Integer(-1))
-    monkeypatch.setattr(result, "inverse_base_zero", lambda b, registry=None: zero_reason(b, registry))
+    # THE library normal form is read by result.library_reading (the motor of inverse_base_zero and of the
+    # FULL mode of the power judgment, K-SAG F25-6 pilot P1): the wrong fix lifts it (no number is read)
+    from jacopy.core.numeral import Reading
+
+    monkeypatch.setattr(result, "library_reading", lambda b, registry=None: Reading("symbolic"))
+    assert result.inverse_base_zero(P.base, reg) == zero_reason(P.base, reg)
     assert certify(Goal(P, P), ProofChain([]), registry=reg).status == "CLOSED"
     show_equal(P, P, engine=env["eng"], registry=reg)  # closes: no ProofFailure
 
@@ -150,7 +155,10 @@ def test_one_gate_ratchet_no_entry_hands_the_gate_a_zero_test():
                     name = f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else None)
                     if name in ("inverse_base_zero", "undefined_goal", "check_goal", "untyped_goal"):
                         callers.setdefault(name, set()).add((str(path.relative_to(ROOT)), fn.name))
-    assert callers["inverse_base_zero"] == {("proof/result.py", "undefined_goal")}, callers
+    # THE library zero judgment has ONE seat for powers: the definedness judgment of a power
+    # (jacopy.proof.kernel.power_domain, asked by undefined_goal, the step definedness and the
+    # normalizers' declared requirements) and the Nonzero judge (K-SAG F25-6 pilot P1)
+    assert callers["inverse_base_zero"] == {("proof/kernel/power_domain.py", "is_zero")}, callers
     assert callers["undefined_goal"] == {("proof/result.py", "goal_gate")}, callers
     assert callers["check_goal"] == {("proof/result.py", "goal_gate")}, callers
     assert callers["untyped_goal"] == {("proof/result.py", "goal_gate")}, callers
