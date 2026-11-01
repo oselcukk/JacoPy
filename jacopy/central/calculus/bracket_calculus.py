@@ -1895,8 +1895,15 @@ class PairingVectorScalarDefinition(Definition):
         if split is None:
             return ()
         slot, scalar, _ = split
+        # the evaluated FORM is written before the vector it is evaluated on (``α(f·Y)``): a factor
+        # pulled out of the vector slot passes it, and passing a head is a move (THE order
+        # judgment's Commutes; K-SAG F26-KO r3 M-2, lead decision A); out of the form slot it leads
+        from jacopy.central.objects.kind import kind_of
+
+        other = expr.X if slot is expr.alpha else expr.alpha
+        head = () if kind_of(other, self._registry).kind in ("vector", "multivector") else (other,)
         return pull_requirements(slot, list(scalar.children) if isinstance(scalar, Product) else [scalar],
-                                 registry=self._registry)
+                                 registry=self._registry, passes=head)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product

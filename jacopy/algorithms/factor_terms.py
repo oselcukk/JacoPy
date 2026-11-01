@@ -107,6 +107,26 @@ def _passes(factors, evaluation, registry) -> bool:
     return True
 
 
+def _enters_slot(coeffs, evaluation, registry) -> bool:
+    """Every coefficient folded into the VECTOR slot of ``evaluation`` passes
+    its evaluated head (``f·⟨α, V⟩ = ⟨α, f·V⟩``: ``f`` passes ``α``), and
+    passing a head is a move (THE order judgment; K-SAG F26-KO r3 M-2, lead
+    decision A: ``f·⟨α_n, X⟩`` is no ``⟨α_n, f·X⟩``). A head typed a vector
+    is no evaluated form (nothing is passed)."""
+    from jacopy.central.calculus.scalars import order_judgment
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.pairing import Pairing
+
+    head = evaluation.alpha if isinstance(evaluation, Pairing) else evaluation.head
+    if kind_of(head, registry).kind in ("vector", "multivector"):
+        return True
+    for c in coeffs:
+        verdict, delta = order_judgment(head, c, registry, module=True)
+        if not verdict.admits or delta is None or delta.parity() != 0:
+            return False
+    return True
+
+
 def collect_pairings(expr: Expr, registry=None) -> Expr:
     """Collect evaluations sharing a head: ``Σ sᵢ⟨α, Vᵢ⟩ → ⟨α, Σ sᵢVᵢ⟩``
     and ``Σ sᵢ η(Y…, Vᵢ) → η(Y…, Σ sᵢVᵢ)`` (last slot).
@@ -183,7 +203,7 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
             # coefficient BEHIND the evaluation first passes it (S-r2: f·w(X, nc·Y)·f^(−1))
             if len(evals) == 1 and all(
                 is_scalar_function(c, registry) and order_movable(c, registry).admits for c in rest
-            ) and _passes(core.children, evals[0], registry):
+            ) and _passes(core.children, evals[0], registry) and _enters_slot(rest, evals[0], registry):
                 coeffs = tuple(rest)
                 core = evals[0]
         if isinstance(core, Pairing):

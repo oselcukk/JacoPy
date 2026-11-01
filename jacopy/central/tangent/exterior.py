@@ -141,7 +141,10 @@ def prove_d_squared_zero_on_functions(
     bracket definition read backwards.
     """
     ddf = MultiEval(d(d(f)), X, Y, alternating=True, slot_kind="vector")
-    return _kernel_prove(ddf, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=_engine(registry))
+    from jacopy.central.tangent.tangent_expansion import tangent_engine  # the d² rule cites this proof: not in it
+
+    return _kernel_prove(ddf, Integer(0), method=ExpandAndSimplify(), registry=registry,
+                         engine=tangent_engine(registry=registry, d_squared=False))
 
 
 def register_d_squared_zero(

@@ -1232,7 +1232,20 @@ def _zero_why(e, reg):
             view = symmetry_of(e, None if reg is _UNKNOWN_REGISTRY else reg)
         except JacoPyError:
             view = None
-        if view is not None and view.symmetry.kind != "symmetric":
+        from jacopy.core.wedge import Wedge
+
+        if view is not None and type(e) is Wedge:
+            # the alternation zero of a wedge is THE order judgment's (K-SAG F26-O r3, K1 r3
+            # M-1): only an odd exponent of two copies brought together (``α_n ∧ α_n`` and
+            # ``w ∧ w`` of an even w are no zero)
+            from jacopy.algorithms.symmetry_canon import ZERO
+            from jacopy.central.calculus.scalars import order_sorted_factors
+
+            r = order_sorted_factors(view.items, view.symmetry, view.parities,
+                                     None if reg is _UNKNOWN_REGISTRY else reg, admit_zero=False)
+            if r == ZERO:
+                return ("a repeated item under an antisymmetry", True)
+        elif view is not None and view.symmetry.kind != "symmetric":
             keys = [structural_key(x) for x in view.items]
             if len(set(keys)) != len(keys):
                 return ("a repeated item under an antisymmetry", True)

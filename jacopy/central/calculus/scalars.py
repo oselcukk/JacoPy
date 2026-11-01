@@ -700,7 +700,7 @@ def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bo
     return Verdict(Status.UNRECOGNIZED, "order_unknown"), None
 
 
-def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=None) -> list:
+def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=None, passes=()) -> list:
     """What pulling ``scalars`` (factors of ``product``) out of a linear slot
     NEEDS, as data for :meth:`~jacopy.proof.expansion.Definition.requirements`
     (K-SAG F25-6 lane O): each pulled factor may move at all
@@ -709,7 +709,11 @@ def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=N
     ``leads=True`` (the slot leads the expression, :func:`scalar_split`):
     a factor of the leading run (:func:`order_leading_pull`) that the order
     judgment would not move is pulled in place
-    (:class:`~jacopy.proof.judgment.Leads`)."""
+    (:class:`~jacopy.proof.judgment.Leads`). ``passes``: the operands written
+    BEFORE the slot (the evaluated form of ``⟨α, f·Y⟩``): passing a head is a
+    move, so each pulled factor commutes with each of them
+    (:class:`~jacopy.proof.judgment.Commutes`; K-SAG F26-KO r3 M-2, lead
+    decision A: ``⟨α_n, f·X⟩ = f·⟨α_n, X⟩`` is no permission)."""
     from jacopy.proof.judgment import Commutes, Leads, Movable  # noqa: WPS433 - the judgment sits above this module
 
     kids = product.children if isinstance(product, Product) else (product,)
@@ -726,6 +730,7 @@ def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=N
         reqs.append(Leads(c) if in_place else Movable(c))
         reqs.extend(Commutes(kids[j], c) for j in range(i) if kids[j] not in pulled)
     reqs.extend(Movable(s) for s in pulled if s not in kids)  # a pulled factor not written as one factor
+    reqs.extend(Commutes(h, s) for h in passes for s in pulled)  # the head it passes (r3 M-2)
     return reqs
 
 
@@ -770,6 +775,94 @@ def _degree_law_parity(a: Expr, b: Expr, registry: Optional[PropertyRegistry]):
         return (_degree_of(a, registry) * _degree_of(b, registry)).parity()
     except Exception:  # noqa: BLE001 - an unreadable degree shows no parity (never a permission)
         return None
+
+
+def _judged_swap_parity(a: Expr, b: Expr, registry: Optional[PropertyRegistry]):
+    """The parity of the sign of the adjacent swap ``a·b → b·a`` of two
+    factors of a graded product, by THE order judgment: its exponent, and
+    only when it IS THE degree law's (the normal form signs by that law;
+    K-SAG F26-KO r2 S-1). ``None`` when the judgment refuses the swap or
+    gives another exponent."""
+    verdict, delta = order_judgment(a, b, registry)
+    if verdict.status is not _defined() or delta is None:
+        return None
+    law = _degree_law_parity(a, b, registry)
+    if law is None or delta.parity() != law:
+        return None
+    return law
+
+
+def order_passes(passed, c: Expr, registry: Optional[PropertyRegistry]) -> bool:
+    """May ``c``, a coefficient of a graded product written behind the
+    factors ``passed``, move to the front past every one of them without a
+    sign (``a ∧ (f·b) = f·(a ∧ b)``)? When no factor holds an order
+    declaration: yes (the typing's question, not this one). Otherwise THE
+    order judgment of every pair ``(p, c)`` must be ``DEFINED`` with an
+    even exponent (K-SAG F26-KO r3 M-1: ``α_n ∧ (f·β)`` keeps ``f`` behind
+    ``α_n``). An accepted pass records what it rests on."""
+    passed = tuple(passed)
+    if not passed:
+        return True
+    if any(order_profile(x, registry).declared for x in (*passed, c)):
+        status = _defined()
+        for p in passed:
+            verdict, delta = order_judgment(p, c, registry)
+            if verdict.status is not status or delta is None or delta.parity() != 0:
+                return False
+    record_order_permutation((*passed, c), registry)
+    return True
+
+
+def order_sorted_factors(items, symmetry=None, parities=None, registry: Optional[PropertyRegistry] = None, *,
+                         admit_zero: bool = True):
+    """THE canonical order of the factors of ONE graded product (a wedge),
+    the answer of :func:`~jacopy.algorithms.symmetry_canon.canonical_slots`:
+    ``None`` (left as it is), ``ZERO`` or ``(sign, new_items)``.
+
+    When THE order judgment admits every pair (:func:`order_permits_permutation`),
+    the slot canonicalization of the wedge's declaration (``symmetry``,
+    ``parities``) answers. Otherwise the factors are sorted by adjacent
+    swaps, each one THE order judgment's (:func:`_judged_swap_parity`):
+    a refused pair is never swapped, the factors on either side of it sort
+    on their own (``α_n ∧ a ∧ b = −α_n ∧ b ∧ a``), and two equal adjacent
+    factors are a zero only when the judgment's exponent of the pair is odd
+    (``α_n ∧ a ∧ a = 0``; ``α_n ∧ α_n`` is no zero, K-SAG F26-KO r3 M-1,
+    r2 S-1). ``admit_zero=False``: the combinatorial answer (the zero is
+    not asked :func:`~jacopy.algorithms.symmetry_canon.zero_admitted`).
+    A move or a zero records what it rests on."""
+    from jacopy.algorithms.symmetry_canon import ZERO, canonical_order, canonical_slots, zero_admitted
+    from jacopy.core.order import structural_key
+
+    items = list(items)
+    if order_permits_permutation(items, registry):
+        if symmetry is None:
+            return None
+        if admit_zero:
+            r = canonical_slots(items, symmetry, parities=parities, registry=registry)
+        else:
+            r = canonical_order(items, symmetry, parities=parities)
+    else:
+        keys = [structural_key(x) for x in items]
+        order = list(range(len(items)))
+        sign = 0
+        for i in range(1, len(order)):
+            j = i
+            while j > 0 and keys[order[j - 1]] > keys[order[j]]:
+                p = _judged_swap_parity(items[order[j - 1]], items[order[j]], registry)
+                if p is None:
+                    break
+                sign ^= p
+                order[j - 1], order[j] = order[j], order[j - 1]
+                j -= 1
+        r = (-1 if sign else 1), [items[k] for k in order]
+        for k in range(len(order) - 1):
+            x, y = items[order[k]], items[order[k + 1]]
+            if keys[order[k]] == keys[order[k + 1]] and _judged_swap_parity(x, y, registry) == 1:
+                r = ZERO if (not admit_zero or zero_admitted(items, registry)) else None
+                break
+    if r == ZERO or (r is not None and (r[0] == -1 or any(a is not b for a, b in zip(r[1], items)))):
+        record_order_permutation(items, registry)  # an accepted move or zero records (KS-8, r2 M-1)
+    return r
 
 
 def record_order_permutation(factors, registry: Optional[PropertyRegistry]) -> None:

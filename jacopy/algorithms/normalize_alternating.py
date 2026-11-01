@@ -121,50 +121,62 @@ def _one_slot_pairing(node: MultiEval, registry):
 
 def _normalize_wedge(node: Expr, registry=None) -> Expr:
     """Canonical form for a Wedge: pull child Negs out (multilinearity),
-    extract certainly-scalar factors as ordinary coefficients
-    (``f ∧ X = f·X`` — degree-0 factors commute freely), and, when
-    every remaining child is certainly of odd wedge-degree, sort the
-    children antisymmetrically (adjacent swaps flip the sign; a
-    repeated child kills the node)."""
+    flatten nested wedges, extract certainly-scalar factors as ordinary
+    coefficients (``f ∧ X = f·X``) where THE order judgment lets them pass
+    the factors written before them, and sort the children by THE order
+    judgment (adjacent swaps with the degree law's sign; a refused pair is
+    never swapped; a repeated child kills the node only by an odd
+    exponent). The move-free rewrites run whatever the factors declare
+    (K-SAG F26-KO r3 M-1)."""
     from jacopy.central.calculus.scalars import (  # noqa: WPS433 - THE order judgment
         order_leading_pull,
+        order_leads,
         order_movable,
+        order_passes,
         order_permits_permutation,
+        order_sorted_factors,
         record_order_permutation,
     )
     from jacopy.core.expr import Product
     from jacopy.core.wedge import Wedge
 
-    first, lead_sign = node.children[0], 0
-    while isinstance(first, Neg):
-        first, lead_sign = first.arg, lead_sign ^ 1
-    if isinstance(first, Product) and len(first.children) >= 2:
-        # THE order-preserving pull (scalars.order_leading_pull): the LEADING functions of the
-        # leading child are already the wedge's leading factors: ``(f·α) ∧ β = f·(α ∧ β)``,
-        # ``(−(f·α)) ∧ β = −f·(α ∧ β)``, ``(g·f·α) ∧ β = g·f·(α ∧ β)`` move nothing, so a function
-        # declared NonCommuting still leads, in its written order, as in the product spelling
-        # (K-SAG F26-KO K-2, r2 M-2, KS-7); the rest is normalized on its own. Taken only when
-        # the order judgment would not move one of them (otherwise the general path pulls).
-        n = order_leading_pull(first.children[:-1], registry)
-        if n and not all(order_movable(c, registry).admits for c in first.children[:n]):
-            lead, tail = first.children[:n], first.children[n:]
-            inner = _normalize_wedge(Wedge(tail[0] if len(tail) == 1 else Product(*tail), *node.children[1:]),
-                                     registry)
-            if isinstance(inner, Neg):
-                inner, lead_sign = inner.arg, lead_sign ^ 1
-            core = Product(*lead, inner)
-            return Neg(core) if lead_sign else core
-    if not order_permits_permutation(node.children, registry):
-        # THE order judgment refuses a reordering of the children (a conflicting, a
-        # NonCommuting, an AntiCommuting factor of no shown parity): the wedge is left as it
-        # is; consistently odd AntiCommuting factors sort with THE degree law's sign
-        return node
+    # The MOVE-FREE pre-pass runs whatever the factors declare (K-SAG F26-KO r3 M-1): Neg
+    # pull-out, associativity, a product of forms read as their wedge and the coefficients
+    # that move nothing; a coefficient passes the factors written before it only when THE
+    # order judgment admits each pass (scalars.order_passes). A LEADING function is pulled
+    # in place (THE order-preserving pull, lead decision A); a function that may not pass is
+    # left in place, the wedge spelled as the product around it (``β ∧ f·α = β·f·α``: the
+    # product of forms is their wedge, in that order; r3 K-1, K-2).
     sign = 0
     children = []
     scalars = []
     stack = list(node.children)
     flattened_nested = False
     idx = 0
+
+    def pulls(cs) -> bool:
+        if children:
+            return all(order_passes(children, s, registry) for s in cs)
+        return all(order_movable(s, registry).admits or order_leads(s, registry).admits for s in cs)
+
+    def in_place(run, tail) -> Expr:
+        # the coefficients ``run`` stay where they are written: the wedge is the product
+        # (written before) · run · (written after), each side normalized on its own
+        left = children[0] if len(children) == 1 else _normalize_wedge(Wedge(*children), registry)
+        rest = list(tail) + stack[idx:]
+        parts = [left, *run]
+        s = sign
+        if rest:
+            right = rest[0] if len(rest) == 1 else _normalize_wedge(Wedge(*rest), registry)
+            parts.append(right)
+        out = []
+        for p in parts:
+            while isinstance(p, Neg):
+                p, s = p.arg, s ^ 1
+            out.append(p)
+        core = Product(*scalars, *out)
+        return Neg(core) if s else core
+
     while idx < len(stack):
         c = stack[idx]
         idx += 1
@@ -178,24 +190,46 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
             stack[idx:idx] = list(c.children)
             flattened_nested = True
             continue
-        split = product_wedge_split(c, registry)
-        if split is not None:
-            # a scalar prefix of a factor is a coefficient of the wedge
-            # ((f·α) ∧ β = f·(α ∧ β), multilinearity), and a product of forms
-            # is their wedge (K-SAG F25G4 K3c M-3, M-4)
-            scalars.extend(split[0])
-            stack[idx:idx] = split[1]
-            flattened_nested = True
-            continue
         if c == Integer(0):
             # Multilinearity: a zero factor is the scalar 0 pulled out,
             # 0·(the other factors) — whether that is the zero is THE typed
             # zero judgment's decision (simplify.absorb_zero_products)
             scalars.append(c)
             continue
-        if _certainly_scalar(c, registry):
-            scalars.append(c)
+        split = product_wedge_split(c, registry)
+        if split is not None:
+            # a scalar prefix of a factor is a coefficient of the wedge
+            # ((f·α) ∧ β = f·(α ∧ β), multilinearity), and a product of forms
+            # is their wedge (K-SAG F25G4 K3c M-3, M-4)
+            if split[0] and not pulls(split[0]):
+                return in_place(split[0], split[1])
+            scalars.extend(split[0])
+            stack[idx:idx] = split[1]
+            flattened_nested = True
             continue
+        if _certainly_scalar(c, registry):
+            if pulls([c]):
+                scalars.append(c)
+                continue
+            if children and order_leads(c, registry).admits:
+                return in_place([c], [])
+            children.append(c)
+            continue
+        if isinstance(c, Product) and len(c.children) >= 2:
+            # THE order-preserving pull (scalars.order_leading_pull): the leading functions of
+            # a factor ``(f·α) ∧ β = f·(α ∧ β)`` move nothing when nothing is written before them
+            # (taken only where the order judgment would not move one of them: otherwise the
+            # product is no business of the order rules)
+            n = order_leading_pull(c.children[:-1], registry)
+            if n and not all(order_movable(x, registry).admits for x in c.children[:n]):
+                run, tail = c.children[:n], c.children[n:]
+                tail = tail[0] if len(tail) == 1 else Product(*tail)
+                if children:
+                    return in_place(run, [tail])
+                scalars.extend(run)
+                stack[idx:idx] = [tail]
+                flattened_nested = True
+                continue
         children.append(c)
 
     changed_neg = (
@@ -207,24 +241,27 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
 
     if len(children) >= 2:
         # THE wedge declaration (Wedge.slot_symmetry: graded-commutative
-        # by exterior parity) and THE canonical slot order; THE order
-        # judgment admitted every pair of the written children with THE
-        # degree law's exponent above (order_permits_permutation: a child
-        # holding a NonCommuting node is refused beside any other child,
-        # and beside a copy of itself by the exponent)
+        # by exterior parity) and THE canonical order of the factors by THE
+        # order judgment (scalars.order_sorted_factors: every pair admitted
+        # with THE degree law's exponent → the slot canonicalization; else
+        # adjacent swaps, each one judged, a refused pair never swapped, a
+        # zero only by an odd exponent; the move or zero records)
         from jacopy.algorithms.symmetry_canon import ZERO, canonical_slots
 
         from jacopy.core.symmetry import symmetry_of
 
         view = symmetry_of(Wedge(*children), registry)
-        r = canonical_slots(view.items, view.symmetry, parities=view.parities, registry=registry)
+        if order_permits_permutation(view.items, registry):
+            r = canonical_slots(view.items, view.symmetry, parities=view.parities, registry=registry)
+            if r == ZERO or (r is not None and (r[0] == -1 or any(a is not b for a, b in zip(r[1], children)))):
+                record_order_permutation(children, registry)  # an accepted move or zero records (KS-8)
+        else:
+            # the judged adjacent sort; its zero asks zero_admitted (scalars.order_sorted_factors)
+            r = order_sorted_factors(view.items, view.symmetry, view.parities, registry)
         if r == ZERO:
-            record_order_permutation(children, registry)  # the zero rests on the factors' order reading
             return Integer(0)
         if r is not None:
             s, ordered = r
-            if any(a is not b for a, b in zip(ordered, children)) or s == -1:
-                record_order_permutation(children, registry)  # an accepted move records (KS-8, r2 M-1)
             if any(a is not b for a, b in zip(ordered, children)):
                 children = list(ordered)
                 changed_neg = True

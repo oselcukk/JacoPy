@@ -64,11 +64,15 @@ def tangent_engine(
     registry: Optional[PropertyRegistry] = None,
     mode: str = "efficient",
     holonomic_frames=(),
+    d_squared: bool = True,
 ) -> ExpansionEngine:
     """Build the TM-case engine with the definitional rules only.
 
     ``holonomic_frames``: frames declared holonomic (coordinate
-    frames); their brackets rewrite to zero.
+    frames); their brackets rewrite to zero. ``d_squared=False``: without
+    :class:`~jacopy.central.tangent.cartan_rules.DSquaredZeroTypedDefinition`
+    (the engine of the provers of ``d² = 0`` that rule cites: its provenance
+    is proven without it).
     """
     # Late imports: exterior.py / anholonomy.py proof helpers
     # late-import this module.
@@ -78,6 +82,7 @@ def tangent_engine(
         HolonomicFrameDefinition,
     )
     from jacopy.central.tangent.lie_bracket import BracketOrientationDefinition
+    from jacopy.central.tangent.cartan_rules import DSquaredZeroTypedDefinition
     from jacopy.central.tangent.schouten import (
         LieOnMultivectorDefinition,
         SNExpansionDefinition,
@@ -136,4 +141,7 @@ def tangent_engine(
     from jacopy.central.objects.multivector_interior import MultivectorInteriorLinearityDefinition
 
     engine.register(MultivectorInteriorLinearityDefinition(registry))
+    if d_squared:
+        # d² = 0 on functions and 1-forms (K-SAG F26-O r3 M-3; cited, proven by the provers built without it)
+        engine.register(DSquaredZeroTypedDefinition(registry))
     return engine

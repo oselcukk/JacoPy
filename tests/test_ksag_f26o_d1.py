@@ -142,7 +142,9 @@ def test_wedge_normal_form_reads_the_order_judgment():
     assert normalize_alternating(Wedge(a2, a1), REG) == Neg(Wedge(a1, a2))  # the degree law's sign
     assert normalize_alternating(Wedge(w2, w1), REG) == Wedge(w2, w1)  # conflicting: left as it is
     assert normalize_alternating(Wedge(Product(f2, a), b), REG) == Product(f2, Wedge(a, b))  # nothing moves
-    assert normalize_alternating(Wedge(a, Product(f2, b)), REG) == Wedge(a, Product(f2, b))
+    # f2 may not pass a: it stays in place, the wedge spelled as the product around it (F26-KO r3 K-2)
+    assert normalize_alternating(Wedge(a, Product(f2, b)), REG) == Product(a, f2, b)
+    assert normalize_alternating(Wedge(a, Product(f2, b)), REG) != Product(f2, Wedge(a, b))
 
 
 def test_agreement_asks_the_order_judgment():

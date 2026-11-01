@@ -236,8 +236,8 @@ def _expand_act(
                 # F25-6 lane O; a conflicting child has no one degree, so no sign)
                 from jacopy.central.calculus.scalars import order_passable  # noqa: WPS433 - THE order judgment
 
-                if degree_of(op, registry) != Degree.const(0) and not all(
-                        order_passable(c, registry).admits for c in arg.children[:-1]):
+                # whatever D's degree: a degree-0 D passes them too (K-SAG F26-O r3 item 7)
+                if not all(order_passable(c, registry).admits for c in arg.children[:-1]):
                     return Act(op, arg)
                 return _expand_wedge_leibniz(op, arg, registry)
             except ValueError:
@@ -623,14 +623,15 @@ def _expand_leibniz(
             else _product_degrees(factors, classes, registry)
         )
     degrees: List[Degree] = []
-    if not deg_op_is_zero:
-        # THE order judgment of every factor the graded operator passes (all but the last; K-SAG F25-6
-        # lane O, lead decision 3 of F25G5): a factor whose declarations conflict (a function also
-        # declared AntiCommuting) has no one degree, so no Koszul sign — the node stays inert
-        from jacopy.central.calculus.scalars import order_passable  # noqa: WPS433 - THE order judgment
+    # THE order judgment of every factor the operator passes (all but the last; K-SAG F25-6
+    # lane O, lead decision 3 of F25G5), whatever its degree (F26-O r3 item 7: a degree-0 D
+    # passes them too): a factor whose declarations conflict (a function also declared
+    # AntiCommuting) is passed by no rule — the node stays inert
+    from jacopy.central.calculus.scalars import order_passable  # noqa: WPS433 - THE order judgment
 
-        if not all(order_passable(c, registry).admits for c in factors[:-1]):
-            return Act(op, prod)
+    if not all(order_passable(c, registry).admits for c in factors[:-1]):
+        return Act(op, prod)
+    if not deg_op_is_zero:
         if found is None:
             distributed = _distribute_sum_factor(op, prod, registry)
             return distributed if distributed is not None else Act(op, prod)
