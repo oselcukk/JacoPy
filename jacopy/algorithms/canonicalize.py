@@ -55,12 +55,22 @@ def canonicalize(expr: Expr) -> Expr:
 
     Outside a proof, a rewrite may use generic conditions (e.g. k > 0) that
     are not recorded; only prove/certify results carry recorded requirements.
+
+    A caller's subclass of a concrete library class (``class MyPower(Power)``)
+    is not the library's node, here as in a proof: its children are
+    canonicalized and it is rebuilt in its own class, never read or rewritten
+    as the library class (``MyPower(f, −1)·f`` stays; THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
     """
     if expr.is_atom:
         return expr
 
     new_children = tuple(canonicalize(c) for c in expr.children)
 
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if isinstance(expr, (Neg, Sum, Product, Power)) and not library_rewrite_allowed(expr, new_children):
+        return expr._rebuild(new_children)
     if isinstance(expr, Neg):
         return _canon_neg(new_children[0])
     if isinstance(expr, Sum):

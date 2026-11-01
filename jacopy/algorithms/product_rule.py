@@ -81,7 +81,9 @@ def product_rule(
 
     new_children = tuple(product_rule(c, registry) for c in expr.children)
 
-    if isinstance(expr, Act):
+    from jacopy.core.trust import library_node  # noqa: WPS433
+
+    if isinstance(expr, Act) and library_node(expr):
         op, arg = new_children
         return _expand_act(op, arg, registry)
 
@@ -110,7 +112,20 @@ def _expand_act(
     expansion routinely generates ``Act(Neg(compose(D1, D2)), x)``
     shapes; pulling the sign out and recursing lets the composition
     unfold through the negation instead of stalling.
+
+    A caller's subclass of a concrete library class is never read or
+    expanded as the library class (K-SAG F26 C, THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`): an argument that is
+    one, or whose read operands hold one (``X(MyPower(f, 2))``), stays inert,
+    and so does an operator that is one — unless the caller's class states its
+    own product rule (``leibniz`` / ``splits_over_product``, read as the
+    caller's recorded statement by :func:`_product_mode`).
     """
+    from jacopy.core.trust import library_node, library_rewrite_allowed, user_stated  # noqa: WPS433
+
+    if not library_rewrite_allowed(arg) or not (
+            library_node(op) or user_stated(op, "leibniz") or user_stated(op, "splits_over_product")):
+        return Act(op, arg)
     if isinstance(op, Neg):
         return Neg(_expand_act(op.arg, arg, registry))
     if isinstance(op, Sum):

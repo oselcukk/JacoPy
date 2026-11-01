@@ -23,14 +23,19 @@ def collect_terms(expr: Expr) -> Expr:
     """Collect structurally-equal terms in every :class:`Sum` subtree.
 
     Traverses bottom-up. Non-Sum nodes are reassembled with collected
-    children. Idempotent.
+    children. Idempotent. A caller's subclass of a concrete library class
+    is not read or collected as the library class (it is rebuilt with its
+    collected children; THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`).
     """
     if expr.is_atom:
         return expr
 
     new_children = tuple(collect_terms(c) for c in expr.children)
 
-    if isinstance(expr, Sum):
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if isinstance(expr, Sum) and library_rewrite_allowed(expr, new_children):
         return _collect_sum(new_children)
     return expr._rebuild(new_children)
 

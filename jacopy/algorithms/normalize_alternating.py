@@ -68,6 +68,10 @@ def product_wedge_split(node: Expr, registry):
 
     if not isinstance(node, Product) or len(node.children) < 2:
         return None
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if not library_rewrite_allowed(node):
+        return None  # a caller's node, or one among the factors: not the library's product
     if any(c == Integer(0) for c in node.children):
         return None
     # the coefficients are THE scalar pull-out's (central.calculus.scalars.scalar_split):
@@ -104,8 +108,14 @@ def _one_slot_pairing(node: MultiEval, registry):
     intrinsic ``d``, the wedge evaluation, ι; K-SAG F25G4 K3a M-1: the
     Palais and Lie-derivative identities written with ``α(X)`` were
     another element). Only where THE typing types the head a 1-form and
-    BOTH spellings a function (the slot fits); otherwise ``None``."""
+    BOTH spellings a function (the slot fits); otherwise ``None`` — also for
+    a caller's ``MultiEval`` subclass or a caller's head / argument (THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`)."""
     if len(node.args) != 1:
+        return None
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if not library_rewrite_allowed(node):
         return None
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above algorithms
     from jacopy.core.pairing import Pairing
@@ -221,7 +231,14 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     Bottom-up: children first, so nested evaluations are canonical
     before their parents are inspected. ``registry`` (optional) only
     sharpens scalar-factor detection inside wedges.
+
+    A caller's subclass of a concrete library class (``MyPairing``,
+    ``MyMultiEval``, ``MyWedge``) is rebuilt with its normalized children,
+    never put in the library's normal form, and a node whose read operands
+    hold one is left as it is (THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
     """
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
     from jacopy.core.wedge import Wedge
 
     if expr.is_atom:
@@ -230,14 +247,16 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
         normalize_alternating(c, registry) for c in expr.children
     )
     rebuilt = expr._rebuild(new_children)
+    from jacopy.core.expr import Product  # noqa: WPS433
+
+    if isinstance(rebuilt, (Wedge, Product, MultiEval)) and not library_rewrite_allowed(rebuilt):
+        return rebuilt
     if isinstance(rebuilt, Wedge):
         return _normalize_wedge(rebuilt, registry)
     split = product_wedge_split(rebuilt, registry)
     if split is not None and len(split[1]) >= 2:
         # THE normal form of a product of forms is their wedge (``df·α`` and
         # ``df ∧ α`` are one element; K-SAG F25G4 K3c M-4, K3a M-1)
-        from jacopy.core.expr import Product
-
         scalars, factors = split
         wedge = _normalize_wedge(Wedge(*factors), registry)
         return Product(*scalars, wedge) if scalars else wedge

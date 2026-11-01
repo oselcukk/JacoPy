@@ -306,8 +306,17 @@ def sort_product(
     ``0``. Single-factor products collapse to the lone factor. Two equal
     adjacent factors with an odd self-swap sign (``a·a`` for a 1-form)
     make the product ``Integer(0)``.
+
+    A caller's subclass of ``Product``, or a product whose factors (read
+    through ``Neg`` / ``Product``) hold a caller's subclass of a concrete
+    library class, passes through unchanged with exponent ``0`` (THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
     """
     if not isinstance(expr, Product):
+        return (expr, Degree.const(0))
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if not library_rewrite_allowed(expr):
         return (expr, Degree.const(0))
 
     raw_factors: List[Expr] = list(expr.children)
