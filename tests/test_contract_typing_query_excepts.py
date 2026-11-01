@@ -27,6 +27,9 @@ QUERIES = frozenset({
 BROAD = frozenset({"Exception", "BaseException", "<bare>"})
 
 ALLOWED = {
+    ("core/pairing.py", "_slot_class"):
+        "THE engine boundary at a pairing's construction (K-SAG F26 C, K4 K-7): only an exception a CALLER's "
+        "typing hook raised leaves the storage order as given (raised_in_callers_code); a library error propagates",
     ("proof/result.py", "goal_gate"):
         "THE engine boundary of the prove gate (F25G2 K2 K-1), NARROWED (K-SAG F25-5 P): RecursionError and a "
         "documented JacoPyError are RESIDUAL naming them; the broad handler answers only an exception a CALLER's "

@@ -186,7 +186,8 @@ REWRITE_READS = frozenset({
 })
 
 
-def library_rewrite_allowed(node, edges_of=None, *, deep: bool = False, pipeline: bool = False) -> bool:
+def library_rewrite_allowed(node, edges_of=None, *, deep: bool = False, pipeline: bool = False,
+                            declared_head: bool = False) -> bool:
     """THE gate of a library rewrite AT ``node`` (K-SAG F26 C; THE predicate
     :func:`library_node`, asked of everything the rewrite reads): a library
     rewrite (an engine rule, a normalizer of :mod:`jacopy.algorithms`) runs at
@@ -197,8 +198,9 @@ def library_rewrite_allowed(node, edges_of=None, *, deep: bool = False, pipeline
     included (the engine's question of a rule site: a rule may rewrite anything
     below it, and its matching reads what it likes). ``pipeline=True`` reads
     every edge all the way down too, a caller's atom outside a head position an
-    opaque operand (a whole normalizer pipeline run on a subtree,
-    :func:`jacopy.algorithms.simplify.simplify`).
+    opaque operand, in a head position too (a whole normalizer pipeline run on
+    a subtree, :func:`jacopy.algorithms.simplify.simplify`: each of its passes
+    that reads a head's semantics asks its own gate).
 
     A caller's subclass of a concrete library class is never rewritten, nor
     read as the library class it subclasses; its library edges may be rewritten
@@ -215,20 +217,28 @@ def library_rewrite_allowed(node, edges_of=None, *, deep: bool = False, pipeline
     reads, only its identity and its inherited typing. Not so in a HEAD
     position (:data:`HEAD_EDGES`: the operator of an ``Act``, the head of a
     ``MultiEval`` — the rewrite reads its semantics: ``ma(X) = ⟨ma, X⟩``,
-    ``MyFlat(g)(X) = g♭(X)``), nor a caller's numeral (its value is read)."""
+    ``MyFlat(g)(X) = g♭(X)``), nor a caller's numeral (its value is read).
+    ``declared_head=True``: the rewrite reads the head's RECORDED declarations
+    only (a registry symmetry, never the class's semantics: the slot order of
+    ``T(X, X)`` with ``T`` declared ``Antisymmetric``), so a caller's atom
+    there is an opaque operand too."""
     if not library_node(node):
         return False
     if edges_of is None:
         edges_of = _edges_or_none(node)
         if edges_of is None:
             return False
-    return _edges_clear(node, edges_of, "deep" if deep else "pipeline" if pipeline else "shallow")
+    return _edges_clear(node, edges_of, "deep" if deep else "pipeline" if pipeline else "shallow",
+                        head=None if declared_head else _head_edge(type(node)))
 
 
-def _edges_clear(node, edges_of, mode: str) -> bool:
+def _edges_clear(node, edges_of, mode: str, head="node") -> bool:
     from jacopy.core.expr import Expr
 
-    head = _head_edge(type(node))
+    if mode == "pipeline":
+        head = None  # a whole pipeline: each pass that reads a head's semantics asks its own (shallow) gate
+    elif head == "node":
+        head = _head_edge(type(node))
     for i, e in enumerate(edges_of):
         if not isinstance(e, Expr):
             continue

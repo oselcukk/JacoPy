@@ -249,7 +249,12 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     rebuilt = expr._rebuild(new_children)
     from jacopy.core.expr import Product  # noqa: WPS433
 
-    if isinstance(rebuilt, (Wedge, Product, MultiEval)) and not library_rewrite_allowed(rebuilt):
+    if isinstance(rebuilt, (Wedge, Product)) and not library_rewrite_allowed(rebuilt):
+        return rebuilt
+    # an evaluation's slot order reads the head's RECORDED symmetry only (a registry declaration;
+    # a caller's class grants none): a caller's atom head is an opaque operand there, while the
+    # pairing spelling below (_one_slot_pairing) reads the head's semantics and asks strictly
+    if isinstance(rebuilt, MultiEval) and not library_rewrite_allowed(rebuilt, declared_head=True):
         return rebuilt
     if isinstance(rebuilt, Wedge):
         return _normalize_wedge(rebuilt, registry)

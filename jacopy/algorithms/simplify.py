@@ -241,10 +241,10 @@ def _absorb_inside(expr: Expr, registry, operator: bool) -> Expr:
     if isinstance(expr, Act):
         op = _absorb(expr.op, registry, True)
         arg = _absorb(expr.arg, registry, False)
-        if op == Integer(0) and library_rewrite_allowed(expr, (op, arg)):
+        if op == Integer(0):
             from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
 
-            if zero_by_linearity(op, "operator", ((arg, "any"),), registry):
+            if library_rewrite_allowed(expr, (op, arg)) and zero_by_linearity(op, "operator", ((arg, "any"),), registry):
                 return Integer(0)  # the zero operator on a typed argument (as in algorithms.product_rule)
         return expr if (op is expr.op and arg is expr.arg) else expr._rebuild((op, arg))
     kids = tuple(_absorb(c, registry, False) for c in expr.children)
