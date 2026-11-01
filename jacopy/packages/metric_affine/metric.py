@@ -99,7 +99,9 @@ class MetricValue(Atom):
         return SymmetryView(SlotSymmetry("symmetric", 2), slots, lambda items: self.with_slots(*items))
 
     def with_slots(self, X: Expr, Y: Expr) -> "MetricValue":
-        return MetricValue(self._metric_name, X, Y, bundle=self._bundle)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, MetricValue(self._metric_name, X, Y, bundle=self._bundle))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``g(X, Y)`` of two vectors of the METRIC's
@@ -588,7 +590,9 @@ class NonMetricity(Atom):
         return (self._X, self._Y, self._Z)
 
     def with_slots(self, X: Expr, Y: Expr, Z: Expr) -> "NonMetricity":
-        return NonMetricity(
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, NonMetricity(
             self._connection_name,
             self._metric_name,
             X,
@@ -596,7 +600,7 @@ class NonMetricity(Atom):
             Z,
             bundle=self._bundle,
             structure=self._structure,
-        )
+        ))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``Q(X, Y, Z)`` of three vectors of the

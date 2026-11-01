@@ -185,7 +185,9 @@ class PsiSec(_SlotAtom):
         return self._slots[0]
 
     def with_slots(self, u: Expr) -> "PsiSec":
-        return PsiSec(self._psi, u)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, PsiSec(self._psi, u))
 
     def _key(self) -> Any:
         return (type(self).__name__, self._slots, self._psi)
@@ -218,7 +220,9 @@ class PsiInvSec(_SlotAtom):
         return self._slots[0]
 
     def with_slots(self, u: Expr) -> "PsiInvSec":
-        return PsiInvSec(self._psi, u)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, PsiInvSec(self._psi, u))
 
     def _key(self) -> Any:
         return (type(self).__name__, self._slots, self._psi)

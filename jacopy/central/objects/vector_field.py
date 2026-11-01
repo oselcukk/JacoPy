@@ -115,11 +115,13 @@ class VectorField(Derivation):
         :func:`jacopy.core.binding.renamed_atom`). Defined for exactly
         this class: a subclass whose name carries structure must give
         its own."""
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         if type(self) is not VectorField:
             from jacopy.errors import JacoPyTypeError
 
             raise JacoPyTypeError(f"{type(self).__name__} does not define with_name")
-        return VectorField(name, bundle=self._bundle, degree=self._degree)
+        return rebuilt_as(self, VectorField(name, bundle=self._bundle, degree=self._degree))
 
     def _key(self) -> Any:
         return (self._name, self._degree, self._bundle)

@@ -25,7 +25,9 @@ class ProbeFunction(Form):
         super().__init__(name, degree=0)
 
     def with_name(self, name: str) -> "ProbeFunction":
-        return ProbeFunction(name)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, ProbeFunction(name))
 
     def __reduce__(self):
         return (ProbeFunction, (self._name,))

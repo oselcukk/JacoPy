@@ -108,11 +108,13 @@ class Torsion(Derivation):
         return (self._X, self._Y)
 
     def with_slots(self, X: Expr, Y: Expr) -> "Torsion":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return Torsion(
+        return rebuilt_as(self, Torsion(
             self._connection_name, X, Y, bundle=self._bundle, name=rebuilt_display_name(self, (X, Y)),
-            structure=self._structure)
+            structure=self._structure))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``T(X, Y)`` of two sections of the connection's bundle is a section there."""
@@ -203,11 +205,13 @@ class Curvature(Derivation):
         return (self._X, self._Y, self._Z)
 
     def with_slots(self, X: Expr, Y: Expr, Z: Expr) -> "Curvature":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return Curvature(
+        return rebuilt_as(self, Curvature(
             self._connection_name, X, Y, Z, bundle=self._bundle, name=rebuilt_display_name(self, (X, Y, Z)),
-            structure=self._structure)
+            structure=self._structure))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``R(X, Y)Z`` of three sections of the connection's bundle is a section

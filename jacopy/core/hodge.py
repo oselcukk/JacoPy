@@ -80,8 +80,10 @@ class HodgeStar(Expr):
         """Preserve dimension and metric context — the default
         ``type(self)(*children)`` rebuild would drop ``dim`` and break
         every generic tree pass."""
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         (arg,) = new_children
-        return HodgeStar(arg, self._dim, metric=self._metric)
+        return rebuilt_as(self, HodgeStar(arg, self._dim, metric=self._metric))
 
     @property
     def rewritable_slots(self) -> Tuple[Expr, ...]:
@@ -91,12 +93,14 @@ class HodgeStar(Expr):
         return () if self._metric is None else (self._metric,)
 
     def with_slots(self, *slots: Expr) -> "HodgeStar":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         if self._metric is None:
             if slots:
                 raise ValueError("a HodgeStar without a metric has no slots")
             return self
         (metric,) = slots
-        return HodgeStar(self._arg, self._dim, metric=metric)
+        return rebuilt_as(self, HodgeStar(self._arg, self._dim, metric=metric))
 
     def _key(self) -> Any:
         return (self._arg, self._dim, self._metric)

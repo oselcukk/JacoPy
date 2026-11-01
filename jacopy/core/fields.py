@@ -104,6 +104,56 @@ def edges(node: Expr) -> Tuple[Expr, ...]:
     return children_of(node) + slots_of(node)
 
 
+def rebuilt_as(node: Expr, out):
+    """THE class-keeping step of every library rebuild (``_rebuild`` /
+    ``with_slots`` of a library node class, K-SAG F26 C): ``out`` is the node
+    the library class's method built for ``node``'s new edges, spelled with the
+    LIBRARY class. A caller's subclass of a concrete library class rebuilt by an
+    inherited method stays in its own class — never silently the library's
+    node, which library rules then rewrite (``MyMultiEval(w, X, Y)`` became
+    ``w(X, Y)``).
+
+    For ``node`` of a library class, or ``out`` of ``node``'s own class,
+    ``out`` is the answer. For a caller's class that adds no construction or
+    state of its own (no ``__init__`` / ``__new__`` / new ``__slots__`` between
+    it and the library class of ``out``), the answer is ``out``'s state in the
+    caller's class. Otherwise the library cannot build the caller's node: the
+    answer is ``node`` itself, unchanged (no rewrite below a caller's node the
+    library does not know how to rebuild; never the library class)."""
+    from jacopy.core.trust import is_library_class
+
+    cls, made = type(node), type(out)
+    if made is cls or is_library_class(cls):
+        return out
+    if not (is_library_class(made) and isinstance(node, made)):
+        return node
+    for k in cls.__mro__:
+        if k is made:
+            break
+        if is_library_class(k):
+            continue
+        if "__init__" in k.__dict__ or "__new__" in k.__dict__ or tuple(k.__dict__.get("__slots__", ()) or ()):
+            return node
+    twin = object.__new__(cls)
+    for k in made.__mro__:
+        slots = k.__dict__.get("__slots__", ()) or ()
+        for name in ((slots,) if isinstance(slots, str) else slots):
+            if name in ("__dict__", "__weakref__"):
+                continue
+            if name.startswith("__") and not name.endswith("__"):
+                name = f"_{k.__name__.lstrip('_')}{name}"  # a private slot is stored mangled
+            try:
+                value = object.__getattribute__(out, name)
+            except AttributeError:
+                continue
+            object.__setattr__(twin, name, value)
+    state = getattr(out, "__dict__", None)
+    if state:
+        for name, value in state.items():
+            object.__setattr__(twin, name, value)
+    return twin
+
+
 def rebuild(node: Expr, new_edges: Tuple[Expr, ...]) -> Expr:
     """Rebuild ``node`` with ``new_edges`` (children first, then slots,
     in :func:`edges` order). Returns ``node`` itself when every edge is
@@ -626,6 +676,7 @@ __all__ = [
     "iter_edge_nodes",
     "key_exprs",
     "rebuild",
+    "rebuilt_as",
     "reference_field_names",
     "references",
     "slots_of",

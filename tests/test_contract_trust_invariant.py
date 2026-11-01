@@ -135,6 +135,10 @@ ALLOWED_DYNAMIC = {
     ("core/fields.py", "field_values", ".__dict__"): _FIELDS,
     ("core/fields.py", "field_values", "__getattribute__"): _FIELDS,
     ("core/fields.py", "reference_field_names", "getattr"): _FIELDS,
+    ("core/fields.py", "rebuilt_as", ".__dict__"):
+        "copies a library-built node's stored state into the caller's class (K-SAG F26 C class-keeping rebuild)",
+    ("core/fields.py", "rebuilt_as", "__getattribute__"):
+        "reads a library-built node's slot state by its declared slot name (K-SAG F26 C class-keeping rebuild)",
     ("core/fields.py", "references", "getattr"): _FIELDS,
     ("core/order.py", "_Encoder._expr", ".__dict__"): "the library numerals' own slot descriptors (K-66)",
     ("core/order.py", "_Encoder._expr", "__dict__[]"): "the library numerals' own slot descriptors (K-66)",

@@ -94,11 +94,13 @@ class IndexedSum(Expr):
         return (self._body,)
 
     def _rebuild(self, new_children: Tuple[Expr, ...]) -> "IndexedSum":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         if len(new_children) != 1:
             raise ValueError(
                 "IndexedSum._rebuild expects exactly one child (the body)"
             )
-        return IndexedSum(self._dummy, self._range, new_children[0])
+        return rebuilt_as(self, IndexedSum(self._dummy, self._range, new_children[0]))
 
     def _key(self) -> Any:
         # THE α-canonical key (jacopy.core.binding): nameless, scoped
@@ -146,11 +148,13 @@ class IndexedSum(Expr):
         :class:`~jacopy.errors.BinderCaptureError` when ``new_dummy``
         occurs free in the body (the rename would capture it) or is of
         another sort (:func:`jacopy.core.binding.rename_binder`)."""
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         if not isinstance(new_dummy, Atom):
             raise TypeError("new_dummy must be an Atom")
         from jacopy.core.binding import rename_binder
 
-        return rename_binder(self, new_dummy)
+        return rebuilt_as(self, rename_binder(self, new_dummy))
 
     def substitute_dummy_with(self, target: Expr) -> Expr:
         """Return ``body[dummy ↦ target]`` (capture-avoiding;

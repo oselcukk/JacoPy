@@ -187,12 +187,14 @@ class MultiEval(Expr):
         return (self._head,) + self._args
 
     def _rebuild(self, new_children: Tuple[Expr, ...]) -> "MultiEval":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         if len(new_children) < 2:
             raise ValueError(
                 "MultiEval._rebuild needs head plus at least one arg"
             )
         head, *args = new_children
-        return MultiEval(head, *args, slot_kind=self._slot_kind)
+        return rebuilt_as(self, MultiEval(head, *args, slot_kind=self._slot_kind))
 
     def _key(self) -> Any:
         return (self._head, self._args, self._slot_kind)
@@ -206,7 +208,9 @@ class MultiEval(Expr):
 
     def with_args(self, *new_args: Expr) -> "MultiEval":
         """Return a copy with the same head/flags but new argument tuple."""
-        return MultiEval(self._head, *new_args, slot_kind=self._slot_kind)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, MultiEval(self._head, *new_args, slot_kind=self._slot_kind))
 
     def slot_symmetry(self, registry: Optional[PropertyRegistry] = None):
         """THE slot-symmetry declaration of an evaluation

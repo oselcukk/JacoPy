@@ -175,9 +175,11 @@ class MappedSection(Derivation):
         return (self._section,)
 
     def with_slots(self, section: Expr) -> "MappedSection":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return MappedSection(self._map or self._map_name, section, name=rebuilt_display_name(self, (section,)))
+        return rebuilt_as(self, MappedSection(self._map or self._map_name, section, name=rebuilt_display_name(self, (section,))))
 
     def _key(self) -> Any:
         return (self._degree, self._map_name, self._map, self._section)
@@ -374,12 +376,16 @@ class Jacobiator(Derivation):
 
     def with_carrier(self, alg) -> "Jacobiator":
         """The same node built by ``alg`` (identity resolution)."""
-        return Jacobiator(alg, self._u, self._v, self._w, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, Jacobiator(alg, self._u, self._v, self._w, name=self.custom_name))
 
     def with_slots(self, u: Expr, v: Expr, w: Expr) -> "Jacobiator":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return Jacobiator(self._carrier or self._algebroid_name, u, v, w, name=rebuilt_display_name(self, (u, v, w)))
+        return rebuilt_as(self, Jacobiator(self._carrier or self._algebroid_name, u, v, w, name=rebuilt_display_name(self, (u, v, w))))
 
     def _key(self) -> Any:
         return (
@@ -532,14 +538,18 @@ class Derivator(Derivation):
 
     def with_carrier(self, alg) -> "Derivator":
         """The same node built by ``alg`` (identity resolution; the map is kept)."""
-        return Derivator(alg, self._map or self._map_name, self._u, self._v, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, Derivator(alg, self._map or self._map_name, self._u, self._v, name=self.custom_name))
 
     def with_slots(self, u: Expr, v: Expr) -> "Derivator":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return Derivator(
+        return rebuilt_as(self, Derivator(
             self._carrier or self._algebroid_name, self._map or self._map_name, u, v,
-            name=rebuilt_display_name(self, (u, v)))
+            name=rebuilt_display_name(self, (u, v))))
 
     def _key(self) -> Any:
         return (
@@ -715,14 +725,18 @@ class Predator(Derivation):
     def with_carrier(self, alg) -> "Predator":
         """The same node built by ``alg`` (identity resolution). A bare map
         NAME stays a name — never the anchor, whatever it spells (T2a-S4)."""
-        return Predator(alg, self._map or self._map_name, self._u, self._v, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, Predator(alg, self._map or self._map_name, self._u, self._v, name=self.custom_name))
 
     def with_slots(self, u: Expr, v: Expr) -> "Predator":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return Predator(
+        return rebuilt_as(self, Predator(
             self._carrier or self._algebroid_name, self._map or self._map_name, u, v,
-            name=rebuilt_display_name(self, (u, v)))
+            name=rebuilt_display_name(self, (u, v))))
 
     def _key(self) -> Any:
         return (

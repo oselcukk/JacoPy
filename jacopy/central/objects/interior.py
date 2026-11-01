@@ -75,9 +75,11 @@ class Interior(Derivation):
         return (self._vector,)
 
     def with_slots(self, X: Expr) -> "Interior":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return Interior(X, name=rebuilt_display_name(self, (X,)))
+        return rebuilt_as(self, Interior(X, name=rebuilt_display_name(self, (X,))))
 
     def _key(self) -> Any:
         return (self._degree, self._vector)
