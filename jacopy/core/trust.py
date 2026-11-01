@@ -49,17 +49,28 @@ def _class_get(table: dict, cls):
     stored value for this very class object, else ``_ABSENT``. No class's
     (or metaclass's) ``__eq__`` / ``__hash__`` is asked."""
     hit = table.get(id(cls))
-    if hit is not None and hit[0] is cls:
+    if hit is not None and hit[0]() is cls:
         return hit[1]
     return _ABSENT
 
 
 def _class_put(table: dict, cls, value, cap: int = 4_096) -> None:
-    """THE write of a class-keyed table (the class is kept alive: its id is
-    not reused while the entry stands). Bounded: cleared when it grows large."""
+    """THE write of a class-keyed table: the class is held WEAKLY (a caller's
+    class is never kept alive by the library) and its entry leaves with it, so
+    a dead class's id never answers for a new one. Bounded: cleared when it
+    grows large."""
+    import weakref
+
     if len(table) >= cap:
         table.clear()
-    table[id(cls)] = (cls, value)
+    k = id(cls)
+
+    def _forget(ref, k=k, table=table):
+        cur = table.get(k)
+        if cur is not None and cur[0] is ref:
+            del table[k]
+
+    table[k] = (weakref.ref(cls, _forget), value)
 
 
 _ABSENT = object()
@@ -754,18 +765,23 @@ def _class_profile(cls):
     against a snapshot of its state: its MRO object (``__bases__`` reassigned: a new MRO) and the size
     of every caller class body in it (a method assigned onto or deleted from such a class changes it;
     one replaced in place was the caller's already). A library class body is the library's code."""
+    import weakref
+
     mro = _MRO_OF(cls)
-    hit = _CLASS_PROFILE.get(id(cls))
-    if hit is not None and hit[0] is cls:
-        (old_mro, callers, sizes, reads), answer = hit[1]
-        if old_mro is mro and reads is IDENTITY_READS:
-            for k, n in zip(callers, sizes):
-                if len(_DICT_OF(k)) != n:
+    hit = _class_get(_CLASS_PROFILE, cls)
+    if hit is not _ABSENT:
+        (old_mro, callers, sizes, reads), answer = hit
+        if reads is IDENTITY_READS and len(old_mro) == len(mro) and all(r() is k for r, k in zip(old_mro, mro)):
+            for r, n in zip(callers, sizes):
+                k = r()
+                if k is None or len(_DICT_OF(k)) != n:
                     break
             else:
                 return answer
     callers = tuple(k for k in mro if k is not object and not is_library_class(k))
-    state = (mro, callers, tuple(len(_DICT_OF(k)) for k in callers), IDENTITY_READS)
+    # every class of the snapshot held weakly (the table never keeps a caller's class alive)
+    state = (tuple(weakref.ref(k) for k in mro), tuple(weakref.ref(k) for k in callers),
+             tuple(len(_DICT_OF(k)) for k in callers), IDENTITY_READS)
 
     def caller_owned(m):
         owner = _owner_class(cls, m)
