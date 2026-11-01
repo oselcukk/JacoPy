@@ -197,6 +197,11 @@ def test_m1_a_callers_evaluation_inherits_the_type_never_the_zero():
     assert kind_of(MyPairing(s["a"], s["X"]), reg).kind == "function"
     assert kind_of(MyMultiEval(s["w"], s["X"], s["Y"]), reg).kind == "function"
     assert kind_of(MultiEval(s["w"], Z, s["Y"]), reg).zero  # the library's own: a typed zero
+    # an empty caller sum / a caller's sum of zeros: no value claim either (KC S-2)
+    for e in (MySum(), MySum(Z, Z), Product(Z, MyProduct(s["f"]))):
+        k = kind_of(e, reg) if e.__class__ is not Product else kind_of(e.children[1], reg)
+        assert k.kind != "zero" and not k.zero, (e, k)
+    assert kind_of(Sum(), reg).kind == "zero"  # the library's empty sum is the numeral's place
     for e in (MyPairing(s["a"], Z), MyMultiEval(s["w"], s["X"], s["X"]), MyMultiEval(s["w"], Z, s["Y"]),
               MyMultiEval(Z, s["X"], s["Y"])):
         k = kind_of(e, reg)

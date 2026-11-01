@@ -907,6 +907,15 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         return declared if declared is not None else graded
 
     # --- bilinear combinations --------------------------------------
+    if isinstance(expr, (Neg, Sum, Product, Power)) and type(expr) not in (Neg, Sum, Product, Power):
+        from jacopy.core.trust import library_node
+
+        if not library_node(expr):
+            # a caller's subclass (``MySum()``, ``MyNeg(0)``): the library node's TYPE over the
+            # same edges, never its value claim — an empty sum's zero, a zero term (K-SAG F26 C,
+            # KC S-2; THE rule of :func:`_inherited_type`)
+            lib = next(k for k in (Neg, Sum, Product, Power) if isinstance(expr, k))
+            return _inherited_type(expr, kind_of(lib(*expr.children), registry))
     if isinstance(expr, Neg):
         return kind_of(expr.arg, registry)
     if isinstance(expr, Sum):

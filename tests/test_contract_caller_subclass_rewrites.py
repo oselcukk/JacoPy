@@ -361,6 +361,7 @@ NODE_SITES = {
     ("core/fields.py", "library_with_slots"),
     ("central/objects/kind.py", "_inherited_type"),
     ("central/objects/kind.py", "_act_value_of"),  # the branch typing of _act_value (its ``own``)
+    ("central/objects/kind.py", "_kind_of_impl"),  # a caller's Neg/Sum/Product/Power: the type, not the zero
     ("algorithms/rewrite.py", "_rebuild"),
 }
 #: methods that rebuild a node (THE class-keeping rebuild applies to each library one)
