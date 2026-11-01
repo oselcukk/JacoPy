@@ -448,7 +448,7 @@ def test_admit_records_only_when_every_requirement_is_admitted():
     assert not assumptions(log)  # a refused admission records no assumption
     with track_reads() as log:
         assert admit([PowerDefined(Power(f, Integer(-1))), PowerDefined(Power(f, Rational(1, 2)))], reg,
-                     mode=FULL, site="t") is True
+                     mode=FULL, site="t", record=True) is True
     texts = assumptions(log)
     assert any("nonzero" in t for t in texts) and any("≥ 0" in t for t in texts), texts
 
@@ -581,10 +581,64 @@ def test_admit_refuses_a_conditional_verdict_in_structural_mode():
         assert admit([PowerDefined(Power(f, Integer(-1)))], reg, mode=STRUCTURAL, site="t") is False
     assert not [x for x in facts_from_log(log) if isinstance(x, UserDeclaration)]
     with track_reads() as log:
-        assert admit([PowerDefined(Power(f, Integer(-1)))], reg, mode=FULL, site="t") is True
+        assert admit([PowerDefined(Power(f, Integer(-1)))], reg, mode=FULL, site="t", record=True) is True
     assert [x for x in facts_from_log(log) if isinstance(x, UserDeclaration)]
     # a DEFINED verdict is admitted in either mode
     assert admit([PowerDefined(Power(f, Rational(1, 3)))], reg, mode=STRUCTURAL, site="t") is True
+
+
+def test_admit_refuses_a_conditional_verdict_without_a_record_target():
+    """Correction round 3, S-r3: a CONDITIONAL verdict is admitted only where its condition flows into a record —
+    ``record=True`` stated by the caller, outside THE zero judgment's own normalization. The one exception is
+    the definedness of a power written in ``within`` (the object's own condition; lead decision A): never a
+    Positive, never a power the rewrite creates."""
+    from jacopy.core.registry import track_reads
+    from jacopy.proof import result as R
+
+    reg, f, g = _env()
+    inv = PowerDefined(Power(f, Integer(-1)))
+    pos = Positive(g, Power(Integer(0), g))
+    for req in (inv, pos):
+        assert admit([req], reg, mode=FULL, site="t") is False  # no record target stated
+        with track_reads():
+            assert admit([req], reg, mode=FULL, site="t") is False
+            assert admit([req], reg, mode=FULL, site="t", record=True) is True
+            tok = R._IN_ZERO_JUDGMENT.set(True)
+            try:
+                assert admit([req], reg, mode=FULL, site="t", record=True) is False  # an internal judgment
+            finally:
+                R._IN_ZERO_JUDGMENT.reset(tok)
+    # the object's own definedness: admitted without a record target, only for a power written in `within`
+    written = (Sum(Product(f, Power(f, Integer(-1))), Integer(-1)),)
+    assert admit([inv], reg, mode=FULL, site="t", within=written) is True
+    assert admit([inv], reg, mode=FULL, site="t", within=(Sum(f, g),)) is False
+    assert admit([pos], reg, mode=FULL, site="t", within=(Power(Integer(0), g),)) is False
+
+
+def test_ratchet_every_admit_call_states_its_record_target():
+    """Correction round 3, S-r3: every library call of the judgment's admit states ``record=`` explicitly, and
+    the callers that pass ``within=`` (the object's own definedness without a record target) are listed
+    (two-way)."""
+    import pathlib
+
+    root = pathlib.Path(__import__("jacopy").__file__).parent
+    record, within = {}, set()
+    for path in sorted(root.rglob("*.py")):
+        rel = str(path.relative_to(root))
+        if rel == "proof/judgment.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if not any(isinstance(n, ast.ImportFrom) and n.module == "jacopy.proof.judgment"
+                   and any(a.name == "admit" for a in n.names) for n in ast.walk(tree)):
+            continue
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and _call_name(n) == "admit":
+                kws = {k.arg: ast.unparse(k.value) for k in n.keywords}
+                record[(rel, n.lineno)] = kws.get("record", "<missing>")
+                if "within" in kws:
+                    within.add(rel)
+    assert record and all(v == "True" for v in record.values()), record
+    assert within == {"algorithms/canonicalize.py"}, within
 
 
 def test_ratchet_no_consumer_derives_a_value_from_a_verdict_code():

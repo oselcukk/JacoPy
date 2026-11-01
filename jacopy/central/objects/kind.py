@@ -820,7 +820,7 @@ def _kind_of_power(expr, registry) -> Kind:
         if not ek.known:
             return UNKNOWN
     from jacopy.core.numeral import numeral_value  # noqa: WPS433
-    from jacopy.proof.judgment import STRUCTURAL, Status  # noqa: WPS433 - the judgment sits above the typing
+    from jacopy.proof.judgment import FULL, STRUCTURAL, Status  # noqa: WPS433 - the judgment sits above the typing
     from jacopy.proof.kernel.extensionality import zero_reason  # noqa: WPS433
     from jacopy.proof.kernel.power_domain import power_domain  # noqa: WPS433
 
@@ -828,6 +828,11 @@ def _kind_of_power(expr, registry) -> Kind:
     # Power subclass, a foreign numeral and an unsigned closed constant are UNRECOGNIZED there: the
     # typing says UNKNOWN (never a kind the gate could close on; pilot P1 correction round S-D / M-E)
     verdict = power_domain(expr, registry, mode=STRUCTURAL)
+    if verdict.status is Status.UNRECOGNIZED and expr.exponent_class() in ("negative", "negative_root"):
+        # a negative power of a STRUCTURALLY possible zero (0^e, e symbolic): THE library's normal form
+        # refines it, as is_defined does (correction round 3, M-r2; FULL only refines UNRECOGNIZED). An
+        # unsigned closed constant under a positive root stays UNKNOWN (KP S-2: shown or refused)
+        verdict = power_domain(expr, registry, mode=FULL)
     if verdict.status is Status.UNDEFINED:
         return MISMATCH  # 0^(−1), 0^(−1/2): no object (THE inverse-definedness rule)
     if verdict.status is Status.UNRECOGNIZED:

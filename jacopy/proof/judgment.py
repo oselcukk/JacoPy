@@ -233,19 +233,64 @@ def reset_judgment_stats() -> None:
     _STATS.clear()
 
 
-def admit(reqs: Sequence[Requirement], registry, *, mode: Mode = STRUCTURAL, site: str = "") -> bool:
+def record_target_open() -> bool:
+    """Is there a record a CONDITIONAL condition would flow into? ``False``
+    inside THE library zero judgment's own normalization
+    (:data:`jacopy.proof.result._IN_ZERO_JUDGMENT`: an internal computation
+    whose reads are no requirement, run under
+    :meth:`~jacopy.core.registry.PropertyRegistry.untracked`; its result feeds
+    a verdict, never a record): there the condition would be dropped and the
+    result would hold without it. A rewrite called directly through the
+    public API (``canonicalize``, ``expand_product_rule``, ``Rule.try_at``)
+    outside a proof records into the caller's reads log when one is open; it
+    makes no proof claim, so no ``requires`` is lost."""
+    from jacopy.proof.result import _IN_ZERO_JUDGMENT  # noqa: WPS433 - result sits beside the judgment
+
+    return not _IN_ZERO_JUDGMENT.get()
+
+
+def _own_definedness(req: Requirement, within: Optional[Sequence[Expr]]) -> bool:
+    """``req`` is the definedness of a power WRITTEN in ``within`` (the expressions the rewrite reads):
+    its condition is a condition of the judged object itself — the object is defined only where it
+    holds, and the gate and the step definedness record it as that object's own condition. Only a
+    :class:`PowerDefined` of a subterm; a :class:`Positive` (``0^e → 0``: ``0^0`` is defined) and the
+    definedness of a power the rewrite CREATES are never the object's own."""
+    if within is None or type(req) is not PowerDefined:
+        return False
+    from jacopy.core.traverse import contains  # noqa: WPS433
+
+    return any(contains(w, req.power) for w in within)
+
+
+def admit(reqs: Sequence[Requirement], registry, *, mode: Mode = STRUCTURAL, site: str = "",
+          record: bool = False, within: Optional[Sequence[Expr]] = None) -> bool:
     """May the rewrite at ``site`` fire? ``False`` when any requirement is
     ``UNDEFINED`` or ``UNRECOGNIZED`` (counted); else every ``CONDITIONAL``
     condition is recorded as a caller assumption in the current reads log
     (module docstring) and ``True``.
 
-    A CONDITIONAL verdict is admitted in ``FULL`` mode only (K-SAG F25-6
-    pilot P1 correction round 2, S-α: the structural judgment cannot test the
-    assumption it would record against THE library's own zero / sign reading
-    — ``0^e → 0`` with ``e > 0`` recorded while the library knows ``e = 0``;
-    the G4-1 rule). In ``STRUCTURAL`` mode it is a refusal (counted as
-    ``conditional_structural``): a rewrite folds a value on a DEFINED verdict
-    only."""
+    A CONDITIONAL verdict is admitted only where its condition flows into the
+    result's ``requires`` (K-SAG F25-6 pilot P1 correction round 3, S-r3):
+
+    * in ``FULL`` mode only (correction round 2, S-α: the structural judgment
+      cannot test the assumption it would record against THE library's own
+      zero / sign reading — ``0^e → 0`` with ``e > 0`` recorded while the
+      library knows ``e = 0``; the G4-1 rule). In ``STRUCTURAL`` mode it is a
+      refusal (counted as ``conditional_structural``);
+    * with a record target: the caller states it with ``record=True`` (its
+      rewrite is read inside a step whose reads log becomes the step's
+      hypotheses) AND the target is open (:func:`record_target_open`). An
+      internal judgment — THE zero judgment's normal form, a typing, any
+      computation without a record — admits no condition (counted as
+      ``no_record_target``): its result is conservative, never one that holds
+      only under a condition it dropped;
+    * the one exception without a record target: a :class:`PowerDefined` of a
+      power written in ``within`` (the expressions the rewrite reads;
+      :func:`_own_definedness`). Its condition is the judged object's own
+      (``f·f^(−1) − 1`` is defined only where ``f ≠ 0``, and there it is
+      ``0``): the zero judgment reads the object on its domain, and the gate
+      records that condition as the object's. A :class:`Positive` and the
+      definedness of a power the rewrite creates are refused there."""
     from jacopy.core.trust import note_user_assumption
 
     check_requirements(reqs, site)  # loud (Q4): an unknown Requirement class is an error, not a silent refusal
@@ -257,11 +302,18 @@ def admit(reqs: Sequence[Requirement], registry, *, mode: Mode = STRUCTURAL, sit
         # of the FULL normalizers was 6.6% of the fast suite before this short circuit
         verdicts = [v if v.status in (Status.DEFINED, Status.UNDEFINED) else judge(r, registry, mode=FULL)
                     for r, v in zip(reqs, verdicts)]
-    for v in verdicts:
+    target = None  # asked once, only when a CONDITIONAL verdict needs it
+    for r, v in zip(reqs, verdicts):
         conditional_structural = v.status is Status.CONDITIONAL and mode is not FULL
-        if not v.admits or conditional_structural:
+        no_target = False
+        if v.status is Status.CONDITIONAL and not conditional_structural:
+            if target is None:
+                target = record and record_target_open()
+            no_target = not target and not _own_definedness(r, within)
+        if not v.admits or conditional_structural or no_target:
             if _STATS_ON:
-                key = (site, v.status.name, "conditional_structural" if conditional_structural else v.code)
+                why = "conditional_structural" if conditional_structural else "no_record_target" if no_target else v.code
+                key = (site, v.status.name, why)
                 _STATS[key] = _STATS.get(key, 0) + 1
             return False
     for v in verdicts:

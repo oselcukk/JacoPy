@@ -1188,8 +1188,9 @@ class ExpansionEngine:
                             from jacopy.proof.judgment import FULL, admit  # noqa: WPS433
 
                             # FULL: a conditional requirement is admitted only against THE library's own
-                            # reading of its subject (correction round 2, S-α)
-                            admitted = admit(reqs, ctx[0] if ctx else None, mode=FULL, site=d.name)
+                            # reading of its subject (correction round 2, S-α), recorded into this
+                            # firing's log (record=True; correction round 3, S-r3)
+                            admitted = admit(reqs, ctx[0] if ctx else None, mode=FULL, site=d.name, record=True)
                         else:
                             admitted = True
                     except budget:

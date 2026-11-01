@@ -1100,10 +1100,16 @@ def _defined(c, reg=None) -> bool:
         # typing, jacopy.proof.kernel.power_domain): undefined (a negative power of a zero, the even
         # root of a negative numeral, a non-scalar base) or, with no registry known, a negative power
         # of a possible zero — not defined here (K-SAG F25-5 P, F25G4 K2 M-2; F25-6 pilot P1)
-        from jacopy.proof.judgment import STRUCTURAL, Status
+        from jacopy.proof.judgment import FULL, STRUCTURAL, Status
         from jacopy.proof.kernel.power_domain import power_domain
 
         v = power_domain(c, None if reg is _UNKNOWN_REGISTRY else reg, mode=STRUCTURAL)
+        if v.code == "maybe_zero_no_registry" and reg is not _UNKNOWN_REGISTRY:
+            # a negative power of a STRUCTURALLY possible zero (0^e, e symbolic): THE library's normal form
+            # refines it (FULL only refines an UNRECOGNIZED verdict; correction round 3, M-r2: (0^e)^(−1)
+            # with e a library zero is 1^(−1), defined). Inside THE zero judgment's own normalization FULL
+            # reads structurally, so the base stays a possible zero there (conservative)
+            v = power_domain(c, reg, mode=FULL)
         if v.status is Status.UNDEFINED or v.code in ("maybe_zero_no_registry", "mismatched_base"):
             return False  # (an ill-typed base: no object, as the typing's MISMATCH said before)
         if reg is _UNKNOWN_REGISTRY and c.exponent_class() in ("negative", "negative_root") \

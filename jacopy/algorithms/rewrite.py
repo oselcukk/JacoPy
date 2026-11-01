@@ -110,7 +110,11 @@ class Rule:
     def try_at(
         self, expr: Expr, registry: Optional[PropertyRegistry] = None
     ) -> Optional[Expr]:
-        """Attempt to rewrite ``expr`` at its root. ``None`` on no match."""
+        """Attempt to rewrite ``expr`` at its root. ``None`` on no match.
+
+        Outside a proof, a rewrite may use generic conditions (e.g. k > 0)
+        that are not recorded; only prove/certify results carry recorded
+        requirements."""
         bindings = match(self.lhs, expr, registry)
         if bindings is None:
             return None
@@ -119,7 +123,8 @@ class Rule:
         if self.requires is not None:
             from jacopy.proof.judgment import FULL, admit  # noqa: WPS433 - the judgment sits above algorithms
 
-            if not admit(self.requires(bindings, registry), registry, mode=FULL, site=self.name or "Rule"):
+            if not admit(self.requires(bindings, registry), registry, mode=FULL, site=self.name or "Rule",
+                         record=True):
                 return None
         # a right-hand-side wildcard the match did not bind would be
         # left literal: the rule does not fire, whatever the target

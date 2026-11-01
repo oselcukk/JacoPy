@@ -70,6 +70,9 @@ def simplify(
     :class:`~jacopy.errors.ExpressionDepthError` (a ``RecursionError``
     and a library error: a resource limit, nothing decided), never a
     bare ``RecursionError`` from inside a pass.
+
+    Outside a proof, a rewrite may use generic conditions (e.g. k > 0) that
+    are not recorded; only prove/certify results carry recorded requirements.
     """
     from jacopy.errors import ExpressionDepthError  # noqa: WPS433
     from jacopy.proof.registry_facts import current_context, registry_context  # noqa: WPS433 - the judgment's context

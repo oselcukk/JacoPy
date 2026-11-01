@@ -52,6 +52,9 @@ def canonicalize(expr: Expr) -> Expr:
     Idempotent: ``canonicalize(canonicalize(x)) == canonicalize(x)``.
     The traversal is bottom-up; each node is normalized against its
     already-canonical children.
+
+    Outside a proof, a rewrite may use generic conditions (e.g. k > 0) that
+    are not recorded; only prove/certify results carry recorded requirements.
     """
     if expr.is_atom:
         return expr
@@ -424,7 +427,7 @@ def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
             reqs += [_Commutes(c, x) for c in own for x in passed]
             if b in nonnatural:
                 reqs += [_PowerDefined(c) for c in own if isinstance(c, Power) and not _natural_numeral(c.exp)]
-        if not _admit(reqs, "canonicalize._merge_scalar_powers"):
+        if not _admit(reqs, "canonicalize._merge_scalar_powers", within=tuple(run)):
             out.extend(run)
             run.clear()
             return
@@ -477,7 +480,8 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
             # F25G4 T2a M-2; F25-6 pilot P1). The rewrite DECLARES what it needs: the written power
             # and the result are defined (THE judgment records their conditions: f ≥ 0 for (f^(1/2))^2)
             folded = Power(base.base, _from_fraction(m * n))
-            if _admit([_PowerDefined(base), _PowerDefined(folded)], "canonicalize._canon_power"):
+            if _admit([_PowerDefined(base), _PowerDefined(folded)], "canonicalize._canon_power",
+                      within=(Power(base, exp),)):
                 return _canon_power(folded.base, folded.exp)
     if n == 0 and is_value(base) and _power_defined_or_unknown(Power(base, exp)):
         # x^0 = 1 for a VALUE x whose square is typed (THE judgment's zero_exponent row, lead decision
@@ -495,25 +499,34 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
         return Zero  # 0^e = 0 is a VALUE rule with the precondition e > 0 (Positive; K2 K-1: (f − f)^k = 0, k > 0)
     if n is not None and _as_fraction(base) is not None:
         # two numerals: THE numeral reading folds the exact value ((−8)^(1/3) = −2, 2^(−1) = 1/2, K3a
-        # K-4); an undefined value (0^(−1)) and an irrational one (2^(1/2)) stay written
+        # K-4); an undefined value (0^(−1)) and an irrational one (2^(1/2)) stay written, and so does a
+        # value too large to write as a literal (THE literal budget, by bit length: KP K-r10)
+        from jacopy.core.numeral import literal_fits  # noqa: WPS433
+
         value = numeral_value(Power(base, exp))
-        if value.kind == "exact":
+        if value.kind == "exact" and literal_fits(value.value):
             return _from_fraction(value.value)
     return Power(base, exp)
 
 
-def _admit(requirements, site: str) -> bool:
+def _admit(requirements, site: str, within=None) -> bool:
     """THE judgment of a declared requirement list (:func:`jacopy.proof.judgment.admit`,
     FULL mode, in the proof context's registry): a CONDITIONAL requirement is admitted only
-    against THE library's own reading of its subject (correction round 2, S-α) and recorded
-    into the pass's reads log, so it becomes the pass step's hypothesis. (Inside the library
-    zero judgment's own normalization FULL falls back to the structural reading and admits
-    no condition: a conservative normal form.)"""
+    against THE library's own reading of its subject (correction round 2, S-α) and only when
+    it is recorded into the pass's reads log, so it becomes the pass step's hypothesis
+    (``record=True``; correction round 3, S-r3). Inside the library zero judgment's own
+    normalization, and wherever no reads log is open, there is no record target: the judgment
+    admits no condition there (:func:`jacopy.proof.judgment.record_target_open`) and the
+    normal form stays conservative (``0^e`` with a symbolic ``e`` is not folded to ``0``) —
+    except for the definedness of a power written in ``within`` (the factors the rewrite reads):
+    that condition is the object's own (:func:`jacopy.proof.judgment._own_definedness`), so the
+    zero judgment still reads ``f·f^(−1) − 1`` as ``0`` on its domain."""
     from jacopy.proof.judgment import FULL, admit  # noqa: WPS433 - the judgment sits above algorithms
     from jacopy.proof.registry_facts import current_context  # noqa: WPS433
 
     ctx = current_context()
-    return admit(requirements, ctx[0] if ctx is not None else None, mode=FULL, site=site)
+    return admit(requirements, ctx[0] if ctx is not None else None, mode=FULL, site=site, record=True,
+                 within=within)
 
 
 def _PowerDefined(p):  # noqa: N802 - the requirement class, imported lazily (the judgment sits above algorithms)

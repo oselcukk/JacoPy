@@ -72,6 +72,9 @@ def product_rule(
     Bottom-up: children are expanded first, so inner ``Act`` nodes are
     simplified before their outer enclosing ``Act`` looks at them.
     Atoms pass through untouched.
+
+    Outside a proof, a rewrite may use generic conditions (e.g. k > 0) that
+    are not recorded; only prove/certify results carry recorded requirements.
     """
     if expr.is_atom:
         return expr
@@ -345,7 +348,7 @@ def _power_rule(op: Expr, arg, registry) -> Expr:
     lowered = _Power(base, _Int(low.numerator) if low.denominator == 1 else _Rat(low.numerator, low.denominator))
     derivative = _expand_act(op, base, registry)
     if not admit([PowerDefined(arg), PowerDefined(lowered), Commutes(base, derivative)], registry, mode=FULL,
-                 site="product_rule._power_rule"):
+                 site="product_rule._power_rule", record=True):
         return Act(op, arg)
     return Product(coeff, lowered, derivative)
 

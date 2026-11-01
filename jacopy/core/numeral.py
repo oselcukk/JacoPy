@@ -28,7 +28,7 @@ from typing import Literal, Optional
 
 from jacopy.core.expr import Expr, Integer, Neg, Power, Product, Rational, Sum
 
-__all__ = ["Reading", "numeral_value", "exact_root"]
+__all__ = ["Reading", "numeral_value", "exact_root", "literal_fits"]
 
 
 @dataclass(frozen=True)
@@ -94,6 +94,24 @@ def _RANK(r: Reading) -> int:  # noqa: N802 - a key function
 BUDGET_BITS = 1 << 16
 BUDGET_ROOT_DEGREE = 1 << 10
 _BUDGET = Reading("unevaluated", why="budget")
+
+#: THE literal budget (correction round 3, KP K-r10): a value read within :data:`BUDGET_BITS` may still be too
+#: large to WRITE as a literal (Python's integer-to-string limit, 4300 digits by default, raises in the
+#: display). A rewrite materializes a value as a literal only within this many bits, checked on the bit
+#: length BEFORE any conversion (:func:`literal_fits`); beyond it the power stays written
+LITERAL_BITS = 1 << 13
+
+
+def literal_fits(value: Fraction) -> bool:
+    """May ``value`` be written as a literal? Its numerator and denominator stay within
+    :data:`LITERAL_BITS` bits and within the interpreter's integer-to-string limit (bit lengths only:
+    no conversion is attempted)."""
+    import sys
+
+    bits = max(abs(value.numerator).bit_length(), value.denominator.bit_length())
+    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    # d decimal digits hold at least 3.32·(d − 1) bits: 3·(d − 1) bits is a safe lower bound
+    return bits <= LITERAL_BITS and (limit == 0 or bits <= 3 * (limit - 1))
 
 
 def _within_budget(b: Fraction, n: int) -> bool:

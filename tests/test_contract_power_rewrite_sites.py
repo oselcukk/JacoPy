@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import pathlib
+from fractions import Fraction
 
 import pytest
 
@@ -440,3 +441,155 @@ def test_the_size_budget_refuses_without_hanging():
     assert numeral_value(Power(Integer(-8), Rational(1, 3))).value == -2
     assert numeral_value(Power(Integer(2), Rational(1, 1000))).sign == 1
     assert numeral_value(Power(Integer(2), Rational(1, 1025))).why == "budget"
+
+
+def test_k_r10_a_value_too_large_to_write_stays_a_power():
+    """Correction round 3, KP K-r10: a value within the reading budget but beyond THE literal budget (checked on
+    the bit length, before any conversion) is not materialized as a literal: canonicalize and its display never
+    raise; within the literal budget the fold stays."""
+    from jacopy.algorithms.canonicalize import canonicalize
+    from jacopy.core.numeral import LITERAL_BITS, literal_fits
+
+    big = Sum(Power(Integer(2), Integer(40000)), Neg(Power(Integer(16), Integer(10000))))
+    for x in (big, Power(Integer(16), Integer(10000)), Power(Integer(2), Integer(LITERAL_BITS + 1))):
+        assert len(repr(canonicalize(x))) < 200, x
+    assert canonicalize(Power(Integer(2), Integer(64))) == Integer(2 ** 64)
+    assert literal_fits(Fraction(2 ** (LITERAL_BITS - 1))) and not literal_fits(Fraction(2 ** (LITERAL_BITS + 1)))
+    env = _env()
+    assert _prove(env, Power(big, Integer(-1)), Power(big, Integer(-1)))[0] in ("RESIDUAL", "INVALID")
+
+
+def _s_r3_env():
+    env = _env()
+    e = _full_zero_exponents(env)[1]  # X(f·g) − f·X(g) − g·X(f): THE library's normal form is 0
+    return env, Power(Integer(0), e)
+
+
+@pytest.mark.parametrize("method", ["expand", "search"])
+def test_s_r3_no_condition_is_admitted_inside_the_zero_judgment(method):
+    """Correction round 3, S-r3 / M-r2: inside THE zero judgment's own normal form there is no record target, so
+    ``0^e → 0`` (Positive(e), CONDITIONAL there) is refused: ``0^e`` reads as ``1`` (e is a library zero). Then
+    ``(0^e − 1)^(−1)`` is the inverse of a zero (never CLOSED, and never with an empty record), and
+    ``(0^e)^(−1)`` is ``1^(−1)``: defined, ``= itself`` and ``= 1`` close."""
+    from jacopy.proof import prove
+
+    env, ze = _s_r3_env()
+    bad = Power(Sum(ze, Integer(-1)), Integer(-1))
+    res = prove(bad, bad, engine=env["eng"], registry=env["reg"], method=method)
+    assert res.status in ("INVALID", "RESIDUAL"), (method, res.status, [a.name for a in res.requires])
+    inv = Power(ze, Integer(-1))
+    for rhs in (inv, Integer(1)):
+        res = prove(inv, rhs, engine=env["eng"], registry=env["reg"], method=method)
+        assert res.status == "CLOSED", (method, rhs, res.status, res.reason)
+        assert not any("> 0" in a.name or "nonzero" in a.name for a in res.requires), [a.name for a in res.requires]
+
+
+def _own_definedness_bases(env):
+    """Bases THE zero judgment reads as 0 only through a written power's own definedness condition."""
+    f = env["f"]
+    return [Sum(Product(f, Power(f, Integer(-1))), Integer(-1)),
+            Sum(Product(Power(f, H), Power(f, H)), Neg(f)),
+            Sum(Power(Power(f, H), Integer(2)), Neg(f))]
+
+
+@pytest.mark.parametrize("method", ["expand", "search"])
+def test_s_r3_a_written_powers_own_definedness_is_still_read(method):
+    """Correction round 3 (lead decision A): without a record target the judgment still admits the definedness
+    of a power WRITTEN in the rewritten expression — the object's own condition — so the zero judgment reads
+    ``f·f^(−1) − 1``, ``f^(1/2)·f^(1/2) − f`` and ``(f^(1/2))^2 − f`` as 0 on their domain: their inverses are
+    INVALID (no false "nonzero" record)."""
+    from jacopy.proof import prove
+
+    env = _env()
+    for b in _own_definedness_bases(env):
+        inv = Power(b, Integer(-1))
+        res = prove(inv, inv, engine=env["eng"], registry=env["reg"], method=method)
+        assert res.status == "INVALID", (b, method, res.status, [a.name for a in res.requires])
+
+
+@pytest.mark.parametrize("path", ["prove", "certify"])
+def test_s_r3_every_condition_admitted_without_a_record_target_is_in_the_requires(path, monkeypatch):
+    """Lead decision A, the lock: every PowerDefined admitted without a record target (the object's own
+    definedness) shows up as a recorded condition in the CLOSED result's ``requires`` — on the gate path
+    (``prove``) and on the kernel's step path (``certify`` of the same chain)."""
+    from jacopy.proof import certify, prove
+    from jacopy.proof import judgment as J
+    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.kernel.power_domain import power_domain
+    from jacopy.proof.result import Goal
+
+    env = _env()
+    admitted = []
+    real = J._own_definedness
+
+    def spy(req, within):
+        ok = real(req, within)
+        if ok:
+            admitted.append(req.power)
+        return ok
+
+    monkeypatch.setattr(J, "_own_definedness", spy)
+    f = env["f"]
+    goals = [(Power(Integer(0), b), Integer(1)) for b in _own_definedness_bases(env)]
+    goals.append((Power(Sum(Product(f, Power(f, Integer(-1))), Integer(1)), Integer(-1)), Rational(1, 2)))
+    seen = 0
+    for lhs, rhs in goals:
+        admitted.clear()
+        res = prove(lhs, rhs, engine=env["eng"], registry=env["reg"], method="search")
+        assert res.status == "CLOSED", (lhs, res.status, res.reason)
+        if path == "certify":
+            res = certify(Goal(lhs, rhs), res.chain, registry=env["reg"])
+            assert res.status == "CLOSED", (lhs, res.status, res.reason)
+        names = [a.name for a in res.requires]
+        for p in set(admitted):
+            v = power_domain(p, env["reg"], mode=FULL)
+            if v.status is Status.CONDITIONAL:
+                seen += 1
+                assert any(v.condition in n for n in names), (lhs, p, v.condition, names)
+    assert seen, "no condition was admitted without a record target: the lock tests nothing"
+
+
+def test_s_r3_the_proof_path_records_every_admitted_condition(monkeypatch):
+    """Correction round 3 (lead decision on the bare API): inside prove / show_equal / certify every condition a
+    rewrite admits is noted into an open reads log (it becomes a step's hypothesis), or is the object's own
+    definedness inside THE zero judgment's normalization (``_IN_ZERO_JUDGMENT``). No other door: a condition
+    noted with no log open would be a dropped requirement."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.core import registry as _registry
+    from jacopy.core import trust
+    from jacopy.proof import certify, prove, show_equal
+    from jacopy.proof import result as R
+    from jacopy.proof.result import Goal
+    from jacopy.proof.verifier import ProofFailure
+
+    env = _env()
+    f, k, X = env["f"], env["k"], env["X"]
+    real = trust.note_user_assumption
+    noted, dropped = [], []
+
+    def spy(subject, statement):
+        import sys
+
+        caller = sys._getframe(1).f_code
+        if caller.co_name == "admit" and caller.co_filename.endswith("judgment.py"):  # a rewrite's admission
+            noted.append(statement)
+            if not R._IN_ZERO_JUDGMENT.get() and not getattr(_registry._READS, "stack", None):
+                dropped.append(statement)
+        return real(subject, statement)
+
+    monkeypatch.setattr(trust, "note_user_assumption", spy)
+    goals = [(Product(Act(X, Power(f, H)), Power(f, H)), Product(H, Act(X, f))),
+             (Act(X, Power(f, H)), Product(H, Power(f, Neg(H)), Act(X, f))),
+             (Power(Sum(f, Neg(f)), k), Integer(0)),
+             (Product(Power(f, Integer(-1)), f), Integer(1)),
+             (Power(Integer(0), Sum(Product(f, Power(f, Integer(-1))), Integer(-1))), Integer(1))]
+    for lhs, rhs in goals:
+        res = prove(lhs, rhs, engine=env["eng"], registry=env["reg"])
+        assert res.status == "CLOSED", (lhs, res.status, res.reason)
+        certify(Goal(lhs, rhs), res.chain, registry=env["reg"])
+        try:
+            show_equal(lhs, rhs, registry=env["reg"], engine=env["eng"])
+        except ProofFailure:
+            pass
+    assert noted, "no condition was admitted: the lock tests nothing"
+    assert not dropped, dropped
