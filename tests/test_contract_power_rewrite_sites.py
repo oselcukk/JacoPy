@@ -593,3 +593,157 @@ def test_s_r3_the_proof_path_records_every_admitted_condition(monkeypatch):
             pass
     assert noted, "no condition was admitted: the lock tests nothing"
     assert not dropped, dropped
+
+
+def _domain_preserving_bases(env):
+    """Bases that are 0 wherever defined, read as 0 only through the domain-preserving power law
+    ``(b^m)^n = b^(mn)``: the created power's definedness follows from the written one's (S-r4)."""
+    f = env["f"]
+    third = Rational(1, 3)
+    return [Sum(Power(Power(f, H), Integer(-2)), Neg(Power(f, Integer(-1)))),
+            Sum(Power(Power(f, H), Integer(-1)), Neg(Power(f, Neg(H)))),
+            Sum(Power(Power(f, Neg(H)), Integer(2)), Neg(Power(f, Integer(-1)))),
+            Sum(Power(Power(f, third), Integer(-3)), Neg(Power(f, Integer(-1))))]
+
+
+@pytest.mark.parametrize("method", ["expand", "search", "show_equal"])
+def test_s_r4_a_domain_preserving_power_law_is_read_inside_the_zero_judgment(method):
+    """Correction round 4 (S-r4): inside THE zero judgment ``(b^m)^n = b^(mn)`` folds although the power it
+    creates is not written — the law declares the result's definedness ``implied_by`` the written power — so
+    ``((f^(1/2))^(−2) − f^(−1))^(−1)`` and its family are INVALID on every path (no "base nonzero" record)."""
+    from jacopy.proof import prove
+    from jacopy.proof.verifier import ProofFailure, show_equal
+
+    env = _env()
+    for b in _domain_preserving_bases(env):
+        inv = Power(b, Integer(-1))
+        if method == "show_equal":
+            with pytest.raises(ProofFailure) as err:
+                show_equal(inv, inv, engine=env["eng"], registry=env["reg"])
+            assert str(err.value).startswith("INVALID"), (b, str(err.value)[:120])
+            continue
+        res = prove(inv, inv, engine=env["eng"], registry=env["reg"], method=method)
+        assert res.status == "INVALID", (b, method, res.status, [a.name for a in res.requires])
+
+
+def test_k_r20_the_public_canonical_form_and_the_zero_judgment_read_one_value():
+    """KP K-r20: the bare ``canonicalize`` (lead decision B) and THE zero judgment fold the same power law, so both
+    read the S-r4 bases as 0."""
+    from jacopy.algorithms.canonicalize import canonicalize
+    from jacopy.proof.registry_facts import registry_context
+    from jacopy.proof.result import library_reading
+
+    env = _env()
+    for b in _domain_preserving_bases(env):
+        with registry_context(env["reg"]):
+            bare = canonicalize(b)
+        assert bare == Integer(0), (b, bare)
+        r = library_reading(b, env["reg"])
+        assert r.kind == "exact" and r.value == 0, (b, r)
+
+
+@pytest.mark.parametrize("path", ["prove", "certify"])
+def test_s_r4_every_implied_definedness_rests_on_a_recorded_input_condition(path, monkeypatch):
+    """Lead decision (round 4), the lock: a created power admitted because its definedness is implied by a written
+    power rests on that input's condition, and the input's condition shows up in the CLOSED result's ``requires``
+    (the gate and the step definedness record it) — on the gate path and on the kernel's step path."""
+    from jacopy.proof import certify, prove
+    from jacopy.proof import judgment as J
+    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.kernel.power_domain import power_domain
+    from jacopy.proof.result import Goal
+
+    env = _env()
+    inputs = []
+    real = J._implied_definedness
+
+    def spy(req, within, registry, site):
+        ok = real(req, within, registry, site)
+        if ok:
+            inputs.append(req.implied_by)
+        return ok
+
+    monkeypatch.setattr(J, "_implied_definedness", spy)
+    seen = 0
+    for b in _domain_preserving_bases(env):
+        lhs, rhs = Power(Integer(0), b), Integer(1)
+        inputs.clear()
+        res = prove(lhs, rhs, engine=env["eng"], registry=env["reg"], method="search")
+        assert res.status == "CLOSED", (lhs, res.status, res.reason)
+        if path == "certify":
+            res = certify(Goal(lhs, rhs), res.chain, registry=env["reg"])
+            assert res.status == "CLOSED", (lhs, res.status, res.reason)
+        names = [a.name for a in res.requires]
+        assert inputs, (lhs, "the domain-preserving law was not used")
+        for p in set(inputs):
+            v = power_domain(p, env["reg"], mode=FULL)
+            assert v.admits, (lhs, p, v.status)
+            if v.status is Status.CONDITIONAL:
+                seen += 1
+                assert any(v.condition in n for n in names), (lhs, p, v.condition, names)
+    assert seen, "no implied definedness rested on a condition: the lock tests nothing"
+
+
+def _nested_power_law_cases():
+    """``(b^m)^n`` against ``b^(mn)`` for the exponents ``_canon_power`` folds (n an integer or with an odd
+    denominator, never a natural power of a natural power)."""
+    ms = [Fraction(1, 2), Fraction(-1, 2), Fraction(1, 3), Fraction(-1, 3), Fraction(3, 2), Fraction(2, 3),
+          Fraction(-1), Fraction(-2), Fraction(2), Fraction(1, 4), Fraction(-3, 4)]
+    ns = [Fraction(-1), Fraction(-2), Fraction(2), Fraction(3), Fraction(-3), Fraction(1, 3), Fraction(-1, 3),
+          Fraction(2, 3), Fraction(-5, 3)]
+    for m in ms:
+        for n in ns:
+            if m.denominator == 1 and m >= 0 and n.denominator == 1 and n > 0:
+                continue
+            yield m, n
+
+
+#: the soundness check of every law that may declare ``implied_by`` (judgment.IMPLIED_DEFINEDNESS_LAWS)
+def _check_nested_power_law():
+    import sympy
+
+    from jacopy.oracle.pointwise import real_power
+
+    checked = 0
+    for m, n in _nested_power_law_cases():
+        for b in (sympy.Integer(-8), sympy.Integer(-1), sympy.Rational(-1, 4), sympy.Integer(0),
+                  sympy.Rational(1, 4), sympy.Integer(1), sympy.Integer(8)):
+            inner = real_power(b, m)
+            written = None if inner is None else real_power(inner, n) if inner.is_real else None
+            if written is None:
+                continue
+            assert real_power(b, m * n) is not None, (b, m, n)  # input defined => result defined
+            checked += 1
+    return checked
+
+
+_LAW_CHECKS = {"canonicalize._canon_power": _check_nested_power_law}
+
+
+def test_every_implied_definedness_law_is_sound_on_the_pointwise_oracle():
+    """Lead decision (round 4), rule soundness: every law that may declare a created power's definedness implied by
+    its written input is checked pointwise ("input defined => result defined" on negative, zero and positive
+    bases); a law without a check is red, and so is a check for a law no longer declared."""
+    from jacopy.proof.judgment import IMPLIED_DEFINEDNESS_LAWS
+
+    assert set(IMPLIED_DEFINEDNESS_LAWS) == set(_LAW_CHECKS)
+    for site, check in _LAW_CHECKS.items():
+        assert check() > 0, site
+
+
+def test_ratchet_implied_by_is_declared_only_at_a_listed_law():
+    """Every library construction of a requirement with ``implied_by`` sits in a site of
+    ``IMPLIED_DEFINEDNESS_LAWS`` (a value rule, ``0^e -> 0``, never declares it)."""
+    from jacopy.proof.judgment import IMPLIED_DEFINEDNESS_LAWS
+
+    found = set()
+    for path in sorted(ROOT.rglob("*.py")):
+        rel = str(path.relative_to(ROOT))
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for node in ast.walk(fn):
+                if isinstance(node, ast.keyword) and node.arg == "implied_by" and rel != "proof/judgment.py":
+                    found.add(f"{path.stem}.{fn.name}")
+    assert found == set(IMPLIED_DEFINEDNESS_LAWS), found

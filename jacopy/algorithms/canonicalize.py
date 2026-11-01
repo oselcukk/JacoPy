@@ -478,10 +478,14 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
             # (the real odd root; lead decision Q1 / K3c K-2: (f^3)^(1/3) = f, (f^(−1))^(−1) = f,
             # (f^(1/2))^2 = f) — never for an even root of a power, (f^2)^(1/2) = |f| (K-SAG F25-5 P,
             # F25G4 T2a M-2; F25-6 pilot P1). The rewrite DECLARES what it needs: the written power
-            # and the result are defined (THE judgment records their conditions: f ≥ 0 for (f^(1/2))^2)
+            # and the result are defined (THE judgment records their conditions: f ≥ 0 for (f^(1/2))^2).
+            # The law is domain-preserving (pilot P1 correction round 4, S-r4): the result is defined
+            # wherever the written (b^m)^n is (IMPLIED_DEFINEDNESS_LAWS), so THE zero judgment folds
+            # ((f^(1/2))^(−2) − f^(−1)) to 0 as the public canonicalize does (KP K-r20: one reading)
+            written = Power(base, exp)
             folded = Power(base.base, _from_fraction(m * n))
-            if _admit([_PowerDefined(base), _PowerDefined(folded)], "canonicalize._canon_power",
-                      within=(Power(base, exp),)):
+            if _admit([_PowerDefined(base), _PowerDefined(folded, implied_by=written)],
+                      "canonicalize._canon_power", within=(written,)):
                 return _canon_power(folded.base, folded.exp)
     if n == 0 and is_value(base) and _power_defined_or_unknown(Power(base, exp)):
         # x^0 = 1 for a VALUE x whose square is typed (THE judgment's zero_exponent row, lead decision
@@ -529,10 +533,10 @@ def _admit(requirements, site: str, within=None) -> bool:
                  within=within)
 
 
-def _PowerDefined(p):  # noqa: N802 - the requirement class, imported lazily (the judgment sits above algorithms)
+def _PowerDefined(p, implied_by=None):  # noqa: N802 - the requirement class, imported lazily (above algorithms)
     from jacopy.proof.judgment import PowerDefined  # noqa: WPS433
 
-    return PowerDefined(p)
+    return PowerDefined(p, implied_by)
 
 
 def _Commutes(a, b):  # noqa: N802 - the requirement class, imported lazily

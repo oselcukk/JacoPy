@@ -91,9 +91,35 @@ class Requirement:
 
 @dataclass(frozen=True)
 class PowerDefined(Requirement):
-    """``power`` (a :class:`~jacopy.core.expr.Power`) is defined."""
+    """``power`` (a :class:`~jacopy.core.expr.Power`) is defined.
+
+    ``implied_by`` (optional) declares a DOMAIN-PRESERVING rewrite (K-SAG
+    F25-6 pilot P1 correction round 4, S-r4): ``power`` is the power the
+    rewrite CREATES, and it is defined wherever ``implied_by`` — the power
+    the rewrite READS — is defined. Only a power law whose soundness test
+    proves "input defined => result defined" declares it (:data:`IMPLIED_DEFINEDNESS_LAWS`);
+    a value rule (``0^e -> 0``) never does. Without a record target the
+    requirement is admitted exactly when the input's own definedness is
+    (:func:`_own_definedness`)."""
 
     power: Expr
+    implied_by: Optional[Expr] = None
+
+
+#: The rewrites that may declare :attr:`PowerDefined.implied_by` (site -> law),
+#: each with its argument; ``tests/test_contract_power_rewrite_sites.py``
+#: checks every entry against the pointwise oracle ("input defined =>
+#: result defined" on negative, zero and positive bases).
+#:
+#: * ``(b^m)^n = b^(m·n)``, ``n`` an integer or a rational with an odd
+#:   denominator: ``(b^m)^n`` defined gives ``b^m`` defined (so ``b >= 0``
+#:   when ``m`` has an even denominator, the only way ``m·n`` has one) and,
+#:   when ``m·n < 0``, ``b != 0`` (``m < 0``: from ``b^m``; ``n < 0``: from
+#:   ``b^m != 0``). ``b^r·b^s = b^(r+s)`` creates no power whose definedness
+#:   it declares (its requirements are the written factors only).
+IMPLIED_DEFINEDNESS_LAWS = {
+    "canonicalize._canon_power": "(b^m)^n = b^(m*n), n an integer or with an odd denominator",
+}
 
 
 @dataclass(frozen=True)
@@ -254,12 +280,31 @@ def _own_definedness(req: Requirement, within: Optional[Sequence[Expr]]) -> bool
     its condition is a condition of the judged object itself — the object is defined only where it
     holds, and the gate and the step definedness record it as that object's own condition. Only a
     :class:`PowerDefined` of a subterm; a :class:`Positive` (``0^e → 0``: ``0^0`` is defined) and the
-    definedness of a power the rewrite CREATES are never the object's own."""
+    definedness of a power the rewrite CREATES are never the object's own (a domain-preserving
+    rewrite's created power: :func:`_implied_definedness`)."""
     if within is None or type(req) is not PowerDefined:
         return False
     from jacopy.core.traverse import contains  # noqa: WPS433
 
     return any(contains(w, req.power) for w in within)
+
+
+def _implied_definedness(req: Requirement, within: Optional[Sequence[Expr]], registry, site: str) -> bool:
+    """The definedness of a power a DOMAIN-PRESERVING rewrite creates (:attr:`PowerDefined.implied_by`;
+    correction round 4, S-r4): the created power is defined wherever the written input is, so without a
+    record target it is admitted exactly when the input's own definedness is — only at a declared law's
+    site (:data:`IMPLIED_DEFINEDNESS_LAWS`), only for an input written in ``within``
+    (:func:`_own_definedness`) and only when THE judgment admits the input itself (FULL; an UNDEFINED
+    input admits nothing). The gate records the input's condition; the result's follows from it."""
+    if type(req) is not PowerDefined or req.implied_by is None or site not in IMPLIED_DEFINEDNESS_LAWS:
+        return False
+    source = PowerDefined(req.implied_by)
+    if not _own_definedness(source, within):
+        return False
+    v = judge(source, registry, mode=STRUCTURAL)
+    if v.status not in (Status.DEFINED, Status.UNDEFINED):
+        v = judge(source, registry, mode=FULL)
+    return v.admits
 
 
 def admit(reqs: Sequence[Requirement], registry, *, mode: Mode = STRUCTURAL, site: str = "",
@@ -290,7 +335,9 @@ def admit(reqs: Sequence[Requirement], registry, *, mode: Mode = STRUCTURAL, sit
       (``f·f^(−1) − 1`` is defined only where ``f ≠ 0``, and there it is
       ``0``): the zero judgment reads the object on its domain, and the gate
       records that condition as the object's. A :class:`Positive` and the
-      definedness of a power the rewrite creates are refused there."""
+      definedness of a power the rewrite creates are refused there, except a
+      created power a declared domain-preserving law marks ``implied_by`` its
+      written input (:func:`_implied_definedness`; correction round 4, S-r4)."""
     from jacopy.core.trust import note_user_assumption
 
     check_requirements(reqs, site)  # loud (Q4): an unknown Requirement class is an error, not a silent refusal
@@ -309,7 +356,8 @@ def admit(reqs: Sequence[Requirement], registry, *, mode: Mode = STRUCTURAL, sit
         if v.status is Status.CONDITIONAL and not conditional_structural:
             if target is None:
                 target = record and record_target_open()
-            no_target = not target and not _own_definedness(r, within)
+            no_target = not target and not (_own_definedness(r, within)
+                                            or _implied_definedness(r, within, registry, site))
         if not v.admits or conditional_structural or no_target:
             if _STATS_ON:
                 why = "conditional_structural" if conditional_structural else "no_record_target" if no_target else v.code
