@@ -22,7 +22,6 @@ depend on any geometry package.
 
 from __future__ import annotations
 
-import functools
 from typing import Any, Optional, Tuple
 
 from jacopy.core.expr import Expr
@@ -96,13 +95,16 @@ def _vector_beside_one_form(first: Expr, second: Expr) -> bool:
     return _slot_class(first) == "vector" and _slot_class(second) == "1-form"
 
 
-@functools.lru_cache(maxsize=8192)
 def _slot_class(x: Expr) -> Optional[str]:
     """``"vector"`` / ``"1-form"`` / ``None`` for ``x`` by THE registry-free
     typing. Only the storage ORDER of the symmetric pairing depends on it, never
     a verdict, so the reading is not a proof dependency: it is asked outside the
-    proof's read log and remembered per node (immutable; a pairing is rebuilt
-    many times in a replay)."""
+    proof's read log. Not remembered per node (a cache would keep every node
+    ever paired alive; K-SAG F26 C, K4 K-7). A caller's typing hook that raises
+    while the pairing is built leaves the order as given (``None``: the
+    construction never breaks on the caller's code, THE engine boundary
+    :func:`jacopy.proof.result.raised_in_callers_code`); a library error
+    propagates."""
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
     from jacopy.core import registry as _registry  # noqa: WPS433
 
@@ -110,6 +112,12 @@ def _slot_class(x: Expr) -> Optional[str]:
     _registry._READS.stack = None
     try:
         k = kind_of(x)
+    except Exception as exc:  # noqa: BLE001 - THE engine boundary: only a caller's code is absorbed
+        from jacopy.proof.result import raised_in_callers_code  # noqa: WPS433
+
+        if raised_in_callers_code(exc):
+            return None
+        raise
     finally:
         _registry._READS.stack = stack
     if k.kind == "vector" or (k.kind == "multivector" and k.concrete_degree == 1):
