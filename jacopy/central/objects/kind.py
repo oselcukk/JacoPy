@@ -450,14 +450,17 @@ def kind_of(expr: Expr, registry=None) -> Kind:
     active = _active_memo()
     if active is not None and active[0] is registry:
         memo = active[1]
-        hit = memo.get(expr)
+        from jacopy.core.trust import identity_key  # noqa: WPS433
+
+        key = identity_key(expr)  # THE identity key: a caller's __eq__ / __hash__ never picks the entry (F26 C, KC S-1)
+        hit = memo.get(key)
         if hit is None:
             hit = _kind_of_impl(expr, registry)
             if hit.kind != "mismatch" and _edge_mismatch(expr, registry):
                 hit = MISMATCH  # a known type error inside is carried up (K-SAG F25)
             if registry is not None and not expr.is_atom:
                 _compound_graded_conflict(expr, registry, hit)
-            memo[expr] = hit
+            memo[key] = hit
         return hit
     _MEMO_STATE.active = (registry, {})
     try:

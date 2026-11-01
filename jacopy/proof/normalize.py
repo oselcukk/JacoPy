@@ -56,6 +56,7 @@ from enum import Enum
 from typing import Any, Callable, List, Optional, Sequence, Tuple
 
 from jacopy.core.expr import Expr
+from jacopy.core.trust import same_value
 from jacopy.errors import JacoPyTypeError, JacoPyValueError, ProofFailure
 from jacopy.proof.step import ProofStep, _mint
 
@@ -265,7 +266,7 @@ def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, rec
 
         with track_reads() as log:
             after = fn(before, registry)
-        if after != before:
+        if not same_value(after, before):
             rule, why = PASS_RULES.get(name, (name, "normalization pass"))
             if PASSES.get(name) is fn:
                 # a LIBRARY pass: keyed and minted
@@ -300,7 +301,7 @@ def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, rec
                 after = apply(name, fn, after, rec)
             # ``expanded`` admits no rewrite (the pass did not run out) and
             # the passes fix it: the next round is the identity
-            return after, None, after == cur or after == expanded, ""
+            return after, None, same_value(after, cur) or same_value(after, expanded), ""
         inner = cur
         settled = False
         for i in range(inner_rounds + 1):
@@ -311,7 +312,7 @@ def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, rec
                     break
                 return expanded, StopReason.STEPS, False, f"expansion pass of round {r}.{i + 1} used all {max_steps} steps"
             after_first = apply(*fns[0], expanded, rec and not verify) if fns else expanded
-            if after_first == inner:
+            if same_value(after_first, inner):
                 settled = True
                 break
             if verify:
@@ -324,7 +325,7 @@ def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, rec
             after = apply(name, fn, after, rec)
         # the inner loop settled on ``inner`` and the remaining passes fix
         # it: the next round settles at once and returns it again
-        return after, None, after == inner, ""
+        return after, None, same_value(after, inner), ""
 
     def done(cur, stopped_by, used_rounds, detail=""):
         return NormalForm(cur, stopped_by, used_rounds, total[0], tuple(chain), detail)
@@ -342,7 +343,7 @@ def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, rec
     # the round budget ran out without a witness: one unrecorded
     # verification round decides whether ``cur`` is a fixpoint
     again, reason, _, _ = one_round(cur, rounds + 1, False)
-    if reason is None and again == cur:
+    if reason is None and same_value(again, cur):
         return done(cur, StopReason.FIXPOINT, rounds, "fixpoint confirmed by a verification round")
     return done(cur, StopReason.ROUNDS, rounds, f"still changing after {rounds} rounds")
 

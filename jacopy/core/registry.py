@@ -200,6 +200,64 @@ def order_properties():
     return _contract_types() + (GradedCommutative,)
 
 
+class _ExprTable:
+    """THE registry's exact-expression table (K-SAG F26 C, KC S-1): a mapping
+    ``expr -> {property type: property}`` filed under THE identity key
+    (:func:`jacopy.core.trust.identity_key`), so a caller's ``__eq__`` /
+    ``__hash__`` never decides which expression's declarations a lookup
+    reads. Iteration, ``keys`` and ``items`` give the declared expressions
+    themselves; indexing a missing expression opens an empty bucket (the
+    ``defaultdict(dict)`` the table replaces); ``get`` / ``in`` never do."""
+
+    __slots__ = ("_d",)
+
+    def __init__(self, items=()) -> None:
+        self._d: dict = {}
+        for e, bucket in (items.items() if hasattr(items, "items") else items):
+            self[e] = bucket
+
+    @staticmethod
+    def _key(e):
+        from jacopy.core.trust import identity_key  # noqa: WPS433 - trust imports this module lazily
+
+        return identity_key(e)
+
+    def __getitem__(self, e) -> dict:
+        k = self._key(e)
+        hit = self._d.get(k)
+        if hit is None:
+            hit = self._d[k] = (e, {})
+        return hit[1]
+
+    def __setitem__(self, e, bucket) -> None:
+        self._d[self._key(e)] = (e, bucket)
+
+    def __delitem__(self, e) -> None:
+        del self._d[self._key(e)]
+
+    def get(self, e, default=None):
+        hit = self._d.get(self._key(e))
+        return default if hit is None else hit[1]
+
+    def __contains__(self, e) -> bool:
+        return self._key(e) in self._d
+
+    def __iter__(self):
+        return iter([e for e, _ in self._d.values()])
+
+    def __len__(self) -> int:
+        return len(self._d)
+
+    def keys(self):
+        return [e for e, _ in self._d.values()]
+
+    def values(self):
+        return [b for _, b in self._d.values()]
+
+    def items(self):
+        return list(self._d.values())
+
+
 class PropertyRegistry:
     """Stores properties keyed by expression, class, or predicate.
 
@@ -219,7 +277,7 @@ class PropertyRegistry:
     """
 
     def __init__(self, *, strict_axioms_only: bool = False) -> None:
-        self._props: dict[Expr, dict[type, Property]] = defaultdict(dict)
+        self._props: _ExprTable = _ExprTable()
         self._by_class: dict[type, dict[type, Property]] = defaultdict(dict)
         self._by_predicate: List[Tuple[Predicate, Property]] = []
         self._strict = strict_axioms_only
@@ -704,7 +762,7 @@ class PropertyRegistry:
 
     def _snapshot(self):
         return (
-            {k: dict(v) for k, v in self._props.items()},
+            [(k, dict(v)) for k, v in self._props.items()],
             {k: dict(v) for k, v in self._by_class.items()},
             list(self._by_predicate),
             self._strict,
@@ -714,7 +772,7 @@ class PropertyRegistry:
     def _restore(self, snap) -> None:
         self._version += 1
         props, by_class, preds, strict, whitelist = snap
-        self._props = defaultdict(dict, props)
+        self._props = _ExprTable(props)
         self._by_class = defaultdict(dict, by_class)
         self._by_predicate = preds
         self._strict = strict

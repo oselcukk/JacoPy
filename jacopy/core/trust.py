@@ -221,8 +221,14 @@ def library_rewrite_allowed(node, edges_of=None, *, deep: bool = False, pipeline
     ``declared_head=True``: the rewrite reads the head's RECORDED declarations
     only (a registry symmetry, never the class's semantics: the slot order of
     ``T(X, X)`` with ``T`` declared ``Antisymmetric``), so a caller's atom
-    there is an opaque operand too."""
-    if not library_node(node):
+    there is an opaque operand too.
+
+    A tree holding a node whose class defines its own identity
+    (:func:`honest_identity`: ``__eq__`` / ``__ne__`` / ``__hash__``) is
+    not rewritten at all: every rewrite compares and collects
+    its operands by ``==`` / ``hash``, which would run the caller's code
+    (K-SAG F26 C, KC S-1)."""
+    if not library_node(node) or not _honest_read(node):
         return False
     if edges_of is None:
         edges_of = _edges_or_none(node)
@@ -294,6 +300,24 @@ def _edges_or_none(node):
         return edges(node)
     except Exception:  # noqa: BLE001 - a caller node whose accessor fails: its edges are not seen
         return None
+
+
+def _honest_read(x) -> bool:
+    """:func:`honest_identity` as the rewrite gate asks it: memoized per node
+    object in :data:`_READ_MEMO` (the gate's own bounded memo)."""
+    from jacopy.core.expr import Expr
+
+    hit = _READ_MEMO.get((id(x), "honest"))
+    if hit is not None and hit[0] is x:
+        return hit[1]
+    answer = _honest_class(type(x))
+    if answer:
+        kids = _edges_or_none(x)
+        answer = kids is not None and all(not isinstance(k, Expr) or _honest_read(k) for k in kids)
+    if len(_READ_MEMO) >= _READ_MEMO_MAX:
+        _READ_MEMO.clear()
+    _READ_MEMO[(id(x), "honest")] = (x, answer)
+    return answer
 
 
 def _read_through(cls) -> bool:
@@ -377,17 +401,87 @@ def _owner_class(cls, name):
 
 
 def same_value(a, b) -> bool:
-    """Identity of two Expr values by their STRUCTURAL KEY (the library's
-    encoding of type + identity payload) — never a caller-overridden
-    ``__eq__``. Non-Expr values: object identity."""
+    """THE identity of two Expr values a judgment asks (K-SAG F26 C, KC S-1):
+    their STRUCTURAL KEY (the library's encoding of type + identity payload)
+    — never a caller-overridden ``__eq__`` / ``__ne__`` / ``__hash__``. When
+    every node of both trees compares by the library's own methods
+    (:func:`honest_identity`), the library's ``==`` is that key's equality
+    (:mod:`jacopy.core.order`, "consistent with equality") and is asked
+    instead, as the cheaper spelling. Non-Expr values: object identity."""
     from jacopy.core.expr import Expr
     from jacopy.core.order import structural_key
 
     if a is b:
         return True
     if isinstance(a, Expr) and isinstance(b, Expr):
+        if honest_identity(a) and honest_identity(b):
+            return a == b
         return structural_key(a) == structural_key(b)
     return False
+
+
+def identity_key(x):
+    """THE key under which a judgment's cache or a registry files ``x``
+    (K-SAG F26 C, KC S-1): ``x`` itself when its tree compares and hashes by
+    the library's own methods (:func:`honest_identity`), else the tagged
+    structural key — library data, so a caller's ``__eq__`` / ``__hash__``
+    never decides which entry an expression reads. The two forms never
+    compare equal (an Expr is never equal to a tuple). A non-Expr is its own
+    key."""
+    from jacopy.core.expr import Expr
+    from jacopy.core.order import structural_key
+
+    if not isinstance(x, Expr) or honest_identity(x):
+        return x
+    return ("caller-identity", structural_key(x))
+
+
+#: the identity methods a library ``==`` / ``hash`` dispatches to. ``_key`` is not one of them: it
+#: is the identity PAYLOAD protocol (an extension-base class states its identity through it), read
+#: by the structural key as well, so both identities agree on it
+_IDENTITY_METHODS = ("__eq__", "__ne__", "__hash__")
+#: class -> ((the class's resolved identity methods), are they all the library's own). The entry is
+#: re-checked against the methods the class resolves NOW (a method assigned onto the class later is
+#: seen); classes only, never nodes, are kept (a node is not kept alive by the check)
+_HONEST_CLASS: dict = {}
+_HONEST_CLASS_MAX = 4_096
+
+
+def _honest_class(cls) -> bool:
+    now = tuple(getattr(cls, m, None) for m in _IDENTITY_METHODS)
+    hit = _HONEST_CLASS.get(cls)
+    if hit is not None and all(a is b for a, b in zip(hit[0], now)):
+        return hit[1]
+    # ``object``'s own method (the default ``__ne__``, which inverts ``__eq__``) is no caller's code
+    answer = all(_owner_class(cls, m) is object or is_library_class(_owner_class(cls, m)) for m in _IDENTITY_METHODS)
+    if len(_HONEST_CLASS) >= _HONEST_CLASS_MAX:
+        _HONEST_CLASS.clear()
+    _HONEST_CLASS[cls] = (now, answer)
+    return answer
+
+
+def honest_identity(x) -> bool:
+    """Does every node of ``x``'s tree (its edges, all the way down) compare
+    and hash by the LIBRARY's methods — no caller class on the way defines
+    its own ``__eq__`` / ``__ne__`` / ``__hash__``? Then Python's ``==`` and
+    ``hash`` on ``x`` run library code only (the payload a caller's
+    ``_key`` states is its identity in both readings). A node whose edges
+    cannot be read is not honest. Per-class answers are cached; nodes are
+    walked afresh (no node is kept alive)."""
+    from jacopy.core.expr import Expr
+
+    if not isinstance(x, Expr):
+        return False
+    stack = [x]
+    while stack:
+        n = stack.pop()
+        if not _honest_class(type(n)):
+            return False
+        kids = _edges_or_none(n)
+        if kids is None:
+            return False
+        stack.extend(k for k in kids if isinstance(k, Expr))
+    return True
 
 
 # --------------------------------------------------------------------- #

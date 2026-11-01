@@ -58,6 +58,7 @@ from jacopy.algorithms.simplify import simplify
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry, track_reads
 from jacopy.core.traverse import iter_sites
+from jacopy.core.trust import identity_key, same_value
 from jacopy.proof.registry_facts import facts_from_log, in_registry_context
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import ExpansionEngine, default_engine, is_library_engine
@@ -173,7 +174,7 @@ def _sweep_moves(
     moves: List[Tuple[Expr, ProofStep]] = []
     with track_reads() as log:
         pr = product_rule(root, registry)
-    if pr != root:
+    if not same_value(pr, root):
         moves.append(
             (
                 pr,
@@ -189,7 +190,7 @@ def _sweep_moves(
         )
     with track_reads() as log:
         sp = simplify(root, registry)
-    if sp != root:
+    if not same_value(sp, root):
         moves.append(
             (
                 sp,
@@ -295,7 +296,7 @@ class SearchStrategy(Strategy):
         eng = engine if engine is not None else default_engine(registry=registry)
         goal = Integer(0)
         start: Expr = Sum(lhs, Neg(rhs))
-        if lhs == rhs:
+        if same_value(lhs, rhs):
             chain = ProofChain()
             chain.append(
                 ProofStep(
@@ -310,31 +311,34 @@ class SearchStrategy(Strategy):
 
         scorer = SCORERS[self._prefer]
         # a label: (cost, depth, state, parent label, step); labels[state]
-        # holds the non-dominated labels reached so far
+        # holds the non-dominated labels reached so far; every state memo is
+        # keyed by THE identity key (a caller's __eq__ / __hash__ never picks
+        # the entry a state reads)
         start_label = (scorer.initial, 0, start, None, None)
-        labels: Dict[Expr, List[tuple]] = {start: [start_label]}
+        labels: Dict[object, List[tuple]] = {identity_key(start): [start_label]}
         heap: List[tuple] = [(scorer.initial, 0, start_label)]
         seq = 1
         created = 1
         solutions: List[tuple] = []
         exhausted = False
-        expanded: Dict[Expr, None] = {}
+        expanded: Dict[object, None] = {}
 
         def admit(state, label) -> bool:
-            have = labels.setdefault(state, [])
+            have = labels.setdefault(identity_key(state), [])
             if any(_label_dominates(other, label) for other in have):
                 return False
             have[:] = [o for o in have if not _label_dominates(label, o)]
             have.append(label)
             return True
 
-        moves_cache: Dict[Expr, List[Tuple[Expr, ProofStep]]] = {}
+        moves_cache: Dict[object, List[Tuple[Expr, ProofStep]]] = {}
         while heap:
             cost, _, label = heapq.heappop(heap)
             _, depth, state, _, _ = label
-            if not any(other is label for other in labels.get(state, ())):
+            skey = identity_key(state)
+            if not any(other is label for other in labels.get(skey, ())):
                 continue  # dominated after it was queued
-            if state == goal:
+            if same_value(state, goal):
                 solutions.append(label)
                 if len(solutions) >= self._max_solutions:
                     break
@@ -346,10 +350,10 @@ class SearchStrategy(Strategy):
                     break
             if depth >= self._max_depth:
                 continue
-            moves = moves_cache.get(state)
+            moves = moves_cache.get(skey)
             if moves is None:
-                moves = moves_cache[state] = self._moves(eng, state, registry)
-                expanded[state] = None
+                moves = moves_cache[skey] = self._moves(eng, state, registry)
+                expanded[skey] = None
             for nxt, step in moves:
                 new = (scorer.extend(cost, step), depth + 1, nxt, label, step)
                 if not admit(nxt, new):
@@ -366,7 +370,7 @@ class SearchStrategy(Strategy):
         if not solutions and exhausted:
             # the label budget ran out: the best proof among the goal labels
             # already reached (no optimality claim), else the beam fallback
-            solutions = sorted(labels.get(goal, ()), key=lambda lb: lb[0])[: self._max_solutions]
+            solutions = sorted(labels.get(identity_key(goal), ()), key=lambda lb: lb[0])[: self._max_solutions]
 
         stats.update(
             states_explored=len(expanded),
@@ -422,18 +426,19 @@ class SearchStrategy(Strategy):
     ) -> Optional[ProofChain]:
         """Greedy beam search: keep the ``beam_width`` smallest states."""
         frontier: List[Tuple[Expr, List[ProofStep]]] = [(start, [])]
-        seen = {start}
+        seen = {identity_key(start)}
         for _ in range(self._max_depth * 2):
             candidates: List[Tuple[Expr, List[ProofStep]]] = []
             for state, steps in frontier:
                 for nxt, step in self._moves(engine, state, registry):
-                    if nxt == goal:
+                    if same_value(nxt, goal):
                         chain = ProofChain()
                         chain.extend(steps + [step])
                         return chain
-                    if nxt in seen:
+                    nkey = identity_key(nxt)
+                    if nkey in seen:
                         continue
-                    seen.add(nxt)
+                    seen.add(nkey)
                     candidates.append((nxt, steps + [step]))
             if not candidates:
                 return None

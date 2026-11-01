@@ -101,6 +101,9 @@ def _zero_test(t):
                         return True
         if isinstance(n, ast.Call) and _name(n.func) == "_is_integer_value" and len(n.args) == 2 and _is_zero(n.args[1]):
             return True
+        # THE expression identity (K-SAG F26 C, KC S-1): ``same_value(x, Integer(0))`` is ``x == 0``
+        if isinstance(n, ast.Call) and _name(n.func) in ("same_value", "_same") and any(_is_zero(x) for x in n.args):
+            return True
         if isinstance(n, ast.Call) and _name(n.func) in ("_is_zero", "is_zero"):
             return True
         if isinstance(n, ast.Attribute) and n.attr == "is_zero":
@@ -259,7 +262,8 @@ _RESEARCH = "research layer helper (K-SAG F2B K2 K-2: candidate, owner C/D, phas
 ALLOWED_ZERO_DROPS = {
     # K-SAG F25 round 2 (lane P): the goal gate of an operator equation types the APPLIED sides; the numeral 0
     # (the zero operator) applied to a generator is the numeral 0 — nothing is dropped from a term
-    ("proof/result.py", "goal_gate", "drop: side == Integer(0)"): _NUMERAL + " (the zero operator's applied value)",
+    # (K-SAG F26 C, KC S-1: the same test spelled with THE expression identity, never a caller's __eq__)
+    ("proof/result.py", "goal_gate", "drop: _same(side, Integer(0))"): _NUMERAL + " (the zero operator's applied value)",
     ("algorithms/canonicalize.py", "_merge_scalar_powers.flush", "drop: e == 0"):
         "an EXPONENT sum of 0 (b^m * b^(-m) = b^0 = 1 for a value b every factor of which is_value admits): "
         "no zero operand is dropped (K-SAG F25-5 P)",
