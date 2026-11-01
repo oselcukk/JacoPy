@@ -249,7 +249,14 @@ def admit(reqs: Sequence[Requirement], registry, *, mode: Mode = STRUCTURAL, sit
     from jacopy.core.trust import note_user_assumption
 
     check_requirements(reqs, site)  # loud (Q4): an unknown Requirement class is an error, not a silent refusal
-    verdicts = [judge(r, registry, mode=mode) for r in reqs]
+    verdicts = [judge(r, registry, mode=STRUCTURAL) for r in reqs]
+    if mode is FULL:
+        # the mode invariant (module docstring): FULL only REFINES — a structural DEFINED / UNDEFINED is final,
+        # only a CONDITIONAL or UNRECOGNIZED verdict needs THE library normal form. Judging structurally first
+        # saves the normal form on the common path (a natural power, an odd root, a numeral): the round-2 cost
+        # of the FULL normalizers was 6.6% of the fast suite before this short circuit
+        verdicts = [v if v.status in (Status.DEFINED, Status.UNDEFINED) else judge(r, registry, mode=FULL)
+                    for r, v in zip(reqs, verdicts)]
     for v in verdicts:
         conditional_structural = v.status is Status.CONDITIONAL and mode is not FULL
         if not v.admits or conditional_structural:
