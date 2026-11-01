@@ -26,6 +26,7 @@ from jacopy.brackets.derived import DerivedBracket, VanishingCondition
 from jacopy.core.expr import Expr, Integer
 from jacopy.core.properties import Property, Provenance
 from jacopy.core.registry import PropertyRegistry
+from jacopy.core.trust import same_value as _same  # THE Expr identity (never a caller's __eq__; K1 r2 K-1)
 from jacopy.oracle.hook import oracle_mode
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import ExpansionEngine
@@ -209,7 +210,7 @@ def _recorded_unfold(expr: Expr, registry):
     callers: list = []
     with track_reads() as _log:
         flattened = _expand_all_brackets(expr, registry, callers)
-    if flattened == expr:
+    if _same(flattened, expr):
         return flattened, None
     justification = "expand bracket nodes by definition"
     if callers:
@@ -247,7 +248,7 @@ class _UnfoldBracketsThen(Strategy):
         inner = list(certified_chain(self._inner, lf, rf, registry=registry, engine=engine).steps)
         work = [s for s in inner if not _is_gate_step(s)]
         lead = [s for s in (unfold_l, unfold_r) if s is not None]
-        if work and work[0].before == Sum(lf, Neg(rf)) and lf != rf:
+        if work and _same(work[0].before, Sum(lf, Neg(rf))) and not _same(lf, rf):
             return ProofChain(lead + inner)  # the obstruction form
         tail = [_reversed_step(unfold_r)] if unfold_r is not None else []
         return ProofChain(([unfold_l] if unfold_l is not None else []) + inner + tail)
@@ -351,7 +352,7 @@ def _expand_all_brackets(
         callers = []
     if isinstance(expr, BracketApply):
         expanded = _unfold_once(expr, registry, callers)
-        if expanded != expr:
+        if not _same(expanded, expr):
             return _expand_all_brackets(expanded, registry, callers)
         # an INERT bracket (unsupported shape: expand() returns the
         # node itself) — re-walking it would never terminate
@@ -362,17 +363,17 @@ def _expand_all_brackets(
         # an expansion result, as in the non-inert case.
         a = _expand_all_brackets(expr.a, registry, callers)
         b = _expand_all_brackets(expr.b, registry, callers)
-        if a == expr.a and b == expr.b:
+        if _same(a, expr.a) and _same(b, expr.b):
             return expr
         rebuilt = BracketApply(expr.bracket, a, b)
         again = _unfold_once(rebuilt, registry, callers)
-        if again != rebuilt:
+        if not _same(again, rebuilt):
             return _expand_all_brackets(again, registry, callers)
         return rebuilt
     if expr.is_atom:
         return expr
     new_children = tuple(_expand_all_brackets(c, registry, callers) for c in expr.children)
-    if new_children == tuple(expr.children):
+    if all(_same(n, o) for n, o in zip(new_children, expr.children)):
         return expr
     from jacopy.core.fields import library_rebuild
 
@@ -387,7 +388,7 @@ def _unfold_once(node: BracketApply, registry, callers: list) -> Expr:
     from jacopy.proof.declarations import caller_code_classes
 
     out = node.expand(registry)
-    if out != node:
+    if not _same(out, node):
         for name in caller_code_classes((node.bracket,)):
             note_user_declaration(node.bracket, "defines the expansion of its bracket nodes")
             if name not in callers:

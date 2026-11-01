@@ -843,9 +843,12 @@ def _walk(e: Expr):
     stack, seen = [e], set()
     while stack:
         n = stack.pop()
-        if not isinstance(n, Expr) or n in seen:
+        if not isinstance(n, Expr):
             continue
-        seen.add(n)
+        k = _identity_key(n)  # never a caller's __eq__ / __hash__ (K-SAG F26 C, K1 r2 K-1)
+        if k in seen:
+            continue
+        seen.add(k)
         yield n
         try:
             stack.extend(reversed(edges(n)))
@@ -2008,9 +2011,10 @@ def step_definedness(steps: Sequence[ProofStep], registry):
                 if not isinstance(e, Expr):
                     continue
                 for p, v in expression_conditions(e, registry, mode=FULL, visited=visited):
-                    if p in seen:
+                    k = _identity_key(p)  # never a caller's __eq__ / __hash__ (K1 r2 K-1)
+                    if k in seen:
                         continue
-                    seen.add(p)
+                    seen.add(k)
                     if v.status is Status.CONDITIONAL and v.condition is not None:
                         note_user_assumption(p, v.condition)
                     elif v.status is Status.UNDEFINED:
