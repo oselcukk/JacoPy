@@ -353,6 +353,14 @@ def _signed(e: Expr, reading: Reading) -> Reading:
     return reading
 
 
+def _caller_numeral(t) -> bool:
+    """Is the class ``t`` a caller's NUMERAL: ``Integer`` or ``Rational`` in its MRO, nominally
+    (:func:`jacopy.core.trust.is_nominal_class`; K-SAG F26 C, KC r2 K-2)?"""
+    from jacopy.core.trust import is_nominal_class
+
+    return is_nominal_class(t, (Integer, Rational))
+
+
 def numeral_value(e: Expr) -> Reading:
     """THE numeral reading of ``e`` (module docstring).
 
@@ -380,8 +388,12 @@ def numeral_value(e: Expr) -> Reading:
         if t is Rational:
             values[id(node)] = Reading("exact", Fraction(node.p, node.q))
             continue
-        if t not in _NUMERAL_CLASSES:
-            values[id(node)] = _FOREIGN if isinstance(node, _NUMERAL_CLASSES) else _SYMBOLIC
+        if not any(t is c for c in _NUMERAL_CLASSES):  # by identity: a metaclass __eq__ never answers (KC r2 S-2)
+            # a caller's NUMERAL (an Integer / Rational subclass) is not read (M-E); a caller's
+            # COMPOUND (a Neg / Sum / Product / Power subclass) is an opaque non-numeral leaf: no value
+            # is ever read from it, numeral children or not (K-SAG F26 C, KC r2 K-2: one invertibility
+            # policy with every other caller node)
+            values[id(node)] = _FOREIGN if _caller_numeral(t) else _SYMBOLIC
             continue
         if not expanded:
             stack.append((node, True))
