@@ -277,9 +277,17 @@ def with_form_agreement(result, goal, engine, registry, max_steps, generality, o
         return result
     from jacopy.proof.result import _prove_by  # noqa: WPS433 - result calls this module
 
+    from jacopy.errors import JacoPyError  # noqa: WPS433
+
     try:
         tried = _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle)
-    except Exception:  # noqa: BLE001 - THE engine boundary: a proposal that raised changes nothing
+    except (RecursionError, JacoPyError):
+        return result  # a documented refusal / budget, a goal too deep: the proposal changes nothing
+    except Exception as exc:  # noqa: BLE001 - narrowed below: only an exception a caller's code raised
+        from jacopy.proof.result import raised_in_callers_code  # noqa: WPS433
+
+        if not raised_in_callers_code(exc):
+            raise  # a library bug is never "the proposal did not close" (K-SAG F26 C, K4 A-3 / T1 K-5, R-25)
         return result
     return tried if tried.status == "CLOSED" else result
 
