@@ -1196,11 +1196,37 @@ def _zero_why(e, reg):
             return None if why is None else (f"a symbolic power of a zero ({why[0]})", False)
         return None  # b^0 = 1, or not a zero (undefined at worst: is_defined's business)
     own = [x for x in edges(e) if isinstance(x, Expr)]
-    whys = [w for w in (_zero_why(x, reg) for x in own) if w is not None]
+    whys = [(x, w) for x, w in ((x, _zero_why(x, reg)) for x in own) if w is not None]
     if whys:
-        # every library operation is linear in its edges
-        certain = [w for w in whys if w[1]]
-        return (f"linear in a zero operand ({(certain or whys)[0][0]})", bool(certain))
+        # a zero FOR CERTAIN only where the node is the library's own (THE predicate
+        # jacopy.core.trust.library_node: a caller's subclass may mean anything) and LINEAR in
+        # that operand: THE table _zero_operands, or a multilinear library node (the wedge,
+        # an evaluation, a pairing, the Hodge star, a partial evaluation, an operator of the
+        # library acting). Anything else over a zero operand only MAY be a zero (the cautious
+        # side of definedness; K-SAG F26 C, K3a K-2: "every library operation is linear" was
+        # said of caller nodes and of nodes not linear in that operand)
+        from jacopy.algebra.derivation import Act
+        from jacopy.central.objects.partial_eval import PartialEval
+        from jacopy.core.hodge import HodgeStar
+        from jacopy.core.multi_eval import MultiEval
+        from jacopy.core.pairing import Pairing
+        from jacopy.core.trust import library_node
+        from jacopy.core.wedge import Wedge
+
+        linear: tuple = ()
+        if library_node(e):
+            entry = _zero_operands().get(t)
+            if entry is not None:
+                try:
+                    linear = tuple(entry[0](e))
+                except Exception:  # noqa: BLE001 - an operand accessor that fails grants nothing
+                    linear = ()
+            elif t in (Wedge, MultiEval, Pairing, HodgeStar, PartialEval) or (t is Act and library_node(e.op)):
+                linear = tuple(own)
+        sure = [w for x, w in whys if w[1] and any(x is y for y in linear)]
+        if sure:
+            return (f"linear in a zero operand ({sure[0][0]})", True)
+        return (f"a node over a zero operand ({whys[0][1][0]})", False)
     if t is Act:
         arg = e.arg
         if reg is _UNKNOWN_REGISTRY:
