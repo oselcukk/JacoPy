@@ -469,14 +469,17 @@ def test_t5d2_wrong_fix_a_pull_out_that_ignores_noncommuting(monkeypatch):
         if not (isinstance(expr, Product) and len(expr.children) >= 2):
             return None
         kids = expr.children
-        scal = [k for k in kids if S.is_pullable_scalar(k, registry)]
-        rest = [k for k in kids if not S.is_pullable_scalar(k, registry)]
+        scal = [k for k in kids if S.is_nonzero_function(k, registry)]  # the typing half only: no order judgment
+        rest = [k for k in kids if not S.is_nonzero_function(k, registry)]
         if not scal or not rest or (single_core and len(rest) != 1):
             return None
         return (scal[0] if len(scal) == 1 else Product(*scal)), (rest[0] if len(rest) == 1 else Product(*rest))
 
     monkeypatch.setattr(core, "scalar_split", lax)
     monkeypatch.setattr(nambu, "scalar_split", lax)
+    # the rules also DECLARE the pull's order requirements since lane O (K-SAG F25-6): the wrong fix drops
+    # that declaration too, or the judgment would still refuse the move
+    monkeypatch.setattr(S, "pull_requirements", lambda product, scalars: [])
     reg, f2, g2, b, c = _noncommuting_world()
     closed = [prove(mk(Product(b, f2), c), mk(Product(f2, b), c), engine=eng, registry=reg).status
               for mk, eng in _package_slots(reg)]
