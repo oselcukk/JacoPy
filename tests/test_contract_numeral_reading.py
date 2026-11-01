@@ -502,6 +502,113 @@ def test_k_r2_positive_asks_the_subjects_definedness_first():
     assert _gate(Power(Integer(0), Power(Sum(f, Neg(f)), Integer(-1))), env)[0] == "INVALID"
 
 
+def _closed_zero_exponents():
+    """Closed irrational spellings of 0 (correction round 5, KP M-r5 / K-r26): the numeral reading leaves them
+    unevaluated and unsigned, THE zero judgment reads them as 0."""
+    two, three = Integer(2), Integer(3)
+    r2, r2m = Power(two, Rational(1, 2)), Power(two, Rational(-1, 2))
+    return {
+        "(2^(1/2))^2 - 2": Sum(Power(r2, two), Integer(-2)),
+        "2^(1/2)*2^(1/2) - 2": Sum(Product(r2, r2), Integer(-2)),
+        "2^(1/2)*2^(-1/2) - 1": Sum(Product(r2, r2m), Integer(-1)),
+        "2^(1/2) - 2^(1/2)": Sum(r2, Neg(r2)),
+        "3^(1/3)*3^(2/3) - 3": Sum(Product(Power(three, Rational(1, 3)), Power(three, Rational(2, 3))), Integer(-3)),
+        "(2^(1/2))^(-2) - 1/2": Sum(Power(r2, Integer(-2)), Rational(-1, 2)),
+    }
+
+
+@pytest.mark.parametrize("name", sorted(_closed_zero_exponents()))
+def test_m_r5_a_closed_irrational_spelling_of_zero_is_the_exponent_zero(name):
+    """KP M-r5 / K-r26: the zero question is asked of the exponent before its sign and for every reading class,
+    so ``0^e``, ``f^e`` and ``(0^e)^(-1)`` with ``e`` a closed irrational spelling of 0 are ``b^0 = 1``: CLOSED with
+    no recorded condition about ``e`` (the base checkout closed them with a refuted ``e > 0`` record); ``0^e = 0``
+    and ``e^(-1)`` stay refused."""
+    from jacopy.proof import prove
+    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.kernel.power_domain import power_domain
+
+    env = _env()
+    e = _closed_zero_exponents()[name]
+    assert numeral_value(e).kind == "unevaluated" and numeral_value(e).sign is None, numeral_value(e)
+    v = power_domain(Power(Integer(0), e), env["reg"], mode=FULL)
+    assert (v.status, v.code) == (Status.DEFINED, "zero_exponent"), v
+    es = e._repr_inner()
+    for lhs in (Power(Integer(0), e), Power(env["f"], e), Power(Power(Integer(0), e), Integer(-1))):
+        res = prove(lhs, Integer(1), engine=env["eng"], registry=env["reg"])
+        assert res.status == "CLOSED", (lhs, res.status, res.reason)
+        assert not [a.name for a in res.requires if es in a.name], (lhs, [a.name for a in res.requires])
+    res = prove(Power(Integer(0), e), Integer(0), engine=env["eng"], registry=env["reg"])
+    assert res.status != "CLOSED", (name, res.status)
+    inv = Power(e, Integer(-1))
+    assert prove(inv, inv, engine=env["eng"], registry=env["reg"]).status == "INVALID"
+
+
+def test_m_r5_the_structural_zero_judgment_of_an_exponent_is_asked_for_every_reading_class():
+    """KP M-r5, the structural side of the one zero judgment: ``0·2^(1/2)`` reads as an unsigned irrational, and
+    THE structural zero test (a zero factor) makes it the exponent 0 in ``STRUCTURAL`` mode too — the reading
+    class of the exponent no longer decides whether its zero is asked."""
+    from jacopy.proof.judgment import FULL, STRUCTURAL, Status
+    from jacopy.proof.kernel.power_domain import power_domain
+
+    env = _env()
+    e = Product(Integer(0), Power(Integer(2), Rational(1, 2)))
+    assert numeral_value(e).kind == "unevaluated" and numeral_value(e).sign is None, numeral_value(e)
+    for b in (Integer(0), env["f"]):
+        for mode in (STRUCTURAL, FULL):
+            v = power_domain(Power(b, e), env["reg"], mode=mode)
+            assert (v.status, v.code) == (Status.DEFINED, "zero_exponent"), (b, mode, v)
+
+
+def test_k_r24_an_unwritable_literal_never_raises_on_the_proof_path():
+    """KP K-r24: an exponent literal over the interpreter's integer-to-string limit (``2^20000`` written as a
+    number) is checked before every conversion: the verdict is UNRECOGNIZED (``budget``), the goal RESIDUAL, and
+    no path raises."""
+    from jacopy.core.numeral import writable, written
+    from jacopy.proof import prove
+    from jacopy.proof.judgment import FULL, STRUCTURAL, Status
+    from jacopy.proof.kernel.power_domain import power_domain
+    from jacopy.proof.verifier import ProofFailure, show_equal
+
+    env = _env()
+    f, huge = env["f"], Integer(2 ** 20000)
+    big = Power(Power(f, huge), Integer(-1))
+    scaled = Power(Product(huge, f), Integer(-1))  # a typed base: the verdict reaches its recorded text
+    assert not writable(big) and not writable(scaled) and writable(Power(f, Integer(-1)))
+    assert "limit" in written(big)
+    for mode in (STRUCTURAL, FULL):
+        assert power_domain(big, env["reg"], mode=mode).status is Status.UNRECOGNIZED
+        for p in (scaled, Power(Product(huge, f), Rational(1, 2))):
+            v = power_domain(p, env["reg"], mode=mode)
+            assert (v.status, v.code) == (Status.UNRECOGNIZED, "budget"), v
+    goals = ((big, Power(f, Integer(-(2 ** 20000)))),
+             (Power(Power(f, huge), Rational(1, 3)), Power(f, Rational(2 ** 20000, 3))),
+             (scaled, scaled))
+    for lhs, rhs in goals:
+        for method in ("expand", "search"):
+            res = prove(lhs, rhs, engine=env["eng"], registry=env["reg"], method=method)
+            assert res.status in ("RESIDUAL", "INVALID"), (method, res.status)
+        with pytest.raises(ProofFailure):
+            show_equal(lhs, rhs, engine=env["eng"], registry=env["reg"])
+
+
+def test_k_r23_a_closed_numeral_over_the_expansion_budget_is_typed_a_number():
+    """KP K-r23: ``(2^(1/2))^40000`` folds to ``2^20000``, which stays written (THE literal budget); its TYPE needs
+    no value — a closed numeral of the library's nodes is a number — so the identity closes and the inverse of
+    the zero difference stays INVALID."""
+    from jacopy.central.objects.kind import FUNCTION, kind_of
+    from jacopy.proof import prove
+
+    env = _env()
+    lhs = Power(Power(Integer(2), Rational(1, 2)), Integer(40000))
+    rhs = Power(Integer(2), Integer(20000))
+    assert kind_of(lhs, env["reg"]) == FUNCTION and kind_of(rhs, env["reg"]) == FUNCTION
+    res = prove(lhs, rhs, engine=env["eng"], registry=env["reg"])
+    assert res.status == "CLOSED" and not res.requires, (res.status, res.reason)
+    inv = Power(Sum(lhs, Neg(rhs)), Integer(-1))
+    assert prove(inv, inv, engine=env["eng"], registry=env["reg"]).status == "INVALID"
+    assert kind_of(Power(env["f"], Integer(20000)), env["reg"]).known is False  # a symbol's power: still untyped
+
+
 def test_ratchet_only_the_reader_reads_the_exponent_by_its_class():
     found = _exp_class_reads()
     allowed = set(ALLOWED_EXP_CLASS_READS)

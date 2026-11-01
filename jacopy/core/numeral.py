@@ -28,7 +28,7 @@ from typing import Literal, Optional
 
 from jacopy.core.expr import Expr, Integer, Neg, Power, Product, Rational, Sum
 
-__all__ = ["Reading", "numeral_value", "exact_root", "literal_fits"]
+__all__ = ["Reading", "numeral_value", "exact_root", "literal_fits", "writable", "written"]
 
 
 @dataclass(frozen=True)
@@ -112,6 +112,52 @@ def literal_fits(value: Fraction) -> bool:
     limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
     # d decimal digits hold at least 3.32·(d − 1) bits: 3·(d − 1) bits is a safe lower bound
     return bits <= LITERAL_BITS and (limit == 0 or bits <= 3 * (limit - 1))
+
+
+def _str_fits(n: int) -> bool:
+    """May the integer ``n`` be converted to a string under the interpreter's integer-to-string limit? Its
+    bit length only: no conversion is attempted."""
+    import sys
+
+    limit = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+    return limit == 0 or abs(n).bit_length() <= 3 * (limit - 1)
+
+
+def writable(e: Expr) -> bool:
+    """May ``e`` be WRITTEN (its text, ``_repr_inner``)? Every integer literal of it - a caller's too, the
+    exponent ``2^20000`` written as a number - stays within the interpreter's integer-to-string limit
+    (correction round 5, KP K-r24: THE literal budget is checked before every conversion, the written input
+    included). Bit lengths only, on an explicit work list over children AND slots: it never raises and
+    never recurses."""
+    from jacopy.core.fields import edges  # noqa: WPS433 - the slot walk sits beside this module
+
+    stack, seen = [e], set()
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, Expr) or id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, Integer):
+            if not _str_fits(node.value):
+                return False
+            continue
+        if isinstance(node, Rational):
+            if not (_str_fits(node.p) and _str_fits(node.q)):
+                return False
+            continue
+        try:
+            stack.extend(edges(node))
+        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            stack.extend(node.children)
+    return True
+
+
+def written(e: Expr) -> str:
+    """The text of ``e`` where it is :func:`writable`; else a description that converts no literal (an
+    unwritable literal never turns a judgment into an uncaught error)."""
+    if writable(e):
+        return e._repr_inner()
+    return "an expression holding an integer literal over the interpreter's integer-to-string limit"
 
 
 def _within_budget(b: Fraction, n: int) -> bool:

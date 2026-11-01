@@ -28,6 +28,8 @@ not the library's ``Power`` class                 UNRECOGNIZED  ``foreign_node``
 ``v(e)`` undefined (``0^(−1)`` as exponent)       UNDEFINED     ``undefined_exponent``
 ``v(e) = n ≥ 1``                                  DEFINED       ``natural``
 ``v(e) = 0`` (any spelling, ``0·g`` included)     DEFINED       ``zero_exponent`` — ``b·b`` typed, ``b`` defined
+``z(e)`` (``(2^(1/2))^2 − 2``: any reading)       DEFINED       ``zero_exponent`` (round 5, M-r5)
+``p`` holds a literal no string can hold          UNRECOGNIZED  ``budget`` (round 5, K-r24)
 ``v(e) = 0``, ``b·b`` ill-typed                   UNDEFINED     ``no_unit`` (``(X + f)^0``)
 ``kind_of(b)`` unknown / mismatch                 UNRECOGNIZED  ``unknown_base_kind`` / ``mismatched_base``
 ``b`` a known non-scalar                          UNDEFINED     ``nonscalar_base``
@@ -58,7 +60,7 @@ from fractions import Fraction
 from typing import Optional, Tuple
 
 from jacopy.core.expr import Expr, Power, Product
-from jacopy.core.numeral import Reading, numeral_value
+from jacopy.core.numeral import Reading, numeral_value, writable
 from jacopy.proof.judgment import FULL, Mode, Status, Verdict
 
 __all__ = ["power_domain", "base_value", "is_zero", "expression_conditions", "non_natural_powers"]
@@ -67,13 +69,19 @@ __all__ = ["power_domain", "base_value", "is_zero", "expression_conditions", "no
 def base_value(b: Expr, registry, *, mode: Mode) -> Reading:
     """THE numeral reading of ``b``; in ``FULL`` mode a symbolic reading is
     refined by THE library's normal form (a base the normal form reduces to
-    a number IS that number: lead decision K2 S-1)."""
+    a number IS that number: lead decision K2 S-1). A closed irrational
+    whose sign the interval arithmetic did not prove (``0^((2^(1/2))^2 − 2)``)
+    is refined the same way, but only to an exact value: otherwise it stays
+    the unsigned constant it is (pilot P1 correction round 5, M-r5)."""
     r = numeral_value(b)
-    if r.kind != "symbolic" or mode is not FULL:
-        return r
-    from jacopy.proof.result import library_reading  # noqa: WPS433 - THE library normal form sits in the kernel
+    unsigned = r.kind == "unevaluated" and r.why == "irrational" and r.sign is None
+    if mode is FULL and (r.kind == "symbolic" or unsigned):
+        from jacopy.proof.result import library_reading  # noqa: WPS433 - THE library normal form sits in the kernel
 
-    return library_reading(b, registry)
+        lib = library_reading(b, registry)
+        if r.kind == "symbolic" or lib.kind == "exact":
+            return lib
+    return r
 
 
 def is_zero(b: Expr, registry, mode: Mode) -> bool:
@@ -89,6 +97,18 @@ def is_zero(b: Expr, registry, mode: Mode) -> bool:
     return False
 
 
+def _exponent_is_zero(e: Expr, ev: Reading, untyped: bool, registry, mode: Mode) -> bool:
+    """THE zero judgment of an exponent whose reading ``ev`` holds no exact value: the structural zero test
+    and, in ``FULL`` mode, THE library's normal form (:func:`is_zero`). Asked of a symbolic exponent with a
+    known type and of a closed irrational one alike (M-r5: the reading class decides nothing about zero);
+    an exact reading carries its value, an untyped exponent is not read."""
+    if ev.kind not in ("symbolic", "unevaluated") or untyped:
+        return False
+    if ev.kind == "unevaluated" and ev.why != "irrational":
+        return False
+    return is_zero(e, registry, mode)
+
+
 def _conditional(code: str, text: str, p: Power, budget: bool) -> Verdict:
     return Verdict(Status.CONDITIONAL, code + (":budget" if budget else ""), text, p)
 
@@ -98,7 +118,6 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
     if type(p) is not Power:
         return Verdict(Status.UNRECOGNIZED, "foreign_node")
     b, e = p.base, p.exp
-    bs, ps = b._repr_inner(), p._repr_inner()
     from jacopy.central.objects.kind import _scalar_kind, kind_of  # noqa: WPS433 - the typing sits above core
     from jacopy.proof.kernel.extensionality import is_defined, may_be_zero
 
@@ -120,8 +139,11 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
         if ke.kind == "mismatch" or (ke.known and not _scalar_kind(ke)):
             return Verdict(Status.UNDEFINED, "nonscalar_exponent")
         exponent_untyped = not ke.known
-        if ev.kind == "symbolic" and not exponent_untyped and is_zero(e, registry, mode):
-            n = Fraction(0)  # 0·g, f − f as an exponent: the exponent 0 (K4 K-1)
+    if _exponent_is_zero(e, ev, exponent_untyped, registry, mode):
+        # ONE zero judgment of the exponent, asked before its sign and for every reading class (pilot P1
+        # correction round 5, M-r5): 0·g, f − f (K4 K-1) and a closed irrational spelling of 0
+        # ((2^(1/2))^2 − 2, 2^(1/2) − 2^(1/2)) are the exponent 0; the sign is asked only of a nonzero one
+        n = Fraction(0)
     if n is not None and n.denominator == 1 and n >= 1:
         return Verdict(Status.DEFINED, "natural")
     if n == 0:
@@ -154,7 +176,11 @@ def power_domain(p: Expr, registry, *, mode: Mode) -> Verdict:
         return Verdict(Status.UNDEFINED, "nonscalar_base")
     if exponent_untyped:
         return Verdict(Status.UNRECOGNIZED, "unknown_exponent_kind")
-    es = e._repr_inner()
+    if not writable(p):
+        # THE literal budget before any conversion (correction round 5, K-r24): a recorded condition is a
+        # text about p, and p holds a literal no string can hold: no verdict (the gate says RESIDUAL)
+        return Verdict(Status.UNRECOGNIZED, "budget")
+    bs, ps, es = b._repr_inner(), p._repr_inner(), e._repr_inner()
     # the exponent's sign when it is a closed numeral (exact, or irrational with a proved sign); None: a symbol
     # or an unsigned constant
     e_sign = ev.sign if ev.kind in ("exact", "unevaluated") else None
@@ -222,8 +248,8 @@ def refuted_record(subject: Expr, statement: str, registry) -> Optional[str]:
     ``b ≥ 0`` / ``b > 0`` record is a negative number. Returns why, or ``None``
     when the record stands (the library cannot read the subject: the honest
     caller assumption). A proof under a refuted assumption is no proof."""
-    if not isinstance(subject, Power):
-        return None
+    if not isinstance(subject, Power) or not writable(subject):
+        return None  # no condition is ever recorded about an unwritable power (power_domain: budget)
     b, e = subject.base, subject.exp
     es, bs = e._repr_inner(), b._repr_inner()
     if statement.startswith(f"{es} > 0"):

@@ -1144,6 +1144,7 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
     (:func:`untyped_goal`). Asked before any method runs, inside
     :func:`goal_gate`: one verdict for every method, every engine and every
     entry, :func:`certify` included."""
+    from jacopy.core.numeral import written
     from jacopy.core.trust import note_user_assumption
     from jacopy.proof.judgment import FULL, Status
     from jacopy.proof.kernel.power_domain import expression_conditions
@@ -1151,13 +1152,14 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
     pending = []
     for side, e in (("left", lhs), ("right", rhs)):
         for p, v in expression_conditions(e, registry, mode=FULL):
+            # the reason's text converts no literal over THE literal budget (correction round 5, K-r24)
             if v.status is Status.UNDEFINED:
-                return ("INVALID", f"the {side}-hand side holds {p._repr_inner()}, which is undefined: "
+                return ("INVALID", f"the {side}-hand side holds {written(p)}, which is undefined: "
                                    f"{undefined_power_reason(p, v.code, registry)}")
             if v.status is Status.UNRECOGNIZED:
                 if v.code in ("unknown_base_kind", "mismatched_base"):
                     continue  # untyped (untyped_goal) or ill-typed (check_goal): judged there
-                return ("RESIDUAL", f"the {side}-hand side holds {p._repr_inner()}, whose definedness is not "
+                return ("RESIDUAL", f"the {side}-hand side holds {written(p)}, whose definedness is not "
                                     f"recognized ({v.code})")
             if v.status is Status.CONDITIONAL:
                 pending.append((p, v.condition))
@@ -1169,8 +1171,10 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
 def undefined_power_reason(p, code: str, registry=None) -> str:
     """The sentence behind an UNDEFINED verdict ``code`` of
     :func:`~jacopy.proof.kernel.power_domain.power_domain` on ``p``."""
+    from jacopy.core.numeral import written
+
     b = p.base
-    bs = b._repr_inner()
+    bs = written(b)
     if code == "nonscalar_base":
         k = kind_of(b, registry)
         return (f"a non-natural power of {bs}, which is a {k.kind}: a non-natural power is defined for a scalar "
@@ -1185,7 +1189,7 @@ def undefined_power_reason(p, code: str, registry=None) -> str:
         why = zero_reason(b, registry) or "THE library's normal form of it is 0"
         return f"a negative power of {bs}, which is zero ({why})"
     if code == "undefined_exponent":
-        return f"its exponent {p.exp._repr_inner()} has no value"
+        return f"its exponent {written(p.exp)} has no value"
     if code == "undefined_base":
         return f"its base {bs} has no value"
     if code == "no_unit":
