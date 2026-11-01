@@ -688,16 +688,15 @@ def order_agreement_refusal(lhs: Expr, rhs: Expr, registry: Optional[PropertyReg
 
     for side in (lhs, rhs):
         p = order_profile(side, registry)
-        if not p.declared:
-            continue
-        _record_order_reads(p, registry)
-        if p.budget or p.hidden or p.conflicting or p.even or p.noncommuting or p.anticommuting:
-            return (f"the order declarations of {side._repr_inner()} are THE order judgment's "
-                    "(conflicting, NonCommuting, no shown parity or hidden): no second reading")
-        for n in iter_identity_nodes(side):
-            if isinstance(n, (_Product, Wedge)) and not order_permits_permutation(n.children, registry):
-                return (f"THE order judgment refuses to reorder {n._repr_inner()}: "
-                        "no second reading of its AntiCommuting factors")
+        if p.declared:  # a side without order declarations: nothing for the judgment to refuse
+            _record_order_reads(p, registry)
+            if p.budget or p.hidden or p.conflicting or p.even or p.noncommuting or p.anticommuting:
+                return (f"the order declarations of {side._repr_inner()} are THE order judgment's "
+                        "(conflicting, NonCommuting, no shown parity or hidden): no second reading")
+            for n in iter_identity_nodes(side):
+                if isinstance(n, (_Product, Wedge)) and not order_permits_permutation(n.children, registry):
+                    return (f"THE order judgment refuses to reorder {n._repr_inner()}: "
+                            "no second reading of its AntiCommuting factors")
     for side in (lhs, rhs):
         record_order_scan(side, registry)  # the accepted reading rests on the absent declarations too
     return None
