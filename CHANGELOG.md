@@ -11,6 +11,41 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG pilot P: lanes P1, P2 and the merge MERGE-PILOT)
+
+- **`Power.exponent_class()` has two new classes**: `"irrational"` (a closed numeral exponent with no
+  exact value, `2^(1/2)`) and `"undefined"` (`0^(−1)` as an exponent); `"symbolic"` now means an
+  exponent holding a symbol. `Power.exponent_value()` reads every closed numeral spelling
+  (`Sum(1, −2)`, `Product(−1, 1)`, `Neg(Power(2, −1))`) through `jacopy.core.numeral.numeral_value`.
+- **`jacopy.proof.result._numeral_value` and `_power_condition` are gone**; `inverse_base_zero` is a
+  wrapper of the new `library_reading` (the library normal form read as a numeral).
+- **Recorded condition texts:** a power is judged once, by its value in any spelling. The prove gate
+  refuses the even root / negative fractional power of a base that reads as a negative number
+  (`(f − f − 1)^(1/2)`, `Neg(1/4)^(1/2)`) and the negative power of a zero in any exponent spelling
+  (`0^(1 + −2)`); `0^(0·g) = 1`, `0^e = 1` for an exponent that is zero in any reading, and the odd root
+  of any real base (`f^(1/3)`, `(−8)^(1/3) = −2`) are unconditional and record nothing (before: a wrong
+  `e > 0` or `f > 0` record); a literal too large to write makes the reading `budget` (RESIDUAL), never
+  an exception on the proof path.
+- **Outside a proof, a rewrite may use generic conditions** (e.g. `k > 0`) that are not recorded; only
+  prove/certify results carry recorded requirements. `admit(..., record=True)` is required for a
+  conditional admission.
+
+### Added (K-SAG pilot P)
+
+- `jacopy.proof.judgment`: `Requirement` classes (`PowerDefined`, `Positive`, `Commutes`), `judge`,
+  `admit`; `Definition.requirements` and `Rule.requires` declare what a rewrite needs, and the engine
+  admits a rule only through `admit` (an undeclared or unrecognized requirement does not fire).
+- `certify` judges every step's objects: an undefined intermediate object gives RESIDUAL "step k holds
+  …", and their conditions are recorded in a `("pass", "step-definedness")` step.
+- The canonical form folds `(b^m)^n` for an odd-denominator `n`, folds numeral powers exactly
+  (`jacopy.core.numeral.literal_fits`, `writable`, `written`), and refuses to merge or regroup scalar
+  powers past a `NonCommuting`/`AntiCommuting` factor; the product rule's power rule records the lowered
+  power's condition and needs the base to commute with its derivative.
+- `jacopy.oracle.pointwise` (pointwise values of a tree; not used by `check_equal`).
+- `jacopy.central.objects.signature`: a declared signature language and checker for `Interior` and
+  `MultivectorInterior`, run as a shadow of the existing typing (`JACOPY_SHADOW_TYPING=1` or
+  `shadow_typing()`); the shadow only logs divergences and never changes a verdict.
+
 ### Breaking (K-SAG Faz 2.5 round 5: lanes C, D, B, Z, T, R and the merge MERGE-F25-6)
 
 - **A caller's subclass of a concrete library node class keeps the typing, but library rules do not
