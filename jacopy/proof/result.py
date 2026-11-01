@@ -1342,16 +1342,24 @@ def raised_in_callers_code(exc: BaseException) -> bool:
     library: a caller's node class, hook or property? THE engine boundary of
     the prove gate covers exactly that (F25G2 K2 K-1; K-SAG F25-5 P narrowed
     it, F25-4 T5's broad-except list): an exception raised in library code
-    alone is a library bug and propagates."""
+    alone is a library bug and propagates. A frame of an INSTALLED third-party
+    package (``site-packages``: SymPy under the oracle, a numeric library) is
+    not the caller's either (K-SAG F26 C, K4 A-2): a third-party error under
+    library code is the library's and propagates; one under a caller's hook
+    still has the caller's frame above it."""
     import os
+    import sysconfig
 
     roots = _library_roots()
+    paths = sysconfig.get_paths()
+    third = tuple(os.path.abspath(p).rstrip(os.sep) + os.sep
+                  for p in {paths.get("purelib"), paths.get("platlib")} if p)
     tb = exc.__traceback__
     while tb is not None:
         raw = tb.tb_frame.f_code.co_filename
         # generated code (``<string>``: a dataclass's methods; ``<frozen …>``) is
         # its generator's, never a caller's file
-        if not raw.startswith("<") and not os.path.abspath(raw).startswith(roots):
+        if not raw.startswith("<") and not os.path.abspath(raw).startswith(roots + third):
             return True
         tb = tb.tb_next
     return False
