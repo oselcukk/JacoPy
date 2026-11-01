@@ -340,26 +340,31 @@ def _edges_or_none(node):
 
     if not isinstance(node, Expr):
         return ()
-    if is_library_class(type(node)):
-        return edges(node)
     try:
         return edges(node)
     except Exception:  # noqa: BLE001 - a caller node whose accessor fails: its edges are not seen
+        if is_library_class(type(node)):
+            raise  # a library node's accessor that fails is a bug, never hidden
         return None
 
 
 def _honest_read(x) -> bool:
-    """:func:`honest_identity` as the rewrite gate asks it: memoized per node
-    object in :data:`_READ_MEMO` (the gate's own bounded memo)."""
-    from jacopy.core.expr import Expr
+    """:func:`honest_identity`: memoized per COMPOUND node object in
+    :data:`_READ_MEMO` (the gate's own bounded memo); an atom (its slots
+    walked) is asked afresh, never kept."""
+    from jacopy.core.expr import Atom, Expr
 
-    hit = _READ_MEMO.get((id(x), "honest"))
-    if hit is not None and hit[0] is x:
-        return hit[1]
+    leaf = isinstance(x, Atom)
+    if not leaf:
+        hit = _READ_MEMO.get((id(x), "honest"))
+        if hit is not None and hit[0] is x:
+            return hit[1]
     answer = _honest_class(type(x))
     if answer:
         kids = _edges_or_none(x)
         answer = kids is not None and all(not isinstance(k, Expr) or _honest_read(k) for k in kids)
+    if leaf:
+        return answer
     if len(_READ_MEMO) >= _READ_MEMO_MAX:
         _READ_MEMO.clear()
     _READ_MEMO[(id(x), "honest")] = (x, answer)
@@ -493,13 +498,22 @@ _HONEST_CLASS: dict = {}
 _HONEST_CLASS_MAX = 4_096
 
 
+#: library classes whose identity methods are the library's (the library's own code is not re-read)
+_HONEST_LIBRARY: set = set()
+
+
 def _honest_class(cls) -> bool:
+    if cls in _HONEST_LIBRARY:
+        return True
     now = tuple(getattr(cls, m, None) for m in _IDENTITY_METHODS)
     hit = _HONEST_CLASS.get(cls)
     if hit is not None and all(a is b for a, b in zip(hit[0], now)):
         return hit[1]
     # ``object``'s own method (the default ``__ne__``, which inverts ``__eq__``) is no caller's code
     answer = all(_owner_class(cls, m) is object or is_library_class(_owner_class(cls, m)) for m in _IDENTITY_METHODS)
+    if answer and is_library_class(cls):
+        _HONEST_LIBRARY.add(cls)
+        return True
     if len(_HONEST_CLASS) >= _HONEST_CLASS_MAX:
         _HONEST_CLASS.clear()
     _HONEST_CLASS[cls] = (now, answer)
@@ -512,22 +526,14 @@ def honest_identity(x) -> bool:
     its own ``__eq__`` / ``__ne__`` / ``__hash__``? Then Python's ``==`` and
     ``hash`` on ``x`` run library code only (the payload a caller's
     ``_key`` states is its identity in both readings). A node whose edges
-    cannot be read is not honest. Per-class answers are cached; nodes are
-    walked afresh (no node is kept alive)."""
+    cannot be read is not honest. Per-class answers are cached; a compound
+    node's answer is memoized (:func:`_honest_read`, bounded), an atom's is
+    asked afresh (an atom is never kept alive by the memo)."""
     from jacopy.core.expr import Expr
 
     if not isinstance(x, Expr):
         return False
-    stack = [x]
-    while stack:
-        n = stack.pop()
-        if not _honest_class(type(n)):
-            return False
-        kids = _edges_or_none(n)
-        if kids is None:
-            return False
-        stack.extend(k for k in kids if isinstance(k, Expr))
-    return True
+    return _honest_read(x)
 
 
 # --------------------------------------------------------------------- #
