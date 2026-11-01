@@ -579,10 +579,12 @@ def plain_symbol(e, registry, kinds) -> bool:
     """A single symbol (:func:`symbol_atom`) of one of ``kinds`` that is
     PLAIN by its RAW declarations (no ``NonCommuting`` / ``AntiCommuting``;
     ``Graded`` absent or the constant 0 — for a form its degree is its
-    kind): it commutes with every graded-commutative value. Raw reads,
-    recorded as hypotheses."""
+    kind): it commutes with every graded-commutative value. The order half
+    is THE order judgment's reading (:func:`~jacopy.central.calculus.scalars.order_profile`;
+    K-SAG F25-6 lane O, KS-2); raw reads, recorded as hypotheses."""
+    from jacopy.central.calculus.scalars import order_profile, record_order_declarations
     from jacopy.central.objects.kind import kind_of
-    from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, plain_degree_zero
+    from jacopy.core.properties import Graded, plain_degree_zero
 
     if not symbol_atom(e):
         return False
@@ -594,29 +596,29 @@ def plain_symbol(e, registry, kinds) -> bool:
     graded = registry.lookup(e, Graded, record=True).prop
     if k.kind == "form":
         graded = None
-    return plain_degree_zero(
-        graded,
-        registry.lookup(e, NonCommuting, record=True).prop,
-        registry.lookup(e, AntiCommuting, record=True).prop,
-    )
+    record_order_declarations(e, registry)
+    return plain_degree_zero(graded, None, None) and not order_profile(e, registry).declared
 
 
 def declared_noncommuting(e, registry=None) -> bool:
     """Does any atom of ``e``'s identity graph (children, slots, references,
     payload — a leaf hidden in an opaque atom included) carry a RAW
-    ``NonCommuting`` / ``AntiCommuting`` declaration? Reads recorded."""
+    ``NonCommuting`` / ``AntiCommuting`` (or a hidden order) declaration?
+    The answer is THE order judgment's reading of ``e``
+    (:func:`~jacopy.central.calculus.scalars.order_profile`, K-SAG F25-6
+    lane O: one reading, KS-2); the raw reads of the atoms are recorded
+    (an absent declaration is a hypothesis of the certificate too)."""
+    from jacopy.central.calculus.scalars import order_profile, record_order_declarations
     from jacopy.core.fields import iter_identity_nodes
-    from jacopy.core.properties import AntiCommuting, NonCommuting
 
     if registry is None:
         return False
+    declared = order_profile(e, registry).declared
     for node in iter_identity_nodes(e):
-        if not node.is_atom:
-            continue
-        if (registry.lookup(node, NonCommuting, record=True).prop is not None
-                or registry.lookup(node, AntiCommuting, record=True).prop is not None):
-            return True
-    return False
+        # the reads up to the first declaration, as the certificate always recorded them
+        if node.is_atom and record_order_declarations(node, registry):
+            break
+    return declared
 
 
 def commuting_function(c, registry=None) -> bool:

@@ -296,6 +296,8 @@ ALLOWED_ZERO_DROPS = {
         "asks zero_by_linearity about the zero operator AND its argument -- the two parts of the Act it drops "
         "(the function's parameter is the whole node)",
     ("algorithms/sort_product.py", "sort_product", "drop: not can_swap"): _NOT_ZERO + " (a swap the sign rule refuses)",
+    ("proof/judgment.py", "_judge_commutes", "drop: not verdict.admits"):
+        _NOT_ZERO + " (THE order judgment refused the swap: its verdict is returned, nothing is dropped)",
     ("central/algebroid/theorems.py", "_solve_identity_for", "drop: not rest"): _EMPTY,
     ("core/expr.py", "Product.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
         _KEPT + " (the numeral Zero only when every other factor is a numeral)",

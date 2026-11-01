@@ -90,6 +90,23 @@ def factor_common(expr: Expr) -> Expr:
     return Sum.make(*new_terms)
 
 
+def _passes(factors, evaluation, registry) -> bool:
+    """Every factor written BEHIND ``evaluation`` commutes with it without a
+    sign (THE order judgment, :func:`~jacopy.central.calculus.scalars.order_judgment`)."""
+    from jacopy.central.calculus.scalars import order_judgment
+
+    behind = False
+    for c in factors:
+        if c is evaluation:
+            behind = True
+            continue
+        if behind:
+            verdict, delta = order_judgment(evaluation, c, registry, module=True)
+            if not verdict.admits or delta is None or delta.parity() != 0:
+                return False
+    return True
+
+
 def collect_pairings(expr: Expr, registry=None) -> Expr:
     """Collect evaluations sharing a head: ``Σ sᵢ⟨α, Vᵢ⟩ → ⟨α, Σ sᵢVᵢ⟩``
     and ``Σ sᵢ η(Y…, Vᵢ) → η(Y…, Σ sᵢVᵢ)`` (last slot).
@@ -120,7 +137,7 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
     (``ι_X α``, ``f²`` fold; the degree-0 vector ``Λ♯(dh)`` or ``m̃(X)``
     does not).
     """
-    from jacopy.central.calculus.scalars import is_scalar_function
+    from jacopy.central.calculus.scalars import is_scalar_function, order_movable
     from jacopy.core.multi_eval import MultiEval
     from jacopy.core.pairing import Pairing
 
@@ -160,9 +177,13 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
                 for c in core.children
                 if not isinstance(c, (Pairing, MultiEval))
             ]
+            # a coefficient enters the slot only when THE order judgment lets it move
+            # (order_movable; K-SAG F25-6 lane O, KP K-r4: a function also declared
+            # NonCommuting / AntiCommuting is moved from neither side into a slot), and a
+            # coefficient BEHIND the evaluation first passes it (S-r2: f·w(X, nc·Y)·f^(−1))
             if len(evals) == 1 and all(
-                is_scalar_function(c, registry) for c in rest
-            ):
+                is_scalar_function(c, registry) and order_movable(c, registry).admits for c in rest
+            ) and _passes(core.children, evals[0], registry):
                 coeffs = tuple(rest)
                 core = evals[0]
         if isinstance(core, Pairing):

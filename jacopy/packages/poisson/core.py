@@ -225,6 +225,20 @@ class SharpVF(Derivation):
 
         return SharpVF(self._pi, alpha, name=rebuilt_display_name(self, (alpha,)))
 
+    def _function_multiple_of_a_field(self, registry) -> bool:
+        """``α = f₁·…·fₖ·β`` (in any order) with every ``fᵢ`` of FUNCTION kind
+        (THE type source) and ``π♯β`` a certified vector field on M."""
+        from jacopy.central.calculus.scalars import is_nonzero_function
+        from jacopy.proof.kernel.extensionality import is_tangent_vector_field
+
+        a = self._alpha
+        if not (isinstance(a, Product) and len(a.children) >= 2):
+            return False
+        rest = [c for c in a.children if not is_nonzero_function(c, registry)]
+        if len(rest) != 1:
+            return False
+        return is_tangent_vector_field(SharpVF(self._pi, rest[0]), registry)
+
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): a vector field on M exactly when the
         kernel's vector-field judgment certifies it (the reviewed grant
@@ -250,6 +264,12 @@ class SharpVF(Derivation):
                                          zero=True), ((self._pi, "multivector", 2),), registry)
             return k
         if is_tangent_vector_field(self, registry):
+            return Kind("vector", bundle=TM, zero=ka.zero)
+        if self._function_multiple_of_a_field(registry):
+            # π♯(f·α) with f a FUNCTION whose order declarations keep it in the slot (Graded(0) and
+            # NonCommuting: THE order judgment never pulls it, so the vector-field judgment never sees
+            # π♯α alone): still a vector of TM — the typing reads the type, the order judgment the order
+            # (K-SAG F25-6 lane O, F25G5 K3e M-2; the open goal names the conflicting declaration)
             return Kind("vector", bundle=TM, zero=ka.zero)
         # π♯α of a bivector and a 1-form of ONE bundle is a vector of that
         # bundle (a section, not a vector field on M, off TM)
@@ -616,6 +636,21 @@ class PVectorEvalLinearityDefinition(Definition):
             and isinstance(expr.head, PVector)
             and any(self._splittable(a) for a in expr.args)
         )
+
+    def requirements(self, expr: Expr):
+        """The slot :meth:`rewrite` splits: a sum moves nothing; a pulled
+        factor may move and commutes with the factors written before it
+        (THE order judgment; K-SAG F25-6 lane O)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        for slot in expr.args:
+            if not self._splittable(slot):
+                continue
+            if isinstance(slot, Sum):
+                return ()
+            scalars, _ = self._scalar_split(slot)
+            return pull_requirements(slot, scalars)
+        return ()
 
     def rewrite(self, expr: Expr) -> Expr:
         args = expr.args

@@ -260,26 +260,20 @@ class SharpPairingLinearityDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, term: Expr):
-        from jacopy.central.calculus.scalars import is_pullable_scalar
+        # THE scalar pull-out (scalars.scalar_split, K-SAG F25-6 lane O, F25G5 K3e K-1: this rule had
+        # its own copy, which moved a function declared NonCommuting / AntiCommuting and one behind an
+        # operator): every pullable factor, one core left
+        from jacopy.central.calculus.scalars import scalar_split
 
         sign = False
         core = term
         if isinstance(core, Neg):
             sign = True
             core = core.arg
-        if isinstance(core, Product) and len(core.children) >= 2:
-            scalars = [
-                c
-                for c in core.children
-                if is_pullable_scalar(c, self._registry)
-            ]
-            rest = [
-                c
-                for c in core.children
-                if not is_pullable_scalar(c, self._registry)
-            ]
-            if scalars and len(rest) == 1:
-                return sign, scalars, rest[0]
+        split = scalar_split(core, self._registry, anywhere=True, single_core=True)
+        if split is not None:
+            scalar, rest = split
+            return sign, (list(scalar.children) if isinstance(scalar, Product) else [scalar]), rest
         return sign, [], core
 
     def matches(self, expr) -> bool:
@@ -304,6 +298,19 @@ class SharpPairingLinearityDefinition(Definition):
             return True
         _, scalars, _ = self._scalar_split(X)
         return bool(scalars)
+
+    def requirements(self, expr: Expr):
+        """A pulled factor may move and commutes with the factors written
+        before it (THE order judgment; K-SAG F25-6 lane O); a sum / negation
+        split moves nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        roles = self._roles(expr)
+        if roles is None or isinstance(roles[0], (Sum, Neg)):
+            return ()
+        X = roles[0]
+        _, scalars, _ = self._scalar_split(X)
+        return pull_requirements(X, scalars)
 
     def rewrite(self, expr: Expr) -> Expr:
         X, alpha, pair = self._roles(expr)

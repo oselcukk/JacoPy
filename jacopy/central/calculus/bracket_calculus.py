@@ -1455,6 +1455,15 @@ class HeadScalarDefinition(Definition):
         head = expr.alpha if isinstance(expr, Pairing) else expr.head
         return self._split(head) is not None
 
+    def requirements(self, expr: Expr):
+        """Each pulled factor may move, and commutes with every factor of the
+        head written before it (THE order judgment; K-SAG F25-6 lane O)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        head = expr.alpha if isinstance(expr, Pairing) else expr.head
+        split = self._split(head)
+        return () if split is None else pull_requirements(head, split[0])
+
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
             scalars, core = self._split(expr.alpha)
@@ -1872,6 +1881,18 @@ class PairingVectorScalarDefinition(Definition):
             isinstance(expr, Pairing)
             and self._split(expr) is not None
         )
+
+    def requirements(self, expr: Expr):
+        """Each pulled factor may move, and commutes with every factor of the
+        slot written before it (THE order judgment; K-SAG F25-6 lane O)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+        from jacopy.core.expr import Product
+
+        split = self._split(expr)
+        if split is None:
+            return ()
+        slot, scalar, _ = split
+        return pull_requirements(slot, list(scalar.children) if isinstance(scalar, Product) else [scalar])
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product

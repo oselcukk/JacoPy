@@ -201,45 +201,22 @@ def _swap_behavior(
     * Both plain :class:`Graded` VALUES (forms, functions,
       multivectors — the implicit Koszul default), swap produces
       ``(-1)^{|a||b|}``.
+
+    The answer is THE order judgment's
+    (:func:`~jacopy.central.calculus.scalars.order_judgment`, K-SAG F25-6
+    lane O): it reads the declarations of each factor's whole tree (a
+    ``NonCommuting`` symbol inside a power's base or a slot forbids the
+    move), never moves a function the caller also declared
+    ``NonCommuting`` / ``AntiCommuting`` (no sign, no zero from it), and
+    gives ``-1`` only to two consistently odd ``AntiCommuting`` factors; a
+    hidden order declaration (strict mode, ``axioms()``) is never replaced
+    by a default (K-SAG F25-4 T5).
     """
-    order = order_properties()
-    if registry.hides(a, order) or registry.hides(b, order):
-        # a factor whose ORDER declarations (what it is, whether it commutes) are
-        # hidden by the visibility filters (strict mode, axioms()): no default
-        # ("functions commute") stands in for the hidden declaration — it is never
-        # moved (K-SAG F25-4 T5); a hidden declaration of another type (Closed)
-        # changes nothing here (F25G4 K4 M-1)
-        return (False, Degree.const(0))
-    if constants is None:
-        a_const = _is_real_constant(a, registry)
-        b_const = _is_real_constant(b, registry)
-    else:  # classified once per factor by sort_product
-        a_const, b_const = a in constants, b in constants
-    if a_const or b_const:
-        return (True, Degree.const(0))
-    if registry.has(a, NonCommuting) or registry.has(b, NonCommuting):
-        return (False, Degree.const(0))
-    if registry.has(a, AntiCommuting) and registry.has(b, AntiCommuting):
-        return (True, Degree.const(1))
-    if registry.has(a, GradedCommutative) and registry.has(b, GradedCommutative):
-        return (True, _degree_of(a, registry) * _degree_of(b, registry))
-    ca, cb = _swap_class(a, registry), _swap_class(b, registry)
-    if "op" in (ca, cb):
-        # Operator composition (a Derivation, a commutator, a vector
-        # field, a vector applied to a vector, …): no implicit
-        # commutativity — only certified VALUES swap.
-        return (False, Degree.const(0))
-    if "scalar" in (ca, cb):
-        return (True, Degree.const(0))  # a C∞ function commutes with values
-    if ca == "value" and cb == "value":
-        # Implicit default: both Graded VALUES → Koszul. The sign reads
-        # THE degree law, which grades a typed value by THE typing
-        # (degree_of → kind_of; K-SAG F25G3 T1 S-1): the "value" class
-        # and the sign come from one degree source.
-        return (True, _degree_of(a, registry) * _degree_of(b, registry))
-    # a multivector-type element next to another non-scalar: the
-    # Product reading (wedge vs composition) and the grading are not
-    # certified — keep the order.
+    from jacopy.central.calculus.scalars import order_judgment  # noqa: WPS433 - THE order judgment
+
+    verdict, delta = order_judgment(a, b, registry, constants=constants)
+    if verdict.admits and delta is not None:
+        return (True, delta)
     return (False, Degree.const(0))
 
 

@@ -1160,8 +1160,16 @@ ALLOWED_UNRECORDED = {
         "normalization reads (K-SAG F25-5 P, granted by the lead; F25-6 pilot P1 generalized it)",
     ("algorithms/canonicalize.py", "is_value", "untracked"):
         "can only BLOCK x - x -> 0 (an undeclared symbol cancels too): no verdict rests on the read",
-    ("central/calculus/scalars.py", "_declared_noncommuting", "untracked"):
-        "a positive answer only forbids moving a factor (never licenses a rewrite)",
+    ("central/calculus/scalars.py", "order_profile", "untracked"):
+        "THE order judgment's scan (K-SAG F25-6 lane O): a FOUND NonCommuting / AntiCommuting declaration is "
+        "re-read recorded (lookup record=True) by every verdict that relies on it (_record_order_reads); the "
+        "factor's own absent declarations stay recorded reads (registry.has in order_judgment)",
+    ("central/calculus/scalars.py", "order_profile", "lookup"):
+        "the raw reads of that untracked scan (a visibility filter never hides a declaration that forbids a "
+        "move); the found ones are re-read recorded",
+    ("central/calculus/scalars.py", "_consistently_odd", "lookup"):
+        "inside order_profile's untracked scan: classifies a FOUND AntiCommuting node (odd or no shown parity); "
+        "the node's declarations are re-read recorded",
     ("central/calculus/scalars.py", "order_conflicts", "untracked"): "a report on an open verdict, never a licence",
     ("central/calculus/scalars.py", "declared_real_constant", "untracked"):
         "record=False only for the model oracle; the proof path records (default record=True)",

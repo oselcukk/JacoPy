@@ -410,6 +410,18 @@ class NambuSharpLinearityDefinition(Definition):
             return True
         return self._scalar_split(a) is not None
 
+    def requirements(self, expr: Expr):
+        """A pulled factor may move and commutes with the factors written
+        before it (THE order judgment; K-SAG F25-6 lane O); a sum, a
+        negation, the zero move nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        a = expr.omega
+        if isinstance(a, (Sum, Neg)) or a == Integer(0):
+            return ()
+        split = self._scalar_split(a)
+        return () if split is None else pull_requirements(a, split[0])
+
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product
 

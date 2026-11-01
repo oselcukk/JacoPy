@@ -537,10 +537,17 @@ def _compound_declared(e, env, path) -> None:
 def _symbol(e, env, path):
     """Scalar contract: a ``Scalar`` symbol (any declaration level) is a
     CONSTANT; a ``Graded(0)`` symbol is a function (``functions(...)``);
-    anything else (undeclared, graded ≠ 0) has no model."""
+    anything else (undeclared, graded ≠ 0) has no model. A symbol the caller
+    declared ``NonCommuting`` / ``AntiCommuting`` (raw, any level) has no
+    model either: the model's functions commute, so it would read the symbol
+    by its ``Graded(0)`` declaration alone and AGREE where THE order judgment
+    refuses (K-SAG F25-6 lane O, F25G5 K3c K-4) — UNSUPPORTED, never AGREE."""
     reg = env.registry
     if reg is None:
         raise Unsupported("Symbol[no-registry]", path)
+    for cls in (NonCommuting, AntiCommuting):
+        if reg.lookup(e, cls).prop is not None:
+            raise Unsupported(f"Symbol[declared {cls.__name__}]", path)
     if _declared_constant(e, env):
         return env.model.constant(atom_key(e))
     g = reg.peek(e, Graded)

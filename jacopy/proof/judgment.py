@@ -41,7 +41,7 @@ from typing import Callable, Dict, Optional, Sequence, Type
 from jacopy.core.expr import Expr
 
 __all__ = ["Mode", "STRUCTURAL", "FULL", "Status", "Verdict", "Requirement", "PowerDefined", "Positive",
-           "Commutes", "JUDGES", "judge", "admit", "judgment_stats", "reset_judgment_stats"]
+           "Commutes", "Movable", "JUDGES", "judge", "admit", "judgment_stats", "reset_judgment_stats"]
 
 
 class Mode(Enum):
@@ -136,12 +136,23 @@ class Positive(Requirement):
 
 @dataclass(frozen=True)
 class Commutes(Requirement):
-    """``left`` and ``right`` may be swapped without a sign (an interface for
-    lane O's order judgment; the pilot's judge wraps the order reading of
-    :func:`jacopy.algorithms.sort_product._swap_behavior`)."""
+    """``left`` and ``right`` may be swapped without a sign: THE order
+    judgment (:func:`jacopy.central.calculus.scalars.order_judgment`, K-SAG
+    F25-6 lane O) admits the swap and its sign exponent is even."""
 
     left: Expr
     right: Expr
+
+
+@dataclass(frozen=True)
+class Movable(Requirement):
+    """``factor`` may leave its place at all — be pulled out of a linear slot
+    or moved past a factor that permits it: its order declarations
+    (anywhere in its tree) do not restrict a move, or it is an ℝ-constant
+    (:func:`jacopy.central.calculus.scalars.order_movable`, the one-factor
+    half of THE order judgment; K-SAG F25-6 lane O)."""
+
+    factor: Expr
 
 
 def _judge_power(req: PowerDefined, registry, mode: Mode) -> Verdict:
@@ -195,30 +206,45 @@ def _judge_positive(req: Positive, registry, mode: Mode) -> Verdict:
 
 
 def _judge_commutes(req: Commutes, registry, mode: Mode) -> Verdict:
-    from jacopy.algorithms.sort_product import _swap_behavior
-    from jacopy.central.calculus.scalars import _declared_noncommuting
+    """THE order judgment of the pair (lead decision 3 of F25G5, K-SAG F25-6
+    lane O): its verdict when it refuses; when it admits, DEFINED for an even
+    sign exponent, UNDEFINED ``order_signed`` for an odd one (the factors
+    anticommute) and UNRECOGNIZED ``order_sign_unknown`` for a symbolic one.
+    Never CONDITIONAL (in either mode)."""
+    from jacopy.central.calculus.scalars import order_judgment
 
     a, b = req.left, req.right
     if a == b:
         return Verdict(Status.DEFINED, "same_factor")
-    # THE order reading of today (one function; lane O replaces it by the order judgment):
-    # a NonCommuting or AntiCommuting declaration on either side forbids the move (conservative:
-    # a lone AntiCommuting factor is not moved either, lead decision 3 of F25G5)
-    if _declared_noncommuting(a, registry) or _declared_noncommuting(b, registry):
-        return Verdict(Status.UNDEFINED, "order_forbidden")
     try:
-        can, delta = _swap_behavior(a, b, registry)
-    except Exception:  # noqa: BLE001 - an order the sorter cannot read is not recognized
+        verdict, delta = order_judgment(a, b, registry)
+    except (ValueError, TypeError, RecursionError):  # an order the judgment cannot read is not recognized
         return Verdict(Status.UNRECOGNIZED, "order_unknown")
-    if can and delta == 0:
-        return Verdict(Status.DEFINED, "commutes")
-    return Verdict(Status.UNRECOGNIZED, "order_unknown")
+    if not verdict.admits:
+        return verdict
+    parity = delta.parity()
+    if parity == 0:
+        return verdict
+    if parity == 1:
+        return Verdict(Status.UNDEFINED, "order_signed")
+    return Verdict(Status.UNRECOGNIZED, "order_sign_unknown")
+
+
+def _judge_movable(req: Movable, registry, mode: Mode) -> Verdict:
+    """THE order judgment's one-factor half (:func:`~jacopy.central.calculus.scalars.order_movable`)."""
+    from jacopy.central.calculus.scalars import order_movable
+
+    try:
+        return order_movable(req.factor, registry)
+    except (ValueError, TypeError, RecursionError):
+        return Verdict(Status.UNRECOGNIZED, "order_unknown")
 
 
 JUDGES: Dict[Type[Requirement], Callable[..., Verdict]] = {
     PowerDefined: _judge_power,
     Positive: _judge_positive,
     Commutes: _judge_commutes,
+    Movable: _judge_movable,
 }
 
 

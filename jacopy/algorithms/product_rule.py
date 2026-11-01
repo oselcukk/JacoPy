@@ -232,6 +232,13 @@ def _expand_act(
                 # Graded Leibniz over the WEDGE product (the wedge is
                 # the graded product of forms):
                 # D(α∧β) = D(α)∧β + (−1)^{|D||α|} α∧D(β) + …
+                # — every child but the last is passed by D: THE order judgment reads it first (K-SAG
+                # F25-6 lane O; a conflicting child has no one degree, so no sign)
+                from jacopy.central.calculus.scalars import order_passable  # noqa: WPS433 - THE order judgment
+
+                if degree_of(op, registry) != Degree.const(0) and not all(
+                        order_passable(c, registry).admits for c in arg.children[:-1]):
+                    return Act(op, arg)
                 return _expand_wedge_leibniz(op, arg, registry)
             except ValueError:
                 # a factor whose degree is undeclared, or a symbolic sign
@@ -617,6 +624,13 @@ def _expand_leibniz(
         )
     degrees: List[Degree] = []
     if not deg_op_is_zero:
+        # THE order judgment of every factor the graded operator passes (all but the last; K-SAG F25-6
+        # lane O, lead decision 3 of F25G5): a factor whose declarations conflict (a function also
+        # declared AntiCommuting) has no one degree, so no Koszul sign — the node stays inert
+        from jacopy.central.calculus.scalars import order_passable  # noqa: WPS433 - THE order judgment
+
+        if not all(order_passable(c, registry).admits for c in factors[:-1]):
+            return Act(op, prod)
         if found is None:
             distributed = _distribute_sum_factor(op, prod, registry)
             return distributed if distributed is not None else Act(op, prod)
