@@ -345,7 +345,6 @@ ALLOWED_ZERO_DROPS = {
     ("packages/poisson/koszul_jacobi.py", "KoszulJacobiCertificate.combination", "drop: not self.terms"): _EMPTY,
     ("packages/poisson/tilde.py", "_cite_jacobi_instances", "drop: not d_lift"): _CITE,
     ("proof/diagnostic_rules.py", "symbol_vector_field", "drop: not offenders"): _NOT_ZERO + " (a diagnostic)",
-    ("proof/kernel/extensionality.py", "declared_noncommuting", "drop: not node.is_atom"): _NOT_ZERO,
     ("proof/registry_facts.py", "requirement_records", "filter: not f.declared"): _NOT_ZERO,
     ("central/calculus/scalars.py", "scalar_split", "filter: not ok"):
         "the factors the pullability judgment refused (a zero among them) STAY in the slot: nothing is dropped",
