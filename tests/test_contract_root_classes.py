@@ -1161,15 +1161,16 @@ ALLOWED_UNRECORDED = {
     ("algorithms/canonicalize.py", "is_value", "untracked"):
         "can only BLOCK x - x -> 0 (an undeclared symbol cancels too): no verdict rests on the read",
     ("central/calculus/scalars.py", "order_profile", "untracked"):
-        "THE order judgment's scan (K-SAG F25-6 lane O): a FOUND NonCommuting / AntiCommuting declaration is "
-        "re-read recorded (lookup record=True) by every verdict that relies on it (_record_order_reads); the "
-        "factor's own absent declarations stay recorded reads (registry.has in order_judgment)",
+        "THE order judgment's scan is untracked (K-SAG F25-6 lane O); on acceptance the raw facts of every node "
+        "of each factor are recorded with lookup(record=True) (record_order_scan, F26-KO K-3: a later "
+        "declaration leaves the certificate unmet; locked by test_ksag_f26o_d1), a FOUND declaration on every "
+        "verdict (_record_order_reads)",
     ("central/calculus/scalars.py", "order_profile", "lookup"):
-        "the raw reads of that untracked scan (a visibility filter never hides a declaration that forbids a "
-        "move); the found ones are re-read recorded",
+        "the raw reads of that untracked scan; on acceptance every node's raw facts are recorded with "
+        "lookup(record=True) per factor (record_order_scan), a found one on every verdict",
     ("central/calculus/scalars.py", "_consistently_odd", "lookup"):
-        "inside order_profile's untracked scan: classifies a FOUND AntiCommuting node (odd or no shown parity); "
-        "the node's declarations are re-read recorded",
+        "inside order_profile's untracked scan: classifies a FOUND AntiCommuting node of no graded-value "
+        "degree (odd or no shown parity); its raw facts are recorded on every verdict (_record_order_reads)",
     ("central/calculus/scalars.py", "order_conflicts", "untracked"): "a report on an open verdict, never a licence",
     ("central/calculus/scalars.py", "declared_real_constant", "untracked"):
         "record=False only for the model oracle; the proof path records (default record=True)",

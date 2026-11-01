@@ -116,7 +116,11 @@ class AgreementOnVectorFields(Strategy):
         k, bundle = sig
         section_bundle = TM if bundle is None else bundle
         probes, avoid = [], [lhs, rhs]
+        from jacopy.central.calculus.scalars import order_agreement_refusal  # noqa: WPS433 - THE order judgment
         with track_reads() as log:
+            why = order_agreement_refusal(lhs, rhs, registry)  # recorded: the step relies on its answer
+            if why:
+                raise ProofFailure(f"AgreementOnVectorFields: {why}")
             for _ in range(k):
                 cert = fresh_generic_section(bundle=section_bundle, avoid=tuple(avoid), hint="V", registry=registry)
                 probes.append(cert)
@@ -205,7 +209,11 @@ class AgreementOnCovectors(Strategy):
         if sig is None:
             raise ProofFailure("AgreementOnCovectors applies to two vectors of one bundle only")
         (bundle,) = sig
+        from jacopy.central.calculus.scalars import order_agreement_refusal  # noqa: WPS433 - THE order judgment
         with track_reads() as log:
+            why = order_agreement_refusal(lhs, rhs, registry)  # recorded: the step relies on its answer
+            if why:
+                raise ProofFailure(f"AgreementOnCovectors: {why}")
             cert = fresh_generic_form(bundle=bundle, avoid=(lhs, rhs), hint="α", registry=registry)
         facts = tuple(dict.fromkeys(facts_from_log(log) + tuple(cert.registry_facts)))
         alpha = cert.atom

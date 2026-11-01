@@ -533,6 +533,20 @@ def _compound_declared(e, env, path) -> None:
             raise Unsupported(f"{type(e).__name__}[declared {cls.__name__}]", path)
 
 
+def _order_unsupported(e, env, path):
+    """An atom (a form, a multivector, a vector field) the caller declared
+    ``NonCommuting`` / ``AntiCommuting`` (raw, any level) has no model: the
+    model's products follow the degree law alone, so it would AGREE (or
+    DISAGREE) where THE order judgment reads the declaration (K-SAG F26-KO
+    K-1; F25G5 K3c K-4) — UNSUPPORTED, never a verdict."""
+    reg = env.registry
+    if reg is None:
+        return
+    for cls in (NonCommuting, AntiCommuting):
+        if reg.lookup(e, cls).prop is not None:
+            raise Unsupported(f"{type(e).__name__}[declared {cls.__name__}]", path)
+
+
 @register(Symbol)
 def _symbol(e, env, path):
     """Scalar contract: a ``Scalar`` symbol (any declaration level) is a
@@ -789,6 +803,7 @@ def _is_tm(e) -> bool:
 
 @register(VectorField)
 def _vector_field(e, env, path):
+    _order_unsupported(e, env, path)
     if e.degree.as_int() != 0:
         raise Unsupported("VectorField[graded]", path)
     if not _is_tm(e):
@@ -799,6 +814,7 @@ def _vector_field(e, env, path):
 
 @register(Form)
 def _form(e, env, path):
+    _order_unsupported(e, env, path)
     p = env.degree(e.degree, path)
     if p < 0:
         raise Unsupported("Form[negative degree]", path)
@@ -820,6 +836,7 @@ def _probe_function(e, env, path):
 
 @register(PVector)
 def _pvector(e, env, path):
+    _order_unsupported(e, env, path)
     _check_tm(e, path)
     p = env.degree(e.degree, path)
     if p < 0:

@@ -58,12 +58,14 @@ def _world():
         reg.declare(o, Graded(1))
     n = Symbol("n")
     reg.declare(n, NonCommuting())
+    u = Symbol("u")  # AntiCommuting, no degree: the caller's own statement
+    reg.declare(u, AntiCommuting())
     c = Symbol("c")
     reg.declare(c, Scalar())
     X, Y = vector_fields("X Y")
     a, b = forms("a b", degree=1)
     (w,) = forms("w", degree=2)
-    return dict(reg=reg, f=f, g=g, nc=nc, h1=h1, h2=h2, q=q, o1=o1, o2=o2, n=n, c=c, X=X, Y=Y, a=a, b=b, w=w)
+    return dict(reg=reg, f=f, g=g, nc=nc, h1=h1, h2=h2, q=q, o1=o1, o2=o2, u=u, n=n, c=c, X=X, Y=Y, a=a, b=b, w=w)
 
 
 W = _world()
@@ -84,7 +86,12 @@ JUDGMENT_ROWS = [
     ("1-forms (Koszul)", W["a"], W["b"], Status.DEFINED, 1),
     ("odd AntiCommuting pair", W["o1"], W["o2"], Status.DEFINED, 1),
     ("odd AntiCommuting beside a function (shown even)", W["o1"], W["f"], Status.DEFINED, 0),
-    ("odd AntiCommuting beside a 1-form (not shown even)", W["o1"], W["a"], Status.UNRECOGNIZED, None),
+    # o1 is a graded value of odd degree (Graded(1)): its AntiCommuting says what THE degree law says, so the
+    # typing signs it against a 1-form (K-SAG F26-KO S-1 (a), M-1: one degree source)
+    ("odd-degree AntiCommuting value beside a 1-form (the degree law)", W["o1"], W["a"], Status.DEFINED, 1),
+    # u has no degree: its AntiCommuting is the caller's statement, free only past a partner shown even
+    ("ungraded AntiCommuting beside a 1-form (not shown even)", W["u"], W["a"], Status.UNRECOGNIZED, None),
+    ("ungraded AntiCommuting beside a function (shown even)", W["u"], W["f"], Status.DEFINED, 0),
     ("conflicting AntiCommuting function beside a function", W["h1"], W["f"], Status.UNRECOGNIZED, None),
     ("conflicting AntiCommuting pair", W["h1"], W["h2"], Status.UNRECOGNIZED, None),
     ("conflicting AntiCommuting with itself: no sign", W["q"], W["q"], Status.DEFINED, 0),
@@ -175,6 +182,8 @@ OPEN = [
     ("derivative of a conflicting square", d(Product(h1, h1)), Product(Integer(2), h1, d(h1))),
     ("derivative of a conflicting inverse", d(_inv(nc)), Neg(Product(Power(nc, Integer(-2)), d(nc)))),
     ("Leibniz past a conflicting factor", d(Product(h1, h2)), Sum(Product(d(h1), h2), Product(h1, d(h2)))),
+    # a WRONG twin, not a lock of the guard: unguarded, Leibniz signs h1 by its Graded(0) degree (+), so it never
+    # produces this odd sign (K1 M-1); the guards are locked by the row above and by test_ksag_f26o_d1
     ("Leibniz past a conflicting factor, odd sign", d(Product(h1, h2)),
      Sum(Product(d(h1), h2), Neg(Product(h1, d(h2))))),
     ("Leibniz of a conflicting square", d(Product(h1, h1)), Sum(Product(d(h1), h1), Product(h1, d(h1)))),
@@ -257,6 +266,11 @@ ORDER_READERS = {
     ("oracle/realize.py", "_declared_constant"): "the oracle's independent restatement of the Scalar contract",
     ("oracle/realize.py", "_compound_declared"): "the oracle: a declared compound has no model (UNSUPPORTED)",
     ("oracle/realize.py", "_symbol"): "the oracle: a declared symbol has no model (UNSUPPORTED)",
+    ("central/calculus/scalars.py", "record_order_scan"):
+        "the record of an ACCEPTED move: the raw reads of every node of the factor's tree (KS-8, F26-KO K-3); "
+        "the answer is order_profile's",
+    ("oracle/realize.py", "_order_unsupported"):
+        "the oracle: a declared form / multivector / vector field has no model (UNSUPPORTED; F26-KO K-1)",
 }
 
 _ORDER_CLASSES = {"NonCommuting", "AntiCommuting", "GradedCommutative"}
