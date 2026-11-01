@@ -215,9 +215,11 @@ def is_value(core: Expr) -> bool:
     carried up (``g·π♯(w) − g·π♯(w)``, ``(π♯w)^0``) — and no typed library
     node of it is untyped because an operand has no type (``⟨T, X⟩ − ⟨T, X⟩``
     with ``T`` undeclared). A bare undeclared symbol cancels (``T − T = 0``:
-    the free algebra); so does a node the typing only finds opaque (decision
-    D5). One judgment: simplify is never stronger than prove (K-SAG F25G
-    K2 S-2, T1 K-1, K3 S-4; lead decision on the untyped ``x − x``)."""
+    the free algebra), and so does any node the gate lets run — exactly
+    ``goal_gate(x, x) is None``, nothing else is asked here (outside a proof
+    context the gate is asked without a registry). One judgment: simplify is
+    never stronger than prove (K-SAG F25G K2 S-2, T1 K-1, K3 S-4; lead
+    decision on the untyped ``x − x``)."""
     from jacopy.proof.registry_facts import current_context  # noqa: WPS433
     from jacopy.proof.result import goal_gate  # noqa: WPS433 - THE gate sits above algorithms
 

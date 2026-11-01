@@ -433,3 +433,16 @@ def test_ratchet_a_callers_subclass_survives_every_rebuild_of_every_library_node
             if type(twin.with_slots(*slots)) is not sub:
                 lost.append(f"{name}.with_slots")
     assert not lost, lost
+
+
+def test_the_oracle_never_agrees_on_a_callers_node():
+    """Rule soundness (Phase 2.6 §0.3): a caller's node lies outside the pointwise model — UNSUPPORTED,
+    never AGREE (its meaning is the caller's); the library twin agrees."""
+    import jacopy.oracle.pointwise as PW
+
+    reg, f, g, X, *_ = _world()
+    m = PW.random_model([f, g], [X])
+    for lhs, rhs in ((Product(MyPower(f, Integer(-1)), f), Integer(1)), (MyNeg(MyNeg(f)), f),
+                     (MySum(f, g), Sum(g, f)), (MyProduct(f, g), Product(g, f))):
+        assert PW.compare(lhs, rhs, m)[0] == PW.UNSUPPORTED, lhs
+    assert PW.compare(Product(Power(f, Integer(-1)), f), Integer(1), m)[0] != PW.UNSUPPORTED
