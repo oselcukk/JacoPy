@@ -170,6 +170,149 @@ def library_node(x) -> bool:
     return True  # no library ancestor: no library class to stand in for
 
 
+#: the library node classes whose EDGES a library rewrite reads in turn when it rewrites the node
+#: above them: the canonical form's arithmetic (like terms split ``2·(−x)`` into a coefficient and
+#: a core, ``(x^a)^b`` and ``x^a·x^b`` read the base and the exponent), the product sort's sign and
+#: factor peeling (``Product(a, Neg(Product(b, c)))``), the wedge normal form's flattening of nested
+#: wedges. Any other library node is an OPAQUE operand
+#: of the rewrite above it (its class and edges are not read there; its typing is): ``MyFlat(g)(X)
+#: + a`` is ordered as a sum, the caller's ``MyFlat`` itself untouched.
+REWRITE_READS = frozenset({
+    "jacopy.core.expr.Neg",
+    "jacopy.core.expr.Sum",
+    "jacopy.core.expr.Product",
+    "jacopy.core.expr.Power",
+    "jacopy.core.wedge.Wedge",
+})
+
+
+def library_rewrite_allowed(node, edges_of=None, *, deep: bool = False, pipeline: bool = False) -> bool:
+    """THE gate of a library rewrite AT ``node`` (K-SAG F26 C; THE predicate
+    :func:`library_node`, asked of everything the rewrite reads): a library
+    rewrite (an engine rule, a normalizer of :mod:`jacopy.algorithms`) runs at
+    ``node`` only when ``node`` is the library's own object and so is every node
+    the rewrite reads there — each edge of ``node`` and, through an edge that is
+    a library node of a class in :data:`REWRITE_READS`, that edge's edges in
+    turn. ``deep=True`` reads every edge all the way down, a caller's atom
+    included (the engine's question of a rule site: a rule may rewrite anything
+    below it, and its matching reads what it likes). ``pipeline=True`` reads
+    every edge all the way down too, a caller's atom outside a head position an
+    opaque operand (a whole normalizer pipeline run on a subtree,
+    :func:`jacopy.algorithms.simplify.simplify`).
+
+    A caller's subclass of a concrete library class is never rewritten, nor
+    read as the library class it subclasses; its library edges may be rewritten
+    by a pass that walks through it (the caller's node is rebuilt with them, in
+    its own class), and the node it sits in may treat it as an opaque operand
+    when that node's class is not in :data:`REWRITE_READS`. ``edges_of``: the
+    edges the rewrite will read when they are not yet ``node``'s own (a
+    bottom-up pass asks before it rebuilds). A node whose edges cannot be read
+    (a caller's accessor raises) is not seen through: nothing is rewritten over
+    it.
+
+    A caller's ATOM in an operand position (``w(V, V)`` with ``class MyVF(VectorField)``,
+    ``0·P + w``) is an opaque operand too: an atom has no structure a rewrite
+    reads, only its identity and its inherited typing. Not so in a HEAD
+    position (:data:`HEAD_EDGES`: the operator of an ``Act``, the head of a
+    ``MultiEval`` — the rewrite reads its semantics: ``ma(X) = ⟨ma, X⟩``,
+    ``MyFlat(g)(X) = g♭(X)``), nor a caller's numeral (its value is read)."""
+    if not library_node(node):
+        return False
+    if edges_of is None:
+        edges_of = _edges_or_none(node)
+        if edges_of is None:
+            return False
+    return _edges_clear(node, edges_of, "deep" if deep else "pipeline" if pipeline else "shallow")
+
+
+def _edges_clear(node, edges_of, mode: str) -> bool:
+    from jacopy.core.expr import Expr
+
+    head = _head_edge(type(node))
+    for i, e in enumerate(edges_of):
+        if not isinstance(e, Expr):
+            continue
+        if not library_node(e):
+            if mode == "deep" or i == head or not _opaque_caller_atom(e):
+                return False
+            continue
+        if not _read_clear(e, mode):
+            return False
+    return True
+
+
+#: library node class -> the index of its HEAD edge (the edge whose semantics a rewrite of the node
+#: reads, not only its typing): a caller's atom there is not an opaque operand
+HEAD_EDGES = {
+    "jacopy.algebra.derivation.Act": 0,
+    "jacopy.core.multi_eval.MultiEval": 0,
+}
+_HEAD_CLASS: dict = {}
+
+
+def _head_edge(cls):
+    if cls not in _HEAD_CLASS:
+        _HEAD_CLASS[cls] = HEAD_EDGES.get(f"{cls.__module__}.{cls.__qualname__}") if is_library_class(cls) else None
+    return _HEAD_CLASS[cls]
+
+
+def _opaque_caller_atom(x) -> bool:
+    """A caller's atom (not a numeral) — an opaque operand outside a head position."""
+    from jacopy.core.expr import Integer, Rational
+
+    return bool(x.is_atom) and not isinstance(x, (Integer, Rational))
+
+
+#: ``(id(node), mode) -> (node, answer)`` of :func:`_read_clear` (the node is kept alive so its id
+#: is not reused; an answer depends only on the immutable node). Bounded: cleared when it grows
+#: large.
+_READ_MEMO: dict = {}
+_READ_MEMO_MAX = 20_000
+#: class -> is it a library class named in :data:`REWRITE_READS`
+_READS_CLASS: dict = {}
+
+
+def _edges_or_none(node):
+    from jacopy.core.expr import Expr
+    from jacopy.core.fields import edges
+
+    if not isinstance(node, Expr):
+        return ()
+    if is_library_class(type(node)):
+        return edges(node)
+    try:
+        return edges(node)
+    except Exception:  # noqa: BLE001 - a caller node whose accessor fails: its edges are not seen
+        return None
+
+
+def _read_through(cls) -> bool:
+    hit = _READS_CLASS.get(cls)
+    if hit is None:
+        hit = is_library_class(cls) and f"{cls.__module__}.{cls.__qualname__}" in REWRITE_READS
+        _READS_CLASS[cls] = hit
+    return hit
+
+
+def _read_clear(x, mode: str) -> bool:
+    """Is the library edge ``x``, as a rewrite above it reads it, free of a
+    caller's subclass of a concrete library class (``"shallow"``: through
+    :data:`REWRITE_READS`; ``"pipeline"`` / ``"deep"``: every edge)? Memoized
+    per node object."""
+    hit = _READ_MEMO.get((id(x), mode))
+    if hit is not None and hit[0] is x:
+        return hit[1]
+    if mode == "shallow" and not _read_through(type(x)):
+        answer = True  # an opaque operand of the rewrite above it
+    else:
+        kids = _edges_or_none(x)
+        answer = kids is not None and _edges_clear(x, kids, mode)
+    if len(_READ_MEMO) >= _READ_MEMO_MAX:
+        _READ_MEMO.clear()
+    _READ_MEMO[(id(x), mode)] = (x, answer)
+    return answer
+
+
 def is_tangent_bundle(b) -> bool:
     """THE tangent-bundle test: the library ``TangentBundle`` class
     exactly (never a caller's ``is_tangent`` attribute or subclass)."""
@@ -1230,7 +1373,9 @@ def source_kind(source, of, claim=None) -> str:
 
 __all__ = [
     "EXTENSION_BASES",
+    "REWRITE_READS",
     "library_node",
+    "library_rewrite_allowed",
     "USER_READ",
     "UserDeclaration",
     "declared_attr",
