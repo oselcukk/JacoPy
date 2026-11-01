@@ -326,7 +326,8 @@ ALLOWED_ZERO_DROPS = {
     ("central/objects/kind.py", "_kind_of_act", "drop: not value.known"):
         "TYPING, not a drop: an unknown or ill-typed application is returned as it is, as _zeroed would "
         "return it (no zero is ever made of it); the early return only skips re-asking the operands",
-    ("central/objects/kind.py", "_act_value", "drop: not ka.known"):
+    # (K-SAG F26 C, KC M-4: the branch typing moved to _act_value_of, _act_value is its one-rule wrapper)
+    ("central/objects/kind.py", "_act_value_of", "drop: not ka.known"):
         "TYPING, not a drop: the zero operator 0(x) is THE zero only for a typed value x; an untyped or "
         "ill-typed argument keeps its own kind (MERGE-F25-6, the one zero rule: typing first)",
     ("central/objects/kind.py", "_kind_of_bracket", "drop: not k.known"):

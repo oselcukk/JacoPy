@@ -351,24 +351,51 @@ def _edges_or_none(node):
 def _honest_read(x) -> bool:
     """:func:`honest_identity`: memoized per COMPOUND node object in
     :data:`_READ_MEMO` (the gate's own bounded memo); an atom (its slots
-    walked) is asked afresh, never kept."""
+    walked) is asked afresh, never kept. Iterative (a tree of any depth)."""
     from jacopy.core.expr import Atom, Expr
 
-    leaf = isinstance(x, Atom)
-    if not leaf:
-        hit = _READ_MEMO.get((id(x), "honest"))
-        if hit is not None and hit[0] is x:
-            return hit[1]
-    answer = _honest_class(type(x))
-    if answer:
+    def store(n, answer):
+        results[id(n)] = answer
+        if not isinstance(n, Atom):
+            if len(_READ_MEMO) >= _READ_MEMO_MAX:
+                _READ_MEMO.clear()
+            _READ_MEMO[(id(n), "honest")] = (n, answer)
+
+    if isinstance(x, Atom):  # the common case: a leaf without slots, no walk
+        if not _honest_class(type(x)):
+            return False
         kids = _edges_or_none(x)
-        answer = kids is not None and all(not isinstance(k, Expr) or _honest_read(k) for k in kids)
-    if leaf:
-        return answer
-    if len(_READ_MEMO) >= _READ_MEMO_MAX:
-        _READ_MEMO.clear()
-    _READ_MEMO[(id(x), "honest")] = (x, answer)
-    return answer
+        if kids is None:
+            return False
+        if not kids:
+            return True
+    results: dict = {}  # id -> answer, for the nodes of this walk (held alive by ``pending``)
+    pending: dict = {}
+    stack = [(x, False)]
+    while stack:
+        n, expanded = stack.pop()
+        if expanded:
+            store(n, all(results[id(k)] for k in pending.pop(id(n))))
+            continue
+        if id(n) in results:
+            continue
+        if not isinstance(n, Atom):
+            hit = _READ_MEMO.get((id(n), "honest"))
+            if hit is not None and hit[0] is n:
+                results[id(n)] = hit[1]
+                continue
+        if not _honest_class(type(n)):
+            store(n, False)
+            continue
+        kids = _edges_or_none(n)
+        if kids is None:
+            store(n, False)
+            continue
+        kids = [k for k in kids if isinstance(k, Expr)]
+        pending[id(n)] = kids
+        stack.append((n, True))
+        stack.extend((k, False) for k in kids)
+    return results[id(x)]
 
 
 def _read_through(cls) -> bool:
@@ -479,12 +506,23 @@ def identity_key(x):
     never decides which entry an expression reads. The two forms never
     compare equal (an Expr is never equal to a tuple). A non-Expr is its own
     key."""
-    from jacopy.core.expr import Expr
+    if type(x) in _HONEST_PLAIN_LEAF:
+        return x  # the common case: a library atom class without slots (no walk)
+    from jacopy.core.expr import Atom, Expr
     from jacopy.core.order import structural_key
 
-    if not isinstance(x, Expr) or honest_identity(x):
+    if not isinstance(x, Expr):
+        return x
+    if honest_identity(x):
+        cls = type(x)
+        if isinstance(x, Atom) and is_library_class(cls) and not getattr(cls, "rewritable_slots", ()):
+            _HONEST_PLAIN_LEAF.add(cls)
         return x
     return ("caller-identity", structural_key(x))
+
+
+#: library atom classes with no slot protocol at class level, once found honest
+_HONEST_PLAIN_LEAF: set = set()
 
 
 #: the identity methods a library ``==`` / ``hash`` dispatches to. ``_key`` is not one of them: it

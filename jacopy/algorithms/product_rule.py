@@ -134,7 +134,8 @@ def _expand_act(
     own = library_node(op)
     if not (own or user_stated(op, "leibniz") or user_stated(op, "splits_over_product")):
         return site
-    if not library_rewrite_allowed(site, (op, arg), declared_head=not own):
+    caller_head = not own  # a caller's operator stating its own product rule: its head is its record
+    if not library_rewrite_allowed(site, (op, arg), declared_head=caller_head):
         return site
     if library_instance(op, Neg):
         return Neg(_expand_act(op.arg, arg, registry))
