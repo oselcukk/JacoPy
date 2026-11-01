@@ -9,22 +9,87 @@ derivation tables, deep-freeze of inference parameters.
 
 from __future__ import annotations
 
-#: classes verified as library classes (only positive answers are
-#: cached: a class asked about before its module finished binding it is
-#: re-checked later)
-_VERIFIED: set = set()
+#: ``id(class) -> class`` verified as library classes (only positive answers are cached: a class
+#: asked about before its module finished binding it is re-checked later). Keyed by IDENTITY, the
+#: class kept alive so its id is never reused: a class object is never a dict / set key nor the
+#: operand of an ``in`` test in this module (its metaclass's ``__eq__`` / ``__hash__`` would answer;
+#: K-SAG F26 C, KC r2 S-2 / M-1; ratchet tests/test_contract_caller_identity_reads.py)
+_VERIFIED: dict = {}
 
 
 def is_library_class(cls: type) -> bool:
     """(see :func:`_verified`)"""
     if not isinstance(cls, type):
         return False
-    if cls in _VERIFIED:
+    if _VERIFIED.get(id(cls)) is cls:
         return True
+    if _class_get(_NOT_LIBRARY, cls) is True:
+        return False
     ok = _verified(cls)
     if ok:
-        _VERIFIED.add(cls)
+        _VERIFIED[id(cls)] = cls
+    elif not _spells_library_module(cls):
+        # a class whose module is no ``jacopy`` module is never one (a caller's class: the check is
+        # not repeated); a ``jacopy`` spelling is re-checked (a class asked before its module bound it)
+        _class_put(_NOT_LIBRARY, cls, True)
     return ok
+
+
+#: ``id(class) -> (class, True)``: classes outside every ``jacopy`` module (bounded)
+_NOT_LIBRARY: dict = {}
+
+
+def _spells_library_module(cls) -> bool:
+    mod = _class_dict(cls).get("__module__", "")
+    return not isinstance(mod, str) or mod == "jacopy" or mod.startswith("jacopy.")
+
+
+def _class_get(table: dict, cls):
+    """THE read of a class-keyed table (``id(cls) -> (cls, value)``): the
+    stored value for this very class object, else ``_ABSENT``. No class's
+    (or metaclass's) ``__eq__`` / ``__hash__`` is asked."""
+    hit = table.get(id(cls))
+    if hit is not None and hit[0] is cls:
+        return hit[1]
+    return _ABSENT
+
+
+def _class_put(table: dict, cls, value, cap: int = 4_096) -> None:
+    """THE write of a class-keyed table (the class is kept alive: its id is
+    not reused while the entry stands). Bounded: cleared when it grows large."""
+    if len(table) >= cap:
+        table.clear()
+    table[id(cls)] = (cls, value)
+
+
+_ABSENT = object()
+
+
+def _mro(cls) -> tuple:
+    """``cls.__mro__`` read through ``type``'s own descriptor (a metaclass
+    cannot answer instead)."""
+    return _MRO_OF(cls)
+
+
+def _class_dict(k):
+    """``k.__dict__`` read through ``type``'s own descriptor."""
+    return _DICT_OF(k)
+
+
+_MRO_OF = type.__dict__["__mro__"].__get__
+_DICT_OF = type.__dict__["__dict__"].__get__
+
+
+def is_nominal_class(sub, cls) -> bool:
+    """Is ``cls`` (a class, or a tuple of classes) in the MRO of the class
+    ``sub``, by IDENTITY? THE nominal class test (K-SAG F26 C, KC r2 S-4):
+    never ``isinstance`` / ``issubclass`` (an ABC ``register``, a
+    ``__subclasshook__``, a metaclass ``__instancecheck__`` would answer)
+    and never ``in`` (a metaclass ``__eq__`` would)."""
+    mro = _mro(sub)
+    if type(cls) is tuple:
+        return any(k is c for k in mro for c in cls)
+    return any(k is cls for k in mro)
 
 
 def _verified(cls: type) -> bool:
@@ -161,38 +226,92 @@ def library_node(x) -> bool:
     ``expand``) is not: it may override the semantics the library's rule
     rests on, and nothing the caller declared says it does not. Such an object
     keeps the library class's typing; library rules do not fire on it.
-    The answer is a property of the class: cached per class (bounded)."""
-    cls = type(x)
-    hit = _LIBRARY_NODE_CLASS.get(cls)
-    if hit is None:
-        hit = _library_node_class(cls)
-        if len(_LIBRARY_NODE_CLASS) >= 4_096:
-            _LIBRARY_NODE_CLASS.clear()
-        _LIBRARY_NODE_CLASS[cls] = hit
-    return hit
+    The answer is a property of the class: cached per class (bounded).
+
+    Membership is NOMINAL (K-SAG F26 C, KC r2 S-4): a caller's class on an
+    extension base that a concrete library class claims as a virtual
+    subclass (``Sum.register(ForeignSum)``: ``isinstance`` answers yes, and a
+    library rule reading by ``isinstance`` would take it for a ``Sum``) is
+    not the library's object either. The answer for a caller's class is
+    re-derived when any ABC registration happened since
+    (:func:`abc.get_cache_token`)."""
+    return _library_node_class_cached(type(x))
 
 
-#: class -> :func:`library_node`'s answer for its instances
+#: ``id(class) -> (class, (answer, ABC cache token or None))`` of :func:`library_node`
 _LIBRARY_NODE_CLASS: dict = {}
+
+
+import abc as _abc  # noqa: E402
+
+_abc_token = _abc.get_cache_token
 
 
 def _library_node_class(cls) -> bool:
     if is_library_class(cls):
         return True
-    for k in cls.__mro__[1:]:
+    for k in _mro(cls)[1:]:
         if is_library_class(k):
-            return f"{k.__module__}.{k.__qualname__}" in EXTENSION_BASES
+            if f"{k.__module__}.{k.__qualname__}" not in EXTENSION_BASES:
+                return False
+            return not _virtual_library_member(cls)
     return True  # no library ancestor: no library class to stand in for
+
+
+def _virtual_library_member(cls) -> bool:
+    """Does a CONCRETE library node class answer ``issubclass(cls, C)``
+    without being in ``cls``'s MRO (an ABC registration of the caller's
+    class)? The library node classes are read off the loaded subclass tree
+    of ``Expr`` (the library part of it only)."""
+    for c in _concrete_library_nodes():
+        if is_nominal_class(cls, c):
+            continue
+        try:
+            if issubclass(cls, c):
+                return True
+        except Exception:  # noqa: BLE001 - an unanswerable check is a refusal (never a membership)
+            return True
+    return False
+
+
+#: ``(len(sys.modules), [concrete library node classes])``: re-read when a module was loaded since
+_CONCRETE_NODES: list = [None, ()]
+
+
+def _concrete_library_nodes() -> tuple:
+    import sys
+
+    from jacopy.core.expr import Expr
+
+    if _CONCRETE_NODES[0] == len(sys.modules):
+        return _CONCRETE_NODES[1]
+    out, stack, seen = [], [Expr], {}
+    while stack:
+        c = stack.pop()
+        if seen.get(id(c)) is c or not is_library_class(c):
+            continue  # a caller's class: neither a library node class nor the base of one
+        seen[id(c)] = c
+        stack.extend(type.__subclasses__(c))
+        if f"{c.__module__}.{c.__qualname__}" not in EXTENSION_BASES:
+            out.append(c)
+    _CONCRETE_NODES[0], _CONCRETE_NODES[1] = len(sys.modules), tuple(out)
+    return _CONCRETE_NODES[1]
 
 
 def library_instance(x, cls) -> bool:
     """THE class test a library rewrite reads an operand by (K-SAG F26 C, KC
-    S-2 / M-2; KS-1: one spelling): ``x`` is a ``cls`` AND the library's own
-    node (:func:`library_node`). A caller's subclass (``class MySum(Sum)``)
-    is not read as the library class it subclasses — it is an opaque operand
-    of the rewrite above it (never flattened, distributed, peeled or merged
-    as a ``Sum`` / ``Neg`` / ``Product`` / ``Power`` / ``Wedge``)."""
-    return isinstance(x, cls) and library_node(x)
+    S-2 / M-2; KS-1: one spelling): ``x``'s class has ``cls`` (a class or a
+    tuple) in its MRO — nominally (:func:`is_nominal_class`; an ABC
+    registration is no membership, KC r2 S-4) — AND ``x`` is the library's
+    own node (:func:`library_node`). A caller's subclass (``class
+    MySum(Sum)``) is not read as the library class it subclasses — it is an
+    opaque operand of the rewrite above it (never flattened, distributed,
+    peeled or merged as a ``Sum`` / ``Neg`` / ``Product`` / ``Power`` /
+    ``Wedge``)."""
+    t = type(x)
+    if t is cls:
+        return library_node(x)
+    return is_nominal_class(t, cls) and library_node(x)
 
 
 #: the library node classes whose EDGES a library rewrite reads in turn when it rewrites the node
@@ -297,9 +416,11 @@ _HEAD_CLASS: dict = {}
 
 
 def _head_edge(cls):
-    if cls not in _HEAD_CLASS:
-        _HEAD_CLASS[cls] = HEAD_EDGES.get(f"{cls.__module__}.{cls.__qualname__}") if is_library_class(cls) else None
-    return _HEAD_CLASS[cls]
+    hit = _class_get(_HEAD_CLASS, cls)
+    if hit is _ABSENT:
+        hit = HEAD_EDGES.get(f"{cls.__module__}.{cls.__qualname__}") if is_library_class(cls) else None
+        _class_put(_HEAD_CLASS, cls, hit)
+    return hit
 
 
 def _opaque_caller_operand(x, mode: str) -> bool:
@@ -330,7 +451,7 @@ def _opaque_caller_operand(x, mode: str) -> bool:
 #: large.
 _READ_MEMO: dict = {}
 _READ_MEMO_MAX = 20_000
-#: class -> is it a library class named in :data:`REWRITE_READS`
+#: ``id(class) -> (class, is it a library class named in`` :data:`REWRITE_READS` ``)``
 _READS_CLASS: dict = {}
 
 
@@ -349,10 +470,32 @@ def _edges_or_none(node):
 
 
 def _honest_read(x) -> bool:
-    """:func:`honest_identity`: memoized per COMPOUND node object in
-    :data:`_READ_MEMO` (the gate's own bounded memo); an atom (its slots
-    walked) is asked afresh, never kept. Iterative (a tree of any depth)."""
+    """:func:`honest_identity`. A COMPOUND node's walk is memoized in
+    :data:`_READ_MEMO` (the gate's own bounded memo) as its STRUCTURAL part
+    (every edge readable) and the caller's nodes of its tree; every read
+    re-asks those caller nodes' honesty against their classes as they are
+    NOW (:func:`_honest_node`), so a method assigned onto a caller's class
+    after the first read is seen (K-SAG F26 C, KC r2 S-5 / K1 r2 S-1). A
+    library class's methods are the library's code (assigning onto a library
+    class is patching the library). An atom (its slots walked) is asked
+    afresh, never kept. Iterative (a tree of any depth)."""
     from jacopy.core.expr import Atom, Expr
+
+    if isinstance(x, Atom):  # the common case: a leaf without slots, no walk
+        if not _honest_node(x):
+            return False
+        kids = _edges_or_none(x)
+        if kids is None:
+            return False
+        if not kids:
+            return True
+    ok, callers = _honest_walk(x, Atom, Expr)
+    return ok and all(_honest_node(c) for c in callers)
+
+
+def _honest_walk(x, Atom, Expr):
+    """``(every node honest when walked and its edges readable, the
+    caller-class nodes of the tree)`` of ``x``, memoized per compound node."""
 
     def store(n, answer):
         results[id(n)] = answer
@@ -361,21 +504,24 @@ def _honest_read(x) -> bool:
                 _READ_MEMO.clear()
             _READ_MEMO[(id(n), "honest")] = (n, answer)
 
-    if isinstance(x, Atom):  # the common case: a leaf without slots, no walk
-        if not _honest_class(type(x)):
-            return False
-        kids = _edges_or_none(x)
-        if kids is None:
-            return False
-        if not kids:
-            return True
-    results: dict = {}  # id -> answer, for the nodes of this walk (held alive by ``pending``)
+    results: dict = {}  # id -> (ok, callers), for the nodes of this walk (held alive by ``pending``)
     pending: dict = {}
     stack = [(x, False)]
     while stack:
         n, expanded = stack.pop()
         if expanded:
-            store(n, all(results[id(k)] for k in pending.pop(id(n))))
+            ok, callers, seen = True, [], {}
+            if not is_library_class(type(n)):
+                callers.append(n)
+                seen[id(n)] = n
+            for k in pending.pop(id(n)):
+                k_ok, k_callers = results[id(k)]
+                ok = ok and k_ok
+                for c in k_callers:
+                    if seen.get(id(c)) is not c:
+                        seen[id(c)] = c
+                        callers.append(c)
+            store(n, (ok, tuple(callers)))
             continue
         if id(n) in results:
             continue
@@ -384,12 +530,12 @@ def _honest_read(x) -> bool:
             if hit is not None and hit[0] is n:
                 results[id(n)] = hit[1]
                 continue
-        if not _honest_class(type(n)):
-            store(n, False)
+        if not _honest_node(n):
+            store(n, (False, ()))
             continue
         kids = _edges_or_none(n)
         if kids is None:
-            store(n, False)
+            store(n, (False, ()))
             continue
         kids = [k for k in kids if isinstance(k, Expr)]
         pending[id(n)] = kids
@@ -398,11 +544,28 @@ def _honest_read(x) -> bool:
     return results[id(x)]
 
 
+def _honest_node(n) -> bool:
+    """Does the node ``n`` compare, hash and state its identity by the
+    library's code? Its class (:func:`_honest_class`, asked as the class is
+    now) and, for a caller's class, its own instance dictionary (an instance
+    attribute shadowing an identity read, ``n.__dict__["_key"]``)."""
+    cls = type(n)
+    if not _honest_class(cls):
+        return False
+    if is_library_class(cls) or _library_node_class_cached(cls):
+        return True  # a library class; or a caller's class on an extension base (its protocol is its own)
+    try:
+        d = object.__getattribute__(n, "__dict__")
+    except AttributeError:
+        return True
+    return not d or IDENTITY_READS.isdisjoint(d)
+
+
 def _read_through(cls) -> bool:
-    hit = _READS_CLASS.get(cls)
-    if hit is None:
+    hit = _class_get(_READS_CLASS, cls)
+    if hit is _ABSENT:
         hit = is_library_class(cls) and f"{cls.__module__}.{cls.__qualname__}" in REWRITE_READS
-        _READS_CLASS[cls] = hit
+        _class_put(_READS_CLASS, cls, hit)
     return hit
 
 
@@ -461,19 +624,17 @@ def same_structure(a, b) -> bool:
         return True
     if a is None or b is None or type(a) is not type(b) or not is_library_class(type(a)):
         return False
-    eq = None
-    for k in type(a).__mro__:
-        if "__eq__" in k.__dict__:
-            eq = k.__dict__["__eq__"]
-            break
-    if eq is None or not is_library_class(_owner_class(type(a), "__eq__")):
+    owner = _owner_class(type(a), "__eq__")
+    if owner is object or not is_library_class(owner):
         return False
-    return eq(a, b) is True
+    return _class_dict(owner)["__eq__"](a, b) is True
 
 
 def _owner_class(cls, name):
-    for k in cls.__mro__:
-        if name in k.__dict__:
+    """The first class of ``cls``'s MRO whose body defines ``name``
+    (``object`` when none does), read through ``type``'s own descriptors."""
+    for k in _mro(cls):
+        if name in _class_dict(k):
             return k
     return object
 
@@ -506,7 +667,8 @@ def identity_key(x):
     never decides which entry an expression reads. The two forms never
     compare equal (an Expr is never equal to a tuple). A non-Expr is its own
     key."""
-    if type(x) in _HONEST_PLAIN_LEAF:
+    t = type(x)
+    if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return x  # the common case: a library atom class without slots (no walk)
     from jacopy.core.expr import Atom, Expr
     from jacopy.core.order import structural_key
@@ -514,48 +676,157 @@ def identity_key(x):
     if not isinstance(x, Expr):
         return x
     if honest_identity(x):
-        cls = type(x)
-        if isinstance(x, Atom) and is_library_class(cls) and not getattr(cls, "rewritable_slots", ()):
-            _HONEST_PLAIN_LEAF.add(cls)
+        if isinstance(x, Atom) and is_library_class(t) and not getattr(t, "rewritable_slots", ()):
+            _HONEST_PLAIN_LEAF[id(t)] = t
         return x
     return ("caller-identity", structural_key(x))
 
 
-#: library atom classes with no slot protocol at class level, once found honest
-_HONEST_PLAIN_LEAF: set = set()
+#: ``id(class) -> class``: library atom classes with no slot protocol at class level, once found honest
+_HONEST_PLAIN_LEAF: dict = {}
 
 
-#: the identity methods a library ``==`` / ``hash`` dispatches to. ``_key`` is not one of them: it
-#: is the identity PAYLOAD protocol (an extension-base class states its identity through it), read
-#: by the structural key as well, so both identities agree on it
+#: the identity methods a library ``==`` / ``hash`` dispatches to: a caller's class (on any base)
+#: that defines one compares by its own code
 _IDENTITY_METHODS = ("__eq__", "__ne__", "__hash__")
-#: class -> ((the class's resolved identity methods), are they all the library's own). The entry is
-#: re-checked against the methods the class resolves NOW (a method assigned onto the class later is
-#: seen); classes only, never nodes, are kept (a node is not kept alive by the check)
-_HONEST_CLASS: dict = {}
-_HONEST_CLASS_MAX = 4_096
+
+#: THE node attributes the library's identity path reads by dynamic dispatch — ``Expr.__eq__`` /
+#: ``Expr.__hash__``, the structural key (``order._Encoder._expr`` / ``degree``, ``order._lazy_order``)
+#: and the edge reader (``fields.children_of`` / ``slots_of``). One set, derived from the code: the
+#: ratchet tests/test_contract_caller_identity_reads.py re-reads those functions and requires the
+#: attributes they read on the node to be exactly these (K-SAG F26 C, KC r2 S-1). On an EXTENSION
+#: base they are the caller's own identity protocol (``_key`` states its payload); a caller's
+#: subclass of a CONCRETE library class that provides one of its own (``class KeyForm(Form): def
+#: _key(self): return ("same",)``) does not state the library node's identity: such a node has an
+#: OPAQUE identity (:func:`opaque_identity`, its object identity), never a value read off its code.
+IDENTITY_READS = frozenset({
+    "_key",
+    "children",
+    "rewritable_slots",
+    "is_atom",
+    "degree",
+    "dummy",
+    "range_",
+    "body",
+})
 
 
-#: library classes whose identity methods are the library's (the library's own code is not re-read)
-_HONEST_LIBRARY: set = set()
+#: ``id(class) -> class``: library classes whose identity methods are the library's (the library's
+#: own code is not re-read; assigning onto a library class is patching the library)
+_HONEST_LIBRARY: dict = {}
 
 
 def _honest_class(cls) -> bool:
-    if cls in _HONEST_LIBRARY:
+    """Does ``cls``, AS IT IS NOW (its MRO bodies read through ``type``'s
+    own descriptors; nothing cached for a caller's class, so a method
+    assigned onto it later is seen), compare, hash and state identity by
+    library code? No ``__eq__`` / ``__ne__`` / ``__hash__`` of a caller's
+    class on the way; for a caller's subclass of a concrete library class,
+    no :data:`IDENTITY_READS` attribute of a caller's class either."""
+    if _HONEST_LIBRARY.get(id(cls)) is cls:
         return True
-    now = tuple(getattr(cls, m, None) for m in _IDENTITY_METHODS)
-    hit = _HONEST_CLASS.get(cls)
-    if hit is not None and all(a is b for a, b in zip(hit[0], now)):
-        return hit[1]
+    if is_library_class(cls):
+        if _class_profile(cls)[0]:
+            _HONEST_LIBRARY[id(cls)] = cls
+            return True
+        return False
+    dunders_ok, overrides = _class_profile(cls)
+    return dunders_ok and (_library_node_class_cached(cls) or not overrides)
+
+
+#: the attribute hooks that answer EVERY read, an identity read included (``__getattr__`` answers a
+#: read no class body defines — ``rewritable_slots`` of a node without slots)
+_ATTRIBUTE_HOOKS = ("__getattr__", "__getattribute__")
+
+
+def _overrides_identity_reads(cls) -> bool:
+    return _class_profile(cls)[1]
+
+
+#: ``id(class) -> (class, (its MRO, the sizes of its caller classes' bodies, the read set), answer)``
+#: of :func:`_class_profile`
+_CLASS_PROFILE: dict = {}
+
+
+def _class_profile(cls):
+    """``(no caller dunder among __eq__ / __ne__ / __hash__, a caller's class provides an
+    IDENTITY_READS attribute or an attribute hook)`` of ``cls`` AS IT IS NOW. Memoized per class
+    against a snapshot of its state: its MRO object (``__bases__`` reassigned: a new MRO) and the size
+    of every caller class body in it (a method assigned onto or deleted from such a class changes it;
+    one replaced in place was the caller's already). A library class body is the library's code."""
+    mro = _MRO_OF(cls)
+    hit = _CLASS_PROFILE.get(id(cls))
+    if hit is not None and hit[0] is cls:
+        (old_mro, callers, sizes, reads), answer = hit[1]
+        if old_mro is mro and reads is IDENTITY_READS:
+            for k, n in zip(callers, sizes):
+                if len(_DICT_OF(k)) != n:
+                    break
+            else:
+                return answer
+    callers = tuple(k for k in mro if k is not object and not is_library_class(k))
+    state = (mro, callers, tuple(len(_DICT_OF(k)) for k in callers), IDENTITY_READS)
+
+    def caller_owned(m):
+        owner = _owner_class(cls, m)
+        return owner is not object and not is_library_class(owner)
+
     # ``object``'s own method (the default ``__ne__``, which inverts ``__eq__``) is no caller's code
-    answer = all(_owner_class(cls, m) is object or is_library_class(_owner_class(cls, m)) for m in _IDENTITY_METHODS)
-    if answer and is_library_class(cls):
-        _HONEST_LIBRARY.add(cls)
-        return True
-    if len(_HONEST_CLASS) >= _HONEST_CLASS_MAX:
-        _HONEST_CLASS.clear()
-    _HONEST_CLASS[cls] = (now, answer)
+    answer = (not any(caller_owned(m) for m in _IDENTITY_METHODS),
+              any(caller_owned(m) for m in (*IDENTITY_READS, *_ATTRIBUTE_HOOKS)))
+    _class_put(_CLASS_PROFILE, cls, (state, answer))
     return answer
+
+
+def _library_node_class_cached(cls) -> bool:
+    """:func:`library_node`'s answer for the instances of ``cls``."""
+    hit = _class_get(_LIBRARY_NODE_CLASS, cls)
+    if hit is not _ABSENT and (hit[1] is None or hit[1] == _abc_token()):
+        return hit[0]
+    answer = _library_node_class(cls)
+    _class_put(_LIBRARY_NODE_CLASS, cls, (answer, None if is_library_class(cls) else _abc_token()))
+    return answer
+
+
+def opaque_identity(node):
+    """``None`` when ``node`` states its identity by library code (or by its
+    own extension-base protocol); else THE serial of its OPAQUE identity
+    (K-SAG F26 C, KC r2 S-1): a caller's subclass of a concrete library class
+    that provides an :data:`IDENTITY_READS` attribute of its own (or carries
+    one in its instance dictionary) is identified by the object alone — the
+    structural key, ``==`` and ``hash`` never run its ``_key`` / ``children``
+    / … A serial is never reused (the node is kept alive while its entry
+    stands; the table is bounded)."""
+    cls = type(node)
+    if _HONEST_LIBRARY.get(id(cls)) is cls:
+        return None
+    if is_library_class(cls):
+        _honest_class(cls)  # a library class: its methods are the library's (the fast path of ``==``)
+        return None
+    if _library_node_class_cached(cls):
+        return None
+    if not _overrides_identity_reads(cls):
+        try:
+            d = object.__getattribute__(node, "__dict__")
+        except AttributeError:
+            return None
+        if not d or IDENTITY_READS.isdisjoint(d):
+            return None
+    hit = _OPAQUE_IDS.get(id(node))
+    if hit is not None and hit[0] is node:
+        return hit[1]
+    if len(_OPAQUE_IDS) >= 20_000:
+        _OPAQUE_IDS.clear()
+    serial = next(_OPAQUE_SERIAL)
+    _OPAQUE_IDS[id(node)] = (node, serial)
+    return serial
+
+
+#: ``id(node) -> (node, serial)`` of :func:`opaque_identity`
+_OPAQUE_IDS: dict = {}
+import itertools as _itertools  # noqa: E402
+
+_OPAQUE_SERIAL = _itertools.count(1)
 
 
 def honest_identity(x) -> bool:
@@ -811,7 +1082,7 @@ def is_nominal(obj, cls) -> bool:
     the record readers: never ``isinstance``, which an ABC registration
     (``Definition.register``), a ``__subclasshook__`` or a ``__class__``
     property of a caller's object could answer (review K-57)."""
-    return cls in type(obj).__mro__
+    return is_nominal_class(type(obj), cls)
 
 
 def _step_slot(step, slot):
@@ -1078,17 +1349,19 @@ _MISSING = object()
 
 def _value_key(v):
     from jacopy.core.expr import Expr
-    from jacopy.core.order import structural_key
+    from jacopy.core.order import _family, structural_key
 
     if isinstance(v, Expr):
         return ("expr", structural_key(v))
     if isinstance(v, tuple):
         return ("tuple",) + tuple(_value_key(x) for x in v)
+    # the value's class by its family (library data), never the class object (its metaclass's
+    # ``__hash__`` / ``__eq__`` would answer; KC r2 S-2)
     try:
         hash(v)
-        return ("value", type(v), v)
+        return ("value", _family(type(v)), v)
     except TypeError:
-        return ("repr", type(v), repr(v))
+        return ("repr", _family(type(v)), repr(v))
 
 
 def _show(v) -> str:

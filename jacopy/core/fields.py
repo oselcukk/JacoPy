@@ -100,8 +100,20 @@ def rebuilt_display_name(node: Expr, new_slots: Tuple[Expr, ...]):
 
 
 def edges(node: Expr) -> Tuple[Expr, ...]:
-    """Every sub-expression edge of ``node``: children, then slots."""
+    """Every sub-expression edge of ``node``: children, then slots. A node
+    with an OPAQUE identity (:func:`jacopy.core.trust.opaque_identity`: a
+    caller's subclass of a concrete library class whose ``children`` /
+    ``rewritable_slots`` / … are its own code) shows none: its accessors
+    are never run (K-SAG F26 C, KC r2 S-1 / K-1)."""
+    if _opaque_identity(node) is not None:
+        return ()
     return children_of(node) + slots_of(node)
+
+
+def _opaque_identity(node):
+    from jacopy.core.trust import opaque_identity
+
+    return opaque_identity(node)
 
 
 def rebuilt_as(node: Expr, out):
@@ -177,11 +189,13 @@ def library_rebuild(node: Expr, new_children):
     :func:`rebuilt_as` keeps the caller's class (or leaves the node
     unchanged when the library cannot build it: ``SigPairing`` with its own
     ``__init__``)."""
-    from jacopy.core.trust import library_node
+    from jacopy.core.trust import library_node, opaque_identity
 
     new_children = tuple(new_children)
     if library_node(node):
         return node._rebuild(new_children)
+    if opaque_identity(node) is not None:
+        return node  # its edges are the caller's code (an overridden ``children``): never rebuilt (KC r2 S-1)
     owner, method = _library_method(type(node), "_rebuild")
     if owner is not None and owner.__name__ != "Expr":
         try:
@@ -199,10 +213,12 @@ def library_rebuild(node: Expr, new_children):
 
 def library_with_slots(node: Expr, *new_slots):
     """:func:`library_rebuild` for the slots of ``node`` (``with_slots``)."""
-    from jacopy.core.trust import library_node
+    from jacopy.core.trust import library_node, opaque_identity
 
     if library_node(node):
         return node.with_slots(*new_slots)
+    if opaque_identity(node) is not None:
+        return node  # its slots are the caller's code: never rebuilt (KC r2 S-1)
     owner, method = _library_method(type(node), "with_slots")
     if owner is None:
         return node
@@ -221,7 +237,12 @@ def _is_library(k) -> bool:
 def rebuild(node: Expr, new_edges: Tuple[Expr, ...]) -> Expr:
     """Rebuild ``node`` with ``new_edges`` (children first, then slots,
     in :func:`edges` order). Returns ``node`` itself when every edge is
-    identical (no rebuild, no metadata risk)."""
+    identical (no rebuild, no metadata risk). A node with an opaque
+    identity has no edges (:func:`edges`): it is returned unchanged."""
+    if _opaque_identity(node) is not None:
+        if tuple(new_edges):
+            raise JacoPyValueError(f"rebuild: {type(node).__name__} has an opaque identity and no edges")
+        return node
     kids = children_of(node)
     slots = slots_of(node)
     new_edges = tuple(new_edges)
@@ -292,12 +313,18 @@ def _is_leaf(v: Any) -> bool:
         # exactly like a module global a node's methods read (review K-54,
         # by design; docs/explanation/trust-model.md)
         return True
-    if type(v) in (str, bytes, bool, int, float, Fraction, Degree):
+    if _type_is_one_of(type(v), (str, bytes, bool, int, float, Fraction, Degree)):
         return True
     if isinstance(v, enum.Enum):
         val = _enum_value(v)
         return not isinstance(val, Expr) and _is_leaf(val)  # an Expr value is entered, not hidden
     return False
+
+
+def _type_is_one_of(t, classes) -> bool:
+    """Is the class ``t`` one of ``classes``, by IDENTITY (never ``in``: a
+    metaclass ``__eq__`` would answer; K-SAG F26 C, KC r2 S-2)?"""
+    return any(t is c for c in classes)
 
 
 def _stored_field(obj, name):
@@ -355,11 +382,11 @@ def payload_view(v: Any):
     if _is_leaf(v):
         return None
     t = type(v)
-    if t in (tuple, list, collections.deque):
+    if _type_is_one_of(t, (tuple, list, collections.deque)):
         return ("tuple", tuple(v))
     if isinstance(v, tuple) and hasattr(t, "_fields") and t.__iter__ is tuple.__iter__:
         return ("tuple", tuple(tuple.__iter__(v)))
-    if t in (frozenset, set):
+    if _type_is_one_of(t, (frozenset, set)):
         return ("set", tuple(v))
     if t is dict:
         return ("dict", tuple(dict.items(v)))

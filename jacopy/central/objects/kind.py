@@ -907,7 +907,8 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         return declared if declared is not None else graded
 
     # --- bilinear combinations --------------------------------------
-    if isinstance(expr, (Neg, Sum, Product)) and type(expr) not in (Neg, Sum, Product):
+    if isinstance(expr, (Neg, Sum, Product)) and type(expr) is not Neg and type(expr) is not Sum \
+            and type(expr) is not Product:  # identity tests: a metaclass __eq__ never answers (KC r2 S-2)
         from jacopy.core.trust import library_node
 
         if not library_node(expr):

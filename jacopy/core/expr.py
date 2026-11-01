@@ -81,10 +81,22 @@ class Expr(ABC):
             return True
         if not isinstance(other, Expr):
             return NotImplemented
-        return type(self) is type(other) and self._key() == other._key()
+        t = type(self)
+        if t is not type(other):
+            return False
+        if _HONEST_LIBRARY.get(id(t)) is not t and (_opaque_identity(self) is not None or _opaque_identity(other) is not None):
+            # a caller's subclass of a concrete library class with identity reads of its own: its
+            # object identity only, its ``_key`` never run (K-SAG F26 C, KC r2 S-1)
+            return False
+        return self._key() == other._key()
 
     def __hash__(self) -> int:
-        return hash((type(self).__name__, self._key()))
+        t = type(self)
+        if _HONEST_LIBRARY.get(id(t)) is not t:
+            serial = _opaque_identity(self)
+            if serial is not None:
+                return hash((t.__name__, "opaque-identity", serial))
+        return hash((t.__name__, self._key()))
 
     # ---- traversal -------------------------------------------------- #
 
@@ -249,6 +261,22 @@ def _library_instance(x, cls) -> bool:
 _LIBRARY_INSTANCE = None
 
 
+def _opaque_identity(x):
+    """:func:`jacopy.core.trust.opaque_identity` (imported on first use)."""
+    global _OPAQUE_IDENTITY
+    if _OPAQUE_IDENTITY is None:
+        from jacopy.core.trust import opaque_identity
+
+        _OPAQUE_IDENTITY = opaque_identity
+    return _OPAQUE_IDENTITY(x)
+
+
+_OPAQUE_IDENTITY = None
+#: THE trust module's table of library classes known honest (``id(class) -> class``; the same dict
+#: object, filled there): the fast path of ``==`` / ``hash``
+from jacopy.core.trust import _HONEST_LIBRARY  # noqa: E402
+
+
 def _is_integer_value(expr: "Expr", value: int) -> bool:
     return isinstance(expr, Integer) and expr.value == value
 
@@ -349,13 +377,17 @@ class Integer(Atom):
 
     def __new__(cls, value: int):
         v = _exact_int(value, "Integer")
-        cached = cls._cache.get(v)
-        if cached is not None:
-            return cached
+        # the singleton cache is the LIBRARY numeral's: a caller's subclass always builds its own
+        # node (never the library's 1, never a cached caller node; K-SAG F26 C, KC r2 K-7)
+        library = cls is Integer
+        if library:
+            cached = Integer._cache.get(v)
+            if cached is not None:
+                return cached
         inst = super().__new__(cls)
         inst._value = v
-        if v in (-1, 0, 1):
-            cls._cache[v] = inst
+        if library and v in (-1, 0, 1):
+            Integer._cache[v] = inst
         return inst
 
     def __init__(self, value: int):
@@ -397,8 +429,8 @@ class Rational(Atom):
         if g:
             p_i //= g
             q_i //= g
-        if q_i == 1:
-            return Integer(p_i)
+        if q_i == 1 and cls is Rational:
+            return Integer(p_i)  # the library's collapse; a caller's subclass keeps its class (KC r2 K-7)
         inst = super().__new__(cls)
         inst._p = p_i
         inst._q = q_i
