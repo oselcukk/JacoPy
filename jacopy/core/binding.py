@@ -373,7 +373,9 @@ def _subst(node, var, bv, value, value_free, memo):
         if slots:
             new_slots = tuple(_subst(s, var, bv, value, value_free, memo) for s in slots)
             if any(a is not b for a, b in zip(new_slots, slots)):
-                out = node.with_slots(*new_slots)
+                from jacopy.core.fields import library_with_slots
+
+                out = library_with_slots(node, *new_slots)
         if bv.sort == "index" and bv.key in _index_labels(out):
             # the atom's own label renaming (an index -> index rename is
             # idempotent, so its slot walk repeating the rename is harmless)

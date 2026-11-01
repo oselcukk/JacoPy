@@ -139,6 +139,10 @@ ALLOWED_DYNAMIC = {
         "copies a library-built node's stored state into the caller's class (K-SAG F26 C class-keeping rebuild)",
     ("core/fields.py", "rebuilt_as", "__getattribute__"):
         "reads a library-built node's slot state by its declared slot name (K-SAG F26 C class-keeping rebuild)",
+    ("core/fields.py", "_library_method", ".__dict__"):
+        "the LIBRARY class's own rebuild method of a caller's subclass, never the caller's (K-SAG F26 C, KC S-3)",
+    ("core/fields.py", "_library_method", "__dict__[]"):
+        "the LIBRARY class's own rebuild method of a caller's subclass, never the caller's (K-SAG F26 C, KC S-3)",
     ("core/fields.py", "references", "getattr"): _FIELDS,
     ("core/order.py", "_Encoder._expr", ".__dict__"): "the library numerals' own slot descriptors (K-66)",
     ("core/order.py", "_Encoder._expr", "__dict__[]"): "the library numerals' own slot descriptors (K-66)",

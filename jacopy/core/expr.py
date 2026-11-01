@@ -124,7 +124,9 @@ class Expr(ABC):
                 f"{type(self).__name__} with {len(children_list)} children"
             )
         children_list[idx] = children_list[idx].replace_at(path[1:], new)
-        return self._rebuild(tuple(children_list))
+        from jacopy.core.fields import library_rebuild
+
+        return library_rebuild(self, tuple(children_list))
 
     def clone(self) -> "Expr":
         """Return ``self``.
@@ -231,6 +233,20 @@ def _wrap(value: object) -> "Expr":
     raise TypeError(
         f"Cannot coerce object of type {type(value).__name__!r} to Expr"
     )
+
+
+def _library_instance(x, cls) -> bool:
+    """:func:`jacopy.core.trust.library_instance` (imported on first use: the
+    trust module reads this one's classes)."""
+    global _LIBRARY_INSTANCE
+    if _LIBRARY_INSTANCE is None:
+        from jacopy.core.trust import library_instance
+
+        _LIBRARY_INSTANCE = library_instance
+    return _LIBRARY_INSTANCE(x, cls)
+
+
+_LIBRARY_INSTANCE = None
 
 
 def _is_integer_value(expr: "Expr", value: int) -> bool:
@@ -488,7 +504,7 @@ class Sum(Expr):
         """
         flat: list[Expr] = []
         for a in args:
-            if isinstance(a, Sum):
+            if _library_instance(a, Sum):  # a caller's subclass is one term, never flattened (K-SAG F26 C)
                 flat.extend(a._children)
             else:
                 flat.append(a)
@@ -540,7 +556,7 @@ class Product(Expr):
         """
         flat: list[Expr] = []
         for a in args:
-            if isinstance(a, Product):
+            if _library_instance(a, Product):  # a caller's subclass is one factor, never flattened (K-SAG F26 C)
                 flat.extend(a._children)
             else:
                 flat.append(a)

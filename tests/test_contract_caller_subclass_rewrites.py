@@ -296,7 +296,12 @@ def test_wrong_fix_without_the_gate_the_canonical_form_rewrites_the_callers_powe
     reg, f, *_ = _world()
     from jacopy.proof.registry_facts import registry_context
 
+    import importlib
+
+    C = importlib.import_module("jacopy.algorithms.canonicalize")
     monkeypatch.setattr(T, "library_rewrite_allowed", lambda *a, **k: True)
+    # the operand class test is the second guard (K-SAG F26 C, KC S-2 / M-2): the wrong fix removes both
+    monkeypatch.setattr(C, "library_instance", isinstance)
     with registry_context(reg):
         assert canonicalize(Product(MyPower(f, Integer(-1)), f)) == Integer(1)
 
@@ -348,6 +353,15 @@ NODE_SITES = {
     ("proof/kernel/extensionality.py", "_zero_why"),
     ("core/trust.py", "library_rewrite_allowed"),
     ("core/trust.py", "_edges_clear"),
+    # K-SAG F26 C, correction round 1: THE operand class test (KC S-2 / M-2), THE rebuild of a
+    # caller's node (KC S-3 / K-1), the inherited type of a caller's evaluation (KC M-1), the
+    # rewrite's smart-constructor choice (a caller's node is rebuilt in its own class)
+    ("core/trust.py", "library_instance"),
+    ("core/fields.py", "library_rebuild"),
+    ("core/fields.py", "library_with_slots"),
+    ("central/objects/kind.py", "_inherited_type"),
+    ("central/objects/kind.py", "_act_value_of"),  # the branch typing of _act_value (its ``own``)
+    ("algorithms/rewrite.py", "_rebuild"),
 }
 #: methods that rebuild a node (THE class-keeping rebuild applies to each library one)
 REBUILD_METHODS = ("_rebuild", "with_slots", "with_carrier", "with_name", "with_args", "with_dummy", "with_fixed")

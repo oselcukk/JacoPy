@@ -1009,7 +1009,9 @@ def _undeclared_structure(side: str, node: Expr) -> str:
     an operand is a caller's structure that declares no output kind or degree
     (K-SAG F25-T4: no value is "opaque" any more — the D5 exemption is gone)."""
     return (f"the {side}-hand side cannot be typed at {node._repr_inner()}: an operand is a caller's structure "
-            "that declares no output kind or degree (declare it — e.g. wedge_degree, value_kind)")
+            # the attributes THE typing reads (kind.user_declared_kind; K-SAG F26 C, KC K-5: value_kind
+            # is a slot-class protocol, never an output kind)
+            "that declares no output kind or degree (declare it — e.g. wedge_degree, degree, is_constant)")
 
 
 def _non_natural_powers(e: Expr):

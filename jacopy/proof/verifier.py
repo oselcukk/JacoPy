@@ -374,7 +374,9 @@ def _expand_all_brackets(
     new_children = tuple(_expand_all_brackets(c, registry, callers) for c in expr.children)
     if new_children == tuple(expr.children):
         return expr
-    return expr._rebuild(new_children)
+    from jacopy.core.fields import library_rebuild
+
+    return library_rebuild(expr, new_children)
 
 
 def _unfold_once(node: BracketApply, registry, callers: list) -> Expr:

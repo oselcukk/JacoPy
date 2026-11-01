@@ -212,6 +212,28 @@ def _free_zero(kind: str, bundle) -> Kind:
     return Kind(kind, bundle=bundle, zero=True, any_degree=True)
 
 
+def _inherited_type(expr, typed: Kind, bare: Kind = None, *, force: bool = False) -> Kind:
+    """The type a caller's subclass of a concrete library node class
+    inherits from its library class's typing ``typed`` (K-SAG F26 C, KC M-1):
+    the TYPE, never a VALUE claim — where the library node is the zero
+    (``⟨a, 0⟩``, ``w(X, X)`` alternating), the caller's node is a value of
+    that type, not the zero (THE predicate
+    :func:`jacopy.core.trust.library_node`). A library node: ``typed``.
+    Where the library typing answers the bare numeral (a type fixed by the
+    slot it fills), the caller's node is ``bare`` (a pairing: a function;
+    else unknown). ``force``: the caller asked already (a library node over
+    a caller's operator, :func:`_act_value`)."""
+    from jacopy.core.trust import library_node
+
+    if not force and library_node(expr):
+        return typed
+    if typed.kind == "zero":
+        return UNKNOWN if bare is None else bare
+    if typed.zero:
+        return replace(typed, zero=False, any_degree=False)
+    return typed
+
+
 def _zero_of(value: Kind, zeros) -> Kind:
     """THE zero of the computed type ``value`` of a node (multilinear in its
     operands) whose zero operands are ``zeros``: of an OPEN degree when one of
@@ -1067,12 +1089,10 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     from jacopy.core.tensor_product import TensorProduct
     from jacopy.core.wedge import Wedge
 
-    if type(expr) is Pairing:
-        return _kind_of_pairing(expr, registry)
-    if type(expr) is MultiEval:
-        return _kind_of_multi_eval(expr, registry)
-    if isinstance(expr, (Pairing, MultiEval)):
-        return UNKNOWN  # a subclass may evaluate otherwise
+    if isinstance(expr, Pairing):
+        return _inherited_type(expr, _kind_of_pairing(expr, registry), FUNCTION)
+    if isinstance(expr, MultiEval):
+        return _inherited_type(expr, _kind_of_multi_eval(expr, registry))
     if isinstance(expr, IndexedSum):
         return kind_of(expr.body, registry)  # Σ_i body grades like its body; the bound index does not grade
     if isinstance(expr, (Symmetrization, Antisymmetrization)):
@@ -2356,7 +2376,22 @@ def _kind_of_act(expr, registry) -> Kind:
     return value
 
 
-def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
+def _act_value(expr, registry) -> Kind:
+    """The type of the value of ``expr = Act(D, a)`` (:func:`_act_value_of`).
+    ONE rule for every zero source (K-SAG F26 C, KC M-4): when the node or
+    its operator is a caller's subclass of a concrete library class
+    (``class MyAct(Act)``, ``MyMVI(P)``, ``MyInterior``), no branch's zero is
+    a value claim of the caller's node: the type is inherited, the zero is not
+    (:func:`_inherited_type`)."""
+    from jacopy.core.trust import library_node
+
+    typed = _act_value_of(expr, registry)
+    if library_node(expr) and library_node(expr.op):
+        return typed
+    return _inherited_type(expr, typed, force=True)
+
+
+def _act_value_of(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     """``degree(Act(D, a)) = action_shift(D, domain(a)) + degree(a)`` —
     only when ``D``'s homogeneous shift on that domain is known:
     ``X(f)`` a function, ``d: +1``, ``ι_X: −1``, ``ι_P: −p``,
@@ -2381,7 +2416,13 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
     from jacopy.central.objects.musical import Flat, Sharp
 
     op, arg = expr.op, expr.arg
-    own = library_node(op)
+    own = library_node(expr) and library_node(op)  # the node's class AND its operator's (KC M-4)
+
+    def _lowered(degree, bundle):
+        # a lowering below degree 0 is the library operator's zero; a caller's operator's value
+        # is a scalar of that family (a function), not the zero (KC M-4: ι_P a, deg a < p)
+        out = _form_or_lower(degree, bundle)
+        return FUNCTION if (out is ZERO and not own) else out
 
     def _op_zero(kind, bundle):
         # the library operator's value on the numeral 0 is that zero; a caller's operator's is
@@ -2525,7 +2566,7 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
                     return MISMATCH  # a section of one bundle does not contract a form of another
             elif is_section_valued(op.vector) and inner.bundle is not None and _is_tangent_bundle(inner.bundle):
                 return MISMATCH
-            return _form_or_lower(inner.degree - 1, carried)
+            return _lowered(inner.degree - 1, carried)
         if inner.kind == "form":
             ok, carried = _carried_bundle(inner.bundle, vk.bundle)  # KS-9: unified (K-SAG F25-5 B)
             if not ok:
@@ -2603,7 +2644,7 @@ def _act_value(expr, registry) -> Kind:  # noqa: C901 - one dispatch
                 # a multivector of one bundle does not contract a form of another
                 # (K-SAG F25-3, F25G2 T2a K-1: ι_{u∧v}(α∧β), u, v E-sections)
                 return MISMATCH
-            return _form_or_lower(inner.degree - p.degree, carried)
+            return _lowered(inner.degree - p.degree, carried)
         if inner.kind == "form" and p.kind in ("vector", "multivector"):
             ok, carried = _carried_bundle(inner.bundle, p.bundle)  # KS-9: unified (K-SAG F25-5 B)
             if not ok:

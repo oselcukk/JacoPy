@@ -88,8 +88,10 @@ class Wedge(Expr):
           and a one-factor wedge to that factor.
         """
         flat: list[Expr] = []
+        from jacopy.core.expr import _library_instance
+
         for a in args:
-            if isinstance(a, Wedge):
+            if _library_instance(a, Wedge):  # a caller's subclass is one factor, never flattened (K-SAG F26 C)
                 flat.extend(a._children)
             else:
                 flat.append(a)

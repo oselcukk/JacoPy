@@ -39,6 +39,8 @@ from jacopy.core.expr import (
     Sum,
     Zero,
 )
+from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 # --------------------------------------------------------------------- #
@@ -69,19 +71,19 @@ def canonicalize(expr: Expr) -> Expr:
 
     from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
 
-    if isinstance(expr, (Neg, Sum, Product, Power)) and not library_rewrite_allowed(expr, new_children):
-        return expr._rebuild(new_children)
-    if isinstance(expr, Neg):
+    if library_instance(expr, (Neg, Sum, Product, Power)) and not library_rewrite_allowed(expr, new_children):
+        return library_rebuild(expr, new_children)
+    if library_instance(expr, Neg):
         return _canon_neg(new_children[0])
-    if isinstance(expr, Sum):
+    if library_instance(expr, Sum):
         return _canon_sum(new_children)
-    if isinstance(expr, Product):
+    if library_instance(expr, Product):
         return _canon_product(new_children)
-    if isinstance(expr, Power):
+    if library_instance(expr, Power):
         return _canon_power(new_children[0], new_children[1])
 
     # Unknown compound, rebuild preserving structure.
-    return expr._rebuild(new_children)
+    return library_rebuild(expr, new_children)
 
 
 # --------------------------------------------------------------------- #
@@ -115,13 +117,13 @@ def _from_fraction(f: Fraction) -> Expr:
 
 def _canon_neg(arg: Expr) -> Expr:
     """Normalize ``Neg(arg)`` given an already-canonical ``arg``."""
-    if isinstance(arg, Neg):
+    if library_instance(arg, Neg):
         return arg.arg
     if isinstance(arg, Integer):
         return Integer(-arg.value)
     if isinstance(arg, Rational):
         return Rational(-arg.p, arg.q)
-    if isinstance(arg, Sum):
+    if library_instance(arg, Sum):
         # Push Neg through Sum: −(a + b + c) → (−a) + (−b) + (−c).
         # This lets like-term collection cancel across signs (e.g.
         # `X − (X − Y) → Y`). Each child is already canonical, so
@@ -150,17 +152,17 @@ def _coeff_and_core(term: Expr) -> Tuple[Fraction, Expr]:
       coefficient; the rest becomes the core.
     * Anything else is considered the core with coefficient ``1``.
     """
-    if isinstance(term, Neg):
+    if library_instance(term, Neg):
         c, core = _coeff_and_core(term.arg)
         return (-c, core)
     frac = _as_fraction(term)
     if frac is not None:
         return (frac, One)
-    if isinstance(term, Product):
+    if library_instance(term, Product):
         coeff = Fraction(1)
         rest: List[Expr] = []
         for f in term.children:
-            if isinstance(f, Neg):
+            if library_instance(f, Neg):
                 inner = f.arg
                 ff = _as_fraction(inner)
                 if ff is not None:
@@ -193,7 +195,7 @@ def _combine_coeff(coeff: Fraction, core: Expr) -> Expr:
     if coeff == -1:
         return Neg(core)
     c_expr = _from_fraction(coeff)
-    if isinstance(core, Product):
+    if library_instance(core, Product):
         return Product(c_expr, *core.children)
     return Product(c_expr, core)
 
@@ -263,7 +265,7 @@ def like_terms_sum(children, *, sort: bool) -> Expr:
       ``0·x``."""
     flat: List[Expr] = []
     for c in children:
-        if isinstance(c, Sum):
+        if library_instance(c, Sum):
             flat.extend(c.children)
         else:
             flat.append(c)
@@ -329,7 +331,7 @@ def _canon_product(children: Tuple[Expr, ...]) -> Expr:
     # Flatten nested Products (child canonicalization may leave them).
     flat: List[Expr] = []
     for c in children:
-        if isinstance(c, Product):
+        if library_instance(c, Product):
             flat.extend(c.children)
         else:
             flat.append(c)
@@ -337,7 +339,7 @@ def _canon_product(children: Tuple[Expr, ...]) -> Expr:
     coeff = Fraction(1)
     rest: List[Expr] = []
     for c in flat:
-        if isinstance(c, Neg):
+        if library_instance(c, Neg):
             coeff = -coeff
             c = c.arg
         ff = _as_fraction(c)
@@ -387,7 +389,7 @@ def _scalar_value(e: Expr) -> bool:
 def _power_parts(e: Expr):
     """``(base, exponent as a Fraction)`` of a factor: a power with a numeral
     exponent, else the factor itself to the power 1."""
-    if isinstance(e, Power):
+    if library_instance(e, Power):
         f = e.exponent_value()  # THE numeral reading of the exponent
         if f is not None:
             return e.base, f
@@ -406,13 +408,13 @@ def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
     (a ``NonCommuting`` factor between them refuses the merge). A base the
     judgment refuses keeps its written form; a product of natural powers
     only keeps its written form."""
-    if len(factors) < 2 or not any(isinstance(c, Power) and not _natural_numeral(c.exp) for c in factors):
+    if len(factors) < 2 or not any(library_instance(c, Power) and not _natural_numeral(c.exp) for c in factors):
         return factors
     out: List[Expr] = []
     run: List[Expr] = []
 
     def flush():
-        if len(run) < 2 or not any(isinstance(c, Power) and not _natural_numeral(c.exp) for c in run):
+        if len(run) < 2 or not any(library_instance(c, Power) and not _natural_numeral(c.exp) for c in run):
             out.extend(run)
             run.clear()
             return
@@ -425,7 +427,7 @@ def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
                 exps[b] = Fraction(0)
                 order.append(b)
             exps[b] += e
-            if isinstance(c, Power) and not _natural_numeral(c.exp):
+            if library_instance(c, Power) and not _natural_numeral(c.exp):
                 nonnatural.add(b)
         # what the regrouping needs: every base's factors are gathered at the first one, so each passes
         # the factors strictly between them (Commutes; a NonCommuting one refuses — F25G5 K4 S-1, also in
@@ -438,7 +440,7 @@ def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
             passed = [c for i, c in enumerate(run) if where[0] < i < where[-1] and _power_parts(c)[0] != b]
             reqs += [_Commutes(c, x) for c in own for x in passed]
             if b in nonnatural:
-                reqs += [_PowerDefined(c) for c in own if isinstance(c, Power) and not _natural_numeral(c.exp)]
+                reqs += [_PowerDefined(c) for c in own if library_instance(c, Power) and not _natural_numeral(c.exp)]
         if not _admit(reqs, "canonicalize._merge_scalar_powers", within=tuple(run)):
             out.extend(run)
             run.clear()
@@ -482,7 +484,7 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
     n = ev.value if ev.kind == "exact" else None
     if n is None and ev.kind == "symbolic" and _structural_zero(exp):
         n = Fraction(0)  # 0·g, k − k as an exponent: THE zero judgment reads the exponent 0 (x^0 = 1 below)
-    if isinstance(base, Power) and n is not None and n != 0 and n.denominator % 2 == 1:
+    if library_instance(base, Power) and n is not None and n != 0 and n.denominator % 2 == 1:
         m = base.exponent_value()
         if m is not None and not (m.denominator == 1 and m >= 0 and n.denominator == 1 and n > 0) \
                 and _scalar_value(base):

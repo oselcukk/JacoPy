@@ -32,6 +32,7 @@ from typing import List, Tuple
 
 from jacopy.algebra.derivation import Derivation
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 from jacopy.core.properties import (
     AntiCommuting,
     Graded,
@@ -58,7 +59,7 @@ def _peel_neg(factor: Expr) -> Tuple[Expr, int]:
     negations simply cancel their parity contribution.
     """
     parity = 0
-    while isinstance(factor, Neg):
+    while library_instance(factor, Neg):
         parity ^= 1
         factor = factor.arg
     return factor, parity
@@ -79,7 +80,7 @@ def _explode_factor(factor: Expr) -> Tuple[List[Expr], int]:
     graded).
     """
     inner, parity = _peel_neg(factor)
-    if not isinstance(inner, Product):
+    if not library_instance(inner, Product):
         return ([inner], parity)
     result: List[Expr] = []
     for child in inner.children:
@@ -312,7 +313,7 @@ def sort_product(
     library class, passes through unchanged with exponent ``0`` (THE gate
     :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
     """
-    if not isinstance(expr, Product):
+    if not library_instance(expr, Product):
         return (expr, Degree.const(0))
     from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
 

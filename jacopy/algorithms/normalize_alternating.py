@@ -25,6 +25,8 @@ from __future__ import annotations
 
 from jacopy.core.expr import Expr, Integer, Neg
 from jacopy.core.multi_eval import MultiEval
+from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 def _sort_key(expr: Expr):
@@ -66,7 +68,7 @@ def product_wedge_split(node: Expr, registry):
     numeral zero factor is left to THE typed zero judgment."""
     from jacopy.core.expr import Product
 
-    if not isinstance(node, Product) or len(node.children) < 2:
+    if not library_instance(node, Product) or len(node.children) < 2:
         return None
     from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
 
@@ -83,8 +85,8 @@ def product_wedge_split(node: Expr, registry):
     split = scalar_split(node, registry, anywhere=True)
     if split is not None:
         scalar, rest = split
-        scalars = list(scalar.children) if isinstance(scalar, Product) else [scalar]
-        factors = list(rest.children) if isinstance(rest, Product) else [rest]
+        scalars = list(scalar.children) if library_instance(scalar, Product) else [scalar]
+        factors = list(rest.children) if library_instance(rest, Product) else [rest]
     elif any(_certainly_scalar(c, registry) for c in node.children):
         return None
     else:
@@ -154,10 +156,10 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
     while idx < len(stack):
         c = stack[idx]
         idx += 1
-        while isinstance(c, Neg):
+        while library_instance(c, Neg):
             sign ^= 1
             c = c.arg
-        if isinstance(c, Wedge):
+        if library_instance(c, Wedge):
             # Associativity: flatten nested wedges (sign-free) —
             # the SN wedge-Leibniz
             # recursion builds (a ∧ b) ∧ c shapes.
@@ -188,7 +190,7 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
         sign == 1
         or bool(scalars)
         or flattened_nested
-        or any(isinstance(c0, Neg) for c0 in node.children)
+        or any(library_instance(c0, Neg) for c0 in node.children)
     )
 
     if len(children) >= 2:
@@ -246,17 +248,17 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     new_children = tuple(
         normalize_alternating(c, registry) for c in expr.children
     )
-    rebuilt = expr._rebuild(new_children)
+    rebuilt = library_rebuild(expr, new_children)
     from jacopy.core.expr import Product  # noqa: WPS433
 
-    if isinstance(rebuilt, (Wedge, Product)) and not library_rewrite_allowed(rebuilt):
+    if library_instance(rebuilt, (Wedge, Product)) and not library_rewrite_allowed(rebuilt):
         return rebuilt
     # an evaluation's slot order reads the head's RECORDED symmetry only (a registry declaration;
     # a caller's class grants none): a caller's atom head is an opaque operand there, while the
     # pairing spelling below (_one_slot_pairing) reads the head's semantics and asks strictly
-    if isinstance(rebuilt, MultiEval) and not library_rewrite_allowed(rebuilt, declared_head=True):
+    if library_instance(rebuilt, MultiEval) and not library_rewrite_allowed(rebuilt, declared_head=True):
         return rebuilt
-    if isinstance(rebuilt, Wedge):
+    if library_instance(rebuilt, Wedge):
         return _normalize_wedge(rebuilt, registry)
     split = product_wedge_split(rebuilt, registry)
     if split is not None and len(split[1]) >= 2:
@@ -265,7 +267,7 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
         scalars, factors = split
         wedge = _normalize_wedge(Wedge(*factors), registry)
         return Product(*scalars, wedge) if scalars else wedge
-    if not isinstance(rebuilt, MultiEval):
+    if not library_instance(rebuilt, MultiEval):
         return rebuilt
     as_pairing = _one_slot_pairing(rebuilt, registry)
     if as_pairing is not None:

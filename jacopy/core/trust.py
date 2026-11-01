@@ -160,14 +160,39 @@ def library_node(x) -> bool:
     (``class MyFlat(Flat): pass``, a ``SchoutenBracket`` subclass with its own
     ``expand``) is not: it may override the semantics the library's rule
     rests on, and nothing the caller declared says it does not. Such an object
-    keeps the library class's typing; library rules do not fire on it."""
+    keeps the library class's typing; library rules do not fire on it.
+    The answer is a property of the class: cached per class (bounded)."""
     cls = type(x)
+    hit = _LIBRARY_NODE_CLASS.get(cls)
+    if hit is None:
+        hit = _library_node_class(cls)
+        if len(_LIBRARY_NODE_CLASS) >= 4_096:
+            _LIBRARY_NODE_CLASS.clear()
+        _LIBRARY_NODE_CLASS[cls] = hit
+    return hit
+
+
+#: class -> :func:`library_node`'s answer for its instances
+_LIBRARY_NODE_CLASS: dict = {}
+
+
+def _library_node_class(cls) -> bool:
     if is_library_class(cls):
         return True
     for k in cls.__mro__[1:]:
         if is_library_class(k):
             return f"{k.__module__}.{k.__qualname__}" in EXTENSION_BASES
     return True  # no library ancestor: no library class to stand in for
+
+
+def library_instance(x, cls) -> bool:
+    """THE class test a library rewrite reads an operand by (K-SAG F26 C, KC
+    S-2 / M-2; KS-1: one spelling): ``x`` is a ``cls`` AND the library's own
+    node (:func:`library_node`). A caller's subclass (``class MySum(Sum)``)
+    is not read as the library class it subclasses — it is an opaque operand
+    of the rewrite above it (never flattened, distributed, peeled or merged
+    as a ``Sum`` / ``Neg`` / ``Product`` / ``Power`` / ``Wedge``)."""
+    return isinstance(x, cls) and library_node(x)
 
 
 #: the library node classes whose EDGES a library rewrite reads in turn when it rewrites the node
@@ -241,15 +266,20 @@ def library_rewrite_allowed(node, edges_of=None, *, deep: bool = False, pipeline
 def _edges_clear(node, edges_of, mode: str, head="node") -> bool:
     from jacopy.core.expr import Expr
 
+    from jacopy.core.expr import Atom
+
     if mode == "pipeline":
-        head = None  # a whole pipeline: each pass that reads a head's semantics asks its own (shallow) gate
+        # a whole pipeline: each pass that reads a head's semantics asks its own (shallow) gate, so
+        # a caller's ATOM there is an operand too; a caller's compound head is simplified around
+        head = _head_edge(type(node))
     elif head == "node":
         head = _head_edge(type(node))
     for i, e in enumerate(edges_of):
         if not isinstance(e, Expr):
             continue
         if not library_node(e):
-            if mode == "deep" or i == head or not _opaque_caller_atom(e):
+            at_head = i == head and not (mode == "pipeline" and isinstance(e, Atom))
+            if mode == "deep" or at_head or not _opaque_caller_operand(e, mode):
                 return False
             continue
         if not _read_clear(e, mode):
@@ -272,11 +302,27 @@ def _head_edge(cls):
     return _HEAD_CLASS[cls]
 
 
-def _opaque_caller_atom(x) -> bool:
-    """A caller's atom (not a numeral) — an opaque operand outside a head position."""
+def _opaque_caller_operand(x, mode: str) -> bool:
+    """Is the caller's node ``x`` (not the library's: :func:`library_node`),
+    outside a head position, an OPAQUE operand of the rewrite above it (K-SAG
+    F26 C, KC S-2 / M-2)? Its class, not its number of children, decides:
+
+    * a caller's numeral never is (its value is read);
+    * a caller's ATOM (``class MyForm(Form)``) is, in every mode but
+      ``deep``: no structure, its identity and inherited typing only;
+    * a caller's COMPOUND (``MyPairing(a, X)``, ``MySum(f, X)``, ``MySum()``)
+      is in ``shallow`` and ``pipeline`` mode: every normalizer reads its
+      operands by :func:`library_instance` only (a two-way ratchet,
+      tests/test_contract_judgment_identity.py), so it is one term / factor,
+      its inherited type read, its class never; a pass that walks through it
+      rebuilds it in its own class with its rewritten library edges. Never in
+      ``deep`` mode: an engine rule's matching may read its operand's class
+      (``X(⟨a, Y⟩)`` at the ``Act`` site)."""
     from jacopy.core.expr import Integer, Rational
 
-    return bool(x.is_atom) and not isinstance(x, (Integer, Rational))
+    if isinstance(x, (Integer, Rational)):
+        return False
+    return mode != "deep"
 
 
 #: ``(id(node), mode) -> (node, answer)`` of :func:`_read_clear` (the node is kept alive so its id

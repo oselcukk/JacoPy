@@ -154,6 +154,70 @@ def rebuilt_as(node: Expr, out):
     return twin
 
 
+def _library_method(cls, name):
+    """The LIBRARY definition of method ``name`` a caller's subclass ``cls``
+    of a concrete library class inherits or overrides: the first library
+    class in its MRO that defines it, and that class."""
+    from jacopy.core.trust import is_library_class
+
+    for k in cls.__mro__:
+        if is_library_class(k) and name in k.__dict__:
+            return k, k.__dict__[name]
+    return None, None
+
+
+def library_rebuild(node: Expr, new_children):
+    """THE rebuild a library rewrite asks of ``node`` with ``new_children``
+    (K-SAG F26 C, KC S-3 / K-1): the node's own ``_rebuild`` for the
+    library's node (a library class, or a caller's class built on an
+    extension base: its own protocol). For a caller's subclass of a concrete
+    library class the caller's code is never run: neither an overridden
+    ``_rebuild`` (``ZeroRebuildSum`` answering ``0``) nor its own
+    constructor — the LIBRARY class's method builds the library node and
+    :func:`rebuilt_as` keeps the caller's class (or leaves the node
+    unchanged when the library cannot build it: ``SigPairing`` with its own
+    ``__init__``)."""
+    from jacopy.core.trust import library_node
+
+    new_children = tuple(new_children)
+    if library_node(node):
+        return node._rebuild(new_children)
+    owner, method = _library_method(type(node), "_rebuild")
+    if owner is not None and owner.__name__ != "Expr":
+        try:
+            return rebuilt_as(node, method(node, new_children))
+        except Exception:  # noqa: BLE001 - the library method on a caller's node: the node stays
+            return node
+    lib = next((k for k in type(node).__mro__ if _is_library(k)), None)
+    if lib is None or getattr(lib, "__abstractmethods__", None):
+        return node
+    try:
+        return rebuilt_as(node, lib(*new_children))  # Expr's default rebuild, spelled with the library class
+    except Exception:  # noqa: BLE001 - the library class cannot hold these children: the node stays
+        return node
+
+
+def library_with_slots(node: Expr, *new_slots):
+    """:func:`library_rebuild` for the slots of ``node`` (``with_slots``)."""
+    from jacopy.core.trust import library_node
+
+    if library_node(node):
+        return node.with_slots(*new_slots)
+    owner, method = _library_method(type(node), "with_slots")
+    if owner is None:
+        return node
+    try:
+        return rebuilt_as(node, method(node, *new_slots))
+    except Exception:  # noqa: BLE001 - the library method on a caller's node: the node stays
+        return node
+
+
+def _is_library(k) -> bool:
+    from jacopy.core.trust import is_library_class
+
+    return is_library_class(k)
+
+
 def rebuild(node: Expr, new_edges: Tuple[Expr, ...]) -> Expr:
     """Rebuild ``node`` with ``new_edges`` (children first, then slots,
     in :func:`edges` order). Returns ``node`` itself when every edge is
@@ -169,9 +233,9 @@ def rebuild(node: Expr, new_edges: Tuple[Expr, ...]) -> Expr:
     new_kids, new_slots = new_edges[: len(kids)], new_edges[len(kids):]
     out = node
     if any(a is not b for a, b in zip(new_kids, kids)):
-        out = out._rebuild(new_kids)
+        out = library_rebuild(out, new_kids)
     if any(a is not b for a, b in zip(new_slots, slots)):
-        out = out.with_slots(*new_slots)
+        out = library_with_slots(out, *new_slots)
     return out
 
 

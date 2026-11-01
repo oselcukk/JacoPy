@@ -22,6 +22,8 @@ from typing import List
 
 from jacopy.algorithms.base import Algorithm
 from jacopy.core.expr import Expr, One, Product, Sum, Zero
+from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 def flatten(expr: Expr) -> Expr:
@@ -35,17 +37,17 @@ def flatten(expr: Expr) -> Expr:
 
     new_children = tuple(flatten(c) for c in expr.children)
 
-    if isinstance(expr, Sum):
+    if library_instance(expr, Sum):
         return _flatten_sum(new_children)
-    if isinstance(expr, Product):
+    if library_instance(expr, Product):
         return _flatten_product(new_children)
-    return expr._rebuild(new_children)
+    return library_rebuild(expr, new_children)
 
 
 def _flatten_sum(children) -> Expr:
     flat: List[Expr] = []
     for c in children:
-        if isinstance(c, Sum):
+        if library_instance(c, Sum):
             flat.extend(c.children)
         else:
             flat.append(c)
@@ -59,7 +61,7 @@ def _flatten_sum(children) -> Expr:
 def _flatten_product(children) -> Expr:
     flat: List[Expr] = []
     for c in children:
-        if isinstance(c, Product):
+        if library_instance(c, Product):
             flat.extend(c.children)
         else:
             flat.append(c)
@@ -75,7 +77,7 @@ class Flatten(Algorithm):
 
     def can_apply(self, expr: Expr) -> bool:
         for node in expr.walk():
-            if isinstance(node, (Sum, Product)):
+            if library_instance(node, (Sum, Product)):
                 for c in node.children:
                     if type(c) is type(node):
                         return True

@@ -1227,7 +1227,11 @@ def _zero_why(e, reg):
         if sure:
             return (f"linear in a zero operand ({sure[0][0]})", True)
         return (f"a node over a zero operand ({whys[0][1][0]})", False)
-    if t is Act:
+    from jacopy.core.trust import library_node as _library_node
+
+    # a caller's operator (``MyLie_X``, ``MyInterior``) states no value of the library's: the
+    # ℝ-constant and repeated-interior zeros are the library operator's (KC M-4)
+    if t is Act and _library_node(e.op):
         arg = e.arg
         if reg is _UNKNOWN_REGISTRY:
             if arg.is_atom:

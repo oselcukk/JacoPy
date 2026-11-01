@@ -56,6 +56,7 @@ from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.trust import declared_attr as _declared_attr
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 from jacopy.core.trust import declared_value as _declared_value
 
 
@@ -87,7 +88,9 @@ def product_rule(
         op, arg = new_children
         return _expand_act(op, arg, registry)
 
-    return expr._rebuild(new_children)
+    from jacopy.core.fields import library_rebuild  # noqa: WPS433
+
+    return library_rebuild(expr, new_children)
 
 
 # --------------------------------------------------------------------- #
@@ -115,20 +118,27 @@ def _expand_act(
 
     A caller's subclass of a concrete library class is never read or
     expanded as the library class (K-SAG F26 C, THE gate
-    :func:`jacopy.core.trust.library_rewrite_allowed`): an argument that is
-    one, or whose read operands hold one (``X(MyPower(f, 2))``), stays inert,
-    and so does an operator that is one — unless the caller's class states its
-    own product rule (``leibniz`` / ``splits_over_product``, read as the
-    caller's recorded statement by :func:`_product_mode`).
+    :func:`jacopy.core.trust.library_rewrite_allowed`, asked of the node this
+    rewrites, ``Act(op, arg)``, KC M-3): the argument is an operand — a
+    caller's node there, or among the factors of a product argument, is
+    opaque (``[X, Y](MyInterior(X)(a))`` unfolds, ``X(TP·g)`` splits) and
+    never read as the library class (``X(MyPower(f, 2))`` and ``X(MySum(f,
+    g))`` stay inert; :func:`jacopy.core.trust.library_instance`). An
+    operator that is a caller's node stays inert — unless the caller's class
+    states its own product rule (``leibniz`` / ``splits_over_product``, read
+    as the caller's recorded statement by :func:`_product_mode`).
     """
     from jacopy.core.trust import library_node, library_rewrite_allowed, user_stated  # noqa: WPS433
 
-    if not library_rewrite_allowed(arg) or not (
-            library_node(op) or user_stated(op, "leibniz") or user_stated(op, "splits_over_product")):
-        return Act(op, arg)
-    if isinstance(op, Neg):
+    site = Act(op, arg)
+    own = library_node(op)
+    if not (own or user_stated(op, "leibniz") or user_stated(op, "splits_over_product")):
+        return site
+    if not library_rewrite_allowed(site, (op, arg), declared_head=not own):
+        return site
+    if library_instance(op, Neg):
         return Neg(_expand_act(op.arg, arg, registry))
-    if isinstance(op, Sum):
+    if library_instance(op, Sum):
         # Operator-side additivity: a sum of operators acts pointwise,
         # (D1 + D2)(x) = D1(x) + D2(x). Slot rewrites routinely leave
         # Sum-headed operators inside Act nodes (e.g. a sharp whose
@@ -159,7 +169,7 @@ def _expand_act(
         # what makes ℝ-homogeneity [c·X, Y] = c·[X, Y] close — the
         # Leibniz split of Y(c·g) leaves a Y(c)·g term that must die.
         return Integer(0)
-    if registry is not None and (arg.is_atom or isinstance(arg, (Neg, Sum, Product))) and _annihilates(op, arg, registry):
+    if registry is not None and (arg.is_atom or library_instance(arg, (Neg, Sum, Product))) and _annihilates(op, arg, registry):
         # The Scalar CONTRACT (core.properties.Scalar): a Scalar-declared atom
         # (scalars.is_real_constant) is an ℝ-constant,
         # so a derivation kills it exactly like a numeral — the same
@@ -174,7 +184,7 @@ def _expand_act(
         # what closes frame identities like de^c(e_a, e_b) = -γ^c_ab,
         # whose Palais unroll produces e_a(δ^c_b) terms.
         return Integer(0)
-    if isinstance(op, Product) and any(c == Integer(0) for c in op.children):
+    if library_instance(op, Product) and any(c == Integer(0) for c in op.children):
         # a composition with a zero factor applied to ``arg`` drops BOTH the
         # composition and ``arg``: THE multilinear zero asks for the zero
         # operator AND the argument typed (K-SAG F25, K2 S-1: (0·X)(0^(−1))
@@ -182,7 +192,7 @@ def _expand_act(
         from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
 
         return Integer(0) if zero_by_linearity(op, "operator", ((arg, "any"),), registry) else Act(op, arg)
-    if isinstance(op, Product) and op.children:
+    if library_instance(op, Product) and op.children:
         result = arg
         for d in reversed(op.children):
             result = _expand_act(d, result, registry)
@@ -208,16 +218,16 @@ def _expand_act(
         # field.
         return Product(op, arg)
     # Every operator in Act position is additive (ℝ-linear).
-    if isinstance(arg, Sum):
+    if library_instance(arg, Sum):
         return Sum.make(
             *(_expand_act(op, c, registry) for c in arg.children)
         )
-    if isinstance(arg, Neg):
+    if library_instance(arg, Neg):
         inner = _expand_act(op, arg.arg, registry)
         return Neg(inner)
     from jacopy.core.expr import Power as _Power
 
-    if isinstance(arg, _Power):
+    if library_instance(arg, _Power):
         # a natural power IS its n-fold product (Power.natural_expansion,
         # K1-8): D(f**n) is D of that product (Leibniz then applies
         # exactly as to f·…·f); any other exponent stays inert
@@ -227,7 +237,7 @@ def _expand_act(
         return _power_rule(op, arg, registry)
     from jacopy.core.wedge import Wedge as _Wedge
 
-    if isinstance(arg, Product):
+    if library_instance(arg, Product):
         from jacopy.central.objects.kind import is_function_composition  # noqa: WPS433
 
         if is_function_composition(arg, registry):
@@ -238,11 +248,11 @@ def _expand_act(
         valued = _valued_form_split(op, arg, registry)
         if valued is not None:
             return valued
-    if isinstance(arg, (Product, _Wedge)):
+    if library_instance(arg, (Product, _Wedge)):
         mode = _product_mode(op, arg, registry)
         if mode == "leibniz":
             try:
-                if isinstance(arg, Product):
+                if library_instance(arg, Product):
                     return _expand_leibniz(op, arg, registry)
                 # Graded Leibniz over the WEDGE product (the wedge is
                 # the graded product of forms):
@@ -254,13 +264,13 @@ def _expand_act(
                 # stays inert (never a wrong sign, never an exception out of
                 # a normalizer: K-SAG F25-R, T2a K6 d(σ_p ∧ α), d(u·h))
                 return Act(op, arg)
-        if mode == "cinf-linear" and isinstance(arg, Product):
+        if mode == "cinf-linear" and library_instance(arg, Product):
             # LINEAR-ONLY C∞-linear operator (e.g. the multivector
             # interior ι_P for p ≥ 2 — a COMPOSITION of derivations,
             # not a derivation): scalar factors pull out, no Leibniz
             # split. Over a Wedge it stays inert.
             return _pull_out(op, arg, registry, is_pullable_scalar)  # THE pull-out judgment (a zero stays)
-        if mode == "linear" and isinstance(arg, Product):
+        if mode == "linear" and library_instance(arg, Product):
             # uncertified operator: ℝ-linearity only — NUMERIC factors
             # pull out (X_h(2·a) = 2·X_h(a)), functions do not.
             return _pull_out(
@@ -584,7 +594,7 @@ def _distribute_sum_factor(
     gradings expands piecewise instead of stalling — consistently with
     the already-split right-hand side."""
     for i, c in enumerate(prod.children):
-        if isinstance(c, Sum):
+        if library_instance(c, Sum):
             pieces = []
             for t in c.children:
                 kids = list(prod.children)
@@ -739,7 +749,7 @@ def _factor_degree(fac: Expr, registry) -> Degree:
     try:
         return degree_of(fac, registry)
     except ValueError:
-        if isinstance(fac, Sum) and fac.children:
+        if library_instance(fac, Sum) and fac.children:
             degs = []
             for c in fac.children:
                 degs.append(_factor_degree(c, registry))
