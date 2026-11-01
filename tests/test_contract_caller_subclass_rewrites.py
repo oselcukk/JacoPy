@@ -363,6 +363,9 @@ NODE_SITES = {
     ("central/objects/kind.py", "_act_value_of"),  # the branch typing of _act_value (its ``own``)
     ("central/objects/kind.py", "_kind_of_impl"),  # a caller's Neg/Sum/Product/Power: the type, not the zero
     ("algorithms/rewrite.py", "_rebuild"),
+    # K-SAG F26 C, correction round 2 (KC r2 S-3): the product sort asks which factor holds a
+    # caller's compound, whose order profile is read off its content before it may move
+    ("algorithms/sort_product.py", "_opaque_factor_movable"),
 }
 #: methods that rebuild a node (THE class-keeping rebuild applies to each library one)
 REBUILD_METHODS = ("_rebuild", "with_slots", "with_carrier", "with_name", "with_args", "with_dummy", "with_fixed")

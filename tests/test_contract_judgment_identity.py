@@ -171,7 +171,10 @@ def test_the_search_memo_never_merges_a_liar_with_the_goal():
 # ---------------------------------------------------------------- AST ratchets
 
 JUDGMENT_MODULES = ("proof/replay.py", "proof/strategies.py", "proof/search.py", "proof/normalize.py",
-                    "proof/validity.py", "proof/result.py")
+                    "proof/validity.py", "proof/result.py",
+                    # correction round 2 (K1 r2 K-1): the verifier's "did the unfolding change it"
+                    # decides whether a step is recorded
+                    "proof/verifier.py")
 
 #: (module, function, source) of every ``==`` / ``!=`` of two non-literal operands left in a judgment
 #: module: none of them compares expressions (kinds, degrees, signatures, rule names, record keys,
