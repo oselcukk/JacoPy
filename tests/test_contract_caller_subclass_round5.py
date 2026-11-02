@@ -100,22 +100,34 @@ def test_the_twins_of_the_one_power_are_unchanged():
         assert simplify(Power(O, e), reg) == O, e
 
 
-def test_one_power_folds_exactly_where_x_to_the_zero_and_x_minus_x_do():
+def test_the_bare_api_keeps_folding_on_a_generic_condition():
     reg, f, g, X, a, b = _base()
     x = Symbol("x")
-    exps = [x, Power(x, M1), x + Symbol("y"), Power(Z, M1), f, Power(f, M1), Power(f - g, M1), X(f),
-            Power(X(f), M1), Integer(2), *_unrecognized_exponents(f).values()]
-    for e in exps:
-        for norm in (canonicalize, lambda q: simplify(q, reg)):
-            one = norm(Power(O, e)) == O
-            assert one == (norm(Power(e, Z)) == O) == (norm(e - e) == Z), e
+    # no registry, an undeclared symbol: a generic condition, not foreign content (the pilot's leniency)
+    for e in (Power(f, M1), Power(f - g, M1), Power(f, Rational(1, 2)), Power(x, M1), Power(x, Rational(1, 2)),
+              X(f)):
+        assert canonicalize(Power(O, e)) == O, e
+        assert simplify(Power(O, e)) == O, e
+    assert simplify(Power(O, Power(x, M1)), reg) == O
+    # foreign content: never folded, with or without a registry
+    for e in _unrecognized_exponents(f).values():
+        assert canonicalize(Power(O, e)) != O, e
+        assert simplify(Power(O, e)) != O, e
+    assert canonicalize(Power(O, Power(Z, M1))) != O
 
 
-def test_wrong_fix_the_one_power_asks_the_lenient_definedness_again(monkeypatch):
+def test_wrong_fix_the_one_power_ignores_foreign_content(monkeypatch):
     reg, f, g, X, a, b = _base()
     C = importlib.import_module("jacopy.algorithms.canonicalize")
-    monkeypatch.setattr(C, "is_value", C._is_defined)
+    monkeypatch.setattr(C, "_foreign_definedness", lambda e: False)
     assert simplify(Power(O, Power(MyInt(0), M1)), reg) == O
+
+
+def test_wrong_fix_the_one_power_asks_the_gate(monkeypatch):
+    # a gate stricter than the decision (is_value): the bare API's generic condition stops folding
+    C = importlib.import_module("jacopy.algorithms.canonicalize")
+    monkeypatch.setattr(C, "_foreign_definedness", lambda e: not C.is_value(e))
+    assert canonicalize(Power(O, Power(Symbol("x"), M1))) != O
 
 
 # ------------------------------------------------------------ K-1: a caller's Power is not recognized
@@ -139,10 +151,10 @@ def test_wrong_fix_a_callers_power_read_as_the_library_power(monkeypatch):
     reg, f, g, X, a, b = _base()
     walk = extensionality._definedness
 
-    def as_library(c, r, *, strict):
+    def as_library(c, r, **kw):
         if isinstance(c, MyPower):
             c = Power(c.base, c.exp)
-        return walk(c, r, strict=strict)
+        return walk(c, r, **kw)
 
     monkeypatch.setattr(extensionality, "_definedness", as_library)
     assert extensionality._defined(MyPower(f, M1), reg) is True

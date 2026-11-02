@@ -210,9 +210,23 @@ def _is_defined(e: Expr) -> bool:
     return is_defined(e)
 
 
+def _foreign_definedness(e: Expr) -> bool:
+    """``e`` holds a power of UNRECOGNIZED definedness because of FOREIGN
+    content (THE definedness walk, ``foreign_only``: a caller's numeral,
+    compound or power; :func:`jacopy.proof.kernel.extensionality._definedness`).
+    A generic library condition (no registry, an undeclared symbol) is not
+    foreign: the bare API keeps the pilot's behaviour there."""
+    from jacopy.proof.kernel import extensionality as ex  # noqa: WPS433 - the judgment sits above algorithms
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    ctx = current_context()
+    reg = ctx[0] if ctx is not None else ex._UNKNOWN_REGISTRY
+    return ex._definedness(e, reg, strict=False, foreign_only=True) == ex._UNRECOGNIZED
+
+
 def is_value(core: Expr) -> bool:
     """THE judgment the canonical form asks before it treats ``core`` as an
-    element of a group — before ``x − x → 0``, ``x^0 → 1`` and ``1^x → 1``: the prove
+    element of a group — before ``x − x → 0`` and ``x^0 → 1``: the prove
     gate would let ``x = x`` run (:func:`jacopy.proof.result.goal_gate`, in
     the proof context's registry). So ``x`` is DEFINED (``0^(−1) − 0^(−1)``
     stays), no node of it is KNOWN ill-typed — a mismatch anywhere below is
@@ -510,12 +524,13 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
         return One
     if n == 1:
         return base
-    if base == One and is_value(exp) and _power_defined_or_unknown(Power(base, exp)):
-        # 1^e = 1 DROPS the exponent: it asks the judgment x^0 and x − x ask (is_value), so an exponent
-        # of unrecognized definedness (a caller's numeral MyInt(0)^(−1), a caller's power) is never
-        # dropped (simplify is never stronger than prove; K-SAG F26 C, KC r5 M-1). 1^(0^(−1)) is not 1;
-        # 1^(f^(−1)) is (its condition is the gate's). 1^X with a vector exponent is no object: THE
-        # judgment's nonscalar_exponent row, KP K-5
+    if base == One and _is_defined(exp) and not _foreign_definedness(exp) \
+            and _power_defined_or_unknown(Power(base, exp)):
+        # 1^e = 1 DROPS the exponent: never one of unrecognized definedness by foreign content (a
+        # caller's numeral MyInt(0)^(−1), a caller's power; simplify is never stronger than prove, K-SAG
+        # F26 C, KC r5 M-1). 1^(0^(−1)) is not 1; 1^(f^(−1)) is, with or without a registry (a generic
+        # condition: the pilot's leniency). 1^X with a vector exponent is no object: THE judgment's
+        # nonscalar_exponent row, KP K-5
         return One
     if base == Zero and n is not None and n > 0:
         return Zero  # 0^n = 0; a real root of zero is zero (0^(1/2) = 0; K-SAG F25-5 P, F25G4 K2 M-2)

@@ -1116,7 +1116,7 @@ def _defined(c, reg=None) -> bool:
 _DEFINED, _UNRECOGNIZED, _UNDEFINED = 0, 1, 2
 
 
-def _definedness(c, reg, *, strict: bool) -> int:
+def _definedness(c, reg, *, strict: bool, foreign_only: bool = False) -> int:
     """THE definedness walk behind :func:`is_defined` (lenient) and
     :func:`_defined` (strict): :data:`_UNDEFINED` when a power among the
     edges of ``c`` is undefined (or, with no registry known, a negative
@@ -1126,7 +1126,14 @@ def _definedness(c, reg, *, strict: bool) -> int:
     DEFINED (the strict test needs no more). A caller's subclass of
     :class:`~jacopy.core.expr.Power` is of UNRECOGNIZED definedness, whatever
     its exponent: the judgment's own ``foreign_node`` row (``power_domain``
-    reads the library's class only; K-SAG F26 C, KC r5 K-1)."""
+    reads the library's class only; K-SAG F26 C, KC r5 K-1).
+
+    ``foreign_only`` counts as UNRECOGNIZED only what is so because of
+    FOREIGN content (the ``foreign_node`` row: a caller's numeral, compound
+    or power); a generic library condition the judgment does not settle (no
+    registry, an undeclared symbol, the budget) reads DEFINED there — the
+    pilot's bare-API leniency on generic conditions (design section 8). The
+    ``1^e`` fold asks it (KC r5 M-1)."""
     from jacopy.core.expr import Power
 
     worst = _DEFINED
@@ -1154,18 +1161,29 @@ def _definedness(c, reg, *, strict: bool) -> int:
         if reg is _UNKNOWN_REGISTRY and c.exponent_class() in ("negative", "negative_root") \
                 and _maybe_zero(c.base, reg):
             return _UNDEFINED  # the conservative reading without a registry (the judgment asked with None)
-        if v.status is Status.UNRECOGNIZED:
+        if v.status is Status.UNRECOGNIZED and (not foreign_only or _foreign_content(c)):
             # not recognized (a caller's numeral or compound base, an untyped base): no definedness
             if strict:
                 return _UNRECOGNIZED
             worst = _UNRECOGNIZED
     for x in edges(c):
         if isinstance(x, Expr):
-            d = _definedness(x, reg, strict=strict)
+            d = _definedness(x, reg, strict=strict, foreign_only=foreign_only)
             if d == _UNDEFINED or (strict and d == _UNRECOGNIZED):
                 return d
             worst = max(worst, d)
     return worst
+
+
+def _foreign_content(p) -> bool:
+    """The library power ``p`` holds FOREIGN content: a node below it that is no library object (THE
+    predicate, :func:`jacopy.core.trust.library_rewrite_allowed`, every edge down — a caller's numeral,
+    compound or power). Asked of an UNRECOGNIZED verdict only, never derived from its code:
+    ``MyNeg(0)^(−1)`` reads ``unknown_base_kind`` as an undeclared symbol's power does, but its base is a
+    caller's node."""
+    from jacopy.core.trust import library_rewrite_allowed
+
+    return not library_rewrite_allowed(p, deep=True)
 
 
 def _maybe_zero(e, reg) -> bool:

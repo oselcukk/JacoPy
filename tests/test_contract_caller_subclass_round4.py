@@ -120,8 +120,8 @@ def test_wrong_fix_unrecognized_counted_as_defined(monkeypatch):
     reg, f, g, h, X, Y, a, b = _base()
     walk = extensionality._definedness
 
-    def lenient(c, r, *, strict):
-        d = walk(c, r, strict=strict)
+    def lenient(c, r, **kw):
+        d = walk(c, r, **kw)
         return extensionality._DEFINED if d == extensionality._UNRECOGNIZED else d
 
     monkeypatch.setattr(extensionality, "_definedness", lenient)

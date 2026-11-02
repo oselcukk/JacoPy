@@ -341,6 +341,9 @@ GATED_SITES = {
     ("algorithms/simplify.py", "_sort_all_products"),
     ("algorithms/product_rule.py", "_expand_act"),
     ("proof/expansion.py", "_holds_foreign_node"),
+    # K-SAG F26 C, correction round 5 (KC r5 M-1): the 1^e fold's drop test reads the gate's answer
+    # below an UNRECOGNIZED power (foreign content blocks the drop; a generic condition does not)
+    ("proof/kernel/extensionality.py", "_foreign_content"),
 }
 #: (file, function) asking THE predicate library_node itself for a rewrite decision (two-way)
 NODE_SITES = {
