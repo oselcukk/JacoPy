@@ -203,6 +203,8 @@ SAME_GOAL_SUBRESULT_RETURNS = {
     ("jacopy/packages/drinfeld/tilde_calculus.py", "_prove_condition"): "the same node = 0",
     ("jacopy/proof/result.py", "with_incidents"): "a result wrapper, not a builder",
     ("jacopy/proof/result.py", "with_order_conflicts"): "a result wrapper, not a builder",
+    # MERGE-F26-OC: adds the opaque-node records to an unsealed result (same kind as with_order_conflicts)
+    ("jacopy/proof/result.py", "with_opaque_nodes"): "a result wrapper, not a builder",
 }
 
 

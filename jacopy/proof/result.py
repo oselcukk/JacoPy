@@ -1926,19 +1926,16 @@ def opaque_node_records(lhs, rhs, existing=()) -> tuple:
         if not isinstance(side, Expr):
             continue
         for n in iter_identity_nodes(side):
-            names = opaque_identity_reads(n)
-            if not names:
-                continue
-            key = (OPAQUE_CALLER_TAG, identity_key(n))
-            if key in have:
-                continue
-            have.add(key)
-            added.append(Assumption(
-                "caller",
-                f"caller's class {type(n).__name__} overrides the library identity protocol "
-                f"({', '.join(names)}); the node is treated as an opaque operand and its own semantics "
-                "are not checked",
-                example=n, key=key))
+            names = opaque_identity_reads(n)  # () for a node of a library identity: no record (not a zero)
+            key = (OPAQUE_CALLER_TAG, identity_key(n)) if names else None
+            if names and key not in have:
+                have.add(key)
+                added.append(Assumption(
+                    "caller",
+                    f"caller's class {type(n).__name__} overrides the library identity protocol "
+                    f"({', '.join(names)}); the node is treated as an opaque operand and its own semantics "
+                    "are not checked",
+                    example=n, key=key))
     return tuple(added)
 
 

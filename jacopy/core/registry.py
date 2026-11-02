@@ -352,6 +352,10 @@ class _ClassTable:
 
     __hash__ = None  # a mutable table
 
+    def __repr__(self) -> str:
+        # its contents, like the dict it replaces (a snapshot's repr compares states, never addresses)
+        return "{" + ", ".join(f"{c!r}: {v!r}" for c, v in self._d.values()) + "}"
+
 
 def _bucket() -> "_ClassTable":
     """An empty ``{property class: property}`` table (exact and class buckets)."""

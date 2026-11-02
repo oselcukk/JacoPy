@@ -546,7 +546,7 @@ MEMBER_ALLOWED = {
     ("proof/result.py", "library_reading", "key in memo"): "key built by identity_key",
     ("proof/result.py", "library_reading", "memo[key]"): "key built by identity_key",
     # the opaque-node record (MERGE-F26-OC): (tag, identity_key(node)) record keys
-    ("proof/result.py", "opaque_node_records", "key in have"): "key built by identity_key",
+    ("proof/result.py", "opaque_node_records", "key not in have"): "key built by identity_key",
     ("proof/result.py", "opaque_node_records", "have.add(key)"): "key built by identity_key",
     ("proof/result.py", "library_reading", "_ZERO_MEMO.setdefault(registry, {})"): "the registry object (library class)",
     ("proof/result.py", "bump", "key in table"): "requirement record keys",

@@ -915,10 +915,11 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             # a caller's subclass (``MySum()``, ``MyNeg(0)``): the library node's TYPE over the
             # same edges, never its value claim — an empty sum's zero, a zero term (K-SAG F26 C,
             # KC S-2; THE rule of :func:`_inherited_type`). A caller's Power is the power
-            # typing's own business (unknown: :func:`_kind_of_power`). Not trust.library_twin
-            # (MERGE-F26-OC): that twin refuses a node of an OPAQUE identity, whose content then
-            # loses its typing — an undefined child no longer shows (``OpSum(0^(−1), f) − itself``
-            # would close on undefined content); the unification is an open lead question
+            # typing's own business (unknown: :func:`_kind_of_power`). Deliberately NOT
+            # trust.library_twin (lead decision, MERGE-F26-OC): two questions. The TYPING reads every
+            # caller node's content for its type, an opaque identity included (an undefined child,
+            # ``OpSum(0^(−1), f)``, keeps the node undefined: no CLOSED on undefined content);
+            # library_twin answers VALUE / zero judgments and refuses an opaque identity
             twin = Neg(*expr.children) if isinstance(expr, Neg) else (
                 Sum(*expr.children) if isinstance(expr, Sum) else Product(*expr.children))
             return _inherited_type(expr, kind_of(twin, registry))
