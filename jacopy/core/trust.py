@@ -975,6 +975,24 @@ import weakref as _weakref  # noqa: E402
 _OPAQUE_SERIAL = _itertools.count(1)
 
 
+def opaque_identity_reads(node) -> tuple:
+    """What makes ``node``'s identity OPAQUE (:func:`opaque_identity`), for
+    the record a result states (MERGE-F26-OC, lead decision: the node a
+    caller's class makes opaque is visible in ``requires``): the sorted names
+    of the identity protocol its caller's classes provide
+    (:data:`IDENTITY_READS` / :data:`KEY_READS` read on its class), and
+    ``"an instance field"`` when an entry of its own instance dictionary
+    answers such a read. ``()`` for a node of a library identity."""
+    if opaque_identity(node) is None:
+        return ()
+    cls = type(node)
+    names = sorted(m for m in _identity_read_names() if _read_on(cls, m)
+                   and _owner_class(cls, m) is not object and not is_library_class(_owner_class(cls, m)))
+    if _instance_shadows(node, cls):
+        names.append("an instance field")
+    return tuple(names)
+
+
 def honest_identity(x) -> bool:
     """Does every node of ``x``'s tree (its edges, all the way down) compare
     and hash by the LIBRARY's methods — no caller class on the way defines

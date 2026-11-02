@@ -398,3 +398,52 @@ def test_d_a_caller_arithmetic_node_is_typed_by_its_library_twin(monkeypatch):
     assert kinds() == ["function", "function", "function", "unknown"]
     monkeypatch.setattr(T, "library_twin", lambda x, deep=True: None)  # the wrong fix: no twin read
     assert kinds() == ["unknown"] * 4
+
+
+# --------------------------------------------------------------------- #
+# e. a node of an OPAQUE identity is visible in requires                 #
+# --------------------------------------------------------------------- #
+
+
+def _opaque_world():
+    from jacopy.central.objects.form import Form
+
+    class KeyForm(Form):
+        def _key(self):
+            return ("same",)
+
+    class MyForm(Form):
+        pass
+
+    reg = PropertyRegistry()
+    return reg, KeyForm("ka", degree=1), KeyForm("kb", degree=1), MyForm("ma", degree=1)
+
+
+def _opaque_records(res):
+    return [a for a in res.requires if isinstance(a.key, tuple) and a.key[:1] == ("caller-opaque",)]
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_e_an_opaque_identity_node_is_named_in_requires_whatever_the_status(method):
+    from jacopy.core.expr import Integer, Neg
+    from jacopy.core.wedge import Wedge
+
+    reg, ka, kb, ma = _opaque_world()
+    closed = prove(Sum(ka, Neg(ka)), Integer(0), registry=reg, method=method)
+    assert closed.status == "CLOSED"
+    (rec,) = _opaque_records(closed)  # one per distinct node: ka is named once
+    assert rec.kind == "caller" and "KeyForm overrides the library identity protocol (_key)" in rec.name
+    open_ = prove(ka, kb, registry=reg, method=method)
+    assert open_.status != "CLOSED" and len(_opaque_records(open_)) == 2
+    # an honest caller subclass: its proof rests on the inherited type, no such record
+    honest = prove(Wedge(ma, ma), Integer(0), registry=reg, method=method)
+    assert honest.status == "CLOSED" and not _opaque_records(honest)
+
+
+def test_e_wrong_fix_an_unnamed_opaque_node_is_seen(monkeypatch):
+    import jacopy.core.trust as T
+    from jacopy.core.expr import Integer, Neg
+
+    reg, ka, kb, ma = _opaque_world()
+    monkeypatch.setattr(T, "opaque_identity_reads", lambda node: ())
+    assert not _opaque_records(prove(Sum(ka, Neg(ka)), Integer(0), registry=reg))

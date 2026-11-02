@@ -185,6 +185,8 @@ EQ_ALLOWED = {
     ("proof/strategies.py", "_operator_degree", "other != first"),  # degrees
     ("proof/strategies.py", "prove", "deg_lhs != deg_rhs"),  # degrees
     ("proof/normalize.py", "one_round", "i == inner_rounds"),  # a loop counter
+    # a record key's TAG (a string), MERGE-F26-OC: the opaque-node record
+    ("proof/result.py", "opaque_node_records", "a.key[:1] == (OPAQUE_CALLER_TAG,)"),
     ("proof/validity.py", "__eq__", "self.key == other.key"),  # a domain's / validity's key (two classes)
     ("proof/result.py", "check_goal", "{a.kind, b.kind} == {'tensor', 'valued_form'}"),  # kind names
     ("proof/result.py", "check_goal", "a.kind != b.kind"),

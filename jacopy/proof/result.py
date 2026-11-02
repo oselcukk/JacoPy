@@ -1530,6 +1530,8 @@ def certify(
                       if not (user_facts_of((a,)) and (_t_record_kind(a), _t_key_of(a)) in have))
     if generality == "instance" and not any(a.kind == "scope" for a in req):
         req = req + (Assumption("scope", "instance proof — the certificate is not generalized"),)
+    # a node of an OPAQUE identity in the goal: visible in requires (lead decision, MERGE-F26-OC)
+    req = req + opaque_node_records(lhs, rhs, req)
     budget = Budget(len(chain) + len(side_steps), max_steps, exhausted)
     common = dict(goal=goal, requires=req, provenance=prov, chain=chain, budget=budget,
                   generality=generality, owner=owner, theorem=theorem, lemmas=tuple(lemmas))
@@ -1845,7 +1847,7 @@ def prove(
                 result = _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle)
         except Exception as exc:  # noqa: BLE001 - THE engine boundary: a rule that raised is a reported residual
             result = engine_failure(goal, exc, generality=generality, owner=owner, max_steps=max_steps)
-    return with_order_conflicts(with_incidents(result, incidents), lhs, rhs, registry)
+    return with_opaque_nodes(with_order_conflicts(with_incidents(result, incidents), lhs, rhs, registry), lhs, rhs)
 
 
 def incidents_text(incidents) -> str:
@@ -1900,6 +1902,58 @@ def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofRes
     text = ("conflicting declarations: " + ", ".join(f"{n} ({why})" for n, why in named.items())
             + "; such a factor is never moved past another one")
     return dataclasses.replace(result, reason=(result.reason + "; " if result.reason else "") + text)
+
+
+#: the key tag of the record a node of an OPAQUE identity adds to ``requires`` (MERGE-F26-OC)
+OPAQUE_CALLER_TAG = "caller-opaque"
+
+
+def opaque_node_records(lhs, rhs, existing=()) -> tuple:
+    """One ``caller`` record per distinct node of the goal whose class
+    overrides the library identity protocol (an OPAQUE identity,
+    :func:`jacopy.core.trust.opaque_identity`; K-SAG F26 C, lead decision at
+    MERGE-F26-OC), not already among ``existing``: the library treated it as
+    an opaque operand and did not check its own semantics. A node of a
+    library identity (an honest caller subclass included: its proof rests on
+    the inherited type) adds nothing. THE kernel (:func:`certify`) adds them
+    to a CLOSED / UNVERIFIED result, :func:`with_opaque_nodes` to the others."""
+    from jacopy.core.fields import iter_identity_nodes
+    from jacopy.core.trust import identity_key, opaque_identity_reads
+
+    have = {a.key for a in existing if isinstance(a.key, tuple) and a.key[:1] == (OPAQUE_CALLER_TAG,)}
+    added = []
+    for side in (lhs, rhs):
+        if not isinstance(side, Expr):
+            continue
+        for n in iter_identity_nodes(side):
+            names = opaque_identity_reads(n)
+            if not names:
+                continue
+            key = (OPAQUE_CALLER_TAG, identity_key(n))
+            if key in have:
+                continue
+            have.add(key)
+            added.append(Assumption(
+                "caller",
+                f"caller's class {type(n).__name__} overrides the library identity protocol "
+                f"({', '.join(names)}); the node is treated as an opaque operand and its own semantics "
+                "are not checked",
+                example=n, key=key))
+    return tuple(added)
+
+
+def with_opaque_nodes(result: "ProofResult", lhs, rhs) -> "ProofResult":
+    """``result`` with :func:`opaque_node_records`, whatever its status: a
+    sealed (CLOSED / UNVERIFIED) result carries them from the kernel
+    already."""
+    import dataclasses
+
+    if result.status in ("CLOSED", "UNVERIFIED"):
+        return result
+    added = opaque_node_records(lhs, rhs, result.requires)
+    if not added:
+        return result
+    return dataclasses.replace(result, requires=tuple(result.requires) + added)
 
 
 def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-function", owner=None, max_steps=None):

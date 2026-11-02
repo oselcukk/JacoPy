@@ -641,6 +641,67 @@ every guarantee:
 **Modifying library internals voids all guarantees.** If you change the
 code, a `CLOSED` result may be wrong; JacoPy does not try to detect it.
 
+## Trust model: caller subclasses
+
+A *caller subclass* is your own subclass of a concrete library class:
+`class MyPairing(Pairing)`, `class MySum(Sum)`, `class MyInt(Integer)`.
+JacoPy treats such a node as yours, not as the library's.
+
+**What the library does with it.**
+
+* **The type is inherited; the value is not.** `MyPairing(a, X)` is a
+  function, like `Pairing(a, X)`, but no value claim the library makes
+  about a `Pairing` carries over to it. `MyPairing(a, 0)` is not the zero.
+  `MySum()` is not the empty sum `0`. A caller numeral keeps its class, so
+  `MyInt(0)` is not the library's `0`.
+* **No library rewrite touches it.** This holds for rule firing,
+  `simplify`, `canonicalize`, the product sort, like-term collection, the
+  wedge normal form, the product rule and the slot-linearity rules. Each of
+  them leaves the caller node in its own class, with its slot structure.
+  Its library children may still be rewritten, because that preserves
+  their value. A node that holds a caller subclass is an opaque operand of
+  the rewrite above it: it moves only when the order judgment allows the
+  move, and it is never read as the library class it subclasses.
+* **Your code does not run unrecorded.** A rebuild never calls your
+  `_rebuild`. JacoPy reads your class's protocol attributes (`leibniz`,
+  `splits_over_product`, a declared degree) as statements you made, and
+  they appear in `requires` with kind `caller`. Every path gives the same
+  verdict: expand, search, simplify and certify.
+* **Identity is the library's key.** Two caller nodes are equal when the
+  library's structural key says they are. Fields you add do not take part:
+  `BodySum(body="x")` and `BodySum(body="y")` over the same terms are the
+  same expression. To make a field part of the identity, override `_key`.
+  The node then has an *opaque identity*: it equals only itself, and the
+  library reads none of its edges. A result whose goal holds such a node
+  says so in `requires` (kind `caller`): the class overrides the library
+  identity protocol, so the node is treated as an opaque operand and its
+  own semantics are not checked.
+
+**In scope.** The library must not claim anything you did not give it,
+whether through the objects, declarations and structures you pass through
+the API or through honest subclassing. An honest subclass adds fields,
+may have its own constructor, and does not override the library's
+protocols in a way that lies about them. A false `CLOSED` reached this
+way is a soundness bug. The library's own packages (drinfeld, poisson,
+generalized, research and others) are library code under the same rule,
+even where they subclass core nodes or build their own engines.
+
+**Out of scope (documented, not defended).** These are Python-level
+interventions that lie to the library about identity or type:
+
+* an `Expr` subclass whose `__eq__`, `__hash__`, `_key` or `_rebuild`
+  lies about the node;
+* a metaclass `__eq__` / `__hash__`;
+* `ABC.register`, `__instancecheck__` or `__subclasshook__`;
+* monkeypatching library classes or modules;
+* assigning methods to a class after it is in use;
+* faking `__class__`;
+* `gc` or `ctypes`.
+
+Some of these are refused anyway: the registry and the trust caches key
+classes by identity, and an ABC registration is not membership. A result
+that depends on any of them is still not guaranteed.
+
 ## Proof search and soundness
 
 `jacopy.prove(..., method="search", prefer=...)` and the strategy classes in `jacopy.proof` (see
