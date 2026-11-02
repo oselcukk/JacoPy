@@ -21,6 +21,7 @@ from jacopy.core.properties import (
     scalar_contract_certified,
 )
 from jacopy.core.registry import PropertyRegistry
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C; MERGE-F26-OC)
 
 
 def is_scalar_function(
@@ -452,8 +453,8 @@ def _same_base(a: Expr, b: Expr) -> bool:
     one element commute, whatever the element (``nc·nc^(−1) = 1``)."""
     from jacopy.core.expr import Power
 
-    ba = a.base if isinstance(a, Power) else a
-    bb = b.base if isinstance(b, Power) else b
+    ba = a.base if library_instance(a, Power) else a
+    bb = b.base if library_instance(b, Power) else b
     return ba == bb
 
 
@@ -754,6 +755,9 @@ def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=N
     ``ω(X_n, f·Y) = f·ω(X_n, Y)`` is a permission)."""
     from jacopy.proof.judgment import Commutes, Leads, Movable  # noqa: WPS433 - the judgment sits above this module
 
+    # the declaration MIRRORS the rule's own split (scalar_split, a rule's rewrite read the slot by its class):
+    # reading a caller's product subclass here as one opaque factor would declare less than the split pulls.
+    # A caller's node never reaches a rule site (the engine's deep gate, library_rewrite_allowed); MERGE-F26-OC
     kids = product.children if isinstance(product, Product) else (product,)
     pulled = []
     for s in scalars:  # the product scalar_split builds of several pulled factors: its factors
@@ -1026,6 +1030,8 @@ def order_agreement_refusal(lhs: Expr, rhs: Expr, registry: Optional[PropertyReg
                 return (f"the order declarations of {side._repr_inner()} are THE order judgment's "
                         "(conflicting, NonCommuting, no shown parity or hidden): no second reading")
             for n in iter_identity_nodes(side):
+                # a REFUSAL reads a caller's product / wedge subclass as one too (stricter, never a
+                # permission; the rewriting reads ask library_instance)
                 if isinstance(n, (_Product, Wedge)) and not order_permits_permutation(n.children, registry):
                     return (f"THE order judgment refuses to reorder {n._repr_inner()}: "
                             "no second reading of its AntiCommuting factors")

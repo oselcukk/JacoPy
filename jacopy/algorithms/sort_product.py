@@ -281,22 +281,23 @@ def _opaque_factors_movable(factors, registry: PropertyRegistry) -> bool:
     (K-SAG F26 C, KC r2 S-3): the factor is not moved — the product is left
     unchanged — when a node of its tree is declared ``NonCommuting`` /
     ``AntiCommuting`` (a conflicting function declaration included) or has
-    its order declarations hidden (THE reading of
-    :func:`jacopy.central.calculus.scalars._declared_noncommuting`, lane O's
-    order profile at the merge), or when an edge of its tree cannot be read.
-    When it may move, the absence of those declarations on its library
-    leaves is read TRACKED: the step records what the move rests on."""
+    its order declarations hidden (THE order judgment's reading,
+    :func:`jacopy.central.calculus.scalars.order_profile`; one reader, KS-2,
+    MERGE-F26-OC), or when an edge of its tree cannot be read. When it may
+    move, the absence of those declarations on every node of its tree is
+    recorded (:func:`jacopy.central.calculus.scalars.record_order_scan`):
+    the step records what the move rests on."""
     return all(_opaque_factor_movable(f, registry) for f in factors)
 
 
 def _opaque_factor_movable(f: Expr, registry: PropertyRegistry) -> bool:
     """:func:`_opaque_factors_movable` for one factor ``f``."""
-    from jacopy.central.calculus.scalars import _declared_noncommuting  # noqa: WPS433 - THE order reading
+    from jacopy.central.calculus.scalars import order_profile, record_order_scan  # noqa: WPS433 - THE order reading
     from jacopy.core.expr import Atom
     from jacopy.core.fields import edges
     from jacopy.core.trust import library_node
 
-    stack, seen, leaves, holds_caller_compound = [f], {}, [], False
+    stack, seen, holds_caller_compound = [f], {}, False
     while stack:
         n = stack.pop()
         if not isinstance(n, Expr) or seen.get(id(n)) is n:
@@ -308,18 +309,11 @@ def _opaque_factor_movable(f: Expr, registry: PropertyRegistry) -> bool:
             kids = edges(n)
         except Exception:  # noqa: BLE001 - an unreadable edge: its order profile is not known
             return False
-        if not kids and not library_numeral(n):
-            leaves.append(n)
         stack.extend(kids)
     if holds_caller_compound:
-        if _declared_noncommuting(f, registry):
-            return False
-        # read TRACKED (the library leaves first, then the compound nodes): a refusal moves nothing; a
-        # move rests on these absences, and its step records them
-        leaf_ids = {id(x) for x in leaves}
-        inner = [n for n in seen.values() if id(n) not in leaf_ids and not library_numeral(n)]
-        if any(registry.has(n, NonCommuting) or registry.has(n, AntiCommuting) for n in leaves + inner):
-            return False
+        if order_profile(f, registry).declared:
+            return False  # a refusal moves nothing
+        record_order_scan(f, registry)  # a move rests on the tree's absent declarations (KS-8)
     return True
 
 

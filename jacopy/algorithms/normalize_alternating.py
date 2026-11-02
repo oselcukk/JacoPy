@@ -183,7 +183,7 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
             parts.append(right)
         out = []
         for p in parts:
-            while isinstance(p, Neg):
+            while library_instance(p, Neg):
                 p, s = p.arg, s ^ 1
             out.append(p)
         core = Product(*scalars, *out)
@@ -227,7 +227,7 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
                 return in_place([c], [])
             children.append(c)
             continue
-        if isinstance(c, Product) and len(c.children) >= 2:
+        if library_instance(c, Product) and len(c.children) >= 2:
             # THE order-preserving pull (scalars.order_leading_pull): the leading functions of
             # a factor ``(f·α) ∧ β = f·(α ∧ β)`` move nothing when nothing is written before them
             # (taken only where the order judgment would not move one of them: otherwise the

@@ -124,7 +124,7 @@ def _enters_slot(coeffs, evaluation, registry) -> bool:
     from jacopy.central.objects.kind import kind_of
     from jacopy.core.pairing import Pairing
 
-    if isinstance(evaluation, Pairing):
+    if library_instance(evaluation, Pairing):
         if kind_of(evaluation.alpha, registry).kind in ("vector", "multivector"):
             return True
         passed = (evaluation.alpha,)
