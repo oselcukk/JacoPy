@@ -35,10 +35,15 @@ UNSUPPORTED_WHEN_BROKEN = (
     "HeadScalarDefinition", "PairingVectorScalarDefinition", "PVectorEvalLinearityDefinition",
     "SharpVFLinearityDefinition", "NambuSharpLinearityDefinition", "SharpPairingLinearityDefinition",
     "MultiEvalArgLinearityDefinition", "InteriorVectorLinearityDefinition",
+    "PartialEvalLinearityDefinition", "MultivectorInteriorLinearityDefinition",
+    "TildeInteriorFormLinearityDefinition", "MetricValueBilinearityDefinition", "FramePairingScalarDefinition",
 )
-#: The oracle does not model an unregistered Poisson / Nambu structure ("owners-unknown").
+#: The oracle does not model an unregistered Poisson / Nambu structure ("owners-unknown"), a metric
+#: evaluation (``MetricValue``) or a frame / coframe field without its proof record ("frame[proof record
+#: unknown]"): the plain side is UNSUPPORTED there, never counted as AGREE.
 UNSUPPORTED_WHEN_PLAIN = (
     "SharpVFLinearityDefinition", "NambuSharpLinearityDefinition", "SharpPairingLinearityDefinition",
+    "MetricValueBilinearityDefinition", "FramePairingScalarDefinition",
 )
 
 
@@ -80,6 +85,7 @@ def _cases():
     rows.append(("HeadScalarDefinition", "broken", HeadScalarDefinition(reg), Pairing(Product(ac, a), X),
                  Product(ac, Pairing(a, X))))
     rows += _passing_rows(reg, f, nc, X, a)
+    rows += _passing_rows_r6(reg, f, nc, X, a)
     return reg, rows
 
 
@@ -111,6 +117,65 @@ def _passing_rows(reg, f, nc, X, a):
          MultiEval(wn, X, Product(f, Y), slot_kind="vector"), Product(f, MultiEval(wn, X, Y, slot_kind="vector"))),
         ("InteriorVectorLinearityDefinition", "broken", InteriorVectorLinearityDefinition(reg),
          Act(Interior(Product(f, X)), an), Product(f, Act(Interior(X), an))),
+    ]
+    return rows
+
+
+def _passing_rows_r6(reg, f, nc, X, a):
+    """The other slot rules that declare what the pulled factor passes (K-SAG F26-O K1 r6 M-1, merge
+    MERGE-F26-OC): partial evaluation, the multivector interior, the twisted interior on forms, the metric
+    value (its head passes nothing, the pulled factor only moves) and the frame pairing. Broken: by the pulled
+    factor (``nc``) and, where the rule passes an operand, by a NonCommuting passed operand."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.partial_eval_rules import PartialEvalLinearityDefinition
+    from jacopy.central.objects import Tensor, partial_eval
+    from jacopy.central.objects.frame import Coframe, Frame
+    from jacopy.central.objects.multivector_interior import (
+        MultivectorInterior, MultivectorInteriorLinearityDefinition)
+    from jacopy.packages.generalized.r_twisted import TildeInterior, TildeInteriorFormLinearityDefinition
+    from jacopy.packages.metric_affine.frame_components import FramePairingScalarDefinition
+    from jacopy.packages.metric_affine.metric import MetricValue, MetricValueBilinearityDefinition
+
+    (Y,) = vector_fields("Yr6")
+    (Xn,) = vector_fields("Xnr6")
+    s3, s3n = forms("s3r6 s3nr6", degree=3)
+    w, wn = forms("wr6 wnr6", degree=2)
+    P2, P2n = p_vectors("P2r6 P2nr6", degree=2)
+    T = Tensor("Tr6", upper=0, lower=3)
+    for s in (Xn, s3n, wn, P2n):
+        reg.declare(s, NonCommuting())
+    ea, ean = Coframe("er6").field("a"), Coframe("enr6").field("a")
+    eb, ebn = Frame("er6").field("b"), Frame("enr6").field("b")
+    reg.declare(ean, NonCommuting())
+    pe, mvi = PartialEvalLinearityDefinition(reg), MultivectorInteriorLinearityDefinition(reg)
+    tif, mv = TildeInteriorFormLinearityDefinition(reg), MetricValueBilinearityDefinition(reg)
+    fp = FramePairingScalarDefinition(reg)
+
+    def mvint(P, x):
+        return Act(MultivectorInterior(P, multivector_degree=2), x)
+
+    rows = []
+    for s, label in ((f, "plain"), (nc, "broken")):
+        rows += [
+            ("PartialEvalLinearityDefinition", label, pe, partial_eval(s3, Product(s, X), None, None),
+             Product(s, partial_eval(s3, X, None, None))),
+            ("MultivectorInteriorLinearityDefinition", label, mvi, mvint(Product(s, P2), w), Product(s, mvint(P2, w))),
+            ("TildeInteriorFormLinearityDefinition", label, tif, Act(TildeInterior(Product(s, a)), P2),
+             Product(s, Act(TildeInterior(a), P2))),
+            ("MetricValueBilinearityDefinition", label, mv, MetricValue("g", Product(s, X), Y),
+             Product(s, MetricValue("g", X, Y))),
+            ("FramePairingScalarDefinition", label, fp, Pairing(ea, Product(s, eb)), Product(s, Pairing(ea, eb))),
+        ]
+    rows += [  # the passed operand broken
+        ("PartialEvalLinearityDefinition", "broken", pe, partial_eval(s3n, Product(f, X), None, None),
+         Product(f, partial_eval(s3n, X, None, None))),
+        # a non-alternating head: the earlier slot is passed too (r5 decision a)
+        ("PartialEvalLinearityDefinition", "broken", pe, partial_eval(T, Xn, Product(f, Y), None),
+         Product(f, partial_eval(T, Xn, Y, None))),
+        ("MultivectorInteriorLinearityDefinition", "broken", mvi, mvint(Product(f, P2), wn), Product(f, mvint(P2, wn))),
+        ("TildeInteriorFormLinearityDefinition", "broken", tif, Act(TildeInterior(Product(f, a)), P2n),
+         Product(f, Act(TildeInterior(a), P2n))),
+        ("FramePairingScalarDefinition", "broken", fp, Pairing(ean, Product(f, ebn)), Product(f, Pairing(ean, ebn))),
     ]
     return rows
 

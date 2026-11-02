@@ -117,3 +117,103 @@ def test_b_a_noncommuting_caller_compound_never_moves(method):
     assert _prove(Product(c, u), Product(u, c), reg, method).status == "RESIDUAL"
     assert _prove(Product(Sum(v, v), v), Product(v, Sum(v, v)), reg, method).status == "CLOSED"
     assert _prove(Product(Sum(u, v), u), Product(u, Sum(u, v)), reg, method).status == "RESIDUAL"
+
+
+# --------------------------------------------------------------------- #
+# c. lane O's K1 round 6 items closed at the merge                       #
+# --------------------------------------------------------------------- #
+
+
+def _leibniz_splits():
+    """``(label, split)`` of every Leibniz rule's pull helper: a callable of a plain product ``f·x`` (x the
+    slot's other factor) that answers the split or ``None``."""
+    from jacopy.central.algebroid import algebroid
+    from jacopy.central.algebroid.declarations import LeftLeibnizDeclaration, RightLeibnizDeclaration
+    from jacopy.central.tangent.lie_bracket import LieBracketLeibnizDefinition
+    from jacopy.central.tangent.schouten import _sn_expand
+    from jacopy.packages.generalized.bourbaki_severa import LeftLeibnizTheoremRule, RightLeibnizTheoremRule
+    from jacopy.packages.metric_affine.rules import ConnectionArgumentLeibnizDefinition
+
+    reg = PropertyRegistry()
+    (f,) = functions("fL", registry=reg)
+    X, Y = vector_fields("XL YL")
+    E = algebroid("EL", declare=("lie",))
+    (s,) = E.sections("sL")
+
+    class _R:
+        _registry = reg
+
+    def sn(p):
+        out = _sn_expand(X, p, reg)
+        return out if isinstance(out, Sum) else None  # the Leibniz sum, or the bracket left unsplit
+
+    return [
+        ("algebroid right Leibniz", lambda: RightLeibnizDeclaration._split(_R(), Product(f, s))),  # noqa: SLF001
+        ("algebroid left Leibniz", lambda: LeftLeibnizDeclaration._split(_R(), Product(f, s))),  # noqa: SLF001
+        ("bourbaki right Leibniz", lambda: RightLeibnizTheoremRule._split(_R(), Product(f, s))),  # noqa: SLF001
+        ("bourbaki left Leibniz", lambda: LeftLeibnizTheoremRule._split(_R(), Product(f, s))),  # noqa: SLF001
+        ("Lie bracket Leibniz", lambda: LieBracketLeibnizDefinition._scalar_split(_R(), Product(f, Y))),  # noqa: SLF001
+        ("connection argument Leibniz",
+         lambda: ConnectionArgumentLeibnizDefinition._scalar_split(_R(), Product(f, Y))),  # noqa: SLF001
+        ("Schouten-Nijenhuis wedge Leibniz", lambda: sn(Product(f, Y))),
+    ]
+
+
+LEIBNIZ_SPLITS = _leibniz_splits()
+
+
+@pytest.mark.parametrize("label,split", LEIBNIZ_SPLITS, ids=[r[0] for r in LEIBNIZ_SPLITS])
+def test_c_each_leibniz_split_asks_whether_the_factor_passes(label, split, monkeypatch):
+    """K1 r6 (the five Leibniz mutants were red by the ratchet only): a factor the order judgment would MOVE
+    (``order_movable`` admits a plain function) but not PASS is not split — the gate is behaviour, not only
+    a name the ratchet reads. The twin: the real judgment passes a plain function."""
+    from jacopy.central.calculus import scalars
+    from jacopy.proof.judgment import Status, Verdict
+
+    assert split() is not None, label
+    monkeypatch.setattr(scalars, "order_passable", lambda c, registry: Verdict(Status.UNDEFINED, "mock"))
+    assert split() is None, label
+
+
+def _interior_rule_sites():
+    """``(module:line, module, bound name)`` of every package call that builds the interior-product rule."""
+    import ast
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1] / "jacopy" / "packages"
+    out = []
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        bound = {}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.ImportFrom):
+                for a in n.names:
+                    if a.name == "InteriorVectorLinearityDefinition":
+                        bound[a.asname or a.name] = n.module
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in bound:
+                mod = path.relative_to(root.parents[1]).with_suffix("").as_posix().replace("/", ".")
+                out.append((f"{mod}:{n.lineno}", bound[n.func.id], n.func.id))
+    return out
+
+
+INTERIOR_SITES = _interior_rule_sites()
+
+
+def test_c_the_package_engines_register_the_one_interior_rule_count():
+    """K1 r6 K-4: the 13 package engines (generalized, poisson, drinfeld) register the interior-product
+    rule; only the drinfeld engine was measured. Two-way: a new site is seen here."""
+    assert len(INTERIOR_SITES) == 13, INTERIOR_SITES
+
+
+@pytest.mark.parametrize("site,module,name", INTERIOR_SITES, ids=[s[0] for s in INTERIOR_SITES])
+def test_c_each_package_engine_registers_the_declaring_interior_rule(site, module, name):
+    """Structurally the same class everywhere: the name each engine builds resolves to THE rule, which
+    declares what its pulled factor passes (``requirements``, round 5 S-1); no package copy."""
+    import importlib
+
+    from jacopy.central.calculus.interior_rules import InteriorVectorLinearityDefinition
+
+    assert getattr(importlib.import_module(module), name) is InteriorVectorLinearityDefinition, site
+    assert InteriorVectorLinearityDefinition.REQUIRES_DECLARED
+    assert "requirements" in vars(InteriorVectorLinearityDefinition)

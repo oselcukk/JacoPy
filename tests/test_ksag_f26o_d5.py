@@ -340,20 +340,63 @@ def test_the_order_judgment_reads_a_numeral_declaration_before_its_type():
 
 
 # -------------------------------------------------------------------------------------- the ratchets
-def _classes():
+def _module_name(path):
+    mod = path.relative_to(ROOT.parent).with_suffix('').as_posix().replace('/', '.')
+    return mod[: -len(".__init__")] if mod.endswith(".__init__") else mod
+
+
+def _module_index(tree):
+    """``({top-level function -> the names it calls}, {local name -> (module, name)})`` of one module: its
+    helpers and its ``from jacopy… import`` bindings (at any depth: function-local imports included)."""
+    funcs = {n.name: _calls(n) for n in tree.body if isinstance(n, ast.FunctionDef)}
+    imports = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and n.level == 0 and (n.module or "").startswith("jacopy"):
+            for alias in n.names:
+                imports[alias.asname or alias.name] = (n.module, alias.name)
+    return funcs, imports
+
+
+def _closure(mod, calls, index):
+    """``calls`` with every name a called HELPER calls, transitively and across modules (K-SAG F26-O K1 r6
+    K-2, MERGE-F26-OC): a name resolves to a top-level function of its module or, through the module's
+    ``from jacopy… import``, to the function of the module that defines it (re-exports followed). A pull or
+    an order question asked several helpers down is the class's own."""
+    out, todo, seen = set(calls), [(mod, c) for c in calls], set()
+    while todo:
+        m, name = todo.pop()
+        if (m, name) in seen:
+            continue
+        seen.add((m, name))
+        funcs, imports = index.get(m, ({}, {}))
+        if name in funcs:
+            body = funcs[name]
+            out |= body
+            todo.extend((m, c) for c in body)
+        elif name in imports:
+            todo.append(imports[name])
+    return out
+
+
+def _library_index():
+    index, trees = {}, {}
     for path in sorted(ROOT.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        helpers = {}  # module-level functions -> the names they call
-        for node in tree.body:
-            if isinstance(node, ast.FunctionDef):
-                helpers[node.name] = _calls(node)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef) and any(_name(bs) == "Definition" for bs in node.bases):
-                calls = _calls(node)
-                for name in list(calls):  # one level of a module helper
-                    calls |= helpers.get(name, set())
-                yield f"{path.relative_to(ROOT.parent).with_suffix('').as_posix().replace('/', '.')}.{node.name}", \
-                    node, calls
+        mod = _module_name(path)
+        trees[mod] = ast.parse(path.read_text(encoding="utf-8"))
+        index[mod] = _module_index(trees[mod])
+    return index, trees
+
+
+def _definition_classes(tree, mod, index):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and any(_name(bs) == "Definition" for bs in node.bases):
+            yield f"{mod}.{node.name}", node, _closure(mod, _calls(node), index)
+
+
+def _classes():
+    index, trees = _library_index()
+    for mod, tree in trees.items():
+        yield from _definition_classes(tree, mod, index)
 
 
 def _name(n):
@@ -406,12 +449,22 @@ def test_every_slot_pull_declares_what_it_passes_two_way():
     Round 6 (lead decision a): the family is derived from the pull calls, not from a list of node types:
     every declared rule (outside the pilot's shrink-only ``UNDECLARED_RULES``) that pulls and is not a
     Leibniz rule declares what the factor passes; the node list stays only as a floor (a pull on one of
-    those nodes is never undeclared). The partial evaluation is in the family."""
+    those nodes is never undeclared). The partial evaluation is in the family.
+
+    Merge MERGE-F26-OC (K1 r6 K-2): the family reads the helpers transitively and across modules; the
+    floor keeps its round 5 reading (the class's own pull calls and one level of a module helper): a rule
+    whose slot node only reaches a pull through a typing or normal-form helper (``multivector_degree``,
+    ``normalize_alternating``, a split asked to classify a summand) is no slot pull of that node."""
     from tests.test_contract_rule_requirements import UNDECLARED_RULES
 
+    index, _ = _library_index()
     floor, family, callers = set(), set(), set()
     for qual, cls, calls in _classes():
-        if calls & PULLS and _site_names(cls) & SLOT_NODES:
+        mod = qual.rsplit(".", 1)[0]
+        direct = _calls(cls)
+        for name in list(direct):  # one level of a module helper (round 5)
+            direct |= index[mod][0].get(name, set())
+        if direct & PULLS and _site_names(cls) & SLOT_NODES:
             floor.add(qual)
         if calls & PULLS and "order_passable" not in calls and qual not in UNDECLARED_RULES:
             family.add(qual)
@@ -446,6 +499,13 @@ LEIBNIZ = {
     # the wedge-Leibniz recursion asks in its module helper ``_sn_expand`` (one level of a module helper is
     # read as the class's own: the recursion is the right place of the question)
     "jacopy.central.tangent.schouten.SNExpansionDefinition",
+    # the cited Leibniz theorems of the Bourbaki algebroid: their split is a helper of ANOTHER module
+    # (bourbaki_precalculus._split_scalar); seen by the transitive ratchet (MERGE-F26-OC, K1 r6 K-2)
+    "jacopy.packages.generalized.bourbaki_severa.RightLeibnizTheoremRule",
+    "jacopy.packages.generalized.bourbaki_severa.LeftLeibnizTheoremRule",
+    # the slot-reachable product rule: it delegates to product_rule._expand_act, which asks order_passable
+    # in its Leibniz branches (seen transitively at MERGE-F26-OC)
+    "jacopy.central.calculus.bracket_calculus.ActExpansionDefinition",
 }
 
 

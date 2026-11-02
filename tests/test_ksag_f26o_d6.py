@@ -24,7 +24,8 @@ from jacopy.errors import ConflictingDeclarationError
 from jacopy.proof.judgment import admit
 from jacopy.proof.result import prove
 from tests.test_contract_rule_requirements import UNDECLARED_RULES
-from tests.test_ksag_f26o_d5 import PULLS, _calls, _classes, _declares_passes, _name
+from tests.test_ksag_f26o_d5 import (  # noqa: F401 - _calls, _name kept for the ratchet helpers below
+    PULLS, _calls, _classes, _declares_passes, _definition_classes, _module_index, _name)
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "jacopy"
 
 
@@ -161,16 +162,13 @@ def test_the_partial_evaluation_rule_declares_and_passes_like_the_full_evaluatio
 
 
 # -------------------------------------------------------------------------------------- item 2: the ratchet
-def _pull_classes(tree, prefix):
-    """``(qualified name, class node, calls)`` of every ``Definition`` subclass of ``tree`` (one level of a
-    module helper read as the class's own, as the round 5 ratchets read it)."""
-    helpers = {n.name: _calls(n) for n in tree.body if isinstance(n, ast.FunctionDef)}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and any(_name(bs) == "Definition" for bs in node.bases):
-            calls = _calls(node)
-            for name in list(calls):
-                calls |= helpers.get(name, set())
-            yield f"{prefix}.{node.name}", node, calls
+def _pull_classes(tree, prefix, index=None):
+    """``(qualified name, class node, calls)`` of every ``Definition`` subclass of ``tree``: the helpers it
+    calls are read as the class's own, transitively and across modules (``index``: the other modules;
+    K-SAG F26-O K1 r6 K-2, MERGE-F26-OC), as the library ratchets read them."""
+    index = dict(index or {})
+    index[prefix] = _module_index(tree)
+    yield from _definition_classes(tree, prefix, index)
 
 
 def _gaps(classes, undeclared):
@@ -243,3 +241,54 @@ def test_the_ratchet_sees_a_new_slot_pull_on_a_node_no_list_names():
         ("declares passes, pulls nothing", "witness.NewNodeClaimDefinition"),
         ("pulls, declares nothing", "witness.NewNodeLinearityDefinition"),
     ]
+
+
+_HELPERS = '''
+from jacopy.central.calculus.scalars import scalar_split
+
+
+def _core(v, reg):
+    return scalar_split(v, reg, anywhere=True)
+
+
+def split_twice(v, reg):
+    return _core(v, reg)
+'''
+
+_DEEP_WITNESS = '''
+from jacopy.proof.expansion import Definition
+from witness_helpers import split_twice as _split
+
+
+def _eligible(v, reg):
+    return _local(v, reg) is not None
+
+
+def _local(v, reg):
+    return _split(v, reg)
+
+
+class TwoLevelsDefinition(Definition):
+    def rewrite(self, expr):
+        return _eligible(expr.arg, None)
+
+
+class OtherModuleDefinition(Definition):
+    def rewrite(self, expr):
+        return _split(expr.arg, None)
+'''
+
+
+def test_the_ratchet_follows_helpers_transitively_and_across_modules():
+    """K1 r6 K-2: a pull asked two helpers down (``FramePairingSplitDefinition``'s ``_eligible`` →
+    ``_scalar_core_split`` → ``is_pullable_scalar``) or in another module's helper is the class's own."""
+    index = {"jacopy_witness_helpers": _module_index(ast.parse(_HELPERS))}
+    deep = _DEEP_WITNESS.replace("from witness_helpers", "from jacopy_witness_helpers")
+    classes = list(_pull_classes(ast.parse(deep), "witness", index))
+    assert sorted(_gaps(classes, frozenset())) == [
+        ("pulls, declares nothing", "witness.OtherModuleDefinition"),
+        ("pulls, declares nothing", "witness.TwoLevelsDefinition"),
+    ]
+    # the library: the frame pairing split asks the pull two helpers down
+    found = {q: calls for q, _, calls in _classes()}
+    assert "is_pullable_scalar" in found["jacopy.packages.metric_affine.frame_components.FramePairingSplitDefinition"]

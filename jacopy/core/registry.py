@@ -316,13 +316,18 @@ class PropertyRegistry:
         """Attach ``prop`` to the exact expression ``expr``.
 
         A ``NonCommuting`` / ``AntiCommuting`` / ``Graded(k ≠ 0)`` declaration
-        on a NUMERAL (a library or a caller's ``Integer`` / ``Rational``, or
-        any closed numeral THE numeral reading reads) contradicts the
-        numeral's type (an ℝ-constant: degree 0, commuting with everything):
+        on a NUMERAL (a library or a caller's ``Integer`` / ``Rational``, or a
+        CLOSED arithmetic of them: every node a library ``Neg`` / ``Sum`` /
+        ``Product`` / ``Power`` over such leaves) contradicts the numeral's
+        type (an ℝ-constant: degree 0, commuting with everything):
         :class:`~jacopy.errors.ConflictingDeclarationError`, never a silent
         override or refusal (K-SAG F26-KC r4 M-3, lead decision: "what the
-        caller gave"). ``Graded(0)`` and the other declarations the type
-        allows are accepted."""
+        caller gave"; THE guard :meth:`_numeral_order_conflict`, which
+        :meth:`declare_for_class` asks too). A node with a symbol anywhere
+        (``v + 0^(−1)``) or a caller's compound node (``MySum(v, v)``) is no
+        numeral: its declaration is the caller's own and the order judgment
+        reads it before the type. ``Graded(0)`` and the other declarations
+        the type allows are accepted."""
         if not isinstance(expr, Expr):
             raise TypeError("Registry key must be an Expr")
         if not isinstance(prop, Property):

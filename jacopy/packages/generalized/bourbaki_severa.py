@@ -189,13 +189,26 @@ class RightLeibnizTheoremRule(CitedTheoremMixin, Definition):
         return (
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)
-            and _split_scalar(expr.v, self._registry)
+            and self._split(expr.v)
             is not None
             and self._licensed()
         )
 
+    def _split(self, slot: Expr):
+        """THE pull-out of the function, which then passes ``u`` and the
+        bracket (``f·[u, v]``): THE order judgment's question for a passed
+        factor (:func:`~jacopy.central.calculus.scalars.order_passable`; the
+        algebroid Leibniz declarations' pattern, K-SAG F26-KO r5 item 1; seen by
+        the transitive pull ratchet at MERGE-F26-OC). The cited theorem speaks
+        of commuting functions: a factor the judgment does not pass is outside
+        its hypothesis."""
+        from jacopy.central.calculus.scalars import order_passable
+
+        split = _split_scalar(slot, self._registry)
+        return split if split is not None and order_passable(split[0], self._registry).admits else None
+
     def rewrite(self, expr: Expr) -> Expr:
-        f, rest = _split_scalar(expr.v, self._registry)
+        f, rest = self._split(expr.v)
         return Sum(
             Product(
                 f,
@@ -265,13 +278,23 @@ class LeftLeibnizTheoremRule(CitedTheoremMixin, Definition):
         return (
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)
-            and _split_scalar(expr.u, self._registry)
+            and self._split(expr.u)
             is not None
             and self._licensed()
         )
 
+    def _split(self, slot: Expr):
+        """THE pull-out of the function, which then passes the bracket and
+        ``v`` (``f·[u, v]``, ``ρ(v)(f)``): THE order judgment's question for a
+        passed factor (:func:`~jacopy.central.calculus.scalars.order_passable`;
+        as :meth:`RightLeibnizTheoremRule._split`)."""
+        from jacopy.central.calculus.scalars import order_passable
+
+        split = _split_scalar(slot, self._registry)
+        return split if split is not None and order_passable(split[0], self._registry).admits else None
+
     def rewrite(self, expr: Expr) -> Expr:
-        f, rest = _split_scalar(expr.u, self._registry)
+        f, rest = self._split(expr.u)
         return Sum(
             Product(
                 f,
