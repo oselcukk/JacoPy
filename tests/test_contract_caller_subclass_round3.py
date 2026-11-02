@@ -368,36 +368,72 @@ NUMERAL_MODULES = ("core/expr.py", "core/wedge.py", "algorithms/canonicalize.py"
                    "algorithms/product_rule.py", "algorithms/sort_product.py", "algorithms/collect_terms.py",
                    "algorithms/normalize_alternating.py", "algorithms/factor_terms.py", "algorithms/flatten.py",
                    "algorithms/distribute.py")
-#: (module, function) of every remaining class read of a numeral, each with its reason
+#: (module, QUALIFIED function name) of every remaining class read of a numeral, each with its reason
+#: (the qualified name: an entry frees one function, never every same-named method of the module —
+#: K-SAG F26 C, K1 r4 K-1)
 NUMERAL_ALLOWED = {
     ("core/expr.py", "library_numeral"): "THE question itself",
     ("core/expr.py", "_is_integer_value"): "the Integer half of library_numeral, spelled inline (hot constructors)",
-    ("core/expr.py", "__new__"): "Integer / Rational construction: the library numeral's own cache and collapse "
-                                 "(cls is Integer: a caller's subclass builds its own node, KC r2 K-7)",
-    ("core/expr.py", "make"):"Neg.make: the library numerals exactly (type is), a caller's numeral gets a Neg node",
+    ("core/expr.py", "Integer.__new__"): "Integer construction: the library numeral's own cache "
+                                         "(cls is Integer: a caller's subclass builds its own node, KC r2 K-7)",
+    ("core/expr.py", "Rational.__new__"): "Rational construction: the library numeral's own collapse to Integer "
+                                          "(cls is Rational: a caller's subclass keeps its class, KC r2 K-7)",
+    ("core/expr.py", "Neg.make"): "the library numerals exactly (type is), a caller's numeral gets a Neg node",
     ("algorithms/canonicalize.py", "_as_fraction"): "after library_numeral: which of the two library classes",
     ("algorithms/product_rule.py", "_zero_leibniz_term"): "== Integer(0) is type-exact: a caller's numeral is never "
                                                           "the library's 0 (lane-shared function, no line granted)",
 }
 
 
+def _qualified_functions(tree):
+    """``(qualified name, FunctionDef)`` of every function of a module (``Class.method``,
+    ``outer.inner``)."""
+    out = []
+
+    def visit(body, prefix):
+        for n in body:
+            if isinstance(n, ast.ClassDef):
+                visit(n.body, prefix + n.name + ".")
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                out.append((prefix + n.name, n))
+                visit(n.body, prefix + n.name + ".")
+            elif isinstance(n, (ast.If, ast.Try, ast.With, ast.For, ast.While)):
+                for field in ("body", "orelse", "finalbody", "handlers"):
+                    for sub in getattr(n, field, ()):
+                        visit(sub.body if isinstance(sub, ast.ExceptHandler) else [sub], prefix)
+
+    visit(tree.body, "")
+    return out
+
+
+def _numeral_reads_of(tree, rel):
+    out = set()
+    for name, fn in _qualified_functions(tree):
+        for x in ast.walk(fn):
+            if isinstance(x, ast.Call) and getattr(x.func, "id", "") == "isinstance" and len(x.args) == 2:
+                names = [n.id for n in ast.walk(x.args[1]) if isinstance(n, ast.Name)]
+                if {"Integer", "Rational"} & set(names):
+                    out.add((rel, name))
+            if (isinstance(x, ast.Compare) and any(isinstance(o, (ast.Is, ast.IsNot)) for o in x.ops)
+                    and any(getattr(c, "id", "") in ("Integer", "Rational") for c in x.comparators)):
+                out.add((rel, name))
+    # a nested function is also seen as its enclosing one (both names are reported)
+    return out
+
+
 def _numeral_class_reads():
     out = set()
     for rel in NUMERAL_MODULES:
-        tree = ast.parse((ROOT / rel).read_text())
-        for fn in ast.walk(tree):
-            if not isinstance(fn, (ast.FunctionDef, ast.Lambda)) or isinstance(fn, ast.Lambda):
-                continue
-            for x in ast.walk(fn):
-                if isinstance(x, ast.Call) and getattr(x.func, "id", "") == "isinstance" and len(x.args) == 2:
-                    names = [n.id for n in ast.walk(x.args[1]) if isinstance(n, ast.Name)]
-                    if {"Integer", "Rational"} & set(names):
-                        out.add((rel, fn.name))
-                if (isinstance(x, ast.Compare) and any(isinstance(o, (ast.Is, ast.IsNot)) for o in x.ops)
-                        and any(getattr(c, "id", "") in ("Integer", "Rational") for c in x.comparators)):
-                    out.add((rel, fn.name))
-    # a nested function is also seen as its enclosing one: keep the innermost names only
+        out |= _numeral_reads_of(ast.parse((ROOT / rel).read_text()), rel)
     return out
+
+
+def test_wrong_fix_a_numeral_read_in_another_make_of_the_module_is_seen():
+    # K1 r4 K-1: the entry Neg.make frees Neg.make only; the same read added to Sum.make is red
+    src = ("class Neg:\n    def make(x):\n        return type(x) is Integer\n"
+           "class Sum:\n    def make(x):\n        return type(x) is Integer\n")
+    found = _numeral_reads_of(ast.parse(src), "core/expr.py")
+    assert ("core/expr.py", "Sum.make") in found and not found <= set(NUMERAL_ALLOWED)
 
 
 def test_ratchet_every_numeral_class_read_is_the_numeral_question():
