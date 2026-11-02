@@ -138,10 +138,14 @@ class Positive(Requirement):
 class Commutes(Requirement):
     """``left`` and ``right`` may be swapped without a sign: THE order
     judgment (:func:`jacopy.central.calculus.scalars.order_judgment`, K-SAG
-    F25-6 lane O) admits the swap and its sign exponent is even."""
+    F25-6 lane O) admits the swap and its sign exponent is even. ``module=True``
+    asks it in the ``C^∞``-module of a linear slot (the judgment's ``module``
+    reading: a function commutes with a value of known kind that is no
+    operator factor, a tensor included)."""
 
     left: Expr
     right: Expr
+    module: bool = False
 
 
 @dataclass(frozen=True)
@@ -230,7 +234,7 @@ def _judge_commutes(req: Commutes, registry, mode: Mode) -> Verdict:
     if a == b:
         return Verdict(Status.DEFINED, "same_factor")
     try:
-        verdict, delta = order_judgment(a, b, registry)
+        verdict, delta = order_judgment(a, b, registry, module=req.module)
     except (ValueError, TypeError, RecursionError):  # an order the judgment cannot read is not recognized
         return Verdict(Status.UNRECOGNIZED, "order_unknown")
     if not verdict.admits:

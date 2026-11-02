@@ -109,22 +109,26 @@ def _passes(factors, evaluation, registry) -> bool:
 
 def _enters_slot(coeffs, evaluation, registry) -> bool:
     """Every coefficient folded into the VECTOR slot of ``evaluation`` passes
-    its evaluated head (``f·⟨α, V⟩ = ⟨α, f·V⟩``: ``f`` passes ``α``), and
-    passing a head is a move (THE order judgment; K-SAG F26-KO r3 M-2, lead
-    decision A: ``f·⟨α_n, X⟩`` is no ``⟨α_n, f·X⟩``). A head typed a vector
-    is no evaluated form (nothing is passed)."""
-    from jacopy.central.calculus.scalars import order_judgment
+    what is written before that slot: the evaluated head (``f·⟨α, V⟩ =
+    ⟨α, f·V⟩``: ``f`` passes ``α``) and, the collected slot of a
+    :class:`MultiEval` being its last, every earlier argument slot
+    (``f·ω(X, V) = ω(X, f·V)``: ``f`` passes ``ω`` and ``X``). Passing one is
+    a move (THE order judgment, the one helper of the pulling direction:
+    :func:`~jacopy.central.calculus.scalars.slot_pass_admits`; K-SAG F26-KO r3
+    M-2 and r4 M-1, lead decision A: ``f·⟨α_n, X⟩`` is no ``⟨α_n, f·X⟩``,
+    ``f·ω(X_n, V)`` no ``ω(X_n, f·V)``). A pairing's head typed a vector is
+    no evaluated form (nothing is passed)."""
+    from jacopy.central.calculus.scalars import slot_pass_admits, written_before_slot
     from jacopy.central.objects.kind import kind_of
     from jacopy.core.pairing import Pairing
 
-    head = evaluation.alpha if isinstance(evaluation, Pairing) else evaluation.head
-    if kind_of(head, registry).kind in ("vector", "multivector"):
-        return True
-    for c in coeffs:
-        verdict, delta = order_judgment(head, c, registry, module=True)
-        if not verdict.admits or delta is None or delta.parity() != 0:
-            return False
-    return True
+    if isinstance(evaluation, Pairing):
+        if kind_of(evaluation.alpha, registry).kind in ("vector", "multivector"):
+            return True
+        passed = (evaluation.alpha,)
+    else:
+        passed = written_before_slot(evaluation, len(evaluation.args) - 1)
+    return slot_pass_admits(passed, coeffs, registry)
 
 
 def collect_pairings(expr: Expr, registry=None) -> Expr:

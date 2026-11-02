@@ -61,7 +61,6 @@ UNDECLARED_RULES = frozenset({
     "jacopy.central.calculus.bracket_calculus.HeadSumDefinition",
     "jacopy.central.calculus.bracket_calculus.IntrinsicDDefinition",
     "jacopy.central.calculus.bracket_calculus.IntrinsicLDefinition",
-    "jacopy.central.calculus.bracket_calculus.MultiEvalArgLinearityDefinition",
     "jacopy.central.calculus.bracket_calculus.OperatorSlotAdditivityDefinition",
     "jacopy.central.calculus.bracket_calculus.SlotNegDefinition",
     "jacopy.central.calculus.bracket_calculus.SlotZeroDefinition",

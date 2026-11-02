@@ -594,6 +594,17 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
        value of known kind that is not an operator factor
        (:func:`~jacopy.central.objects.kind.commutes_with_functions`).
 
+    THE written order of an evaluation (K-SAG F26-KO r4 M-2, lead decision):
+    an evaluation is read FORM FIRST, its vector arguments after it, in their
+    slot order: ``⟨α, f·X⟩``, ``ω(X, f·Y)``. The interior product is the same
+    object, read the same way: ``ι_{f·X} α`` IS ``⟨α, f·X⟩`` (one object, one
+    verdict, KS-7), whatever order the ``ι`` spelling puts on the page. So a
+    factor pulled out of a vector argument passes the form (and every earlier
+    argument): ``ι_{f·X} α_n = f·ι_X α_n`` is refused for a ``NonCommuting``
+    ``α_n``, as ``⟨α_n, f·X⟩ = f·⟨α_n, X⟩`` is; and
+    ``ι_{f·X}(f_2·α) = f_2·f·α(X)`` is admitted (``f_2`` leads the form and
+    is pulled in place; ``f`` passes only the plain ``α``).
+
     ``STRUCTURAL``: no verdict is ``CONDITIONAL`` (nothing is recorded as a
     condition); the declarations read on a refusal or a permission are
     recorded as raw facts. ``constants`` (optional) is the set of factors the
@@ -700,20 +711,24 @@ def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bo
     return Verdict(Status.UNRECOGNIZED, "order_unknown"), None
 
 
-def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=None, passes=()) -> list:
+def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=None, passes=(),
+                      module: bool = False) -> list:
     """What pulling ``scalars`` (factors of ``product``) out of a linear slot
     NEEDS, as data for :meth:`~jacopy.proof.expansion.Definition.requirements`
     (K-SAG F25-6 lane O): each pulled factor may move at all
     (:class:`~jacopy.proof.judgment.Movable`) and commutes with every
-    remaining factor written before it (:class:`~jacopy.proof.judgment.Commutes`).
+    remaining factor written before it (:class:`~jacopy.proof.judgment.Commutes`;
+    ``module=True``: asked in the slot's ``C^∞``-module, as
+    :func:`scalar_split` asks it).
     ``leads=True`` (the slot leads the expression, :func:`scalar_split`):
     a factor of the leading run (:func:`order_leading_pull`) that the order
     judgment would not move is pulled in place
     (:class:`~jacopy.proof.judgment.Leads`). ``passes``: the operands written
-    BEFORE the slot (the evaluated form of ``⟨α, f·Y⟩``): passing a head is a
-    move, so each pulled factor commutes with each of them
-    (:class:`~jacopy.proof.judgment.Commutes`; K-SAG F26-KO r3 M-2, lead
-    decision A: ``⟨α_n, f·X⟩ = f·⟨α_n, X⟩`` is no permission)."""
+    BEFORE the slot (the evaluated form of ``⟨α, f·Y⟩``; the head and the
+    earlier argument slots of ``ω(X, f·Y)``, :func:`written_before_slot`):
+    passing one is a move (:func:`slot_pass_requirements`; K-SAG F26-KO r3
+    M-2 and r4 M-1, lead decision A: neither ``⟨α_n, f·X⟩ = f·⟨α_n, X⟩`` nor
+    ``ω(X_n, f·Y) = f·ω(X_n, Y)`` is a permission)."""
     from jacopy.proof.judgment import Commutes, Leads, Movable  # noqa: WPS433 - the judgment sits above this module
 
     kids = product.children if isinstance(product, Product) else (product,)
@@ -728,10 +743,55 @@ def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=N
         # a factor of the leading run the order judgment would not move is pulled IN PLACE
         in_place = i < lead_n and not order_movable(c, registry).admits
         reqs.append(Leads(c) if in_place else Movable(c))
-        reqs.extend(Commutes(kids[j], c) for j in range(i) if kids[j] not in pulled)
+        reqs.extend(Commutes(kids[j], c, module=module) for j in range(i) if kids[j] not in pulled)
     reqs.extend(Movable(s) for s in pulled if s not in kids)  # a pulled factor not written as one factor
-    reqs.extend(Commutes(h, s) for h in passes for s in pulled)  # the head it passes (r3 M-2)
+    reqs.extend(slot_pass_requirements(passes, pulled, registry))  # what it passes (r3 M-2, r4 M-1)
     return reqs
+
+
+def written_before_slot(evaluation: Expr, slot: int) -> tuple:
+    """The operands of a :class:`~jacopy.core.multi_eval.MultiEval` written
+    BEFORE its argument slot ``slot``: the head and the earlier argument
+    slots (``ω(X, f·Y)``: ``f`` leaving the second slot passes ``ω`` and
+    ``X``; K-SAG F26-KO r4 M-1, lead decision A)."""
+    return (evaluation.head, *evaluation.args[:slot])
+
+
+def slot_pass_requirements(passed, pulled, registry: Optional[PropertyRegistry] = None) -> list:
+    """What a factor of ``pulled``, moved out of (or folded into) a linear
+    slot, NEEDS to pass each operand of ``passed`` written before that slot
+    (THE order judgment; K-SAG F26-KO r3 M-2, r4 M-1, lead decision A:
+    passing a head or an earlier slot is a move). An operand typed a vector
+    or a multivector is an element of the slot's ``C^∞``-module (a section,
+    not an operator factor of a product): a function passes it when the
+    operand's own order declarations do not restrict a move
+    (:class:`~jacopy.proof.judgment.Movable`, the one-factor half; the pulled
+    factor is itself :class:`~jacopy.proof.judgment.Movable`, an ℝ-constant
+    passes everything). Any other operand (a form, a tensor): the pair's
+    :class:`~jacopy.proof.judgment.Commutes`, asked in the module."""
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - central objects sit above this module
+    from jacopy.proof.judgment import Commutes, Movable  # noqa: WPS433 - the judgment sits above this module
+
+    reqs = []
+    for p in passed:
+        section = kind_of(p, registry).kind in ("vector", "multivector")
+        for s in pulled:
+            if section and not is_real_constant(s, registry):
+                if Movable(p) not in reqs:
+                    reqs.append(Movable(p))
+            else:
+                reqs.append(Commutes(p, s, module=True))
+    return reqs
+
+
+def slot_pass_admits(passed, pulled, registry: Optional[PropertyRegistry]) -> bool:
+    """THE order judgment admits every requirement of
+    :func:`slot_pass_requirements` (the collecting direction of a slot's
+    linearity, which declares no requirements of its own: the pairing
+    collection folding ``f·ω(X, Y)`` into ``ω(X, f·Y)``)."""
+    from jacopy.proof.judgment import judge  # noqa: WPS433 - the judgment sits above this module
+
+    return all(judge(r, registry).admits for r in slot_pass_requirements(passed, pulled, registry))
 
 
 def order_permits_permutation(factors, registry: Optional[PropertyRegistry]) -> bool:

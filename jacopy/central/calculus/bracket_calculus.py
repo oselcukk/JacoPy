@@ -1808,6 +1808,30 @@ class MultiEvalArgLinearityDefinition(Definition):
             for a in expr.args
         )
 
+    def requirements(self, expr: Expr):
+        """The slot :meth:`rewrite` splits: a sum splits in place (nothing
+        moves); a pulled factor may move, commutes with every factor of its
+        slot written before it, and passes every operand written before the
+        slot, the head and the earlier argument slots (passing one is a move:
+        THE order judgment; K-SAG F26-KO r4 M-1, lead decision A:
+        ``ω_n(f·X, Y) = f·ω_n(X, Y)`` and ``ω(X_n, f·Y) = f·ω(X_n, Y)`` are
+        no permission)."""
+        from jacopy.central.calculus.scalars import pull_requirements, written_before_slot
+        from jacopy.core.expr import Product
+
+        if not isinstance(expr, MultiEval):
+            return ()
+        for i, a in enumerate(expr.args):
+            if isinstance(a, Sum):
+                return ()
+            split = self._scalar_split(a)
+            if split is not None:
+                scalar, _ = split
+                return pull_requirements(a, list(scalar.children) if isinstance(scalar, Product) else [scalar],
+                                         registry=self._registry, passes=written_before_slot(expr, i),
+                                         module=True)
+        return ()
+
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product
 
