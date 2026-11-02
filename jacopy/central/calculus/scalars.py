@@ -802,6 +802,27 @@ def written_before_slot(evaluation: Expr, slot: int, registry: Optional[Property
     return passed
 
 
+def written_before_fixed_slot(partial: Expr, position: int, registry: Optional[PropertyRegistry] = None) -> tuple:
+    """:func:`written_before_slot` for a partial evaluation
+    ``T(a₁, ·, a₃, ·)`` (:class:`~jacopy.central.objects.partial_eval.PartialEval`):
+    a factor leaving the fixed slot ``position`` passes the head and the
+    fixed values written before it (an open slot holds nothing). The same
+    symmetry reading as the full evaluation: a head whose slots are declared
+    symmetric / alternating is passed alone (the reading is asked of the
+    full evaluation, the open slots filled with the value that leaves)."""
+    fixed = dict(partial.fixed)
+    passed = (partial.head, *(v for p, v in sorted(fixed.items()) if p < position))
+    if len(passed) == 1:
+        return passed
+    try:
+        full = partial(*(fixed[position] for _ in range(partial.n_open)))
+    except Exception:  # noqa: BLE001 - an evaluation that cannot be built frees nothing
+        return passed
+    if written_before_slot(full, position, registry) == (full.head,):
+        return (partial.head,)
+    return passed
+
+
 def slot_pass_requirements(passed, pulled, registry: Optional[PropertyRegistry] = None) -> list:
     """What a factor of ``pulled``, moved out of (or folded into) a linear
     slot, NEEDS to pass each operand of ``passed`` written before that slot

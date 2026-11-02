@@ -269,20 +269,7 @@ class PropertyRegistry:
             raise TypeError("Registry key must be an Expr")
         if not isinstance(prop, Property):
             raise TypeError("Can only declare Property instances")
-        from jacopy.core.properties import AntiCommuting, Graded, NonCommuting  # noqa: WPS433
-
-        if isinstance(prop, (NonCommuting, AntiCommuting)) or (
-                isinstance(prop, Graded) and prop.degree.as_int() not in (None, 0)):
-            from jacopy.core.expr import Integer, Rational  # noqa: WPS433
-            from jacopy.core.numeral import numeral_value  # noqa: WPS433 - THE numeral reading
-
-            if isinstance(expr, (Integer, Rational)) or numeral_value(expr).kind != "symbolic":
-                from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
-
-                raise ConflictingDeclarationError(
-                    f"{prop!r} declared on the numeral {expr!r}: the declaration contradicts the numeral's "
-                    "type (an R-constant of degree 0 that commutes with everything)"
-                )
+        self._numeral_order_conflict(prop, expr=expr)
         self._own_degree_conflict(expr, prop)
         self._version += 1
         bucket = self._props[expr]
@@ -303,6 +290,55 @@ class PropertyRegistry:
             except Exception:
                 del bucket[type(prop)]
                 raise
+
+    @staticmethod
+    def _numeral_order_conflict(prop: Property, *, expr: Optional[Expr] = None,
+                                cls: Optional[Type[Expr]] = None) -> None:
+        """THE numeral guard of both declaration paths (:meth:`declare` and
+        :meth:`declare_for_class`): a ``NonCommuting`` / ``AntiCommuting`` /
+        ``Graded(k ≠ 0)`` declaration on a numeral (an exact ``expr`` that is
+        a library or a caller's ``Integer`` / ``Rational``, or a CLOSED
+        arithmetic of them: every node a library ``Neg`` / ``Sum`` /
+        ``Product`` / ``Power`` over such leaves; a ``cls`` that is
+        ``Integer``, ``Rational`` or a caller's subclass of them) contradicts
+        the numeral's type: :class:`~jacopy.errors.ConflictingDeclarationError`
+        (K-SAG F26-KC r4 M-3). Not a numeral: a node with a symbol anywhere
+        (``v + 0^(−1)``), a caller's compound node (``MySum(v, v)``, a node
+        the library's numeral reading does not read: the caller's own
+        declaration, read by the order judgment before the type), and a
+        class above the numerals (``Atom``, ``Expr``: its declaration
+        answers for numerals only through the cascade, where the order
+        judgment reads it before the type)."""
+        from jacopy.core.properties import AntiCommuting, Graded, NonCommuting  # noqa: WPS433
+
+        if not (isinstance(prop, (NonCommuting, AntiCommuting)) or (
+                isinstance(prop, Graded) and prop.degree.as_int() not in (None, 0))):
+            return
+        from jacopy.core.expr import Integer, Neg, Power, Product, Rational, Sum  # noqa: WPS433
+
+        if cls is not None:
+            if not issubclass(cls, (Integer, Rational)):
+                return
+            subject = f"the numeral class {cls.__name__}"
+        else:
+            # closedness, not the value: THE numeral reading ranks a foreign node and an undefined
+            # sub-numeral before a symbol, so its kind does not say whether a symbol is present
+            stack, seen = [expr], set()
+            while stack:
+                node = stack.pop()
+                if id(node) in seen or isinstance(node, (Integer, Rational)):
+                    continue
+                seen.add(id(node))
+                if type(node) not in (Neg, Sum, Product, Power):
+                    return  # a symbol or a caller's node: not a numeral
+                stack.extend(node.children)
+            subject = f"the numeral {expr!r}"
+        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+        raise ConflictingDeclarationError(
+            f"{prop!r} declared on {subject}: the declaration contradicts the numeral's "
+            "type (an R-constant of degree 0 that commutes with everything)"
+        )
 
     @staticmethod
     def _own_degree_conflict(expr: Expr, prop: Property) -> None:
@@ -507,6 +543,7 @@ class PropertyRegistry:
             raise TypeError("declare_for_class: `cls` must be an Expr subclass")
         if not isinstance(prop, Property):
             raise TypeError("declare_for_class: `prop` must be a Property")
+        self._numeral_order_conflict(prop, cls=cls)
         bucket = self._by_class[cls]
         if type(prop) in bucket:
             if bucket[type(prop)] == prop:

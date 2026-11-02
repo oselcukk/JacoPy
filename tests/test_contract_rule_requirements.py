@@ -74,7 +74,6 @@ UNDECLARED_RULES = frozenset({
     "jacopy.central.calculus.partial_eval_rules.AlternatingPartialEvalAsInteriorDefinition",
     "jacopy.central.calculus.partial_eval_rules.MusicalAsPartialEvalDefinition",
     "jacopy.central.calculus.partial_eval_rules.PartialEvalCollapseDefinition",
-    "jacopy.central.calculus.partial_eval_rules.PartialEvalLinearityDefinition",
     "jacopy.central.calculus.slot_rules.FormProductToWedgeDefinition",
     "jacopy.central.calculus.slot_rules.PairingArgSplitDefinition",
     "jacopy.central.calculus.slot_rules.TrivialZeroSumDefinition",

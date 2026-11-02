@@ -401,19 +401,28 @@ def test_every_slot_pull_declares_what_it_passes_two_way():
     factor passes through THE helper; a rule that calls the helper so is such a rule. Not in the family:
     ``proof.expansion.ActOverSumOpDefinition`` (it distributes an operator over a SUM of operators and pulls
     no factor out of an evaluation slot), the ``∇`` direction slot (``ConnectionDirectionLinearity``: the
-    slot leads, KO r5 K-6) and the Leibniz rules (the next ratchet)."""
+    slot leads, KO r5 K-6) and the Leibniz rules (the next ratchet).
+
+    Round 6 (lead decision a): the family is derived from the pull calls, not from a list of node types:
+    every declared rule (outside the pilot's shrink-only ``UNDECLARED_RULES``) that pulls and is not a
+    Leibniz rule declares what the factor passes; the node list stays only as a floor (a pull on one of
+    those nodes is never undeclared). The partial evaluation is in the family."""
     from tests.test_contract_rule_requirements import UNDECLARED_RULES
 
-    family, callers = set(), set()
+    floor, family, callers = set(), set(), set()
     for qual, cls, calls in _classes():
         if calls & PULLS and _site_names(cls) & SLOT_NODES:
+            floor.add(qual)
+        if calls & PULLS and "order_passable" not in calls and qual not in UNDECLARED_RULES:
             family.add(qual)
         if _declares_passes(cls):
             callers.add(qual)
     assert family == callers, (sorted(family - callers), sorted(callers - family))
-    assert not family & UNDECLARED_RULES, sorted(family & UNDECLARED_RULES)
+    assert floor <= callers, sorted(floor - callers)
+    assert not floor & UNDECLARED_RULES, sorted(floor & UNDECLARED_RULES)
     assert "jacopy.central.calculus.interior_rules.InteriorVectorLinearityDefinition" in family
     assert "jacopy.packages.poisson.core.PVectorEvalLinearityDefinition" in family
+    assert "jacopy.central.calculus.partial_eval_rules.PartialEvalLinearityDefinition" in family
 
 
 def _leibniz(cls):
