@@ -142,6 +142,6 @@ def tangent_engine(
 
     engine.register(MultivectorInteriorLinearityDefinition(registry))
     if d_squared:
-        # d² = 0 on functions and 1-forms (K-SAG F26-O r3 M-3; cited, proven by the provers built without it)
+        # d² = 0 on functions (K-SAG F26-O r3 M-3; derived by the prover built without it)
         engine.register(DSquaredZeroTypedDefinition(registry))
     return engine

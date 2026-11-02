@@ -7,8 +7,8 @@
   that may not pass a factor stays in place (``b ∧ f2·α = b·f2·α``).
 * M-2: passing a head is a move: a factor pulled out of a pairing's vector slot, or folded into it by the
   pairing collection, commutes with the evaluated form first (``⟨α_n, f·X⟩ = f·⟨α_n, X⟩`` is refused).
-* M-3: ``d(d(x)) = 0`` for ``x`` typed a function or a 1-form, a typed rule that reads no order; its
-  provers are proven without it.
+* M-3: ``d(d(f)) = 0`` for ``f`` typed a function, a definitional rule that reads no order; its prover
+  is proven without it (forms stay open).
 * K1 r3 M-1 / K2: the alternation zero of a wedge in THE zero judgment and the bare slot canonicalization
   of a wedge ask THE order judgment.
 * Item 7: a degree-0 operator passes a factor only when THE order judgment admits it (a function also
@@ -110,8 +110,6 @@ CLOSED = [
     ("M-3 d(d(h1)) = 0", d(d(h1)), Integer(0)),
     ("M-3 d(df2^a) = -df2^da", d(Wedge(d(f2), a)), Neg(Wedge(d(f2), d(a)))),
     ("M-3 d(d(f)) = 0", d(d(f)), Integer(0)),
-    ("M-3 d(d(a)) = 0", d(d(a)), Integer(0)),
-    ("M-3 d(d(f2 a)) = 0", d(d(Product(f2, a))), Integer(0)),
     # items 6 / 7: Leibniz of a degree-0 operator
     ("item 6 L_X(f2 a) = X(f2) a + f2 L_X a", Act(lie_derivative(X), Product(f2, a)),
      Sum(Product(Act(X, f2), a), Product(f2, Act(lie_derivative(X), a)))),
@@ -240,5 +238,8 @@ def test_the_d_squared_provers_are_proven_without_the_rule_they_back():
                 prove_d_squared_zero_on_one_forms(om, U, V, Z, h, registry=reg)):
         chain = res.require()
         names = [str(getattr(s, "rule", "")) for s in chain.steps]
-        assert not any("d² = 0 on functions and 1-forms" in n for n in names), names
+        assert not any("d² = 0 on functions" in n for n in names), names
+    rule = DSquaredZeroTypedDefinition(REG)
+    assert rule.matches(d(d(f2))) and not rule.matches(d(d(a)))  # functions only: forms stay the cited rule
+    assert not rule.is_theorem  # a definitional unfolding (its derivation is the prover above)
     assert len(prove_d_squared_zero_on_one_forms(om, U, V, Z, h, registry=reg).lemmas) == 1

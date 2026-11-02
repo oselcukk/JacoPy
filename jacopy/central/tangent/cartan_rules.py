@@ -229,27 +229,26 @@ class DSquaredZeroDefinition(Definition):
 
 
 class DSquaredZeroTypedDefinition(Definition):
-    """``d(d(x)) → 0`` for ``x`` TYPED a function or a 1-form of TM, the de
-    Rham ``d`` of ``CARTAN_TM`` both times — role ``definition``, cited:
-    exactly the cases the library proves itself,
+    """``d(d(f)) → 0`` for ``f`` TYPED a function of TM, the de Rham ``d``
+    of ``CARTAN_TM`` both times — role ``definition``, a definitional
+    unfolding: its derivation is
     :func:`~jacopy.central.tangent.exterior.prove_d_squared_zero_on_functions`
-    (``(d(df))(X, Y) = 0``, the Lie-bracket definition read backwards) and
-    :func:`~jacopy.central.tangent.cartan.prove_d_squared_zero_on_one_forms`
-    (``(d(dω))(X, Y, Z) = 0``, the Jacobi identity). Registered in the
-    tangent engine (K-SAG F26-O r3 M-3: ``d(d(f)) = 0`` with ``f`` declared
-    ``NonCommuting`` holds componentwise and moves no factor, so it needs no
-    second reading of the order declarations; no order is read here). The
-    provenance is non-circular: both provers (and the repair loop
+    (``(d(df))(X, Y) = 0`` from the intrinsic ``d`` (Palais) and the Lie
+    bracket definition alone). Registered in the tangent engine (K-SAG
+    F26-O r3 M-3: ``d(d(f)) = 0`` with ``f`` declared ``NonCommuting`` holds
+    componentwise and moves no factor, so it needs no second reading of the
+    order declarations; no order is read here). The derivation is
+    non-circular: the prover (and the repair loop
     :func:`~jacopy.central.tangent.cartan.prove_with_bracket_identities` by
     default) build their engine WITHOUT this rule
-    (``tangent_engine(d_squared=False)``). The general degree stays the
-    opt-in :class:`DSquaredZeroDefinition`."""
+    (``tangent_engine(d_squared=False)``). Forms are not covered: ``d² = 0``
+    of a form stays the cited, opt-in :class:`DSquaredZeroDefinition`."""
 
     anchor = Act
 
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
         self._registry = registry
-        self.name = "d² = 0 on functions and 1-forms: d(d(x)) → 0 (proven, prove_d_squared_zero_on_*)"
+        self.name = "d² = 0 on functions: d(d(f)) → 0 (prove_d_squared_zero_on_functions)"
 
     def matches(self, expr) -> bool:
         # positive typing (ratchet R-7): only on a TYPED site, asked after the shape test
@@ -268,7 +267,7 @@ class DSquaredZeroTypedDefinition(Definition):
             return False
         x = expr.arg.arg
         k = kind_of(x, self._registry)
-        if not (k.kind == "function" or (k.kind == "form" and k.concrete_degree == 1)):
+        if k.kind != "function":
             return False
         # the zero drops x: only a defined x (the operand drop of x − x = 0)
         return is_defined(x, self._registry)
@@ -279,9 +278,6 @@ class DSquaredZeroTypedDefinition(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         return Integer(0)
-
-    #: cited: the library's proofs are the generic-section instances above
-    cited_theorem = True
 
 
 class DWedgeLeibnizDefinition(Definition):
