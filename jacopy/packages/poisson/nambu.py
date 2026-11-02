@@ -277,9 +277,11 @@ class NambuSharpVF(Derivation):
         return (self._omega,)
 
     def with_slots(self, omega: Expr) -> "NambuSharpVF":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return NambuSharpVF(self._pi, omega, name=rebuilt_display_name(self, (omega,)))
+        return rebuilt_as(self, NambuSharpVF(self._pi, omega, name=rebuilt_display_name(self, (omega,))))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``Πω`` of a ``(p+1)``-vector and a

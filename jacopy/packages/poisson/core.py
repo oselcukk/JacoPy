@@ -92,7 +92,9 @@ class PoissonBracketValue(Atom):
         return (self._f, self._g)
 
     def with_slots(self, f: Expr, g: Expr) -> "PoissonBracketValue":
-        return PoissonBracketValue(self._pi, f, g)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, PoissonBracketValue(self._pi, f, g))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``{f, g}`` of a bivector on two
@@ -155,9 +157,11 @@ class HamiltonianVF(Derivation):
         return (self._f,)
 
     def with_slots(self, f: Expr) -> "HamiltonianVF":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return HamiltonianVF(self._pi, f, name=rebuilt_display_name(self, (f,)))
+        return rebuilt_as(self, HamiltonianVF(self._pi, f, name=rebuilt_display_name(self, (f,))))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``X_f`` of a bivector and a function is
@@ -221,9 +225,11 @@ class SharpVF(Derivation):
         return (self._alpha,)
 
     def with_slots(self, alpha: Expr) -> "SharpVF":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return SharpVF(self._pi, alpha, name=rebuilt_display_name(self, (alpha,)))
+        return rebuilt_as(self, SharpVF(self._pi, alpha, name=rebuilt_display_name(self, (alpha,))))
 
     def _function_multiple_of_a_field(self, registry) -> bool:
         """``α = f₁·…·fₖ·β`` (in any order) with every ``fᵢ`` of FUNCTION kind

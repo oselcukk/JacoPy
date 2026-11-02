@@ -292,15 +292,17 @@ class LieDerivative(Derivation):
         return (self._vector,)
 
     def with_slots(self, X: Expr) -> "LieDerivative":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return LieDerivative(
+        return rebuilt_as(self, LieDerivative(
             self._calculus_name,
             X,
             op_name=self._op_name,
             name=rebuilt_display_name(self, (X,)),
             calculus=self._calculus,
-        )
+        ))
 
     @property
     def additive_slots(self):

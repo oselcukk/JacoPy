@@ -361,13 +361,17 @@ class AnchoredVF(Derivation):
 
     def with_carrier(self, alg) -> "AnchoredVF":
         """The same node built by ``alg`` (identity resolution)."""
-        return AnchoredVF(alg, self._section, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, AnchoredVF(alg, self._section, name=self.custom_name))
 
     def with_slots(self, section: Expr) -> "AnchoredVF":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         name = rebuilt_display_name(self, (section,))
         if self._carrier is not None:
-            return AnchoredVF(self._carrier, section, name=name)
-        return AnchoredVF(self._algebroid_name, section, anchor_name=self._anchor_name, name=name)
+            return rebuilt_as(self, AnchoredVF(self._carrier, section, name=name))
+        return rebuilt_as(self, AnchoredVF(self._algebroid_name, section, anchor_name=self._anchor_name, name=name))
 
     def _key(self) -> Any:
         # the ANCHOR MAP is identity data (ρ(u) and σ(u) of two anchors are
@@ -443,10 +447,14 @@ class AlgebroidBracket(Derivation):
 
     def with_carrier(self, alg) -> "AlgebroidBracket":
         """The same node built by ``alg`` (identity resolution)."""
-        return AlgebroidBracket(alg, self._u, self._v, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, AlgebroidBracket(alg, self._u, self._v, name=self.custom_name))
 
     def with_slots(self, u: Expr, v: Expr) -> "AlgebroidBracket":
-        return AlgebroidBracket(self._carrier or self._algebroid_name, u, v, name=rebuilt_display_name(self, (u, v)))
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, AlgebroidBracket(self._carrier or self._algebroid_name, u, v, name=rebuilt_display_name(self, (u, v))))
 
     def _key(self) -> Any:
         return (
@@ -518,12 +526,16 @@ class CoboundaryForm(Atom):
 
     def with_carrier(self, alg) -> "CoboundaryForm":
         """The same node built by ``alg`` (identity resolution)."""
-        return CoboundaryForm(alg, self._function)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, CoboundaryForm(alg, self._function))
 
     def with_slots(self, f: Expr) -> "CoboundaryForm":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         if self._carrier is not None:
-            return CoboundaryForm(self._carrier, f)
-        return CoboundaryForm(self._algebroid_name, f, self._bundle)
+            return rebuilt_as(self, CoboundaryForm(self._carrier, f))
+        return rebuilt_as(self, CoboundaryForm(self._algebroid_name, f, self._bundle))
 
     def _key(self) -> Any:
         return (self._algebroid_name, self._function, self._bundle, self._carrier)
@@ -604,11 +616,15 @@ LocalityMultilinearityDefinition`. The locality *structure* (the
 
     def with_carrier(self, alg) -> "LocalityOperator":
         """The same node built by ``alg`` (identity resolution)."""
-        return LocalityOperator(alg, self._form, self._u, self._v, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, LocalityOperator(alg, self._form, self._u, self._v, name=self.custom_name))
 
     def with_slots(self, form: Expr, u: Expr, v: Expr) -> "LocalityOperator":
-        return LocalityOperator(
-            self._carrier or self._algebroid_name, form, u, v, name=rebuilt_display_name(self, (form, u, v)))
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, LocalityOperator(
+            self._carrier or self._algebroid_name, form, u, v, name=rebuilt_display_name(self, (form, u, v))))
 
     def _key(self) -> Any:
         return (
@@ -743,12 +759,16 @@ class EMetric(Atom):
 
     def with_carrier(self, alg) -> "EMetric":
         """The same node built by ``alg`` (identity resolution)."""
-        return EMetric(alg, self._u, self._v, metric_name=self._metric_name)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, EMetric(alg, self._u, self._v, metric_name=self._metric_name))
 
     def with_slots(self, u: Expr, v: Expr) -> "EMetric":
-        return EMetric(
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, EMetric(
             self._carrier or self._algebroid_name, u, v, metric_name=self._metric_name, algebroid=self._algebroid
-        )
+        ))
 
     def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
         """Slot-walking substitution (Kronecker
@@ -855,13 +875,17 @@ class MetricSharp(Derivation):
 
     def with_carrier(self, alg) -> "MetricSharp":
         """The same node built by ``alg`` (identity resolution)."""
-        return MetricSharp(alg, self._form, metric_name=self._metric_name, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, MetricSharp(alg, self._form, metric_name=self._metric_name, name=self.custom_name))
 
     def with_slots(self, form: Expr) -> "MetricSharp":
-        return MetricSharp(
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, MetricSharp(
             self._algebroid or self._carrier or self._algebroid_name,
             form,
-            metric_name=self._metric_name, name=rebuilt_display_name(self, (form,)))
+            metric_name=self._metric_name, name=rebuilt_display_name(self, (form,))))
 
     def _key(self) -> Any:
         return (

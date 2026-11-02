@@ -143,12 +143,16 @@ class CourantD(Derivation):
 
     def with_carrier(self, alg) -> "CourantD":
         """The same node built by ``alg`` (identity resolution)."""
-        return CourantD(alg, self._function, name=self.custom_name)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, CourantD(alg, self._function, name=self.custom_name))
 
     def with_slots(self, f: Expr) -> "CourantD":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return CourantD(self._carrier or self._algebroid_name, f, name=rebuilt_display_name(self, (f,)))
+        return rebuilt_as(self, CourantD(self._carrier or self._algebroid_name, f, name=rebuilt_display_name(self, (f,))))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``D(f)`` of a function is a section of the

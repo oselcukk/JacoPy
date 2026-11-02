@@ -228,15 +228,17 @@ class PartialEval(Expr):
         return (self._head,) + self.fixed_args
 
     def _rebuild(self, new_children: Tuple[Expr, ...]) -> "PartialEval":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         if len(new_children) != 1 + len(self._fixed):
             raise ValueError("PartialEval._rebuild: wrong number of children")
         head, *values = new_children
-        return PartialEval(
+        return rebuilt_as(self, PartialEval(
             head,
             self._arity,
             {p: v for (p, _), v in zip(self._fixed, values)},
             slot_kind=self._slot_kind,
-        )
+        ))
 
     def _key(self) -> Any:
         return (
@@ -280,17 +282,19 @@ class PartialEval(Expr):
 
     def with_fixed(self, more: Mapping[int, Expr]) -> "PartialEval":
         """Fix further slots (positions refer to the ORIGINAL arity)."""
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         merged: Dict[int, Expr] = dict(self._fixed)
         for p, v in more.items():
             if p in merged:
                 raise ValueError(f"slot {p} is already fixed")
             merged[p] = v
-        return PartialEval(
+        return rebuilt_as(self, PartialEval(
             self._head,
             self._arity,
             merged,
             slot_kind=self._slot_kind,
-        )
+        ))
 
 
 # --------------------------------------------------------------------- #

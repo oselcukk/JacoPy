@@ -650,9 +650,13 @@ class CoboundaryLinearityDefinition(Definition):
             after = self.rewrite(matched)
             # the one fresh-name service (jacopy.core.fresh): a name taken
             # by nothing reachable from the matched node or its rewrite
-            from jacopy.core.fresh import fresh_name
+            # (fresh_unclaimed_name: also no name the registry declares anything about, nor one a
+            # class / predicate declaration answers for as the section it becomes; K-SAG F26 C,
+            # T1 K-3, R-23)
+            from jacopy.core.fresh import fresh_unclaimed_name
 
-            name = fresh_name("s", avoid=(matched, after), pool=("r", "q", "z", "w"))
+            name = fresh_unclaimed_name("s", avoid=(matched, after), registry=registry, pool=("r", "q", "z", "w"),
+                                        make=lambda n: alg.sections(n)[0])
             (s,) = alg.sections(name)
             sub = certified_chain(ExpandAndSimplify(), 
                 Pairing(matched, s),

@@ -85,9 +85,11 @@ class Flat(Atom):
         return (self._metric,)
 
     def with_slots(self, g: Expr) -> "Flat":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return Flat(g, name=rebuilt_display_name(self, (g,)))
+        return rebuilt_as(self, Flat(g, name=rebuilt_display_name(self, (g,))))
 
     def _key(self) -> Any:
         return (self._degree, self._metric)
@@ -142,9 +144,11 @@ class Sharp(Atom):
         return (self._bivector,)
 
     def with_slots(self, pi: Expr) -> "Sharp":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return Sharp(pi, name=rebuilt_display_name(self, (pi,)))
+        return rebuilt_as(self, Sharp(pi, name=rebuilt_display_name(self, (pi,))))
 
     def _key(self) -> Any:
         return (self._degree, self._bivector)

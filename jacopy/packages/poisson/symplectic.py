@@ -108,9 +108,11 @@ class SymplecticHamiltonianVF(Derivation):
         return (self._f,)
 
     def with_slots(self, f: Expr) -> "SymplecticHamiltonianVF":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return SymplecticHamiltonianVF(self._omega, f, name=rebuilt_display_name(self, (f,)))
+        return rebuilt_as(self, SymplecticHamiltonianVF(self._omega, f, name=rebuilt_display_name(self, (f,))))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``X_f`` of a 2-form and a function is a

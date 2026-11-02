@@ -170,12 +170,17 @@ class Env:
     def value(self, expr, path=()):
         # index bindings are part of the key — but only those of the labels
         # occurring free in ``expr``: a dummy-independent subexpression of
-        # a Σ body is evaluated once, not once per index value
+        # a Σ body is evaluated once, not once per index value. The expression
+        # is filed under THE identity key (K-SAG F26 C, KC S-1): a caller's
+        # __eq__ / __hash__ never hands it another expression's value
+        from jacopy.core.trust import identity_key
+
+        ek = identity_key(expr)
         if self.indices:
             labs = free_index_labels(expr, self._labels)
-            key = ("v", expr, tuple(sorted((k, v) for k, v in self.indices.items() if k in labs)))
+            key = ("v", ek, tuple(sorted((k, v) for k, v in self.indices.items() if k in labs)))
         else:
-            key = ("v", expr)
+            key = ("v", ek)
         hit = self._memo.get(key)
         if hit is not None:
             return hit

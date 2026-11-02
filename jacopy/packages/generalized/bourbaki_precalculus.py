@@ -358,7 +358,9 @@ class BIota(_DirectedAtom):
         return self._slots[1]
 
     def with_slots(self, U: Expr, z: Expr) -> "BIota":
-        return BIota(U, z, base=self._base)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, BIota(U, z, base=self._base))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``ι_U z`` of a base-algebroid section and a Z-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
@@ -384,7 +386,9 @@ class BD(_SlotAtom):
         return self._slots[0]
 
     def with_slots(self, r: Expr) -> "BD":
-        return BD(r)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, BD(r))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25G T2b M-1): ``d r`` of a typed R-section is a
@@ -412,7 +416,9 @@ class BSymbol(_SlotAtom):
         return self._slots[1]
 
     def with_slots(self, f: Expr, r: Expr) -> "BSymbol":
-        return BSymbol(f, r)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, BSymbol(f, r))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25G T2b M-1): ``l_df r`` of a function and a typed
@@ -440,7 +446,9 @@ class BLieR(_DirectedAtom):
         return self._slots[1]
 
     def with_slots(self, U: Expr, r: Expr) -> "BLieR":
-        return BLieR(U, r, base=self._base)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, BLieR(U, r, base=self._base))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``ℒ^R_U r`` of a base-algebroid section and an R-section is a value of the abstract bundle R or Z (R may be the trivial bundle: opaque to the typing; only its operands are typed)."""
@@ -470,7 +478,9 @@ class BLieZ(_DirectedAtom):
         return self._slots[1]
 
     def with_slots(self, V: Expr, z: Expr) -> "BLieZ":
-        return BLieZ(V, z, base=self._base)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, BLieZ(V, z, base=self._base))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25G T2b M-1): ``ℒ^Z_V z`` of a base-algebroid

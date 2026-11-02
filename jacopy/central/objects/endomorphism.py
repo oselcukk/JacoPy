@@ -74,7 +74,9 @@ class EndoVF(Derivation):
         return (self._arg,)
 
     def with_slots(self, X: Expr) -> "EndoVF":
-        return EndoVF(self._endo_name, X, inverted=self._inverted)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, EndoVF(self._endo_name, X, inverted=self._inverted))
 
     def _key(self) -> Any:
         return (
@@ -139,9 +141,11 @@ class EndoForm(Atom):
         return (self._arg,)
 
     def with_slots(self, omega: Expr) -> "EndoForm":
-        return EndoForm(
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, EndoForm(
             self._endo_name, omega, inverted=self._inverted
-        )
+        ))
 
     def _key(self) -> Any:
         return (

@@ -88,16 +88,18 @@ class Wedge(Expr):
           and a one-factor wedge to that factor.
         """
         flat: list[Expr] = []
+        from jacopy.core.expr import _library_instance
+
         for a in args:
-            if isinstance(a, Wedge):
+            if _library_instance(a, Wedge):  # a caller's subclass is one factor, never flattened (K-SAG F26 C)
                 flat.extend(a._children)
             else:
                 flat.append(a)
         if any(_is_integer_value(x, 0) for x in flat):
-            from jacopy.core.expr import Integer, Product, Rational
+            from jacopy.core.expr import library_numeral
 
             rest = [x for x in flat if not _is_integer_value(x, 0) and not _is_integer_value(x, 1)]
-            if not rest or all(isinstance(x, (Integer, Rational)) for x in rest):
+            if not rest or all(library_numeral(x) for x in rest):
                 # a numeral is always defined: 0 ∧ 2 is 0, as Product.make's
                 # 0·2 (one rule for both smart constructors; K-SAG F25G3 K4X-B K-5)
                 return Zero

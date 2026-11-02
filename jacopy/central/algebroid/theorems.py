@@ -950,7 +950,11 @@ def prove_locality_anchor_annihilation(
         from jacopy.central.objects import functions
         from jacopy.core.fresh import fresh_unclaimed_name
 
-        (h,) = functions(fresh_unclaimed_name("h", avoid=(u, v, f), registry=registry), registry=registry)
+        from jacopy.core.expr import Symbol
+
+        # make=: the atom the name becomes, so a class / predicate declaration answering for
+        # it is avoided too (K-SAG F26 C, K4 K-2 / T1 K-3, R-23)
+        (h,) = functions(fresh_unclaimed_name("h", avoid=(u, v, f), registry=registry, make=Symbol), registry=registry)
 
     def _engine():
         eng = algebroid_engine(alg, registry=registry)

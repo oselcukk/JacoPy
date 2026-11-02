@@ -588,7 +588,11 @@ def _probe(registry, *avoid):
     from jacopy.central.objects import functions
     from jacopy.core.fresh import fresh_unclaimed_name
 
-    (f,) = functions(fresh_unclaimed_name("f_probe", avoid=avoid, registry=registry), registry=registry)
+    from jacopy.core.expr import Symbol
+
+    # make=: the atom the name becomes (a class / predicate declaration answering for it is
+    # avoided too; K-SAG F26 C, K4 K-2, R-23)
+    (f,) = functions(fresh_unclaimed_name("f_probe", avoid=avoid, registry=registry, make=Symbol), registry=registry)
     return f
 
 

@@ -52,6 +52,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 from jacopy.core.expr import Expr, Integer, Neg, Sum
+from jacopy.core.trust import same_value
 
 ENDPOINT_FORMS = ("reflexive", "lhs→rhs", "rhs→lhs", "lhs−rhs→0", "rhs−lhs→0")
 
@@ -94,7 +95,7 @@ def replay(start: Expr, steps) -> Tuple[Optional[Expr], str]:
     """Run ``steps`` from ``start``; ``(final, "")`` or ``(None, reason)``."""
     cur = start
     for i, s in enumerate(steps):
-        if s.before == cur:
+        if same_value(s.before, cur):
             cur = s.after
             continue
         try:
@@ -115,7 +116,7 @@ def chain_shape(lhs: Expr, rhs: Expr, chain) -> ChainShape:
     (module docstring)? The first matching endpoint form wins."""
     steps = tuple(getattr(chain, "steps", chain))
     if not steps:
-        if lhs == rhs:
+        if same_value(lhs, rhs):
             return ChainShape(True, "reflexive")
         return ChainShape(False, reason="empty chain for a non-trivial claim")
     candidates = (
@@ -126,13 +127,13 @@ def chain_shape(lhs: Expr, rhs: Expr, chain) -> ChainShape:
     )
     first_reason = ""
     for form, start, end in candidates:
-        if steps[0].before != start and _replace_first(start, steps[0].before, steps[0].after, steps[0].validity) is None:
+        if not same_value(steps[0].before, start) and _replace_first(start, steps[0].before, steps[0].after, steps[0].validity) is None:
             continue
         final, reason = replay(start, steps)
         if final is None:
             first_reason = first_reason or f"{form}: {reason}"
             continue
-        if final == end:
+        if same_value(final, end):
             return ChainShape(True, form)
         first_reason = first_reason or (
             f"{form}: the chain ends at {final._repr_inner()[:120]}, not at {end._repr_inner()[:120]}"
@@ -166,7 +167,7 @@ def accountable(step) -> bool:
     # the caller-supplied tag / key are NOT
     # evidence: anyone can write them. Only a step minted by a library
     # producer — or an identity, which proves nothing — is accountable
-    return is_minted(step) or step.before == step.after
+    return is_minted(step) or same_value(step.before, step.after)
 
 
 def unaccountable_steps(steps) -> Tuple[str, ...]:
@@ -187,7 +188,7 @@ def unaccountable_steps(steps) -> Tuple[str, ...]:
 
 def _any_accountable(steps) -> bool:
     for s in steps:
-        if accountable(s) and s.before != s.after:
+        if accountable(s) and not same_value(s.before, s.after):
             return True
         if _any_accountable(s.children):
             return True
@@ -232,9 +233,10 @@ def chain_verdict(lhs: Expr, rhs: Expr, chain) -> ChainVerdict:
     steps = tuple(getattr(chain, "steps", chain))
     shape = chain_shape(lhs, rhs, steps)
     hard = ""
-    if not steps and lhs != rhs:
+    trivial = same_value(lhs, rhs)
+    if not steps and not trivial:
         hard = "empty chain for a non-trivial claim"
-    elif steps and lhs != rhs and not _any_accountable(steps):
+    elif steps and not trivial and not _any_accountable(steps):
         hard = "no step of the chain is machine-produced (every step is a hand-built claim)"
     return ChainVerdict(shape, unaccountable_steps(steps), hard)
 

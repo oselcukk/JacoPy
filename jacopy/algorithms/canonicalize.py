@@ -38,7 +38,10 @@ from jacopy.core.expr import (
     Rational,
     Sum,
     Zero,
+    library_numeral,
 )
+from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 # --------------------------------------------------------------------- #
@@ -55,23 +58,33 @@ def canonicalize(expr: Expr) -> Expr:
 
     Outside a proof, a rewrite may use generic conditions (e.g. k > 0) that
     are not recorded; only prove/certify results carry recorded requirements.
+
+    A caller's subclass of a concrete library class (``class MyPower(Power)``)
+    is not the library's node, here as in a proof: its children are
+    canonicalized and it is rebuilt in its own class, never read or rewritten
+    as the library class (``MyPower(f, −1)·f`` stays; THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
     """
     if expr.is_atom:
         return expr
 
     new_children = tuple(canonicalize(c) for c in expr.children)
 
-    if isinstance(expr, Neg):
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if library_instance(expr, (Neg, Sum, Product, Power)) and not library_rewrite_allowed(expr, new_children):
+        return library_rebuild(expr, new_children)
+    if library_instance(expr, Neg):
         return _canon_neg(new_children[0])
-    if isinstance(expr, Sum):
+    if library_instance(expr, Sum):
         return _canon_sum(new_children)
-    if isinstance(expr, Product):
+    if library_instance(expr, Product):
         return _canon_product(new_children)
-    if isinstance(expr, Power):
+    if library_instance(expr, Power):
         return _canon_power(new_children[0], new_children[1])
 
     # Unknown compound, rebuild preserving structure.
-    return expr._rebuild(new_children)
+    return library_rebuild(expr, new_children)
 
 
 # --------------------------------------------------------------------- #
@@ -83,12 +96,14 @@ def _as_fraction(x: Expr) -> Optional[Fraction]:
     """Return ``x`` as a :class:`Fraction` if it's a numeric atom. THE numeral
     reading is :func:`jacopy.core.numeral.numeral_value`; this is its atom
     case, enough here because the canonical form works bottom-up on
-    canonical children (a numeral sum / product is already folded)."""
-    if isinstance(x, Integer):
+    canonical children (a numeral sum / product is already folded). The
+    library's numerals only (:func:`jacopy.core.expr.library_numeral`): a
+    caller's numeral subclass is a core, never a coefficient (KC r3 M-2)."""
+    if not library_numeral(x):
+        return None
+    if type(x) is Integer:
         return Fraction(x.value)
-    if isinstance(x, Rational):
-        return Fraction(x.p, x.q)
-    return None
+    return Fraction(x.p, x.q)
 
 
 def _from_fraction(f: Fraction) -> Expr:
@@ -105,13 +120,12 @@ def _from_fraction(f: Fraction) -> Expr:
 
 def _canon_neg(arg: Expr) -> Expr:
     """Normalize ``Neg(arg)`` given an already-canonical ``arg``."""
-    if isinstance(arg, Neg):
+    if library_instance(arg, Neg):
         return arg.arg
-    if isinstance(arg, Integer):
-        return Integer(-arg.value)
-    if isinstance(arg, Rational):
-        return Rational(-arg.p, arg.q)
-    if isinstance(arg, Sum):
+    if library_numeral(arg):
+        f = _as_fraction(arg)
+        return _from_fraction(-f)
+    if library_instance(arg, Sum):
         # Push Neg through Sum: −(a + b + c) → (−a) + (−b) + (−c).
         # This lets like-term collection cancel across signs (e.g.
         # `X − (X − Y) → Y`). Each child is already canonical, so
@@ -140,17 +154,17 @@ def _coeff_and_core(term: Expr) -> Tuple[Fraction, Expr]:
       coefficient; the rest becomes the core.
     * Anything else is considered the core with coefficient ``1``.
     """
-    if isinstance(term, Neg):
+    if library_instance(term, Neg):
         c, core = _coeff_and_core(term.arg)
         return (-c, core)
     frac = _as_fraction(term)
     if frac is not None:
         return (frac, One)
-    if isinstance(term, Product):
+    if library_instance(term, Product):
         coeff = Fraction(1)
         rest: List[Expr] = []
         for f in term.children:
-            if isinstance(f, Neg):
+            if library_instance(f, Neg):
                 inner = f.arg
                 ff = _as_fraction(inner)
                 if ff is not None:
@@ -183,7 +197,7 @@ def _combine_coeff(coeff: Fraction, core: Expr) -> Expr:
     if coeff == -1:
         return Neg(core)
     c_expr = _from_fraction(coeff)
-    if isinstance(core, Product):
+    if library_instance(core, Product):
         return Product(c_expr, *core.children)
     return Product(c_expr, core)
 
@@ -196,6 +210,20 @@ def _is_defined(e: Expr) -> bool:
     return is_defined(e)
 
 
+def _foreign_definedness(e: Expr) -> bool:
+    """``e`` holds a power of UNRECOGNIZED definedness because of FOREIGN
+    content (THE definedness walk, ``foreign_only``: a caller's numeral,
+    compound or power; :func:`jacopy.proof.kernel.extensionality._definedness`).
+    A generic library condition (no registry, an undeclared symbol) is not
+    foreign: the bare API keeps the pilot's behaviour there."""
+    from jacopy.proof.kernel import extensionality as ex  # noqa: WPS433 - the judgment sits above algorithms
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    ctx = current_context()
+    reg = ctx[0] if ctx is not None else ex._UNKNOWN_REGISTRY
+    return ex._definedness(e, reg, strict=False, foreign_only=True) == ex._UNRECOGNIZED
+
+
 def is_value(core: Expr) -> bool:
     """THE judgment the canonical form asks before it treats ``core`` as an
     element of a group — before ``x − x → 0`` and ``x^0 → 1``: the prove
@@ -205,9 +233,11 @@ def is_value(core: Expr) -> bool:
     carried up (``g·π♯(w) − g·π♯(w)``, ``(π♯w)^0``) — and no typed library
     node of it is untyped because an operand has no type (``⟨T, X⟩ − ⟨T, X⟩``
     with ``T`` undeclared). A bare undeclared symbol cancels (``T − T = 0``:
-    the free algebra); so does a node the typing only finds opaque (decision
-    D5). One judgment: simplify is never stronger than prove (K-SAG F25G
-    K2 S-2, T1 K-1, K3 S-4; lead decision on the untyped ``x − x``)."""
+    the free algebra), and so does any node the gate lets run — exactly
+    ``goal_gate(x, x) is None``, nothing else is asked here (outside a proof
+    context the gate is asked without a registry). One judgment: simplify is
+    never stronger than prove (K-SAG F25G K2 S-2, T1 K-1, K3 S-4; lead
+    decision on the untyped ``x − x``)."""
     from jacopy.proof.registry_facts import current_context  # noqa: WPS433
     from jacopy.proof.result import goal_gate  # noqa: WPS433 - THE gate sits above algorithms
 
@@ -251,7 +281,7 @@ def like_terms_sum(children, *, sort: bool) -> Expr:
       ``0·x``."""
     flat: List[Expr] = []
     for c in children:
-        if isinstance(c, Sum):
+        if library_instance(c, Sum):
             flat.extend(c.children)
         else:
             flat.append(c)
@@ -317,7 +347,7 @@ def _canon_product(children: Tuple[Expr, ...]) -> Expr:
     # Flatten nested Products (child canonicalization may leave them).
     flat: List[Expr] = []
     for c in children:
-        if isinstance(c, Product):
+        if library_instance(c, Product):
             flat.extend(c.children)
         else:
             flat.append(c)
@@ -325,7 +355,7 @@ def _canon_product(children: Tuple[Expr, ...]) -> Expr:
     coeff = Fraction(1)
     rest: List[Expr] = []
     for c in flat:
-        if isinstance(c, Neg):
+        if library_instance(c, Neg):
             coeff = -coeff
             c = c.arg
         ff = _as_fraction(c)
@@ -375,7 +405,7 @@ def _scalar_value(e: Expr) -> bool:
 def _power_parts(e: Expr):
     """``(base, exponent as a Fraction)`` of a factor: a power with a numeral
     exponent, else the factor itself to the power 1."""
-    if isinstance(e, Power):
+    if library_instance(e, Power):
         f = e.exponent_value()  # THE numeral reading of the exponent
         if f is not None:
             return e.base, f
@@ -394,13 +424,13 @@ def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
     (a ``NonCommuting`` factor between them refuses the merge). A base the
     judgment refuses keeps its written form; a product of natural powers
     only keeps its written form."""
-    if len(factors) < 2 or not any(isinstance(c, Power) and not _natural_numeral(c.exp) for c in factors):
+    if len(factors) < 2 or not any(library_instance(c, Power) and not _natural_numeral(c.exp) for c in factors):
         return factors
     out: List[Expr] = []
     run: List[Expr] = []
 
     def flush():
-        if len(run) < 2 or not any(isinstance(c, Power) and not _natural_numeral(c.exp) for c in run):
+        if len(run) < 2 or not any(library_instance(c, Power) and not _natural_numeral(c.exp) for c in run):
             out.extend(run)
             run.clear()
             return
@@ -413,7 +443,7 @@ def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
                 exps[b] = Fraction(0)
                 order.append(b)
             exps[b] += e
-            if isinstance(c, Power) and not _natural_numeral(c.exp):
+            if library_instance(c, Power) and not _natural_numeral(c.exp):
                 nonnatural.add(b)
         # what the regrouping needs: every base's factors are gathered at the first one, so each passes
         # the factors strictly between them (Commutes; a NonCommuting one refuses — F25G5 K4 S-1, also in
@@ -426,7 +456,7 @@ def _merge_scalar_powers(factors: List[Expr]) -> List[Expr]:
             passed = [c for i, c in enumerate(run) if where[0] < i < where[-1] and _power_parts(c)[0] != b]
             reqs += [_Commutes(c, x) for c in own for x in passed]
             if b in nonnatural:
-                reqs += [_PowerDefined(c) for c in own if isinstance(c, Power) and not _natural_numeral(c.exp)]
+                reqs += [_PowerDefined(c) for c in own if library_instance(c, Power) and not _natural_numeral(c.exp)]
         if not _admit(reqs, "canonicalize._merge_scalar_powers", within=tuple(run)):
             out.extend(run)
             run.clear()
@@ -470,7 +500,7 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
     n = ev.value if ev.kind == "exact" else None
     if n is None and ev.kind == "symbolic" and _structural_zero(exp):
         n = Fraction(0)  # 0·g, k − k as an exponent: THE zero judgment reads the exponent 0 (x^0 = 1 below)
-    if isinstance(base, Power) and n is not None and n != 0 and n.denominator % 2 == 1:
+    if library_instance(base, Power) and n is not None and n != 0 and n.denominator % 2 == 1:
         m = base.exponent_value()
         if m is not None and not (m.denominator == 1 and m >= 0 and n.denominator == 1 and n > 0) \
                 and _scalar_value(base):
@@ -494,9 +524,14 @@ def _canon_power(base: Expr, exp: Expr) -> Expr:
         return One
     if n == 1:
         return base
-    if base == One and _is_defined(exp) and _power_defined_or_unknown(Power(base, exp)):
-        # (1^X with a vector exponent is no object: THE judgment's nonscalar_exponent row, KP K-5)
-        return One  # 1^e = 1 for a defined exponent (1^(0^(−1)) is not 1)
+    if base == One and _is_defined(exp) and not _foreign_definedness(exp) \
+            and _power_defined_or_unknown(Power(base, exp)):
+        # 1^e = 1 DROPS the exponent: never one of unrecognized definedness by foreign content (a
+        # caller's numeral MyInt(0)^(−1), a caller's power; simplify is never stronger than prove, K-SAG
+        # F26 C, KC r5 M-1). 1^(0^(−1)) is not 1; 1^(f^(−1)) is, with or without a registry (a generic
+        # condition: the pilot's leniency). 1^X with a vector exponent is no object: THE judgment's
+        # nonscalar_exponent row, KP K-5
+        return One
     if base == Zero and n is not None and n > 0:
         return Zero  # 0^n = 0; a real root of zero is zero (0^(1/2) = 0; K-SAG F25-5 P, F25G4 K2 M-2)
     if base == Zero and n is None and _zero_power_admitted(exp, ev):

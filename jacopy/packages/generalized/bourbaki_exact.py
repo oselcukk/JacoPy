@@ -145,7 +145,9 @@ class PhiSec(_SlotAtom):
         return self._slots[0]
 
     def with_slots(self, U: Expr) -> "PhiSec":
-        return PhiSec(self._alg, U)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, PhiSec(self._alg, U))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25-4R bq): ``φ(U)`` of an M-vector is a
@@ -184,7 +186,9 @@ class ChiSec(_SlotAtom):
         return self._slots[0]
 
     def with_slots(self, z: Expr) -> "ChiSec":
-        return ChiSec(self._alg, z)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, ChiSec(self._alg, z))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25, F25-3, F25-4R bq): ``χ(z)`` of a Z-section

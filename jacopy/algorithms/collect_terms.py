@@ -17,22 +17,29 @@ from __future__ import annotations
 from jacopy.algorithms.base import Algorithm
 from jacopy.algorithms.canonicalize import like_terms_sum
 from jacopy.core.expr import Expr, Sum
+from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 def collect_terms(expr: Expr) -> Expr:
     """Collect structurally-equal terms in every :class:`Sum` subtree.
 
     Traverses bottom-up. Non-Sum nodes are reassembled with collected
-    children. Idempotent.
+    children. Idempotent. A caller's subclass of a concrete library class
+    is not read or collected as the library class (it is rebuilt with its
+    collected children; THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`).
     """
     if expr.is_atom:
         return expr
 
     new_children = tuple(collect_terms(c) for c in expr.children)
 
-    if isinstance(expr, Sum):
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if library_instance(expr, Sum) and library_rewrite_allowed(expr, new_children):
         return _collect_sum(new_children)
-    return expr._rebuild(new_children)
+    return library_rebuild(expr, new_children)
 
 
 def _collect_sum(children) -> Expr:
@@ -48,7 +55,7 @@ class CollectTerms(Algorithm):
         # the pass is cheap enough that we don't pre-scan for actual
         # duplicates.
         for node in expr.walk():
-            if isinstance(node, Sum) and len(node.children) >= 2:
+            if library_instance(node, Sum) and len(node.children) >= 2:
                 return True
         return False
 

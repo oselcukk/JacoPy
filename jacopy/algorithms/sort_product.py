@@ -31,7 +31,8 @@ from __future__ import annotations
 from typing import List, Tuple
 
 from jacopy.algebra.derivation import Derivation
-from jacopy.core.expr import Expr, Integer, Neg, Product, Rational
+from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, library_numeral
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 from jacopy.core.properties import (
     AntiCommuting,
     Graded,
@@ -58,7 +59,7 @@ def _peel_neg(factor: Expr) -> Tuple[Expr, int]:
     negations simply cancel their parity contribution.
     """
     parity = 0
-    while isinstance(factor, Neg):
+    while library_instance(factor, Neg):
         parity ^= 1
         factor = factor.arg
     return factor, parity
@@ -79,7 +80,7 @@ def _explode_factor(factor: Expr) -> Tuple[List[Expr], int]:
     graded).
     """
     inner, parity = _peel_neg(factor)
-    if not isinstance(inner, Product):
+    if not library_instance(inner, Product):
         return ([inner], parity)
     result: List[Expr] = []
     for child in inner.children:
@@ -272,6 +273,56 @@ def _has_operator_content(e: Expr) -> bool:
 # --------------------------------------------------------------------- #
 
 
+def _opaque_factors_movable(factors, registry: PropertyRegistry) -> bool:
+    """May the sort move the factors that hold a caller's COMPOUND (a node
+    that is not the library's, :func:`jacopy.core.trust.library_node`, and
+    not an atom: ``MySum(f2, g2)``, ``MyNeg(f2)``)? The sort carries such a
+    compound as one opaque term, but its ORDER profile is its content's
+    (K-SAG F26 C, KC r2 S-3): the factor is not moved — the product is left
+    unchanged — when a node of its tree is declared ``NonCommuting`` /
+    ``AntiCommuting`` (a conflicting function declaration included) or has
+    its order declarations hidden (THE reading of
+    :func:`jacopy.central.calculus.scalars._declared_noncommuting`, lane O's
+    order profile at the merge), or when an edge of its tree cannot be read.
+    When it may move, the absence of those declarations on its library
+    leaves is read TRACKED: the step records what the move rests on."""
+    return all(_opaque_factor_movable(f, registry) for f in factors)
+
+
+def _opaque_factor_movable(f: Expr, registry: PropertyRegistry) -> bool:
+    """:func:`_opaque_factors_movable` for one factor ``f``."""
+    from jacopy.central.calculus.scalars import _declared_noncommuting  # noqa: WPS433 - THE order reading
+    from jacopy.core.expr import Atom
+    from jacopy.core.fields import edges
+    from jacopy.core.trust import library_node
+
+    stack, seen, leaves, holds_caller_compound = [f], {}, [], False
+    while stack:
+        n = stack.pop()
+        if not isinstance(n, Expr) or seen.get(id(n)) is n:
+            continue
+        seen[id(n)] = n
+        if not library_node(n) and not isinstance(n, Atom):
+            holds_caller_compound = True
+        try:
+            kids = edges(n)
+        except Exception:  # noqa: BLE001 - an unreadable edge: its order profile is not known
+            return False
+        if not kids and not library_numeral(n):
+            leaves.append(n)
+        stack.extend(kids)
+    if holds_caller_compound:
+        if _declared_noncommuting(f, registry):
+            return False
+        # read TRACKED (the library leaves first, then the compound nodes): a refusal moves nothing; a
+        # move rests on these absences, and its step records them
+        leaf_ids = {id(x) for x in leaves}
+        inner = [n for n in seen.values() if id(n) not in leaf_ids and not library_numeral(n)]
+        if any(registry.has(n, NonCommuting) or registry.has(n, AntiCommuting) for n in leaves + inner):
+            return False
+    return True
+
+
 def sort_product(
     expr: Expr, registry: PropertyRegistry
 ) -> Tuple[Expr, Degree]:
@@ -285,8 +336,17 @@ def sort_product(
     ``0``. Single-factor products collapse to the lone factor. Two equal
     adjacent factors with an odd self-swap sign (``a·a`` for a 1-form)
     make the product ``Integer(0)``.
+
+    A caller's subclass of ``Product``, or a product whose factors (read
+    through ``Neg`` / ``Product``) hold a caller's subclass of a concrete
+    library class, passes through unchanged with exponent ``0`` (THE gate
+    :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
     """
-    if not isinstance(expr, Product):
+    if not library_instance(expr, Product):
+        return (expr, Degree.const(0))
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if not library_rewrite_allowed(expr):
         return (expr, Degree.const(0))
 
     raw_factors: List[Expr] = list(expr.children)
@@ -303,6 +363,8 @@ def sort_product(
         sub_factors, parity = _explode_factor(f)
         factors.extend(sub_factors)
         neg_parity ^= parity
+    if not _opaque_factors_movable(factors, registry):
+        return (expr, Degree.const(0))
 
     # Up-front classification check so an unclassified factor is
     # reported even when it happens to already be in canonical

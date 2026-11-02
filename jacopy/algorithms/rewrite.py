@@ -55,6 +55,11 @@ def _rebuild(old: Expr, new_children: Tuple[Expr, ...]) -> Expr:
     expression from scratch with ``*``. For classes without ``make``
     (Neg, Power), fall back to the direct constructor.
     """
+    from jacopy.core.fields import library_rebuild
+    from jacopy.core.trust import library_node
+
+    if not library_node(old):
+        return library_rebuild(old, new_children)  # a caller's subclass stays in its class (K-SAG F26 C)
     make = getattr(type(old), "make", None)
     if make is not None:
         return make(*new_children)

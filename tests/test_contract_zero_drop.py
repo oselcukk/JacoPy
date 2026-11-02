@@ -101,6 +101,9 @@ def _zero_test(t):
                         return True
         if isinstance(n, ast.Call) and _name(n.func) == "_is_integer_value" and len(n.args) == 2 and _is_zero(n.args[1]):
             return True
+        # THE expression identity (K-SAG F26 C, KC S-1): ``same_value(x, Integer(0))`` is ``x == 0``
+        if isinstance(n, ast.Call) and _name(n.func) in ("same_value", "_same") and any(_is_zero(x) for x in n.args):
+            return True
         if isinstance(n, ast.Call) and _name(n.func) in ("_is_zero", "is_zero"):
             return True
         if isinstance(n, ast.Attribute) and n.attr == "is_zero":
@@ -259,7 +262,8 @@ _RESEARCH = "research layer helper (K-SAG F2B K2 K-2: candidate, owner C/D, phas
 ALLOWED_ZERO_DROPS = {
     # K-SAG F25 round 2 (lane P): the goal gate of an operator equation types the APPLIED sides; the numeral 0
     # (the zero operator) applied to a generator is the numeral 0 — nothing is dropped from a term
-    ("proof/result.py", "goal_gate", "drop: side == Integer(0)"): _NUMERAL + " (the zero operator's applied value)",
+    # (K-SAG F26 C, KC S-1: the same test spelled with THE expression identity, never a caller's __eq__)
+    ("proof/result.py", "goal_gate", "drop: _same(side, Integer(0))"): _NUMERAL + " (the zero operator's applied value)",
     ("algorithms/canonicalize.py", "_merge_scalar_powers.flush", "drop: e == 0"):
         "an EXPONENT sum of 0 (b^m * b^(-m) = b^0 = 1 for a value b every factor of which is_value admits): "
         "no zero operand is dropped (K-SAG F25-5 P)",
@@ -301,7 +305,8 @@ ALLOWED_ZERO_DROPS = {
     ("central/algebroid/theorems.py", "_solve_identity_for", "drop: not rest"): _EMPTY,
     ("core/expr.py", "Product.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
         _KEPT + " (the numeral Zero only when every other factor is a numeral)",
-    ("core/expr.py", "Product.make", "drop: not rest or all((isinstance(x, (Integer, Rational)) for x in rest))"): _NUMERAL,
+    # (K-SAG F26 C, KC r3 M-2: the same site, its numeral test now THE question library_numeral)
+    ("core/expr.py", "Product.make", "drop: not rest or all((library_numeral(x) for x in rest))"): _NUMERAL,
     ("core/expr.py", "Sum.make", "drop: not flat"): _EMPTY,
     ("central/objects/kind.py", "_merge", "filter: k.kind != 'zero' and (not k.zero)"):
         "TYPING, not a drop: the kind of a sum ignores its zero terms (their kind is that of the rest)",
@@ -324,7 +329,8 @@ ALLOWED_ZERO_DROPS = {
     ("central/objects/kind.py", "_kind_of_act", "drop: not value.known"):
         "TYPING, not a drop: an unknown or ill-typed application is returned as it is, as _zeroed would "
         "return it (no zero is ever made of it); the early return only skips re-asking the operands",
-    ("central/objects/kind.py", "_act_value", "drop: not ka.known"):
+    # (K-SAG F26 C, KC M-4: the branch typing moved to _act_value_of, _act_value is its one-rule wrapper)
+    ("central/objects/kind.py", "_act_value_of", "drop: not ka.known"):
         "TYPING, not a drop: the zero operator 0(x) is THE zero only for a typed value x; an untyped or "
         "ill-typed argument keeps its own kind (MERGE-F25-6, the one zero rule: typing first)",
     ("central/objects/kind.py", "_kind_of_bracket", "drop: not k.known"):
@@ -332,7 +338,7 @@ ALLOWED_ZERO_DROPS = {
     ("core/symbolic_degree.py", "Degree.as_int", "drop: not self._terms"): "integer coefficients of a degree polynomial, not expression terms",
     ("core/wedge.py", "Wedge.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
         _KEPT + " (the numeral Zero only when no other factor, or only numerals, are left -- as Product.make)",
-    ("core/wedge.py", "Wedge.make", "drop: not rest or all((isinstance(x, (Integer, Rational)) for x in rest))"): _NUMERAL,
+    ("core/wedge.py", "Wedge.make", "drop: not rest or all((library_numeral(x) for x in rest))"): _NUMERAL,
     ("core/wildcards.py", "binder_violation", "drop: not mentioned"): _NOT_ZERO,
     ("packages/generalized/bourbaki_structure.py", "prove_left_leibniz_bourbaki", "drop: not vec"): _NOT_ZERO + " (a certificate vector)",
     ("packages/generalized/courant_axioms.py", "_strip_generic_scalar_factor", "drop: not out"): _EMPTY,
@@ -456,7 +462,7 @@ def test_every_listed_site_has_a_reason():
 def test_the_judged_sites_exist():
     # the scan sees the judged sites too (a scanner that saw nothing would pass the ratchet)
     judged = {key for key, j in _library_sites() if j}
-    for site in (("algorithms/product_rule.py", "_expand_act", "drop: isinstance(arg, Integer) and arg == Integer(0)"),
+    for site in (("algorithms/product_rule.py", "_expand_act", "drop: library_numeral(arg) and arg == Integer(0)"),
                  ("central/algebroid/rules.py", "BracketBilinearityDefinition", "rule: matches a zero operand, rewrites to 0"),
                  ("research/engine_assembly.py", "ZeroProductDefinition", "rule: matches a zero operand, rewrites to 0")):
         assert site in judged, site

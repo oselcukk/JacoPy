@@ -141,15 +141,23 @@ class GeneratedSubalgebra(Domain):
     for the membership whitelist). The empty generator set is the
     constants."""
 
-    __slots__ = ("_generators",)
+    __slots__ = ("_generators", "_index")
     __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
     def __init__(self, generators: Iterable[Expr]) -> None:
-        gens = frozenset(generators)
+        from jacopy.core.trust import identity_key
+
+        gens = list(generators)
         for g in gens:
             if not isinstance(g, Expr):
                 raise JacoPyTypeError("generators must be Exprs")
-        self._generators = gens
+        # THE identity key of each generator (K-SAG F26 C, KC S-1): membership, meet and the
+        # domain's own identity never read a caller's __eq__ / __hash__
+        index = {}
+        for g in gens:
+            index.setdefault(identity_key(g), g)
+        self._index = frozenset(index)
+        self._generators = frozenset(index.values())
 
     @property
     def generators(self) -> FrozenSet[Expr]:
@@ -160,7 +168,9 @@ class GeneratedSubalgebra(Domain):
 
         if not isinstance(expr, Expr):
             raise JacoPyTypeError("contains expects an Expr")
-        if expr in self._generators:
+        from jacopy.core.trust import identity_key
+
+        if identity_key(expr) in self._index:
             return True
         if isinstance(expr, (Integer, Rational)):
             return True
@@ -185,11 +195,13 @@ class GeneratedSubalgebra(Domain):
             return other
         if not isinstance(other, GeneratedSubalgebra):
             raise JacoPyTypeError(f"no meet of {type(self).__name__} with {type(other).__name__}")
-        return GeneratedSubalgebra(self._generators & other._generators)
+        from jacopy.core.trust import identity_key
+
+        return GeneratedSubalgebra(g for g in self._generators if identity_key(g) in other._index)
 
     @property
     def key(self) -> Any:
-        return self._generators
+        return self._index
 
     def describe(self) -> str:
         from jacopy.core.order import sorted_structurally
@@ -319,12 +331,13 @@ def admits(validity: Validity, lhs: Expr, site: Expr, registry=None) -> Optional
     be ``Act(lhs, a)`` with ``a`` in the domain (``a`` is returned).
     ``None`` when the site may not be rewritten."""
     from jacopy.algebra.derivation import Act
+    from jacopy.core.trust import same_value
 
     if not isinstance(validity, Validity):
         raise JacoPyTypeError("admits expects a Validity")
     if isinstance(validity, Universal):
-        return site if site == lhs else None
-    if not isinstance(site, Act) or site.op != lhs:
+        return site if same_value(site, lhs) else None
+    if not isinstance(site, Act) or not same_value(site.op, lhs):
         return None
     return site.arg if validity.domain.contains(site.arg, registry) else None
 

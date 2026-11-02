@@ -23,15 +23,17 @@ from __future__ import annotations
 from typing import Dict, List, Tuple
 
 from jacopy.core.expr import Expr, Neg, Product, Sum
+from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 def _split_term(term: Expr) -> Tuple[int, Tuple[Expr, ...]]:
     """Decompose ``term`` into ``(sign, factors)``; sign is 0/1 for +/−."""
     sign = 0
-    while isinstance(term, Neg):
+    while library_instance(term, Neg):
         sign ^= 1
         term = term.arg
-    if isinstance(term, Product):
+    if library_instance(term, Product):
         return sign, tuple(term.children)
     return sign, (term,)
 
@@ -55,8 +57,8 @@ def factor_common(expr: Expr) -> Expr:
     if expr.is_atom:
         return expr
     new_children = tuple(factor_common(c) for c in expr.children)
-    rebuilt = expr._rebuild(new_children)
-    if not isinstance(rebuilt, Sum):
+    rebuilt = library_rebuild(expr, new_children)
+    if not library_instance(rebuilt, Sum):
         return rebuilt
 
     groups: Dict[Expr, List[Tuple[int, Tuple[Expr, ...]]]] = {}
@@ -169,8 +171,8 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
     if expr.is_atom:
         return expr
     new_children = tuple(collect_pairings(c, registry) for c in expr.children)
-    rebuilt = expr._rebuild(new_children)
-    if not isinstance(rebuilt, Sum):
+    rebuilt = library_rebuild(expr, new_children)
+    if not library_instance(rebuilt, Sum):
         return rebuilt
 
     # Group key -> (rebuilder, [(sign, varying slot)]).
@@ -183,7 +185,7 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
     for term in rebuilt.children:
         sign = 0
         core = term
-        while isinstance(core, Neg):
+        while library_instance(core, Neg):
             sign ^= 1
             core = core.arg
         # Scalar COEFFICIENTS fold into the varying slot
@@ -191,16 +193,16 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
         # the docstring promises; the Dorfman right-Leibniz
         # residual needs the coefficient case).
         coeffs: tuple = ()
-        if isinstance(core, _Product) and len(core.children) >= 2:
+        if library_instance(core, _Product) and len(core.children) >= 2:
             evals = [
                 c
                 for c in core.children
-                if isinstance(c, (Pairing, MultiEval))
+                if library_instance(c, (Pairing, MultiEval))
             ]
             rest = [
                 c
                 for c in core.children
-                if not isinstance(c, (Pairing, MultiEval))
+                if not library_instance(c, (Pairing, MultiEval))
             ]
             # a coefficient enters the slot only when THE order judgment lets it move
             # (order_movable; K-SAG F25-6 lane O, KP K-r4: a function also declared
@@ -211,10 +213,10 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
             ) and _passes(core.children, evals[0], registry) and _enters_slot(rest, evals[0], registry):
                 coeffs = tuple(rest)
                 core = evals[0]
-        if isinstance(core, Pairing):
+        if library_instance(core, Pairing):
             key = ("pairing", core.alpha)
             varying = core.X
-        elif isinstance(core, MultiEval) and core.arity >= 1 and core.slot_kind == "vector":
+        elif library_instance(core, MultiEval) and core.arity >= 1 and core.slot_kind == "vector":
             # VECTOR slots only: the collected slot is a vector-level
             # combination a cited bracket identity can rewrite (the
             # purpose of this pass); collecting a covector / mixed slot

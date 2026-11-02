@@ -77,9 +77,11 @@ class TildeInterior(Derivation):
         return (self._form,)
 
     def with_slots(self, omega: Expr) -> "TildeInterior":
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         from jacopy.core.fields import rebuilt_display_name
 
-        return TildeInterior(omega, name=rebuilt_display_name(self, (omega,)))
+        return rebuilt_as(self, TildeInterior(omega, name=rebuilt_display_name(self, (omega,))))
 
     def _key(self) -> Any:
         return (self._degree, self._form)

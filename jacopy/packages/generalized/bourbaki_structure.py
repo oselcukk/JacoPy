@@ -113,7 +113,9 @@ class BMetric(_SlotAtom):
         return SymmetryView(SlotSymmetry("symmetric", 2), slots, lambda items: self.with_slots(*items))
 
     def with_slots(self, u: Expr, v: Expr) -> "BMetric":
-        return BMetric(self._alg, u, v)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, BMetric(self._alg, u, v))
 
     def _key(self) -> Any:
         return (type(self).__name__, self._slots, structure_identity(self._alg))
@@ -149,7 +151,9 @@ class BDop(_SlotAtom):
         return self._slots[0]
 
     def with_slots(self, r: Expr) -> "BDop":
-        return BDop(self._alg, r)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, BDop(self._alg, r))
 
     def _key(self) -> Any:
         return (type(self).__name__, self._slots, structure_identity(self._alg))
@@ -188,7 +192,9 @@ class BSymbolL(_SlotAtom):
         return self._slots[1]
 
     def with_slots(self, f: Expr, r: Expr) -> "BSymbolL":
-        return BSymbolL(self._alg, f, r)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, BSymbolL(self._alg, f, r))
 
     def _key(self) -> Any:
         return (type(self).__name__, self._slots, structure_identity(self._alg))
@@ -231,7 +237,9 @@ class BLieRE(_SlotAtom):
         return self._slots[1]
 
     def with_slots(self, u: Expr, r: Expr) -> "BLieRE":
-        return BLieRE(self._alg, u, r)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, BLieRE(self._alg, u, r))
 
     def _key(self) -> Any:
         return (type(self).__name__, self._slots, structure_identity(self._alg))

@@ -101,13 +101,15 @@ class BracketApply(Expr):
     def _rebuild(self, new_children: Tuple[Expr, ...]) -> Expr:
         # Default ``type(self)(*children)`` would drop the bracket
         # reference, since it lives outside the children tuple.
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
         if len(new_children) != 2:
             raise ValueError(
                 "BracketApply._rebuild expects exactly 2 children "
                 f"(a, b), got {len(new_children)}"
             )
         a, b = new_children
-        return BracketApply(self._bracket, a, b)
+        return rebuilt_as(self, BracketApply(self._bracket, a, b))
 
     def slot_symmetry(self, registry: Optional[PropertyRegistry] = None):
         """THE slot-symmetry declaration of a bracket value

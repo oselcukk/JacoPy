@@ -37,7 +37,8 @@ from jacopy.algorithms.factor_terms import collect_pairings, factor_common
 from jacopy.algorithms.flatten import flatten
 from jacopy.algorithms.normalize_alternating import normalize_alternating
 from jacopy.algorithms.sort_product import apply_sign, sort_product
-from jacopy.core.expr import Expr, Integer, Product
+from jacopy.core.expr import Expr, Integer, Product, library_numeral
+from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.registry import PropertyRegistry
 
 
@@ -95,6 +96,10 @@ def simplify(
 
 
 def _simplify(expr: Expr, registry, max_iterations: int) -> Expr:
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if not library_rewrite_allowed(expr, pipeline=True):
+        return _simplify_around(expr, registry, max_iterations)
     current = expr
     for _ in range(max_iterations):
         # 1. Flatten associative chains.
@@ -143,6 +148,31 @@ def _simplify(expr: Expr, registry, max_iterations: int) -> Expr:
     return current
 
 
+def _simplify_around(expr: Expr, registry, max_iterations: int) -> Expr:
+    """``expr`` holds a caller's subclass of a concrete library class (K-SAG
+    F26 C, THE gate :func:`jacopy.core.trust.library_rewrite_allowed`): the
+    pipeline runs on each edge (a subtree of library nodes only is simplified
+    whole), the node is rebuilt with them — a caller's node in its own class,
+    never read or rewritten as the library class — and a library node around a
+    caller's node gets only the gated canonical form at its own level (the
+    caller's node an opaque operand: ``MyFlat(g)(X) + a`` is ordered)."""
+    from jacopy.core.fields import edges, rebuild  # noqa: WPS433
+    from jacopy.core.trust import is_library_class, library_node  # noqa: WPS433
+
+    if is_library_class(type(expr)):
+        old = edges(expr)
+    else:
+        try:
+            old = edges(expr)
+        except Exception:  # noqa: BLE001 - a caller node whose accessor fails: left as it is
+            return expr
+    new = tuple(_simplify(e, registry, max_iterations) if isinstance(e, Expr) else e for e in old)
+    out = rebuild(expr, new)
+    if library_node(out) and not out.is_atom:
+        out = canonicalize(out)
+    return out
+
+
 def is_zero_product(expr: Expr, registry: Optional[PropertyRegistry] = None, *, operator: bool = False) -> bool:
     """Is ``expr``, a :class:`Product` with a zero factor, the zero? THE
     typed structural zero judgment
@@ -159,7 +189,9 @@ def is_zero_product(expr: Expr, registry: Optional[PropertyRegistry] = None, *, 
 
 
 def _has_zero_factor(expr: Expr) -> bool:
-    return isinstance(expr, Product) and any(c == Integer(0) for c in expr.children)
+    from jacopy.core.trust import library_instance  # noqa: WPS433
+
+    return library_instance(expr, Product) and any(c == Integer(0) for c in expr.children)
 
 
 def absorb_zero_products(expr: Expr, registry: Optional[PropertyRegistry] = None, *, operator: bool = False) -> Expr:
@@ -192,6 +224,7 @@ def _absorb(expr: Expr, registry, operator: bool) -> Expr:
 
 def _absorb_inside(expr: Expr, registry, operator: bool) -> Expr:
     from jacopy.core.fields import edges, rebuild  # noqa: WPS433
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
 
     if expr.is_atom:
         # the operand slots of a parametric node (ρ(0·u), [0·u, v]_E): a
@@ -214,12 +247,12 @@ def _absorb_inside(expr: Expr, registry, operator: bool) -> Expr:
         if op == Integer(0):
             from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
 
-            if zero_by_linearity(op, "operator", ((arg, "any"),), registry):
+            if library_rewrite_allowed(expr, (op, arg)) and zero_by_linearity(op, "operator", ((arg, "any"),), registry):
                 return Integer(0)  # the zero operator on a typed argument (as in algorithms.product_rule)
-        return expr if (op is expr.op and arg is expr.arg) else expr._rebuild((op, arg))
+        return expr if (op is expr.op and arg is expr.arg) else library_rebuild(expr, (op, arg))
     kids = tuple(_absorb(c, registry, False) for c in expr.children)
-    out = expr if all(a is b for a, b in zip(kids, expr.children)) else expr._rebuild(kids)
-    if _has_zero_factor(out) and is_zero_product(out, registry, operator=operator):
+    out = expr if all(a is b for a, b in zip(kids, expr.children)) else library_rebuild(expr, kids)
+    if _has_zero_factor(out) and library_rewrite_allowed(out) and is_zero_product(out, registry, operator=operator):
         return Integer(0)
     if _zero_linear_node(out, registry, operator):
         return Integer(0)
@@ -238,15 +271,20 @@ def _zero_linear_node(expr: Expr, registry, operator: bool) -> bool:
     from jacopy.core.fields import edges  # noqa: WPS433
 
     from jacopy.core.expr import Neg, Sum  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433
 
-    if isinstance(expr, (Integer, Product, Sum, Neg)):
+    if library_instance(expr, (Integer, Product, Sum, Neg)):
         return False  # sums / negations of zeros are the canonical form's (collect_terms)
     try:
         es = edges(expr)
     except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
         return False
-    if not any(isinstance(x, Integer) and x == Integer(0) for x in es):
+    if not any(library_numeral(x) and x == Integer(0) for x in es):
         return False
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    if not library_rewrite_allowed(expr, es):
+        return False  # a caller's node is not the library's linear node (K-SAG F26 C)
     return is_zero_product(expr, registry, operator=operator)
 
 
@@ -264,10 +302,14 @@ def _sort_all_products(expr: Expr, registry: PropertyRegistry) -> Expr:
     new_children = tuple(
         _sort_all_products(c, registry) for c in expr.children
     )
-    rebuilt = expr._rebuild(new_children) if new_children else expr
-    if isinstance(rebuilt, Product) and _has_zero_factor(rebuilt):
+    rebuilt = library_rebuild(expr, new_children) if new_children else expr
+    from jacopy.core.trust import library_instance, library_rewrite_allowed  # noqa: WPS433
+
+    if library_instance(rebuilt, Product) and not library_rewrite_allowed(rebuilt):
+        return rebuilt  # a caller's node among the factors (K-SAG F26 C): not sorted
+    if library_instance(rebuilt, Product) and _has_zero_factor(rebuilt):
         return rebuilt  # a zero product the typed zero judgment did not absorb: left inert
-    if isinstance(rebuilt, Product):
+    if library_instance(rebuilt, Product):
         from jacopy.errors import UngradedFactorError  # noqa: WPS433
 
         try:

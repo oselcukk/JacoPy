@@ -24,6 +24,8 @@ from typing import List, Tuple
 
 from jacopy.algorithms.base import Algorithm
 from jacopy.core.expr import Expr, One, Product, Sum
+from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 def distribute(expr: Expr) -> Expr:
@@ -37,18 +39,18 @@ def distribute(expr: Expr) -> Expr:
 
     new_children = tuple(distribute(c) for c in expr.children)
 
-    if isinstance(expr, Product):
+    if library_instance(expr, Product):
         return _distribute_product(new_children)
     from jacopy.core.wedge import Wedge
 
-    if isinstance(expr, Wedge) and any(
-        isinstance(c, Sum) for c in new_children
+    if library_instance(expr, Wedge) and any(
+        library_instance(c, Sum) for c in new_children
     ):
         # Wedge multilinearity (sign-free): (a+b) ∧ c = a∧c + b∧c —
         # needed for SN graded
         # antisymmetry at p, q ≥ 2.
         return _distribute_wedge(new_children)
-    return expr._rebuild(new_children)
+    return library_rebuild(expr, new_children)
 
 
 def _distribute_wedge(factors: Tuple[Expr, ...]) -> Expr:
@@ -56,7 +58,7 @@ def _distribute_wedge(factors: Tuple[Expr, ...]) -> Expr:
     from jacopy.core.wedge import Wedge
 
     for i, f in enumerate(factors):
-        if isinstance(f, Sum):
+        if library_instance(f, Sum):
             left = factors[:i]
             right = factors[i + 1:]
             terms: List[Expr] = []
@@ -83,7 +85,7 @@ def _distribute_wedge(factors: Tuple[Expr, ...]) -> Expr:
 def _distribute_product(factors: Tuple[Expr, ...]) -> Expr:
     """Expand the first Sum factor; recurse on each resulting term."""
     for i, f in enumerate(factors):
-        if isinstance(f, Sum):
+        if library_instance(f, Sum):
             left = factors[:i]
             right = factors[i + 1:]
             terms: List[Expr] = []
@@ -124,8 +126,8 @@ class Distribute(Algorithm):
 
     def can_apply(self, expr: Expr) -> bool:
         for node in expr.walk():
-            if isinstance(node, Product):
-                if any(isinstance(c, Sum) for c in node.children):
+            if library_instance(node, Product):
+                if any(library_instance(c, Sum) for c in node.children):
                     return True
         return False
 

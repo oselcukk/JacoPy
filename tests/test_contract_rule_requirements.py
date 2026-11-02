@@ -461,8 +461,9 @@ ALLOWED_CODE_READS = {
     ("proof/result.py", "step_definedness"):
         "leaves the typing's codes to the gate and names the code in the RESIDUAL reason: a refusal, never a value",
     ("proof/result.py", "certify"): "names the code in the RESIDUAL reason (text only)",
-    ("proof/kernel/extensionality.py", "_defined"):
-        "treats maybe_zero_no_registry / mismatched_base as 'not defined' (a refusal, as before the judgment)",
+    ("proof/kernel/extensionality.py", "_definedness"):
+        "treats maybe_zero_no_registry / mismatched_base as 'not defined' (a refusal, as before the judgment; "
+        "the walk behind _defined and is_defined, KC r4 M-1)",
 }
 
 

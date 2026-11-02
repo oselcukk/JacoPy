@@ -100,14 +100,149 @@ def rebuilt_display_name(node: Expr, new_slots: Tuple[Expr, ...]):
 
 
 def edges(node: Expr) -> Tuple[Expr, ...]:
-    """Every sub-expression edge of ``node``: children, then slots."""
+    """Every sub-expression edge of ``node``: children, then slots. A node
+    with an OPAQUE identity (:func:`jacopy.core.trust.opaque_identity`: a
+    caller's subclass of a concrete library class whose ``children`` /
+    ``rewritable_slots`` / … are its own code) shows none: its accessors
+    are never run (K-SAG F26 C, KC r2 S-1 / K-1)."""
+    if _opaque_identity(node) is not None:
+        return ()
     return children_of(node) + slots_of(node)
+
+
+def _opaque_identity(node):
+    from jacopy.core.trust import opaque_identity
+
+    return opaque_identity(node)
+
+
+def rebuilt_as(node: Expr, out):
+    """THE class-keeping step of every library rebuild (``_rebuild`` /
+    ``with_slots`` of a library node class, K-SAG F26 C): ``out`` is the node
+    the library class's method built for ``node``'s new edges, spelled with the
+    LIBRARY class. A caller's subclass of a concrete library class rebuilt by an
+    inherited method stays in its own class — never silently the library's
+    node, which library rules then rewrite (``MyMultiEval(w, X, Y)`` became
+    ``w(X, Y)``).
+
+    For ``node`` of a library class, or ``out`` of ``node``'s own class,
+    ``out`` is the answer. For a caller's class that adds no construction or
+    state of its own (no ``__init__`` / ``__new__`` / new ``__slots__`` between
+    it and the library class of ``out``), the answer is ``out``'s state in the
+    caller's class. Otherwise the library cannot build the caller's node: the
+    answer is ``node`` itself, unchanged (no rewrite below a caller's node the
+    library does not know how to rebuild; never the library class)."""
+    from jacopy.core.trust import is_library_class
+
+    cls, made = type(node), type(out)
+    if made is cls or is_library_class(cls):
+        return out
+    if not (is_library_class(made) and isinstance(node, made)):
+        return node
+    for k in cls.__mro__:
+        if k is made:
+            break
+        if is_library_class(k):
+            continue
+        if "__init__" in k.__dict__ or "__new__" in k.__dict__ or tuple(k.__dict__.get("__slots__", ()) or ()):
+            return node
+    twin = object.__new__(cls)
+    for k in made.__mro__:
+        slots = k.__dict__.get("__slots__", ()) or ()
+        for name in ((slots,) if isinstance(slots, str) else slots):
+            if name in ("__dict__", "__weakref__"):
+                continue
+            if name.startswith("__") and not name.endswith("__"):
+                name = f"_{k.__name__.lstrip('_')}{name}"  # a private slot is stored mangled
+            try:
+                value = object.__getattribute__(out, name)
+            except AttributeError:
+                continue
+            object.__setattr__(twin, name, value)
+    state = getattr(out, "__dict__", None)
+    if state:
+        for name, value in state.items():
+            object.__setattr__(twin, name, value)
+    return twin
+
+
+def _library_method(cls, name):
+    """The LIBRARY definition of method ``name`` a caller's subclass ``cls``
+    of a concrete library class inherits or overrides: the first library
+    class in its MRO that defines it, and that class."""
+    from jacopy.core.trust import is_library_class
+
+    for k in cls.__mro__:
+        if is_library_class(k) and name in k.__dict__:
+            return k, k.__dict__[name]
+    return None, None
+
+
+def library_rebuild(node: Expr, new_children):
+    """THE rebuild a library rewrite asks of ``node`` with ``new_children``
+    (K-SAG F26 C, KC S-3 / K-1): the node's own ``_rebuild`` for the
+    library's node (a library class, or a caller's class built on an
+    extension base: its own protocol). For a caller's subclass of a concrete
+    library class the caller's code is never run: neither an overridden
+    ``_rebuild`` (``ZeroRebuildSum`` answering ``0``) nor its own
+    constructor — the LIBRARY class's method builds the library node and
+    :func:`rebuilt_as` keeps the caller's class (or leaves the node
+    unchanged when the library cannot build it: ``SigPairing`` with its own
+    ``__init__``)."""
+    from jacopy.core.trust import library_node, opaque_identity
+
+    new_children = tuple(new_children)
+    if library_node(node):
+        return node._rebuild(new_children)
+    if opaque_identity(node) is not None:
+        return node  # its edges are the caller's code (an overridden ``children``): never rebuilt (KC r2 S-1)
+    owner, method = _library_method(type(node), "_rebuild")
+    if owner is not None and owner.__name__ != "Expr":
+        try:
+            return rebuilt_as(node, method(node, new_children))
+        except Exception:  # noqa: BLE001 - the library method on a caller's node: the node stays
+            return node
+    lib = next((k for k in type(node).__mro__ if _is_library(k)), None)
+    if lib is None or getattr(lib, "__abstractmethods__", None):
+        return node
+    try:
+        return rebuilt_as(node, lib(*new_children))  # Expr's default rebuild, spelled with the library class
+    except Exception:  # noqa: BLE001 - the library class cannot hold these children: the node stays
+        return node
+
+
+def library_with_slots(node: Expr, *new_slots):
+    """:func:`library_rebuild` for the slots of ``node`` (``with_slots``)."""
+    from jacopy.core.trust import library_node, opaque_identity
+
+    if library_node(node):
+        return node.with_slots(*new_slots)
+    if opaque_identity(node) is not None:
+        return node  # its slots are the caller's code: never rebuilt (KC r2 S-1)
+    owner, method = _library_method(type(node), "with_slots")
+    if owner is None:
+        return node
+    try:
+        return rebuilt_as(node, method(node, *new_slots))
+    except Exception:  # noqa: BLE001 - the library method on a caller's node: the node stays
+        return node
+
+
+def _is_library(k) -> bool:
+    from jacopy.core.trust import is_library_class
+
+    return is_library_class(k)
 
 
 def rebuild(node: Expr, new_edges: Tuple[Expr, ...]) -> Expr:
     """Rebuild ``node`` with ``new_edges`` (children first, then slots,
     in :func:`edges` order). Returns ``node`` itself when every edge is
-    identical (no rebuild, no metadata risk)."""
+    identical (no rebuild, no metadata risk). A node with an opaque
+    identity has no edges (:func:`edges`): it is returned unchanged."""
+    if _opaque_identity(node) is not None:
+        if tuple(new_edges):
+            raise JacoPyValueError(f"rebuild: {type(node).__name__} has an opaque identity and no edges")
+        return node
     kids = children_of(node)
     slots = slots_of(node)
     new_edges = tuple(new_edges)
@@ -119,9 +254,9 @@ def rebuild(node: Expr, new_edges: Tuple[Expr, ...]) -> Expr:
     new_kids, new_slots = new_edges[: len(kids)], new_edges[len(kids):]
     out = node
     if any(a is not b for a, b in zip(new_kids, kids)):
-        out = out._rebuild(new_kids)
+        out = library_rebuild(out, new_kids)
     if any(a is not b for a, b in zip(new_slots, slots)):
-        out = out.with_slots(*new_slots)
+        out = library_with_slots(out, *new_slots)
     return out
 
 
@@ -178,12 +313,18 @@ def _is_leaf(v: Any) -> bool:
         # exactly like a module global a node's methods read (review K-54,
         # by design; docs/explanation/trust-model.md)
         return True
-    if type(v) in (str, bytes, bool, int, float, Fraction, Degree):
+    if _type_is_one_of(type(v), (str, bytes, bool, int, float, Fraction, Degree)):
         return True
     if isinstance(v, enum.Enum):
         val = _enum_value(v)
         return not isinstance(val, Expr) and _is_leaf(val)  # an Expr value is entered, not hidden
     return False
+
+
+def _type_is_one_of(t, classes) -> bool:
+    """Is the class ``t`` one of ``classes``, by IDENTITY (never ``in``: a
+    metaclass ``__eq__`` would answer; K-SAG F26 C, KC r2 S-2)?"""
+    return any(t is c for c in classes)
 
 
 def _stored_field(obj, name):
@@ -241,11 +382,11 @@ def payload_view(v: Any):
     if _is_leaf(v):
         return None
     t = type(v)
-    if t in (tuple, list, collections.deque):
+    if _type_is_one_of(t, (tuple, list, collections.deque)):
         return ("tuple", tuple(v))
     if isinstance(v, tuple) and hasattr(t, "_fields") and t.__iter__ is tuple.__iter__:
         return ("tuple", tuple(tuple.__iter__(v)))
-    if t in (frozenset, set):
+    if _type_is_one_of(t, (frozenset, set)):
         return ("set", tuple(v))
     if t is dict:
         return ("dict", tuple(dict.items(v)))
@@ -336,7 +477,11 @@ def value_exprs(v: Any) -> List[Expr]:
 
 def key_exprs(node: Expr) -> List[Expr]:
     """Every Expr the identity ``node._key()`` holds (through the shared
-    descent :func:`payload_view`; an Expr is not entered)."""
+    descent :func:`payload_view`; an Expr is not entered). None for a node
+    with an OPAQUE identity (:func:`jacopy.core.trust.opaque_identity`): its
+    ``_key`` is the caller's code and is never run (K-SAG F26 C, KC r4 M-2)."""
+    if _opaque_identity(node) is not None:
+        return []
     return value_exprs(node._key())
 
 
@@ -352,11 +497,16 @@ def reference_exprs(node: Expr) -> List[Expr]:
 def identity_neighbours(node: Expr) -> Tuple[Expr, ...]:
     """Every Expr directly inside ``node``'s identity: its edges, then
     any other Expr its ``_key()`` holds (references and — for a
-    non-conforming node — hidden payload)."""
-    out = list(edges(node))
+    non-conforming node — hidden payload). A node with an OPAQUE identity
+    (:func:`jacopy.core.trust.opaque_identity`) is an atom of the identity
+    graph, identified by the object alone: none of its accessors, fields or
+    its ``_key`` are read (K-SAG F26 C, KC r4 M-2)."""
+    if _opaque_identity(node) is not None:
+        return ()
+    out = list(children_of(node) + slots_of(node))  # edges(node), the opaque guard asked once
     if _is_binder(node):
         return tuple(out)  # a binder's key is the canonical image of its body, not more identity
-    for e in key_exprs(node) + reference_exprs(node):
+    for e in value_exprs(node._key()) + reference_exprs(node):  # key_exprs(node), the guard asked once
         if not any(e is x for x in out):
             out.append(e)
     return tuple(out)
@@ -626,6 +776,7 @@ __all__ = [
     "iter_edge_nodes",
     "key_exprs",
     "rebuild",
+    "rebuilt_as",
     "reference_field_names",
     "references",
     "slots_of",

@@ -87,7 +87,9 @@ class KoszulBracket(Atom):
         return (self._alpha, self._beta)
 
     def with_slots(self, alpha: Expr, beta: Expr) -> "KoszulBracket":
-        return KoszulBracket(self._pi, alpha, beta)
+        from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
+
+        return rebuilt_as(self, KoszulBracket(self._pi, alpha, beta))
 
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): the Koszul bracket of two 1-forms of one

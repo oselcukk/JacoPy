@@ -1081,23 +1081,69 @@ def is_defined(c, registry=_UNKNOWN_REGISTRY) -> bool:
     structural and not seen: the canonical form cancels before it folds
     powers (bottom-up), so ``(g − g)^(−1)`` is ``0^(−1)``.
 
-    Every layer that DROPS or folds an operand on definedness asks this:
+    Every layer that folds an operand on definedness asks this:
     cancellation ``x − x``, ``x^0 = 1``, ``1^e = 1``, the natural
-    expansion ``b^0``, the repeated-item zero of a slot symmetry."""
+    expansion ``b^0``, the repeated-item zero of a slot symmetry.
+
+    This is the LENIENT test, "not shown UNDEFINED": a power whose
+    definedness the judgment does not recognize (``power_domain``
+    UNRECOGNIZED: a caller's numeral ``MyInt(0)^(−1)``, a caller's compound
+    base) passes it, so a verdict built on it never calls such a value
+    undefined. The zero judgment's DROP of an operand by a zero coefficient
+    asks the STRICT test :func:`_defined` ("shown DEFINED") instead; both read
+    ONE walk, :func:`_definedness` (K-SAG F26 C, KC r4 M-1: the drop test is
+    strict, the verdict test is lenient)."""
     if registry is _UNKNOWN_REGISTRY:
         from jacopy.proof.registry_facts import current_context
 
         ctx = current_context()
         registry = ctx[0] if ctx is not None else _UNKNOWN_REGISTRY
-    return _defined(c, registry)
+    return _definedness(c, registry, strict=False) != _UNDEFINED
 
 
 def _defined(c, reg=None) -> bool:
-    """:func:`is_defined` with ``reg`` a registry, ``None`` (nothing
-    declared) or :data:`_UNKNOWN_REGISTRY`."""
+    """The STRICT definedness test, "shown DEFINED": no power anywhere among
+    the edges of ``c`` is undefined or of UNRECOGNIZED definedness (the
+    judgment's own reading; :func:`_definedness`). ``reg`` a registry,
+    ``None`` (nothing declared) or :data:`_UNKNOWN_REGISTRY`. THE zero
+    judgment asks it before it lets a zero coefficient absorb a factor
+    (:func:`_zero_kind`, :func:`_coefficient`): a factor whose definedness is
+    not recognized is never dropped (``0·MyInt(0)^(−1)`` stays; simplify is
+    never stronger than prove, whose gate calls it RESIDUAL — K-SAG F26 C,
+    KC r4 M-1: UNRECOGNIZED is no definedness)."""
+    return _definedness(c, reg, strict=True) == _DEFINED
+
+
+#: the three answers of :func:`_definedness`, ordered by how bad they are
+_DEFINED, _UNRECOGNIZED, _UNDEFINED = 0, 1, 2
+
+
+def _definedness(c, reg, *, strict: bool, foreign_only: bool = False) -> int:
+    """THE definedness walk behind :func:`is_defined` (lenient) and
+    :func:`_defined` (strict): :data:`_UNDEFINED` when a power among the
+    edges of ``c`` is undefined (or, with no registry known, a negative
+    power of a possible zero), else :data:`_UNRECOGNIZED` when one is of
+    unrecognized definedness (``power_domain`` UNRECOGNIZED), else
+    :data:`_DEFINED`. ``strict`` stops at the first answer that is not
+    DEFINED (the strict test needs no more). A caller's subclass of
+    :class:`~jacopy.core.expr.Power` is of UNRECOGNIZED definedness, whatever
+    its exponent: the judgment's own ``foreign_node`` row (``power_domain``
+    reads the library's class only; K-SAG F26 C, KC r5 K-1).
+
+    ``foreign_only`` counts as UNRECOGNIZED only what is so because of
+    FOREIGN content (the ``foreign_node`` row: a caller's numeral, compound
+    or power); a generic library condition the judgment does not settle (no
+    registry, an undeclared symbol, the budget) reads DEFINED there — the
+    pilot's bare-API leniency on generic conditions (design section 8). The
+    ``1^e`` fold asks it (KC r5 M-1)."""
     from jacopy.core.expr import Power
 
-    if type(c) is Power and c.exponent_class() not in ("natural", "zero"):
+    worst = _DEFINED
+    if isinstance(c, Power) and type(c) is not Power:
+        if strict:
+            return _UNRECOGNIZED
+        worst = _UNRECOGNIZED
+    elif type(c) is Power and c.exponent_class() not in ("natural", "zero"):
         # THE definedness judgment of a power (structural mode; one source with the gate and the
         # typing, jacopy.proof.kernel.power_domain): undefined (a negative power of a zero, the even
         # root of a negative numeral, a non-scalar base) or, with no registry known, a negative power
@@ -1113,11 +1159,33 @@ def _defined(c, reg=None) -> bool:
             # reads structurally, so the base stays a possible zero there (conservative)
             v = power_domain(c, reg, mode=FULL)
         if v.status is Status.UNDEFINED or v.code in ("maybe_zero_no_registry", "mismatched_base"):
-            return False  # (an ill-typed base: no object, as the typing's MISMATCH said before)
+            return _UNDEFINED  # (an ill-typed base: no object, as the typing's MISMATCH said before)
         if reg is _UNKNOWN_REGISTRY and c.exponent_class() in ("negative", "negative_root") \
                 and _maybe_zero(c.base, reg):
-            return False  # the conservative reading without a registry (the judgment asked with None)
-    return all(_defined(x, reg) for x in edges(c) if isinstance(x, Expr))
+            return _UNDEFINED  # the conservative reading without a registry (the judgment asked with None)
+        if v.status is Status.UNRECOGNIZED and (not foreign_only or _foreign_content(c)):
+            # not recognized (a caller's numeral or compound base, an untyped base): no definedness
+            if strict:
+                return _UNRECOGNIZED
+            worst = _UNRECOGNIZED
+    for x in edges(c):
+        if isinstance(x, Expr):
+            d = _definedness(x, reg, strict=strict, foreign_only=foreign_only)
+            if d == _UNDEFINED or (strict and d == _UNRECOGNIZED):
+                return d
+            worst = max(worst, d)
+    return worst
+
+
+def _foreign_content(p) -> bool:
+    """The library power ``p`` holds FOREIGN content: a node below it that is no library object (THE
+    predicate, :func:`jacopy.core.trust.library_rewrite_allowed`, every edge down — a caller's numeral,
+    compound or power). Asked of an UNRECOGNIZED verdict only, never derived from its code:
+    ``MyNeg(0)^(−1)`` reads ``unknown_base_kind`` as an undeclared symbol's power does, but its base is a
+    caller's node."""
+    from jacopy.core.trust import library_rewrite_allowed
+
+    return not library_rewrite_allowed(p, deep=True)
 
 
 def _maybe_zero(e, reg) -> bool:
@@ -1197,13 +1265,62 @@ def _zero_why(e, reg):
             why = _zero_why(e.base, reg)
             return None if why is None else (f"a symbolic power of a zero ({why[0]})", False)
         return None  # b^0 = 1, or not a zero (undefined at worst: is_defined's business)
+    from jacopy.core.trust import library_twin
+
+    # a caller's compound of an arithmetic family whose LIBRARY content is a zero — its library twin
+    # is one by this structural reading or, with a registry known, by THE library's normal form —
+    # MAY be a zero, never CERTAINLY (its value is not inherited): no "nonzero" condition is recorded
+    # for its inverse, the goal stays RESIDUAL; one rule for every family (MySum(f, −f),
+    # MyProduct(0, f), MyNeg(0), MyPower(f − f, 2); K-SAG F26 C, KC r3 K-2, lead decision: a record
+    # never contradicts the library's own zero)
+    twin = library_twin(e)
+    if twin is not None:
+        why = _zero_why(twin, reg)
+        if why is not None:
+            return (f"its library content is a zero ({why[0]})", False)
+        if reg is not _UNKNOWN_REGISTRY:
+            from jacopy.proof.result import library_reading  # noqa: WPS433 - THE normal form sits above
+
+            r = library_reading(twin, reg)
+            if r.kind == "exact" and r.value == 0:
+                return ("its library content's normal form is 0", False)
     own = [x for x in edges(e) if isinstance(x, Expr)]
-    whys = [w for w in (_zero_why(x, reg) for x in own) if w is not None]
+    whys = [(x, w) for x, w in ((x, _zero_why(x, reg)) for x in own) if w is not None]
     if whys:
-        # every library operation is linear in its edges
-        certain = [w for w in whys if w[1]]
-        return (f"linear in a zero operand ({(certain or whys)[0][0]})", bool(certain))
-    if t is Act:
+        # a zero FOR CERTAIN only where the node is the library's own (THE predicate
+        # jacopy.core.trust.library_node: a caller's subclass may mean anything) and LINEAR in
+        # that operand: THE table _zero_operands, or a multilinear library node (the wedge,
+        # an evaluation, a pairing, the Hodge star, a partial evaluation, an operator of the
+        # library acting). Anything else over a zero operand only MAY be a zero (the cautious
+        # side of definedness; K-SAG F26 C, K3a K-2: "every library operation is linear" was
+        # said of caller nodes and of nodes not linear in that operand)
+        from jacopy.algebra.derivation import Act
+        from jacopy.central.objects.partial_eval import PartialEval
+        from jacopy.core.hodge import HodgeStar
+        from jacopy.core.multi_eval import MultiEval
+        from jacopy.core.pairing import Pairing
+        from jacopy.core.trust import library_node
+        from jacopy.core.wedge import Wedge
+
+        linear: tuple = ()
+        if library_node(e):
+            entry = _zero_operands().get(t)
+            if entry is not None:
+                try:
+                    linear = tuple(entry[0](e))
+                except Exception:  # noqa: BLE001 - an operand accessor that fails grants nothing
+                    linear = ()
+            elif t in (Wedge, MultiEval, Pairing, HodgeStar, PartialEval) or (t is Act and library_node(e.op)):
+                linear = tuple(own)
+        sure = [w for x, w in whys if w[1] and any(x is y for y in linear)]
+        if sure:
+            return (f"linear in a zero operand ({sure[0][0]})", True)
+        return (f"a node over a zero operand ({whys[0][1][0]})", False)
+    from jacopy.core.trust import library_node as _library_node
+
+    # a caller's operator (``MyLie_X``, ``MyInterior``) states no value of the library's: the
+    # ℝ-constant and repeated-interior zeros are the library operator's (KC M-4)
+    if t is Act and _library_node(e.op):
         arg = e.arg
         if reg is _UNKNOWN_REGISTRY:
             if arg.is_atom:

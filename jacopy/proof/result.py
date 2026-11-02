@@ -56,6 +56,7 @@ from jacopy.core.trust import key_of as _t_key_of
 from jacopy.core.trust import owner_of as _t_owner_of, step_label as _t_step_label, step_role as _t_step_role, structure_declarations as _t_structure_declarations
 from jacopy.core.trust import same_bundle as _same_bundle_id  # trust identity (structures)
 from jacopy.core.trust import same_structure as _same_structure
+from jacopy.core.trust import identity_key as _identity_key, same_value as _same  # trust identity (expressions)
 
 import contextvars
 from dataclasses import dataclass, field
@@ -458,7 +459,7 @@ def _whole_step(before: Expr, after: Expr, local: ProofStep, *, at_site: bool = 
     """A whole-expression step carrying the engine's local step (a
     subterm rewrite) as its child; the same rule, tag, owner, role and
     citation, so classification is unchanged."""
-    if local.before == before and local.after == after:
+    if _same(local.before, before) and _same(local.after, after):
         return local
     wrapper = ProofStep(
         before, after, rule=local.rule, justification=local.justification, children=[local],
@@ -676,7 +677,7 @@ class ProofResult:
                 "(an ill-typed goal is ProofResult.invalid)"
             )
         steps = [s for s in chain.steps if not _is_gate_step(s)]
-        if steps and steps[0].before != goal.lhs:
+        if steps and not _same(steps[0].before, goal.lhs):
             raise ValueError(
                 f"the chain starts at {steps[0].before._repr_inner()}, not at the goal's "
                 f"left-hand side {goal.lhs._repr_inner()}"
@@ -684,7 +685,7 @@ class ProofResult:
         replayed, why = replay(goal.lhs, chain.steps)
         if replayed is None:
             raise ValueError(f"the chain is not connected: {why}")
-        if status == "CLOSED" and replayed != goal.rhs:
+        if status == "CLOSED" and not _same(replayed, goal.rhs):
             # a CLOSED status is a claim the transcript must carry, not a
             # flag the caller sets
             raise ValueError(
@@ -731,7 +732,7 @@ class ProofResult:
 def _is_gate_step(s: ProofStep) -> bool:
     """THE gate step (:func:`gate_declarations_step`): an identity step
     that only carries the caller declarations the gate read."""
-    return s.before == s.after and _t_key_of(s) == ("pass", "gate") and is_minted(s)
+    return _same(s.before, s.after) and _t_key_of(s) == ("pass", "gate") and is_minted(s)
 
 
 def _context_registry(registry):
@@ -842,9 +843,12 @@ def _walk(e: Expr):
     stack, seen = [e], set()
     while stack:
         n = stack.pop()
-        if not isinstance(n, Expr) or n in seen:
+        if not isinstance(n, Expr):
             continue
-        seen.add(n)
+        k = _identity_key(n)  # never a caller's __eq__ / __hash__ (K-SAG F26 C, K1 r2 K-1)
+        if k in seen:
+            continue
+        seen.add(k)
         yield n
         try:
             stack.extend(reversed(edges(n)))
@@ -1008,7 +1012,9 @@ def _undeclared_structure(side: str, node: Expr) -> str:
     an operand is a caller's structure that declares no output kind or degree
     (K-SAG F25-T4: no value is "opaque" any more — the D5 exemption is gone)."""
     return (f"the {side}-hand side cannot be typed at {node._repr_inner()}: an operand is a caller's structure "
-            "that declares no output kind or degree (declare it — e.g. wedge_degree, value_kind)")
+            # the attributes THE typing reads (kind.user_declared_kind; K-SAG F26 C, KC K-5: value_kind
+            # is a slot-class protocol, never an output kind)
+            "that declares no output kind or degree (declare it — e.g. wedge_degree, degree, is_constant)")
 
 
 def _non_natural_powers(e: Expr):
@@ -1084,13 +1090,13 @@ def library_reading(b: Expr, registry=None):
         return Reading("symbolic")
     global _ZERO_MEMO
     if registry is None:
-        memo, key = _ZERO_MEMO_NONE, b
+        memo, key = _ZERO_MEMO_NONE, _identity_key(b)
     else:
         import weakref
 
         if _ZERO_MEMO is None:
             _ZERO_MEMO = weakref.WeakKeyDictionary()
-        memo, key = _ZERO_MEMO.setdefault(registry, {}), (registry.version, b)
+        memo, key = _ZERO_MEMO.setdefault(registry, {}), (registry.version, _identity_key(b))
     if key in memo:
         return memo[key]
     from contextlib import nullcontext
@@ -1297,7 +1303,7 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
             if not gens:
                 return ("RESIDUAL", "an operator equation on no generators states nothing that can be typed")
             for g in gens:
-                pair = tuple(Integer(0) if side == Integer(0) else Act(side, g) for side in (lhs, rhs))
+                pair = tuple(Integer(0) if _same(side, Integer(0)) else Act(side, g) for side in (lhs, rhs))
                 verdict = goal_gate(pair[0], pair[1], registry)
                 if verdict is not None:
                     return (verdict[0], f"on the generator {g._repr_inner()}: {verdict[1]}")
@@ -1342,16 +1348,24 @@ def raised_in_callers_code(exc: BaseException) -> bool:
     library: a caller's node class, hook or property? THE engine boundary of
     the prove gate covers exactly that (F25G2 K2 K-1; K-SAG F25-5 P narrowed
     it, F25-4 T5's broad-except list): an exception raised in library code
-    alone is a library bug and propagates."""
+    alone is a library bug and propagates. A frame of an INSTALLED third-party
+    package (``site-packages``: SymPy under the oracle, a numeric library) is
+    not the caller's either (K-SAG F26 C, K4 A-2): a third-party error under
+    library code is the library's and propagates; one under a caller's hook
+    still has the caller's frame above it."""
     import os
+    import sysconfig
 
     roots = _library_roots()
+    paths = sysconfig.get_paths()
+    third = tuple(os.path.abspath(p).rstrip(os.sep) + os.sep
+                  for p in {paths.get("purelib"), paths.get("platlib")} if p)
     tb = exc.__traceback__
     while tb is not None:
         raw = tb.tb_frame.f_code.co_filename
         # generated code (``<string>``: a dataclass's methods; ``<frozen …>``) is
         # its generator's, never a caller's file
-        if not raw.startswith("<") and not os.path.abspath(raw).startswith(roots):
+        if not raw.startswith("<") and not os.path.abspath(raw).startswith(roots + third):
             return True
         tb = tb.tb_next
     return False
@@ -1377,7 +1391,7 @@ def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None):
 
 
 def _difference(lhs: Expr, rhs: Expr) -> Expr:
-    return lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
+    return lhs if _same(rhs, Integer(0)) else Sum(lhs, Neg(rhs))
 
 
 def _replay_any(lhs: Expr, rhs: Expr, steps):
@@ -1385,7 +1399,7 @@ def _replay_any(lhs: Expr, rhs: Expr, steps):
     expression of the first endpoint form it replays from (``lhs``,
     ``lhs − rhs``, ``rhs``, ``rhs − lhs``), or ``None``."""
     for start in (lhs, Sum(lhs, Neg(rhs)), rhs, Sum(rhs, Neg(lhs))):
-        if steps and steps[0].before != start:
+        if steps and not _same(steps[0].before, start):
             continue
         final, _ = replay(start, steps)
         if final is not None:
@@ -1527,7 +1541,7 @@ def certify(
     shape = chain_shape(lhs, rhs, steps)
     if not shape.ok:
         final = _replay_any(lhs, rhs, steps)
-        if final is not None and final != rhs:
+        if final is not None and not _same(final, rhs):
             return ProofResult(status="RESIDUAL", residual=residual if residual is not None else final,
                                reason=reason, **common)
         unverified = [f"the chain does not replay into the goal: {shape.reason}"]
@@ -1661,7 +1675,7 @@ def negated_chain(lhs: Expr, chain: ProofChain, registry=None):
 
     neg_lhs, down = simplified(Neg(lhs))
     zero, tail = simplified(Neg(Integer(0)))
-    if zero != Integer(0):  # pragma: no cover - the canonical form of −0
+    if not _same(zero, Integer(0)):  # pragma: no cover - the canonical form of −0
         raise ProofFailure("negated record: −0 does not simplify to 0")
     return neg_lhs, ProofChain([_reversed_step(s) for s in reversed(down)] + list(chain.steps) + tail)
 
@@ -1997,9 +2011,10 @@ def step_definedness(steps: Sequence[ProofStep], registry):
                 if not isinstance(e, Expr):
                     continue
                 for p, v in expression_conditions(e, registry, mode=FULL, visited=visited):
-                    if p in seen:
+                    k = _identity_key(p)  # never a caller's __eq__ / __hash__ (K1 r2 K-1)
+                    if k in seen:
                         continue
-                    seen.add(p)
+                    seen.add(k)
                     if v.status is Status.CONDITIONAL and v.condition is not None:
                         note_user_assumption(p, v.condition)
                     elif v.status is Status.UNDEFINED:
@@ -2055,7 +2070,7 @@ def step_conditions_step(start: Expr, step_log, steps: Sequence[ProofStep] = ())
 
 
 def _is_step_conditions_step(s: ProofStep) -> bool:
-    return s.before == s.after and _t_key_of(s) == STEP_DEFINEDNESS_KEY and is_minted(s)
+    return _same(s.before, s.after) and _t_key_of(s) == STEP_DEFINEDNESS_KEY and is_minted(s)
 
 
 def _tracked_simplify(expr: Expr, registry):
@@ -2103,15 +2118,15 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
             reason=f"the right-hand side's normalization exhausted the budget at {right._repr_inner()}", **seal,
         )
     closing = dict(oracle=oracle, engine=engine, oracle_kw={"source": "prove"})
-    if left == right:
+    if _same(left, right):
         chain = ProofChain(lsteps + [_reversed_step(s) for s in reversed(rsteps)])
         return certify(goal, chain, **seal, **closing)
 
-    diff = Sum(left, Neg(right)) if right != Integer(0) else left
+    diff = Sum(left, Neg(right)) if not _same(right, Integer(0)) else left
     facts = ()
     if simplify_normal_forms:
         diff, facts = _tracked_simplify(diff, registry)
-    if diff == Integer(0):
+    if _same(diff, Integer(0)):
         # the two normal forms differ in shape only: their difference
         # cancels under the canonical form (the strategies' closing
         # criterion, lhs − rhs → 0) — a library pass step joins them
@@ -2134,17 +2149,17 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     # [u,u]_E = ½ g⁻¹Dg(u,u)). The chain runs ``lhs − rhs → 0`` (an endpoint form
     # the kernel replays), inside the remaining budget; a run that exhausts it or
     # recurses too deep proves nothing and the goal keeps its residual.
-    if rhs != Integer(0):
+    if not _same(rhs, Integer(0)):
         budget_left = max(max_steps - lused - rused, 1)
         try:
             dnf = normalize(engine, _difference(lhs, rhs), registry, rounds=8, inner_rounds=64, max_steps=budget_left,
                             passes=passes, record=True, whole_steps=True)
         except RecursionError:
             dnf = None
-        if dnf is not None and dnf.converged and dnf.steps <= budget_left and dnf.expr == Integer(0):
+        if dnf is not None and dnf.converged and dnf.steps <= budget_left and _same(dnf.expr, Integer(0)):
             return certify(goal, ProofChain(list(dnf.chain)), **seal, **closing)
     side = list(rsteps)
-    if diff != _difference(left, right) or facts:
+    if not _same(diff, _difference(left, right)) or facts:
         side.append(_mint(ProofStep(_difference(left, right), diff, rule="simplify",
                                     justification="canonical-form pipeline on the difference of the normal forms",
                                     key=("pass", "simplify"), registry_facts=facts)))

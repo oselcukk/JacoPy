@@ -25,6 +25,7 @@ from jacopy.algorithms.product_rule import product_rule
 from jacopy.algorithms.simplify import simplify
 from jacopy.brackets.derived import DerivedBracket
 from jacopy.core.expr import Expr, Integer, Neg, Sum
+from jacopy.core.trust import same_value
 from jacopy.errors import ProofFailure
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.registry_facts import in_registry_context
@@ -64,7 +65,7 @@ def gated_prove(method):
             gate = entry_gate(lhs, rhs, kwargs.get("registry"), strategy=self)
         if gate is not None:
             status, reason = gate
-            residual = lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
+            residual = lhs if same_value(rhs, Integer(0)) else Sum(lhs, Neg(rhs))
             raise ProofFailure(f"{status}: {reason}", residual=residual)
         try:
             chain = method(self, lhs, rhs, *args, **kwargs)
@@ -73,7 +74,7 @@ def gated_prove(method):
         except Exception as exc:  # noqa: BLE001 - THE engine boundary: a strategy raises only ProofFailure
             if isinstance(exc, TypeError) and not _binds(method, self, lhs, rhs, args, kwargs):
                 raise  # a call that does not match the strategy's signature is the caller's error
-            residual = lhs if rhs == Integer(0) else Sum(lhs, Neg(rhs))
+            residual = lhs if same_value(rhs, Integer(0)) else Sum(lhs, Neg(rhs))
             raise ProofFailure(f"RESIDUAL: the engine raised {type(exc).__name__}: {exc}", residual=residual) from exc
         # the caller declarations the gate typed by: THE gate step first in the
         # transcript, where every record built from the chain sees it
@@ -187,7 +188,7 @@ class ExpandAndSimplify(Strategy):
         chain = ProofChain()
 
         # Reflexive shortcut, syntactically identical, nothing to do.
-        if lhs == rhs:
+        if same_value(lhs, rhs):
             chain.append(
                 ProofStep(
                     lhs,
@@ -207,7 +208,7 @@ class ExpandAndSimplify(Strategy):
 
         nf = normalize(
             eng, obstruction, registry, rounds=8, inner_rounds=64, max_steps=max_steps,
-            record=True, stop_when=lambda e: e == Integer(0),
+            record=True, stop_when=lambda e: same_value(e, Integer(0)),
         )
         chain.extend(nf.chain)
         if not nf.converged:
@@ -218,7 +219,7 @@ class ExpandAndSimplify(Strategy):
                 report=diagnose(nf.expr, registry=registry, engine=eng),
             )
         reduced = nf.expr
-        if reduced != Integer(0):
+        if not same_value(reduced, Integer(0)):
             # Attach a structural diagnostic report so callers (and the
             # agent driving the proof) can see why the pipeline stalled
             # without re-deriving the residual by eye. Imported locally
@@ -382,8 +383,8 @@ class AgreementOnGenerators(Strategy):
         # unique element that vanishes, so an equality against it only
         # requires the non-zero side to have a well-defined homogeneous
         # degree.
-        lhs_is_zero = lhs == Integer(0)
-        rhs_is_zero = rhs == Integer(0)
+        lhs_is_zero = same_value(lhs, Integer(0))
+        rhs_is_zero = same_value(rhs, Integer(0))
         # SOUNDNESS GUARD: agreement on
         # generators determines an operator on the whole algebra ONLY
         # for derivations (first-order Leibniz operators). A
@@ -753,7 +754,7 @@ class DerivedBracketStrategy:
         ]
         for (x, y) in skew_pairs:
             defect = _skew_defect(x, y)
-            if defect != Integer(0):
+            if not same_value(defect, Integer(0)):
                 raise ProofFailure(
                     "DerivedBracketStrategy: the derived bracket "
                     "is not certified skew on this triple — skew "
@@ -801,7 +802,7 @@ class DerivedBracketStrategy:
             )
         )
         # Step 2: expand the base bracket on (Q, Q) using its own rule.
-        if obstruction != obstruction_raw:
+        if not same_value(obstruction, obstruction_raw):
             chain.append(
                 _mint(ProofStep(
                     obstruction_raw,
@@ -814,7 +815,7 @@ class DerivedBracketStrategy:
                 ))
             )
         # Step 3: canonical simplification of the obstruction.
-        if reduced != obstruction:
+        if not same_value(reduced, obstruction):
             chain.append(
                 _mint(ProofStep(
                     obstruction,
@@ -826,7 +827,7 @@ class DerivedBracketStrategy:
                 ))
             )
 
-        if reduced != Integer(0):
+        if not same_value(reduced, Integer(0)):
             raise ProofFailure(
                 f"DerivedBracketStrategy: obstruction [Q, Q]_base "
                 f"simplifies to {reduced._repr_inner()}, not 0; "

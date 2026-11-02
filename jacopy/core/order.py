@@ -45,6 +45,7 @@ from typing import Any, Dict, Iterable, List, Tuple
 
 from jacopy.core.expr import Expr, Integer, Rational
 from jacopy.core.fields import edges, payload_view
+from jacopy.core.trust import opaque_identity
 from jacopy.errors import JacoPyTypeError
 
 # ranks
@@ -131,6 +132,12 @@ class _Encoder:
             else:
                 value = Fraction(Rational.__dict__["_p"].__get__(node, Rational), Rational.__dict__["_q"].__get__(node, Rational))
             return (_NUMERAL, value)
+        serial = opaque_identity(node)
+        if serial is not None:
+            # a caller's subclass of a concrete library class whose identity reads (``_key``,
+            # ``children`` …) are its own code: keyed by its object identity alone, none of its code
+            # run (K-SAG F26 C, KC r2 S-1; jacopy.core.trust.IDENTITY_READS)
+            return (_ATOM, _family(type(node)), (), 0, (), self.value(("opaque-identity", serial), depth, env))
         if env and node.is_atom and not binds_index_label(node):
             level = env.get(BoundVar("atom", node))
             if level is not None:
@@ -270,9 +277,11 @@ def _lazy_order(a: Expr, b: Expr, enc: "_Encoder") -> int:
         return 0
     from jacopy.core.binding import is_binder
 
+    ta, tb = type(a), type(b)
     if (
-        type(a) in (Integer, Rational) or type(b) in (Integer, Rational)
+        ta is Integer or ta is Rational or tb is Integer or tb is Rational
         or is_binder(a) or is_binder(b)
+        or opaque_identity(a) is not None or opaque_identity(b) is not None
     ):
         return _cmp(enc.expr(a, 0), enc.expr(b, 0))
     ea, eb = edges(a), edges(b)
