@@ -303,7 +303,8 @@ ALLOWED_ZERO_DROPS = {
     ("central/algebroid/theorems.py", "_solve_identity_for", "drop: not rest"): _EMPTY,
     ("core/expr.py", "Product.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
         _KEPT + " (the numeral Zero only when every other factor is a numeral)",
-    ("core/expr.py", "Product.make", "drop: not rest or all((isinstance(x, (Integer, Rational)) for x in rest))"): _NUMERAL,
+    # (K-SAG F26 C, KC r3 M-2: the same site, its numeral test now THE question library_numeral)
+    ("core/expr.py", "Product.make", "drop: not rest or all((library_numeral(x) for x in rest))"): _NUMERAL,
     ("core/expr.py", "Sum.make", "drop: not flat"): _EMPTY,
     ("central/objects/kind.py", "_merge", "filter: k.kind != 'zero' and (not k.zero)"):
         "TYPING, not a drop: the kind of a sum ignores its zero terms (their kind is that of the rest)",
@@ -335,7 +336,7 @@ ALLOWED_ZERO_DROPS = {
     ("core/symbolic_degree.py", "Degree.as_int", "drop: not self._terms"): "integer coefficients of a degree polynomial, not expression terms",
     ("core/wedge.py", "Wedge.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
         _KEPT + " (the numeral Zero only when no other factor, or only numerals, are left -- as Product.make)",
-    ("core/wedge.py", "Wedge.make", "drop: not rest or all((isinstance(x, (Integer, Rational)) for x in rest))"): _NUMERAL,
+    ("core/wedge.py", "Wedge.make", "drop: not rest or all((library_numeral(x) for x in rest))"): _NUMERAL,
     ("core/wildcards.py", "binder_violation", "drop: not mentioned"): _NOT_ZERO,
     ("packages/generalized/bourbaki_structure.py", "prove_left_leibniz_bourbaki", "drop: not vec"): _NOT_ZERO + " (a certificate vector)",
     ("packages/generalized/courant_axioms.py", "_strip_generic_scalar_factor", "drop: not out"): _EMPTY,
@@ -460,7 +461,7 @@ def test_every_listed_site_has_a_reason():
 def test_the_judged_sites_exist():
     # the scan sees the judged sites too (a scanner that saw nothing would pass the ratchet)
     judged = {key for key, j in _library_sites() if j}
-    for site in (("algorithms/product_rule.py", "_expand_act", "drop: isinstance(arg, Integer) and arg == Integer(0)"),
+    for site in (("algorithms/product_rule.py", "_expand_act", "drop: library_numeral(arg) and arg == Integer(0)"),
                  ("central/algebroid/rules.py", "BracketBilinearityDefinition", "rule: matches a zero operand, rewrites to 0"),
                  ("research/engine_assembly.py", "ZeroProductDefinition", "rule: matches a zero operand, rewrites to 0")):
         assert site in judged, site

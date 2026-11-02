@@ -527,8 +527,11 @@ MEMBER_ALLOWED = {
     ("proof/result.py", "incidents_text", "item not in names"): "incident texts",
     ("proof/result.py", "_theorem_requirements", "text not in known"): "requirement texts",
     ("proof/result.py", "_theorem_requirements", "text in k"): "requirement texts",
-    ("proof/result.py", "step_conditions_step", "f not in carried"): "UserDeclaration records (keyed by structural key)",
-    ("proof/result.py", "walk", "out.setdefault(f, None)"): "UserDeclaration records (keyed by structural key)",
+    # requirement records (RegistryFact, a frozen dataclass, and UserDeclaration): RegistryFact's generated
+    # __eq__ compares its Expr subject by Expr.__eq__ — library code for an honest node and for an opaque
+    # identity; a caller's LYING __eq__ there is outside the trust contract (lead decision 9)
+    ("proof/result.py", "step_conditions_step", "f not in carried"): "requirement records (RegistryFact / UserDeclaration)",
+    ("proof/result.py", "walk", "out.setdefault(f, None)"): "requirement records (RegistryFact / UserDeclaration)",
     ("proof/result.py", "visit", "f' {c}' in low"): "display text",
     ("proof/result.py", "library_reading", "key in memo"): "key built by identity_key",
     ("proof/result.py", "library_reading", "memo[key]"): "key built by identity_key",
