@@ -1079,22 +1079,54 @@ def is_defined(c, registry=_UNKNOWN_REGISTRY) -> bool:
     structural and not seen: the canonical form cancels before it folds
     powers (bottom-up), so ``(g − g)^(−1)`` is ``0^(−1)``.
 
-    Every layer that DROPS or folds an operand on definedness asks this:
+    Every layer that folds an operand on definedness asks this:
     cancellation ``x − x``, ``x^0 = 1``, ``1^e = 1``, the natural
-    expansion ``b^0``, the repeated-item zero of a slot symmetry."""
+    expansion ``b^0``, the repeated-item zero of a slot symmetry.
+
+    This is the LENIENT test, "not shown UNDEFINED": a power whose
+    definedness the judgment does not recognize (``power_domain``
+    UNRECOGNIZED: a caller's numeral ``MyInt(0)^(−1)``, a caller's compound
+    base) passes it, so a verdict built on it never calls such a value
+    undefined. The zero judgment's DROP of an operand by a zero coefficient
+    asks the STRICT test :func:`_defined` ("shown DEFINED") instead; both read
+    ONE walk, :func:`_definedness` (K-SAG F26 C, KC r4 M-1: the drop test is
+    strict, the verdict test is lenient)."""
     if registry is _UNKNOWN_REGISTRY:
         from jacopy.proof.registry_facts import current_context
 
         ctx = current_context()
         registry = ctx[0] if ctx is not None else _UNKNOWN_REGISTRY
-    return _defined(c, registry)
+    return _definedness(c, registry, strict=False) != _UNDEFINED
 
 
 def _defined(c, reg=None) -> bool:
-    """:func:`is_defined` with ``reg`` a registry, ``None`` (nothing
-    declared) or :data:`_UNKNOWN_REGISTRY`."""
+    """The STRICT definedness test, "shown DEFINED": no power anywhere among
+    the edges of ``c`` is undefined or of UNRECOGNIZED definedness (the
+    judgment's own reading; :func:`_definedness`). ``reg`` a registry,
+    ``None`` (nothing declared) or :data:`_UNKNOWN_REGISTRY`. THE zero
+    judgment asks it before it lets a zero coefficient absorb a factor
+    (:func:`_zero_kind`, :func:`_coefficient`): a factor whose definedness is
+    not recognized is never dropped (``0·MyInt(0)^(−1)`` stays; simplify is
+    never stronger than prove, whose gate calls it RESIDUAL — K-SAG F26 C,
+    KC r4 M-1: UNRECOGNIZED is no definedness)."""
+    return _definedness(c, reg, strict=True) == _DEFINED
+
+
+#: the three answers of :func:`_definedness`, ordered by how bad they are
+_DEFINED, _UNRECOGNIZED, _UNDEFINED = 0, 1, 2
+
+
+def _definedness(c, reg, *, strict: bool) -> int:
+    """THE definedness walk behind :func:`is_defined` (lenient) and
+    :func:`_defined` (strict): :data:`_UNDEFINED` when a power among the
+    edges of ``c`` is undefined (or, with no registry known, a negative
+    power of a possible zero), else :data:`_UNRECOGNIZED` when one is of
+    unrecognized definedness (``power_domain`` UNRECOGNIZED), else
+    :data:`_DEFINED`. ``strict`` stops at the first answer that is not
+    DEFINED (the strict test needs no more)."""
     from jacopy.core.expr import Power
 
+    worst = _DEFINED
     if type(c) is Power and c.exponent_class() not in ("natural", "zero"):
         # THE definedness judgment of a power (structural mode; one source with the gate and the
         # typing, jacopy.proof.kernel.power_domain): undefined (a negative power of a zero, the even
@@ -1111,11 +1143,22 @@ def _defined(c, reg=None) -> bool:
             # reads structurally, so the base stays a possible zero there (conservative)
             v = power_domain(c, reg, mode=FULL)
         if v.status is Status.UNDEFINED or v.code in ("maybe_zero_no_registry", "mismatched_base"):
-            return False  # (an ill-typed base: no object, as the typing's MISMATCH said before)
+            return _UNDEFINED  # (an ill-typed base: no object, as the typing's MISMATCH said before)
         if reg is _UNKNOWN_REGISTRY and c.exponent_class() in ("negative", "negative_root") \
                 and _maybe_zero(c.base, reg):
-            return False  # the conservative reading without a registry (the judgment asked with None)
-    return all(_defined(x, reg) for x in edges(c) if isinstance(x, Expr))
+            return _UNDEFINED  # the conservative reading without a registry (the judgment asked with None)
+        if v.status is Status.UNRECOGNIZED:
+            # not recognized (a caller's numeral or compound base, an untyped base): no definedness
+            if strict:
+                return _UNRECOGNIZED
+            worst = _UNRECOGNIZED
+    for x in edges(c):
+        if isinstance(x, Expr):
+            d = _definedness(x, reg, strict=strict)
+            if d == _UNDEFINED or (strict and d == _UNRECOGNIZED):
+                return d
+            worst = max(worst, d)
+    return worst
 
 
 def _maybe_zero(e, reg) -> bool:
@@ -1214,7 +1257,7 @@ def _zero_why(e, reg):
             r = library_reading(twin, reg)
             if r.kind == "exact" and r.value == 0:
                 return ("its library content's normal form is 0", False)
-    own =[x for x in edges(e) if isinstance(x, Expr)]
+    own = [x for x in edges(e) if isinstance(x, Expr)]
     whys = [(x, w) for x, w in ((x, _zero_why(x, reg)) for x in own) if w is not None]
     if whys:
         # a zero FOR CERTAIN only where the node is the library's own (THE predicate

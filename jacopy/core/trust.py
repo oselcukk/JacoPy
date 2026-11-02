@@ -749,6 +749,27 @@ IDENTITY_READS = frozenset({
     "body",
 })
 
+#: THE CLASS-SPECIFIC identity reads: a name a library class's own ``_key`` reads on the node through
+#: code the class resolves (a method it calls, a property it reads; transitively), beyond
+#: :data:`IDENTITY_READS`, mapped to the library classes (qualified names) whose ``_key`` reads it.
+#: Read on a node of such a class (or a subclass) only (:func:`_read_on`): a caller's field
+#: ``self._alternation_kind = "graded"`` on a subclass of ``ExteriorDerivative`` shadows the method
+#: its ``_key`` calls, so the node's identity is OPAQUE (K-SAG F26 C, KC r4 M-2). Derived from the
+#: code: the ratchet tests/test_contract_caller_subclass_round4.py walks every library ``_key``
+#: and requires exactly these (two-way). A slot member read there is no entry: an instance field
+#: never shadows it.
+KEY_READS = {
+    "_alternation_kind": ("jacopy.central.calculus.bracket_calculus.ExteriorDerivative",),
+    "calculus_identity": ("jacopy.central.calculus.bracket_calculus.ExteriorDerivative",
+                          "jacopy.central.calculus.bracket_calculus.LieDerivative"),
+}
+
+
+def _identity_read_names():
+    """Every name the identity path may read on some node: :data:`IDENTITY_READS` and the keys of
+    :data:`KEY_READS` (read as they are now)."""
+    return IDENTITY_READS.union(KEY_READS)
+
 
 #: ``id(class) -> class``: library classes whose identity methods are the library's (the library's
 #: own code is not re-read; assigning onto a library class is patching the library)
@@ -791,7 +812,11 @@ BINDER_READS = frozenset({"dummy", "range_", "body"})
 
 
 def _read_on(cls, name) -> bool:
-    """Does the identity path read ``name`` on a node of class ``cls``?"""
+    """Does the identity path read ``name`` on a node of class ``cls``? A :data:`BINDER_READS` name
+    on a binder only; a :data:`KEY_READS` name on a node of a library class whose ``_key`` reads it."""
+    owners = KEY_READS.get(name)
+    if owners is not None and name not in IDENTITY_READS:
+        return any(is_library_class(k) and f"{k.__module__}.{k.__qualname__}" in owners for k in _mro(cls))
     if name not in BINDER_READS:
         return True
     from jacopy.core.indexed_sum import IndexedSum
@@ -818,9 +843,9 @@ def _instance_shadows(node, cls) -> bool:
         d = object.__getattribute__(node, "__dict__")
     except AttributeError:
         return False
-    if not d or IDENTITY_READS.isdisjoint(d):
+    if not d or (IDENTITY_READS.isdisjoint(d) and KEY_READS.keys().isdisjoint(d)):
         return False
-    return any(_read_on(cls, n) and not _data_descriptor(cls, n) for n in IDENTITY_READS.intersection(d))
+    return any(_read_on(cls, n) and not _data_descriptor(cls, n) for n in _identity_read_names().intersection(d))
 
 
 def _overrides_identity_reads(cls) -> bool:
@@ -846,7 +871,7 @@ def _class_profile(cls):
     hit = _class_get(_CLASS_PROFILE, cls)
     if hit is not _ABSENT:
         (old_mro, callers, sizes, reads), answer = hit
-        if reads is IDENTITY_READS and len(old_mro) == len(mro) and all(r() is k for r, k in zip(old_mro, mro)):
+        if reads[0] is IDENTITY_READS and reads[1] is KEY_READS and len(old_mro) == len(mro) and all(r() is k for r, k in zip(old_mro, mro)):
             for r, n in zip(callers, sizes):
                 k = r()
                 if k is None or len(_DICT_OF(k)) != n:
@@ -856,7 +881,7 @@ def _class_profile(cls):
     callers = tuple(k for k in mro if k is not object and not is_library_class(k))
     # every class of the snapshot held weakly (the table never keeps a caller's class alive)
     state = (tuple(weakref.ref(k) for k in mro), tuple(weakref.ref(k) for k in callers),
-             tuple(len(_DICT_OF(k)) for k in callers), IDENTITY_READS)
+             tuple(len(_DICT_OF(k)) for k in callers), (IDENTITY_READS, KEY_READS))
 
     def caller_owned(m):
         owner = _owner_class(cls, m)
@@ -864,7 +889,7 @@ def _class_profile(cls):
 
     # ``object``'s own method (the default ``__ne__``, which inverts ``__eq__``) is no caller's code
     answer = (not any(caller_owned(m) for m in _IDENTITY_METHODS),
-              any(caller_owned(m) for m in IDENTITY_READS if _read_on(cls, m)),
+              any(caller_owned(m) for m in _identity_read_names() if _read_on(cls, m)),
               any(caller_owned(m) for m in _ATTRIBUTE_HOOKS))
     _class_put(_CLASS_PROFILE, cls, (state, answer))
     return answer

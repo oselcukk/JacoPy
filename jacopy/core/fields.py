@@ -477,7 +477,11 @@ def value_exprs(v: Any) -> List[Expr]:
 
 def key_exprs(node: Expr) -> List[Expr]:
     """Every Expr the identity ``node._key()`` holds (through the shared
-    descent :func:`payload_view`; an Expr is not entered)."""
+    descent :func:`payload_view`; an Expr is not entered). None for a node
+    with an OPAQUE identity (:func:`jacopy.core.trust.opaque_identity`): its
+    ``_key`` is the caller's code and is never run (K-SAG F26 C, KC r4 M-2)."""
+    if _opaque_identity(node) is not None:
+        return []
     return value_exprs(node._key())
 
 
@@ -493,11 +497,16 @@ def reference_exprs(node: Expr) -> List[Expr]:
 def identity_neighbours(node: Expr) -> Tuple[Expr, ...]:
     """Every Expr directly inside ``node``'s identity: its edges, then
     any other Expr its ``_key()`` holds (references and — for a
-    non-conforming node — hidden payload)."""
-    out = list(edges(node))
+    non-conforming node — hidden payload). A node with an OPAQUE identity
+    (:func:`jacopy.core.trust.opaque_identity`) is an atom of the identity
+    graph, identified by the object alone: none of its accessors, fields or
+    its ``_key`` are read (K-SAG F26 C, KC r4 M-2)."""
+    if _opaque_identity(node) is not None:
+        return ()
+    out = list(children_of(node) + slots_of(node))  # edges(node), the opaque guard asked once
     if _is_binder(node):
         return tuple(out)  # a binder's key is the canonical image of its body, not more identity
-    for e in key_exprs(node) + reference_exprs(node):
+    for e in value_exprs(node._key()) + reference_exprs(node):  # key_exprs(node), the guard asked once
         if not any(e is x for x in out):
             out.append(e)
     return tuple(out)
