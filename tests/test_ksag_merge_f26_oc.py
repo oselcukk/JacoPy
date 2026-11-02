@@ -377,27 +377,22 @@ def test_d_wrong_fix_the_commutes_judge_by_python_equality_is_seen(monkeypatch):
     assert judge(Commutes(liar, f2), reg, mode=STRUCTURAL).code == "same_factor"
 
 
-def test_d_a_caller_arithmetic_node_is_typed_by_its_library_twin(monkeypatch):
-    """``kind._kind_of_impl`` builds no twin of its own: THE twin (``trust.library_twin``) types a caller's
-    Neg / Sum / Product (the type, never the value claim of an empty sum)."""
-    import jacopy.core.trust as T
-    from jacopy.central.objects.kind import kind_of
-    from jacopy.core.expr import Neg
+@pytest.mark.parametrize("method", PATHS)
+def test_d_an_opaque_caller_sum_over_an_undefined_child_never_closes(method):
+    """Why ``kind._kind_of_impl`` keeps its own twin (MERGE-F26-OC; the KS-2 unification with
+    ``trust.library_twin`` is open): ``library_twin`` refuses a node of an OPAQUE identity, and typing it
+    unknown let ``OpSum(0^(−1), f) − itself = 0`` close on undefined content (probe KC r5 D6)."""
+    from jacopy.core.expr import Integer, Neg, Power
 
-    class MyNeg(Neg):
-        pass
+    class OpSum(Sum):
+        def __init__(self, *t):
+            super().__init__(*t)
+            self._key = "k"  # a caller field named _key: an opaque identity
 
-    class MyProduct(Product):
-        pass
-
-    def kinds():
-        reg = PropertyRegistry()
-        f, g = functions("f g", registry=reg)
-        return [kind_of(e, reg).kind for e in (MySum(f, g), MyNeg(f), MyProduct(f, g), MySum())]
-
-    assert kinds() == ["function", "function", "function", "unknown"]
-    monkeypatch.setattr(T, "library_twin", lambda x, deep=True: None)  # the wrong fix: no twin read
-    assert kinds() == ["unknown"] * 4
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    os_ = OpSum(Power(Integer(0), Integer(-1)), f)
+    assert prove(Sum(os_, Neg(os_)), Integer(0), registry=reg, method=method).status != "CLOSED"
 
 
 # --------------------------------------------------------------------- #

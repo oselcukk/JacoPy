@@ -909,17 +909,19 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     # --- bilinear combinations --------------------------------------
     if isinstance(expr, (Neg, Sum, Product)) and type(expr) is not Neg and type(expr) is not Sum \
             and type(expr) is not Product:  # identity tests: a metaclass __eq__ never answers (KC r2 S-2)
-        from jacopy.core.trust import library_node, library_twin
+        from jacopy.core.trust import library_node
 
         if not library_node(expr):
             # a caller's subclass (``MySum()``, ``MyNeg(0)``): the library node's TYPE over the
             # same edges, never its value claim — an empty sum's zero, a zero term (K-SAG F26 C,
-            # KC S-2; THE rule of :func:`_inherited_type`). The library node over the same edges
-            # is THE twin (:func:`jacopy.core.trust.library_twin`, one spelling: KS-2, MERGE-F26-OC);
-            # no twin (an opaque identity, unreadable edges): no type read off the caller's edges.
-            # A caller's Power is the power typing's own business (unknown: :func:`_kind_of_power`)
-            twin = library_twin(expr, deep=False)
-            return UNKNOWN if twin is None else _inherited_type(expr, kind_of(twin, registry))
+            # KC S-2; THE rule of :func:`_inherited_type`). A caller's Power is the power
+            # typing's own business (unknown: :func:`_kind_of_power`). Not trust.library_twin
+            # (MERGE-F26-OC): that twin refuses a node of an OPAQUE identity, whose content then
+            # loses its typing — an undefined child no longer shows (``OpSum(0^(−1), f) − itself``
+            # would close on undefined content); the unification is an open lead question
+            twin = Neg(*expr.children) if isinstance(expr, Neg) else (
+                Sum(*expr.children) if isinstance(expr, Sum) else Product(*expr.children))
+            return _inherited_type(expr, kind_of(twin, registry))
     if isinstance(expr, Neg):
         return kind_of(expr.arg, registry)
     if isinstance(expr, Sum):

@@ -525,10 +525,7 @@ def test_twins_keep_their_verdicts():
 
 
 def test_wrong_fix_without_the_library_twin_the_record_is_written(monkeypatch):
-    # the zero reading's (deep) twin off; the typing's shallow twin (kind_of, MERGE-F26-OC) stays, so the
-    # caller's sum keeps its inherited function type and only the zero question loses its content
-    real = trust.library_twin
-    monkeypatch.setattr(trust, "library_twin", lambda x, deep=True: None if deep else real(x, deep=False))
+    monkeypatch.setattr(trust, "library_twin", lambda x, deep=True: None)
     reg, f, g, h, X, Y, a, b = _base()
     c = MySum(f, Neg(f))
     assert _result(Product(Power(c, Integer(-1)), c), ONE, reg).status == "CLOSED"
