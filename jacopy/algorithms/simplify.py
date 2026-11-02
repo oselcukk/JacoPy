@@ -37,7 +37,7 @@ from jacopy.algorithms.factor_terms import collect_pairings, factor_common
 from jacopy.algorithms.flatten import flatten
 from jacopy.algorithms.normalize_alternating import normalize_alternating
 from jacopy.algorithms.sort_product import apply_sign, sort_product
-from jacopy.core.expr import Expr, Integer, Product
+from jacopy.core.expr import Expr, Integer, Product, library_numeral
 from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.registry import PropertyRegistry
 
@@ -279,7 +279,7 @@ def _zero_linear_node(expr: Expr, registry, operator: bool) -> bool:
         es = edges(expr)
     except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
         return False
-    if not any(isinstance(x, Integer) and x == Integer(0) for x in es):
+    if not any(library_numeral(x) and x == Integer(0) for x in es):
         return False
     from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
 

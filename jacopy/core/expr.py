@@ -277,8 +277,22 @@ _OPAQUE_IDENTITY = None
 from jacopy.core.trust import _HONEST_LIBRARY  # noqa: E402
 
 
+def library_numeral(x) -> bool:
+    """THE question every numeral VALUE read asks first (K-SAG F26 C, KC r3
+    M-2: one policy, one helper): is ``x`` the library's own numeral — an
+    :class:`Integer` or :class:`Rational` exactly? A caller's subclass
+    (``class MyInt(Integer)``) is never read as a number on any path, its 0
+    and 1 included (``MyInt(0)·f``, ``MyInt(1)·f``, ``MyInt(0) + f`` keep the
+    caller's node): it is an opaque operand, identified by its structure
+    (``MyInt(2) − MyInt(2) = 0``), its value never folded, dropped or
+    absorbed. A rewrite reads a numeral's value only after this answers yes
+    (ratchet: tests/test_contract_caller_identity_reads.py)."""
+    t = type(x)
+    return t is Integer or t is Rational
+
+
 def _is_integer_value(expr: "Expr", value: int) -> bool:
-    return isinstance(expr, Integer) and expr.value == value
+    return type(expr) is Integer and expr.value == value  # library_numeral, the Integer half
 
 
 # --------------------------------------------------------------------- #
@@ -594,7 +608,7 @@ class Product(Expr):
                 flat.append(a)
         if any(_is_integer_value(x, 0) for x in flat):
             rest = [x for x in flat if not _is_integer_value(x, 0) and not _is_integer_value(x, 1)]
-            if not rest or all(isinstance(x, (Integer, Rational)) for x in rest):
+            if not rest or all(library_numeral(x) for x in rest):
                 return Zero
             return cls(Zero, *rest)
         flat = [x for x in flat if not _is_integer_value(x, 1)]

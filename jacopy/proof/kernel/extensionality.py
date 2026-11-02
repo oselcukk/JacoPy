@@ -1195,7 +1195,26 @@ def _zero_why(e, reg):
             why = _zero_why(e.base, reg)
             return None if why is None else (f"a symbolic power of a zero ({why[0]})", False)
         return None  # b^0 = 1, or not a zero (undefined at worst: is_defined's business)
-    own = [x for x in edges(e) if isinstance(x, Expr)]
+    from jacopy.core.trust import library_twin
+
+    # a caller's compound of an arithmetic family whose LIBRARY content is a zero — its library twin
+    # is one by this structural reading or, with a registry known, by THE library's normal form —
+    # MAY be a zero, never CERTAINLY (its value is not inherited): no "nonzero" condition is recorded
+    # for its inverse, the goal stays RESIDUAL; one rule for every family (MySum(f, −f),
+    # MyProduct(0, f), MyNeg(0), MyPower(f − f, 2); K-SAG F26 C, KC r3 K-2, lead decision: a record
+    # never contradicts the library's own zero)
+    twin = library_twin(e)
+    if twin is not None:
+        why = _zero_why(twin, reg)
+        if why is not None:
+            return (f"its library content is a zero ({why[0]})", False)
+        if reg is not _UNKNOWN_REGISTRY:
+            from jacopy.proof.result import library_reading  # noqa: WPS433 - THE normal form sits above
+
+            r = library_reading(twin, reg)
+            if r.kind == "exact" and r.value == 0:
+                return ("its library content's normal form is 0", False)
+    own =[x for x in edges(e) if isinstance(x, Expr)]
     whys = [(x, w) for x, w in ((x, _zero_why(x, reg)) for x in own) if w is not None]
     if whys:
         # a zero FOR CERTAIN only where the node is the library's own (THE predicate

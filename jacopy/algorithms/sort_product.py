@@ -31,7 +31,7 @@ from __future__ import annotations
 from typing import List, Tuple
 
 from jacopy.algebra.derivation import Derivation
-from jacopy.core.expr import Expr, Integer, Neg, Product, Rational
+from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, library_numeral
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 from jacopy.core.properties import (
     AntiCommuting,
@@ -329,7 +329,7 @@ def _opaque_factor_movable(f: Expr, registry: PropertyRegistry) -> bool:
             kids = edges(n)
         except Exception:  # noqa: BLE001 - an unreadable edge: its order profile is not known
             return False
-        if not kids and not isinstance(n, (Integer, Rational)):
+        if not kids and not library_numeral(n):
             leaves.append(n)
         stack.extend(kids)
     if holds_caller_compound:
@@ -338,7 +338,7 @@ def _opaque_factor_movable(f: Expr, registry: PropertyRegistry) -> bool:
         # read TRACKED (the library leaves first, then the compound nodes): a refusal moves nothing; a
         # move rests on these absences, and its step records them
         leaf_ids = {id(x) for x in leaves}
-        inner = [n for n in seen.values() if id(n) not in leaf_ids and not isinstance(n, (Integer, Rational))]
+        inner = [n for n in seen.values() if id(n) not in leaf_ids and not library_numeral(n)]
         if any(registry.has(n, NonCommuting) or registry.has(n, AntiCommuting) for n in leaves + inner):
             return False
     return True

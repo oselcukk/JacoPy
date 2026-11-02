@@ -325,6 +325,37 @@ def library_instance(x, cls) -> bool:
     return is_nominal_class(t, cls) and library_node(x)
 
 
+def library_twin(x, *, deep: bool = True):
+    """THE library node a caller's COMPOUND of an arithmetic family stands
+    over (K-SAG F26 C, KC r3 K-2): for ``x`` of a caller's subclass of
+    ``Neg`` / ``Sum`` / ``Product`` / ``Power`` (``MySum(f, −f)``), the
+    library class's node over the same edges — ``deep``: each edge's twin in
+    turn (``MyNeg(MySum(f, −f))``) — else ``None`` (a library node, an atom,
+    another family, an opaque identity, unreadable edges). Asked where the
+    library reads what its OWN arithmetic says of the content (a type, a
+    zero), never to rewrite ``x``: the twin's value is no claim about the
+    caller's node (a zero seen there refuses a recorded "nonzero", it never
+    makes ``x`` a zero)."""
+    from jacopy.core.expr import Neg, Power, Product, Sum
+
+    if library_node(x) or opaque_identity(x) is not None:
+        return None
+    for cls in (Sum, Product, Neg, Power):
+        if is_nominal_class(type(x), cls):
+            break
+    else:
+        return None
+    kids = _edges_or_none(x)
+    if kids is None:
+        return None
+    if deep:
+        kids = tuple(t if t is not None else k for k, t in ((k, library_twin(k)) for k in kids))
+    try:
+        return cls(*kids)
+    except Exception:  # noqa: BLE001 - edges the library class does not take: no twin
+        return None
+
+
 #: the library node classes whose EDGES a library rewrite reads in turn when it rewrites the node
 #: above them: the canonical form's arithmetic (like terms split ``2·(−x)`` into a coefficient and
 #: a core, ``(x^a)^b`` and ``x^a·x^b`` read the base and the exponent), the product sort's sign and
@@ -372,17 +403,19 @@ def library_rewrite_allowed(node, edges_of=None, *, deep: bool = False, pipeline
     reads, only its identity and its inherited typing. Not so in a HEAD
     position (:data:`HEAD_EDGES`: the operator of an ``Act``, the head of a
     ``MultiEval`` — the rewrite reads its semantics: ``ma(X) = ⟨ma, X⟩``,
-    ``MyFlat(g)(X) = g♭(X)``), nor a caller's numeral (its value is read).
+    ``MyFlat(g)(X) = g♭(X)``). A caller's numeral is an opaque operand too:
+    no rewrite reads its value (:func:`jacopy.core.expr.library_numeral`).
     ``declared_head=True``: the rewrite reads the head's RECORDED declarations
     only (a registry symmetry, never the class's semantics: the slot order of
     ``T(X, X)`` with ``T`` declared ``Antisymmetric``), so a caller's atom
     there is an opaque operand too.
 
     A tree holding a node whose class defines its own identity
-    (:func:`honest_identity`: ``__eq__`` / ``__ne__`` / ``__hash__``) is
-    not rewritten at all: every rewrite compares and collects
-    its operands by ``==`` / ``hash``, which would run the caller's code
-    (K-SAG F26 C, KC S-1)."""
+    (:func:`honest_identity`: ``__eq__`` / ``__ne__`` / ``__hash__``, or an
+    attribute hook) is not rewritten at all: every rewrite compares and
+    collects its operands by ``==`` / ``hash``, which would run the caller's
+    code (K-SAG F26 C, KC S-1). A node of OPAQUE identity is honest: ``==``
+    and ``hash`` read its object identity (KC r3 M-1)."""
     if not library_node(node) or not _honest_read(node):
         return False
     if edges_of is None:
@@ -439,7 +472,10 @@ def _opaque_caller_operand(x, mode: str) -> bool:
     outside a head position, an OPAQUE operand of the rewrite above it (K-SAG
     F26 C, KC S-2 / M-2)? Its class, not its number of children, decides:
 
-    * a caller's numeral never is (its value is read);
+    * a caller's numeral (``class MyInt(Integer)``) is one like any caller
+      atom: no rewrite reads its value (THE numeral question
+      :func:`jacopy.core.expr.library_numeral` answers no; KC r3 M-2), its
+      structure is its identity (``MyInt(2) − MyInt(2) = 0``);
     * a caller's ATOM (``class MyForm(Form)``) is, in every mode but
       ``deep``: no structure, its identity and inherited typing only;
     * a caller's COMPOUND (``MyPairing(a, X)``, ``MySum(f, X)``, ``MySum()``)
@@ -450,10 +486,6 @@ def _opaque_caller_operand(x, mode: str) -> bool:
       rebuilds it in its own class with its rewritten library edges. Never in
       ``deep`` mode: an engine rule's matching may read its operand's class
       (``X(⟨a, Y⟩)`` at the ``Act`` site)."""
-    from jacopy.core.expr import Integer, Rational
-
-    if isinstance(x, (Integer, Rational)):
-        return False
     return mode != "deep"
 
 
@@ -558,18 +590,14 @@ def _honest_walk(x, Atom, Expr):
 def _honest_node(n) -> bool:
     """Does the node ``n`` compare, hash and state its identity by the
     library's code? Its class (:func:`_honest_class`, asked as the class is
-    now) and, for a caller's class, its own instance dictionary (an instance
-    attribute shadowing an identity read, ``n.__dict__["_key"]``)."""
-    cls = type(n)
-    if not _honest_class(cls):
-        return False
-    if is_library_class(cls) or _library_node_class_cached(cls):
-        return True  # a library class; or a caller's class on an extension base (its protocol is its own)
-    try:
-        d = object.__getattribute__(n, "__dict__")
-    except AttributeError:
-        return True
-    return not d or IDENTITY_READS.isdisjoint(d)
+    now). A node of OPAQUE identity (:func:`opaque_identity`: a caller's
+    class, or an instance field, answers an identity read) is honest too:
+    the library's ``==`` / ``hash`` / structural key read its object
+    identity alone, never its code, so the SAME object cancels (``x − x =
+    0``) while two such objects are never identified (K-SAG F26 C, KC r3
+    M-1). Its edges are never read (:func:`jacopy.core.fields.edges`): an
+    opaque operand of every rewrite above it."""
+    return _honest_class(type(n))
 
 
 def _read_through(cls) -> bool:
@@ -733,7 +761,12 @@ def _honest_class(cls) -> bool:
     assigned onto it later is seen), compare, hash and state identity by
     library code? No ``__eq__`` / ``__ne__`` / ``__hash__`` of a caller's
     class on the way; for a caller's subclass of a concrete library class,
-    no :data:`IDENTITY_READS` attribute of a caller's class either."""
+    no attribute hook (``__getattr__`` / ``__getattribute__``: it answers
+    every read, not only the identity's) of a caller's class either. A
+    caller's class that answers an :data:`IDENTITY_READS` read with code of
+    its own is honest: its nodes have an OPAQUE identity
+    (:func:`opaque_identity`), which the library's ``==`` / ``hash`` read
+    (K-SAG F26 C, KC r3 M-1)."""
     if _HONEST_LIBRARY.get(id(cls)) is cls:
         return True
     if is_library_class(cls):
@@ -741,17 +774,58 @@ def _honest_class(cls) -> bool:
             _HONEST_LIBRARY[id(cls)] = cls
             return True
         return False
-    dunders_ok, overrides = _class_profile(cls)
-    return dunders_ok and (_library_node_class_cached(cls) or not overrides)
+    dunders_ok, _overrides, hook = _class_profile(cls)
+    return dunders_ok and (_library_node_class_cached(cls) or not hook)
 
 
 #: the attribute hooks that answer EVERY read, an identity read included (``__getattr__`` answers a
 #: read no class body defines — ``rewritable_slots`` of a node without slots)
 _ATTRIBUTE_HOOKS = ("__getattr__", "__getattribute__")
 
+#: the :data:`IDENTITY_READS` the identity path reads on a BINDER node only (``binding.canonical_body``
+#: and the binder branch of ``order._Encoder._expr``, after ``is_binder``): on any other node they are
+#: no identity read, and a caller's field or attribute of that name is just its own data (KC r3 M-1:
+#: ``class Lagr(Form)`` with ``self.body = …`` is an honest node). Derived from the code: the ratchet
+#: tests/test_contract_caller_identity_reads.py requires these to be exactly the reads made only there.
+BINDER_READS = frozenset({"dummy", "range_", "body"})
+
+
+def _read_on(cls, name) -> bool:
+    """Does the identity path read ``name`` on a node of class ``cls``?"""
+    if name not in BINDER_READS:
+        return True
+    from jacopy.core.indexed_sum import IndexedSum
+
+    return is_nominal_class(cls, IndexedSum)
+
+
+def _data_descriptor(cls, name) -> bool:
+    """Does ``cls`` resolve ``name`` (through ``type``'s own descriptors) to a DATA descriptor (a
+    ``property``, a slot member)? Then an instance-dictionary entry of that name is never read."""
+    owner = _owner_class(cls, name)
+    if owner is object:
+        return False
+    kind = type(_class_dict(owner)[name])
+    return any("__set__" in _class_dict(k) or "__delete__" in _class_dict(k) for k in _mro(kind))
+
+
+def _instance_shadows(node, cls) -> bool:
+    """Does an entry of ``node``'s own instance dictionary answer an identity read on it — a name the
+    identity path reads on ``cls`` (:func:`_read_on`) that ``cls`` does not protect with a data
+    descriptor (``n.__dict__["_key"]`` shadows the method; ``n.__dict__["degree"]`` is never read,
+    ``Form.degree`` is a property; ``self.body`` on a ``Form`` is no identity read at all)?"""
+    try:
+        d = object.__getattribute__(node, "__dict__")
+    except AttributeError:
+        return False
+    if not d or IDENTITY_READS.isdisjoint(d):
+        return False
+    return any(_read_on(cls, n) and not _data_descriptor(cls, n) for n in IDENTITY_READS.intersection(d))
+
 
 def _overrides_identity_reads(cls) -> bool:
-    return _class_profile(cls)[1]
+    profile = _class_profile(cls)
+    return profile[1] or profile[2]
 
 
 #: ``id(class) -> (class, (its MRO, the sizes of its caller classes' bodies, the read set), answer)``
@@ -761,7 +835,8 @@ _CLASS_PROFILE: dict = {}
 
 def _class_profile(cls):
     """``(no caller dunder among __eq__ / __ne__ / __hash__, a caller's class provides an
-    IDENTITY_READS attribute or an attribute hook)`` of ``cls`` AS IT IS NOW. Memoized per class
+    IDENTITY_READS attribute the identity path reads on ``cls`` (:func:`_read_on`), a caller's class
+    provides an attribute hook)`` of ``cls`` AS IT IS NOW. Memoized per class
     against a snapshot of its state: its MRO object (``__bases__`` reassigned: a new MRO) and the size
     of every caller class body in it (a method assigned onto or deleted from such a class changes it;
     one replaced in place was the caller's already). A library class body is the library's code."""
@@ -789,7 +864,8 @@ def _class_profile(cls):
 
     # ``object``'s own method (the default ``__ne__``, which inverts ``__eq__``) is no caller's code
     answer = (not any(caller_owned(m) for m in _IDENTITY_METHODS),
-              any(caller_owned(m) for m in (*IDENTITY_READS, *_ATTRIBUTE_HOOKS)))
+              any(caller_owned(m) for m in IDENTITY_READS if _read_on(cls, m)),
+              any(caller_owned(m) for m in _ATTRIBUTE_HOOKS))
     _class_put(_CLASS_PROFILE, cls, (state, answer))
     return answer
 
@@ -811,8 +887,16 @@ def opaque_identity(node):
     that provides an :data:`IDENTITY_READS` attribute of its own (or carries
     one in its instance dictionary) is identified by the object alone — the
     structural key, ``==`` and ``hash`` never run its ``_key`` / ``children``
-    / … A serial is never reused (the node is kept alive while its entry
-    stands; the table is bounded)."""
+    / … An instance field counts only where it answers a read the identity
+    path makes on that class (:func:`_instance_shadows`; KC r3 M-1).
+
+    A serial is never reused, and a LIVE node's serial never changes (KC r3
+    K-1 / K1 r3 K-2: its hash, its registry entries and every set holding it
+    stay valid for its whole life). Its entry goes when the node dies (a
+    weak reference's callback; it runs before the id can be reused); a node
+    of a class without ``__weakref__`` (a caller's ``__slots__``) is held by
+    its entry, as long as the process runs — the caller's own objects of
+    such a class, never more."""
     cls = type(node)
     if _HONEST_LIBRARY.get(id(cls)) is cls:
         return None
@@ -821,26 +905,47 @@ def opaque_identity(node):
         return None
     if _library_node_class_cached(cls):
         return None
-    if not _overrides_identity_reads(cls):
-        try:
-            d = object.__getattribute__(node, "__dict__")
-        except AttributeError:
-            return None
-        if not d or IDENTITY_READS.isdisjoint(d):
-            return None
-    hit = _OPAQUE_IDS.get(id(node))
-    if hit is not None and hit[0] is node:
+    if not _overrides_identity_reads(cls) and not _instance_shadows(node, cls):
+        return None
+    key = id(node)
+    hit = _OPAQUE_IDS.get(key)
+    if hit is not None and hit[0]() is node:
         return hit[1]
-    if len(_OPAQUE_IDS) >= 20_000:
-        _OPAQUE_IDS.clear()
     serial = next(_OPAQUE_SERIAL)
-    _OPAQUE_IDS[id(node)] = (node, serial)
+    try:
+        ref = _weakref.ref(node, _forget_opaque(key))
+    except TypeError:  # no ``__weakref__``: held for good (a live node keeps its serial)
+        ref = _Held(node)
+    _OPAQUE_IDS[key] = (ref, serial)
     return serial
 
 
-#: ``id(node) -> (node, serial)`` of :func:`opaque_identity`
+def _forget_opaque(key):
+    def forget(ref):
+        hit = _OPAQUE_IDS.get(key)
+        if hit is not None and hit[0] is ref:
+            del _OPAQUE_IDS[key]
+
+    return forget
+
+
+class _Held:
+    """A strong reference with the call shape of a weak one."""
+
+    __slots__ = ("node",)
+
+    def __init__(self, node):
+        self.node = node
+
+    def __call__(self):
+        return self.node
+
+
+#: ``id(node) -> (reference to the node, serial)`` of :func:`opaque_identity`: an entry per LIVE
+#: opaque node, never cleared while it lives
 _OPAQUE_IDS: dict = {}
 import itertools as _itertools  # noqa: E402
+import weakref as _weakref  # noqa: E402
 
 _OPAQUE_SERIAL = _itertools.count(1)
 
@@ -1453,6 +1558,11 @@ class UserDeclaration:
         return _value_key(declared_value(self.subject, self.attr)) == _value_key(self.value)
 
     def describe(self) -> str:
+        """The record's text. ``caller assumption: …`` means one thing wherever it stands: a condition
+        the CALLER has to guarantee for the result to hold — the library made it visible (it found
+        the condition, e.g. a power's base nonzero, and did not prove it), whether the node is the
+        library's own or the caller's. It is never recorded where the library's own reading
+        contradicts it (a base whose library content is a zero: no record, the goal stays open)."""
         who = _show(self.subject)
         if self.attr is None:
             return f"caller assumption: {who} {self.statement}"

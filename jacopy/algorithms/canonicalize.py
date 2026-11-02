@@ -38,6 +38,7 @@ from jacopy.core.expr import (
     Rational,
     Sum,
     Zero,
+    library_numeral,
 )
 from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
@@ -95,12 +96,14 @@ def _as_fraction(x: Expr) -> Optional[Fraction]:
     """Return ``x`` as a :class:`Fraction` if it's a numeric atom. THE numeral
     reading is :func:`jacopy.core.numeral.numeral_value`; this is its atom
     case, enough here because the canonical form works bottom-up on
-    canonical children (a numeral sum / product is already folded)."""
-    if isinstance(x, Integer):
+    canonical children (a numeral sum / product is already folded). The
+    library's numerals only (:func:`jacopy.core.expr.library_numeral`): a
+    caller's numeral subclass is a core, never a coefficient (KC r3 M-2)."""
+    if not library_numeral(x):
+        return None
+    if type(x) is Integer:
         return Fraction(x.value)
-    if isinstance(x, Rational):
-        return Fraction(x.p, x.q)
-    return None
+    return Fraction(x.p, x.q)
 
 
 def _from_fraction(f: Fraction) -> Expr:
@@ -119,10 +122,9 @@ def _canon_neg(arg: Expr) -> Expr:
     """Normalize ``Neg(arg)`` given an already-canonical ``arg``."""
     if library_instance(arg, Neg):
         return arg.arg
-    if isinstance(arg, Integer):
-        return Integer(-arg.value)
-    if isinstance(arg, Rational):
-        return Rational(-arg.p, arg.q)
+    if library_numeral(arg):
+        f = _as_fraction(arg)
+        return _from_fraction(-f)
     if library_instance(arg, Sum):
         # Push Neg through Sum: −(a + b + c) → (−a) + (−b) + (−c).
         # This lets like-term collection cancel across signs (e.g.

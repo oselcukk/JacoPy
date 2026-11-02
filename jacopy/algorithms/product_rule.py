@@ -52,7 +52,7 @@ from typing import List, Optional, Tuple
 from jacopy.algebra.commutator import Commutator, is_certified_derivation, unfolded_commutator
 from jacopy.algebra.derivation import Act, Derivation, degree_of
 from jacopy.algorithms.base import Algorithm
-from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
+from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum, library_numeral
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.trust import declared_attr as _declared_attr
@@ -147,13 +147,13 @@ def _expand_act(
         return Sum.make(
             *(_expand_act(o, arg, registry) for o in op.children)
         )
-    if isinstance(op, Integer) and op == Integer(0):
+    if library_numeral(op) and op == Integer(0):
         from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
 
         # the zero operator: 0(x) = 0 by THE multilinear zero (x typed:
         # 0(0^(−1)) is not 0; K-SAG MERGE2)
         return Integer(0) if zero_by_linearity(op, "operator", ((arg, "any"),), registry) else Act(op, arg)
-    if isinstance(arg, Integer) and arg == Integer(0):
+    if library_numeral(arg) and arg == Integer(0):
         from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
 
         if not zero_by_linearity(arg, "any", ((op, "operator"),), registry):
@@ -164,7 +164,7 @@ def _expand_act(
         # later passes that would otherwise stall waiting for an engine
         # rewrite that never fires on this surviving shape.
         return Integer(0)
-    if isinstance(arg, (Integer, Rational)) and _is_certified_derivation(op, registry):
+    if library_numeral(arg) and _is_certified_derivation(op, registry):
         # Derivations annihilate numeric constants: D(1) = D(1·1) =
         # 2·D(1) forces D(1) = 0, and linearity gives D(c) = 0. This is
         # what makes ℝ-homogeneity [c·X, Y] = c·[X, Y] close — the
@@ -276,7 +276,7 @@ def _expand_act(
             # pull out (X_h(2·a) = 2·X_h(a)), functions do not.
             return _pull_out(
                 op, arg, registry,
-                lambda c, _r: isinstance(c, (Integer, Rational)) and is_pullable_scalar(c, _r),
+                lambda c, _r: library_numeral(c) and is_pullable_scalar(c, _r),
             )
         # "blocked" (the operator declined via splits_over_product),
         # or a Wedge under a non-Leibniz operator: inert.
