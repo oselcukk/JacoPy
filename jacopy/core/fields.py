@@ -110,10 +110,16 @@ def edges(node: Expr) -> Tuple[Expr, ...]:
     return children_of(node) + slots_of(node)
 
 
-def _opaque_identity(node):
-    from jacopy.core.trust import opaque_identity
+_OPAQUE_IDENTITY = None
 
-    return opaque_identity(node)
+
+def _opaque_identity(node):
+    global _OPAQUE_IDENTITY
+    if _OPAQUE_IDENTITY is None:  # bound once (trust imports this module lazily); a hot path of edges()
+        from jacopy.core.trust import opaque_identity
+
+        _OPAQUE_IDENTITY = opaque_identity
+    return _OPAQUE_IDENTITY(node)
 
 
 def rebuilt_as(node: Expr, out):

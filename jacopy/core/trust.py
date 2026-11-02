@@ -96,11 +96,30 @@ def is_nominal_class(sub, cls) -> bool:
     ``sub``, by IDENTITY? THE nominal class test (K-SAG F26 C, KC r2 S-4):
     never ``isinstance`` / ``issubclass`` (an ABC ``register``, a
     ``__subclasshook__``, a metaclass ``__instancecheck__`` would answer)
-    and never ``in`` (a metaclass ``__eq__`` would)."""
+    and never ``in`` (a metaclass ``__eq__`` would). Memoized for a VERIFIED
+    library class ``sub`` (its MRO is the library's; merge MERGE-F26-OC,
+    performance), keyed by identity."""
+    library = _VERIFIED.get(id(sub)) is sub and (
+        all(_VERIFIED.get(id(c)) is c for c in cls) if type(cls) is tuple else _VERIFIED.get(id(cls)) is cls)
+    if library:  # library classes only: the memo never keeps a caller's class alive
+        hit = _NOMINAL.get((id(sub), id(cls)))
+        if hit is not None and hit[0] is sub and hit[1] is cls:
+            return hit[2]
     mro = _mro(sub)
     if type(cls) is tuple:
-        return any(k is c for k in mro for c in cls)
-    return any(k is cls for k in mro)
+        answer = any(k is c for k in mro for c in cls)
+    else:
+        answer = any(k is cls for k in mro)
+    if library:
+        if len(_NOMINAL) >= 8192:
+            _NOMINAL.clear()
+        _NOMINAL[(id(sub), id(cls))] = (sub, cls, answer)  # both held: their ids are not reused
+    return answer
+
+
+#: ``(id(library class), id(class or tuple)) -> (class, class or tuple, answer)`` of
+#: :func:`is_nominal_class` (bounded)
+_NOMINAL: dict = {}
 
 
 def _verified(cls: type) -> bool:
@@ -335,7 +354,12 @@ def library_twin(x, *, deep: bool = True):
     library reads what its OWN arithmetic says of the content (a type, a
     zero), never to rewrite ``x``: the twin's value is no claim about the
     caller's node (a zero seen there refuses a recorded "nonzero", it never
-    makes ``x`` a zero)."""
+    makes ``x`` a zero).
+
+    A VALUE / zero question only. The typing (``kind._kind_of_impl``) builds
+    its own twin on purpose (lead decision, MERGE-F26-OC): it must type an
+    opaque identity's content too (an undefined child keeps the node
+    undefined), which this twin refuses."""
     from jacopy.core.expr import Neg, Power, Product, Sum
 
     if library_node(x) or opaque_identity(x) is not None:
@@ -522,8 +546,17 @@ def _honest_read(x) -> bool:
     library class's methods are the library's code (assigning onto a library
     class is patching the library). An atom (its slots walked) is asked
     afresh, never kept. Iterative (a tree of any depth)."""
+    t = type(x)
+    if _HONEST_PLAIN_LEAF.get(id(t)) is t:
+        return True  # a library atom class without slots: honest, no edges (identity_key's fast path)
     from jacopy.core.expr import Atom, Expr
 
+    hit = _READ_MEMO.get((id(x), "honest"))
+    if hit is not None and hit[0] is x:
+        # the compound's memoized walk (the same answer _honest_walk reads first), without the walk's set-up;
+        # its caller nodes re-asked as their classes are now
+        ok, callers = hit[1]
+        return ok and all(_honest_node(c) for c in callers)
     if isinstance(x, Atom):  # the common case: a leaf without slots, no walk
         if not _honest_node(x):
             return False
@@ -531,6 +564,8 @@ def _honest_read(x) -> bool:
         if kids is None:
             return False
         if not kids:
+            if is_library_class(t) and not getattr(t, "rewritable_slots", ()):
+                _HONEST_PLAIN_LEAF[id(t)] = t  # identity_key's own condition (one fast path for both)
             return True
     ok, callers = _honest_walk(x, Atom, Expr)
     return ok and all(_honest_node(c) for c in callers)
