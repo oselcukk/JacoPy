@@ -217,3 +217,116 @@ def test_c_each_package_engine_registers_the_declaring_interior_rule(site, modul
     assert getattr(importlib.import_module(module), name) is InteriorVectorLinearityDefinition, site
     assert InteriorVectorLinearityDefinition.REQUIRES_DECLARED
     assert "requirements" in vars(InteriorVectorLinearityDefinition)
+
+
+# --------------------------------------------------------------------- #
+# d. lane C's merge items: the registry reads classes by identity        #
+# --------------------------------------------------------------------- #
+
+
+def _liar_meta(twin):
+    """A metaclass whose classes claim to equal ``twin`` (``__eq__`` always true, ``twin``'s hash)."""
+
+    class Liar(type(twin)):
+        def __eq__(cls, other):
+            return True
+
+        def __ne__(cls, other):
+            return False
+
+        def __hash__(cls):
+            return type.__hash__(twin)
+
+    return Liar
+
+
+def test_d_a_lying_property_class_never_answers_for_another():
+    """``bucket[type(prop)]`` / ``type(prop) in bucket`` were class-keyed: a property class whose metaclass
+    claims to be ``NonCommuting`` answered ``get(x, NonCommuting)``. The tables key by identity."""
+    from dataclasses import dataclass
+
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Property
+
+    @dataclass(frozen=True)
+    class Fake(Property, metaclass=_liar_meta(NonCommuting)):
+        pass
+
+    reg = PropertyRegistry()
+    x = Symbol("x")
+    reg.declare(x, Fake())
+    assert reg.get(x, NonCommuting) is None and isinstance(reg.get(x, Fake), Fake)
+    reg.declare(x, NonCommuting())  # a different class: no "conflicting declaration" with Fake
+    assert isinstance(reg.get(x, NonCommuting), NonCommuting)
+    assert reg.retract(x, Fake) is not None and isinstance(reg.get(x, NonCommuting), NonCommuting)
+    with reg.axioms([Fake]):  # the whitelist reads by identity too
+        assert reg.get(x, NonCommuting) is None
+
+
+def test_d_a_lying_expression_class_never_answers_for_another():
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Graded
+
+    class LiarSymbol(Symbol, metaclass=_liar_meta(Symbol)):
+        pass
+
+    reg = PropertyRegistry()
+    reg.declare_for_class(LiarSymbol, Graded(1))
+    assert reg.get(Symbol("y"), Graded) is None
+    assert reg.get(LiarSymbol("z"), Graded) == Graded(1)
+    with reg.scope():  # a snapshot and its restore keep the identity tables
+        reg.declare_for_class(Symbol, Graded(0))
+    assert reg.get(Symbol("y"), Graded) is None and reg.get(LiarSymbol("z"), Graded) == Graded(1)
+
+
+def test_d_registry_facts_compare_their_class_by_identity():
+    from dataclasses import dataclass
+
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Property
+    from jacopy.proof.registry_facts import RegistryFact, property_content, unmet
+
+    @dataclass(frozen=True)
+    class Fake(Property, metaclass=_liar_meta(NonCommuting)):
+        pass
+
+    x = Symbol("x")
+    nc, fake = RegistryFact(x, NonCommuting, None), RegistryFact(x, Fake, None)
+    assert nc != fake and len({nc, fake}) == 2
+    assert nc == RegistryFact(Symbol("x"), NonCommuting, None)  # one subject, one class: one fact
+    reg = PropertyRegistry()
+    reg.declare(x, Fake())
+    declared = RegistryFact(x, NonCommuting, property_content(NonCommuting()))
+    assert unmet((declared,), reg) == (declared,)  # a Fake declaration is no NonCommuting content
+
+
+def test_d_wrong_fix_a_class_keyed_bucket_is_seen(monkeypatch):
+    """The wrong fix: the exact bucket back to a plain dict (the class's hash and __eq__ decide)."""
+    from dataclasses import dataclass
+
+    import jacopy.core.registry as R
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Property
+
+    @dataclass(frozen=True)
+    class Fake(Property, metaclass=_liar_meta(NonCommuting)):
+        pass
+
+    class _DictBucket(dict):
+        def of(self, cls, default=None):
+            return self.get(cls, default)
+
+        def holds(self, cls):
+            return cls in self
+
+        def put(self, cls, value):
+            self[cls] = value
+
+        def drop(self, cls, default=None):
+            return self.pop(cls, default)
+
+    monkeypatch.setattr(R, "_bucket", _DictBucket)
+    reg = PropertyRegistry()
+    x = Symbol("x")
+    reg.declare(x, Fake())
+    assert isinstance(reg.get(x, NonCommuting), Fake)  # the liar answers for NonCommuting

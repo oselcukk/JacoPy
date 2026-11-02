@@ -37,9 +37,8 @@ type.
 from __future__ import annotations
 
 import threading
-from collections import defaultdict
 from contextlib import contextmanager
-from typing import Callable, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple, Type, TypeVar
+from typing import Callable, Iterable, Iterator, List, NamedTuple, Optional, Tuple, Type, TypeVar
 
 from jacopy.core.expr import Expr
 from jacopy.core.properties import Property, Provenance
@@ -214,7 +213,7 @@ class _ExprTable:
     def __init__(self, items=()) -> None:
         self._d: dict = {}
         for e, bucket in (items.items() if hasattr(items, "items") else items):
-            self[e] = bucket
+            self[e] = bucket if isinstance(bucket, _ClassTable) else _ClassTable(bucket)
 
     @staticmethod
     def _key(e):
@@ -226,7 +225,7 @@ class _ExprTable:
         k = self._key(e)
         hit = self._d.get(k)
         if hit is None:
-            hit = self._d[k] = (e, {})
+            hit = self._d[k] = (e, _bucket())
         return hit[1]
 
     def __setitem__(self, e, bucket) -> None:
@@ -258,6 +257,107 @@ class _ExprTable:
         return list(self._d.values())
 
 
+class _ClassTable:
+    """THE registry's class-keyed table (K-SAG F26 C, KC r2 S-2 / M-1; merge
+    MERGE-F26-OC): ``id(class) -> (class, value)`` in insertion order, so no
+    class's (or metaclass's) ``__eq__`` / ``__hash__`` decides which entry a
+    read finds. An entry holds its class (its id is not reused while it
+    stands). The library's own reads use :meth:`of` / :meth:`holds` /
+    :meth:`put` / :meth:`drop` / :meth:`opened`; the mapping protocol
+    (``[]``, ``in``, ``get``, ``pop``, iteration over the classes) answers by
+    identity alike. ``factory``: indexing a missing class opens
+    ``factory()`` (the ``defaultdict`` the table replaces)."""
+
+    __slots__ = ("_d", "_factory")
+
+    def __init__(self, items=(), factory=None) -> None:
+        self._d: dict = {}
+        self._factory = factory
+        for cls, value in (items.items() if hasattr(items, "items") else items):
+            self.put(cls, value)
+
+    # the library's reads and writes
+    def of(self, cls, default=None):
+        hit = self._d.get(id(cls))
+        return default if hit is None or hit[0] is not cls else hit[1]
+
+    def holds(self, cls) -> bool:
+        hit = self._d.get(id(cls))
+        return hit is not None and hit[0] is cls
+
+    def put(self, cls, value) -> None:
+        self._d[id(cls)] = (cls, value)
+
+    def drop(self, cls, default=None):
+        if not self.holds(cls):
+            return default
+        return self._d.pop(id(cls))[1]
+
+    def opened(self, cls):
+        """The value of ``cls``, a fresh ``factory()`` filed under it when absent."""
+        if not self.holds(cls):
+            self.put(cls, self._factory())
+        return self.of(cls)
+
+    def copy(self) -> "_ClassTable":
+        out = _ClassTable(factory=self._factory)
+        out._d = dict(self._d)
+        return out
+
+    # the mapping protocol, by identity
+    def __getitem__(self, cls):
+        if self.holds(cls):
+            return self.of(cls)
+        if self._factory is not None:
+            return self.opened(cls)
+        raise KeyError(cls)
+
+    def __setitem__(self, cls, value) -> None:
+        self.put(cls, value)
+
+    def __delitem__(self, cls) -> None:
+        if not self.holds(cls):
+            raise KeyError(cls)
+        self.drop(cls)
+
+    def __contains__(self, cls) -> bool:
+        return self.holds(cls)
+
+    def get(self, cls, default=None):
+        return self.of(cls, default)
+
+    def pop(self, cls, default=None):
+        return self.drop(cls, default)
+
+    def __iter__(self):
+        return iter([c for c, _ in self._d.values()])
+
+    def __len__(self) -> int:
+        return len(self._d)
+
+    def keys(self):
+        return [c for c, _ in self._d.values()]
+
+    def values(self):
+        return [v for _, v in self._d.values()]
+
+    def items(self):
+        return list(self._d.values())
+
+    def __eq__(self, other) -> bool:
+        if not isinstance(other, _ClassTable):
+            return NotImplemented
+        return len(self._d) == len(other._d) and all(
+            other.holds(c) and other.of(c) == v for c, v in self._d.values())
+
+    __hash__ = None  # a mutable table
+
+
+def _bucket() -> "_ClassTable":
+    """An empty ``{property class: property}`` table (exact and class buckets)."""
+    return _ClassTable()
+
+
 class PropertyRegistry:
     """Stores properties keyed by expression, class, or predicate.
 
@@ -278,10 +378,12 @@ class PropertyRegistry:
 
     def __init__(self, *, strict_axioms_only: bool = False) -> None:
         self._props: _ExprTable = _ExprTable()
-        self._by_class: dict[type, dict[type, Property]] = defaultdict(dict)
+        # expression class -> {property class: property}, both keyed by identity (MERGE-F26-OC)
+        self._by_class: _ClassTable = _ClassTable(factory=_bucket)
         self._by_predicate: List[Tuple[Predicate, Property]] = []
         self._strict = strict_axioms_only
-        self._axiom_whitelist: Optional[Set[type]] = None
+        # the axioms() whitelist: {property class: True} by identity, or None
+        self._axiom_whitelist: Optional[_ClassTable] = None
         # bumped by EVERY mutation path (declarations, retractions, the
         # strict mode, the axioms() whitelist, a scope's rollback): a memo
         # of answers keyed by it is never read across a change
@@ -300,10 +402,12 @@ class PropertyRegistry:
         return self._strict
 
     @property
-    def axiom_whitelist(self) -> Optional[Set[type]]:
+    def axiom_whitelist(self) -> Optional["_ClassTable"]:
         """The active :meth:`axioms` whitelist (``None``: everything
         visible) — public read access for independent restatements of
-        the visibility rule (the model oracle)."""
+        the visibility rule (the model oracle). A table of property
+        classes whose ``in`` answers by identity (iteration gives the
+        classes)."""
         return self._axiom_whitelist
 
     def set_strict(self, strict: bool) -> None:
@@ -336,14 +440,15 @@ class PropertyRegistry:
         self._own_degree_conflict(expr, prop)
         self._version += 1
         bucket = self._props[expr]
-        if type(prop) in bucket:
-            if bucket[type(prop)] == prop:
+        kind = type(prop)
+        if bucket.holds(kind):
+            if bucket.of(kind) == prop:
                 return  # the SAME declaration again: a no-op (J-013; re-run cells, retried loads)
             raise ValueError(
-                f"conflicting {type(prop).__name__} already declared on {expr!r}: "
-                f"{bucket[type(prop)]!r} vs {prop!r}; retract first"
+                f"conflicting {kind.__name__} already declared on {expr!r}: "
+                f"{bucket.of(kind)!r} vs {prop!r}; retract first"
             )
-        bucket[type(prop)] = prop
+        bucket.put(kind, prop)
         if self._contract_relevant(prop):
             # the EFFECTIVE state after the mutation is validated; on a
             # contradiction the mutation is undone (order-independent:
@@ -351,7 +456,7 @@ class PropertyRegistry:
             try:
                 self._validate_contract(exprs=(expr,))
             except Exception:
-                del bucket[type(prop)]
+                bucket.drop(kind)
                 raise
 
     @staticmethod
@@ -392,8 +497,8 @@ class PropertyRegistry:
                 if id(node) in seen or isinstance(node, (Integer, Rational)):
                     continue
                 seen.add(id(node))
-                if type(node) not in (Neg, Sum, Product, Power):
-                    return  # a symbol or a caller's node: not a numeral
+                if not any(type(node) is c for c in (Neg, Sum, Product, Power)):
+                    return  # a symbol or a caller's node: not a numeral (class by identity)
                 stack.extend(node.children)
             subject = f"the numeral {expr!r}"
         from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
@@ -451,13 +556,15 @@ class PropertyRegistry:
         matches the property type exactly (a subclass of ``prop_cls``
         is another property, at every level alike; K1-11)."""
         if expr is not None:
-            prop = self._props.get(expr, {}).get(prop_cls)
+            bucket = self._props.get(expr)
+            prop = None if bucket is None else bucket.of(prop_cls)
             if prop is not None:
                 yield prop, _EXACT
             if mro is None:
                 mro = type(expr).__mro__
-        for i, cls in enumerate(mro):
-            prop = self._by_class.get(cls, {}).get(prop_cls)
+        for i, klass in enumerate(mro):
+            bucket = self._by_class.of(klass)
+            prop = None if bucket is None else bucket.of(prop_cls)
             if prop is not None:
                 yield prop, (1, i)
         if expr is not None:
@@ -559,10 +666,10 @@ class PropertyRegistry:
         for e in exprs:
             self._check_contract(e)
         for cls in classes:
-            seen = set()
+            seen = _ClassTable()  # by identity (MERGE-F26-OC)
             for sub in [cls] + [c for c in self._by_class if issubclass(c, cls)]:
-                if sub not in seen:
-                    seen.add(sub)
+                if not seen.holds(sub):
+                    seen.put(sub, True)
                     self._check_contract(None, mro=sub.__mro__)
             for e in list(self._props):
                 if isinstance(e, cls):
@@ -580,12 +687,12 @@ class PropertyRegistry:
         bucket = self._props.get(expr)
         if bucket is None:
             return None
-        prop = bucket.pop(prop_cls, None)
+        prop = bucket.drop(prop_cls)
         if prop is not None and self._contract_relevant(prop):
             try:
                 self._validate_contract(exprs=(expr,))
             except Exception:
-                bucket[prop_cls] = prop
+                bucket.put(prop_cls, prop)
                 raise
         return prop
 
@@ -607,15 +714,16 @@ class PropertyRegistry:
         if not isinstance(prop, Property):
             raise TypeError("declare_for_class: `prop` must be a Property")
         self._numeral_order_conflict(prop, cls=cls)
-        bucket = self._by_class[cls]
-        if type(prop) in bucket:
-            if bucket[type(prop)] == prop:
+        bucket = self._by_class.opened(cls)
+        kind = type(prop)
+        if bucket.holds(kind):
+            if bucket.of(kind) == prop:
                 return  # the SAME declaration again: a no-op (J-013)
             raise ValueError(
-                f"conflicting {type(prop).__name__} already declared for class "
-                f"{cls.__name__}: {bucket[type(prop)]!r} vs {prop!r}; retract_for_class first"
+                f"conflicting {kind.__name__} already declared for class "
+                f"{cls.__name__}: {bucket.of(kind)!r} vs {prop!r}; retract_for_class first"
             )
-        bucket[type(prop)] = prop
+        bucket.put(kind, prop)
         if self._contract_relevant(prop):
             # the EFFECTIVE answers after this declaration: a generic
             # instance of cls and of every registered subclass, and
@@ -623,22 +731,22 @@ class PropertyRegistry:
             try:
                 self._validate_contract(classes=(cls,))
             except Exception:
-                del bucket[type(prop)]
+                bucket.drop(kind)
                 raise
 
     def retract_for_class(
         self, cls: Type[Expr], prop_cls: Type[Property]
     ) -> Optional[Property]:
         self._version += 1
-        bucket = self._by_class.get(cls)
+        bucket = self._by_class.of(cls)
         if bucket is None:
             return None
-        prop = bucket.pop(prop_cls, None)
+        prop = bucket.drop(prop_cls)
         if prop is not None and self._contract_relevant(prop):
             try:
                 self._validate_contract(classes=(cls,))
             except Exception:
-                bucket[prop_cls] = prop
+                bucket.put(prop_cls, prop)
                 raise
         return prop
 
@@ -699,7 +807,7 @@ class PropertyRegistry:
             return None
         if (
             self._axiom_whitelist is not None
-            and type(prop) not in self._axiom_whitelist
+            and not self._axiom_whitelist.holds(type(prop))
         ):
             return None
         return prop
@@ -811,14 +919,16 @@ class PropertyRegistry:
         resolves each via :meth:`get` so priority and filters apply
         uniformly.
         """
-        candidate_types: Set[type] = set()
-        candidate_types.update(self._props.get(expr, {}).keys())
-        for cls in type(expr).__mro__:
-            candidate_types.update(self._by_class.get(cls, {}).keys())
+        candidate_types = _ClassTable()  # by identity (MERGE-F26-OC)
+        for klass in (self._props.get(expr) or _ClassTable()).keys():
+            candidate_types.put(klass, True)
+        for klass in type(expr).__mro__:
+            for kind in (self._by_class.of(klass) or _ClassTable()).keys():
+                candidate_types.put(kind, True)
         for pred, p in self._by_predicate:
             if pred(expr):
-                candidate_types.add(type(p))
-        for prop_cls in candidate_types:
+                candidate_types.put(type(p), True)
+        for prop_cls in candidate_types.keys():
             prop = self.get(expr, prop_cls)
             if prop is not None:
                 yield prop
@@ -827,8 +937,8 @@ class PropertyRegistry:
 
     def _snapshot(self):
         return (
-            [(k, dict(v)) for k, v in self._props.items()],
-            {k: dict(v) for k, v in self._by_class.items()},
+            [(k, v.copy()) for k, v in self._props.items()],
+            [(k, v.copy()) for k, v in self._by_class.items()],
             list(self._by_predicate),
             self._strict,
             self._axiom_whitelist,
@@ -838,7 +948,7 @@ class PropertyRegistry:
         self._version += 1
         props, by_class, preds, strict, whitelist = snap
         self._props = _ExprTable(props)
-        self._by_class = defaultdict(dict, by_class)
+        self._by_class = _ClassTable(by_class, factory=_bucket)
         self._by_predicate = preds
         self._strict = strict
         self._axiom_whitelist = whitelist
@@ -869,12 +979,13 @@ class PropertyRegistry:
         Nests correctly: an inner ``axioms()`` overrides the outer
         whitelist for its scope and restores on exit.
         """
-        allowed_set: Set[type] = set(allowed)
-        for c in allowed_set:
+        allowed_set = _ClassTable()  # by identity (MERGE-F26-OC)
+        for c in allowed:
             if not (isinstance(c, type) and issubclass(c, Property)):
                 raise TypeError(
                     "axioms: every entry must be a Property subclass"
                 )
+            allowed_set.put(c, True)
         prev = self._axiom_whitelist
         self._version += 1
         self._axiom_whitelist = allowed_set
@@ -911,8 +1022,11 @@ class PropertyRegistry:
         K-SAG F25-4, merge of lanes O and P4). Read-only."""
         from jacopy.core.fresh import names_in
 
+        from jacopy.core.trust import same_value  # noqa: WPS433 - THE expression identity (no caller __eq__)
+
         def left_out(e, props) -> bool:
-            return besides is not None and e == besides[0] and all(same_fact(p, besides[1]) for p in props.values())
+            return besides is not None and same_value(e, besides[0]) and all(
+                same_fact(p, besides[1]) for p in props.values())
 
         keys = tuple(e for e, props in self._props.items() if props and not left_out(e, props))
         return names_in(*keys) if keys else frozenset()

@@ -295,7 +295,7 @@ def numeral_bounds(e: Expr, digits: int):
             v = Fraction(node.p, node.q)
             bounds[id(node)] = (v, v)
             continue
-        if t not in _NUMERAL_CLASSES:
+        if not any(t is c for c in _NUMERAL_CLASSES):  # by identity, as numeral_value (MERGE-F26-OC)
             return None
         if not expanded:
             stack.append((node, True))

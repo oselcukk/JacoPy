@@ -99,9 +99,25 @@ def property_content(prop) -> Optional[tuple]:
     return (type(prop), payload)
 
 
-@dataclass(frozen=True)
+def same_content(a: Optional[tuple], b: Optional[tuple]) -> bool:
+    """Do two :func:`property_content` answers state the same content? The
+    property CLASS is compared by identity (no class's or metaclass's
+    ``__eq__`` is asked; K-SAG F26 C, merge MERGE-F26-OC), the payload by
+    value."""
+    if a is None or b is None:
+        return a is None and b is None
+    return a[0] is b[0] and a[1] == b[1]
+
+
+@dataclass(frozen=True, eq=False)
 class RegistryFact:
-    """One registry answer a proof step relied on."""
+    """One registry answer a proof step relied on.
+
+    Equality and hash read the subject by THE expression identity
+    (:func:`jacopy.core.trust.identity_key` / ``same_value``: a caller's
+    ``__eq__`` / ``__hash__`` never merges two facts) and the property class
+    by identity (K-SAG F26 C, KC r2 S-2 and K1 r3 K-1; merge
+    MERGE-F26-OC)."""
 
     expr: Expr
     prop_cls: type
@@ -111,6 +127,20 @@ class RegistryFact:
     #: hypotheses are checked against the raw declarations of the
     #: citing registry, not its filtered view
     raw: bool = False
+
+    def __eq__(self, other) -> bool:
+        if type(other) is not RegistryFact:
+            return NotImplemented
+        from jacopy.core.trust import same_value  # noqa: WPS433
+
+        return (self.prop_cls is other.prop_cls and self.raw == other.raw
+                and same_content(self.value, other.value) and same_value(self.expr, other.expr))
+
+    def __hash__(self) -> int:
+        from jacopy.core.trust import identity_key  # noqa: WPS433
+
+        content = None if self.value is None else (id(self.value[0]), self.value[1])
+        return hash((identity_key(self.expr), id(self.prop_cls), content, self.raw))
 
     @property
     def declared(self) -> bool:
@@ -159,7 +189,7 @@ def answer(registry, fact: RegistryFact) -> Optional[tuple]:
 
 def unmet(facts: Iterable[RegistryFact], registry) -> Tuple[RegistryFact, ...]:
     """The facts ``registry`` answers differently."""
-    return tuple(f for f in facts if answer(registry, f) != f.value)
+    return tuple(f for f in facts if not same_content(answer(registry, f), f.value))
 
 
 # ------------------------------------------------------------------ #

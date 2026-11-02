@@ -60,7 +60,9 @@ def _writes_state(fn: ast.FunctionDef) -> bool:
             if isinstance(t, ast.Subscript) and on_state(t.value):
                 return True
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
-                and node.func.attr in ("append", "pop", "clear", "update", "setdefault", "remove", "insert", "extend") \
+                and node.func.attr in ("append", "pop", "clear", "update", "setdefault", "remove", "insert", "extend",
+                                       # the registry's identity-keyed class tables (MERGE-F26-OC: _ClassTable)
+                                       "put", "drop", "opened") \
                 and on_state(node.func.value):
             return True
     return False

@@ -317,11 +317,13 @@ def test_wrong_fix_a_class_keyed_set_lets_the_metaclass_in(monkeypatch):
     assert by_class(FakeWedge)
 
 
-#: the modules scanned whole, and (module, function) scanned alone: ``numeral_value`` is the pilot
-#: file's granted line group (``numeral_bounds`` is reached only for a library numeral tree)
+#: the modules scanned whole, and (module, function) scanned alone: ``numeral_value`` and
+#: ``numeral_bounds`` are the pilot file's granted line group. The merge of lanes O and C (MERGE-F26-OC)
+#: adds the registry (its declaration tables: exact buckets, class buckets, the axioms() whitelist) and
+#: the registry facts a certificate carries (RegistryFact's equality and hash)
 TRUST_TYPING_MODULES = ("core/trust.py", "core/fields.py", "core/order.py", "core/expr.py",
-                        "central/objects/kind.py")
-TRUST_TYPING_FUNCTIONS = (("core/numeral.py", "numeral_value"),)
+                        "central/objects/kind.py", "core/registry.py", "proof/registry_facts.py")
+TRUST_TYPING_FUNCTIONS = (("core/numeral.py", "numeral_value"), ("core/numeral.py", "numeral_bounds"))
 CLASSY_NAMES = {"cls", "klass", "made", "owner", "t", "sub", "lib"}
 
 
@@ -535,9 +537,9 @@ MEMBER_ALLOWED = {
     ("proof/result.py", "incidents_text", "item not in names"): "incident texts",
     ("proof/result.py", "_theorem_requirements", "text not in known"): "requirement texts",
     ("proof/result.py", "_theorem_requirements", "text in k"): "requirement texts",
-    # requirement records (RegistryFact, a frozen dataclass, and UserDeclaration): RegistryFact's generated
-    # __eq__ compares its Expr subject by Expr.__eq__ — library code for an honest node and for an opaque
-    # identity; a caller's LYING __eq__ there is outside the trust contract (lead decision 9)
+    # requirement records (RegistryFact and UserDeclaration): RegistryFact's __eq__ / __hash__ read its
+    # Expr subject by THE identity (same_value / identity_key) and its property class by identity
+    # (MERGE-F26-OC); UserDeclaration's subject is the caller's own object (lead decision 9)
     ("proof/result.py", "step_conditions_step", "f not in carried"): "requirement records (RegistryFact / UserDeclaration)",
     ("proof/result.py", "walk", "out.setdefault(f, None)"): "requirement records (RegistryFact / UserDeclaration)",
     ("proof/result.py", "visit", "f' {c}' in low"): "display text",
