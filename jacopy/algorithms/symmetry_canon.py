@@ -257,6 +257,23 @@ def canonicalize_by_symmetry(node: Expr, registry: Any = None, *, table_budget: 
     view = symmetry_of(node, registry)
     if view is None:
         return node
+    from jacopy.core.wedge import Wedge
+
+    if isinstance(node, Wedge):
+        # a wedge's factor order is THE order judgment's (K-SAG F26-O r3, K1 r3 K2: a
+        # NonCommuting factor is never swapped, ``α_n ∧ α_n`` is no zero), the bare API too
+        from jacopy.central.calculus.scalars import order_sorted_factors  # noqa: WPS433 - THE order judgment
+
+        r = order_sorted_factors(view.items, view.symmetry, view.parities, registry)
+        if r is None:
+            return node
+        if r == ZERO:
+            return Integer(0)
+        sign, new_items = r
+        if all(a is b for a, b in zip(new_items, view.items)):
+            return node if sign == 1 else Neg(node)
+        out = view.rebuild(tuple(new_items))
+        return out if sign == 1 else Neg(out)
     return apply_view(node, view, table_budget=table_budget, registry=registry)
 
 

@@ -126,6 +126,29 @@ class PartialEvalLinearityDefinition(Definition):
                 return zero_by_linearity(v, "any", others, self._registry) and typed_node(expr, self._registry)
         return False
 
+    def requirements(self, expr: Expr):
+        """The fixed slot :meth:`rewrite` splits: a zero slot and a sum or a
+        negation split in place (nothing moves); a pulled factor may move,
+        commutes with every factor of its slot written before it, and passes
+        the head and every fixed value written before the slot (THE order
+        judgment, as for the full evaluation; a head declared symmetric /
+        alternating is passed alone:
+        :func:`~jacopy.central.calculus.scalars.written_before_fixed_slot`)."""
+        from jacopy.central.calculus.scalars import pull_requirements, written_before_fixed_slot
+
+        if not isinstance(expr, _pe_cls()) or self._zero(expr):
+            return ()
+        for pos, value in expr.fixed:
+            if isinstance(value, (Sum, Neg)):
+                return ()
+            split = self._scalar_split(value)
+            if split is not None:
+                scalar, _ = split
+                return pull_requirements(value, list(scalar.children) if isinstance(scalar, Product) else [scalar],
+                                         registry=self._registry,
+                                         passes=written_before_fixed_slot(expr, pos, self._registry), module=True)
+        return ()
+
     def rewrite(self, expr: Expr) -> Expr:
         PE = _pe_cls()
 

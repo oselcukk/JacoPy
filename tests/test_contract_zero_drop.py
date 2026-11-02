@@ -296,6 +296,8 @@ ALLOWED_ZERO_DROPS = {
         "asks zero_by_linearity about the zero operator AND its argument -- the two parts of the Act it drops "
         "(the function's parameter is the whole node)",
     ("algorithms/sort_product.py", "sort_product", "drop: not can_swap"): _NOT_ZERO + " (a swap the sign rule refuses)",
+    ("proof/judgment.py", "_judge_commutes", "drop: not verdict.admits"):
+        _NOT_ZERO + " (THE order judgment refused the swap: its verdict is returned, nothing is dropped)",
     ("central/algebroid/theorems.py", "_solve_identity_for", "drop: not rest"): _EMPTY,
     ("core/expr.py", "Product.make", "drop: any((_is_integer_value(x, 0) for x in flat))"):
         _KEPT + " (the numeral Zero only when every other factor is a numeral)",
@@ -343,7 +345,6 @@ ALLOWED_ZERO_DROPS = {
     ("packages/poisson/koszul_jacobi.py", "KoszulJacobiCertificate.combination", "drop: not self.terms"): _EMPTY,
     ("packages/poisson/tilde.py", "_cite_jacobi_instances", "drop: not d_lift"): _CITE,
     ("proof/diagnostic_rules.py", "symbol_vector_field", "drop: not offenders"): _NOT_ZERO + " (a diagnostic)",
-    ("proof/kernel/extensionality.py", "declared_noncommuting", "drop: not node.is_atom"): _NOT_ZERO,
     ("proof/registry_facts.py", "requirement_records", "filter: not f.declared"): _NOT_ZERO,
     ("central/calculus/scalars.py", "scalar_split", "filter: not ok"):
         "the factors the pullability judgment refused (a zero among them) STAY in the slot: nothing is dropped",

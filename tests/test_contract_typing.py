@@ -36,7 +36,7 @@ EXEMPT_DIRS = ("display/", "oracle/")
 #: the typing sources (and the readings built on them)
 TYPING = frozenset({
     "kind_of", "typed_value", "_typed", "typed_node", "typed_from_operands", "has_typing_contract",
-    "is_tangent_vector_field", "operand_verdict", "is_scalar_function", "is_real_constant",
+    "is_tangent_vector_field", "operand_verdict", "is_scalar_function", "is_nonzero_function", "is_real_constant",
     "exterior_degree", "concrete_exterior_degree", "wedge_factor_degree", "has_vector_content",
     "derivation_signature", "is_certified_derivation", "is_derivation_operator", "degree_of",
     "structurally_zero", "symmetry_of", "alternation", "is_section_valued",

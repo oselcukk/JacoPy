@@ -553,14 +553,22 @@ class CoboundaryLinearityDefinition(Definition):
         )
 
     def _scalar_leibniz_split(self, expr: Expr):
-        """``(x, rest)`` for the Leibniz case — both certainly scalar."""
+        """``(x, rest)`` for the Leibniz case — both certainly scalar. Each
+        factor passes ``D`` (``x·D(rest)``, ``rest·D(x)``: THE order
+        judgment's question for a passed factor,
+        :func:`~jacopy.central.calculus.scalars.order_passable`) and ``rest``
+        moves in front of ``x`` (:func:`~jacopy.central.calculus.scalars.order_movable`;
+        K-SAG F26-KO r5 item 1)."""
+        from jacopy.central.calculus.scalars import order_movable, order_passable
+
         if isinstance(expr, Product) and len(expr.children) >= 2:
             head = expr.children[0]
             rest = expr.children[1:]
             rest_expr = rest[0] if len(rest) == 1 else Product(*rest)
             if is_pullable_scalar(head, self._registry) and is_scalar_function(
                 rest_expr, self._registry
-            ):
+            ) and all(order_passable(c, self._registry).admits for c in (head, rest_expr)) \
+                    and order_movable(rest_expr, self._registry).admits:
                 return head, rest_expr
         return None
 

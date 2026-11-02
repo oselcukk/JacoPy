@@ -756,7 +756,8 @@ def test_wrong_fix_the_scalar_classifier_pulls_the_zero(monkeypatch):
     from jacopy.packages.poisson import koszul_forms
 
     # the rule's pull-out is THE scalar_split since MERGE-F25-6 (T5-D2): its classifier is patched there
-    monkeypatch.setattr(scalars, "is_pullable_scalar", koszul_forms.is_scalar_function)
+    # (the typing half of the classifier, is_nonzero_function, since lane O split off the order half)
+    monkeypatch.setattr(scalars, "is_nonzero_function", koszul_forms.is_scalar_function)
     fired, rule, e, reg = _sharp_of_a_zero_form()
     assert fired
 

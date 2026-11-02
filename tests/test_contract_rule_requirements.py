@@ -58,13 +58,10 @@ UNDECLARED_RULES = frozenset({
     "jacopy.central.calculus.bracket_calculus.ActExpansionDefinition",
     "jacopy.central.calculus.bracket_calculus.FormTensorValueDefinition",
     "jacopy.central.calculus.bracket_calculus.HeadFormProductLiftDefinition",
-    "jacopy.central.calculus.bracket_calculus.HeadScalarDefinition",
     "jacopy.central.calculus.bracket_calculus.HeadSumDefinition",
     "jacopy.central.calculus.bracket_calculus.IntrinsicDDefinition",
     "jacopy.central.calculus.bracket_calculus.IntrinsicLDefinition",
-    "jacopy.central.calculus.bracket_calculus.MultiEvalArgLinearityDefinition",
     "jacopy.central.calculus.bracket_calculus.OperatorSlotAdditivityDefinition",
-    "jacopy.central.calculus.bracket_calculus.PairingVectorScalarDefinition",
     "jacopy.central.calculus.bracket_calculus.SlotNegDefinition",
     "jacopy.central.calculus.bracket_calculus.SlotZeroDefinition",
     "jacopy.central.calculus.bracket_calculus.ValuedHeadEvaluationDefinition",
@@ -74,11 +71,9 @@ UNDECLARED_RULES = frozenset({
     "jacopy.central.calculus.indexed_rules.WedgeEvalDefinition",
     "jacopy.central.calculus.interior_rules.InteriorActDefinition",
     "jacopy.central.calculus.interior_rules.InteriorEvalDefinition",
-    "jacopy.central.calculus.interior_rules.InteriorVectorLinearityDefinition",
     "jacopy.central.calculus.partial_eval_rules.AlternatingPartialEvalAsInteriorDefinition",
     "jacopy.central.calculus.partial_eval_rules.MusicalAsPartialEvalDefinition",
     "jacopy.central.calculus.partial_eval_rules.PartialEvalCollapseDefinition",
-    "jacopy.central.calculus.partial_eval_rules.PartialEvalLinearityDefinition",
     "jacopy.central.calculus.slot_rules.FormProductToWedgeDefinition",
     "jacopy.central.calculus.slot_rules.PairingArgSplitDefinition",
     "jacopy.central.calculus.slot_rules.TrivialZeroSumDefinition",
@@ -91,7 +86,6 @@ UNDECLARED_RULES = frozenset({
     "jacopy.central.objects.endomorphism.EndoLinearityDefinition",
     "jacopy.central.objects.multivector_interior.MultivectorInteriorDecomposableDefinition",
     "jacopy.central.objects.multivector_interior.MultivectorInteriorDecomposableFormDefinition",
-    "jacopy.central.objects.multivector_interior.MultivectorInteriorLinearityDefinition",
     "jacopy.central.objects.multivector_interior.MultivectorWedgeEvalDefinition",
     "jacopy.central.tangent.anholonomy.FrameBracketCoefficientDefinition",
     "jacopy.central.tangent.anholonomy.HolonomicFrameDefinition",
@@ -162,7 +156,6 @@ UNDECLARED_RULES = frozenset({
     "jacopy.packages.generalized.r_twisted.ThetaEvalOfContractionInteriorDefinition",
     "jacopy.packages.generalized.r_twisted.TildeContractionAsEvalDefinition",
     "jacopy.packages.generalized.r_twisted.TildeInteriorAnticommuteDefinition",
-    "jacopy.packages.generalized.r_twisted.TildeInteriorFormLinearityDefinition",
     "jacopy.packages.metric_affine.admissible.AdmissibilityDeclaration",
     "jacopy.packages.metric_affine.admissible.CourantLocalityDefinition",
     "jacopy.packages.metric_affine.admissible.MetricCompatibilityCollection",
@@ -184,11 +177,9 @@ UNDECLARED_RULES = frozenset({
     "jacopy.packages.metric_affine.e_koszul.NullLocalityDefinition",
     "jacopy.packages.metric_affine.frame_components.ConnectionFormEvaluationDefinition",
     "jacopy.packages.metric_affine.frame_components.FrameConnectionCoefficientDefinition",
-    "jacopy.packages.metric_affine.frame_components.FramePairingScalarDefinition",
     "jacopy.packages.metric_affine.frame_components.FramePairingSplitDefinition",
     "jacopy.packages.metric_affine.metric.MetricCompatibilityDefinition",
     "jacopy.packages.metric_affine.metric.MetricInverseContractionDefinition",
-    "jacopy.packages.metric_affine.metric.MetricValueBilinearityDefinition",
     "jacopy.packages.metric_affine.metric.MetricValueSymmetryDefinition",
     "jacopy.packages.metric_affine.metric.NonMetricityExpansionDefinition",
     "jacopy.packages.metric_affine.metric.TorsionFreeDefinition",
@@ -199,21 +190,17 @@ UNDECLARED_RULES = frozenset({
     "jacopy.packages.metric_affine.torsion_curvature.CurvatureExpansionDefinition",
     "jacopy.packages.metric_affine.torsion_curvature.TorsionExpansionDefinition",
     "jacopy.packages.poisson.core.HamiltonianActionDefinition",
-    "jacopy.packages.poisson.core.PVectorEvalLinearityDefinition",
     "jacopy.packages.poisson.core.PoissonBracketDefinition",
     "jacopy.packages.poisson.core.PoissonSNDeclaration",
     "jacopy.packages.poisson.core.SharpActionDefinition",
     "jacopy.packages.poisson.core.SharpEvaluationDefinition",
     "jacopy.packages.poisson.koszul_forms.KoszulBracketDefinition",
-    "jacopy.packages.poisson.koszul_forms.SharpVFLinearityDefinition",
     "jacopy.packages.poisson.koszul_jacobi._InstanceOf",
     "jacopy.packages.poisson.nambu.NambuFIDeclaration",
     "jacopy.packages.poisson.nambu.NambuSharpActionDefinition",
-    "jacopy.packages.poisson.nambu.NambuSharpLinearityDefinition",
     "jacopy.packages.poisson.nambu.NambuToPoissonSharpDefinition",
     "jacopy.packages.poisson.showcase.SNBivectorExactEvalDefinition",
     "jacopy.packages.poisson.showcase.SNBivectorGeneralEvalDefinition",
-    "jacopy.packages.poisson.showcase.SharpPairingLinearityDefinition",
     "jacopy.packages.poisson.symplectic.PoissonOmegaBridgeDeclaration",
     "jacopy.packages.poisson.symplectic.SharpFlatIdentityDeclaration",
     "jacopy.packages.poisson.symplectic.SymplecticClosedDeclaration",
@@ -429,8 +416,15 @@ def test_judges_of_the_closed_set():
     reg2.declare(h, Graded(0))
     reg2.declare(h, NonCommuting())
     (k,) = __import__("jacopy.central.objects", fromlist=["functions"]).functions("k", registry=reg2)
-    assert judge(Commutes(h, k), reg2).code == "order_forbidden"
-    assert judge(Commutes(k, h), reg2).code == "order_forbidden"
+    # h is a function (Graded(0)) the caller also declared NonCommuting: the declarations conflict and
+    # neither reading is chosen (K-SAG F25-6 lane O; lead decision 3 of F25G5) -- refused, not "shown
+    # non-commuting"; a NonCommuting symbol with no function typing is the UNDEFINED order_forbidden
+    assert judge(Commutes(h, k), reg2).code == "order_conflict"
+    assert judge(Commutes(k, h), reg2).code == "order_conflict"
+    n = Symbol("n")
+    reg2.declare(n, NonCommuting())
+    assert judge(Commutes(n, k), reg2).status is Status.UNDEFINED
+    assert judge(Commutes(k, n), reg2).code == "order_forbidden"
 
 
 def test_admit_records_only_when_every_requirement_is_admitted():

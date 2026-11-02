@@ -116,9 +116,12 @@ class ConnectionArgumentLeibnizDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, expr: Expr):
-        from jacopy.central.calculus.scalars import scalar_split
+        from jacopy.central.calculus.scalars import order_passable, scalar_split
 
-        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
+        split = scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
+        # the pulled function passes ∇_X (``f·∇_X T``): THE order judgment's question for a passed
+        # factor (K-SAG F26-KO r5 item 1)
+        return split if split is not None and order_passable(split[0], self._registry).admits else None
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule

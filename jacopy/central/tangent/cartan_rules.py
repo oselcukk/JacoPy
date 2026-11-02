@@ -228,6 +228,58 @@ class DSquaredZeroDefinition(Definition):
     cited_theorem = True
 
 
+class DSquaredZeroTypedDefinition(Definition):
+    """``d(d(f)) → 0`` for ``f`` TYPED a function of TM, the de Rham ``d``
+    of ``CARTAN_TM`` both times — role ``definition``, a definitional
+    unfolding: its derivation is
+    :func:`~jacopy.central.tangent.exterior.prove_d_squared_zero_on_functions`
+    (``(d(df))(X, Y) = 0`` from the intrinsic ``d`` (Palais) and the Lie
+    bracket definition alone). Registered in the tangent engine (K-SAG
+    F26-O r3 M-3: ``d(d(f)) = 0`` with ``f`` declared ``NonCommuting`` holds
+    componentwise and moves no factor, so it needs no second reading of the
+    order declarations; no order is read here). The derivation is
+    non-circular: the prover (and the repair loop
+    :func:`~jacopy.central.tangent.cartan.prove_with_bracket_identities` by
+    default) build their engine WITHOUT this rule
+    (``tangent_engine(d_squared=False)``). Forms are not covered: ``d² = 0``
+    of a form stays the cited, opt-in :class:`DSquaredZeroDefinition`."""
+
+    anchor = Act
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        self._registry = registry
+        self.name = "d² = 0 on functions: d(d(f)) → 0 (prove_d_squared_zero_on_functions)"
+
+    def matches(self, expr) -> bool:
+        # positive typing (ratchet R-7): only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to
+        from jacopy.central.objects.kind import kind_of
+        from jacopy.proof.kernel.extensionality import is_defined  # noqa: WPS433
+
+        if not (isinstance(expr, Act) and isinstance(expr.op, ExteriorDerivative) and belongs_to(expr.op, CARTAN_TM)
+                and isinstance(expr.arg, Act) and isinstance(expr.arg.op, ExteriorDerivative)
+                and belongs_to(expr.arg.op, CARTAN_TM)):
+            return False
+        x = expr.arg.arg
+        k = kind_of(x, self._registry)
+        if k.kind != "function":
+            return False
+        # the zero drops x: only a defined x (the operand drop of x − x = 0)
+        return is_defined(x, self._registry)
+
+    def requirements(self, expr: Expr):
+        """Nothing beyond the typed, defined operand the shape test reads (no order)."""
+        return ()
+
+    def rewrite(self, expr: Expr) -> Expr:
+        return Integer(0)
+
+
 class DWedgeLeibnizDefinition(Definition):
     """``d(α₁∧…∧α_n) → Σ_i (−1)^{|α₁|+…+|α_{i−1}|} α₁∧…∧dα_i∧…∧α_n``
     — the graded Leibniz of ``d`` over the wedge, as an ENGINE rule
@@ -306,5 +358,6 @@ __all__ = [
     "MagicFormulaDefinition",
     "LieIotaCommutatorDefinition",
     "DSquaredZeroDefinition",
+    "DSquaredZeroTypedDefinition",
     "DWedgeLeibnizDefinition",
 ]

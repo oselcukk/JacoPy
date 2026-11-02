@@ -138,7 +138,11 @@ def prove_with_bracket_identities(
     from jacopy.proof.strategies import AgreementOnGenerators
     from jacopy.proof.validity import GenericFunctions
 
-    engine = engine if engine is not None else _engine(registry)
+    # the repair loop proves d² = 0 instances (prove_d_squared_zero_on_one_forms): its engine is built
+    # without the d² rule that cites them (K-SAG F26-O r3 M-3: a non-circular provenance)
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    engine = engine if engine is not None else tangent_engine(registry=registry, d_squared=False)
     book = TheoremBook()
     used: List[Theorem] = []
 

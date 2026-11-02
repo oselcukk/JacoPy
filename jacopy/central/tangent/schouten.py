@@ -297,8 +297,14 @@ def _sn_expand(
         if m_a is None or m_b is None:
             return None
 
-        # A function coefficient (a 0-vector wedge factor), either slot.
+        # A function coefficient (a 0-vector wedge factor), either slot. The Leibniz term ``f·[Z, Q]``
+        # passes ``f`` past the other operand: THE order judgment's question for a passed factor
+        # (order_passable; K-SAG F26-KO r5 item 1) — a factor it refuses leaves the bracket inert
+        from jacopy.central.calculus.scalars import order_passable  # noqa: WPS433 - THE order judgment
+
         split_b = scalar_split(b, registry, anywhere=True, single_core=True)
+        if split_b is not None and m_b >= 1 and not order_passable(split_b[0], registry).admits:
+            return None
         if split_b is not None and m_b >= 1:
             f, Q = split_b
             zf = _sn_expand(a, f, registry)  # [Z, f]: a function or an (m_a − 1)-vector
@@ -307,6 +313,8 @@ def _sn_expand(
                 return None
             return Sum(_times(zf, Q, registry), Product(f, zq))
         split_a = scalar_split(a, registry, anywhere=True, single_core=True)
+        if split_a is not None and m_a >= 1 and not order_passable(split_a[0], registry).admits:
+            return None
         if split_a is not None and m_a >= 1:
             f, P = split_a
             pz = _sn_expand(P, b, registry)

@@ -195,6 +195,11 @@ class TestFundamentalTheoremComponents:
         assert res.goal.lhs == lhs and res.goal.rhs == rhs
         assert "K∇" in repr(res.goal.rhs)
         names = sorted(a.name for a in res.requires)
+        # besides the two declarations: at most the ONE aggregate of the absent order declarations the
+        # accepted factor moves rest on (K-SAG F26-KO K-3, KS-8: a later NonCommuting declaration unmeets it)
+        undeclared = [n for n in names if n.startswith("registry: relies on undeclared properties")]
+        names = [n for n in names if n not in undeclared]
+        assert len(undeclared) <= 1, undeclared
         assert len(names) == 2 and any("E-Koszul (E, K∇)" in n for n in names) \
             and any("null locality" in n for n in names), names
         assert any(s.rule.startswith("declared E-Koszul") for s in chain.steps)

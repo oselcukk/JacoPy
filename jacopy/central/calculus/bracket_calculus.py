@@ -1438,7 +1438,10 @@ class HeadScalarDefinition(Definition):
         # moves
         from jacopy.central.calculus.scalars import scalar_split
 
-        split = scalar_split(head, self._registry, anywhere=True)
+        # the head slot LEADS the evaluation (nothing is written before it): its leading
+        # functions are pulled in place, a NonCommuting one included (THE order-preserving
+        # pull; K-SAG F26-KO r2 M-3, lead decision A)
+        split = scalar_split(head, self._registry, anywhere=True, leads=True)
         if split is None:
             return None
         scalar, rest = split
@@ -1454,6 +1457,18 @@ class HeadScalarDefinition(Definition):
     def _matches_shape(self, expr: Expr) -> bool:
         head = expr.alpha if isinstance(expr, Pairing) else expr.head
         return self._split(head) is not None
+
+    def requirements(self, expr: Expr):
+        """Each pulled factor may move, and commutes with every factor of the
+        head written before it (THE order judgment; K-SAG F25-6 lane O). The
+        head slot LEADS the evaluation: nothing is written before it, nothing
+        is passed (``passes=()``, the slot-pull ratchet's explicit answer)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        head = expr.alpha if isinstance(expr, Pairing) else expr.head
+        split = self._split(head)
+        return () if split is None else pull_requirements(head, split[0], leads=True, registry=self._registry,
+                                                          passes=())
 
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
@@ -1796,6 +1811,32 @@ class MultiEvalArgLinearityDefinition(Definition):
             for a in expr.args
         )
 
+    def requirements(self, expr: Expr):
+        """The slot :meth:`rewrite` splits: a sum splits in place (nothing
+        moves); a pulled factor may move, commutes with every factor of its
+        slot written before it, and passes every operand written before the
+        slot, the head and the earlier argument slots (passing one is a move:
+        THE order judgment; K-SAG F26-KO r4 M-1, lead decision A:
+        ``ω_n(f·X, Y) = f·ω_n(X, Y)`` and, for a tensor ``t``,
+        ``t(X_n, f·Y) = f·t(X_n, Y)`` are no permission). A head declared
+        symmetric / alternating is passed alone (r5 M-1:
+        :func:`~jacopy.central.calculus.scalars.written_before_slot`)."""
+        from jacopy.central.calculus.scalars import pull_requirements, written_before_slot
+        from jacopy.core.expr import Product
+
+        if not isinstance(expr, MultiEval):
+            return ()
+        for i, a in enumerate(expr.args):
+            if isinstance(a, Sum):
+                return ()
+            split = self._scalar_split(a)
+            if split is not None:
+                scalar, _ = split
+                return pull_requirements(a, list(scalar.children) if isinstance(scalar, Product) else [scalar],
+                                         registry=self._registry,
+                                         passes=written_before_slot(expr, i, self._registry), module=True)
+        return ()
+
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product
 
@@ -1872,6 +1913,26 @@ class PairingVectorScalarDefinition(Definition):
             isinstance(expr, Pairing)
             and self._split(expr) is not None
         )
+
+    def requirements(self, expr: Expr):
+        """Each pulled factor may move, and commutes with every factor of the
+        slot written before it (THE order judgment; K-SAG F25-6 lane O)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+        from jacopy.core.expr import Product
+
+        split = self._split(expr)
+        if split is None:
+            return ()
+        slot, scalar, _ = split
+        # the evaluated FORM is written before the vector it is evaluated on (``α(f·Y)``): a factor
+        # pulled out of the vector slot passes it, and passing a head is a move (THE order
+        # judgment's Commutes; K-SAG F26-KO r3 M-2, lead decision A); out of the form slot it leads
+        from jacopy.central.objects.kind import kind_of
+
+        other = expr.X if slot is expr.alpha else expr.alpha
+        head = () if kind_of(other, self._registry).kind in ("vector", "multivector") else (other,)
+        return pull_requirements(slot, list(scalar.children) if isinstance(scalar, Product) else [scalar],
+                                 registry=self._registry, passes=head)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import Product

@@ -262,6 +262,20 @@ class SharpVFLinearityDefinition(Definition):
             return True
         return self._scalar_split(a) is not None
 
+    def requirements(self, expr: Expr):
+        """A pulled factor may move, commutes with the factors written
+        before it, and passes the bivector ``π`` written before the slot
+        (``π♯(f·α)`` is ``π(f·α, ·)``; THE order judgment; K-SAG F25-6 lane O,
+        F26-KO r5 item 1); a sum, a negation, the zero move nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        a = expr.alpha
+        if isinstance(a, (Sum, Neg)) or a == Integer(0):
+            return ()
+        split = self._scalar_split(a)
+        return () if split is None else pull_requirements(a, split[0], registry=self._registry,
+                                                          passes=(expr.pi,), module=True)
+
     def rewrite(self, expr: Expr) -> Expr:
         a = expr.alpha
         if a == Integer(0):
