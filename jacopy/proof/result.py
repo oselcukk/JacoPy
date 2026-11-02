@@ -1875,9 +1875,10 @@ def with_incidents(result: "ProofResult", incidents) -> "ProofResult":
 
 def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofResult":
     """``result`` with the goal's CONFLICTING DECLARATIONS named in the reason
-    of a goal that did not close: a factor declared both a function
-    (``Graded(0)``) and ``NonCommuting`` / ``AntiCommuting`` is never moved
-    past another factor — neither declaration is silently chosen
+    of a goal that did not close, each with the declarations that conflict:
+    a factor declared both a function (``Graded(0)``) and ``NonCommuting`` /
+    ``AntiCommuting``, a value of even degree declared ``AntiCommuting``, is
+    never moved past another factor — neither declaration is silently chosen
     (:func:`jacopy.central.calculus.scalars.order_conflicts`, the judgment
     :func:`~jacopy.central.calculus.scalars.scalar_split` asks; K-SAG F25-3,
     F25G2 T2a M-1). A CLOSED / UNVERIFIED / INVALID verdict stays."""
@@ -1888,15 +1889,16 @@ def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofRes
     from jacopy.central.calculus.scalars import order_conflicts  # noqa: WPS433
 
     reg = _context_registry(registry)
-    names = []
+    named = {}
     for side in (lhs, rhs):
-        for s in order_conflicts(side, reg):
-            if s._repr_inner() not in names:
-                names.append(s._repr_inner())
-    if not names:
+        for s, why in order_conflicts(side, reg):
+            named.setdefault(s._repr_inner(), why)
+    if not named:
         return result
-    text = (f"conflicting declarations: {', '.join(names)} declared both a function (Graded(0)) and "
-            "NonCommuting / AntiCommuting; such a factor is never moved past another one")
+    # each factor with the declarations that conflict (MERGE-F26-OC: an even-degree AntiCommuting value is
+    # no "function (Graded(0))")
+    text = ("conflicting declarations: " + ", ".join(f"{n} ({why})" for n, why in named.items())
+            + "; such a factor is never moved past another one")
     return dataclasses.replace(result, reason=(result.reason + "; " if result.reason else "") + text)
 
 

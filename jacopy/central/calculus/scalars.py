@@ -1051,18 +1051,31 @@ def _declared_noncommuting(c: Expr, registry: Optional[PropertyRegistry]) -> boo
 
 def order_conflicts(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:
     """The nodes of ``expr`` whose declarations disagree on whether they may
-    move past another factor: a ``C^∞(M)`` function by THE type source
-    (:func:`is_pullable_scalar`) that the caller ALSO declared
-    ``NonCommuting`` / ``AntiCommuting`` (:class:`OrderProfile`
-    ``conflicting``). THE order judgment never moves such a factor (K-SAG
-    F25-6 lane O); a verdict that leaves the goal open names them. Sorted by
+    move past another factor, each with what disagrees: ``(node, why)``.
+    A ``C^∞(M)`` function by THE type source (:func:`is_pullable_scalar`)
+    that the caller ALSO declared ``NonCommuting`` / ``AntiCommuting``, a
+    numeral declared of a non-zero degree (:class:`OrderProfile`
+    ``conflicting``), a graded value of an even degree declared
+    ``AntiCommuting`` (``even``: its degree says it commutes). THE order
+    judgment never moves such a factor (K-SAG F25-6 lane O); a verdict that
+    leaves the goal open names them and the conflicting declaration
+    (MERGE-F26-OC: an even-degree value is no "function"). Sorted by
     display; reads the registry untracked (a report, never a licence)."""
     if registry is None:
         return ()
     found = {}
     with registry.untracked():
-        for n in order_profile(expr, registry).conflicting:
-            found.setdefault(n._repr_inner(), n)
+        profile = order_profile(expr, registry)
+        for n in profile.conflicting:
+            if isinstance(n, (Integer, Rational)):
+                why = "a numeral also declared of a non-zero degree"
+            elif any(m is n for m in profile.ambiguous):
+                why = "a function (Graded(0)) also declared AntiCommuting"
+            else:
+                why = "a function (Graded(0)) also declared NonCommuting"
+            found.setdefault(n._repr_inner(), (n, why))
+        for n in profile.even:
+            found.setdefault(n._repr_inner(), (n, "a value of even degree also declared AntiCommuting"))
     return tuple(found[k] for k in sorted(found))
 
 
