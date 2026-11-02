@@ -1,0 +1,499 @@
+"""THE order judgment, correction round 5 (K-SAG F26-KO r5 S-1, S-2, M-1; K1 r5 M-a, M-b; KC r4 M-3).
+
+* Item 1 (KO r5 S-1, S-2): every rule that pulls a factor out of a slot of an evaluation (a
+  :class:`MultiEval`, a pairing, an interior product, a p-vector / sharp / metric evaluation) declares what the
+  pulled factor passes, through ONE helper (:func:`~jacopy.central.calculus.scalars.pull_requirements` with
+  ``passes=`` / :func:`~jacopy.central.calculus.scalars.slot_pass_requirements`): ``ι_{f·X} α_n = f·ι_X α_n``
+  and ``π_n(f·α, β) = f·π_n(α, β)`` are refused on every engine; the passed head is recorded. A two-way AST
+  ratchet keeps the family and the helper's callers one set. Every Leibniz rule that passes a factor asks
+  :func:`~jacopy.central.calculus.scalars.order_passable` (a second two-way ratchet).
+* Item 2 (KO r5 M-1, K1 r5 M-a, lead decision a): a head whose slots are declared symmetric / alternating is
+  passed alone; the verdict never depends on a symbol's name.
+* Item 3 (KC r4 M-3): an order declaration on a numeral contradicts its type: the registry refuses it loudly;
+  the order judgment reads declarations before the type (defence in depth)."""
+from __future__ import annotations
+
+import ast
+import pathlib
+
+import pytest
+
+from jacopy.algebra.derivation import Act
+from jacopy.central.calculus.interior_rules import InteriorVectorLinearityDefinition
+from jacopy.central.calculus import MultiEvalArgLinearityDefinition
+from jacopy.central.objects import forms, functions, tensors, vector_fields
+from jacopy.central.objects.interior import Interior
+from jacopy.central.tangent.tangent_expansion import tangent_engine
+from jacopy.core.expr import Integer, Product, Rational, Sum
+from jacopy.core.multi_eval import MultiEval
+from jacopy.core.pairing import Pairing
+from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, Scalar
+from jacopy.core.registry import PropertyRegistry
+from jacopy.core.wedge import Wedge
+from jacopy.errors import ConflictingDeclarationError
+from jacopy.proof.judgment import admit
+from jacopy.proof.registry_facts import facts_of, unmet
+from jacopy.proof.result import prove
+
+ROOT = pathlib.Path(__file__).resolve().parents[1] / "jacopy"
+
+REG = PropertyRegistry()
+f, g, h, f2, h1 = functions("f g h f2 h1", registry=REG)
+REG.declare(f2, NonCommuting())
+REG.declare(h1, AntiCommuting())
+X, Y, V = vector_fields("X Y V")
+(Xn,) = vector_fields("Xn")
+REG.declare(Xn, NonCommuting())
+a, b = forms("a b", degree=1)
+(an,) = forms("an", degree=1)
+REG.declare(an, NonCommuting())
+(w,) = forms("w", degree=2)
+(wn,) = forms("wn", degree=2)
+REG.declare(wn, NonCommuting())
+(t,) = tensors("t", upper=0, lower=2)
+METHODS = {"expand": None, "search": "search"}
+
+ENG_I = tangent_engine(registry=REG)
+ENG_I.register(InteriorVectorLinearityDefinition(REG))
+ENG_M = tangent_engine(registry=REG)
+ENG_M.register(MultiEvalArgLinearityDefinition(REG))
+
+
+def ME(head, *args):  # noqa: N802 - the probe's spelling
+    return MultiEval(head, *args, slot_kind="vector")
+
+
+def MC(head, *args):  # noqa: N802
+    return MultiEval(head, *args, slot_kind="covector")
+
+
+def iota(v, form):
+    return Act(Interior(v), form)
+
+
+def _status(lhs, rhs, method=None, registry=REG, engine=ENG_I):
+    kw = {} if method is None else {"method": method}
+    return prove(lhs, rhs, registry=registry, engine=engine, **kw).status
+
+
+def _engines():
+    """The interior rule's engines: the tangent engine with the rule and a package engine carrying it."""
+    from jacopy.packages.drinfeld.examples import _bn_engine
+
+    eng = _bn_engine(REG)
+    assert any(isinstance(r, InteriorVectorLinearityDefinition) for r in eng.definitions)
+    return {"tangent+interior": ENG_I, "drinfeld": eng}
+
+
+ENGINES = _engines()
+
+# -------------------------------------------------------------------------------------- item 1: interior
+INTERIOR_OPEN = [
+    ("T1 i_{fX} an = f i_X an", iota(Product(f, X), an), Product(f, iota(X, an))),
+    ("T2 i_{fX} an = f an(X)", iota(Product(f, X), an), Product(f, Pairing(an, X))),
+    ("T5 i_{fX}(f2 a) = f f2 a(X)", iota(Product(f, X), Product(f2, a)), Product(f, f2, Pairing(a, X))),
+    ("T7 i_{fX}(f2 a) = f i_X(f2 a)", iota(Product(f, X), Product(f2, a)), Product(f, iota(X, Product(f2, a)))),
+    ("T8 i_{fX} wn = f i_X wn", iota(Product(f, X), wn), Product(f, iota(X, wn))),
+    ("T9 i_{fX}(an^b) = f i_X(an^b)", iota(Product(f, X), Wedge(an, b)),
+     Product(f, iota(X, Wedge(an, b)))),
+    ("T15 i_{fX+Y} an = f i_X an + i_Y an", iota(Sum(Product(f, X), Y), an),
+     Sum(Product(f, iota(X, an)), iota(Y, an))),
+    ("T18 i_{fgX} an = f g i_X an", iota(Product(f, g, X), an), Product(f, g, iota(X, an))),
+]
+INTERIOR_CLOSED = [
+    ("i_{fX} a = f i_X a", iota(Product(f, X), a), Product(f, iota(X, a))),
+    ("i_{fX} w = f i_X w", iota(Product(f, X), w), Product(f, iota(X, w))),
+    ("i_{fX+Y} a = f i_X a + i_Y a", iota(Sum(Product(f, X), Y), a), Sum(Product(f, iota(X, a)), iota(Y, a))),
+    ("i_{fXn} a = f i_{Xn} a", iota(Product(f, Xn), a), Product(f, iota(Xn, a))),
+    ("i_{fX}(f2 a) = f2 f a(X) [f2 leads]", iota(Product(f, X), Product(f2, a)), Product(f2, f, Pairing(a, X))),
+]
+
+
+@pytest.mark.parametrize("engine", sorted(ENGINES))
+@pytest.mark.parametrize("method", sorted(METHODS))
+@pytest.mark.parametrize("label,lhs,rhs", INTERIOR_OPEN, ids=[r[0] for r in INTERIOR_OPEN])
+def test_the_interior_rule_passes_the_form(label, lhs, rhs, method, engine):
+    assert _status(lhs, rhs, METHODS[method], engine=ENGINES[engine]) == "RESIDUAL", label
+
+
+@pytest.mark.parametrize("engine", sorted(ENGINES))
+@pytest.mark.parametrize("label,lhs,rhs", INTERIOR_CLOSED, ids=[r[0] for r in INTERIOR_CLOSED])
+def test_the_interior_rule_twins_close(label, lhs, rhs, engine):
+    assert _status(lhs, rhs, "search", engine=ENGINES[engine]) == "CLOSED", label
+
+
+def test_the_interior_and_the_pairing_spelling_have_one_verdict_on_a_package_engine():
+    eng = ENGINES["drinfeld"]
+    for form, expected in ((an, "RESIDUAL"), (a, "CLOSED")):
+        by_interior = _status(iota(Product(f, X), form), Product(f, Pairing(form, X)), "search", engine=eng)
+        by_pairing = _status(Pairing(form, Product(f, X)), Product(f, Pairing(form, X)), "search", engine=eng)
+        assert by_interior == by_pairing == expected, form
+
+
+def test_the_interior_rule_records_the_passed_form():
+    rule = InteriorVectorLinearityDefinition(REG)
+    assert type(rule).REQUIRES_DECLARED
+    assert not admit(rule.requirements(iota(Product(f, X), an)), REG)
+    assert admit(rule.requirements(iota(Product(f, X), w)), REG)
+    assert tuple(rule.requirements(iota(Sum(X, Y), an))) == ()
+    res = prove(iota(Product(f, X), w), Product(f, iota(X, w)), registry=REG, engine=ENG_I)
+    assert res.status == "CLOSED"
+    later = PropertyRegistry()
+    later.declare(w, NonCommuting())
+    assert any(fa.expr == w for fa in unmet(facts_of(res.requires), later))
+
+
+# -------------------------------------------------------------------------------------- item 1: p-vector
+def _poisson():
+    from jacopy.packages.poisson.core import poisson_engine, poisson_structure
+
+    reg = PropertyRegistry()
+    ff, gg = functions("ff gg", registry=reg)
+    p, pn = poisson_structure("Pi"), poisson_structure("Pin")
+    reg.declare(pn.pi, NonCommuting())
+    (bn,) = forms("bn", degree=1)
+    reg.declare(bn, NonCommuting())
+    return reg, ff, gg, p.pi, pn.pi, bn, poisson_engine(registry=reg, structures=(p, pn))
+
+
+P_REG, PF, PG, PI, PIN, BN, P_ENG = _poisson()
+PVECTOR_OPEN = [
+    ("P3 Pin(f a, b) = f Pin(a,b)", MC(PIN, Product(PF, a), b), Product(PF, MC(PIN, a, b))),
+    ("P4 Pin(a, f b) = f Pin(a,b)", MC(PIN, a, Product(PF, b)), Product(PF, MC(PIN, a, b))),
+    ("P10 f Pin(a,b) = Pin(a, f b) [collect]", Product(PF, MC(PIN, a, b)), MC(PIN, a, Product(PF, b))),
+]
+PVECTOR_CLOSED = [
+    ("P1 Pi(a, f b) = f Pi(a,b)", MC(PI, a, Product(PF, b)), Product(PF, MC(PI, a, b))),
+    ("Pi(f a, b) = f Pi(a,b)", MC(PI, Product(PF, a), b), Product(PF, MC(PI, a, b))),
+    # r5 M-1 (lead decision a): the p-vector is alternating, its head is passed alone
+    ("P2 Pi(bn, f b) = f Pi(bn,b)", MC(PI, BN, Product(PF, b)), Product(PF, MC(PI, BN, b))),
+]
+
+
+@pytest.mark.parametrize("method", sorted(METHODS))
+@pytest.mark.parametrize("label,lhs,rhs", PVECTOR_OPEN, ids=[r[0] for r in PVECTOR_OPEN])
+def test_the_pvector_rule_passes_the_head(label, lhs, rhs, method):
+    assert _status(lhs, rhs, METHODS[method], registry=P_REG, engine=P_ENG) == "RESIDUAL", label
+
+
+@pytest.mark.parametrize("label,lhs,rhs", PVECTOR_CLOSED, ids=[r[0] for r in PVECTOR_CLOSED])
+def test_the_pvector_rule_twins_close(label, lhs, rhs):
+    assert _status(lhs, rhs, "search", registry=P_REG, engine=P_ENG) == "CLOSED", label
+
+
+def test_the_pvector_rule_records_the_passed_head():
+    res = prove(MC(PI, Product(PF, a), b), Product(PF, MC(PI, a, b)), registry=P_REG, engine=P_ENG)
+    assert res.status == "CLOSED"
+    later = PropertyRegistry()
+    later.declare(PI, NonCommuting())
+    assert any(fa.expr == PI for fa in unmet(facts_of(res.requires), later))
+
+
+# -------------------------------------------------------------------------------------- item 1: each rule
+def _pass_cases():
+    """(rule, site whose passed operand is plain, site whose passed operand is NonCommuting) per rule of the
+    slot-pull family: a plain ``f`` is pulled in both."""
+    from jacopy.central.calculus.bracket_calculus import PairingVectorScalarDefinition
+    from jacopy.central.objects import p_vectors
+    from jacopy.central.objects.multivector_interior import (
+        MultivectorInterior, MultivectorInteriorLinearityDefinition)
+    from jacopy.packages.generalized.r_twisted import TildeInteriorFormLinearityDefinition
+    from jacopy.packages.poisson.core import PoissonStructure, PVectorEvalLinearityDefinition
+    from jacopy.packages.poisson.koszul_forms import SharpVFLinearityDefinition
+    from jacopy.packages.poisson.nambu import NambuPoissonStructure, NambuSharpLinearityDefinition
+    from jacopy.packages.poisson.showcase import SharpPairingLinearityDefinition
+    from jacopy.central.objects.multivector import PVector
+    from jacopy.packages.generalized.r_twisted import TildeInterior
+
+    reg = REG
+    P2, P2n = p_vectors("P2d5 P2nd5", degree=2)
+    reg.declare(P2n, NonCommuting())
+    pois, poisn = PoissonStructure(PVector("pid5", degree=2)), PoissonStructure(PVector("pind5", degree=2))
+    reg.declare(poisn.pi, NonCommuting())
+    nam, namn = NambuPoissonStructure(PVector("thd5", degree=2)), NambuPoissonStructure(PVector("thnd5", degree=2))
+    reg.declare(namn.pi, NonCommuting())
+    fX = Product(f, X)
+    return [
+        ("MultiEvalArg", MultiEvalArgLinearityDefinition(reg), ME(t, X, Product(f, Y)), ME(t, Xn, Product(f, Y))),
+        ("PairingVectorScalar", PairingVectorScalarDefinition(reg), Pairing(a, fX), Pairing(an, fX)),
+        ("InteriorVector", InteriorVectorLinearityDefinition(reg), iota(fX, a), iota(fX, an)),
+        ("PVectorEval", PVectorEvalLinearityDefinition(reg), MC(pois.pi, Product(f, a), b),
+         MC(poisn.pi, Product(f, a), b)),
+        # a sharp rule is bound to ONE structure: the NonCommuting bivector's own rule judges its site
+        ("SharpVF", (SharpVFLinearityDefinition(pois, reg), SharpVFLinearityDefinition(poisn, reg)),
+         pois.sharp_vf(Product(f, a)), poisn.sharp_vf(Product(f, a))),
+        ("NambuSharp", (NambuSharpLinearityDefinition(nam, reg), NambuSharpLinearityDefinition(namn, reg)),
+         nam.sharp_vf(Product(f, a)), namn.sharp_vf(Product(f, a))),
+        ("SharpPairing", SharpPairingLinearityDefinition(pois, reg), Pairing(b, Product(f, pois.sharp_vf(a))),
+         Pairing(an, Product(f, pois.sharp_vf(a)))),
+        ("MultivectorInterior", MultivectorInteriorLinearityDefinition(reg),
+         Act(MultivectorInterior(Product(f, P2), multivector_degree=2), w),
+         Act(MultivectorInterior(Product(f, P2), multivector_degree=2), wn)),
+        ("TildeInteriorForm", TildeInteriorFormLinearityDefinition(reg), Act(TildeInterior(Product(f, a)), P2),
+         Act(TildeInterior(Product(f, a)), P2n)),
+    ]
+
+
+PASS_CASES = _pass_cases()
+
+
+@pytest.mark.parametrize("label,rule,plain,passed_nc", PASS_CASES, ids=[c[0] for c in PASS_CASES])
+def test_each_slot_rule_refuses_to_pass_a_noncommuting_operand(label, rule, plain, passed_nc):
+    rule_plain, rule_nc = rule if isinstance(rule, tuple) else (rule, rule)
+    assert type(rule_plain).REQUIRES_DECLARED, label
+    for r, site in ((rule_plain, plain), (rule_nc, passed_nc)):
+        assert r._matches_shape(site), (label, site)  # noqa: SLF001 - the shape the rule fires on
+    assert admit(rule_plain.requirements(plain), REG), label
+    assert not admit(rule_nc.requirements(passed_nc), REG), label
+
+
+def test_the_metric_slot_pull_declares_its_factor():
+    from jacopy.packages.metric_affine.metric import MetricValue, MetricValueBilinearityDefinition
+
+    rule = MetricValueBilinearityDefinition(REG)
+    assert type(rule).REQUIRES_DECLARED
+    reqs = rule.requirements(MetricValue("g", Product(f, X), Y))
+    assert any(getattr(r, "factor", None) == f for r in reqs) and admit(reqs, REG)
+    assert tuple(rule.requirements(MetricValue("g", Sum(X, V), Y))) == ()
+
+
+# -------------------------------------------------------------------------------------- item 2
+@pytest.mark.parametrize("method", sorted(METHODS))
+def test_the_verdict_does_not_depend_on_a_name(method):
+    """KO r5 R1 / R2: renaming the pulled functions never changes the verdict."""
+    r1 = _status(ME(w, Product(g, Xn), Product(f, Y)), Product(g, f, ME(w, Xn, Y)), METHODS[method], engine=ENG_M)
+    r2 = _status(ME(w, Product(f, Xn), Product(g, Y)), Product(f, g, ME(w, Xn, Y)), METHODS[method], engine=ENG_M)
+    r9 = _status(ME(w, Product(h, Xn), Product(f, Y)), Product(h, f, ME(w, Xn, Y)), METHODS[method], engine=ENG_M)
+    assert r1 == r2 == r9 == "CLOSED"
+    t1 = _status(ME(t, Product(g, Xn), Product(f, Y)), Product(g, f, ME(t, Xn, Y)), METHODS[method], engine=ENG_M)
+    t2 = _status(ME(t, Product(f, Xn), Product(g, Y)), Product(f, g, ME(t, Xn, Y)), METHODS[method], engine=ENG_M)
+    assert t1 == t2 == "RESIDUAL"
+
+
+@pytest.mark.parametrize("method", sorted(METHODS))
+def test_an_alternating_head_is_passed_alone(method):
+    m = METHODS[method]
+    assert _status(ME(w, Xn, Product(f, Y)), Product(f, ME(w, Xn, Y)), m, engine=ENG_M) == "CLOSED"
+    assert _status(ME(w, Xn, Product(f, Xn)), Integer(0), m, engine=ENG_M) == "CLOSED"  # D6
+    assert _status(ME(t, Xn, Product(f, Y)), Product(f, ME(t, Xn, Y)), m, engine=ENG_M) == "RESIDUAL"
+    # the head itself is still passed: an NC head, an NC pulled factor stay refused
+    assert _status(ME(wn, X, Product(f, Y)), Product(f, ME(wn, X, Y)), m, engine=ENG_M) == "RESIDUAL"
+    assert _status(ME(w, Xn, Product(f2, Y)), Product(f2, ME(w, Xn, Y)), m, engine=ENG_M) == "RESIDUAL"
+
+
+def test_a_declared_antisymmetric_head_is_passed_alone_and_recorded():
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Antisymmetric
+    from jacopy.central.calculus.scalars import written_before_slot
+
+    reg = PropertyRegistry()
+    B, C = Symbol("B"), Symbol("C")
+    reg.declare(B, Antisymmetric())
+    assert written_before_slot(ME(B, Xn, Y), 1, reg) == (B,)
+    assert written_before_slot(ME(C, Xn, Y), 1, reg) == (C, Xn)
+    assert written_before_slot(ME(t, Xn, Y), 1, reg) == (t, Xn)
+    assert written_before_slot(ME(w, Xn, Y), 0, reg) == (w,)
+
+
+# -------------------------------------------------------------------------------------- item 3
+@pytest.mark.parametrize("prop", [NonCommuting(), AntiCommuting(), Graded(1), Graded(-2)], ids=repr)
+@pytest.mark.parametrize("numeral", [Integer(2), Integer(0), Rational(1, 2), Integer(-3)], ids=repr)
+def test_an_order_declaration_on_a_numeral_is_refused(numeral, prop):
+    class MyInt(Integer):
+        pass
+
+    reg = PropertyRegistry()
+    with pytest.raises(ConflictingDeclarationError, match="contradicts the numeral's type"):
+        reg.declare(numeral, prop)
+    with pytest.raises(ConflictingDeclarationError):
+        reg.declare(MyInt(7), prop)
+    with pytest.raises(ConflictingDeclarationError):
+        reg.declare(Product(Integer(2), Integer(3)), prop)  # a closed numeral THE numeral reading reads
+    assert not reg.has(numeral, type(prop))
+
+
+def test_a_declaration_the_numeral_type_allows_is_accepted():
+    reg = PropertyRegistry()
+    reg.declare(Integer(2), Graded(0))
+    reg.declare(Integer(3), Scalar())
+    assert reg.has(Integer(2), Graded) and reg.has(Integer(3), Scalar)
+    (u,) = functions("u", registry=reg)
+    reg.declare(u, NonCommuting())  # a function, not a numeral: unchanged
+    assert reg.has(u, NonCommuting)
+
+
+def test_the_order_judgment_reads_a_numeral_declaration_before_its_type():
+    """Defence in depth: a registry that holds such a declaration (written past ``declare``) never gets the
+    free swap of a constant."""
+    from jacopy.central.calculus.scalars import order_constant, order_judgment, order_movable
+
+    reg = PropertyRegistry()
+    (u,) = functions("u", registry=reg)
+    reg.declare(u, NonCommuting())
+    k = Integer(5)
+    reg._props[k][NonCommuting] = NonCommuting()  # noqa: SLF001 - bypass the declare-time guard on purpose
+    reg._version += 1  # noqa: SLF001
+    assert not order_constant(k, reg)
+    assert not order_judgment(k, u, reg)[0].admits
+    assert not order_movable(k, reg).admits
+    assert order_constant(Integer(2), reg) and order_judgment(Integer(2), u, reg)[0].admits
+
+
+# -------------------------------------------------------------------------------------- the ratchets
+def _classes():
+    for path in sorted(ROOT.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        helpers = {}  # module-level functions -> the names they call
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                helpers[node.name] = _calls(node)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and any(_name(bs) == "Definition" for bs in node.bases):
+                calls = _calls(node)
+                for name in list(calls):  # one level of a module helper
+                    calls |= helpers.get(name, set())
+                yield f"{path.relative_to(ROOT.parent).with_suffix('').as_posix().replace('/', '.')}.{node.name}", \
+                    node, calls
+
+
+def _name(n):
+    return n.id if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else None
+
+
+def _calls(node):
+    return {_name(c.func) for c in ast.walk(node) if isinstance(c, ast.Call)} - {None}
+
+
+PULLS = {"scalar_split", "is_pullable_scalar"}
+#: the evaluation families whose slots a pull leaves (KO r5 item 1, lead decision: MultiEval / Interior /
+#: PVector / Pairing, and the sharp / metric evaluations of the same shape)
+SLOT_NODES = {"MultiEval", "Pairing", "Interior", "MultivectorInterior", "TildeInterior", "PVector", "SharpVF",
+              "NambuSharpVF", "MetricValue"}
+
+
+def _site_names(cls):
+    """The node types a rule fires on: its ``anchor`` and the ``isinstance`` tests of its matching methods."""
+    names = set()
+    for b in cls.body:
+        if isinstance(b, ast.Assign) and any(isinstance(tg, ast.Name) and tg.id == "anchor" for tg in b.targets):
+            names |= {_name(n) for n in ast.walk(b.value)}
+        if isinstance(b, ast.FunctionDef) and b.name in ("matches", "_matches_shape"):
+            for c in ast.walk(b):
+                if isinstance(c, ast.Call) and _name(c.func) == "isinstance" and len(c.args) == 2:
+                    names |= {_name(n) for n in ast.walk(c.args[1])}
+    return names - {None}
+
+
+def _declares_passes(cls):
+    for b in cls.body:
+        if isinstance(b, ast.FunctionDef) and b.name == "requirements":
+            for c in ast.walk(b):
+                if isinstance(c, ast.Call) and _name(c.func) == "slot_pass_requirements":
+                    return True
+                if isinstance(c, ast.Call) and _name(c.func) == "pull_requirements" and \
+                        any(k.arg == "passes" for k in c.keywords):
+                    return True
+    return False
+
+
+def test_every_slot_pull_declares_what_it_passes_two_way():
+    """Two-way, no allow list: a rule that pulls a factor out of a slot of an evaluation declares what the
+    factor passes through THE helper; a rule that calls the helper so is such a rule. Not in the family:
+    ``proof.expansion.ActOverSumOpDefinition`` (it distributes an operator over a SUM of operators and pulls
+    no factor out of an evaluation slot), the ``∇`` direction slot (``ConnectionDirectionLinearity``: the
+    slot leads, KO r5 K-6) and the Leibniz rules (the next ratchet)."""
+    from tests.test_contract_rule_requirements import UNDECLARED_RULES
+
+    family, callers = set(), set()
+    for qual, cls, calls in _classes():
+        if calls & PULLS and _site_names(cls) & SLOT_NODES:
+            family.add(qual)
+        if _declares_passes(cls):
+            callers.add(qual)
+    assert family == callers, (sorted(family - callers), sorted(callers - family))
+    assert not family & UNDECLARED_RULES, sorted(family & UNDECLARED_RULES)
+    assert "jacopy.central.calculus.interior_rules.InteriorVectorLinearityDefinition" in family
+    assert "jacopy.packages.poisson.core.PVectorEvalLinearityDefinition" in family
+
+
+def _leibniz(cls):
+    if "Leibniz" in cls.name:
+        return True
+    for n in ast.walk(cls):  # the rule's ``name`` (a class attribute or ``self.name``)
+        if isinstance(n, ast.Assign) and any(_name(tg) == "name" for tg in n.targets):
+            if any(isinstance(c, ast.Constant) and isinstance(c.value, str) and "Leibniz" in c.value
+                   for c in ast.walk(n.value)):
+                return True
+    return False
+
+
+LEIBNIZ = {
+    "jacopy.central.algebroid.declarations.RightLeibnizDeclaration",
+    "jacopy.central.algebroid.declarations.LeftLeibnizDeclaration",
+    "jacopy.central.algebroid.rules.CoboundaryLinearityDefinition",
+    "jacopy.packages.generalized.courant_axioms.DLeibnizDefinition",
+    "jacopy.central.tangent.lie_bracket.LieBracketLeibnizDefinition",
+    "jacopy.packages.metric_affine.rules.ConnectionArgumentLeibnizDefinition",
+    # the wedge-Leibniz recursion asks in its module helper ``_sn_expand`` (one level of a module helper is
+    # read as the class's own: the recursion is the right place of the question)
+    "jacopy.central.tangent.schouten.SNExpansionDefinition",
+}
+
+
+def test_every_leibniz_rule_that_passes_a_factor_asks_the_order_judgment_two_way():
+    """Two-way, no allow list: a Leibniz rule that pulls a factor (which then passes the operator) asks
+    :func:`~jacopy.central.calculus.scalars.order_passable`; a rule class that asks it is such a rule."""
+    family, askers = set(), set()
+    for qual, cls, calls in _classes():
+        if calls & PULLS and _leibniz(cls):
+            family.add(qual)
+        if "order_passable" in calls:
+            askers.add(qual)
+    assert family == askers, (sorted(family - askers), sorted(askers - family))
+    assert family == LEIBNIZ, sorted(family ^ LEIBNIZ)
+
+
+# -------------------------------------------------------------------------------------- Leibniz behaviour
+def test_a_leibniz_rule_never_passes_a_conflicting_factor():
+    from jacopy.central.tangent.lie_bracket import LieBracketLeibnizDefinition
+
+    rule = LieBracketLeibnizDefinition(REG)
+    assert rule._scalar_split(Product(f, Y)) is not None  # noqa: SLF001
+    assert rule._scalar_split(Product(h1, Y)) is None  # noqa: SLF001
+    assert rule._scalar_split(Product(f2, Y)) is None  # noqa: SLF001
+
+
+def test_the_schouten_wedge_leibniz_never_passes_a_conflicting_factor():
+    from jacopy.central.tangent.schouten import _sn_expand
+
+    # plain f: the Leibniz expansion [X, f·Y] = X(f)·Y + f·[X, Y]; h1 (no one degree) is never pulled out and
+    # passed: no Leibniz sum (the bracket stays a bracket of the unsplit operand)
+    assert isinstance(_sn_expand(X, Product(f, Y), REG), Sum)
+    assert not isinstance(_sn_expand(X, Product(h1, Y), REG), Sum)
+    assert not isinstance(_sn_expand(Product(h1, Y), X, REG), Sum)
+
+
+def test_the_frame_pairing_rule_passes_the_coframe():
+    from jacopy.packages.metric_affine.frame_components import FramePairingScalarDefinition
+
+    rule = FramePairingScalarDefinition(REG)
+    assert type(rule).REQUIRES_DECLARED
+    reqs = rule.requirements(Pairing(an, Product(f, X)))
+    assert reqs and not admit(reqs, REG)  # the passed form is NonCommuting
+    assert admit(rule.requirements(Pairing(a, Product(f, X))), REG)
+
+
+def test_the_d_leibniz_splits_refuse_a_trailing_factor_that_may_not_move():
+    from jacopy.central.algebroid.rules import CoboundaryLinearityDefinition
+    from jacopy.packages.generalized.courant_axioms import DLeibnizDefinition
+
+    split_c = CoboundaryLinearityDefinition._scalar_leibniz_split  # noqa: SLF001
+    split_d = DLeibnizDefinition._split  # noqa: SLF001
+
+    class _R:
+        _registry = REG
+
+    for split in (split_c, split_d):
+        assert split(_R(), Product(f, g)) == (f, g)
+        assert split(_R(), Product(f, h1)) is None  # h1: no one degree, never passes D
+        assert split(_R(), Product(f, f2)) is None  # f2 moved in front of f

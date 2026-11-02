@@ -308,9 +308,11 @@ class SharpPairingLinearityDefinition(Definition):
         roles = self._roles(expr)
         if roles is None or isinstance(roles[0], (Sum, Neg)):
             return ()
-        X = roles[0]
+        X, alpha = roles[0], roles[1]
         _, scalars, _ = self._scalar_split(X)
-        return pull_requirements(X, scalars, registry=self._registry)
+        # the factor leaving the vector slot passes the form written before it (``⟨α, f·V⟩``; THE
+        # written order of an evaluation, K-SAG F26-KO r4 M-2, r5 item 1)
+        return pull_requirements(X, scalars, registry=self._registry, passes=(alpha,), module=True)
 
     def rewrite(self, expr: Expr) -> Expr:
         X, alpha, pair = self._roles(expr)

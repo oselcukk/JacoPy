@@ -549,6 +549,21 @@ class FramePairingScalarDefinition(Definition):
         sign, scalars, core = _scalar_core_split(expr.X, self._registry)
         return bool(scalars or sign) and _eligible(core, expr.alpha)
 
+    def requirements(self, expr: Expr):
+        """A factor pulled out of the vector slot may move, commutes with the
+        factors of the slot written before it, and passes the coframe written
+        before the slot (``⟨e^a, f·V⟩``: THE written order of an evaluation,
+        form first; K-SAG F26-KO r4 M-2, r5 item 1). A sign moves nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not isinstance(expr, Pairing):
+            return ()
+        _, scalars, _ = _scalar_core_split(expr.X, self._registry)
+        if not scalars:
+            return ()
+        slot = expr.X.arg if isinstance(expr.X, Neg) else expr.X
+        return pull_requirements(slot, scalars, registry=self._registry, passes=(expr.alpha,), module=True)
+
     def rewrite(self, expr: Expr) -> Expr:
         sign, scalars, core = _scalar_core_split(expr.X, self._registry)
         out: Expr = Pairing(expr.alpha, core)

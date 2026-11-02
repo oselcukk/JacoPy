@@ -322,6 +322,15 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                     break
                 if registry.hides(n, order):
                     hidden = True
+                if isinstance(n, (Integer, Rational)):
+                    # a numeral the caller declared of a non-zero degree: its type says degree 0, the
+                    # declaration says otherwise (KC r4 M-3, the Graded(0) + NonCommuting rule): no one
+                    # degree, never moved, never a sign or a zero
+                    g = registry.lookup(n, Graded).prop
+                    if g is not None and not plain_degree_zero(g, None, None):
+                        conflicting.append(n)
+                        ambiguous.append(n)
+                        continue
                 nc = registry.lookup(n, NonCommuting).prop is not None
                 ac = registry.lookup(n, AntiCommuting).prop is not None
                 if not (nc or ac):
@@ -370,8 +379,19 @@ def _record_order_reads(profile: OrderProfile, registry: PropertyRegistry) -> No
     """The declarations a verdict relies on become the reading step's
     hypotheses (raw facts, KS-8: the order reading lands in ``requires``)."""
     for n in profile.conflicting + profile.even + profile.noncommuting + profile.anticommuting + profile.odd_nodes:
-        for cls in (NonCommuting, AntiCommuting):
+        for cls in (NonCommuting, AntiCommuting) + ((Graded,) if isinstance(n, (Integer, Rational)) else ()):
             registry.lookup(n, cls, record=True)
+
+
+def order_constant(c: Expr, registry: Optional[PropertyRegistry]) -> bool:
+    """THE order judgment's ℝ-constant: :func:`is_real_constant` AND no node
+    of ``c`` carries an order declaration. The judgment reads the caller's
+    declarations BEFORE the type (KC r4 M-3, lead decision "what the caller
+    gave"): a numeral the caller declared ``NonCommuting`` /
+    ``AntiCommuting`` / of a non-zero degree is a conflicting declaration
+    (:class:`OrderProfile` ``conflicting``), never the free swap of a
+    constant."""
+    return is_real_constant(c, registry) and not order_profile(c, registry).declared
 
 
 _SCAN_RECORDED: dict = {}
@@ -448,7 +468,7 @@ def order_movable(c: Expr, registry: Optional[PropertyRegistry]):
     positive declarations it relies on."""
     from jacopy.proof.judgment import Status, Verdict  # noqa: WPS433 - the judgment sits above this module
 
-    if is_real_constant(c, registry):
+    if order_constant(c, registry):  # the declarations before the type (KC r4 M-3)
         return Verdict(Status.DEFINED, "real_constant")
     p = order_profile(c, registry)
     if not p.restricts:
@@ -536,7 +556,7 @@ def order_leads(c: Expr, registry: Optional[PropertyRegistry]):
 
     if not is_nonzero_function(c, registry):
         return Verdict(Status.UNRECOGNIZED, "not_a_function")
-    if is_real_constant(c, registry):
+    if order_constant(c, registry):  # the declarations before the type (KC r4 M-3)
         return Verdict(Status.DEFINED, "real_constant")
     p = order_profile(c, registry)
     if p.declared:
@@ -626,6 +646,9 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
         a_const, b_const = is_real_constant(a, registry), is_real_constant(b, registry)
     else:
         a_const, b_const = a in constants, b in constants
+    # the declarations before the type (KC r4 M-3): a constant carrying an order declaration (a numeral
+    # declared NonCommuting / AntiCommuting / of a non-zero degree) is no free swap; its profile decides
+    a_const, b_const = a_const and not pa.declared, b_const and not pb.declared
     if a_const or b_const:
         return Verdict(Status.DEFINED, "real_constant"), Degree.const(0)
     # the factor's own declarations, read TRACKED as the product sort always did (an absent one is a
@@ -749,12 +772,34 @@ def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=N
     return reqs
 
 
-def written_before_slot(evaluation: Expr, slot: int) -> tuple:
-    """The operands of a :class:`~jacopy.core.multi_eval.MultiEval` written
-    BEFORE its argument slot ``slot``: the head and the earlier argument
-    slots (``ω(X, f·Y)``: ``f`` leaving the second slot passes ``ω`` and
-    ``X``; K-SAG F26-KO r4 M-1, lead decision A)."""
-    return (evaluation.head, *evaluation.args[:slot])
+def written_before_slot(evaluation: Expr, slot: int, registry: Optional[PropertyRegistry] = None) -> tuple:
+    """The operands of a :class:`~jacopy.core.multi_eval.MultiEval` that a
+    factor leaving its argument slot ``slot`` PASSES: the head and the
+    earlier argument slots (``ω(X, f·Y)``: ``f`` leaving the second slot
+    passes ``ω`` and ``X``; K-SAG F26-KO r4 M-1, lead decision A).
+
+    A head whose slots are DECLARED fully symmetric or alternating
+    (THE reader :func:`~jacopy.core.symmetry.symmetry_of`, kinds
+    ``symmetric`` / ``alternating``) is passed alone (K-SAG F26-KO r5 M-1,
+    lead decision a): the earlier slots trade places with ``slot`` by the
+    declaration, which moves no factor, and the pull then leaves the FIRST
+    slot — ``ω(A, f·B) = −ω(f·B, A) = −f·ω(B, A) = f·ω(A, B)``: ``f`` passes
+    ``ω`` only. The verdict reads the declaration, never a symbol's name.
+    A head with no such declaration (a tensor) has its earlier slots
+    passed. A declaration that cannot be read passes everything."""
+    from jacopy.core.symmetry import symmetry_of  # noqa: WPS433 - THE reader of slot-symmetry declarations
+
+    passed = (evaluation.head, *evaluation.args[:slot])
+    if slot == 0:
+        return passed
+    try:
+        view = symmetry_of(evaluation, registry)
+    except Exception:  # noqa: BLE001 - a declaration the reading refuses frees nothing
+        return passed
+    if view is not None and view.symmetry.kind in ("symmetric", "alternating") and \
+            tuple(view.symmetry.slots) == tuple(range(len(evaluation.args))):
+        return (evaluation.head,)
+    return passed
 
 
 def slot_pass_requirements(passed, pulled, registry: Optional[PropertyRegistry] = None) -> list:
@@ -776,7 +821,7 @@ def slot_pass_requirements(passed, pulled, registry: Optional[PropertyRegistry] 
     for p in passed:
         section = kind_of(p, registry).kind in ("vector", "multivector")
         for s in pulled:
-            if section and not is_real_constant(s, registry):
+            if section and not order_constant(s, registry):
                 if Movable(p) not in reqs:
                     reqs.append(Movable(p))
             else:

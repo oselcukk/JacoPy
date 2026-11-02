@@ -202,6 +202,10 @@ class DLeibnizDefinition(Definition):
         )
 
     def _split(self, expr: Expr):
+        # each factor passes D (``f·D(g)``, ``g·D(f)``: THE order judgment's question for a passed
+        # factor, order_passable) and g moves in front of f (order_movable; K-SAG F26-KO r5 item 1)
+        from jacopy.central.calculus.scalars import order_movable, order_passable
+
         if isinstance(expr, Product) and len(expr.children) >= 2:
             head = expr.children[0]
             rest = expr.children[1:]
@@ -210,7 +214,9 @@ class DLeibnizDefinition(Definition):
             )
             if is_pullable_scalar(
                 head, self._registry
-            ) and is_scalar_function(rest_expr, self._registry):
+            ) and is_scalar_function(rest_expr, self._registry) \
+                    and all(order_passable(c, self._registry).admits for c in (head, rest_expr)) \
+                    and order_movable(rest_expr, self._registry).admits:
                 return head, rest_expr
         return None
 

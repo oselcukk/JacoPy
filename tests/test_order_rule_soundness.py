@@ -34,6 +34,7 @@ from jacopy.proof.judgment import admit  # noqa: E402
 UNSUPPORTED_WHEN_BROKEN = (
     "HeadScalarDefinition", "PairingVectorScalarDefinition", "PVectorEvalLinearityDefinition",
     "SharpVFLinearityDefinition", "NambuSharpLinearityDefinition", "SharpPairingLinearityDefinition",
+    "MultiEvalArgLinearityDefinition", "InteriorVectorLinearityDefinition",
 )
 #: The oracle does not model an unregistered Poisson / Nambu structure ("owners-unknown").
 UNSUPPORTED_WHEN_PLAIN = (
@@ -78,7 +79,40 @@ def _cases():
     # the head slot's broken condition: a function also declared AntiCommuting (no one degree) never leads
     rows.append(("HeadScalarDefinition", "broken", HeadScalarDefinition(reg), Pairing(Product(ac, a), X),
                  Product(ac, Pairing(a, X))))
+    rows += _passing_rows(reg, f, nc, X, a)
     return reg, rows
+
+
+def _passing_rows(reg, f, nc, X, a):
+    """The slot rules that declare what the pulled factor PASSES (K-SAG F26-KO r4 M-1, r5 item 1; K1 r5 M-b):
+    the condition is broken by the pulled factor (``nc``) and, separately, by the passed head (a plain ``f``
+    passing a ``NonCommuting`` head)."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus import MultiEvalArgLinearityDefinition
+    from jacopy.central.calculus.interior_rules import InteriorVectorLinearityDefinition
+    from jacopy.central.objects.interior import Interior
+
+    (Y,) = vector_fields("Ysnd")
+    (w,) = forms("wsnd", degree=2)
+    (wn,) = forms("wnsnd", degree=2)
+    (an,) = forms("ansnd", degree=1)
+    reg.declare(wn, NonCommuting())
+    reg.declare(an, NonCommuting())
+    rows = []
+    for s, label in ((f, "plain"), (nc, "broken")):
+        rows += [
+            ("MultiEvalArgLinearityDefinition", label, MultiEvalArgLinearityDefinition(reg),
+             MultiEval(w, X, Product(s, Y), slot_kind="vector"), Product(s, MultiEval(w, X, Y, slot_kind="vector"))),
+            ("InteriorVectorLinearityDefinition", label, InteriorVectorLinearityDefinition(reg),
+             Act(Interior(Product(s, X)), a), Product(s, Act(Interior(X), a))),
+        ]
+    rows += [  # the passed head broken
+        ("MultiEvalArgLinearityDefinition", "broken", MultiEvalArgLinearityDefinition(reg),
+         MultiEval(wn, X, Product(f, Y), slot_kind="vector"), Product(f, MultiEval(wn, X, Y, slot_kind="vector"))),
+        ("InteriorVectorLinearityDefinition", "broken", InteriorVectorLinearityDefinition(reg),
+         Act(Interior(Product(f, X)), an), Product(f, Act(Interior(X), an))),
+    ]
+    return rows
 
 
 REG, ROWS = _cases()

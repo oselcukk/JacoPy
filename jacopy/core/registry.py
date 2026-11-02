@@ -255,11 +255,34 @@ class PropertyRegistry:
     # ---- mutation: exact --------------------------------------------- #
 
     def declare(self, expr: Expr, prop: Property) -> None:
-        """Attach ``prop`` to the exact expression ``expr``."""
+        """Attach ``prop`` to the exact expression ``expr``.
+
+        A ``NonCommuting`` / ``AntiCommuting`` / ``Graded(k ≠ 0)`` declaration
+        on a NUMERAL (a library or a caller's ``Integer`` / ``Rational``, or
+        any closed numeral THE numeral reading reads) contradicts the
+        numeral's type (an ℝ-constant: degree 0, commuting with everything):
+        :class:`~jacopy.errors.ConflictingDeclarationError`, never a silent
+        override or refusal (K-SAG F26-KC r4 M-3, lead decision: "what the
+        caller gave"). ``Graded(0)`` and the other declarations the type
+        allows are accepted."""
         if not isinstance(expr, Expr):
             raise TypeError("Registry key must be an Expr")
         if not isinstance(prop, Property):
             raise TypeError("Can only declare Property instances")
+        from jacopy.core.properties import AntiCommuting, Graded, NonCommuting  # noqa: WPS433
+
+        if isinstance(prop, (NonCommuting, AntiCommuting)) or (
+                isinstance(prop, Graded) and prop.degree.as_int() not in (None, 0)):
+            from jacopy.core.expr import Integer, Rational  # noqa: WPS433
+            from jacopy.core.numeral import numeral_value  # noqa: WPS433 - THE numeral reading
+
+            if isinstance(expr, (Integer, Rational)) or numeral_value(expr).kind != "symbolic":
+                from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+                raise ConflictingDeclarationError(
+                    f"{prop!r} declared on the numeral {expr!r}: the declaration contradicts the numeral's "
+                    "type (an R-constant of degree 0 that commutes with everything)"
+                )
         self._own_degree_conflict(expr, prop)
         self._version += 1
         bucket = self._props[expr]

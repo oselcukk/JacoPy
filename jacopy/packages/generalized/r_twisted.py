@@ -128,6 +128,20 @@ class TildeInteriorFormLinearityDefinition(Definition):
             return zero_by_linearity(expr.op.form, "form", ((expr.arg, "any"),), self._registry)
         return self._split(expr.op.form)
 
+    def requirements(self, expr: Expr):
+        """The LEADING factor pulled out of the form slot may move and passes
+        the argument the form is contracted with (``ι̃_{f·ω} x``: the
+        evaluation of ``f·ω`` on ``x``, read as ``ι_{f·X} α`` is; THE order
+        judgment, K-SAG F26-KO r5 item 1). A sum, a negation, the zero move
+        nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        form = expr.op.form
+        if not (isinstance(form, Product) and len(form.children) >= 2):
+            return ()
+        return pull_requirements(form, [form.children[0]], registry=self._registry, passes=(expr.arg,),
+                                 module=True)
+
     def rewrite(self, expr: Expr) -> Expr:
         form = expr.op.form
         arg = expr.arg

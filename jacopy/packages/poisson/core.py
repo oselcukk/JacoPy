@@ -639,17 +639,22 @@ class PVectorEvalLinearityDefinition(Definition):
 
     def requirements(self, expr: Expr):
         """The slot :meth:`rewrite` splits: a sum moves nothing; a pulled
-        factor may move and commutes with the factors written before it
-        (THE order judgment; K-SAG F25-6 lane O)."""
-        from jacopy.central.calculus.scalars import pull_requirements
+        factor may move, commutes with the factors of its slot written before
+        it, and passes what is written before the slot: the p-vector head
+        (an alternating head is passed alone,
+        :func:`~jacopy.central.calculus.scalars.written_before_slot`; THE order
+        judgment; K-SAG F25-6 lane O, F26-KO r5 S-2: ``π_n(f·α, β) =
+        f·π_n(α, β)`` is no permission)."""
+        from jacopy.central.calculus.scalars import pull_requirements, written_before_slot
 
-        for slot in expr.args:
+        for i, slot in enumerate(expr.args):
             if not self._splittable(slot):
                 continue
             if isinstance(slot, Sum):
                 return ()
             scalars, _ = self._scalar_split(slot)
-            return pull_requirements(slot, scalars, registry=self._registry)
+            return pull_requirements(slot, scalars, registry=self._registry,
+                                     passes=written_before_slot(expr, i, self._registry), module=True)
         return ()
 
     def rewrite(self, expr: Expr) -> Expr:

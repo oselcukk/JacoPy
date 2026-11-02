@@ -97,12 +97,22 @@ class RightLeibnizDeclaration(Definition):
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
             and _typed_site(expr, self._registry)  # its operands SHOWN to be sections of the structure (F25G T2a K1)
-            and _scalar_split(expr.v, self._registry) is not None
+            and self._split(expr.v) is not None
         )
 
+    def _split(self, slot: Expr):
+        """THE pull-out of the leading function, which then passes ``u`` and
+        the bracket (``f·[u, v]``): THE order judgment's question for a passed
+        factor (:func:`~jacopy.central.calculus.scalars.order_passable`; K-SAG
+        F26-KO r5 item 1). The declared axiom speaks of commuting functions:
+        a factor the judgment does not pass is outside its hypothesis."""
+        from jacopy.central.calculus.scalars import order_passable
+
+        split = _scalar_split(slot, self._registry)
+        return split if split is not None and order_passable(split[0], self._registry).admits else None
 
     def rewrite(self, expr: Expr) -> Expr:
-        f, v = _scalar_split(expr.v, self._registry)
+        f, v = self._split(expr.v)
         u = expr.u
         return Sum(
             Product(Act(self._alg.anchor(u), f), v),
@@ -135,12 +145,23 @@ class LeftLeibnizDeclaration(Definition):
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)  # THE ownership test (carrier, not name)
             and _typed_site(expr, self._registry)  # positive typing (F25G T2a K1)
-            and _scalar_split(expr.u, self._registry) is not None
+            and self._split(expr.u) is not None
         )
 
+    def _split(self, slot: Expr):
+        """THE pull-out of the leading function, which then passes the
+        bracket (``f·[u, v]``, ``ρ(v)(f)``): THE order judgment's question for
+        a passed factor (:func:`~jacopy.central.calculus.scalars.order_passable`;
+        K-SAG F26-KO r5 item 1). The declared axiom speaks of commuting
+        functions: a factor the judgment does not pass is outside its
+        hypothesis."""
+        from jacopy.central.calculus.scalars import order_passable
+
+        split = _scalar_split(slot, self._registry)
+        return split if split is not None and order_passable(split[0], self._registry).admits else None
 
     def rewrite(self, expr: Expr) -> Expr:
-        f, u = _scalar_split(expr.u, self._registry)
+        f, u = self._split(expr.u)
         v = expr.v
         return Sum(
             Neg(Product(Act(self._alg.anchor(v), f), u)),

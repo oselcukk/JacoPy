@@ -260,6 +260,27 @@ class MultivectorInteriorLinearityDefinition(Definition):
         pieces = self._pieces(expr.op.multivector)
         return pieces is not None and self._homogeneous(expr.op, pieces)
 
+    def requirements(self, expr: Expr):
+        """A factor pulled out of the multivector slot may move, commutes
+        with the factors of the slot written before it, and passes the
+        contracted argument (``ι_{f·P} x`` is the evaluation of ``x`` on
+        ``f·P``, argument first: THE written order of an evaluation; K-SAG
+        F26-KO r4 M-2, r5 item 1). A sum, a negation, the zero and the
+        0-vector case (``ι_f x = f·x``: ``f`` stays in front) move nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements, scalar_split
+
+        if not (isinstance(expr, Act) and isinstance(expr.op, MultivectorInterior)):
+            return ()
+        P = expr.op.multivector
+        if P == Integer(0) or self._zero_vector(expr.op) or not (isinstance(P, Product) and len(P.children) >= 2):
+            return ()
+        split = scalar_split(P, self._registry, anywhere=True)
+        if split is None:
+            return ()
+        scalar = split[0]
+        pulled = list(scalar.children) if isinstance(scalar, Product) and scalar not in P.children else [scalar]
+        return pull_requirements(P, pulled, registry=self._registry, passes=(expr.arg,), module=True)
+
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.central.calculus.scalars import (
             scalar_split,

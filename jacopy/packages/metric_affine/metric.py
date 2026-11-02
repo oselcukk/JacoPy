@@ -296,6 +296,27 @@ class MetricValueBilinearityDefinition(Definition):
             any(self._splittable(s) for s in expr.rewritable_slots) or self._zero(expr)
         )
 
+    def requirements(self, expr: Expr):
+        """The slot :meth:`rewrite` splits: a sum, a negation, the zero move
+        nothing; a pulled factor may move (THE order judgment; K-SAG F26-KO r5
+        item 1). The metric is symmetric by definition, so the factor passes
+        its head alone (lead decision a: the earlier slot trades places by
+        the symmetry, which moves no factor); the head is the library metric
+        named by the node, no expression of the caller and no order
+        declaration on it: nothing is passed."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not isinstance(expr, MetricValue) or self._zero(expr):
+            return ()
+        for slot in expr.rewritable_slots:
+            if not self._splittable(slot):
+                continue
+            if isinstance(slot, (Sum, Neg)):
+                return ()
+            scalar, _ = self._scalar_split(slot)
+            return pull_requirements(slot, [scalar], registry=self._registry, passes=(), module=True)
+        return ()
+
     def rewrite(self, expr: Expr) -> Expr:
         slots = tuple(expr.rewritable_slots)
         if self._zero(expr):

@@ -1460,12 +1460,15 @@ class HeadScalarDefinition(Definition):
 
     def requirements(self, expr: Expr):
         """Each pulled factor may move, and commutes with every factor of the
-        head written before it (THE order judgment; K-SAG F25-6 lane O)."""
+        head written before it (THE order judgment; K-SAG F25-6 lane O). The
+        head slot LEADS the evaluation: nothing is written before it, nothing
+        is passed (``passes=()``, the slot-pull ratchet's explicit answer)."""
         from jacopy.central.calculus.scalars import pull_requirements
 
         head = expr.alpha if isinstance(expr, Pairing) else expr.head
         split = self._split(head)
-        return () if split is None else pull_requirements(head, split[0], leads=True, registry=self._registry)
+        return () if split is None else pull_requirements(head, split[0], leads=True, registry=self._registry,
+                                                          passes=())
 
     def rewrite(self, expr: Expr) -> Expr:
         if isinstance(expr, Pairing):
@@ -1814,8 +1817,10 @@ class MultiEvalArgLinearityDefinition(Definition):
         slot written before it, and passes every operand written before the
         slot, the head and the earlier argument slots (passing one is a move:
         THE order judgment; K-SAG F26-KO r4 M-1, lead decision A:
-        ``ω_n(f·X, Y) = f·ω_n(X, Y)`` and ``ω(X_n, f·Y) = f·ω(X_n, Y)`` are
-        no permission)."""
+        ``ω_n(f·X, Y) = f·ω_n(X, Y)`` and, for a tensor ``t``,
+        ``t(X_n, f·Y) = f·t(X_n, Y)`` are no permission). A head declared
+        symmetric / alternating is passed alone (r5 M-1:
+        :func:`~jacopy.central.calculus.scalars.written_before_slot`)."""
         from jacopy.central.calculus.scalars import pull_requirements, written_before_slot
         from jacopy.core.expr import Product
 
@@ -1828,8 +1833,8 @@ class MultiEvalArgLinearityDefinition(Definition):
             if split is not None:
                 scalar, _ = split
                 return pull_requirements(a, list(scalar.children) if isinstance(scalar, Product) else [scalar],
-                                         registry=self._registry, passes=written_before_slot(expr, i),
-                                         module=True)
+                                         registry=self._registry,
+                                         passes=written_before_slot(expr, i, self._registry), module=True)
         return ()
 
     def rewrite(self, expr: Expr) -> Expr:

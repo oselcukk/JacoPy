@@ -213,6 +213,22 @@ class InteriorVectorLinearityDefinition(Definition):
             return zero_by_linearity(vec, "tangent", ((expr.arg, "any"),), self._registry)
         return self._split(vec)
 
+    def requirements(self, expr):
+        """A pulled factor may move, commutes with every factor of the vector
+        written before it, and passes the FORM: ``ι_{f·X} α`` is
+        ``⟨α, f·X⟩`` (THE written order of an evaluation, form first; K-SAG
+        F26-KO r4 M-2 and r5 S-1, lead decision A: ``ι_{f·X} α_n =
+        f·ι_X α_n`` is no permission). A sum, a negation, the zero vector move
+        nothing."""
+        from jacopy.core.expr import Product
+        from jacopy.central.calculus.scalars import is_pullable_scalar, pull_requirements
+
+        vec = expr.op.vector
+        if not (isinstance(vec, Product) and len(vec.children) >= 2):
+            return ()
+        scalars = [c for c in vec.children if is_pullable_scalar(c, self._registry)]
+        return pull_requirements(vec, scalars, registry=self._registry, passes=(expr.arg,), module=True)
+
     def rewrite(self, expr):
         from jacopy.core.expr import Integer, Neg, Product, Sum
         from jacopy.central.calculus.scalars import (

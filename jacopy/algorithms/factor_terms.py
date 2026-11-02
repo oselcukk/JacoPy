@@ -127,7 +127,8 @@ def _enters_slot(coeffs, evaluation, registry) -> bool:
             return True
         passed = (evaluation.alpha,)
     else:
-        passed = written_before_slot(evaluation, len(evaluation.args) - 1)
+        # a head declared symmetric / alternating is passed alone (K-SAG F26-KO r5 M-1)
+        passed = written_before_slot(evaluation, len(evaluation.args) - 1, registry)
     return slot_pass_admits(passed, coeffs, registry)
 
 

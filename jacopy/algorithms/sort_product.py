@@ -100,9 +100,11 @@ def _is_real_constant(factor: Expr, registry: PropertyRegistry) -> bool:
     degree 0 without a Graded declaration."""
     global _IS_REAL_CONSTANT
     if _IS_REAL_CONSTANT is None:
-        from jacopy.central.calculus.scalars import is_real_constant  # noqa: WPS433
+        # THE order judgment's constant: a numeral the caller declared NonCommuting / AntiCommuting /
+        # of a non-zero degree is no constant of the sort (KC r4 M-3: the declarations before the type)
+        from jacopy.central.calculus.scalars import order_constant  # noqa: WPS433
 
-        _IS_REAL_CONSTANT = is_real_constant
+        _IS_REAL_CONSTANT = order_constant
     return _IS_REAL_CONSTANT(factor, registry)
 
 
