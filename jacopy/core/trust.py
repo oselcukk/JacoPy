@@ -99,18 +99,17 @@ def is_nominal_class(sub, cls) -> bool:
     and never ``in`` (a metaclass ``__eq__`` would). Memoized for a VERIFIED
     library class ``sub`` (its MRO is the library's; merge MERGE-F26-OC,
     performance), keyed by identity."""
-    library = _VERIFIED.get(id(sub)) is sub and (
-        all(_VERIFIED.get(id(c)) is c for c in cls) if type(cls) is tuple else _VERIFIED.get(id(cls)) is cls)
-    if library:  # library classes only: the memo never keeps a caller's class alive
-        hit = _NOMINAL.get((id(sub), id(cls)))
-        if hit is not None and hit[0] is sub and hit[1] is cls:
-            return hit[2]
+    hit = _NOMINAL.get((id(sub), id(cls)))
+    if hit is not None and hit[0] is sub and hit[1] is cls:
+        return hit[2]
     mro = _mro(sub)
     if type(cls) is tuple:
         answer = any(k is c for k in mro for c in cls)
     else:
         answer = any(k is cls for k in mro)
-    if library:
+    # library classes only: the memo never keeps a caller's class alive
+    if _VERIFIED.get(id(sub)) is sub and (
+            all(_VERIFIED.get(id(c)) is c for c in cls) if type(cls) is tuple else _VERIFIED.get(id(cls)) is cls):
         if len(_NOMINAL) >= 8192:
             _NOMINAL.clear()
         _NOMINAL[(id(sub), id(cls))] = (sub, cls, answer)  # both held: their ids are not reused
