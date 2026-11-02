@@ -273,14 +273,71 @@ def _resolve(cls, name):
     return None, None
 
 
-def _self_reads(fn):
+def _self_uses(fn, me=None):
+    """``(reads, calls, imports)`` of ``fn`` on its node parameter ``me`` (default: its first parameter):
+    the attribute names read on it, the calls it passes the node to (``(callee, position, keyword)``)
+    and the names the body imports (``name -> (module, attribute)``)"""
     tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
     fdef = tree.body[0]
-    if not fdef.args.args:
-        return set()
-    me = fdef.args.args[0].arg
-    return {n.attr for n in ast.walk(fdef)
-            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == me}
+    params = [a.arg for a in fdef.args.posonlyargs + fdef.args.args]
+    if me is None:
+        if not params:
+            return set(), [], {}
+        me = params[0]
+
+    def is_me(x):
+        return isinstance(x, ast.Name) and x.id == me
+
+    reads = {n.attr for n in ast.walk(fdef) if isinstance(n, ast.Attribute) and is_me(n.value)}
+    calls = []
+    for n in ast.walk(fdef):
+        if isinstance(n, ast.Call):
+            calls.extend((n.func, i, None) for i, a in enumerate(n.args) if is_me(a))
+            calls.extend((n.func, None, kw.arg) for kw in n.keywords if is_me(kw.value))
+    imports = {a.asname or a.name: (n.module, a.name) for n in ast.walk(fdef)
+               if isinstance(n, ast.ImportFrom) and n.module and not n.level for a in n.names}
+    return reads, calls, imports
+
+
+#: the calls a library ``_key`` (or code it resolves) passes the NODE itself to, and why the reads they
+#: make need no row of ``trust.KEY_READS`` (KC r5 K-6 / K1 r5 K-3). Any other call that passes the node
+#: on is followed into the callee when it is a library function (its reads on the parameter that
+#: receives the node count); a callee the ratchet cannot resolve turns it red
+SELF_CALLS = {
+    "builtins.type": "reads the node's class, no attribute of the node",
+    "jacopy.core.binding.canonical_binder_key":
+        "THE generic identity walk (order.structural_key): it reads IDENTITY_READS / BINDER_READS only, "
+        "on every node alike (trust._read_on)",
+}
+
+
+def _callee(func, fn, imports):
+    """the object a call's callee expression names in ``fn`` (a global, a builtin, a name the body
+    imports, or an attribute of such a class), else ``None``"""
+    import builtins
+
+    def named(name):
+        if name in imports:
+            mod, attr = imports[name]
+            try:
+                return getattr(importlib.import_module(mod), attr, None)
+            except ImportError:
+                return None
+        return fn.__globals__.get(name, getattr(builtins, name, None))
+
+    if isinstance(func, ast.Name):
+        return named(func.id)
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        base = named(func.value.id)
+        if inspect.isclass(base):
+            return _resolve(base, func.attr)[1]
+    return None
+
+
+def _qualified(obj):
+    obj = obj.__func__ if isinstance(obj, (staticmethod, classmethod)) else obj
+    mod, qual = getattr(obj, "__module__", None), getattr(obj, "__qualname__", None)
+    return f"{mod}.{qual}" if mod and qual else None
 
 
 _SLOT_KINDS = ("member_descriptor", "getset_descriptor")
@@ -290,35 +347,52 @@ def _in_library(k):
     return k.__module__.startswith("jacopy.")
 
 
-def _key_closure(cls, library=_in_library):
+def _key_closure(cls, library=_in_library, hits=None, allowed=None):
     """the names ``cls``'s library ``_key`` reads on the node through code ``cls`` resolves (methods and
-    properties of the library, transitively), with what each resolves to"""
+    properties of the library, transitively; library functions the node is passed to), with what each
+    resolves to. A call passing the node to a callee in ``allowed`` (default :data:`SELF_CALLS`) is
+    recorded in ``hits``; one the ratchet cannot follow is a ``<passes the node to …>`` entry"""
+    allowed = SELF_CALLS if allowed is None else allowed
     owner, fn = _resolve(cls, "_key")
     if owner is None or not library(owner):
         return {}
-    out, todo, seen = {}, [("_key", fn)], set()
+    out, todo, seen = {}, [(fn, None)], set()
     while todo:
-        name, f = todo.pop()
-        if name in seen:
-            continue
-        seen.add(name)
+        f, me = todo.pop()
         f = f.fget if isinstance(f, property) else f
         if isinstance(f, (staticmethod, classmethod)):
             f = f.__func__
-        if not inspect.isfunction(f):
+        if not inspect.isfunction(f) or (f, me) in seen:
             continue
-        for r in _self_reads(f):
+        seen.add((f, me))
+        reads, calls, imports = _self_uses(f, me)
+        for r in reads:
             k, obj = _resolve(cls, r)
             out[r] = "unresolved" if k is None else type(obj).__name__
             if k is not None and library(k) and (inspect.isfunction(obj) or isinstance(obj, property)):
-                todo.append((r, obj))
+                todo.append((obj, None))
+        for func, pos, kw in calls:
+            target = _callee(func, f, imports)
+            q = _qualified(target) if target is not None else None
+            if q in allowed:
+                if hits is not None:
+                    hits.add(q)
+                continue
+            g = target.__func__ if isinstance(target, (staticmethod, classmethod)) else target
+            if inspect.isfunction(g) and library(g):
+                params = list(inspect.signature(g).parameters)
+                name = kw if kw is not None else (params[pos] if pos < len(params) else None)
+                if name is not None:
+                    todo.append((g, name))
+                    continue
+            out[f"<passes the node to {ast.unparse(func)}>"] = "unfollowed-call"
     return out
 
 
-def _key_reads_in_code(classes, library=_in_library):
+def _key_reads_in_code(classes, library=_in_library, hits=None, allowed=None):
     found = {}
     for cls in classes:
-        for name, kind in _key_closure(cls, library).items():
+        for name, kind in _key_closure(cls, library, hits, allowed).items():
             if name == "_key" or name in trust.IDENTITY_READS or kind in _SLOT_KINDS:
                 continue
             found.setdefault(name, set()).add(cls)
@@ -330,8 +404,55 @@ def _key_reads_in_code(classes, library=_in_library):
 def test_ratchet_key_reads_are_exactly_what_the_library_keys_read():
     _library_modules()
     classes = [c for c in _all_subclasses(Expr) if c.__module__.startswith("jacopy.")]
-    found = _key_reads_in_code(classes)
+    hits = set()
+    found = _key_reads_in_code(classes, hits=hits)
     assert found == {k: set(v) for k, v in trust.KEY_READS.items()}, (found, trust.KEY_READS)
+    # two-way: every allowed call that passes the node on is still made (no stale row)
+    assert hits == set(SELF_CALLS), (hits, set(SELF_CALLS))
+
+
+def _seed_part(node):
+    return node._hidden_part
+
+
+class _Opaque:
+    def part(self, node):
+        return 1
+
+
+_OBJ = _Opaque()
+
+
+def test_wrong_fix_the_key_reads_ratchet_follows_the_node_into_a_helper():
+    class SeededHelper(Form):
+        _hidden_part = 1
+
+        def _key(self):
+            return (self._name, _seed_part(self))
+
+    class SeededHidden(Form):
+        def _key(self):
+            return (self._name, _OBJ.part(self))
+
+    me = f"{SeededHelper.__module__}.{SeededHelper.__qualname__}"
+    # a library helper the node is passed to: its reads on that parameter are the _key's reads
+    found = _key_reads_in_code([SeededHelper], library=lambda k: k in (SeededHelper, _seed_part) or _in_library(k))
+    assert found == {"_hidden_part": {me}}
+    # a callee the ratchet cannot resolve: reported, never silently skipped
+    found = _key_reads_in_code([SeededHidden], library=lambda k: k is SeededHidden or _in_library(k))
+    assert found == {"<passes the node to _OBJ.part>": {f"{SeededHidden.__module__}.{SeededHidden.__qualname__}"}}
+
+
+def test_wrong_fix_an_allowed_self_call_removed_turns_the_ratchet_red():
+    from jacopy.core.indexed_sum import IndexedSum
+
+    hits = set()
+    assert _key_reads_in_code([IndexedSum], hits=hits) == {}
+    assert hits == {"jacopy.core.binding.canonical_binder_key"}
+    allowed = {k: v for k, v in SELF_CALLS.items() if k != "jacopy.core.binding.canonical_binder_key"}
+    # followed into the generic walk instead, the ratchet meets a callee it cannot resolve: red
+    found = _key_reads_in_code([IndexedSum], allowed=allowed)
+    assert any(k.startswith("<passes the node to ") for k in found), found
 
 
 def test_wrong_fix_the_key_reads_ratchet_sees_a_new_method_read():

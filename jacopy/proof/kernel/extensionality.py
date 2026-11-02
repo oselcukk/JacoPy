@@ -1123,11 +1123,18 @@ def _definedness(c, reg, *, strict: bool) -> int:
     power of a possible zero), else :data:`_UNRECOGNIZED` when one is of
     unrecognized definedness (``power_domain`` UNRECOGNIZED), else
     :data:`_DEFINED`. ``strict`` stops at the first answer that is not
-    DEFINED (the strict test needs no more)."""
+    DEFINED (the strict test needs no more). A caller's subclass of
+    :class:`~jacopy.core.expr.Power` is of UNRECOGNIZED definedness, whatever
+    its exponent: the judgment's own ``foreign_node`` row (``power_domain``
+    reads the library's class only; K-SAG F26 C, KC r5 K-1)."""
     from jacopy.core.expr import Power
 
     worst = _DEFINED
-    if type(c) is Power and c.exponent_class() not in ("natural", "zero"):
+    if isinstance(c, Power) and type(c) is not Power:
+        if strict:
+            return _UNRECOGNIZED
+        worst = _UNRECOGNIZED
+    elif type(c) is Power and c.exponent_class() not in ("natural", "zero"):
         # THE definedness judgment of a power (structural mode; one source with the gate and the
         # typing, jacopy.proof.kernel.power_domain): undefined (a negative power of a zero, the even
         # root of a negative numeral, a non-scalar base) or, with no registry known, a negative power
