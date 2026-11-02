@@ -11,6 +11,88 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG Faz 2.6: lanes O, C and the merge MERGE-F26-OC)
+
+The order of factors (lane O):
+
+- One order judgment (`jacopy.central.calculus.scalars.order_judgment`,
+  `order_movable`, `order_passable`) answers every question of the form
+  "may these factors trade places" or "may this factor leave its slot".
+  It is asked by the product sort, `Commutes`, the new `Movable`
+  requirement, the scalar pull-out of every linear slot (leading factor
+  included), the slot collection of `simplify`, the graded Leibniz rules
+  (including those of the packages and the cited Bourbaki Leibniz
+  theorems) and the oracle.
+- A function that the caller also declares `NonCommuting` /
+  `AntiCommuting` (conflicting declarations) is never moved, pulled out of
+  a slot, passed by a graded derivation, or turned into a sign or a zero.
+  The following are now RESIDUAL: `h·h = 0`, `h·f = f·h`, `h·dh = dh·h`,
+  `d(h·h) = 2h·dh`, `d(h·k) = dh·k + h·dk`, `⟨a, h·X⟩ = h·a(X)`,
+  `w(X, h·Y) = h·w(X,Y)`, `∇_{hX}Y = h∇_XY`, `[h·u, v]_E` and
+  `f·h·f^(-1) = h`. An open goal names each conflicting factor together
+  with its declarations, for example "a function (Graded(0)) also declared
+  NonCommuting" or "a value of even degree also declared AntiCommuting".
+- A `NonCommuting` node anywhere in a factor's tree forbids the move: a
+  power's base, a slot, or an application (`X(f)·h = h·X(f)` with `f`
+  NonCommuting is RESIDUAL). `AntiCommuting` gives `-1` only between two
+  consistently odd factors. A lone `AntiCommuting` factor commutes only
+  past a partner shown to have even degree.
+- `AntiCommuting` on a graded value (a form, a multivector, a `Graded`
+  element) is read against its degree. On an odd degree the sign is the
+  degree law's. On an even degree the declaration conflicts with the
+  degree, so the factor is never moved, signed or zeroed. On vector fields
+  and operators it remains the caller's own statement.
+- A factor pulled out of an evaluation slot passes what is written before
+  that slot: the form of `⟨α, f·X⟩` and `ι_{f·X}α`, and the head and
+  earlier slots of `ω(X, f·Y)`. A symmetric or alternating head is passed
+  on its own. Slot-linearity rules declare this through `Movable` /
+  `Commutes` requirements, including the multi-evaluation, interior,
+  partial-evaluation, multivector-interior, metric and frame-pairing rules
+  and the Poisson / Nambu sharp rules.
+- `d(d(f)) = 0` is a definitional rule for functions only (derived
+  without the rule it backs). `d(d(α))` for a 1-form stays open.
+- The wedge normal form and the bare `canonicalize_by_symmetry` ask the
+  order judgment. `w∧w` of an even-degree form is no longer zero, and a
+  repeated factor of unknown parity is no longer a certain zero.
+- Declaring `NonCommuting` / `AntiCommuting` / `Graded(k ≠ 0)` on a
+  numeral (a library or caller `Integer` / `Rational`, or closed
+  arithmetic of them) raises `ConflictingDeclarationError`, through both
+  `declare` and `declare_for_class`.
+- The oracle returns UNSUPPORTED (never AGREE) on a symbol, form,
+  multivector or vector field declared `NonCommuting` / `AntiCommuting`.
+
+Caller subclasses (lane C; see the trust model, "Trust model: caller
+subclasses"):
+
+- A caller subclass of a concrete library class (for example
+  `class MyPower(Power)`) no longer enters any library rewrite on any path,
+  the bare API included: rule firing, `canonicalize`, `simplify`,
+  `sort_product`, `collect_terms`, `normalize_alternating` and
+  `product_rule`. The node stays in its own class while its library
+  children may be rewritten. `canonicalize(MyPower(f, −1)·f)` is no longer
+  `1`. A caller operator that states no product rule of its own is not
+  distributed over a sum.
+- The rebuild methods of library nodes (`_rebuild`, `with_slots`,
+  `with_*`) keep the caller's class, and a caller's own `_rebuild` is
+  never called by the library.
+- The type is inherited and the value is not. `kind_of(Act(MyOp, x))`,
+  `MyPairing(a, 0)` and `MySum()` are not the zero. `has_typing_contract`
+  gives a caller subclass the library class's contract.
+- Caller numerals follow one policy: `MyInt(v)` stays a `MyInt` and is
+  never the library's numeral. `MyInt(0)·f = 0`, `MyInt(0) + f = f` and
+  `MyInt(1)·f = f` are now RESIDUAL.
+- Identity is the library's structural key. A caller class that overrides
+  the identity protocol (`_key`, `children`, … or an attribute hook) gives
+  its nodes an opaque identity: such a node is equal only to itself, its
+  edges are not read, and a result whose goal holds one names it in
+  `requires` (kind `caller`). Judgments compare expressions with
+  `trust.same_value`, never with a caller's `__eq__`. The registry, its
+  facts and the trust caches key classes by identity. An ABC registration
+  is not membership.
+- `with_form_agreement` no longer swallows a library error, and
+  `raised_in_callers_code` no longer counts third-party (site-packages)
+  frames as the caller's.
+
 ### Breaking (K-SAG pilot P: lanes P1, P2 and the merge MERGE-PILOT)
 
 - **`Power.exponent_class()` has two new classes**: `"irrational"` (a closed numeral exponent with no
