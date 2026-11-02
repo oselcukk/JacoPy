@@ -3,14 +3,16 @@ the two lanes left to each other, each with its regression test and a wrong-fix 
 
 * a. an open goal names each conflicting order declaration for what it is: an even-degree value declared
   ``AntiCommuting`` is no "function (Graded(0))".
+* b. where the lanes met, one verdict: an application of a NonCommuting function and a NonCommuting caller
+  compound never move (every path), their undeclared twins do.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from jacopy.central.objects import forms, functions
-from jacopy.core.expr import Product
+from jacopy.central.objects import forms, functions, vector_fields
+from jacopy.core.expr import Product, Sum
 from jacopy.core.properties import AntiCommuting, NonCommuting
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.result import prove
@@ -57,3 +59,61 @@ def test_a_wrong_fix_the_report_of_conflicting_functions_only_is_seen(monkeypatc
         (n, why) for n, why in real(expr, registry) if "function" in why))
     even = prove(Product(w1, w2), Product(w2, w1), registry=reg)
     assert even.status == "RESIDUAL" and "w1 (" not in (even.reason or "")
+
+
+# --------------------------------------------------------------------- #
+# b. one verdict where the two lanes met: the sort, the gate, the judge  #
+# --------------------------------------------------------------------- #
+
+
+class MySum(Sum):
+    pass
+
+
+PATHS = ("expand", "search")
+
+
+def _prove(lhs, rhs, reg, method):
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+
+    return prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg, method=method)
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_b_an_application_of_a_noncommuting_function_never_moves(method):
+    """``X(f2)·h2 = h2·X(f2)`` (f2 NonCommuting): THE order judgment reads the application's argument (lane O,
+    R1-S2); lane C's tree closed it on expand (its sort read no subtree). One verdict after the merge."""
+    reg = PropertyRegistry()
+    f, h, f2, h2 = functions("f h f2 h2", registry=reg)
+    reg.declare(f2, NonCommuting())
+    (X,) = vector_fields("X")
+    assert _prove(Product(X(f2), h2), Product(h2, X(f2)), reg, method).status == "RESIDUAL"
+    assert _prove(Product(X(f), h), Product(h, X(f)), reg, method).status == "CLOSED"  # the twin
+
+
+def test_b_wrong_fix_an_order_reading_of_the_root_only_is_seen(monkeypatch):
+    import jacopy.central.calculus.scalars as S
+    import jacopy.core.fields as F
+
+    reg = PropertyRegistry()
+    f2, h2 = functions("f2 h2", registry=reg)
+    reg.declare(f2, NonCommuting())
+    (X,) = vector_fields("X")
+    monkeypatch.setattr(F, "iter_identity_nodes", lambda c: iter((c,)))
+    monkeypatch.setattr(S, "_PROFILE_CACHE", {})
+    assert _prove(Product(X(f2), h2), Product(h2, X(f2)), reg, "expand").status == "CLOSED"
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_b_a_noncommuting_caller_compound_never_moves(method):
+    """KC r4 O4: ``c·v = v·c`` with ``c = MySum(v, v)`` declared NonCommuting was CLOSED on lane O's tree (its
+    bare canonical form read the caller's sum as a library sum) and RESIDUAL on lane C's; the twins close."""
+    reg = PropertyRegistry()
+    u, v = functions("u v", registry=reg)
+    reg.declare(u, NonCommuting())
+    c = MySum(v, v)
+    reg.declare(c, NonCommuting())
+    assert _prove(Product(c, v), Product(v, c), reg, method).status == "RESIDUAL"
+    assert _prove(Product(c, u), Product(u, c), reg, method).status == "RESIDUAL"
+    assert _prove(Product(Sum(v, v), v), Product(v, Sum(v, v)), reg, method).status == "CLOSED"
+    assert _prove(Product(Sum(u, v), u), Product(u, Sum(u, v)), reg, method).status == "RESIDUAL"
