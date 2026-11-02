@@ -452,10 +452,11 @@ def _same_base(a: Expr, b: Expr) -> bool:
     """``a`` and ``b`` are powers (or the bare factor) of ONE base: powers of
     one element commute, whatever the element (``nc·nc^(−1) = 1``)."""
     from jacopy.core.expr import Power
+    from jacopy.core.trust import same_value  # noqa: WPS433 - THE expression identity (no caller __eq__)
 
     ba = a.base if library_instance(a, Power) else a
     bb = b.base if library_instance(b, Power) else b
-    return ba == bb
+    return same_value(ba, bb)
 
 
 def order_movable(c: Expr, registry: Optional[PropertyRegistry]):

@@ -229,9 +229,10 @@ def _judge_commutes(req: Commutes, registry, mode: Mode) -> Verdict:
     anticommute) and UNRECOGNIZED ``order_sign_unknown`` for a symbolic one.
     Never CONDITIONAL (in either mode)."""
     from jacopy.central.calculus.scalars import order_judgment
+    from jacopy.core.trust import same_value  # noqa: WPS433 - THE expression identity (no caller __eq__)
 
     a, b = req.left, req.right
-    if a == b:
+    if same_value(a, b):
         return Verdict(Status.DEFINED, "same_factor")
     try:
         verdict, delta = order_judgment(a, b, registry, module=req.module)

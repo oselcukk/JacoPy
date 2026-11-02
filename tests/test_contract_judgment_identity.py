@@ -174,7 +174,9 @@ JUDGMENT_MODULES = ("proof/replay.py", "proof/strategies.py", "proof/search.py",
                     "proof/validity.py", "proof/result.py",
                     # correction round 2 (K1 r2 K-1): the verifier's "did the unfolding change it"
                     # decides whether a step is recorded
-                    "proof/verifier.py")
+                    "proof/verifier.py",
+                    # the merge of lanes O and C (MERGE-F26-OC): the Commutes judge's "same factor"
+                    "proof/judgment.py")
 
 #: (module, function, source) of every ``==`` / ``!=`` of two non-literal operands left in a judgment
 #: module: none of them compares expressions (kinds, degrees, signatures, rule names, record keys,

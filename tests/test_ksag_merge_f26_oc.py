@@ -330,3 +330,71 @@ def test_d_wrong_fix_a_class_keyed_bucket_is_seen(monkeypatch):
     x = Symbol("x")
     reg.declare(x, Fake())
     assert isinstance(reg.get(x, NonCommuting), Fake)  # the liar answers for NonCommuting
+
+
+def _liar_function(reg):
+    from jacopy.core.expr import Symbol
+
+    class EqAll(Symbol):
+        def __eq__(self, other):
+            return True
+
+        def __ne__(self, other):
+            return False
+
+        __hash__ = Symbol.__hash__
+
+    liar = EqAll("liar")
+    from jacopy.core.properties import Graded
+
+    reg.declare(liar, Graded(0))
+    return liar
+
+
+def test_d_the_commutes_judge_never_takes_a_liar_for_the_same_factor():
+    """``proof/judgment.py`` ``_judge_commutes``: ``a == b`` read the caller's ``__eq__`` (an always-true
+    one made every pair "the same factor"); THE expression identity (``same_value``) does not."""
+    from jacopy.proof.judgment import Commutes, STRUCTURAL, judge
+
+    reg = PropertyRegistry()
+    (f2,) = functions("f2", registry=reg)
+    reg.declare(f2, NonCommuting())
+    liar = _liar_function(reg)
+    assert judge(Commutes(liar, f2), reg, mode=STRUCTURAL).code != "same_factor"
+    assert not judge(Commutes(liar, f2), reg, mode=STRUCTURAL).admits
+    assert judge(Commutes(f2, f2), reg, mode=STRUCTURAL).code == "same_factor"  # the twin
+
+
+def test_d_wrong_fix_the_commutes_judge_by_python_equality_is_seen(monkeypatch):
+    import jacopy.core.trust as T
+    from jacopy.proof.judgment import Commutes, STRUCTURAL, judge
+
+    reg = PropertyRegistry()
+    (f2,) = functions("f2", registry=reg)
+    reg.declare(f2, NonCommuting())
+    liar = _liar_function(reg)
+    monkeypatch.setattr(T, "same_value", lambda a, b: a == b)
+    assert judge(Commutes(liar, f2), reg, mode=STRUCTURAL).code == "same_factor"
+
+
+def test_d_a_caller_arithmetic_node_is_typed_by_its_library_twin(monkeypatch):
+    """``kind._kind_of_impl`` builds no twin of its own: THE twin (``trust.library_twin``) types a caller's
+    Neg / Sum / Product (the type, never the value claim of an empty sum)."""
+    import jacopy.core.trust as T
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.core.expr import Neg
+
+    class MyNeg(Neg):
+        pass
+
+    class MyProduct(Product):
+        pass
+
+    def kinds():
+        reg = PropertyRegistry()
+        f, g = functions("f g", registry=reg)
+        return [kind_of(e, reg).kind for e in (MySum(f, g), MyNeg(f), MyProduct(f, g), MySum())]
+
+    assert kinds() == ["function", "function", "function", "unknown"]
+    monkeypatch.setattr(T, "library_twin", lambda x, deep=True: None)  # the wrong fix: no twin read
+    assert kinds() == ["unknown"] * 4
