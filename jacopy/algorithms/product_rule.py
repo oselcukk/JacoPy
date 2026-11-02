@@ -128,11 +128,11 @@ def _expand_act(
     states its own product rule (``leibniz`` / ``splits_over_product``, read
     as the caller's recorded statement by :func:`_product_mode`).
     """
-    from jacopy.core.trust import library_node, library_rewrite_allowed, user_stated  # noqa: WPS433
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
 
     site = Act(op, arg)
-    own = library_node(op)
-    if not (own or user_stated(op, "leibniz") or user_stated(op, "splits_over_product")):
+    own = _operator_rule(op)
+    if own is None:
         return site
     caller_head = not own  # a caller's operator stating its own product rule: its head is its record
     if not library_rewrite_allowed(site, (op, arg), declared_head=caller_head):
@@ -386,6 +386,25 @@ def _power_rule(op: Expr, arg, registry) -> Expr:
     return Product(coeff, lowered, derivative)
 
 
+def _operator_rule(op: Expr) -> Optional[bool]:
+    """THE one question :func:`_expand_act` and :func:`_product_mode` ask of an
+    operator before the library's product rule may act through it (K-SAG F26
+    C, step 10, MERGE-F26-OC: one call where there were two spellings):
+    ``True`` — the library's own operator (THE predicate
+    :func:`jacopy.core.trust.library_node`); ``False`` — a caller's subclass
+    of a concrete library operator class that states its own product rule
+    (``leibniz`` / ``splits_over_product``, the caller's recorded statement);
+    ``None`` — a caller's operator that states nothing: the library's rule
+    does not fire on it (inert)."""
+    from jacopy.core.trust import library_node, user_stated  # noqa: WPS433
+
+    if library_node(op):
+        return True
+    if user_stated(op, "leibniz") or user_stated(op, "splits_over_product"):
+        return False
+    return None
+
+
 def _product_mode(op: Expr, arg: Expr, registry) -> str:
     """How ``op`` acts on the product ``arg`` (a Product or Wedge):
 
@@ -408,13 +427,11 @@ def _product_mode(op: Expr, arg: Expr, registry) -> str:
         # has no meaning, so neither Leibniz nor a C∞ pull-out applies
         # — inert (default reject). The marker alone suffices.
         return "blocked"
-    from jacopy.core.trust import library_node, user_stated  # noqa: WPS433
-
-    if not library_node(op) and not (user_stated(op, "leibniz") or user_stated(op, "splits_over_product")):
+    if _operator_rule(op) is None:
         # a caller's subclass of a CONCRETE library operator class that states nothing of its
         # own: it keeps the library typing, but the library's product rule (its Leibniz or
-        # C∞-linearity) is a library rule and does not fire on it (THE library_node predicate,
-        # lane C's G4-7 pattern outside the engine; lead decision at MERGE-F25-6). Inert.
+        # C∞-linearity) is a library rule and does not fire on it (lane C's G4-7 pattern outside
+        # the engine; lead decision at MERGE-F25-6). Inert.
         return "blocked"
     if _declared_attr(op, "leibniz", statement="is C∞-linear") is False:
         return "cinf-linear"

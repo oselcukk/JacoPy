@@ -348,8 +348,9 @@ GATED_SITES = {
 #: (file, function) asking THE predicate library_node itself for a rewrite decision (two-way)
 NODE_SITES = {
     ("algorithms/product_rule.py", "product_rule"),
-    ("algorithms/product_rule.py", "_expand_act"),
-    ("algorithms/product_rule.py", "_product_mode"),
+    # THE operator question of _expand_act and _product_mode (one call where there were two spellings;
+    # MERGE-F26-OC, lane C step 10)
+    ("algorithms/product_rule.py", "_operator_rule"),
     ("algorithms/simplify.py", "_simplify_around"),
     ("central/objects/kind.py", "_act_value"),
     ("central/tangent/schouten.py", "is_library_schouten"),
