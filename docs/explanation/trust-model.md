@@ -675,7 +675,21 @@ JacoPy treats such a node as yours, not as the library's.
   library reads none of its edges. A result whose goal holds such a node
   says so in `requires` (kind `caller`): the class overrides the library
   identity protocol, so the node is treated as an opaque operand and its
-  own semantics are not checked.
+  own semantics are not checked. The order judgment does not read inside
+  such a node: a factor that holds one (not counting an opaque atom such
+  as a symbol with its own `_key`) is never moved, passed, signed or
+  zeroed, whatever its content declares.
+
+**What the typing and the reports read.** The typing reads an opaque
+node's content to give it a type (a `MySum` with your own `_key` over two
+functions is a function), so your `children` property runs. So does your
+display (`_repr_inner`) when a reason or a record names the node. Neither
+decides a value or a move, and the `caller` record says that the node is
+opaque. A record about an honest caller node spells it with the display
+it inherits: for `MySum(u, g)` without a display of its own, a condition
+such as "is nonzero" reads `(u + g)`, as it would for the library sum.
+The condition is about your node all the same. Give the class its own
+`_repr_inner` if you want the record to name it.
 
 **In scope.** The library must not claim anything you did not give it,
 whether through the objects, declarations and structures you pass through

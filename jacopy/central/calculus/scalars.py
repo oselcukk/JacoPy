@@ -530,6 +530,34 @@ def order_passable(c: Expr, registry: Optional[PropertyRegistry]):
     return Verdict(Status.DEFINED, "degree_law")
 
 
+def written_before_operand(op: Expr) -> tuple:
+    """The content of the operator ``op`` written BEFORE its operand in THE
+    canonical reading (pairing order, form first): ``ι̃_α V`` IS ``⟨α, V⟩``,
+    so ``(α,)``; ``ι_X α = ⟨α, X⟩``, ``L_X``, ``∇_X``, a vector field: ``()``.
+    Declared by the operator class (``written_before_operand``: the
+    positions in its ``rewritable_slots`` of that content; default none).
+    A factor a Leibniz split moves in front of ``op`` passes this content
+    too (MERGE-F26-OC fix round 1, lead decision "canonical-reading pass
+    set"; KS-7: ``ι̃_a(f·X) = f·ι̃_a X`` is ``⟨a, f·X⟩ = f·⟨a, X⟩``). An
+    operator that is no :class:`~jacopy.algebra.derivation.Derivation` (a sum
+    or a product of operators) writes nothing of its own."""
+    from jacopy.algebra.derivation import Derivation  # noqa: WPS433
+
+    if not isinstance(op, Derivation) or not op.written_before_operand:
+        return ()
+    slots = tuple(op.rewritable_slots)
+    return tuple(slots[i] for i in op.written_before_operand if i < len(slots) and isinstance(slots[i], Expr))
+
+
+def passes_written_content(op: Expr, passed, registry: Optional[PropertyRegistry]) -> bool:
+    """Do the factors ``passed``, moved in front of ``op`` by a Leibniz split,
+    pass the content ``op`` writes before its operand
+    (:func:`written_before_operand`; THE order judgment, :func:`order_passes`)?
+    ``True`` when ``op`` writes none. Asked beside :func:`order_passable`."""
+    before = written_before_operand(op)
+    return not before or all(order_passes(before, c, registry) for c in passed)
+
+
 def order_leading_pull(factors, registry: Optional[PropertyRegistry]) -> int:
     """THE order-preserving pull (K-SAG F26-KO r2 M-2/M-3, lead decision A):
     how many LEADING factors of ``factors`` (the children of a product

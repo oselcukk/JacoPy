@@ -489,6 +489,31 @@ def _leibniz(cls):
     return False
 
 
+def _minus_one(n):
+    if isinstance(n, ast.Constant) and n.value == -1:
+        return True
+    return (isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub) and isinstance(n.operand, ast.Constant)
+            and n.operand.value == 1)
+
+
+def parity_sites(node):
+    """The places in ``node``'s body that derive a sign or a zero from a degree PARITY: a ``.parity()``
+    call, ``(-1) ** …``, or ``… % 2`` / ``… & 1`` over a degree name or a product (``(|a|·|b|) & 1``;
+    MERGE-F26-OC fix round 1, item 9)."""
+    out = []
+    for x in ast.walk(node):
+        if isinstance(x, ast.Call) and _name(x.func) == "parity":
+            out.append(x.lineno)
+        elif isinstance(x, ast.BinOp) and isinstance(x.op, ast.Pow) and _minus_one(x.left):
+            out.append(x.lineno)
+        elif (isinstance(x, ast.BinOp) and isinstance(x.op, (ast.Mod, ast.BitAnd))
+              and isinstance(x.right, ast.Constant) and x.right.value in (1, 2)
+              and any((_name(y) or "").lower().find("deg") >= 0 or (isinstance(y, ast.BinOp)
+                      and isinstance(y.op, ast.Mult)) for y in ast.walk(x.left))):
+            out.append(x.lineno)
+    return out
+
+
 LEIBNIZ = {
     "jacopy.central.algebroid.declarations.RightLeibnizDeclaration",
     "jacopy.central.algebroid.declarations.LeftLeibnizDeclaration",
@@ -506,15 +531,19 @@ LEIBNIZ = {
     # the slot-reachable product rule: it delegates to product_rule._expand_act, which asks order_passable
     # in its Leibniz branches (seen transitively at MERGE-F26-OC)
     "jacopy.central.calculus.bracket_calculus.ActExpansionDefinition",
+    # a Leibniz split that pulls nothing but SIGNS the factors it passes by their degree parity: the family
+    # read only pulling rules and missed it (MERGE-F26-OC fix round 1, item 9)
+    "jacopy.central.tangent.cartan_rules.DWedgeLeibnizDefinition",
 }
 
 
 def test_every_leibniz_rule_that_passes_a_factor_asks_the_order_judgment_two_way():
-    """Two-way, no allow list: a Leibniz rule that pulls a factor (which then passes the operator) asks
+    """Two-way, no allow list: a Leibniz rule that pulls a factor (which then passes the operator), or that
+    signs the factors it passes by their degree parity, asks
     :func:`~jacopy.central.calculus.scalars.order_passable`; a rule class that asks it is such a rule."""
     family, askers = set(), set()
     for qual, cls, calls in _classes():
-        if calls & PULLS and _leibniz(cls):
+        if (calls & PULLS or parity_sites(cls)) and _leibniz(cls):
             family.add(qual)
         if "order_passable" in calls:
             askers.add(qual)

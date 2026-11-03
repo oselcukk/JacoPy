@@ -260,10 +260,12 @@ def _expand_act(
                 # D(α∧β) = D(α)∧β + (−1)^{|D||α|} α∧D(β) + …
                 # — every child but the last is passed by D: THE order judgment reads it first (K-SAG
                 # F25-6 lane O; a conflicting child has no one degree, so no sign)
-                from jacopy.central.calculus.scalars import order_passable  # noqa: WPS433 - THE order judgment
+                from jacopy.central.calculus.scalars import order_passable, passes_written_content  # noqa: WPS433
 
-                # whatever D's degree: a degree-0 D passes them too (K-SAG F26-O r3 item 7)
-                if not all(order_passable(c, registry).admits for c in arg.children[:-1]):
+                # whatever D's degree: a degree-0 D passes them too (K-SAG F26-O r3 item 7); and what
+                # D writes before its operand (MERGE-F26-OC fix round 1, canonical-reading pass set)
+                if not all(order_passable(c, registry).admits for c in arg.children[:-1]) \
+                        or not passes_written_content(op, arg.children[:-1], registry):
                     return Act(op, arg)
                 return _expand_wedge_leibniz(op, arg, registry)
             except ValueError:
@@ -670,9 +672,12 @@ def _expand_leibniz(
     # lane O, lead decision 3 of F25G5), whatever its degree (F26-O r3 item 7: a degree-0 D
     # passes them too): a factor whose declarations conflict (a function also declared
     # AntiCommuting) is passed by no rule — the node stays inert
-    from jacopy.central.calculus.scalars import order_passable  # noqa: WPS433 - THE order judgment
+    from jacopy.central.calculus.scalars import order_passable, passes_written_content  # noqa: WPS433
 
-    if not all(order_passable(c, registry).admits for c in factors[:-1]):
+    # and the content the operator writes BEFORE its operand (``ι̃_a(f·X)`` IS ``⟨a, f·X⟩``: f passes a;
+    # MERGE-F26-OC fix round 1, lead decision "canonical-reading pass set")
+    if not all(order_passable(c, registry).admits for c in factors[:-1]) \
+            or not passes_written_content(op, factors[:-1], registry):
         return Act(op, prod)
     if not deg_op_is_zero:
         if found is None:

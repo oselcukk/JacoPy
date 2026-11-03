@@ -141,6 +141,9 @@ class CourantD(Derivation):
     def rewritable_slots(self):
         return (self._function,)
 
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set)
+    written_before_operand = ()
+
     def with_carrier(self, alg) -> "CourantD":
         """The same node built by ``alg`` (identity resolution)."""
         from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild

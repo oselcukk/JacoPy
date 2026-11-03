@@ -88,6 +88,31 @@ def with_role_replaced(node: "Pairing", old: Expr, new: Expr) -> "Pairing":
     return Pairing(node.alpha, new)
 
 
+def form_first(node: "Pairing", registry) -> Optional["Pairing"]:
+    """THE canonical reading of a pairing in a registry: FORM FIRST
+    (K-SAG MERGE-F26-OC fix round 1, KO S-2). The construction swaps a vector
+    given first only where the registry-free typing reads both slots
+    (``⟨X, a⟩``); ``⟨f·X, a⟩`` with ``f`` a function by declaration stays
+    vector-first there. Where THE typing in ``registry`` reads the stored first
+    slot a vector (a 1-vector) and the second a 1-form, the pairing with the
+    slots exchanged (one element, two spellings: ``⟨f·X, a⟩`` IS
+    ``⟨a, f·X⟩``); else ``None``. The reads are tracked: the normal form rests
+    on the typing."""
+    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+
+    def slot(x):
+        k = kind_of(x, registry)
+        if k.kind == "vector" or (k.kind == "multivector" and k.concrete_degree == 1):
+            return "vector"
+        if k.kind == "form" and k.concrete_degree == 1:
+            return "1-form"
+        return None
+
+    if slot(node.alpha) == "vector" and slot(node.X) == "1-form":
+        return Pairing(node.X, node.alpha)
+    return None
+
+
 def _vector_beside_one_form(first: Expr, second: Expr) -> bool:
     """Is ``first`` a vector (a 1-vector) and ``second`` a 1-form, by THE
     typing (:func:`~jacopy.central.objects.kind.kind_of`, no registry: the

@@ -332,7 +332,20 @@ class DWedgeLeibnizDefinition(Definition):
             # TypeError out of prove)
             if i < len(kids) - 1 and deg.parity() is None:
                 return False
-        return True
+        # every factor but the last is PASSED by d: THE order judgment reads it first (a conflicting factor
+        # has no one degree, so no sign), and what d writes before its operand (the product rule's Leibniz
+        # split, one question; MERGE-F26-OC fix round 1, item 9)
+        from jacopy.central.calculus.scalars import order_passable, passes_written_content
+
+        if not all(order_passable(c, self._registry).admits for c in kids[:-1]):
+            return False
+        return passes_written_content(expr.op, kids[:-1], self._registry)
+
+    def requirements(self, expr: Expr):
+        """Nothing beyond the site's own question: the factors ``d`` passes are
+        THE order judgment's (:func:`~jacopy.central.calculus.scalars.order_passable`,
+        asked where the split is decided), which records what it rests on."""
+        return ()
 
     def rewrite(self, expr: Expr) -> Expr:
         factors = tuple(expr.arg.children)

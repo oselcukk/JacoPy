@@ -66,6 +66,9 @@ class Interior(Derivation):
     def vector(self) -> Expr:
         return self._vector
 
+    #: ``ι_X α`` IS ``⟨α, X⟩``: the vector is written AFTER the form operand
+    written_before_operand = ()
+
     # Slot protocol: the vector is a rewritable slot, so
     # engine rules can normalize INSIDE it (e.g. a sharp whose form
     # slot carries a scalar factor: ι_{Π(f·η)} → ι_{f·Πη} → f·ι_{Πη}

@@ -264,7 +264,9 @@ class TildeInteriorActDefinition(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         if self._tilde_degree(expr.arg) == 0:
             return Integer(0)
-        return Pairing(expr.arg, expr.op.form)
+        # THE canonical reading, form first (KO S-2): ``ι̃_α (f·X) = ⟨α, f·X⟩`` — the vector-first
+        # spelling was kept by the registry-free construction and read ``f·X`` as the head
+        return Pairing(expr.op.form, expr.arg)
 
 
 class TildeInteriorEvalDefinition(Definition):

@@ -95,30 +95,35 @@ class WedgeGradedOrderDefinition(Definition):
         self._r = registry
 
     def _sorted(self, e: Wedge):
-        from jacopy.algorithms.normalize_alternating import structural_sort_key
+        """``(sign, factors)`` of the canonical order, or ``None``. THE order
+        of the wedge's factors is THE order judgment's
+        (:func:`jacopy.central.calculus.scalars.order_sorted_factors`, the
+        tangent wedge normal form's sort; one canonical order with the
+        simplifier, so the two never rewrite each other): a pair it refuses
+        (a NonCommuting factor, a conflicting declaration) is never swapped,
+        and the sign is its exponent, never a degree law of this rule's own
+        (MERGE-F26-OC fix round 1, item 9; KS-1). A factor of no concrete
+        degree leaves the rule inert; a zero is not this rule's business."""
+        from jacopy.algorithms.symmetry_canon import ZERO
+        from jacopy.central.calculus.scalars import order_sorted_factors
+        from jacopy.core.symmetry import symmetry_of
 
-        items = []
-        for c in e.children:
-            k = _wedge_degree(c, self._r)
-            if k is None:
-                return None
-            items.append((c, k))
-        # the SAME key as the simplifier's odd-degree sort
-        # (normalize_alternating._sort_key): two canonical orders on
-        # the same wedge would rewrite each other forever (e.g. on the
-        # exceptional 5-form Jacobi).
-        target = sorted(items, key=lambda it: structural_sort_key(it[0]))
-        if [c for c, _ in target] == list(e.children):
+        if any(_wedge_degree(c, self._r) is None for c in e.children):
             return None
-        cur, sign = items[:], 0
-        for pos in range(len(target)):
-            j = next(i for i in range(pos, len(cur)) if cur[i] == target[pos])
-            while j > pos:
-                # adjacent swap of degrees a, b costs (−1)^{ab}
-                sign ^= (cur[j][1] * cur[j - 1][1]) & 1
-                cur[j], cur[j - 1] = cur[j - 1], cur[j]
-                j -= 1
-        return sign, [c for c, _ in cur]
+        view = symmetry_of(e, self._r)
+        r = order_sorted_factors(view.items, view.symmetry, view.parities, self._r, admit_zero=False)
+        if r is None or r == ZERO:
+            return None
+        s, kids = r
+        if s == 1 and all(a is b for a, b in zip(kids, e.children)):
+            return None
+        return (1 if s == -1 else 0), list(kids)
+
+    def requirements(self, expr: Expr):
+        """Nothing beyond the site's own question: every swap and its sign are
+        THE order judgment's, asked where the order is computed
+        (:func:`_sorted`), which records what an accepted move rests on."""
+        return ()
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
@@ -146,15 +151,37 @@ class WedgeScalarFactorDefinition(Definition):
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
         self._r = registry
 
-    def _site(self, e: Wedge):
+    def _split(self, e: Wedge, i: int):
+        """THE pull-out of the wedge factor ``i``. The FIRST factor leads the
+        wedge (nothing is written before it): its leading functions are pulled in
+        place, a NonCommuting one included (THE order-preserving pull, lead
+        decision A; the tangent wedge normal form's pull, one class of rules for
+        both engines: MERGE-F26-OC fix round 1, KO M-2)."""
         from jacopy.central.calculus.scalars import scalar_split
 
-        for i, c in enumerate(e.children):
+        return scalar_split(e.children[i], self._r, anywhere=True, leads=(i == 0))
+
+    def _site(self, e: Wedge):
+        for i in range(len(e.children)):
             # THE pull-out: a zero stays, and an all-scalar factor has no
             # core to keep in the wedge (T2b L1-8: it left an empty Product)
-            if scalar_split(c, self._r, anywhere=True) is not None:
+            if self._split(e, i) is not None:
                 return i
         return None
+
+    def requirements(self, expr: Expr):
+        """Each pulled factor may move (or leads, in the first factor), commutes
+        with the factors of its wedge factor written before it, and PASSES the
+        wedge factors written before its own (``α_n ∧ (f·β) = f·(α_n ∧ β)`` is a
+        move past ``α_n``; THE order judgment, KO M-1)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        i = self._site(expr) if isinstance(expr, Wedge) else None
+        if i is None:
+            return ()
+        scalar, _ = self._split(expr, i)
+        return pull_requirements(expr.children[i], [scalar], leads=(i == 0), registry=self._r,
+                                 passes=tuple(expr.children[:i]))
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
@@ -167,10 +194,8 @@ class WedgeScalarFactorDefinition(Definition):
         return isinstance(expr, Wedge) and self._site(expr) is not None
 
     def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.central.calculus.scalars import scalar_split
-
         i = self._site(expr)
-        scalar, core = scalar_split(expr.children[i], self._r, anywhere=True)
+        scalar, core = self._split(expr, i)
         kids = list(expr.children)
         kids[i] = core
         return Product(scalar, Wedge(*kids))

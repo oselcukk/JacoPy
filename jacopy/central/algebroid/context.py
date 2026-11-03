@@ -359,6 +359,9 @@ class AnchoredVF(Derivation):
     def rewritable_slots(self):
         return (self._section,)
 
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
+
     def with_carrier(self, alg) -> "AnchoredVF":
         """The same node built by ``alg`` (identity resolution)."""
         from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
@@ -444,6 +447,9 @@ class AlgebroidBracket(Derivation):
     @property
     def rewritable_slots(self):
         return (self._u, self._v)
+
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set)
+    written_before_operand = ()
 
     def with_carrier(self, alg) -> "AlgebroidBracket":
         """The same node built by ``alg`` (identity resolution)."""
@@ -613,6 +619,9 @@ LocalityMultilinearityDefinition`. The locality *structure* (the
     @property
     def rewritable_slots(self):
         return (self._form, self._u, self._v)
+
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set)
+    written_before_operand = ()
 
     def with_carrier(self, alg) -> "LocalityOperator":
         """The same node built by ``alg`` (identity resolution)."""
@@ -872,6 +881,9 @@ class MetricSharp(Derivation):
     @property
     def rewritable_slots(self):
         return (self._form,)
+
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set)
+    written_before_operand = ()
 
     def with_carrier(self, alg) -> "MetricSharp":
         """The same node built by ``alg`` (identity resolution)."""

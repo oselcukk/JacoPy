@@ -426,6 +426,21 @@ class BSymbolLLinearityDefinition(Definition):
             or _split_scalar(r, self._registry) is not None
         )
 
+    def requirements(self, expr: Expr):
+        """The scalar pulled out of the R-slot may move, commutes with the
+        factors written before it, and PASSES the head ``df`` written before
+        the slot (``𝕃_{df_2}(g·r) = g·𝕃_{df_2} r`` moves ``g`` past ``df_2``;
+        THE order judgment, MERGE-F26-OC fix round 1, KO M-1). A sum, a
+        negation and the zero move nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not isinstance(expr, BSymbolL) or isinstance(expr.r, (Sum, Neg)) or self._zero(expr):
+            return ()
+        split = _split_scalar(expr.r, self._registry)
+        if split is None:
+            return ()
+        return pull_requirements(expr.r, [split[0]], registry=self._registry, passes=(expr.f,), module=True)
+
     def rewrite(self, expr: Expr) -> Expr:
         r = expr.r
         if self._zero(expr):

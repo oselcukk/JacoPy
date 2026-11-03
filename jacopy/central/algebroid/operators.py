@@ -174,6 +174,9 @@ class MappedSection(Derivation):
     def rewritable_slots(self):
         return (self._section,)
 
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
+
     def with_slots(self, section: Expr) -> "MappedSection":
         from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
 
@@ -374,6 +377,9 @@ class Jacobiator(Derivation):
     def rewritable_slots(self):
         return (self._u, self._v, self._w)
 
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set)
+    written_before_operand = ()
+
     def with_carrier(self, alg) -> "Jacobiator":
         """The same node built by ``alg`` (identity resolution)."""
         from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
@@ -535,6 +541,9 @@ class Derivator(Derivation):
     @property
     def rewritable_slots(self):
         return (self._u, self._v)
+
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set)
+    written_before_operand = ()
 
     def with_carrier(self, alg) -> "Derivator":
         """The same node built by ``alg`` (identity resolution; the map is kept)."""
@@ -721,6 +730,9 @@ class Predator(Derivation):
     @property
     def rewritable_slots(self):
         return (self._u, self._v)
+
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set)
+    written_before_operand = ()
 
     def with_carrier(self, alg) -> "Predator":
         """The same node built by ``alg`` (identity resolution). A bare map

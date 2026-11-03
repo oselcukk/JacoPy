@@ -335,6 +335,15 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
         scalars, factors = split
         wedge = _normalize_wedge(Wedge(*factors), registry)
         return Product(*scalars, wedge) if scalars else wedge
+    from jacopy.core.pairing import Pairing, form_first  # noqa: WPS433
+
+    if library_instance(rebuilt, Pairing):
+        if registry is None or not library_rewrite_allowed(rebuilt):
+            return rebuilt
+        # THE pairing reads form first (KO S-2): a vector-first spelling the registry-free
+        # construction kept (``⟨f·X, a⟩``, f a function by declaration) is the same element
+        canonical = form_first(rebuilt, registry)
+        return rebuilt if canonical is None else canonical
     if not library_instance(rebuilt, MultiEval):
         return rebuilt
     as_pairing = _one_slot_pairing(rebuilt, registry)

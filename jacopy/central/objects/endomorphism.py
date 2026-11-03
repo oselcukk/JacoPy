@@ -73,6 +73,9 @@ class EndoVF(Derivation):
     def rewritable_slots(self):
         return (self._arg,)
 
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
+
     def with_slots(self, X: Expr) -> "EndoVF":
         from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
 

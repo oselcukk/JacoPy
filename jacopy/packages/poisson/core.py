@@ -156,6 +156,9 @@ class HamiltonianVF(Derivation):
     def rewritable_slots(self):
         return (self._f,)
 
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
+
     def with_slots(self, f: Expr) -> "HamiltonianVF":
         from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
 
@@ -223,6 +226,9 @@ class SharpVF(Derivation):
     @property
     def rewritable_slots(self):
         return (self._alpha,)
+
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
 
     def with_slots(self, alpha: Expr) -> "SharpVF":
         from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild

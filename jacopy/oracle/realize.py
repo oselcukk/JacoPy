@@ -700,8 +700,8 @@ def _wedge(e, env, path):
 @register(Pairing)
 def _pairing(e, env, path):
     """``⟨α, X⟩`` — stored symmetrically by the library (``core/pairing.py``;
-    ``TildeInteriorActDefinition`` builds ``Pairing(X, α)``): the form
-    side is recognised by kind."""
+    a vector-first node the registry-free construction keeps, ``⟨f·X, α⟩``):
+    the form side is recognised by kind."""
     R = env.R
     a = env.value(e.alpha, path + (0,))
     b = env.value(e.X, path + (1,))

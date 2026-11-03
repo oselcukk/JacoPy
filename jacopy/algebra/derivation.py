@@ -44,6 +44,14 @@ class Derivation(Atom):
 
     __slots__ = ("_name", "_degree", "_custom_name")
 
+    #: The positions (in ``rewritable_slots``) of the operator's content written BEFORE its operand in THE canonical reading
+    #: (pairing order, form first; :func:`jacopy.central.calculus.scalars.written_before_operand`):
+    #: a factor the operator passes in a Leibniz split passes that content too (MERGE-F26-OC fix
+    #: round 1, lead decision "canonical-reading pass set"). ``ι̃_α V = ⟨α, V⟩`` declares its form;
+    #: ``ι_X α = ⟨α, X⟩`` and a derivation ``L_X`` / ``∇_X`` / ``X`` declare nothing. An operator
+    #: class holding content (``rewritable_slots``) states it in its own body (ratchet).
+    written_before_operand: tuple = ()
+
     def __init__(self, name: str, degree: DegreeLike = 0) -> None:
         if not isinstance(name, str):
             raise TypeError("Derivation name must be a str")

@@ -107,6 +107,9 @@ class SymplecticHamiltonianVF(Derivation):
     def rewritable_slots(self):
         return (self._f,)
 
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
+
     def with_slots(self, f: Expr) -> "SymplecticHamiltonianVF":
         from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
 

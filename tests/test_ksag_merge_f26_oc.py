@@ -1,4 +1,4 @@
-"""K-SAG Faz 2.6 merge of lanes O (the order judgment) and C (the caller subclass trust boundary): the lines
+"""K-SAG Phase 2.6 merge of lanes O (the order judgment) and C (the caller subclass trust boundary): the lines
 the two lanes left to each other, each with its regression test and a wrong-fix control.
 
 * a. an open goal names each conflicting order declaration for what it is: an even-degree value declared
@@ -10,6 +10,8 @@ the two lanes left to each other, each with its regression test and a wrong-fix 
 """
 
 from __future__ import annotations
+
+import ast
 
 import pytest
 
@@ -437,6 +439,110 @@ def test_e_an_opaque_identity_node_is_named_in_requires_whatever_the_status(meth
     assert honest.status == "CLOSED" and not _opaque_records(honest)
 
 
+@pytest.mark.parametrize("method", PATHS)
+def test_e_the_early_invalid_exits_name_the_opaque_node_too(method):
+    """KC M-2 (fix round 1): the gate's INVALID returned before the record was added (prove's entry gate,
+    certify's goal gate and its refuted-record exit): ``K·0^(−1) = 0`` was INVALID with no record."""
+    from jacopy.core.expr import Power
+    from jacopy.proof.result import Goal, ProofChain, certify
+
+    reg, ka, kb, ma = _opaque_world()
+    lhs, rhs = Product(ka, Power(Integer(0), Integer(-1))), Integer(0)
+    res = prove(lhs, rhs, registry=reg, method=method)
+    assert res.status == "INVALID" and len(_opaque_records(res)) == 1
+    cert = certify(Goal(lhs, rhs), ProofChain([]), registry=reg)
+    assert cert.status == "INVALID" and len(_opaque_records(cert)) == 1
+
+
+def _operators():
+    from jacopy.central.objects.vector_field import VectorField
+
+    class SilentVF(VectorField):  # a caller's operator that states nothing of its own
+        pass
+
+    class LeibnizVF(VectorField):  # a caller's operator stating its own product rule
+        leibniz = True
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    (X,) = vector_fields("X")
+    return reg, f, g, X, SilentVF("S"), LeibnizVF("L")
+
+
+def test_e_the_operator_question_has_three_answers_each_with_its_behaviour():
+    """K1 K-2 (fix round 1): ``_operator_rule`` answers ``True`` (the library's operator), ``False`` (a
+    caller's operator stating its own product rule: the rule acts, its statement recorded) or ``None`` (a
+    caller's operator stating nothing: inert). Each answer is seen in what the product rule does."""
+    from jacopy.algebra.derivation import Act
+    import importlib
+
+    PR = importlib.import_module("jacopy.algorithms.product_rule")  # the package re-exports the function
+    reg, f, g, X, silent, stated = _operators()
+    assert (PR._operator_rule(X), PR._operator_rule(stated), PR._operator_rule(silent)) == (True, False, None)
+    fg = Product(f, g)
+    assert PR.product_rule(Act(X, fg), reg) != Act(X, fg)
+    assert PR.product_rule(Act(stated, fg), reg) != Act(stated, fg)
+    assert PR.product_rule(Act(silent, fg), reg) == Act(silent, fg)
+
+
+def test_e_wrong_fix_a_two_valued_operator_question_is_seen(monkeypatch):
+    from jacopy.algebra.derivation import Act
+    import importlib
+
+    PR = importlib.import_module("jacopy.algorithms.product_rule")
+    real = PR._operator_rule
+    monkeypatch.setattr(PR, "_operator_rule", lambda op: bool(real(op)))  # None read as False
+    reg, f, g, X, silent, stated = _operators()
+    assert PR.product_rule(Act(silent, Product(f, g)), reg) != Act(silent, Product(f, g))
+
+
+def _graded_compounds():
+    from jacopy.core.properties import Graded
+
+    reg = PropertyRegistry()
+    f3, g3 = functions("f3 g3", registry=reg)
+    lib, mine = Sum(f3, g3), MySum(f3, g3)
+    for c in (lib, mine):
+        reg.declare(c, Graded(1))
+    return reg, lib, mine
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_e_a_compound_declared_against_its_operands_is_a_named_error_or_residual(method):
+    """KC K-4 (fix round 1): ``Graded(1)`` on a sum of functions (library or caller) is accepted by
+    ``declare`` and checked when the typing reads it: ``simplify`` raises the NAMED error (the docstring
+    says so) and every proof path is RESIDUAL, nothing else escapes and nothing closes."""
+    from jacopy.algorithms.simplify import simplify
+    from jacopy.errors import ConflictingDeclarationError
+
+    reg, lib, mine = _graded_compounds()
+    for c in (lib, mine):
+        with pytest.raises(ConflictingDeclarationError, match="declared Graded"):
+            simplify(Product(c, c), reg)
+        assert prove(Product(c, c), Integer(0), registry=reg, method=method).status == "RESIDUAL"
+
+
+def test_e_wrong_fix_a_silent_conflicting_declaration_zeroes_the_square(monkeypatch):
+    import jacopy.central.objects.kind as K
+    from jacopy.algorithms.simplify import simplify
+
+    monkeypatch.setattr(K, "_compound_graded_conflict", lambda expr, registry, typed: None)
+    reg, lib, mine = _graded_compounds()
+    assert simplify(Product(lib, lib), reg) != Product(lib, lib)  # one reading chosen silently
+
+
+def test_e_wrong_fix_an_early_exit_without_the_record_is_seen(monkeypatch):
+    import jacopy.proof.result as R
+    from jacopy.core.expr import Power
+
+    monkeypatch.setattr(R, "with_opaque_nodes", lambda result, lhs, rhs: result)
+    reg, ka, kb, ma = _opaque_world()
+    res = prove(Product(ka, Power(Integer(0), Integer(-1))), Integer(0), registry=reg)
+    assert res.status == "INVALID" and not _opaque_records(res)
+    closed = prove(Sum(ka, Neg(ka)), Integer(0), registry=reg)  # the kernel's own record stays
+    assert closed.status == "CLOSED" and _opaque_records(closed)
+
+
 def test_e_wrong_fix_an_unnamed_opaque_node_is_seen(monkeypatch):
     import jacopy.core.trust as T
     from jacopy.core.expr import Integer, Neg
@@ -597,3 +703,405 @@ def test_f_wrong_fix_hiding_every_opaque_node_refuses_the_atom(monkeypatch):
     monkeypatch.setattr(S, "_PROFILE_CACHE", {})
     reg, KeyProd, KeySum, K, f, g, h, u, h1, a, b, an = _hiding_world()
     assert _prove(Wedge(K, a), Neg(Wedge(a, K)), reg, "expand").status != "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# g. fix round 1: a pairing reads form first, whatever the spelling      #
+# --------------------------------------------------------------------- #
+
+
+def _pairing_world():
+    from jacopy.packages.poisson.core import poisson_structure
+    from jacopy.packages.poisson.tilde import tilde_engine
+
+    reg = PropertyRegistry()
+    f, f2, g = functions("f f2 g", registry=reg)
+    reg.declare(f2, NonCommuting())
+    (X,) = vector_fields("X")
+    a, an = forms("a an", degree=1)
+    reg.declare(an, NonCommuting())
+    return reg, f, f2, g, X, a, an, tilde_engine(poisson_structure("Pi"), registry=reg)
+
+
+def _status(lhs, rhs, reg, method, engine=None):
+    if engine is None:
+        return _prove(lhs, rhs, reg, method).status
+    return prove(lhs, rhs, engine=engine, registry=reg, method=method).status
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_g_the_two_spellings_of_a_pairing_get_one_verdict(method):
+    """KO S-2 (M; lead decision): ``⟨f2·X, a⟩`` stayed vector-first at construction (``f2·X`` is no vector
+    without the registry) and the head-slot pull read ``f2·X`` as the head: ``f2`` passed ``a`` unasked.
+    In a registry THE pairing reads form first (the alternating normal form exchanges the slots), the head
+    pull does not fire on a vector head, and the tilde rule builds the form-first node."""
+    from jacopy.core.pairing import Pairing
+
+    reg, f, f2, g, X, a, an, te = _pairing_world()
+    for engine in (None, te):
+        assert _status(Pairing(Product(f2, X), a), Product(f2, Pairing(a, X)), reg, method, engine) == "RESIDUAL"
+        assert _status(Pairing(a, Product(f2, X)), Product(f2, Pairing(a, X)), reg, method, engine) == "RESIDUAL"
+        assert _status(Pairing(Product(f, X), an), Product(f, Pairing(an, X)), reg, method, engine) == "RESIDUAL"
+        # one element, two spellings; the plain twin pulls
+        assert _status(Pairing(Product(f2, X), a), Pairing(a, Product(f2, X)), reg, method, engine) == "CLOSED"
+        assert _status(Pairing(Product(f, X), a), Product(f, Pairing(a, X)), reg, method, engine) == "CLOSED"
+
+
+def _tilde_rows(w):
+    from jacopy.algebra.derivation import Act
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.poisson.tilde import TildeInterior
+
+    reg, f, f2, g, X, a, an, te = w
+    return [
+        (Act(TildeInterior(a), Product(f2, X)), Product(f2, Pairing(a, X))),
+        (Act(TildeInterior(an), Product(f, X)), Product(f, Pairing(an, X))),
+        (Act(TildeInterior(a), Product(f2, g, X)), Product(f2, g, Pairing(a, X))),
+        (Act(TildeInterior(a), Product(g, f2, X)), Product(g, f2, Pairing(a, X))),
+    ]
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_g_a_leibniz_split_passes_what_the_operator_writes_before_its_operand(method):
+    """Lead decision "canonical-reading pass set": ``ι̃_a(f2·X)`` IS ``⟨a, f2·X⟩``; the product rule's
+    Leibniz split moved ``f2`` in front of ``ι̃_a`` (``order_passable`` admits a NonCommuting function) and
+    so past ``a``. The operator class declares the content written before its operand, the split asks the
+    factor to pass it. The twin ``ι̃_a(f·X) = f·⟨a, X⟩`` and the one-object row close."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.poisson.tilde import TildeInterior
+
+    w = _pairing_world()
+    reg, f, f2, g, X, a, an, te = w
+    for lhs, rhs in _tilde_rows(w):
+        assert _status(lhs, rhs, reg, method, te) == "RESIDUAL", (lhs, rhs)
+    assert _status(Act(TildeInterior(a), Product(f, X)), Product(f, Pairing(a, X)), reg, method, te) == "CLOSED"
+    assert _status(Act(TildeInterior(a), Product(f2, X)), Pairing(a, Product(f2, X)), reg, method, te) == "CLOSED"
+
+
+def test_g_wrong_fix_a_pairing_kept_as_spelled_is_seen(monkeypatch):
+    import jacopy.core.pairing as P
+    from jacopy.core.pairing import Pairing
+
+    monkeypatch.setattr(P, "form_first", lambda node, registry: None)
+    reg, f, f2, g, X, a, an, te = _pairing_world()
+    assert _status(Pairing(Product(f2, X), a), Pairing(a, Product(f2, X)), reg, "expand") == "RESIDUAL"
+    assert _status(Pairing(Product(f2, X), a), Product(f2, Pairing(a, X)), reg, "expand") == "CLOSED"
+
+
+def test_g_wrong_fix_a_leibniz_split_past_the_operator_alone_is_seen(monkeypatch):
+    from jacopy.central.objects.tilde_interior import TildeInterior
+
+    monkeypatch.setattr(TildeInterior, "written_before_operand", ())
+    w = _pairing_world()
+    assert any(_status(lhs, rhs, w[0], "search", w[7]) == "CLOSED" for lhs, rhs in _tilde_rows(w))
+
+
+def _library_operator_classes():
+    import importlib
+    import pkgutil
+
+    import jacopy
+    from jacopy.algebra.derivation import Derivation
+
+    for m in pkgutil.walk_packages(jacopy.__path__, "jacopy."):
+        importlib.import_module(m.name)
+    stack, seen = list(Derivation.__subclasses__()), set()
+    while stack:
+        c = stack.pop()
+        if c in seen:
+            continue
+        seen.add(c)
+        stack.extend(c.__subclasses__())
+        if c.__module__.startswith("jacopy."):
+            yield c
+
+
+def test_g_every_operator_holding_content_states_what_it_writes_before_its_operand():
+    """The scope is derived (no list): every library operator class that holds content
+    (``rewritable_slots`` in its own body) states ``written_before_operand`` in its own body; the
+    contraction ``ι̃_α`` declares its form, ``ι_X``, ``ι_P`` and the derivations declare nothing (lead
+    decision A unchanged: ``ι_X(f2·a)``, ``L_X(f2·a)``, ``∇_X(f2·Y)`` keep their verdicts)."""
+    from jacopy.central.calculus.bracket_calculus import LieDerivative
+    from jacopy.central.objects.connection import CovariantOp
+    from jacopy.central.objects.interior import Interior
+    from jacopy.central.objects.multivector_interior import MultivectorInterior
+    from jacopy.central.objects.tilde_interior import TildeInterior
+
+    holding = [c for c in _library_operator_classes() if "rewritable_slots" in vars(c)]
+    assert TildeInterior in holding and len(holding) >= 10
+    silent = [c.__qualname__ for c in holding if "written_before_operand" not in vars(c)]
+    assert not silent, silent
+    assert TildeInterior.written_before_operand == (0,)  # its form, the one rewritable slot
+    for c in (Interior, MultivectorInterior, LieDerivative, CovariantOp):
+        assert c.written_before_operand == (), c
+
+
+# --------------------------------------------------------------------- #
+# h. fix round 1: the pulling rules KO M-1 named declare what they pass  #
+# --------------------------------------------------------------------- #
+
+
+def _research(lhs, rhs, reg, method):
+    from jacopy.research.engine_assembly import assemble_engine
+
+    return prove(lhs, rhs, engine=assemble_engine(lhs, rhs, registry=reg), registry=reg, method=method).status
+
+
+def _research_world():
+    from jacopy.core.wedge import Wedge
+
+    reg = PropertyRegistry()
+    f, f2, g = functions("f f2 g", registry=reg)
+    reg.declare(f2, NonCommuting())
+    a, b, c, an = forms("a b c an", degree=1)
+    reg.declare(an, NonCommuting())
+    return reg, f, f2, g, a, b, c, an, Wedge
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_h_the_research_wedge_pull_declares_what_it_passes(method):
+    """KO M-1 / M-2: the research engine's ``WedgeScalarFactorDefinition`` (``assemble_engine`` adds it) pulled
+    a plain ``f`` past a NonCommuting ``a_n`` and refused the leading pull ``(f2·a) ∧ b`` the tangent engine
+    closes (lead decision A). It declares its passes now and pulls the first factor's leading run in place."""
+    reg, f, f2, g, a, b, c, an, Wedge = _research_world()
+    assert _research(Wedge(an, Product(f, b)), Product(f, Wedge(an, b)), reg, method) == "RESIDUAL"
+    assert _research(Wedge(an, b, Product(f, c)), Product(f, Wedge(an, b, c)), reg, method) == "RESIDUAL"
+    assert _research(Wedge(a, Product(f2, b)), Product(f2, Wedge(a, b)), reg, method) == "RESIDUAL"
+    # the twins, and the leading pull of both engines
+    assert _research(Wedge(a, Product(f, b)), Product(f, Wedge(a, b)), reg, method) == "CLOSED"
+    assert _research(Wedge(Product(f2, a), b), Product(f2, Wedge(a, b)), reg, method) == "CLOSED"
+    assert _prove(Wedge(Product(f2, a), b), Product(f2, Wedge(a, b)), reg, method).status == "CLOSED"
+
+
+def test_h_wrong_fix_the_research_wedge_pull_without_its_passes_is_seen(monkeypatch):
+    from jacopy.research.engine_assembly import WedgeScalarFactorDefinition
+
+    monkeypatch.setattr(WedgeScalarFactorDefinition, "requirements", lambda self, expr: ())
+    reg, f, f2, g, a, b, c, an, Wedge = _research_world()
+    assert _research(Wedge(an, Product(f, b)), Product(f, Wedge(an, b)), reg, "expand") == "CLOSED"
+
+
+def _bourbaki_world():
+    from jacopy.packages.generalized import bourbaki_exact as Xe
+    from jacopy.packages.generalized import bourbaki_precalculus as BP
+    from jacopy.packages.generalized import bourbaki_structure as BS
+
+    reg = PropertyRegistry()
+    f, f2, g = functions("f f2 g", registry=reg)
+    reg.declare(f2, NonCommuting())
+    X, Xn = vector_fields("X Xn")
+    reg.declare(Xn, NonCommuting())
+    Bq = BP.BourbakiPreCalculus()
+    (z,) = Bq.z_sections("z")
+    (r,) = Bq.r_sections("r")
+    XE = Xe.exact_bourbaki_context("XE", quintet=Bq)
+    return (reg, f, f2, g, X, Xn, z, r, BP, BS, XE, Xe.exact_bourbaki_engine(XE, registry=reg),
+            BS.bourbaki_structure_engine(XE, registry=reg))
+
+
+def _bourbaki_rows(w):
+    reg, f, f2, g, X, Xn, z, r, BP, BS, XE, eng, eng2 = w
+    L = lambda ff, rr: BS.BSymbolL(XE, ff, rr)  # noqa: E731
+    return [  # (lhs, rhs, engine, expected)
+        (L(f2, Product(g, r)), Product(g, L(f2, r)), eng2, "RESIDUAL"),  # g passes NC f2 in the head
+        (L(f, Product(g, r)), Product(g, L(f, r)), eng2, "CLOSED"),
+        (BP.BIota(Xn, Product(f, z)), Product(f, BP.BIota(Xn, z)), eng, "RESIDUAL"),  # f passes NC Xn
+        (BP.BIota(X, Product(f, z)), Product(f, BP.BIota(X, z)), eng, "CLOSED"),
+    ]
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_h_the_bourbaki_slot_pulls_declare_what_they_pass(method):
+    """KO M-1: ``𝕃_{df2}(g·r) = g·𝕃_{df2} r`` and ``ι_{X_n}(f·z) = f·ι_{X_n} z`` moved the pulled factor
+    past a NonCommuting earlier slot unasked; the slot rules declare their passes (the twins close)."""
+    w = _bourbaki_world()
+    for lhs, rhs, eng, want in _bourbaki_rows(w):
+        assert prove(lhs, rhs, engine=eng, registry=w[0], method=method).status == want, (lhs, rhs)
+
+
+def test_h_wrong_fix_the_bourbaki_slot_pulls_without_their_passes_are_seen(monkeypatch):
+    from jacopy.packages.generalized import bourbaki_precalculus as BP
+    from jacopy.packages.generalized import bourbaki_structure as BS
+
+    monkeypatch.setattr(BP._BilinearSlots, "requirements", lambda self, expr: ())
+    monkeypatch.setattr(BS.BSymbolLLinearityDefinition, "requirements", lambda self, expr: ())
+    w = _bourbaki_world()
+    opened = [prove(lhs, rhs, engine=eng, registry=w[0]).status for lhs, rhs, eng, want in _bourbaki_rows(w)
+              if want == "RESIDUAL"]
+    assert opened == ["CLOSED", "CLOSED"], opened
+
+
+# --------------------------------------------------------------------- #
+# i. fix round 1, item 9: one judge of a degree-parity sign             #
+# --------------------------------------------------------------------- #
+
+
+def _research_order_world():
+    reg = PropertyRegistry()
+    (f2,) = functions("f2", registry=reg)
+    reg.declare(f2, NonCommuting())
+    a, b, an = forms("a b an", degree=1)
+    reg.declare(an, NonCommuting())
+    (w1,) = forms("w1", degree=2)
+    reg.declare(w1, AntiCommuting())
+    return reg, f2, a, b, an, w1
+
+
+def _research_order_rows(w):
+    from jacopy.core.wedge import Wedge
+
+    reg, f2, a, b, an, w1 = w
+    return [
+        (Wedge(an, b), Neg(Wedge(b, an))),
+        (Wedge(b, an), Neg(Wedge(an, b))),
+        (Wedge(Product(f2, a), b), Neg(Wedge(b, Product(f2, a)))),
+        (Wedge(w1, b), Wedge(b, w1)),  # a conflicting declaration (an even form declared AntiCommuting)
+    ]
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_i_the_research_wedge_order_is_the_order_judgments(method):
+    """The research engine's ``WedgeGradedOrderDefinition`` sorted the factors by its own degree law: a
+    NonCommuting factor and a conflicting declaration were swapped (``a_n ∧ b = −b ∧ a_n`` CLOSED). Its order
+    is THE order judgment's now (the tangent wedge normal form's sort); the twin and the leading pull close
+    on both engines (KO M-2)."""
+    from jacopy.core.wedge import Wedge
+
+    w = _research_order_world()
+    reg, f2, a, b, an, w1 = w
+    for lhs, rhs in _research_order_rows(w):
+        assert _research(lhs, rhs, reg, method) == "RESIDUAL", (lhs, rhs)
+    assert _research(Wedge(a, b), Neg(Wedge(b, a)), reg, method) == "CLOSED"
+    assert _research(Wedge(Product(f2, a), b), Product(f2, Wedge(a, b)), reg, method) == "CLOSED"
+
+
+OLD_WEDGE_ORDER = '''
+class OldOrder(Definition):
+    def _sorted(self, e):
+        items = [(c, _wedge_degree(c, self._r)) for c in e.children]
+        cur, sign = items[:], 0
+        for j in range(len(cur) - 1):
+            sign ^= (cur[j][1] * cur[j + 1][1]) & 1
+        return sign, [c for c, _ in cur]
+'''
+
+
+def test_i_wrong_fix_the_degree_law_sort_of_its_own_is_seen(monkeypatch):
+    from jacopy.research import engine_assembly as EA
+
+    def old_sorted(self, e):
+        from jacopy.algorithms.normalize_alternating import structural_sort_key
+
+        items = [(c, EA._wedge_degree(c, self._r)) for c in e.children]
+        if any(k is None for _, k in items):
+            return None
+        target = sorted(items, key=lambda it: structural_sort_key(it[0]))
+        if [c for c, _ in target] == list(e.children):
+            return None
+        cur, sign = items[:], 0
+        for pos in range(len(target)):
+            j = next(i for i in range(pos, len(cur)) if cur[i] == target[pos])
+            while j > pos:
+                sign ^= (cur[j][1] * cur[j - 1][1]) & 1
+                cur[j], cur[j - 1] = cur[j - 1], cur[j]
+                j -= 1
+        return sign, [c for c, _ in cur]
+
+    monkeypatch.setattr(EA.WedgeGradedOrderDefinition, "_sorted", old_sorted)
+    w = _research_order_world()
+    assert _research(*_research_order_rows(w)[0], w[0], "expand") == "CLOSED"
+
+
+#: THE order judgment's entry points: a sign or a zero derived through one of them is THE judgment's
+ORDER_JUDGE = {"order_judgment", "order_sorted_factors", "_judged_swap_parity", "order_permits_permutation",
+               "order_passable", "order_passes", "order_movable", "order_leading_pull", "sort_product",
+               "_swap_behavior"}
+
+
+def _parity_gaps(index, trees, rule_classes):
+    """The rule classes and the ``jacopy.algorithms`` normalizer functions that derive a sign or a zero from
+    a degree parity (:func:`tests.test_ksag_f26o_d5.parity_sites`, in their body or a module helper they
+    call, transitively) without THE order judgment (:data:`ORDER_JUDGE` in their cross-module call
+    closure). A normalizer function asked only by callers that ask the judgment is under the judgment."""
+    from tests.test_ksag_f26o_d5 import _calls, _closure, parity_sites
+
+    gaps = []
+
+    def helper_sites(mod, names):
+        funcs = {n.name: n for n in trees[mod].body if isinstance(n, ast.FunctionDef)}
+        seen, todo, out = set(), list(names), []
+        while todo:
+            n = todo.pop()
+            if n in seen or n not in funcs:
+                continue
+            seen.add(n)
+            out += parity_sites(funcs[n])
+            todo.extend(_calls(funcs[n]))
+        return out
+
+    for mod, cls in rule_classes:
+        calls = _calls(cls)
+        if (parity_sites(cls) or helper_sites(mod, calls)) and not _closure(mod, calls, index) & ORDER_JUDGE:
+            gaps.append(f"{mod}.{cls.name}")
+    callers = {}
+    for mod, tree in trees.items():
+        for fn in ast.walk(tree):
+            if isinstance(fn, ast.FunctionDef):
+                for c in _calls(fn):
+                    callers.setdefault(c, []).append((mod, fn))
+    for mod, tree in trees.items():
+        if not mod.startswith("jacopy.algorithms"):
+            continue
+        for fn in tree.body:
+            if not (isinstance(fn, ast.FunctionDef) and parity_sites(fn)):
+                continue
+            if _closure(mod, _calls(fn), index) & ORDER_JUDGE:
+                continue
+            asked_by = [(m, f) for m, f in callers.get(fn.name, ()) if f is not fn]
+            if not asked_by or not all(_closure(m, _calls(f), index) & ORDER_JUDGE for m, f in asked_by):
+                gaps.append(f"{mod}.{fn.name}")
+    return gaps
+
+
+def _rule_class_nodes(trees):
+    from tests.test_contract_rule_requirements import _library_rule_classes
+
+    out = []
+    for c in _library_rule_classes():
+        tree = trees.get(c.__module__)
+        node = next((n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == c.__name__), None) \
+            if tree is not None else None
+        if node is not None:
+            out.append((c.__module__, node))
+    return out
+
+
+def test_i_every_degree_parity_sign_of_a_rule_or_a_normalizer_is_the_order_judgments():
+    """Item 9 ratchet (lead decision; no allow list, the scope is derived from the code): every library rule
+    class (a ``Definition`` subclass, whatever its base) and every module-level function of
+    ``jacopy.algorithms`` (the normal forms ``simplify`` / ``canonicalize`` run) that derives a sign or a zero
+    from a degree PARITY asks THE order judgment. Outside the scope by construction, each for its reason:
+    the graded commutator and bracket antisymmetry signs (``algebra.commutator``, ``brackets.base``: a
+    bracket's definition), the slot alternation of an evaluation (``core.multi_eval``: a map's slot
+    declaration), ``proof.strategies.DerivedBracketStrategy`` (a strategy), ``proof.diagnostic_rules`` (a
+    report), ``oracle.realize`` (the independent model), ``algebra.grading.exterior_parity`` (a degree
+    reader), ``central.calculus.scalars`` (the judgment itself) and the helpers it calls
+    (``symmetry_canon.canonical_order``: under the judgment, seen through its callers)."""
+    from tests.test_ksag_f26o_d5 import _library_index
+
+    index, trees = _library_index()
+    classes = _rule_class_nodes(trees)
+    assert len(classes) > 100
+    assert not _parity_gaps(index, trees, classes), _parity_gaps(index, trees, classes)
+
+
+def test_i_wrong_fix_a_rule_with_a_degree_law_of_its_own_is_seen():
+    from tests.test_ksag_f26o_d5 import _library_index, _module_index
+
+    index, trees = _library_index()
+    tree = ast.parse(OLD_WEDGE_ORDER)
+    trees = dict(trees, **{"jacopy.research.old_order": tree})
+    index = dict(index, **{"jacopy.research.old_order": _module_index(tree)})
+    cls = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef))
+    assert _parity_gaps(index, trees, [("jacopy.research.old_order", cls)]) == ["jacopy.research.old_order.OldOrder"]

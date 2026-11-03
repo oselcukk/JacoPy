@@ -1470,12 +1470,15 @@ def certify(
         gate = goal_gate(lhs, rhs, reg, on=applied_generators(steps))
     if gate is not None:
         status, why = gate
+        # an early exit names the opaque nodes too (whatever the status; MERGE-F26-OC fix round 1, KC M-2)
         if status == "INVALID":
-            return ProofResult.invalid(goal, why, chain=chain, generality=generality, owner=owner,
-                                       budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas))
-        return ProofResult(goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), reason=why, chain=chain,
-                           budget=Budget(len(chain), max_steps), generality=generality, owner=owner,
-                           theorem=theorem, lemmas=tuple(lemmas))
+            return with_opaque_nodes(ProofResult.invalid(
+                goal, why, chain=chain, generality=generality, owner=owner,
+                budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas)), lhs, rhs)
+        return with_opaque_nodes(ProofResult(
+            goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), reason=why, chain=chain,
+            budget=Budget(len(chain), max_steps), generality=generality, owner=owner,
+            theorem=theorem, lemmas=tuple(lemmas)), lhs, rhs)
     gate_step = gate_declarations_step(steps[0].before if steps else lhs, gate_log)
     if gate_step is not None and not (steps and _is_gate_step(steps[0])
                                       and set(steps[0].registry_facts) >= set(gate_step.registry_facts)):
@@ -1490,12 +1493,13 @@ def certify(
         from jacopy.proof.judgment import Status
 
         where, p, verdict = bad
-        return ProofResult(goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), chain=chain,
-                           reason=f"step {where} holds {p._repr_inner()}, which is "
-                                  f"{'undefined' if verdict.status is Status.UNDEFINED else 'not recognized'} "
-                                  f"({verdict.code}): the chain passes through no object",
-                           budget=Budget(len(chain), max_steps), generality=generality, owner=owner,
-                           theorem=theorem, lemmas=tuple(lemmas))
+        return with_opaque_nodes(ProofResult(
+            goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), chain=chain,
+            reason=f"step {where} holds {p._repr_inner()}, which is "
+                   f"{'undefined' if verdict.status is Status.UNDEFINED else 'not recognized'} "
+                   f"({verdict.code}): the chain passes through no object",
+            budget=Budget(len(chain), max_steps), generality=generality, owner=owner,
+            theorem=theorem, lemmas=tuple(lemmas)), lhs, rhs)
     cond_step = step_conditions_step(steps[0].before if steps else lhs, step_log, steps)
     if cond_step is not None:
         at = 1 if steps and _is_gate_step(steps[0]) else 0
@@ -1522,8 +1526,9 @@ def certify(
     # proof — the chain used an object that does not exist — INVALID, whatever the chain says
     refuted = _refuted_requirement(req, reg)
     if refuted is not None:
-        return ProofResult.invalid(goal, refuted, chain=chain, generality=generality, owner=owner,
-                                   budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas))
+        return with_opaque_nodes(ProofResult.invalid(
+            goal, refuted, chain=chain, generality=generality, owner=owner,
+            budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas)), lhs, rhs)
     # a caller declaration already recorded by a step is one record (its key)
     have = {(_t_record_kind(a), _t_key_of(a)) for a in req if user_facts_of((a,))}
     req = req + tuple(a for a in extra
@@ -1825,11 +1830,13 @@ def prove(
         gate = entry_gate(lhs, rhs, registry, strategy=strategy)
     if gate is not None:
         status, reason = gate
+        # an early exit names the opaque nodes too (whatever the status; MERGE-F26-OC fix round 1, KC M-2)
         if status == "INVALID":
-            return ProofResult.invalid(goal, reason, generality=generality, owner=owner)
+            return with_opaque_nodes(ProofResult.invalid(goal, reason, generality=generality, owner=owner), lhs, rhs)
         # an untyped goal does not run: it cannot close (K-SAG F25, D1)
-        return ProofResult(goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), reason=reason,
-                           chain=ProofChain([]), budget=Budget(0, max_steps), generality=generality, owner=owner)
+        return with_opaque_nodes(ProofResult(
+            goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), reason=reason,
+            chain=ProofChain([]), budget=Budget(0, max_steps), generality=generality, owner=owner), lhs, rhs)
     gate_step = gate_declarations_step(lhs, gate_log)
     from jacopy.proof.expansion import rule_incidents
 

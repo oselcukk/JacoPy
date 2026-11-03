@@ -11,7 +11,31 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
-### Breaking (K-SAG Faz 2.6: lanes O, C and the merge MERGE-F26-OC)
+### Breaking (K-SAG Phase 2.6: lanes O, C and the merge MERGE-F26-OC)
+
+Fixes of the merge (MERGE-F26-OC fix round 1):
+
+- A factor that holds a compound of an *opaque identity* (a caller class
+  overriding `_key` or another identity read) is never moved, passed,
+  signed or zeroed: the order judgment cannot read inside it, while the
+  typing does. `f·KeyProd(u, g) = KeyProd(u, g)·f` with `u`
+  `NonCommuting` is RESIDUAL. An opaque atom keeps its own declarations.
+  The product sort's own entry gate for caller compounds is gone: the
+  order judgment answers alone.
+- A pairing reads form first in every spelling: in a registry,
+  `⟨f·X, a⟩` is the same element as `⟨a, f·X⟩`, the head-slot pull no
+  longer reads `f·X` as the head, and `ι̃_a V` builds `⟨a, V⟩`. A Leibniz
+  split moves a factor past what the operator writes before its operand
+  (`written_before_operand`; `ι̃_a` declares its form), so
+  `ι̃_a(f2·X) = f2·⟨a, X⟩` is RESIDUAL for a `NonCommuting` `f2`.
+- The research engine's wedge rules, the Bourbaki slot rules (`ι`, `l`,
+  `ℒ^R`, `ℒ^Z`, `𝕃_{df}`) and the engine `d`-over-wedge Leibniz rule ask
+  the order judgment: `a_n ∧ b = −b ∧ a_n` and `a_n ∧ (f·b) = f·(a_n ∧ b)`
+  on the research engine, `𝕃_{df_2}(g·r) = g·𝕃_{df_2} r` and
+  `ι_{X_n}(f·z) = f·ι_{X_n} z` are RESIDUAL; `(f_2·a) ∧ b = f_2·(a ∧ b)`
+  closes on the research engine as on the tangent one.
+- A result that stops at the gate (an `INVALID` or untyped goal) names the
+  opaque nodes of the goal in `requires` too.
 
 The order of factors (lane O):
 
@@ -128,7 +152,7 @@ subclasses"):
   `MultivectorInterior`, run as a shadow of the existing typing (`JACOPY_SHADOW_TYPING=1` or
   `shadow_typing()`); the shadow only logs divergences and never changes a verdict.
 
-### Breaking (K-SAG Faz 2.5 round 5: lanes C, D, B, Z, T, R and the merge MERGE-F25-6)
+### Breaking (K-SAG Phase 2.5 round 5: lanes C, D, B, Z, T, R and the merge MERGE-F25-6)
 
 - **A caller's subclass of a concrete library node class keeps the typing, but library rules do not
   fire on it** (`jacopy.core.trust.library_node`, `EXTENSION_BASES`): register your own Definitions.
@@ -187,7 +211,7 @@ subclasses"):
 - **`derivation_signature` refuses a sum the typing refuses**, typed zero summands included
   (`X + L_X`, `0·X + 0·d`, `ι_0 + ρ(0)` are no derivations) (lane D, merge).
 
-### Fixed (K-SAG Faz 2.5 round 5)
+### Fixed (K-SAG Phase 2.5 round 5)
 
 - `AxiomSuite` certifies every probe through the generic-probe judge; a constant or declared probe
   raises `NonGenericProbeError`; the default probe is a fresh `ProbeFunction` (lane C).
@@ -211,7 +235,7 @@ subclasses"):
   pairing rules read their slots by role; in a Lie algebroid `[f·u, v]_E = f[u,v]_E − ρ(v)(f)·u`
   closes; `DNumericHomogeneityDeclaration` is documented as the opt-in assumption it is (lane R).
 
-### Added (K-SAG Faz 2.5 round 5)
+### Added (K-SAG Phase 2.5 round 5)
 
 - `ι_f x = f·x` along a 0-vector (`MultivectorInteriorLinearityDefinition` in `tangent_engine`);
   `π♯(0) = 0`, `ι̃_0 P = 0`, `0♭(u) = 0`, `[0, X] + Y = Y`, `0⊗X + Y = Y` close (zero table rows
@@ -234,7 +258,7 @@ subclasses"):
   value-position product of forms as their wedge (lane C).
 - `jacopy.errors.ConflictingDeclarationError`, `ConflictingSlotDeclarationError` (lane D).
 
-### Changed (K-SAG Faz 2.5 round 5)
+### Changed (K-SAG Phase 2.5 round 5)
 
 - `modified_torsion` / `projected_curvature` accept a frame of any dimension flavour of the
   algebroid's TM; `a·X3 + X` is a TM(dim=3)-valued form (lane B).
@@ -250,7 +274,7 @@ subclasses"):
 
 ### Changed (breaking): definedness is a property of the goal, not of the method
 
-K-SAG Faz 2.5 round 5, lane P (findings F25G4 K4 S-1 / K2 S-1, K3a S-1 / K3b S-6, T2a M-2,
+K-SAG Phase 2.5 round 5, lane P (findings F25G4 K4 S-1 / K2 S-1, K3a S-1 / K3b S-6, T2a M-2,
 K2 M-1 / M-2 / K-1 / K-2 / K-3 / K-5, K3b M-1, K3d M-2, T2a K-3).
 
 - **One zero judgment, inside the gate.** The zero test of an inverse's base
@@ -291,7 +315,7 @@ K2 M-1 / M-2 / K-1 / K-2 / K-3 / K-5, K3b M-1, K3d M-2, T2a K-3).
 
 ### Changed (breaking): the opaque nodes of the generalized package are bound to their structure
 
-An opaque node must know whose structure it is a datum of (K-SAG Faz 2.5 round 4, lane R
+An opaque node must know whose structure it is a datum of (K-SAG Phase 2.5 round 4, lane R
 bq; findings T1 K-4 / T2b L2-4 and the Ψ identity).
 
 - `PsiSec(psi, u)` / `PsiInvSec(psi, u)` (`jacopy.packages.generalized.general_twist`) take a

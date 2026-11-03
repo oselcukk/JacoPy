@@ -283,6 +283,9 @@ class LieDerivative(Derivation):
             return True
         return False
 
+    #: a derivation: nothing of ``L_X`` is written before its operand (lead decision A)
+    written_before_operand = ()
+
     # Slot protocol: the direction is a rewritable slot,
     # and it is ADDITIVE — L_{X+Y} = L_X + L_Y (ℝ-linearity of the
     # bracket/anchor in the direction). NOT C∞-linear: L_{fX} ≠ f·L_X
@@ -1457,6 +1460,14 @@ class HeadScalarDefinition(Definition):
         return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
 
     def _matches_shape(self, expr: Expr) -> bool:
+        if isinstance(expr, Pairing):
+            from jacopy.core.pairing import form_first  # noqa: WPS433
+
+            # THE pairing reads form first (KO S-2): a stored first slot that THE typing reads a
+            # vector beside a 1-form is no head; its factors would pass the form (``⟨f·X, a⟩`` IS
+            # ``⟨a, f·X⟩``), a move this rule does not declare — the normal form exchanges the slots
+            if form_first(expr, self._registry) is not None:
+                return False
         head = expr.alpha if isinstance(expr, Pairing) else expr.head
         return self._split(head) is not None
 

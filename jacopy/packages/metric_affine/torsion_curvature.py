@@ -107,6 +107,9 @@ class Torsion(Derivation):
     def rewritable_slots(self):
         return (self._X, self._Y)
 
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set)
+    written_before_operand = ()
+
     def with_slots(self, X: Expr, Y: Expr) -> "Torsion":
         from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild
 
@@ -203,6 +206,9 @@ class Curvature(Derivation):
     @property
     def rewritable_slots(self):
         return (self._X, self._Y, self._Z)
+
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set)
+    written_before_operand = ()
 
     def with_slots(self, X: Expr, Y: Expr, Z: Expr) -> "Curvature":
         from jacopy.core.fields import rebuilt_as  # noqa: WPS433 - THE class-keeping rebuild

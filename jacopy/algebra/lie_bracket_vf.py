@@ -100,6 +100,9 @@ class LieBracketVF(Derivation):
 
         return Degree.const(1)
 
+    #: a vector field (a derivation): nothing is written before its operand
+    written_before_operand = ()
+
     @property
     def rewritable_slots(self):
         """Engine slot protocol: rules may fire inside the bracket's

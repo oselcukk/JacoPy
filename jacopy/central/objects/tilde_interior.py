@@ -53,6 +53,10 @@ class TildeInterior(Derivation):
 
     __slots__ = ("_form",)
 
+    #: ``ι̃_α V`` IS ``⟨α, V⟩`` (form first): a factor of ``V`` the operator passes passes ``α``
+    #: (the position of the form in ``rewritable_slots``)
+    written_before_operand = (0,)
+
     #: Parametric operator: the 1-form is the identity, the name only displays it (K1-16).
     display_name_is_identity = False
 

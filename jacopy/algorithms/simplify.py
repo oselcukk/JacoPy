@@ -72,6 +72,13 @@ def simplify(
     and a library error: a resource limit, nothing decided), never a
     bare ``RecursionError`` from inside a pass.
 
+    A compound whose own ``Graded`` declaration contradicts the type its
+    operands give it (``Graded(1)`` on ``f + g`` of two functions, a
+    caller's subclass alike) raises
+    :class:`~jacopy.errors.ConflictingDeclarationError` naming the node: the
+    declaration is checked when the typing first reads it, and neither
+    reading is chosen. A proof of such a goal is ``RESIDUAL``.
+
     Outside a proof, a rewrite may use generic conditions (e.g. k > 0) that
     are not recorded; only prove/certify results carry recorded requirements.
     """

@@ -124,6 +124,9 @@ class CovariantOp(Derivation):
         """The algebroid carrier of an E-connection, or ``None``."""
         return self._structure
 
+    #: a derivation: nothing of ``∇_X`` is written before its operand (lead decision A)
+    written_before_operand = ()
+
     @property
     def rewritable_slots(self):
         """Slot protocol: rules fire on the direction —

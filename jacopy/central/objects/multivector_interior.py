@@ -174,6 +174,9 @@ class MultivectorInterior(Derivation):
         """``p`` (the node's degree is ``−p``)."""
         return Degree.const(0) - self._degree
 
+    #: ``ι_P α`` IS ``⟨α, P⟩``: the multivector is written AFTER the form operand
+    written_before_operand = ()
+
     @property
     def rewritable_slots(self):
         return (self._multivector,)

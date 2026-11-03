@@ -302,6 +302,10 @@ class _SlotAtom(Derivation):
     def rewritable_slots(self):
         return self._slots
 
+    #: nothing of the operator is written before its operand (canonical reading; Leibniz pass set;
+    #: the slot rules of this precalculus declare their own passes)
+    written_before_operand = ()
+
     def _key(self) -> Any:
         return (type(self).__name__, self._slots)
 
@@ -553,6 +557,28 @@ class _BilinearSlots(Definition):
             if _split_scalar(s, self._registry, constants_only=i not in self.scalar_slots):
                 return True
         return False
+
+    def requirements(self, expr: Expr):
+        """The scalar pulled out of a slot may move, commutes with the factors
+        of its slot written before it, and PASSES the earlier slots
+        (``ι_{X_n}(f·z) = f·ι_{X_n} z`` moves ``f`` past ``X_n``; THE order
+        judgment, MERGE-F26-OC fix round 1, KO M-1). A sum, a negation and the
+        multilinear zero move nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+        from jacopy.proof.kernel.extensionality import multilinear_zero
+
+        if not isinstance(expr, self.node_cls):
+            return ()
+        slots = tuple(expr.rewritable_slots)
+        if multilinear_zero(slots, self._registry):
+            return ()
+        for i, s in enumerate(slots):
+            if isinstance(s, (Sum, Neg)):
+                return ()
+            split = _split_scalar(s, self._registry, constants_only=i not in self.scalar_slots)
+            if split:
+                return pull_requirements(s, [split[0]], registry=self._registry, passes=slots[:i], module=True)
+        return ()
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.proof.kernel.extensionality import multilinear_zero
