@@ -1927,12 +1927,20 @@ def opaque_node_records(lhs, rhs, existing=()) -> tuple:
     from jacopy.core.fields import iter_identity_nodes
     from jacopy.core.trust import identity_key, opaque_identity_reads
 
+    from jacopy.errors import JacoPyValueError
+
     have = {a.key for a in existing if isinstance(a.key, tuple) and a.key[:1] == (OPAQUE_CALLER_TAG,)}
     added = []
     for side in (lhs, rhs):
         if not isinstance(side, Expr):
             continue
-        for n in iter_identity_nodes(side):
+        try:
+            nodes = list(iter_identity_nodes(side))
+        except JacoPyValueError:
+            # a goal nested beyond the identity walk's depth limit: the gate already reported it (it cannot
+            # close), and its nodes are not walked here either (MERGE-F26-OC fix round 1, the early exits)
+            continue
+        for n in nodes:
             names = opaque_identity_reads(n)  # () for a node of a library identity: no record (not a zero)
             key = (OPAQUE_CALLER_TAG, identity_key(n)) if names else None
             if names and key not in have:
