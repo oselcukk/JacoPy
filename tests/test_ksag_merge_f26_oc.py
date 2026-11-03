@@ -5,6 +5,8 @@ the two lanes left to each other, each with its regression test and a wrong-fix 
   ``AntiCommuting`` is no "function (Graded(0))".
 * b. where the lanes met, one verdict: an application of a NonCommuting function and a NonCommuting caller
   compound never move (every path), their undeclared twins do.
+* f. fix round 1: a compound of an opaque identity hides its content's order declarations (the order
+  profile is ``hidden``); an opaque atom does not.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from jacopy.central.objects import forms, functions, vector_fields
-from jacopy.core.expr import Product, Sum
+from jacopy.core.expr import Integer, Neg, Product, Sum
 from jacopy.core.properties import AntiCommuting, NonCommuting
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.result import prove
@@ -442,3 +444,117 @@ def test_e_wrong_fix_an_unnamed_opaque_node_is_seen(monkeypatch):
     reg, ka, kb, ma = _opaque_world()
     monkeypatch.setattr(T, "opaque_identity_reads", lambda node: ())
     assert not _opaque_records(prove(Sum(ka, Neg(ka)), Integer(0), registry=reg))
+
+
+# --------------------------------------------------------------------- #
+# f. fix round 1: an opaque COMPOUND hides its content's order            #
+# --------------------------------------------------------------------- #
+
+
+def _hiding_world():
+    """``KeyProd`` / ``KeySum``: an honest-looking ``_key`` extension (an opaque identity, lead decision (a)):
+    the identity walk stops at the node, the typing reads its content. ``u`` and ``an`` NonCommuting,
+    ``h1`` AntiCommuting (a conflicting function), ``K`` an opaque ATOM (a 1-form with a ``_key`` field)."""
+    from jacopy.central.objects.form import Form
+
+    class KeyProd(Product):
+        def __init__(self, *t):
+            super().__init__(*t)
+            self.tag = "t"
+
+        def _key(self):
+            return (*super()._key(), self.tag)
+
+    class KeySum(Sum):
+        def __init__(self, *t):
+            super().__init__(*t)
+            self.tag = "t"
+
+        def _key(self):
+            return (*super()._key(), self.tag)
+
+    class OpForm(Form):
+        def __init__(self, name):
+            super().__init__(name, degree=1)
+            self._key = "k"
+
+    reg = PropertyRegistry()
+    f, g, h, u, h1 = functions("f g h u h1", registry=reg)
+    reg.declare(u, NonCommuting())
+    reg.declare(h1, AntiCommuting())
+    a, b, an = forms("a b an", degree=1)
+    reg.declare(an, NonCommuting())
+    return reg, KeyProd, KeySum, OpForm("K"), f, g, h, u, h1, a, b, an
+
+
+def _hidden_rows(w):
+    from jacopy.core.wedge import Wedge
+
+    reg, KeyProd, KeySum, K, f, g, h, u, h1, a, b, an = w
+    kp, oo = KeyProd(u, g), KeySum(an, a)
+    return [
+        (Product(f, kp), Product(kp, f)),  # f passes an opaque product over a NonCommuting u
+        (Product(f, KeySum(u, g)), Product(KeySum(u, g), f)),
+        (Product(f, KeyProd(h1, g)), Product(KeyProd(h1, g), f)),  # a conflicting leaf
+        (Product(f, kp, h), Product(kp, f, h)),
+        (Product(f, MySum(kp, h)), Product(MySum(kp, h), f)),  # nested in an honest compound
+        (Wedge(a, Product(kp, b)), Product(kp, Wedge(a, b))),  # a pull past a
+        (Wedge(oo, oo), Integer(0)),  # an NC form inside: no alternation zero
+        (Wedge(oo, b), Neg(Wedge(b, oo))),  # no Koszul sign
+    ]
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_f_an_opaque_compound_hiding_an_order_declaration_never_moves(method):
+    """KC M-1 = KO S-1 (MERGE-F26-OC fix round 1, lead decision): an opaque compound in the tree makes the
+    order profile ``hidden`` (UNRECOGNIZED ``order_hidden``): never moved, passed, signed or zeroed. Before,
+    the identity walk stopped at it and read the factor clean while the typing read ``u`` inside."""
+    from jacopy.central.calculus.scalars import order_profile
+
+    w = _hiding_world()
+    reg, KeyProd = w[0], w[1]
+    assert order_profile(KeyProd(w[7], w[5]), reg).hidden
+    for lhs, rhs in _hidden_rows(w):
+        assert _prove(lhs, rhs, reg, method).status != "CLOSED", (lhs, rhs)
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_f_twin_library_and_honest_compounds_and_the_opaque_atom_keep_their_verdicts(method):
+    from jacopy.central.calculus.scalars import order_profile
+    from jacopy.core.wedge import Wedge
+
+    reg, KeyProd, KeySum, K, f, g, h, u, h1, a, b, an = _hiding_world()
+    # the library twin of the opaque product is refused by its content, the clean ones close
+    assert _prove(Product(f, Product(u, g)), Product(Product(u, g), f), reg, method).status == "RESIDUAL"
+    assert _prove(Product(MySum(f, g), h), Product(h, MySum(f, g)), reg, method).status == "CLOSED"
+    # an opaque ATOM has no hidden content: its own (absent) declarations are read
+    assert not order_profile(K, reg).hidden
+    assert _prove(Wedge(K, a), Neg(Wedge(a, K)), reg, method).status == "CLOSED"
+
+
+def _closes_a_hidden_row(monkeypatch):
+    import jacopy.central.calculus.scalars as S
+
+    monkeypatch.setattr(S, "_PROFILE_CACHE", {})
+    w = _hiding_world()
+    return any(_prove(lhs, rhs, w[0], "expand").status == "CLOSED" for lhs, rhs in _hidden_rows(w))
+
+
+def test_f_wrong_fix_a_profile_of_the_walked_atoms_only_is_seen(monkeypatch):
+    """The order profile reduced to what the identity walk reaches (the opaque node read as clean): the
+    rows close again."""
+    import jacopy.central.calculus.scalars as S
+
+    monkeypatch.setattr(S, "opaque_identity", lambda node: None)
+    assert _closes_a_hidden_row(monkeypatch)
+
+
+def test_f_wrong_fix_hiding_every_opaque_node_refuses_the_atom(monkeypatch):
+    """The other wrong fix: an opaque ATOM hidden too (its own declarations are readable): its twin opens."""
+    import jacopy.central.calculus.scalars as S
+    from jacopy.core.wedge import Wedge
+
+    monkeypatch.setattr(S, "Atom", type("NoAtom", (), {}))
+    monkeypatch.setattr(S, "_PROFILE_CACHE", {})
+    reg, KeyProd, KeySum, K, f, g, h, u, h1, a, b, an = _hiding_world()
+    assert _prove(Wedge(K, a), Neg(Wedge(a, K)), reg, "expand").status != "CLOSED"

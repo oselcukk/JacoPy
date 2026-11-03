@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Optional
 
 from jacopy.algebra.commutator import is_certified_derivation
-from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
+from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.properties import (
     AntiCommuting,
     Graded,
@@ -22,6 +22,7 @@ from jacopy.core.properties import (
 )
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C; MERGE-F26-OC)
+from jacopy.core.trust import opaque_identity  # an opaque compound hides its content (MERGE-F26-OC fix round 1)
 
 
 def is_scalar_function(
@@ -199,7 +200,14 @@ class OrderProfile:
       ``AntiCommuting`` says no more than that law: its partner's typing
       decides the sign);
     * ``hidden`` — a node whose order declarations the visibility filters
-      hide (strict mode, ``axioms()``): no default stands in for it;
+      hide (strict mode, ``axioms()``): no default stands in for it; or a
+      COMPOUND (no :class:`~jacopy.core.expr.Atom`) of an OPAQUE identity
+      (:func:`jacopy.core.trust.opaque_identity`) in the tree: the identity
+      walk stops at it, but the typing reads its content
+      (:mod:`jacopy.central.objects.kind`), so its content's declarations
+      exist and are not read here. One view of the node (MERGE-F26-OC fix
+      round 1, KC M-1 = KO S-1): never moved, passed, signed or zeroed. An
+      opaque ATOM has no hidden content: its own declarations are read;
     * ``budget`` — the tree exceeded :data:`ORDER_SCAN_BUDGET`.
 
     Read RAW (a visibility filter never hides a declaration that forbids a
@@ -323,6 +331,8 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                     break
                 if registry.hides(n, order):
                     hidden = True
+                if not isinstance(n, Atom) and opaque_identity(n) is not None:
+                    hidden = True  # its content is typed but not walked: no clean reading of it
                 if isinstance(n, (Integer, Rational)):
                     # a numeral the caller declared of a non-zero degree: its type says degree 0, the
                     # declaration says otherwise (KC r4 M-3, the Graded(0) + NonCommuting rule): no one
