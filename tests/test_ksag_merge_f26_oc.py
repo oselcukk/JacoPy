@@ -531,6 +531,24 @@ def test_e_wrong_fix_a_silent_conflicting_declaration_zeroes_the_square(monkeypa
     assert simplify(Product(lib, lib), reg) != Product(lib, lib)  # one reading chosen silently
 
 
+@pytest.mark.parametrize("depth", [1500])
+def test_e_a_goal_too_deep_to_walk_with_an_opaque_node_never_closes(depth):
+    """The opaque-node record skips a side the identity walk cannot read (nested beyond its depth limit;
+    fix round 1). That is safe only because such a goal never closes: the gate reports it. A goal whose
+    record could be lost is no CLOSED on any path, the kernel included."""
+    from jacopy.proof.result import Goal, ProofChain, certify
+
+    reg, ka, kb, ma = _opaque_world()
+    (h,) = functions("h", registry=reg)
+    e = ka
+    for i in range(depth):
+        e = Sum(e, Neg(Product(h, ka))) if i % 2 else Product(h, e)
+    for rhs in (e, Integer(0)):
+        for method in PATHS:
+            assert prove(e, rhs, registry=reg, method=method).status != "CLOSED"
+        assert certify(Goal(e, rhs), ProofChain([]), registry=reg).status != "CLOSED"
+
+
 def test_e_wrong_fix_an_early_exit_without_the_record_is_seen(monkeypatch):
     import jacopy.proof.result as R
     from jacopy.core.expr import Power
