@@ -469,18 +469,15 @@ def test_twin_an_undeclared_caller_compound_moves_and_records_its_leaves(path):
 
 
 def test_wrong_fix_the_sort_without_the_order_profile_moves_the_compound(monkeypatch):
-    """Since the merge of lanes O and C the entry gate and the pairwise swap ask ONE order reading
-    (``scalars.order_profile``): the gate alone switched off still leaves the compound in place (the order
-    judgment reads its tree), the reading switched off moves it."""
+    """The pairwise swap asks THE order reading (``scalars.order_profile``; the sort's own entry gate, which
+    asked the same reading a second time, was retired at MERGE-F26-OC fix round 1): with the reading in
+    place the compound stays, switched off it moves."""
     import importlib
 
-    sp = importlib.import_module("jacopy.algorithms.sort_product")
     scalars = importlib.import_module("jacopy.central.calculus.scalars")
     reg, f2, g2, h2 = _order_setup(NonCommuting)
-    with monkeypatch.context() as m:
-        m.setattr(sp, "_opaque_factors_movable", lambda factors, registry: True)
-        out, _ = sort_product(Product(MySum(f2, g2), h2), reg)
-        assert out.children[0] is not h2
+    out, _ = sort_product(Product(MySum(f2, g2), h2), reg)
+    assert out.children[0] is not h2
     monkeypatch.setattr(scalars, "order_profile", lambda c, registry: scalars._CLEAN)
     out, _ = sort_product(Product(MySum(f2, g2), h2), reg)
     assert out.children[0] is h2

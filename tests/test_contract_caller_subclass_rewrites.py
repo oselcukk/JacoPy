@@ -367,9 +367,9 @@ NODE_SITES = {
     ("central/objects/kind.py", "_act_value_of"),  # the branch typing of _act_value (its ``own``)
     ("central/objects/kind.py", "_kind_of_impl"),  # a caller's Neg/Sum/Product/Power: the type, not the zero
     ("algorithms/rewrite.py", "_rebuild"),
-    # K-SAG F26 C, correction round 2 (KC r2 S-3): the product sort asks which factor holds a
-    # caller's compound, whose order profile is read off its content before it may move
-    ("algorithms/sort_product.py", "_opaque_factor_movable"),
+    # (K-SAG F26 C, correction round 2, KC r2 S-3: the product sort's own entry gate for a factor holding
+    # a caller's compound was retired at MERGE-F26-OC fix round 1: THE order judgment gave the same verdict
+    # and keeps the record, one judge)
     # K-SAG F26 C, correction round 3 (KC r3 K-2): THE library twin of a caller's arithmetic compound
     # (a library node is its own content, it has no twin) — read for a zero, never rewritten
     ("core/trust.py", "library_twin"),

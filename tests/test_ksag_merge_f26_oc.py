@@ -549,6 +549,45 @@ def test_f_wrong_fix_a_profile_of_the_walked_atoms_only_is_seen(monkeypatch):
     assert _closes_a_hidden_row(monkeypatch)
 
 
+def _constant_move(method):
+    from jacopy.core.expr import Symbol
+    from jacopy.core.properties import Graded, Scalar
+    from jacopy.proof.registry_facts import facts_of, unmet
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    (X,) = vector_fields("X")
+    k = Symbol("k")
+    reg.declare(k, Scalar())
+    c = X(MySum(f, g))
+    res = _prove(Product(c, k), Product(k, c), reg, method)
+    later = PropertyRegistry()
+    for s in (f, g):
+        later.declare(s, Graded(0))
+    later.declare(k, Scalar())
+    later.declare(f, NonCommuting())
+    return res, [fa.expr for fa in unmet(facts_of(res.requires), later)], f
+
+
+@pytest.mark.parametrize("method", PATHS)
+def test_f_a_caller_compound_moved_past_a_constant_records_its_content(method):
+    """The product sort's own entry gate (KC r2 S-3) was retired at fix round 1: it gave THE order
+    judgment's verdict a second time (one judge, KS-1). Its record of a move of a caller compound past an
+    R-constant is not lost: THE judgment's own scan record makes it (the certificate is unmet where a leaf
+    is declared NonCommuting later)."""
+    res, unmet_, f = _constant_move(method)
+    assert res.status == "CLOSED"
+    assert any(e is f or e == f for e in unmet_), unmet_
+
+
+def test_f_wrong_fix_a_constant_move_without_the_record_is_seen(monkeypatch):
+    import jacopy.central.calculus.scalars as S
+
+    monkeypatch.setattr(S, "record_order_scan", lambda c, registry: None)
+    res, unmet_, f = _constant_move("search")
+    assert res.status == "CLOSED" and not unmet_
+
+
 def test_f_wrong_fix_hiding_every_opaque_node_refuses_the_atom(monkeypatch):
     """The other wrong fix: an opaque ATOM hidden too (its own declarations are readable): its twin opens."""
     import jacopy.central.calculus.scalars as S

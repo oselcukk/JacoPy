@@ -273,50 +273,6 @@ def _has_operator_content(e: Expr) -> bool:
 # --------------------------------------------------------------------- #
 
 
-def _opaque_factors_movable(factors, registry: PropertyRegistry) -> bool:
-    """May the sort move the factors that hold a caller's COMPOUND (a node
-    that is not the library's, :func:`jacopy.core.trust.library_node`, and
-    not an atom: ``MySum(f2, g2)``, ``MyNeg(f2)``)? The sort carries such a
-    compound as one opaque term, but its ORDER profile is its content's
-    (K-SAG F26 C, KC r2 S-3): the factor is not moved — the product is left
-    unchanged — when a node of its tree is declared ``NonCommuting`` /
-    ``AntiCommuting`` (a conflicting function declaration included) or has
-    its order declarations hidden (THE order judgment's reading,
-    :func:`jacopy.central.calculus.scalars.order_profile`; one reader, KS-2,
-    MERGE-F26-OC), or when an edge of its tree cannot be read. When it may
-    move, the absence of those declarations on every node of its tree is
-    recorded (:func:`jacopy.central.calculus.scalars.record_order_scan`):
-    the step records what the move rests on."""
-    return all(_opaque_factor_movable(f, registry) for f in factors)
-
-
-def _opaque_factor_movable(f: Expr, registry: PropertyRegistry) -> bool:
-    """:func:`_opaque_factors_movable` for one factor ``f``."""
-    from jacopy.central.calculus.scalars import order_profile, record_order_scan  # noqa: WPS433 - THE order reading
-    from jacopy.core.expr import Atom
-    from jacopy.core.fields import edges
-    from jacopy.core.trust import library_node
-
-    stack, seen, holds_caller_compound = [f], {}, False
-    while stack:
-        n = stack.pop()
-        if not isinstance(n, Expr) or seen.get(id(n)) is n:
-            continue
-        seen[id(n)] = n
-        if not library_node(n) and not isinstance(n, Atom):
-            holds_caller_compound = True
-        try:
-            kids = edges(n)
-        except Exception:  # noqa: BLE001 - an unreadable edge: its order profile is not known
-            return False
-        stack.extend(kids)
-    if holds_caller_compound:
-        if order_profile(f, registry).declared:
-            return False  # a refusal moves nothing
-        record_order_scan(f, registry)  # a move rests on the tree's absent declarations (KS-8)
-    return True
-
-
 def sort_product(
     expr: Expr, registry: PropertyRegistry
 ) -> Tuple[Expr, Degree]:
@@ -357,8 +313,9 @@ def sort_product(
         sub_factors, parity = _explode_factor(f)
         factors.extend(sub_factors)
         neg_parity ^= parity
-    if not _opaque_factors_movable(factors, registry):
-        return (expr, Degree.const(0))
+    # a factor holding a caller's compound (``X(MySum(f2, g2))``) is moved only as THE order judgment
+    # admits, which reads its content's declarations (one judge: the sort's own entry gate of KC r2 S-3
+    # gave the same verdict a second time and was retired, MERGE-F26-OC fix round 1)
 
     # Up-front classification check so an unclassified factor is
     # reported even when it happens to already be in canonical
