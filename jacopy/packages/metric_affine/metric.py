@@ -317,12 +317,13 @@ class MetricValueBilinearityDefinition(Definition):
         if not isinstance(expr, MetricValue) or self._zero(expr):
             return ()
         for i, slot in enumerate(expr.rewritable_slots):
-            if not self._splittable(slot, i == 0):
+            first = not i  # the first slot leads
+            if not self._splittable(slot, first):
                 continue
             if isinstance(slot, (Sum, Neg)):
                 return ()
-            scalar, _ = self._scalar_split(slot, i == 0)
-            if i == 0:  # the first slot leads
+            scalar, _ = self._scalar_split(slot, first)
+            if first:
                 return slot_pull_requirements(slot, [scalar], passes=(), registry=self._registry)
             return pull_requirements(slot, [scalar], registry=self._registry, passes=(), module=True)
         return ()

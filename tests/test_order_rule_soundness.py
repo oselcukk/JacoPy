@@ -162,7 +162,11 @@ def _passing_rows_r6(reg, f, nc, X, a):
             ("MultivectorInteriorLinearityDefinition", label, mvi, mvint(Product(s, P2), w), Product(s, mvint(P2, w))),
             ("TildeInteriorFormLinearityDefinition", label, tif, Act(TildeInterior(Product(s, a)), P2),
              Product(s, Act(TildeInterior(a), P2))),
-            ("MetricValueBilinearityDefinition", label, mv, MetricValue("g", Product(s, X), Y),
+            # the first slot leads (MERGE-F26-OC fix round 2, lead decision b): the NonCommuting factor is
+            # pulled in place there; the broken row is the second slot (a moved factor)
+            ("MetricValueBilinearityDefinition", "leading" if label == "broken" else label, mv,
+             MetricValue("g", Product(s, X), Y), Product(s, MetricValue("g", X, Y))),
+            ("MetricValueBilinearityDefinition", label, mv, MetricValue("g", X, Product(s, Y)),
              Product(s, MetricValue("g", X, Y))),
             ("FramePairingScalarDefinition", label, fp, Pairing(ea, Product(s, eb)), Product(s, Pairing(ea, eb))),
         ]

@@ -113,12 +113,19 @@ def test_the_plain_twins_close(label, lhs, rhs, method):
     assert _status(lhs, rhs, METHODS[method]) == "CLOSED", label
 
 
-def test_the_slot_rule_declares_what_it_passes():
+def test_the_slot_rule_declares_what_it_passes(monkeypatch):
+    from jacopy.central.calculus import scalars as S
+
     rule = MultiEvalArgLinearityDefinition(REG)
     assert type(rule).REQUIRES_DECLARED
-    for refused in (ME(t, Xn, Product(f, Y)), ME(wn, Product(f, X), Y), ME(Product(f2, w), Product(f, X), Y)):
-        assert rule.matches(refused)
-        assert not admit(rule.requirements(refused), REG), refused
+    refusals = (ME(t, Xn, Product(f, Y)), ME(wn, Product(f, X), Y), ME(Product(f2, w), Product(f, X), Y))
+    for refused in refusals:  # the pull judges its pass (MERGE-F26-OC fix round 2: passes= in the API)
+        assert not rule.matches(refused), refused
+    with monkeypatch.context() as m:  # and the declaration of the same pull refuses it
+        m.setattr(S, "slot_pass_admits", lambda passed, pulled, registry: True)
+        for refused in refusals:
+            assert rule.matches(refused)
+            assert not admit(rule.requirements(refused), REG), refused
     for admitted in (ME(w, X, Product(f, Y)), ME(w, Product(f, Xn), Y), ME(w, Xn, Product(I2, Y)),
                      ME(w, Xn, Product(f, Y))):  # r5 M-1: the alternating head is passed alone
         assert rule.matches(admitted)
