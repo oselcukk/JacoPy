@@ -270,17 +270,21 @@ class MetricValueBilinearityDefinition(Definition):
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
         self._registry = registry
 
-    def _scalar_split(self, expr: Expr):
-        from jacopy.central.calculus.scalars import scalar_split
+    def _scalar_split(self, expr: Expr, first: bool):
+        from jacopy.central.calculus.scalars import scalar_split, slot_split
 
         # THE pull-out (a zero factor stays in the slot): the symmetric library metric's head is
-        # passed alone and holds no order declaration, nothing is passed (requirements below)
+        # passed alone and holds no order declaration, nothing is passed (requirements below). The
+        # FIRST slot leads (THE slot pull, MERGE-F26-OC fix round 2, item 3: ``g(f_2·X, Y) =
+        # f_2·g(X, Y)``, as the algebroid metric); the second keeps the pull of a moved factor
+        if first:
+            return slot_split(expr, self._registry, passes=())
         return scalar_split(expr, self._registry, passes=())
 
-    def _splittable(self, slot: Expr) -> bool:
+    def _splittable(self, slot: Expr, first: bool) -> bool:
         if isinstance(slot, (Sum, Neg)):
             return True
-        return self._scalar_split(slot) is not None
+        return self._scalar_split(slot, first) is not None
 
     def _zero(self, expr: Expr) -> bool:
         # THE multilinear zero (the other slot typed; K-SAG MERGE2)
@@ -297,7 +301,7 @@ class MetricValueBilinearityDefinition(Definition):
 
     def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, MetricValue) and (
-            any(self._splittable(s) for s in expr.rewritable_slots) or self._zero(expr)
+            any(self._splittable(s, i == 0) for i, s in enumerate(expr.rewritable_slots)) or self._zero(expr)
         )
 
     def requirements(self, expr: Expr):
@@ -308,16 +312,18 @@ class MetricValueBilinearityDefinition(Definition):
         the symmetry, which moves no factor); the head is the library metric
         named by the node, no expression of the caller and no order
         declaration on it: nothing is passed."""
-        from jacopy.central.calculus.scalars import pull_requirements
+        from jacopy.central.calculus.scalars import pull_requirements, slot_pull_requirements
 
         if not isinstance(expr, MetricValue) or self._zero(expr):
             return ()
-        for slot in expr.rewritable_slots:
-            if not self._splittable(slot):
+        for i, slot in enumerate(expr.rewritable_slots):
+            if not self._splittable(slot, i == 0):
                 continue
             if isinstance(slot, (Sum, Neg)):
                 return ()
-            scalar, _ = self._scalar_split(slot)
+            scalar, _ = self._scalar_split(slot, i == 0)
+            if i == 0:  # the first slot leads
+                return slot_pull_requirements(slot, [scalar], passes=(), registry=self._registry)
             return pull_requirements(slot, [scalar], registry=self._registry, passes=(), module=True)
         return ()
 
@@ -326,7 +332,7 @@ class MetricValueBilinearityDefinition(Definition):
         if self._zero(expr):
             return Integer(0)
         for i, slot in enumerate(slots):
-            if not self._splittable(slot):
+            if not self._splittable(slot, i == 0):
                 continue
 
             def rebuild(sub: Expr) -> Expr:
@@ -337,7 +343,7 @@ class MetricValueBilinearityDefinition(Definition):
                 return Sum(*(rebuild(c) for c in slot.children))
             if isinstance(slot, Neg):
                 return Neg(rebuild(slot.arg))
-            scalar, rest = self._scalar_split(slot)
+            scalar, rest = self._scalar_split(slot, i == 0)
             return Product(scalar, rebuild(rest))
         raise AssertionError("rewrite called without a splittable slot")
 

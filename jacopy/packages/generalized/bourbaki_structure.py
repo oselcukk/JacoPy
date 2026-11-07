@@ -61,6 +61,7 @@ from jacopy.packages.generalized.bourbaki_precalculus import (  # noqa: F401 - B
     BourbakiAlgebroid,
     BourbakiPreCalculus,
     _SlotAtom,
+    _slot_split_scalar,
     _split_scalar,
     bound_algebroid,
     r_section_of,
@@ -291,22 +292,24 @@ class BMetricBilinearityDefinition(Definition):
 
         return multilinear_zero(expr.rewritable_slots, self._registry) or any(
             isinstance(s, (Sum, Neg))
-            or self._split(s) is not None
-            for s in expr.rewritable_slots
+            or self._split(s, i == 0) is not None
+            for i, s in enumerate(expr.rewritable_slots)
         )
 
-    def _split(self, s: Expr):
+    def _split(self, s: Expr, first: bool):
         # THE pull-out. The R-valued metric is symmetric by definition (BMetricSymmetryDefinition): the
         # earlier slot trades places by the symmetry, which moves no factor (lead decision a), and the
-        # node is the structure's metric: nothing is passed (as the metric-affine metric value; no slot
-        # leads here: a function declared NonCommuting is not pulled)
+        # node is the structure's metric: nothing is passed. The FIRST slot leads (THE slot pull,
+        # MERGE-F26-OC fix round 2, item 3); the second keeps the pull of a moved factor
+        if first:
+            return _slot_split_scalar(s, self._registry, passes=())
         return _split_scalar(s, self._registry, passes=())
 
     def requirements(self, expr: Expr):
         """The pulled factor may move and commutes with the factors of its slot written before it;
-        nothing is passed (the symmetric metric; MERGE-F26-OC fix round 2, item 1). A sum, a negation
-        and the multilinear zero move nothing."""
-        from jacopy.central.calculus.scalars import pull_requirements
+        nothing is passed (the symmetric metric), the first slot leads (MERGE-F26-OC fix round 2,
+        items 1 and 3). A sum, a negation and the multilinear zero move nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements, slot_pull_requirements
         from jacopy.proof.kernel.extensionality import multilinear_zero
 
         if not isinstance(expr, BMetric):
@@ -317,8 +320,10 @@ class BMetricBilinearityDefinition(Definition):
         for i, s in enumerate(slots):
             if isinstance(s, (Sum, Neg)):
                 return ()
-            split = self._split(s)
+            split = self._split(s, i == 0)
             if split:
+                if i == 0:
+                    return slot_pull_requirements(s, [split[0]], passes=(), registry=self._registry)
                 return pull_requirements(s, [split[0]], registry=self._registry, passes=(), module=True)
         return ()
 
@@ -337,7 +342,7 @@ class BMetricBilinearityDefinition(Definition):
                 return Sum(*(rebuilt(c) for c in s.children))
             if isinstance(s, Neg):
                 return Neg(rebuilt(s.arg))
-            split = self._split(s)
+            split = self._split(s, i == 0)
             if split:
                 f, rest = split
                 return Product(f, rebuilt(rest))

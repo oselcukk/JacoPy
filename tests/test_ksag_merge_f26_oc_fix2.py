@@ -242,6 +242,55 @@ def test_the_bourbaki_interior_pulls_its_leading_functions(method):
     assert _status(BIota(X, Product(f2, z)), Product(f2, BIota(X, z)), reg, eng, method) == "RESIDUAL"
 
 
+def _metrics():
+    from jacopy.packages.generalized import bourbaki_exact as Xe
+    from jacopy.packages.generalized import bourbaki_precalculus as BP
+    from jacopy.packages.generalized import bourbaki_structure as BS
+    from jacopy.packages.metric_affine.metric import MetricValue
+    from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
+
+    reg = PropertyRegistry()
+    f, f2 = functions("f f2", registry=reg)
+    reg.declare(f2, NonCommuting())
+    X, Y = vector_fields("X Y")
+    Bq = BP.BourbakiPreCalculus()
+    z, y = Bq.z_sections("z y")
+    XE = Xe.exact_bourbaki_context("XE", quintet=Bq)
+    chi = lambda s: Xe.ChiSec(XE, s)  # noqa: E731
+    gm = lambda p, q: BS.BMetric(XE, p, q)  # noqa: E731
+    gv = lambda p, q: MetricValue("g", p, q)  # noqa: E731
+    return (reg, metric_affine_engine(registry=reg), BS.bourbaki_structure_engine(XE, registry=reg),
+            f, f2, X, Y, chi, z, y, gm, gv)
+
+
+def test_the_metric_values_pull_their_leading_function():
+    """Item 3 (lead decision on fix round 2, question b): the metric-affine metric value and the Bourbaki
+    R-valued metric lead in their first slot as the algebroid metric does (THE slot pull). On the
+    metric-affine engine the search finds ``g(f_2·X, Y) = f_2·g(X, Y)``; the expansion's symmetric normal
+    order moves the factor to the second slot first (a completeness note, K). The second slot keeps a moved
+    factor's pull: ``g(X, f_2·Y)`` is RESIDUAL (derivable through the symmetry: a completeness note, K)."""
+    reg, me, bs, f, f2, X, Y, chi, z, y, gm, gv = _metrics()
+    assert _status(gv(Product(f2, X), Y), Product(f2, gv(X, Y)), reg, me, "search") == "CLOSED"
+    assert _status(gv(X, Product(f, Y)), Product(f, gv(X, Y)), reg, me, None) == "CLOSED"
+    for method in METHODS:
+        assert _status(gm(Product(f2, chi(z)), chi(y)), Product(f2, gm(chi(z), chi(y))), reg, bs, method) == "CLOSED"
+        assert _status(gv(X, Product(f2, Y)), Product(f2, gv(X, Y)), reg, me, method) == "RESIDUAL"
+        assert _status(gm(chi(z), Product(f2, chi(y))), Product(f2, gm(chi(z), chi(y))), reg, bs, method) == \
+            "RESIDUAL"
+
+
+def test_wrong_fix_the_metric_values_without_the_lead_are_seen(monkeypatch):
+    from jacopy.central.calculus import scalars as S
+
+    real = S.scalar_split
+    monkeypatch.setattr(S, "slot_split", lambda slot, registry=None, *, passes, anywhere=False, single_core=False,
+                        constants_only=False: real(slot, registry, passes=tuple(passes), anywhere=anywhere,
+                                                   single_core=single_core, constants_only=constants_only))
+    reg, me, bs, f, f2, X, Y, chi, z, y, gm, gv = _metrics()
+    assert _status(gv(Product(f2, X), Y), Product(f2, gv(X, Y)), reg, me, "search") == "RESIDUAL"
+    assert _status(gm(Product(f2, chi(z)), chi(y)), Product(f2, gm(chi(z), chi(y))), reg, bs, None) == "RESIDUAL"
+
+
 def _research():
     from jacopy.core.wedge import Wedge
     from jacopy.research.engine_assembly import assemble_engine
