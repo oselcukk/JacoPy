@@ -211,6 +211,68 @@ def test_o2_an_entry_answers_in_its_own_context_registry_and_version_only():
     assert pairing._memo_context(Sum(MyVF("X"), f)) is None
 
 
+# ------------------------------------------------------------ O6: the gate's pure-tree shortcut
+
+
+def _gate_reference(node, edges_of=None, *, deep=False, pipeline=False, declared_head=False):
+    """``library_rewrite_allowed`` as it was before PERF O6 (edge by edge, always)."""
+    if not trust.library_node(node) or not trust._honest_read(node):
+        return False
+    if edges_of is None:
+        edges_of = trust._edges_or_none(node)
+        if edges_of is None:
+            return False
+    return trust._edges_clear(node, edges_of, "deep" if deep else "pipeline" if pipeline else "shallow",
+                              head=None if declared_head else trust._head_edge(type(node)))
+
+
+_MODES = ({}, {"deep": True}, {"pipeline": True}, {"declared_head": True})
+
+
+def test_o6_the_gate_agrees_with_the_edge_walk_in_every_mode():
+    nodes = _nodes()
+    for _round in range(2):  # cold, then warm (the memo the shortcut reads)
+        for x in nodes:
+            for kw in _MODES:
+                assert trust.library_rewrite_allowed(x, **kw) == _gate_reference(x, **kw), (x, kw)
+        for x, y in itertools.product(nodes[:20], repeat=2):
+            site = Sum(x, y)
+            for kw in _MODES:
+                assert (trust.library_rewrite_allowed(site, (x, y), **kw)
+                        == _gate_reference(site, (x, y), **kw)), (x, y, kw)
+
+
+def test_o6_a_tree_holding_a_callers_node_is_never_known_pure():
+    nodes = _nodes()
+    for x in nodes:
+        trust.honest_identity(x)
+        if any(not trust.is_library_class(type(n)) for n in x.walk()):
+            assert not trust._known_pure(x) and not trust.pure_library_tree(x), x
+
+
+def test_o6_wrong_fix_a_shortcut_on_honesty_alone_rewrites_the_callers_compound(monkeypatch):
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    site = Sum(MySum(f, g), f)
+    assert trust.honest_identity(site) and not trust.library_rewrite_allowed(site, deep=True)
+    monkeypatch.setattr(trust, "_known_pure", trust.honest_identity)
+    assert trust.library_rewrite_allowed(site, deep=True)  # the widened shortcut lets the rule in
+
+
+def test_o6_a_method_assigned_later_is_still_seen_through_the_gate():
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+
+    class LateSum(Sum):
+        pass
+
+    site = Sum(LateSum(f, g), f)
+    assert trust.library_rewrite_allowed(site) and trust.library_rewrite_allowed(site)
+    LateSum.__eq__ = lambda s, o: True
+    LateSum.__hash__ = lambda s: 0
+    assert not trust.library_rewrite_allowed(site)
+
+
 def test_o1_twin_equal_library_trees_and_caller_numerals_stay_the_same():
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)
