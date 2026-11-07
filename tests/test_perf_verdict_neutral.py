@@ -98,6 +98,119 @@ def test_o1_same_value_implies_one_class():
             assert type(x) is type(y), (x, y)
 
 
+def test_o1_wrong_fix_one_class_answered_by_python_equality_lets_the_liar_in():
+    def widened(a, b):  # the class test taken as licence to compare by ``==`` (no honesty walk)
+        if a is b:
+            return True
+        if type(a) is not type(b):
+            return False
+        return a == b
+
+    e1, e2 = EqForm("p", degree=1), EqForm("q", degree=1)
+    assert widened(e1, e2) and not trust.same_value(e1, e2)
+    assert not trust.same_value(Wedge(e1, e1), Wedge(e2, e2))
+
+
+# ------------------------------------------------------------ O2: the pairing's slot class memo
+
+
+def _pairing_slots_uncached(alpha, X, monkeypatch):
+    from jacopy.core import pairing
+
+    with monkeypatch.context() as m:
+        m.setattr(pairing, "_memo_context", lambda x: None)
+        p = Pairing(alpha, X)
+    return p.children
+
+
+def _pairs():
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    X, Y = vector_fields("X Y")
+    a, b = forms("a b", degree=1)
+    mX, ma = MyVF("X"), MyForm("a", degree=1)
+    vals = [X, Y, a, b, f, Product(f, X), Sum(X, Y), Sum(a, b), Product(f, a), Neg(X), Neg(a), mX, ma,
+            Sum(X, mX), Product(f, ma), Wedge(a, b)]
+    return reg, vals
+
+
+def test_o2_cached_and_uncached_pairings_store_one_order(monkeypatch):
+    from jacopy.proof.registry_facts import registry_context
+
+    reg, vals = _pairs()
+    for ctx in (None, reg):
+        with registry_context(ctx):
+            for _round in range(2):  # the second round answers from the memo
+                for x, y in itertools.product(vals, repeat=2):
+                    want = _pairing_slots_uncached(x, y, monkeypatch)
+                    got = Pairing(x, y).children
+                    assert len(got) == 2 and got[0] is want[0] and got[1] is want[1], (x, y)
+
+
+def test_o2_only_pure_library_trees_are_kept():
+    from jacopy.core import pairing
+
+    _reg, vals = _pairs()
+    for x, y in itertools.product(vals, repeat=2):
+        Pairing(x, y)
+    for k in pairing._SLOT_MEMO:
+        assert trust.pure_library_tree(k)
+        assert all(trust.is_library_class(type(n)) for n in k.walk()), k
+
+
+def test_o2_a_callers_node_is_never_kept_alive():
+    import gc
+    import weakref
+
+    a, _b = forms("a b", degree=1)
+    mX = MyVF("X")
+    p = Pairing(Sum(mX, mX), a)  # the first slot is asked first (the vector stored second)
+    assert p.alpha is a
+    ref = weakref.ref(mX)
+    del mX, p
+    trust._READ_MEMO.clear()  # the gate's own bounded honesty memo (older than PERF) holds walked nodes
+    gc.collect()
+    assert ref() is None
+
+
+def test_o2_wrong_fix_a_memo_of_every_honest_tree_keeps_the_callers_node_alive(monkeypatch):
+    import gc
+    import weakref
+
+    from jacopy.core import pairing
+
+    monkeypatch.setattr(trust, "pure_library_tree", trust.honest_identity)
+    a, _b = forms("a b", degree=1)
+    mX = MyVF("X")
+    p = Pairing(Sum(mX, mX), a)
+    ref = weakref.ref(mX)
+    del mX, p
+    trust._READ_MEMO.clear()
+    gc.collect()
+    assert ref() is not None  # the widened memo holds it
+    pairing._SLOT_MEMO.clear()
+
+
+def test_o2_an_entry_answers_in_its_own_context_registry_and_version_only():
+    from jacopy.core import pairing
+    from jacopy.core.properties import NonCommuting
+    from jacopy.proof.registry_facts import registry_context
+
+    reg, other = PropertyRegistry(), PropertyRegistry()
+    f, _g = functions("f g", registry=reg)
+    x = Sum(f, f)
+    with registry_context(reg):
+        kept = pairing._memo_context(x)
+        with registry_context(other):
+            assert not pairing._same_context(kept, pairing._memo_context(x))
+        with registry_context(None):
+            assert not pairing._same_context(kept, pairing._memo_context(x))
+        assert pairing._same_context(kept, pairing._memo_context(x))
+        reg.declare(f, NonCommuting())
+        assert not pairing._same_context(kept, pairing._memo_context(x))
+    assert pairing._memo_context(Sum(MyVF("X"), f)) is None
+
+
 def test_o1_twin_equal_library_trees_and_caller_numerals_stay_the_same():
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)

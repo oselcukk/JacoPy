@@ -769,6 +769,29 @@ def identity_key(x):
 _HONEST_PLAIN_LEAF: dict = {}
 
 
+def pure_library_tree(x) -> bool:
+    """Is EVERY node of ``x``'s tree (its edges, all the way down) a node of a
+    LIBRARY class, of honest identity, with readable edges? Read off the
+    honesty walk (:func:`honest_identity`): a compound's memoized walk found
+    no caller-class node at all; a library atom class without slots. Only
+    such a tree may be kept by a performance cache keyed by the node (K-SAG
+    PERF, invariant D1): its ``==`` / ``hash`` and every answer the library
+    derives from it are the library's code alone. A tree holding a caller's
+    node is never pure, whatever its classes say now (their honesty is
+    re-asked at every read, never kept). ``False`` when not known (an atom
+    with slots, a memo cleared meanwhile): no shortcut, the slow path."""
+    t = type(x)
+    if _HONEST_PLAIN_LEAF.get(id(t)) is t:
+        return True
+    if not honest_identity(x):
+        return False
+    hit = _READ_MEMO.get((id(x), "honest"))
+    if hit is not None and hit[0] is x:
+        ok, callers = hit[1]
+        return ok and not callers
+    return False
+
+
 #: the identity methods a library ``==`` / ``hash`` dispatches to: a caller's class (on any base)
 #: that defines one compares by its own code
 _IDENTITY_METHODS = ("__eq__", "__ne__", "__hash__")
