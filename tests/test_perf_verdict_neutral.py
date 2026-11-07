@@ -273,6 +273,22 @@ def test_o6_a_method_assigned_later_is_still_seen_through_the_gate():
     assert not trust.library_rewrite_allowed(site)
 
 
+def test_o8_identity_key_re_asks_a_callers_class_after_a_warm_read():
+    # The O8 memo shortcut of identity_key answers ``x`` only for a pure library tree (D1): a
+    # tree holding a caller's node is re-asked at every read, so a method assigned later is seen.
+    (X,) = vector_fields("X")
+
+    class L(VectorField):
+        pass
+
+    t = Sum(L("Z"), X)
+    assert trust.identity_key(t) is t and trust.identity_key(t) is t  # warm: memo filled
+    L.__eq__ = lambda s, o: True
+    L.__hash__ = lambda s: 0
+    assert trust.identity_key(t) is not t
+    assert trust.identity_key(t) == ("caller-identity", structural_key(t))
+
+
 # ------------------------------------------------------------ O7: the nominal class test by MRO ids
 
 
