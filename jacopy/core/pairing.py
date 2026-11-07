@@ -129,10 +129,25 @@ def _slot_class(x: Expr) -> Optional[str]:
     while the pairing is built leaves the order as given (``None``: the
     construction never breaks on the caller's code, THE engine boundary
     :func:`jacopy.proof.result.raised_in_callers_code`); a library error
-    propagates."""
+    propagates.
+
+    Performance (K-SAG PERF O2): the answer for a PURE library tree
+    (:func:`jacopy.core.trust.pure_library_tree`: every node a library
+    class's, honest, edges readable) is kept in a bounded table keyed by the
+    node (its ``==`` / ``hash`` are the library's code), with the proof
+    context the typing ran in: a calculus hook (the tilde calculi) reads the
+    context's registry, so an entry answers only in the same context
+    registry (a library registry, held weakly) at the same ``version``. A
+    tree holding a caller's node is never kept (its classes are re-read at
+    every construction), nor is an answer from the absorbed caller error."""
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
     from jacopy.core import registry as _registry  # noqa: WPS433
 
+    memo_ctx = _memo_context(x)
+    if memo_ctx is not None:
+        hit = _SLOT_MEMO.get(x)
+        if hit is not None and _same_context(hit[0], memo_ctx):
+            return hit[1]
     stack = getattr(_registry._READS, "stack", None)
     _registry._READS.stack = None
     try:
@@ -146,10 +161,53 @@ def _slot_class(x: Expr) -> Optional[str]:
     finally:
         _registry._READS.stack = stack
     if k.kind == "vector" or (k.kind == "multivector" and k.concrete_degree == 1):
-        return "vector"
-    if k.kind == "form" and k.concrete_degree == 1:
-        return "1-form"
-    return None
+        answer = "vector"
+    elif k.kind == "form" and k.concrete_degree == 1:
+        answer = "1-form"
+    else:
+        answer = None
+    if memo_ctx is not None:
+        if len(_SLOT_MEMO) >= _SLOT_MEMO_MAX:
+            _SLOT_MEMO.clear()
+        _SLOT_MEMO[x] = (memo_ctx, answer)
+    return answer
+
+
+#: pure library tree -> ((weak reference to the context registry or None, its version), answer) of
+#: :func:`_slot_class` (K-SAG PERF O2). Bounded: cleared when it grows large. Only pure library
+#: trees are keys: no caller's node or class is kept alive here.
+_SLOT_MEMO: dict = {}
+_SLOT_MEMO_MAX = 8192
+
+
+def _memo_context(x):
+    """``(weak reference to the context registry or None, its version)``
+    when ``x`` is a pure library tree whose answer may be kept, else
+    ``None`` (never kept)."""
+    import weakref
+
+    from jacopy.core.trust import is_library_class, pure_library_tree  # noqa: WPS433
+    from jacopy.proof.registry_facts import current_context  # noqa: WPS433
+
+    if not pure_library_tree(x):
+        return None
+    ctx = current_context()
+    reg = ctx[0] if ctx is not None else None
+    if reg is None:
+        return (None, None)
+    if not is_library_class(type(reg)):
+        return None  # a caller's registry class: never kept
+    try:
+        return (weakref.ref(reg), reg.version)
+    except (TypeError, AttributeError):
+        return None
+
+
+def _same_context(kept, now) -> bool:
+    if kept[0] is None or now[0] is None:
+        return kept[0] is None and now[0] is None
+    reg = kept[0]()
+    return reg is not None and reg is now[0]() and kept[1] == now[1]
 
 
 def pairing(alpha: Expr, X: Expr) -> Pairing:

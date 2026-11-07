@@ -90,35 +90,83 @@ def _class_dict(k):
 _MRO_OF = type.__dict__["__mro__"].__get__
 _DICT_OF = type.__dict__["__dict__"].__get__
 
+#: ``id(class) -> class``: verified LIBRARY classes with ``Expr`` (resp. ``Atom``) in their MRO, by
+#: identity (K-SAG PERF O3). For such a class ``isinstance(x, Expr)`` never changes (an ABC
+#: registration is never undone); any other class is asked by ``isinstance`` as before.
+_EXPR_CLASSES: dict = {}
+_ATOM_CLASSES: dict = {}
+#: ``[Expr, Atom]`` once :mod:`jacopy.core.expr` is loaded (bound at first use: core.expr imports this
+#: module)
+_EXPR_ATOM: list = [None, None]
+
+
+def _expr_atom():
+    if _EXPR_ATOM[0] is None:
+        from jacopy.core.expr import Atom, Expr
+
+        _EXPR_ATOM[0], _EXPR_ATOM[1] = Expr, Atom
+    return _EXPR_ATOM
+
+
+def _is_expr(x) -> bool:
+    """``isinstance(x, Expr)``, answered from a table for a library class."""
+    t = type(x)
+    if _EXPR_CLASSES.get(id(t)) is t:
+        return True
+    Expr = _expr_atom()[0]
+    ok = isinstance(x, Expr)
+    if ok and is_library_class(t) and any(k is Expr for k in _MRO_OF(t)):
+        _EXPR_CLASSES[id(t)] = t
+    return ok
+
+
+def _is_atom(x) -> bool:
+    """``isinstance(x, Atom)``, answered from a table for a library class."""
+    t = type(x)
+    if _ATOM_CLASSES.get(id(t)) is t:
+        return True
+    Atom = _expr_atom()[1]
+    ok = isinstance(x, Atom)
+    if ok and is_library_class(t) and any(k is Atom for k in _MRO_OF(t)):
+        _ATOM_CLASSES[id(t)] = t
+    return ok
+
 
 def is_nominal_class(sub, cls) -> bool:
     """Is ``cls`` (a class, or a tuple of classes) in the MRO of the class
     ``sub``, by IDENTITY? THE nominal class test (K-SAG F26 C, KC r2 S-4):
     never ``isinstance`` / ``issubclass`` (an ABC ``register``, a
     ``__subclasshook__``, a metaclass ``__instancecheck__`` would answer)
-    and never ``in`` (a metaclass ``__eq__`` would). Memoized for a VERIFIED
-    library class ``sub`` (its MRO is the library's; merge MERGE-F26-OC,
-    performance), keyed by identity."""
-    hit = _NOMINAL.get((id(sub), id(cls)))
-    if hit is not None and hit[0] is sub and hit[1] is cls:
-        return hit[2]
-    mro = _mro(sub)
-    if type(cls) is tuple:
-        answer = any(k is c for k in mro for c in cls)
+    and never ``in`` (a metaclass ``__eq__`` would).
+
+    For a VERIFIED library class ``sub`` the ids of its MRO classes are kept
+    as a set of ints (K-SAG PERF O7; merge MERGE-F26-OC kept per-pair
+    answers): the MRO classes live as long as ``sub`` (held here), and
+    ``cls`` is alive while asked, so ``id(cls)`` is among those ids exactly
+    when ``cls`` IS one of them — an identity test, no class's ``__eq__`` /
+    ``__hash__`` asked. A caller's class is walked as it is now (nothing
+    kept)."""
+    hit = _MRO_IDS.get(id(sub))
+    if hit is not None and hit[0] is sub:
+        ids = hit[1]
     else:
-        answer = any(k is cls for k in mro)
-    # library classes only: the memo never keeps a caller's class alive
-    if _VERIFIED.get(id(sub)) is sub and (
-            all(_VERIFIED.get(id(c)) is c for c in cls) if type(cls) is tuple else _VERIFIED.get(id(cls)) is cls):
-        if len(_NOMINAL) >= 8192:
-            _NOMINAL.clear()
-        _NOMINAL[(id(sub), id(cls))] = (sub, cls, answer)  # both held: their ids are not reused
-    return answer
+        mro = _mro(sub)
+        if _VERIFIED.get(id(sub)) is not sub:
+            if type(cls) is tuple:
+                return any(k is c for k in mro for c in cls)
+            return any(k is cls for k in mro)
+        ids = frozenset(id(k) for k in mro)
+        if len(_MRO_IDS) >= 8192:
+            _MRO_IDS.clear()
+        _MRO_IDS[id(sub)] = (sub, ids)  # the class held: its id (and its MRO's) are not reused
+    if type(cls) is tuple:
+        return any(id(c) in ids for c in cls)
+    return id(cls) in ids
 
 
-#: ``(id(library class), id(class or tuple)) -> (class, class or tuple, answer)`` of
+#: ``id(library class) -> (class, frozenset of the ids of its MRO classes)`` of
 #: :func:`is_nominal_class` (bounded)
-_NOMINAL: dict = {}
+_MRO_IDS: dict = {}
 
 
 def _verified(cls: type) -> bool:
@@ -438,22 +486,28 @@ def library_rewrite_allowed(node, edges_of=None, *, deep: bool = False, pipeline
     attribute hook) is not rewritten at all: every rewrite compares and
     collects its operands by ``==`` / ``hash``, which would run the caller's
     code (K-SAG F26 C, KC S-1). A node of OPAQUE identity is honest: ``==``
-    and ``hash`` read its object identity (KC r3 M-1)."""
+    and ``hash`` read its object identity (KC r3 M-1).
+
+    A PURE library tree (K-SAG PERF O6; :func:`_known_pure`, read off the
+    honesty walk just asked: every node of a library class, honest, edges
+    readable) is clear in every mode, edge by edge — answered without the
+    edge walk. Never for a tree holding a caller's node (its classes are
+    re-asked edge by edge, as before)."""
     if not library_node(node) or not _honest_read(node):
         return False
     if edges_of is None:
+        if _known_pure(node):
+            return True
         edges_of = _edges_or_none(node)
         if edges_of is None:
             return False
+    elif all(_known_pure(e) or not _is_expr(e) for e in edges_of):
+        return True
     return _edges_clear(node, edges_of, "deep" if deep else "pipeline" if pipeline else "shallow",
                         head=None if declared_head else _head_edge(type(node)))
 
 
 def _edges_clear(node, edges_of, mode: str, head="node") -> bool:
-    from jacopy.core.expr import Expr
-
-    from jacopy.core.expr import Atom
-
     if mode == "pipeline":
         # a whole pipeline: each pass that reads a head's semantics asks its own (shallow) gate, so
         # a caller's ATOM there is an operand too; a caller's compound head is simplified around
@@ -461,10 +515,10 @@ def _edges_clear(node, edges_of, mode: str, head="node") -> bool:
     elif head == "node":
         head = _head_edge(type(node))
     for i, e in enumerate(edges_of):
-        if not isinstance(e, Expr):
+        if not _is_expr(e):
             continue
         if not library_node(e):
-            at_head = i == head and not (mode == "pipeline" and isinstance(e, Atom))
+            at_head = i == head and not (mode == "pipeline" and _is_atom(e))
             if mode == "deep" or at_head or not _opaque_caller_operand(e, mode):
                 return False
             continue
@@ -519,16 +573,20 @@ _READ_MEMO: dict = {}
 _READ_MEMO_MAX = 20_000
 #: ``id(class) -> (class, is it a library class named in`` :data:`REWRITE_READS` ``)``
 _READS_CLASS: dict = {}
+#: ``[the module jacopy.core.fields]`` once bound
+_FIELDS: list = [None]
 
 
 def _edges_or_none(node):
-    from jacopy.core.expr import Expr
-    from jacopy.core.fields import edges
-
-    if not isinstance(node, Expr):
+    if not _is_expr(node):
         return ()
+    fields = _FIELDS[0]
+    if fields is None:  # the module bound once (fields imports this module lazily; K-SAG PERF O4)
+        from jacopy.core import fields
+
+        _FIELDS[0] = fields
     try:
-        return edges(node)
+        return fields.edges(node)  # read off the module at each call, as the per-call import did
     except Exception:  # noqa: BLE001 - a caller node whose accessor fails: its edges are not seen
         if is_library_class(type(node)):
             raise  # a library node's accessor that fails is a bug, never hidden
@@ -548,15 +606,14 @@ def _honest_read(x) -> bool:
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return True  # a library atom class without slots: honest, no edges (identity_key's fast path)
-    from jacopy.core.expr import Atom, Expr
-
     hit = _READ_MEMO.get((id(x), "honest"))
     if hit is not None and hit[0] is x:
         # the compound's memoized walk (the same answer _honest_walk reads first), without the walk's set-up;
         # its caller nodes re-asked as their classes are now
         ok, callers = hit[1]
-        return ok and all(_honest_node(c) for c in callers)
-    if isinstance(x, Atom):  # the common case: a leaf without slots, no walk
+        # no generator for a tree without caller nodes (K-SAG PERF O5); callers re-asked as before
+        return ok and (not callers or all(_honest_node(c) for c in callers))
+    if _is_atom(x):  # the common case: a leaf without slots, no walk
         if not _honest_node(x):
             return False
         kids = _edges_or_none(x)
@@ -566,17 +623,20 @@ def _honest_read(x) -> bool:
             if is_library_class(t) and not getattr(t, "rewritable_slots", ()):
                 _HONEST_PLAIN_LEAF[id(t)] = t  # identity_key's own condition (one fast path for both)
             return True
+    Expr, Atom = _expr_atom()
     ok, callers = _honest_walk(x, Atom, Expr)
-    return ok and all(_honest_node(c) for c in callers)
+    return ok and (not callers or all(_honest_node(c) for c in callers))
 
 
 def _honest_walk(x, Atom, Expr):
     """``(every node honest when walked and its edges readable, the
-    caller-class nodes of the tree)`` of ``x``, memoized per compound node."""
+    caller-class nodes of the tree)`` of ``x``, memoized per compound node.
+    ``Atom`` / ``Expr``: the core classes (their membership asked through
+    :func:`_is_atom` / :func:`_is_expr`, K-SAG PERF O3)."""
 
     def store(n, answer):
         results[id(n)] = answer
-        if not isinstance(n, Atom):
+        if not _is_atom(n):
             if len(_READ_MEMO) >= _READ_MEMO_MAX:
                 _READ_MEMO.clear()
             _READ_MEMO[(id(n), "honest")] = (n, answer)
@@ -602,7 +662,7 @@ def _honest_walk(x, Atom, Expr):
             continue
         if id(n) in results:
             continue
-        if not isinstance(n, Atom):
+        if not _is_atom(n):
             hit = _READ_MEMO.get((id(n), "honest"))
             if hit is not None and hit[0] is n:
                 results[id(n)] = hit[1]
@@ -614,7 +674,7 @@ def _honest_walk(x, Atom, Expr):
         if kids is None:
             store(n, (False, ()))
             continue
-        kids = [k for k in kids if isinstance(k, Expr)]
+        kids = [k for k in kids if _is_expr(k)]
         pending[id(n)] = kids
         stack.append((n, True))
         stack.extend((k, False) for k in kids)
@@ -719,15 +779,24 @@ def same_value(a, b) -> bool:
     every node of both trees compares by the library's own methods
     (:func:`honest_identity`), the library's ``==`` is that key's equality
     (:mod:`jacopy.core.order`, "consistent with equality") and is asked
-    instead, as the cheaper spelling. Non-Expr values: object identity."""
-    from jacopy.core.expr import Expr
-    from jacopy.core.order import structural_key
+    instead, as the cheaper spelling. Non-Expr values: object identity.
 
+    Two values of different classes are never the same (asked first, before
+    any honesty walk; K-SAG PERF O1): on the honest path ``Expr.__eq__``
+    compares the classes first; on the structural path the key's root
+    carries the class's family (:func:`jacopy.core.order._family`: the
+    library class's qualified name, a caller's class its own serial), and a
+    numeral key ``(_NUMERAL, value)`` belongs to an exact ``Integer`` /
+    ``Rational`` atom only, which is always honest (the ``==`` path)."""
     if a is b:
         return True
-    if isinstance(a, Expr) and isinstance(b, Expr):
+    if type(a) is not type(b):
+        return False
+    if _is_expr(a) and _is_expr(b):
         if honest_identity(a) and honest_identity(b):
             return a == b
+        from jacopy.core.order import structural_key
+
         return structural_key(a) == structural_key(b)
     return False
 
@@ -743,20 +812,50 @@ def identity_key(x):
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return x  # the common case: a library atom class without slots (no walk)
-    from jacopy.core.expr import Atom, Expr
-    from jacopy.core.order import structural_key
-
-    if not isinstance(x, Expr):
+    hit = _READ_MEMO.get((id(x), "honest"))
+    if hit is not None and hit[0] is x and hit[1][0] and not hit[1][1]:
+        return x  # a pure library tree already walked: one memo read (K-SAG PERF O8)
+    if not _is_expr(x):
         return x
     if honest_identity(x):
-        if isinstance(x, Atom) and is_library_class(t) and not getattr(t, "rewritable_slots", ()):
+        if _is_atom(x) and is_library_class(t) and not getattr(t, "rewritable_slots", ()):
             _HONEST_PLAIN_LEAF[id(t)] = t
         return x
+    from jacopy.core.order import structural_key
+
     return ("caller-identity", structural_key(x))
 
 
 #: ``id(class) -> class``: library atom classes with no slot protocol at class level, once found honest
 _HONEST_PLAIN_LEAF: dict = {}
+
+
+def pure_library_tree(x) -> bool:
+    """Is EVERY node of ``x``'s tree (its edges, all the way down) a node of a
+    LIBRARY class, of honest identity, with readable edges? Read off the
+    honesty walk (:func:`honest_identity`): a compound's memoized walk found
+    no caller-class node at all; a library atom class without slots. Only
+    such a tree may be kept by a performance cache keyed by the node (K-SAG
+    PERF, invariant D1): its ``==`` / ``hash`` and every answer the library
+    derives from it are the library's code alone. A tree holding a caller's
+    node is never pure, whatever its classes say now (their honesty is
+    re-asked at every read, never kept). ``False`` when not known (an atom
+    with slots, a memo cleared meanwhile): no shortcut, the slow path."""
+    return _known_pure(x) or (honest_identity(x) and _known_pure(x))
+
+
+def _known_pure(x) -> bool:
+    """:func:`pure_library_tree` as already KNOWN (no walk is run): a
+    library atom class without slots, or a compound whose memoized honesty
+    walk found every node honest, readable and of a library class."""
+    t = type(x)
+    if _HONEST_PLAIN_LEAF.get(id(t)) is t:
+        return True
+    hit = _READ_MEMO.get((id(x), "honest"))
+    if hit is not None and hit[0] is x:
+        ok, callers = hit[1]
+        return ok and not callers
+    return False
 
 
 #: the identity methods a library ``==`` / ``hash`` dispatches to: a caller's class (on any base)
@@ -1036,9 +1135,7 @@ def honest_identity(x) -> bool:
     cannot be read is not honest. Per-class answers are cached; a compound
     node's answer is memoized (:func:`_honest_read`, bounded), an atom's is
     asked afresh (an atom is never kept alive by the memo)."""
-    from jacopy.core.expr import Expr
-
-    if not isinstance(x, Expr):
+    if not _is_expr(x):
         return False
     return _honest_read(x)
 
