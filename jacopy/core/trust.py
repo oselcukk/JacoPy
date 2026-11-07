@@ -812,6 +812,9 @@ def identity_key(x):
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return x  # the common case: a library atom class without slots (no walk)
+    hit = _READ_MEMO.get((id(x), "honest"))
+    if hit is not None and hit[0] is x and hit[1][0] and not hit[1][1]:
+        return x  # a pure library tree already walked: one memo read (K-SAG PERF O8)
     if not _is_expr(x):
         return x
     if honest_identity(x):
