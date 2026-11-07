@@ -273,6 +273,50 @@ def test_o6_a_method_assigned_later_is_still_seen_through_the_gate():
     assert not trust.library_rewrite_allowed(site)
 
 
+# ------------------------------------------------------------ O7: the nominal class test by MRO ids
+
+
+def _nominal_reference(sub, cls):
+    mro = type.__dict__["__mro__"].__get__(sub)
+    if type(cls) is tuple:
+        return any(k is c for k in mro for c in cls)
+    return any(k is cls for k in mro)
+
+
+def _classes():
+    from jacopy.central.objects.interior import Interior
+    from jacopy.core.expr import Atom, Expr, Power, Symbol
+
+    lib = [Expr, Atom, Symbol, Form, VectorField, Sum, Product, Neg, Power, Integer, Rational, Wedge, Pairing,
+           Interior, PropertyRegistry, object, int]
+    return lib + [MyForm, MyVF, MySum, MyInt, KeyForm, EqForm]
+
+
+def test_o7_the_nominal_test_agrees_with_the_mro_walk():
+    classes = _classes()
+    for _round in range(2):
+        for sub, cls in itertools.product(classes, repeat=2):
+            assert trust.is_nominal_class(sub, cls) == _nominal_reference(sub, cls), (sub, cls)
+        for sub, a, b in itertools.product(classes, classes[:8], classes[-6:]):
+            assert trust.is_nominal_class(sub, (a, b)) == _nominal_reference(sub, (a, b)), (sub, a, b)
+
+
+def test_o7_a_metaclass_equality_never_answers_and_no_caller_class_is_kept():
+    class Meta(type(Sum)):
+        def __eq__(cls, other):
+            return True
+
+        def __hash__(cls):
+            return hash(Sum)
+
+    class FakeSum(Neg, metaclass=Meta):
+        pass
+
+    assert FakeSum in (Sum,)  # the wrong fix: a membership test asks the metaclass
+    assert not trust.is_nominal_class(FakeSum, Sum) and not trust.is_nominal_class(Product, FakeSum)
+    assert all(trust.is_library_class(v[0]) for v in trust._MRO_IDS.values())
+
+
 def test_o1_twin_equal_library_trees_and_caller_numerals_stay_the_same():
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)

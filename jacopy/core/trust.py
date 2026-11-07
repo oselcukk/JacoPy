@@ -137,29 +137,36 @@ def is_nominal_class(sub, cls) -> bool:
     ``sub``, by IDENTITY? THE nominal class test (K-SAG F26 C, KC r2 S-4):
     never ``isinstance`` / ``issubclass`` (an ABC ``register``, a
     ``__subclasshook__``, a metaclass ``__instancecheck__`` would answer)
-    and never ``in`` (a metaclass ``__eq__`` would). Memoized for a VERIFIED
-    library class ``sub`` (its MRO is the library's; merge MERGE-F26-OC,
-    performance), keyed by identity."""
-    hit = _NOMINAL.get((id(sub), id(cls)))
-    if hit is not None and hit[0] is sub and hit[1] is cls:
-        return hit[2]
-    mro = _mro(sub)
-    if type(cls) is tuple:
-        answer = any(k is c for k in mro for c in cls)
+    and never ``in`` (a metaclass ``__eq__`` would).
+
+    For a VERIFIED library class ``sub`` the ids of its MRO classes are kept
+    as a set of ints (K-SAG PERF O7; merge MERGE-F26-OC kept per-pair
+    answers): the MRO classes live as long as ``sub`` (held here), and
+    ``cls`` is alive while asked, so ``id(cls)`` is among those ids exactly
+    when ``cls`` IS one of them — an identity test, no class's ``__eq__`` /
+    ``__hash__`` asked. A caller's class is walked as it is now (nothing
+    kept)."""
+    hit = _MRO_IDS.get(id(sub))
+    if hit is not None and hit[0] is sub:
+        ids = hit[1]
     else:
-        answer = any(k is cls for k in mro)
-    # library classes only: the memo never keeps a caller's class alive
-    if _VERIFIED.get(id(sub)) is sub and (
-            all(_VERIFIED.get(id(c)) is c for c in cls) if type(cls) is tuple else _VERIFIED.get(id(cls)) is cls):
-        if len(_NOMINAL) >= 8192:
-            _NOMINAL.clear()
-        _NOMINAL[(id(sub), id(cls))] = (sub, cls, answer)  # both held: their ids are not reused
-    return answer
+        mro = _mro(sub)
+        if _VERIFIED.get(id(sub)) is not sub:
+            if type(cls) is tuple:
+                return any(k is c for k in mro for c in cls)
+            return any(k is cls for k in mro)
+        ids = frozenset(id(k) for k in mro)
+        if len(_MRO_IDS) >= 8192:
+            _MRO_IDS.clear()
+        _MRO_IDS[id(sub)] = (sub, ids)  # the class held: its id (and its MRO's) are not reused
+    if type(cls) is tuple:
+        return any(id(c) in ids for c in cls)
+    return id(cls) in ids
 
 
-#: ``(id(library class), id(class or tuple)) -> (class, class or tuple, answer)`` of
+#: ``id(library class) -> (class, frozenset of the ids of its MRO classes)`` of
 #: :func:`is_nominal_class` (bounded)
-_NOMINAL: dict = {}
+_MRO_IDS: dict = {}
 
 
 def _verified(cls: type) -> bool:
