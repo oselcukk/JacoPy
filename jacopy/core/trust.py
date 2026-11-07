@@ -573,15 +573,20 @@ _READ_MEMO: dict = {}
 _READ_MEMO_MAX = 20_000
 #: ``id(class) -> (class, is it a library class named in`` :data:`REWRITE_READS` ``)``
 _READS_CLASS: dict = {}
+#: ``[the module jacopy.core.fields]`` once bound
+_FIELDS: list = [None]
 
 
 def _edges_or_none(node):
-    from jacopy.core.fields import edges
-
     if not _is_expr(node):
         return ()
+    fields = _FIELDS[0]
+    if fields is None:  # the module bound once (fields imports this module lazily; K-SAG PERF O4)
+        from jacopy.core import fields
+
+        _FIELDS[0] = fields
     try:
-        return edges(node)
+        return fields.edges(node)  # read off the module at each call, as the per-call import did
     except Exception:  # noqa: BLE001 - a caller node whose accessor fails: its edges are not seen
         if is_library_class(type(node)):
             raise  # a library node's accessor that fails is a bug, never hidden

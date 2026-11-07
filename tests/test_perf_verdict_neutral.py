@@ -336,6 +336,51 @@ def test_o3_the_table_answers_what_isinstance_answers():
         assert trust.is_library_class(t), t
 
 
+# ------------------------------------------------------------ O4: the leaf test by exact type ids
+
+
+def _is_leaf_reference(v):
+    import enum
+    from fractions import Fraction
+
+    from jacopy.core.expr import Expr
+    from jacopy.core.fields import _enum_value
+    from jacopy.core.symbolic_degree import Degree
+
+    if v is None or isinstance(v, Expr):
+        return True
+    if isinstance(v, type):
+        return True
+    if any(type(v) is c for c in (str, bytes, bool, int, float, Fraction, Degree)):
+        return True
+    if isinstance(v, enum.Enum):
+        val = _enum_value(v)
+        return not isinstance(val, Expr) and _is_leaf_reference(val)
+    return False
+
+
+def test_o4_the_leaf_test_agrees_with_the_reference():
+    import enum
+    from fractions import Fraction
+
+    from jacopy.core.fields import _is_leaf
+    from jacopy.core.symbolic_degree import Degree
+
+    class MyStr(str):
+        pass
+
+    class Color(enum.Enum):
+        RED = 1
+        BOX = (1, 2)
+
+    reg = PropertyRegistry()
+    f, _g = functions("f g", registry=reg)
+    values = [None, 0, 1, True, 2.5, "s", b"b", Fraction(1, 3), Degree.const(2), MyStr("s"), MyInt(2), f,
+              int, Form, (1, 2), [1], {1}, frozenset(), {}, Color.RED, Color.BOX, object(), reg]
+    for v in values:
+        assert _is_leaf(v) == _is_leaf_reference(v), v
+
+
 def test_o1_twin_equal_library_trees_and_caller_numerals_stay_the_same():
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)

@@ -306,12 +306,9 @@ def _is_leaf(v: Any) -> bool:
     """A value that holds no Expr: decided by EXACT type (a subclass of
     ``int`` or ``tuple`` may carry anything), an enum member only when
     its value is a leaf."""
-    import enum
-    from fractions import Fraction
-
-    from jacopy.core.symbolic_degree import Degree
-
-    if v is None or isinstance(v, Expr):
+    if v is None or id(type(v)) in (_LEAF_TYPE_IDS or _leaf_type_ids()):
+        return True  # an exact leaf type (classes that live as long as the process: an identity test)
+    if isinstance(v, Expr):
         return True
     if isinstance(v, type):
         # a class object is an identity TAG compared by ``is`` (Bundle keys
@@ -319,12 +316,30 @@ def _is_leaf(v: Any) -> bool:
         # exactly like a module global a node's methods read (review K-54,
         # by design; docs/explanation/trust-model.md)
         return True
-    if _type_is_one_of(type(v), (str, bytes, bool, int, float, Fraction, Degree)):
-        return True
-    if isinstance(v, enum.Enum):
+    if isinstance(v, _enum.Enum):
         val = _enum_value(v)
         return not isinstance(val, Expr) and _is_leaf(val)  # an Expr value is entered, not hidden
     return False
+
+
+import enum as _enum  # noqa: E402
+from fractions import Fraction as _Fraction  # noqa: E402
+
+#: the ids of the exact leaf types ``str, bytes, bool, int, float, Fraction, Degree`` of
+#: :func:`_is_leaf`, bound at first use (symbolic_degree imports the core; K-SAG PERF O4). These
+#: classes are held here (their ids are never reused), so an id among them is one of them: no class's
+#: ``__eq__`` / ``__hash__`` asked.
+_LEAF_TYPE_IDS: frozenset = frozenset()
+_LEAF_TYPES: tuple = ()
+
+
+def _leaf_type_ids() -> frozenset:
+    global _LEAF_TYPE_IDS, _LEAF_TYPES
+    from jacopy.core.symbolic_degree import Degree
+
+    _LEAF_TYPES = (str, bytes, bool, int, float, _Fraction, Degree)
+    _LEAF_TYPE_IDS = frozenset(id(c) for c in _LEAF_TYPES)
+    return _LEAF_TYPE_IDS
 
 
 def _type_is_one_of(t, classes) -> bool:
