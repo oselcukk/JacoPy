@@ -611,7 +611,8 @@ def _honest_read(x) -> bool:
         # the compound's memoized walk (the same answer _honest_walk reads first), without the walk's set-up;
         # its caller nodes re-asked as their classes are now
         ok, callers = hit[1]
-        return ok and all(_honest_node(c) for c in callers)
+        # no generator for a tree without caller nodes (K-SAG PERF O5); callers re-asked as before
+        return ok and (not callers or all(_honest_node(c) for c in callers))
     if _is_atom(x):  # the common case: a leaf without slots, no walk
         if not _honest_node(x):
             return False
@@ -624,7 +625,7 @@ def _honest_read(x) -> bool:
             return True
     Expr, Atom = _expr_atom()
     ok, callers = _honest_walk(x, Atom, Expr)
-    return ok and all(_honest_node(c) for c in callers)
+    return ok and (not callers or all(_honest_node(c) for c in callers))
 
 
 def _honest_walk(x, Atom, Expr):
