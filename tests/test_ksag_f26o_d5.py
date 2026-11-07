@@ -130,10 +130,15 @@ def test_the_interior_and_the_pairing_spelling_have_one_verdict_on_a_package_eng
         assert by_interior == by_pairing == expected, form
 
 
-def test_the_interior_rule_records_the_passed_form():
+def test_the_interior_rule_records_the_passed_form(monkeypatch):
     rule = InteriorVectorLinearityDefinition(REG)
     assert type(rule).REQUIRES_DECLARED
-    assert not admit(rule.requirements(iota(Product(f, X), an)), REG)
+    assert not rule._matches_shape(iota(Product(f, X), an))  # noqa: SLF001 - the pull judges its pass (fix round 2)
+    from jacopy.central.calculus import scalars as S
+
+    with monkeypatch.context() as m:  # the declaration refuses the same pass
+        m.setattr(S, "slot_pass_admits", lambda passed, pulled, registry: True)
+        assert not admit(rule.requirements(iota(Product(f, X), an)), REG)
     assert admit(rule.requirements(iota(Product(f, X), w)), REG)
     assert tuple(rule.requirements(iota(Sum(X, Y), an))) == ()
     res = prove(iota(Product(f, X), w), Product(f, iota(X, w)), registry=REG, engine=ENG_I)
@@ -238,12 +243,19 @@ PASS_CASES = _pass_cases()
 
 
 @pytest.mark.parametrize("label,rule,plain,passed_nc", PASS_CASES, ids=[c[0] for c in PASS_CASES])
-def test_each_slot_rule_refuses_to_pass_a_noncommuting_operand(label, rule, plain, passed_nc):
+def test_each_slot_rule_refuses_to_pass_a_noncommuting_operand(label, rule, plain, passed_nc, monkeypatch):
     rule_plain, rule_nc = rule if isinstance(rule, tuple) else (rule, rule)
     assert type(rule_plain).REQUIRES_DECLARED, label
-    for r, site in ((rule_plain, plain), (rule_nc, passed_nc)):
-        assert r._matches_shape(site), (label, site)  # noqa: SLF001 - the shape the rule fires on
+    assert rule_plain._matches_shape(plain), (label, plain)  # noqa: SLF001 - the shape the rule fires on
     assert admit(rule_plain.requirements(plain), REG), label
+    # MERGE-F26-OC fix round 2 (item 1): the pull itself judges what its factor passes (``passes=``,
+    # THE order judgment): the rule does not fire past the NonCommuting operand ...
+    assert not rule_nc._matches_shape(passed_nc), (label, passed_nc)  # noqa: SLF001
+    # ... and the declaration of the same pull refuses it too (the pull's own pass judgment switched off)
+    from jacopy.central.calculus import scalars as S
+
+    monkeypatch.setattr(S, "slot_pass_admits", lambda passed, pulled, registry: True)
+    assert rule_nc._matches_shape(passed_nc), (label, passed_nc)  # noqa: SLF001
     assert not admit(rule_nc.requirements(passed_nc), REG), label
 
 
@@ -407,7 +419,89 @@ def _calls(node):
     return {_name(c.func) for c in ast.walk(node) if isinstance(c, ast.Call)} - {None}
 
 
-PULLS = {"scalar_split", "is_pullable_scalar"}
+PULLS = {"scalar_split", "is_pullable_scalar", "slot_split"}
+
+
+def _def_index(tree):
+    """``({top-level function -> its FunctionDef}, {local name -> (module, name)})`` of one module (the
+    :func:`_module_index` reading with the function bodies kept, for the passes reading below)."""
+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    return funcs, _module_index(tree)[1]
+
+
+def _library_def_index():
+    return {_module_name(p): _def_index(ast.parse(p.read_text(encoding="utf-8"))) for p in sorted(ROOT.rglob("*.py"))}
+
+
+def _empty_tuple(n):
+    return isinstance(n, (ast.Tuple, ast.List)) and not n.elts
+
+
+def _passes_arg(call, fn=None):
+    """The ``passes`` argument of ``call`` (a keyword, or the positional argument of ``fn``'s parameter
+    ``passes``), else ``None``."""
+    for k in call.keywords:
+        if k.arg == "passes":
+            return k.value
+    if fn is not None:
+        names = [a.arg for a in fn.args.posonlyargs + fn.args.args]
+        if "passes" in names and names.index("passes") < len(call.args):
+            return call.args[names.index("passes")]
+    return None
+
+
+def _resolve(mod, name, defs):
+    """The ``(module, FunctionDef)`` a bare name of ``mod`` calls (a top-level helper of the module or one
+    it imports from ``jacopy…``, re-exports followed), else ``None``."""
+    seen = set()
+    while (mod, name) not in seen:
+        seen.add((mod, name))
+        funcs, imports = defs.get(mod, ({}, {}))
+        if name in funcs:
+            return mod, funcs[name]
+        if name not in imports:
+            return None
+        mod, name = imports[name]
+    return None
+
+
+def slot_pulls(mod, node, defs, *, empty=False, _seen=None):
+    """The pull calls (``scalar_split`` / ``is_pullable_scalar`` / ``slot_split``) reachable from ``node``
+    (a rule class or a helper of ``mod``; helpers followed transitively and across modules) whose pulled
+    factor passes something OUTSIDE its product: every call that does not state ``passes=()``
+    (MERGE-F26-OC fix round 2, item 1, lead decision "passes= is required in the API": the caller states
+    what the factor passes outside its product). A helper's ``passes`` parameter handed on as is carries
+    the caller's statement (``empty``: the caller stated ``()``). Line numbers of the calls."""
+    seen = set() if _seen is None else _seen
+    out = []
+    for c in ast.walk(node):
+        if not isinstance(c, ast.Call):
+            continue
+        name = _name(c.func)
+        arg = _passes_arg(c)
+        stated_empty = arg is not None and (_empty_tuple(arg) or (empty and isinstance(arg, ast.Name)
+                                                                  and arg.id == "passes"))
+        if name in PULLS:
+            if not stated_empty:
+                out.append(f"{mod}:{c.lineno}")
+            continue
+        if not isinstance(c.func, ast.Name):
+            continue  # a method: its body is the class's own (walked with the class)
+        target = _resolve(mod, name, defs)
+        if target is None:
+            continue
+        m2, fn = target
+        arg = _passes_arg(c, fn)
+        child_empty = arg is not None and (_empty_tuple(arg) or (empty and isinstance(arg, ast.Name)
+                                                                 and arg.id == "passes"))
+        key = (m2, fn.name, child_empty)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.extend(slot_pulls(m2, fn, defs, empty=child_empty, _seen=seen))
+    return out
+
+
 #: the evaluation families whose slots a pull leaves (KO r5 item 1, lead decision: MultiEval / Interior /
 #: PVector / Pairing, and the sharp / metric evaluations of the same shape)
 SLOT_NODES = {"MultiEval", "Pairing", "Interior", "MultivectorInterior", "TildeInterior", "PVector", "SharpVF",
@@ -427,16 +521,27 @@ def _site_names(cls):
     return names - {None}
 
 
-def _declares_passes(cls):
+def _declared_passes(cls):
+    """What the class's ``requirements`` declare its pulled factor passes: ``"empty"`` for a stated
+    ``passes=()`` (a leading slot: nothing is passed), ``"value"`` for anything else (MERGE-F26-OC fix
+    round 2: the declaration is read against the value the pull states)."""
+    kinds = set()
     for b in cls.body:
         if isinstance(b, ast.FunctionDef) and b.name == "requirements":
             for c in ast.walk(b):
-                if isinstance(c, ast.Call) and _name(c.func) == "slot_pass_requirements":
-                    return True
-                if isinstance(c, ast.Call) and _name(c.func) == "pull_requirements" and \
-                        any(k.arg == "passes" for k in c.keywords):
-                    return True
-    return False
+                if not isinstance(c, ast.Call):
+                    continue
+                if _name(c.func) == "slot_pass_requirements":
+                    kinds.add("value")
+                elif _name(c.func) in ("pull_requirements", "slot_pull_requirements"):
+                    arg = _passes_arg(c)
+                    if arg is not None:
+                        kinds.add("empty" if _empty_tuple(arg) else "value")
+    return kinds
+
+
+def _declares_passes(cls):
+    return bool(_declared_passes(cls))
 
 
 def test_every_slot_pull_declares_what_it_passes_two_way():
@@ -458,7 +563,8 @@ def test_every_slot_pull_declares_what_it_passes_two_way():
     from tests.test_contract_rule_requirements import UNDECLARED_RULES
 
     index, _ = _library_index()
-    floor, family, callers = set(), set(), set()
+    defs = _library_def_index()
+    floor, family, callers, leading = set(), set(), set(), set()
     for qual, cls, calls in _classes():
         mod = qual.rsplit(".", 1)[0]
         direct = _calls(cls)
@@ -466,12 +572,17 @@ def test_every_slot_pull_declares_what_it_passes_two_way():
             direct |= index[mod][0].get(name, set())
         if direct & PULLS and _site_names(cls) & SLOT_NODES:
             floor.add(qual)
-        if calls & PULLS and "order_passable" not in calls and qual not in UNDECLARED_RULES:
+        # MERGE-F26-OC fix round 2, item 1: no escape for UNDECLARED_RULES; the family is every rule with a
+        # pull whose factor passes something outside its product (slot_pulls: the call does not state
+        # ``passes=()``), a Leibniz rule (order_passable) aside
+        if slot_pulls(mod, cls, defs) and "order_passable" not in calls:
             family.add(qual)
-        if _declares_passes(cls):
+        if "value" in _declared_passes(cls):
             callers.add(qual)
+        elif _declares_passes(cls):
+            leading.add(qual)  # a stated ``passes=()``: the slot leads, nothing is passed
     assert family == callers, (sorted(family - callers), sorted(callers - family))
-    assert floor <= callers, sorted(floor - callers)
+    assert floor <= callers | leading, sorted(floor - callers - leading)
     assert not floor & UNDECLARED_RULES, sorted(floor & UNDECLARED_RULES)
     assert "jacopy.central.calculus.interior_rules.InteriorVectorLinearityDefinition" in family
     assert "jacopy.packages.poisson.core.PVectorEvalLinearityDefinition" in family
@@ -571,13 +682,18 @@ def test_the_schouten_wedge_leibniz_never_passes_a_conflicting_factor():
     assert not isinstance(_sn_expand(Product(h1, Y), X, REG), Sum)
 
 
-def test_the_frame_pairing_rule_passes_the_coframe():
-    from jacopy.packages.metric_affine.frame_components import FramePairingScalarDefinition
+def test_the_frame_pairing_rule_passes_the_coframe(monkeypatch):
+    from jacopy.central.calculus import scalars as S
+    from jacopy.packages.metric_affine.frame_components import _scalar_core_split, FramePairingScalarDefinition
 
     rule = FramePairingScalarDefinition(REG)
     assert type(rule).REQUIRES_DECLARED
-    reqs = rule.requirements(Pairing(an, Product(f, X)))
-    assert reqs and not admit(reqs, REG)  # the passed form is NonCommuting
+    # the pull judges its pass (fix round 2): no factor leaves the slot past the NonCommuting form ...
+    assert _scalar_core_split(Product(f, X), REG, passes=(an,))[1] == []
+    with monkeypatch.context() as m:  # ... and the declaration of the same pull refuses it
+        m.setattr(S, "slot_pass_admits", lambda passed, pulled, registry: True)
+        reqs = rule.requirements(Pairing(an, Product(f, X)))
+        assert reqs and not admit(reqs, REG)  # the passed form is NonCommuting
     assert admit(rule.requirements(Pairing(a, Product(f, X))), REG)
 
 

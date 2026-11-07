@@ -220,7 +220,7 @@ class DLeibnizDefinition(Definition):
                 rest[0] if len(rest) == 1 else Product(*rest)
             )
             if is_pullable_scalar(
-                head, self._registry
+                head, self._registry, passes=()  # the passes of a Leibniz split: order_passable (below)
             ) and is_scalar_function(rest_expr, self._registry) \
                     and all(order_passable(c, self._registry).admits for c in (head, rest_expr)) \
                     and order_movable(rest_expr, self._registry).admits:
@@ -346,7 +346,7 @@ class C3IdentityDeclaration(Definition):
             "[x, f·R] = f·[x,R] + ρ(x)(f)·R − (x,R)·Df"
         )
 
-    def _split(self, slot: Expr):
+    def _split(self, slot: Expr, passes):
         if not (
             isinstance(slot, Product)
             and len(slot.children) >= 2
@@ -356,9 +356,10 @@ class C3IdentityDeclaration(Definition):
         rest = list(slot.children)
         # THE pull-out test (is_pullable_scalar): a zero factor (the numeral 0,
         # 0·x) stays in the slot, where THE typed zero judgment decides
-        # (K-SAG F25G K1 K-1: [x, 0·R] was split as 0·[x,R] + …)
+        # (K-SAG F25G K1 K-1: [x, 0·R] was split as 0·[x,R] + …); the pulled
+        # function passes ``x`` written before the slot (``f·[x, R]``)
         while rest and is_pullable_scalar(
-            rest[0], self._registry
+            rest[0], self._registry, passes=passes
         ):
             scalars.append(rest.pop(0))
             if self._peel == "one":
@@ -384,12 +385,23 @@ class C3IdentityDeclaration(Definition):
         return (
             isinstance(expr, AlgebroidBracket)
             and owned_by(self._alg, expr)
-            and self._split(expr.v) is not None
+            and self._split(expr.v, (expr.u,)) is not None
         )
+
+    def requirements(self, expr: Expr):
+        """The pulled function may move and passes ``x`` written before its slot (THE order judgment;
+        MERGE-F26-OC fix round 2, item 1)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not isinstance(expr, AlgebroidBracket):
+            return ()
+        split = self._split(expr.v, (expr.u,))
+        return () if split is None else pull_requirements(expr.v, [split[0]], registry=self._registry,
+                                                          passes=(expr.u,), module=True)
 
     def rewrite(self, expr: Expr) -> Expr:
         x = expr.u
-        f, R = self._split(expr.v)
+        f, R = self._split(expr.v, (x,))
         return Sum(
             Product(f, self._alg.bracket(x, R)),
             Product(Act(self._alg.anchor(x), f), R),
@@ -457,8 +469,9 @@ class SkewSwapCompositeDefinition(Definition):
         return (
             isinstance(u, Product)
             and len(u.children) >= 2
+            # a shape test: the declared skew swap moves no factor, nothing is pulled
             and is_pullable_scalar(
-                u.children[0], self._registry
+                u.children[0], self._registry, passes=()
             )
         )
 

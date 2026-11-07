@@ -1446,7 +1446,7 @@ class HeadScalarDefinition(Definition):
         # the head slot LEADS the evaluation (nothing is written before it): its leading
         # functions are pulled in place, a NonCommuting one included (THE order-preserving
         # pull; K-SAG F26-KO r2 M-3, lead decision A)
-        split = scalar_split(head, self._registry, anywhere=True, leads=True)
+        split = scalar_split(head, self._registry, passes=(), anywhere=True, leads=True)
         if split is None:
             return None
         scalar, rest = split
@@ -1799,15 +1799,17 @@ class MultiEvalArgLinearityDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def _scalar_split(self, expr: Expr):
+    def _scalar_split(self, expr: Expr, evaluation: Expr, i: int):
         # Scalars in ANY factor position pull out (the
         # Nambu Jacobi residual carries ``d(Y g)·Π(…)`` slots with
         # the scalar SECOND).
-        from jacopy.central.calculus.scalars import scalar_split
+        from jacopy.central.calculus.scalars import scalar_split, written_before_slot
 
         # THE pull-out: a zero factor stays in the slot (THE multilinear zero
-        # decides there; K-SAG MERGE2)
-        return scalar_split(expr, self._registry, anywhere=True, single_core=True)
+        # decides there; K-SAG MERGE2); the pulled factor passes the head and the
+        # earlier slots (written_before_slot; MERGE-F26-OC fix round 2, item 1)
+        return scalar_split(expr, self._registry, passes=written_before_slot(evaluation, i, self._registry),
+                            anywhere=True, single_core=True)
 
     def matches(self, expr: Expr) -> bool:
         # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
@@ -1820,8 +1822,8 @@ class MultiEvalArgLinearityDefinition(Definition):
         if not isinstance(expr, MultiEval):
             return False
         return any(
-            isinstance(a, Sum) or self._scalar_split(a) is not None
-            for a in expr.args
+            isinstance(a, Sum) or self._scalar_split(a, expr, i) is not None
+            for i, a in enumerate(expr.args)
         )
 
     def requirements(self, expr: Expr):
@@ -1842,7 +1844,7 @@ class MultiEvalArgLinearityDefinition(Definition):
         for i, a in enumerate(expr.args):
             if isinstance(a, Sum):
                 return ()
-            split = self._scalar_split(a)
+            split = self._scalar_split(a, expr, i)
             if split is not None:
                 scalar, _ = split
                 return pull_requirements(a, list(scalar.children) if isinstance(scalar, Product) else [scalar],
@@ -1864,7 +1866,7 @@ class MultiEvalArgLinearityDefinition(Definition):
                         for t in a.children
                     )
                 )
-            split = self._scalar_split(a)
+            split = self._scalar_split(a, expr, i)
             if split is not None:
                 scalar, rest = split
                 return Product(
@@ -1896,22 +1898,32 @@ class PairingVectorScalarDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def _slot_split(self, v: Expr):
+    def _slot_split(self, v: Expr, expr: Expr):
         # THE scalar pull-out (scalars.scalar_split): a function declared
         # NonCommuting / AntiCommuting, or one behind an operator, never moves
-        # (K-SAG F25-5 lane D: this rule had its own copy of the pull-out)
+        # (K-SAG F25-5 lane D: this rule had its own copy of the pull-out); the
+        # pulled factor passes what is written before its slot (_passes)
         from jacopy.central.calculus.scalars import scalar_split
 
-        return scalar_split(v, self._registry, anywhere=True, single_core=True)
+        return scalar_split(v, self._registry, passes=self._passes(expr, v), anywhere=True, single_core=True)
+
+    def _passes(self, expr: Expr, slot: Expr) -> tuple:
+        # the evaluated FORM is written before the vector it is evaluated on (``α(f·Y)``): a factor
+        # pulled out of the vector slot passes it, and passing a head is a move (THE order
+        # judgment's Commutes; K-SAG F26-KO r3 M-2, lead decision A); out of the form slot nothing
+        from jacopy.central.objects.kind import kind_of
+
+        other = expr.X if slot is expr.alpha else expr.alpha
+        return () if kind_of(other, self._registry).kind in ("vector", "multivector") else (other,)
 
     def _split(self, expr: Expr):
         # the slot holding a scalar multiple, by ROLE (pairing_roles): the pairing
         # is C∞-linear in each slot
-        roles = pairing_roles(expr, lambda x: self._slot_split(x) is not None)
+        roles = pairing_roles(expr, lambda x: self._slot_split(x, expr) is not None)
         if roles is None:
             return None
         slot, _ = roles
-        scalar, core = self._slot_split(slot)
+        scalar, core = self._slot_split(slot, expr)
         return slot, scalar, core
 
     def matches(self, expr: Expr) -> bool:
@@ -1937,13 +1949,7 @@ class PairingVectorScalarDefinition(Definition):
         if split is None:
             return ()
         slot, scalar, _ = split
-        # the evaluated FORM is written before the vector it is evaluated on (``α(f·Y)``): a factor
-        # pulled out of the vector slot passes it, and passing a head is a move (THE order
-        # judgment's Commutes; K-SAG F26-KO r3 M-2, lead decision A); out of the form slot it leads
-        from jacopy.central.objects.kind import kind_of
-
-        other = expr.X if slot is expr.alpha else expr.alpha
-        head = () if kind_of(other, self._registry).kind in ("vector", "multivector") else (other,)
+        head = self._passes(expr, slot)  # the split's own passes
         return pull_requirements(slot, list(scalar.children) if isinstance(scalar, Product) else [scalar],
                                  registry=self._registry, passes=head)
 

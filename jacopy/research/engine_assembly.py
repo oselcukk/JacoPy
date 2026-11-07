@@ -157,9 +157,12 @@ class WedgeScalarFactorDefinition(Definition):
         place, a NonCommuting one included (THE order-preserving pull, lead
         decision A; the tangent wedge normal form's pull, one class of rules for
         both engines: MERGE-F26-OC fix round 1, KO M-2)."""
-        from jacopy.central.calculus.scalars import scalar_split
+        from jacopy.central.calculus.scalars import slot_split
 
-        return scalar_split(e.children[i], self._r, anywhere=True, leads=(i == 0))
+        # THE slot pull-out: the factor passes the wedge factors written before its own; the first
+        # factor leads (MERGE-F26-OC fix round 2, items 3 and 4: the lead is derived from what is
+        # written before, not from the position)
+        return slot_split(e.children[i], self._r, passes=tuple(e.children[:i]), anywhere=True)
 
     def _site(self, e: Wedge):
         for i in range(len(e.children)):
@@ -180,8 +183,8 @@ class WedgeScalarFactorDefinition(Definition):
         if i is None:
             return ()
         scalar, _ = self._split(expr, i)
-        return pull_requirements(expr.children[i], [scalar], leads=(i == 0), registry=self._r,
-                                 passes=tuple(expr.children[:i]))
+        passes = tuple(expr.children[:i])
+        return pull_requirements(expr.children[i], [scalar], leads=not passes, registry=self._r, passes=passes)
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule

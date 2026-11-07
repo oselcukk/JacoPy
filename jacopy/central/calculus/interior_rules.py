@@ -177,7 +177,7 @@ class InteriorVectorLinearityDefinition(Definition):
             "interior vector linearity: ι_{fX+Y} = f·ι_X + ι_Y"
         )
 
-    def _split(self, vec):
+    def _split(self, vec, arg):
         from jacopy.core.expr import Integer, Neg, Product, Sum
         from jacopy.central.calculus.scalars import (
             is_pullable_scalar,
@@ -187,8 +187,9 @@ class InteriorVectorLinearityDefinition(Definition):
             return True
         if isinstance(vec, Product) and len(vec.children) >= 2:
             # a numeral 0 stays in the slot (the zero vector, judged by the
-            # multilinear zero), never pulled out as a scalar (K-SAG MERGE2)
-            pulled = [c for c in vec.children if is_pullable_scalar(c, self._registry)]
+            # multilinear zero), never pulled out as a scalar (K-SAG MERGE2);
+            # the pulled factor passes the form (``ι_{f·X} α = ⟨α, f·X⟩``)
+            pulled = [c for c in vec.children if is_pullable_scalar(c, self._registry, passes=(arg,))]
             return bool(pulled) and len(pulled) < len(vec.children)
         return False
 
@@ -211,7 +212,7 @@ class InteriorVectorLinearityDefinition(Definition):
             from jacopy.proof.kernel.extensionality import zero_by_linearity
 
             return zero_by_linearity(vec, "tangent", ((expr.arg, "any"),), self._registry)
-        return self._split(vec)
+        return self._split(vec, expr.arg)
 
     def requirements(self, expr):
         """A pulled factor may move, commutes with every factor of the vector
@@ -226,7 +227,7 @@ class InteriorVectorLinearityDefinition(Definition):
         vec = expr.op.vector
         if not (isinstance(vec, Product) and len(vec.children) >= 2):
             return ()
-        scalars = [c for c in vec.children if is_pullable_scalar(c, self._registry)]
+        scalars = [c for c in vec.children if is_pullable_scalar(c, self._registry, passes=(expr.arg,))]
         return pull_requirements(vec, scalars, registry=self._registry, passes=(expr.arg,), module=True)
 
     def rewrite(self, expr):
@@ -250,7 +251,7 @@ class InteriorVectorLinearityDefinition(Definition):
         if isinstance(vec, Neg):
             return Neg(Act(Interior(vec.arg), arg))
         def pulled(c):
-            return is_pullable_scalar(c, self._registry)
+            return is_pullable_scalar(c, self._registry, passes=(arg,))
 
         scalars = [c for c in vec.children if pulled(c)]
         rest = [c for c in vec.children if not pulled(c)]

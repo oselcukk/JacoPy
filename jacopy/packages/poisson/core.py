@@ -621,19 +621,23 @@ class PVectorEvalLinearityDefinition(Definition):
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
         self._registry = registry
 
-    def _scalar_split(self, slot: Expr):
+    def _scalar_split(self, slot: Expr, expr: Expr, i: int):
         # THE scalar pull-out (scalars.scalar_split): a numeral 0 stays in the slot (THE
         # multilinear zero's decision, K-SAG MERGE2), and a function declared NonCommuting is
-        # never moved past another factor (K-SAG F25-5 T5-D2)
-        split = scalar_split(slot, self._registry, anywhere=True, single_core=True)
+        # never moved past another factor (K-SAG F25-5 T5-D2); the pulled factor passes what is
+        # written before the slot (written_before_slot; MERGE-F26-OC fix round 2, item 1)
+        from jacopy.central.calculus.scalars import written_before_slot
+
+        split = scalar_split(slot, self._registry, passes=written_before_slot(expr, i, self._registry),
+                             anywhere=True, single_core=True)
         if split is None:
             return None
         return [split[0]], split[1]
 
-    def _splittable(self, slot: Expr) -> bool:
+    def _splittable(self, slot: Expr, expr: Expr, i: int) -> bool:
         if isinstance(slot, Sum):
             return True
-        return self._scalar_split(slot) is not None
+        return self._scalar_split(slot, expr, i) is not None
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
@@ -646,7 +650,7 @@ class PVectorEvalLinearityDefinition(Definition):
         return (
             isinstance(expr, MultiEval)
             and isinstance(expr.head, PVector)
-            and any(self._splittable(a) for a in expr.args)
+            and any(self._splittable(a, expr, i) for i, a in enumerate(expr.args))
         )
 
     def requirements(self, expr: Expr):
@@ -660,11 +664,11 @@ class PVectorEvalLinearityDefinition(Definition):
         from jacopy.central.calculus.scalars import pull_requirements, written_before_slot
 
         for i, slot in enumerate(expr.args):
-            if not self._splittable(slot):
+            if not self._splittable(slot, expr, i):
                 continue
             if isinstance(slot, Sum):
                 return ()
-            scalars, _ = self._scalar_split(slot)
+            scalars, _ = self._scalar_split(slot, expr, i)
             return pull_requirements(slot, scalars, registry=self._registry,
                                      passes=written_before_slot(expr, i, self._registry), module=True)
         return ()
@@ -672,7 +676,7 @@ class PVectorEvalLinearityDefinition(Definition):
     def rewrite(self, expr: Expr) -> Expr:
         args = expr.args
         for i, slot in enumerate(args):
-            if not self._splittable(slot):
+            if not self._splittable(slot, expr, i):
                 continue
 
             def rebuild(sub: Expr) -> Expr:
@@ -685,7 +689,7 @@ class PVectorEvalLinearityDefinition(Definition):
 
             if isinstance(slot, Sum):
                 return Sum(*(rebuild(c) for c in slot.children))
-            scalars, core = self._scalar_split(slot)
+            scalars, core = self._scalar_split(slot, expr, i)
             return Product(*scalars, rebuild(core))
         raise AssertionError("rewrite called without a splittable slot")
 

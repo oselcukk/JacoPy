@@ -1407,6 +1407,38 @@ def _replay_any(lhs: Expr, rhs: Expr, steps):
     return None
 
 
+def caller_code_failure(goal: Goal, exc: BaseException, **kw) -> "ProofResult":
+    """THE named boundary for an exception a CALLER's code raised inside the
+    engine (:func:`raised_in_callers_code`; MERGE-F26-OC fix round 2, KC r2
+    K-2): the engine boundary's verdict (:func:`engine_failure`: ``RESIDUAL``
+    "the engine raised …", never CLOSED), with the opaque-node records. One
+    helper for every entry: :func:`prove` reports it as its result,
+    :func:`certify` returns it, :func:`~jacopy.proof.verifier.show_equal`
+    raises it as its :class:`~jacopy.errors.ProofFailure`. An exception raised
+    in library code alone is a library bug and propagates (re-raised)."""
+    if not raised_in_callers_code(exc):
+        raise exc
+    return with_opaque_nodes(engine_failure(goal, exc, **kw), goal.lhs, goal.rhs)
+
+
+def _caller_code_boundary(fn):
+    """:func:`certify` behind :func:`caller_code_failure` (its first argument is the goal)."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(goal, chain, *args, **kwargs):
+        try:
+            return fn(goal, chain, *args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - narrowed by caller_code_failure: the caller's code only
+            if not isinstance(goal, Goal):
+                raise
+            return caller_code_failure(goal, exc, generality=kwargs.get("generality", "generic-function"),
+                                       owner=kwargs.get("owner"), max_steps=kwargs.get("max_steps"))
+
+    return wrapper
+
+
+@_caller_code_boundary
 def certify(
     goal: Goal,
     chain: ProofChain,
@@ -1853,7 +1885,10 @@ def prove(
                     strategy = SearchStrategy(prefer=prefer or "shortest")
                 result = _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle)
         except Exception as exc:  # noqa: BLE001 - THE engine boundary: a rule that raised is a reported residual
-            result = engine_failure(goal, exc, generality=generality, owner=owner, max_steps=max_steps)
+            kw = {"generality": generality, "owner": owner, "max_steps": max_steps}
+            # a caller's code that raised: THE named boundary, as certify and show_equal report it
+            result = caller_code_failure(goal, exc, **kw) if raised_in_callers_code(exc) else \
+                engine_failure(goal, exc, **kw)
     return with_opaque_nodes(with_order_conflicts(with_incidents(result, incidents), lhs, rhs, registry), lhs, rhs)
 
 

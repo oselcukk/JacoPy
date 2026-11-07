@@ -480,10 +480,11 @@ class ConnectionFormEvaluationDefinition(Definition):
 
 
 #: Shapes a coframe pairing may be split over (extraction-eligible).
-def _scalar_core_split(term: Expr, registry=None):
+def _scalar_core_split(term: Expr, registry=None, *, passes):
     """``(sign, scalars, core)`` — strip a sign and the certainly-
     scalar factors; ``core`` is the single non-scalar factor (or the
-    whole term)."""
+    whole term). ``passes``: what a pulled factor passes outside ``term``
+    (the coframe of ``⟨e^a, f·V⟩``; MERGE-F26-OC fix round 2, item 1)."""
     from jacopy.central.calculus.scalars import is_pullable_scalar
 
     sign = False
@@ -493,12 +494,12 @@ def _scalar_core_split(term: Expr, registry=None):
         core = core.arg
     if isinstance(core, Product) and len(core.children) >= 2:
         scalars = [
-            c for c in core.children if is_pullable_scalar(c, registry)
+            c for c in core.children if is_pullable_scalar(c, registry, passes=passes)
         ]
         rest = [
             c
             for c in core.children
-            if not is_pullable_scalar(c, registry)
+            if not is_pullable_scalar(c, registry, passes=passes)
         ]
         if len(rest) == 1:
             return sign, scalars, rest[0]
@@ -509,7 +510,7 @@ def _scalar_core_split(term: Expr, registry=None):
 def _eligible(term: Expr, alpha: CoframeField) -> bool:
     from jacopy.core.indexed_sum import IndexedSum
 
-    _, _, core = _scalar_core_split(term)
+    _, _, core = _scalar_core_split(term, passes=())  # a shape read of the summand: nothing is moved
     if isinstance(core, IndexedSum):
         return True
     if isinstance(core, FrameField):
@@ -546,7 +547,7 @@ class FramePairingScalarDefinition(Definition):
             return False
         if not isinstance(expr.alpha, CoframeField):
             return False
-        sign, scalars, core = _scalar_core_split(expr.X, self._registry)
+        sign, scalars, core = _scalar_core_split(expr.X, self._registry, passes=(expr.alpha,))
         return bool(scalars or sign) and _eligible(core, expr.alpha)
 
     def requirements(self, expr: Expr):
@@ -558,14 +559,14 @@ class FramePairingScalarDefinition(Definition):
 
         if not isinstance(expr, Pairing):
             return ()
-        _, scalars, _ = _scalar_core_split(expr.X, self._registry)
+        _, scalars, _ = _scalar_core_split(expr.X, self._registry, passes=(expr.alpha,))
         if not scalars:
             return ()
         slot = expr.X.arg if isinstance(expr.X, Neg) else expr.X
         return pull_requirements(slot, scalars, registry=self._registry, passes=(expr.alpha,), module=True)
 
     def rewrite(self, expr: Expr) -> Expr:
-        sign, scalars, core = _scalar_core_split(expr.X, self._registry)
+        sign, scalars, core = _scalar_core_split(expr.X, self._registry, passes=(expr.alpha,))
         out: Expr = Pairing(expr.alpha, core)
         if scalars:
             out = Product(*scalars, out)

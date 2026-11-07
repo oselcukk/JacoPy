@@ -596,10 +596,11 @@ def test_wrong_fix_a_leading_function_only_and_no_constant_law(monkeypatch):
     from jacopy.central.calculus.scalars import scalar_split
     from jacopy.packages.generalized import bourbaki_precalculus as BP
 
-    def leading_functions_only(expr, registry, constants_only=False):  # the old pull-out
-        return None if constants_only else scalar_split(expr, registry)
+    def leading_functions_only(expr, registry, *, passes, constants_only=False):  # the old pull-out
+        return None if constants_only else scalar_split(expr, registry, passes=passes)
 
     monkeypatch.setattr(BP, "_split_scalar", leading_functions_only)
+    monkeypatch.setattr(BP, "_slot_split_scalar", leading_functions_only)  # the slot pull (fix round 2)
     monkeypatch.setattr(BP, "_is_constant", lambda f, registry: False)
     reg, true, _ = _bourbaki_constants()
     assert prove(true[0][1], true[0][2], engine=true[0][0], registry=reg).status != "CLOSED"

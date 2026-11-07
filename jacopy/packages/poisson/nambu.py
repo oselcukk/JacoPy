@@ -384,15 +384,16 @@ class NambuSharpLinearityDefinition(Definition):
             "Nambu sharp linearity: Π(fω + η) = f·Πω + Πη"
         )
 
-    def _scalar_split(self, a: Expr):
+    def _scalar_split(self, a: Expr, pi: Expr):
         """``(scalars, core)`` — pull ALL certainly-scalar factors
         out of a Product slot, whatever their position (scalars are
         central: degree-0 factors commute with everything, so the
         split is value-preserving)."""
         # THE scalar pull-out (scalars.scalar_split): a numeral 0 stays in the slot (THE
         # multilinear zero types it there — K-SAG F25, the §9.4 rule), and a function declared
-        # NonCommuting is never moved past another factor (K-SAG F25-5 T5-D2)
-        split = scalar_split(a, self._registry, anywhere=True)
+        # NonCommuting is never moved past another factor (K-SAG F25-5 T5-D2); the pulled factor
+        # passes the multivector written before the slot
+        split = scalar_split(a, self._registry, passes=(pi,), anywhere=True)
         if split is None:
             return None
         return [split[0]], split[1]
@@ -413,7 +414,7 @@ class NambuSharpLinearityDefinition(Definition):
         a = expr.omega
         if isinstance(a, (Sum, Neg)) or a == Integer(0):
             return True
-        return self._scalar_split(a) is not None
+        return self._scalar_split(a, expr.pi) is not None
 
     def requirements(self, expr: Expr):
         """A pulled factor may move, commutes with the factors written
@@ -425,7 +426,7 @@ class NambuSharpLinearityDefinition(Definition):
         a = expr.omega
         if isinstance(a, (Sum, Neg)) or a == Integer(0):
             return ()
-        split = self._scalar_split(a)
+        split = self._scalar_split(a, expr.pi)
         return () if split is None else pull_requirements(a, split[0], registry=self._registry,
                                                           passes=(expr.pi,), module=True)
 
@@ -439,7 +440,7 @@ class NambuSharpLinearityDefinition(Definition):
             return Sum(*(expr.with_slots(c) for c in a.children))
         if isinstance(a, Neg):
             return Neg(expr.with_slots(a.arg))
-        scalars, core = self._scalar_split(a)
+        scalars, core = self._scalar_split(a, expr.pi)
         return Product(*scalars, expr.with_slots(core))
 
 

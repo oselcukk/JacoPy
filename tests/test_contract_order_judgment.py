@@ -142,11 +142,11 @@ def test_commutes_and_movable_requirements_read_the_judgment():
 
 def test_scalar_split_never_pulls_a_conflicting_factor_leading_or_not():
     nc, X, Y, f = W["nc"], W["X"], W["Y"], W["f"]
-    assert scalar_split(Product(nc, X), REG) is None
-    assert scalar_split(Product(nc, X), REG, anywhere=True) is None
-    assert scalar_split(Product(X, nc), REG, anywhere=True) is None
-    assert scalar_split(Product(f, X), REG) == (f, X)
-    assert scalar_split(Product(W["a"], f), REG, anywhere=True) == (f, W["a"])
+    assert scalar_split(Product(nc, X), REG, passes=()) is None
+    assert scalar_split(Product(nc, X), REG, passes=(), anywhere=True) is None
+    assert scalar_split(Product(X, nc), REG, passes=(), anywhere=True) is None
+    assert scalar_split(Product(f, X), REG, passes=()) == (f, X)
+    assert scalar_split(Product(W["a"], f), REG, passes=(), anywhere=True) == (f, W["a"])
 
 
 # ---- every rewrite family on the prove path -------------------------------------------------------------------------
@@ -191,11 +191,11 @@ OPEN = [
     ("slot: pull a conflicting factor", _ev(X, Product(nc, Y)), Product(nc, _ev(X, Y))),
     ("slot: pull a conflicting factor to the right", _ev(X, Product(nc, Y)), Product(_ev(X, Y), nc)),
     ("slot: pairing pull", Pairing(a, Product(nc, X)), Product(nc, Pairing(a, X))),
-    ("C-linear operator: pull a conflicting factor", Act(_IP, Product(nc, w)), Product(nc, Act(_IP, w))),
     # a function also declared AntiCommuting has no one degree: never pulled, not even when it leads (lead
     # decision A, correction round 2); the NonCommuting one leads in place (CLOSED below)
     ("interior: pull an ambiguous factor", Act(Interior(X), Product(h1, a)), Product(h1, Act(Interior(X), a))),
     ("head slot: pull an ambiguous factor", Pairing(Product(h1, a), X), Product(h1, Pairing(a, X))),
+    ("C-linear operator: pull an ambiguous factor", Act(_IP, Product(h1, w)), Product(h1, Act(_IP, w))),
     # the vector slot is read behind the form (a(nc·X)): pulling nc out passes the form, a move
     ("interior vector slot: pull a NonCommuting factor past the form", Act(Interior(Product(nc, X)), a),
      Product(nc, Pairing(a, X))),
@@ -225,6 +225,11 @@ CLOSED = [
      Product(nc, Act(Interior(X), a))),
     ("head slot: a leading NonCommuting function is pulled in place", Pairing(Product(nc, a), X),
      Product(nc, Pairing(a, X))),
+    # THE slot pull (MERGE-F26-OC fix round 2, item 3, KO r2 M-3): the multivector interior reads
+    # ``ι_P w = ⟨w, P⟩``, the operand first: its leading NonCommuting function is pulled in place (before
+    # the decision this was the OPEN row "C-linear operator: pull a conflicting factor")
+    ("C-linear operator: a leading NonCommuting function is pulled in place", Act(_IP, Product(nc, w)),
+     Product(nc, Act(_IP, w))),
 ]
 
 

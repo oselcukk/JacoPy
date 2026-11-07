@@ -37,6 +37,30 @@ Fixes of the merge (MERGE-F26-OC fix round 1):
 - A result that stops at the gate (an `INVALID` or untyped goal) names the
   opaque nodes of the goal in `requires` too.
 
+Fixes of the merge (MERGE-F26-OC fix round 2):
+
+- `scalar_split` and `is_pullable_scalar` take a required keyword
+  `passes`: the operands written outside the product, before its slot,
+  that a pulled factor passes (`()` when it passes nothing). The split
+  judges those passes with the order judgment it already asks inside the
+  product. The new `slot_split` / `slot_pull_requirements` are the pull of
+  a linear slot: a slot with nothing written before it leads, its leading
+  functions are pulled in place. `ι_P(f_2·w) = f_2·ι_P w`,
+  `ι(f_2·X, z) = f_2·ι(X, z)`, `L(f_2·Df, u, v) = f_2·L(Df, u, v)` and
+  `g_E(f_2·u, v) = f_2·g_E(u, v)` close for a `NonCommuting` `f_2`.
+- The algebroid (anchor, section maps, metric, inverse metric, locality,
+  bracket ℝ-linearity, section coefficients), endomorphism, Bourbaki
+  (`d`, `𝔻`, `ℒ^Z` laws, `ℒ^R` derivation, R-valued metric, `φ`/`χ`),
+  general-twist `Ψ`, Courant identity (i) and connection-direction rules
+  declare what their pulled factor passes: `L(Df, u_n, g·v) = g·L(Df, u_n, v)`
+  and `L(Df_2, u, g·v) = g·L(Df_2, u, v)` are RESIDUAL.
+- The Schouten-Nijenhuis wedge-Leibniz terms ask the order judgment for
+  the wedge factor the bracket passes (a factor of conflicting
+  declarations leaves the bracket unexpanded).
+- An exception a caller's code raises inside the engine reaches `prove`,
+  `certify` and `show_equal` through one boundary: a `RESIDUAL` "the
+  engine raised …" (`show_equal` raises it as its `ProofFailure`).
+
 The order of factors (lane O):
 
 - One order judgment (`jacopy.central.calculus.scalars.order_judgment`,

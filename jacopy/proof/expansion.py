@@ -624,8 +624,10 @@ class ActOverSumOpDefinition(Definition):
         registry = ctx[0] if ctx is not None else None
         consts, rest = [], []
         for c in op.children:
-            # THE pull-out judgment (a zero stays) of an ℝ-constant
-            (consts if is_pullable_scalar(c, registry) and is_real_constant(c, registry) else rest).append(c)
+            # THE pull-out judgment (a zero stays) of an ℝ-constant; the operator product is the
+            # whole operator of the application, nothing outside it is passed
+            (consts if is_pullable_scalar(c, registry, passes=()) and is_real_constant(c, registry)
+             else rest).append(c)
         if len(rest) != 1 or not consts:
             return None
         from jacopy.proof.kernel.extensionality import structurally_zero

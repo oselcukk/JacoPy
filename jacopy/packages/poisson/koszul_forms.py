@@ -238,10 +238,11 @@ class SharpVFLinearityDefinition(Definition):
         self._structure = structure
         self._registry = registry
 
-    def _scalar_split(self, expr: Expr):
+    def _scalar_split(self, expr: Expr, pi: Expr):
         # THE scalar pull-out (scalars.scalar_split): every pullable factor, one core left; a
-        # function declared NonCommuting is never moved past another factor (K-SAG F25-5 T5-D2)
-        split = scalar_split(expr, self._registry, anywhere=True, single_core=True)
+        # function declared NonCommuting is never moved past another factor (K-SAG F25-5 T5-D2);
+        # the pulled factor passes the bivector written before the slot (``π(f·α, ·)``)
+        split = scalar_split(expr, self._registry, passes=(pi,), anywhere=True, single_core=True)
         if split is None:
             return None
         return [split[0]], split[1]
@@ -262,7 +263,7 @@ class SharpVFLinearityDefinition(Definition):
         a = expr.alpha
         if isinstance(a, (Sum, Neg)) or a == Integer(0):
             return True
-        return self._scalar_split(a) is not None
+        return self._scalar_split(a, expr.pi) is not None
 
     def requirements(self, expr: Expr):
         """A pulled factor may move, commutes with the factors written
@@ -274,7 +275,7 @@ class SharpVFLinearityDefinition(Definition):
         a = expr.alpha
         if isinstance(a, (Sum, Neg)) or a == Integer(0):
             return ()
-        split = self._scalar_split(a)
+        split = self._scalar_split(a, expr.pi)
         return () if split is None else pull_requirements(a, split[0], registry=self._registry,
                                                           passes=(expr.pi,), module=True)
 
@@ -286,7 +287,7 @@ class SharpVFLinearityDefinition(Definition):
             return Sum(*(expr.with_slots(c) for c in a.children))
         if isinstance(a, Neg):
             return Neg(expr.with_slots(a.arg))
-        scalars, core = self._scalar_split(a)
+        scalars, core = self._scalar_split(a, expr.pi)
         return Product(*scalars, expr.with_slots(core))
 
 

@@ -73,6 +73,7 @@ from jacopy.packages.generalized.bourbaki_precalculus import (
     BIota,
     BLieZ,
     BSymbol,
+    _slot_split_scalar,
     _split_scalar,
     same_algebroid,
 )
@@ -116,8 +117,19 @@ class SplitLinearityDefinition(Definition):
         return (
             isinstance(s, (Sum, Neg))
             or s == Integer(0)
-            or _split_scalar(s, self._registry) is not None
+            or _slot_split_scalar(s, self._registry, passes=()) is not None
         )
+
+    def requirements(self, expr: Expr):
+        """THE slot pull's declaration: the morphism's one slot leads (MERGE-F26-OC fix round 2,
+        items 1 and 3). A sum, a negation and the zero move nothing."""
+        from jacopy.central.calculus.scalars import slot_pull_requirements
+
+        if not isinstance(expr, (PhiSec, ChiSec)):
+            return ()
+        (s,) = expr.rewritable_slots
+        split = _slot_split_scalar(s, self._registry, passes=())
+        return () if split is None else slot_pull_requirements(s, [split[0]], passes=(), registry=self._registry)
 
     def rewrite(self, expr: Expr) -> Expr:
         (s,) = expr.rewritable_slots
@@ -129,7 +141,7 @@ class SplitLinearityDefinition(Definition):
             )
         if isinstance(s, Neg):
             return Neg(expr.with_slots(s.arg))
-        f, rest = _split_scalar(s, self._registry)
+        f, rest = _slot_split_scalar(s, self._registry, passes=())
         return Product(f, expr.with_slots(rest))
 
 
@@ -204,7 +216,7 @@ class RightLeibnizTheoremRule(CitedTheoremMixin, Definition):
         its hypothesis."""
         from jacopy.central.calculus.scalars import order_passable
 
-        split = _split_scalar(slot, self._registry)
+        split = _split_scalar(slot, self._registry, passes=())  # the pass: order_passable (a Leibniz rule)
         return split if split is not None and order_passable(split[0], self._registry).admits else None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -290,7 +302,7 @@ class LeftLeibnizTheoremRule(CitedTheoremMixin, Definition):
         as :meth:`RightLeibnizTheoremRule._split`)."""
         from jacopy.central.calculus.scalars import order_passable
 
-        split = _split_scalar(slot, self._registry)
+        split = _split_scalar(slot, self._registry, passes=())  # the pass: order_passable (a Leibniz rule)
         return split if split is not None and order_passable(split[0], self._registry).admits else None
 
     def rewrite(self, expr: Expr) -> Expr:

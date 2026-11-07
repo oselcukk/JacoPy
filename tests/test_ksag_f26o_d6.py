@@ -25,7 +25,8 @@ from jacopy.proof.judgment import admit
 from jacopy.proof.result import prove
 from tests.test_contract_rule_requirements import UNDECLARED_RULES
 from tests.test_ksag_f26o_d5 import (  # noqa: F401 - _calls, _name kept for the ratchet helpers below
-    PULLS, _calls, _classes, _declares_passes, _definition_classes, _module_index, _name)
+    PULLS, _calls, _classes, _declared_passes, _declares_passes, _def_index, _definition_classes, _library_def_index,
+    _module_index, _name, slot_pulls)
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "jacopy"
 
 
@@ -149,7 +150,7 @@ def test_the_partial_evaluation_twins_close(label, lhs, rhs):
     assert admit(RULE.requirements(lhs), REG), label
 
 
-def test_the_partial_evaluation_rule_declares_and_passes_like_the_full_evaluation():
+def test_the_partial_evaluation_rule_declares_and_passes_like_the_full_evaluation(monkeypatch):
     assert PartialEvalLinearityDefinition.REQUIRES_DECLARED
     site = partial_eval(T, Xn, Product(f, Y), None)
     assert written_before_fixed_slot(site, 1, REG) == (T, Xn)
@@ -157,29 +158,46 @@ def test_the_partial_evaluation_rule_declares_and_passes_like_the_full_evaluatio
     # an alternating head is passed alone (round 5 item 2, decision a)
     assert written_before_fixed_slot(partial_eval(s3, Xn, Product(f, Y), None), 1, REG) == (s3,)
     assert tuple(RULE.requirements(partial_eval(T, Sum(X, Y), None, None))) == ()
-    for label, lhs, _ in PE_OPEN[1:]:  # a passed operand: the split pulls, the declaration refuses
+    from jacopy.central.calculus import scalars as S
+
+    for label, lhs, _ in PE_OPEN[1:]:  # a passed operand: the split judges the pass (fix round 2) ...
+        assert not RULE._matches_shape(lhs), label  # noqa: SLF001
+    monkeypatch.setattr(S, "slot_pass_admits", lambda passed, pulled, registry: True)
+    for label, lhs, _ in PE_OPEN[1:]:  # ... and the declaration of the same pull refuses it
         assert RULE._matches_shape(lhs) and not admit(RULE.requirements(lhs), REG), label  # noqa: SLF001
 
 
 # -------------------------------------------------------------------------------------- item 2: the ratchet
 def _pull_classes(tree, prefix, index=None):
-    """``(qualified name, class node, calls)`` of every ``Definition`` subclass of ``tree``: the helpers it
-    calls are read as the class's own, transitively and across modules (``index``: the other modules;
-    K-SAG F26-O K1 r6 K-2, MERGE-F26-OC), as the library ratchets read them."""
-    index = dict(index or {})
-    index[prefix] = _module_index(tree)
-    yield from _definition_classes(tree, prefix, index)
+    """``(qualified name, class node, calls, slot pulls)`` of every ``Definition`` subclass of ``tree``: the
+    helpers it calls are read as the class's own, transitively and across modules (``index``: the other
+    modules' source; K-SAG F26-O K1 r6 K-2, MERGE-F26-OC), as the library ratchets read them."""
+    index = {m: ast.parse(src) for m, src in (index or {}).items()}
+    index[prefix] = tree
+    calls_index = {m: _module_index(t) for m, t in index.items()}
+    defs = {m: _def_index(t) for m, t in index.items()}
+    for qual, cls, calls in _definition_classes(tree, prefix, calls_index):
+        yield qual, cls, calls, slot_pulls(prefix, cls, defs)
 
 
-def _gaps(classes, undeclared):
-    """The pull ratchet: every class that pulls a factor (``scalar_split`` / ``is_pullable_scalar``) either
-    declares what the factor passes (``slot_pass_requirements`` / ``pull_requirements(passes=...)``), asks
-    ``order_passable`` (a Leibniz rule), or is still an undeclared rule; and a class that declares passes
-    pulls."""
+def _library_pull_classes():
+    defs = _library_def_index()
+    for qual, cls, calls in _classes():
+        yield qual, cls, calls, slot_pulls(qual.rsplit(".", 1)[0], cls, defs)
+
+
+def _gaps(classes):
+    """The pull ratchet (MERGE-F26-OC fix round 2, item 1: no escape for ``UNDECLARED_RULES``): every class
+    with a pull whose factor passes something outside its product (:func:`slot_pulls`: a call that does not
+    state ``passes=()``) declares what the factor passes (``slot_pass_requirements`` /
+    ``slot_pull_requirements`` / ``pull_requirements(passes=...)``) or asks ``order_passable`` (a Leibniz
+    rule); and a class that declares a pass has such a pull. A declared ``passes=()`` (a leading slot)
+    matches a pull stating ``passes=()`` and answers no pull past something (the declaration is read
+    against the value the pull states)."""
     gaps = []
-    for qual, cls, calls in classes:
-        pulls, passes = bool(calls & PULLS), _declares_passes(cls)
-        if pulls and not passes and "order_passable" not in calls and qual not in undeclared:
+    for qual, cls, calls, pulls in classes:
+        passes = "value" in _declared_passes(cls)
+        if pulls and not passes and "order_passable" not in calls:
             gaps.append(("pulls, declares nothing", qual))
         if passes and not pulls:
             gaps.append(("declares passes, pulls nothing", qual))
@@ -187,20 +205,26 @@ def _gaps(classes, undeclared):
 
 
 def test_every_pulling_rule_declares_what_its_factor_passes():
-    """The scope is derived from the pull calls, not from a list of node types (no allow list). A class
-    still in ``UNDECLARED_RULES`` (the pilot's shrink-only ratchet) is known debt; when a class leaves
-    UNDECLARED_RULES, the pull ratchet forces it to declare what its pulled factor passes, so in every family
-    where the remaining undeclared pulling rules migrate the order question is answered automatically."""
-    classes = list(_classes())
-    assert not _gaps(classes, UNDECLARED_RULES), _gaps(classes, UNDECLARED_RULES)
-    pulling = {q for q, _, calls in classes if calls & PULLS}
+    """The scope is derived from the pull calls, not from a list of node types (no allow list), and no
+    rule escapes it by being in ``UNDECLARED_RULES`` (MERGE-F26-OC fix round 2, item 1): every pull states
+    what its factor passes outside its product (``passes=``, required by the API), and a rule whose pull
+    passes something declares it. A pull stating ``passes=()`` (a product read as a wedge, a degree reading,
+    a shape test, the reordering of one product) passes nothing and asks no declaration."""
+    classes = list(_library_pull_classes())
+    assert not _gaps(classes), _gaps(classes)
+    pulling = {q for q, _, _, pulls in classes if pulls}
     assert "jacopy.central.calculus.partial_eval_rules.PartialEvalLinearityDefinition" in pulling
-    assert "jacopy.central.calculus.partial_eval_rules.PartialEvalLinearityDefinition" not in UNDECLARED_RULES
-    # leaving UNDECLARED_RULES forces the declaration: each undeclared pulling rule that asks nothing is a gap
-    undeclared_pulling = {q for q, cls, calls in classes if calls & PULLS and q in UNDECLARED_RULES
-                          and not _declares_passes(cls) and "order_passable" not in calls}
-    for qual in undeclared_pulling:
-        assert ("pulls, declares nothing", qual) in _gaps(classes, UNDECLARED_RULES - {qual}), qual
+    # the round 2 classes (KO r2 M-1): each pulls past something and declares it
+    for q in ("jacopy.central.algebroid.rules.LocalityMultilinearityDefinition",
+              "jacopy.packages.generalized.bourbaki_precalculus._BilinearSlots",
+              "jacopy.packages.generalized.bourbaki_structure.BLieREDerivationDefinition",
+              "jacopy.packages.generalized.courant_axioms.C3IdentityDeclaration"):
+        assert q in pulling and q not in UNDECLARED_RULES, q
+    # the normal-form and typing readers state that they pass nothing (group ii of the decision)
+    for q in ("jacopy.central.calculus.slot_rules.FormProductToWedgeDefinition",
+              "jacopy.central.tangent.schouten.LieOnMultivectorDefinition",
+              "jacopy.packages.metric_affine.frame_components.FramePairingSplitDefinition"):
+        assert q not in pulling, q
 
 
 _WITNESS = '''
@@ -237,10 +261,75 @@ class NewNodeClaimDefinition(Definition):
 
 def test_the_ratchet_sees_a_new_slot_pull_on_a_node_no_list_names():
     classes = list(_pull_classes(ast.parse(_WITNESS), "witness"))
-    assert sorted(_gaps(classes, frozenset())) == [
+    assert sorted(_gaps(classes)) == [
         ("declares passes, pulls nothing", "witness.NewNodeClaimDefinition"),
         ("pulls, declares nothing", "witness.NewNodeLinearityDefinition"),
     ]
+
+
+_PASSES_WITNESS = '''
+from jacopy.proof.expansion import Definition
+from jacopy.central.calculus.scalars import pull_requirements, scalar_split
+
+
+def _helper(v, reg, *, passes):
+    return scalar_split(v, reg, passes=passes, anywhere=True)
+
+
+def _reader(v, reg):
+    return scalar_split(v, reg, passes=(), anywhere=True)
+
+
+class ProductReaderDefinition(Definition):
+    def rewrite(self, expr):
+        return _reader(expr.arg, None), _helper(expr.arg, None, passes=())
+
+
+class SlotPullDefinition(Definition):
+    def rewrite(self, expr):
+        return _helper(expr.arg, None, passes=(expr.head,))
+
+
+class SlotPullDeclaredDefinition(Definition):
+    def requirements(self, expr):
+        return pull_requirements(expr.arg, [expr.arg], passes=(expr.head,), module=True)
+
+    def rewrite(self, expr):
+        return _helper(expr.arg, None, passes=(expr.head,))
+
+
+class EmptyClaimDefinition(Definition):
+    def requirements(self, expr):
+        return pull_requirements(expr.arg, [expr.arg], passes=(expr.head,), module=True)
+
+    def rewrite(self, expr):
+        return _reader(expr.arg, None)
+
+
+class LeadingDefinition(Definition):
+    def requirements(self, expr):
+        return pull_requirements(expr.arg, [expr.arg], passes=(), module=True)
+
+    def rewrite(self, expr):
+        return _helper(expr.arg, None, passes=())
+'''
+
+
+def test_the_ratchet_reads_what_each_pull_states_it_passes():
+    """MERGE-F26-OC fix round 2, item 1 (lead decision "passes= required in the API"): a pull through a
+    helper that hands on the caller's ``passes`` carries the caller's statement; ``passes=()`` passes
+    nothing outside the product (no declaration asked, a declared ``passes=()`` matches it, claiming a pass
+    is a gap); any other value is a slot pull that declares. A product reader whose ``passes=()`` turns
+    into a real pass is red."""
+    classes = list(_pull_classes(ast.parse(_PASSES_WITNESS), "witness"))
+    assert sorted(_gaps(classes)) == [
+        ("declares passes, pulls nothing", "witness.EmptyClaimDefinition"),
+        ("pulls, declares nothing", "witness.SlotPullDefinition"),
+    ]
+    # the wrong fix: the product reader starts passing an operand outside its product
+    turned = _PASSES_WITNESS.replace("_helper(expr.arg, None, passes=())", "_helper(expr.arg, None, passes=(x,))")
+    assert ("pulls, declares nothing", "witness.ProductReaderDefinition") in _gaps(
+        list(_pull_classes(ast.parse(turned), "witness")))
 
 
 _HELPERS = '''
@@ -282,13 +371,15 @@ class OtherModuleDefinition(Definition):
 def test_the_ratchet_follows_helpers_transitively_and_across_modules():
     """K1 r6 K-2: a pull asked two helpers down (``FramePairingSplitDefinition``'s ``_eligible`` →
     ``_scalar_core_split`` → ``is_pullable_scalar``) or in another module's helper is the class's own."""
-    index = {"jacopy_witness_helpers": _module_index(ast.parse(_HELPERS))}
+    index = {"jacopy_witness_helpers": _HELPERS}
     deep = _DEEP_WITNESS.replace("from witness_helpers", "from jacopy_witness_helpers")
     classes = list(_pull_classes(ast.parse(deep), "witness", index))
-    assert sorted(_gaps(classes, frozenset())) == [
+    assert sorted(_gaps(classes)) == [
         ("pulls, declares nothing", "witness.OtherModuleDefinition"),
         ("pulls, declares nothing", "witness.TwoLevelsDefinition"),
     ]
-    # the library: the frame pairing split asks the pull two helpers down
-    found = {q: calls for q, _, calls in _classes()}
-    assert "is_pullable_scalar" in found["jacopy.packages.metric_affine.frame_components.FramePairingSplitDefinition"]
+    # the library: the frame pairing split asks the pull two helpers down, stating it passes nothing
+    # (a shape read of the summand; MERGE-F26-OC fix round 2)
+    found = {q: (calls, pulls) for q, _, calls, pulls in _library_pull_classes()}
+    calls, pulls = found["jacopy.packages.metric_affine.frame_components.FramePairingSplitDefinition"]
+    assert "is_pullable_scalar" in calls and not pulls

@@ -273,7 +273,9 @@ class MetricValueBilinearityDefinition(Definition):
     def _scalar_split(self, expr: Expr):
         from jacopy.central.calculus.scalars import scalar_split
 
-        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
+        # THE pull-out (a zero factor stays in the slot): the symmetric library metric's head is
+        # passed alone and holds no order declaration, nothing is passed (requirements below)
+        return scalar_split(expr, self._registry, passes=())
 
     def _splittable(self, slot: Expr) -> bool:
         if isinstance(slot, (Sum, Neg)):

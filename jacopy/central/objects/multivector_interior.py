@@ -208,21 +208,24 @@ class MultivectorInteriorLinearityDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def _pieces(self, P: Expr):
+    def _pieces(self, P: Expr, x: Expr):
         """The multivector pieces a split produces (each must keep the
         operator's degree), or ``None`` when ``P`` does not split."""
-        from jacopy.central.calculus.scalars import (
-            scalar_split,
-        )
-
         if isinstance(P, Sum):
             return tuple(P.children)
         if isinstance(P, Neg):
             return (P.arg,)
         if isinstance(P, Product) and len(P.children) >= 2:
-            split = scalar_split(P, self._registry, anywhere=True)  # THE pull-out (a zero stays)
+            split = self._split(P, x)
             return None if split is None else (split[1],)
         return None
+
+    def _split(self, P: Expr, x: Expr):
+        # THE pull-out (a zero stays): the factor pulled out of the multivector slot passes the
+        # contracted argument (``ι_{f·P} x``: x is evaluated on f·P, argument first)
+        from jacopy.central.calculus.scalars import scalar_split
+
+        return scalar_split(P, self._registry, passes=(x,), anywhere=True)
 
     def _homogeneous(self, op: "MultivectorInterior", pieces) -> bool:
         # every piece has the operator's multivector degree (read in the
@@ -262,7 +265,7 @@ class MultivectorInteriorLinearityDefinition(Definition):
             return zero_by_linearity(expr.op.multivector, "multivector", ((expr.arg, "any"),), self._registry)
         if self._zero_vector(expr.op):
             return True
-        pieces = self._pieces(expr.op.multivector)
+        pieces = self._pieces(expr.op.multivector, expr.arg)
         return pieces is not None and self._homogeneous(expr.op, pieces)
 
     def requirements(self, expr: Expr):
@@ -272,14 +275,14 @@ class MultivectorInteriorLinearityDefinition(Definition):
         ``f·P``, argument first: THE written order of an evaluation; K-SAG
         F26-KO r4 M-2, r5 item 1). A sum, a negation, the zero and the
         0-vector case (``ι_f x = f·x``: ``f`` stays in front) move nothing."""
-        from jacopy.central.calculus.scalars import pull_requirements, scalar_split
+        from jacopy.central.calculus.scalars import pull_requirements
 
         if not (isinstance(expr, Act) and isinstance(expr.op, MultivectorInterior)):
             return ()
         P = expr.op.multivector
         if P == Integer(0) or self._zero_vector(expr.op) or not (isinstance(P, Product) and len(P.children) >= 2):
             return ()
-        split = scalar_split(P, self._registry, anywhere=True)
+        split = self._split(P, expr.arg)
         if split is None:
             return ()
         scalar = split[0]
@@ -287,10 +290,6 @@ class MultivectorInteriorLinearityDefinition(Definition):
         return pull_requirements(P, pulled, registry=self._registry, passes=(expr.arg,), module=True)
 
     def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.central.calculus.scalars import (
-            scalar_split,
-        )
-
         op = expr.op
         P = op.multivector
         x = expr.arg
@@ -302,7 +301,7 @@ class MultivectorInteriorLinearityDefinition(Definition):
             return Sum(*(Act(op.with_slots(c), x) for c in P.children))
         if isinstance(P, Neg):
             return Neg(Act(op.with_slots(P.arg), x))
-        scalar, core = scalar_split(P, self._registry, anywhere=True)
+        scalar, core = self._split(P, x)
         return Product(scalar, Act(op.with_slots(core), x))
 
 

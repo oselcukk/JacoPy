@@ -748,7 +748,8 @@ def test_a_zero_factor_is_never_pulled_out():
     reg = PropertyRegistry()
     (f,) = functions("f", registry=reg)
     (a,) = forms("a", degree=1)
-    assert not is_pullable_scalar(Integer(0), reg) and not is_pullable_scalar(Product(Integer(0), f), reg)
-    assert scalar_split(Product(Integer(0), a), reg) is None
-    assert scalar_split(Product(Integer(0), a), reg, anywhere=True) is None
-    assert scalar_split(Product(Integer(2), a), reg) == (Integer(2), a)
+    assert not is_pullable_scalar(Integer(0), reg, passes=()) and \
+        not is_pullable_scalar(Product(Integer(0), f), reg, passes=())
+    assert scalar_split(Product(Integer(0), a), reg, passes=()) is None
+    assert scalar_split(Product(Integer(0), a), reg, passes=(), anywhere=True) is None
+    assert scalar_split(Product(Integer(2), a), reg, passes=()) == (Integer(2), a)

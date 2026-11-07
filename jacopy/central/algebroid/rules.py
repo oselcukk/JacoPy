@@ -77,10 +77,11 @@ def _inverts(sharp: MetricSharp, metric: EMetric) -> bool:
     return True
 
 
-def _split_real_linear(expr: Expr):
+def _split_real_linear(expr: Expr, passes):
     """Decompose ``expr`` for ℝ-linear pull-out: returns
     ``(kind, payload)`` where kind is one of ``"sum"``, ``"neg"``,
-    ``"num"`` (numeric coefficient × rest), or ``None``."""
+    ``"num"`` (numeric coefficient × rest), or ``None``; ``passes``: the
+    slots written before ``expr`` (the pulled numeral passes them)."""
     if isinstance(expr, Sum):
         return "sum", expr.children
     if isinstance(expr, Neg):
@@ -92,7 +93,7 @@ def _split_real_linear(expr: Expr):
         # THE pull-out judgment decides (scalar_split, numerals: no registry)
         from jacopy.central.calculus.scalars import scalar_split
 
-        split = scalar_split(expr, None, constants_only=True)
+        split = scalar_split(expr, None, passes=passes, constants_only=True)
         if split is not None:
             return "num", split
     return None, None
@@ -167,7 +168,8 @@ class SectionCoefficientOrderDefinition(Definition):
         from jacopy.central.calculus.scalars import scalar_split
         from jacopy.central.objects.kind import kind_of
 
-        split = scalar_split(expr, self._registry, anywhere=True, single_core=True)
+        # the product itself is reordered: nothing outside it is passed
+        split = scalar_split(expr, self._registry, passes=(), anywhere=True, single_core=True)
         if split is None:
             return None
         scalar, core = split
@@ -179,6 +181,15 @@ class SectionCoefficientOrderDefinition(Definition):
         if not (k.kind == "vector" and k.bundle is not None and not is_tangent_bundle(k.bundle)):
             return None  # a section of a bundle other than TM, SHOWN (positive typing)
         return scalar, core
+
+    def requirements(self, expr: Expr):
+        """The coefficients moved in front of the section: each may move and commutes with the
+        factors written before it (THE order judgment, in the module); nothing outside the product is
+        passed (MERGE-F26-OC fix round 2, item 1)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        split = self._split(expr) if isinstance(expr, Product) else None
+        return () if split is None else pull_requirements(expr, [split[0]], registry=self._registry, module=True)
 
     def matches(self, expr: Expr) -> bool:
         return isinstance(expr, Product) and self._split(expr) is not None and typed_site(expr, self._registry)
@@ -207,10 +218,20 @@ class AnchorLinearityDefinition(Definition):
 
     def _scalar_split(self, expr: Expr):
         """``(scalar, rest)`` when ``expr`` is a Product with a
-        pullable leading factor (THE scalar_split), else ``None``."""
-        from jacopy.central.calculus.scalars import scalar_split
+        pullable leading factor (THE slot pull-out: the anchor's one slot leads), else ``None``."""
+        from jacopy.central.calculus.scalars import slot_split
 
-        return scalar_split(expr, self._registry)
+        return slot_split(expr, self._registry, passes=())
+
+    def requirements(self, expr: Expr):
+        """THE slot pull's declaration (MERGE-F26-OC fix round 2, items 1 and 3)."""
+        from jacopy.central.calculus.scalars import slot_pull_requirements
+
+        if not isinstance(expr, AnchoredVF):
+            return ()
+        split = self._scalar_split(expr.section)
+        return () if split is None else slot_pull_requirements(expr.section, [split[0]], passes=(),
+                                                               registry=self._registry)
 
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, AnchoredVF) or not _identified_typed(expr, self._registry):
@@ -255,12 +276,30 @@ class BracketBilinearityDefinition(Definition):
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, AlgebroidBracket) or not _identified_typed(expr, self._registry):
             return False
-        for slot in (expr.u, expr.v):
-            kind, _ = _split_real_linear(slot)
+        for slot, passes in ((expr.u, ()), (expr.v, (expr.u,))):
+            kind, _ = _split_real_linear(slot, passes)
             if kind is not None:
                 return True
         # a zero slot: THE multilinear zero (the other slot a section; K-SAG MERGE2)
         return (expr.u == Integer(0) or expr.v == Integer(0)) and zero_node(expr, self._registry)
+
+    def requirements(self, expr: Expr):
+        """The numeral pulled out of a slot passes the slots written before it (THE slot pull's
+        declaration; MERGE-F26-OC fix round 2, item 1). A sum, a negation and the zero move nothing."""
+        from jacopy.central.calculus.scalars import slot_pull_requirements
+
+        if not isinstance(expr, AlgebroidBracket):
+            return ()
+        u, v = expr.u, expr.v
+        if (u == Integer(0) or v == Integer(0)) and zero_node(expr, self._registry):
+            return ()
+        for slot, passes in ((u, ()), (v, (u,))):
+            kind, payload = _split_real_linear(slot, passes)
+            if kind == "num":
+                return slot_pull_requirements(slot, [payload[0]], passes=passes, registry=self._registry)
+            if kind is not None:
+                return ()
+        return ()
 
     def rewrite(self, expr: Expr) -> Expr:
         def br(a: Expr, b: Expr) -> Expr:
@@ -270,7 +309,7 @@ class BracketBilinearityDefinition(Definition):
         u, v = expr.u, expr.v
         if (u == Integer(0) or v == Integer(0)) and zero_node(expr, self._registry):
             return Integer(0)
-        kind, payload = _split_real_linear(u)
+        kind, payload = _split_real_linear(u, ())
         if kind == "sum":
             return Sum(*(br(c, v) for c in payload))
         if kind == "neg":
@@ -278,7 +317,7 @@ class BracketBilinearityDefinition(Definition):
         if kind == "num":
             coeff, rest = payload
             return Product(coeff, br(rest, v))
-        kind, payload = _split_real_linear(v)
+        kind, payload = _split_real_linear(v, (u,))
         if kind == "sum":
             return Sum(*(br(u, c) for c in payload))
         if kind == "neg":
@@ -334,28 +373,49 @@ class LocalityMultilinearityDefinition(Definition):
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
         self._registry = registry
 
-    def _scalar_split(self, expr: Expr):
-        from jacopy.central.calculus.scalars import scalar_split
+    def _scalar_split(self, expr: Expr, passes):
+        from jacopy.central.calculus.scalars import slot_split
 
-        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
+        # THE slot pull-out (a zero factor stays in the slot): the factor pulled out of a slot passes
+        # the slots written before it; the first slot leads (MERGE-F26-OC fix round 2, items 1 and 3)
+        return slot_split(expr, self._registry, passes=passes)
 
-    def _splittable(self, slot: Expr) -> bool:
+    def _splittable(self, slot: Expr, passes) -> bool:
         if isinstance(slot, (Sum, Neg)):
             return True
-        return self._scalar_split(slot) is not None
+        return self._scalar_split(slot, passes) is not None
 
     def matches(self, expr: Expr) -> bool:
-        return isinstance(expr, LocalityOperator) and _identified_typed(expr, self._registry) and (
-            any(self._splittable(s) for s in expr.rewritable_slots)
-            or (any(s == Integer(0) for s in expr.rewritable_slots) and zero_node(expr, self._registry))
-        )
+        if not (isinstance(expr, LocalityOperator) and _identified_typed(expr, self._registry)):
+            return False
+        slots = tuple(expr.rewritable_slots)
+        return any(self._splittable(s, slots[:i]) for i, s in enumerate(slots)) or (
+            any(s == Integer(0) for s in slots) and zero_node(expr, self._registry))
+
+    def requirements(self, expr: Expr):
+        """THE slot pull's declaration of the slot the rewrite splits (a sum, a negation and the
+        multilinear zero move nothing)."""
+        from jacopy.central.calculus.scalars import slot_pull_requirements
+
+        if not isinstance(expr, LocalityOperator):
+            return ()
+        slots = tuple(expr.rewritable_slots)
+        if any(s == Integer(0) for s in slots) and zero_node(expr, self._registry):
+            return ()
+        for i, slot in enumerate(slots):
+            if isinstance(slot, (Sum, Neg)):
+                return ()
+            split = self._scalar_split(slot, slots[:i])
+            if split is not None:
+                return slot_pull_requirements(slot, [split[0]], passes=slots[:i], registry=self._registry)
+        return ()
 
     def rewrite(self, expr: Expr) -> Expr:
         slots = tuple(expr.rewritable_slots)
         if any(s == Integer(0) for s in slots) and zero_node(expr, self._registry):
             return Integer(0)  # THE multilinear zero (K-SAG MERGE2)
         for i, slot in enumerate(slots):
-            if not self._splittable(slot):
+            if not self._splittable(slot, slots[:i]):
                 continue
 
             def rebuild(sub: Expr) -> Expr:
@@ -366,7 +426,7 @@ class LocalityMultilinearityDefinition(Definition):
                 return Sum(*(rebuild(c) for c in slot.children))
             if isinstance(slot, Neg):
                 return Neg(rebuild(slot.arg))
-            scalar, rest = self._scalar_split(slot)
+            scalar, rest = self._scalar_split(slot, slots[:i])
             return Product(scalar, rebuild(rest))
         raise AssertionError("rewrite called without a splittable slot")
 
@@ -383,10 +443,39 @@ class MetricBilinearityDefinition(Definition):
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
         self._registry = registry
 
-    def _scalar_split(self, expr: Expr):
-        from jacopy.central.calculus.scalars import scalar_split
+    def _scalar_split(self, expr: Expr, first: bool):
+        from jacopy.central.calculus.scalars import scalar_split, slot_split
 
-        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
+        # THE slot pull-out (a zero factor stays in the slot). The metric is symmetric BY DEFINITION
+        # (MetricSymmetryDefinition): the earlier slot trades places by the symmetry, which moves no
+        # factor (lead decision a), and the node is the structure's metric, no operand: nothing is
+        # passed. The FIRST slot leads (THE slot pull, MERGE-F26-OC fix round 2, item 3:
+        # ``g(f_2·u, v) = f_2·g(u, v)``); the second keeps the pull of a moved factor (a function
+        # declared NonCommuting is not pulled out of it)
+        if first:
+            return slot_split(expr, self._registry, passes=())
+        return scalar_split(expr, self._registry, passes=())
+
+    def requirements(self, expr: Expr):
+        """THE slot pull's declaration of the slot the rewrite splits (a sum, a negation, an indexed
+        sum and the multilinear zero move no factor): nothing is passed (the symmetric metric); the
+        first slot leads."""
+        from jacopy.central.calculus.scalars import pull_requirements, slot_pull_requirements
+
+        if not isinstance(expr, EMetric):
+            return ()
+        slots = tuple(expr.rewritable_slots)
+        if any(s == Integer(0) for s in slots) and zero_node(expr, self._registry):
+            return ()
+        for i, slot in enumerate(slots):
+            if self._is_pushable_indexed_sum(slot, slots[1 - i]) or isinstance(slot, (Sum, Neg)):
+                return ()
+            split = self._scalar_split(slot, i == 0)
+            if split is not None:
+                if i == 0:
+                    return slot_pull_requirements(slot, [split[0]], passes=(), registry=self._registry)
+                return pull_requirements(slot, [split[0]], registry=self._registry, passes=(), module=True)
+        return ()
 
     @staticmethod
     def _is_pushable_indexed_sum(slot: Expr, other: Expr) -> bool:
@@ -397,16 +486,16 @@ class MetricBilinearityDefinition(Definition):
 
         return isinstance(slot, IndexedSum)
 
-    def _splittable(self, slot: Expr) -> bool:
+    def _splittable(self, slot: Expr, first: bool) -> bool:
         if isinstance(slot, (Sum, Neg)):
             return True
-        return self._scalar_split(slot) is not None
+        return self._scalar_split(slot, first) is not None
 
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, EMetric) or not _identified_typed(expr, self._registry):
             return False
         slots = tuple(expr.rewritable_slots)
-        if any(self._splittable(s) for s in slots):
+        if any(self._splittable(s, i == 0) for i, s in enumerate(slots)):
             return True
         if any(s == Integer(0) for s in slots) and zero_node(expr, self._registry):
             return True
@@ -431,13 +520,13 @@ class MetricBilinearityDefinition(Definition):
                 from jacopy.core.binding import push_into_binder
 
                 return push_into_binder(slot, (other,), rebuild)
-            if not self._splittable(slot):
+            if not self._splittable(slot, i == 0):
                 continue
             if isinstance(slot, Sum):
                 return Sum(*(rebuild(c) for c in slot.children))
             if isinstance(slot, Neg):
                 return Neg(rebuild(slot.arg))
-            scalar, rest = self._scalar_split(slot)
+            scalar, rest = self._scalar_split(slot, i == 0)
             return Product(scalar, rebuild(rest))
         raise AssertionError("rewrite called without a splittable slot")
 
@@ -499,9 +588,20 @@ class MetricSharpLinearityDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, expr: Expr):
-        from jacopy.central.calculus.scalars import scalar_split
+        from jacopy.central.calculus.scalars import slot_split
 
-        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
+        # THE slot pull-out (a zero factor stays in the slot): the one slot leads
+        return slot_split(expr, self._registry, passes=())
+
+    def requirements(self, expr: Expr):
+        """THE slot pull's declaration (MERGE-F26-OC fix round 2, items 1 and 3)."""
+        from jacopy.central.calculus.scalars import slot_pull_requirements
+
+        if not isinstance(expr, MetricSharp):
+            return ()
+        split = self._scalar_split(expr.form)
+        return () if split is None else slot_pull_requirements(expr.form, [split[0]], passes=(),
+                                                               registry=self._registry)
 
     def matches(self, expr: Expr) -> bool:
         if not isinstance(expr, MetricSharp) or not _identified_typed(expr, self._registry):
@@ -565,7 +665,8 @@ class CoboundaryLinearityDefinition(Definition):
             head = expr.children[0]
             rest = expr.children[1:]
             rest_expr = rest[0] if len(rest) == 1 else Product(*rest)
-            if is_pullable_scalar(head, self._registry) and is_scalar_function(
+            # the passes of the Leibniz split are order_passable's (below); none outside the product
+            if is_pullable_scalar(head, self._registry, passes=()) and is_scalar_function(
                 rest_expr, self._registry
             ) and all(order_passable(c, self._registry).admits for c in (head, rest_expr)) \
                     and order_movable(rest_expr, self._registry).admits:

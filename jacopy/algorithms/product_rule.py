@@ -278,14 +278,24 @@ def _expand_act(
             # LINEAR-ONLY C∞-linear operator (e.g. the multivector
             # interior ι_P for p ≥ 2 — a COMPOSITION of derivations,
             # not a derivation): scalar factors pull out, no Leibniz
-            # split. Over a Wedge it stays inert.
-            return _pull_out(op, arg, registry, is_pullable_scalar)  # THE pull-out judgment (a zero stays)
+            # split. Over a Wedge it stays inert. THE pull-out (a zero stays): in THE canonical
+            # reading the operand is written first (ι_P w = ⟨w, P⟩), so its leading factors are
+            # pulled in place and nothing but the content the operator writes before its operand
+            # is passed (MERGE-F26-OC fix round 2, item 3; lead decision A)
+            from jacopy.central.calculus.scalars import slot_split, written_before_operand  # noqa: WPS433
+
+            split = slot_split(arg, registry, passes=written_before_operand(op), anywhere=True)
+            if split is None:
+                return Act(op, arg)
+            scalar, core = split
+            coeffs = list(scalar.children) if library_instance(scalar, Product) else [scalar]
+            return Product(*coeffs, _expand_act(op, core, registry))
         if mode == "linear" and library_instance(arg, Product):
             # uncertified operator: ℝ-linearity only — NUMERIC factors
-            # pull out (X_h(2·a) = 2·X_h(a)), functions do not.
+            # pull out (X_h(2·a) = 2·X_h(a)), functions do not; a numeral passes the operator
             return _pull_out(
                 op, arg, registry,
-                lambda c, _r: library_numeral(c) and is_pullable_scalar(c, _r),
+                lambda c, _r: library_numeral(c) and is_pullable_scalar(c, _r, passes=(op,)),
             )
         # "blocked" (the operator declined via splits_over_product),
         # or a Wedge under a non-Leibniz operator: inert.

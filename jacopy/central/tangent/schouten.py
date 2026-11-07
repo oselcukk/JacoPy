@@ -223,7 +223,7 @@ def multivector_degree(
         return ma + mb - 1
     if is_scalar_function(expr, registry):
         return 0
-    split = scalar_split(expr, registry, anywhere=True, single_core=True)
+    split = scalar_split(expr, registry, passes=(), anywhere=True, single_core=True)  # a degree reading
     if split is not None:
         # f·P (f a function — a 0-vector — and P one multivector): |f·P| = |P|
         return multivector_degree(split[1], registry)
@@ -302,7 +302,7 @@ def _sn_expand(
         # (order_passable; K-SAG F26-KO r5 item 1) — a factor it refuses leaves the bracket inert
         from jacopy.central.calculus.scalars import order_passable  # noqa: WPS433 - THE order judgment
 
-        split_b = scalar_split(b, registry, anywhere=True, single_core=True)
+        split_b = scalar_split(b, registry, passes=(), anywhere=True, single_core=True)  # the pass: order_passable
         if split_b is not None and m_b >= 1 and not order_passable(split_b[0], registry).admits:
             return None
         if split_b is not None and m_b >= 1:
@@ -312,7 +312,7 @@ def _sn_expand(
             if zf is None or zq is None:
                 return None
             return Sum(_times(zf, Q, registry), Product(f, zq))
-        split_a = scalar_split(a, registry, anywhere=True, single_core=True)
+        split_a = scalar_split(a, registry, passes=(), anywhere=True, single_core=True)  # the pass: order_passable
         if split_a is not None and m_a >= 1 and not order_passable(split_a[0], registry).admits:
             return None
         if split_a is not None and m_a >= 1:
@@ -352,6 +352,10 @@ def _sn_expand(
             m_Y = multivector_degree(Y, registry)
             if m_Y is None:
                 return None
+            # the bracket with Z passes Y (``[X, Z] ∧ Y``): THE order judgment's question for the passed
+            # factor, the sign is the degree law's only where it admits (MERGE-F26-OC fix round 2, item 4)
+            if not order_passable(Y, registry).admits:
+                return None
             s_Z = m_b - 1
             inner1 = _sn_expand(Y, b, registry)
             inner2 = _sn_expand(X, b, registry)
@@ -371,6 +375,10 @@ def _sn_expand(
             Y = tail[0] if len(tail) == 1 else Wedge(*tail)
             m_X = multivector_degree(X, registry)
             if m_X is None:
+                return None
+            # the bracket with Z passes X (``X ∧ [Z, Y]``): THE order judgment's question for the passed
+            # factor (MERGE-F26-OC fix round 2, item 4)
+            if not order_passable(X, registry).admits:
                 return None
             s_Z = m_a - 1
             inner1 = _sn_expand(a, X, registry)

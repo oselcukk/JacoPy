@@ -90,12 +90,14 @@ class PartialEvalLinearityDefinition(Definition):
         self._registry = registry
         self.anchor = _pe_cls()
 
-    def _scalar_split(self, value: Expr):
-        from jacopy.central.calculus.scalars import scalar_split
+    def _scalar_split(self, value: Expr, expr: Expr, pos: int):
+        from jacopy.central.calculus.scalars import scalar_split, written_before_fixed_slot
 
         # a zero is never pulled out as a scalar (it stays in the slot for
-        # THE multilinear zero; K-SAG F25, T2a S7): THE pull-out
-        return scalar_split(value, self._registry, anywhere=True, single_core=True)
+        # THE multilinear zero; K-SAG F25, T2a S7): THE pull-out; the pulled
+        # factor passes the head and the fixed values written before the slot
+        return scalar_split(value, self._registry, passes=written_before_fixed_slot(expr, pos, self._registry),
+                            anywhere=True, single_core=True)
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
@@ -106,7 +108,7 @@ class PartialEvalLinearityDefinition(Definition):
 
     def _matches_shape(self, expr: Expr) -> bool:
         return isinstance(expr, _pe_cls()) and (
-            any(isinstance(v, (Sum, Neg)) or self._scalar_split(v) is not None for _, v in expr.fixed)
+            any(isinstance(v, (Sum, Neg)) or self._scalar_split(v, expr, p) is not None for p, v in expr.fixed)
             or self._zero(expr)
         )
 
@@ -141,7 +143,7 @@ class PartialEvalLinearityDefinition(Definition):
         for pos, value in expr.fixed:
             if isinstance(value, (Sum, Neg)):
                 return ()
-            split = self._scalar_split(value)
+            split = self._scalar_split(value, expr, pos)
             if split is not None:
                 scalar, _ = split
                 return pull_requirements(value, list(scalar.children) if isinstance(scalar, Product) else [scalar],
@@ -166,7 +168,7 @@ class PartialEvalLinearityDefinition(Definition):
                 return Sum(*(rebuilt(pos, t) for t in value.children))
             if isinstance(value, Neg):
                 return Neg(rebuilt(pos, value.arg))
-            split = self._scalar_split(value)
+            split = self._scalar_split(value, expr, pos)
             if split is not None:
                 scalar, core = split
                 return Product(scalar, rebuilt(pos, core))

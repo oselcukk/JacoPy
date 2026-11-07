@@ -167,7 +167,7 @@ def value_part(x: Expr, registry=None) -> Optional[str]:
                 return None
             return parts.pop() if len(parts) == 1 else ("other" if parts else "zero")
         if isinstance(core, Product):
-            split = _split_scalar(core, registry)
+            split = _split_scalar(core, registry, passes=())  # a typing read: nothing is moved
             if split is None:
                 return None
             core = split[1]
@@ -505,14 +505,25 @@ _PART_NODES["Z"] = (BD, BSymbol, BLieZ)
 # ------------------------------------------------------------------ #
 
 
-def _split_scalar(expr: Expr, registry, *, constants_only: bool = False):
+def _split_scalar(expr: Expr, registry, *, passes, constants_only: bool = False):
     """THE scalar pull-out (:func:`~jacopy.central.calculus.scalars.scalar_split`)
     of the function factors of a product around ONE section / vector
     value, in any position (``z·f = f·z``; T2b L2-7): ``C^∞``
-    (``constants_only=False``) or ℝ-constant."""
+    (``constants_only=False``) or ℝ-constant. ``passes``: what the pulled
+    factor passes outside ``expr`` (MERGE-F26-OC fix round 2, item 1)."""
     from jacopy.central.calculus.scalars import scalar_split
 
-    return scalar_split(expr, registry, anywhere=True, single_core=True, constants_only=constants_only)
+    return scalar_split(expr, registry, passes=passes, anywhere=True, single_core=True,
+                        constants_only=constants_only)
+
+
+def _slot_split_scalar(expr: Expr, registry, *, passes, constants_only: bool = False):
+    """:func:`_split_scalar` for a linear SLOT of a quintet atom: THE slot
+    pull-out (:func:`~jacopy.central.calculus.scalars.slot_split`), the first
+    slot leads (MERGE-F26-OC fix round 2, item 3)."""
+    from jacopy.central.calculus.scalars import slot_split
+
+    return slot_split(expr, registry, passes=passes, anywhere=True, single_core=True, constants_only=constants_only)
 
 
 def _is_constant(f: Expr, registry) -> bool:
@@ -551,10 +562,11 @@ class _BilinearSlots(Definition):
 
         if multilinear_zero(expr.rewritable_slots, self._registry):
             return True  # THE multilinear zero (K-SAG MERGE2)
-        for i, s in enumerate(expr.rewritable_slots):
+        slots = tuple(expr.rewritable_slots)
+        for i, s in enumerate(slots):
             if isinstance(s, (Sum, Neg)):
                 return True
-            if _split_scalar(s, self._registry, constants_only=i not in self.scalar_slots):
+            if _slot_split_scalar(s, self._registry, passes=slots[:i], constants_only=i not in self.scalar_slots):
                 return True
         return False
 
@@ -564,7 +576,7 @@ class _BilinearSlots(Definition):
         (``ι_{X_n}(f·z) = f·ι_{X_n} z`` moves ``f`` past ``X_n``; THE order
         judgment, MERGE-F26-OC fix round 1, KO M-1). A sum, a negation and the
         multilinear zero move nothing."""
-        from jacopy.central.calculus.scalars import pull_requirements
+        from jacopy.central.calculus.scalars import slot_pull_requirements
         from jacopy.proof.kernel.extensionality import multilinear_zero
 
         if not isinstance(expr, self.node_cls):
@@ -575,9 +587,10 @@ class _BilinearSlots(Definition):
         for i, s in enumerate(slots):
             if isinstance(s, (Sum, Neg)):
                 return ()
-            split = _split_scalar(s, self._registry, constants_only=i not in self.scalar_slots)
+            split = _slot_split_scalar(s, self._registry, passes=slots[:i], constants_only=i not in self.scalar_slots)
             if split:
-                return pull_requirements(s, [split[0]], registry=self._registry, passes=slots[:i], module=True)
+                # the first slot leads (MERGE-F26-OC fix round 2, item 3: ``ι(f_2·X, z) = f_2·ι(X, z)``)
+                return slot_pull_requirements(s, [split[0]], passes=slots[:i], registry=self._registry)
         return ()
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -596,7 +609,8 @@ class _BilinearSlots(Definition):
                 return Sum(*(rebuilt(c) for c in s.children))
             if isinstance(s, Neg):
                 return Neg(rebuilt(s.arg))
-            split = _split_scalar(s, self._registry, constants_only=i not in self.scalar_slots)
+            split = _slot_split_scalar(s, self._registry, passes=tuple(slots[:i]),
+                                       constants_only=i not in self.scalar_slots)
             if split:
                 f, rest = split
                 return Product(f, rebuilt(rest))
@@ -666,8 +680,21 @@ class BDFirstOrderDefinition(Definition):
         return (
             isinstance(r, (Sum, Neg))
             or r == Integer(0)
-            or _split_scalar(r, self._registry) is not None
+            or _split_scalar(r, self._registry, passes=()) is not None
         )
+
+    def requirements(self, expr: Expr):
+        """The function pulled out of ``d``'s argument may move and commutes with the factors of the
+        argument written before it; no operand is written before the argument (``d`` is the node), so
+        nothing else is passed (MERGE-F26-OC fix round 2, item 1). A sum, a negation, the zero: nothing
+        moves."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not isinstance(expr, BD):
+            return ()
+        split = _split_scalar(expr.r, self._registry, passes=())
+        return () if split is None else pull_requirements(expr.r, [split[0]], registry=self._registry, passes=(),
+                                                          module=True)
 
     def rewrite(self, expr: Expr) -> Expr:
         r = expr.r
@@ -677,7 +704,7 @@ class BDFirstOrderDefinition(Definition):
             return Sum(*(BD(c) for c in r.children))
         if isinstance(r, Neg):
             return Neg(BD(r.arg))
-        f, rest = _split_scalar(r, self._registry)
+        f, rest = _split_scalar(r, self._registry, passes=())
         if _is_constant(f, self._registry):
             return Product(f, BD(rest))  # d is ℝ-linear: the symbol term l_{dc} of a constant is absent
         return Sum(Product(f, BD(rest)), BSymbol(f, rest))
@@ -711,20 +738,34 @@ class BLieZLawsDefinition(Definition):
         if not isinstance(expr, BLieZ):
             return False
         return (
-            _split_scalar(expr.z, self._registry) is not None
-            or _split_scalar(expr.V, self._registry)
+            _split_scalar(expr.z, self._registry, passes=(expr.V,)) is not None
+            or _split_scalar(expr.V, self._registry, passes=())
             is not None
         )
 
+    def requirements(self, expr: Expr):
+        """Law (1) pulls ``f`` out of ``z``: it passes the direction ``V`` written before it; law (2)
+        pulls ``f`` out of the direction, written first: nothing is passed (THE order judgment;
+        MERGE-F26-OC fix round 2, item 1)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not isinstance(expr, BLieZ):
+            return ()
+        for slot, passes in ((expr.z, (expr.V,)), (expr.V, ())):
+            split = _split_scalar(slot, self._registry, passes=passes)
+            if split is not None:
+                return pull_requirements(slot, [split[0]], registry=self._registry, passes=passes, module=True)
+        return ()
+
     def rewrite(self, expr: Expr) -> Expr:
-        split_z = _split_scalar(expr.z, self._registry)
+        split_z = _split_scalar(expr.z, self._registry, passes=(expr.V,))
         if split_z is not None:
             f, z = split_z
             return Sum(
                 Product(f, expr.with_slots(expr.V, z)),
                 Product(Act(_acting_field(expr), f), z),
             )
-        f, V = _split_scalar(expr.V, self._registry)
+        f, V = _split_scalar(expr.V, self._registry, passes=())
         if _is_constant(f, self._registry):
             return Product(f, expr.with_slots(V, expr.z))  # ℝ-linear in V: no symbol term for a constant
         return Sum(

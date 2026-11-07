@@ -273,9 +273,22 @@ class MappedSectionLinearityDefinition(Definition):
         self._registry = registry
 
     def _scalar_split(self, expr: Expr):
-        from jacopy.central.calculus.scalars import scalar_split
+        from jacopy.central.calculus.scalars import slot_split
 
-        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
+        # THE slot pull-out (a zero factor stays in the slot): the map's one slot, nothing written
+        # before it (it leads; MERGE-F26-OC fix round 2, items 1 and 3)
+        return slot_split(expr, self._registry, passes=())
+
+    def requirements(self, expr: Expr):
+        """The pulled factor of the slot: THE slot pull's declaration (it leads; a sum, a negation and
+        the zero move nothing)."""
+        from jacopy.central.calculus.scalars import slot_pull_requirements
+
+        if not isinstance(expr, MappedSection):
+            return ()
+        split = self._scalar_split(expr.section)
+        return () if split is None else slot_pull_requirements(expr.section, [split[0]], passes=(),
+                                                               registry=self._registry)
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule

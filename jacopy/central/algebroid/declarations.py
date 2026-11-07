@@ -57,12 +57,13 @@ from jacopy.central.algebroid.context import (
 from jacopy.central.algebroid.operators import Jacobiator
 
 
-def _scalar_split(expr: Expr, registry) -> Optional[tuple]:
+def _scalar_split(expr: Expr, registry, *, passes) -> Optional[tuple]:
     """``(f, rest)`` when ``expr = f · rest`` with a pullable leading
-    factor (THE scalar_split: a zero stays in the slot), else ``None``."""
+    factor (THE scalar_split: a zero stays in the slot), else ``None``;
+    ``passes``: what the pulled factor passes outside ``expr``."""
     from jacopy.central.calculus.scalars import scalar_split
 
-    return scalar_split(expr, registry)
+    return scalar_split(expr, registry, passes=passes)
 
 
 def _typed_site(expr, registry=None) -> bool:
@@ -108,7 +109,9 @@ class RightLeibnizDeclaration(Definition):
         a factor the judgment does not pass is outside its hypothesis."""
         from jacopy.central.calculus.scalars import order_passable
 
-        split = _scalar_split(slot, self._registry)
+        # the slot's pull (the passes of ``f·[u, v]`` are THE order judgment's order_passable here: a
+        # Leibniz rule; nothing else outside the slot is passed by the split)
+        split = _scalar_split(slot, self._registry, passes=())
         return split if split is not None and order_passable(split[0], self._registry).admits else None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -157,7 +160,7 @@ class LeftLeibnizDeclaration(Definition):
         hypothesis."""
         from jacopy.central.calculus.scalars import order_passable
 
-        split = _scalar_split(slot, self._registry)
+        split = _scalar_split(slot, self._registry, passes=())  # the pass: order_passable (a Leibniz rule)
         return split if split is not None and order_passable(split[0], self._registry).admits else None
 
     def rewrite(self, expr: Expr) -> Expr:
@@ -296,7 +299,8 @@ class AntisymmetryDeclaration(Definition):
         return (
             isinstance(expr.u, Product)
             and self._plain(expr.v)
-            and scalar_split(expr.u, self._registry) is not None
+            # a shape test: the swap moves no factor (the declared alternation), nothing is pulled
+            and scalar_split(expr.u, self._registry, passes=()) is not None
         )
 
     def _canonical(self, expr: Expr):

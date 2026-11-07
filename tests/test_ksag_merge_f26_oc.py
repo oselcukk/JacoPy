@@ -893,9 +893,12 @@ def test_h_the_research_wedge_pull_declares_what_it_passes(method):
 
 
 def test_h_wrong_fix_the_research_wedge_pull_without_its_passes_is_seen(monkeypatch):
+    from jacopy.central.calculus import scalars as S
     from jacopy.research.engine_assembly import WedgeScalarFactorDefinition
 
     monkeypatch.setattr(WedgeScalarFactorDefinition, "requirements", lambda self, expr: ())
+    # the pull's own pass judgment too (MERGE-F26-OC fix round 2: passes= in the API, judged in the split)
+    monkeypatch.setattr(S, "slot_pass_admits", lambda passed, pulled, registry: True)
     reg, f, f2, g, a, b, c, an, Wedge = _research_world()
     assert _research(Wedge(an, Product(f, b)), Product(f, Wedge(an, b)), reg, "expand") == "CLOSED"
 
@@ -942,8 +945,12 @@ def test_h_wrong_fix_the_bourbaki_slot_pulls_without_their_passes_are_seen(monke
     from jacopy.packages.generalized import bourbaki_precalculus as BP
     from jacopy.packages.generalized import bourbaki_structure as BS
 
+    from jacopy.central.calculus import scalars as S
+
     monkeypatch.setattr(BP._BilinearSlots, "requirements", lambda self, expr: ())
     monkeypatch.setattr(BS.BSymbolLLinearityDefinition, "requirements", lambda self, expr: ())
+    # the pull's own pass judgment too (MERGE-F26-OC fix round 2: passes= in the API, judged in the split)
+    monkeypatch.setattr(S, "slot_pass_admits", lambda passed, pulled, registry: True)
     w = _bourbaki_world()
     opened = [prove(lhs, rhs, engine=eng, registry=w[0]).status for lhs, rhs, eng, want in _bourbaki_rows(w)
               if want == "RESIDUAL"]
@@ -1037,16 +1044,38 @@ ORDER_JUDGE = {"order_judgment", "order_sorted_factors", "_judged_swap_parity", 
                "_swap_behavior"}
 
 
+#: The places that derive a sign or a zero from a degree parity OUTSIDE the ratchet, each for its reason
+#: (MERGE-F26-OC fix round 2, item 4: the categories of the round 1 docstring as data, read two-way: an entry
+#: whose module or function no longer holds a parity site is stale and red). ``module`` or ``module:name``.
+PARITY_OUTSIDE = {
+    "jacopy.algebra.commutator": "the graded commutator's sign: the bracket's definition",
+    "jacopy.brackets.base": "a bracket's antisymmetry sign: the bracket's definition",
+    "jacopy.core.multi_eval": "the slot alternation of an evaluation: the map's slot declaration",
+    "jacopy.proof.strategies:DerivedBracketStrategy": "a strategy (proposes, never judges)",
+    "jacopy.proof.diagnostic_rules": "a report",
+    "jacopy.oracle.realize": "the independent model",
+    "jacopy.oracle.values:_sn": "the independent model's Schouten-Nijenhuis sign",
+    "jacopy.algebra.grading:exterior_parity": "a degree reader",
+    "jacopy.central.calculus.scalars": "THE order judgment itself",
+    "jacopy.proof.judgment:_judge_commutes": "THE order judgment's Commutes judge",
+    "jacopy.algorithms.symmetry_canon:canonical_order": "a declared slot symmetry's canon; its graded parities "
+                                                         "are THE order judgment's (order_sorted_factors)",
+}
+
+
 def _parity_gaps(index, trees, rule_classes):
     """The rule classes and the ``jacopy.algorithms`` normalizer functions that derive a sign or a zero from
-    a degree parity (:func:`tests.test_ksag_f26o_d5.parity_sites`, in their body or a module helper they
-    call, transitively) without THE order judgment (:data:`ORDER_JUDGE` in their cross-module call
-    closure). A normalizer function asked only by callers that ask the judgment is under the judgment."""
-    from tests.test_ksag_f26o_d5 import _calls, _closure, parity_sites
+    a degree parity (:func:`tests.test_ksag_f26o_d5.parity_sites`) without asking THE order judgment
+    (:data:`ORDER_JUDGE`) IN THE SAME FUNCTION (MERGE-F26-OC fix round 2, item 4: a judgment asked somewhere
+    in the call closure is no longer enough). A rule class is one unit (its ``matches`` decides the firing its
+    ``rewrite`` signs); a module helper the class calls (transitively, in its module) holding a parity site
+    asks the judgment in its own body; a normalizer function of ``jacopy.algorithms`` asks it in its own
+    body, or every caller asks it in the caller's own body. :data:`PARITY_OUTSIDE` is outside."""
+    from tests.test_ksag_f26o_d5 import _calls, parity_sites
 
     gaps = []
 
-    def helper_sites(mod, names):
+    def helpers(mod, names):
         funcs = {n.name: n for n in trees[mod].body if isinstance(n, ast.FunctionDef)}
         seen, todo, out = set(), list(names), []
         while todo:
@@ -1054,14 +1083,21 @@ def _parity_gaps(index, trees, rule_classes):
             if n in seen or n not in funcs:
                 continue
             seen.add(n)
-            out += parity_sites(funcs[n])
+            out.append(funcs[n])
             todo.extend(_calls(funcs[n]))
         return out
 
+    def outside(mod, name):
+        return mod in PARITY_OUTSIDE or f"{mod}:{name}" in PARITY_OUTSIDE
+
     for mod, cls in rule_classes:
-        calls = _calls(cls)
-        if (parity_sites(cls) or helper_sites(mod, calls)) and not _closure(mod, calls, index) & ORDER_JUDGE:
+        if outside(mod, cls.name):
+            continue
+        if parity_sites(cls) and not _calls(cls) & ORDER_JUDGE:
             gaps.append(f"{mod}.{cls.name}")
+        for fn in helpers(mod, _calls(cls)):
+            if parity_sites(fn) and not _calls(fn) & ORDER_JUDGE and not outside(mod, fn.name):
+                gaps.append(f"{mod}.{cls.name} -> {fn.name}")
     callers = {}
     for mod, tree in trees.items():
         for fn in ast.walk(tree):
@@ -1072,14 +1108,29 @@ def _parity_gaps(index, trees, rule_classes):
         if not mod.startswith("jacopy.algorithms"):
             continue
         for fn in tree.body:
-            if not (isinstance(fn, ast.FunctionDef) and parity_sites(fn)):
+            if not (isinstance(fn, ast.FunctionDef) and parity_sites(fn)) or outside(mod, fn.name):
                 continue
-            if _closure(mod, _calls(fn), index) & ORDER_JUDGE:
+            if _calls(fn) & ORDER_JUDGE:
                 continue
             asked_by = [(m, f) for m, f in callers.get(fn.name, ()) if f is not fn]
-            if not asked_by or not all(_closure(m, _calls(f), index) & ORDER_JUDGE for m, f in asked_by):
+            if not asked_by or not all(_calls(f) & ORDER_JUDGE for m, f in asked_by):
                 gaps.append(f"{mod}.{fn.name}")
     return gaps
+
+
+def _stale_outside(trees):
+    """The entries of :data:`PARITY_OUTSIDE` whose module / function holds no parity site any more."""
+    from tests.test_ksag_f26o_d5 import parity_sites
+
+    stale = []
+    for key in PARITY_OUTSIDE:
+        mod, _, name = key.partition(":")
+        tree = trees.get(mod)
+        node = tree if not name or tree is None else next(
+            (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name == name), None)
+        if node is None or not parity_sites(node):
+            stale.append(key)
+    return stale
 
 
 def _rule_class_nodes(trees):
@@ -1105,13 +1156,118 @@ def test_i_every_degree_parity_sign_of_a_rule_or_a_normalizer_is_the_order_judgm
     declaration), ``proof.strategies.DerivedBracketStrategy`` (a strategy), ``proof.diagnostic_rules`` (a
     report), ``oracle.realize`` (the independent model), ``algebra.grading.exterior_parity`` (a degree
     reader), ``central.calculus.scalars`` (the judgment itself) and the helpers it calls
-    (``symmetry_canon.canonical_order``: under the judgment, seen through its callers)."""
+    (``symmetry_canon.canonical_order``: under the judgment, seen through its callers).
+
+    Fix round 2 (item 4): the judgment is asked in the SAME function as the parity site (a rule class is one
+    unit); the categories are :data:`PARITY_OUTSIDE` (with the independent model's ``oracle.values._sn`` and
+    the Commutes judge ``proof.judgment._judge_commutes``), read two-way: a stale entry is red."""
     from tests.test_ksag_f26o_d5 import _library_index
 
     index, trees = _library_index()
     classes = _rule_class_nodes(trees)
     assert len(classes) > 100
     assert not _parity_gaps(index, trees, classes), _parity_gaps(index, trees, classes)
+    assert not _stale_outside(trees), _stale_outside(trees)
+
+
+_JUDGED_DEEP = '''
+from jacopy.central.calculus.scalars import order_passable
+
+
+def _ask(c, r):
+    return order_passable(c, r).admits
+
+
+def _sign(e, r):
+    return _ask(e, r) and (e.degree * 3) % 2
+
+
+class DeepJudgeOnly(Definition):
+    def rewrite(self, e):
+        return _helper(e, self._r)
+
+
+def _helper(e, r):
+    return _sign(e, r)
+
+
+def _signed(e, r):
+    return (-1) ** e.degree
+
+
+class SignInHelper(Definition):
+    def matches(self, e):
+        return order_passable(e, self._r).admits
+
+    def rewrite(self, e):
+        return _signed(e, self._r)
+'''
+
+
+def test_i_wrong_fix_a_judgment_only_in_the_call_closure_is_not_enough():
+    """Fix round 2 (K1 r2 K-4): a parity site whose own function does not ask THE order judgment is red even
+    when a judgment is asked elsewhere in the call closure (a helper's helper, the class's ``matches``)."""
+    from tests.test_ksag_f26o_d5 import _library_index, _module_index
+
+    index, trees = _library_index()
+    tree = ast.parse(_JUDGED_DEEP)
+    trees = dict(trees, **{"jacopy.research.deep": tree})
+    index = dict(index, **{"jacopy.research.deep": _module_index(tree)})
+    classes = [("jacopy.research.deep", n) for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
+    # _sign asks the judgment only through _ask; _signed not at all (the class's matches asks it)
+    assert sorted(_parity_gaps(index, trees, classes)) == [
+        "jacopy.research.deep.DeepJudgeOnly -> _sign", "jacopy.research.deep.SignInHelper -> _signed"]
+
+
+def test_i_a_stale_outside_entry_is_red(monkeypatch):
+    """The reverse direction (fix round 2, item 4): an out-of-scope entry with no parity site left is red."""
+    from tests.test_ksag_f26o_d5 import _library_index
+
+    _, trees = _library_index()
+    monkeypatch.setitem(PARITY_OUTSIDE, "jacopy.core.expr:Atom", "a stale reason")
+    assert "jacopy.core.expr:Atom" in _stale_outside(trees)
+
+
+def test_i_the_schouten_wedge_leibniz_sign_asks_the_judgment():
+    """K1 r2 K-4: the Schouten-Nijenhuis wedge-Leibniz terms move the bracket past a wedge factor; the
+    sign is the degree law's only where THE order judgment passes that factor (``order_passable`` in the
+    same branch). A factor holding a function of conflicting declarations (``h_1·X``, ``h_1`` also declared
+    AntiCommuting: no one degree) leaves the bracket unexpanded; the plain twin expands."""
+    from jacopy.central.calculus.scalars import order_passable
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.central.tangent import schouten as SC
+    from jacopy.core.properties import AntiCommuting
+    from jacopy.core.wedge import Wedge
+
+    reg = PropertyRegistry()
+    X, Y, Z = vector_fields("X Y Z")
+    (h1,) = functions("h1", registry=reg)
+    reg.declare(h1, AntiCommuting())
+    hX = Product(h1, X)
+    assert SC.multivector_degree(hX, reg) == 1 and not order_passable(hX, reg).admits
+    assert SC._sn_expand(Z, Wedge(X, Y), reg) is not None  # noqa: SLF001
+    assert SC._sn_expand(Wedge(X, Y), Z, reg) is not None  # noqa: SLF001
+    assert SC._sn_expand(Z, Wedge(hX, Y), reg) is None  # noqa: SLF001
+    assert SC._sn_expand(Wedge(X, hX), Z, reg) is None  # noqa: SLF001
+
+
+def test_i_wrong_fix_the_schouten_sign_without_the_judgment_is_seen(monkeypatch):
+    from jacopy.central.calculus import scalars as S
+    from jacopy.central.objects import functions, vector_fields
+    from jacopy.central.tangent import schouten as SC
+    from jacopy.core.properties import AntiCommuting
+    from jacopy.core.wedge import Wedge
+    from jacopy.proof.judgment import Status, Verdict
+
+    reg = PropertyRegistry()
+    X, Y, Z = vector_fields("X Y Z")
+    (h1,) = functions("h1", registry=reg)
+    reg.declare(h1, AntiCommuting())
+    real = S.order_passable
+    # the old branch: the passed wedge factor is not asked (only the function coefficient is)
+    monkeypatch.setattr(S, "order_passable", lambda c, r: Verdict(Status.DEFINED, "degree_law")
+                        if isinstance(c, Product) and X in c.children else real(c, r))
+    assert SC._sn_expand(Z, Wedge(Product(h1, X), Y), reg) is not None  # noqa: SLF001
 
 
 def test_i_wrong_fix_a_rule_with_a_degree_law_of_its_own_is_seen():

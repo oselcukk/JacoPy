@@ -291,9 +291,36 @@ class BMetricBilinearityDefinition(Definition):
 
         return multilinear_zero(expr.rewritable_slots, self._registry) or any(
             isinstance(s, (Sum, Neg))
-            or _split_scalar(s, self._registry) is not None
+            or self._split(s) is not None
             for s in expr.rewritable_slots
         )
+
+    def _split(self, s: Expr):
+        # THE pull-out. The R-valued metric is symmetric by definition (BMetricSymmetryDefinition): the
+        # earlier slot trades places by the symmetry, which moves no factor (lead decision a), and the
+        # node is the structure's metric: nothing is passed (as the metric-affine metric value; no slot
+        # leads here: a function declared NonCommuting is not pulled)
+        return _split_scalar(s, self._registry, passes=())
+
+    def requirements(self, expr: Expr):
+        """The pulled factor may move and commutes with the factors of its slot written before it;
+        nothing is passed (the symmetric metric; MERGE-F26-OC fix round 2, item 1). A sum, a negation
+        and the multilinear zero move nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+        from jacopy.proof.kernel.extensionality import multilinear_zero
+
+        if not isinstance(expr, BMetric):
+            return ()
+        slots = tuple(expr.rewritable_slots)
+        if multilinear_zero(slots, self._registry):
+            return ()
+        for i, s in enumerate(slots):
+            if isinstance(s, (Sum, Neg)):
+                return ()
+            split = self._split(s)
+            if split:
+                return pull_requirements(s, [split[0]], registry=self._registry, passes=(), module=True)
+        return ()
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.proof.kernel.extensionality import multilinear_zero
@@ -310,7 +337,7 @@ class BMetricBilinearityDefinition(Definition):
                 return Sum(*(rebuilt(c) for c in s.children))
             if isinstance(s, Neg):
                 return Neg(rebuilt(s.arg))
-            split = _split_scalar(s, self._registry)
+            split = self._split(s)
             if split:
                 f, rest = split
                 return Product(f, rebuilt(rest))
@@ -371,8 +398,20 @@ class BDopFirstOrderDefinition(Definition):
         return (
             isinstance(r, (Sum, Neg))
             or r == Integer(0)
-            or _split_scalar(r, self._registry) is not None
+            or _split_scalar(r, self._registry, passes=()) is not None
         )
+
+    def requirements(self, expr: Expr):
+        """The function pulled out of ``𝔻``'s argument may move and commutes with the factors of the
+        argument written before it; no operand is written before the argument (``𝔻`` is the node):
+        nothing else is passed (MERGE-F26-OC fix round 2, item 1)."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not isinstance(expr, BDop):
+            return ()
+        split = _split_scalar(expr.r, self._registry, passes=())
+        return () if split is None else pull_requirements(expr.r, [split[0]], registry=self._registry, passes=(),
+                                                          module=True)
 
     def rewrite(self, expr: Expr) -> Expr:
         r = expr.r
@@ -382,7 +421,7 @@ class BDopFirstOrderDefinition(Definition):
             return Sum(*(expr.with_slots(c) for c in r.children))
         if isinstance(r, Neg):
             return Neg(expr.with_slots(r.arg))
-        f, rest = _split_scalar(r, self._registry)
+        f, rest = _split_scalar(r, self._registry, passes=())
         from jacopy.central.calculus.scalars import is_real_constant
 
         if is_real_constant(f, self._registry):
@@ -423,7 +462,7 @@ class BSymbolLLinearityDefinition(Definition):
         return (
             isinstance(r, (Sum, Neg))
             or self._zero(expr)
-            or _split_scalar(r, self._registry) is not None
+            or _split_scalar(r, self._registry, passes=(expr.f,)) is not None
         )
 
     def requirements(self, expr: Expr):
@@ -436,7 +475,7 @@ class BSymbolLLinearityDefinition(Definition):
 
         if not isinstance(expr, BSymbolL) or isinstance(expr.r, (Sum, Neg)) or self._zero(expr):
             return ()
-        split = _split_scalar(expr.r, self._registry)
+        split = _split_scalar(expr.r, self._registry, passes=(expr.f,))
         if split is None:
             return ()
         return pull_requirements(expr.r, [split[0]], registry=self._registry, passes=(expr.f,), module=True)
@@ -451,7 +490,7 @@ class BSymbolLLinearityDefinition(Definition):
             )
         if isinstance(r, Neg):
             return Neg(expr.with_slots(expr.f, r.arg))
-        h, rest = _split_scalar(r, self._registry)
+        h, rest = _split_scalar(r, self._registry, passes=(expr.f,))
         return Product(h, expr.with_slots(expr.f, rest))
 
 
@@ -500,8 +539,20 @@ class BLieREDerivationDefinition(Definition):
         return (
             isinstance(r, (Sum, Neg))
             or self._zero(expr)
-            or _split_scalar(r, self._registry) is not None
+            or _split_scalar(r, self._registry, passes=(expr.u,)) is not None
         )
+
+    def requirements(self, expr: Expr):
+        """The function pulled out of the R-slot passes the direction ``u`` written before it
+        (``ℒ^R_{ρu}(f·r) = f·ℒ^R_{ρu} r + ρ(u)(f)·r``; THE order judgment, MERGE-F26-OC fix round 2,
+        item 1). A sum, a negation and the zero move nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not isinstance(expr, BLieRE) or isinstance(expr.r, (Sum, Neg)) or self._zero(expr):
+            return ()
+        split = _split_scalar(expr.r, self._registry, passes=(expr.u,))
+        return () if split is None else pull_requirements(expr.r, [split[0]], registry=self._registry,
+                                                          passes=(expr.u,), module=True)
 
     def rewrite(self, expr: Expr) -> Expr:
         r = expr.r
@@ -513,7 +564,7 @@ class BLieREDerivationDefinition(Definition):
             )
         if isinstance(r, Neg):
             return Neg(expr.with_slots(expr.u, r.arg))
-        f, rest = _split_scalar(r, self._registry)
+        f, rest = _split_scalar(r, self._registry, passes=(expr.u,))
         return Sum(
             Product(f, expr.with_slots(expr.u, rest)),
             Product(

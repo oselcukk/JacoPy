@@ -82,7 +82,7 @@ def product_wedge_split(node: Expr, registry):
     # makes no exterior product
     from jacopy.central.calculus.scalars import scalar_split  # noqa: WPS433 - calculus sits above algorithms
 
-    split = scalar_split(node, registry, anywhere=True)
+    split = scalar_split(node, registry, passes=(), anywhere=True)  # the whole product: nothing outside it
     if split is not None:
         scalar, rest = split
         scalars = list(scalar.children) if library_instance(scalar, Product) else [scalar]

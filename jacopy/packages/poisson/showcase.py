@@ -259,10 +259,11 @@ class SharpPairingLinearityDefinition(Definition):
         self._structure = structure
         self._registry = registry
 
-    def _scalar_split(self, term: Expr):
+    def _scalar_split(self, term: Expr, alpha: Expr):
         # THE scalar pull-out (scalars.scalar_split, K-SAG F25-6 lane O, F25G5 K3e K-1: this rule had
         # its own copy, which moved a function declared NonCommuting / AntiCommuting and one behind an
-        # operator): every pullable factor, one core left
+        # operator): every pullable factor, one core left; the factor leaving the vector slot passes
+        # the form written before it (``⟨α, f·V⟩``)
         from jacopy.central.calculus.scalars import scalar_split
 
         sign = False
@@ -270,7 +271,7 @@ class SharpPairingLinearityDefinition(Definition):
         if isinstance(core, Neg):
             sign = True
             core = core.arg
-        split = scalar_split(core, self._registry, anywhere=True, single_core=True)
+        split = scalar_split(core, self._registry, passes=(alpha,), anywhere=True, single_core=True)
         if split is not None:
             scalar, rest = split
             return sign, (list(scalar.children) if isinstance(scalar, Product) else [scalar]), rest
@@ -296,7 +297,7 @@ class SharpPairingLinearityDefinition(Definition):
         X = roles[0]
         if isinstance(X, (Sum, Neg)):
             return True
-        _, scalars, _ = self._scalar_split(X)
+        _, scalars, _ = self._scalar_split(X, roles[1])
         return bool(scalars)
 
     def requirements(self, expr: Expr):
@@ -309,7 +310,7 @@ class SharpPairingLinearityDefinition(Definition):
         if roles is None or isinstance(roles[0], (Sum, Neg)):
             return ()
         X, alpha = roles[0], roles[1]
-        _, scalars, _ = self._scalar_split(X)
+        _, scalars, _ = self._scalar_split(X, alpha)
         # the factor leaving the vector slot passes the form written before it (``⟨α, f·V⟩``; THE
         # written order of an evaluation, K-SAG F26-KO r4 M-2, r5 item 1)
         return pull_requirements(X, scalars, registry=self._registry, passes=(alpha,), module=True)
@@ -322,7 +323,7 @@ class SharpPairingLinearityDefinition(Definition):
             )
         if isinstance(X, Neg):
             return Neg(pair(X.arg, alpha))
-        sign, scalars, core = self._scalar_split(X)
+        sign, scalars, core = self._scalar_split(X, alpha)
         out: Expr = Product(*scalars, pair(core, alpha))
         return Neg(out) if sign else out
 

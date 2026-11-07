@@ -465,7 +465,7 @@ def test_t5d2_wrong_fix_a_pull_out_that_ignores_noncommuting(monkeypatch):
     from jacopy.core.expr import Product
     from jacopy.proof import prove
 
-    def lax(expr, registry=None, *, anywhere=False, single_core=False, constants_only=False):
+    def lax(expr, registry=None, *, passes=(), anywhere=False, single_core=False, constants_only=False):
         if not (isinstance(expr, Product) and len(expr.children) >= 2):
             return None
         kids = expr.children

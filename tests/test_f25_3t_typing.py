@@ -238,7 +238,7 @@ def test_a_noncommuting_function_does_not_commute_with_a_section():
     E = algebroid("E", declare=("lie",))
     a, b = E.sections("a b")
     eng = algebroid_engine(E, registry=reg)
-    assert scalar_split(Product(a, f2), reg, anywhere=True) is None
+    assert scalar_split(Product(a, f2), reg, passes=(), anywhere=True) is None
     assert _not_closed(prove(Product(a, f2), Product(f2, a), engine=eng, registry=reg))
     assert _not_closed(prove(Product(f2, g2), Product(g2, f2), engine=eng, registry=reg))
     # an ordinary function still moves in front of a section value

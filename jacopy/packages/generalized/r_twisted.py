@@ -98,14 +98,14 @@ class TildeInteriorFormLinearityDefinition(Definition):
             "ι̃_{fω+η} = f·ι̃_ω + ι̃_η"
         )
 
-    def _split(self, form: Expr):
+    def _split(self, form: Expr, arg: Expr):
         if isinstance(form, (Sum, Neg)):
             return True
         if (
             isinstance(form, Product)
             and len(form.children) >= 2
-            and is_pullable_scalar(
-                form.children[0], self._registry
+            and is_pullable_scalar(  # the leading factor passes the contracted argument
+                form.children[0], self._registry, passes=(arg,)
             )
         ):
             return True
@@ -126,7 +126,7 @@ class TildeInteriorFormLinearityDefinition(Definition):
             from jacopy.proof.kernel.extensionality import zero_by_linearity
 
             return zero_by_linearity(expr.op.form, "form", ((expr.arg, "any"),), self._registry)
-        return self._split(expr.op.form)
+        return self._split(expr.op.form, expr.arg)
 
     def requirements(self, expr: Expr):
         """The LEADING factor pulled out of the form slot may move and passes

@@ -49,7 +49,7 @@ def is_scalar_function(
 
 
 def is_pullable_scalar(
-    c: Expr, registry: Optional[PropertyRegistry] = None
+    c: Expr, registry: Optional[PropertyRegistry] = None, *, passes
 ) -> bool:
     """May ``c``, a FACTOR of a product in a linear slot, be pulled out of
     the slot as a scalar coefficient? Exactly when it is a ``C^∞(M)``
@@ -62,8 +62,16 @@ def is_pullable_scalar(
     K-SAG MERGE2 §9.4, F25 lane R) — and THE order judgment lets it leave
     its place (:func:`order_movable`: a function the caller also declared
     ``NonCommuting`` / ``AntiCommuting`` stays in its slot; K-SAG F25-6
-    lane O). The typing half alone is :func:`is_nonzero_function`."""
-    return is_nonzero_function(c, registry) and order_movable(c, registry).admits
+    lane O). The typing half alone is :func:`is_nonzero_function`.
+
+    ``passes`` (required, no default; MERGE-F26-OC fix round 2, item 1): the
+    operands written OUTSIDE the factor's product, before its slot, that the
+    pulled factor passes (a head, earlier slots: :func:`written_before_slot`);
+    ``()`` when it passes nothing outside its product. Passing one is a move:
+    THE order judgment (:func:`slot_pass_admits`), the judgment a rule's
+    declared requirements ask (:func:`pull_requirements` ``passes=``)."""
+    return (is_nonzero_function(c, registry) and order_movable(c, registry).admits
+            and (not passes or slot_pass_admits(passes, (c,), registry)))
 
 
 def is_nonzero_function(
@@ -81,6 +89,7 @@ def scalar_split(
     expr: Expr,
     registry: Optional[PropertyRegistry] = None,
     *,
+    passes,
     anywhere: bool = False,
     single_core: bool = False,
     constants_only: bool = False,
@@ -109,7 +118,22 @@ def scalar_split(
     an evaluation, ``⟨f·α, X⟩``): its leading functions are pulled out in
     their written order by THE order-preserving pull
     (:func:`order_leading_pull`), a function declared ``NonCommuting``
-    included — nothing is passed (K-SAG F26-KO r2 M-3, lead decision A)."""
+    included — nothing is passed (K-SAG F26-KO r2 M-3, lead decision A).
+
+    ``passes`` (required, no default; MERGE-F26-OC fix round 2, item 1): the
+    operands written OUTSIDE ``expr`` before its slot that a pulled factor
+    passes — the head and the earlier slots of an evaluation
+    (:func:`written_before_slot`), the evaluated form of ``⟨α, f·X⟩`` — or
+    ``()``, nothing outside the product (a product read as a wedge, a degree
+    reading). The moves inside the product are judged here; passing an
+    operand of ``passes`` is a move too, judged by THE same order judgment
+    (:func:`slot_pass_admits`) the rule's declared requirements ask
+    (:func:`pull_requirements` ``passes=``): a split whose factor may not
+    pass is ``None``. A leading slot passes nothing: ``leads=True`` with a
+    non-empty ``passes`` is refused (``ValueError``)."""
+    passes = tuple(passes)
+    if leads and passes:
+        raise ValueError("scalar_split: a leading slot passes nothing (leads=True with passes)")
     if not (isinstance(expr, Product) and len(expr.children) >= 2):
         return None
     kids = expr.children
@@ -125,6 +149,8 @@ def scalar_split(
     if not anywhere:
         if not (lead_n or pullable(kids[0])):
             return None
+        if passes and not slot_pass_admits(passes, (kids[0],), registry):
+            return None  # the pulled factor would pass an operand written before the slot
         rest = kids[1:]
         return kids[0], (rest[0] if len(rest) == 1 else Product(*rest))
     flags = [i < lead_n or pullable(c) for i, c in enumerate(kids)]
@@ -156,6 +182,8 @@ def scalar_split(
                 verdict, delta = order_judgment(kids[j], kids[i], registry, module=True)
                 if verdict.status is not _defined() or delta.parity() != 0:
                     return None
+    if passes and not slot_pass_admits(passes, scalars, registry):
+        return None  # a pulled factor would pass an operand written before the slot
     scalar = scalars[0] if len(scalars) == 1 else Product(*scalars)
     return scalar, (rest[0] if len(rest) == 1 else Product(*rest))
 
@@ -540,7 +568,12 @@ def written_before_operand(op: Expr) -> tuple:
     too (MERGE-F26-OC fix round 1, lead decision "canonical-reading pass
     set"; KS-7: ``ι̃_a(f·X) = f·ι̃_a X`` is ``⟨a, f·X⟩ = f·⟨a, X⟩``). An
     operator that is no :class:`~jacopy.algebra.derivation.Derivation` (a sum
-    or a product of operators) writes nothing of its own."""
+    or a product of operators) writes nothing of its own. The library nodes
+    that hold content but are no derivation (a metric value, a bracket value,
+    ``♯``, ``♭``, ``⋆`` …) never enter a Leibniz split: none states
+    ``splits_over_product`` or ``leibniz``, and a non-derivation is certified
+    only as a commutator of derivations (MERGE-F26-OC fix round 2, K1 r2 K-5;
+    locked by a test that derives the classes from the code)."""
     from jacopy.algebra.derivation import Derivation  # noqa: WPS433
 
     if not isinstance(op, Derivation) or not op.written_before_operand:
@@ -813,6 +846,31 @@ def pull_requirements(product: Expr, scalars, *, leads: bool = False, registry=N
     reqs.extend(Movable(s) for s in pulled if s not in kids)  # a pulled factor not written as one factor
     reqs.extend(slot_pass_requirements(passes, pulled, registry))  # what it passes (r3 M-2, r4 M-1)
     return reqs
+
+
+def slot_split(slot: Expr, registry: Optional[PropertyRegistry] = None, *, passes, anywhere: bool = False,
+               single_core: bool = False, constants_only: bool = False):
+    """THE pull-out of a linear SLOT of a node (MERGE-F26-OC fix round 2,
+    item 3; lead decision A): :func:`scalar_split` of ``slot`` with the
+    operands ``passes`` written before it in THE canonical reading (a head
+    operand, the earlier slots). A slot nothing is written before LEADS the
+    written expression (the first slot of ``L(f·D, u, v)``, ``g(f·u, v)``,
+    ``ι(f·X, z)``; the operand of ``ι_P w = ⟨w, P⟩``): its leading functions
+    are pulled in place (:func:`order_leading_pull`, a function declared
+    ``NonCommuting`` included). Any other slot's pulled factor passes
+    ``passes`` (THE order judgment). The declaration of the same pull is
+    :func:`slot_pull_requirements`."""
+    passes = tuple(passes)
+    return scalar_split(slot, registry, passes=passes, anywhere=anywhere, single_core=single_core,
+                        constants_only=constants_only, leads=not passes)
+
+
+def slot_pull_requirements(slot: Expr, scalars, *, passes, registry=None) -> list:
+    """What the pull :func:`slot_split` makes NEEDS (:func:`pull_requirements`
+    with the same reading: a slot nothing is written before leads; asked in
+    the slot's ``C^∞``-module)."""
+    passes = tuple(passes)
+    return pull_requirements(slot, scalars, leads=not passes, registry=registry, passes=passes, module=True)
 
 
 def written_before_slot(evaluation: Expr, slot: int, registry: Optional[PropertyRegistry] = None) -> tuple:

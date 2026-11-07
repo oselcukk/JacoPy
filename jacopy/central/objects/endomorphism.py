@@ -180,16 +180,31 @@ class EndoLinearityDefinition(Definition):
     ) -> None:
         self._registry = registry
 
-    def _splits(self, arg: Expr) -> bool:
-        from jacopy.central.calculus.scalars import (
-            scalar_split,
-        )
+    def _split(self, arg: Expr):
+        from jacopy.central.calculus.scalars import slot_split
 
+        # THE slot pull-out: a zero factor stays, and a product of scalars only has nothing to pull
+        # out of (T2a K7: m(f·g) became f·g·m(()); the map's one slot leads (MERGE-F26-OC fix
+        # round 2, items 1 and 3)
+        return slot_split(arg, self._registry, passes=(), anywhere=True)
+
+    def _splits(self, arg: Expr) -> bool:
         if isinstance(arg, (Sum, Neg)) or arg == Integer(0):
             return True
-        # THE pull-out: a zero factor stays, and a product of scalars only
-        # has nothing to pull out of (T2a K7: m(f·g) became f·g·m(())
-        return scalar_split(arg, self._registry, anywhere=True) is not None
+        return self._split(arg) is not None
+
+    def requirements(self, expr: Expr):
+        """THE slot pull's declaration (a sum, a negation and the zero move nothing)."""
+        from jacopy.central.calculus.scalars import slot_pull_requirements
+
+        if not isinstance(expr, (EndoVF, EndoForm)):
+            return ()
+        split = self._split(expr.arg)
+        if split is None:
+            return ()
+        scalar, _ = split
+        return slot_pull_requirements(expr.arg, list(scalar.children) if isinstance(scalar, Product) else [scalar],
+                                      passes=(), registry=self._registry)
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
@@ -204,10 +219,6 @@ class EndoLinearityDefinition(Definition):
         ) and self._splits(expr.arg)
 
     def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.central.calculus.scalars import (
-            scalar_split,
-        )
-
         arg = expr.arg
         if arg == Integer(0):
             return Integer(0)
@@ -215,7 +226,7 @@ class EndoLinearityDefinition(Definition):
             return Sum(*(expr.with_slots(c) for c in arg.children))
         if isinstance(arg, Neg):
             return Neg(expr.with_slots(arg.arg))
-        scalar, core = scalar_split(arg, self._registry, anywhere=True)
+        scalar, core = self._split(arg)
         return Product(scalar, expr.with_slots(core))
 
 

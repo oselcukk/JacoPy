@@ -50,7 +50,23 @@ class ConnectionDirectionLinearityDefinition(Definition):
     def _scalar_split(self, expr: Expr):
         from jacopy.central.calculus.scalars import scalar_split
 
-        return scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
+        # THE pull-out (a zero factor stays in the slot): the direction is written first, no operand
+        # is written before it, nothing is passed; a function declared NonCommuting is not pulled
+        # (∇_{f_2 X} Y stays: lead decision A, KO r5 K-6)
+        return scalar_split(expr, self._registry, passes=())
+
+    def requirements(self, expr: Expr):
+        """The pulled function may move and commutes with the factors of the direction written before
+        it; nothing is passed (MERGE-F26-OC fix round 2, item 1). A sum, a negation and the zero move
+        nothing."""
+        from jacopy.central.calculus.scalars import pull_requirements
+
+        if not (isinstance(expr, Act) and isinstance(expr.op, CovariantOp)):
+            return ()
+        X = expr.op.vector
+        split = self._scalar_split(X)
+        return () if split is None else pull_requirements(X, [split[0]], registry=self._registry, passes=(),
+                                                          module=True)
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
@@ -118,9 +134,10 @@ class ConnectionArgumentLeibnizDefinition(Definition):
     def _scalar_split(self, expr: Expr):
         from jacopy.central.calculus.scalars import order_passable, scalar_split
 
-        split = scalar_split(expr, self._registry)  # THE pull-out (a zero factor stays in the slot)
-        # the pulled function passes ∇_X (``f·∇_X T``): THE order judgment's question for a passed
-        # factor (K-SAG F26-KO r5 item 1)
+        # THE pull-out (a zero factor stays in the slot); the pulled function passes ∇_X (``f·∇_X T``):
+        # THE order judgment's question for a passed factor (order_passable, a Leibniz rule; K-SAG
+        # F26-KO r5 item 1), nothing else outside the slot
+        split = scalar_split(expr, self._registry, passes=())
         return split if split is not None and order_passable(split[0], self._registry).admits else None
 
     def matches(self, expr) -> bool:

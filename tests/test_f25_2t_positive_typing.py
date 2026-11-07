@@ -63,9 +63,9 @@ def test_a_function_behind_a_vector_field_makes_a_composition(cast):
     assert kind_of(Product(f, X), reg).kind == "vector"
     assert kind_of(Product(Integer(2), X), reg).kind == "vector"
     assert kind_of(Product(X, Integer(2)), reg).kind == "vector"  # an ℝ-constant commutes
-    assert scalar_split(Product(X, f), reg, anywhere=True) is None
+    assert scalar_split(Product(X, f), reg, passes=(), anywhere=True) is None
     # behind a VALUE a function commutes: f·α = α·f, f·u = u·f
-    assert scalar_split(Product(a, f), reg, anywhere=True) == (f, a)
+    assert scalar_split(Product(a, f), reg, passes=(), anywhere=True) == (f, a)
 
 
 def test_the_x_f_witnesses_no_longer_close(cast):

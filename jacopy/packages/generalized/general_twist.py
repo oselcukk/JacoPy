@@ -65,7 +65,7 @@ from jacopy.central.algebroid.context import (
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
 from jacopy.packages.generalized.bourbaki_precalculus import (
     _SlotAtom,
-    _split_scalar,
+    _slot_split_scalar,
 )
 from jacopy.packages.generalized.bourbaki_structure import (
     BDop,
@@ -261,8 +261,19 @@ class PsiLinearityDefinition(Definition):
         return (
             isinstance(s, (Sum, Neg))
             or s == Integer(0)
-            or _split_scalar(s, self._registry) is not None
+            or _slot_split_scalar(s, self._registry, passes=()) is not None
         )
+
+    def requirements(self, expr: Expr):
+        """THE slot pull's declaration: the morphism's one slot leads (MERGE-F26-OC fix round 2,
+        items 1 and 3). A sum, a negation and the zero move nothing."""
+        from jacopy.central.calculus.scalars import slot_pull_requirements
+
+        if not isinstance(expr, (PsiSec, PsiInvSec)):
+            return ()
+        (s,) = expr.rewritable_slots
+        split = _slot_split_scalar(s, self._registry, passes=())
+        return () if split is None else slot_pull_requirements(s, [split[0]], passes=(), registry=self._registry)
 
     def rewrite(self, expr: Expr) -> Expr:
         (s,) = expr.rewritable_slots
@@ -274,7 +285,7 @@ class PsiLinearityDefinition(Definition):
             )
         if isinstance(s, Neg):
             return Neg(expr.with_slots(s.arg))
-        f, rest = _split_scalar(s, self._registry)
+        f, rest = _slot_split_scalar(s, self._registry, passes=())
         return Product(f, expr.with_slots(rest))
 
 
