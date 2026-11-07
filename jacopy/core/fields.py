@@ -57,7 +57,7 @@ import pickle
 from dataclasses import dataclass
 from typing import Any, Iterator, List, Tuple
 
-from jacopy.core.expr import Expr
+from jacopy.core.expr import Expr, NodeMeta
 from jacopy.errors import JacoPyTypeError, JacoPyValueError
 
 #: Class attribute naming the reference fields (attribute names).
@@ -164,6 +164,8 @@ def rebuilt_as(node: Expr, out):
                 value = object.__getattribute__(out, name)
             except AttributeError:
                 continue
+            if type(value) is NodeMeta:
+                continue  # the library's per-node cache of ``out``: never a caller's node's (K-SAG PERF-2, D1)
             object.__setattr__(twin, name, value)
     state = getattr(out, "__dict__", None)
     if state:
@@ -583,7 +585,9 @@ def context_field_names(node_or_cls) -> Tuple[str, ...]:
 
 def field_values(node: Expr) -> List[Tuple[str, Any]]:
     """Every stored field of ``node``: ``(name, value)`` for each set
-    ``__slots__`` entry along the MRO and each ``__dict__`` entry."""
+    ``__slots__`` entry along the MRO and each ``__dict__`` entry. The
+    library's per-node cache (a :class:`~jacopy.core.expr.NodeMeta` in
+    Expr's ``_meta`` slot; K-SAG PERF-2) is not a field."""
     out: List[Tuple[str, Any]] = []
     seen = set()
     for klass in type(node).__mro__:
@@ -595,9 +599,12 @@ def field_values(node: Expr) -> List[Tuple[str, Any]]:
                 continue
             seen.add(name)
             try:
-                out.append((name, object.__getattribute__(node, name)))
+                value = object.__getattribute__(node, name)
             except AttributeError:
                 continue
+            if type(value) is NodeMeta:
+                continue
+            out.append((name, value))
     d = getattr(node, "__dict__", None)
     if d:
         out.extend((k, v) for k, v in d.items() if k not in seen)
