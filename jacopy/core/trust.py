@@ -719,12 +719,22 @@ def same_value(a, b) -> bool:
     every node of both trees compares by the library's own methods
     (:func:`honest_identity`), the library's ``==`` is that key's equality
     (:mod:`jacopy.core.order`, "consistent with equality") and is asked
-    instead, as the cheaper spelling. Non-Expr values: object identity."""
+    instead, as the cheaper spelling. Non-Expr values: object identity.
+
+    Two values of different classes are never the same (asked first, before
+    any honesty walk; K-SAG PERF O1): on the honest path ``Expr.__eq__``
+    compares the classes first; on the structural path the key's root
+    carries the class's family (:func:`jacopy.core.order._family`: the
+    library class's qualified name, a caller's class its own serial), and a
+    numeral key ``(_NUMERAL, value)`` belongs to an exact ``Integer`` /
+    ``Rational`` atom only, which is always honest (the ``==`` path)."""
+    if a is b:
+        return True
+    if type(a) is not type(b):
+        return False
     from jacopy.core.expr import Expr
     from jacopy.core.order import structural_key
 
-    if a is b:
-        return True
     if isinstance(a, Expr) and isinstance(b, Expr):
         if honest_identity(a) and honest_identity(b):
             return a == b
