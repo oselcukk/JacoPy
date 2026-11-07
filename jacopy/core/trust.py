@@ -883,8 +883,50 @@ def _mark_pure(n) -> None:
     own, with the hash it may carry). ``n`` is of a library class
     (:func:`_keeps_pure`); the node is immutable, so the fact never goes
     stale, and it dies with the node."""
-    if not _marked_pure(n, type(n)):
+    t = type(n)
+    if not _marked_pure(n, t):
         object.__setattr__(n, "_meta", _NODE_META[0]())
+        if _MARKED_CLASSES.get(id(t)) is not t:
+            _MARKED_CLASSES[id(t)] = t  # a library class (held: library classes live as long)
+
+
+#: ``id(class) -> class``: the library classes a node of which was marked pure (``Expr.__hash__``
+#: reads the slot only on these: an atom's hash never pays a slot miss)
+_MARKED_CLASSES: dict = {}
+
+#: the exact builtin types whose hash is their value's (a key leaf the hash cache keeps)
+_PLAIN_HASH_TYPES = frozenset(id(t) for t in (str, int, bool, float, type(None), bytes))
+
+
+def hash_keepable(node, key) -> bool:
+    """May the library hash of the MARKED node ``node`` (a pure library
+    tree), computed from ``key`` (its ``_key()``), be kept in its mark
+    (K-SAG PERF-2)? Only when every leaf of ``key`` (through exact tuples
+    and frozensets) is an exact builtin scalar, or an expression that is an
+    EDGE of ``node`` (pure with it) or itself known pure: then the hash is
+    the library's code over immutable values alone. A key holding any other
+    value (a caller's object, a library object holding who knows what, an
+    expression outside the pure tree) is hashed afresh at every call, as
+    before — a caller's class is re-asked (D1)."""
+    edges = None
+    stack = [key]
+    while stack:
+        v = stack.pop()
+        t = type(v)
+        if id(t) in _PLAIN_HASH_TYPES:
+            continue
+        if t is tuple or t is frozenset:
+            stack.extend(v)
+            continue
+        if _is_expr(v):
+            if _known_pure(v):
+                continue
+            if edges is None:
+                edges = _edges_or_none(node) or ()
+            if any(v is e for e in edges):
+                continue
+        return False
+    return True
 
 
 def _marked_pure(x, t) -> bool:

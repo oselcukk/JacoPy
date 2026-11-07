@@ -38,7 +38,8 @@ class NodeMeta:
     library class, of honest identity, with readable edges
     (:func:`jacopy.core.trust.pure_library_tree`). Its presence in the node's
     ``_meta`` slot IS that fact; ``hash`` is the node's library hash once
-    computed (``None`` before).
+    computed (``None`` before; a marker when its key holds a value the cache
+    does not keep, :func:`jacopy.core.trust.hash_keepable`: hashed afresh).
 
     Written by the library only (:func:`jacopy.core.trust._mark_pure`, the
     honesty walk; :meth:`Expr.__hash__`), only on a node of a library class
@@ -134,6 +135,22 @@ class Expr(ABC):
             serial = _opaque_identity(self)
             if serial is not None:
                 return hash((t.__name__, "opaque-identity", serial))
+        elif _MARKED_CLASSES.get(id(t)) is t:
+            # a node of a library class some node of which was marked pure: its own mark may carry
+            # the hash (K-SAG PERF-2; read through the slot's descriptor, never by dispatch)
+            try:
+                meta = META_OF(self)
+            except AttributeError:
+                meta = None
+            if type(meta) is NodeMeta:
+                h = meta.hash
+                if h is None:
+                    key = self._key()
+                    h = hash((t.__name__, key))
+                    meta.hash = h if _hash_keepable(self, key) else _NOT_KEPT
+                    return h
+                if h is not _NOT_KEPT:
+                    return h
         return hash((t.__name__, self._key()))
 
     # ---- traversal -------------------------------------------------- #
@@ -315,9 +332,11 @@ _OPAQUE_IDENTITY = None
 META_OF = Expr._meta.__get__
 #: THE trust module's table of library classes known honest (``id(class) -> class``; the same dict
 #: object, filled there): the fast path of ``==`` / ``hash``
-from jacopy.core.trust import _HONEST_LIBRARY, _NODE_META  # noqa: E402
+from jacopy.core.trust import _HONEST_LIBRARY, _MARKED_CLASSES, _NODE_META, hash_keepable as _hash_keepable  # noqa: E402,E501
 
 _NODE_META[0] = NodeMeta  # the class of the pure-tree mark the trust module writes and reads (PERF-2)
+#: ``NodeMeta.hash`` of a marked node whose key holds a value the hash cache does not keep
+_NOT_KEPT = object()
 
 
 def library_numeral(x) -> bool:

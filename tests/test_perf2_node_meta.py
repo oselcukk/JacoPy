@@ -329,3 +329,89 @@ def test_s2_wrong_fix_a_mark_read_on_a_callers_class_lets_its_own_slot_answer(mo
 
     (X,) = vector_fields("X")
     assert trust.pure_library_tree(Liar(X, X))  # red: a caller's node read as a pure library tree
+
+
+# ------------------------------------------------------------ step 3: the hash kept in the mark
+
+
+def _hash_reference(x):
+    """``Expr.__hash__`` as it was before PERF-2 (no cache)."""
+    t = type(x)
+    if trust._HONEST_LIBRARY.get(id(t)) is not t:
+        serial = trust.opaque_identity(x)
+        if serial is not None:
+            return hash((t.__name__, "opaque-identity", serial))
+    return hash((t.__name__, x._key()))
+
+
+def _hashable(n):
+    return type(n).__hash__ is Expr.__hash__
+
+
+def test_s3_twin_the_hash_cold_warm_and_on_equal_distinct_trees():
+    nodes = _nodes()
+    for _round in range(3):  # cold (no mark); marked (computed, kept); kept (read back)
+        for x in _all_nodes(nodes):
+            if _hashable(x):
+                assert hash(x) == _hash_reference(x), x
+            trust.honest_identity(x)
+    a, b = _nodes(), _nodes()  # equal, distinct trees: one hash, kept or not
+    for x, y in zip(a, b):
+        if _hashable(x) and trust.pure_library_tree(x):
+            assert x == y and hash(x) == hash(y) == _hash_reference(y), x
+
+
+def test_s3_the_kept_hash_is_the_marked_nodes_own():
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    (X,) = vector_fields("X")
+    (a,) = forms("a", degree=1)
+    t = Sum(Product(f, Pairing(a, X)), Neg(g))
+    assert trust.pure_library_tree(t)
+    h = hash(t)
+    for n in t.walk():
+        if not n.is_atom:
+            assert type(_meta(n)) is NodeMeta and _meta(n).hash in (None, _hash_reference(n)), n
+    assert _meta(t).hash == h == _hash_reference(t)
+
+
+def test_s3_a_key_beyond_plain_values_and_the_pure_tree_is_never_kept():
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    s = Sum(f, g)
+    assert trust.pure_library_tree(s)
+    assert trust.hash_keepable(s, (f, g)) and trust.hash_keepable(s, ("n", 1, None, (f, frozenset({2}))))
+    assert not trust.hash_keepable(s, (f, object()))
+    assert not trust.hash_keepable(s, (f, MySum(f, g)))  # an expression outside the pure tree
+    assert not trust.hash_keepable(s, (f, PropertyRegistry()))
+
+
+def _caller_bracket_node():
+    from jacopy.brackets.base import BracketApply
+    from jacopy.central.tangent.schouten import SchoutenBracket
+
+    class MyBracket(SchoutenBracket):
+        pass
+
+    X, Y = vector_fields("X Y")
+    node = BracketApply(MyBracket(), X, Y)  # a library node holding a caller's object (a reference)
+    assert trust.pure_library_tree(node) and type(_meta(node)) is NodeMeta
+    return MyBracket, node
+
+
+def test_s3_a_callers_object_in_the_key_is_re_asked_at_every_hash():
+    MyBracket, node = _caller_bracket_node()
+    first = hash(node)
+    assert hash(node) == first == _hash_reference(node)
+    MyBracket.__hash__ = lambda s: 7  # assigned after use: the next hash sees it
+    assert hash(node) == _hash_reference(node) != first
+
+
+def test_s3_wrong_fix_a_hash_kept_past_the_key_scan_hides_the_late_method(monkeypatch):
+    from jacopy.core import expr
+
+    monkeypatch.setattr(expr, "_hash_keepable", lambda node, key: True)
+    MyBracket, node = _caller_bracket_node()
+    first = hash(node)
+    MyBracket.__hash__ = lambda s: 7
+    assert hash(node) == first != _hash_reference(node)  # red: the widened cache answers stale
