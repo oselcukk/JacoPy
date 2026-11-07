@@ -508,10 +508,6 @@ def library_rewrite_allowed(node, edges_of=None, *, deep: bool = False, pipeline
 
 
 def _edges_clear(node, edges_of, mode: str, head="node") -> bool:
-    from jacopy.core.expr import Expr
-
-    from jacopy.core.expr import Atom
-
     if mode == "pipeline":
         # a whole pipeline: each pass that reads a head's semantics asks its own (shallow) gate, so
         # a caller's ATOM there is an operand too; a caller's compound head is simplified around
@@ -519,10 +515,10 @@ def _edges_clear(node, edges_of, mode: str, head="node") -> bool:
     elif head == "node":
         head = _head_edge(type(node))
     for i, e in enumerate(edges_of):
-        if not isinstance(e, Expr):
+        if not _is_expr(e):
             continue
         if not library_node(e):
-            at_head = i == head and not (mode == "pipeline" and isinstance(e, Atom))
+            at_head = i == head and not (mode == "pipeline" and _is_atom(e))
             if mode == "deep" or at_head or not _opaque_caller_operand(e, mode):
                 return False
             continue
@@ -580,10 +576,9 @@ _READS_CLASS: dict = {}
 
 
 def _edges_or_none(node):
-    from jacopy.core.expr import Expr
     from jacopy.core.fields import edges
 
-    if not isinstance(node, Expr):
+    if not _is_expr(node):
         return ()
     try:
         return edges(node)
@@ -606,15 +601,13 @@ def _honest_read(x) -> bool:
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return True  # a library atom class without slots: honest, no edges (identity_key's fast path)
-    from jacopy.core.expr import Atom, Expr
-
     hit = _READ_MEMO.get((id(x), "honest"))
     if hit is not None and hit[0] is x:
         # the compound's memoized walk (the same answer _honest_walk reads first), without the walk's set-up;
         # its caller nodes re-asked as their classes are now
         ok, callers = hit[1]
         return ok and all(_honest_node(c) for c in callers)
-    if isinstance(x, Atom):  # the common case: a leaf without slots, no walk
+    if _is_atom(x):  # the common case: a leaf without slots, no walk
         if not _honest_node(x):
             return False
         kids = _edges_or_none(x)
@@ -624,17 +617,20 @@ def _honest_read(x) -> bool:
             if is_library_class(t) and not getattr(t, "rewritable_slots", ()):
                 _HONEST_PLAIN_LEAF[id(t)] = t  # identity_key's own condition (one fast path for both)
             return True
+    Expr, Atom = _expr_atom()
     ok, callers = _honest_walk(x, Atom, Expr)
     return ok and all(_honest_node(c) for c in callers)
 
 
 def _honest_walk(x, Atom, Expr):
     """``(every node honest when walked and its edges readable, the
-    caller-class nodes of the tree)`` of ``x``, memoized per compound node."""
+    caller-class nodes of the tree)`` of ``x``, memoized per compound node.
+    ``Atom`` / ``Expr``: the core classes (their membership asked through
+    :func:`_is_atom` / :func:`_is_expr`, K-SAG PERF O3)."""
 
     def store(n, answer):
         results[id(n)] = answer
-        if not isinstance(n, Atom):
+        if not _is_atom(n):
             if len(_READ_MEMO) >= _READ_MEMO_MAX:
                 _READ_MEMO.clear()
             _READ_MEMO[(id(n), "honest")] = (n, answer)
@@ -660,7 +656,7 @@ def _honest_walk(x, Atom, Expr):
             continue
         if id(n) in results:
             continue
-        if not isinstance(n, Atom):
+        if not _is_atom(n):
             hit = _READ_MEMO.get((id(n), "honest"))
             if hit is not None and hit[0] is n:
                 results[id(n)] = hit[1]
@@ -672,7 +668,7 @@ def _honest_walk(x, Atom, Expr):
         if kids is None:
             store(n, (False, ()))
             continue
-        kids = [k for k in kids if isinstance(k, Expr)]
+        kids = [k for k in kids if _is_expr(k)]
         pending[id(n)] = kids
         stack.append((n, True))
         stack.extend((k, False) for k in kids)
@@ -790,12 +786,11 @@ def same_value(a, b) -> bool:
         return True
     if type(a) is not type(b):
         return False
-    from jacopy.core.expr import Expr
-    from jacopy.core.order import structural_key
-
-    if isinstance(a, Expr) and isinstance(b, Expr):
+    if _is_expr(a) and _is_expr(b):
         if honest_identity(a) and honest_identity(b):
             return a == b
+        from jacopy.core.order import structural_key
+
         return structural_key(a) == structural_key(b)
     return False
 
@@ -811,15 +806,14 @@ def identity_key(x):
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return x  # the common case: a library atom class without slots (no walk)
-    from jacopy.core.expr import Atom, Expr
-    from jacopy.core.order import structural_key
-
-    if not isinstance(x, Expr):
+    if not _is_expr(x):
         return x
     if honest_identity(x):
-        if isinstance(x, Atom) and is_library_class(t) and not getattr(t, "rewritable_slots", ()):
+        if _is_atom(x) and is_library_class(t) and not getattr(t, "rewritable_slots", ()):
             _HONEST_PLAIN_LEAF[id(t)] = t
         return x
+    from jacopy.core.order import structural_key
+
     return ("caller-identity", structural_key(x))
 
 
@@ -1132,9 +1126,7 @@ def honest_identity(x) -> bool:
     cannot be read is not honest. Per-class answers are cached; a compound
     node's answer is memoized (:func:`_honest_read`, bounded), an atom's is
     asked afresh (an atom is never kept alive by the memo)."""
-    from jacopy.core.expr import Expr
-
-    if not isinstance(x, Expr):
+    if not _is_expr(x):
         return False
     return _honest_read(x)
 

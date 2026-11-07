@@ -317,6 +317,25 @@ def test_o7_a_metaclass_equality_never_answers_and_no_caller_class_is_kept():
     assert all(trust.is_library_class(v[0]) for v in trust._MRO_IDS.values())
 
 
+# ------------------------------------------------------------ O3: Expr / Atom membership from a table
+
+
+def test_o3_the_table_answers_what_isinstance_answers():
+    from jacopy.core.expr import Atom, Expr
+
+    class Virtual:
+        pass
+
+    Expr.register(Virtual)  # an ABC registration of a caller's class: still asked by isinstance
+    objs = _nodes() + [Virtual(), object(), 3, "x", None, (1, 2), PropertyRegistry()]
+    for _round in range(2):
+        for x in objs:
+            assert trust._is_expr(x) == isinstance(x, Expr), x
+            assert trust._is_atom(x) == isinstance(x, Atom), x
+    for t in list(trust._EXPR_CLASSES.values()) + list(trust._ATOM_CLASSES.values()):
+        assert trust.is_library_class(t), t
+
+
 def test_o1_twin_equal_library_trees_and_caller_numerals_stay_the_same():
     reg = PropertyRegistry()
     f, g = functions("f g", registry=reg)
