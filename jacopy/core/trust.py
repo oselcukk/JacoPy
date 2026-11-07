@@ -606,6 +606,8 @@ def _honest_read(x) -> bool:
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return True  # a library atom class without slots: honest, no edges (identity_key's fast path)
+    if _marked_pure(x, t):
+        return True  # a pure library tree: no caller node to re-ask (K-SAG PERF-2)
     hit = _READ_MEMO.get((id(x), "honest"))
     if hit is not None and hit[0] is x:
         # the compound's memoized walk (the same answer _honest_walk reads first), without the walk's set-up;
@@ -637,6 +639,9 @@ def _honest_walk(x, Atom, Expr):
     def store(n, answer):
         results[id(n)] = answer
         if not _is_atom(n):
+            if _keeps_pure(n, answer):
+                _mark_pure(n)  # the node's own slot, not the bounded memo (K-SAG PERF-2)
+                return
             if len(_READ_MEMO) >= _READ_MEMO_MAX:
                 _READ_MEMO.clear()
             _READ_MEMO[(id(n), "honest")] = (n, answer)
@@ -663,6 +668,9 @@ def _honest_walk(x, Atom, Expr):
         if id(n) in results:
             continue
         if not _is_atom(n):
+            if _marked_pure(n, type(n)):
+                results[id(n)] = _PURE_ANSWER
+                continue
             hit = _READ_MEMO.get((id(n), "honest"))
             if hit is not None and hit[0] is n:
                 results[id(n)] = hit[1]
@@ -812,9 +820,8 @@ def identity_key(x):
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return x  # the common case: a library atom class without slots (no walk)
-    hit = _READ_MEMO.get((id(x), "honest"))
-    if hit is not None and hit[0] is x and hit[1][0] and not hit[1][1]:
-        return x  # a pure library tree already walked: one memo read (K-SAG PERF O8)
+    if _marked_pure(x, t):
+        return x  # a pure library tree already walked: its own slot (K-SAG PERF O8, PERF-2)
     if not _is_expr(x):
         return x
     if honest_identity(x):
@@ -833,8 +840,9 @@ _HONEST_PLAIN_LEAF: dict = {}
 def pure_library_tree(x) -> bool:
     """Is EVERY node of ``x``'s tree (its edges, all the way down) a node of a
     LIBRARY class, of honest identity, with readable edges? Read off the
-    honesty walk (:func:`honest_identity`): a compound's memoized walk found
-    no caller-class node at all; a library atom class without slots. Only
+    honesty walk (:func:`honest_identity`): a compound whose walk found no
+    caller-class node at all carries the mark in its own ``_meta`` slot
+    (:func:`_mark_pure`, K-SAG PERF-2); a library atom class without slots. Only
     such a tree may be kept by a performance cache keyed by the node (K-SAG
     PERF, invariant D1): its ``==`` / ``hash`` and every answer the library
     derives from it are the library's code alone. A tree holding a caller's
@@ -851,11 +859,45 @@ def _known_pure(x) -> bool:
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return True
-    hit = _READ_MEMO.get((id(x), "honest"))
-    if hit is not None and hit[0] is x:
-        ok, callers = hit[1]
-        return ok and not callers
-    return False
+    return _marked_pure(x, t)  # the memo holds no pure tree: its walk marks the node itself (PERF-2)
+
+
+#: the walk's answer for a pure tree: honest, no caller-class node
+_PURE_ANSWER = (True, ())
+
+
+def _keeps_pure(n, answer) -> bool:
+    """May the honesty walk's ``answer`` for the compound ``n`` be kept in
+    ``n``'s own ``_meta`` slot (K-SAG PERF-2)? Only for a PURE library tree:
+    every node honest with readable edges, and no node of a caller's class —
+    ``n``'s included (a caller-class node is always among the walk's
+    callers). A tree holding a caller's node is never kept as honest there
+    (invariant D1): its walk goes to the bounded memo, whose caller nodes
+    are re-asked at every read."""
+    return answer[0] and not answer[1]
+
+
+def _mark_pure(n) -> None:
+    """THE write of the pure-tree fact into ``n``'s ``_meta`` slot (a
+    :class:`~jacopy.core.expr.NodeMeta`; a node already marked keeps its
+    own, with the hash it may carry). ``n`` is of a library class
+    (:func:`_keeps_pure`); the node is immutable, so the fact never goes
+    stale, and it dies with the node."""
+    if not _marked_pure(n, type(n)):
+        object.__setattr__(n, "_meta", _NODE_META[0]())
+
+
+def _marked_pure(x, t) -> bool:
+    """Does ``x`` (of class ``t``) carry the pure-tree mark? Read only on a
+    node of a library class known honest (a caller's class never answers:
+    its own ``_meta``, if any, is its data); the library class's attribute
+    is Expr's slot."""
+    return _HONEST_LIBRARY.get(id(t)) is t and type(getattr(x, "_meta", None)) is _NODE_META[0]
+
+
+#: ``[NodeMeta]`` of :mod:`jacopy.core.expr` (bound by that module when it imports this one: a node
+#: exists only once it is loaded)
+_NODE_META: list = [None]
 
 
 #: the identity methods a library ``==`` / ``hash`` dispatches to: a caller's class (on any base)

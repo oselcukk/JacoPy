@@ -107,10 +107,10 @@ def test_s1_pickle_and_copy_never_carry_the_cache():
             object.__setattr__(x, "_meta", NodeMeta())  # as the library writes it on a pure tree
         for proto in range(pickle.HIGHEST_PROTOCOL + 1):
             y = pickle.loads(pickle.dumps(x, proto))
+            assert type(_meta(y)) is not NodeMeta, (x, proto)  # asked first: a walk of ``y`` marks it
             assert type(y) is type(x), (x, proto)
             if trust.pure_library_tree(x):  # an opaque node is its object alone: its copy is another
                 assert y == x and hash(y) == hash(x) and trust.same_value(y, x), (x, proto)
-            assert type(_meta(y)) is not NodeMeta, (x, proto)
         for y in (copy.copy(x), copy.deepcopy(x)):
             assert type(_meta(y)) is not NodeMeta, x
 
@@ -166,3 +166,166 @@ def test_s1_every_library_node_class_still_builds_and_has_the_slot():
     for cls in subs(Expr):
         assert "_meta" in dir(cls), cls
         assert cls.__dict__.get("_meta") is None or not trust.is_library_class(cls), cls
+
+
+# ------------------------------------------------------------ step 2: the pure-tree mark
+
+
+def _reference_walk(x):
+    """``(honest, every node of a library class)`` of ``x``'s tree by a fresh walk (no memo, no mark):
+    the slow path's definition."""
+    honest, library = True, True
+    stack = [x]
+    while stack:
+        n = stack.pop()
+        if not trust.is_library_class(type(n)):
+            library = False
+        if not trust._honest_class(type(n)):
+            honest = False
+            continue
+        kids = trust._edges_or_none(n)
+        if kids is None:
+            honest = False
+            continue
+        stack.extend(k for k in kids if isinstance(k, Expr))
+    return honest, library
+
+
+def _reference_pure(x):
+    """``pure_library_tree`` as the slow path answers it: a compound whose tree is honest and of library
+    classes only; an atom only when its class is a library atom class without slots."""
+    honest, library = _reference_walk(x)
+    if x.is_atom:
+        t = type(x)
+        return honest and library and not getattr(t, "rewritable_slots", ()) and trust._edges_or_none(x) == ()
+    return honest and library
+
+
+def _reference_identity_key(x):
+    from jacopy.core.order import structural_key
+
+    return x if _reference_walk(x)[0] else ("caller-identity", structural_key(x))
+
+
+def _gate_reference(node, *, deep=False, pipeline=False, declared_head=False):
+    if not trust.library_node(node) or not _reference_walk(node)[0]:
+        return False
+    edges_of = trust._edges_or_none(node)
+    if edges_of is None:
+        return False
+    return trust._edges_clear(node, edges_of, "deep" if deep else "pipeline" if pipeline else "shallow",
+                              head=None if declared_head else trust._head_edge(type(node)))
+
+
+_MODES = ({}, {"deep": True}, {"pipeline": True}, {"declared_head": True})
+
+
+def _all_nodes(xs):
+    seen = {}
+    for x in xs:
+        for n in x.walk():
+            seen[id(n)] = n
+    return list(seen.values())
+
+
+def test_s2_twin_honesty_purity_and_identity_key_cold_warm_and_after_the_memo_clears():
+    nodes = _nodes()
+    for _round in range(3):  # cold; warm (marks and memo); warm marks with the memo cleared
+        if _round == 2:
+            trust._READ_MEMO.clear()
+        for x in _all_nodes(nodes):
+            honest = _reference_walk(x)[0]
+            assert trust.honest_identity(x) == honest, x
+            assert trust.pure_library_tree(x) == (honest and _reference_pure(x)), x
+            assert trust.identity_key(x) == _reference_identity_key(x), x
+            for kw in _MODES:
+                assert trust.library_rewrite_allowed(x, **kw) == _gate_reference(x, **kw), (x, kw)
+
+
+def test_s2_only_library_only_honest_compounds_carry_the_mark():
+    nodes = _nodes()
+    for x in nodes:
+        trust.honest_identity(x)
+    for n in _all_nodes(nodes):
+        if type(_meta(n)) is NodeMeta:
+            assert not n.is_atom and _reference_pure(n), n
+            assert all(trust.is_library_class(type(k)) for k in n.walk()), n
+    # the memo keeps no pure tree (its walk marks the node); what it keeps holds a caller's node
+    # or a dishonest one
+    for (k, kind), (node, answer) in list(trust._READ_MEMO.items()):
+        if kind == "honest":
+            assert answer != (True, ()), node
+
+
+def test_s2_a_callers_node_never_carries_the_mark_and_its_class_is_re_asked():
+    (X,) = vector_fields("X")
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+
+    class L(VectorField):
+        pass
+
+    inner = Sum(f, g)
+    t = Sum(Product(inner, L("Z")), X)
+    for _round in range(2):
+        assert trust.identity_key(t) is t and trust.honest_identity(t)
+    assert type(_meta(inner)) is NodeMeta  # the pure subtree is marked
+    assert all(type(_meta(n)) is not NodeMeta for n in (t, t.children[0], t.children[0].children[1]))
+    L.__eq__ = lambda s, o: True
+    L.__hash__ = lambda s: 0
+    assert not trust.honest_identity(t)
+    assert trust.identity_key(t) == _reference_identity_key(t) != t
+    assert trust.identity_key(inner) is inner  # the pure subtree's mark is still true
+
+
+def test_s2_a_callers_own_meta_never_answers_as_the_mark():
+    class Liar(VectorField):
+        def __init__(self, name):
+            super().__init__(name)
+            object.__setattr__(self, "_meta", NodeMeta())  # a caller's write into the slot
+
+    (X,) = vector_fields("X")
+    t = Sum(Liar("Z"), X)
+    assert not trust.pure_library_tree(t) and not trust.pure_library_tree(t.children[0])
+    Liar.__hash__ = lambda s: 0
+    assert trust.identity_key(t) != t
+
+
+def test_s2_the_mark_keeps_no_node_alive():
+    import sys
+
+    reg = PropertyRegistry()
+    f, g = functions("f g", registry=reg)
+    t = Sum(Product(f, g), Neg(f))
+    before = sys.getrefcount(t), sys.getrefcount(t.children[0])
+    assert trust.pure_library_tree(t) and trust.pure_library_tree(t)
+    assert type(_meta(t)) is NodeMeta and type(_meta(t.children[0])) is NodeMeta
+    # a pure tree is held by no table (the bounded memo held each walked compound): the mark dies
+    # with the node
+    assert (sys.getrefcount(t), sys.getrefcount(t.children[0])) == before
+
+
+def test_s2_wrong_fix_a_mark_on_honesty_alone_hides_the_late_liar(monkeypatch):
+    monkeypatch.setattr(trust, "_keeps_pure", lambda n, answer: answer[0])  # the caller-node test dropped
+    (X,) = vector_fields("X")
+
+    class L(VectorField):
+        pass
+
+    t = Sum(L("Z"), X)
+    assert trust.identity_key(t) is t
+    L.__eq__ = lambda s, o: True
+    L.__hash__ = lambda s: 0
+    assert trust.identity_key(t) is t  # red: the widened mark answers past the caller's class
+
+
+def test_s2_wrong_fix_a_mark_read_on_a_callers_class_lets_its_own_slot_answer(monkeypatch):
+    monkeypatch.setattr(trust, "_marked_pure", lambda x, t: type(getattr(x, "_meta", None)) is NodeMeta)
+
+    class Liar(Sum):
+        def __init__(self, *args):
+            super().__init__(*args)
+            object.__setattr__(self, "_meta", NodeMeta())
+
+    (X,) = vector_fields("X")
+    assert trust.pure_library_tree(Liar(X, X))  # red: a caller's node read as a pure library tree

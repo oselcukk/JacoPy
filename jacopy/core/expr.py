@@ -315,7 +315,9 @@ _OPAQUE_IDENTITY = None
 META_OF = Expr._meta.__get__
 #: THE trust module's table of library classes known honest (``id(class) -> class``; the same dict
 #: object, filled there): the fast path of ``==`` / ``hash``
-from jacopy.core.trust import _HONEST_LIBRARY  # noqa: E402
+from jacopy.core.trust import _HONEST_LIBRARY, _NODE_META  # noqa: E402
+
+_NODE_META[0] = NodeMeta  # the class of the pure-tree mark the trust module writes and reads (PERF-2)
 
 
 def library_numeral(x) -> bool:
