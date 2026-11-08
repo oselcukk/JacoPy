@@ -1065,36 +1065,57 @@ _IMMUTABLE_CONTAINERS = (tuple, frozenset)
 #: the builtin immutable scalars: a library subclass's native content is its hashed value itself
 _IMMUTABLE_SCALARS = (str, bytes, int, float, complex)
 
-#: the modules of the builtin types with native storage (``list``, ``dict``, ``set``, ``bytearray``,
-#: ``collections.deque`` / ``OrderedDict`` / ``defaultdict``, ``array.array`` ...)
-_NATIVE_MODULES = frozenset({"builtins", "collections", "_collections", "array"})
+def _stateless_mixins():
+    """the standard-library Python mixins a library class is built on that keep no state of their own
+    (``abc.ABC``, ``enum.Enum``, ``typing.Generic``, ``typing.Protocol``)"""
+    import enum
+    import typing
+
+    return (_abc.ABC, enum.Enum, typing.Generic, typing.Protocol)
+
+
+#: ``[bases]``: the ONLY non-library bases a library class may have and still be read as plain —
+#: ``object``, the immutable containers, the immutable scalars and :func:`_stateless_mixins` (filled at
+#: first use). Any other base is refused, however it is built: on CPython 3.12+ an extension type
+#: (``functools.partial``, ``collections.deque``, ``array.array``, ``decimal.Decimal``) is a HEAP type
+#: like a ``class`` statement's, and its module name says nothing of its storage either
+_PLAIN_BASES: list = []
 
 #: ``id(class) -> (class, answer)`` of :func:`_native_contents` (library classes only: they live as long)
 _NATIVE_CONTENTS: dict = {}
 
 
+def plain_bases() -> tuple:
+    """:data:`_PLAIN_BASES`, filled at first use"""
+    if not _PLAIN_BASES:
+        _PLAIN_BASES.extend((object, *_IMMUTABLE_CONTAINERS, *_IMMUTABLE_SCALARS, *_stateless_mixins()))
+    return tuple(_PLAIN_BASES)
+
+
 def _native_contents(t):
     """What the LIBRARY class ``t`` adds to a value's stored state by a
-    builtin base (K-SAG PERF-2 K1 tour 2): ``True`` when a base is an
-    immutable builtin container (``tuple``, ``frozenset``; its items are
-    what a key reads of the value); ``None`` when a base is any other builtin
-    type with native storage (a mutable container, among others: not plain);
-    ``False`` otherwise (a builtin immutable scalar, or no builtin base but
-    ``object``: the stored state is the whole value). Library bases are
-    read through their stored state; non-builtin mixins (``Generic``,
-    ``ABC``, ``Enum``) hold none of their own."""
+    non-library base (K-SAG PERF-2 K1 tour 2; short K1 K-1): ``True`` when a
+    base is an immutable builtin container (``tuple``, ``frozenset``; its
+    items are what a key reads of the value); ``None`` when a base is
+    anything outside :func:`plain_bases` — a mutable container, an
+    exception, ``type``, ``functools.partial`` or any base a later library
+    class is built on: its native storage is not read, so the value is not
+    plain; ``False`` otherwise (a builtin immutable scalar, a stateless
+    mixin such as ``Generic`` / ``ABC`` / ``Enum``, or no such base but
+    ``object``: the stored state is the whole value). The test is a closed
+    allow list, never the base's module name nor its type flags. Library
+    bases are read through their stored state."""
     hit = _NATIVE_CONTENTS.get(id(t))
     if hit is not None and hit[0] is t:
         return hit[1]
     answer = False
+    allowed = plain_bases()
     for base in t.__mro__:
         if base is object or is_library_class(base):
             continue
-        if base in _IMMUTABLE_CONTAINERS:
+        if any(base is c for c in _IMMUTABLE_CONTAINERS):
             answer = True
-        elif base in _IMMUTABLE_SCALARS:
-            continue
-        elif getattr(base, "__module__", None) in _NATIVE_MODULES:
+        elif not any(base is p for p in allowed):
             answer = None
             break
     _NATIVE_CONTENTS[id(t)] = (t, answer)

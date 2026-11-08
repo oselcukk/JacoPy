@@ -853,6 +853,181 @@ def test_k1_tour2_wrong_fix_a_library_tuple_read_by_its_stored_state_alone_passe
     assert trust.hash_keepable(f, (Declaration([1], "exact", None),))
 
 
+# ------------------------------------------------------------ short K1 K-1: any base but the plain few is refused
+#
+# The native-storage test is a closed allow list of non-library bases (``trust.plain_bases``), never the
+# base's module name: a library class on a C type outside ``builtins`` / ``collections`` / ``array``
+# (``functools.partial``) keeps its state where the scan does not look. Nor the heap-type flag: on CPython
+# 3.12+ ``functools.partial``, ``collections.deque`` and ``array.array`` are heap types.
+
+
+def _stated_library(monkeypatch, *stated):
+    """``stated`` read as library classes for this test only (the scan's class table emptied)"""
+    original = trust.is_library_class
+    monkeypatch.setattr(trust, "is_library_class", lambda cls: any(cls is s for s in stated) or original(cls))
+    monkeypatch.setattr(trust, "_NATIVE_CONTENTS", {})
+
+
+def _partial_class():
+    import functools
+
+    return type("LibP", (functools.partial,), {})
+
+
+def test_short_k1_a_library_class_on_a_c_type_outside_the_listed_modules_is_not_plain(monkeypatch):
+    import abc
+    import array
+    import collections
+    import decimal
+    import enum
+    import typing
+
+    LibP = _partial_class()
+    LibDeque = type("LibDeque", (collections.deque,), {})
+    LibDecimal = type("LibDecimal", (decimal.Decimal,), {})
+    LibABC = type("LibABC", (abc.ABC,), {})
+    LibTuple = type("LibTuple", (tuple,), {})
+    LibSet = type("LibSet", (frozenset,), {})
+    LibStr = type("LibStr", (str,), {})
+    LibBytes = type("LibBytes", (bytes,), {})
+    LibInt = type("LibInt", (int,), {})
+    LibFloat = type("LibFloat", (float,), {})
+    LibComplex = type("LibComplex", (complex,), {})
+    LibArray = type("LibArray", (array.array,), {})
+    LibOrdered = type("LibOrdered", (collections.OrderedDict,), {})
+
+    class LibGeneric(typing.Generic[typing.TypeVar("T")]):
+        pass
+
+    class LibEnum(enum.Enum):
+        A = 1
+
+    class LibProtocol(typing.Protocol):
+        pass
+
+    LibOnProtocol = type("LibOnProtocol", (LibProtocol,), {})
+    _stated_library(monkeypatch, LibP, LibDeque, LibDecimal, LibABC, LibTuple, LibSet, LibStr, LibBytes, LibInt,
+                    LibFloat, LibComplex, LibArray, LibOrdered, LibGeneric, LibEnum, LibProtocol, LibOnProtocol)
+    refused = (LibP, LibDeque, LibDecimal, LibArray, LibOrdered)
+    assert [trust._native_contents(c) for c in refused] == [None] * len(refused)
+    f = _f()
+    assert not trust.hash_keepable(f, (LibP(_CallerObject, 1),))
+    assert not trust.hash_keepable(f, (LibP(_CallerObject),))
+    for value in (LibDeque([1]), LibDecimal(1), LibArray("i", [1]), LibOrdered(a=1)):
+        assert not trust.hash_keepable(f, (value,)), type(value)
+    # the twins: the plain C bases and the stateless mixins answer as before
+    assert [trust._native_contents(c) for c in (LibTuple, LibSet)] == [True, True]
+    plain = (LibStr, LibBytes, LibInt, LibFloat, LibComplex, LibGeneric, LibEnum, LibABC, LibOnProtocol)
+    assert [trust._native_contents(c) for c in plain] == [False] * len(plain)
+    assert trust.hash_keepable(f, (LibTuple((1, "a")), LibSet({2}), LibStr("s"), LibBytes(b"b"), LibInt(3),
+                                   LibFloat(0.5), LibComplex(1j), LibGeneric(), LibABC(), LibOnProtocol()))
+    assert not trust.hash_keepable(f, (LibTuple((_CallerObject(),)),))
+
+
+def test_short_k1_wrong_fix_the_heap_type_flag_keeps_a_caller_value_in_a_library_partial(monkeypatch):
+    import functools
+
+    def heap_flag_rule(t):  # a base refused only when it is a static C type (no Py_TPFLAGS_HEAPTYPE)
+        answer = False
+        for base in t.__mro__:
+            if base is object or trust.is_library_class(base):
+                continue
+            if base in (tuple, frozenset):
+                answer = True
+            elif base in (str, bytes, int, float, complex):
+                continue
+            elif not base.__flags__ & (1 << 9):
+                return None
+        return answer
+
+    if not functools.partial.__flags__ & (1 << 9):
+        pytest.skip("functools.partial is a static type on this interpreter")  # an extension heap type on 3.12+
+    LibP = _partial_class()
+    _stated_library(monkeypatch, LibP)
+    monkeypatch.setattr(trust, "_native_contents", heap_flag_rule)
+    assert heap_flag_rule(LibP) is False
+    assert trust.hash_keepable(_f(), (LibP(_CallerObject, 1),))  # red: a caller class kept inside the partial
+
+
+def test_short_k1_wrong_fix_the_module_name_rule_keeps_a_caller_value_in_a_library_partial(monkeypatch):
+    def module_name_rule(t):  # the tour-2 rule: a base is native storage only by its module's name
+        answer = False
+        for base in t.__mro__:
+            if base is object or trust.is_library_class(base):
+                continue
+            if base in (tuple, frozenset):
+                answer = True
+            elif base in (str, bytes, int, float, complex):
+                continue
+            elif getattr(base, "__module__", None) in {"builtins", "collections", "_collections", "array"}:
+                return None
+        return answer
+
+    LibP = _partial_class()
+    _stated_library(monkeypatch, LibP)
+    monkeypatch.setattr(trust, "_native_contents", module_name_rule)
+    f = _f()
+    assert module_name_rule(LibP) is False
+    assert trust.hash_keepable(f, (LibP(_CallerObject, 1),))  # red: a caller class kept inside the partial
+
+
+def _every_library_class():
+    """every class the library's own judge (``trust.is_library_class``) calls its own, every module of
+    the package imported first (as the round-4 ratchet enumerates them)"""
+    import importlib
+    import pkgutil
+
+    import jacopy
+
+    for m in pkgutil.walk_packages(jacopy.__path__, "jacopy."):
+        try:
+            importlib.import_module(m.name)
+        except Exception:  # noqa: BLE001,S112 - an optional dependency missing: its classes are not loaded
+            continue
+    seen, stack = {}, [object]
+    while stack:
+        k = stack.pop()
+        for s in (type.__subclasses__(k) if issubclass(k, type) else k.__subclasses__()):
+            if id(s) not in seen:
+                seen[id(s)] = s
+                stack.append(s)
+    return [c for c in seen.values() if trust.is_library_class(c)]
+
+
+#: the non-library bases library classes are built on today besides ``trust.plain_bases()``, each refused
+#: (not plain) on purpose; a new one is a new row here after review (exceptions and metaclasses are each
+#: judged as one family)
+_REFUSED_BASES = (dict, set, list)
+
+
+def _reviewed_refused(base) -> bool:
+    return any(base is r for r in _REFUSED_BASES) or issubclass(base, (BaseException, type))
+
+
+def test_short_k1_ratchet_every_library_class_is_on_the_plain_bases_or_a_reviewed_refused_one():
+    classes = _every_library_class()
+    assert len(classes) > 100, len(classes)
+    plain = trust.plain_bases()
+    unreviewed, wrongly_plain = [], []
+    for cls in classes:
+        extra = [b for b in cls.__mro__
+                 if not trust.is_library_class(b) and not any(b is p for p in plain)]
+        new = [b for b in extra if not _reviewed_refused(b)]
+        if new:
+            unreviewed.append((cls, new))
+        if extra and trust._native_contents(cls) is not None:
+            wrongly_plain.append(cls)
+    assert unreviewed == [], unreviewed
+    assert wrongly_plain == [], wrongly_plain
+
+
+def test_short_k1_ratchet_wrong_fix_a_library_class_on_a_new_base_turns_it_red(monkeypatch):
+    LibP = _partial_class()
+    _stated_library(monkeypatch, LibP)
+    with pytest.raises(AssertionError, match="LibP"):
+        test_short_k1_ratchet_every_library_class_is_on_the_plain_bases_or_a_reviewed_refused_one()
+
+
 # ------------------------------------------------------------ K2 tour 2: a shared tuple DAG is scanned once per value
 
 
