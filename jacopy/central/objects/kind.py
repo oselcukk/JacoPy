@@ -713,8 +713,9 @@ def _structural_operator_degree(expr) -> Optional[Degree]:
 
     if isinstance(expr, Atom):
         return _as_degree_or_none(own_degree(expr))
-    parts = [expr.a, expr.b] if type(expr) is Commutator else list(expr.children) \
-        if type(expr) in (Product, Neg, Sum) else None
+    t = type(expr)
+    parts = [expr.a, expr.b] if t is Commutator else list(expr.children) \
+        if (t is Product or t is Neg or t is Sum) else None
     if not parts:
         return None
     degrees = [_structural_operator_degree(p) for p in parts]
