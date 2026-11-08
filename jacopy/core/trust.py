@@ -902,14 +902,24 @@ def hash_keepable(node, key) -> bool:
     """May the library hash of the MARKED node ``node`` (a pure library
     tree), computed from ``key`` (its ``_key()``), be kept in its mark
     (K-SAG PERF-2)? Only when every leaf of ``key`` (through exact tuples
-    and frozensets) is an exact builtin scalar, or an expression that is an
-    EDGE of ``node`` (pure with it) or itself known pure: then the hash is
-    the library's code over immutable values alone. A key holding any other
-    value (a caller's object, a library object holding who knows what, an
-    expression outside the pure tree) is hashed afresh at every call, as
-    before — a caller's class is re-asked (D1)."""
-    edges = None
-    stack = [key]
+    and frozensets) is a PLAIN value (:func:`_plain_value`): an exact builtin
+    scalar; a compound expression carrying the mark with its own hash kept;
+    an atom of a library class every field of which is a plain value, an
+    exact ``Degree`` or a library ``Bundle`` of plain fields. Then the hash
+    is the library's code over immutable values alone.
+
+    The pure-tree mark reads EDGES only: an atom's non-edge PAYLOAD — a
+    caller-made calculus behind ``d`` (its ``identity_fields`` feed ``d``'s
+    key; KC r3 K-5), a caller's bracket object in a ``BracketApply`` — is no
+    edge, so the mark does not vouch for it. A key reaching any other value
+    is hashed afresh at every call, as before: a caller's object is re-asked
+    (D1)."""
+    return _plain_value(key)
+
+
+def _plain_value(root) -> bool:
+    """:func:`hash_keepable`'s test of one value (iterative)."""
+    stack = [root]
     while stack:
         v = stack.pop()
         t = type(v)
@@ -918,15 +928,51 @@ def hash_keepable(node, key) -> bool:
         if t is tuple or t is frozenset:
             stack.extend(v)
             continue
-        if _is_expr(v):
-            if _known_pure(v):
-                continue
-            if edges is None:
-                edges = _edges_or_none(node) or ()
-            if any(v is e for e in edges):
-                continue
+        if _HONEST_LIBRARY.get(id(t)) is t and _is_expr(v):
+            if not _is_atom(v):
+                meta = getattr(v, "_meta", None)
+                if type(meta) is _NODE_META[0] and type(meta.hash) is int:
+                    continue  # a marked compound whose own key passed this test
+                return False
+            stack.extend(_atom_fields(v))
+            continue
+        if _library_value(v, t):
+            continue
         return False
     return True
+
+
+def _atom_fields(a) -> list:
+    """Every field value of the library atom ``a`` (its slots and instance
+    dictionary, :func:`jacopy.core.fields.field_values`; the pure-tree mark
+    is no field)."""
+    fields = _FIELDS[0]
+    if fields is None:
+        from jacopy.core import fields
+
+        _FIELDS[0] = fields
+    return [v for _name, v in fields.field_values(a)]
+
+
+def _library_value(v, t) -> bool:
+    """An exact library ``Degree``; a bundle of a library class whose name is
+    an exact ``str`` and whose dimension an exact ``int`` or ``None``; a
+    calculus of a LIBRARY calculus class (its identity fields are the
+    snapshot its constructor took, read by library code; a caller's
+    subclass may answer them with code of its own: refused, KC r3 K-5):
+    values hashed by library code over what never changes."""
+    from jacopy.central.calculus.bracket_calculus import BracketCalculus  # noqa: WPS433 - above core
+    from jacopy.central.objects.bundle import Bundle  # noqa: WPS433 - the bundle sits above core
+    from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
+
+    if t is Degree:
+        return True
+    if not is_library_class(t):
+        return False
+    if is_nominal_class(t, Bundle):
+        name, dim = Bundle.name.fget(v), Bundle.dim.fget(v)
+        return type(name) is str and (dim is None or type(dim) is int)
+    return is_nominal_class(t, BracketCalculus)
 
 
 def _marked_pure(x, t) -> bool:

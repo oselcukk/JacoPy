@@ -415,3 +415,78 @@ def test_s3_wrong_fix_a_hash_kept_past_the_key_scan_hides_the_late_method(monkey
     first = hash(node)
     MyBracket.__hash__ = lambda s: 7
     assert hash(node) == first != _hash_reference(node)  # red: the widened cache answers stale
+
+
+# ------------------------------------------------------------ step 4: an atom's non-edge payload (KC r3 K-5)
+
+
+def _caller_calculus_node():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import BracketCalculus
+
+    class MyCalc(BracketCalculus):
+        pass
+
+    calc = MyCalc("my-calc", anchor=lambda s: s, bracket=lambda a, b: Integer(0))
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    node = Act(calc.d, f)  # ``d`` carries the caller's calculus as a PAYLOAD (no edge)
+    return MyCalc, calc, node
+
+
+def test_s4_the_pure_mark_reads_edges_only_as_before():
+    # The mark is pure_library_tree's (O2 / O6 / O8) edge-only fact: a library node whose atom
+    # carries a caller-made calculus payload is a pure tree, as it was before PERF-2 (the memo's
+    # (True, ()) entry); what the mark may NOT vouch for is that payload's hash.
+    _MyCalc, calc, node = _caller_calculus_node()
+    assert trust.pure_library_tree(node) == (_reference_walk(node) == (True, True))
+    assert trust.pure_library_tree(node) and type(_meta(node)) is NodeMeta
+    hash(node)
+    assert _meta(node).hash is not None and type(_meta(node).hash) is not int  # not kept
+    assert not trust.hash_keepable(node, node._key())
+
+
+def test_s4_a_caller_calculus_identity_changed_later_is_seen_by_the_hash():
+    MyCalc, calc, node = _caller_calculus_node()
+    trust.honest_identity(node)
+    first = hash(node)
+    assert hash(node) == first == _hash_reference(node)
+    MyCalc.identity_fields = lambda self: ("another",)  # assigned after use
+    assert hash(node) == _hash_reference(node) != first
+
+
+def test_s4_twin_a_library_calculus_free_d_keeps_its_hash():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
+
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    node = Act(ExteriorDerivative("bare"), f)  # no calculus payload: plain fields only
+    assert trust.pure_library_tree(node)
+    assert hash(node) == _hash_reference(node) and hash(node) == _hash_reference(node)
+    assert type(_meta(node).hash) is int
+
+
+def test_s4_wrong_fix_a_scan_trusting_every_pure_edge_keeps_the_stale_hash(monkeypatch):
+    from jacopy.core import expr
+
+    def edge_trusting(node, key):  # S3's first scan: an expression known pure or an edge passes
+        stack = [key]
+        while stack:
+            v = stack.pop()
+            if type(v) in (str, int, bool, float, type(None), bytes):
+                continue
+            if type(v) in (tuple, frozenset):
+                stack.extend(v)
+                continue
+            if isinstance(v, Expr) and (trust._known_pure(v) or any(v is e for e in trust._edges_or_none(node))):
+                continue
+            return False
+        return True
+
+    monkeypatch.setattr(expr, "_hash_keepable", edge_trusting)
+    MyCalc, calc, node = _caller_calculus_node()
+    trust.honest_identity(node)
+    first = hash(node)
+    MyCalc.identity_fields = lambda self: ("another",)
+    assert hash(node) == first != _hash_reference(node)  # red: the payload's change is missed
