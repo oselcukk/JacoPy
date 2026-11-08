@@ -932,7 +932,9 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
         from jacopy.central.objects.kind import _valued_as_tensor
 
         a, b = ((_valued_as_tensor(k) or k) if k.kind == "valued_form" else k for k in (a, b))
-    if any(k.kind in ("form", "multivector") and is_unknown(k.degree) for k in (a, b)):
+    from jacopy.central.objects.kind import kind_degree  # THE read of a typing's degree (F26-T gate r2, ruling 4)
+
+    if any(k.kind in ("form", "multivector") and is_unknown(kind_degree(k)) for k in (a, b)):
         # an INHOMOGENEOUS side (an element of Ω^• or Λ^• of no single degree):
         # the other side is compared in the SAME graded algebra, by THE reading
         # the sum typing makes (kind._graded_terms: beside a form a function is a
@@ -946,12 +948,12 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
         return f"the sides have different degrees: {ca} vs {cb}"
     from jacopy.core.symbolic_degree import Degree as _Degree
 
-    if isinstance(a.degree, _Degree) and isinstance(b.degree, _Degree) and a.degree != b.degree \
-            and not (a.zero or b.zero):
+    da, db = kind_degree(a), kind_degree(b)
+    if isinstance(da, _Degree) and isinstance(db, _Degree) and da != db and not (a.zero or b.zero):
         # a symbolic degree on a side (K-SAG F25-T4): the sides agree in degree
         # only under an equation — no degree is assumed for it
-        return (f"the sides have the degrees {a.degree!r} and {b.degree!r}: the goal is well typed only "
-                f"when {a.degree!r} = {b.degree!r} (a symbolic degree; declare it to prove the goal)")
+        return (f"the sides have the degrees {da!r} and {db!r}: the goal is well typed only "
+                f"when {da!r} = {db!r} (a symbolic degree; declare it to prove the goal)")
     if a.signature is not None and b.signature is not None and a.signature != b.signature:
         return f"the sides have different tensor signatures: {a.signature} vs {b.signature}"
     if a.values is not None and b.values is not None and not a.values.same_type(b.values):

@@ -172,6 +172,8 @@ def double_coset_min_rep(
     """
     m = n + 2
     peak_candidates = peak_table = 1
+    if not isinstance(slot_chain, StabilizerChain):  # a permutation group's chain (its point count, no grading)
+        raise TypeError(f"slot_chain must be a StabilizerChain, not {type(slot_chain).__name__}")
     if slot_chain.degree != m or tuple(slot_chain.base) != tuple(range(n + 1)):
         raise ValueError("slot chain must have base 0..n on n + 2 points")
     g = list(g)

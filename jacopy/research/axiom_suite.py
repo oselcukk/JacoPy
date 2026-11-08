@@ -36,8 +36,16 @@ from jacopy.research.block_matrix import BlockMatrix
 from jacopy.research.sections import (
     GeneralizedSection,
     SectionType,
+    Slot,
     sum_components,
 )
+
+
+def _slot_degree(slot: Slot) -> int:
+    """The form degree a section type's SLOT states (a record of the type, no expression)."""
+    if not isinstance(slot, Slot):
+        raise TypeError(f"not a section-type slot: {type(slot).__name__}")
+    return slot.degree
 
 
 # ------------------------------------------------------------------ #
@@ -297,9 +305,9 @@ class AxiomSuite:
         self.structures = tuple(structures)
         self.declare_fi = declare_fi
         self.extra_rules = tuple(extra_rules)
-        slots: "Tuple[Kind, ...]" = tuple(data.type)  # the section type's slot kinds (no expression)
+        slots: "Tuple[Slot, ...]" = tuple(data.type)  # the section type's slots (no expression)
         self._top = max(
-            (s.degree for s in slots if s.kind == "form"), default=0
+            (_slot_degree(s) for s in slots if s.kind == "form"), default=0
         )
         self.last_engine = None
 
@@ -457,7 +465,7 @@ class AxiomSuite:
         self.last_engine = eng
         return eng
 
-    def _evaluate(self, comp: Expr, slot: "Kind", *, avoid: Optional[set] = None) -> Expr:
+    def _evaluate(self, comp: Expr, slot: Slot, *, avoid: Optional[set] = None) -> Expr:
         """The scalar/evaluated face of one component, on evaluation
         symbols FRESH with respect to ``comp`` (names not occurring in
         it)."""
@@ -466,7 +474,7 @@ class AxiomSuite:
             return Act(comp, self._fresh_probe(avoid, (comp,)))
         if slot.kind == "function":
             return comp
-        k = slot.degree
+        k = _slot_degree(slot)
         if k == 0:
             return comp
         slots = self._fresh_vectors(k, avoid)

@@ -41,7 +41,6 @@ from jacopy.core.trust import record_kind as _t_record_kind
 from jacopy.core.trust import key_of as _t_key_of
 
 import contextvars
-import dataclasses
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Iterable, Optional, Tuple
@@ -89,13 +88,9 @@ def property_content(prop) -> Optional[tuple]:
     ``proof`` are bookkeeping, not content)."""
     if prop is None:
         return None
-    payload = ()
-    if dataclasses.is_dataclass(prop):
-        payload = tuple(
-            (f.name, _hashable(getattr(prop, f.name)))
-            for f in dataclasses.fields(prop)
-            if f.name not in ("provenance", "proof")
-        )
+    from jacopy.central.objects.kind import declaration_payload  # noqa: WPS433 - THE degree judge reads a Graded's
+
+    payload = tuple((name, _hashable(value)) for name, value in declaration_payload(prop))
     return (type(prop), payload)
 
 

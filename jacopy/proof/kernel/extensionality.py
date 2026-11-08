@@ -270,7 +270,7 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) 
     (``()`` when it qualifies). Registry reads are recorded on the
     enclosing read log (they are the certificate's hypotheses)."""
     from jacopy.central.calculus.scalars import is_real_constant
-    from jacopy.central.objects.kind import declared_graded, kind_of
+    from jacopy.central.objects.kind import declared_graded, graded_degree, kind_of
     from jacopy.core.properties import Graded
 
     avoid = tuple(avoid)
@@ -286,7 +286,7 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) 
         declared = False
         own_graded = declared_graded(f, registry, read="peek")  # THE degree judge: all_for's Graded answer (F26-T T0.0)
         for prop in registry.all_for(f):
-            if isinstance(prop, Graded) and prop is own_graded and own_graded.degree == 0:
+            if isinstance(prop, Graded) and prop is own_graded and graded_degree(own_graded) == 0:
                 continue
             declared = True
             reasons.append(f"the registry declares {prop!r} on it (a generic probe carries no property)")
@@ -299,7 +299,7 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) 
             # only a claimed name needs the probe's own declaration (a fresh probe reads nothing);
             # recorded: the probe's function typing is then a certificate fact
             own = declared_graded(f, registry)
-            besides = (f, own) if own is not None and own.degree == 0 else None
+            besides = (f, own) if own is not None and graded_degree(own) == 0 else None
             if name in registry.claimed_names(besides=besides):
                 reasons.append(
                     f"the registry holds a declaration involving the name {name!r} besides its own "
