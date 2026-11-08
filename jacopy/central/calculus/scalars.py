@@ -319,11 +319,19 @@ def _value_degree_parity(n: Expr, registry: PropertyRegistry):
 def _consistently_odd(n: Expr, registry: PropertyRegistry) -> bool:
     """``n`` declared ``AntiCommuting`` and no graded value
     (:func:`_value_degree_parity` ``None``: an operator, an ungraded symbol)
-    reads as an odd element: not a function by THE type source and its raw
-    ``Graded`` absent or a concrete odd degree (a symbolic or an even degree
-    is no shown parity)."""
-    from jacopy.central.objects.kind import declared_degree, kind_of  # noqa: WPS433 - central objects sit above this module
+    reads as an odd element only as far as THE degree judge certifies it
+    (:func:`~jacopy.central.objects.kind.anticommuting_parity`, K-SAG F26-T
+    T0.0 gate r1, K1 S-1): a node whose own type gives it a degree is odd
+    when that degree is (an even one contradicts the declaration: the
+    judge raises, the profile reads no permission); a node whose type gives
+    none (a bare symbol) is odd when it is not a function by THE type
+    source and its raw ``Graded`` is absent or a concrete odd degree (a
+    symbolic or an even degree is no shown parity)."""
+    from jacopy.central.objects.kind import anticommuting_parity, declared_degree, kind_of  # noqa: WPS433 - central objects sit above this module
 
+    certified = anticommuting_parity(n)
+    if certified is not None:
+        return certified
     if kind_of(n, registry).kind in ("function", "zero"):
         return False
     graded = declared_degree(n, registry, read="raw")  # THE degree judge's raw read (K-SAG F26-T T0.0)
@@ -439,6 +447,21 @@ def _record_order_reads(profile: OrderProfile, registry: PropertyRegistry) -> No
             registry.lookup(n, cls, record=True)
         if isinstance(n, (Integer, Rational)):
             declared_graded(n, registry, read="raw_recorded")
+    _note_odd(profile.odd_nodes)
+
+
+def _note_odd(nodes) -> None:
+    """A verdict that relies on the oddness of ``AntiCommuting`` nodes
+    records the condition THE degree judge certified it under (a symbolic
+    own degree: "its degree is odd", K-SAG F26-T T0.0 gate r1, K1 S-1)."""
+    from jacopy.central.objects.kind import anticommuting_parity  # noqa: WPS433 - THE degree judge
+    from jacopy.errors import JacoPyError  # noqa: WPS433
+
+    for n in nodes:
+        try:
+            anticommuting_parity(n, note=True)
+        except JacoPyError:  # a contradiction never made the node odd: nothing to state
+            continue
 
 
 def order_constant(c: Expr, registry: Optional[PropertyRegistry]) -> bool:
@@ -731,9 +754,11 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
     if registry is None:
         registry = PropertyRegistry()
     pa, pb = order_profile(a, registry), order_profile(b, registry)
-    for p in (pa, pb):
+    for p, x in ((pa, a), (pb, b)):
         if p.declared:
             _record_order_reads(p, registry)
+        if p.odd:
+            _note_odd((x,))
     if pa.budget or pb.budget:
         return Verdict(Status.UNRECOGNIZED, "budget"), None
     if pa.hidden or pb.hidden:

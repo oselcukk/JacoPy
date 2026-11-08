@@ -224,10 +224,18 @@ def _atom_subject(expr=None, cls=None) -> bool:
 def _scalar_shape(expr=None, cls=None, registry=None) -> Optional[str]:
     """``Scalar``: read on an ATOM by THE constant predicate
     (:func:`~jacopy.central.calculus.scalars.is_real_constant`); a compound
-    is constant by its leaves, its own ``Scalar`` is read by nobody."""
-    if _atom_subject(expr, cls):
-        return None
-    return "the constant judgment reads a compound by its leaves, never its own Scalar; declare it on the leaves"
+    is constant by its leaves, its own ``Scalar`` is read by nobody. An
+    atom whose OWN type is known and is no function (a form, a vector
+    field, an operator, a tensor) is not a constant function: the constant
+    predicate reads its type and never the declaration, which contradicts
+    it (K-SAG F26-T T0.0 gate r1, K1 K-5 / KT K-5: refused like ``Closed``
+    on a vector field)."""
+    if not _atom_subject(expr, cls):
+        return ("the constant judgment reads a compound by its leaves, never its own Scalar; declare it on "
+                "the leaves")
+    return _typed_against(expr, cls, ("function", "zero"),
+                          "a constant is a function, and its type is not one: the constant judgment reads the "
+                          "type, never the declaration")
 
 
 def _slot_symmetry_shape(expr=None, cls=None, registry=None) -> Optional[str]:
@@ -267,10 +275,11 @@ def _typed_against(expr, cls, kinds, why, *, degree=None) -> Optional[str]:
         from jacopy.central.objects.metric import InverseMetric, Metric
         from jacopy.central.objects.multivector import PVector
         from jacopy.central.objects.tensor import Tensor
+        from jacopy.central.objects.vector_field import VectorField
         from jacopy.core.expr import Integer, Rational
 
         fixed = {Derivation: "operator", Tensor: "tensor", Metric: "tensor", InverseMetric: "tensor",
-                 Integer: "function", Rational: "function", PVector: "multivector"}
+                 Integer: "function", Rational: "function", PVector: "multivector", VectorField: "vector"}
         for klass, kind in fixed.items():
             if issubclass(cls, klass) and kind not in kinds:
                 return why
@@ -626,22 +635,30 @@ class PropertyRegistry:
           ``{f, g}``, ``Flat(g)``; the classes ``Sum``, ``Expr``,
           ``MetricValue``) is rewritten by rules and normalizers that
           derive its order from its parts, and the restriction is lost.
-        * ``Graded``: where the library reads the node's degree from its
-          TYPE (:meth:`_type_degree`: a function 0, a form / p-vector its
-          degree, a vector 1) the judges read the type, never the
-          declaration, so the declaration must agree with it: on a node with
-          edges it must be that very degree; on a leaf its difference must
-          not be a nonzero constant nor odd (a symbolic gap of an undecided
-          parity is an equation on the degree variables). Where no degree is
-          read from the type (a bare symbol, a metric, an operator) the
-          declaration is read by the order judgment of a leaf only: a node
-          with edges refuses it. A symbolic degree on a node with edges is
-          refused (its type is what is read). A library class whose
-          instances carry a degree of their own (``Form``, ``PVector``,
-          ``EndoForm``, and a class above them such as ``Atom``) states one
-          degree of instances of several: refused; a vector-field class
-          (every instance of degree 1) and a numeral class (degree 0) are
-          compared like a leaf.
+          ``AntiCommuting`` states an ODD element: a leaf (or a leaf class)
+          whose type gives it an even degree (``L_X``, a degree-0
+          derivation, a metric, a tensor class) is refused
+          (:meth:`_odd_disagreement`, THE degree judge's parity reading).
+        * ``Graded``: the declaration is compared with the degree THE
+          degree judge reads from the node's TYPE (:meth:`_type_degree`:
+          a function 0, a form / p-vector its degree, a vector 1, an
+          operator atom its own degree, a compound operator the degree its
+          operands give it, a tensor leaf 0); the judges read the type,
+          never the declaration, so the declaration must agree with it: on
+          a node with edges it must be that very degree (a symbolic one
+          identically); on a leaf its difference must not be a nonzero
+          constant nor odd (a symbolic gap of an undecided parity is an
+          equation on the degree variables, and the equations of all the
+          registry's declarations must have a common solution). Where no
+          degree is read from the type (a bare symbol) the declaration is
+          the reading of a leaf only: a node with edges refuses it. A
+          library class whose instances carry a degree of their own
+          (``Form``, ``PVector``, ``EndoForm``, a derivation class, a class
+          stating a ``degree``, and a class above them such as ``Atom``)
+          states one degree of instances of several: refused; a
+          vector-field class (every instance of degree 1), a numeral class
+          (degree 0) and a tensor class (degree 0) are compared like a
+          leaf.
 
         A caller's node or class is a leaf for the library (never rewritten,
         its declaration stands). A node whose edges or type cannot be read
@@ -651,17 +668,21 @@ class PropertyRegistry:
 
         if not isinstance(prop, (NonCommuting, AntiCommuting, Graded)):
             return
+        own = None
         if cls is not None:
             if not (isinstance(cls, type) and is_library_class(cls)):
                 return
             leaf = self._leaf_class(cls)
             subject = f"the library class {cls.__name__}"
             if leaf:
-                if not isinstance(prop, Graded):
-                    return
                 varies, own = self._class_degree(cls)
-                why = ("its instances carry degrees of their own, which the library reads from their type"
-                       if varies else self._graded_disagreement(prop, own, leaf=True))
+                if isinstance(prop, AntiCommuting):
+                    why = None if varies else self._odd_disagreement(own)
+                elif not isinstance(prop, Graded):
+                    return
+                else:
+                    why = ("its instances carry degrees of their own, which the library reads from their type"
+                           if varies else self._graded_disagreement(prop, own, leaf=True))
             else:
                 why = "its nodes carry Expr edges; declare it on the leaf objects"
         else:
@@ -670,11 +691,22 @@ class PropertyRegistry:
             leaf = self._leaf_node(expr)
             subject = f"the library node {expr!r}"
             if not isinstance(prop, Graded):
-                if leaf:
+                if not leaf:
+                    why = "a node with Expr edges; declare it on the leaf objects"
+                elif isinstance(prop, AntiCommuting):
+                    why = self._odd_disagreement(self._type_degree(expr, leaf=True))
+                else:
                     return
-                why = "a node with Expr edges; declare it on the leaf objects"
             else:
-                why = self._graded_disagreement(prop, self._type_degree(expr, leaf=leaf), leaf=leaf)
+                own = self._type_degree(expr, leaf=leaf)
+                why = self._graded_disagreement(prop, own, leaf=leaf)
+        if why is None and isinstance(prop, Graded) and own is not None:
+            # the equations of the symbolic declarations must have a common solution (KT K-2)
+            from jacopy.central.objects.kind import inconsistent_degree_equations  # noqa: WPS433
+
+            gap = prop.degree - own
+            if gap.as_int() is None:
+                why = inconsistent_degree_equations(self, extra=(gap,))
         if why is None:
             return
         from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
@@ -710,19 +742,48 @@ class PropertyRegistry:
             f"{prop!r} declared on {subject}: {why}. A declaration no judge reads would be lost"
         )
 
+    def predicate_declaration_conflict(self, expr: Expr) -> None:
+        """THE unread-declaration guard of the PREDICATE route (K-SAG F26-T
+        T0.0 gate r1, K1 K-4). A predicate's subjects cannot be judged when it
+        is declared (the nodes it matches include those an engine builds
+        mid-proof), so the guard runs where a node is READ: THE typing asks
+        it of every node it types under this registry
+        (:func:`~jacopy.central.objects.kind.kind_of`). A library property a
+        predicate declares on a node of a shape no judge reads (``Symmetric``
+        on a wedge, ``Scalar`` on a sum or on a 1-form, ``Closed`` on a vector
+        field: :func:`declaration_readers`) contradicts that node:
+        :class:`~jacopy.errors.ConflictingDeclarationError`, and no verdict
+        holding the node is reached. A caller's property class is the
+        caller's business."""
+        if not self._by_predicate:
+            return
+        rows = None
+        for pred, prop in tuple(self._by_predicate):
+            if rows is None:
+                rows = declaration_readers()
+            row = next((entry for klass, entry in rows.items() if type(prop) is klass), None)
+            if row is None or row[2] is _anything:
+                continue
+            if not pred(expr):
+                continue
+            why = row[2](expr=expr, registry=self)
+            if why is None:
+                continue
+            from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+            raise ConflictingDeclarationError(
+                f"{prop!r} declared by a predicate that matches {expr!r}: {why}. A declaration no judge "
+                "reads would be lost"
+            )
+
     @staticmethod
     def _leaf_node(expr: Expr) -> bool:
         """Is the library node ``expr`` a LEAF: an atom with no Expr edge (an
-        edge set that cannot be read: no leaf)?"""
-        from jacopy.core.expr import Atom  # noqa: WPS433
-        from jacopy.core.fields import edges  # noqa: WPS433
+        edge set that cannot be read: no leaf)? THE degree judge's leaf
+        reading (:func:`~jacopy.central.objects.kind.leaf_node`)."""
+        from jacopy.central.objects.kind import leaf_node  # noqa: WPS433 - the type source sits above core
 
-        if not isinstance(expr, Atom):
-            return False
-        try:
-            return not edges(expr)
-        except Exception:  # noqa: BLE001 - edges that cannot be read: no leaf
-            return False
+        return leaf_node(expr)
 
     @staticmethod
     def _leaf_class(cls: Type[Expr]) -> bool:
@@ -788,11 +849,11 @@ class PropertyRegistry:
                 return None
             return "no degree is read from its type and it carries Expr edges; declare it on the leaf objects"
         if not leaf:
+            if (prop.degree - own).as_int() == 0:
+                return None  # exactly the degree its type gives it (a symbolic one too: an + bn, Graded(n))
             if symbolic:
                 return f"a symbolic degree on a node with Expr edges, whose type is read (degree {own})"
-            if (prop.degree - own).as_int() != 0:
-                return f"its type gives it degree {own}"
-            return None
+            return f"its type gives it degree {own}"
         try:
             gap = prop.degree - own
             fixed, parity = gap.as_int(), gap.parity()
@@ -801,6 +862,18 @@ class PropertyRegistry:
         if (fixed is not None and fixed != 0) or (fixed is None and parity == 1):
             return f"its type gives it degree {own}"
         return None
+
+    @staticmethod
+    def _odd_disagreement(own) -> Optional[str]:
+        """Why ``AntiCommuting`` (an ODD element: THE degree judge's parity
+        reading, :func:`~jacopy.central.objects.kind.anticommuting_parity`)
+        disagrees with the degree ``own`` the subject's type gives it, or
+        ``None`` (no degree read, an odd one, or a symbolic one of an
+        undecided parity: an equation "its degree is odd", stated when a
+        verdict relies on it). K-SAG F26-T T0.0 gate r1, K1 S-1."""
+        if own is None or own.parity() != 0:
+            return None
+        return f"its type gives it the even degree {own}, and an anticommuting element is odd"
 
     @staticmethod
     def _numeral_order_conflict(prop: Property, *, expr: Optional[Expr] = None,

@@ -623,29 +623,75 @@ def _as_degree_or_none(value) -> Optional[Degree]:
     return value if isinstance(value, Degree) else None
 
 
-def _operator_degree(expr) -> Optional[Degree]:
-    """The operator-grading degree of an ATOM carrying a ``degree``
-    attribute (:func:`own_degree`, ``"declared"``), else ``None``."""
+def _operator_degree(expr, typed: Optional[Kind] = None) -> Optional[Degree]:
+    """The operator-grading degree of ``expr``: an ATOM's ``degree``
+    attribute (:func:`own_degree`, ``"declared"``); a COMPOUND operator
+    (``typed`` an operator: a graded commutator ``[A, B]``, a composition
+    ``A·B``, ``−A``, a sum of one degree) the degree its operands give it,
+    read by THE degree law without a registry (``|[A, B]| = |A| + |B|``,
+    ``|A·B| = |A| + |B|``; every atom read through this judge); else
+    ``None`` (K-SAG F26-T T0.0 gate r1, K1 K-3: the reading is sound with
+    the declaration guard switched off)."""
     from jacopy.core.expr import Atom  # noqa: WPS433
 
-    if not isinstance(expr, Atom):
+    if isinstance(expr, Atom):
+        return _as_degree_or_none(own_degree(expr))
+    if typed is None or typed.kind != "operator":
         return None
-    return _as_degree_or_none(own_degree(expr))
+    from jacopy.algebra.derivation import degree_of  # noqa: WPS433 - the degree law sits above the objects
+    from jacopy.errors import JacoPyError  # noqa: WPS433
+
+    try:
+        deg = degree_of(expr, None)
+    except (ValueError, TypeError, JacoPyError, RecursionError):  # the degree law's documented "no degree"
+        return None
+    return deg if isinstance(deg, Degree) else None
+
+
+def leaf_node(expr) -> bool:
+    """Is ``expr`` a LEAF: an atom with no Expr edge (an edge set that
+    cannot be read: no leaf)? THE leaf reading of the degree judge and of
+    the registry's declaration guards."""
+    from jacopy.core.expr import Atom  # noqa: WPS433
+    from jacopy.core.fields import edges  # noqa: WPS433
+
+    if not isinstance(expr, Atom):
+        return False
+    try:
+        return not edges(expr)
+    except Exception:  # noqa: BLE001 - edges that cannot be read: no leaf
+        return False
+
+
+def _edged_library_node(expr) -> bool:
+    """A LIBRARY node with Expr edges: its degree is the one its type gives
+    it, never a declaration (a caller's node is a leaf for the library)."""
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+    return is_library_class(type(expr)) and not leaf_node(expr)
 
 
 def _exterior_degree(expr, typed: Kind, operator: Optional[Degree]) -> Optional[Degree]:
     """The intrinsic order degree of ``expr`` from its type (see
-    :class:`DegreeReading`)."""
+    :class:`DegreeReading`). A tensor is degree 0 where its type really is
+    a tensor field: a tensor LEAF (``Metric``, ``Tensor``; Q-T00-1). A
+    compound the typing calls a tensor (``a ⊗ X``, ``a + X``, ``T + a·X``)
+    has no one order degree from its type: ``None`` (K-SAG F26-T T0.0 gate
+    r1, KT K-3: the degree law grades ``a ⊗ X`` 1, ``a ⊗ b`` 2, and an
+    inhomogeneous sum not at all — the judge never reads a second answer).
+    A type of ANY degree (``any_degree``) reads none."""
     if isinstance(expr, Symbol):
         stated = user_declared_kind(expr)
         if stated is not None:
             typed = stated  # a caller's symbol class states its own type: the registry is compared with it
+    if typed.any_degree:
+        return None
     if typed.kind in ("function", "zero"):
         return Degree.const(0)
     if typed.kind in ("form", "valued_form", "vector", "multivector"):
         return typed.degree if isinstance(typed.degree, Degree) else None
     if typed.kind == "tensor":
-        return Degree.const(0)
+        return Degree.const(0) if leaf_node(expr) and typed.parts is None else None
     if typed.kind == "operator":
         return operator
     return None
@@ -665,10 +711,21 @@ def degree_reading(expr, registry=None, *, typed: Optional[Kind] = None, read: s
     node's exterior degree IS its operator degree, so it is always read there)."""
     if typed is None:
         typed = kind_of(expr, registry)
-    operator = _operator_degree(expr) if operator or typed.kind == "operator" else None
+    operator = _operator_degree(expr, typed) if operator or typed.kind == "operator" else None
     exterior = _exterior_degree(expr, typed, operator)
     declared = declared_degree(expr, registry, read=read)
     reading = _judged(expr, DegreeReading(operator, exterior, declared), typed.kind)
+    if reading.equation is not None and registry is not None:
+        # the equations the registry's declarations put on the degree variables must have a
+        # common solution: two declarations of one variable read as n = 1 and n = 2 make no
+        # reading at all (K-SAG F26-T T0.0 gate r1, KT K-2)
+        why = inconsistent_degree_equations(registry, extra=(reading.equation,))
+        if why is not None:
+            from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+            raise ConflictingDeclarationError(
+                f"{expr!r} is declared Graded({declared}), read as its own degree {exterior}: {why}"
+            )
     if reading.equation is not None and read in ("get", "raw_recorded"):
         # a symbolic declaration is read as the node's own degree: the step relies on the
         # equation, stated as the caller's assumption (K-SAG F26-T Q-T00-2: visibly conditional)
@@ -682,15 +739,32 @@ def degree_reading(expr, registry=None, *, typed: Optional[Kind] = None, read: s
 def _judged(expr, reading: DegreeReading, kind: str = "unknown") -> DegreeReading:
     """Compare the exterior and the declared degree of ``reading``: a
     provable difference raises, an undecided symbolic one is the reading's
-    equation."""
+    equation. A LIBRARY node with Expr edges (:func:`_edged_library_node`)
+    has the degree its type gives it and nothing else: a declaration on it
+    that its type does not give EXACTLY — a different degree, a symbolic
+    one that is not identically its own, or any declaration where its type
+    now gives none (its operands changed after it was made) — contradicts
+    it (K-SAG F26-T T0.0 gate r1, KT K-4: a stale declaration is refused
+    when read)."""
     own, declared = reading.exterior_degree, reading.declared
-    if own is None or declared is None:
+    if declared is None:
         return reading
+    edged = _edged_library_node(expr)
+    if own is None:
+        if not edged:
+            return reading
+        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+        raise ConflictingDeclarationError(
+            f"{expr!r} is declared Graded({declared}) but its operands give it no one degree (typed "
+            f"{kind.replace('_', ' ')}): a declaration on a node with Expr edges is read only as the degree "
+            "its type gives it"
+        )
     gap = declared - own
     fixed, parity = gap.as_int(), gap.parity()
     if fixed == 0:
         return reading
-    if fixed is not None or parity == 1:
+    if fixed is not None or parity == 1 or edged:
         from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
 
         if not expr.is_atom:  # a compound: typed by its operands (the K-SAG F25-4 D Z-7 wording)
@@ -704,6 +778,154 @@ def _judged(expr, reading: DegreeReading, kind: str = "unknown") -> DegreeReadin
             "the declaration contradicts the node, and no reading uses either"
         )
     return replace(reading, equation=gap)
+
+
+def anticommuting_parity(expr, *, note: bool = False) -> Optional[bool]:
+    """THE parity reading of an ``AntiCommuting`` declaration on ``expr``
+    (K-SAG F26-T T0.0 gate r1, K1 S-1): an anticommuting element is ODD, so
+    the declaration is a degree reading and goes through this judge.
+
+    The node's own degree is the one its TYPE gives it without a registry
+    (:func:`degree_reading` under no registry: a form, a vector field, an
+    operator atom's own degree, a tensor leaf 0, a caller's stated degree):
+
+    * provably even (``Derivation("Dz", 0)``, ``L_X``, a metric) — the
+      declaration contradicts the node:
+      :class:`~jacopy.errors.ConflictingDeclarationError`, nothing reads it
+      as odd;
+    * provably odd (``d``, ``ι_X``, a vector field) — ``True``;
+    * symbolic of an undecided parity (``Derivation("Dn", n)``) — ``True``
+      under the equation "its degree is odd", stated as the caller's
+      assumption when ``note`` (a verdict that relies on the oddness records
+      it);
+    * no degree from the type (a bare symbol) — ``None``: the declaration
+      itself is the reading (read with the symbol's declared ``Graded``).
+
+    ``NonCommuting`` states no parity (only that no move is licensed); no
+    other library order property implies one."""
+    own = degree_reading(expr, None, operator=True).exterior_degree
+    if own is None:
+        return None
+    parity = own.parity()
+    if parity == 1:
+        return True
+    if parity == 0:
+        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+        raise ConflictingDeclarationError(
+            f"{expr!r} is declared AntiCommuting (an odd element) but its own degree {own} is even: "
+            "the declaration contradicts the node, and no reading uses it"
+        )
+    if note:
+        from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+        note_user_assumption(expr, f"its AntiCommuting declaration reads it odd: its own degree {own} is odd")
+    return True
+
+
+def inconsistent_degree_equations(registry, *, extra=()) -> Optional[str]:
+    """Why the equations the ``Graded`` declarations of ``registry`` put on
+    the degree variables (each symbolic declaration on a node whose type
+    gives it its own degree: ``declared − own = 0``), together with
+    ``extra``, have no common integer solution — or ``None`` when they may
+    have one (K-SAG F26-T T0.0 gate r1, KT K-2: a jointly inconsistent set
+    of recorded equations never stands behind a CLOSED). The linear part is
+    solved exactly (a nonlinear monomial is an unknown of its own: a sound
+    over-approximation of solvability); a variable fixed to a non-integer
+    value has no solution."""
+    return _unsolvable(tuple(extra) + _registry_degree_equations(registry))
+
+
+def _registry_degree_equations(registry) -> Tuple[Degree, ...]:
+    """The equations of every symbolic ``Graded`` declaration of
+    ``registry`` (exact on a node whose type gives it a degree, or on a
+    class whose instances share one), read from the registry's store (a
+    caller's stated degree is recorded as it is read). Never
+    cached: a declaration path asks it between bumping the version and
+    storing the declaration, and only a symbolic reading asks it at all."""
+    from jacopy.errors import JacoPyError  # noqa: WPS433
+
+    out = []
+    for expr, cls, declared in _symbolic_graded_declarations(registry):
+        if cls is not None:
+            varies, own = class_degree_reading(cls)
+            if varies:
+                continue
+        else:
+            try:
+                own = degree_reading(expr, None, operator=True).exterior_degree
+            except (JacoPyError, RecursionError):
+                continue  # a type that cannot be read states no equation
+        if own is None:
+            continue
+        gap = declared - own
+        if gap.as_int() is None:
+            out.append(gap)
+    return tuple(out)
+
+
+def _symbolic_graded_declarations(registry):
+    """``(expr, cls, degree)`` of every SYMBOLIC ``Graded`` declaration the
+    registry holds, exact (``cls`` ``None``) and by class (``expr``
+    ``None``): THE judge's enumeration of the registry's store."""
+    from jacopy.core.properties import Graded  # noqa: WPS433
+
+    for expr, bucket in registry._props.items():  # noqa: SLF001 - the registry's exact store
+        prop = bucket.of(Graded)
+        if prop is not None and prop.degree.as_int() is None:
+            yield expr, None, prop.degree
+    for cls, bucket in registry._by_class.items():  # noqa: SLF001 - the registry's class store
+        prop = bucket.of(Graded)
+        if prop is not None and prop.degree.as_int() is None:
+            yield None, cls, prop.degree
+
+
+def _unsolvable(equations) -> Optional[str]:
+    """Gaussian elimination over the rationals of the linear system
+    ``e = 0`` (``e`` in ``equations``; each nonlinear monomial its own
+    unknown): the reason the system has no integer solution, or ``None``."""
+    from fractions import Fraction
+
+    # a row: ``{monomial: coefficient}`` holding only the monomials present (a Degree's terms carry no
+    # zero coefficient; :func:`_minus_multiple` keeps it so)
+    rows = [{mono: Fraction(c) for mono, c in e.terms} for e in equations]
+    unknowns = sorted({m for r in rows for m in r if m != ()})
+    pivots = []
+    for m in unknowns:
+        pick = next((r for r in rows if m in r), None)
+        if pick is None:
+            continue
+        rows = [r for r in rows if r is not pick]
+        lead = pick[m]
+        pick = {k: v / lead for k, v in pick.items()}
+        rows = [_minus_multiple(r, m, pick) for r in rows]
+        pivots = [(pm, _minus_multiple(p, m, pick)) for pm, p in pivots]
+        pivots.append((m, pick))
+    for r in rows:
+        if tuple(r) == ((),):
+            return f"the declared degrees state equations with no common solution ({r[()]} = 0 after elimination)"
+    for m, pick in pivots:
+        if set(pick) <= {(), m}:
+            value = -pick.get((), Fraction(0))
+            if value.denominator != 1:
+                name = "·".join(v if e == 1 else f"{v}^{e}" for v, e in m)
+                return f"the declared degrees fix {name} = {value}, no integer"
+    return None
+
+
+def _minus_multiple(row: dict, m, pivot: dict) -> dict:
+    """``row − row[m]·pivot`` (``pivot[m]`` is 1), keeping only the
+    monomials whose coefficient stays nonzero; ``row`` itself when it does
+    not hold ``m``."""
+    if m not in row:
+        return row
+    factor = row[m]
+    out = {}
+    for k in set(row) | set(pivot):
+        v = row.get(k, 0) - factor * pivot.get(k, 0)
+        if v:
+            out[k] = v
+    return out
 
 
 def class_degree_reading(cls) -> Tuple[bool, Optional[Degree]]:
@@ -748,7 +970,10 @@ def _graded_conflict(expr, registry, typed: Kind) -> None:
     declared odd, a caller's 1-form declared ``Graded(0)``, ``k·X`` declared
     after its operands changed). The negative answer is pre-filtered
     unrecorded (``peek``); a declaration that is there is re-read with
-    ``get`` (a recorded read)."""
+    ``get`` (a recorded read). The registry's predicate-route guard is asked
+    of the node here too (:meth:`~jacopy.core.registry.PropertyRegistry.predicate_declaration_conflict`:
+    a predicate's subjects are judged where they are read)."""
+    registry.predicate_declaration_conflict(expr)
     if declared_degree(expr, registry, read="peek") is None:
         return
     degree_reading(expr, registry, typed=typed, operator=False)

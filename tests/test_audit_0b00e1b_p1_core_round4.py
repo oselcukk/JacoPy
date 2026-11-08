@@ -370,12 +370,18 @@ def test_3_oracle_scalar_subclass_filters_by_exact_type():
     assert _declared_constant(w, _Env(r2)) == is_real_constant(w, r2)
 
 
-def test_3_oracle_form_of_symbolic_degree_is_not_a_constant():
+def test_3_oracle_form_of_symbolic_degree_is_not_a_constant(monkeypatch):
     pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
+    from jacopy.errors import ConflictingDeclarationError
     from jacopy.oracle.realize import _declared_constant
 
     r = PropertyRegistry()
     hk = Form("hk", degree=Degree.var("k"))
+    # refused when declared (K-SAG F26-T T0.0 gate r1, K1 K-5: a form is no constant function); with that
+    # guard switched off, neither the constant judgment nor the oracle reads the declaration
+    with pytest.raises(ConflictingDeclarationError, match="a constant is a function"):
+        r.declare(hk, Scalar())
+    monkeypatch.setattr(PropertyRegistry, "_unread_declaration_conflict", lambda self, prop, expr=None, cls=None: None)
     r.declare(hk, Scalar())
     assert not is_real_constant(hk, r)
     assert not _declared_constant(hk, _Env(r))          # even at the k = 0 sample

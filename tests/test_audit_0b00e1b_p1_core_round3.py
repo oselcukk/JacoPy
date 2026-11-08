@@ -412,7 +412,12 @@ def test_5_compound_constants_never_zero_a_non_constant():
     reg.declare(a, Graded(0))
     reg.declare(a, AntiCommuting())
     q2 = PVector("q2", degree=2)
-    reg.declare(q2, Scalar())                         # a bivector "constant": kind refuses it
+    # a bivector "constant": refused when declared (K-SAG F26-T T0.0 gate r1, K1 K-5: its type is no
+    # function and the constant judgment reads the type), and the kind refuses it either way below
+    from jacopy.errors import ConflictingDeclarationError
+
+    with pytest.raises(ConflictingDeclarationError, match="a constant is a function"):
+        reg.declare(q2, Scalar())
     eng = tangent_engine(registry=reg)
     st = lambda arg: prove(Act(Y, arg), Integer(0), engine=eng, registry=reg).status  # noqa: E731
     # a vector field acts on FUNCTIONS: Y on a form, a vector or a bivector is ill-typed (INVALID,

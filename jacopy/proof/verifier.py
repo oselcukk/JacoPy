@@ -40,6 +40,22 @@ from jacopy.proof.strategies import (
 )
 
 
+class CertifiedChain(ProofChain):
+    """The chain :func:`show_equal` returns: THE kernel's sealed CLOSED
+    transcript, carrying the conditions the verdict rests on — its
+    ``requires`` (registry declarations, caller assumptions such as the
+    equation a symbolic ``Graded`` declaration states), exactly the
+    :class:`~jacopy.proof.result.ProofResult` ``requires`` of the same
+    certification (K-SAG F26-T T0.0 gate r1, K1 K-6: every verdict path
+    exposes its recorded conditions). Still a :class:`ProofChain`."""
+
+    __slots__ = ("requires",)
+
+    def __init__(self, steps=(), requires=()) -> None:
+        super().__init__(steps)
+        self.requires = tuple(requires)
+
+
 def show_equal(
     lhs: Expr,
     rhs: Expr,
@@ -50,7 +66,8 @@ def show_equal(
     oracle: Optional[str] = None,
 ) -> ProofChain:
     """Assert ``lhs == rhs``: the transcript THE kernel sealed CLOSED
-    (:func:`jacopy.proof.result.certify`), else :class:`ProofFailure`.
+    (:func:`jacopy.proof.result.certify`), as a :class:`CertifiedChain`
+    carrying the verdict's ``requires``, else :class:`ProofFailure`.
 
     The default strategy is :class:`ExpandAndSimplify` with the standard
     expansion engine; the strategy only proposes the chain. A goal the
@@ -83,7 +100,7 @@ def show_equal(
     if not result.closed:
         raise ProofFailure(f"{result.status}: {result.reason or 'the chain does not close the goal'}",
                            residual=result.residual)
-    return result.chain
+    return CertifiedChain(result.chain.steps, result.requires)
 
 
 def prove_jacobi(

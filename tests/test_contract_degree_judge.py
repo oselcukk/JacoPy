@@ -381,10 +381,14 @@ _SAMPLES = ("K1r3 leaf a2 G2n: a2^a2 = 0", "K1r4-S2 d exact G0: d d f2 = 0", "KE
     ("compounds_only", ("K1r3 leaf a2 G2n: a2^a2 = 0", "K1r4-S2 d exact G0: d d f2 = 0",
                         "KEr4-S1 g exact G1: g(X,Y) s = s g(X,Y)", "K1r4-S1 Gamma class G1: Gamma s = s Gamma",
                         "KEr4-S2 MyForm G0: ma^ma = 0", "KEr4-S2 MyVF exact G2: M^Y = -Y^M")),
-    ("function_and_form_only", ("K1r4-S3 (k X)^V = -V^(k X)", "KEr4-S2 MyVF exact G2: M^Y = -Y^M",
+    ("function_and_form_only", ("KEr4-S2 MyVF exact G2: M^Y = -Y^M",
                                 "K1r4-S2 d exact G0: d d f2 = 0", "KEr4-S1 g exact G1: g(X,Y) s = s g(X,Y)")),
-    ("operator_degree_unread", ("K1r4-S2 d exact G0: d d f2 = 0", "KEr3 Lie(Y) G1: even Leibniz",
-                                "KEr4-S1 D(2) G1: even Leibniz")),
+    # (the declaration-order row k·X is held twice since F26-T T0.0 gate r1: a library node with Expr edges whose
+    # type gives no degree refuses any declaration when read, KT K-4)
+    ("function_and_form_only+edged_free", ("K1r4-S3 (k X)^V = -V^(k X)",)),
+    ("operator_degree_unread", ("K1r4-S2 d exact G0: d d f2 = 0", "KEr4-S1 D(2) G1: even Leibniz")),
+    # (L_Y carries the Expr edge Y: held twice since F26-T T0.0 gate r1, KT K-4)
+    ("operator_degree_unread+edged_free", ("KEr3 Lie(Y) G1: even Leibniz",)),
     ("tensor_degree_free", ("KEr4-S1 g exact G1: g(X,Y) s = s g(X,Y)", "KEr4-S1 T exact G1: T(X,Y) s = s T(X,Y)")),
 ])
 def test_wrong_fix_each_part_of_the_judge_is_load_bearing(mutant, closes, monkeypatch, no_declaration_guard):
@@ -394,10 +398,15 @@ def test_wrong_fix_each_part_of_the_judge_is_load_bearing(mutant, closes, monkey
         monkeypatch.setattr(K, "_judged", _no_conflict)
     elif mutant == "compounds_only":
         monkeypatch.setattr(K, "_graded_conflict", _skip_atoms(K._graded_conflict))
-    elif mutant == "function_and_form_only":
+    elif mutant.startswith("function_and_form_only"):
         monkeypatch.setattr(K, "_exterior_degree", _function_and_form_only(K._exterior_degree))
-    elif mutant == "operator_degree_unread":
-        monkeypatch.setattr(K, "_operator_degree", lambda expr: None)  # WRONG-FIX: an operator's own degree unread
+        if mutant.endswith("edged_free"):
+            monkeypatch.setattr(K, "_edged_library_node", lambda expr: False)  # WRONG-FIX: KT K-4 undone
+    elif mutant.startswith("operator_degree_unread"):
+        # WRONG-FIX: an operator's own degree unread
+        monkeypatch.setattr(K, "_operator_degree", lambda expr, typed=None: None)
+        if mutant.endswith("edged_free"):
+            monkeypatch.setattr(K, "_edged_library_node", lambda expr: False)  # WRONG-FIX: KT K-4 undone
     elif mutant == "tensor_degree_free":
         monkeypatch.setattr(K, "_exterior_degree", _tensor_degree_free(K._exterior_degree))
     assert sorted(_closing_rows(closes)) == sorted(closes), mutant

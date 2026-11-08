@@ -448,8 +448,12 @@ def test_wrong_fix_r2_a_registry_that_accepts_a_placeholder(monkeypatch):
     import jacopy.core.opaque_operand as O
 
     monkeypatch.setattr(O, "refuse_registry_subject", lambda expr=None, cls=None: None)
+    from jacopy.core.properties import NonDegenerate
+
     reg = PropertyRegistry()
-    reg.declare(_ph(), Scalar())  # WRONG-FIX shape: the guard is gone, the declaration lands
+    # (a neutral property every subject shape accepts: Scalar on a placeholder of a form is refused since
+    # K-SAG F26-T T0.0 gate r1, K1 K-5 — its type is no function)
+    reg.declare(_ph(), NonDegenerate())  # WRONG-FIX shape: the guard is gone, the declaration lands
     assert len(list(reg._props)) == 1
 
 
@@ -1303,7 +1307,11 @@ def test_an_order_restriction_on_a_library_node_with_expr_edges_is_refused():
             reg.declare_for_class(cls, NonCommuting())
     assert not any(reg.has(s, NonCommuting) or reg.has(s, AntiCommuting) for s in subjects)
     reg.declare(env["f2"], NonCommuting())  # leaves: unchanged
-    reg.declare(metric("g"), AntiCommuting())
+    reg.declare(metric("g"), NonCommuting())
+    # (an AntiCommuting leaf must be odd by its type: a metric is degree 0, K-SAG F26-T T0.0 gate r1 K1 S-1)
+    with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
+        reg.declare(metric("h"), AntiCommuting())
+    reg.declare(env["Y"], AntiCommuting())
     reg.declare(env["X"], NonCommuting())
     PropertyRegistry().declare_for_class(VectorField, NonCommuting())
     from jacopy.core.expr import Atom
@@ -1539,6 +1547,8 @@ def test_wrong_fix_a_graded_accepted_against_the_type_closes_the_ke_r3_rows(monk
 
     # since K-SAG F26-T T0.0 the reading refuses the same declaration (the degree judge): both layers off
     monkeypatch.setattr(K, "_graded_conflict", lambda expr, registry, typed: None)  # WRONG-FIX
+    # (and the guard's joint-solvability check of symbolic degrees, F26-T T0.0 gate r1 KT K-2: 2n = 1)
+    monkeypatch.setattr(K, "inconsistent_degree_equations", lambda registry, extra=(): None)  # WRONG-FIX
     from jacopy.core.properties import Graded
 
     closed, labels = [], []

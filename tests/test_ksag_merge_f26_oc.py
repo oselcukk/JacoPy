@@ -27,6 +27,19 @@ from jacopy.proof.result import prove
 # --------------------------------------------------------------------- #
 
 
+def _declare_past_the_guard(reg, subject, prop):
+    """Declare ``prop`` with the declaration-time order guard switched off: ``AntiCommuting`` on a form of
+    even degree is refused when made since K-SAG F26-T T0.0 gate r1 (K1 S-1: an anticommuting element is
+    odd); these rows test the READ side of such a declaration (THE order judgment's conflict report), which
+    stays sound without the guard."""
+    guard = PropertyRegistry._order_declaration_conflict
+    PropertyRegistry._order_declaration_conflict = lambda self, prop, expr=None, cls=None: None
+    try:
+        reg.declare(subject, prop)
+    finally:
+        PropertyRegistry._order_declaration_conflict = guard
+
+
 def _conflicts():
     reg = PropertyRegistry()
     f2, h1, g = functions("f2 h1 g", registry=reg)
@@ -34,7 +47,7 @@ def _conflicts():
     reg.declare(h1, AntiCommuting())
     w1, w2 = forms("w1 w2", degree=2)
     for s in (w1, w2):
-        reg.declare(s, AntiCommuting())
+        _declare_past_the_guard(reg, s, AntiCommuting())
     return reg, f2, h1, g, w1, w2
 
 
@@ -982,7 +995,7 @@ def _research_order_world():
     a, b, an = forms("a b an", degree=1)
     reg.declare(an, NonCommuting())
     (w1,) = forms("w1", degree=2)
-    reg.declare(w1, AntiCommuting())
+    _declare_past_the_guard(reg, w1, AntiCommuting())
     return reg, f2, a, b, an, w1
 
 

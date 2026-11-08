@@ -1291,8 +1291,9 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
     The gate is inside THE engine boundary (F25G2 K2 K-1): a goal it cannot
     type because typing raised — an expression too deep for the recursive
     judgments (``RecursionError``), a caller's node whose kind query
-    raises — is ``("RESIDUAL", reason)`` naming the exception, never an
-    escaped exception and never a goal that may run."""
+    raises — is ``("RESIDUAL", reason)`` naming the exception (a caller's
+    exception by THE named caller boundary, :func:`caller_code_failure`),
+    never an escaped exception and never a goal that may run."""
     if not isinstance(lhs, Expr) or not isinstance(rhs, Expr):
         raise TypeError("goal_gate expects two Expr sides")
     try:
@@ -1325,7 +1326,9 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
     except Exception as exc:  # noqa: BLE001 - narrowed below: only an exception a caller's code raised
         if not raised_in_callers_code(exc):
             raise  # a library typing bug is never a verdict: seen, not swallowed
-        return ("RESIDUAL", f"the goal could not be typed: the gate raised {_exc_text(exc)}")
+        # THE named caller boundary's verdict (K-SAG F26-T T0.0 gate r1, KT K-6 / K1 r4 K-1: a caller's
+        # ``degree`` that raises while the judge reads it is the caller's code failing, named as such)
+        return ("RESIDUAL", caller_code_failure(Goal(lhs, rhs), exc).reason)
 
 
 def _library_roots() -> Tuple[str, ...]:
