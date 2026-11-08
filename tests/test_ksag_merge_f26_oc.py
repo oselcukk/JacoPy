@@ -499,11 +499,24 @@ def test_e_wrong_fix_a_two_valued_operator_question_is_seen(monkeypatch):
 def _graded_compounds():
     from jacopy.core.properties import Graded
 
+    from jacopy.errors import ConflictingDeclarationError
+
     reg = PropertyRegistry()
     f3, g3 = functions("f3 g3", registry=reg)
     lib, mine = Sum(f3, g3), MySum(f3, g3)
-    for c in (lib, mine):
-        reg.declare(c, Graded(1))
+    reg.declare(mine, Graded(1))  # a caller's node: its declaration stands, checked when the typing reads it
+    # the library sum: declared against its operands' typing it is refused when made (K-SAG lane E, E-FIX-3);
+    # the same contradiction is reached through the declaration ORDER (made while the operands are odd, then
+    # the operands made functions again), which the typing still checks when it reads the node
+    with pytest.raises(ConflictingDeclarationError, match="degree 0"):
+        reg.declare(lib, Graded(1))
+    for s in (f3, g3):
+        reg.retract(s, Graded)
+        reg.declare(s, Graded(1))
+    reg.declare(lib, Graded(1))
+    for s in (f3, g3):
+        reg.retract(s, Graded)
+        reg.declare(s, Graded(0))
     return reg, lib, mine
 
 

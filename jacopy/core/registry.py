@@ -594,13 +594,17 @@ class PropertyRegistry:
         reading of the order judgments: ``f + g`` of two functions is a
         function, ``f·X`` a vector). A function reads 0; a form, a valued
         form, a vector and a multivector their degree; a type of any degree
-        and every other kind read none. A typing that raises reads none."""
+        and every other kind read none. A typing that answers with its
+        documented signal (a :class:`~jacopy.errors.JacoPyError`, a node too
+        deep to walk) reads none; any other exception is a bug and propagates
+        (the typing-query ratchet: no broad handler around ``kind_of``)."""
         from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
         from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
+        from jacopy.errors import JacoPyError  # noqa: WPS433
 
         try:
             typed = kind_of(expr, None if leaf else self)
-        except Exception:  # noqa: BLE001 - a typing that cannot be read reads no degree
+        except (JacoPyError, RecursionError):  # the documented signals: no degree is read
             return None
         if typed.any_degree:
             return None
