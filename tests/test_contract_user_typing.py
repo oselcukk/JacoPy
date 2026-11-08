@@ -179,14 +179,11 @@ _ACCESSORS = ("declared_attr", "declared_value", "library_value", "user_stated")
 _DEGREE = "a DEGREE read (operator / exterior grading), not a type: recorded through declared_attr"
 #: (file, scope, attribute) -> reason
 ALLOWED_TYPE_ATTR_READS = {
-    ("algebra/derivation.py", "_degree_law", "degree"): _DEGREE,
-    ("algebra/derivation.py", "_degree_law", "degree#2"): _DEGREE,
+    ("algebra/derivation.py", "_degree_law", "degree"): _DEGREE,  # the bracket's degree SHIFT (a structure)
     ("algorithms/product_rule.py", "_classify", "wedge_degree"): _DEGREE + " (the product rule's factor grading)",
     ("algorithms/product_rule.py", "_expand_act", "is_constant"):
         "D(c) = 0 for a constant the caller's class states (recorded): the Scalar contract, not a type",
     ("central/calculus/bracket_calculus.py", "BracketCalculus.form_degree", "wedge_degree"): _DEGREE,
-    ("central/calculus/indexed_rules.py", "WedgeEvalDefinition._factor_degree", "degree"): _DEGREE,
-    ("core/multi_eval.py", "_maybe_scalar", "degree"): _DEGREE + " (a degree-0 operator on a scalar)",
     # direct reads (getattr / hasattr / attribute; F25G3 K4X-G A-6: the first scanner saw accessors only)
     ("central/calculus/slot_rules.py", "WedgeSumScalarDefinition._site", "wedge_degree"):
         "a PRESENCE test that passes over a wedge factor while it looks for the site; no type is read",
