@@ -403,7 +403,27 @@ def _orientation_goals():
     return reg, (LieBracketVF(M, Y), Neg(LieBracketVF(Y, M))), (LieBracketVF(X, Y), Neg(LieBracketVF(Y, X)))
 
 
-def test_no_library_rule_fires_on_a_callers_subclass_of_a_concrete_node_class():
+def _head_goal():
+    """A caller's subclass in a HEAD position (its semantics, not only its type, would be read)."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import Metric
+    from jacopy.central.objects.musical import Flat
+
+    class MyFlat(Flat):
+        pass
+
+    X, _ = vector_fields("X Y")
+    g = Metric("g")
+    return Act(MyFlat(g), X), Act(Flat(g), X)
+
+
+def test_a_callers_subclass_is_read_by_its_inherited_type_only_never_in_a_head():
+    """K-SAG lane E (chef answer 1; decisions 7, 8, 9): ``[M, Y] = −[Y, M]`` for ``M`` a caller's
+    ``VectorField`` subclass rests on the inherited type alone: CLOSED with the library twin's
+    requirements (no record for an honest node); the caller's node in a HEAD position
+    (``MyFlat(g)(X) = g♭(X)``) is never read by a library rule. Formerly
+    ``test_no_library_rule_fires_on_a_callers_subclass_of_a_concrete_node_class`` (F25-5 C), whose
+    witness ``[M, Y]`` read only the type."""
     from jacopy.central.objects.kind import kind_of
     from jacopy.core.trust import library_node
 
@@ -411,16 +431,23 @@ def test_no_library_rule_fires_on_a_callers_subclass_of_a_concrete_node_class():
     eng = tangent_engine(registry=reg)
     assert kind_of(mine[0].X, reg).kind == "vector"  # the typing is inherited (decision (c))
     assert not library_node(mine[0].X) and library_node(lib[0].X)
-    assert prove(*mine, engine=eng, registry=reg).status != "CLOSED"
-    assert prove(*lib, engine=eng, registry=reg).status == "CLOSED"  # the right twin
+    r_mine, r_lib = prove(*mine, engine=eng, registry=reg), prove(*lib, engine=eng, registry=reg)
+    assert r_mine.status == "CLOSED" and r_lib.status == "CLOSED"
+    assert len(r_mine.requires) == len(r_lib.requires)
+    assert not any(str(getattr(x, "kind", "")) == "caller" for x in r_mine.requires)
+    head, twin = _head_goal()
+    assert prove(head, twin, engine=eng, registry=reg).status != "CLOSED"
 
 
 def test_wrong_fix_without_the_library_object_question_the_rule_fires_again(monkeypatch):
     import jacopy.proof.expansion as E
 
-    reg, mine, _ = _orientation_goals()
+    reg = PropertyRegistry()
+    head, twin = _head_goal()
+    eng = tangent_engine(registry=reg)
+    assert prove(head, twin, engine=eng, registry=reg).status != "CLOSED"
     monkeypatch.setattr(E, "_holds_foreign_node", lambda expr: False)
-    assert prove(*mine, engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
+    assert prove(head, twin, engine=eng, registry=reg).status == "CLOSED"
 
 
 def test_a_callers_flat_subclass_is_not_the_librarys_flat():

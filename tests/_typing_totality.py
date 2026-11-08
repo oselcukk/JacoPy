@@ -242,6 +242,12 @@ def coverage_leaves(W):
         "Cur": Curvature("n", X, Y, X), "Der": Derivator(E, section_map("Phi", E.bundle, E.bundle), u, u),
         "Pred": Predator(E, section_map("Psi", E.bundle, TM), u, u), "Map": MappedSection(section_map("Phi", E.bundle, TM), u),
         "CD": CourantD("E", f),
+        # the engine's placeholder (lane E), one per phase-1 kind (a function, a 1-form, a 2-vector, a TM vector,
+        # an E-section and an E-valued 1-form: the bundle carried as is), typed by the kind it carries
+        **{f"opq_{n}": __import__("jacopy.core.opaque_operand", fromlist=["OpaqueOperand"]).OpaqueOperand(
+            __import__("jacopy.central.objects.kind", fromlist=["kind_of"]).kind_of(v, W["reg"]),
+            __import__("jacopy.central.calculus.scalars", fromlist=["order_profile"]).order_profile(v, W["reg"]), v)
+           for n, v in (("f", f), ("a", a), ("P", P), ("X", X), ("u", u), ("mu", mu))},
     }
 
 

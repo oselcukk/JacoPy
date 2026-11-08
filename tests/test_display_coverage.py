@@ -19,7 +19,8 @@ _NON_ASCII = re.compile(r"[^\x00-\x7f]")
 
 #: Internal helper nodes that are never user-visible (``_SlotAtom`` / ``_DirectedAtom``: the abstract
 #: bases of the Bourbaki quintet atoms, never instantiated themselves).
-_INTERNAL = {"_PropertyMarker", "_SlotAtom", "_DirectedAtom", "Atom", "Derivation"}
+#: ``OpaqueOperand``: the engine's placeholder, never in a result (R1, tests/test_contract_opaque_operand.py).
+_INTERNAL = {"_PropertyMarker", "_SlotAtom", "_DirectedAtom", "Atom", "Derivation", "OpaqueOperand"}
 
 
 def _all_expr_subclasses():
