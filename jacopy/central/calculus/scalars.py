@@ -335,7 +335,13 @@ def _consistently_odd(n: Expr, registry: PropertyRegistry) -> bool:
 
 def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile:
     """THE order reading of one factor (:class:`OrderProfile`); cached per
-    registry version. No registry: nothing is declared."""
+    registry version. No registry: nothing is declared. The engine's opaque
+    operand (K-SAG lane E) answers its source's reading, copied when it was
+    made, wherever it stands in the tree; a tree holding one is not cached."""
+    from jacopy.core.opaque_operand import OpaqueOperand
+
+    if type(c) is OpaqueOperand:
+        return c.profile
     if registry is None or not isinstance(c, Expr):
         return _CLEAN
     key = (id(registry), registry.version, id(c))
@@ -347,7 +353,7 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
 
     conflicting, noncommuting, anticommuting, odd_nodes, even, lawful_nodes = [], [], [], [], [], []
     ambiguous = []
-    hidden = budget = False
+    hidden = budget = held = False
     order = order_properties()
     with registry.untracked():
         count = 0
@@ -357,6 +363,15 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                 if count > ORDER_SCAN_BUDGET:
                     budget = True
                     break
+                if type(n) is OpaqueOperand:  # its source's reading (lane E), the source itself listed if odd
+                    p, held, src = n.profile, True, n.source_key
+                    for into, part in ((conflicting, p.conflicting), (ambiguous, p.ambiguous),
+                                       (noncommuting, p.noncommuting), (anticommuting, p.anticommuting),
+                                       (even, p.even), (odd_nodes, p.odd_nodes + ((src,) if p.odd else ())),
+                                       (lawful_nodes, (src,) if p.lawful else ())):
+                        into.extend(part)
+                    hidden, budget = hidden or p.hidden, budget or p.budget
+                    continue
                 if registry.hides(n, order):
                     hidden = True
                 if not isinstance(n, Atom) and opaque_identity(n) is not None:
@@ -408,6 +423,8 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                            ambiguous)
     if not profile.declared:
         profile = _CLEAN
+    if held:
+        return profile  # a tree holding a placeholder is never kept (lane E)
     if len(_PROFILE_CACHE) >= _PROFILE_CACHE_LIMIT:
         _PROFILE_CACHE.clear()
     _PROFILE_CACHE[key] = (c, registry, profile)  # c and registry stay alive: their ids are not reused
