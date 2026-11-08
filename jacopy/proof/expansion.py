@@ -1178,24 +1178,22 @@ class ExpansionEngine:
                                             continue
                                     after = d.rewrite(site)
                                     captures = bool(bound) and not _alpha_invariant(d, site, after, bound)
-                                    # a side derivation (a citation's modulo normalization) is kept per
-                                    # matched site: taken here, mapped back with the result, handed to
-                                    # the step built for the caller's site
-                                    side = getattr(d, "side_steps", None)
-                                    side = tuple(side(site)) if side is not None else ()
                                 except budget:
                                     raise
                                 except Exception:  # noqa: BLE001 - THE engine boundary on the abstract site
                                     _discard_side(d, site)
                                     continue
-                            if captures:
+                            if captures or getattr(d, "side_steps", None) is not None:
+                                # a side derivation is recorded per matched site, over the placeholder
+                                # tree: its steps would need a new minting site to be stated of the
+                                # caller's site (no firing rather than a lost or unminted record)
+                                _discard_side(d, site)
                                 continue
                             restored = _operand_abstraction.restore(after, abstraction)
                             reads = _operand_abstraction.translate_reads(log[start:], abstraction)
-                            side = _operand_abstraction.restore_steps(side, abstraction)
-                            if restored is None or reads is None or side is None:
+                            if restored is None or reads is None:
                                 continue
-                            _operand_abstraction.note_result(restored, d, expr, side)
+                            _operand_abstraction.note_result(restored)
                         finally:
                             # the log this gate hands on never holds a placeholder read, nor does a
                             # citation's per-call state keyed by the abstract site
@@ -1278,14 +1276,11 @@ class ExpansionEngine:
         ``before`` / ``after`` holding one is a library bug, raised here. A
         placeholder enters a tree only through a firing on an abstract site,
         so the whole result of such a firing is walked; any other step is
-        checked at its top edges (no walk on a caller-free corpus). Inside an
-        open abstraction (a citation's side derivation on the abstract site)
-        a step over a placeholder tree is built and mapped back with the
-        firing (``operand_abstraction.restore_steps``), or the firing drops."""
+        checked at its top edges (no walk on a caller-free corpus)."""
         from jacopy.proof import operand_abstraction as _operand_abstraction  # noqa: WPS433
 
-        if _operand_abstraction.made_any() and not _operand_abstraction.abstraction_open() and (
-                _operand_abstraction.leaks_into_step(expr) or _operand_abstraction.leaks_into_step(after)):
+        if _operand_abstraction.made_any() and (_operand_abstraction.leaks_into_step(expr)
+                                                or _operand_abstraction.leaks_into_step(after)):
             from jacopy.errors import JacoPyValueError  # noqa: WPS433
 
             raise JacoPyValueError("internal: an opaque operand reached a proof step (lane E leak check)")
@@ -1324,9 +1319,7 @@ class ExpansionEngine:
         # its assumptions are the step's assumptions
         side = getattr(d, "side_steps", None)
         if side is not None:
-            # a firing on an abstract site (lane E) took its side derivation there, mapped back
-            kept = _operand_abstraction.side_of(d, expr, after) if _operand_abstraction.made_any() else None
-            for sub_step in (kept if kept is not None else side(expr)):
+            for sub_step in side(expr):
                 step.add_child(sub_step)
         if self._mode == "foundational" and d.is_theorem:
             builder = d.theorem_proof_builder()

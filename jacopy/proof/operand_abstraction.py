@@ -276,34 +276,17 @@ def restore(after, abstraction: Abstraction):
 
 
 #: ``id(result) -> result`` of the latest firings on an abstract site (bounded; the step builder walks
-#: these). ``(id(rule), id(site), id(result)) -> (rule, site, result, side derivation)``: the mapped-back
-#: side derivation of such a firing (bounded). Neither holds a placeholder
+#: these; none holds a placeholder)
 _ABSTRACT_RESULTS: dict = {}
-_ABSTRACT_SIDES: dict = {}
 _ABSTRACT_RESULTS_MAX = 512
 
 
-def note_result(out, rule=None, site=None, side=()) -> None:
-    """Keep ``out``, the result of ``rule``'s firing on the abstract
-    site of the caller's ``site``, for the step builder's whole walk
-    (:func:`leaks_into_step`), and its mapped-back side derivation ``side``
-    (:func:`restore_steps`) for the step built for that firing
-    (:func:`side_of`)."""
+def note_result(out) -> None:
+    """Keep ``out``, the result of a firing on an abstract site, for the step
+    builder's whole walk (:func:`leaks_into_step`)."""
     if len(_ABSTRACT_RESULTS) >= _ABSTRACT_RESULTS_MAX:
         _ABSTRACT_RESULTS.clear()
     _ABSTRACT_RESULTS[id(out)] = out
-    if side:
-        if len(_ABSTRACT_SIDES) >= _ABSTRACT_RESULTS_MAX:
-            _ABSTRACT_SIDES.clear()
-        _ABSTRACT_SIDES[(id(rule), id(site), id(out))] = (rule, site, out, tuple(side))
-
-
-def side_of(rule, site, out):
-    """The mapped-back side derivation of ``rule``'s firing on the abstract
-    site of ``site`` whose result is ``out`` (the very objects), or
-    ``None`` (the rule's own ``side_steps`` answers then)."""
-    hit = _ABSTRACT_SIDES.get((id(rule), id(site), id(out)))
-    return hit[3] if hit is not None and hit[0] is rule and hit[1] is site and hit[2] is out else None
 
 
 def leaks_into_step(x) -> bool:
@@ -446,55 +429,6 @@ def drop_call_state(rule, site) -> None:
 
     for tag in ("modulo", "side"):
         _pending_take((tag, id(rule), site))
-
-
-def restore_steps(steps, abstraction: Abstraction):
-    """The side derivation ``steps`` of a firing on the abstract site (a
-    citation's recorded modulo normalization), every step mapped back to the
-    caller's nodes: ``before`` / ``after`` by :func:`restore`, its registry
-    facts by :func:`translate_reads`' rule, its children likewise, a minted
-    step minted again (the library's own derivation, the placeholder
-    substituted back exactly as in the firing's result). ``None`` when one
-    cannot be (a placeholder in a payload, a text, a validity, or a fact the
-    source answers otherwise): the firing is dropped."""
-    out = []
-    for s in steps:
-        r = _restore_step(s, abstraction)
-        if r is None:
-            return None
-        out.append(r)
-    return tuple(out)
-
-
-def _restore_step(s, abstraction: Abstraction):
-    """One step of :func:`restore_steps`. Its owner, role, key and citation
-    are copied through THE trust readers; the firing gate's licence label is
-    not carried (a gate seals it into its own step only): an ASSUMPTION
-    step of the side derivation is then recorded as not licensed by a
-    declaration (the result is UNVERIFIED there, never more)."""
-    from jacopy.core.trust import key_of, step_owner, step_role
-    from jacopy.proof.step import ProofStep, _mint, is_minted
-
-    if type(s) is not ProofStep:
-        return None
-    before, after = restore(s.before, abstraction), restore(s.after, abstraction)
-    kids = restore_steps(s.children, abstraction)
-    if before is None or after is None or kids is None:
-        return None
-    key, validity = key_of(s), s.validity
-    if holds_placeholder(key) or holds_placeholder(validity):
-        return None  # a placeholder in a payload: not mapped back
-    facts: list = []
-    for f in s.registry_facts:
-        if not holds_placeholder(f.expr):
-            facts.append(f)
-        elif not _translate_fact(f.expr, f.prop_cls, f.value, f.raw, abstraction, facts):
-            return None
-    new = ProofStep(before, after, rule=s.rule, justification=s.justification, children=list(kids),
-                    provenance_tag=s.provenance_tag, owner=step_owner(s), role=step_role(s),
-                    cites=getattr(s, "cites", None), key=key, registry_facts=tuple(dict.fromkeys(facts)),
-                    source=getattr(s, "source", None), validity=validity)
-    return _mint(new) if is_minted(s) else new
 
 
 @contextmanager

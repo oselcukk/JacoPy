@@ -873,7 +873,6 @@ def _clear_the_guarded_tables():
     scalars._SCAN_RECORDED.clear()
     trust._READ_MEMO.clear()
     OA._ABSTRACT_RESULTS.clear()
-    OA._ABSTRACT_SIDES.clear()
 
 
 # --------------------------------------------------------------------- #
@@ -1154,23 +1153,18 @@ def _modulo_citation():
     return y, ExpansionEngine([TheoremDefinition(t, modulo=tangent_engine(registry=W["reg"]))])
 
 
-def test_a_citation_side_derivation_is_mapped_back_with_the_firing():
-    """``ι_X ι_X c + y = y`` by the theorem ``y − y = 0`` cited modulo the tangent engine: its modulo
-    normalization ran on the abstract site (``ι_X ι_X ⟦c⟧ → 0``) and is attached to the citing step
-    mapped back to the caller's node; the library twin closes the same way."""
+def test_a_rule_with_a_side_derivation_does_not_fire_on_an_abstract_site():
+    """``ι_X ι_X c + y = y`` by the theorem ``y − y = 0`` cited modulo the tangent engine: the twin closes
+    (its modulo normalization is a child of the citing step); at the caller's site the citation's side
+    derivation would run over the placeholder tree and its steps would need a new minting site to be
+    stated of the caller's node, so the citation does not fire there (E-FIX-1 section 8: a completeness
+    gap, never a lost record); nothing leaks and no citation state keeps the placeholder."""
+    from jacopy.proof import theorems
+
     y, outer = _modulo_citation()
     X = W["X"]
-    for c in (MySum(W["a"], W["b"]), Sum(W["a"], W["b"])):
-        res = _run("prove", Sum(_ii(X, c), y), y, eng=outer)
-        assert _closed(res), c
-        assert not _has_placeholder(res)
-        cite = next(s for s in res.chain if "ysub" in s.rule)
-        side = [k for k in cite.children if "modulo normalization" in k.rule]
-        assert side and side[0].before.children[0] == _ii(X, c)
-
-
-def test_wrong_fix_a_side_derivation_not_mapped_back(monkeypatch):
-    monkeypatch.setattr(OA, "restore_steps", lambda steps, abstraction: tuple(steps))  # WRONG-FIX
-    y, outer = _modulo_citation()
-    res = _run("prove", Sum(_ii(W["X"], MySum(W["a"], W["b"])), y), y, eng=outer)
-    assert res is None or not _closed(res) or _has_placeholder(res)
+    twin = _run("prove", Sum(_ii(X, Sum(W["a"], W["b"])), y), y, eng=outer)
+    assert _closed(twin)
+    mine = _run("prove", Sum(_ii(X, MySum(W["a"], W["b"])), y), y, eng=outer)
+    assert not _closed(mine) and not _has_placeholder(mine)
+    assert not any(OA.holds_placeholder(k[2]) for k in (theorems._PENDING.get() or {}))
