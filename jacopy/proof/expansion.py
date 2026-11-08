@@ -1128,17 +1128,70 @@ class ExpansionEngine:
         memo = kind_cache(ctx[0] if ctx else None)
         memo.__enter__()
         foreign = None  # does the site hold a caller's subclass of a concrete library class? (asked once)
+        abstraction = None  # the site with its caller nodes abstracted (K-SAG lane E), made once
         try:
             for _, d in candidates:
-                start = len(log)
+                site = expr
                 if is_library_rule(d):
                     # a LIBRARY rule rewrites only the library's own objects (K-SAG F25-5 C,
                     # THE predicate jacopy.core.trust.library_node): a caller's subclass of a
-                    # concrete library class keeps its typing, never the library's rules
+                    # concrete library class keeps its typing, never the library's rules. Such a
+                    # node below the site is given to the rule as a typed placeholder (lane E,
+                    # jacopy.proof.operand_abstraction): the rule reads its inherited type and its
+                    # order profile, never the node; no abstraction, no firing (the site is inert)
                     if foreign is None:
                         foreign = _holds_foreign_node(expr)
+                        if foreign:
+                            from jacopy.proof import operand_abstraction as _operand_abstraction  # noqa: WPS433
+
+                            abstraction = _operand_abstraction.abstract_site(
+                                expr, ctx[0] if ctx else None, bound=bound)
                     if foreign:
+                        if abstraction is None:
+                            continue
+                        site = abstraction.expr
+                start = len(log)
+                if site is not expr:
+                    # the abstract site: the same steps as below, on the placeholder tree; a rule that
+                    # raises there is no move and no incident (before lane E it never ran here); the
+                    # result and the reads are mapped back, else the firing is dropped
+                    with _operand_abstraction.abstract_typing(abstraction):
+                        try:
+                            if not d.matches(site):
+                                continue
+                            try:
+                                label = _assert_licensed(d)
+                            except MissingDeclarationError:
+                                if first_only:
+                                    raise
+                                continue
+                            reqs = d.requirements(site)
+                            if reqs is not None:
+                                from jacopy.proof.judgment import FULL, admit  # noqa: WPS433
+
+                                if not admit(reqs, ctx[0] if ctx else None, mode=FULL, site=d.name, record=True):
+                                    _discard_side(d, site)
+                                    continue
+                            after = d.rewrite(site)
+                            moved = not bound or _alpha_invariant(d, site, after, bound)
+                        except budget:
+                            raise
+                        except Exception:  # noqa: BLE001 - THE engine boundary on the abstract site
+                            _discard_side(d, site)
+                            continue
+                    if not moved or getattr(d, "side_steps", None) is not None:
+                        # a side derivation is recorded per matched site: it would not reach the
+                        # step built for the caller's site (no firing rather than a lost assumption)
+                        _discard_side(d, site)
                         continue
+                    restored = _operand_abstraction.restore(after, abstraction)
+                    reads = _operand_abstraction.translate_reads(log[start:], abstraction)
+                    if restored is None or reads is None:
+                        continue
+                    out.append((d, restored, tuple(dict.fromkeys(abstraction.reads + reads)), label))
+                    if first_only:
+                        break
+                    continue
                 try:
                     hit = d.matches(expr)
                 except budget:
@@ -1206,7 +1259,17 @@ class ExpansionEngine:
             end_reads(log)
 
     def _build_step(self, expr: Expr, after: Expr, d: Definition, label=None) -> ProofStep:
-        """Create the :class:`ProofStep` for a fired rewrite, with mode-dependent children."""
+        """Create the :class:`ProofStep` for a fired rewrite, with mode-dependent children.
+
+        The engine's opaque operand (K-SAG lane E) never enters a step: a
+        ``before`` / ``after`` holding one is a library bug, raised here."""
+        from jacopy.proof import operand_abstraction as _operand_abstraction  # noqa: WPS433
+
+        if _operand_abstraction.made_any() and (_operand_abstraction.holds_placeholder(expr)
+                                                or _operand_abstraction.holds_placeholder(after)):
+            from jacopy.errors import JacoPyValueError  # noqa: WPS433
+
+            raise JacoPyValueError("internal: an opaque operand reached a proof step (lane E leak check)")
         tag = "theorem" if d.is_theorem else "axiom"
         role = _step_role(d, tag)
         if label is None:
