@@ -166,7 +166,9 @@ def _slot_class(x: Expr) -> Optional[str]:
         answer = "1-form"
     else:
         answer = None
-    if memo_ctx is not None:
+    from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
+
+    if memo_ctx is not None and not abstraction_open():  # a placeholder tree is never kept (K-SAG lane E)
         if len(_SLOT_MEMO) >= _SLOT_MEMO_MAX:
             _SLOT_MEMO.clear()
         _SLOT_MEMO[x] = (memo_ctx, answer)

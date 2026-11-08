@@ -22,30 +22,30 @@ lane E) when a caller node
 * mentions a dummy of an enclosing binder (the abstraction would hide a
   capture), or is of an opaque identity under a binder (its content is not
   walked);
-* holds a caller's numeral, or is not shown defined
-  (:func:`jacopy.proof.kernel.extensionality._defined`), or stands under a
-  non-natural power (its domain condition is read on the base);
-* answers a registry declaration other than an order one, or its placeholder
-  would answer one (class- or predicate-level declarations), or the registry
-  filters visibility (strict mode, ``axioms()``);
+* holds a caller's numeral (phase 2);
 * is typed outside phase 1 (:data:`ABSTRACTED_KINDS`: a function, a form or a
   multivector of a concrete degree, a vector; never a zero, never a value
   claim);
 * or the walk exceeds :data:`ABSTRACTION_BUDGET` / cannot read an edge.
 
 The same caller node (:func:`jacopy.core.trust.identity_key`) is one
-placeholder; two distinct objects of an opaque identity are two."""
+placeholder; two distinct objects of an opaque identity are two. Otherwise the
+placeholder stands as the node's library twin would: a registry read of it is
+restated of the node and must get the same answer (:func:`translate_reads`),
+whatever the registry holds or filters; a domain condition above it (an
+inverse, a root) is judged on the mapped-back chain, of the node itself."""
 
 from __future__ import annotations
 
 from contextlib import contextmanager
 from typing import Optional
 
-from jacopy.core.expr import Expr, Integer, Power, Rational
-from jacopy.core.opaque_operand import OpaqueOperand
+from jacopy.core.expr import Expr, Integer, Rational
+from jacopy.core.opaque_operand import OpaqueOperand, abstraction_open, abstraction_scope
 
-__all__ = ["ABSTRACTION_BUDGET", "ABSTRACTED_KINDS", "Abstraction", "abstract_site", "holds_placeholder",
-           "restore", "translate_reads"]
+__all__ = ["ABSTRACTION_BUDGET", "ABSTRACTED_KINDS", "Abstraction", "abstract_site", "abstraction_open",
+           "abstraction_scope",
+           "holds_placeholder", "restore", "translate_reads"]
 
 #: the node budget of one abstraction walk (site and the identity graphs of its caller nodes)
 ABSTRACTION_BUDGET = 4096
@@ -53,9 +53,6 @@ ABSTRACTION_BUDGET = 4096
 #: the phase-1 kinds a caller node is abstracted at (decision 8; chef answer 4: tensors, caller
 #: numerals, operators and symbolic degrees are phase 2)
 ABSTRACTED_KINDS = frozenset({"function", "form", "multivector", "vector"})
-
-#: did this process ever make a placeholder (the step builder's leak check runs only then)
-_MADE = [False]
 
 
 class Abstraction:
@@ -81,19 +78,11 @@ def _refused():
     return JacoPyValueError("the site is not abstracted")
 
 
-
 def made_any() -> bool:
-    return _MADE[0]
+    """Did this process ever make a placeholder (the step builder's leak check runs only then)?"""
+    from jacopy.core.opaque_operand import made_any as _made_any
 
-
-def _registry_silent(node, registry) -> bool:
-    """Does ``node`` answer no visible declaration but an order one? Read
-    through :meth:`~jacopy.core.registry.PropertyRegistry.all_for` (recorded:
-    the abstraction rests on the answers; a placeholder's are translated to
-    its source's by :func:`translate_reads`, or the abstraction is refused)."""
-    from jacopy.core.properties import AntiCommuting, NonCommuting
-
-    return all(isinstance(p, (NonCommuting, AntiCommuting)) for p in registry.all_for(node))
+    return _made_any()
 
 
 def _phase1_kind(k) -> bool:
@@ -126,11 +115,20 @@ def _mentions_bound(node, bound) -> bool:
 
 
 def _placeholder_for(node, registry, bound, count):
-    """THE placeholder of the caller node ``node`` (raises on a refusal)."""
+    """THE placeholder of the caller node ``node`` (raises on a refusal).
+
+    The placeholder behaves as the source's library twin: its type and its
+    order reading are copied, and every registry read a firing makes of it
+    is restated of the source and must get the same answer
+    (:func:`translate_reads`), so no refusal is made on the registry's
+    content or mode; a domain condition (an inverse, a root above the node)
+    is judged on the mapped-back chain, of the source itself. Refused: a
+    node whose ``==`` / ``hash`` is the caller's code (no library identity:
+    "the same node is one placeholder" and its ``caller-opaque`` record
+    would rest on the caller's code)."""
     from jacopy.central.objects.kind import kind_of
     from jacopy.core.fields import iter_identity_nodes
     from jacopy.core.trust import honest_identity, identity_key, is_nominal_class, library_node, opaque_identity
-    from jacopy.proof.kernel.extensionality import _defined
 
     if not honest_identity(node):
         raise _refused()
@@ -147,21 +145,10 @@ def _placeholder_for(node, registry, bound, count):
             raise _refused()  # a caller's numeral (phase 2)
     if bound and _mentions_bound(node, bound):
         raise _refused()
-    if not _defined(node, registry):
-        raise _refused()
-    if registry is not None:
-        if registry.strict_axioms_only or registry.axiom_whitelist is not None:
-            raise _refused()
-        if not _registry_silent(node, registry):
-            raise _refused()
     k = kind_of(node, registry)
     if not _phase1_kind(k):
         raise _refused()
-    ph = OpaqueOperand(k, _source_profile(node, registry), identity_key(node))
-    if registry is not None and not _registry_silent(ph, registry):
-        raise _refused()  # the placeholder would answer a class / predicate declaration its source does not
-    _MADE[0] = True
-    return ph
+    return OpaqueOperand(k, _source_profile(node, registry), identity_key(node))
 
 
 def abstract_site(expr: Expr, registry, *, bound=()) -> Optional[Abstraction]:
@@ -173,23 +160,28 @@ def abstract_site(expr: Expr, registry, *, bound=()) -> Optional[Abstraction]:
 
     if not isinstance(expr, Expr) or not library_node(expr):
         return None
-    log = begin_reads()
-    try:
-        out = _abstract(expr, registry, tuple(bound))
-    except Exception:  # noqa: BLE001 - a refusal, a budget, a caller's accessor that fails: the site stays inert
-        return None
-    finally:
-        end_reads(log)
-    site, table = out
-    if not table or not library_rewrite_allowed(site, deep=True):
-        return None
-    abstraction = Abstraction(site, table, (), registry)
-    # the typing and declaration reads the abstraction rests on, stated of the caller's nodes
-    facts = translate_reads(log, abstraction)
-    if facts is None:
-        return None
-    abstraction.reads = facts
-    return abstraction
+    with abstraction_scope():  # placeholder trees are built here: no long-lived memo keeps one
+        log = begin_reads()
+        abstraction = None
+        try:
+            try:
+                site, table = _abstract(expr, registry, tuple(bound))
+            except Exception:  # noqa: BLE001 - a refusal, a budget, a caller's accessor that fails: inert
+                return None
+            if not table or not library_rewrite_allowed(site, deep=True):
+                return None
+            abstraction = Abstraction(site, table, (), registry)
+            # the typing and declaration reads the abstraction rests on, stated of the caller's nodes
+            facts = translate_reads(log, abstraction)
+            if facts is None:
+                return None
+            abstraction.reads = facts
+            return abstraction
+        finally:
+            try:
+                scrub_log(log, 0, abstraction)  # the enclosing log never receives a placeholder
+            finally:
+                end_reads(log)
 
 
 def _abstract(expr, registry, bound):
@@ -220,7 +212,6 @@ def _abstract(expr, registry, bound):
         if kids is None:
             raise _refused()
         head = _head_edge(type(node))
-        power = type(node) is Power and node.exponent_class() not in ("natural", "zero")
         stack.append((node, True))
         for i, k in enumerate(kids):
             if not isinstance(k, Expr) or id(k) in done:
@@ -228,8 +219,8 @@ def _abstract(expr, registry, bound):
             if library_node(k):
                 stack.append((k, False))
                 continue
-            if i == head or power:
-                raise _refused()  # a head's semantics / a power's domain is read on this edge
+            if i == head:
+                raise _refused()  # a head's semantics is read on this edge
             key = identity_key(k)
             ph = by_key.get(key)
             if ph is None:
@@ -284,17 +275,35 @@ def restore(after, abstraction: Abstraction):
         return None
 
 
-#: ``id(result) -> result`` of the latest firings on an abstract site (bounded; the step builder walks these)
+#: ``id(result) -> result`` of the latest firings on an abstract site (bounded; the step builder walks
+#: these). ``(id(rule), id(site), id(result)) -> (rule, site, result, side derivation)``: the mapped-back
+#: side derivation of such a firing (bounded). Neither holds a placeholder
 _ABSTRACT_RESULTS: dict = {}
+_ABSTRACT_SIDES: dict = {}
 _ABSTRACT_RESULTS_MAX = 512
 
 
-def note_result(out) -> None:
-    """Keep ``out``, the result of a firing on an abstract site, for the step
-    builder's whole walk (:func:`leaks_into_step`)."""
+def note_result(out, rule=None, site=None, side=()) -> None:
+    """Keep ``out``, the result of ``rule``'s firing on the abstract
+    site of the caller's ``site``, for the step builder's whole walk
+    (:func:`leaks_into_step`), and its mapped-back side derivation ``side``
+    (:func:`restore_steps`) for the step built for that firing
+    (:func:`side_of`)."""
     if len(_ABSTRACT_RESULTS) >= _ABSTRACT_RESULTS_MAX:
         _ABSTRACT_RESULTS.clear()
     _ABSTRACT_RESULTS[id(out)] = out
+    if side:
+        if len(_ABSTRACT_SIDES) >= _ABSTRACT_RESULTS_MAX:
+            _ABSTRACT_SIDES.clear()
+        _ABSTRACT_SIDES[(id(rule), id(site), id(out))] = (rule, site, out, tuple(side))
+
+
+def side_of(rule, site, out):
+    """The mapped-back side derivation of ``rule``'s firing on the abstract
+    site of ``site`` whose result is ``out`` (the very objects), or
+    ``None`` (the rule's own ``side_steps`` answers then)."""
+    hit = _ABSTRACT_SIDES.get((id(rule), id(site), id(out)))
+    return hit[3] if hit is not None and hit[0] is rule and hit[1] is site and hit[2] is out else None
 
 
 def leaks_into_step(x) -> bool:
@@ -327,27 +336,12 @@ def holds_placeholder(x) -> bool:
 
 
 def _identity_holds_placeholder(root) -> bool:
-    """Does any node reachable from ``root`` through its edges, references
-    and whole identity key (a binder's dummy included, which the identity
-    graph does not walk) hold an :class:`OpaqueOperand`? Unreadable: yes."""
-    from jacopy.core.binding import is_binder
-    from jacopy.core.fields import identity_neighbours, key_exprs
-    from jacopy.core.trust import is_library_class
+    """:func:`jacopy.core.opaque_operand.holds_placeholder` (THE walk; a
+    node that cannot be read raises, and the callers here treat that as
+    holding one)."""
+    from jacopy.core.opaque_operand import holds_placeholder as _holds
 
-    stack, seen, keep = [root], set(), []
-    while stack:
-        n = stack.pop()
-        if id(n) in seen:
-            continue
-        seen.add(id(n))
-        keep.append(n)
-        if type(n) is OpaqueOperand:
-            return True
-        stack.extend(identity_neighbours(n))
-        stack.extend(key_exprs(n))
-        if is_binder(n) and is_library_class(type(n)):
-            stack.append(n.dummy)  # a binder's key is its body's canonical image: its dummy is read here
-    return False
+    return _holds(root)
 
 
 def translate_reads(entries, abstraction: Abstraction):
@@ -358,42 +352,149 @@ def translate_reads(entries, abstraction: Abstraction):
     placeholder. An order read (``NonCommuting`` / ``AntiCommuting``) of a
     placeholder stands for the same read of every node of its source's
     identity graph: the placeholder's order profile summarises them all."""
-    from jacopy.core.fields import iter_identity_nodes
-    from jacopy.core.properties import AntiCommuting, NonCommuting
+    from jacopy.proof.registry_facts import facts_from_log
+
+    out, faithful = _translated_entries(entries, abstraction)
+    return facts_from_log(out) if faithful else None
+
+
+def _translated_entries(entries, abstraction: Optional[Abstraction]):
+    """``(the read-log entries stated of the caller's nodes, every one
+    could be)``: an entry holding no placeholder as it is; a placeholder
+    read as the same read of the source (:func:`_translate_fact`), in the
+    log's own entry shape; one that cannot be stated so is left out."""
     from jacopy.core.registry import RAW_READ
     from jacopy.core.trust import STRUCTURE_READ, USER_READ
-    from jacopy.proof.registry_facts import RegistryFact, answer, facts_from_log, property_content, same_content
+    from jacopy.proof.registry_facts import property_content
 
-    registry = abstraction.registry
-    out = []
-    for entry in entries:
+    out, faithful = [], True
+    for entry in tuple(entries):  # a live log grows with the re-reads below
         if len(entry) > 3 and entry[3] in (USER_READ, STRUCTURE_READ):
             if holds_placeholder(entry[2]):
-                return None
-            out.extend(facts_from_log((entry,)))
+                faithful = False
+                continue
+            out.append(entry)
             continue
-        expr, prop_cls = entry[0], entry[1]
+        expr = entry[0]
         if not holds_placeholder(expr):
-            out.extend(facts_from_log((entry,)))
+            out.append(entry)
             continue
-        if registry is None:
-            return None
-        restored = restore(expr, abstraction)
-        if restored is None:
-            return None
         raw = len(entry) > 3 and entry[3] == RAW_READ
-        fact = RegistryFact(restored, prop_cls, property_content(entry[2]), raw=raw)
-        if not same_content(fact.value, answer(registry, fact)):
-            return None  # the source answers otherwise: the placeholder does not stand for it here
-        if type(expr) is OpaqueOperand and prop_cls in (NonCommuting, AntiCommuting):
-            for count, n in enumerate(iter_identity_nodes(restored)):
-                if count >= ABSTRACTION_BUDGET:
-                    return None
-                probe = RegistryFact(n, prop_cls, None, raw=True)
-                out.append(RegistryFact(n, prop_cls, answer(registry, probe), raw=True))
+        facts: list = []
+        if abstraction is None or not _translate_fact(expr, entry[1], property_content(entry[2]), raw, abstraction,
+                                                      facts):
+            faithful = False
             continue
-        out.append(fact)
-    return tuple(dict.fromkeys(out))
+        registry = abstraction.registry
+        for f in facts:  # re-read, recorded: the answers ARE the hypotheses (the same content, checked)
+            if f.raw:
+                out.append((f.expr, f.prop_cls, registry.lookup(f.expr, f.prop_cls, record=True).prop, RAW_READ))
+            else:
+                out.append((f.expr, f.prop_cls, registry.get(f.expr, f.prop_cls)))
+    return out, faithful
+
+
+def scrub_log(log: list, start: int, abstraction: Optional[Abstraction]) -> None:
+    """THE read log from ``start`` on, every placeholder read stated of the
+    caller's nodes (or left out when it cannot be): a log handed to an
+    enclosing scope, or kept by a memo, never holds a placeholder. Asked
+    before the abstraction scope closes."""
+    log[start:] = _translated_entries(log[start:], abstraction)[0]
+
+
+def _translate_fact(expr, prop_cls, value, raw, abstraction: Abstraction, out: list) -> bool:
+    """The read ``(expr, prop_cls) -> value`` of a placeholder tree, stated
+    of the caller's nodes into ``out`` (:func:`translate_reads`); ``False``
+    when it cannot be (the source answers otherwise, or no registry)."""
+    from jacopy.core.fields import iter_identity_nodes
+    from jacopy.core.properties import AntiCommuting, NonCommuting
+    from jacopy.proof.registry_facts import RegistryFact, answer, same_content
+
+    registry = abstraction.registry
+    if registry is None:
+        return False
+    restored = restore(expr, abstraction)
+    if restored is None:
+        return False
+    fact = RegistryFact(restored, prop_cls, value, raw=raw)
+    if not same_content(fact.value, answer(registry, fact)):
+        return False  # the source answers otherwise: the placeholder does not stand for it here
+    order = prop_cls in (NonCommuting, AntiCommuting)
+    if type(expr) is OpaqueOperand and (order or fact.value is None):
+        # the placeholder's order reading / an absence it answered stands for that reading of EVERY node of
+        # its source's identity graph (the library twin's rule reads the nodes it sees there): each is
+        # recorded of its node (an order read raw: the order judgment reads raw)
+        raw = raw or order
+        for count, n in enumerate(iter_identity_nodes(restored)):
+            if count >= ABSTRACTION_BUDGET:
+                return False
+            probe = RegistryFact(n, prop_cls, None, raw=raw)
+            out.append(RegistryFact(n, prop_cls, answer(registry, probe), raw=raw))
+        return True
+    out.append(fact)
+    return True
+
+
+def drop_call_state(rule, site) -> None:
+    """Drop what a citation (a rule with ``side_steps``) left in its
+    per-call state for the abstract ``site`` (a modulo match never rewritten,
+    a side derivation never taken): keyed by the placeholder tree, it is
+    never asked again and would keep the placeholder alive."""
+    if getattr(rule, "side_steps", None) is None:
+        return
+    from jacopy.proof.theorems import _pending_take  # noqa: WPS433 - the citation's own per-call state
+
+    for tag in ("modulo", "side"):
+        _pending_take((tag, id(rule), site))
+
+
+def restore_steps(steps, abstraction: Abstraction):
+    """The side derivation ``steps`` of a firing on the abstract site (a
+    citation's recorded modulo normalization), every step mapped back to the
+    caller's nodes: ``before`` / ``after`` by :func:`restore`, its registry
+    facts by :func:`translate_reads`' rule, its children likewise, a minted
+    step minted again (the library's own derivation, the placeholder
+    substituted back exactly as in the firing's result). ``None`` when one
+    cannot be (a placeholder in a payload, a text, a validity, or a fact the
+    source answers otherwise): the firing is dropped."""
+    out = []
+    for s in steps:
+        r = _restore_step(s, abstraction)
+        if r is None:
+            return None
+        out.append(r)
+    return tuple(out)
+
+
+def _restore_step(s, abstraction: Abstraction):
+    """One step of :func:`restore_steps`. Its owner, role, key and citation
+    are copied through THE trust readers; the firing gate's licence label is
+    not carried (a gate seals it into its own step only): an ASSUMPTION
+    step of the side derivation is then recorded as not licensed by a
+    declaration (the result is UNVERIFIED there, never more)."""
+    from jacopy.core.trust import key_of, step_owner, step_role
+    from jacopy.proof.step import ProofStep, _mint, is_minted
+
+    if type(s) is not ProofStep:
+        return None
+    before, after = restore(s.before, abstraction), restore(s.after, abstraction)
+    kids = restore_steps(s.children, abstraction)
+    if before is None or after is None or kids is None:
+        return None
+    key, validity = key_of(s), s.validity
+    if holds_placeholder(key) or holds_placeholder(validity):
+        return None  # a placeholder in a payload: not mapped back
+    facts: list = []
+    for f in s.registry_facts:
+        if not holds_placeholder(f.expr):
+            facts.append(f)
+        elif not _translate_fact(f.expr, f.prop_cls, f.value, f.raw, abstraction, facts):
+            return None
+    new = ProofStep(before, after, rule=s.rule, justification=s.justification, children=list(kids),
+                    provenance_tag=s.provenance_tag, owner=step_owner(s), role=step_role(s),
+                    cites=getattr(s, "cites", None), key=key, registry_facts=tuple(dict.fromkeys(facts)),
+                    source=getattr(s, "source", None), validity=validity)
+    return _mint(new) if is_minted(s) else new
 
 
 @contextmanager

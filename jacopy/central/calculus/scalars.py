@@ -363,14 +363,11 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                 if count > ORDER_SCAN_BUDGET:
                     budget = True
                     break
-                if type(n) is OpaqueOperand:  # its source's reading (lane E), the source itself listed if odd
-                    p, held, src = n.profile, True, n.source_key
-                    for into, part in ((conflicting, p.conflicting), (ambiguous, p.ambiguous),
-                                       (noncommuting, p.noncommuting), (anticommuting, p.anticommuting),
-                                       (even, p.even), (odd_nodes, p.odd_nodes + ((src,) if p.odd else ())),
-                                       (lawful_nodes, (src,) if p.lawful else ())):
+                if type(n) is OpaqueOperand:  # its source's reading (lane E); the tree is never kept
+                    held, hidden, budget = True, hidden or n.profile.hidden, budget or n.profile.budget
+                    for into, part in zip((conflicting, ambiguous, noncommuting, anticommuting, even, odd_nodes,
+                                           lawful_nodes), n.profile_parts()):
                         into.extend(part)
-                    hidden, budget = hidden or p.hidden, budget or p.budget
                     continue
                 if registry.hides(n, order):
                     hidden = True
@@ -489,6 +486,10 @@ def record_order_scan(c: Expr, registry: Optional[PropertyRegistry]) -> None:
                 registry.lookup(n, cls, record=True)
     except Exception:  # noqa: BLE001 - the profile read the same graph; a failing accessor read nothing
         pass
+    from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
+
+    if abstraction_open():
+        return  # the log / factor may hold a placeholder: never kept (K-SAG lane E)
     if len(_SCAN_RECORDED) >= _SCAN_RECORDED_LIMIT:
         _SCAN_RECORDED.clear()
     _SCAN_RECORDED[key] = (log, c, registry)  # kept alive: their ids are not reused while the key stands

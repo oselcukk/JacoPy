@@ -433,7 +433,20 @@ def test_a_callers_subclass_is_read_by_its_inherited_type_only_never_in_a_head()
     assert not library_node(mine[0].X) and library_node(lib[0].X)
     r_mine, r_lib = prove(*mine, engine=eng, registry=reg), prove(*lib, engine=eng, registry=reg)
     assert r_mine.status == "CLOSED" and r_lib.status == "CLOSED"
-    assert len(r_mine.requires) == len(r_lib.requires)
+
+    # the twin's requirements as a SET, up to the subject's name (M for X); its registry facts likewise
+    import re
+
+    from jacopy.proof.registry_facts import facts_of
+
+    def records(res, subject):
+        return {(str(a.kind), re.sub(rf"\b{subject}\b", "_S_", str(a.name))) for a in res.requires}
+
+    def facts(res, subject):
+        return {(re.sub(rf"\b{subject}\b", "_S_", f.describe()), f.declared) for f in facts_of(res.requires)}
+
+    assert records(r_mine, "M") == records(r_lib, "X")
+    assert facts(r_mine, "M") == facts(r_lib, "X")
     assert not any(str(getattr(x, "kind", "")) == "caller" for x in r_mine.requires)
     head, twin = _head_goal()
     assert prove(head, twin, engine=eng, registry=reg).status != "CLOSED"

@@ -25,19 +25,57 @@ Contract (``tests/test_contract_opaque_operand.py``):
   source's :func:`jacopy.core.trust.identity_key`. None of them enters the
   structural key or the hash;
 * immutable, never pickled (an engine-internal object), never declared in a
-  registry (:func:`refuse_registry_subject`), never part of a result."""
+  registry, alone or inside a subject (:func:`refuse_registry_subject`),
+  never part of a result;
+* never kept by a long-lived table: a tree holding a placeholder exists only
+  while an abstraction is OPEN (:func:`abstraction_scope`), and a memo whose
+  key or value may hold one skips its write then (:func:`abstraction_open`)."""
 
 from __future__ import annotations
 
 import itertools
+import threading
+from contextlib import contextmanager
 from typing import Any
 
 from jacopy.core.expr import Atom
 
-__all__ = ["OpaqueOperand", "is_opaque_operand", "refuse_registry_subject"]
+__all__ = ["OpaqueOperand", "abstraction_open", "abstraction_scope", "holds_placeholder", "is_opaque_operand",
+           "made_any", "refuse_registry_subject"]
 
 #: the serials of :class:`OpaqueOperand`: fresh for the process, never reused
 _SERIALS = itertools.count(1)
+
+#: did this process ever make a placeholder (no subject / tree can hold one before)
+_MADE = [False]
+
+#: the depth of the open abstraction scopes of this thread
+_SCOPE = threading.local()
+
+
+def made_any() -> bool:
+    """Was a placeholder ever made in this process?"""
+    return _MADE[0]
+
+
+def abstraction_open() -> bool:
+    """Is an abstraction open on this thread (:func:`abstraction_scope`)? THE
+    question of every long-lived memo whose key or value may hold a
+    placeholder: while it is open, the memo is read but never written (a
+    tree holding a placeholder exists only then; contract 5)."""
+    return getattr(_SCOPE, "depth", 0) > 0
+
+
+@contextmanager
+def abstraction_scope():
+    """The scope in which trees holding placeholders are built and judged
+    (the engine's abstraction of a rule site and its firings there).
+    Re-entrant and exception-safe: the depth returns to its value on exit."""
+    _SCOPE.depth = getattr(_SCOPE, "depth", 0) + 1
+    try:
+        yield
+    finally:
+        _SCOPE.depth -= 1
 
 
 class OpaqueOperand(Atom):
@@ -56,6 +94,7 @@ class OpaqueOperand(Atom):
         object.__setattr__(self, "_kind", kind)
         object.__setattr__(self, "_profile", profile)
         object.__setattr__(self, "_source_key", source_key)
+        _MADE[0] = True
 
     def __setattr__(self, name, value):
         from jacopy.errors import JacoPyAttributeError
@@ -94,6 +133,15 @@ class OpaqueOperand(Atom):
         """The order profile of the source (an ``OrderProfile``), copied as read."""
         return self._profile
 
+    def profile_parts(self) -> tuple:
+        """The source's order reading as the parts of an enclosing tree's
+        reading (``order_profile``'s walk), in this order: conflicting,
+        ambiguous, noncommuting, anticommuting, even, odd nodes (the source
+        itself listed when it is odd), lawful nodes (likewise)."""
+        p, src = self._profile, self._source_key
+        return (p.conflicting, p.ambiguous, p.noncommuting, p.anticommuting, p.even,
+                p.odd_nodes + ((src,) if p.odd else ()), (src,) if p.lawful else ())
+
     @property
     def source_key(self):
         """The source's identity key (never part of this node's identity)."""
@@ -122,12 +170,45 @@ def is_opaque_operand(x) -> bool:
     return type(x) is OpaqueOperand
 
 
+def holds_placeholder(root) -> bool:
+    """Does any node reachable from the expression ``root`` through its
+    edges, references and whole identity key (a binder's dummy included,
+    which the identity graph does not walk) hold an :class:`OpaqueOperand`?
+    Raises when a node cannot be read (the caller decides what that means)."""
+    from jacopy.core.binding import is_binder
+    from jacopy.core.fields import identity_neighbours, key_exprs
+    from jacopy.core.trust import is_library_class
+
+    stack, seen, keep = [root], set(), []
+    while stack:
+        n = stack.pop()
+        if id(n) in seen:
+            continue
+        seen.add(id(n))
+        keep.append(n)
+        if type(n) is OpaqueOperand:
+            return True
+        stack.extend(identity_neighbours(n))
+        stack.extend(key_exprs(n))
+        if is_binder(n) and is_library_class(type(n)):
+            stack.append(n.dummy)  # a binder's key is its body's canonical image: its dummy is read here
+    return False
+
+
 def refuse_registry_subject(expr=None, cls=None) -> None:
     """THE registry guard: a placeholder (or its class) is never the subject of
-    a declaration (:class:`~jacopy.errors.JacoPyValueError`); a registry never
-    holds one."""
-    if (expr is not None and type(expr) is OpaqueOperand) or (
-            isinstance(cls, type) and issubclass(cls, OpaqueOperand)):
+    a declaration, nor is any expression holding one anywhere in its identity
+    (:class:`~jacopy.errors.JacoPyValueError`); a registry never holds one.
+    No walk before the process made a placeholder; a subject whose identity
+    cannot be read holds none (a placeholder enters a tree only through the
+    library edges the abstraction builds)."""
+    held = False
+    if expr is not None and _MADE[0]:
+        try:
+            held = holds_placeholder(expr)
+        except Exception:  # noqa: BLE001 - a caller's accessor that fails: no library edge was built there
+            held = False
+    if held or (isinstance(cls, type) and issubclass(cls, OpaqueOperand)):
         from jacopy.errors import JacoPyValueError
 
         raise JacoPyValueError("an opaque operand is engine-internal: it is never declared in a registry")
