@@ -464,12 +464,18 @@ def test_m1_1_scalar_at_any_level_is_a_constant():
     reg.declare_for_class(Symbol, Graded(1))
     with pytest.raises(ScalarContractError):
         reg.declare(Symbol("x"), Scalar())                # exact Scalar vs class Graded(1)
+    # (an order declaration is never made by a predicate since E-FIX-3: the
+    # generic Graded(1) below is the class-level one)
+    from jacopy.errors import ConflictingDeclarationError
+
     reg = PropertyRegistry()
-    reg.declare_for_predicate(lambda e: isinstance(e, Symbol), Graded(1))
+    with pytest.raises(ConflictingDeclarationError):
+        reg.declare_for_predicate(lambda e: isinstance(e, Symbol), Graded(1))
+    reg.declare_for_class(Symbol, Graded(1))
     reg.declare(Symbol("y"), Graded(0))
-    reg.declare(Symbol("y"), Scalar())                    # exact Graded(0) hides the predicate
+    reg.declare(Symbol("y"), Scalar())                    # exact Graded(0) hides the class Graded(1)
     with pytest.raises(ScalarContractError):
-        reg.declare(Symbol("x"), Scalar())                # effective Graded(1) by predicate
+        reg.declare(Symbol("x"), Scalar())                # effective Graded(1) by class
     # a product of constants is a constant (structural closure); a
     # product with a function is not
     reg = PropertyRegistry()

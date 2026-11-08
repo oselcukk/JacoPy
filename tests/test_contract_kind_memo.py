@@ -24,7 +24,7 @@ import pytest
 from jacopy.central.objects import vector_fields
 from jacopy.central.objects.kind import kind_cache, kind_of
 from jacopy.core.expr import Symbol
-from jacopy.core.properties import Graded
+from jacopy.core.properties import Closed, Graded
 from jacopy.core.registry import PropertyRegistry, track_reads
 
 _STATE = ("_props", "_by_class", "_by_predicate", "_strict", "_axiom_whitelist")
@@ -106,7 +106,7 @@ def test_the_version_moves_on_every_public_mutation():
     reg.retract(s, Graded); step()
     reg.declare_for_class(Symbol, Graded(2)); step()
     reg.retract_for_class(Symbol, Graded); step()
-    reg.declare_for_predicate(lambda e: e == s, Graded(1)); step()
+    reg.declare_for_predicate(lambda e: e == s, Closed()); step()  # no order declaration by a predicate (E-FIX-3)
     reg.set_strict(True); step()
     with reg.axioms([Graded]):
         step()

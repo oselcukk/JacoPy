@@ -132,12 +132,20 @@ def test_equal_redeclaration_is_a_no_op_and_a_conflict_raises(level):
 
     for p in PROPS:
         reg = PropertyRegistry()
+        if level == "predicate" and isinstance(p, Graded):
+            # an order declaration is never made by a predicate (K-SAG lane E, E-FIX-3)
+            from jacopy.errors import ConflictingDeclarationError
+
+            with pytest.raises(ConflictingDeclarationError):
+                declare(reg, p)
+            assert len(reg) == 0
+            continue
         declare(reg, p)
         n = len(reg)
         declare(reg, p)  # equal: no-op
         assert len(reg) == n
         for q in PROPS:
-            if type(q) is type(p) and q != p:
+            if type(q) is type(p) and q != p and not (level == "predicate" and isinstance(q, Graded)):
                 if level == "predicate":
                     declare(reg, q)  # a predicate entry is a list: another value is another entry
                 else:

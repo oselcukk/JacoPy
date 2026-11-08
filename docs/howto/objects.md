@@ -120,6 +120,28 @@ $[\pi,\pi]_{SN}=0$ are declared on the package structures instead (see
 [Poisson](poisson.md)). Declaring an equal property a second time is a no-op; declaring a
 conflicting one on the same object raises `ValueError`.
 
+Order declarations (`NonCommuting`, `AntiCommuting` and `Graded`) are made with
+`reg.declare` or `reg.declare_for_class` only, and must agree with what the library reads:
+
+- `NonCommuting` and `AntiCommuting` go on leaf objects, those with no sub-expression such
+  as `f`, `X` or `g`. The library derives the order of a compound such as `f + g` or `k * m`,
+  or of a slot-carrying object such as `g(X, Y)` or `{f, g}`, from its parts, and a
+  simplification that expands or regroups it would lose a restriction stated of it. So
+  `reg.declare(f + g, NonCommuting())`, or the same declaration for a whole compound class,
+  raises `ConflictingDeclarationError`.
+- `Graded` must agree with the degree the library reads from the object's type: a 1-form
+  is of degree 1, `X ^ Y` of degree 2, a function such as `f + g` or `g(X, Y)` of degree 0.
+  Restating that degree is accepted; another one raises `ConflictingDeclarationError`. Where
+  the type gives no degree (a bare symbol, a metric) `Graded` is accepted on a leaf object
+  only. A class whose objects carry degrees of their own (`Form`, `PVector`) takes no
+  `Graded` declaration.
+- `reg.declare_for_predicate` takes no order declaration at all: the objects a predicate
+  matches cannot be checked when it is declared.
+
+The other properties may still be declared on a compound or by a predicate, and an order
+property may be declared on your own subclass node (`MySum(f, g)`), which the library never
+rewrites.
+
 | Mathematics | In code | Meaning | Read by the engines |
 |---|---|---|---|
 | Is $\lambda$ constant? | `reg.has(lam, Scalar)` | query for the constant declared above (returns `True`) | yes: $D(\lambda)=0$, free commutation |
@@ -157,7 +179,8 @@ except a chosen set:
 ```python
 reg2 = jacopy.PropertyRegistry()
 reg2.declare_for_class(jacopy.Symbol, Scalar())               # every Symbol is a constant
-reg2.declare_for_predicate(lambda x: getattr(x, "name", "") == "q", Graded(1))
+reg2.declare_for_predicate(lambda x: getattr(x, "name", "").startswith("w"), Closed())
+reg2.declare(jacopy.Symbol("q"), Graded(1))                    # order declarations: exact or class
 c0 = jacopy.Symbol("c0")
 print(reg2.has(c0, Scalar))                                    # inherited from the class
 with reg2.scope():                                             # rolled back at the end

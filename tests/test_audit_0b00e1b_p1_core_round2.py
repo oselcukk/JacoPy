@@ -35,6 +35,7 @@ from jacopy.core.properties import (
 )
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
+from jacopy.errors import ConflictingDeclarationError
 from jacopy.proof.expansion import Definition, ExpansionEngine, ExplicitAssumption
 from jacopy.proof.registry_facts import facts_of, registry_context, unmet
 from jacopy.proof.result import Goal, ProofResult, prove
@@ -226,8 +227,12 @@ def test_3_axioms_filter_does_not_make_a_graded_element_a_constant():
     is_sym = lambda e: isinstance(e, Symbol)  # noqa: E731
     r = PropertyRegistry()
     w = Symbol("w")
-    r.declare_for_predicate(is_sym, Scalar())
-    r.declare_for_predicate(is_sym, Graded(1))          # not enumerable: query-time reject
+    # (an order declaration is never made by a predicate since E-FIX-3; the
+    # query-time reject is reached by a symbolic degree, not provably zero)
+    with pytest.raises(ConflictingDeclarationError):
+        r.declare_for_predicate(is_sym, Graded(1))
+    r.declare(w, Scalar())
+    r.declare(w, Graded(Degree.var("k")))               # accepted: a query-time reject
     assert not is_real_constant(w, r)
     with r.axioms([Scalar]):
         assert r.get(w, Graded) is None                  # the filter hides it from readers …
@@ -250,7 +255,9 @@ def test_3_axioms_filter_does_not_make_a_graded_element_a_constant():
 
 def test_4_predicate_raising_on_a_foreign_node_is_no_match():
     reg = PropertyRegistry()
-    reg.declare(Product(Symbol("a"), Symbol("b")), Graded(0))
+    # (a foreign node with a declaration; Graded on a compound of bare
+    # symbols reads no degree from its type and is refused since E-FIX-3)
+    reg.declare(Product(Symbol("a"), Symbol("b")), Scalar())
     reg.declare_for_predicate(lambda e: e.name.startswith("k"), Scalar())
     assert len(reg) == 2
     assert is_real_constant(Symbol("k1"), reg)
@@ -265,7 +272,9 @@ def test_4_predicate_raising_on_a_foreign_node_is_no_match():
     reg3.declare_for_predicate(lambda e: e.name.startswith("k"), Scalar())
     assert not is_real_constant(Symbol("k"), reg3) and is_real_constant(Symbol("k2"), reg3)
     reg4 = PropertyRegistry()
-    reg4.declare_for_predicate(lambda e: e.name.startswith("k"), Graded(1))
+    with pytest.raises(ConflictingDeclarationError):     # never by a predicate (E-FIX-3)
+        reg4.declare_for_predicate(lambda e: e.name.startswith("k"), Graded(1))
+    reg4.declare_for_class(Symbol, Graded(1))            # the clash one level more specific
     with pytest.raises(ScalarContractError):
         reg4.declare(Symbol("k"), Scalar())
 

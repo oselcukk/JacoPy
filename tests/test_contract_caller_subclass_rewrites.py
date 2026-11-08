@@ -344,6 +344,9 @@ GATED_SITES = {
     # K-SAG F26 C, correction round 5 (KC r5 M-1): the 1^e fold's drop test reads the gate's answer
     # below an UNRECOGNIZED power (foreign content blocks the drop; a generic condition does not)
     ("proof/kernel/extensionality.py", "_foreign_content"),
+    # K-SAG lane E: the abstract site must pass THE deep gate (every caller node replaced by a library
+    # placeholder) before a library rule is given it; a site that does not stays inert
+    ("proof/operand_abstraction.py", "abstract_site"),
 }
 #: (file, function) asking THE predicate library_node itself for a rewrite decision (two-way)
 NODE_SITES = {
@@ -373,6 +376,12 @@ NODE_SITES = {
     # K-SAG F26 C, correction round 3 (KC r3 K-2): THE library twin of a caller's arithmetic compound
     # (a library node is its own content, it has no twin) — read for a zero, never rewritten
     ("core/trust.py", "library_twin"),
+    # K-SAG lane E: the abstraction walks library nodes and stops at THE caller node it replaces
+    # (abstract_site: the site itself; _abstract: each edge; _placeholder_for: a caller's numeral inside
+    # the replaced node refuses the abstraction, phase 2)
+    ("proof/operand_abstraction.py", "abstract_site"),
+    ("proof/operand_abstraction.py", "_abstract"),
+    ("proof/operand_abstraction.py", "_placeholder_for"),
 }
 #: methods that rebuild a node (THE class-keeping rebuild applies to each library one)
 REBUILD_METHODS = ("_rebuild", "with_slots", "with_carrier", "with_name", "with_args", "with_dummy", "with_fixed")

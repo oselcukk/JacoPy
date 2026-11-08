@@ -990,6 +990,10 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     from jacopy.central.objects.tensor import Tensor
     from jacopy.central.objects.vector_field import VectorField
 
+    from jacopy.core.opaque_operand import OpaqueOperand
+
+    if type(expr) is OpaqueOperand:
+        return expr.kind  # the engine's placeholder: its source's inherited type, no registry read (lane E)
     if isinstance(expr, VectorField):
         return Kind("vector", bundle=expr.bundle)
     if isinstance(expr, EndoForm):

@@ -642,6 +642,10 @@ def _honest_walk(x, Atom, Expr):
             if _keeps_pure(n, answer):
                 _mark_pure(n)  # the node's own slot, not the bounded memo (K-SAG PERF-2)
                 return
+            from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433 - K-SAG lane E
+
+            if abstraction_open():
+                return  # a tree holding the engine's placeholder is never kept
             if len(_READ_MEMO) >= _READ_MEMO_MAX:
                 _READ_MEMO.clear()
             _READ_MEMO[(id(n), "honest")] = (n, answer)
@@ -723,6 +727,10 @@ def _read_clear(x, mode: str) -> bool:
     else:
         kids = _edges_or_none(x)
         answer = kids is not None and _edges_clear(x, kids, mode)
+    from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433 - K-SAG lane E
+
+    if abstraction_open():
+        return answer  # a tree holding the engine's placeholder is never kept
     if len(_READ_MEMO) >= _READ_MEMO_MAX:
         _READ_MEMO.clear()
     _READ_MEMO[(id(x), mode)] = (x, answer)

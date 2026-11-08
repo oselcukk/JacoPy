@@ -14,7 +14,7 @@ import pytest
 
 from jacopy.central.objects import Bundle, functions
 from jacopy.core.expr import Product, Symbol
-from jacopy.core.properties import Graded, NonCommuting, Scalar
+from jacopy.core.properties import Closed, Graded, NonCommuting, Scalar
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.kernel.extensionality import function_probe_conditions, section_probe_conditions
 
@@ -58,13 +58,15 @@ def test_a_declaration_on_another_expression_holding_the_name_makes_it_non_gener
     (f,) = functions("f", registry=reg)
     g = _fresh(reg)
     h = Symbol("h")
-    reg.declare(Product(f, h), Graded(1))
+    # any declaration claims the name (Graded(1) on f·h, of no degree read from its type, is refused since
+    # K-SAG lane E E-FIX-3)
+    reg.declare(Product(f, h), Closed())
     reasons = function_probe_conditions(f, avoid=(g,), registry=reg)
     assert any("involving the name 'f'" in r for r in reasons), reasons
     # the twin: a declaration on an expression WITHOUT the name leaves it generic
     reg2 = PropertyRegistry()
     (f2,) = functions("f", registry=reg2)
-    reg2.declare(Product(Symbol("k"), h), Graded(1))
+    reg2.declare(Product(Symbol("k"), h), Closed())
     assert function_probe_conditions(f2, avoid=(_fresh(reg2),), registry=reg2) == ()
 
 
@@ -84,7 +86,7 @@ def test_a_section_probe_whose_name_is_claimed_is_not_generic():
     reg = PropertyRegistry()
     w, v = E.sections("w v")
     assert section_probe_conditions(w, bundle=BE, avoid=(v,), registry=reg) == ()
-    reg.declare(Product(Symbol("h"), w), Graded(1))
+    reg.declare(Product(Symbol("h"), w), Closed())  # any declaration (E-FIX-3: was Graded(1))
     reasons = section_probe_conditions(w, bundle=BE, avoid=(v,), registry=reg)
     assert any("involving the name 'w'" in r for r in reasons), reasons
 

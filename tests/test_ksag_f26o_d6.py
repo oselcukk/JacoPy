@@ -79,15 +79,23 @@ class _MySum(Sum):
 def test_the_exact_guard_reads_closedness_not_a_value():
     """A caller's compound node and a node with a symbol anywhere are not numerals (the round 5 guard read the
     numeral reading's kind, which ranks a foreign node and an undefined sub-numeral before a symbol, and refused
-    ``MySum(v, v)``, the KC r4 O3 / O4 site). A closed library arithmetic is still refused."""
+    ``MySum(v, v)``, the KC r4 O3 / O4 site). A closed library arithmetic is still refused.
+
+    K-SAG lane E (KE K-5a): a LIBRARY compound with a symbol is no numeral either (the numeral guard passes
+    it), but an order restriction on a library compound is refused by the compound guard (its own message);
+    the caller's compound nodes keep their declaration."""
     from jacopy.core.expr import Power
 
     reg = PropertyRegistry()
     (v,) = functions("v", registry=reg)
-    for site in (_MySum(v, v), Sum(v, Power(Integer(0), Integer(-1))), _MySum(Integer(1), Integer(1)),
-                 Product(Integer(2), v)):
+    for site in (_MySum(v, v), _MySum(Integer(1), Integer(1))):
         reg.declare(site, NonCommuting())
         assert reg.has(site, NonCommuting), site
+    for site in (Sum(v, Power(Integer(0), Integer(-1))), Product(Integer(2), v)):
+        assert PropertyRegistry._numeral_order_conflict(NonCommuting(), expr=site) is None  # not a numeral
+        with pytest.raises(ConflictingDeclarationError, match="a node with Expr edges"):
+            reg.declare(site, NonCommuting())
+        assert not reg.has(site, NonCommuting), site
     for closed in (Sum(Integer(1), Rational(1, 2)), Power(Integer(2), Rational(1, 2)),
                    Product(_MyInt(2), Integer(3)), Sum(Integer(1), Power(Integer(0), Integer(-1)))):
         with pytest.raises(ConflictingDeclarationError, match="contradicts the numeral's type"):

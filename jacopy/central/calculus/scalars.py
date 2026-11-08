@@ -335,7 +335,13 @@ def _consistently_odd(n: Expr, registry: PropertyRegistry) -> bool:
 
 def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile:
     """THE order reading of one factor (:class:`OrderProfile`); cached per
-    registry version. No registry: nothing is declared."""
+    registry version. No registry: nothing is declared. The engine's opaque
+    operand (K-SAG lane E) answers its source's reading, copied when it was
+    made, wherever it stands in the tree; a tree holding one is not cached."""
+    from jacopy.core.opaque_operand import OpaqueOperand
+
+    if type(c) is OpaqueOperand:
+        return c.profile
     if registry is None or not isinstance(c, Expr):
         return _CLEAN
     key = (id(registry), registry.version, id(c))
@@ -347,7 +353,7 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
 
     conflicting, noncommuting, anticommuting, odd_nodes, even, lawful_nodes = [], [], [], [], [], []
     ambiguous = []
-    hidden = budget = False
+    hidden = budget = held = False
     order = order_properties()
     with registry.untracked():
         count = 0
@@ -357,6 +363,12 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                 if count > ORDER_SCAN_BUDGET:
                     budget = True
                     break
+                if type(n) is OpaqueOperand:  # its source's reading (lane E); the tree is never kept
+                    held, hidden, budget = True, hidden or n.profile.hidden, budget or n.profile.budget
+                    for into, part in zip((conflicting, ambiguous, noncommuting, anticommuting, even, odd_nodes,
+                                           lawful_nodes), n.profile_parts()):
+                        into.extend(part)
+                    continue
                 if registry.hides(n, order):
                     hidden = True
                 if not isinstance(n, Atom) and opaque_identity(n) is not None:
@@ -408,6 +420,8 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                            ambiguous)
     if not profile.declared:
         profile = _CLEAN
+    if held:
+        return profile  # a tree holding a placeholder is never kept (lane E)
     if len(_PROFILE_CACHE) >= _PROFILE_CACHE_LIMIT:
         _PROFILE_CACHE.clear()
     _PROFILE_CACHE[key] = (c, registry, profile)  # c and registry stay alive: their ids are not reused
@@ -472,6 +486,10 @@ def record_order_scan(c: Expr, registry: Optional[PropertyRegistry]) -> None:
                 registry.lookup(n, cls, record=True)
     except Exception:  # noqa: BLE001 - the profile read the same graph; a failing accessor read nothing
         pass
+    from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
+
+    if abstraction_open():
+        return  # the log / factor may hold a placeholder: never kept (K-SAG lane E)
     if len(_SCAN_RECORDED) >= _SCAN_RECORDED_LIMIT:
         _SCAN_RECORDED.clear()
     _SCAN_RECORDED[key] = (log, c, registry)  # kept alive: their ids are not reused while the key stands

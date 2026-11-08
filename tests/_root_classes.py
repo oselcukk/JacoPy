@@ -279,6 +279,10 @@ def catalogue(W=None):
         "ChiSec": Xe.ChiSec(XE, z), "PhiSec": Xe.PhiSec(XE, X), "PsiSec": PsiSec(twist_morphism(E), u),
         "PsiInvSec": PsiInvSec(twist_morphism(E), u),
         "ProbeFunction": ProbeFunction("h"),
+        # the engine's placeholder (lane E), built as the abstraction builds it: a 1-form's type and order profile
+        "OpaqueOperand": __import__("jacopy.core.opaque_operand", fromlist=["OpaqueOperand"]).OpaqueOperand(
+            __import__("jacopy.central.objects.kind", fromlist=["kind_of"]).kind_of(om, W["reg"]),
+            __import__("jacopy.central.calculus.scalars", fromlist=["order_profile"]).order_profile(om, W["reg"]), om),
     }
 
 
