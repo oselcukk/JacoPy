@@ -933,7 +933,9 @@ class _IdentityOf:
 
 def _plain_value(root) -> bool:
     """:func:`hash_keepable`'s test of one value (iterative; a value met
-    twice — shared, or on a cycle — is scanned once)."""
+    twice — shared, or on a cycle — is scanned once: a tuple or frozenset
+    too, so a key sharing its sub-tuples is scanned in time linear in its
+    distinct values, never once per path)."""
     stack = [root]
     seen = {}  # id -> the composite value scanned (held here: an id is never reused during the scan)
     while stack:
@@ -941,12 +943,12 @@ def _plain_value(root) -> bool:
         t = type(v)
         if id(t) in _PLAIN_HASH_TYPES:
             continue
-        if t is tuple or t is frozenset:
-            stack.extend(v)
-            continue
         if seen.get(id(v)) is v:
             continue
         seen[id(v)] = v
+        if t is tuple or t is frozenset:
+            stack.extend(v)
+            continue
         if t is _IdentityOf:
             if not _identity_reads(v.obj, stack):
                 return False
@@ -1012,6 +1014,14 @@ def _library_value(v, t, stack) -> bool:
       library hook): those fields (``callable_identity``);
     * any other value of a library class: its whole stored state.
 
+    A value of a library class built on a builtin container
+    (:func:`_native_contents`) holds what its key reads in that container's
+    native storage, which no stored-state read sees: on an immutable one
+    (``tuple``, ``frozenset``: a ``NamedTuple`` such as the registry's
+    ``Declaration``) its items are scanned too, besides its stored state;
+    on any other (a mutable ``list`` / ``dict`` / ``set`` / ``deque`` ...)
+    it is not plain.
+
     Anything else — a caller's class (a subclass of a library class
     included: it may answer with code of its own, KC r3 K-5), a caller's
     function or callable, a mutable container — is not plain."""
@@ -1032,6 +1042,11 @@ def _library_value(v, t, stack) -> bool:
         return True
     if not is_library_class(t) or _is_expr(v):
         return False  # a caller's class; a node of a class not verified honest (:data:`_HONEST_LIBRARY`)
+    native = _native_contents(t)
+    if native is None:
+        return False  # native storage the scan cannot read as immutable
+    if native:
+        stack.extend(v)  # the items of a library tuple / frozenset (its stored state below, as for any value)
     if is_nominal_class(t, Bundle):
         name, dim = Bundle.name.fget(v), Bundle.dim.fget(v)
         return type(name) is str and (dim is None or type(dim) is int)
@@ -1042,6 +1057,48 @@ def _library_value(v, t, stack) -> bool:
         return _identity_reads(v, stack)
     stack.extend(_stored_values(v))
     return True
+
+
+#: the builtin immutable containers whose items a library subclass's value is scanned for
+_IMMUTABLE_CONTAINERS = (tuple, frozenset)
+
+#: the builtin immutable scalars: a library subclass's native content is its hashed value itself
+_IMMUTABLE_SCALARS = (str, bytes, int, float, complex)
+
+#: the modules of the builtin types with native storage (``list``, ``dict``, ``set``, ``bytearray``,
+#: ``collections.deque`` / ``OrderedDict`` / ``defaultdict``, ``array.array`` ...)
+_NATIVE_MODULES = frozenset({"builtins", "collections", "_collections", "array"})
+
+#: ``id(class) -> (class, answer)`` of :func:`_native_contents` (library classes only: they live as long)
+_NATIVE_CONTENTS: dict = {}
+
+
+def _native_contents(t):
+    """What the LIBRARY class ``t`` adds to a value's stored state by a
+    builtin base (K-SAG PERF-2 K1 tour 2): ``True`` when a base is an
+    immutable builtin container (``tuple``, ``frozenset``; its items are
+    what a key reads of the value); ``None`` when a base is any other builtin
+    type with native storage (a mutable container, among others: not plain);
+    ``False`` otherwise (a builtin immutable scalar, or no builtin base but
+    ``object``: the stored state is the whole value). Library bases are
+    read through their stored state; non-builtin mixins (``Generic``,
+    ``ABC``, ``Enum``) hold none of their own."""
+    hit = _NATIVE_CONTENTS.get(id(t))
+    if hit is not None and hit[0] is t:
+        return hit[1]
+    answer = False
+    for base in t.__mro__:
+        if base is object or is_library_class(base):
+            continue
+        if base in _IMMUTABLE_CONTAINERS:
+            answer = True
+        elif base in _IMMUTABLE_SCALARS:
+            continue
+        elif getattr(base, "__module__", None) in _NATIVE_MODULES:
+            answer = None
+            break
+    _NATIVE_CONTENTS[id(t)] = (t, answer)
+    return answer
 
 
 def _marked_pure(x, t) -> bool:

@@ -759,3 +759,141 @@ def test_k1_wrong_fix_trusting_a_library_calculus_for_its_class_keeps_the_stale_
     n2 = _tilde_d_node(P, f)
     assert n == n2 and hash(n) == first != hash(n2)  # red: equal nodes, different hashes
     assert n2 not in {n}
+
+
+# ------------------------------------------------------------ K1 tour 2: library values on builtin containers
+#
+# A library class built on a builtin container (the registry's ``Declaration``, a ``NamedTuple``) holds
+# what a key reads in the container's native storage, which no stored-state read sees: an immutable
+# container's items are scanned; any other builtin storage is not plain.
+
+
+class _CallerObject:
+    """a caller's plain object (hashed by its own code)"""
+
+
+def _honest(*nodes):
+    """the nodes, their classes verified honest first (a node of a class not yet verified is never plain)"""
+    for n in nodes:
+        trust.honest_identity(n)
+    return nodes
+
+
+def _library_pv():
+    from jacopy.central.objects.multivector import PVector
+
+    (pv,) = _honest(PVector("pi", degree=2))
+    return pv
+
+
+def test_k1_tour2_a_declaration_with_a_caller_value_inside_is_not_plain():
+    from jacopy.core.registry import Declaration
+
+    (f,) = _honest(_f())
+    caller_pv = _caller_pv()("pi", degree=2)
+    for prop in (_CallerObject(), _poisson(_caller_pv()), caller_pv, [1]):
+        assert not trust.hash_keepable(f, (Declaration(prop, "exact", None),)), prop
+        assert not trust.hash_keepable(f, Declaration(None, "class", (1, prop))), prop  # deeper in an item
+        assert not trust.hash_keepable(f, (f, (_library_pv(), Declaration(prop, "exact", None)))), prop
+    for prop in (_CallerObject(), caller_pv):  # hashable: also inside a frozenset
+        assert not trust.hash_keepable(f, (f, frozenset({Declaration(prop, "exact", None)}))), prop
+
+
+def test_k1_tour2_twin_a_declaration_of_library_plain_values_is_plain():
+    from jacopy.central.objects.multivector import PVector
+    from jacopy.core.registry import Declaration
+
+    (f,) = _honest(_f())
+    pv = _library_pv()
+    assert trust.hash_keepable(f, (Declaration(None, "exact", (0, 0)),))
+    assert trust.hash_keepable(f, Declaration(None, "class", (1, 2)))
+    assert trust.hash_keepable(f, (f, Declaration(pv, "class", (1, 2))))
+    assert trust.hash_keepable(f, (f, (pv, Declaration(pv, "exact", None))))
+    assert trust.hash_keepable(f, (f, frozenset({Declaration(pv, "exact", None)})))
+    assert trust.hash_keepable(f, Declaration(_poisson(PVector), "predicate", (2, 0)))
+
+
+def test_k1_tour2_library_classes_on_builtin_bases_are_judged_by_their_storage(monkeypatch):
+    import collections
+    import typing
+
+    LibTuple = type("LibTuple", (tuple,), {})
+    LibSet = type("LibSet", (frozenset,), {})
+    LibList = type("LibList", (list,), {})
+    LibDict = type("LibDict", (dict,), {})
+    LibDeque = type("LibDeque", (collections.deque,), {})
+    LibStr = type("LibStr", (str,), {})
+    class LibGeneric(typing.Generic[typing.TypeVar("T")]):
+        pass
+
+    stated = (LibTuple, LibSet, LibList, LibDict, LibDeque, LibStr, LibGeneric)
+    # the library has no such classes but ``Declaration``: these are stated library classes for this test
+    # only (the verified-class tables and the scan's class table are left as they were)
+    original = trust.is_library_class
+    monkeypatch.setattr(trust, "is_library_class", lambda cls: any(cls is s for s in stated) or original(cls))
+    monkeypatch.setattr(trust, "_NATIVE_CONTENTS", {})
+    f = _f()
+    assert trust.hash_keepable(f, (LibTuple((1, "a")), LibSet({2}), LibStr("s"), LibGeneric()))
+    assert not trust.hash_keepable(f, (LibTuple((_CallerObject(),)),))
+    assert not trust.hash_keepable(f, (LibSet({_CallerObject()}),))
+    for mutable in (LibList([1]), LibDict(a=1), LibDeque([1]), LibList()):
+        assert not trust.hash_keepable(f, (mutable,)), type(mutable)
+    # the items AND the stored state of a library tuple are both read
+    tagged = LibTuple((1,))
+    tagged.extra = _CallerObject()
+    assert not trust.hash_keepable(f, (tagged,))
+
+
+def test_k1_tour2_wrong_fix_a_library_tuple_read_by_its_stored_state_alone_passes_a_caller_value(monkeypatch):
+    from jacopy.core.registry import Declaration
+
+    monkeypatch.setattr(trust, "_native_contents", lambda t: False)  # the tour-1 scan: no native storage read
+    f = _f()
+    assert trust.hash_keepable(f, (Declaration(_CallerObject(), "exact", None),))  # red: a caller value kept
+    assert trust.hash_keepable(f, (Declaration([1], "exact", None),))
+
+
+# ------------------------------------------------------------ K2 tour 2: a shared tuple DAG is scanned once per value
+
+
+class _CountingPlainTypes:
+    """:data:`trust._PLAIN_HASH_TYPES` counting its membership tests: one per value the scan pops"""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+        self.visits = 0
+
+    def __contains__(self, item) -> bool:
+        self.visits += 1
+        return item in self.inner
+
+
+def _shared_tuple_dag(levels, leaf):
+    node = leaf
+    for _ in range(levels):
+        node = (node, node)  # 2 ** levels paths to the leaf, levels + 1 distinct values
+    return node
+
+
+def _shared_frozenset_dag(levels, leaf):
+    node = leaf
+    for k in range(levels):
+        node = frozenset({(node, 0), (node, 1)})  # each level doubles the paths
+    return node
+
+
+@pytest.mark.parametrize("dag", [_shared_tuple_dag, _shared_frozenset_dag], ids=lambda d: d.__name__)
+def test_k2_tour2_a_shared_dag_of_two_to_the_22_leaves_is_scanned_once_per_value(monkeypatch, dag):
+    (f,) = _honest(_f())
+    key = dag(22, _library_pv())
+    counter = _CountingPlainTypes(trust._PLAIN_HASH_TYPES)
+    monkeypatch.setattr(trust, "_PLAIN_HASH_TYPES", counter)
+    assert trust.hash_keepable(f, key)
+    plain_visits = counter.visits
+    assert plain_visits <= 8 * 22 + 64, plain_visits  # linear in the levels; per path it is 2 ** 23
+    counter.visits = 0
+    assert not trust.hash_keepable(f, (key, dag(22, _CallerObject())))  # still judged
+    assert counter.visits <= 2 * plain_visits + 64, counter.visits
+    counter.visits = 0
+    assert not trust.hash_keepable(f, (key, (key, (key, _CallerObject()))))  # a caller value past shared ones
+    assert counter.visits <= plain_visits + 64, counter.visits
