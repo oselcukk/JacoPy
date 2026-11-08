@@ -284,6 +284,36 @@ def restore(after, abstraction: Abstraction):
         return None
 
 
+#: ``id(result) -> result`` of the latest firings on an abstract site (bounded; the step builder walks these)
+_ABSTRACT_RESULTS: dict = {}
+_ABSTRACT_RESULTS_MAX = 512
+
+
+def note_result(out) -> None:
+    """Keep ``out``, the result of a firing on an abstract site, for the step
+    builder's whole walk (:func:`leaks_into_step`)."""
+    if len(_ABSTRACT_RESULTS) >= _ABSTRACT_RESULTS_MAX:
+        _ABSTRACT_RESULTS.clear()
+    _ABSTRACT_RESULTS[id(out)] = out
+
+
+def leaks_into_step(x) -> bool:
+    """THE step builder's leak check: ``x`` (a step's ``before`` / ``after``)
+    holds a placeholder. A result of a firing on an abstract site
+    (:func:`note_result`) is walked whole; any other expression is checked at
+    its own edges only (a placeholder enters a tree in no other way)."""
+    from jacopy.core.fields import edges
+
+    if not isinstance(x, Expr):
+        return False
+    if _ABSTRACT_RESULTS.get(id(x)) is x:
+        return _identity_holds_placeholder(x)
+    try:
+        return type(x) is OpaqueOperand or any(type(e) is OpaqueOperand for e in edges(x))
+    except Exception:  # noqa: BLE001 - a caller's accessor that fails: no placeholder is read there
+        return False
+
+
 def holds_placeholder(x) -> bool:
     """Does the value ``x`` (an Expr, or any payload holding Exprs) hold an
     :class:`OpaqueOperand` anywhere in its identity?"""

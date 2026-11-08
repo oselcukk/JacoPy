@@ -1173,13 +1173,13 @@ class ExpansionEngine:
                                     _discard_side(d, site)
                                     continue
                             after = d.rewrite(site)
-                            moved = not bound or _alpha_invariant(d, site, after, bound)
+                            captures = bool(bound) and not _alpha_invariant(d, site, after, bound)
                         except budget:
                             raise
                         except Exception:  # noqa: BLE001 - THE engine boundary on the abstract site
                             _discard_side(d, site)
                             continue
-                    if not moved or getattr(d, "side_steps", None) is not None:
+                    if captures or getattr(d, "side_steps", None) is not None:
                         # a side derivation is recorded per matched site: it would not reach the
                         # step built for the caller's site (no firing rather than a lost assumption)
                         _discard_side(d, site)
@@ -1188,6 +1188,7 @@ class ExpansionEngine:
                     reads = _operand_abstraction.translate_reads(log[start:], abstraction)
                     if restored is None or reads is None:
                         continue
+                    _operand_abstraction.note_result(restored)
                     out.append((d, restored, tuple(dict.fromkeys(abstraction.reads + reads)), label))
                     if first_only:
                         break
@@ -1262,11 +1263,14 @@ class ExpansionEngine:
         """Create the :class:`ProofStep` for a fired rewrite, with mode-dependent children.
 
         The engine's opaque operand (K-SAG lane E) never enters a step: a
-        ``before`` / ``after`` holding one is a library bug, raised here."""
+        ``before`` / ``after`` holding one is a library bug, raised here. A
+        placeholder enters a tree only through a firing on an abstract site,
+        so the whole result of such a firing is walked; any other step is
+        checked at its top edges (no walk on a caller-free corpus)."""
         from jacopy.proof import operand_abstraction as _operand_abstraction  # noqa: WPS433
 
-        if _operand_abstraction.made_any() and (_operand_abstraction.holds_placeholder(expr)
-                                                or _operand_abstraction.holds_placeholder(after)):
+        if _operand_abstraction.made_any() and (_operand_abstraction.leaks_into_step(expr)
+                                                or _operand_abstraction.leaks_into_step(after)):
             from jacopy.errors import JacoPyValueError  # noqa: WPS433
 
             raise JacoPyValueError("internal: an opaque operand reached a proof step (lane E leak check)")

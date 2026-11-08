@@ -483,6 +483,10 @@ def test_ratchet_r1_the_step_builder_refuses_a_placeholder():
     ph = _ph()
     with pytest.raises(JacoPyValueError):
         eng._build_step(Act(Interior(W["X"]), ph), Pairing(ph, W["X"]), rule)
+    deep = Sum(W["f"], Product(W["g"], Pairing(ph, W["X"])))  # a placeholder below the top edges
+    OA.note_result(deep)  # a result of a firing on an abstract site is walked whole
+    with pytest.raises(JacoPyValueError):
+        eng._build_step(Act(Interior(W["X"]), W["a"]), deep, rule)
 
 
 def test_wrong_fix_r1_restore_skipped_leaks_or_is_refused(monkeypatch):
