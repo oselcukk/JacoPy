@@ -1,35 +1,48 @@
-"""ONE reader of a degree (K-SAG F26-T T0.0, Q-T00-3; KS-1: no copies of a judge), DEFAULT-DENY (gate r1 K1 K-1, K-2).
+"""ONE reader of a degree (K-SAG F26-T T0.0, Q-T00-3; KS-1: no copies of a judge), DEFAULT-DENY (gate r1 K1 K-1,
+K-2; gate r2 ruling 4).
 
-Outside THE judge (``central/objects/kind.py``: :data:`JUDGE`) no library function reads a degree, in any
-spelling. The scan is default-deny: a read that cannot be shown NOT to be one is red.
+Two halves, both default-deny:
 
-* **Registry queries of ``Graded``.** A query call — ``get`` / ``peek`` / ``lookup`` / ``has`` /
-  ``lookup_all`` / ``hides`` / ``_raw`` / ``_cascade`` on any receiver, a store bucket's ``of`` / ``holds`` /
-  ``drop``, the same names reached through ``getattr(receiver, "<name>")`` — whose property argument
-  (positional or keyword) denotes ``Graded`` (the name, a module attribute ``x.Graded``, a local alias) is red;
-  so is one whose property argument cannot be resolved: it must be a constant, a property class other than
-  ``Graded`` (resolved through the module), a local bound only to such values, a loop variable over a literal
-  tuple without ``Graded``, or a parameter of the enclosing function (a pass-through: every function that
-  forwards a parameter into a query is itself a query, and ITS call sites are checked the same way). The store
-  itself (a class that defines the query methods) implements them generically.
-* **Degree attributes.** The attributes :data:`DEGREE_ATTRS` (``degree``, ``_degree``, ``wedge_degree``,
-  ``multivector_degree``): loaded on a receiver not shown to be a non-node is red. A receiver is shown a
-  non-node by its binding: ``self`` / ``cls`` in a class that defines or assigns the attribute (its own field);
-  a value built by a call to a non-Expr class or a function whose return annotation names no expression type
-  (``kind_of`` -> ``Kind``, ``degree_reading`` -> ``DegreeReading``); a parameter annotated with such a type; a
-  loop over such values; an attribute ``self.f`` the class assigns such a value. A method CALL ``x.degree(...)``
-  is no attribute read (a node's degree is no method).
-* **Dynamic reads.** ``getattr`` / ``hasattr`` / ``attrgetter`` / ``declared_attr`` / ``declared_value`` /
-  ``library_value`` / ``user_stated`` / ``_type_attr`` (and every library function that forwards a parameter as
-  the attribute name to one of them) with a degree attribute literal is red; with a NON-literal name it is red
-  unless the name is a constant string, the loop variable over a declared field list (the fields protocol:
-  ``__slots__``, ``_slotnames``, ``reference_field_names`` -- the node's identity data) or a pass-through
-  parameter, or the receiver is a module or a class. ``vars(x)``, ``x.__dict__`` (read: not as ``.update``'s
-  receiver) of a receiver not shown a class, and ``<...>.<degree attr>.fget`` are red.
+* **At runtime** (``tests/_degree_tripwire.py``, enabled for the whole test session by ``conftest``): every
+  library read of a node's degree attribute, of a ``Graded`` declaration's degree and every registry query of
+  ``Graded`` is checked against its call stack: THE judge does it, or a structural rule allows it. Whatever the
+  spelling, a read that runs is seen.
+* **Statically** (this file): outside THE judge (``central/objects/kind.py``: :data:`JUDGE`) no library function
+  reads a degree, in any spelling. A read that cannot be SHOWN not to be one is red. Nothing is trusted that
+  the code does not establish: no annotation (a parameter is shown no node only when EVERY call site the library
+  has passes one shown so — an interprocedural fixpoint, :func:`_inference` — a function referenced as a value
+  or a method called on a receiver the scan cannot resolve has call sites it cannot see), no ``isinstance``
+  outside the branch it guards (narrowing is flow-sensitive: the ``if`` body of a positive test, the rest of
+  the block after a negative test that leaves it), no helper's NAME (only a degree property's own body reads
+  ``self``'s parts), no receiver-name suffix.
 
-Structural exclusions (rules, never a list): a bracket's degree SHIFT (``<...>.bracket``, a structure object);
-the structural order's key encoder (``core/order.py`` ``_Encoder``: the value only builds a sort key); the
-oracle (independence; its module boundary). Two-way: the judge's own functions DO these reads.
+Rules:
+
+* **Registry queries of ``Graded``.** A query call — ``get`` / ``peek`` / ``lookup`` / ``has`` / ``lookup_all``
+  / ``hides`` / ``_raw`` / ``_cascade`` on any receiver, a store bucket's ``of`` / ``holds`` / ``drop``, the
+  same names reached through ``getattr(receiver, "<name>")`` or ``operator.methodcaller`` — with ``Graded`` in
+  any argument (positional, keyword, ``*`` / ``**`` unpacking) is red; so is one whose property argument cannot
+  be resolved (a parameter forwards: every function that forwards a parameter into a query is itself a query,
+  and ITS call sites are checked the same way). ``Graded`` passed to any other call (but ``isinstance`` /
+  ``issubclass``) or used as a subscript is red; a bound query method taken as a value is red.
+* **Degree attributes.** :data:`DEGREE_ATTRS` loaded on a receiver not shown to be a non-node is red; so is a
+  subscript by a degree attribute's name (``type(x).__dict__["degree"]``, ``asdict(p)["degree"]``), a class
+  pattern naming one (``case Form(degree=k)``), ``vars`` / ``__dict__`` / ``asdict`` / ``astuple`` /
+  ``__reduce_ex__`` / ``__getstate__`` of a receiver not shown no node, ``.fget`` / ``.__get__`` of a degree
+  attribute or of a ``getattr`` by a computed name.
+* **Dynamic reads.** ``getattr`` / ``hasattr`` / ``attrgetter`` / ``inspect.getattr_static`` /
+  ``__getattribute__`` / ``declared_attr`` / ``declared_value`` / ``library_value`` / ``user_stated`` /
+  ``_type_attr`` (and every library function forwarding a parameter as the attribute name to one) with a degree
+  attribute literal is red; with a non-literal name it is red unless the name is a constant string, the loop
+  variable over a declared field list (the node's identity data), a pass-through parameter, or the receiver is
+  a module or a class. A reader primitive taken as a VALUE (``functools.partial(getattr, x)``, ``map(getattr,
+  ...)``, ``functools.reduce(getattr, ...)``) is red.
+
+Structural exclusions (rules, never a list of sites): a class's own field ``self.<attr>`` (its storage); a
+degree property's own body reading ``self``'s parts (the computed degree); a value THE judge returns
+(``kind_of`` -> ``Kind``, ``degree_reading`` -> ``DegreeReading``) or a non-expression class builds; the
+structural order's key encoder (``core/order.py`` ``_Encoder``, the class object: the value only builds a sort
+key); the oracle (independence; its module boundary). Two-way: the judge's own functions DO these reads.
 """
 from __future__ import annotations
 
@@ -47,23 +60,26 @@ ROOT = os.path.dirname(os.path.abspath(jacopy.__file__))
 KIND = os.path.join("central", "objects", "kind.py")
 #: THE judge: the functions of kind.py that read degrees, and nothing else
 JUDGE = {(KIND, name) for name in ("own_degree", "declared_graded", "graded_degree", "_type_attr",
-                                    "class_degree_reading", "_symbolic_graded_declarations")}
+                                    "class_degree_reading", "_degree_declarations", "bracket_degree_shift",
+                                    "hides_declarations", "declaration_payload")}
 DEGREE_ATTRS = {"degree", "_degree", "wedge_degree", "multivector_degree"}
 QUERIES = {"get", "peek", "lookup", "has", "lookup_all", "hides", "_raw", "_cascade"}
 BUCKET = {"of", "holds", "drop"}
 QUERY_KEYWORDS = {"prop_cls", "cls", "kind", "prop_classes"}
 READERS = {"declared_attr": 1, "declared_value": 1, "library_value": 1, "_declared_attr": 1, "_library_value": 1,
-           "getattr": 1, "hasattr": 1, "_type_attr": 1, "user_stated": 1, "_user_stated": 1, "_provider": 1}
+           "getattr": 1, "hasattr": 1, "_type_attr": 1, "user_stated": 1, "_user_stated": 1, "_provider": 1,
+           "getattr_static": 1}
 FIELD_LISTS = {"__slots__", "_slotnames", "reference_field_names", "slot_names", "identity_fields",
-               "field_names", "CONTEXT_FIELDS", "REFERENCE_FIELDS", "fields"}
+               "field_names", "CONTEXT_FIELDS", "REFERENCE_FIELDS", "fields", "_slot_names"}
 DICT_MAKERS = {"dict", "defaultdict", "OrderedDict", "Counter"}
-COLLECTION_WORDS = ("Tuple", "List", "Iterable", "Sequence", "tuple", "list")
-#: annotation words of a DEGREE CARRIER: an expression node, or a property declaration (``Graded``): their degree
-#: is the judge's to read
-EXPR_WORDS = ("Expr", "Any", "Atom", "Symbol", "Form", "Node", "Graded", "Property")
+#: calls that read every field of their argument
+DUMPS = {"asdict", "astuple", "__reduce_ex__", "__reduce__", "__getstate__"}
 #: the judge's outputs (kind.py): a value they return is THE judge's reading, its fields are read freely
-JUDGE_OUTPUTS = {"declared_graded", "declared_degree", "degree_reading", "own_degree", "kind_of", "graded_degree",
-                 "anticommuting_parity", "class_degree_reading"}
+#: (``declared_graded`` returns the ``Graded`` DECLARATION itself, a degree carrier: its ``degree`` is read by
+#: ``graded_degree``, so it is no judge output — the hole the runtime tripwire found in this round)
+JUDGE_OUTPUTS = {"declared_degree", "degree_reading", "own_degree", "kind_of", "graded_degree",
+                 "anticommuting_parity", "class_degree_reading", "parity_gradings", "class_parity_gradings",
+                 "type_degree", "typed_answer", "declaration_payload", "bracket_degree_shift"}
 
 
 def _load_packages():
@@ -113,11 +129,31 @@ def _graded():
     return Graded
 
 
-def _non_node_annotation(text: str) -> bool:
-    """A return / parameter annotation naming a value that is no expression node."""
-    if not text or text in ("None", "inspect._empty", "_empty"):
-        return False
-    return not any(w in text for w in EXPR_WORDS)
+def _reader_primitives():
+    import builtins
+    import operator
+
+    from jacopy.central.objects import kind
+    from jacopy.core import trust
+
+    return {id(o) for o in (trust.declared_attr, trust.declared_value, trust.library_value, trust.user_stated,
+                            builtins.getattr, builtins.hasattr, operator.attrgetter, operator.methodcaller,
+                            inspect.getattr_static, kind._type_attr)}
+
+
+def _code_key(obj):
+    """``(file relative to the library, first line)`` of a LIBRARY function (unwrapped), else ``None``."""
+    try:
+        obj = inspect.unwrap(getattr(obj, "__func__", obj))
+    except Exception:  # noqa: BLE001 - an object that cannot be unwrapped is no function the scan can see
+        return None
+    code = getattr(obj, "__code__", None)
+    if code is None or not inspect.isfunction(obj):
+        return None
+    fn = os.path.abspath(code.co_filename)
+    if not fn.startswith(ROOT + os.sep):
+        return None
+    return os.path.relpath(fn, ROOT), code.co_firstlineno
 
 
 def _callee_name(call):
@@ -133,14 +169,13 @@ def _callee_name(call):
 
 
 def _query_prop_args(call):
+    """Every argument of a query / bucket call (any position, keyword, unpacking): the property is among them."""
     name = _callee_name(call)
-    out = []
-    if name in QUERIES and isinstance(call.func, (ast.Attribute, ast.Call)):
-        out += call.args[1:2]
-    if name in BUCKET and isinstance(call.func, ast.Attribute):
-        out += call.args[:1]
-    if name in QUERIES | BUCKET:
-        out += [k.value for k in call.keywords if k.arg in QUERY_KEYWORDS]
+    if name not in QUERIES | BUCKET or not isinstance(call.func, (ast.Attribute, ast.Call)):
+        return []
+    out = list(call.args[1:2]) if name in QUERIES else list(call.args[:1])
+    out += [k.value for k in call.keywords if k.arg in QUERY_KEYWORDS or k.arg is None]
+    out += [a for a in call.args if isinstance(a, ast.Starred)]
     return out
 
 
@@ -157,7 +192,14 @@ def _reader_name_args(call, extra):
             out.append(call.args[i])
     if name == "attrgetter":
         out += list(call.args)
+    if name == "__getattribute__":
+        out += list(call.args[1:2] if _getattribute_on_object(call) else call.args[:1])
     return out
+
+
+def _getattribute_on_object(call) -> bool:
+    f = call.func
+    return isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ("object", "type")
 
 
 def _dict_names(tree):
@@ -237,10 +279,42 @@ def _routed_else(test):
     return None
 
 
+def _exits(stmts) -> bool:
+    """Does the block leave its enclosing block on every path (its last statement returns, raises, continues
+    or breaks)?"""
+    return bool(stmts) and isinstance(stmts[-1], (ast.Return, ast.Raise, ast.Continue, ast.Break))
+
+
+class _Evidence:
+    """What one scan of the library saw: for every library function (``(file, first line)``), the evidence of
+    each parameter at each call site (``one``: the value is no node; ``many``: a collection of no nodes;
+    ``cls``: a class or a module), of each returned value, the functions referenced as values (``escaped``: call
+    sites the scan cannot see) and the method names called on receivers it cannot resolve."""
+
+    def __init__(self):
+        self.params, self.defaults, self.methods = {}, {}, {}
+        self.calls = {}  # key -> {param: [(one, many, cls)]}
+        self.ret, self.ret_many = {}, {}
+        self.escaped, self.escaped_names = set(), set()
+
+    def solve(self):
+        out = {"one": {}, "many": {}, "cls": {}, "ret": {}, "ret_many": {}}
+        for key, params in self.params.items():
+            blind = key in self.escaped or self.methods.get(key) in self.escaped_names
+            seen = self.calls.get(key, {})
+            for level, i in (("one", 0), ("many", 1), ("cls", 2)):
+                out[level][key] = {p: (not blind and bool(seen.get(p)) and all(e[i] for e in seen[p]))
+                                   for p in params}
+            out["ret"][key] = all(self.ret.get(key, [True]))
+            out["ret_many"][key] = all(self.ret_many.get(key, [True]))
+        return out
+
+
 class _Scan(ast.NodeVisitor):
-    def __init__(self, rel, module, passes=None):
+    def __init__(self, rel, module, passes=None, infer=None, collect=None):
         self.rel, self.module, self.hits = rel, module, []
         self.passes = passes if passes is not None else {}
+        self.infer, self.collect = infer, collect
         self.fstack, self.cstack, self.routed = [], [], []
         self._callees, self._update_receivers, self._dicts, self._visiting = set(), set(), set(), set()
 
@@ -267,12 +341,8 @@ class _Scan(ast.NodeVisitor):
         return None
 
     def _narrowed_non_node(self, name):
-        """``name`` is narrowed in the enclosing function by ``isinstance(name, C)`` to a class ``C`` that is
-        no expression class (a signature-language record, a property, a Kind)."""
-        for f in reversed(self.fstack):
-            if name in f["narrow"]:
-                return f["narrow"][name]
-        return False
+        """``name`` narrowed, at this point of the flow, to a class that is no expression class."""
+        return any(f["narrow"].get(name) for f in reversed(self.fstack))
 
     def _bindings(self, name):
         for f in reversed(self.fstack):
@@ -280,10 +350,25 @@ class _Scan(ast.NodeVisitor):
                 return f
         return None
 
+    def _param_ok(self, f, name, level):
+        """Is the parameter ``name`` of the function of frame ``f`` shown (``level``) at every call site?"""
+        if f.get("self") == name:
+            return level == "one" and not (self.cstack and self.cstack[-1]["expr"])
+        if f.get("clsparam") == name:
+            return level == "cls"
+        key = f.get("key")
+        if key is None:
+            return False
+        if self.infer is None:
+            return True  # the optimistic first pass of the fixpoint
+        return self.infer[level].get(key, {}).get(name, False)
+
     # ------------------------------------------------------------------ classes / functions
     def visit_Module(self, node):
         self._dicts = _dict_names(node)
         self._callees = {id(n.func) for n in ast.walk(node) if isinstance(n, ast.Call)}
+        self._callees |= {id(d) for n in ast.walk(node) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                                                             ast.ClassDef)) for d in n.decorator_list}
         self._update_receivers = {id(n.func.value) for n in ast.walk(node) if isinstance(n, ast.Call)
                                   and isinstance(n.func, ast.Attribute) and n.func.attr == "update"}
         self.generic_visit(node)
@@ -303,18 +388,31 @@ class _Scan(ast.NodeVisitor):
                     fields.setdefault(t.attr, []).append(getattr(n, "value", None))
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in DEGREE_ATTRS:
                 own.add(n.value)  # a __slots__ entry / object.__setattr__ name: the class's own storage
-        obj = self._resolve(node.name)
+        obj = self._resolve(node.name) if not self.fstack and not self.cstack else None
         methods = {b.name for b in node.body if isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef))}
-        self.cstack.append({"name": node.name, "own": own, "fields": fields,
+        assigned = {t.id for b in node.body if isinstance(b, (ast.Assign, ast.AnnAssign))
+                    for t in (b.targets if isinstance(b, ast.Assign) else [b.target]) if isinstance(t, ast.Name)}
+        self.cstack.append({"name": node.name, "own": own, "fields": fields, "obj": obj,
                             "expr": _expr_class(obj) if obj is not None else True,
+                            "members": methods | assigned | set(fields),
                             "store": {"get", "lookup"} <= methods or {"of", "holds"} <= methods})
-        self.generic_visit(node)
+        for d in node.decorator_list:
+            self.visit(d)
+        for b in node.body:
+            self.visit(b)
         self.cstack.pop()
+
+    def _def_key(self, node):
+        first = min([node.lineno] + [d.lineno for d in node.decorator_list])
+        return (self.rel, first)
 
     def visit_FunctionDef(self, node):
         params = {}
         for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
-            params[a.arg] = ast.unparse(a.annotation) if a.annotation is not None else ""
+            params[a.arg] = True
+        for a in (node.args.vararg, node.args.kwarg):
+            if a is not None:
+                params[a.arg] = True
         bind, imports = {}, {}
         for n in ast.walk(node):
             if isinstance(n, ast.ImportFrom) and n.module:
@@ -337,7 +435,8 @@ class _Scan(ast.NodeVisitor):
                         for nm, path in _paths(t):
                             bind.setdefault(nm, []).append(("unpack", (n.value, path)))
             elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name):
-                bind.setdefault(n.target.id, []).append(("annot", ast.unparse(n.annotation)))
+                # the annotation is not trusted: the bound value decides (none: unknown)
+                bind.setdefault(n.target.id, []).append(("value", n.value))
             elif isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Name):
                 bind.setdefault(n.target.id, []).append(("value", None))
             elif isinstance(n, ast.NamedExpr):
@@ -350,18 +449,55 @@ class _Scan(ast.NodeVisitor):
                     bind.setdefault(nm, []).append(("value", None))
             elif isinstance(n, ast.ExceptHandler) and n.name:
                 bind.setdefault(n.name, []).append(("value", None))
-        frame = {"name": node.name, "params": params, "bind": bind, "imports": imports, "narrow": {}}
+            elif isinstance(n, (ast.MatchAs, ast.MatchStar)) and getattr(n, "name", None):
+                bind.setdefault(n.name, []).append(("value", None))
+            # a collection grown in place: every element put in it is one of its elements
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name):
+                if n.func.attr in ("append", "add", "appendleft") and n.args:
+                    bind.setdefault(n.func.value.id, []).append(("item", n.args[-1]))
+                elif n.func.attr == "insert" and len(n.args) == 2:
+                    bind.setdefault(n.func.value.id, []).append(("item", n.args[1]))
+                elif n.func.attr in ("extend", "update", "extendleft") and n.args:
+                    bind.setdefault(n.func.value.id, []).append(("items", n.args[0]))
+            if isinstance(n, ast.Assign):
+                for t in n.targets:
+                    if isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name):
+                        bind.setdefault(t.value.id, []).append(("item", n.value))
+            if isinstance(n, ast.AugAssign) and isinstance(n.target, ast.Name):
+                bind[n.target.id][-1] = ("items", n.value)
+        key = self._def_key(node)
+        decorators = {ast.unparse(d) for d in node.decorator_list}
+        if node.name in ("__init_subclass__", "__class_getitem__", "__new__"):
+            decorators.add("classmethod")  # implicitly bound to the class
+        in_class = bool(self.cstack) and (not self.fstack or self.fstack[-1].get("class_level"))
+        first = (node.args.posonlyargs + node.args.args)[:1]
+        frame = {"name": node.name, "params": params, "bind": bind, "imports": imports, "narrow": {}, "key": key,
+                 "localdefs": {}, "property": "property" in decorators,
+                 "self": first[0].arg if in_class and first and "staticmethod" not in decorators
+                 and "classmethod" not in decorators else None,
+                 "clsparam": first[0].arg if in_class and first and "classmethod" in decorators else None}
+        if self.fstack:
+            self.fstack[-1]["localdefs"][node.name] = key
+        if self.collect is not None:
+            self.collect.params[key] = list(params)
+            self.collect.positional[key] = [a.arg for a in node.args.posonlyargs + node.args.args]
+            args = node.args.posonlyargs + node.args.args
+            defaults = dict(zip([a.arg for a in args][len(args) - len(node.args.defaults):], node.args.defaults))
+            defaults.update({a.arg: d for a, d in zip(node.args.kwonlyargs, node.args.kw_defaults) if d is not None})
+            self.collect.defaults[key] = {p: (self._non_node(d), self._non_node_collection(d, 0),
+                                              self._class_or_module(d)) for p, d in defaults.items()}
+            if in_class:
+                self.collect.methods[key] = node.name
+            if node.args.vararg is not None or node.args.kwarg is not None:
+                self.collect.escaped.add(key)
+        for d in node.decorator_list:
+            self.visit(d)
+        self.visit(node.args)
         self.fstack.append(frame)
-        for n in ast.walk(node):
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "isinstance" \
-                    and len(n.args) == 2 and isinstance(n.args[0], ast.Name):
-                classes = n.args[1].elts if isinstance(n.args[1], ast.Tuple) else [n.args[1]]
-                objs = [self._resolve(c.id) if isinstance(c, ast.Name) else self._resolve_attr(c) for c in classes]
-                ok = all(isinstance(o, type) and not _expr_class(o) for o in objs)
-                prev = frame["narrow"].get(n.args[0].id, True)
-                frame["narrow"][n.args[0].id] = prev and ok
-        self.generic_visit(node)
+        self._visit_block(node.body)
         self.fstack.pop()
+
+    visit_AsyncFunctionDef = visit_FunctionDef
 
     def _resolve_attr(self, e):
         if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name):
@@ -369,14 +505,121 @@ class _Scan(ast.NodeVisitor):
             return getattr(base, e.attr, None) if base is not None else None
         return None
 
-    visit_AsyncFunctionDef = visit_FunctionDef
+    # ------------------------------------------------------------------ flow-sensitive narrowing
+    def _narrowing(self, test):
+        """``[(name, positive)]`` a test narrows: ``isinstance(name, C)`` / ``type(name) is C`` to classes that
+        are no expression class (``positive``), or their negation (``not isinstance``, ``is not``)."""
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return [(n, not pos) for n, pos in self._narrowing(test.operand)]
+        if isinstance(test, ast.Call) and isinstance(test.func, ast.Name) and test.func.id == "isinstance" \
+                and len(test.args) == 2 and isinstance(test.args[0], ast.Name) \
+                and self._resolve("isinstance") is isinstance:
+            classes = test.args[1].elts if isinstance(test.args[1], ast.Tuple) else [test.args[1]]
+            return [(test.args[0].id, True)] if self._non_node_classes(classes) else []
+        if isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], (ast.Is, ast.IsNot)) \
+                and isinstance(test.left, ast.Call) and isinstance(test.left.func, ast.Name) \
+                and test.left.func.id == "type" and len(test.left.args) == 1 and isinstance(test.left.args[0], ast.Name):
+            if self._non_node_classes(test.comparators):
+                return [(test.left.args[0].id, isinstance(test.ops[0], ast.Is))]
+        return []
+
+    def _non_node_classes(self, classes) -> bool:
+        objs = [self._resolve(c.id) if isinstance(c, ast.Name) else self._resolve_attr(c) for c in classes]
+        return bool(objs) and all(isinstance(o, type) and not _expr_class(o) for o in objs)
+
+    def _visit_block(self, stmts):
+        frame = self.fstack[-1] if self.fstack else None
+        pushed = []
+        for st in stmts:
+            self.visit(st)
+            if frame is None:
+                continue
+            names = []
+            if isinstance(st, ast.If) and _exits(st.body) and not st.orelse:
+                names = [n for n, pos in self._narrowing(st.test) if not pos]
+            elif isinstance(st, ast.Assert):
+                names = [n for n, pos in self._narrowing(st.test) if pos]
+            for n in names:
+                if not frame["narrow"].get(n):
+                    frame["narrow"][n] = True
+                    pushed.append(n)
+        for n in pushed:
+            frame["narrow"].pop(n, None)
+
+    def _with_narrowing(self, names, stmts):
+        frame = self.fstack[-1] if self.fstack else None
+        pushed = []
+        if frame is not None:
+            for n in names:
+                if not frame["narrow"].get(n):
+                    frame["narrow"][n] = True
+                    pushed.append(n)
+        self._visit_block(stmts)
+        for n in pushed:
+            frame["narrow"].pop(n, None)
+
+    def visit_If(self, node):
+        routed = _routed_else(node.test)
+        self.visit(node.test)
+        narrows = self._narrowing(node.test)
+        self._with_narrowing([n for n, pos in narrows if pos], node.body)
+        self.routed.append(routed)
+        self._with_narrowing([n for n, pos in narrows if not pos], node.orelse)
+        self.routed.pop()
+
+    def visit_For(self, node):
+        self.visit(node.target)
+        self.visit(node.iter)
+        self._visit_block(node.body)
+        self._visit_block(node.orelse)
+
+    visit_AsyncFor = visit_For
+
+    def visit_While(self, node):
+        self.visit(node.test)
+        self._visit_block(node.body)
+        self._visit_block(node.orelse)
+
+    def visit_With(self, node):
+        for item in node.items:
+            self.visit(item)
+        self._visit_block(node.body)
+
+    visit_AsyncWith = visit_With
+
+    def visit_Try(self, node):
+        self._visit_block(node.body)
+        for h in node.handlers:
+            if h.type is not None:
+                self.visit(h.type)
+            self._visit_block(h.body)
+        self._visit_block(node.orelse)
+        self._visit_block(node.finalbody)
+
+    visit_TryStar = visit_Try
+
+    def visit_IfExp(self, node):
+        routed = _routed_else(node.test)
+        self.visit(node.test)
+        narrows = self._narrowing(node.test)
+        frame = self.fstack[-1] if self.fstack else None
+        pushed = [n for n, pos in narrows if pos and frame is not None and not frame["narrow"].get(n)]
+        for n in pushed:
+            frame["narrow"][n] = True
+        self.visit(node.body)
+        for n in pushed:
+            frame["narrow"].pop(n, None)
+        self.routed.append(routed)
+        self.visit(node.orelse)
+        self.routed.pop()
 
     def _comprehension_frame(self, node):
         bind = {}
         for gen in node.generators:
             for nm, path in _paths(gen.target):
                 bind.setdefault(nm, []).append(("elem", (gen.iter, path)) if path else ("iter", gen.iter))
-        return {"name": self._fn(), "params": {}, "bind": bind, "imports": {}, "narrow": {}}
+        return {"name": self._fn(), "params": {}, "bind": bind, "imports": {}, "narrow": {}, "key": None,
+                "localdefs": {}}
 
     def visit_ListComp(self, node):
         self.fstack.append(self._comprehension_frame(node))
@@ -386,28 +629,26 @@ class _Scan(ast.NodeVisitor):
     visit_SetComp = visit_GeneratorExp = visit_DictComp = visit_ListComp
 
     def visit_Lambda(self, node):
-        params = {a.arg: "" for a in node.args.args}
-        self.fstack.append({"name": self._fn(), "params": params, "bind": {}, "imports": {}, "narrow": {}})
+        params = {a.arg: True for a in node.args.args}
+        self.fstack.append({"name": self._fn(), "params": params, "bind": {}, "imports": {}, "narrow": {},
+                            "key": None, "localdefs": {}})
         self.generic_visit(node)
         self.fstack.pop()
 
-    def visit_If(self, node):
-        routed = _routed_else(node.test)
-        self.visit(node.test)
-        for stmt in node.body:
-            self.visit(stmt)
-        self.routed.append(routed)
-        for stmt in node.orelse:
-            self.visit(stmt)
-        self.routed.pop()
+    def visit_Return(self, node):
+        if self.collect is not None and self.fstack and self.fstack[-1].get("key") is not None:
+            key = self.fstack[-1]["key"]
+            v = node.value
+            self.collect.ret.setdefault(key, []).append(v is None or self._non_node(v))
+            self.collect.ret_many.setdefault(key, []).append(v is None or self._non_node_collection(v, 0))
+        self.generic_visit(node)
 
-    def visit_IfExp(self, node):
-        routed = _routed_else(node.test)
-        self.visit(node.test)
-        self.visit(node.body)
-        self.routed.append(routed)
-        self.visit(node.orelse)
-        self.routed.pop()
+    def visit_Yield(self, node):
+        if self.collect is not None and self.fstack and self.fstack[-1].get("key") is not None:
+            self.collect.ret.setdefault(self.fstack[-1]["key"], []).append(False)  # a generator: no one value
+        self.generic_visit(node)
+
+    visit_YieldFrom = visit_Yield
 
     # ------------------------------------------------------------------ value classification
     def _denotes_graded(self, e, depth=0):
@@ -424,6 +665,12 @@ class _Scan(ast.NodeVisitor):
             return e.attr == "Graded"
         if isinstance(e, (ast.Tuple, ast.List, ast.Set)):
             return any(self._denotes_graded(x, depth + 1) for x in e.elts)
+        if isinstance(e, ast.Starred):
+            return self._denotes_graded(e.value, depth + 1)
+        if isinstance(e, ast.Dict):
+            return any(v is not None and self._denotes_graded(v, depth + 1) for v in e.values)
+        if isinstance(e, ast.Subscript):
+            return self._denotes_graded(e.value, depth + 1)
         return False
 
     def _safe_property(self, e, depth=0):
@@ -433,7 +680,7 @@ class _Scan(ast.NodeVisitor):
         if isinstance(e, ast.Constant):
             return True
         if isinstance(e, ast.Call):
-            return _callee_name(e) not in ("type", "getattr", "vars")
+            return _callee_name(e) not in ("type", "getattr", "vars", "globals", "locals")
         if isinstance(e, (ast.Tuple, ast.List)):
             return all(self._safe_property(x, depth + 1) for x in e.elts)
         if ast.unparse(e) in self.routed:
@@ -445,7 +692,7 @@ class _Scan(ast.NodeVisitor):
                     return True  # a pass-through: the function is a query, its call sites are checked
                 binds = f["bind"].get(e.id, [])
                 return bool(binds) and all(v is not None and (
-                    self._safe_property(v, depth + 1) if kind == "value" else self._safe_iter(v, depth + 1))
+                    self._safe_property(v, depth + 1) if kind in ("value", "item") else self._safe_iter(v, depth + 1))
                     for kind, v in binds)
             obj = self._resolve(e.id)
             return obj is not None and obj is not _graded() and not (
@@ -463,6 +710,9 @@ class _Scan(ast.NodeVisitor):
             return False
         if isinstance(e, ast.Constant):
             return True
+        if isinstance(e, (ast.JoinedStr, ast.Compare, ast.Dict, ast.DictComp, ast.Set, ast.SetComp, ast.ListComp,
+                          ast.GeneratorExp)):
+            return True  # a string, a bool, a container: none carries a degree attribute
         if isinstance(e, ast.Call):
             return self._non_node_call(e)
         if isinstance(e, ast.IfExp):
@@ -479,26 +729,44 @@ class _Scan(ast.NodeVisitor):
             return self._non_node_name(e.id, depth)
         return False
 
+    def _callee_object(self, f):
+        if isinstance(f, ast.Name):
+            if self._bindings(f.id) is not None:
+                return None
+            return self._resolve(f.id)
+        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+            if self._bindings(f.value.id) is not None:
+                return None
+            base = self._resolve(f.value.id)
+            return getattr(base, f.attr, None) if base is not None and (
+                inspect.ismodule(base) or isinstance(base, type)) else None
+        return None
+
     def _non_node_call(self, e):
         f = e.func
-        obj = None
         if isinstance(f, ast.Name):
-            obj = self._resolve(f.id)
-        elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
-            base = self._resolve(f.value.id)
-            obj = getattr(base, f.attr, None) if base is not None and inspect.ismodule(base) else None
+            for fr in reversed(self.fstack):
+                if f.id in fr.get("localdefs", {}):
+                    return self._ret_ok(fr["localdefs"][f.id], "ret")
+        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ("self", "cls") \
+                and self.cstack and self.cstack[-1]["obj"] is not None:
+            meth = inspect.getattr_static(self.cstack[-1]["obj"], f.attr, None)
+            key = _code_key(meth)
+            return key is not None and self._ret_ok(key, "ret")
+        obj = self._callee_object(f)
         if obj is None:
             return False
         if _judge_output(obj):
             return True
         if isinstance(obj, type):
             return not _expr_class(obj)
-        try:
-            ann = inspect.signature(obj).return_annotation
-        except (TypeError, ValueError):
-            return False
-        text = ann if isinstance(ann, str) else getattr(ann, "__name__", repr(ann))
-        return _non_node_annotation(str(text))
+        key = _code_key(obj)
+        return key is not None and self._ret_ok(key, "ret")
+
+    def _ret_ok(self, key, level):
+        if self.infer is None:
+            return True
+        return self.infer[level].get(key, False)
 
     def _non_node_collection(self, e, depth):
         if isinstance(e, (ast.Tuple, ast.List, ast.Set)):
@@ -516,62 +784,50 @@ class _Scan(ast.NodeVisitor):
             key = (id(f), e.id, "many")
             if key in self._visiting:
                 return True  # a fixpoint: the other bindings decide
-            if e.id in f["params"]:
-                ann = f["params"][e.id]
-                if not (_non_node_annotation(ann) and any(w in ann for w in COLLECTION_WORDS)):
-                    return False
-                if e.id not in f["bind"]:
-                    return True
             binds = f["bind"].get(e.id, [])
+            if e.id in f["params"]:
+                if not self._param_ok(f, e.id, "many"):
+                    return False
+                if not binds:
+                    return True
             self._visiting.add(key)
             try:
                 return bool(binds) and all(v is not None and (
-                    (kind == "value" and self._non_node_collection(v, depth + 1))
-                    or (kind == "iter" and self._non_node_collection(v, depth + 1))
-                    or (kind == "annot" and _non_node_annotation(v) and any(w in v for w in COLLECTION_WORDS)))
+                    (kind in ("value", "iter", "items") and self._non_node_collection(v, depth + 1))
+                    or (kind == "item" and self._non_node(v, depth + 1)))
                     for kind, v in binds)
             finally:
                 self._visiting.discard(key)
         if isinstance(e, ast.Subscript):
             return self._non_node_collection(e.value, depth + 1)
         if isinstance(e, ast.Attribute):
-            ann = self._field_annotation(e)
-            return ann is not None and _non_node_annotation(ann) and any(
-                w in ann for w in ("Tuple", "List", "Iterable", "Sequence"))
+            if isinstance(e.value, ast.Name) and e.value.id in ("self", "cls") and self.cstack:
+                values = self.cstack[-1]["fields"].get(e.attr, [])
+                return bool(values) and all(v is not None and self._non_node_collection(v, depth + 1) for v in values)
+            return False
         if isinstance(e, ast.Call):
             import builtins
 
             f = e.func
-            obj = self._resolve(f.id) if isinstance(f, ast.Name) else None
+            obj = self._resolve(f.id) if isinstance(f, ast.Name) and self._bindings(f.id) is None else None
             if obj in (builtins.list, builtins.tuple, builtins.set, builtins.frozenset, builtins.sorted,
                        builtins.reversed):
                 return bool(e.args) and self._non_node_collection(e.args[0], depth + 1)
-            return not isinstance(obj, type) and self._non_node_call(e)
+            if isinstance(obj, type):
+                return False
+            key = _code_key(obj) if obj is not None else None
+            if key is None and isinstance(f, ast.Name):
+                for fr in reversed(self.fstack):
+                    if f.id in fr.get("localdefs", {}):
+                        key = fr["localdefs"][f.id]
+            return key is not None and self._ret_ok(key, "ret_many")
         return False
 
     def _non_node_attribute(self, e, depth):
         if isinstance(e.value, ast.Name) and e.value.id in ("self", "cls") and self.cstack:
             values = self.cstack[-1]["fields"].get(e.attr, [])
             return bool(values) and all(v is not None and self._non_node(v, depth + 1) for v in values)
-        ann = self._field_annotation(e)
-        return ann is not None and _non_node_annotation(ann)
-
-    def _field_annotation(self, e):
-        """The declared annotation of the field ``e.attr`` of a parameter ``e.value`` annotated with a class that
-        declares its fields (a dataclass / record: ``data: AlgebroidData`` and ``data.type``), else ``None``."""
-        if not (isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name)):
-            return None
-        f = self._bindings(e.value.id)
-        if f is None or e.value.id not in f["params"] or e.value.id in f["bind"]:
-            return None
-        cls = self._resolve(f["params"][e.value.id].strip("'\""))
-        if not isinstance(cls, type) or _expr_class(cls):
-            return None
-        for klass in cls.__mro__:
-            ann = getattr(klass, "__annotations__", {}).get(e.attr)
-            if ann is not None:
-                return ann if isinstance(ann, str) else getattr(ann, "__name__", repr(ann))
-        return None
+        return False
 
     def _non_node_name(self, name, depth):
         if self._narrowed_non_node(name):
@@ -584,17 +840,14 @@ class _Scan(ast.NodeVisitor):
         key = (id(f), name, "one")
         if key in self._visiting:
             return True  # a binding that refers back to itself: the other bindings decide (a fixpoint)
-        if name in f["params"]:
-            if not _non_node_annotation(f["params"][name]):
-                return False
-            if name not in f["bind"]:
-                return True
         binds = f["bind"].get(name, [])
+        if name in f["params"]:
+            if not self._param_ok(f, name, "one"):
+                return False
+            if not binds:
+                return True
         if not binds:
             return False
-        declared = [v for kind, v in binds if kind == "annot"]
-        if declared:  # a local's declared type is its type in the whole scope (as a type checker reads it)
-            return all(_non_node_annotation(v) for v in declared)
         self._visiting.add(key)
         try:
             return self._all_bindings_non_node(binds, depth)
@@ -652,6 +905,8 @@ class _Scan(ast.NodeVisitor):
 
     def _all_bindings_non_node(self, binds, depth):
         for kind, v in binds:
+            if kind in ("item", "items"):
+                continue  # an element put into the collection: the collection itself is no node
             if kind == "elem":
                 if not self._non_node_elem(v[0], v[1], depth + 1):
                     return False
@@ -673,8 +928,6 @@ class _Scan(ast.NodeVisitor):
                 return False
             if kind == "iter" and not self._non_node_collection(v, depth + 1):
                 return False
-            if kind == "annot" and not _non_node_annotation(v):
-                return False
         return True
 
     def _field_list_name(self, e):
@@ -687,10 +940,69 @@ class _Scan(ast.NodeVisitor):
         f = self._bindings(e.id)
         if f is None:
             return False
-        binds = f["bind"].get(e.id, [])
-        return bool(binds) and all(kind == "iter" and v is not None and any(
-            (isinstance(x, ast.Name) and x.id in FIELD_LISTS) or (isinstance(x, ast.Attribute) and x.attr in FIELD_LISTS)
-            for x in ast.walk(v)) for kind, v in binds)
+        guard = (id(f), e.id, "field")
+        if guard in self._visiting:
+            return True  # the name's other bindings decide (a rebuilt name refers back to itself)
+        binds = [(k, v) for k, v in f["bind"].get(e.id, []) if k != "value" or v is not None]
+        self._visiting.add(guard)
+        try:
+            return bool(binds) and all(
+                (kind == "iter" and (self._mentions_field_list(v, set()) or self._const_strings(v)
+                                     or self._const_branches(v)))
+                or (kind == "elem" and (self._const_strings_at(v[0], v[1]) or self._mentions_field_list(v[0], set())))
+                or (kind == "value" and (self._field_list_name_of(v) or self._class_declared_name(v)))
+                for kind, v in binds)
+        finally:
+            self._visiting.discard(guard)
+
+    def _const_branches(self, v) -> bool:
+        """``A if test else B``: each branch a literal / constant collection of strings (none a degree name)."""
+        return isinstance(v, ast.IfExp) and all(
+            self._const_strings(x) or (isinstance(x, (ast.Tuple, ast.List)) and not x.elts) for x in (v.body, v.orelse))
+
+    def _field_list_name_of(self, v) -> bool:
+        """A name rebuilt from a field name (``f"_{cls}{name}"``: a private slot's mangled name)."""
+        return isinstance(v, ast.JoinedStr) and any(isinstance(x, ast.FormattedValue) and self._field_list_name(x.value)
+                                                    for x in v.values)
+
+    def _class_declared_name(self, v) -> bool:
+        """A field name the object's class declares under a constant key (``cls.__dict__.get("wraps_rule")``,
+        ``k.__dict__["wraps_rule"]`` over the MRO): every class-dictionary read in ``v`` is by a constant that is no
+        degree attribute, and there is one."""
+        found = False
+        for x in ast.walk(v):
+            if isinstance(x, ast.Subscript) and isinstance(x.value, ast.Attribute) and x.value.attr == "__dict__":
+                if not (isinstance(x.slice, ast.Constant) and isinstance(x.slice.value, str)
+                        and x.slice.value not in DEGREE_ATTRS):
+                    return False
+                found = True
+            if isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute) and x.func.attr == "get" \
+                    and isinstance(x.func.value, ast.Attribute) and x.func.value.attr == "__dict__":
+                if not (x.args and isinstance(x.args[0], ast.Constant) and isinstance(x.args[0].value, str)
+                        and x.args[0].value not in DEGREE_ATTRS):
+                    return False
+                found = True
+            if isinstance(x, ast.Call) and _callee_name(x) in ("getattr", "vars", "__getattribute__"):
+                return False
+        return found
+
+    def _mentions_field_list(self, v, seen) -> bool:
+        """Does the iterated value come from a declared field list (``__slots__``, ``dataclasses.fields``, a
+        class's ``_slot_names``), directly or through the local names it is built from?"""
+        for x in ast.walk(v):
+            if (isinstance(x, ast.Name) and x.id in FIELD_LISTS) or (isinstance(x, ast.Attribute)
+                                                                     and x.attr in FIELD_LISTS):
+                return True
+            if isinstance(x, ast.Constant) and (x.value in FIELD_LISTS or x.value == "__dict__"):
+                return True  # (an instance's own dictionary: its fields by name)
+            if isinstance(x, ast.Call) and _callee_name(x) in FIELD_LISTS:
+                return True
+            if isinstance(x, ast.Name) and x.id not in seen:
+                f = self._bindings(x.id)
+                if f is not None and any(v2 is not None and self._mentions_field_list(v2, seen | {x.id})
+                                         for _, v2 in f["bind"].get(x.id, [])):
+                    return True
+        return False
 
     def _const_strings(self, e) -> bool:
         """``e`` is a literal (or module-level constant) collection of strings, none a degree attribute."""
@@ -713,7 +1025,24 @@ class _Scan(ast.NodeVisitor):
             obj = self._resolve(e.id)
             return isinstance(obj, str) and obj not in DEGREE_ATTRS
         binds = f["bind"].get(e.id, [])
-        return bool(binds) and all(kind == "iter" and v is not None and self._const_strings(v) for kind, v in binds)
+        return bool(binds) and all(v is not None and (
+            (kind == "iter" and self._const_strings(v))
+            or (kind == "elem" and self._const_strings_at(v[0], v[1]))) for kind, v in binds)
+
+    def _const_strings_at(self, coll, path) -> bool:
+        """``coll`` a literal collection of tuples whose element at ``path`` is a string constant, none a degree
+        attribute (``for slot, make in (("_index", dict), ...)``)."""
+        if not isinstance(coll, (ast.Tuple, ast.List, ast.Set)) or not coll.elts:
+            return False
+        for row in coll.elts:
+            x = row
+            for i in path:
+                if i is None or not isinstance(x, (ast.Tuple, ast.List)) or i >= len(x.elts):
+                    return False
+                x = x.elts[i]
+            if not (isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value not in DEGREE_ATTRS):
+                return False
+        return True
 
     def _class_or_module(self, e, seen=None):
         seen = set() if seen is None else seen
@@ -727,16 +1056,15 @@ class _Scan(ast.NodeVisitor):
                 return self._class_or_module(e.args[0], seen)
             return False
         if isinstance(e, ast.Name):
-            if e.id == "self" and self.cstack and not self.cstack[-1]["expr"]:
-                return True
             if e.id in seen:
                 return True  # the walk's own fixpoint (found = getattr(found, part))
+            if self._is_self_of_non_node_class(e):
+                return True  # the instance of a class that is no expression (its own storage)
             f = self._bindings(e.id)
             if f is not None:
                 binds = f["bind"].get(e.id, [])
                 if e.id in f["params"] and not binds:
-                    ann = f["params"][e.id]
-                    return e.id in ("cls", "klass", "mcs") or ann.startswith(("type", "Type"))
+                    return self._param_ok(f, e.id, "cls")
                 seen = seen | {e.id}
                 return bool(binds) and all(v is not None and (
                     (kind == "iter" and "__mro__" in ast.unparse(v))
@@ -748,11 +1076,62 @@ class _Scan(ast.NodeVisitor):
             return obj is not None and (isinstance(obj, type) or inspect.ismodule(obj))
         return False
 
+    # ------------------------------------------------------------------ interprocedural evidence
+    def _callee_binding(self, call):
+        """``(key, offset)`` of the library function a call reaches (``offset``: the parameters bound before
+        the call's own arguments), ``(None, None)`` when it reaches none the scan can resolve; a method called on
+        a receiver it cannot resolve is recorded (its call sites are not all seen)."""
+        f = call.func
+        if isinstance(f, ast.Name):
+            for fr in reversed(self.fstack):
+                if f.id in fr.get("localdefs", {}):
+                    return fr["localdefs"][f.id], 0
+            obj = self._callee_object(f)
+            key = _code_key(obj) if obj is not None else None
+            return (key, 1 if inspect.ismethod(obj) else 0) if key is not None else (None, None)
+        if isinstance(f, ast.Attribute):
+            recv = f.value
+            if isinstance(recv, ast.Name) and recv.id in ("self", "cls") and self.cstack \
+                    and self.cstack[-1]["obj"] is not None:
+                raw = inspect.getattr_static(self.cstack[-1]["obj"], f.attr, None)
+                key = _code_key(raw)
+                if key is None:
+                    return None, None
+                return key, 0 if isinstance(raw, staticmethod) else 1
+            obj = self._callee_object(f)
+            if obj is not None:
+                key = _code_key(obj)
+                if key is None:
+                    return None, None
+                owner = self._resolve(recv.id) if isinstance(recv, ast.Name) else None
+                if isinstance(owner, type):
+                    raw = inspect.getattr_static(owner, f.attr, None)
+                    return key, 1 if isinstance(raw, classmethod) else 0
+                return key, 0
+            if self.collect is not None:
+                self.collect.escaped_names.add(f.attr)
+        return None, None
+
+    def _record_call(self, call):
+        if self.collect is None:
+            return
+        key, offset = self._callee_binding(call)
+        if key is None:
+            return
+        if any(isinstance(a, ast.Starred) for a in call.args) or any(k.arg is None for k in call.keywords):
+            self.collect.escaped.add(key)  # an unpacked argument list: the binding is not seen
+            return
+        slots = [(("#", i + offset), a) for i, a in enumerate(call.args)]
+        slots += [((k.arg, None), k.value) for k in call.keywords]
+        self.collect.evidence.append((key, [(slot, (self._non_node(a), self._non_node_collection(a, 0),
+                                                    self._class_or_module(a))) for slot, a in slots]))
+
     # ------------------------------------------------------------------ reads
     def _hit(self, kind, node):
         self.hits.append((kind, node.lineno, ast.unparse(node)))
 
     def visit_Call(self, node):
+        self._record_call(node)
         name = _callee_name(node)
         if not self._in_judge():
             store = bool(self.cstack and self.cstack[-1]["store"])
@@ -760,49 +1139,89 @@ class _Scan(ast.NodeVisitor):
             props = [] if a_dict else _query_prop_args(node)
             roles = self.passes.get(name, {}) if isinstance(node.func, (ast.Name, ast.Attribute)) and not a_dict else {}
             props += [node.args[i] for i, role in roles.items() if role == "query" and len(node.args) > i]
+            if name in QUERIES | BUCKET and not a_dict and any(self._denotes_graded(a) for a in node.args):
+                self._hit("graded-query", node)
             for arg in props:
                 if self._denotes_graded(arg):
                     self._hit("graded-query", node)
                 elif not store and not self._safe_property(arg):
                     self._hit("indirect-query", node)
-            sort_key = self.rel == os.path.join("core", "order.py") and any(c["name"] == "_Encoder" for c in self.cstack)
+            if not (name in QUERIES | BUCKET) and not self._isinstance_call(node):
+                for a in list(node.args) + [k.value for k in node.keywords]:
+                    if self._denotes_graded(a):
+                        self._hit("graded-argument", node)
+            sort_key = self._sort_key_encoder()
             receiver = node.args[0] if node.args else None
             for arg in (_reader_name_args(node, self.passes) if self._a_reader(node) else ()):
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    if arg.value in DEGREE_ATTRS and not sort_key and not (
-                            receiver is not None and ast.unparse(receiver).endswith(".bracket")):
+                    if arg.value in DEGREE_ATTRS and not sort_key:
                         self._hit("degree-attr-read", node)
                 elif not (self._const_name(arg) or self._field_list_name(arg) or self._pass_through(arg)
                           or ast.unparse(arg) in self.routed
-                          or (receiver is not None and self._class_or_module(receiver))):
+                          or (receiver is not None and self._class_or_module(receiver)
+                              and name not in ("__getattribute__",))):
                     self._hit("dynamic-attr", node)
+            if name == "methodcaller":
+                self._methodcaller(node)
             if name == "vars" and isinstance(node.func, ast.Name) and node.args \
                     and not self._class_or_module(node.args[0]):
                 self._hit("dict-access", node)
+            if name in DUMPS:
+                target = node.args[0] if isinstance(node.func, ast.Name) or (
+                    isinstance(node.func, ast.Attribute) and name in ("asdict", "astuple")) else node.func.value
+                if target is not None and not self._non_node(target) and not self._class_or_module(target) \
+                        and not self._is_self_of_non_node_class(target):
+                    self._hit("field-dump", node)
         self.generic_visit(node)
+
+    def _isinstance_call(self, node) -> bool:
+        import builtins
+
+        return isinstance(node.func, ast.Name) and self._resolve(node.func.id) in (builtins.isinstance,
+                                                                                     builtins.issubclass)
+
+    def _is_self_of_non_node_class(self, e) -> bool:
+        return isinstance(e, ast.Name) and e.id == "self" and bool(self.cstack) and not self.cstack[-1]["expr"]
+
+    def _sort_key_encoder(self) -> bool:
+        """Inside the structural order's key encoder (the class object ``jacopy.core.order._Encoder``)."""
+        if self.rel != os.path.join("core", "order.py") or not self.cstack:
+            return False
+        from jacopy.core import order
+
+        return any(c["obj"] is getattr(order, "_Encoder", None) and c["obj"] is not None for c in self.cstack)
+
+    def _methodcaller(self, node):
+        if not node.args:
+            self._hit("dynamic-attr", node)
+            return
+        first = node.args[0]
+        if not (isinstance(first, ast.Constant) and isinstance(first.value, str)):
+            self._hit("dynamic-attr", node)
+            return
+        if first.value in DEGREE_ATTRS:
+            self._hit("degree-attr-read", node)
+        if first.value in QUERIES | BUCKET:
+            for a in node.args[1:]:
+                if self._denotes_graded(a) or not self._safe_property(a):
+                    self._hit("graded-query", node)
 
     def _a_reader(self, call) -> bool:
         """Is the callee a dynamic attribute reader: a primitive (resolved by identity: the trust layer's
         ``declared_attr`` / ``declared_value`` / ``library_value`` / ``user_stated``, the builtins
-        ``getattr`` / ``hasattr``, ``operator.attrgetter``, THE judge's ``_type_attr``) or a library function
-        forwarding a parameter to one (:func:`_pass_through_functions`)? An unresolved callee of a reader's
-        name is a reader (default-deny)."""
-        import builtins
-        import operator
-
-        from jacopy.central.objects import kind
-        from jacopy.core import trust
-
+        ``getattr`` / ``hasattr``, ``operator.attrgetter``, ``inspect.getattr_static``, THE judge's
+        ``_type_attr``), ``__getattribute__``, or a library function forwarding a parameter to one
+        (:func:`_pass_through_functions`)? An unresolved callee of a reader's name is a reader (default-deny)."""
         name = _callee_name(call)
+        if name == "__getattribute__":
+            return True
         if name in self.passes and any(r == "attr" for r in self.passes[name].values()):
             return True
         if name not in READERS and name != "attrgetter":
             return False
-        prims = {id(o) for o in (trust.declared_attr, trust.declared_value, trust.library_value, trust.user_stated,
-                                 builtins.getattr, builtins.hasattr, operator.attrgetter, kind._type_attr)}
         f = call.func
         obj = self._resolve(f.id) if isinstance(f, ast.Name) else self._resolve_attr(f)
-        return obj is None or id(obj) in prims
+        return obj is None or id(obj) in _reader_primitives()
 
     def _pass_through(self, arg):
         if not isinstance(arg, ast.Name) or not self.fstack:
@@ -810,24 +1229,88 @@ class _Scan(ast.NodeVisitor):
         f = self.fstack[-1]
         return arg.id in f["params"] and arg.id not in f["bind"] and f["name"] in self.passes
 
+    def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Load) and id(node) not in self._callees:
+            obj = self._resolve(node.id) if self._bindings(node.id) is None else None
+            if obj is not None and not self._in_judge() and id(obj) in _reader_primitives():
+                self._hit("reader-as-value", node)
+            if obj is not None and self.collect is not None:
+                key = _code_key(obj)
+                if key is not None:
+                    self.collect.escaped.add(key)  # a function taken as a value: call sites the scan cannot see
+            if self.collect is not None:
+                for fr in reversed(self.fstack):
+                    if node.id in fr.get("localdefs", {}):
+                        self.collect.escaped.add(fr["localdefs"][node.id])
+                        break
+        self.generic_visit(node)
+
+    def visit_Subscript(self, node):
+        if isinstance(node.ctx, ast.Load) and not self._in_judge():
+            s = node.slice
+            if isinstance(s, ast.Constant) and isinstance(s.value, str) and s.value in DEGREE_ATTRS:
+                self._hit("degree-subscript", node)
+            if self._denotes_graded(s):
+                self._hit("graded-subscript", node)
+        self.generic_visit(node)
+
+    def visit_MatchClass(self, node):
+        if not self._in_judge():
+            if set(node.kwd_attrs) & DEGREE_ATTRS:
+                self._hit("degree-pattern", node)
+            if self._denotes_graded(node.cls):
+                self._hit("graded-pattern", node)
+        self.generic_visit(node)
+
     def visit_Attribute(self, node):
         if isinstance(node.ctx, ast.Load) and not self._in_judge():
             receiver = node.value
             if node.attr == "__dict__" and not self._class_or_module(receiver) \
                     and id(node) not in self._update_receivers:
                 self._hit("dict-access", node)
-            if node.attr == "fget" and isinstance(receiver, ast.Attribute) and receiver.attr in DEGREE_ATTRS:
-                self._hit("node-degree", node)
+            if node.attr in ("fget", "__get__"):
+                if isinstance(receiver, ast.Attribute) and receiver.attr in DEGREE_ATTRS:
+                    self._hit("node-degree", node)
+                elif isinstance(receiver, ast.Call) and _callee_name(receiver) == "getattr" and (
+                        len(receiver.args) < 2 or not self._const_name(receiver.args[1])):
+                    self._hit("dynamic-attr", node)
             if node.attr in DEGREE_ATTRS and id(node) not in self._callees and not self._own_field(receiver, node.attr) \
-                    and not self._defining_a_degree() and not self._non_node(receiver) \
-                    and not ast.unparse(receiver).endswith(".bracket"):
+                    and not self._defining_a_degree(receiver) and not self._non_node(receiver) \
+                    and not self._sort_key_encoder():
                 self._hit("node-degree", node)
+            if node.attr in QUERIES and id(node) not in self._callees and not (
+                    isinstance(receiver, ast.Name) and receiver.id in self._dicts) and not (
+                    isinstance(receiver, ast.Name) and receiver.id in ("self", "cls") and self.cstack
+                    and node.attr in self.cstack[-1]["members"] and not self.cstack[-1]["store"]):
+                self._hit("query-as-value", node)
+            if node.attr == "__getattribute__" and id(node) not in self._callees:
+                self._hit("reader-as-value", node)
+            if id(node) not in self._callees and self._resolve_attr(node) is not None \
+                    and id(self._resolve_attr(node)) in _reader_primitives():
+                self._hit("reader-as-value", node)
+        if isinstance(node.ctx, ast.Load) and self.collect is not None and id(node) not in self._callees:
+            obj = self._resolve_attr(node)
+            key = _code_key(obj) if obj is not None else None
+            if key is not None:
+                self.collect.escaped.add(key)
+            if isinstance(node.value, ast.Name) and node.value.id in ("self", "cls") and self.cstack \
+                    and self.cstack[-1]["obj"] is not None:
+                key = _code_key(inspect.getattr_static(self.cstack[-1]["obj"], node.attr, None))
+                if key is not None:
+                    self.collect.escaped.add(key)  # a bound method taken as a value
         self.generic_visit(node)
 
-    def _defining_a_degree(self) -> bool:
-        """Inside a class's own degree attribute (``def degree(self)``): the definition of the node's degree
-        computes it (from its stored data or its parts); that is the node's own degree, not a second reader."""
-        return bool(self.cstack) and bool(self.fstack) and self.fstack[-1]["name"] in DEGREE_ATTRS
+    def _defining_a_degree(self, receiver) -> bool:
+        """Inside a class's own degree PROPERTY (``@property def degree(self)``) reading ``self``'s own parts
+        (``self.form.degree``): the definition of the node's degree computes it; that is the node's own degree,
+        not a second reader. A method of another name, or a receiver not rooted at ``self``, is no such body."""
+        if not (self.cstack and self.fstack and self.fstack[-1]["name"] in DEGREE_ATTRS
+                and self.fstack[-1].get("property")):
+            return False
+        root = receiver
+        while isinstance(root, ast.Attribute):
+            root = root.value
+        return isinstance(root, ast.Name) and root.id == "self"
 
     def _own_field(self, receiver, attr):
         """``self.<attr>`` in a class that defines / assigns / slots the attribute, or ``self._degree`` (an
@@ -836,7 +1319,36 @@ class _Scan(ast.NodeVisitor):
             and (attr in self.cstack[-1]["own"] or attr.startswith("_"))
 
 
+class _Collect(_Evidence):
+    def __init__(self):
+        super().__init__()
+        self.evidence, self.positional = [], {}
+
+    def finish(self):
+        for key, slots in self.evidence:
+            params = self.params.get(key)
+            if params is None:
+                continue
+            positional = self.positional.get(key, [])
+            seen = self.calls.setdefault(key, {})
+            given = set()
+            for (name, pos), ev in slots:
+                if name == "#":
+                    p = positional[pos] if pos < len(positional) else None
+                else:
+                    p = name if name in params else None
+                if p is None:
+                    continue
+                given.add(p)
+                seen.setdefault(p, []).append(ev)
+            for p, ev in self.defaults.get(key, {}).items():
+                if p not in given:
+                    seen.setdefault(p, []).append(ev)
+        return self.solve()
+
+
 _PASSES = None
+_INFER = None
 
 
 def _passes():
@@ -846,22 +1358,44 @@ def _passes():
     return _PASSES
 
 
+def _scan_files(infer, collect):
+    hits = []
+    for rel, path in _library_files():
+        scan = _Scan(rel, _module_of(rel), _passes(), infer=infer, collect=collect)
+        scan.visit(ast.parse(open(path, encoding="utf-8").read()))
+        hits.extend(f"{kind} {rel}:{line} {text[:110]}" for kind, line, text in scan.hits)
+    return hits
+
+
+def _inference():
+    """THE interprocedural evidence of the library: the greatest fixpoint of "every call site the library has
+    passes a value shown no node" (parameters) and "every value returned is shown no node" (returns), from an
+    optimistic start, each pass judged on the previous pass's answers (monotone: answers only turn false)."""
+    global _INFER
+    if _INFER is None:
+        _load_packages()
+        infer = None
+        for _ in range(12):
+            collect = _Collect()
+            _scan_files(infer, collect)
+            new = collect.finish()
+            if new == infer:
+                break
+            infer = new
+        _INFER = infer
+    return _INFER
+
+
 def _scan_source(src, rel="algebra/example.py", module=None):
     from jacopy.central.objects import form
 
-    scan = _Scan(rel, module if module is not None else form, _passes())
+    scan = _Scan(rel, module if module is not None else form, _passes(), infer=_inference())
     scan.visit(ast.parse(src))
     return scan.hits
 
 
 def _scan():
-    _load_packages()
-    hits = []
-    for rel, path in _library_files():
-        scan = _Scan(rel, _module_of(rel), _passes())
-        scan.visit(ast.parse(open(path, encoding="utf-8").read()))
-        hits.extend(f"{kind} {rel}:{line} {text[:110]}" for kind, line, text in scan.hits)
-    return hits
+    return _scan_files(_inference(), None)
 
 
 def test_no_degree_reader_outside_the_judge():
@@ -873,13 +1407,15 @@ def test_the_judge_reads_what_the_others_may_not():
     renamed out of :data:`JUDGE`, is red), and every judge function is used outside kind.py."""
     from jacopy.central.objects import kind
 
-    for name in ("own_degree", "declared_graded", "_symbolic_graded_declarations"):
+    # (``declaration_payload`` reads every field generically — the runtime tripwire's judge, no syntactic read)
+    for name in ("own_degree", "declared_graded", "_degree_declarations", "bracket_degree_shift"):
         src = inspect.getsource(getattr(kind, name))
-        scan = _Scan("algebra/example.py", kind, _passes())
+        scan = _Scan("algebra/example.py", kind, _passes(), infer=_inference())
         scan.visit(ast.parse(src))
         assert scan.hits, name
     users = {"own_degree": 0, "declared_graded": 0, "declared_degree": 0, "degree_reading": 0,
-             "class_degree_reading": 0, "anticommuting_parity": 0}
+             "class_degree_reading": 0, "anticommuting_parity": 0, "bracket_degree_shift": 0,
+             "hides_declarations": 0, "declaration_payload": 0}
     for rel, path in _library_files():
         if rel != KIND:
             text = open(path, encoding="utf-8").read()
@@ -938,17 +1474,111 @@ def test_wrong_fix_every_evasion_shape_is_caught(label, monkeypatch):
     assert _scan_source(EVASIONS[label]), label
 
 
+#: the K1 r2 probe's 45 shapes (``ev.py``): every evasion red; the two judge-output reads green (they are reads
+#: OF the judge's answer, the structural exclusion)
+R2_SHAPES = {
+    "partial(getattr, x)('degree')": "def f(x):\n    return functools.partial(getattr, x)('degree')\n",
+    "partial(getattr)(x, 'degree')": "def f(x):\n    g = functools.partial(getattr)\n    return g(x, 'degree')\n",
+    "methodcaller('get', x, Graded)(registry)":
+        "def f(x, registry):\n    return operator.methodcaller('get', x, Graded)(registry)\n",
+    "type(x).__dict__['degree'].fget(x)": "def f(x):\n    return type(x).__dict__['degree'].fget(x)\n",
+    "type(x).__dict__['degree'].__get__(x)": "def f(x):\n    return type(x).__dict__['degree'].__get__(x)\n",
+    "getattr(x, 'degree', None)": "def f(x):\n    return getattr(x, 'degree', None)\n",
+    "inspect.getattr_static(x, 'degree')": "def f(x):\n    return inspect.getattr_static(x, 'degree')\n",
+    "inspect.getattr_static(x,'degree').fget(x)": "def f(x):\n    return inspect.getattr_static(x, 'degree').fget(x)\n",
+    "walrus (y := x).degree": "def f(x):\n    return (y := x).degree\n",
+    "tuple alias (G,) = (Graded,)": "def f(x, registry):\n    (G,) = (Graded,)\n    return registry.get(x, G)\n",
+    "tuple index G = (Graded, Scalar)[0]": "def f(x, registry):\n    G = (Graded, Scalar)[0]\n    return registry.get(x, G)\n",
+    "comprehension over (Graded,)": "def f(x, registry):\n    return [registry.get(x, c) for c in (Graded,)]\n",
+    "x.__getattribute__('degree')": "def f(x):\n    return x.__getattribute__('degree')\n",
+    "object.__getattribute__(x, 'degree')": "def f(x):\n    return object.__getattribute__(x, 'degree')\n",
+    "string concat getattr": "def f(x):\n    return getattr(x, 'deg' + 'ree')\n",
+    "getattr(type(x), computed).fget(x)": "def f(x):\n    n = 'deg' + 'ree'\n    return getattr(type(x), n).fget(x)\n",
+    "asdict(p)['degree'] over all_for":
+        "def f(x, registry):\n    for p in registry.all_for(x):\n        if type(p) is Graded:\n"
+        "            return dataclasses.asdict(p)['degree']\n",
+    "astuple(p)[0] over all_for":
+        "def f(x, registry):\n    for p in registry.all_for(x):\n        if type(p) is Graded:\n"
+        "            return dataclasses.astuple(p)\n",
+    "match p: case Graded(degree=k)":
+        "def f(x, registry):\n    for p in registry.all_for(x):\n        match p:\n            case Graded(degree=k):\n"
+        "                return k\n",
+    "match node: case Form(degree=k)": "def f(x):\n    match x:\n        case Form(degree=k):\n            return k\n",
+    "param annotated object": "def f(x: object):\n    return x.degree\n",
+    "param annotated 'int' (lying)": "def f(x: int):\n    return x.degree\n",
+    "local annotated Degree (lying)": "def f(x):\n    y: Degree = x\n    return y.degree\n",
+    "negated isinstance narrowing": "def f(x):\n    if not isinstance(x, Degree):\n        return x.degree\n",
+    "isinstance anywhere in function": "def f(x):\n    ok = isinstance(x, int)\n    return x.degree\n",
+    "helper method named degree": "class H:\n    def degree(self, x):\n        return x.degree\n",
+    "receiver named .bracket": "def f(e):\n    return e.bracket.degree\n",
+    "decorator attrgetter": "@operator.attrgetter('degree')\ndef f(x):\n    return x\n",
+    "registry._props[x]._table[Graded]": "def f(x, registry):\n    return registry._props[x]._table[Graded]\n",
+    "dict(bucket)[Graded]": "def f(x, registry):\n    return dict(registry._props[x].items())[Graded]\n",
+    "bucket.get(Graded) on _props": "def f(x, registry):\n    return registry._props.get(x).get(Graded)\n",
+    "all_for + p.__class__ is Graded then p.degree":
+        "def f(x, registry):\n    for p in registry.all_for(x):\n        if p.__class__ is Graded:\n            return p.degree\n",
+    "lookup with *[Graded]": "def f(x, registry):\n    return registry.lookup(x, *[Graded])\n",
+    "lookup with **{'prop_cls': Graded}": "def f(x, registry):\n    return registry.lookup(x, **{'prop_cls': Graded})\n",
+    "name via globals()": "def f(x, registry):\n    return registry.get(x, globals()['Graded'])\n",
+    "class via import_module": "def f(x, registry):\n    return registry.get(x, importlib.import_module('jacopy.core.properties').Graded)\n",
+    "reduce(getattr, ['degree'], x)": "def f(x):\n    return functools.reduce(getattr, ['degree'], x)\n",
+    "map(getattr, [x], ['degree'])": "def f(x):\n    return list(map(getattr, [x], ['degree']))\n",
+    "copyreg / __reduce__": "def f(x):\n    return x.__reduce_ex__(2)\n",
+    "declared_graded(...).degree (the tripwire's find)":
+        "def f(x, registry):\n    g = declared_graded(x, registry, read='peek')\n    return g is not None and g.degree == 0\n",
+    "registry.declared(x) style other name": "def f(x, registry):\n    return registry.facts_for(x, Graded)\n",
+    "registry.lookup bound method alias": "def f(x, registry):\n    q = registry.lookup\n    return q(x, Graded)\n",
+    "getattr on registry computed method": "def f(x, registry):\n    m = 'look' + 'up'\n    return getattr(registry, m)(x, Graded)\n",
+}
+R2_ALLOWED = {
+    "kind_of returns then .degree (allowed)": "def f(x, registry):\n    return kind_of(x, registry).degree\n",
+    "own_degree output attr (allowed)": "def f(x):\n    return own_degree(x)\n",
+}
+
+
+@pytest.mark.parametrize("label", sorted(R2_SHAPES))
+def test_wrong_fix_every_r2_shape_is_caught(label):
+    """The K1 r2 probe's evasions (27 of them were green at gate r2): each is red."""
+    assert _scan_source(R2_SHAPES[label]), label
+
+
+@pytest.mark.parametrize("label", sorted(R2_ALLOWED))
+def test_the_judges_answer_is_read_freely(label):
+    from jacopy.central.objects import kind
+
+    assert _scan_source(R2_ALLOWED[label], module=kind) == []
+
+
+#: the K1 r2 gate wrote its green shapes as REAL library code (17 functions appended to
+#: ``central/calculus/scalars.py``, one to ``packages/poisson/core.py``): every r2 shape is written into both real
+#: module sources here and scanned with that module
+@pytest.mark.parametrize("label", sorted(R2_SHAPES))
+@pytest.mark.parametrize("target", ["central/calculus/scalars.py", "packages/poisson/core.py"])
+def test_wrong_fix_an_r2_shape_written_into_real_library_code_is_red(label, target):
+    rel = os.path.join(*target.split("/"))
+    path = os.path.join(ROOT, rel)
+    module = _module_of(rel)
+    src = open(path, encoding="utf-8").read() + "\n\n" + R2_SHAPES[label].replace("def f(", "def _r2_mutant(")
+    scan = _Scan(rel, module, _passes(), infer=_inference())
+    scan.visit(ast.parse(src))
+    assert scan.hits, (label, target)
+
+
 EXCLUSIONS = [
     "def f(x, registry):\n    for cls in (NonCommuting, AntiCommuting):\n        registry.lookup(x, cls)\n",
     "def f(x, registry, prop_cls):\n    return registry.get(x, prop_cls)\n",
-    "def f(e):\n    return declared_attr(e.bracket, \"degree\")\n",
     "def f(x, registry):\n    k = kind_of(x, registry)\n    return k.degree\n",
     "def f(x, registry):\n    return [k.degree for k in [kind_of(c, registry) for c in x.children]]\n",
     "class A:\n    def __init__(self):\n        self._degree = 1\n\n    def d(self):\n        return self._degree\n",
     "def f(x, registry):\n    return degree_reading(x, registry).exterior_degree\n",
     "def f(node):\n    return [getattr(node, n) for n in type(node).__slots__]\n",
-    "def f(cls):\n    return cls.__dict__.get('x')\n",
+    "class A:\n    @classmethod\n    def f(cls):\n        return cls.__dict__.get('x')\n",
     "def f(node):\n    return node.degree(1)\n",
+    # flow-sensitive narrowing: a positive test guards its branch, a negative test that leaves guards the rest
+    "def f(x):\n    if isinstance(x, Kind):\n        return x.degree\n",
+    "def f(x):\n    if not isinstance(x, Kind):\n        return None\n    return x.degree\n",
+    "def f(x):\n    if type(x) is not Kind:\n        raise TypeError\n    return x.degree\n",
+    "class P(Form):\n    @property\n    def degree(self):\n        return self.head.degree\n",
 ]
 
 
@@ -969,53 +1599,116 @@ def test_wrong_fix_a_second_reader_in_the_library_is_red(mutant):
     from jacopy.central.calculus import scalars
 
     src = inspect.getsource(scalars._consistently_odd)
-    body = src.replace("    certified = anticommuting_parity(n)\n", f"    {mutant}\n    certified = anticommuting_parity(n)\n")
+    body = src.replace("    certified = anticommuting_parity(n, registry)\n",
+                       f"    {mutant}\n    certified = anticommuting_parity(n, registry)\n")
     assert body != src
-    scan = _Scan(os.path.join("central", "calculus", "scalars.py"), scalars, _passes())
+    scan = _Scan(os.path.join("central", "calculus", "scalars.py"), scalars, _passes(), infer=_inference())
     scan.visit(ast.parse(body))
     assert scan.hits, mutant
 
 
-def test_runtime_tripwire_every_node_degree_read_comes_from_the_judge(monkeypatch):
-    """Over the T0.0 corpus and the gate round 1 rows: each read of a library node's ``degree`` property is
-    made by THE judge (``own_degree``; frames inside ``core/trust.py`` -- the recorded-read helpers the judge
-    calls -- are looked through), or by a degree property's own body (a computed degree)."""
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import test_contract_degree_judge as T
+def test_wrong_fix_a_trusted_annotation_is_red():
+    """WRONG-FIX of ruling 4 (ii): a parameter annotated with a non-node type, read without any call site that
+    shows it (the r1 scanner trusted the annotation)."""
+    assert _scan_source("def f(k: 'Kind'):\n    return k.degree\n")
+    assert _scan_source("def f(ks: 'Tuple[Kind, ...]'):\n    return [k.degree for k in ks]\n")
 
-    _load_packages()
-    from jacopy.core.expr import Expr
 
-    classes, stack = set(), [Expr]
-    while stack:
-        for sub in stack.pop().__subclasses__():
-            stack.append(sub)
-            if sub.__module__.startswith("jacopy.") and isinstance(sub.__dict__.get("degree"), property):
-                classes.add(sub)
-    seen = set()
-    trust_file = os.path.join("core", "trust.py")
-    for cls in classes:
-        prop = cls.__dict__["degree"]
+# --------------------------------------------------------------------- #
+# the runtime tripwire (tests/_degree_tripwire.py; conftest arms it for #
+# the whole session): each shape, run as LIBRARY code, is seen          #
+# --------------------------------------------------------------------- #
 
-        def make(fget):
-            def wrapped(self):
-                frame = sys._getframe(1)
-                while frame.f_code.co_filename.endswith(trust_file):
-                    frame = frame.f_back
-                seen.add((os.path.relpath(frame.f_code.co_filename, ROOT), frame.f_code.co_name))
-                return fget(self)
-            return property(wrapped)
+#: shapes that run (the static-only ones — annotations, a helper's name — have no runtime twin of their own: the
+#: read they hide is one of these)
+RUNTIME_SHAPES = {
+    "plain x.degree": "def f(x, registry):\n    return x.degree\n",
+    "getattr(x, 'degree')": "def f(x, registry):\n    return getattr(x, 'degree')\n",
+    "partial(getattr, x)('degree')": "def f(x, registry):\n    return functools.partial(getattr, x)('degree')\n",
+    "reduce(getattr, ['degree'], x)": "def f(x, registry):\n    return functools.reduce(getattr, ['degree'], x)\n",
+    "map(getattr, [x], ['degree'])": "def f(x, registry):\n    return list(map(getattr, [x], ['degree']))[0]\n",
+    "operator.attrgetter('degree')(x)": "def f(x, registry):\n    return operator.attrgetter('degree')(x)\n",
+    "type(x).__dict__['degree'].__get__(x)": "def f(x, registry):\n    return type(x).__dict__['degree'].__get__(x)\n",
+    "type(x).__dict__['degree'].fget(x)": "def f(x, registry):\n    return type(x).__dict__['degree'].fget(x)\n",
+    "object.__getattribute__(x, 'degree')": "def f(x, registry):\n    return object.__getattribute__(x, 'degree')\n",
+    "x.__getattribute__('degree')": "def f(x, registry):\n    return x.__getattribute__('degree')\n",
+    "inspect.getattr_static(x, 'degree').fget(x)":
+        "def f(x, registry):\n    return inspect.getattr_static(x, 'degree').fget(x)\n",
+    "match x: case Form(degree=k)": "def f(x, registry):\n    match x:\n        case Form(degree=k):\n            return k\n",
+    "registry.lookup(x, Graded)": "def f(x, registry):\n    return registry.lookup(x, Graded).prop\n",
+    "methodcaller('get', x, Graded)": "def f(x, registry):\n    return operator.methodcaller('get', x, Graded)(registry)\n",
+    "q = registry.peek; q(x, Graded)": "def f(x, registry):\n    q = registry.peek\n    return q(x, Graded)\n",
+    "lookup(**{'prop_cls': Graded})": "def f(x, registry):\n    return registry.lookup(x, **{'prop_cls': Graded}).prop\n",
+    "registry._props[x].of(Graded).degree": "def f(x, registry):\n    return registry._props[x].of(Graded).degree\n",
+    "all_for + p.degree": "def f(x, registry):\n    return [p.degree for p in registry.all_for(x) if type(p) is Graded][0]\n",
+}
 
-        monkeypatch.setattr(cls, "degree", make(prop.fget))
-    for setup, goal, engine in list(T.ROWS.values()) + list(T.AGREEING.values()):
-        w = T._world()
-        try:
-            setup(w)
-        except jacopy.errors.ConflictingDeclarationError:
-            continue
-        lhs, rhs = goal(w)
-        T._closed_paths(lhs, rhs, engine(w), w["reg"])
-    assert seen, "the corpus read no degree: the tripwire saw nothing"
-    outside = {s for s in seen if s not in {(KIND, "own_degree"), (KIND, "_type_attr")}
-               and not s[0].startswith("oracle" + os.sep) and s[1] not in DEGREE_ATTRS}
-    assert outside == set()
+
+def _run_as_library(src, x, registry):
+    """Compile ``src`` as if it were a module of the library and run ``f(x, registry)``."""
+    import functools
+    import operator
+
+    from jacopy.central.objects.form import Form
+    from jacopy.core.properties import Graded
+
+    filename = os.path.join(ROOT, "central", "calculus", "_tripwire_probe.py")
+    space = {"functools": functools, "operator": operator, "inspect": inspect, "Form": Form, "Graded": Graded,
+             "__name__": "jacopy.central.calculus._tripwire_probe"}
+    exec(compile(src, filename, "exec"), space)  # noqa: S102 - a test probe of the tripwire
+    return space["f"](x, registry)
+
+
+@pytest.mark.parametrize("label", sorted(RUNTIME_SHAPES))
+def test_the_runtime_tripwire_sees_every_shape_run_as_library_code(label):
+    import _degree_tripwire as dt
+
+    from jacopy.central.objects.form import Form
+    from jacopy.core.properties import Graded
+    from jacopy.core.registry import PropertyRegistry
+    from jacopy.core.symbolic_degree import Degree
+
+    dt.install()
+    reg = PropertyRegistry()
+    x = Form("tw", degree=Degree.var("n"))
+    reg.declare(x, Graded(Degree.var("n")))
+    start = dt.mark()
+    _run_as_library(RUNTIME_SHAPES[label], x, reg)
+    found = dt.since(start)
+    del dt.VIOLATIONS[start:]  # this test's own probe: seen, then cleared for the session's check
+    assert found, label
+
+
+def test_the_runtime_tripwire_lets_the_judge_and_a_caller_read():
+    import _degree_tripwire as dt
+
+    from jacopy.central.objects.form import Form
+    from jacopy.central.objects.kind import declared_degree, degree_reading, own_degree
+    from jacopy.core.properties import Graded
+    from jacopy.core.registry import PropertyRegistry
+
+    dt.install()
+    reg = PropertyRegistry()
+    x = Form("tw", degree=1)
+    reg.declare(x, Graded(1))
+    start = dt.mark()
+    own_degree(x, mode="raw")
+    declared_degree(x, reg)
+    degree_reading(x, reg)
+    assert x.degree == 1  # a test (the caller's code) reads freely
+    repr(x), x == Form("tw", degree=1)  # the node's own class (display, identity)
+    assert dt.since(start) == []
+
+
+def test_wrong_fix_a_tripwire_that_trusts_every_jacopy_frame(monkeypatch):
+    """WRONG-FIX: a tripwire that lets every library frame read (the static ratchet's blind spots run free)."""
+    import _degree_tripwire as dt
+
+    from jacopy.central.objects.form import Form
+    from jacopy.core.registry import PropertyRegistry
+
+    dt.install()
+    monkeypatch.setattr(dt, "_structural", lambda frame, obj: True)
+    start = dt.mark()
+    _run_as_library(RUNTIME_SHAPES["reduce(getattr, ['degree'], x)"], Form("tw", degree=1), PropertyRegistry())
+    assert dt.since(start) == []

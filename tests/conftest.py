@@ -191,6 +191,31 @@ def _positive_typing(request):
 
 
 # --------------------------------------------------------------------- #
+# The one degree reader, at runtime (K-SAG F26-T T0 gate r2, ruling 4): #
+# for the whole session every library read of a node's degree, of a    #
+# Graded declaration's degree and every registry query of Graded must   #
+# come from THE degree judge (tests/_degree_tripwire.py)                #
+# --------------------------------------------------------------------- #
+
+
+@pytest.fixture(autouse=True)
+def _degree_tripwire():
+    try:
+        import _degree_tripwire as dt
+    except ImportError:  # this conftest copied into a pytester session without the suite's modules
+        yield
+        return
+    dt.install()
+    start = dt.mark()
+    yield
+    found = dt.since(start)
+    if found:
+        sample = "; ".join(f"{k} {f}:{fn}:{line} ({w})" for k, f, fn, line, w in found[:3])
+        pytest.fail(f"a library degree read outside THE degree judge (tests/_degree_tripwire.py): {len(found)} — "
+                    f"e.g. {sample}", pytrace=False)
+
+
+# --------------------------------------------------------------------- #
 # The slow tier (lane TQ): tests/slow_tier.txt lists the slowest tests  #
 # of the fast suite. They run with JACOPY_RUN_SLOW=1 (the slow suite)   #
 # or JACOPY_RUN_SLOW_TIER=1 (the fast suite plus the tier; CI's         #
