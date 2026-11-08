@@ -1093,6 +1093,38 @@ def _caller_safe_edges(node):
 _NODE_CACHE_LIMIT = 4
 
 
+class _RunToken:
+    """The identity of one TYPING RUN (:func:`typing_run`: one proof entry's run)."""
+
+    __slots__ = ("__weakref__",)
+
+
+#: this thread's typing run in progress: ``.token`` is a :class:`_RunToken` or absent
+_RUN_STATE = threading.local()
+
+
+class typing_run:  # noqa: N801 - used as a context manager
+    """The scope of the node typing cache: ONE proof entry's run (``prove``,
+    ``certify``). A node keeps its typing for the run that computed it only —
+    a later run (another proof, after any change to the library's code a test
+    makes between two proofs) types afresh; outside a run nothing is kept. A
+    run inside a run is the same run."""
+
+    def __enter__(self):
+        self._outer = getattr(_RUN_STATE, "token", None)
+        if self._outer is None:
+            _RUN_STATE.token = _RunToken()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        if self._outer is None:
+            _RUN_STATE.token = None
+
+
+def _run_token():
+    return getattr(_RUN_STATE, "token", None)
+
+
 def _cache_key(registry, version):
     from jacopy.central.objects.signature import real_branches  # noqa: WPS433 - the signature module imports this one
 
@@ -1114,17 +1146,18 @@ def _pure_meta(node):
 
 
 def _node_cache_get(node, registry, version):
-    if registry is None:
-        return None  # a registry-free typing reads the proof context's registry through a calculus hook: not kept
+    token = _run_token()
+    if registry is None or token is None:
+        return None  # registry-free (a calculus hook reads the proof context) or outside a run: not kept
     meta = _pure_meta(node)
     if meta is None or not meta.kinds:
         return None
     entry = meta.kinds.get(_cache_key(registry, version))
     if entry is None:
         return None
-    ref, value, reads = entry
-    if (ref is None) != (registry is None) or (ref is not None and ref() is not registry):
-        return None  # another registry that reused the id: never its answer
+    ref, run, value, reads = entry
+    if ref() is not registry or run() is not token:
+        return None  # another registry that reused the id, or another run: never its answer
     return value, reads
 
 
@@ -1145,7 +1178,8 @@ def _keepable_reads(reads) -> bool:
 
 
 def _node_cache_put(node, registry, version, value, reads) -> None:
-    if registry is None:
+    token = _run_token()
+    if registry is None or token is None:
         return
     meta = _pure_meta(node)
     if meta is None or not _keepable_reads(reads):
@@ -1157,7 +1191,7 @@ def _node_cache_put(node, registry, version, value, reads) -> None:
         kinds = meta.kinds = {}
     elif len(kinds) >= _NODE_CACHE_LIMIT:
         kinds.pop(next(iter(kinds)))
-    kinds[_cache_key(registry, version)] = (None if registry is None else weakref.ref(registry), value, reads)
+    kinds[_cache_key(registry, version)] = (weakref.ref(registry), weakref.ref(token), value, reads)
 
 
 class kind_cache:  # noqa: N801 - used as a context manager

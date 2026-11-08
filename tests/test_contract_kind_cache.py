@@ -19,7 +19,7 @@ import pytest
 from jacopy.algebra.derivation import Act
 from jacopy.central.objects import forms, functions, vector_fields
 from jacopy.central.objects.form import Form
-from jacopy.central.objects.kind import kind_cache, kind_of
+from jacopy.central.objects.kind import kind_cache, kind_of, typing_run
 from jacopy.central.objects.multivector_interior import MultivectorInterior
 from jacopy.central.objects.signature import real_typing
 from jacopy.central.tangent.exterior import CARTAN_TM
@@ -33,6 +33,13 @@ from jacopy.proof.result import prove
 
 D = CARTAN_TM.d
 N = Degree.var("n")
+
+
+@pytest.fixture
+def run():
+    """The test body is one typing run (the scope of the node cache)."""
+    with typing_run():
+        yield
 
 
 def _meta_kinds(node):
@@ -110,15 +117,45 @@ def test_a_pure_compound_keeps_its_typing_and_a_hit_replays_its_reads(monkeypatc
     import jacopy.central.objects.kind as K
 
     reg, e = _compound()
-    with track_reads() as first:
-        k1 = kind_of(e, reg)
-    assert _meta_kinds(e), "the pure compound keeps its typing"
-    monkeypatch.setattr(K, "_kind_of_impl", lambda expr, registry=None: (_ for _ in ()).throw(AssertionError(expr)))
-    with track_reads() as second:
-        k2 = kind_of(e, reg)  # answered by the node's cache: no typing runs
+    with typing_run():
+        with track_reads() as first:
+            k1 = kind_of(e, reg)
+        assert _meta_kinds(e), "the pure compound keeps its typing"
+        monkeypatch.setattr(K, "_kind_of_impl", lambda expr, registry=None: (_ for _ in ()).throw(AssertionError(expr)))
+        with track_reads() as second:
+            k2 = kind_of(e, reg)  # answered by the node's cache: no typing runs
     assert k2 == k1 and list(second) == list(first)
 
 
+def test_the_cache_is_one_runs_only(monkeypatch):
+    """Outside a typing run nothing is kept; another run never reads an earlier run's typing (a change to the
+    library's code between two proofs is seen)."""
+    import jacopy.central.objects.kind as K
+
+    reg, e = _compound()
+    kind_of(e, reg)
+    assert not _meta_kinds(e)
+    with typing_run():
+        k1 = kind_of(e, reg)
+    real = K._kind_of_impl
+    monkeypatch.setattr(K, "_kind_of_impl", lambda expr, registry=None: K.UNKNOWN if expr is e else real(expr, registry))
+    with typing_run():
+        assert kind_of(e, reg) != k1
+
+
+def test_wrong_fix_the_run_out_of_the_cache(monkeypatch):
+    import jacopy.central.objects.kind as K
+
+    token = K._RunToken()
+    monkeypatch.setattr(K, "_run_token", lambda: token)  # WRONG-FIX: one run forever
+    reg, e = _compound()
+    k1 = kind_of(e, reg)
+    real = K._kind_of_impl
+    monkeypatch.setattr(K, "_kind_of_impl", lambda expr, registry=None: K.UNKNOWN if expr is e else real(expr, registry))
+    assert kind_of(e, reg) == k1  # the earlier answer, read across the change
+
+
+@pytest.mark.usefixtures("run")
 def test_d_k2_a_declaration_is_never_answered_from_before_it():
     reg = PropertyRegistry()
     s, t = Symbol("s"), Symbol("t")
@@ -130,6 +167,7 @@ def test_d_k2_a_declaration_is_never_answered_from_before_it():
     assert before.kind != "function" and after.kind == "function"
 
 
+@pytest.mark.usefixtures("run")
 def test_wrong_fix_d_k2_the_version_out_of_the_key(monkeypatch):
     import jacopy.central.objects.kind as K
 
@@ -148,6 +186,7 @@ class _LateForm(Form):
     """A caller's node: its typing is re-asked at every read (a method assigned later is seen)."""
 
 
+@pytest.mark.usefixtures("run")
 def test_d_k1_a_tree_holding_a_callers_node_is_never_kept():
     reg = PropertyRegistry()
     (f2,) = functions("f2", registry=reg)
@@ -162,6 +201,7 @@ def test_d_k1_a_tree_holding_a_callers_node_is_never_kept():
         del _LateForm.is_constant
 
 
+@pytest.mark.usefixtures("run")
 def test_wrong_fix_d_k1_a_callers_tree_kept(monkeypatch):
     import jacopy.central.objects.kind as K
     from jacopy.core.expr import NodeMeta
@@ -181,6 +221,7 @@ def test_wrong_fix_d_k1_a_callers_tree_kept(monkeypatch):
         del _LateForm.is_constant
 
 
+@pytest.mark.usefixtures("run")
 def test_d_k4_an_error_is_never_kept():
     from jacopy.errors import ConflictingDeclarationError
 
@@ -199,6 +240,7 @@ def test_d_k4_an_error_is_never_kept():
     assert not _meta_kinds(e)
 
 
+@pytest.mark.usefixtures("run")
 def test_d_k5_a_copy_or_pickle_carries_no_typing():
     reg, e = _compound()
     kind_of(e, reg)
@@ -207,6 +249,7 @@ def test_d_k5_a_copy_or_pickle_carries_no_typing():
         assert not _meta_kinds(other)
 
 
+@pytest.mark.usefixtures("run")
 def test_the_cache_changes_no_verdict():
     """D-K3 over a few rows: cold (fresh nodes) and warm (the same nodes typed before) give the same status and
     the same requires."""
@@ -239,6 +282,7 @@ def _mv_row():
     return reg, Act(MultivectorInterior.of(f, reg), X)
 
 
+@pytest.mark.usefixtures("run")
 def test_real_typing_types_the_branch_by_its_signature_cold_and_warm():
     """``ι_f^MV X`` (a 0-vector along a vector field, G5-15): legacy types it a vector, the signature a mismatch.
     Outside the block the legacy answer, inside the signature's, whatever was typed before."""
@@ -263,6 +307,7 @@ def test_real_typing_refuses_an_unknown_branch():
             pass
 
 
+@pytest.mark.usefixtures("run")
 def test_wrong_fix_the_mode_out_of_the_cache_key(monkeypatch):
     import jacopy.central.objects.kind as K
 

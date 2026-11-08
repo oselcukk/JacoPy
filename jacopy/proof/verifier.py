@@ -82,10 +82,11 @@ def show_equal(
     from jacopy.proof.expansion import rule_incidents
     from jacopy.proof.result import incidents_text
 
+    from jacopy.central.objects.kind import typing_run
     from jacopy.proof.strategies import check_strategy
 
     strat = check_strategy(strategy) if strategy is not None else ExpandAndSimplify()
-    with oracle_mode(oracle), rule_incidents() as incidents:
+    with typing_run(), oracle_mode(oracle), rule_incidents() as incidents:
         try:
             # a strategy's prove raises only ProofFailure (THE engine
             # boundary, jacopy.proof.strategies.gated_prove)

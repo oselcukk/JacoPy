@@ -1450,6 +1450,22 @@ def _caller_code_boundary(fn):
     return wrapper
 
 
+def _typing_run(fn):
+    """The entry runs as ONE typing run (:class:`~jacopy.central.objects.kind.typing_run`, K-SAG F26-T
+    T0.2): a node keeps its typing for this run only."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        from jacopy.central.objects.kind import typing_run  # noqa: WPS433 - the typing sits above the kernel
+
+        with typing_run():
+            return fn(*args, **kwargs)
+
+    return wrapper
+
+
+@_typing_run
 @_caller_code_boundary
 def certify(
     goal: Goal,
@@ -1795,6 +1811,7 @@ def prover(*, unverified: Optional[str] = None):
 METHODS = ("expand", "search")
 
 
+@_typing_run
 def prove(
     lhs: Expr,
     rhs: Expr = Integer(0),

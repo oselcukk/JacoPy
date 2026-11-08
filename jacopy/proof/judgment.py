@@ -41,7 +41,8 @@ from typing import Callable, Dict, Optional, Sequence, Type
 from jacopy.core.expr import Expr
 
 __all__ = ["Mode", "STRUCTURAL", "FULL", "Status", "Verdict", "Requirement", "PowerDefined", "Positive",
-           "Commutes", "Movable", "Leads", "JUDGES", "judge", "admit", "judgment_stats", "reset_judgment_stats"]
+           "Commutes", "Movable", "Leads", "Typed", "JUDGES", "judge", "admit", "judgment_stats",
+           "reset_judgment_stats"]
 
 
 class Mode(Enum):
@@ -268,12 +269,77 @@ def _judge_leads(req: Leads, registry, mode: Mode) -> Verdict:
         return Verdict(Status.UNRECOGNIZED, "order_unknown")
 
 
+@dataclass(frozen=True)
+class Typed(Requirement):
+    """``expr`` is SHOWN to be of a type (K-SAG F26-T T0, step 4; the
+    positive-typing question of a rule, ``typed_site``, as a declared
+    requirement). ``slot`` (a slot kind of THE slot judgment
+    :func:`~jacopy.central.objects.kind.slot_fit`: ``"form"``,
+    ``"function"``, ``"tangent"``, ...) asks that ``expr`` fits it, of
+    ``degree`` when given; ``degree`` alone asks that ``expr``'s type has
+    exactly that degree."""
+
+    expr: Expr
+    slot: Optional[str] = None
+    degree: object = None
+
+
+def _judge_typed(req: Typed, registry, mode: Mode) -> Verdict:
+    """THE typing verdict (mode independent: ``mode`` is ignored, the Q8 lock —
+    the typing is STRUCTURAL and FULL asks it again for the same answer):
+
+    * a node of foreign (caller) content the engine abstracts
+      (:func:`~jacopy.proof.expansion._holds_foreign_node`) — ``UNRECOGNIZED``
+      ``foreign_node``; an expression too deep to type — ``budget``;
+    * a known type error (a mismatch; a slot / degree that does not fit) —
+      ``UNDEFINED`` ``ill_typed``;
+    * a type not shown (unknown, opaque; a slot fit that cannot be decided;
+      a symbolic degree — its equation is the verdict's ``condition``, never a
+      CONDITIONAL: typing produces no condition) — ``UNRECOGNIZED``
+      ``untyped`` / ``degree_equation``;
+    * else ``DEFINED`` ``typed``.
+
+    A library error raised by the typing (a conflicting declaration) propagates
+    (Q-I1 (a)): it is a named refusal, never a silent RESIDUAL."""
+    from jacopy.central.objects.kind import kind_of, slot_fit  # noqa: WPS433 - the typing sits above the judgment
+    from jacopy.core.symbolic_degree import Degree, as_degree  # noqa: WPS433
+    from jacopy.proof.expansion import _holds_foreign_node  # noqa: WPS433 - E's foreign-node reading (called)
+
+    if _holds_foreign_node(req.expr):
+        return Verdict(Status.UNRECOGNIZED, "foreign_node")
+    try:
+        k = kind_of(req.expr, registry)
+    except RecursionError:
+        return Verdict(Status.UNRECOGNIZED, "budget")
+    if k.kind == "mismatch":
+        return Verdict(Status.UNDEFINED, "ill_typed")
+    if not k.known:
+        return Verdict(Status.UNRECOGNIZED, "untyped")
+    if req.slot is not None:
+        fit = slot_fit(k, req.slot, req.degree)
+        if fit == "ok":
+            return Verdict(Status.DEFINED, "typed")
+        return Verdict(Status.UNDEFINED, "ill_typed") if fit == "mismatch" else Verdict(Status.UNRECOGNIZED, "untyped")
+    if req.degree is not None:
+        if not isinstance(k.degree, Degree):
+            return Verdict(Status.UNRECOGNIZED, "untyped")
+        gap = k.degree - as_degree(req.degree)
+        fixed = gap.as_int()
+        if fixed == 0:
+            return Verdict(Status.DEFINED, "typed")
+        if fixed is not None or gap.parity() == 1:
+            return Verdict(Status.UNDEFINED, "ill_typed")
+        return Verdict(Status.UNRECOGNIZED, "degree_equation", condition=f"{gap} = 0", subject=req.expr)
+    return Verdict(Status.DEFINED, "typed")
+
+
 JUDGES: Dict[Type[Requirement], Callable[..., Verdict]] = {
     PowerDefined: _judge_power,
     Positive: _judge_positive,
     Commutes: _judge_commutes,
     Movable: _judge_movable,
     Leads: _judge_leads,
+    Typed: _judge_typed,
 }
 
 
