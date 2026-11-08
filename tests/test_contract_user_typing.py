@@ -180,13 +180,11 @@ _DEGREE = "a DEGREE read (operator / exterior grading), not a type: recorded thr
 #: (file, scope, attribute) -> reason
 ALLOWED_TYPE_ATTR_READS = {
     ("algebra/derivation.py", "_degree_law", "degree"): _DEGREE,  # the bracket's degree SHIFT (a structure)
-    ("algorithms/product_rule.py", "_classify", "wedge_degree"): _DEGREE + " (the product rule's factor grading)",
+    # (product_rule._classify, BracketCalculus.form_degree and WedgeSumScalarDefinition._site read wedge_degree
+    # through THE degree judge since K-SAG F26-T T0.0 r1, K1 K-2: their rows are gone)
     ("algorithms/product_rule.py", "_expand_act", "is_constant"):
         "D(c) = 0 for a constant the caller's class states (recorded): the Scalar contract, not a type",
-    ("central/calculus/bracket_calculus.py", "BracketCalculus.form_degree", "wedge_degree"): _DEGREE,
     # direct reads (getattr / hasattr / attribute; F25G3 K4X-G A-6: the first scanner saw accessors only)
-    ("central/calculus/slot_rules.py", "WedgeSumScalarDefinition._site", "wedge_degree"):
-        "a PRESENCE test that passes over a wedge factor while it looks for the site; no type is read",
     ("core/order.py", "_Encoder.degree", "degree"): "an ORDERING key of the canonical sort, no type judgment",
     ("oracle/check.py", "_structure_info", "degree"):
         "the oracle's own reading of a structure's bivector for its models (independent of the engine)",

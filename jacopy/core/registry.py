@@ -779,11 +779,17 @@ class PropertyRegistry:
     @staticmethod
     def _leaf_node(expr: Expr) -> bool:
         """Is the library node ``expr`` a LEAF: an atom with no Expr edge (an
-        edge set that cannot be read: no leaf)? THE degree judge's leaf
-        reading (:func:`~jacopy.central.objects.kind.leaf_node`)."""
-        from jacopy.central.objects.kind import leaf_node  # noqa: WPS433 - the type source sits above core
+        edge set that cannot be read: no leaf)? THE leaf reading the degree
+        judge asks too (:func:`~jacopy.central.objects.kind.leaf_node`)."""
+        from jacopy.core.expr import Atom  # noqa: WPS433
+        from jacopy.core.fields import edges  # noqa: WPS433
 
-        return leaf_node(expr)
+        if not isinstance(expr, Atom):
+            return False
+        try:
+            return not edges(expr)
+        except Exception:  # noqa: BLE001 - edges that cannot be read: no leaf
+            return False
 
     @staticmethod
     def _leaf_class(cls: Type[Expr]) -> bool:

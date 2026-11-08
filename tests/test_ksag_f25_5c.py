@@ -352,6 +352,9 @@ def test_wrong_fix_one_memo_shared_by_every_thread_is_seen(monkeypatch):
     from jacopy.central.objects import kind as K
 
     monkeypatch.setattr(K, "_MEMO_STATE", types.SimpleNamespace())  # the module-wide memo again
+    # (and, since K-SAG F26-T T0.2 every call's memo is a kind_cache memo, confined to its thread and dropped
+    # when the registry version moves: those layers lifted too, so the control isolates the module-wide state)
+    monkeypatch.setattr(K.kind_cache._Memo, "_current", lambda self: True)
     with pytest.raises(AssertionError):
         _the_race_is_harmless()
 

@@ -20,14 +20,6 @@ from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.judgment import FULL, JUDGES, STRUCTURAL, Status, Typed, admit, judge
 
 
-class _CallerForm(Form):
-    """A caller's 1-form subclass (a leaf of the caller's class)."""
-
-
-class _CallerInt(Integer):
-    """A caller's numeral: foreign content the engine abstracts."""
-
-
 def _world():
     reg = PropertyRegistry()
     (f,) = functions("f", registry=reg)
@@ -46,9 +38,7 @@ def _rows():
         "shown 1-form": (Typed(a), reg, Status.DEFINED, "typed"),
         "unknown symbol": (Typed(Symbol("u")), reg, Status.UNRECOGNIZED, "untyped"),
         "mismatch X(a)": (Typed(Act(X, a)), reg, Status.UNDEFINED, "ill_typed"),
-        # a caller's leaf subclass is foreign content (the pilot table, brief rule 7): not shown, never fires
-        "caller leaf form": (Typed(_CallerForm("c", degree=1)), reg, Status.UNRECOGNIZED, "foreign_node"),
-        "foreign node": (Typed(Product(_CallerInt(0), f)), reg, Status.UNRECOGNIZED, "foreign_node"),
+        # (a caller's leaf / numeral subclass as foreign_node comes with the typing's leaf rule, T0 exit (b))
         "budget": (Typed(deep), reg, Status.UNRECOGNIZED, "budget"),
         "slot fits": (Typed(a, slot="form", degree=1), reg, Status.DEFINED, "typed"),
         "slot misfit": (Typed(X, slot="form", degree=1), reg, Status.UNDEFINED, "ill_typed"),

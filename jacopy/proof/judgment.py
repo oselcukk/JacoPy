@@ -288,9 +288,10 @@ def _judge_typed(req: Typed, registry, mode: Mode) -> Verdict:
     """THE typing verdict (mode independent: ``mode`` is ignored, the Q8 lock —
     the typing is STRUCTURAL and FULL asks it again for the same answer):
 
-    * a node of foreign (caller) content the engine abstracts
-      (:func:`~jacopy.proof.expansion._holds_foreign_node`) — ``UNRECOGNIZED``
-      ``foreign_node``; an expression too deep to type — ``budget``;
+    * an expression too deep to type — ``UNRECOGNIZED`` ``budget`` (a caller's
+      leaf / numeral subclass is ``foreign_node`` once the typing's leaf rule
+      reads it so: T0 exit condition (b), not yet; the engine never fires a
+      rule at foreign content, ``proof.expansion._firings``);
     * a known type error (a mismatch; a slot / degree that does not fit) —
       ``UNDEFINED`` ``ill_typed``;
     * a type not shown (unknown, opaque; a slot fit that cannot be decided;
@@ -301,25 +302,25 @@ def _judge_typed(req: Typed, registry, mode: Mode) -> Verdict:
 
     A library error raised by the typing (a conflicting declaration) propagates
     (Q-I1 (a)): it is a named refusal, never a silent RESIDUAL."""
-    from jacopy.central.objects.kind import kind_of, slot_fit  # noqa: WPS433 - the typing sits above the judgment
+    from jacopy.central.objects.kind import kind_of, slot_fit, typed_status  # noqa: WPS433 - the typing sits above
     from jacopy.core.symbolic_degree import Degree, as_degree  # noqa: WPS433
-    from jacopy.proof.expansion import _holds_foreign_node  # noqa: WPS433 - E's foreign-node reading (called)
 
-    if _holds_foreign_node(req.expr):
-        return Verdict(Status.UNRECOGNIZED, "foreign_node")
     try:
         k = kind_of(req.expr, registry)
     except RecursionError:
         return Verdict(Status.UNRECOGNIZED, "budget")
-    if k.kind == "mismatch":
+    shown = typed_status(k)
+    if shown == "ill_typed":
         return Verdict(Status.UNDEFINED, "ill_typed")
-    if not k.known:
+    if shown == "untyped":
         return Verdict(Status.UNRECOGNIZED, "untyped")
     if req.slot is not None:
         fit = slot_fit(k, req.slot, req.degree)
         if fit == "ok":
             return Verdict(Status.DEFINED, "typed")
-        return Verdict(Status.UNDEFINED, "ill_typed") if fit == "mismatch" else Verdict(Status.UNRECOGNIZED, "untyped")
+        if fit == "unknown":
+            return Verdict(Status.UNRECOGNIZED, "untyped")
+        return Verdict(Status.UNDEFINED, "ill_typed")
     if req.degree is not None:
         if not isinstance(k.degree, Degree):
             return Verdict(Status.UNRECOGNIZED, "untyped")

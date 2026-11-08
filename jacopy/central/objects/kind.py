@@ -477,16 +477,17 @@ def kind_of(expr: Expr, registry=None) -> Kind:
         key = identity_key(expr)  # THE identity key: a caller's __eq__ / __hash__ never picks the entry (F26 C, KC S-1)
         hit = memo.answer(key, expr) if type(memo) is kind_cache._Memo else memo.get(key)
         if hit is None:
+            done = False
             try:
                 hit = _kind_of_impl(expr, registry)
                 if hit.kind != "mismatch" and _edge_mismatch(expr, registry):
                     hit = MISMATCH  # a known type error inside is carried up (K-SAG F25)
                 if registry is not None:
                     _graded_conflict(expr, registry, hit)
-            except BaseException:
-                if type(memo) is kind_cache._Memo:
+                done = True
+            finally:
+                if not done and type(memo) is kind_cache._Memo:
                     memo.abandon(key)  # an error is never kept (T0.2 D-K4): every call raises it again
-                raise
             if type(memo) is kind_cache._Memo:
                 memo.store(key, expr, hit)
             else:
@@ -697,35 +698,43 @@ def _operator_degree(expr, typed: Optional[Kind] = None) -> Optional[Degree]:
     ``|A·B| = |A| + |B|``; every atom read through this judge); else
     ``None`` (K-SAG F26-T T0.0 gate r1, K1 K-3: the reading is sound with
     the declaration guard switched off)."""
+    if typed is not None and typed.kind != "operator" and not expr.is_atom:
+        return None
+    return _structural_operator_degree(expr)
+
+
+def _structural_operator_degree(expr) -> Optional[Degree]:
+    """The operator degree of an atom (its own ``degree``) or of a compound
+    of operators by the graded laws: ``|[A, B]| = |A| + |B|``, ``|A·B| =
+    |A| + |B|``, ``|−A| = |A|``, a sum of one degree its degree; ``None``
+    where a part has none."""
+    from jacopy.algebra.commutator import Commutator  # noqa: WPS433
     from jacopy.core.expr import Atom  # noqa: WPS433
 
     if isinstance(expr, Atom):
         return _as_degree_or_none(own_degree(expr))
-    if typed is None or typed.kind != "operator":
+    parts = [expr.a, expr.b] if type(expr) is Commutator else list(expr.children) \
+        if type(expr) in (Product, Neg, Sum) else None
+    if not parts:
         return None
-    from jacopy.algebra.derivation import degree_of  # noqa: WPS433 - the degree law sits above the objects
-    from jacopy.errors import JacoPyError  # noqa: WPS433
-
-    try:
-        deg = degree_of(expr, None)
-    except (ValueError, TypeError, JacoPyError, RecursionError):  # the degree law's documented "no degree"
+    degrees = [_structural_operator_degree(p) for p in parts]
+    if any(d is None for d in degrees):
         return None
-    return deg if isinstance(deg, Degree) else None
+    if type(expr) is Sum:
+        return degrees[0] if all(d == degrees[0] for d in degrees) else None
+    total = Degree.const(0)
+    for d in degrees:
+        total = total + d
+    return total
 
 
 def leaf_node(expr) -> bool:
-    """Is ``expr`` a LEAF: an atom with no Expr edge (an edge set that
-    cannot be read: no leaf)? THE leaf reading of the degree judge and of
-    the registry's declaration guards."""
-    from jacopy.core.expr import Atom  # noqa: WPS433
-    from jacopy.core.fields import edges  # noqa: WPS433
+    """Is ``expr`` a LEAF: an atom with no Expr edge? THE leaf reading of the
+    registry's declaration guards (:meth:`~jacopy.core.registry.PropertyRegistry._leaf_node`),
+    which the degree judge asks too."""
+    from jacopy.core.registry import PropertyRegistry  # noqa: WPS433
 
-    if not isinstance(expr, Atom):
-        return False
-    try:
-        return not edges(expr)
-    except Exception:  # noqa: BLE001 - edges that cannot be read: no leaf
-        return False
+    return PropertyRegistry._leaf_node(expr)  # noqa: SLF001 - the registry's own leaf reading
 
 
 def _edged_library_node(expr) -> bool:
@@ -908,19 +917,16 @@ def _registry_degree_equations(registry) -> Tuple[Degree, ...]:
     caller's stated degree is recorded as it is read). Never
     cached: a declaration path asks it between bumping the version and
     storing the declaration, and only a symbolic reading asks it at all."""
-    from jacopy.errors import JacoPyError  # noqa: WPS433
-
     out = []
     for expr, cls, declared in _symbolic_graded_declarations(registry):
         if cls is not None:
             varies, own = class_degree_reading(cls)
             if varies:
                 continue
+        elif not leaf_node(expr):
+            continue  # a node with edges: its declaration is its type's degree exactly, or a caller's node's own
         else:
-            try:
-                own = degree_reading(expr, None, operator=True).exterior_degree
-            except (JacoPyError, RecursionError):
-                continue  # a type that cannot be read states no equation
+            own = degree_reading(expr, None, operator=True).exterior_degree
         if own is None:
             continue
         gap = declared - own
@@ -1133,15 +1139,12 @@ def _cache_key(registry, version):
 
 def _pure_meta(node):
     """The PERF-2 mark of ``node`` (a pure library tree), or ``None``."""
-    from jacopy.core.expr import META_OF, NodeMeta  # noqa: WPS433
+    from jacopy.core.expr import NodeMeta  # noqa: WPS433
     from jacopy.core.trust import pure_library_tree  # noqa: WPS433
 
     if not pure_library_tree(node):
         return None
-    try:
-        meta = META_OF(node)
-    except AttributeError:
-        return None
+    meta = getattr(node, "_meta", None)  # a pure tree's node is of a library class: its slot, no caller code
     return meta if type(meta) is NodeMeta else None
 
 
@@ -3670,6 +3673,15 @@ def musical_carrier_fit(op, registry=None) -> str:
     if c.kind == "tensor":
         return _OK if c.signature == ((0, 2) if lowering else (2, 0)) else _BAD
     return _fits(c, "form" if lowering else "multivector", 2)
+
+
+def typed_status(k: Kind) -> str:
+    """THE shown-type reading of a typing (the ``Typed`` judge's): ``"ill_typed"``
+    for a known type error, ``"untyped"`` for a type not shown (unknown,
+    opaque), else ``"shown"`` (K-SAG F26-T T0 step 4)."""
+    if k.kind == "mismatch":
+        return "ill_typed"
+    return "shown" if k.known else "untyped"
 
 
 def slot_fit(k: Kind, want: str, degree=None) -> str:

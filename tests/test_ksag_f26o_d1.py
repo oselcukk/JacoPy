@@ -48,8 +48,18 @@ def _world():
     a, b = forms("a b", degree=1)
     a1, a2 = forms("a1 a2", degree=1)
     w1, w2 = forms("w1 w2", degree=2)
-    for s in (X1, X2, a1, a2, w1, w2):
+    for s in (X1, X2, a1, a2):
         reg.declare(s, AntiCommuting())
+    # AntiCommuting on an even form is refused when declared since K-SAG F26-T T0.0 gate r1 (K1 S-1: an
+    # anticommuting element is odd); these rows test THE order judgment's READ of such a declaration, which
+    # stays sound without the declaration guard
+    guard = PropertyRegistry._order_declaration_conflict
+    PropertyRegistry._order_declaration_conflict = lambda self, prop, expr=None, cls=None: None
+    try:
+        for s in (w1, w2):
+            reg.declare(s, AntiCommuting())
+    finally:
+        PropertyRegistry._order_declaration_conflict = guard
     o1 = Symbol("o1")
     reg.declare(o1, AntiCommuting())
     reg.declare(o1, Graded(1))
