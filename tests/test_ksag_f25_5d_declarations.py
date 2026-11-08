@@ -267,12 +267,19 @@ def test_z7_twin_an_agreeing_compound_declaration_is_no_contradiction():
 
 
 def test_z7_a_symbolic_degree_gap_is_an_equation_not_a_contradiction():
+    """The typing reads a symbolic gap as an equation (no contradiction raised). An exact symbolic
+    ``Graded`` on a library compound is refused when declared (K-SAG lane E fix 2, KE r2 K-3: it was read
+    as the type's degree); a predicate declaration still reaches the typing, which keeps the gap an
+    equation (a proof meeting it reports the conflict at the verdict boundary)."""
     from jacopy.core.symbolic_degree import Degree
+    from jacopy.errors import ConflictingDeclarationError
 
     (a,) = forms("a", degree=1)
     reg = PropertyRegistry()
     na = Neg(a)
-    reg.declare(na, Graded(Degree.var("p")))
+    with pytest.raises(ConflictingDeclarationError, match="library compound"):
+        reg.declare(na, Graded(Degree.var("p")))
+    reg.declare_for_predicate(lambda e: e == na, Graded(Degree.var("p")))
     assert kind_of(na, reg).kind == "form"
 
 

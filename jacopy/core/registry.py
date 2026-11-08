@@ -621,10 +621,9 @@ class PropertyRegistry:
                         hit = bool(pred(n))
                     except Exception:  # noqa: BLE001 - a predicate that raises on a node does not answer it
                         hit = False
-                    if not hit:
-                        continue
                     try:
-                        self._compound_order_restriction(p, expr=n)
+                        if hit:
+                            self._compound_order_restriction(p, expr=n)
                     except ConflictingDeclarationError as why:
                         return f"ConflictingDeclarationError: by a predicate, {why}"
         return None
