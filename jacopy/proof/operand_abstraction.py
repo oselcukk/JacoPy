@@ -18,7 +18,8 @@ lane E) when a caller node
 * sits on a head edge (:data:`jacopy.core.trust.HEAD_EDGES`: the rewrite reads
   the head's semantics, ``MyFlat(g)(X)``), or is the site itself;
 * does not compare and hash by the library's code
-  (:func:`jacopy.core.trust.honest_identity`);
+  (:func:`jacopy.core.trust.honest_identity`; R6 path parity: the proof paths
+  would part on it, see :func:`_placeholder_for`);
 * mentions a dummy of an enclosing binder (the abstraction would hide a
   capture), or is of an opaque identity under a binder (its content is not
   walked);
@@ -123,9 +124,13 @@ def _placeholder_for(node, registry, bound, count):
     (:func:`translate_reads`), so no refusal is made on the registry's
     content or mode; a domain condition (an inverse, a root above the node)
     is judged on the mapped-back chain, of the source itself. Refused: a
-    node whose ``==`` / ``hash`` is the caller's code (no library identity:
-    "the same node is one placeholder" and its ``caller-opaque`` record
-    would rest on the caller's code)."""
+    node whose ``==`` / ``hash`` is the caller's code. The reason is R6 PATH
+    PARITY: the proof paths compare and collect such a node by the caller's
+    ``==`` / ``hash`` in different places, so with it abstracted the paths
+    part (``⟨p·a, X⟩ = p·⟨a, X⟩`` for ``p = LiarSum(f, g)`` or
+    ``LiarSum(u, g)``: ``prove`` CLOSED, ``search`` and
+    ``ExpandAndSimplify`` RESIDUAL); refused, every path leaves the site
+    inert alike."""
     from jacopy.central.objects.kind import kind_of
     from jacopy.core.fields import iter_identity_nodes
     from jacopy.core.trust import honest_identity, identity_key, is_nominal_class, library_node, opaque_identity
@@ -320,8 +325,7 @@ def holds_placeholder(x) -> bool:
 
 def _identity_holds_placeholder(root) -> bool:
     """:func:`jacopy.core.opaque_operand.holds_placeholder` (THE walk; a
-    node that cannot be read raises, and the callers here treat that as
-    holding one)."""
+    node that cannot be read counts as holding one: default-deny)."""
     from jacopy.core.opaque_operand import holds_placeholder as _holds
 
     return _holds(root)
@@ -406,7 +410,9 @@ def _translate_fact(expr, prop_cls, value, raw, abstraction: Abstraction, out: l
     if type(expr) is OpaqueOperand and (order or fact.value is None):
         # the placeholder's order reading / an absence it answered stands for that reading of EVERY node of
         # its source's identity graph (the library twin's rule reads the nodes it sees there): each is
-        # recorded of its node (an order read raw: the order judgment reads raw)
+        # recorded of its node (an order read raw: the order judgment reads raw). Beyond NC / AC, an absence
+        # of another class reaches a placeholder: ``GradedCommutative`` in ``⟨c, f·X⟩ = f·⟨c, X⟩`` for
+        # ``c = MySum(a, b)``, where the twin states it of ``a`` and ``b`` (E-FIX-2, K1 r2 K-1)
         raw = raw or order
         for count, n in enumerate(iter_identity_nodes(restored)):
             if count >= ABSTRACTION_BUDGET:

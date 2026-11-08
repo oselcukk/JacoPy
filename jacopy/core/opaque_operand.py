@@ -174,7 +174,9 @@ def holds_placeholder(root) -> bool:
     """Does any node reachable from the expression ``root`` through its
     edges, references and whole identity key (a binder's dummy included,
     which the identity graph does not walk) hold an :class:`OpaqueOperand`?
-    Raises when a node cannot be read (the caller decides what that means)."""
+    DEFAULT-DENY: a node that cannot be read counts as holding one (what is
+    behind it was never seen), so the answer does not depend on the order
+    the walk meets an unreadable node and a placeholder (K1 r2 K-3)."""
     from jacopy.core.binding import is_binder
     from jacopy.core.fields import identity_neighbours, key_exprs
     from jacopy.core.trust import is_library_class
@@ -188,10 +190,13 @@ def holds_placeholder(root) -> bool:
         keep.append(n)
         if type(n) is OpaqueOperand:
             return True
-        stack.extend(identity_neighbours(n))
-        stack.extend(key_exprs(n))
-        if is_binder(n) and is_library_class(type(n)):
-            stack.append(n.dummy)  # a binder's key is its body's canonical image: its dummy is read here
+        try:
+            stack.extend(identity_neighbours(n))
+            stack.extend(key_exprs(n))
+            if is_binder(n) and is_library_class(type(n)):
+                stack.append(n.dummy)  # a binder's key is its body's canonical image: its dummy is read here
+        except Exception:  # noqa: BLE001 - an unreadable node: default-deny
+            return True
     return False
 
 
@@ -199,15 +204,15 @@ def refuse_registry_subject(expr=None, cls=None) -> None:
     """THE registry guard: a placeholder (or its class) is never the subject of
     a declaration, nor is any expression holding one anywhere in its identity
     (:class:`~jacopy.errors.JacoPyValueError`); a registry never holds one.
-    No walk before the process made a placeholder; a subject whose identity
-    cannot be read holds none (a placeholder enters a tree only through the
-    library edges the abstraction builds)."""
+    No walk before the process made a placeholder; once one was made, a
+    subject whose identity cannot be read is refused alike (default-deny:
+    :func:`holds_placeholder`)."""
     held = False
     if expr is not None and _MADE[0]:
         try:
             held = holds_placeholder(expr)
-        except Exception:  # noqa: BLE001 - a caller's accessor that fails: no library edge was built there
-            held = False
+        except Exception:  # noqa: BLE001 - default-deny
+            held = True
     if held or (isinstance(cls, type) and issubclass(cls, OpaqueOperand)):
         from jacopy.errors import JacoPyValueError
 

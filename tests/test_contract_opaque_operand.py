@@ -1168,3 +1168,366 @@ def test_a_rule_with_a_side_derivation_does_not_fire_on_an_abstract_site():
     mine = _run("prove", Sum(_ii(X, MySum(W["a"], W["b"])), y), y, eng=outer)
     assert not _closed(mine) and not _has_placeholder(mine)
     assert not any(OA.holds_placeholder(k[2]) for k in (theorems._PENDING.get() or {}))
+
+
+# --------------------------------------------------------------------- #
+# E-FIX-2 (KE r2 S-1): an order restriction on a library node with      #
+# Expr edges -- slot-carrying atoms included                            #
+# --------------------------------------------------------------------- #
+
+#: KE r2's subjects: library atoms that carry Expr slots and are rewritten by their own rules (metric
+#: symmetry and slot linearity, Poisson bracket unfolding); each with the rows its restriction forbids
+_SLOT_SUBJECTS = {
+    "g(Y,X)": ("metric", lambda e: _metric_value(e["Y"], e["X"])),
+    "g(X, f2 Y)": ("metric", lambda e: _metric_value(e["X"], Product(e["f2"], e["Y"]))),
+    "g(X+V, Y)": ("metric", lambda e: _metric_value(Sum(e["X"], e["V"]), e["Y"])),
+    "{g2, f2}": ("poisson", lambda e: e["P"].bracket(e["g2"], e["f2"])),
+    "{f2 g2, h2}": ("poisson", lambda e: e["P"].bracket(Product(e["f2"], e["g2"]), e["h2"])),
+    "{f2, g2}": ("poisson", lambda e: e["P"].bracket(e["f2"], e["g2"])),
+}
+
+
+def _metric_value(x, y):
+    from jacopy.packages.metric_affine.metric import MetricValue
+
+    return MetricValue("g", x, y)
+
+
+def _slot_world():
+    from jacopy.packages.poisson.core import poisson_structure
+
+    reg = PropertyRegistry()
+    f2, g2, h2 = functions("f2 g2 h2", registry=reg)
+    X, Y, V = vector_fields("X Y V")
+    (a2,) = forms("a2", degree=1)
+    return dict(reg=reg, f2=f2, g2=g2, h2=h2, X=X, Y=Y, V=V, a2=a2, P=poisson_structure("Pi"))
+
+
+def _slot_engine(which, env):
+    if which == "metric":
+        from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
+
+        return metric_affine_engine(registry=env["reg"])
+    from jacopy.packages.poisson.core import poisson_engine
+
+    return poisson_engine(registry=env["reg"], structures=(env["P"],))
+
+
+def _slot_rows(which, s, env):
+    """KE r2's ACCEPTS rows of the subject ``s``: false under the restriction stated of ``s``."""
+    h2, X, a2 = env["h2"], env["X"], env["a2"]
+    rows = [(Product(s, h2), Product(h2, s))]
+    if which == "metric":
+        rows.append((Product(h2, s), Product(s, h2)))
+    rows.append((Pairing(a2, Product(s, X)), Product(s, Pairing(a2, X))))
+    if which == "metric":
+        rows.append((Product(s, a2), Product(a2, s)))
+    return rows
+
+
+def _order_props():
+    from jacopy.core.properties import AntiCommuting
+
+    return (NonCommuting(), AntiCommuting())
+
+
+def test_ke_r2_slot_atom_rows_are_thirty_six():
+    env = _slot_world()
+    assert sum(len(_slot_rows(w, mk(env), env)) * len(_order_props()) for w, mk in _SLOT_SUBJECTS.values()) == 36
+
+
+def test_an_order_restriction_on_a_library_node_with_expr_edges_is_refused():
+    """NC / AC on a library atom that carries Expr slots (``g(Y, X)``, ``{f, g}``, ``Flat(g)``, the canonical
+    ``g(X, Y)`` too: the guard reads the node's edges, not its slot order) is refused at declare, exact and
+    class routes; a leaf (an atom with no Expr edge) and a leaf class are unchanged."""
+    from jacopy.core.properties import AntiCommuting
+    from jacopy.errors import ConflictingDeclarationError
+    from jacopy.packages.metric_affine.metric import MetricValue
+    from jacopy.packages.poisson.core import PoissonBracketValue
+
+    env = _slot_world()
+    reg = env["reg"]
+    subjects = [mk(env) for _, mk in _SLOT_SUBJECTS.values()]
+    subjects += [_metric_value(env["X"], env["Y"]), Flat(metric("g")), Interior(env["X"])]
+    for subject in subjects:
+        for prop in _order_props():
+            with pytest.raises(ConflictingDeclarationError, match="library compound"):
+                reg.declare(subject, prop)
+    for cls in (MetricValue, PoissonBracketValue, Flat, Interior):
+        with pytest.raises(ConflictingDeclarationError, match="library compound class"):
+            reg.declare_for_class(cls, NonCommuting())
+    assert not any(reg.has(s, NonCommuting) or reg.has(s, AntiCommuting) for s in subjects)
+    reg.declare(env["f2"], NonCommuting())  # leaves: unchanged
+    reg.declare(metric("g"), AntiCommuting())
+    reg.declare(env["X"], NonCommuting())
+    PropertyRegistry().declare_for_class(VectorField, NonCommuting())
+    from jacopy.core.expr import Atom
+
+    PropertyRegistry().declare_for_class(Atom, NonCommuting())  # every atom: leaves read it too
+
+
+@pytest.mark.parametrize("prop", ["NC", "AC"])
+@pytest.mark.parametrize("subject", sorted(_SLOT_SUBJECTS))
+def test_a_predicate_restriction_on_a_slot_atom_is_a_conflict_on_every_path(subject, prop):
+    """KE r2's 36 ACCEPTS rows by the predicate route (``e == s``): RESIDUAL with the conflict, five paths."""
+    which, mk = _SLOT_SUBJECTS[subject]
+    env = _slot_world()
+    s = mk(env)
+    env["reg"].declare_for_predicate(lambda e, s=s: e == s, _order_props()[prop == "AC"])
+    eng = _slot_engine(which, env)
+    for lhs, rhs in _slot_rows(which, s, env):
+        for path in PATHS:
+            assert not _closed(_run(path, lhs, rhs, eng=eng, reg=env["reg"])), (subject, prop, path, lhs)
+        res = _run("prove", lhs, rhs, eng=eng, reg=env["reg"])
+        assert "ConflictingDeclarationError" in res.reason and "Expr edges" in res.reason, res.reason
+
+
+def _atom_criterion(prop, *, expr=None, cls=None):
+    """E-FIX-1's guard: a compound is a node that is no Atom (slot atoms pass)."""
+    from jacopy.core.expr import Atom
+    from jacopy.core.properties import AntiCommuting
+    from jacopy.core.trust import is_library_class
+    from jacopy.errors import ConflictingDeclarationError
+
+    if not isinstance(prop, (NonCommuting, AntiCommuting)):
+        return
+    if cls is not None:
+        if is_library_class(cls) and not issubclass(cls, Atom):
+            raise ConflictingDeclarationError("library compound class")
+    elif not isinstance(expr, Atom) and is_library_class(type(expr)):
+        raise ConflictingDeclarationError("library compound")
+
+
+def test_wrong_fix_an_atom_based_criterion_lets_the_slot_atom_rows_close(monkeypatch):
+    monkeypatch.setattr(PropertyRegistry, "_compound_order_restriction", staticmethod(_atom_criterion))  # WRONG-FIX
+    for route in ("exact", "predicate"):
+        env = _slot_world()
+        s = _SLOT_SUBJECTS["g(Y,X)"][1](env)
+        if route == "exact":
+            env["reg"].declare(s, NonCommuting())  # accepted: the restriction lands on a node its rules rewrite
+        else:
+            env["reg"].declare_for_predicate(lambda e, s=s: e == s, NonCommuting())
+        eng = _slot_engine("metric", env)
+        assert all(_closed(_run("prove", *row, eng=eng, reg=env["reg"])) for row in _slot_rows("metric", s, env))
+
+
+# --------------------------------------------------------------------- #
+# E-FIX-2 (KE r2 K-3): a symbolic Graded on a library node with edges   #
+# --------------------------------------------------------------------- #
+
+
+def _odd_world():
+    from jacopy.core.properties import Graded
+
+    reg = PropertyRegistry()
+    f2, g2 = functions("f2 g2", registry=reg)
+    a2, b2, c2 = forms("a2 b2 c2", degree=1)
+    s = jacopy.Symbol("s")
+    reg.declare(s, Graded(1))
+    return reg, f2, g2, a2, b2, c2, s
+
+
+def test_a_symbolic_graded_on_a_library_node_with_edges_is_refused():
+    """``Graded(2n + 1)`` on ``f2 + g2`` (a function) was accepted and read as the type's degree 0:
+    ``(f2 + g2)·s = s·(f2 + g2)`` CLOSED for an odd ``s`` against the declared odd degree. Refused at declare
+    (exact and class routes, any symbolic degree); a concrete Graded on a compound and a symbolic one on a leaf
+    are unchanged."""
+    from jacopy.core.properties import Graded
+    from jacopy.errors import ConflictingDeclarationError
+
+    reg, f2, g2, a2, b2, c2, s = _odd_world()
+    n = Degree.var("n")
+    subjects = (Sum(f2, g2), Wedge(a2, b2), _metric_value(W["X"], W["Y"]))
+    for deg in (n, n * 2 + 1, n * 2):
+        for subject in subjects:
+            with pytest.raises(ConflictingDeclarationError, match="library compound"):
+                reg.declare(subject, Graded(deg))
+        with pytest.raises(ConflictingDeclarationError, match="library compound class"):
+            reg.declare_for_class(Sum, Graded(deg))
+    assert not any(reg.has(x, Graded) for x in subjects)
+    reg.declare(Wedge(a2, b2), Graded(2))  # concrete: read through the type
+    sn = jacopy.Symbol("sn")
+    reg.declare(sn, Graded(n))  # a leaf: its symbolic parity is read
+    PropertyRegistry().declare_for_class(jacopy.Symbol, Graded(n))
+
+
+def test_a_symbolic_graded_predicate_on_a_library_compound_is_a_conflict_on_every_path():
+    from jacopy.core.properties import Graded
+
+    reg, f2, g2, a2, b2, c2, s = _odd_world()
+    S = Sum(f2, g2)
+    reg.declare_for_predicate(lambda e: e == S, Graded(Degree.var("n") * 2 + 1))
+    eng = tangent_engine(registry=reg)
+    for path in PATHS:
+        assert not _closed(_run(path, Product(S, s), Product(s, S), eng=eng, reg=reg)), path
+    assert "Expr edges" in _run("prove", Product(S, s), Product(s, S), eng=eng, reg=reg).reason
+
+
+def test_wrong_fix_a_symbolic_graded_accepted_closes_against_the_declared_odd_degree(monkeypatch):
+    from jacopy.core.properties import Graded
+
+    real = PropertyRegistry._compound_order_restriction
+
+    def graded_passes(prop, *, expr=None, cls=None):
+        if isinstance(prop, Graded):
+            return  # WRONG-FIX: a symbolic degree on a compound is accepted (read as the type's degree)
+        real(prop, expr=expr, cls=cls)
+
+    monkeypatch.setattr(PropertyRegistry, "_compound_order_restriction", staticmethod(graded_passes))
+    reg, f2, g2, a2, b2, c2, s = _odd_world()
+    S, Wd = Sum(f2, g2), Wedge(a2, b2)
+    odd = Graded(Degree.var("n") * 2 + 1)
+    reg.declare(S, odd)
+    reg.declare(Wd, odd)
+    eng = tangent_engine(registry=reg)
+    assert _closed(_run("prove", Product(S, s), Product(s, S), eng=eng, reg=reg))
+    assert _closed(_run("prove", Wedge(Wd, c2), Wedge(c2, Wd), eng=eng, reg=reg))
+
+
+# --------------------------------------------------------------------- #
+# E-FIX-2 (KE r2 K-2): the predicate is asked of every node form         #
+# --------------------------------------------------------------------- #
+
+
+def _canonical_world():
+    reg, f2, g2, h2, k, m, X, a2 = _k5a_world()
+    reg.declare_for_predicate(lambda e: isinstance(e, Sum) and tuple(e.children) == (f2, g2), NonCommuting())
+    S = Sum(g2, f2)  # the goal as written: not the form the predicate names
+    return reg, (Product(S, a2), Product(a2, S))
+
+
+def test_a_predicate_restriction_written_for_the_canonical_form_reaches_the_goal_as_written():
+    """The predicate names ``f2 + g2`` (canonical child order), the goal is written ``(g2 + f2)·a2``: the
+    proof's normalizers build ``f2 + g2`` inside a step, the steps record ``g2 + f2`` only. Asked of the
+    canonical forms too: RESIDUAL with the conflict on every path."""
+    reg, goal = _canonical_world()
+    eng = tangent_engine(registry=reg)
+    for path in PATHS:
+        assert not _closed(_run(path, *goal, eng=eng, reg=reg)), path
+    assert "Expr edges" in _run("prove", *goal, eng=eng, reg=reg).reason
+
+
+def test_wrong_fix_the_written_forms_only_let_the_reordered_goal_close(monkeypatch):
+    real = PropertyRegistry.compound_order_conflict
+    monkeypatch.setattr(PropertyRegistry, "compound_order_conflict",
+                        lambda self, exprs, canonical=True: real(self, exprs, canonical=False))  # WRONG-FIX
+    reg, goal = _canonical_world()
+    assert _closed(_run("prove", *goal, eng=tangent_engine(registry=reg), reg=reg))
+
+
+# --------------------------------------------------------------------- #
+# E-FIX-2 (K1 r2 K-1): a non-order absence read of a placeholder         #
+# --------------------------------------------------------------------- #
+
+
+def _gc_goal():
+    f, X, a, b = W["f"], W["X"], W["a"], W["b"]
+    c, lc = MySum(a, b), Sum(a, b)
+    return ((Pairing(c, Product(f, X)), Product(f, Pairing(c, X))),
+            (Pairing(lc, Product(f, X)), Product(f, Pairing(lc, X))))
+
+
+def _gc_facts(res):
+    from jacopy.core.properties import GradedCommutative
+    from jacopy.proof.registry_facts import facts_of
+
+    return {f.expr._repr_inner() for f in facts_of(res.requires) if f.prop_cls is GradedCommutative and f.value is None}
+
+
+def test_a_non_order_absence_the_placeholder_answered_is_stated_of_its_source_graph():
+    """``⟨c, f·X⟩ = f·⟨c, X⟩`` (``c = MySum(a, b)``): the rule reads that ``GradedCommutative`` is absent of
+    the placeholder; the twin ``⟨a + b, f·X⟩`` states that absence of ``a`` and ``b``, and the caller's
+    certificate states it of every node of ``c``'s identity graph alike."""
+    mine, twin = _gc_goal()
+    r_mine, r_twin = _run("prove", *mine), _run("prove", *twin)
+    assert _closed(r_mine) and _closed(r_twin)
+    assert {"a", "b"} <= _gc_facts(r_twin)
+    assert {"a", "b"} <= _gc_facts(r_mine)
+
+
+def test_wrong_fix_only_order_reads_of_a_placeholder_are_stated_of_its_source_graph(monkeypatch):
+    from jacopy.core.properties import AntiCommuting
+    from jacopy.proof.registry_facts import RegistryFact
+
+    real = OA._translate_fact
+
+    def order_only(expr, prop_cls, value, raw, abstraction, out):
+        if type(expr) is OpaqueOperand and value is None and prop_cls not in (NonCommuting, AntiCommuting):
+            src = OA.restore(expr, abstraction)  # WRONG-FIX: the absence stated of the source node only
+            if src is None:
+                return False
+            out.append(RegistryFact(src, prop_cls, None, raw=raw))
+            return True
+        return real(expr, prop_cls, value, raw, abstraction, out)
+
+    monkeypatch.setattr(OA, "_translate_fact", order_only)
+    mine, _ = _gc_goal()
+    res = _run("prove", *mine)
+    assert _closed(res) and not {"a", "b"} <= _gc_facts(res)
+
+
+# --------------------------------------------------------------------- #
+# E-FIX-2 (K1 r2 K-3): the placeholder walk is default-deny             #
+# --------------------------------------------------------------------- #
+
+
+def test_an_unreadable_node_counts_as_holding_a_placeholder_in_either_order(monkeypatch):
+    import jacopy.core.fields as F
+    from jacopy.core import opaque_operand as O
+
+    p = _ph()  # the process has made a placeholder: the registry guard walks
+    bad = Sum(W["f"], W["g"])
+    real = F.identity_neighbours
+
+    def unreadable(n):
+        if n is bad:
+            raise RuntimeError("an accessor that fails")
+        return real(n)
+
+    monkeypatch.setattr(F, "identity_neighbours", unreadable)
+    for tree in (Sum(bad, p), Sum(p, bad), Product(W["g"], bad)):
+        assert O.holds_placeholder(tree), tree
+    reg = PropertyRegistry()
+    with pytest.raises(JacoPyValueError):
+        reg.declare(Product(W["f"], bad), Scalar())
+    assert not list(reg._props)
+
+
+# --------------------------------------------------------------------- #
+# E-FIX-2 (K1 r2 F): the honest-identity refusal keeps the paths alike   #
+# --------------------------------------------------------------------- #
+
+
+class LiarSum(Sum):
+    """A caller's sum whose ``==`` / ``hash`` are its own code (the library's, re-entered)."""
+
+    def __eq__(self, other):
+        return Sum.__eq__(self, other)
+
+    def __hash__(self):
+        return Sum.__hash__(self)
+
+
+def _liar_rows():
+    f, g, u, X, a = W["f"], W["g"], W["u"], W["X"], W["a"]
+    return {name: (Pairing(Product(p, a), X), Product(p, Pairing(a, X)))
+            for name, p in (("<pf a, X>", LiarSum(f, g)), ("<pu a, X>", LiarSum(u, g)))}
+
+
+def _path_verdicts(goal):
+    return tuple(_closed(_run(path, *goal)) for path in PATHS)
+
+
+def test_r6_path_parity_a_node_of_the_callers_identity_is_inert_on_every_path():
+    for name, goal in _liar_rows().items():
+        assert _path_verdicts(goal) == (False,) * len(PATHS), name
+
+
+def test_wrong_fix_the_honest_identity_refusal_removed_parts_the_paths(monkeypatch):
+    from jacopy.core import trust
+
+    monkeypatch.setattr(trust, "honest_identity", lambda x: True)  # WRONG-FIX
+    for name, goal in _liar_rows().items():
+        verdicts = _path_verdicts(goal)
+        assert verdicts[PATHS.index("prove")] and not verdicts[PATHS.index("search")], (name, verdicts)
+        assert not verdicts[PATHS.index("eas")], (name, verdicts)
