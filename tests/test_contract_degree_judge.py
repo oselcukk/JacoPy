@@ -220,9 +220,11 @@ READING_ONLY = tuple(k for k in ROWS if k.startswith(("KEr4-S2", "K1r4-S3")))
 
 @pytest.fixture
 def no_declaration_guard(monkeypatch):
-    """The declaration-time order guard switched off: the reading alone must hold."""
+    """The declaration-time order guards switched off (the joint degree check of gate r2 too): the reading
+    alone must hold."""
     monkeypatch.setattr(PropertyRegistry, "_order_declaration_conflict",
                         lambda self, prop, expr=None, cls=None: None)
+    monkeypatch.setattr(PropertyRegistry, "_degree_system_conflict", lambda self, prop, expr=None, cls=None: None)
 
 
 def _check_row(label, *, early_refusal_allowed):
@@ -356,18 +358,18 @@ def _skip_atoms(orig):
 
 
 def _function_and_form_only(orig):
-    def wrapped(expr, typed, operator):
+    def wrapped(expr, typed, operator, registry=None):
         if typed.kind not in ("function", "zero", "form", "valued_form"):
             return None  # WRONG-FIX: the old kind scope (no vector, multivector, tensor, operator)
-        return orig(expr, typed, operator)
+        return orig(expr, typed, operator, registry)
     return wrapped
 
 
 def _tensor_degree_free(orig):
-    def wrapped(expr, typed, operator):
+    def wrapped(expr, typed, operator, registry=None):
         if typed.kind == "tensor":
             return None  # WRONG-FIX: a tensor carries no order degree (Q-T00-1 undone)
-        return orig(expr, typed, operator)
+        return orig(expr, typed, operator, registry)
     return wrapped
 
 
@@ -404,7 +406,7 @@ def test_wrong_fix_each_part_of_the_judge_is_load_bearing(mutant, closes, monkey
             monkeypatch.setattr(K, "_edged_library_node", lambda expr: False)  # WRONG-FIX: KT K-4 undone
     elif mutant.startswith("operator_degree_unread"):
         # WRONG-FIX: an operator's own degree unread
-        monkeypatch.setattr(K, "_operator_degree", lambda expr, typed=None: None)
+        monkeypatch.setattr(K, "_operator_degree", lambda expr, typed=None, registry=None: None)
         if mutant.endswith("edged_free"):
             monkeypatch.setattr(K, "_edged_library_node", lambda expr: False)  # WRONG-FIX: KT K-4 undone
     elif mutant == "tensor_degree_free":

@@ -365,7 +365,9 @@ ALLOWED_ZERO_DROPS = {
     ("research/sections.py", "_scale", "drop: _is_zero(a)"): _RESEARCH,
     ("research/sections.py", "sum_components", "drop: not kept"): _RESEARCH,
     ("research/sections.py", "sum_components", "filter: not _is_zero(t)"): _RESEARCH,
-    ("algebra/derivation.py", "_degree_law", "filter: c != Integer(0) and (not typed_zero(c))"):
+    # (moved from algebra/derivation.py _degree_law: THE graded law of a compound, one source for the degree law
+    # and the degree judge, K-SAG F26-T T0 gate r2 ruling 7)
+    ("central/objects/kind.py", "compound_degree", "filter: c != Integer(0) and (not typed_zero(c))"):
         "reads a degree: a numeral 0 term, and a term THE typing (kind_of) types as a zero, has every degree and "
         "is skipped when computing it (no rewrite; lanes D and T5, MERGE-F25-5)",
     ("algorithms/canonicalize.py", "_combine_coeff", "drop: coeff == 0"):
@@ -427,9 +429,10 @@ ALLOWED_ZERO_DROPS = {
     ("packages/poisson/symplectic.py", "_cite_closedness_instances", "drop: lhs == Integer(0)"): _CITE,
     ("packages/poisson/tilde.py", "_cite_sn_general_instances", "drop: N == Integer(0)"): _CITE,
     ("packages/poisson/tilde.py", "_cite_sn_general_instances", "drop: lhs == Integer(0) or lhs in seen"): _CITE,
-    # K-SAG F26-T T0.0: the probe's own Graded is read through THE degree judge (declared_graded)
+    # K-SAG F26-T T0.0: the probe's own Graded is read through THE degree judge (declared_graded);
+    # T0 gate r2 ruling 4: its degree through the judge's graded_degree (the same site, rewritten)
     ("proof/kernel/extensionality.py", "function_probe_conditions",
-     "drop: isinstance(prop, Graded) and prop is own_graded and (own_graded.degree == 0)"): _DEGREE,
+     "drop: isinstance(prop, Graded) and prop is own_graded and (graded_degree(own_graded) == 0)"): _DEGREE,
     ("proof/kernel/extensionality.py", "_of_bundle", "filter: not _function_value(x, reg) and (not (type(x) is Integer and x.value == 0))"):
         "the judgment itself: a numeral 0 lives in every bundle",
     ("proof/theorems.py", "TheoremDefinition._term_count", "drop: expr == Integer(0)"): "counts terms (no rewrite)",

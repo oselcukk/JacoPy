@@ -398,7 +398,14 @@ def test_5_raw_declaration_on_the_compound_node_wins(prop):
     assert is_real_constant(ck, reg2)
 
 
-def test_5_compound_constants_never_zero_a_non_constant():
+@pytest.mark.parametrize("guard", ["on", "off"])
+def test_5_compound_constants_never_zero_a_non_constant(guard, monkeypatch):
+    """Both sides of the bivector "constant" (K-SAG F26-T T0 gate r2, ruling 8): with the unread-declaration
+    guard on, ``Scalar`` on ``q2`` is refused when made; with it off the declaration lands and the READ side
+    (the constant judgment reads the type) still makes nothing of it — no zero, no constant."""
+    if guard == "off":
+        monkeypatch.setattr(PropertyRegistry, "_unread_declaration_conflict",
+                            lambda self, prop, expr=None, cls=None: None)
     reg = PropertyRegistry()
     c, e = Symbol("c"), Symbol("e")
     reg.declare(c, Scalar())
@@ -416,8 +423,12 @@ def test_5_compound_constants_never_zero_a_non_constant():
     # function and the constant judgment reads the type), and the kind refuses it either way below
     from jacopy.errors import ConflictingDeclarationError
 
-    with pytest.raises(ConflictingDeclarationError, match="a constant is a function"):
-        reg.declare(q2, Scalar())
+    if guard == "on":
+        with pytest.raises(ConflictingDeclarationError, match="a constant is a function"):
+            reg.declare(q2, Scalar())
+    else:
+        reg.declare(q2, Scalar())  # past the guard: a Scalar bivector, as the original round 3 row declared it
+        assert reg.has(q2, Scalar)
     eng = tangent_engine(registry=reg)
     st = lambda arg: prove(Act(Y, arg), Integer(0), engine=eng, registry=reg).status  # noqa: E731
     # a vector field acts on FUNCTIONS: Y on a form, a vector or a bivector is ill-typed (INVALID,
@@ -431,6 +442,28 @@ def test_5_compound_constants_never_zero_a_non_constant():
     for arg in (Sum(c, Neg(c)), Sum(Product(c, e), Integer(1)), Product(c, w0), Sum(c, e, Integer(1))):
         assert is_real_constant(arg, reg), arg
         assert st(arg) == "CLOSED", arg
+
+
+def test_5_wrong_fix_a_scalar_read_without_the_type(monkeypatch):
+    """WRONG-FIX for the guard-off branch above: a constant judgment that reads the declaration alone makes the
+    Scalar bivector a constant, and ``c·q2`` with it (the row the branch holds)."""
+    import jacopy.central.calculus.scalars as SC
+
+    monkeypatch.setattr(PropertyRegistry, "_unread_declaration_conflict", lambda self, prop, expr=None, cls=None: None)
+    real = SC.is_real_constant
+
+    def declaration_only(expr, registry=None, *, record=True):
+        if isinstance(expr, PVector):
+            return registry is not None and registry.has(expr, Scalar)  # WRONG-FIX: the type is not read
+        return real(expr, registry, record=record)
+
+    monkeypatch.setattr(SC, "is_real_constant", declaration_only)
+    reg = PropertyRegistry()
+    c = Symbol("c")
+    reg.declare(c, Scalar())
+    q2 = PVector("q2", degree=2)
+    reg.declare(q2, Scalar())
+    assert SC.is_real_constant(Product(c, q2), reg)
 
 
 def test_5_dead_certify_derivation_removed():

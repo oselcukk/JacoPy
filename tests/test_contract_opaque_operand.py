@@ -1311,7 +1311,12 @@ def test_an_order_restriction_on_a_library_node_with_expr_edges_is_refused():
     # (an AntiCommuting leaf must be odd by its type: a metric is degree 0, K-SAG F26-T T0.0 gate r1 K1 S-1)
     with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
         reg.declare(metric("h"), AntiCommuting())
-    reg.declare(env["Y"], AntiCommuting())
+    # (nor is a vector field: operator degree 0 in X·Y = X∘Y, exterior 1 in X∧Y — F26-T T0 gate r2, ruling 1c)
+    with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
+        reg.declare(env["Y"], AntiCommuting())
+    from jacopy.central.objects.form import Form
+
+    reg.declare(Form("o1", degree=1), AntiCommuting())  # an odd leaf
     reg.declare(env["X"], NonCommuting())
     PropertyRegistry().declare_for_class(VectorField, NonCommuting())
     from jacopy.core.expr import Atom
@@ -1548,7 +1553,7 @@ def test_wrong_fix_a_graded_accepted_against_the_type_closes_the_ke_r3_rows(monk
     # since K-SAG F26-T T0.0 the reading refuses the same declaration (the degree judge): both layers off
     monkeypatch.setattr(K, "_graded_conflict", lambda expr, registry, typed: None)  # WRONG-FIX
     # (and the guard's joint-solvability check of symbolic degrees, F26-T T0.0 gate r1 KT K-2: 2n = 1)
-    monkeypatch.setattr(K, "inconsistent_degree_equations", lambda registry, extra=(): None)  # WRONG-FIX
+    monkeypatch.setattr(K, "inconsistent_degree_equations", lambda registry, extra=(), affected=None: None)  # WRONG-FIX
     from jacopy.core.properties import Graded
 
     closed, labels = [], []

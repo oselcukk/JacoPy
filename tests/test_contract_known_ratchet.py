@@ -12,12 +12,13 @@ The corpus is the shadow corpus (``tests/test_shadow_signature.py``); the rows a
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 
 import pytest
 
-from jacopy.central.objects.kind import kind_of
+from jacopy.central.objects.kind import kind_of, reset_active_memo
 from jacopy.central.objects.signature import _signature_of, real_branches, real_typing, shadow_typing
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,6 +31,21 @@ LEGACY_GAP_SOURCES: dict = {}
 BRANCHES = ("Interior", "MultivectorInterior")
 
 
+@contextlib.contextmanager
+def _as_if_real(real):
+    """The typing a block making ``real`` real WOULD give, a branch not marked real included (``real_typing``
+    refuses one at runtime: the question this ratchet asks is what it would turn known)."""
+    import jacopy.central.objects.signature as S
+
+    token = S._REAL.set(frozenset(real))
+    reset_active_memo()
+    try:
+        yield
+    finally:
+        S._REAL.reset(token)
+        reset_active_memo()
+
+
 def known_violations(real):
     """The corpus rows of a branch in ``real`` whose real typing is known while the legacy one is unknown or a
     mismatch, and that carry no source label."""
@@ -40,7 +56,7 @@ def known_violations(real):
             continue
         with shadow_typing(False), real_typing(()):
             legacy = kind_of(expr, reg)  # the legacy typing: no branch real
-        with real_typing(real):
+        with _as_if_real(real):
             new = kind_of(expr, reg)
         if legacy.kind in ("unknown", "mismatch") and new.known and new.kind != "mismatch" \
                 and label not in LEGACY_GAP_SOURCES:
@@ -71,9 +87,11 @@ def test_an_inexpressible_row_is_never_a_source_labelled_exception():
 def test_wrong_fix_a_branch_made_real_without_the_ratchet(monkeypatch):
     """WRONG-FIX (xii): with ``Interior`` real and the row passed as an exception, ``ι_{Df} a`` is typed a
     function where the legacy typing refuses it; the ratchet (without the exception) reports it."""
+    import contextvars
+
     import jacopy.central.objects.signature as S
 
-    monkeypatch.setattr(S, "_REAL", [frozenset({"Interior"})])
+    monkeypatch.setattr(S, "_REAL", contextvars.ContextVar("wrong_fix_real", default=frozenset({"Interior"})))
     assert "i_Df a" in known_violations(real_branches())
     monkeypatch.setitem(LEGACY_GAP_SOURCES, "i_Df a", "no decision")  # WRONG-FIX: an exception without a source
     with pytest.raises(AssertionError):

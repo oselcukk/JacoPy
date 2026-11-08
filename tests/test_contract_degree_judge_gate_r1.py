@@ -9,7 +9,8 @@
   ``Scalar`` row (an atom whose type is no function is no constant).
 * ``show_equal`` returns its chain with the verdict's ``requires``.
 * The equations of symbolic declarations must have a common integer solution.
-* The judge's exterior degree is the degree law's where both answer; a compound "tensor" reads none.
+* The judge's exterior degree is the degree law's where both answer; a compound "tensor" is graded by the same
+  law (gate r2 ruling 7).
 * A declaration on a library node with Expr edges is read only as its type's degree (a stale one refuses).
 * A caller's ``degree`` that raises is the caller's code failing (the named boundary).
 * ``Graded(n)`` on ``an + bn`` (a form of degree n) is accepted: it is exactly its type's degree.
@@ -48,9 +49,11 @@ Z = Integer(0)
 
 @pytest.fixture
 def no_guards(monkeypatch):
-    """Both declaration-time guards switched off: the reading alone must hold."""
+    """Every declaration-time guard switched off (the joint degree check of gate r2 too): the reading alone must
+    hold."""
     monkeypatch.setattr(PropertyRegistry, "_order_declaration_conflict", lambda self, prop, expr=None, cls=None: None)
     monkeypatch.setattr(PropertyRegistry, "_unread_declaration_conflict", lambda self, prop, expr=None, cls=None: None)
+    monkeypatch.setattr(PropertyRegistry, "_degree_system_conflict", lambda self, prop, expr=None, cls=None: None)
 
 
 def _tan(w):
@@ -72,10 +75,11 @@ _EVEN_AC = {
     "Derivation D2 (degree 2)": lambda w: Derivation("D2", 2),
     "metric g (a tensor leaf: 0)": lambda w: metric("g"),
     "0-form h": lambda w: Form("h", degree=0),
+    # gate r2 ruling 1c: operator degree 0 (X·X is X∘X), exterior 1: odd in no product it stands in both
+    "vector field X": lambda w: w["X"],
 }
 _ODD_AC = {
     "d": lambda w: T.D_EXT,
-    "vector field X": lambda w: w["X"],
     "Derivation Dn (degree n)": lambda w: Derivation("Dn", N),
     "bare symbol t": lambda w: Symbol("t"),
 }
@@ -97,7 +101,8 @@ def test_an_anticommuting_leaf_of_an_odd_or_unread_degree_is_accepted(label):
 def test_the_class_route_reads_the_same_parity():
     with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
         PropertyRegistry().declare_for_class(Tensor, AntiCommuting())
-    PropertyRegistry().declare_for_class(VectorField, AntiCommuting())  # every instance of degree 1
+    with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
+        PropertyRegistry().declare_for_class(VectorField, AntiCommuting())  # operator 0, exterior 1 (ruling 1c)
     PropertyRegistry().declare_for_class(Derivation, AntiCommuting())  # instances vary: read per instance
 
 
@@ -129,7 +134,7 @@ def test_the_odd_twins_still_close():
 def test_wrong_fix_anticommuting_read_as_odd_whatever_the_type(monkeypatch, no_guards):
     import jacopy.central.objects.kind as K
 
-    monkeypatch.setattr(K, "anticommuting_parity", lambda expr, note=False: True)  # WRONG-FIX
+    monkeypatch.setattr(K, "anticommuting_parity", lambda expr, registry=None, note=False: True)  # WRONG-FIX
     w = T._world()
     Dz = Derivation("Dz", 0)
     w["reg"].declare(Dz, AntiCommuting())
@@ -171,7 +176,7 @@ def test_wrong_fix_a_compound_operator_without_a_degree(monkeypatch, no_guards):
 
     real = K._operator_degree
     monkeypatch.setattr(K, "_operator_degree",  # WRONG-FIX: atoms only (the T0.0 scope)
-                        lambda expr, typed=None: real(expr) if expr.is_atom else None)
+                        lambda expr, typed=None, registry=None: real(expr) if expr.is_atom else None)
     # (with the edged-node rule of KT K-4 also off: that second layer refuses a declaration a compound's type
     # gives no degree for)
     monkeypatch.setattr(K, "_edged_library_node", lambda expr: False)  # WRONG-FIX
@@ -322,7 +327,7 @@ def _inconsistent(w, how):
 @pytest.mark.parametrize("how", ["two exact", "class and exact"])
 def test_jointly_inconsistent_declarations_are_refused(how):
     w = T._world()
-    with pytest.raises(ConflictingDeclarationError, match="no common solution|no integer"):
+    with pytest.raises(ConflictingDeclarationError, match="no common integer solution"):
         _inconsistent(w, how)
 
 
@@ -342,20 +347,28 @@ def test_a_consistent_system_closes_under_its_equations():
 
 
 def test_the_solver():
+    """EXACT integer feasibility (gate r2 ruling 2): rational solvability is not enough, a product of degree
+    variables is never read as solvable."""
     import jacopy.central.objects.kind as K
 
-    n, m = Degree.var("n"), Degree.var("m")
-    assert K._unsolvable((n - 1, n - 2)) is not None
-    assert K._unsolvable((n * 2 - 1,)) is not None  # n = 1/2: no integer
-    assert K._unsolvable((n + m - 1, n - m - 1)) is None  # n = 1, m = 0
-    assert K._unsolvable((n + m - 1, n + m - 2)) is not None
-    assert K._unsolvable((n * m - 1, n - 1)) is None  # nonlinear: an unknown of its own
+    n, m, k = Degree.var("n"), Degree.var("m"), Degree.var("k")
+    status = lambda *eqs: K._integer_status(eqs)[0]  # noqa: E731
+    assert status(n - 1, n - 2) == "infeasible"
+    assert status(n * 2 - 1) == "infeasible"  # n = 1/2: no integer
+    assert status(n + m - 1, n - m - 1) == "feasible"  # n = 1, m = 0
+    assert status(n + m - 1, n + m - 2) == "infeasible"
+    assert status(n * 3 + m * 3 - 1) == "infeasible"  # KT r2 K-1 (i): rationally solvable, not over Z
+    assert status(m - n * 2, m - k * 2 - 1) == "infeasible"  # KT r2 K-1 (ii): m even and odd
+    assert status(m * 3 - n * 2) == "feasible"
+    assert status(n * 6 + m * 10 + k * 15 - 1) == "feasible"  # gcd 1: 6·1 + 10·1 + 15·(-1) = 1
+    assert status(n * 6 + m * 10 - 1) == "infeasible"  # gcd 2 does not divide 1
+    assert status(n * m - 1, n - 1) == "undecided"  # KT r2 K-1 (iii): never an unknown of its own
 
 
 def test_wrong_fix_no_joint_solvability(monkeypatch, no_guards):
     import jacopy.central.objects.kind as K
 
-    monkeypatch.setattr(K, "_unsolvable", lambda equations: None)  # WRONG-FIX
+    monkeypatch.setattr(K, "_integer_status", lambda equations: ("feasible", None))  # WRONG-FIX
     w = T._world()
     lhs, rhs = _inconsistent(w, "two exact")
     assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) != []
@@ -397,8 +410,12 @@ def _disagreements(w):
 def test_the_judge_and_the_degree_law_agree_wherever_both_answer():
     w = T._world()
     assert _disagreements(w) == []
-    for label in ("a2 (x) X", "a2 (x) b2", "a2+X", "f2 g"):  # a compound the typing calls a tensor: no degree
-        assert degree_reading(_nodes(w)[label], w["reg"]).exterior_degree is None, label
+    # a compound the typing calls a tensor is graded by THE graded law (gate r2 ruling 7: one source): a ⊗ X is
+    # 1 (X a tensor field's vector factor, 0), a ⊗ b 2; an inhomogeneous sum and a part the law does not grade
+    # (the metric of f2·g) none
+    for label, want in (("a2 (x) X", 1), ("a2 (x) b2", 2), ("a2+X", None), ("f2 g", None)):
+        got = degree_reading(_nodes(w)[label], w["reg"]).exterior_degree
+        assert got == (None if want is None else Degree.const(want)), label
     for label in ("g", "T"):  # a tensor leaf: 0 (Q-T00-1)
         assert degree_reading(_nodes(w)[label], w["reg"]).exterior_degree == Degree.const(0), label
 
@@ -407,8 +424,8 @@ def test_wrong_fix_every_tensor_reads_degree_zero(monkeypatch):
     import jacopy.central.objects.kind as K
 
     real = K._exterior_degree
-    monkeypatch.setattr(K, "_exterior_degree", lambda expr, typed, operator:  # WRONG-FIX: the T0.0 tensor row
-                        Degree.const(0) if typed.kind == "tensor" else real(expr, typed, operator))
+    monkeypatch.setattr(K, "_exterior_degree", lambda expr, typed, operator, registry=None:  # WRONG-FIX: T0.0 row
+                        Degree.const(0) if typed.kind == "tensor" else real(expr, typed, operator, registry))
     assert _disagreements(T._world()) != []
 
 
@@ -479,8 +496,10 @@ def test_wrong_fix_the_gate_without_the_caller_boundary(monkeypatch):
     monkeypatch.setattr(RES, "raised_in_callers_code", lambda exc: False)  # WRONG-FIX: a library bug, re-raised
     w = T._world()
     bd = _BadDegree()
-    w["reg"].declare(bd, Graded(1))
     with pytest.raises(ValueError, match="no degree today"):
+        # (since gate r2 the joint degree check reads the caller's degree when the declaration is made: without
+        # the boundary its failure is re-raised there already)
+        w["reg"].declare(bd, Graded(1))
         RES.prove(Product(bd(w["f2"]), w["s"]), Product(w["s"], bd(w["f2"])), engine=_tan(w), registry=w["reg"])
 
 

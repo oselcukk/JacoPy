@@ -191,7 +191,7 @@ EQ_ALLOWED = {
     ("proof/result.py", "check_goal", "{a.kind, b.kind} == {'tensor', 'valued_form'}"),  # kind names
     ("proof/result.py", "check_goal", "a.kind != b.kind"),
     ("proof/result.py", "check_goal", "ca != cb"),  # concrete degrees
-    ("proof/result.py", "check_goal", "a.degree != b.degree"),
+    ("proof/result.py", "check_goal", "da != db"),  # the sides' degrees (read by kind_degree: F26-T gate r2)
     ("proof/result.py", "check_goal", "a.signature != b.signature"),
     ("proof/result.py", "check_goal", "(a.signature, a.sym_signature) != (b.signature, b.sym_signature)"),
     ("proof/result.py", "_same_event", "child.rule == parent.rule"),  # step metadata

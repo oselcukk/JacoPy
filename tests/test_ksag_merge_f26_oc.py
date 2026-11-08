@@ -31,20 +31,23 @@ def _declare_past_the_guard(reg, subject, prop):
     """Declare ``prop`` with the declaration-time order guard switched off: ``AntiCommuting`` on a form of
     even degree is refused when made since K-SAG F26-T T0.0 gate r1 (K1 S-1: an anticommuting element is
     odd); these rows test the READ side of such a declaration (THE order judgment's conflict report), which
-    stays sound without the guard."""
-    guard = PropertyRegistry._order_declaration_conflict
+    stays sound without the guard (and without the joint degree check of gate r2, which refuses the same
+    declaration once stored)."""
+    guard, joint = PropertyRegistry._order_declaration_conflict, PropertyRegistry._degree_system_conflict
     PropertyRegistry._order_declaration_conflict = lambda self, prop, expr=None, cls=None: None
+    PropertyRegistry._degree_system_conflict = lambda self, prop, expr=None, cls=None: None
     try:
         reg.declare(subject, prop)
     finally:
-        PropertyRegistry._order_declaration_conflict = guard
+        PropertyRegistry._order_declaration_conflict, PropertyRegistry._degree_system_conflict = guard, joint
 
 
 def _conflicts():
     reg = PropertyRegistry()
     f2, h1, g = functions("f2 h1 g", registry=reg)
     reg.declare(f2, NonCommuting())
-    reg.declare(h1, AntiCommuting())
+    # a function declared AntiCommuting: its Graded(0) is even (refused when made since F26-T gate r2, ruling 1a)
+    _declare_past_the_guard(reg, h1, AntiCommuting())
     w1, w2 = forms("w1 w2", degree=2)
     for s in (w1, w2):
         _declare_past_the_guard(reg, s, AntiCommuting())
@@ -631,7 +634,7 @@ def _hiding_world():
     reg = PropertyRegistry()
     f, g, h, u, h1 = functions("f g h u h1", registry=reg)
     reg.declare(u, NonCommuting())
-    reg.declare(h1, AntiCommuting())
+    _declare_past_the_guard(reg, h1, AntiCommuting())  # a function: even (F26-T gate r2, ruling 1a)
     a, b, an = forms("a b an", degree=1)
     reg.declare(an, NonCommuting())
     return reg, KeyProd, KeySum, OpForm("K"), f, g, h, u, h1, a, b, an
@@ -1268,7 +1271,7 @@ def test_i_the_schouten_wedge_leibniz_sign_asks_the_judgment():
     reg = PropertyRegistry()
     X, Y, Z = vector_fields("X Y Z")
     (h1,) = functions("h1", registry=reg)
-    reg.declare(h1, AntiCommuting())
+    _declare_past_the_guard(reg, h1, AntiCommuting())  # a function: even (F26-T gate r2, ruling 1a)
     hX = Product(h1, X)
     assert SC.multivector_degree(hX, reg) == 1 and not order_passable(hX, reg).admits
     assert SC._sn_expand(Z, Wedge(X, Y), reg) is not None  # noqa: SLF001
@@ -1288,7 +1291,7 @@ def test_i_wrong_fix_the_schouten_sign_without_the_judgment_is_seen(monkeypatch)
     reg = PropertyRegistry()
     X, Y, Z = vector_fields("X Y Z")
     (h1,) = functions("h1", registry=reg)
-    reg.declare(h1, AntiCommuting())
+    _declare_past_the_guard(reg, h1, AntiCommuting())  # a function: even (F26-T gate r2, ruling 1a)
     real = S.order_passable
     # the old branch: the passed wedge factor is not asked (only the function coefficient is)
     monkeypatch.setattr(S, "order_passable", lambda c, r: Verdict(Status.DEFINED, "degree_law")

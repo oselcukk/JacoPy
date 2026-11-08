@@ -168,7 +168,9 @@ ALLOWED_DYNAMIC = {
     ("proof/declarations.py", "licence_key_of", "__dict__[]"): "class-level licence attributes (MRO dicts)",
     ("proof/declarations.py", "vocabulary_of", "getattr"): "a structure class's declaration vocabulary constant",
     ("proof/kernel/extensionality.py", "_granted", "getattr"): "a kernel-fact class flag, granted to library classes only",
-    ("proof/registry_facts.py", "property_content", "getattr"): "a registry property's declared fields",
+    # (moved from proof/registry_facts.py property_content: THE degree judge reads a declaration's content, a
+    # Graded's degree included — K-SAG F26-T T0 gate r2, ruling 4)
+    ("central/objects/kind.py", "declaration_payload", "getattr"): "a registry property's declared fields",
     ("proof/theorems.py", "Theorem.__reduce__", "getattr"): "pickling a theorem's own dataclass fields",
     ("research/providers.py", "is_provider", "hasattr"): "the provider protocol's method names",
     ("research/providers.py", "require_provider", "hasattr"): "the provider protocol's method names",
@@ -235,8 +237,6 @@ ALLOWED_NAME_USES = {
     ("oracle/select.py", "algebroid_owners", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_usage.note", "call:setdefault"): "a STRUCTURE name: the tree identity of an algebroid",
     ("oracle/select.py", "algebroid_usage.note", "subscript"): "a STRUCTURE name: the tree identity of an algebroid",
-    ("proof/registry_facts.py", "property_content", "call:getattr"): "a dataclass FIELD's name",
-    ("proof/registry_facts.py", "property_content", "compare"): "a dataclass FIELD's name",
     ("proof/theorems.py", "Theorem.__post_init__", "UnaryOp"): "validates the theorem's own name field (type check)",
     ("proof/theorems.py", "Theorem.__post_init__", "call:isinstance"): "validates the theorem's own name field (type check)",
     ("proof/theorems.py", "Theorem.__reduce__", "DictComp"): "a dataclass FIELD's name (pickling)",
@@ -264,7 +264,6 @@ ALLOWED_NAME_USES = {
     ("proof/expansion.py", "ExpansionEngine._build_step", "carried:assign"):
         "the rule's name becomes the step's DISPLAY name (the key is the sealed rule_key)",
     ("proof/ownership.py", "owner_name", "carried:assign"): "a STRUCTURE name: the tree identity of a structure",
-    ("proof/registry_facts.py", "property_content", "GeneratorExp"): "a dataclass FIELD's name",
     ("proof/replay.py", "unaccountable_steps.walk", "carried:append"): "rule names listed for the unreplayed REPORT",
     ("proof/result.py", "_theorem_requirements", "kw:key"): "a THEOREM's own name in its record key (catalogue identity)",
     ("proof/theorems.py", "TheoremBook.add", "carried:add"): "a theorem book is a catalogue keyed by the theorem's own name",

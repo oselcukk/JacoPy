@@ -40,26 +40,26 @@ from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
 def _world():
     reg = PropertyRegistry()
     f, g, h1, h2, f2 = functions("f g h1 h2 f2", registry=reg)
-    for s in (h1, h2):
-        reg.declare(s, AntiCommuting())
     reg.declare(f2, NonCommuting())
     (X,) = vector_fields("X")
     X1, X2 = vector_fields("X1 X2")
     a, b = forms("a b", degree=1)
     a1, a2 = forms("a1 a2", degree=1)
     w1, w2 = forms("w1 w2", degree=2)
-    for s in (X1, X2, a1, a2):
+    for s in (a1, a2):
         reg.declare(s, AntiCommuting())
     # AntiCommuting on an even form is refused when declared since K-SAG F26-T T0.0 gate r1 (K1 S-1: an
-    # anticommuting element is odd); these rows test THE order judgment's READ of such a declaration, which
-    # stays sound without the declaration guard
-    guard = PropertyRegistry._order_declaration_conflict
+    # anticommuting element is odd), and on a vector field since gate r2 (ruling 1c: X·Y is the composition
+    # X∘Y, operator degree 0; X is odd only in a wedge); these rows test THE order judgment's READ of such a
+    # declaration, which stays sound without the declaration guards
+    guard, joint = PropertyRegistry._order_declaration_conflict, PropertyRegistry._degree_system_conflict
     PropertyRegistry._order_declaration_conflict = lambda self, prop, expr=None, cls=None: None
+    PropertyRegistry._degree_system_conflict = lambda self, prop, expr=None, cls=None: None
     try:
-        for s in (w1, w2):
+        for s in (w1, w2, X1, X2, h1, h2):  # (h1, h2: functions, Graded(0) even: gate r2 ruling 1a)
             reg.declare(s, AntiCommuting())
     finally:
-        PropertyRegistry._order_declaration_conflict = guard
+        PropertyRegistry._order_declaration_conflict, PropertyRegistry._degree_system_conflict = guard, joint
     o1 = Symbol("o1")
     reg.declare(o1, AntiCommuting())
     reg.declare(o1, Graded(1))
@@ -87,7 +87,8 @@ JUDGMENT = [
     ("odd AntiCommuting forms", a1, a2, Status.DEFINED, 1),
     ("odd AntiCommuting form beside a plain 1-form (the degree law)", a1, b, Status.DEFINED, 1),
     ("odd AntiCommuting form beside a function", a1, f, Status.DEFINED, 0),
-    ("AntiCommuting vector fields (the caller's statement)", X1, X2, Status.DEFINED, 1),
+    # gate r2 ruling 1c: a vector field is odd in no product it stands in both (operator 0, exterior 1)
+    ("AntiCommuting vector fields: no parity", X1, X2, Status.UNRECOGNIZED, None),
     ("ungraded AntiCommuting beside a 1-form", u, a, Status.UNRECOGNIZED, None),
 ]
 
@@ -118,10 +119,12 @@ OPEN = [
     ("K-2: a conflicting factor moved out of the second child", Wedge(a, Product(f2, b)),
      Product(f2, Wedge(a, b))),
     ("K-2: the product spelling of the same move", Product(a, Product(f2, b)), Product(f2, Wedge(a, b))),
+    # gate r2 ruling 1c (KT r2 S-2): X1·X2 is the composition X1∘X2; (X·X)(f) = X(X(f)) ≠ 0 for X = ∂x, f = x²
+    ("r2 1c: AntiCommuting vector fields do not anticommute", Product(X1, X2), Neg(Product(X2, X1))),
+    ("r2 1c: an AntiCommuting vector field does not square to 0", Product(X1, X1), Integer(0)),
 ]
 
 CLOSED = [
-    ("S-1 twin: AntiCommuting vector fields", Product(X1, X2), Neg(Product(X2, X1))),
     ("M-1: odd AntiCommuting wedge", Wedge(a1, a2), Neg(Wedge(a2, a1))),
     ("M-1: odd AntiCommuting form and a plain 1-form", Wedge(a1, b), Neg(Wedge(b, a1))),
     ("M-1: odd AntiCommuting product", Product(a1, a2), Neg(Product(a2, a1))),

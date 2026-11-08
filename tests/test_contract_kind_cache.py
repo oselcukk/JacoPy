@@ -318,11 +318,138 @@ def test_wrong_fix_the_mode_out_of_the_cache_key(monkeypatch):
         assert kind_of(e, reg).kind == legacy  # the other mode's answer, read back
 
 
+class _InertMode:
+    """A mode variable whose ``set`` changes nothing (the WRONG-FIX of a skipped block)."""
+
+    def get(self):
+        return frozenset()
+
+    def set(self, value):
+        return None
+
+    def reset(self, token):
+        return None
+
+
 def test_wrong_fix_the_block_skipped(monkeypatch):
     import jacopy.central.objects.signature as S
 
-    monkeypatch.setattr(S, "_REAL", [frozenset()])
+    monkeypatch.setattr(S, "_REAL", _InertMode())  # WRONG-FIX: the context manager's effect never applied
     reg, e = _mv_row()
-    S._REAL[0] = frozenset()  # WRONG-FIX: the context manager's effect never applied
+    with kind_cache(reg), real_typing({"MultivectorInterior"}):
+        assert kind_of(e, reg).kind == "vector"  # the legacy answer inside the block: the real test is red
+
+
+# --------------------------------------------------------------------- #
+# T0 gate r2, ruling 5: the mode is per context, keys the memo, and only #
+# a branch marked real can be entered                                    #
+# --------------------------------------------------------------------- #
+
+
+def test_real_typing_refuses_a_branch_not_marked_real():
+    """``Interior`` is not marked real (its signature would turn the ``i_Df`` rows known: the known ratchet):
+    the block refuses it at runtime, not only a test."""
+    from jacopy.central.objects.signature import SIGNATURES, real_branches
+
+    assert SIGNATURES["Interior"].real is False and SIGNATURES["MultivectorInterior"].real is True
+    with pytest.raises(ValueError, match="not marked real"):
+        with real_typing({"Interior"}):
+            pass
+    assert real_branches() == frozenset()
+
+
+def test_wrong_fix_an_unmarked_branch_entered(monkeypatch):
+    import dataclasses
+
+    import jacopy.central.objects.signature as S
+
+    monkeypatch.setitem(S.SIGNATURES, "Interior", dataclasses.replace(S.INTERIOR, real=True))  # WRONG-FIX
+    with real_typing({"Interior"}):
+        assert S.real_branches() == frozenset({"Interior"})
+
+
+def _mode_in_two_threads():
+    """``ι_f^MV X`` typed by thread B inside its own memo while thread A is in a real block (the K1 r2 K-4
+    repro): A's answer, B's mode, B's memo answer and B's answer for an equal fresh node."""
+    import threading
+
+    reg, e = _mv_row()
+    go_b, done_a, out = threading.Event(), threading.Event(), {}
+
+    def thread_b():
+        from jacopy.central.objects.signature import real_branches
+
+        with typing_run(), kind_cache(reg):
+            out["b_before"] = kind_of(e, reg).kind
+            go_b.set()
+            done_a.wait(10)
+            out["b_mode"] = real_branches()
+            out["b_memo"] = kind_of(e, reg).kind
+            out["b_fresh"] = kind_of(Act(MultivectorInterior.of(e.op.multivector, reg), e.arg), reg).kind
+
+    tb = threading.Thread(target=thread_b)
+    tb.start()
+    go_b.wait(10)
+    with real_typing({"MultivectorInterior"}):
+        out["a"] = kind_of(e, reg).kind
+        done_a.set()
+        tb.join(10)
+    return out
+
+
+def test_the_mode_is_per_thread():
+    out = _mode_in_two_threads()
+    assert out["a"] == "mismatch"
+    assert out["b_mode"] == frozenset()
+    assert out["b_before"] == out["b_memo"] == out["b_fresh"] == "vector"
+
+
+def test_wrong_fix_a_process_wide_mode(monkeypatch):
+    """WRONG-FIX: the mode one module-wide value (the gate r2 K-4 shape): thread B reads A's mode."""
+    import jacopy.central.objects.signature as S
+
+    class _Global:
+        value = frozenset()
+
+        def get(self):
+            return _Global.value
+
+        def set(self, value):
+            old, _Global.value = _Global.value, value
+            return old
+
+        def reset(self, token):
+            _Global.value = token
+
+    monkeypatch.setattr(S, "_REAL", _Global())
+    out = _mode_in_two_threads()
+    assert out["b_mode"] == frozenset({"MultivectorInterior"})
+
+
+@pytest.mark.usefixtures("run")
+def test_the_memo_is_keyed_by_the_mode(monkeypatch):
+    """With the memo emptying on entry / exit switched off, the memo's own key still holds the mode: no answer
+    of the other mode is read back."""
+    import jacopy.central.objects.signature as S
+
+    monkeypatch.setattr(S, "_reset_active_memo", lambda: None)
+    reg, e = _mv_row()
     with kind_cache(reg):
         assert kind_of(e, reg).kind == "vector"
+        with real_typing({"MultivectorInterior"}):
+            assert kind_of(e, reg).kind == "mismatch"
+        assert kind_of(e, reg).kind == "vector"
+
+
+@pytest.mark.usefixtures("run")
+def test_wrong_fix_the_mode_out_of_the_memo_key(monkeypatch):
+    import jacopy.central.objects.kind as K
+    import jacopy.central.objects.signature as S
+
+    monkeypatch.setattr(S, "_reset_active_memo", lambda: None)
+    monkeypatch.setattr(K, "_typing_mode", lambda: frozenset())  # WRONG-FIX: no key holds the mode
+    reg, e = _mv_row()
+    with kind_cache(reg):
+        assert kind_of(e, reg).kind == "vector"
+        with real_typing({"MultivectorInterior"}):
+            assert kind_of(e, reg).kind == "vector"  # the other mode's answer, read back

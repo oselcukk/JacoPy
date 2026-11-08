@@ -179,7 +179,7 @@ _ACCESSORS = ("declared_attr", "declared_value", "library_value", "user_stated")
 _DEGREE = "a DEGREE read (operator / exterior grading), not a type: recorded through declared_attr"
 #: (file, scope, attribute) -> reason
 ALLOWED_TYPE_ATTR_READS = {
-    ("algebra/derivation.py", "_degree_law", "degree"): _DEGREE,  # the bracket's degree SHIFT (a structure)
+    # (the bracket's degree SHIFT: read by THE degree judge since F26-T T0 gate r2, kind.bracket_degree_shift)
     # (product_rule._classify, BracketCalculus.form_degree and WedgeSumScalarDefinition._site read wedge_degree
     # through THE degree judge since K-SAG F26-T T0.0 r1, K1 K-2: their rows are gone)
     ("algorithms/product_rule.py", "_expand_act", "is_constant"):
