@@ -240,10 +240,11 @@ def test_1_one_function_symbol_per_term_through_nested_shapes():
         assert _is_derivation_expr(e, reg, gens), e
     for e in refused:
         assert not _is_derivation_expr(e, reg, gens), e
+    # a coefficient that does not commute is no derivation coefficient; K-SAG lane E (KE K-5a): the
+    # restriction is declared on an ATOM of the compound coefficient (a LIBRARY compound refuses it)
     r2 = PropertyRegistry()
-    for s in (k, m):
-        r2.declare(s, Scalar())
-    r2.declare(Product(k, m), NonCommuting())
+    r2.declare(k, Scalar())
+    r2.declare(m, NonCommuting())
     assert not _is_derivation_expr(Product(Product(k, m), D), r2, gens)
 
 
@@ -477,16 +478,25 @@ def test_4_compound_constant_citation_follows_the_node_declaration():
         assert any(f.raw and f.expr == node for f in thm.registry_facts)
         eng = ExpansionEngine([TheoremDefinition(thm)])
         for mut, direct, cite in (
-            (lambda r: r.declare(node, NonCommuting()), False, False),
+            # K-SAG lane E (KE K-5a): an order restriction on a LIBRARY compound (exact or its class) is
+            # refused: the registry is left as it was (the node a constant); "refused" rows below
+            (lambda r: r.declare(node, NonCommuting()), "refused", None),
             (lambda r: r.declare(node, Graded(1)), False, False),
             # Graded(0) on the node: still a constant directly; the citation
             # compares raw facts EXACTLY ("no Graded" ≠ Graded(0)) — a sound
             # incompleteness, the direct proof closes
             (lambda r: r.declare(node, Graded(0)), True, False),
-            (lambda r: r.declare_for_class(type(node), NonCommuting()), False, False),
+            (lambda r: r.declare_for_class(type(node), NonCommuting()), "refused", None),
             (lambda r: r.declare_for_predicate(lambda e: e == node, AntiCommuting()), False, False),
         ):
             r = src()
+            if direct == "refused":
+                from jacopy.errors import ConflictingDeclarationError
+
+                with pytest.raises(ConflictingDeclarationError, match="library compound"):
+                    mut(r)
+                assert is_real_constant(node, r) and check_citation(thm, eng, registry=r).ok, node
+                continue
             mut(r)
             assert is_real_constant(node, r) == direct, node
             assert check_citation(thm, eng, registry=r).ok == cite, node

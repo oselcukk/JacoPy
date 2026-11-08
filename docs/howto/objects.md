@@ -120,6 +120,15 @@ $[\pi,\pi]_{SN}=0$ are declared on the package structures instead (see
 [Poisson](poisson.md)). Declaring an equal property a second time is a no-op; declaring a
 conflicting one on the same object raises `ValueError`.
 
+Declare `NonCommuting` and `AntiCommuting` on atoms. The library derives the order of a
+compound such as `f + g` or `k * m` from its parts, and a simplification that expands or
+regroups the compound would lose a restriction stated of the compound itself. So
+`reg.declare(f + g, NonCommuting())`, or the same declaration for a whole compound class,
+raises `ConflictingDeclarationError`. A predicate declaration that matches such a compound
+makes every proof that meets it end open with that conflict. `Graded` and the other
+properties may still be declared on a compound, and so may an order property on your own
+subclass node (`MySum(f, g)`), which the library never rewrites.
+
 | Mathematics | In code | Meaning | Read by the engines |
 |---|---|---|---|
 | Is $\lambda$ constant? | `reg.has(lam, Scalar)` | query for the constant declared above (returns `True`) | yes: $D(\lambda)=0$, free commutation |

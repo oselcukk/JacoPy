@@ -374,6 +374,16 @@ def test_5_raw_declaration_on_the_compound_node_wins(prop):
     ck = Product(c, k)
     assert is_real_constant(ck, reg)
     assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
+    if not isinstance(prop, Graded):
+        # K-SAG lane E (KE K-5a): an order restriction on a LIBRARY compound is refused (the library derives
+        # the compound's order reading from its parts; a normalizer rewriting it would lose the restriction);
+        # nothing changes, the node stays a constant
+        from jacopy.errors import ConflictingDeclarationError
+
+        with pytest.raises(ConflictingDeclarationError, match="library compound"):
+            reg.declare(ck, prop)
+        assert is_real_constant(ck, reg) and not reg.has(ck, type(prop))
+        return
     reg.declare(ck, prop)
     assert not is_real_constant(ck, reg)
     res = prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg)

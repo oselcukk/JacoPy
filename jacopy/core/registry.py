@@ -437,9 +437,22 @@ class PropertyRegistry:
         reads it before the type. ``Graded(0)`` and the other declarations
         the type allows are accepted.
 
+        An order RESTRICTION (``NonCommuting``, ``AntiCommuting``) on a
+        LIBRARY compound (``Sum(f, g)``, ``Product(k, m)``, ``X(f)``) is
+        refused with
+        :class:`~jacopy.errors.ConflictingDeclarationError` (THE guard
+        :meth:`_compound_order_restriction`, which :meth:`declare_for_class`
+        asks too): the library derives a compound's order reading from its
+        parts, and a normalizer that rewrites the compound (distributes,
+        collects, re-sorts it) loses a restriction stated of the compound
+        itself, so a move it forbids would be made. Declare it on the atoms.
+        A ``Graded`` declaration on a compound (read through its type) and a
+        permission (``Scalar``, ...) are accepted. A caller's compound node
+        is a leaf for the library (never rewritten): its declaration stands.
+
         The engine's opaque operand (:class:`~jacopy.core.opaque_operand.OpaqueOperand`,
-        K-SAG lane E) is never a subject: :class:`~jacopy.errors.JacoPyValueError`,
-        before anything changes."""
+        K-SAG lane E) is never a subject, alone or anywhere inside one:
+        :class:`~jacopy.errors.JacoPyValueError`, before anything changes."""
         if not isinstance(expr, Expr):
             raise TypeError("Registry key must be an Expr")
         if not isinstance(prop, Property):
@@ -448,6 +461,7 @@ class PropertyRegistry:
 
         refuse_registry_subject(expr=expr)
         self._numeral_order_conflict(prop, expr=expr)
+        self._compound_order_restriction(prop, expr=expr)
         self._own_degree_conflict(expr, prop)
         self._version += 1
         bucket = self._props[expr]
@@ -469,6 +483,90 @@ class PropertyRegistry:
             except Exception:
                 bucket.drop(kind)
                 raise
+
+    @staticmethod
+    def _compound_order_restriction(prop: Property, *, expr: Optional[Expr] = None,
+                                    cls: Optional[Type[Expr]] = None) -> None:
+        """THE compound guard of both declaration paths (:meth:`declare` and
+        :meth:`declare_for_class`; K-SAG lane E, KE K-5a): an order
+        RESTRICTION (``NonCommuting``, ``AntiCommuting``) on a LIBRARY
+        compound (an exact ``expr`` of a library class that is no
+        :class:`~jacopy.core.expr.Atom`; a library ``cls`` above or beside
+        the atoms: ``Sum``, ``Expr``) is refused:
+        :class:`~jacopy.errors.ConflictingDeclarationError`. The library
+        derives a compound's order reading from its parts, and a normalizer
+        that rewrites the compound loses a restriction stated of the
+        compound itself. A ``Graded`` declaration on a compound is read by
+        THE order judgment through the compound's type (a function declared
+        of a non-zero degree is never moved) and is accepted; so is a
+        permission. A caller's compound node or class is a leaf for the
+        library (its declaration stands)."""
+        from jacopy.core.expr import Atom  # noqa: WPS433
+        from jacopy.core.properties import AntiCommuting, NonCommuting  # noqa: WPS433
+        from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+        if not isinstance(prop, (NonCommuting, AntiCommuting)):
+            return
+        if cls is not None:
+            if not (isinstance(cls, type) and is_library_class(cls) and not issubclass(cls, Atom)):
+                return
+            subject = f"the library compound class {cls.__name__}"
+        else:
+            if isinstance(expr, Atom) or not is_library_class(type(expr)):
+                return
+            subject = f"the library compound {expr!r}"
+        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+        raise ConflictingDeclarationError(
+            f"{prop!r} declared on {subject}: the library derives a compound's order reading from its "
+            "parts, and a restriction stated of the compound is lost when a normalizer rewrites it; "
+            "declare it on the atoms"
+        )
+
+    def compound_order_conflict(self, exprs) -> Optional[str]:
+        """THE predicate side of :meth:`_compound_order_restriction` (K-SAG
+        lane E, KE K-5a): a ``NonCommuting`` / ``AntiCommuting`` predicate
+        declaration cannot be judged when it is made, and the compound it
+        answers may be rewritten away before any read (a normalizer
+        distributes it). Asked by THE proof kernel before a verdict closes:
+        the first LIBRARY compound node of ``exprs`` (expressions, or proof
+        steps: their ``before`` / ``after`` and children; walked through the
+        identity graph) such a predicate matches, described as the
+        conflict, or ``None``. No such predicate declared: ``None`` without
+        a walk."""
+        from jacopy.core.properties import AntiCommuting, NonCommuting  # noqa: WPS433
+
+        preds = [(pred, p) for pred, p in self._by_predicate if isinstance(p, (NonCommuting, AntiCommuting))]
+        if not preds:
+            return None
+        from jacopy.core.expr import Atom  # noqa: WPS433
+        from jacopy.core.fields import iter_identity_nodes  # noqa: WPS433
+        from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+        roots, stack = [], list(exprs)
+        while stack:
+            x = stack.pop()
+            if isinstance(x, Expr):
+                roots.append(x)
+            elif hasattr(x, "before") and hasattr(x, "after"):
+                stack.extend((x.before, x.after, *getattr(x, "children", ())))
+        seen: set = set()
+        for root in roots:
+            for n in iter_identity_nodes(root):
+                if id(n) in seen or isinstance(n, Atom) or not is_library_class(type(n)):
+                    continue
+                seen.add(id(n))
+                for pred, p in preds:
+                    try:
+                        hit = bool(pred(n))
+                    except Exception:  # noqa: BLE001 - a predicate that raises on a node does not answer it
+                        hit = False
+                    if hit:
+                        return (f"ConflictingDeclarationError: {p!r} declared by a predicate answers the library "
+                                f"compound {n!r}: the library derives a compound's order reading from its parts, "
+                                "and a restriction stated of the compound is lost when a normalizer rewrites it; "
+                                "declare it on the atoms")
+        return None
 
     @staticmethod
     def _numeral_order_conflict(prop: Property, *, expr: Optional[Expr] = None,
@@ -729,6 +827,7 @@ class PropertyRegistry:
         if not isinstance(prop, Property):
             raise TypeError("declare_for_class: `prop` must be a Property")
         self._numeral_order_conflict(prop, cls=cls)
+        self._compound_order_restriction(prop, cls=cls)
         bucket = self._by_class.opened(cls)
         kind = type(prop)
         if bucket.holds(kind):
