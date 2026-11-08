@@ -344,7 +344,13 @@ _SLOT_KINDS = ("member_descriptor", "getset_descriptor")
 
 
 def _in_library(k):
-    return k.__module__.startswith("jacopy.")
+    """THE library's own judge of a class or a function (``trust.is_library_class`` /
+    ``trust.is_library_definition``: defined in the installed package and reachable at its qualified
+    name), never a spelled ``__module__``: a caller's class claiming ``__module__ = "jacopy.…"``, alive
+    or not yet collected, is not read as the library's (K1 PERF2: the K24 fake broke the ratchet)"""
+    if isinstance(k, type):
+        return trust.is_library_class(k)
+    return trust.is_library_definition(k)
 
 
 def _key_closure(cls, library=_in_library, hits=None, allowed=None):
@@ -403,12 +409,41 @@ def _key_reads_in_code(classes, library=_in_library, hits=None, allowed=None):
 
 def test_ratchet_key_reads_are_exactly_what_the_library_keys_read():
     _library_modules()
-    classes = [c for c in _all_subclasses(Expr) if c.__module__.startswith("jacopy.")]
+    classes = [c for c in _all_subclasses(Expr) if _in_library(c)]
     hits = set()
     found = _key_reads_in_code(classes, hits=hits)
     assert found == {k: set(v) for k, v in trust.KEY_READS.items()}, (found, trust.KEY_READS)
     # two-way: every allowed call that passes the node on is still made (no stale row)
     assert hits == set(SELF_CALLS), (hits, set(SELF_CALLS))
+
+
+def _spoofed_fakes():
+    """caller classes claiming a library module (the K24 shape: a lambda ``_key`` the ratchet cannot
+    read as a function body), kept ALIVE while the ratchet runs"""
+    from jacopy.core.expr import Atom
+
+    fake = type("Fake", (Atom,), {"__module__": "jacopy.x", "real_linear_edges": True,
+                                  "_key": lambda s: (), "_repr_inner": lambda s: "fake", "__slots__": ()})
+    fake_form = type("FakeForm", (Form,), {"__module__": "jacopy.core.expr", "_key": lambda s: (s._name,)})
+    return fake, fake_form
+
+
+def test_a_live_spoofed_library_module_class_does_not_break_the_key_reads_ratchet():
+    fakes = _spoofed_fakes()
+    assert all(c in _all_subclasses(Expr) and not trust.is_library_class(c) for c in fakes)
+    test_ratchet_key_reads_are_exactly_what_the_library_keys_read()  # green with the fakes alive
+    assert all(c in _all_subclasses(Expr) for c in fakes)  # still alive: not passed by a collection
+
+
+def test_wrong_fix_a_spelled_module_filter_reads_the_live_fake():
+    fakes = _spoofed_fakes()
+    spelled = [c for c in _all_subclasses(Expr) if c.__module__.startswith("jacopy.")]
+    assert all(c in spelled for c in fakes)  # the spelled filter takes the caller's classes in
+    # and the ratchet breaks on the lambda's source line (the K1 flake: an AttributeError on the K24
+    # one-liner, a SyntaxError on a continuation line)
+    with pytest.raises((AttributeError, SyntaxError)):
+        _key_reads_in_code(spelled, library=lambda k: k.__module__.startswith("jacopy."))
+    assert all(c in _all_subclasses(Expr) for c in fakes)
 
 
 def _seed_part(node):
