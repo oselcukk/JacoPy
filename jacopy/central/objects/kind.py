@@ -163,7 +163,7 @@ class Kind:
             return False
         if self.values != other.values:
             return False
-        if self.degree != other.degree:
+        if self.degree != kind_degree(other):
             return False
         if self.bundle is not None and other.bundle is not None and (not _same_bundle_id(self.bundle, other.bundle)):
             return False
@@ -174,6 +174,17 @@ UNKNOWN = Kind("unknown")
 ZERO = Kind("zero")
 FUNCTION = Kind("function")
 MISMATCH = Kind("mismatch")
+
+
+def kind_degree(k: Kind) -> DegreeOrUnknown:
+    """THE read of a TYPING's degree (``Kind.degree``) where the value is not
+    shown a ``Kind`` by its binding (a parameter, an element of a list the
+    typing built): ``k`` must BE a ``Kind`` (``TypeError`` otherwise) — a
+    node's degree is read by THE degree judge only, and the single-reader
+    ratchet trusts no annotation (K-SAG F26-T T0 gate r2, ruling 4)."""
+    if type(k) is not Kind:
+        raise TypeError(f"kind_degree: not a Kind: {type(k).__name__}")
+    return k.degree
 
 
 def _merge_degree(a: DegreeOrUnknown, b: DegreeOrUnknown):
@@ -265,7 +276,7 @@ def _as_term(z: Kind) -> Kind:
     would be (K-SAG F25-4 T5, F25G3 K3 S-1). A zero of an OPEN degree
     (:attr:`Kind.any_degree`, ``d(0)``) is a term wherever some degree of its
     family is: read at degree 0."""
-    degree = Degree.const(0) if z.any_degree else z.degree
+    degree = Degree.const(0) if z.any_degree else kind_degree(z)
     return Kind(z.kind, degree, z.signature, z.bundle, sym_signature=z.sym_signature, values=z.values,
                 parts=z.parts)
 
@@ -292,7 +303,7 @@ def _graded_terms(kinds: Tuple[Kind, ...]) -> "List[Kind]":
         out = []
         for k in kinds:
             if k.kind == "valued_form":
-                out.append(Kind("valued_form", k.degree, k.signature, k.bundle, sym_signature=k.sym_signature,
+                out.append(Kind("valued_form", kind_degree(k), k.signature, k.bundle, sym_signature=k.sym_signature,
                                 values=vals, parts=k.parts))
                 continue
             joined = _unify_value_kinds([vals, k])
@@ -320,8 +331,8 @@ def _unify_value_kinds(kinds: Tuple[Kind, ...])-> Optional["Kind"]:
         return None
     first = kinds[0]
     for k in kinds[1:]:
-        if (k.kind, k.degree, k.signature, k.sym_signature, k.parts) != \
-                (first.kind, first.degree, first.signature, first.sym_signature, first.parts):
+        if (k.kind, kind_degree(k), k.signature, k.sym_signature, k.parts) != \
+                (first.kind, kind_degree(first), first.signature, first.sym_signature, first.parts):
             return None
         if (k.values is None) != (first.values is None):
             return None
@@ -333,7 +344,7 @@ def _unify_value_kinds(kinds: Tuple[Kind, ...])-> Optional["Kind"]:
     ok, bundle = _unify_bundles(k.bundle for k in kinds)
     if not ok:
         return None
-    return Kind(first.kind, first.degree, first.signature, bundle, sym_signature=first.sym_signature,
+    return Kind(first.kind, kind_degree(first), first.signature, bundle, sym_signature=first.sym_signature,
                 values=values, parts=first.parts)
 
 
@@ -375,7 +386,7 @@ def _merge(kinds: Tuple[Kind, ...])-> Kind:
         kinds = [(_valued_as_tensor(k) or k) if k.kind == "valued_form" else k for k in kinds]
     kinds = _graded_terms(kinds)
     first = kinds[0]
-    degree = first.degree
+    degree = kind_degree(first)
     bundle = first.bundle
     tensorial = ("tensor", "vector", "form", "multivector", "function")
     if all(k.kind in tensorial for k in kinds) and (
@@ -413,7 +424,7 @@ def _merge(kinds: Tuple[Kind, ...])-> Kind:
         if first.kind != k.kind or first.signature != k.signature or first.sym_signature != k.sym_signature \
                 or first.values != k.values:
             return MISMATCH
-        merged = _merge_degree(degree, k.degree)
+        merged = _merge_degree(degree, kind_degree(k))
         if merged == "mismatch":
             if first.kind not in ("form", "multivector", "valued_form"):
                 return MISMATCH
@@ -673,6 +684,39 @@ def declared_degree(expr, registry, *, read: str = "get") -> Optional[Degree]:
     return graded_degree(declared_graded(expr, registry, read=read))
 
 
+def hides_declarations(expr, registry, prop_classes) -> bool:
+    """THE read of the registry's visibility filter for declarations of
+    ``prop_classes`` on ``expr`` (:meth:`~jacopy.core.registry.PropertyRegistry.hides`):
+    a question that names ``Graded`` is a degree read, asked here (K-SAG
+    F26-T T0 gate r2, ruling 4)."""
+    return registry.hides(expr, prop_classes)
+
+
+def declaration_payload(prop) -> tuple:
+    """THE read of a declaration's CONTENT: ``((field, value), ...)`` of its
+    dataclass fields, provenance and proof aside — a ``Graded``'s degree
+    included, so it is read here (the recorded fact's identity, K-SAG F26-T
+    T0 gate r2, ruling 4); ``()`` for a property that is no dataclass."""
+    import dataclasses
+
+    if not dataclasses.is_dataclass(prop):
+        return ()
+    return tuple((f.name, getattr(prop, f.name)) for f in dataclasses.fields(prop)
+                 if f.name not in ("provenance", "proof"))
+
+
+def bracket_degree_shift(bracket, *, typing: bool = False):
+    """THE read of a bracket STRUCTURE's degree shift (``|[a, b]| = |a| + |b|
+    + shift``: the ``degree`` its structure object states; a caller's
+    structure's statement recorded — as a type-giving read with ``typing``,
+    :func:`_type_attr`). A structure object is no node, but its ``degree``
+    is read here like every other degree attribute (K-SAG F26-T T0 gate r2,
+    ruling 4: no reader is trusted by its receiver's name)."""
+    if typing:
+        return _type_attr(bracket, "degree", statement="has this degree shift")
+    return _declared_attr(bracket, "degree", statement="has this degree shift")
+
+
 def graded_degree(prop) -> Optional[Degree]:
     """THE read of the degree a ``Graded`` declaration states (``None`` for
     no declaration): the declaration guards and the Scalar contract compare
@@ -689,44 +733,83 @@ def _as_degree_or_none(value) -> Optional[Degree]:
     return value if isinstance(value, Degree) else None
 
 
-def _operator_degree(expr, typed: Optional[Kind] = None) -> Optional[Degree]:
+def _operator_degree(expr, typed: Optional[Kind] = None, registry=None) -> Optional[Degree]:
     """The operator-grading degree of ``expr``: an ATOM's ``degree``
     attribute (:func:`own_degree`, ``"declared"``); a COMPOUND operator
     (``typed`` an operator: a graded commutator ``[A, B]``, a composition
-    ``A·B``, ``−A``, a sum of one degree) the degree its operands give it,
-    read by THE degree law without a registry (``|[A, B]| = |A| + |B|``,
-    ``|A·B| = |A| + |B|``; every atom read through this judge); else
-    ``None`` (K-SAG F26-T T0.0 gate r1, K1 K-3: the reading is sound with
-    the declaration guard switched off)."""
-    if typed is not None and typed.kind != "operator" and not expr.is_atom:
-        return None
-    return _structural_operator_degree(expr)
-
-
-def _structural_operator_degree(expr) -> Optional[Degree]:
-    """The operator degree of an atom (its own ``degree``) or of a compound
-    of operators by the graded laws: ``|[A, B]| = |A| + |B|``, ``|A·B| =
-    |A| + |B|``, ``|−A| = |A|``, a sum of one degree its degree; ``None``
-    where a part has none."""
-    from jacopy.algebra.commutator import Commutator  # noqa: WPS433
+    ``A·B`` — ``f·d``, ``2·d`` included —, ``−A``, a sum of one degree) the
+    degree THE graded law gives it from its parts (:func:`compound_degree`,
+    each part read by THE degree law under ``registry``: ONE source with
+    :func:`~jacopy.algebra.derivation.degree_of`, K-SAG F26-T T0 gate r2,
+    ruling 7); else ``None`` (K-SAG F26-T T0.0 gate r1, K1 K-3: the reading
+    is sound with the declaration guard switched off)."""
     from jacopy.core.expr import Atom  # noqa: WPS433
 
+    if typed is not None and typed.kind != "operator" and not expr.is_atom:
+        return None
     if isinstance(expr, Atom):
         return _as_degree_or_none(own_degree(expr))
-    t = type(expr)
-    parts = [expr.a, expr.b] if t is Commutator else list(expr.children) \
-        if (t is Product or t is Neg or t is Sum) else None
-    if not parts:
-        return None
-    degrees = [_structural_operator_degree(p) for p in parts]
-    if any(d is None for d in degrees):
-        return None
-    if type(expr) is Sum:
-        return degrees[0] if all(d == degrees[0] for d in degrees) else None
+    return _parts_degree(expr, registry)
+
+
+def _parts_degree(expr, registry) -> Optional[Degree]:
+    """:func:`compound_degree` of ``expr`` with each part read by THE degree
+    law (``None`` where the law does not determine one)."""
+    from jacopy.algebra.derivation import degree_or_none  # noqa: WPS433 - the algebra sits below; one law
+
+    return compound_degree(expr, registry, lambda c: degree_or_none(c, registry))[1]
+
+
+#: ``((Product, TensorProduct), Commutator)``, bound on first use (layering: late imports)
+_COMPOUND_CLASSES: list = []
+
+
+def compound_degree(expr, registry, part) -> Tuple[bool, Optional[Degree]]:
+    """THE graded law of a compound node — ONE source for the degree law
+    (:func:`~jacopy.algebra.derivation.degree_of`) and this judge (K-SAG
+    F26-T T0 gate r2, ruling 7): ``|A·B| = |A| + |B|`` (a product, a tensor
+    product: ``|f·d| = 0 + 1``, ``|a ⊗ X| = 1 + 0``), ``|[A, B]| = |A| +
+    |B|``, ``|−A| = |A|``, a sum the one degree of its terms (a zero term —
+    a literal 0, a term the typing types a zero — lies in every degree and
+    does not decide it). ``part`` reads one child's degree (the law's
+    raises where it is undetermined; the judge's answers ``None``).
+    Returns ``(handled, degree)``: ``handled`` is ``False`` for a node of
+    none of these shapes; ``degree`` is ``None`` when a part has none or a
+    sum is not homogeneous."""
+    if not _COMPOUND_CLASSES:
+        from jacopy.algebra.commutator import Commutator  # noqa: WPS433
+        from jacopy.core.tensor_product import TensorProduct  # noqa: WPS433
+
+        _COMPOUND_CLASSES.extend(((Product, TensorProduct), Commutator))
+    products, commutator = _COMPOUND_CLASSES
+    if isinstance(expr, products):
+        parts = list(expr.children)
+    elif isinstance(expr, commutator):
+        parts = [expr.a, expr.b]
+    elif isinstance(expr, Neg):
+        parts = [expr.arg]
+    elif isinstance(expr, Sum) and expr.children:
+        def typed_zero(c) -> bool:
+            k = kind_of(c, registry)
+            return k.kind == "zero" or k.zero
+
+        terms = [c for c in expr.children if c != Integer(0) and not typed_zero(c)] or [Integer(0)]
+        first = part(terms[0])
+        if first is None:
+            return True, None
+        for c in terms[1:]:
+            if part(c) != first:
+                return True, None
+        return True, first
+    else:
+        return False, None
     total = Degree.const(0)
-    for d in degrees:
+    for c in parts:
+        d = part(c)
+        if d is None:
+            return True, None
         total = total + d
-    return total
+    return True, total
 
 
 def leaf_node(expr) -> bool:
@@ -746,14 +829,14 @@ def _edged_library_node(expr) -> bool:
     return is_library_class(type(expr)) and not leaf_node(expr)
 
 
-def _exterior_degree(expr, typed: Kind, operator: Optional[Degree]) -> Optional[Degree]:
+def _exterior_degree(expr, typed: Kind, operator: Optional[Degree], registry=None) -> Optional[Degree]:
     """The intrinsic order degree of ``expr`` from its type (see
     :class:`DegreeReading`). A tensor is degree 0 where its type really is
     a tensor field: a tensor LEAF (``Metric``, ``Tensor``; Q-T00-1). A
-    compound the typing calls a tensor (``a ⊗ X``, ``a + X``, ``T + a·X``)
-    has no one order degree from its type: ``None`` (K-SAG F26-T T0.0 gate
-    r1, KT K-3: the degree law grades ``a ⊗ X`` 1, ``a ⊗ b`` 2, and an
-    inhomogeneous sum not at all — the judge never reads a second answer).
+    compound the typing calls a tensor is graded by THE graded law from its
+    parts, one source with the degree law (:func:`compound_degree`: ``a ⊗
+    X`` 1, ``a ⊗ b`` 2; an inhomogeneous sum ``a + X``, a part the law does
+    not grade — none; K-SAG F26-T T0.0 gate r1, KT K-3; gate r2, ruling 7).
     A type of ANY degree (``any_degree``) reads none."""
     if isinstance(expr, Symbol):
         stated = user_declared_kind(expr)
@@ -764,12 +847,24 @@ def _exterior_degree(expr, typed: Kind, operator: Optional[Degree]) -> Optional[
     if typed.kind in ("function", "zero"):
         return Degree.const(0)
     if typed.kind in ("form", "valued_form", "vector", "multivector"):
-        return typed.degree if isinstance(typed.degree, Degree) else None
+        degree = kind_degree(typed)
+        return degree if isinstance(degree, Degree) else None
     if typed.kind == "tensor":
-        return Degree.const(0) if leaf_node(expr) and typed.parts is None else None
+        if leaf_node(expr):
+            return Degree.const(0) if typed.parts is None else None
+        return _parts_degree(expr, registry)
     if typed.kind == "operator":
         return operator
     return None
+
+
+def type_degree(expr, typed: Kind, registry=None) -> Optional[Degree]:
+    """The exterior (order) degree the TYPE ``typed`` gives ``expr``, its
+    operands read under ``registry`` (``f2·d``: ``f2`` a function there),
+    no declaration of ``expr`` read: THE reading the declaration guards
+    compare a ``Graded`` with (K-SAG F26-T T0 gate r2, ruling 7)."""
+    operator = _operator_degree(expr, typed, registry) if typed.kind == "operator" else None
+    return _exterior_degree(expr, typed, operator, registry)
 
 
 def degree_reading(expr, registry=None, *, typed: Optional[Kind] = None, read: str = "get",
@@ -786,8 +881,8 @@ def degree_reading(expr, registry=None, *, typed: Optional[Kind] = None, read: s
     node's exterior degree IS its operator degree, so it is always read there)."""
     if typed is None:
         typed = kind_of(expr, registry)
-    operator = _operator_degree(expr, typed) if operator or typed.kind == "operator" else None
-    exterior = _exterior_degree(expr, typed, operator)
+    operator = _operator_degree(expr, typed, registry) if operator or typed.kind == "operator" else None
+    exterior = _exterior_degree(expr, typed, operator, registry)
     declared = declared_degree(expr, registry, read=read)
     reading = _judged(expr, DegreeReading(operator, exterior, declared), typed.kind)
     if reading.equation is not None and registry is not None:
@@ -855,149 +950,379 @@ def _judged(expr, reading: DegreeReading, kind: str = "unknown") -> DegreeReadin
     return replace(reading, equation=gap)
 
 
-def anticommuting_parity(expr, *, note: bool = False) -> Optional[bool]:
+def parity_gradings(expr) -> "List[Degree]":
+    """THE gradings the TYPE of ``expr`` gives it without a registry, in
+    which an ``AntiCommuting`` declaration must read it odd (K-SAG F26-T
+    T0 gate r2, ruling 1c): its OPERATOR degree (a composition product
+    grades by it: ``X·X`` is ``X∘X``) and its EXTERIOR degree (a wedge
+    grades by it), the distinct ones, in that order. A form, ``d``,
+    ``ι_X``, ``Derivation("Dn", n)`` give one degree (the two agree); a
+    vector field gives two of different parities (operator 0, exterior 1:
+    no product reads it odd in both); a bare symbol gives none."""
+    reading = degree_reading(expr, None, operator=True)
+    out = []
+    for g in (reading.operator_degree, reading.exterior_degree):
+        if g is not None and all(g != h for h in out):
+            out.append(g)
+    return out
+
+
+def class_parity_gradings(cls) -> "Optional[List[Degree]]":
+    """The gradings every instance of the library class ``cls`` has (the
+    class route of :func:`parity_gradings`): a vector-field class its
+    operator 0 and exterior 1, a class of one exterior degree that degree
+    (:func:`class_degree_reading`), none for a class whose instances carry
+    no degree (``Symbol``); ``None`` when its instances carry degrees of
+    their own (each instance is read where it is read)."""
+    from jacopy.central.objects.vector_field import VectorField  # noqa: WPS433
+
+    if issubclass(cls, VectorField):
+        return [Degree.const(0), Degree.const(1)]
+    varies, own = class_degree_reading(cls)
+    if varies:
+        return None
+    return [] if own is None else [own]
+
+
+def _with_declared(gradings, declared) -> "List[Degree]":
+    """``gradings`` and the declared degree ``declared`` (when given and not already one of them)."""
+    out = list(gradings)
+    if declared is not None and all(declared != g for g in out):
+        out.append(declared)
+    return out
+
+
+def degree_is_even(g: Degree) -> bool:
+    """Is the degree ``g`` provably even (its parity decided, and 0)?"""
+    return g.parity() == 0
+
+
+def _odd_condition(g: Degree, tag) -> Degree:
+    """The integer equation "``g`` is odd": ``g − 2t − 1 = 0`` with ``t`` a
+    fresh integer witness (named by ``tag``; a name no degree variable of
+    the caller's spells)."""
+    return g - Degree.var(f"{_WITNESS}{tag}") * 2 - 1
+
+
+def _even_condition(g: Degree, tag) -> Degree:
+    """The integer equation "``g`` is even": ``g − 2t = 0``."""
+    return g - Degree.var(f"{_WITNESS}{tag}") * 2
+
+
+#: the name prefix of the integer witnesses of the parity conditions
+_WITNESS = "·parity·"
+
+
+def anticommuting_parity(expr, registry=None, *, note: bool = False) -> Optional[bool]:
     """THE parity reading of an ``AntiCommuting`` declaration on ``expr``
-    (K-SAG F26-T T0.0 gate r1, K1 S-1): an anticommuting element is ODD, so
-    the declaration is a degree reading and goes through this judge.
+    (K-SAG F26-T T0.0 gate r1, K1 S-1; gate r2 ruling 1): an anticommuting
+    element is ODD, so the declaration is a degree reading and goes through
+    this judge, WITH the registry.
 
-    The node's own degree is the one its TYPE gives it without a registry
-    (:func:`degree_reading` under no registry: a form, a vector field, an
-    operator atom's own degree, a tensor leaf 0, a caller's stated degree):
+    The degrees read: the gradings its type gives it (:func:`parity_gradings`:
+    operator and exterior), and the ``Graded`` degree the registry declares
+    for it (exact or by class). Each must be odd:
 
-    * provably even (``Derivation("Dz", 0)``, ``L_X``, a metric) — the
-      declaration contradicts the node:
-      :class:`~jacopy.errors.ConflictingDeclarationError`, nothing reads it
-      as odd;
-    * provably odd (``d``, ``ι_X``, a vector field) — ``True``;
-    * symbolic of an undecided parity (``Derivation("Dn", n)``) — ``True``
-      under the equation "its degree is odd", stated as the caller's
-      assumption when ``note`` (a verdict that relies on the oddness records
-      it);
-    * no degree from the type (a bare symbol) — ``None``: the declaration
-      itself is the reading (read with the symbol's declared ``Graded``).
+    * one provably even (``Derivation("Dz", 0)``, ``L_X``, a metric, a
+      vector field's operator degree 0, ``Graded(2)``) — the declaration
+      contradicts the node: :class:`~jacopy.errors.ConflictingDeclarationError`,
+      nothing reads it as odd;
+    * all provably odd (``d``, ``ι_X``) — ``True``;
+    * some symbolic of an undecided parity (``Derivation("Dn", n)``) — each
+      "is odd" is an integer equation (``n − 2t − 1 = 0``) solved TOGETHER
+      with the equations of the registry's declarations (:func:`inconsistent_degree_equations`:
+      every symbolic ``Graded`` and every ``AntiCommuting`` parity condition
+      of the registry): no common integer solution (``n`` odd with ``n = 2``,
+      ``n`` odd with ``n + 1`` odd) contradicts the node. Else, an EXACT
+      declaration on ``expr`` (its condition is one of the registry's
+      equations, so every reading is judged against every other) is read
+      odd under the condition, stated as the caller's assumption when
+      ``note`` (a verdict that relies on the oddness records it); a
+      declaration by CLASS (whose instances the registry's equations do not
+      list) is read odd only where the registry's equations force the
+      degree odd, else no parity is shown (``False``);
+    * no degree at all (a bare symbol with no ``Graded``) — ``None``: the
+      declaration itself is the reading.
 
     ``NonCommuting`` states no parity (only that no move is licensed); no
     other library order property implies one."""
-    own = degree_reading(expr, None, operator=True).exterior_degree
-    if own is None:
+    # a verdict that relies on the oddness (``note``) records the Graded it read, as a raw fact
+    gradings = _with_declared(parity_gradings(expr), declared_degree(
+        expr, registry, read="raw_recorded" if note else "raw") if registry is not None else None)
+    if not gradings:
         return None
-    parity = own.parity()
-    if parity == 1:
-        return True
-    if parity == 0:
-        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+    from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
 
+    even = next(iter(g for g in gradings if degree_is_even(g)), None)
+    if even is not None:
         raise ConflictingDeclarationError(
-            f"{expr!r} is declared AntiCommuting (an odd element) but its own degree {own} is even: "
+            f"{expr!r} is declared AntiCommuting (an odd element) but its degree {even} is even: "
             "the declaration contradicts the node, and no reading uses it"
         )
+    open_ = [g for g in gradings if g.parity() is None]
+    if not open_:
+        return True
+    if registry is not None:
+        why = inconsistent_degree_equations(registry, extra=tuple(_odd_condition(g, i) for i, g in enumerate(open_)))
+        if why is not None:
+            raise ConflictingDeclarationError(
+                f"{expr!r} is declared AntiCommuting (an odd element), which reads its degree "
+                f"{' and '.join(str(g) for g in open_)} odd: {why}"
+            )
+        if not _exact_anticommuting(expr, registry) and not all(_forced_odd(registry, g) for g in open_):
+            return False  # a class's declaration: its instance's oddness is not among the registry's equations
     if note:
         from jacopy.core.trust import note_user_assumption  # noqa: WPS433
 
-        note_user_assumption(expr, f"its AntiCommuting declaration reads it odd: its own degree {own} is odd")
+        note_user_assumption(expr, f"its AntiCommuting declaration reads it odd: its own degree "
+                                   f"{' and '.join(str(g) for g in open_)} is odd")
     return True
 
 
-def inconsistent_degree_equations(registry, *, extra=()) -> Optional[str]:
-    """Why the equations the ``Graded`` declarations of ``registry`` put on
-    the degree variables (each symbolic declaration on a node whose type
-    gives it its own degree: ``declared − own = 0``), together with
-    ``extra``, have no common integer solution — or ``None`` when they may
-    have one (K-SAG F26-T T0.0 gate r1, KT K-2: a jointly inconsistent set
-    of recorded equations never stands behind a CLOSED). The linear part is
-    solved exactly (a nonlinear monomial is an unknown of its own: a sound
-    over-approximation of solvability); a variable fixed to a non-integer
-    value has no solution."""
-    return _unsolvable(tuple(extra) + _registry_degree_equations(registry))
+def _exact_anticommuting(expr, registry) -> bool:
+    """Is ``expr`` itself (not only its class) a subject of the registry's
+    store (:func:`_degree_declarations`: declared ``AntiCommuting`` or
+    ``Graded`` exactly), so that its parity condition is one of the
+    registry's equations (:func:`_registry_degree_equations`)?"""
+    from jacopy.core.trust import same_value  # noqa: WPS433
+
+    return leaf_node(expr) and any(cls is None and same_value(e, expr) for e, cls, _, _ in _degree_declarations(registry))
 
 
-def _registry_degree_equations(registry) -> Tuple[Degree, ...]:
-    """The equations of every symbolic ``Graded`` declaration of
-    ``registry`` (exact on a node whose type gives it a degree, or on a
-    class whose instances share one), read from the registry's store (a
-    caller's stated degree is recorded as it is read). Never
-    cached: a declaration path asks it between bumping the version and
-    storing the declaration, and only a symbolic reading asks it at all."""
+def _forced_odd(registry, g: Degree) -> bool:
+    """Do the registry's equations force ``g`` odd ("``g`` even" has no
+    common integer solution with them; a system the solver cannot decide
+    forces nothing)?"""
+    status, _ = _equation_status(registry, (_even_condition(g, "even"),))
+    return status == "infeasible"
+
+
+def inconsistent_degree_equations(registry, *, extra=(), affected=None) -> Optional[str]:
+    """Why the integer equations of the registry's degree declarations
+    (:func:`_registry_degree_equations`: each symbolic ``Graded`` on a node
+    or a class whose type gives it its own degree, ``declared − own = 0``;
+    each ``AntiCommuting``'s "its degree is odd", ``g − 2t − 1 = 0``),
+    together with ``extra``, have no common integer solution in the part of
+    the system ``extra`` touches — or ``None`` when they have one (K-SAG
+    F26-T T0.0 gate r1, KT K-2; gate r2 ruling 2: a jointly inconsistent
+    set of recorded equations never stands behind a CLOSED).
+
+    The system is cut into its connected parts (equations sharing a degree
+    variable); the parts reached from ``extra`` — and, with ``affected``
+    (a predicate on a declaration's subject: a node or a class), from the
+    equations of those subjects — are decided EXACTLY over the integers
+    (:func:`_integer_status`, a Hermite-style column reduction). A part
+    holding a product of degree variables is not decided: it is refused
+    (never read as solvable; a completeness loss). A part no new equation
+    touches is not this reading's business (a registry made inconsistent
+    elsewhere refuses only its own readings)."""
+    status, why = _equation_status(registry, tuple(extra), affected)
+    return None if status == "feasible" else why
+
+
+def _equation_status(registry, extra=(), affected=None):
+    """``(status, why)`` of the part of the registry's system that ``extra``
+    and the equations of the ``affected`` subjects touch:
+    :func:`_integer_status`."""
+    pairs = _registry_degree_equations(registry)
+    seed = list(extra) + [e for s, e in pairs if affected is not None and affected(s)]
+    if not seed:
+        return "feasible", None
+    pool = [e for _, e in pairs]
+    return _integer_status(_connected_part(seed, pool))
+
+
+def _connected_part(seed, pool):
+    """``seed`` and every equation of ``pool`` that shares a degree variable
+    with it, transitively (a part of a system with no variable in common
+    with the rest is solved on its own)."""
+    part = list(seed)
+    reached = set().union(*(e.variables() for e in seed)) if seed else set()
+    rest = list(pool)
+    grew = True
+    while grew:
+        grew = False
+        keep = []
+        for e in rest:
+            if e.variables() & reached:
+                part.append(e)
+                reached |= e.variables()
+                grew = True
+            else:
+                keep.append(e)
+        rest = keep
+    return part
+
+
+def _registry_degree_equations(registry) -> "List[Tuple[object, Degree]]":
+    """``(subject, equation)`` of every integer equation the registry's
+    degree declarations state (K-SAG F26-T T0 gate r2, ruling 2; the
+    subject is the declared node or class):
+
+    * a ``Graded`` on a leaf node (library or caller) or on a class whose
+      instances share one degree, where the declared and the own degree
+      differ symbolically (``Graded(n)`` on a 1-form, ``Graded(3)`` on a
+      form of degree ``n``): ``declared − own = 0``, the own degree read
+      from the type without a registry (a caller's stated degree is
+      recorded as it is read);
+    * an ``AntiCommuting`` on a leaf node or on a class of fixed gradings:
+      for each of its degrees (:func:`parity_gradings` / :func:`class_parity_gradings`
+      and the ``Graded`` the registry declares for it) that is not provably
+      odd, "it is odd": ``g − 2t − 1 = 0`` (a provably even one is an
+      equation with no solution).
+
+    Never cached: a declaration is judged right after it is stored, and a
+    caller's node is read afresh."""
     out = []
-    for expr, cls, declared in _symbolic_graded_declarations(registry):
-        if cls is not None:
-            varies, own = class_degree_reading(cls)
-            if varies:
-                continue
-        elif not leaf_node(expr):
+    tag = 0
+    stored = list(_degree_declarations(registry))
+    ac_classes = tuple(cls for _, cls, _, anti in stored if cls is not None and anti)
+    for expr, cls, declared, anti in stored:
+        subject = expr if cls is None else cls
+        if cls is None and not leaf_node(expr):
             continue  # a node with edges: its declaration is its type's degree exactly, or a caller's node's own
-        else:
-            own = degree_reading(expr, None, operator=True).exterior_degree
-        if own is None:
-            continue
-        gap = declared - own
-        if gap.as_int() is None:
-            out.append(gap)
-    return tuple(out)
+        if cls is None and not anti and ac_classes and isinstance(expr, ac_classes):
+            anti = True  # a node declared here whose class is declared AntiCommuting: its parity is judged here too
+        if declared is not None and (cls is not None or type(expr) is not Symbol or declared.as_int() is None):
+            # (a concrete declaration on a library bare symbol, a function's Graded(0), is its type: no equation)
+            if cls is not None:
+                varies, own = class_degree_reading(cls)
+                own = None if varies else own
+            else:
+                own = degree_reading(expr, None, operator=True).exterior_degree
+            if own is not None:
+                gap = declared - own
+                if gap.as_int() is None:
+                    out.append((subject, gap))
+        if anti:
+            for g in _parity_conditions_of(registry, expr, cls):
+                out.append((subject, _odd_condition(g, tag)))
+                tag += 1
+    return out
 
 
-def _symbolic_graded_declarations(registry):
-    """``(expr, cls, degree)`` of every SYMBOLIC ``Graded`` declaration the
-    registry holds, exact (``cls`` ``None``) and by class (``expr``
-    ``None``): THE judge's enumeration of the registry's store."""
-    from jacopy.core.properties import Graded  # noqa: WPS433
+def _parity_conditions_of(registry, expr, cls) -> "List[Degree]":
+    """The degrees of an ``AntiCommuting`` subject (a leaf ``expr`` or a class ``cls``) that are not provably
+    odd: each must be odd (:func:`_registry_degree_equations`). A class whose instances carry degrees of their
+    own lists none (each instance is read where it is read)."""
+    if cls is None:
+        own_gradings = parity_gradings(expr)
+        graded = declared_degree(expr, registry, read="raw")
+    else:
+        own_gradings = class_parity_gradings(cls)
+        if own_gradings is None:
+            return []
+        graded = graded_degree(declared_graded(None, registry, read="raw", mro=cls.__mro__))
+    if graded is not None and graded.as_int() is not None and not own_gradings:
+        # a CONCRETE declared degree of a node whose type gives none (a function symbol's Graded(0)):
+        # the caller's declarations, read where the node is read (KC r4 M-3: an even one is a conflicting
+        # declaration of the order judgment, never a sign); no variable joins it to the system
+        graded = None
+    return [g for g in _with_declared(own_gradings, graded) if g.parity() != 1]
+
+
+def _degree_declarations(registry):
+    """``(expr, cls, graded degree or None, anticommuting)`` of every
+    ``Graded`` or ``AntiCommuting`` declaration the registry holds, exact
+    (``cls`` ``None``) and by class (``expr`` ``None``): THE judge's
+    enumeration of the registry's store."""
+    from jacopy.core.properties import AntiCommuting, Graded  # noqa: WPS433
 
     for expr, bucket in registry._props.items():  # noqa: SLF001 - the registry's exact store
-        prop = bucket.of(Graded)
-        if prop is not None and prop.degree.as_int() is None:
-            yield expr, None, prop.degree
+        graded, anti = bucket.of(Graded), bucket.of(AntiCommuting)
+        if graded is not None or anti is not None:
+            yield expr, None, None if graded is None else graded.degree, anti is not None
     for cls, bucket in registry._by_class.items():  # noqa: SLF001 - the registry's class store
-        prop = bucket.of(Graded)
-        if prop is not None and prop.degree.as_int() is None:
-            yield None, cls, prop.degree
+        graded, anti = bucket.of(Graded), bucket.of(AntiCommuting)
+        if graded is not None or anti is not None:
+            yield None, cls, None if graded is None else graded.degree, anti is not None
 
 
-def _unsolvable(equations) -> Optional[str]:
-    """Gaussian elimination over the rationals of the linear system
-    ``e = 0`` (``e`` in ``equations``; each nonlinear monomial its own
-    unknown): the reason the system has no integer solution, or ``None``."""
-    from fractions import Fraction
+def degree_declaration_conflict(registry, *, expr=None, cls=None) -> Optional[str]:
+    """Why the registry's degree system, now holding a ``Graded`` /
+    ``AntiCommuting`` declaration on ``expr`` (or on the class ``cls``), has
+    no integer solution in the part the declared subject's equations touch
+    (the subject itself; for a class, the class, its subclasses and the
+    exact-declared instances), or ``None`` — the declaration-time check of
+    EVERY route, a caller's node or class included (K-SAG F26-T T0 gate r2,
+    ruling 2: the declaration that makes the system inconsistent is the one
+    refused, never a later unrelated one)."""
+    from jacopy.core.trust import same_value  # noqa: WPS433
 
-    # a row: ``{monomial: coefficient}`` holding only the monomials present (a Degree's terms carry no
-    # zero coefficient; :func:`_minus_multiple` keeps it so)
-    rows = [{mono: Fraction(c) for mono, c in e.terms} for e in equations]
-    unknowns = sorted({m for r in rows for m in r if m != ()})
-    pivots = []
-    for m in unknowns:
-        pick = next((r for r in rows if m in r), None)
-        if pick is None:
+    if cls is not None:
+        def affected(s):
+            return issubclass(s, cls) if isinstance(s, type) else isinstance(s, cls)
+    else:
+        def affected(s):
+            return not isinstance(s, type) and same_value(s, expr)
+    return inconsistent_degree_equations(registry, affected=affected)
+
+
+def _integer_status(equations):
+    """``("feasible", None)``, ``("infeasible", why)`` or ``("undecided", why)``
+    for the system ``e = 0`` (``e`` in ``equations``) over the INTEGERS
+    (K-SAG F26-T T0 gate r2, ruling 2).
+
+    A linear system ``A x = b`` is decided exactly: unimodular column
+    operations (Euclid on the columns, a Hermite-style reduction) bring
+    ``A`` to a lower echelon form ``H = A U``; ``A x = b`` has an integer
+    solution iff ``H y = b`` has one (``y = U⁻¹ x``), which forward
+    substitution decides — each pivot must divide, each row without a
+    pivot must already hold. A product of degree variables is not decided
+    (``undecided``: the caller refuses the reading, never reads it as
+    solvable)."""
+    names, rows = [], []
+    for e in equations:
+        coeffs, const = {}, 0
+        for mono, c in e.terms:
+            if mono == ():
+                const += c
+            elif len(mono) == 1 and mono[0][1] == 1:
+                v = mono[0][0]
+                coeffs[v] = coeffs.get(v, 0) + c
+                if v not in names:
+                    names.append(v)
+            else:
+                return "undecided", (
+                    f"the declared degrees state an equation with a product of degree variables ({e} = 0), "
+                    "which the library does not decide")
+        rows.append((coeffs, -const))
+    n = len(names)
+    a = [[coeffs.get(v, 0) for v in names] for coeffs, _ in rows]
+    b = [rhs for _, rhs in rows]
+    pivot_of, col = {}, 0
+    for i, row in enumerate(a):
+        while col < n:
+            live = [j for j in range(col, n) if row[j]]
+            if not live:
+                break
+            j0 = min(live, key=lambda j: abs(row[j]))
+            if j0 != col:
+                for r in a:
+                    r[col], r[j0] = r[j0], r[col]
+            if len(live) == 1:
+                break
+            for j in range(col + 1, n):
+                if row[j]:
+                    q = row[j] // row[col]
+                    for r in a:
+                        r[j] -= q * r[col]
+        if col < n and row[col]:
+            pivot_of[i] = col
+            col += 1
+    y = {}
+    for i, row in enumerate(a):
+        s = sum(row[j] * y[j] for j in y)
+        j = pivot_of.get(i)
+        if j is None:
+            if s != b[i]:
+                return "infeasible", "the declared degrees state equations with no common integer solution"
             continue
-        rows = [r for r in rows if r is not pick]
-        lead = pick[m]
-        pick = {k: v / lead for k, v in pick.items()}
-        rows = [_minus_multiple(r, m, pick) for r in rows]
-        pivots = [(pm, _minus_multiple(p, m, pick)) for pm, p in pivots]
-        pivots.append((m, pick))
-    for r in rows:
-        if tuple(r) == ((),):
-            return f"the declared degrees state equations with no common solution ({r[()]} = 0 after elimination)"
-    for m, pick in pivots:
-        if set(pick) <= {(), m}:
-            value = -pick.get((), Fraction(0))
-            if value.denominator != 1:
-                name = "·".join(v if e == 1 else f"{v}^{e}" for v, e in m)
-                return f"the declared degrees fix {name} = {value}, no integer"
-    return None
-
-
-def _minus_multiple(row: dict, m, pivot: dict) -> dict:
-    """``row − row[m]·pivot`` (``pivot[m]`` is 1), keeping only the
-    monomials whose coefficient stays nonzero; ``row`` itself when it does
-    not hold ``m``."""
-    if m not in row:
-        return row
-    factor = row[m]
-    out = {}
-    for k in set(row) | set(pivot):
-        v = row.get(k, 0) - factor * pivot.get(k, 0)
-        if v:
-            out[k] = v
-    return out
+        rest = b[i] - s
+        if rest % row[j]:
+            return "infeasible", "the declared degrees state equations with no common integer solution"
+        y[j] = rest // row[j]
+    return "feasible", None
 
 
 def class_degree_reading(cls) -> Tuple[bool, Optional[Degree]]:
@@ -1133,9 +1458,20 @@ def _run_token():
 
 
 def _cache_key(registry, version):
-    from jacopy.central.objects.signature import real_branches  # noqa: WPS433 - the signature module imports this one
+    return (None if registry is None else id(registry), version, _typing_mode())
 
-    return (None if registry is None else id(registry), version, real_branches())
+
+#: :func:`jacopy.central.objects.signature.real_branches`, bound on first use (that module imports this one)
+_REAL_BRANCHES = []
+
+
+def _typing_mode() -> frozenset:
+    """The typing mode of this context (the real-typed branches, T0.1): part of every memo / cache key."""
+    if not _REAL_BRANCHES:
+        from jacopy.central.objects.signature import real_branches  # noqa: WPS433
+
+        _REAL_BRANCHES.append(real_branches)
+    return _REAL_BRANCHES[0]()
 
 
 def _pure_meta(node):
@@ -1225,7 +1561,7 @@ class kind_cache:  # noqa: N801 - used as a context manager
         from jacopy.core.registry import _READS as _READS  # noqa: WPS433 - the registry's own read log
 
         _ident = staticmethod(_threading.get_ident)
-        __slots__ = ("_registry", "_version", "_thread", "_reads", "_open")
+        __slots__ = ("_registry", "_version", "_thread", "_reads", "_open", "_mode")
 
         def __init__(self, registry) -> None:
             super().__init__()
@@ -1234,15 +1570,18 @@ class kind_cache:  # noqa: N801 - used as a context manager
             self._thread = self._ident()
             self._reads = {}
             self._open = []
+            self._mode = _typing_mode()
 
         def _current(self) -> bool:
             if self._ident() != self._thread:
                 return False
             reg = self._registry
-            if reg is not None and reg.version != self._version:
+            mode = _typing_mode()  # the typing mode is part of the key (K-SAG F26-T T0 gate r2, ruling 5)
+            if (reg is not None and reg.version != self._version) or mode != self._mode:
                 dict.clear(self)
                 self._reads.clear()
-                self._version = reg.version
+                self._version = reg.version if reg is not None else None
+                self._mode = mode
             return True
 
         @classmethod
@@ -1601,7 +1940,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
     # --- literals and symbols ---------------------------------------
     if isinstance(expr, (Integer, Rational)):
         return ZERO if expr == Integer(0) else FUNCTION
-    if expr.is_atom and registry is not None and registry.hides(expr, type_properties()):
+    if expr.is_atom and registry is not None and hides_declarations(expr, registry, type_properties()):
         # a declaration of what the atom IS (its type properties) hidden by the
         # visibility filters (strict mode, axioms()): no reading of it — neither a
         # less specific declaration nor a default (K-SAG F25-4 T5); a hidden
@@ -2077,8 +2416,8 @@ def _commutator_value(kinds: Tuple[Kind, ...], xs)-> Kind:
     if all(k.kind in ("function", "form") for k in kinds):
         if all(k.kind == "function" for k in kinds):
             return FUNCTION
-        if all(isinstance(k.degree, Degree) for k in kinds):
-            return _bundled(Kind("form", a.degree + b.degree), kinds)
+        if all(isinstance(kind_degree(k), Degree) for k in kinds):
+            return _bundled(Kind("form", kind_degree(a) + kind_degree(b)), kinds)
         return _bundled(Kind("form"), kinds)
 
     def operator_like(k, x) -> bool:
@@ -2238,7 +2577,7 @@ def _cotangent_slot(k: Kind, want: str, B) -> str:
     symbolic_form = kv.kind == "form" and kv.concrete_degree is None and _fixed_degree(kv)
     section = _fits(k, "form", 1)
     calc_form = _OK if kv.kind in ("function", "vector", "multivector") else (
-        _symbolic_misfit(kv.degree, 0) if symbolic_form else _BAD)
+        _symbolic_misfit(kind_degree(kv), 0) if symbolic_form else _BAD)
     if want == "section":
         return section
     if want == "form":
@@ -2277,13 +2616,13 @@ def _default_grading_value(calc, inner: Kind, which: str) -> Kind:
     if which == "L":
         if iv.kind == "vector":
             return Kind("vector", bundle=iv.bundle)
-        if iv.kind == "form" and isinstance(iv.degree, Degree):
-            return Kind("form", iv.degree, bundle=iv.bundle)
+        if iv.kind == "form" and isinstance(kind_degree(iv), Degree):
+            return Kind("form", kind_degree(iv), bundle=iv.bundle)
         return UNKNOWN
     if iv.kind == "function":
         return Kind("form", 1)
-    if iv.kind == "form" and isinstance(iv.degree, Degree):
-        return Kind("form", iv.degree + Degree.const(1), bundle=iv.bundle)
+    if iv.kind == "form" and isinstance(kind_degree(iv), Degree):
+        return Kind("form", kind_degree(iv) + Degree.const(1), bundle=iv.bundle)
     return UNKNOWN
 
 
@@ -2295,7 +2634,7 @@ def _calc_form_kind_degree(k: Kind):
         return Degree.const(0)
     if kv.kind == "vector":
         return Degree.const(1)
-    return kv.degree
+    return kind_degree(kv)
 
 
 def _hooked_value_calculus(x):
@@ -2417,8 +2756,8 @@ def _kind_of_tilde_interior(op, arg, registry) -> Kind:
         elif p is None:
             # a k-vector of a SYMBOLIC k: a (k − 1)-vector by Degree arithmetic
             # (K-SAG F25-T4); of an undetermined degree: a multivector
-            iv, value = _OK, (Kind("multivector", inner.degree - Degree.const(1), bundle=inner.bundle)
-                              if isinstance(inner.degree, Degree) else Kind("multivector", bundle=inner.bundle))
+            iv, value = _OK, (Kind("multivector", kind_degree(inner) - Degree.const(1), bundle=inner.bundle)
+                              if isinstance(kind_degree(inner), Degree) else Kind("multivector", bundle=inner.bundle))
         elif p == 1:
             iv, value = _OK, FUNCTION
         else:
@@ -2554,7 +2893,7 @@ def _kind_of_coefficient_product(children, kinds: Tuple[Kind, ...])-> Optional[K
     for _, fk in coeff:
         # an INHOMOGENEOUS coefficient ((a + b)·X, (f + a)·X: K-SAG F25-4 T5, F25G3
         # K2 M-1) gives an inhomogeneous valued form, as a·X + b·X is one
-        degree = _valued_degree(degree, fk.degree)
+        degree = _valued_degree(degree, kind_degree(fk))
     base = _common_bundle([fk for _, fk in coeff])
     if base is _CLASH:
         return MISMATCH
@@ -2563,7 +2902,7 @@ def _kind_of_coefficient_product(children, kinds: Tuple[Kind, ...])-> Optional[K
     kv = _as_vector(k)
     if kv.kind == "vector" and is_operator_factor(kv, c) and any(j > i for j, _ in coeff):
         return MISMATCH  # X·a: X∘(a·) — a vector field acts on functions only
-    if kv.kind == "multivector" and not isinstance(kv.degree, Degree) and any(j > i for j, _ in coeff) \
+    if kv.kind == "multivector" and not isinstance(kind_degree(kv), Degree) and any(j > i for j, _ in coeff) \
             and (kv.bundle is None or _is_tangent_bundle(kv.bundle)) and not is_section_valued(c) \
             and not (kv.parts is not None and all(isinstance(q, int) and q >= 2 for q, _ in kv.parts)):
         # an INHOMOGENEOUS element of Λ^•TM to the left of a form coefficient may hold a
@@ -2577,7 +2916,7 @@ def _kind_of_coefficient_product(children, kinds: Tuple[Kind, ...])-> Optional[K
         b = _common_bundle([k, Kind("form", bundle=base)])
         if b is _CLASH:
             return MISMATCH  # a coefficient form over another base than the valued form's
-        return Kind("valued_form", _valued_degree(k.degree, degree), bundle=b, values=k.values)
+        return Kind("valued_form", _valued_degree(kind_degree(k), degree), bundle=b, values=k.values)
     if kv.kind in ("vector", "multivector", "tensor"):
         if kv.kind == "vector" and kv.bundle is not None and base is not None and _is_tangent_bundle(kv.bundle):
             # a TM vector over a form of the same base: the base is the most specific of
@@ -2778,16 +3117,16 @@ def _kind_of_wedge(parts: Tuple[Kind, ...])-> Kind:
         return MISMATCH if any(p.kind == "mismatch" for p in geometric) else UNKNOWN
     valued = [p for p in geometric if p.kind == "valued_form"]
     if len(valued) == 1 and all(p.kind in ("form", "valued_form") for p in geometric) \
-            and all(isinstance(p.degree, Degree) for p in geometric):
+            and all(isinstance(kind_degree(p), Degree) for p in geometric):
         # Ω(M; E) is a module over Ω(M): α ∧ K is E-valued of degree |α| + |K|
         total = Degree.const(0)
         for p in geometric:
-            total = total + p.degree
+            total = total + kind_degree(p)
         b = _common_bundle([Kind("form", bundle=p.bundle) for p in geometric])
         return MISMATCH if b is _CLASH else _valued_form(total, b, valued[0].values)
     if any(p.kind not in ("form", "vector", "multivector") for p in geometric):
         return MISMATCH  # an operator / tensor factor (see below)
-    if any(is_unknown(p.degree) for p in geometric):
+    if any(is_unknown(kind_degree(p)) for p in geometric):
         # a factor of no single degree (an inhomogeneous element): the wedge is
         # inhomogeneous in the same algebra (K-SAG F25-T4)
         if all(p.kind == "form" for p in geometric):
@@ -2797,7 +3136,7 @@ def _kind_of_wedge(parts: Tuple[Kind, ...])-> Kind:
         return MISMATCH
     total = Degree.const(0)
     for p in geometric:
-        total = total + p.degree
+        total = total + kind_degree(p)
     if all(p.kind == "form" for p in geometric):
         return _bundled(Kind("form", total), geometric)
     if all(p.kind in ("vector", "multivector") for p in geometric):
@@ -2864,8 +3203,9 @@ def _kind_of_bracket(expr, registry) -> Kind:
         except ValueError:
             # a symbolic multivector degree: |a| + |b| − 1 as a polynomial
             ka, kb = _as_vector(a), _as_vector(b)
-            if all(k.kind in ("function", "vector", "multivector") and isinstance(k.degree, Degree) for k in (ka, kb)):
-                return _bundled(Kind("multivector", ka.degree + kb.degree - Degree.const(1)), [a, b])
+            if all(k.kind in ("function", "vector", "multivector") and isinstance(kind_degree(k), Degree)
+                   for k in (ka, kb)):
+                return _bundled(Kind("multivector", kind_degree(ka) + kind_degree(kb) - Degree.const(1)), [a, b])
             if all(k.kind in ("function", "vector", "multivector") for k in (ka, kb)):
                 # an inhomogeneous operand: the bracket is bilinear — an
                 # inhomogeneous multivector (K-SAG F25-T4)
@@ -2886,7 +3226,7 @@ def _kind_of_bracket(expr, registry) -> Kind:
                 return _bundled(Kind("vector"), [a, b])
             return _bundled(Kind("multivector", deg), [a, b])
         return UNKNOWN
-    shift = _type_attr(expr.bracket, "degree", statement="has this degree shift")
+    shift = bracket_degree_shift(expr.bracket, typing=True)
     if not isinstance(shift, Degree):
         return UNKNOWN
     if a.kind == "form" and b.kind == "form" and not (is_unknown(a.degree) or is_unknown(b.degree)):
@@ -2921,8 +3261,8 @@ def _as_signature(k: Kind):
         return (0, k.concrete_degree)
     if k.kind == "multivector" and k.concrete_degree is not None:
         return (k.concrete_degree, 0)
-    if k.kind in ("form", "multivector") and isinstance(k.degree, Degree):
-        return (Degree.const(0), k.degree) if k.kind == "form" else (k.degree, Degree.const(0))
+    if k.kind in ("form", "multivector") and isinstance(kind_degree(k), Degree):
+        return (Degree.const(0), kind_degree(k)) if k.kind == "form" else (kind_degree(k), Degree.const(0))
     if k.kind == "function":
         return (0, 0)
     return None
@@ -3635,7 +3975,7 @@ def _fits(k: Kind, want: str, degree=None) -> str:
         k = Kind("vector", bundle=k.bundle)  # a 1-vector is a vector
     if want in ("vector", "section", "tangent") and k.kind == "multivector" and k.concrete_degree is None \
             and not (k.zero and k.any_degree):
-        return _symbolic_misfit(k.degree, 1)  # a k-vector is a vector only when k = 1
+        return _symbolic_misfit(kind_degree(k), 1)  # a k-vector is a vector only when k = 1
     if want in ("section", "tangent"):
         if k.kind != "vector":
             return _BAD
@@ -3648,14 +3988,14 @@ def _fits(k: Kind, want: str, degree=None) -> str:
         return _OK if tangent == (want == "tangent") else _BAD
     if want == "function":
         if k.kind in ("form", "multivector") and k.concrete_degree is None and not (k.zero and k.any_degree):
-            return _symbolic_misfit(k.degree, 0)  # a k-form is a function only when k = 0
+            return _symbolic_misfit(kind_degree(k), 0)  # a k-form is a function only when k = 0
         return _OK if k.kind == "function" else _BAD
     if k.kind != want:
         return _BAD
     if degree is not None and not (k.zero and k.any_degree):
         c = k.concrete_degree
         if c is None:
-            return _symbolic_misfit(k.degree, degree)
+            return _symbolic_misfit(kind_degree(k), degree)
         return _OK if c == degree else _BAD
     return _OK
 
@@ -3683,6 +4023,65 @@ def typed_status(k: Kind) -> str:
     if k.kind == "mismatch":
         return "ill_typed"
     return "shown" if k.known else "untyped"
+
+
+def _identically_zero(g: Degree) -> bool:
+    """Is the degree difference ``g`` identically 0 (no equation at all)?"""
+    return g.as_int() == 0
+
+
+def typed_answer(expr, k: Kind, *, slot=None, degree=None, registry=None) -> Tuple[str, Optional[str]]:
+    """THE answer of the ``Typed`` question (:func:`jacopy.proof.judgment._judge_typed`)
+    on ``expr`` typed ``k``: ``(answer, condition)`` with ``answer`` one of
+    ``"typed"``, ``"ill_typed"``, ``"untyped"``, ``"degree_equation"``.
+
+    ONE answer per question, however it is spelled (K-SAG F26-T T0 gate r2,
+    ruling 6): the slot is asked for its kind (:func:`_fits`) and every
+    DEGREE the question puts — the slot's own (a vector slot takes a
+    1-vector, a function slot a 0-form) and ``degree`` — is one equation
+    ``have − want = 0`` decided the same way: identically 0 — typed; a
+    nonzero constant or an odd difference — ill typed; else solved with the
+    registry's degree equations (:func:`inconsistent_degree_equations`): no
+    common integer solution — ill typed, otherwise the equations are the
+    answer's condition (never a known type error: ``Typed(an, slot="form",
+    degree=1)`` and ``Typed(an, degree=1)`` both answer ``n − 1 = 0``). The
+    degree of an operator is its OPERATOR degree (THE degree judge's
+    :func:`degree_reading`: ``Typed(d, degree=1)`` is typed)."""
+    from jacopy.core.symbolic_degree import as_degree  # noqa: WPS433
+
+    shown = typed_status(k)
+    if shown != "shown":
+        return shown, None
+    gaps = []
+    if slot is not None:
+        fit = _fits(k, slot, None)
+        equation = getattr(fit, "equation", None)
+        if equation is not None:
+            have, wanted = equation
+            if not isinstance(have, Degree):
+                return "untyped", None
+            gaps.append(have - as_degree(wanted))
+        elif fit == _UNK:
+            return "untyped", None
+        elif fit != _OK:
+            return "ill_typed", None
+    if degree is not None and not (k.zero and k.any_degree):
+        if k.kind == "operator":
+            have = degree_reading(expr, registry, typed=k).operator_degree
+        else:
+            have = k.degree if isinstance(k.degree, Degree) else None
+        if have is None:
+            return "untyped", None
+        gaps.append(have - as_degree(degree))
+    gaps = [g for g in gaps if not _identically_zero(g)]
+    if not gaps:
+        return "typed", None
+    if any(g.as_int() is not None or g.parity() == 1 for g in gaps):
+        return "ill_typed", None
+    status, _ = _equation_status(registry, tuple(gaps)) if registry is not None else _integer_status(gaps)
+    if status == "infeasible":
+        return "ill_typed", None
+    return "degree_equation", " and ".join(f"{g} = 0" for g in gaps)
 
 
 def slot_fit(k: Kind, want: str, degree=None) -> str:
@@ -4157,7 +4556,7 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
             # f is the multiplication by f
             v = _OK if stored == Degree.const(0) else _BAD
         elif k.kind == "multivector":
-            v = _OK if k.degree == stored else (_UNK if is_unknown(k.degree) else _BAD)
+            v = _OK if kind_degree(k) == stored else (_UNK if is_unknown(kind_degree(k)) else _BAD)
         else:
             v = _fits(k, "multivector")
         return _verdict_kind(v, Kind("operator"))

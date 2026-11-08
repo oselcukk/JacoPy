@@ -35,6 +35,7 @@ inside :func:`shadow_typing`; otherwise the hook costs one flag read.
 
 from __future__ import annotations
 
+import contextvars
 import os
 import threading
 from contextlib import contextmanager
@@ -252,6 +253,9 @@ class Signature:
     #: a KNOWN operand of a kind outside ``operand_kinds`` on a known argument: unknown (an operand
     #: another convention may read, ι_Λ of a bivector) or a mismatch (an operand the node cannot have)
     operand_otherwise_known: str = UNKNOWN_RESULT
+    #: may the branch be typed by this signature (:func:`real_typing`)? Only a branch whose signature turns
+    #: no legacy unknown / mismatch row known (the known ratchet, K-SAG F26-T T0.3) is marked real
+    real: bool = False
 
 
 def _vector_slot(op):
@@ -296,6 +300,7 @@ MULTIVECTOR_INTERIOR = Signature(
     },
     agrees=("p", _stated_multivector_degree),
     operand_otherwise_known=MISMATCH_RESULT,  # a form, a tensor, an operator is no multivector
+    real=True,  # the known ratchet passes: no legacy unknown / mismatch row turns known
     # lead decision (F25-6, K3d S-1): ι_P, P ∈ Γ(Λ^p TM) with p = 0 included, acts on Ω^•(M) only
     domain=("zero", "function", "form"),
     cases=(
@@ -325,7 +330,8 @@ def _operand_degree(k: "Kind"):
         return Degree.const(0)
     if k.kind == "vector":
         return Degree.const(1)
-    return k.degree if isinstance(k.degree, Degree) else Unknown
+    degree = _kinds().kind_degree(k)
+    return degree if isinstance(degree, Degree) else Unknown
 
 
 def _same_kind(a, b) -> bool:
@@ -368,13 +374,16 @@ def _join(results):
 
 
 def _match(pattern: Arg, inner: "Kind", bindings) -> Optional[dict]:
+    if not isinstance(pattern, Arg):
+        raise TypeError(f"_match: not an argument pattern: {type(pattern).__name__}")
     if inner.kind != pattern.kind:
         return None
     if pattern.parts != (inner.parts is not None):
         return None
     b = dict(bindings)
     if pattern.degree is not None:
-        b[pattern.degree] = inner.degree if isinstance(inner.degree, Degree) else Unknown
+        degree = _kinds().kind_degree(inner)
+        b[pattern.degree] = degree if isinstance(degree, Degree) else Unknown
     if pattern.sig is not None:
         q, r = inner.signature if inner.signature is not None else inner.sym_signature or (Unknown, Unknown)
         b[pattern.sig[0]], b[pattern.sig[1]] = q, r
@@ -538,7 +547,7 @@ _STATS = {"agree": 0, "diverge": 0, "raised": 0}
 def _describe(k: "Kind") -> tuple:
     bundle = k.bundle
     name = getattr(bundle, "name", None) if bundle is not None else None
-    return (k.kind, repr(k.degree), name if name is not None else (repr(bundle) if bundle is not None else None),
+    return (k.kind, repr(_kinds().kind_degree(k)), name if name is not None else (repr(bundle) if bundle is not None else None),
             bool(k.zero), bool(k.any_degree), repr(k.signature or k.sym_signature),
             None if k.values is None else k.values.kind, None if k.parts is None else repr(sorted(map(repr, k.parts))))
 
@@ -564,7 +573,7 @@ def shadow_act(expr, legacy, registry=None):
     signature's typing is computed and a divergence recorded. Inside a
     :func:`real_typing` block whose branches name the operator's signature
     (``sig.node``), the signature's typing IS the answer (K-SAG F26-T T0.1)."""
-    real = _REAL[0]
+    real = _REAL.get()
     if not _ENABLED[0] and not real:
         return legacy
     sig = _signature_of(expr.op)
@@ -614,33 +623,43 @@ def reset_shadow() -> None:
             _STATS[key] = 0
 
 
-#: the branches typed by their signature (T0.1): signature node names (``"Interior"``, ...); empty: none
-_REAL = [frozenset()]
+#: the branches typed by their signature (T0.1): signature node names (``"Interior"``, ...); empty: none.
+#: PER CONTEXT (a thread, an asyncio task): one thread's block never changes another's typing (K-SAG F26-T T0
+#: gate r2, ruling 5)
+_REAL: "contextvars.ContextVar[frozenset]" = contextvars.ContextVar("jacopy_real_typing", default=frozenset())
 
 
 def real_branches() -> frozenset:
-    """The signature node names typed in REAL mode now (:func:`real_typing`): part of every typing cache key."""
-    return _REAL[0]
+    """The signature node names typed in REAL mode in this context (:func:`real_typing`): part of every typing
+    memo and cache key."""
+    return _REAL.get()
 
 
 @contextmanager
 def real_typing(branches):
     """Inside the block the operator branches named in ``branches`` (signature node names: ``"Interior"``,
     ``"MultivectorInterior"``) are typed by their signature, not by the legacy branch (K-SAG F26-T T0.1). The
-    mode is part of the key of every typing memo and cache (a block changes it: no answer of the other mode is
-    read), and the active memo of this thread is emptied on entry and on exit. Lane T-A / T-B open the
-    branches one by one; when every branch is real the flag is removed and the signature is the one path."""
+    mode belongs to this context only (a thread, a task: a context variable) and is part of the key of every
+    typing memo and cache (a block changes it: no answer of the other mode is read); this thread's active memo
+    is emptied on entry and on exit. A branch whose signature is not marked real (``Signature.real``: the known
+    ratchet would see a legacy unknown turn known, ``Interior`` until lane B decides the ``i_Df`` rows) is
+    refused here, at runtime (K-SAG F26-T T0 gate r2, ruling 5). Lane T-A / T-B open the branches one by
+    one; when every branch is real the flag is removed and the signature is the one path."""
     names = frozenset(branches)
-    unknown = names - {s.node for s in (INTERIOR, MULTIVECTOR_INTERIOR)}
+    unknown = names - set(SIGNATURES)
     if unknown:
         raise ValueError(f"real_typing: no signature for {sorted(unknown)}")
-    previous = _REAL[0]
-    _REAL[0] = names
+    unmarked = sorted(n for n in names if SIGNATURES[n].real is not True)
+    if unmarked:
+        raise ValueError(
+            f"real_typing: the branch(es) {unmarked} are not marked real: their signature typing would turn a "
+            "legacy unknown or mismatch row known (the known ratchet, K-SAG F26-T T0.3)")
+    token = _REAL.set(names)
     _reset_active_memo()
     try:
         yield
     finally:
-        _REAL[0] = previous
+        _REAL.reset(token)
         _reset_active_memo()
 
 

@@ -174,6 +174,28 @@ _EXACT = (0, 0)
 _PREDICATE = (2, 0)
 
 
+def _predicate_matches(pred, prop, expr, *, note: bool = False) -> bool:
+    """Does the predicate ``pred`` (declaring ``prop``) match ``expr``? A
+    CALLER's predicate that raises on ``expr`` (a partial one: ``e.name`` on
+    a node without a name) does NOT match it — a declaration only adds facts,
+    so losing it there is the cautious side (K-SAG F26-T T0 gate r2, ruling
+    3). With ``note`` (a recorded read) the loss is stated in the open read
+    log, so the ``requires`` of a verdict that read the node show it. A
+    library predicate's failure is a bug and propagates."""
+    try:
+        return bool(pred(expr))
+    except Exception as exc:  # noqa: BLE001 - a CALLER's predicate that fails on a node does not match it
+        if str(getattr(pred, "__module__", "") or "").startswith("jacopy."):
+            raise
+        if note:
+            from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+            note_user_assumption(expr, f"the predicate declaring {type(prop).__name__} raised "
+                                       f"{type(exc).__name__} on it: read as not matching (its declaration "
+                                       "is not used for it)")
+        return False
+
+
 def _contract_types():
     from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, Scalar
 
@@ -614,6 +636,7 @@ class PropertyRegistry:
             # whichever declaration comes last is the one refused)
             try:
                 self._validate_contract(exprs=(expr,))
+                self._degree_system_conflict(prop, expr=expr)
             except Exception:
                 bucket.drop(kind)
                 raise
@@ -677,7 +700,7 @@ class PropertyRegistry:
             if leaf:
                 varies, own = self._class_degree(cls)
                 if isinstance(prop, AntiCommuting):
-                    why = None if varies else self._odd_disagreement(own)
+                    why = self._odd_class_disagreement(cls)
                 elif not isinstance(prop, Graded):
                     return
                 else:
@@ -694,19 +717,14 @@ class PropertyRegistry:
                 if not leaf:
                     why = "a node with Expr edges; declare it on the leaf objects"
                 elif isinstance(prop, AntiCommuting):
-                    why = self._odd_disagreement(self._type_degree(expr, leaf=True))
+                    why = self._odd_node_disagreement(expr)
                 else:
                     return
             else:
                 own = self._type_degree(expr, leaf=leaf)
                 why = self._graded_disagreement(prop, own, leaf=leaf)
-        if why is None and isinstance(prop, Graded) and own is not None:
-            # the equations of the symbolic declarations must have a common solution (KT K-2)
-            from jacopy.central.objects.kind import graded_degree, inconsistent_degree_equations  # noqa: WPS433
-
-            gap = graded_degree(prop) - own
-            if gap.as_int() is None:
-                why = inconsistent_degree_equations(self, extra=(gap,))
+        # the equations of the symbolic declarations and the AntiCommuting parity conditions must have a common
+        # integer solution: judged once the declaration is stored (:meth:`_degree_system_conflict`, every route)
         if why is None:
             return
         from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
@@ -764,8 +782,8 @@ class PropertyRegistry:
             row = next((entry for klass, entry in rows.items() if type(prop) is klass), None)
             if row is None or row[2] is _anything:
                 continue
-            if not pred(expr):
-                continue
+            if not _predicate_matches(pred, prop, expr):
+                continue  # a caller's predicate that raises on the node does not match it (gate r2 ruling 3)
             why = row[2](expr=expr, registry=self)
             if why is None:
                 continue
@@ -813,15 +831,16 @@ class PropertyRegistry:
         documented signal (a :class:`~jacopy.errors.JacoPyError`, a node too
         deep to walk) reads none; any other exception is a bug and propagates
         (the typing-query ratchet: no broad handler around ``kind_of``)."""
-        from jacopy.central.objects.kind import degree_reading, kind_of  # noqa: WPS433 - the type source sits above core
+        from jacopy.central.objects.kind import kind_of, type_degree  # noqa: WPS433 - the type source sits above core
         from jacopy.errors import JacoPyError  # noqa: WPS433
 
         try:
             typed = kind_of(expr, None if leaf else self)
             if typed.any_degree:
                 return None
-            # THE degree judge's exterior reading (K-SAG F26-T T0.0): the declaration is not read here
-            return degree_reading(expr, None, typed=typed, operator=False).exterior_degree
+            # THE degree judge's exterior reading (K-SAG F26-T T0.0; its operands read under this registry,
+            # gate r2 ruling 7): the declaration is not read here
+            return type_degree(expr, typed, None if leaf else self)
         except (JacoPyError, RecursionError):  # the documented signals: no degree is read
             return None
 
@@ -873,16 +892,77 @@ class PropertyRegistry:
         return None
 
     @staticmethod
-    def _odd_disagreement(own) -> Optional[str]:
+    def _odd_disagreement(gradings) -> Optional[str]:
         """Why ``AntiCommuting`` (an ODD element: THE degree judge's parity
         reading, :func:`~jacopy.central.objects.kind.anticommuting_parity`)
-        disagrees with the degree ``own`` the subject's type gives it, or
-        ``None`` (no degree read, an odd one, or a symbolic one of an
-        undecided parity: an equation "its degree is odd", stated when a
-        verdict relies on it). K-SAG F26-T T0.0 gate r1, K1 S-1."""
-        if own is None or own.parity() != 0:
+        disagrees with the degrees ``gradings`` the subject's type gives it
+        (its operator and its exterior degree: :func:`~jacopy.central.objects.kind.parity_gradings`),
+        or ``None`` (no degree read, odd ones, or symbolic ones of an
+        undecided parity: equations "its degree is odd", judged with the
+        registry's other equations once the declaration is stored). K-SAG
+        F26-T T0.0 gate r1, K1 S-1; gate r2 ruling 1c: a vector field is
+        degree 0 in a composition product and 1 in a wedge, never odd in
+        both."""
+        from jacopy.central.objects.kind import degree_is_even  # noqa: WPS433 - THE degree judge's parity
+
+        even = next(iter(g for g in gradings or () if degree_is_even(g)), None)
+        if even is None:
             return None
-        return f"its type gives it the even degree {own}, and an anticommuting element is odd"
+        if len(gradings) > 1:
+            return (f"its type gives it the degrees {', '.join(str(g) for g in gradings)} (operator, exterior), "
+                    f"and {even} is even: an anticommuting element is odd in every product it stands in")
+        return f"its type gives it the even degree {even}, and an anticommuting element is odd"
+
+    def _odd_node_disagreement(self, expr: Expr) -> Optional[str]:
+        """:meth:`_odd_disagreement` of a library leaf node, its degrees read
+        by THE degree judge from its type (a typing that answers with its
+        documented signal reads none)."""
+        from jacopy.central.objects.kind import parity_gradings  # noqa: WPS433 - the type source sits above core
+        from jacopy.errors import JacoPyError  # noqa: WPS433
+
+        try:
+            return self._odd_disagreement(parity_gradings(expr))
+        except (JacoPyError, RecursionError):  # the documented signals: no degree is read
+            return None
+
+    def _odd_class_disagreement(self, cls: Type[Expr]) -> Optional[str]:
+        """:meth:`_odd_disagreement` of a library leaf class (every instance's
+        degrees; a class whose instances carry their own reads none here)."""
+        from jacopy.central.objects.kind import class_parity_gradings  # noqa: WPS433
+
+        return self._odd_disagreement(class_parity_gradings(cls))
+
+    def _degree_system_conflict(self, prop: Property, *, expr: Optional[Expr] = None,
+                                cls: Optional[Type[Expr]] = None) -> None:
+        """THE joint check of the degree declarations, on EVERY declaration
+        route (a library or a caller's node or class; K-SAG F26-T T0 gate r2,
+        ruling 2): once a ``Graded`` or ``AntiCommuting`` declaration is
+        stored, the integer equations of the registry's degree declarations
+        (THE degree judge's :func:`~jacopy.central.objects.kind.degree_declaration_conflict`:
+        symbolic ``Graded`` equations, ``AntiCommuting`` parity conditions)
+        must have a common integer solution in the part the declared
+        subject touches; otherwise :class:`~jacopy.errors.ConflictingDeclarationError`
+        names THIS declaration (the caller undoes the store)."""
+        from jacopy.core.properties import AntiCommuting, Graded  # noqa: WPS433
+
+        if not isinstance(prop, (Graded, AntiCommuting)):
+            return
+        from jacopy.central.objects.kind import degree_declaration_conflict  # noqa: WPS433
+
+        try:
+            why = degree_declaration_conflict(self, expr=expr, cls=cls)
+        except Exception as exc:  # noqa: BLE001 - only a CALLER's code that raised while read (re-raised otherwise)
+            from jacopy.proof.result import raised_in_callers_code  # noqa: WPS433 - THE caller-code boundary
+
+            if not raised_in_callers_code(exc):
+                raise
+            return  # a caller's degree that cannot be read is judged where it is read (its failure named there)
+        if why is None:
+            return
+        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+        subject = f"the class {cls.__name__}" if cls is not None else repr(expr)
+        raise ConflictingDeclarationError(f"{prop!r} declared on {subject}: {why}")
 
     @staticmethod
     def _numeral_order_conflict(prop: Property, *, expr: Optional[Expr] = None,
@@ -940,7 +1020,7 @@ class PropertyRegistry:
     def _contract_relevant(prop) -> bool:
         return isinstance(prop, _contract_types())
 
-    def _cascade(self, expr, prop_cls, mro=None):
+    def _cascade(self, expr, prop_cls, mro=None, note=False):
         """THE lookup cascade: every declaration of EXACTLY type
         ``prop_cls`` that answers for ``expr`` (or for a generic
         instance of the class whose ``mro`` is given when ``expr`` is
@@ -948,7 +1028,10 @@ class PropertyRegistry:
         ``(property, level)`` in specificity order: exact → class
         (MRO order) → predicate (registration order). Every level
         matches the property type exactly (a subclass of ``prop_cls``
-        is another property, at every level alike; K1-11)."""
+        is another property, at every level alike; K1-11). A caller's
+        predicate that raises on ``expr`` does not match it
+        (:func:`_predicate_matches`; noted in the open read log with
+        ``note``: a recorded read)."""
         if expr is not None:
             bucket = self._props.get(expr)
             prop = None if bucket is None else bucket.of(prop_cls)
@@ -963,15 +1046,15 @@ class PropertyRegistry:
                 yield prop, (1, i)
         if expr is not None:
             for pred, p in self._by_predicate:
-                if type(p) is prop_cls and pred(expr):
+                if type(p) is prop_cls and _predicate_matches(pred, p, expr, note=note):
                     yield p, _PREDICATE
 
-    def _raw(self, expr, prop_cls, mro=None):
+    def _raw(self, expr, prop_cls, mro=None, note=False):
         """``(property, level)`` of the most specific UNFILTERED
         declaration (the head of :meth:`_cascade`), ``(None, None)``
         when nothing is declared — the raw data the Scalar contract is
         decided on."""
-        for hit in self._cascade(expr, prop_cls, mro):
+        for hit in self._cascade(expr, prop_cls, mro, note=note):
             return hit
         return None, None
 
@@ -989,7 +1072,7 @@ class PropertyRegistry:
         ``record=True`` the raw answer is appended to the open read log
         as a RAW fact — a hypothesis checked against the raw
         declarations of the citing registry."""
-        prop, rank = self._raw(expr, prop_cls)
+        prop, rank = self._raw(expr, prop_cls, note=record)
         if record:
             stack = getattr(_READS, "stack", None)
             if stack:
@@ -1132,6 +1215,7 @@ class PropertyRegistry:
             # every exact-declared instance (exact entries shadow)
             try:
                 self._validate_contract(classes=(cls,))
+                self._degree_system_conflict(prop, cls=cls)
             except Exception:
                 bucket.drop(kind)
                 raise
@@ -1163,6 +1247,22 @@ class PropertyRegistry:
         entry whose property type is being queried wins. Use sparingly,
         a badly-written predicate is the usual way to silently poison a
         registry.
+
+        .. warning::
+
+           A library property is read only on the subject shapes some
+           judge reads (``Scalar``: an atom typed a function; the symmetry
+           family: an atom head; ``Closed``: a form; ``Poisson``: a
+           bivector — :func:`declaration_readers`). A predicate is judged
+           where a node is read, so one that also matches a node of another
+           shape (``Symmetric`` on every wedge, ``Scalar`` on every symbol
+           whose name starts with ``a`` when ``a`` is a 1-form) makes every
+           goal holding that node RESIDUAL, naming the declaration. Write the
+           predicate as narrowly as the property: ``lambda e: isinstance(e,
+           Symbol) and e.name.startswith("k")``. A predicate that raises on a
+           node (``e.name`` on a node without a name) does not match it: the
+           declaration is not used there, and the ``requires`` of a verdict
+           that read the node say so.
 
         An ORDER declaration (``NonCommuting``, ``AntiCommuting``,
         ``Graded`` of any degree) is never made by a predicate:
@@ -1245,7 +1345,7 @@ class PropertyRegistry:
         """
         visible = None
         hidden = []
-        for prop, level in self._cascade(expr, prop_cls):
+        for prop, level in self._cascade(expr, prop_cls, note=True):
             if (
                 level != _EXACT
                 and isinstance(prop, _contract_types()[0])
@@ -1338,7 +1438,7 @@ class PropertyRegistry:
             for kind in (self._by_class.of(klass) or _ClassTable()).keys():
                 candidate_types.put(kind, True)
         for pred, p in self._by_predicate:
-            if pred(expr):
+            if _predicate_matches(pred, p, expr):
                 candidate_types.put(type(p), True)
         for prop_cls in candidate_types.keys():
             prop = self.get(expr, prop_cls)

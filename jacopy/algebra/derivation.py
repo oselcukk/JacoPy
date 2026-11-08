@@ -222,6 +222,17 @@ def degree_of(
         return _degree_law(expr, registry)
 
 
+def degree_or_none(expr: Expr, registry: Optional[PropertyRegistry] = None) -> Optional[Degree]:
+    """:func:`degree_of`'s answer, or ``None`` where it is not determined
+    (its documented ``ValueError``): THE degree judge reads the parts of a
+    compound through it (K-SAG F26-T T0 gate r2, ruling 7: one source for
+    the judge and the law)."""
+    try:
+        return degree_of(expr, registry)
+    except ValueError:
+        return None
+
+
 def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
     """The body of :func:`degree_of` (inside one :func:`kind_cache` block)."""
     from jacopy.central.objects.kind import kind_of as _kind_of  # noqa: WPS433 - layering: the typing lives in central
@@ -275,32 +286,22 @@ def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
             _pe_deg = None  # not a form (a tensor's partial map): no exterior degree
     if isinstance(_pe_deg, Degree):
         return _pe_deg
-    if isinstance(expr, Product):
-        total = Degree.const(0)
-        for c in expr.children:
-            total = total + degree_of(c, registry)
-        return total
-    # Homogeneous Sum: all terms share one degree (the
-    # 5-slot exceptional evaluations leave scalar Sums as collected
-    # Product factors, and the sorting pass must grade them).
-    # A zero term lies in every degree and does not decide it: a literal 0 and
-    # every term THE typing types as a zero (ι_X f, 0·u: the sum's own typing
-    # absorbs them, K-SAG F25-4 T5) — one degree source (lanes D and T5).
-    if isinstance(expr, Sum) and expr.children:
-        from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - layering: the typing lives in central
+    # THE graded law of a compound — a Product (operator composition
+    # ``|D1∘D2| = |D1|+|D2|`` and graded product alike), a TensorProduct, a
+    # Neg (a scalar sign), a graded Commutator ``|[A, B]| = |A| + |B|`` (both
+    # terms of ``AB − (−1)^{|A||B|} BA``) and a HOMOGENEOUS Sum (the 5-slot
+    # exceptional evaluations leave scalar Sums as collected Product
+    # factors; a zero term — a literal 0, a term THE typing types a zero —
+    # lies in every degree and does not decide it): ONE source with THE
+    # degree judge (K-SAG F26-T T0 gate r2, ruling 7: the judge reads a
+    # compound operator / tensor by the same law).
+    from jacopy.central.objects.kind import compound_degree  # noqa: WPS433 - layering: the judge lives in central
 
-        def typed_zero(c) -> bool:
-            k = kind_of(c, registry)
-            return k.kind == "zero" or k.zero
-
-        terms = [c for c in expr.children if c != Integer(0) and not typed_zero(c)] or [Integer(0)]
-        first = degree_of(terms[0], registry)
-        for c in terms[1:]:
-            if degree_of(c, registry) != first:
-                raise ValueError(
-                    f"Sum {expr!r} is not degree-homogeneous"
-                )
-        return first
+    handled, _compound = compound_degree(expr, registry, lambda c: degree_of(c, registry))
+    if handled:
+        if _compound is None:
+            raise ValueError(f"Sum {expr!r} is not degree-homogeneous")
+        return _compound
     # Wedge: degree law ``|α ∧ β| = |α| + |β|``. Late import to avoid
     # forcing the wedge module on every algebra import; the algebra
     # layer otherwise has no wedge dependency.
@@ -324,13 +325,7 @@ def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
     from jacopy.core.indexed_sum import IndexedSum  # noqa: WPS433
     if isinstance(expr, IndexedSum):
         return degree_of(expr.body, registry)
-    # Tensor product: same degree law ``|a ⊗ b| = |a| + |b|``.
-    from jacopy.core.tensor_product import TensorProduct  # noqa: WPS433
-    if isinstance(expr, TensorProduct):
-        total = Degree.const(0)
-        for c in expr.children:
-            total = total + degree_of(c, registry)
-        return total
+    # (a tensor product is graded above, by THE graded law ``|a ⊗ b| = |a| + |b|``)
     # (Anti)symmetrization preserves degree: ``|Sym(T)| = |Alt(T)| = |T|``.
     from jacopy.core.symmetrize import (  # noqa: WPS433
         Antisymmetrization,
@@ -345,8 +340,7 @@ def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
         if _typed is not None:
             return _typed
         return expr.dim - degree_of(expr.arg, registry)
-    if isinstance(expr, Neg):
-        return degree_of(expr.arg, registry)
+    # (a negation is graded above: a scalar sign)
     # Power: a natural power IS its n-fold product (Power.natural_expansion,
     # K1-8); any other exponent grades only a degree-0 base and exponent
     from jacopy.core.expr import Power  # noqa: WPS433
@@ -367,12 +361,8 @@ def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
         return degree_of(expr.op, registry) + degree_of(
             expr.arg, registry
         )
-    # Graded commutator [A, B] = AB − (−1)^{|A||B|} BA: both terms have
-    # degree |A| + |B| (the commutator of two
-    # derivations is a derivation, and its Leibniz split needs this).
-    from jacopy.algebra.commutator import Commutator  # noqa: WPS433
-    if isinstance(expr, Commutator):
-        return degree_of(expr.a, registry) + degree_of(expr.b, registry)
+    # (a graded commutator [A, B] is graded above: |A| + |B|, the commutator
+    # of two derivations is a derivation, and its Leibniz split needs this)
     # Brackets are a higher layer; resolve via late import to avoid
     # an algebra → brackets cycle.
     from jacopy.brackets.base import BracketApply  # noqa: WPS433
@@ -387,11 +377,9 @@ def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
         if declared_value(expr.bracket, "apply_degree") is not None:
             return declared_attr(expr.bracket, "apply_degree", call=(expr.a, expr.b, registry),
                                  statement="grades its values")
-        return (
-            degree_of(expr.a, registry)
-            + degree_of(expr.b, registry)
-            + declared_attr(expr.bracket, "degree", statement="has this degree shift")
-        )
+        from jacopy.central.objects.kind import bracket_degree_shift  # noqa: WPS433 - THE degree judge
+
+        return degree_of(expr.a, registry) + degree_of(expr.b, registry) + bracket_degree_shift(expr.bracket)
     # An evaluation ⟨h, X⟩ / h(Y_1, …, Y_k) the typing did not grade as a
     # value above: never "a scalar regardless of its inputs" (b(Y) of a
     # 2-form is a 1-form). A vector-valued one (π(α)) has the operator

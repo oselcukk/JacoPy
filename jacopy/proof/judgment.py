@@ -300,37 +300,28 @@ def _judge_typed(req: Typed, registry, mode: Mode) -> Verdict:
       ``untyped`` / ``degree_equation``;
     * else ``DEFINED`` ``typed``.
 
+    One answer per question however it is spelled (K-SAG F26-T T0 gate r2,
+    ruling 6): the slot's own degree and ``degree`` are equations decided
+    together with the registry's degree equations, an operator's degree is
+    its operator degree (THE typing's :func:`~jacopy.central.objects.kind.typed_answer`).
+
     A library error raised by the typing (a conflicting declaration) propagates
     (Q-I1 (a)): it is a named refusal, never a silent RESIDUAL."""
-    from jacopy.central.objects.kind import kind_of, slot_fit, typed_status  # noqa: WPS433 - the typing sits above
-    from jacopy.core.symbolic_degree import Degree, as_degree  # noqa: WPS433
+    from jacopy.central.objects.kind import kind_of, typed_answer  # noqa: WPS433 - the typing sits above
 
+    if type(req) is not Typed:  # JUDGES dispatches by exact class: a Typed requirement (its degree is a field)
+        raise TypeError(f"_judge_typed: not a Typed requirement: {type(req).__name__}")
     try:
         k = kind_of(req.expr, registry)
+        answer, condition = typed_answer(req.expr, k, slot=req.slot, degree=req.degree, registry=registry)
     except RecursionError:
         return Verdict(Status.UNRECOGNIZED, "budget")
-    shown = typed_status(k)
-    if shown == "ill_typed":
+    if answer == "ill_typed":
         return Verdict(Status.UNDEFINED, "ill_typed")
-    if shown == "untyped":
+    if answer == "untyped":
         return Verdict(Status.UNRECOGNIZED, "untyped")
-    if req.slot is not None:
-        fit = slot_fit(k, req.slot, req.degree)
-        if fit == "ok":
-            return Verdict(Status.DEFINED, "typed")
-        if fit == "unknown":
-            return Verdict(Status.UNRECOGNIZED, "untyped")
-        return Verdict(Status.UNDEFINED, "ill_typed")
-    if req.degree is not None:
-        if not isinstance(k.degree, Degree):
-            return Verdict(Status.UNRECOGNIZED, "untyped")
-        gap = k.degree - as_degree(req.degree)
-        fixed = gap.as_int()
-        if fixed == 0:
-            return Verdict(Status.DEFINED, "typed")
-        if fixed is not None or gap.parity() == 1:
-            return Verdict(Status.UNDEFINED, "ill_typed")
-        return Verdict(Status.UNRECOGNIZED, "degree_equation", condition=f"{gap} = 0", subject=req.expr)
+    if answer == "degree_equation":
+        return Verdict(Status.UNRECOGNIZED, "degree_equation", condition=condition, subject=req.expr)
     return Verdict(Status.DEFINED, "typed")
 
 
