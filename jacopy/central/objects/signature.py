@@ -561,11 +561,19 @@ def _signature_of(op) -> Optional[Signature]:
 def shadow_act(expr, legacy, registry=None):
     """The shadow hook of ``kind_of`` on an ``Act``: returns ``legacy``
     unchanged; when shadow typing is on and the operator has a signature, the
-    signature's typing is computed and a divergence recorded."""
-    if not _ENABLED[0]:
+    signature's typing is computed and a divergence recorded. Inside a
+    :func:`real_typing` block whose branches name the operator's signature
+    (``sig.node``), the signature's typing IS the answer (K-SAG F26-T T0.1)."""
+    real = _REAL[0]
+    if not _ENABLED[0] and not real:
         return legacy
     sig = _signature_of(expr.op)
     if sig is None:
+        return legacy
+    if sig.node in real:
+        kind, _case, _code = check_signature(sig, expr, registry)
+        return kind
+    if not _ENABLED[0]:
         return legacy
     try:
         shadow, case, code = check_signature(sig, expr, registry)
@@ -604,6 +612,42 @@ def reset_shadow() -> None:
         _LOG.clear()
         for key in _STATS:
             _STATS[key] = 0
+
+
+#: the branches typed by their signature (T0.1): signature node names (``"Interior"``, ...); empty: none
+_REAL = [frozenset()]
+
+
+def real_branches() -> frozenset:
+    """The signature node names typed in REAL mode now (:func:`real_typing`): part of every typing cache key."""
+    return _REAL[0]
+
+
+@contextmanager
+def real_typing(branches):
+    """Inside the block the operator branches named in ``branches`` (signature node names: ``"Interior"``,
+    ``"MultivectorInterior"``) are typed by their signature, not by the legacy branch (K-SAG F26-T T0.1). The
+    mode is part of the key of every typing memo and cache (a block changes it: no answer of the other mode is
+    read), and the active memo of this thread is emptied on entry and on exit. Lane T-A / T-B open the
+    branches one by one; when every branch is real the flag is removed and the signature is the one path."""
+    names = frozenset(branches)
+    unknown = names - {s.node for s in (INTERIOR, MULTIVECTOR_INTERIOR)}
+    if unknown:
+        raise ValueError(f"real_typing: no signature for {sorted(unknown)}")
+    previous = _REAL[0]
+    _REAL[0] = names
+    _reset_active_memo()
+    try:
+        yield
+    finally:
+        _REAL[0] = previous
+        _reset_active_memo()
+
+
+def _reset_active_memo() -> None:
+    from jacopy.central.objects.kind import reset_active_memo  # noqa: WPS433 - the typing imports this module
+
+    reset_active_memo()
 
 
 @contextmanager

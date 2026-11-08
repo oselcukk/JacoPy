@@ -1090,7 +1090,8 @@ ALLOWED_PROTOCOL_READS = {
     ("algebra/commutator.py", "is_certified_derivation", "getattr:section_value"): _RESTRICTING,
     ("algebra/derivation.py", "Derivation.leibniz", "attr:section_value"): "the library class deriving its own marker from its own field",
     ("algorithms/product_rule.py", "_product_mode", "getattr:section_value"): _RESTRICTING,
-    ("central/calculus/slot_rules.py", "WedgeSumScalarDefinition._site", "hasattr:wedge_degree"): _RESTRICTING,
+    # (the WedgeSumScalarDefinition._site skip moved into THE degree judge, K-SAG F26-T T0.0 r1 K-2: same read)
+    ("central/objects/kind.py", "own_degree", "hasattr:wedge_degree"): _RESTRICTING,
     ("central/objects/kind.py", "is_section_valued", "getattr:section_value"): _RESTRICTING,
     ("core/order.py", "_Encoder.degree", "getattr:degree"): "structural key: a degree only makes keys FINER (distinguishes), never equates",
     ("oracle/check.py", "_structure_info", "getattr:degree"): _ORACLE,

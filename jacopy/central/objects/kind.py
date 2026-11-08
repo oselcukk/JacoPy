@@ -475,20 +475,39 @@ def kind_of(expr: Expr, registry=None) -> Kind:
         from jacopy.core.trust import identity_key  # noqa: WPS433
 
         key = identity_key(expr)  # THE identity key: a caller's __eq__ / __hash__ never picks the entry (F26 C, KC S-1)
-        hit = memo.get(key)
+        hit = memo.answer(key, expr) if type(memo) is kind_cache._Memo else memo.get(key)
         if hit is None:
-            hit = _kind_of_impl(expr, registry)
-            if hit.kind != "mismatch" and _edge_mismatch(expr, registry):
-                hit = MISMATCH  # a known type error inside is carried up (K-SAG F25)
-            if registry is not None:
-                _graded_conflict(expr, registry, hit)
-            memo[key] = hit
+            try:
+                hit = _kind_of_impl(expr, registry)
+                if hit.kind != "mismatch" and _edge_mismatch(expr, registry):
+                    hit = MISMATCH  # a known type error inside is carried up (K-SAG F25)
+                if registry is not None:
+                    _graded_conflict(expr, registry, hit)
+            except BaseException:
+                if type(memo) is kind_cache._Memo:
+                    memo.abandon(key)  # an error is never kept (T0.2 D-K4): every call raises it again
+                raise
+            if type(memo) is kind_cache._Memo:
+                memo.store(key, expr, hit)
+            else:
+                memo[key] = hit
         return hit
-    _MEMO_STATE.active = (registry, {})
+    _MEMO_STATE.active = (registry, kind_cache._Memo(registry))
     try:
         return kind_of(expr, registry)
     finally:
         _MEMO_STATE.active = active
+
+
+def reset_active_memo() -> None:
+    """Empty this thread's active typing memo (the typing mode changed: K-SAG F26-T T0.1)."""
+    active = _active_memo()
+    if active is not None:
+        memo = active[1]
+        if type(memo) is kind_cache._Memo:
+            memo.reset()
+        else:
+            memo.clear()
 
 
 # --------------------------------------------------------------------- #
@@ -585,18 +604,32 @@ def own_degree(node, *, mode: str = "declared", attr: str = "degree", statement:
         raise ValueError(f"own_degree: not a degree attribute: {attr!r} (one of {DEGREE_ATTRIBUTES})")
     if statement is None:
         statement = "has this degree" if attr == "degree" else "has this exterior degree"
-    if mode == "declared":
-        return _declared_attr(node, attr, default, statement=statement)
-    if mode == "type":
-        return _type_attr(node, attr, default, statement=statement)
-    if mode == "raw":
-        return getattr(node, attr)
-    if mode == "stated":
-        return _user_stated(node, attr)
-    if mode == "carries":
-        return hasattr(node, attr)
-    if mode == "value":
-        return _declared_value(node, attr, default=default)
+    # every read spells its attribute (the trust layer's protocol scan reads literal names only)
+    if attr == "degree":
+        if mode == "declared":
+            return _declared_attr(node, "degree", default, statement=statement)
+        if mode == "type":
+            return _type_attr(node, "degree", default, statement=statement)
+        if mode == "raw":
+            return node.degree
+        if mode == "stated":
+            return _user_stated(node, "degree")
+        if mode == "value":
+            return _declared_value(node, "degree", default=default)
+    elif attr == "wedge_degree":
+        if mode == "declared":
+            return _declared_attr(node, "wedge_degree", default, statement=statement)
+        if mode == "type":
+            return _type_attr(node, "wedge_degree", default, statement=statement)
+        if mode == "stated":
+            return _user_stated(node, "wedge_degree")
+        if mode == "carries":
+            # restricting direction: a node carrying the lift is only SKIPPED by its reader
+            return hasattr(node, "wedge_degree")
+        if mode == "value":
+            return _declared_value(node, "wedge_degree", default=default)
+    elif mode == "raw":
+        return node.multivector_degree  # an interior product's stored degree (its identity data)
     raise ValueError(f"own_degree: unknown mode {mode!r} (one of {_OWN_DEGREE_MODES})")
 
 
@@ -1037,6 +1070,96 @@ def _caller_safe_edges(node):
         return ()
 
 
+# --------------------------------------------------------------------- #
+# THE typing cache of a node (K-SAG F26-T T0.2)                          #
+# --------------------------------------------------------------------- #
+#
+# A node of a PURE library tree (every node a library class, honest, with
+# readable edges: :func:`jacopy.core.trust.pure_library_tree`; the PERF-2 mark
+# in its ``_meta`` slot) keeps its typings in ``NodeMeta.kinds``: ``{key:
+# (registry ref, Kind, reads)}``. The key is the context the typing reads: the
+# registry's identity and mutation counter (every declaration, retraction,
+# strict mode, ``axioms()`` scope and rollback moves it: D-K2), the real-typing
+# branches (T0.1) — nothing else outside the tree is read (a calculus hook reads
+# the registry through the proof context, which :func:`_in_registry` sets to
+# this registry). A hit REPLAYS the reads the computation made (D-K3: the
+# ``requires`` of a verdict never depend on the cache). Kept only for a pure
+# tree whose reads hold no caller object (D-K1, PERF D3: a caller's node is
+# re-typed at every read; a caller's property is not kept alive by a node); an
+# error is never kept (D-K4); the slot is never pickled or copied (D-K5,
+# ``Expr.__getstate__``). Bounded per node.
+
+#: the most typings one node keeps (one per registry / version / mode in use)
+_NODE_CACHE_LIMIT = 4
+
+
+def _cache_key(registry, version):
+    from jacopy.central.objects.signature import real_branches  # noqa: WPS433 - the signature module imports this one
+
+    return (None if registry is None else id(registry), version, real_branches())
+
+
+def _pure_meta(node):
+    """The PERF-2 mark of ``node`` (a pure library tree), or ``None``."""
+    from jacopy.core.expr import META_OF, NodeMeta  # noqa: WPS433
+    from jacopy.core.trust import pure_library_tree  # noqa: WPS433
+
+    if not pure_library_tree(node):
+        return None
+    try:
+        meta = META_OF(node)
+    except AttributeError:
+        return None
+    return meta if type(meta) is NodeMeta else None
+
+
+def _node_cache_get(node, registry, version):
+    if registry is None:
+        return None  # a registry-free typing reads the proof context's registry through a calculus hook: not kept
+    meta = _pure_meta(node)
+    if meta is None or not meta.kinds:
+        return None
+    entry = meta.kinds.get(_cache_key(registry, version))
+    if entry is None:
+        return None
+    ref, value, reads = entry
+    if (ref is None) != (registry is None) or (ref is not None and ref() is not registry):
+        return None  # another registry that reused the id: never its answer
+    return value, reads
+
+
+def _keepable_reads(reads) -> bool:
+    """Do the reads hold library objects only (no caller node, property or statement: PERF D3)?"""
+    from jacopy.core.registry import RAW_READ  # noqa: WPS433
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+    for entry in reads:
+        if type(entry) is not tuple or not (len(entry) == 3 or (len(entry) == 4 and entry[3] == RAW_READ)):
+            return False  # a caller's statement (USER_READ) or an entry of another shape
+        subject, cls, prop = entry[:3]
+        if not (is_library_class(type(subject)) and isinstance(cls, type) and is_library_class(cls)):
+            return False
+        if prop is not None and not is_library_class(type(prop)):
+            return False
+    return True
+
+
+def _node_cache_put(node, registry, version, value, reads) -> None:
+    if registry is None:
+        return
+    meta = _pure_meta(node)
+    if meta is None or not _keepable_reads(reads):
+        return
+    import weakref
+
+    kinds = meta.kinds
+    if kinds is None:
+        kinds = meta.kinds = {}
+    elif len(kinds) >= _NODE_CACHE_LIMIT:
+        kinds.pop(next(iter(kinds)))
+    kinds[_cache_key(registry, version)] = (None if registry is None else weakref.ref(registry), value, reads)
+
+
 class kind_cache:  # noqa: N801 - used as a context manager
     """Share one :func:`kind_of` memo across several calls for the
     same ``registry``.
@@ -1090,34 +1213,97 @@ class kind_cache:  # noqa: N801 - used as a context manager
             return stack[-1] if stack else None
 
         def get(self, key, default=None):
-            if not self._current():
-                return default
-            if dict.__contains__(self, key):
-                reads = self._reads.get(key)
-                if reads:
-                    log = self._log()
-                    if log is not None:
-                        log.extend(reads)
-                return dict.__getitem__(self, key)
-            log = self._log()
-            self._open.append((key, log, len(log) if log is not None else 0, self._version))
-            return default
+            hit = self.answer(key, None)
+            return default if hit is None else hit
 
-        def __setitem__(self, key, value) -> None:
+        def answer(self, key, node):
+            """The memo's answer for ``key`` (its recorded reads replayed into
+            the innermost open log), else the node's own typing cache
+            (:func:`_node_cache_get`, K-SAG F26-T T0.2: the same replay), else
+            ``None`` — and the computation that follows is opened: its reads
+            are captured, into a private log when none is open (KT r1 K-1: an
+            answer stored without the reads it rests on would replay none)."""
             if not self._current():
-                return
+                return None
+            if dict.__contains__(self, key):
+                self._replay(self._reads.get(key))
+                return dict.__getitem__(self, key)
+            if node is not None:
+                cached = _node_cache_get(node, self._registry, self._version)
+                if cached is not None:
+                    value, reads = cached
+                    self._replay(reads)
+                    dict.__setitem__(self, key, value)
+                    if reads:
+                        self._reads[key] = reads
+                    return value
+            log = self._log()
+            private = None
+            if log is None:
+                private = log = []
+                stack = getattr(self._READS, "stack", None)
+                if stack is None:
+                    self._READS.stack = [private]
+                else:
+                    stack.append(private)
+            self._open.append((key, log, len(log), self._version, private))
+            return None
+
+        def _replay(self, reads) -> None:
+            if reads:
+                log = self._log()
+                if log is not None:
+                    log.extend(reads)
+
+        def _close_open(self, key):
+            """Pop the open computation of ``key`` (and its private log)."""
             entry = None
             while self._open:
                 top = self._open.pop()
+                self._drop_private(top)
                 if top[0] == key:
                     entry = top
                     break
+            return entry
+
+        def _drop_private(self, entry) -> None:
+            private = entry[4]
+            if private is None:
+                return
+            stack = getattr(self._READS, "stack", None)
+            if stack:
+                for i in range(len(stack) - 1, -1, -1):
+                    if stack[i] is private:
+                        del stack[i]
+                        break
+                if not stack:
+                    self._READS.stack = None
+
+        def abandon(self, key) -> None:
+            """The computation of ``key`` raised: nothing is stored (D-K4)."""
+            if self._ident() == self._thread:
+                self._close_open(key)
+
+        def store(self, key, node, value) -> None:
+            if not self._current():
+                return
+            entry = self._close_open(key)
             if entry is None or entry[3] != self._version:
                 return  # computed across a registry change (or not opened here): not stored
-            _, log, start, _ = entry
+            _, log, start, _, _ = entry
+            reads = tuple(log[start:])
             dict.__setitem__(self, key, value)
-            if log is not None and len(log) > start:
-                self._reads[key] = tuple(log[start:])
+            if reads:
+                self._reads[key] = reads
+            if node is not None:
+                _node_cache_put(node, self._registry, self._version, value, reads)
+
+        def reset(self) -> None:
+            dict.clear(self)
+            self._reads.clear()
+
+        def __setitem__(self, key, value) -> None:
+            self.store(key, None, value)
 
     def __init__(self, registry=None) -> None:
         self._registry = registry

@@ -76,12 +76,19 @@ class NodeMeta:
     library class, through the slot descriptor (no caller's code answers).
     The node is immutable, so the facts never go stale; they die with the
     node (nothing is kept alive). Never pickled or copied
-    (:meth:`Expr.__getstate__`): a hash is process-local."""
+    (:meth:`Expr.__getstate__`): a hash is process-local.
 
-    __slots__ = ("hash",)
+    ``kinds`` is the node's typing cache (K-SAG F26-T T0.2,
+    :func:`jacopy.central.objects.kind.kind_of`): ``None`` or a small mapping
+    from the typing context (registry identity and version, real-typing mode)
+    to the answer and the reads it rests on; written and read by the typing
+    only, it dies with the node and is never pickled or copied either."""
+
+    __slots__ = ("hash", "kinds")
 
     def __init__(self) -> None:
         self.hash = None
+        self.kinds = None
 
 
 class Expr(ABC):
