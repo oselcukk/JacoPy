@@ -32,18 +32,85 @@ def slots_reduce_ex(obj, protocol):
     return object.__reduce_ex__(obj, max(protocol, 2))
 
 
+def slot_state(obj):
+    """The default pickle / copy state of ``obj``, captured by hand: what
+    ``object.__getstate__`` returns (Python 3.11+) and what the protocol-2
+    reduction builds on Python 3.10, which has no ``object.__getstate__``:
+    the instance dictionary (``None`` when absent or empty), paired with a
+    dictionary of the SET slots along the class's MRO
+    (``copyreg._slotnames``) when there is one."""
+    import copyreg
+
+    try:
+        d = object.__getattribute__(obj, "__dict__")
+    except AttributeError:
+        d = None
+    state = d if d else None
+    slots = {}
+    for name in copyreg._slotnames(type(obj)):
+        try:
+            slots[name] = getattr(obj, name)
+        except AttributeError:
+            continue
+    return (state, slots) if slots else state
+
+
+#: the default state of an object: ``object.__getstate__`` where Python has it (3.11+), else
+#: :func:`slot_state` (Python 3.10, which ``requires-python >= 3.10`` admits)
+_object_state = getattr(object, "__getstate__", None) or slot_state
+
+
+class NodeMeta:
+    """What the library knows of ONE node of a PURE library tree (K-SAG
+    PERF-2): every node of the tree (its edges, all the way down) is of a
+    library class, of honest identity, with readable edges
+    (:func:`jacopy.core.trust.pure_library_tree`). Its presence in the node's
+    ``_meta`` slot IS that fact; ``hash`` is the node's library hash once
+    computed (``None`` before; a marker when its key holds a value the cache
+    does not keep, :func:`jacopy.core.trust.hash_keepable`: hashed afresh).
+
+    Written by the library only (:func:`jacopy.core.trust._mark_pure`, the
+    honesty walk; :meth:`Expr.__hash__`), only on a node of a library class
+    whose tree is pure — never on a tree holding a caller's node (invariant
+    D1: a caller's class is re-asked at every read). Read only on a node of a
+    library class, through the slot descriptor (no caller's code answers).
+    The node is immutable, so the facts never go stale; they die with the
+    node (nothing is kept alive). Never pickled or copied
+    (:meth:`Expr.__getstate__`): a hash is process-local."""
+
+    __slots__ = ("hash",)
+
+    def __init__(self) -> None:
+        self.hash = None
+
+
 class Expr(ABC):
     """Abstract base class for all expressions.
 
     Subclasses are immutable. Structural equality and hashing are derived
     from the node's type together with a canonical ``_key()`` payload
     provided by each subclass.
+
+    The one slot ``_meta`` is the library's per-node cache (:class:`NodeMeta`;
+    unset until the library learns the node's tree is pure). It is not a
+    field of the node: no identity, edge, pickle or copy reads it.
     """
 
-    __slots__ = ()
+    __slots__ = ("_meta",)
 
     def __reduce_ex__(self, protocol):
         return slots_reduce_ex(self, protocol)
+
+    def __getstate__(self):
+        # the default slot state without the library's per-node cache (a NodeMeta in ``_meta``):
+        # a pickle or copy carries the node's fields only (K-SAG PERF-2; a caller's own ``_meta``
+        # value, which is no NodeMeta, is carried as before)
+        state = _object_state(self)
+        if type(state) is tuple and len(state) == 2 and type(state[1]) is dict \
+                and type(state[1].get("_meta")) is NodeMeta:
+            slots = {k: v for k, v in state[1].items() if k != "_meta"}
+            return (state[0], slots) if slots else state[0]
+        return state
 
     # ---- structural protocol ---------------------------------------- #
 
@@ -96,6 +163,22 @@ class Expr(ABC):
             serial = _opaque_identity(self)
             if serial is not None:
                 return hash((t.__name__, "opaque-identity", serial))
+        elif _MARKED_CLASSES.get(id(t)) is t:
+            # a node of a library class some node of which was marked pure: its own mark may carry
+            # the hash (K-SAG PERF-2; read through the slot's descriptor, never by dispatch)
+            try:
+                meta = META_OF(self)
+            except AttributeError:
+                meta = None
+            if type(meta) is NodeMeta:
+                h = meta.hash
+                if h is None:
+                    key = self._key()
+                    h = hash((t.__name__, key))
+                    meta.hash = h if _hash_keepable(self, key) else _NOT_KEPT
+                    return h
+                if h is not _NOT_KEPT:
+                    return h
         return hash((t.__name__, self._key()))
 
     # ---- traversal -------------------------------------------------- #
@@ -272,9 +355,16 @@ def _opaque_identity(x):
 
 
 _OPAQUE_IDENTITY = None
+#: the ``_meta`` slot's own descriptor (``__get__(node)``): the library's per-node cache read without
+#: attribute dispatch (a caller's class cannot answer it; raises ``AttributeError`` when unset)
+META_OF = Expr._meta.__get__
 #: THE trust module's table of library classes known honest (``id(class) -> class``; the same dict
 #: object, filled there): the fast path of ``==`` / ``hash``
-from jacopy.core.trust import _HONEST_LIBRARY  # noqa: E402
+from jacopy.core.trust import _HONEST_LIBRARY, _MARKED_CLASSES, _NODE_META, hash_keepable as _hash_keepable  # noqa: E402,E501
+
+_NODE_META[0] = NodeMeta  # the class of the pure-tree mark the trust module writes and reads (PERF-2)
+#: ``NodeMeta.hash`` of a marked node whose key holds a value the hash cache does not keep
+_NOT_KEPT = object()
 
 
 def library_numeral(x) -> bool:

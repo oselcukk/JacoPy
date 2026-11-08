@@ -127,6 +127,8 @@ ALLOWED_DYNAMIC = {
     ("central/calculus/bracket_calculus.py", "_guard_reserved_name", "getattr"): "looks up a reserved calculus by module path",
     ("central/calculus/bracket_calculus.py", "_own_calculus", "getattr"):
         "looks up the library builder of a structure's own calculus by module path (lane F25-3S)",
+    ("core/expr.py", "slot_state", "getattr"):
+        "an object's set slots for its default pickle / copy state: object.__getstate__ by hand on Python 3.10 (K1 PERF2)",
     ("core/fields.py", "_stored_field", ".__dict__"): "a dataclass field as stored (payload scan, K-53/C4)",
     ("core/fields.py", "_stored_field", "getattr"): "a dataclass field without storage (payload scan)",
     ("core/fields.py", "_stores_registry", ".__dict__"): "registry-field detection on the node's own storage",

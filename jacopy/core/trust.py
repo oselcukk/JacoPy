@@ -606,6 +606,8 @@ def _honest_read(x) -> bool:
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return True  # a library atom class without slots: honest, no edges (identity_key's fast path)
+    if _marked_pure(x, t):
+        return True  # a pure library tree: no caller node to re-ask (K-SAG PERF-2)
     hit = _READ_MEMO.get((id(x), "honest"))
     if hit is not None and hit[0] is x:
         # the compound's memoized walk (the same answer _honest_walk reads first), without the walk's set-up;
@@ -637,6 +639,9 @@ def _honest_walk(x, Atom, Expr):
     def store(n, answer):
         results[id(n)] = answer
         if not _is_atom(n):
+            if _keeps_pure(n, answer):
+                _mark_pure(n)  # the node's own slot, not the bounded memo (K-SAG PERF-2)
+                return
             if len(_READ_MEMO) >= _READ_MEMO_MAX:
                 _READ_MEMO.clear()
             _READ_MEMO[(id(n), "honest")] = (n, answer)
@@ -663,6 +668,9 @@ def _honest_walk(x, Atom, Expr):
         if id(n) in results:
             continue
         if not _is_atom(n):
+            if _marked_pure(n, type(n)):
+                results[id(n)] = _PURE_ANSWER
+                continue
             hit = _READ_MEMO.get((id(n), "honest"))
             if hit is not None and hit[0] is n:
                 results[id(n)] = hit[1]
@@ -812,9 +820,8 @@ def identity_key(x):
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return x  # the common case: a library atom class without slots (no walk)
-    hit = _READ_MEMO.get((id(x), "honest"))
-    if hit is not None and hit[0] is x and hit[1][0] and not hit[1][1]:
-        return x  # a pure library tree already walked: one memo read (K-SAG PERF O8)
+    if _marked_pure(x, t):
+        return x  # a pure library tree already walked: its own slot (K-SAG PERF O8, PERF-2)
     if not _is_expr(x):
         return x
     if honest_identity(x):
@@ -833,8 +840,9 @@ _HONEST_PLAIN_LEAF: dict = {}
 def pure_library_tree(x) -> bool:
     """Is EVERY node of ``x``'s tree (its edges, all the way down) a node of a
     LIBRARY class, of honest identity, with readable edges? Read off the
-    honesty walk (:func:`honest_identity`): a compound's memoized walk found
-    no caller-class node at all; a library atom class without slots. Only
+    honesty walk (:func:`honest_identity`): a compound whose walk found no
+    caller-class node at all carries the mark in its own ``_meta`` slot
+    (:func:`_mark_pure`, K-SAG PERF-2); a library atom class without slots. Only
     such a tree may be kept by a performance cache keyed by the node (K-SAG
     PERF, invariant D1): its ``==`` / ``hash`` and every answer the library
     derives from it are the library's code alone. A tree holding a caller's
@@ -851,11 +859,259 @@ def _known_pure(x) -> bool:
     t = type(x)
     if _HONEST_PLAIN_LEAF.get(id(t)) is t:
         return True
-    hit = _READ_MEMO.get((id(x), "honest"))
-    if hit is not None and hit[0] is x:
-        ok, callers = hit[1]
-        return ok and not callers
-    return False
+    return _marked_pure(x, t)  # the memo holds no pure tree: its walk marks the node itself (PERF-2)
+
+
+#: the walk's answer for a pure tree: honest, no caller-class node
+_PURE_ANSWER = (True, ())
+
+
+def _keeps_pure(n, answer) -> bool:
+    """May the honesty walk's ``answer`` for the compound ``n`` be kept in
+    ``n``'s own ``_meta`` slot (K-SAG PERF-2)? Only for a PURE library tree:
+    every node honest with readable edges, and no node of a caller's class —
+    ``n``'s included (a caller-class node is always among the walk's
+    callers). A tree holding a caller's node is never kept as honest there
+    (invariant D1): its walk goes to the bounded memo, whose caller nodes
+    are re-asked at every read."""
+    return answer[0] and not answer[1]
+
+
+def _mark_pure(n) -> None:
+    """THE write of the pure-tree fact into ``n``'s ``_meta`` slot (a
+    :class:`~jacopy.core.expr.NodeMeta`; a node already marked keeps its
+    own, with the hash it may carry). ``n`` is of a library class
+    (:func:`_keeps_pure`); the node is immutable, so the fact never goes
+    stale, and it dies with the node."""
+    t = type(n)
+    if not _marked_pure(n, t):
+        object.__setattr__(n, "_meta", _NODE_META[0]())
+        if _MARKED_CLASSES.get(id(t)) is not t:
+            _MARKED_CLASSES[id(t)] = t  # a library class (held: library classes live as long)
+
+
+#: ``id(class) -> class``: the library classes a node of which was marked pure (``Expr.__hash__``
+#: reads the slot only on these: an atom's hash never pays a slot miss)
+_MARKED_CLASSES: dict = {}
+
+#: the exact builtin types whose hash is their value's (a key leaf the hash cache keeps)
+_PLAIN_HASH_TYPES = frozenset(id(t) for t in (str, int, bool, float, type(None), bytes))
+
+
+def hash_keepable(node, key) -> bool:
+    """May the library hash of the MARKED node ``node`` (a pure library
+    tree), computed from ``key`` (its ``_key()``), be kept in its mark
+    (K-SAG PERF-2)? Only when EVERY value the key reads, all the way down,
+    is library-plain (:func:`_plain_value`); then the hash is the library's
+    code over immutable library values alone, and it can never go stale.
+
+    The rule is one and recursive; no value is trusted for its class alone.
+    A value of a library class is plain only when everything the library
+    reads of it is plain in turn: an atom's fields; a calculus' identity
+    fields (what the operators' keys read of it); a structure's identity
+    fields where a callable's identity reads them; any other library value
+    object's whole stored state. A caller's node or object anywhere on that
+    path — a caller's multivector behind a library Poisson structure behind a
+    library calculus behind ``d̃`` (K1 PERF2 finding 1), a caller-made
+    calculus (KC r3 K-5), a caller's bracket object in a ``BracketApply`` —
+    makes the key not plain: it is hashed afresh at every call, as before,
+    and a caller's code is re-asked (invariant D1). The pure-tree mark reads
+    EDGES only, so it never vouches for a payload: this scan does."""
+    return _plain_value(key)
+
+
+class _IdentityOf:
+    """A value whose IDENTITY (not its whole state) is what the key reads:
+    the object a method is bound to (:func:`jacopy.core.order.callable_identity`
+    reads it through ``_object_identity``)."""
+
+    __slots__ = ("obj",)
+
+    def __init__(self, obj) -> None:
+        self.obj = obj
+
+
+def _plain_value(root) -> bool:
+    """:func:`hash_keepable`'s test of one value (iterative; a value met
+    twice — shared, or on a cycle — is scanned once: a tuple or frozenset
+    too, so a key sharing its sub-tuples is scanned in time linear in its
+    distinct values, never once per path)."""
+    stack = [root]
+    seen = {}  # id -> the composite value scanned (held here: an id is never reused during the scan)
+    while stack:
+        v = stack.pop()
+        t = type(v)
+        if id(t) in _PLAIN_HASH_TYPES:
+            continue
+        if seen.get(id(v)) is v:
+            continue
+        seen[id(v)] = v
+        if t is tuple or t is frozenset:
+            stack.extend(v)
+            continue
+        if t is _IdentityOf:
+            if not _identity_reads(v.obj, stack):
+                return False
+            continue
+        if _HONEST_LIBRARY.get(id(t)) is t and _is_expr(v):
+            if not _is_atom(v):
+                meta = getattr(v, "_meta", None)
+                if type(meta) is _NODE_META[0]:
+                    if type(meta.hash) is int:
+                        continue  # a marked compound whose own key passed this test
+                    if meta.hash is not None:
+                        return False  # a marked compound whose key did not: hashed afresh
+            # a node of an honest library class: its key reads its fields (edges and payload)
+            stack.extend(_stored_values(v))
+            continue
+        if not _library_value(v, t, stack):
+            return False
+    return True
+
+
+def _stored_values(a) -> list:
+    """Every stored value of the library object ``a`` (its slots along the
+    MRO and its instance dictionary, :func:`jacopy.core.fields.field_values`;
+    the pure-tree mark is no field)."""
+    fields = _FIELDS[0]
+    if fields is None:
+        from jacopy.core import fields
+
+        _FIELDS[0] = fields
+    return [v for _name, v in fields.field_values(a)]
+
+
+def _identity_reads(obj, stack) -> bool:
+    """``obj``'s identity as :func:`jacopy.core.order.callable_identity`
+    reads it: a LIBRARY class stating ``identity_fields`` is read through
+    them (pushed onto ``stack``: each is scanned in turn); anything else is
+    identified by a process-local serial, the identity of an object the
+    library does not know — not plain."""
+    t = type(obj)
+    own = getattr(t, "identity_fields", None)
+    if isinstance(obj, type) or not is_library_class(t) or not callable(own):
+        return False
+    stack.extend(own(obj))
+    return True
+
+
+def _library_value(v, t, stack) -> bool:
+    """Is the non-expression value ``v`` (of class ``t``) plain, given that
+    what it reads is pushed onto ``stack`` to be scanned in turn?
+
+    * an exact library ``Degree`` (immutable integer terms);
+    * a LIBRARY function (:func:`jacopy.core.order.callable_identity` keys
+      it by module and qualified name); a method: its function, and the
+      identity of the object it is bound to (:class:`_IdentityOf`);
+    * a bundle of a library class whose name is an exact ``str`` and whose
+      dimension an exact ``int`` or ``None`` (``Bundle._key``);
+    * a calculus of a LIBRARY calculus class: its identity fields (the
+      snapshot its constructor took — name, bundle, anchor, bracket, grading
+      hooks, structure), all of which the operators' keys read of it besides
+      the claim source kinds it decides once and keeps (``source_kind_of``)
+      and its fixed flags;
+    * a callable object of a library class stating ``identity_fields`` (a
+      library hook): those fields (``callable_identity``);
+    * any other value of a library class: its whole stored state.
+
+    A value of a library class built on a builtin container
+    (:func:`_native_contents`) holds what its key reads in that container's
+    native storage, which no stored-state read sees: on an immutable one
+    (``tuple``, ``frozenset``: a ``NamedTuple`` such as the registry's
+    ``Declaration``) its items are scanned too, besides its stored state;
+    on any other (a mutable ``list`` / ``dict`` / ``set`` / ``deque`` ...)
+    it is not plain.
+
+    Anything else — a caller's class (a subclass of a library class
+    included: it may answer with code of its own, KC r3 K-5), a caller's
+    function or callable, a mutable container — is not plain."""
+    import types
+
+    from jacopy.central.calculus.bracket_calculus import BracketCalculus  # noqa: WPS433 - above core
+    from jacopy.central.objects.bundle import Bundle  # noqa: WPS433 - the bundle sits above core
+    from jacopy.core.order import _library_function  # noqa: WPS433
+    from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
+
+    if t is Degree:
+        return True
+    if t is types.FunctionType:
+        return _library_function(v)
+    if t is types.MethodType:
+        stack.append(v.__func__)
+        stack.append(_IdentityOf(v.__self__))
+        return True
+    if not is_library_class(t) or _is_expr(v):
+        return False  # a caller's class; a node of a class not verified honest (:data:`_HONEST_LIBRARY`)
+    native = _native_contents(t)
+    if native is None:
+        return False  # native storage the scan cannot read as immutable
+    if native:
+        stack.extend(v)  # the items of a library tuple / frozenset (its stored state below, as for any value)
+    if is_nominal_class(t, Bundle):
+        name, dim = Bundle.name.fget(v), Bundle.dim.fget(v)
+        return type(name) is str and (dim is None or type(dim) is int)
+    if is_nominal_class(t, BracketCalculus):
+        stack.extend(BracketCalculus.identity_fields(v))
+        return True
+    if callable(v) and callable(getattr(t, "identity_fields", None)):
+        return _identity_reads(v, stack)
+    stack.extend(_stored_values(v))
+    return True
+
+
+#: the builtin immutable containers whose items a library subclass's value is scanned for
+_IMMUTABLE_CONTAINERS = (tuple, frozenset)
+
+#: the builtin immutable scalars: a library subclass's native content is its hashed value itself
+_IMMUTABLE_SCALARS = (str, bytes, int, float, complex)
+
+#: the modules of the builtin types with native storage (``list``, ``dict``, ``set``, ``bytearray``,
+#: ``collections.deque`` / ``OrderedDict`` / ``defaultdict``, ``array.array`` ...)
+_NATIVE_MODULES = frozenset({"builtins", "collections", "_collections", "array"})
+
+#: ``id(class) -> (class, answer)`` of :func:`_native_contents` (library classes only: they live as long)
+_NATIVE_CONTENTS: dict = {}
+
+
+def _native_contents(t):
+    """What the LIBRARY class ``t`` adds to a value's stored state by a
+    builtin base (K-SAG PERF-2 K1 tour 2): ``True`` when a base is an
+    immutable builtin container (``tuple``, ``frozenset``; its items are
+    what a key reads of the value); ``None`` when a base is any other builtin
+    type with native storage (a mutable container, among others: not plain);
+    ``False`` otherwise (a builtin immutable scalar, or no builtin base but
+    ``object``: the stored state is the whole value). Library bases are
+    read through their stored state; non-builtin mixins (``Generic``,
+    ``ABC``, ``Enum``) hold none of their own."""
+    hit = _NATIVE_CONTENTS.get(id(t))
+    if hit is not None and hit[0] is t:
+        return hit[1]
+    answer = False
+    for base in t.__mro__:
+        if base is object or is_library_class(base):
+            continue
+        if base in _IMMUTABLE_CONTAINERS:
+            answer = True
+        elif base in _IMMUTABLE_SCALARS:
+            continue
+        elif getattr(base, "__module__", None) in _NATIVE_MODULES:
+            answer = None
+            break
+    _NATIVE_CONTENTS[id(t)] = (t, answer)
+    return answer
+
+
+def _marked_pure(x, t) -> bool:
+    """Does ``x`` (of class ``t``) carry the pure-tree mark? Read only on a
+    node of a library class known honest (a caller's class never answers:
+    its own ``_meta``, if any, is its data); the library class's attribute
+    is Expr's slot."""
+    return _HONEST_LIBRARY.get(id(t)) is t and type(getattr(x, "_meta", None)) is _NODE_META[0]
+
+
+#: ``[NodeMeta]`` of :mod:`jacopy.core.expr` (bound by that module when it imports this one: a node
+#: exists only once it is loaded)
+_NODE_META: list = [None]
 
 
 #: the identity methods a library ``==`` / ``hash`` dispatches to: a caller's class (on any base)
