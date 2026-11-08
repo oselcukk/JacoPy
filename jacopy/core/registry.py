@@ -435,11 +435,18 @@ class PropertyRegistry:
         (``v + 0^(−1)``) or a caller's compound node (``MySum(v, v)``) is no
         numeral: its declaration is the caller's own and the order judgment
         reads it before the type. ``Graded(0)`` and the other declarations
-        the type allows are accepted."""
+        the type allows are accepted.
+
+        The engine's opaque operand (:class:`~jacopy.core.opaque_operand.OpaqueOperand`,
+        K-SAG lane E) is never a subject: :class:`~jacopy.errors.JacoPyValueError`,
+        before anything changes."""
         if not isinstance(expr, Expr):
             raise TypeError("Registry key must be an Expr")
         if not isinstance(prop, Property):
             raise TypeError("Can only declare Property instances")
+        from jacopy.core.opaque_operand import refuse_registry_subject  # noqa: WPS433
+
+        refuse_registry_subject(expr=expr)
         self._numeral_order_conflict(prop, expr=expr)
         self._own_degree_conflict(expr, prop)
         self._version += 1
@@ -710,8 +717,12 @@ class PropertyRegistry:
         Exact-expression declarations still take priority over class-based
         ones. An explicit :meth:`retract` on a particular expression does
         NOT remove the class-based fallback, it only clears an exact
-        binding.
+        binding. The engine's opaque operand class is never a subject
+        (:class:`~jacopy.errors.JacoPyValueError`).
         """
+        from jacopy.core.opaque_operand import refuse_registry_subject  # noqa: WPS433
+
+        refuse_registry_subject(cls=cls)
         self._version += 1
         if not (isinstance(cls, type) and issubclass(cls, Expr)):
             raise TypeError("declare_for_class: `cls` must be an Expr subclass")
