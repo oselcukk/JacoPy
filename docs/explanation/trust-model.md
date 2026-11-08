@@ -679,6 +679,17 @@ JacoPy treats such a node as yours, not as the library's.
   such a node: a factor that holds one (not counting an opaque atom such
   as a symbol with its own `_key`) is never moved, passed, signed or
   zeroed, whatever its content declares.
+* **A library rule may read its inherited type.** A library rule may fire
+  at a site that holds your node below it, when the rule needs only the
+  node's inherited type and its order reading: `ι_X ι_X c = 0` for a
+  1-form `c = MySum(a, b)`, `[M, Y] = −[Y, M]` for `class MyVF(VectorField)`.
+  The engine hands the rule a typed placeholder in place of your node and
+  puts your node back in the result, so the rule never sees your class, your
+  children or your code. Every such read rests on the inherited type; an
+  opaque-identity node keeps its `caller-opaque` record. The node in a head
+  position (`MyFlat(g)(X)`, a `MultiEval` head) is never read this way, nor
+  a node whose type is a zero, an operator, a tensor, a caller numeral or
+  of a symbolic degree.
 
 **What the typing and the reports read.** The typing reads an opaque
 node's content to give it a type (a `MySum` with your own `_key` over two
