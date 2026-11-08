@@ -28,6 +28,7 @@ from jacopy.central.tangent import tangent_engine
 from jacopy.core.expr import Integer, Neg, Product, Sum, Symbol
 from jacopy.core.properties import (
     AntiCommuting,
+    Closed,
     Graded,
     NonCommuting,
     Scalar,
@@ -256,8 +257,9 @@ def test_3_axioms_filter_does_not_make_a_graded_element_a_constant():
 def test_4_predicate_raising_on_a_foreign_node_is_no_match():
     reg = PropertyRegistry()
     # (a foreign node with a declaration; Graded on a compound of bare
-    # symbols reads no degree from its type and is refused since E-FIX-3)
-    reg.declare(Product(Symbol("a"), Symbol("b")), Scalar())
+    # symbols reads no degree from its type and is refused since E-FIX-3; Scalar on a compound is read by no
+    # judge and is refused since K-SAG F26-T T0.0: an annotation states the declaration)
+    reg.declare(Product(Symbol("a"), Symbol("b")), Closed())
     reg.declare_for_predicate(lambda e: e.name.startswith("k"), Scalar())
     assert len(reg) == 2
     assert is_real_constant(Symbol("k1"), reg)

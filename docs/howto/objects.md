@@ -113,9 +113,13 @@ symmetries `Symmetric`, `Antisymmetric` and `SlotSymmetries` of an untyped evalu
 (`MultiEval(Q, X, Y)`; an assumption the proof then requires). `Antisymmetric` is a
 statement about a map of TWO slots; evaluating such a head on more slots raises
 `MultiEvalSlotError`, and a symmetry of more slots is declared with
-`SlotSymmetries(n, generators)`. The other properties are recorded in the registry and can
-be queried, but no engine currently acts on them: declaring `Closed`, for example, does not
-make the tangent engine reduce $d\omega$ to zero. Package axioms such as
+`SlotSymmetries(n, generators)`. A declaration no judge would read is refused with
+`ConflictingDeclarationError`: `Scalar` on a compound such as `f + g` (a compound is constant
+by its parts), and a slot symmetry on a compound head such as `a ^ b` or `T + U`. `Closed`
+and `Poisson` are annotations: they grant nothing, so no engine acts on them until a rule
+reads them (declaring `Closed` does not make the tangent engine reduce $d\omega$ to zero),
+and they are refused only where the object's own type contradicts them (`Closed` on a
+vector field). Package axioms such as
 $[\pi,\pi]_{SN}=0$ are declared on the package structures instead (see
 [Poisson](poisson.md)). Declaring an equal property a second time is a no-op; declaring a
 conflicting one on the same object raises `ValueError`.
@@ -143,9 +147,9 @@ Order declarations (`NonCommuting`, `AntiCommuting` and `Graded`) are made with
 - `reg.declare_for_predicate` takes no order declaration at all: the objects a predicate
   matches cannot be checked when it is declared.
 
-The other properties may still be declared on a compound or by a predicate, and an order
-property may be declared on your own subclass node (`MySum(f, g)`), which the library never
-rewrites.
+The other properties may be declared by a predicate, and on a compound where a judge reads
+them (`GradedCommutative`, `NonDegenerate`, the annotations); an order property may be
+declared on your own subclass node (`MySum(f, g)`), which the library never rewrites.
 
 | Mathematics | In code | Meaning | Read by the engines |
 |---|---|---|---|

@@ -314,7 +314,7 @@ def test_counterexample_3_non_generic_sections():
     assert cancel(Er.metric(xs, ys), Z, owner=Er, certificates=(cx, cy), avoid=theta + (ys,))
     # the citing registry says something about y
     r = PropertyRegistry()
-    r.declare(ys, Closed())
+    r.declare(ys, NonDegenerate())  # Closed on a section is refused since K-SAG F26-T T0.0 (only a form is closed)
     assert cancel(Er.metric(xs, ys), Z, owner=Er, certificates=(cx, cy), avoid=theta, registry=r)
     # sections of another bundle / composites / zero cannot be certified
     for bad in (p_other, xs + zs, Integer(0), X):

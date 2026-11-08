@@ -199,6 +199,127 @@ def order_properties():
     return _contract_types() + (GradedCommutative,)
 
 
+# --------------------------------------------------------------------- #
+# THE table of declaration readers (K-SAG F26-T T0.0, Q-T00-4)          #
+# --------------------------------------------------------------------- #
+#
+# Every library property a caller can declare is either READ by some judge
+# on the subject's shape, an ORDER declaration (its own guard,
+# :meth:`PropertyRegistry._order_declaration_conflict`), or an ANNOTATION.
+# A declaration that RESTRICTS or CONTRADICTS a move the library would
+# otherwise make must be read where it is accepted: an ignored restriction
+# yields a false CLOSED (KE r3 K-3 / K-4: ``Scalar`` on a compound,
+# ``Symmetric`` on a wedge). An annotation only GRANTS and no rule reads it,
+# so it licenses nothing: it is accepted (refused only where the object's
+# own type contradicts it) and grants nothing until a reader exists. A
+# family that adds a reader relaxes a row here, never the guard.
+
+
+def _atom_subject(expr=None, cls=None) -> bool:
+    from jacopy.core.expr import Atom
+
+    return issubclass(cls, Atom) if cls is not None else isinstance(expr, Atom)
+
+
+def _scalar_shape(expr=None, cls=None, registry=None) -> Optional[str]:
+    """``Scalar``: read on an ATOM by THE constant predicate
+    (:func:`~jacopy.central.calculus.scalars.is_real_constant`); a compound
+    is constant by its leaves, its own ``Scalar`` is read by nobody."""
+    if _atom_subject(expr, cls):
+        return None
+    return "the constant judgment reads a compound by its leaves, never its own Scalar; declare it on the leaves"
+
+
+def _slot_symmetry_shape(expr=None, cls=None, registry=None) -> Optional[str]:
+    """``Symmetric`` / ``Antisymmetric`` / ``SlotSymmetries`` /
+    ``GradedAntisymmetric``: read on the ATOM head of an evaluation
+    (:class:`~jacopy.core.multi_eval.MultiEval`): as the head's slot
+    symmetry, or — where the head's class grants one of its own (a metric is
+    symmetric, a form alternating) — compared with it (``_symmetric_conflict``:
+    a contradicting declaration is diagnosed, an agreeing one closes what it
+    entitles). A compound head (``T + U``, ``a ∧ b``) is never read."""
+    if not _atom_subject(expr, cls):
+        return "an evaluation reads the slot symmetry of an atom head only; a compound head is never read"
+    return None
+
+
+def _anything(expr=None, cls=None, registry=None) -> Optional[str]:
+    return None
+
+
+def _closed_annotation(expr=None, cls=None, registry=None) -> Optional[str]:
+    """``Closed`` (an annotation): only a form can be closed."""
+    return _typed_against(expr, cls, ("form", "function", "zero"), "only a form can be closed")
+
+
+def _poisson_annotation(expr=None, cls=None, registry=None) -> Optional[str]:
+    """``Poisson`` (an annotation): only a bivector can be Poisson."""
+    return _typed_against(expr, cls, ("multivector",), "only a bivector can be a Poisson structure", degree=2)
+
+
+def _typed_against(expr, cls, kinds, why, *, degree=None) -> Optional[str]:
+    """``why`` when the object's OWN type (registry-free: a symbol typed only
+    by its registry ``Graded`` contradicts nothing) is KNOWN and none of
+    ``kinds`` (of ``degree`` when given); a class is typed by a generic
+    instance only where the class fixes the kind."""
+    if cls is not None:
+        from jacopy.algebra.derivation import Derivation
+        from jacopy.central.objects.metric import InverseMetric, Metric
+        from jacopy.central.objects.multivector import PVector
+        from jacopy.central.objects.tensor import Tensor
+        from jacopy.core.expr import Integer, Rational
+
+        fixed = {Derivation: "operator", Tensor: "tensor", Metric: "tensor", InverseMetric: "tensor",
+                 Integer: "function", Rational: "function", PVector: "multivector"}
+        for klass, kind in fixed.items():
+            if issubclass(cls, klass) and kind not in kinds:
+                return why
+        return None
+    from jacopy.central.objects.kind import kind_of
+    from jacopy.errors import JacoPyError
+
+    try:
+        typed = kind_of(expr, None)
+    except (JacoPyError, RecursionError):
+        return None  # a type that cannot be read contradicts nothing
+    if not typed.known:
+        return None
+    if typed.kind not in kinds:
+        return why
+    if degree is not None and typed.concrete_degree is not None and typed.concrete_degree != degree:
+        return why
+    return None
+
+
+def declaration_readers():
+    """THE table ``{property class: (role, readers, shape)}``: ``role`` is
+    ``"read"``, ``"order"`` (:meth:`PropertyRegistry._order_declaration_conflict`)
+    or ``"annotation"``; ``readers`` names the judges that read it;
+    ``shape(expr=…, cls=…, registry=…)`` is ``None`` where the declaration is
+    accepted and the reason it is refused otherwise."""
+    from jacopy.core.properties import (
+        AntiCommuting, Antisymmetric, Closed, Graded, GradedAntisymmetric, GradedCommutative, NonCommuting,
+        NonDegenerate, Poisson, Scalar, SlotSymmetries, Symmetric,
+    )
+
+    slots = ("core.multi_eval.MultiEval.slot_symmetry", "core.multi_eval.admits_alternation",
+             "core.multi_eval._symmetric_conflict", "core.multi_eval._graded_swap")
+    return {
+        Scalar: ("read", ("central.calculus.scalars.is_real_constant",), _scalar_shape),
+        Graded: ("order", ("central.objects.kind.degree_reading",), _anything),
+        NonCommuting: ("order", ("central.calculus.scalars.order_profile",), _anything),
+        AntiCommuting: ("order", ("central.calculus.scalars.order_profile",), _anything),
+        Symmetric: ("read", slots, _slot_symmetry_shape),
+        Antisymmetric: ("read", slots, _slot_symmetry_shape),
+        SlotSymmetries: ("read", slots, _slot_symmetry_shape),
+        GradedAntisymmetric: ("read", slots, _slot_symmetry_shape),
+        NonDegenerate: ("read", ("proof.kernel.extensionality.nondegeneracy_source",), _anything),
+        GradedCommutative: ("read", ("central.calculus.scalars._order_by_typing",), _anything),
+        Closed: ("annotation", (), _closed_annotation),
+        Poisson: ("annotation", (), _poisson_annotation),
+    }
+
+
 class _ExprTable:
     """THE registry's exact-expression table (K-SAG F26 C, KC S-1): a mapping
     ``expr -> {property type: property}`` filed under THE identity key
@@ -466,6 +587,7 @@ class PropertyRegistry:
         refuse_registry_subject(expr=expr)
         self._numeral_order_conflict(prop, expr=expr)
         self._order_declaration_conflict(prop, expr=expr)
+        self._unread_declaration_conflict(prop, expr=expr)
         self._version += 1
         bucket = self._props[expr]
         kind = type(prop)
@@ -560,6 +682,32 @@ class PropertyRegistry:
         raise ConflictingDeclarationError(
             f"{prop!r} declared on {subject}: {why}. The library reads the order of such a node from its "
             "parts and its type, and a declaration it does not read would be lost"
+        )
+
+    def _unread_declaration_conflict(self, prop: Property, *, expr: Optional[Expr] = None,
+                                     cls: Optional[Type[Expr]] = None) -> None:
+        """THE unread-declaration guard of both declaration paths (K-SAG
+        F26-T T0.0, Q-T00-4): a library property is accepted only on a
+        subject shape some judge reads, or as an annotation the object's
+        type does not contradict (:func:`declaration_readers`); otherwise
+        :class:`~jacopy.errors.ConflictingDeclarationError`. A caller's
+        property class is the caller's business (no library reader is
+        asked of it)."""
+        row = None
+        for klass, entry in declaration_readers().items():
+            if type(prop) is klass:  # by identity: a caller's subclass is its own property
+                row = entry
+                break
+        if row is None:
+            return
+        why = row[2](expr=expr, cls=cls, registry=self)
+        if why is None:
+            return
+        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+        subject = f"the class {cls.__name__}" if cls is not None else repr(expr)
+        raise ConflictingDeclarationError(
+            f"{prop!r} declared on {subject}: {why}. A declaration no judge reads would be lost"
         )
 
     @staticmethod
@@ -884,6 +1032,7 @@ class PropertyRegistry:
             raise TypeError("declare_for_class: `prop` must be a Property")
         self._numeral_order_conflict(prop, cls=cls)
         self._order_declaration_conflict(prop, cls=cls)
+        self._unread_declaration_conflict(prop, cls=cls)
         bucket = self._by_class.opened(cls)
         kind = type(prop)
         if bucket.holds(kind):

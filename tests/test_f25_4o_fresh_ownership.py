@@ -13,7 +13,7 @@ from jacopy.central.objects import Bundle, functions, vector_fields
 from jacopy.core.expr import Symbol
 from jacopy.core.fresh import fresh_unclaimed_name
 from jacopy.core.pairing import Pairing
-from jacopy.core.properties import Graded, ProofRef, Provenance, Scalar
+from jacopy.core.properties import Closed, Graded, ProofRef, Provenance, Scalar
 from jacopy.core.registry import PropertyRegistry
 
 
@@ -46,7 +46,8 @@ def test_a_derived_declaration_owns_its_name_in_strict_mode():
 def test_a_name_inside_a_declared_expression_is_claimed():
     reg = PropertyRegistry()
     (X,) = vector_fields("X")
-    reg.declare(Pairing(Symbol("h"), X), Scalar())
+    # an annotation (Scalar on a compound is read by no judge and is refused since K-SAG F26-T T0.0)
+    reg.declare(Pairing(Symbol("h"), X), Closed())
     assert fresh_unclaimed_name("h", registry=reg) == "h1"
 
 
