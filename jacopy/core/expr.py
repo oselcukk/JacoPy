@@ -32,6 +32,34 @@ def slots_reduce_ex(obj, protocol):
     return object.__reduce_ex__(obj, max(protocol, 2))
 
 
+def slot_state(obj):
+    """The default pickle / copy state of ``obj``, captured by hand: what
+    ``object.__getstate__`` returns (Python 3.11+) and what the protocol-2
+    reduction builds on Python 3.10, which has no ``object.__getstate__``:
+    the instance dictionary (``None`` when absent or empty), paired with a
+    dictionary of the SET slots along the class's MRO
+    (``copyreg._slotnames``) when there is one."""
+    import copyreg
+
+    try:
+        d = object.__getattribute__(obj, "__dict__")
+    except AttributeError:
+        d = None
+    state = d if d else None
+    slots = {}
+    for name in copyreg._slotnames(type(obj)):
+        try:
+            slots[name] = getattr(obj, name)
+        except AttributeError:
+            continue
+    return (state, slots) if slots else state
+
+
+#: the default state of an object: ``object.__getstate__`` where Python has it (3.11+), else
+#: :func:`slot_state` (Python 3.10, which ``requires-python >= 3.10`` admits)
+_object_state = getattr(object, "__getstate__", None) or slot_state
+
+
 class NodeMeta:
     """What the library knows of ONE node of a PURE library tree (K-SAG
     PERF-2): every node of the tree (its edges, all the way down) is of a
@@ -77,7 +105,7 @@ class Expr(ABC):
         # the default slot state without the library's per-node cache (a NodeMeta in ``_meta``):
         # a pickle or copy carries the node's fields only (K-SAG PERF-2; a caller's own ``_meta``
         # value, which is no NodeMeta, is carried as before)
-        state = object.__getstate__(self)
+        state = _object_state(self)
         if type(state) is tuple and len(state) == 2 and type(state[1]) is dict \
                 and type(state[1].get("_meta")) is NodeMeta:
             slots = {k: v for k, v in state[1].items() if k != "_meta"}

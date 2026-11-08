@@ -19,11 +19,15 @@ from jacopy.central.objects import forms, functions, vector_fields
 from jacopy.central.objects.form import Form
 from jacopy.central.objects.vector_field import VectorField
 from jacopy.core import trust
-from jacopy.core.expr import META_OF, Expr, Integer, Neg, NodeMeta, Product, Rational, Sum
+from jacopy.core.expr import META_OF, Expr, Integer, Neg, NodeMeta, Product, Rational, Sum, slot_state
 from jacopy.core.fields import field_values, rebuilt_as
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
+
+#: the interpreter's default object state: ``object.__getstate__`` (Python 3.11+), else the hand capture
+#: Python 3.10 runs (``slot_state``, tested against the former where both exist)
+_DEFAULT_STATE = getattr(object, "__getstate__", None) or slot_state
 
 
 class MyForm(Form):
@@ -119,10 +123,10 @@ def test_s1_twin_the_state_is_the_fields_alone():
     for x in _nodes():
         if type(x).__reduce__ is not object.__reduce__ or not trust.pure_library_tree(x):
             continue
-        before = object.__getstate__(x)
+        before = _DEFAULT_STATE(x)
         if _meta(x) is None:
             object.__setattr__(x, "_meta", NodeMeta())
-        assert x.__getstate__() == _without_meta(object.__getstate__(x)) == _without_meta(before), x
+        assert x.__getstate__() == _without_meta(_DEFAULT_STATE(x)) == _without_meta(before), x
         assert field_values(x) == [(k, v) for k, v in field_values(x) if type(v) is not NodeMeta]
         assert all(k != "_meta" for k, _v in field_values(x)), x
 
@@ -152,8 +156,74 @@ def test_s1_wrong_fix_the_default_state_carries_the_cache(monkeypatch):
     f, g = functions("f g", registry=reg)
     x = Sum(f, g)
     object.__setattr__(x, "_meta", NodeMeta())
-    monkeypatch.setattr(Expr, "__getstate__", object.__getstate__)
+    monkeypatch.setattr(Expr, "__getstate__", _DEFAULT_STATE)
     assert type(_meta(pickle.loads(pickle.dumps(x)))) is NodeMeta  # the red the test above guards
+
+
+# ------------------------------------------------------------ Python 3.10: no object.__getstate__ (K1 PERF2 M)
+
+
+def _state_nodes():
+    """library, caller (with an instance dictionary) and caller-own-``_meta`` nodes, some marked"""
+    out = list(_nodes()) + [OwnMetaVF("Z")]
+    loose = MyVF("W")
+    loose.extra = 3  # a caller node's instance dictionary entry
+    out.append(loose)
+    for x in out:
+        if type(x).__reduce__ is object.__reduce__ and _meta(x) is None and trust.pure_library_tree(x):
+            object.__setattr__(x, "_meta", NodeMeta())
+    return out
+
+
+@pytest.mark.skipif(not hasattr(object, "__getstate__"), reason="Python 3.10: no object.__getstate__ to compare")
+def test_310_twin_the_hand_capture_is_the_interpreters_default_state():
+    for x in _state_nodes():
+        assert slot_state(x) == object.__getstate__(x), x
+    # a slotted non-node value and a plain object: the same rule
+    reg = PropertyRegistry()
+    assert slot_state(reg) == object.__getstate__(reg)
+    assert slot_state(NodeMeta()) == object.__getstate__(NodeMeta())
+
+
+def test_310_the_branch_without_object_getstate_pickles_and_copies_the_fields_alone(monkeypatch):
+    # the Python 3.10 branch of Expr.__getstate__, run on this interpreter
+    from jacopy.core import expr
+
+    monkeypatch.setattr(expr, "_object_state", slot_state)
+    for x in _state_nodes():
+        assert x.__getstate__() == _without_meta(slot_state(x)), x
+        for proto in range(pickle.HIGHEST_PROTOCOL + 1):
+            y = pickle.loads(pickle.dumps(x, proto))
+            assert type(y) is type(x) and type(_meta(y)) is not NodeMeta, (x, proto)
+            if trust.pure_library_tree(x):
+                assert y == x and hash(y) == hash(x), (x, proto)
+        for y in (copy.copy(x), copy.deepcopy(x)):
+            assert type(_meta(y)) is not NodeMeta, x
+    m = pickle.loads(pickle.dumps(OwnMetaVF("Z")))
+    assert m._meta == {"colour": "red"}  # a caller's own ``_meta`` value is its field, carried
+    loose = MyVF("W")
+    loose.extra = 3
+    assert copy.deepcopy(loose).extra == 3 and pickle.loads(pickle.dumps(loose)).extra == 3
+
+
+def test_310_the_state_branch_is_the_interpreters():
+    from jacopy.core import expr
+
+    if hasattr(object, "__getstate__"):
+        assert expr._object_state is object.__getstate__
+    else:
+        assert expr._object_state is slot_state
+
+
+def test_310_wrong_fix_a_state_without_the_slots_loses_the_fields(monkeypatch):
+    # a hand capture reading the instance dictionary alone (no slots) would drop every slotted field
+    from jacopy.core import expr
+
+    monkeypatch.setattr(expr, "_object_state", lambda obj: getattr(obj, "__dict__", None) or None)
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    assert field_values(f)
+    assert field_values(pickle.loads(pickle.dumps(f))) == []  # red: the slotted fields are gone
 
 
 def test_s1_every_library_node_class_still_builds_and_has_the_slot():
@@ -490,3 +560,202 @@ def test_s4_wrong_fix_a_scan_trusting_every_pure_edge_keeps_the_stale_hash(monke
     first = hash(node)
     MyCalc.identity_fields = lambda self: ("another",)
     assert hash(node) == first != _hash_reference(node)  # red: the payload's change is missed
+
+
+# ------------------------------------------------------------ K1 PERF2 finding 1: no value trusted for its class
+#
+# A LIBRARY calculus (or structure, or hook) may carry a caller's node in what the key reads of it. The
+# hash is kept only when every value the key reads, all the way down, is library-plain; a library class
+# vouches for nothing by itself.
+
+
+def _caller_pv():
+    from jacopy.central.objects.multivector import PVector
+
+    class MyPV(PVector):
+        pass
+
+    return MyPV
+
+
+def _library_fn():
+    from jacopy.packages.poisson.tilde import _tilde_koszul
+
+    return _tilde_koszul
+
+
+def _poisson(pv_class):
+    from jacopy.packages.poisson.core import PoissonStructure
+
+    return PoissonStructure(pv_class("pi", degree=2))
+
+
+def _f():
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    return f
+
+
+def _tilde_d_node(P, f):
+    from jacopy.algebra.derivation import Act
+    from jacopy.packages.poisson.tilde import tilde_calculus
+
+    return Act(tilde_calculus(P).d, f)
+
+
+def _structure_only(P, f):
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import BracketCalculus
+
+    fn = _library_fn()
+    return Act(BracketCalculus("k1-structure", anchor=fn, bracket=fn, structure=P).d, f)
+
+
+def _anchor_only(P, f):
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import BracketCalculus
+
+    return Act(BracketCalculus("k1-anchor", anchor=P.sharp_vf, bracket=_library_fn()).d, f)
+
+
+def _hook_only(P, f):
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import BracketCalculus, CalculusHook
+
+    fn = _library_fn()
+    return Act(BracketCalculus("k1-hook", anchor=fn, bracket=CalculusHook(fn, P)).d, f)
+
+
+def _tilde_lie_node(P, f):
+    from jacopy.algebra.derivation import Act
+    from jacopy.packages.poisson.tilde import tilde_calculus
+
+    (X,) = vector_fields("X")
+    return Act(tilde_calculus(P).lie(X), f)
+
+
+def _nested_in_a_compound(P, f):
+    reg = PropertyRegistry()
+    (g,) = functions("g", registry=reg)
+    return Sum(_tilde_d_node(P, f), Product(g, f))
+
+
+_BUILDERS = [_tilde_d_node, _structure_only, _anchor_only, _hook_only, _tilde_lie_node, _nested_in_a_compound]
+
+
+def test_k1_the_verifiers_counterexample_a_caller_multivector_behind_a_library_calculus():
+    MyPV = _caller_pv()
+    P = _poisson(MyPV)
+    f = _f()
+    n = _tilde_d_node(P, f)
+    assert trust.pure_library_tree(n) and type(_meta(n)) is NodeMeta  # the edge-only mark, as before
+    first = hash(n)
+    assert type(_meta(n).hash) is not int and not trust.hash_keepable(n, n._key())  # not kept
+    MyPV._key = lambda self: ("other",)  # assigned after use
+    n2 = _tilde_d_node(P, f)
+    assert n == n2
+    assert hash(n) == hash(n2) == _hash_reference(n) != first
+    assert n2 in {n} and n in {n2}
+
+
+@pytest.mark.parametrize("build", _BUILDERS, ids=lambda b: b.__name__)
+def test_k1_twin_every_path_to_a_caller_node_is_re_asked(build):
+    MyPV = _caller_pv()
+    P = _poisson(MyPV)
+    f = _f()
+    n = build(P, f)
+    trust.honest_identity(n)
+    first = hash(n)
+    assert first == _hash_reference(n) and hash(n) == first
+    assert type(_meta(n).hash) is not int, build  # the caller's node is reached: never kept
+    # the node whose own key reads the caller's node (in the nested case its compound holds it as a
+    # child: the CHILDREN tuple's own hash may be cached by the interpreter, CPython 3.14+, so the
+    # uncached reference of the compound does not move either; the child does)
+    inner = n.children[0] if build is _nested_in_a_compound else n
+    inner_first = hash(inner)
+    MyPV._key = lambda self: ("other", self._name)  # assigned after use
+    n2 = build(P, f)
+    assert hash(n) == _hash_reference(n), build
+    assert hash(inner) == _hash_reference(inner) != inner_first, build  # the next hash sees the late method
+    if n == n2 and build is not _nested_in_a_compound:
+        assert hash(n) == hash(n2) and n2 in {n}, build
+
+
+@pytest.mark.parametrize("build", _BUILDERS, ids=lambda b: b.__name__)
+def test_k1_twin_the_same_trees_of_library_values_keep_their_hash(build):
+    from jacopy.central.objects.multivector import PVector
+
+    P = _poisson(PVector)
+    f = _f()
+    n = build(P, f)
+    trust.honest_identity(n)
+    assert hash(n) == _hash_reference(n) and hash(n) == _hash_reference(n)
+    assert type(_meta(n).hash) is int, build  # kept: every value its key reads is library-plain
+    assert n == build(P, f) and hash(n) == hash(build(P, f))
+
+
+def test_k1_a_caller_value_anywhere_in_a_calculus_identity_is_not_plain():
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.calculus.bracket_calculus import BracketCalculus
+    from jacopy.central.objects.bundle import Bundle
+    from jacopy.central.objects.multivector import PVector
+
+    class MyBundle(Bundle):
+        pass
+
+    fn = _library_fn()
+    f = _f()
+    lib = BracketCalculus("k1-lib", anchor=fn, bracket=fn, structure=_poisson(PVector))
+    assert trust.hash_keepable(f, (f, lib))
+    for calc in (
+        BracketCalculus("k1-lambda", anchor=lambda s: s, bracket=fn),  # a caller's function
+        BracketCalculus("k1-bundle", anchor=fn, bracket=fn, bundle=MyBundle("E", dim=2)),  # a caller's bundle
+        BracketCalculus("k1-pv", anchor=fn, bracket=fn, structure=_poisson(_caller_pv())),
+        BracketCalculus("k1-deep", anchor=fn, bracket=fn,
+                        structure=_poisson(lambda name, degree: PVector(name, degree=degree,
+                                                                        bundle=MyBundle("F", dim=3)))),
+    ):
+        assert not trust.hash_keepable(f, (f, calc)), calc
+        n = Act(calc.d, f)
+        trust.honest_identity(n)
+        assert hash(n) == _hash_reference(n) and type(_meta(n).hash) is not int, calc
+    # a caller's object inside a library value object's stored state, and a mutable container
+    assert not trust.hash_keepable(f, (f, [1]))
+    assert not trust.hash_keepable(f, (f, PVector("pi", degree=2, bundle=MyBundle("G", dim=2))))
+
+
+def test_k1_a_shared_or_cyclic_value_is_scanned_once_and_still_judged():
+    from jacopy.central.objects.multivector import PVector
+
+    MyPV = _caller_pv()
+    f = _f()
+    lib = PVector("pi", degree=2)
+    assert trust.hash_keepable(f, (lib, lib, (lib,)))
+    assert not trust.hash_keepable(f, (lib, MyPV("pi", degree=2), lib))
+
+
+def _class_trusting(original):
+    """the K1-refused rule: a library calculus is plain for its class alone (its identity unscanned)"""
+    from jacopy.central.calculus.bracket_calculus import BracketCalculus
+
+    def scan(v, t, stack):
+        if trust.is_library_class(t) and trust.is_nominal_class(t, BracketCalculus):
+            return True
+        return original(v, t, stack)
+
+    return scan
+
+
+def test_k1_wrong_fix_trusting_a_library_calculus_for_its_class_keeps_the_stale_hash(monkeypatch):
+    monkeypatch.setattr(trust, "_library_value", _class_trusting(trust._library_value))
+    MyPV = _caller_pv()
+    P = _poisson(MyPV)
+    f = _f()
+    n = _tilde_d_node(P, f)
+    trust.honest_identity(n)
+    first = hash(n)
+    assert type(_meta(n).hash) is int  # kept on the class alone
+    MyPV._key = lambda self: ("other",)
+    n2 = _tilde_d_node(P, f)
+    assert n == n2 and hash(n) == first != hash(n2)  # red: equal nodes, different hashes
+    assert n2 not in {n}

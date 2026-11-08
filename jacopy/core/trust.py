@@ -901,25 +901,41 @@ _PLAIN_HASH_TYPES = frozenset(id(t) for t in (str, int, bool, float, type(None),
 def hash_keepable(node, key) -> bool:
     """May the library hash of the MARKED node ``node`` (a pure library
     tree), computed from ``key`` (its ``_key()``), be kept in its mark
-    (K-SAG PERF-2)? Only when every leaf of ``key`` (through exact tuples
-    and frozensets) is a PLAIN value (:func:`_plain_value`): an exact builtin
-    scalar; a compound expression carrying the mark with its own hash kept;
-    an atom of a library class every field of which is a plain value, an
-    exact ``Degree`` or a library ``Bundle`` of plain fields. Then the hash
-    is the library's code over immutable values alone.
+    (K-SAG PERF-2)? Only when EVERY value the key reads, all the way down,
+    is library-plain (:func:`_plain_value`); then the hash is the library's
+    code over immutable library values alone, and it can never go stale.
 
-    The pure-tree mark reads EDGES only: an atom's non-edge PAYLOAD — a
-    caller-made calculus behind ``d`` (its ``identity_fields`` feed ``d``'s
-    key; KC r3 K-5), a caller's bracket object in a ``BracketApply`` — is no
-    edge, so the mark does not vouch for it. A key reaching any other value
-    is hashed afresh at every call, as before: a caller's object is re-asked
-    (D1)."""
+    The rule is one and recursive; no value is trusted for its class alone.
+    A value of a library class is plain only when everything the library
+    reads of it is plain in turn: an atom's fields; a calculus' identity
+    fields (what the operators' keys read of it); a structure's identity
+    fields where a callable's identity reads them; any other library value
+    object's whole stored state. A caller's node or object anywhere on that
+    path — a caller's multivector behind a library Poisson structure behind a
+    library calculus behind ``d̃`` (K1 PERF2 finding 1), a caller-made
+    calculus (KC r3 K-5), a caller's bracket object in a ``BracketApply`` —
+    makes the key not plain: it is hashed afresh at every call, as before,
+    and a caller's code is re-asked (invariant D1). The pure-tree mark reads
+    EDGES only, so it never vouches for a payload: this scan does."""
     return _plain_value(key)
 
 
+class _IdentityOf:
+    """A value whose IDENTITY (not its whole state) is what the key reads:
+    the object a method is bound to (:func:`jacopy.core.order.callable_identity`
+    reads it through ``_object_identity``)."""
+
+    __slots__ = ("obj",)
+
+    def __init__(self, obj) -> None:
+        self.obj = obj
+
+
 def _plain_value(root) -> bool:
-    """:func:`hash_keepable`'s test of one value (iterative)."""
+    """:func:`hash_keepable`'s test of one value (iterative; a value met
+    twice — shared, or on a cycle — is scanned once)."""
     stack = [root]
+    seen = {}  # id -> the composite value scanned (held here: an id is never reused during the scan)
     while stack:
         v = stack.pop()
         t = type(v)
@@ -928,24 +944,33 @@ def _plain_value(root) -> bool:
         if t is tuple or t is frozenset:
             stack.extend(v)
             continue
+        if seen.get(id(v)) is v:
+            continue
+        seen[id(v)] = v
+        if t is _IdentityOf:
+            if not _identity_reads(v.obj, stack):
+                return False
+            continue
         if _HONEST_LIBRARY.get(id(t)) is t and _is_expr(v):
             if not _is_atom(v):
                 meta = getattr(v, "_meta", None)
-                if type(meta) is _NODE_META[0] and type(meta.hash) is int:
-                    continue  # a marked compound whose own key passed this test
-                return False
-            stack.extend(_atom_fields(v))
+                if type(meta) is _NODE_META[0]:
+                    if type(meta.hash) is int:
+                        continue  # a marked compound whose own key passed this test
+                    if meta.hash is not None:
+                        return False  # a marked compound whose key did not: hashed afresh
+            # a node of an honest library class: its key reads its fields (edges and payload)
+            stack.extend(_stored_values(v))
             continue
-        if _library_value(v, t):
-            continue
-        return False
+        if not _library_value(v, t, stack):
+            return False
     return True
 
 
-def _atom_fields(a) -> list:
-    """Every field value of the library atom ``a`` (its slots and instance
-    dictionary, :func:`jacopy.core.fields.field_values`; the pure-tree mark
-    is no field)."""
+def _stored_values(a) -> list:
+    """Every stored value of the library object ``a`` (its slots along the
+    MRO and its instance dictionary, :func:`jacopy.core.fields.field_values`;
+    the pure-tree mark is no field)."""
     fields = _FIELDS[0]
     if fields is None:
         from jacopy.core import fields
@@ -954,25 +979,69 @@ def _atom_fields(a) -> list:
     return [v for _name, v in fields.field_values(a)]
 
 
-def _library_value(v, t) -> bool:
-    """An exact library ``Degree``; a bundle of a library class whose name is
-    an exact ``str`` and whose dimension an exact ``int`` or ``None``; a
-    calculus of a LIBRARY calculus class (its identity fields are the
-    snapshot its constructor took, read by library code; a caller's
-    subclass may answer them with code of its own: refused, KC r3 K-5):
-    values hashed by library code over what never changes."""
+def _identity_reads(obj, stack) -> bool:
+    """``obj``'s identity as :func:`jacopy.core.order.callable_identity`
+    reads it: a LIBRARY class stating ``identity_fields`` is read through
+    them (pushed onto ``stack``: each is scanned in turn); anything else is
+    identified by a process-local serial, the identity of an object the
+    library does not know — not plain."""
+    t = type(obj)
+    own = getattr(t, "identity_fields", None)
+    if isinstance(obj, type) or not is_library_class(t) or not callable(own):
+        return False
+    stack.extend(own(obj))
+    return True
+
+
+def _library_value(v, t, stack) -> bool:
+    """Is the non-expression value ``v`` (of class ``t``) plain, given that
+    what it reads is pushed onto ``stack`` to be scanned in turn?
+
+    * an exact library ``Degree`` (immutable integer terms);
+    * a LIBRARY function (:func:`jacopy.core.order.callable_identity` keys
+      it by module and qualified name); a method: its function, and the
+      identity of the object it is bound to (:class:`_IdentityOf`);
+    * a bundle of a library class whose name is an exact ``str`` and whose
+      dimension an exact ``int`` or ``None`` (``Bundle._key``);
+    * a calculus of a LIBRARY calculus class: its identity fields (the
+      snapshot its constructor took — name, bundle, anchor, bracket, grading
+      hooks, structure), all of which the operators' keys read of it besides
+      the claim source kinds it decides once and keeps (``source_kind_of``)
+      and its fixed flags;
+    * a callable object of a library class stating ``identity_fields`` (a
+      library hook): those fields (``callable_identity``);
+    * any other value of a library class: its whole stored state.
+
+    Anything else — a caller's class (a subclass of a library class
+    included: it may answer with code of its own, KC r3 K-5), a caller's
+    function or callable, a mutable container — is not plain."""
+    import types
+
     from jacopy.central.calculus.bracket_calculus import BracketCalculus  # noqa: WPS433 - above core
     from jacopy.central.objects.bundle import Bundle  # noqa: WPS433 - the bundle sits above core
+    from jacopy.core.order import _library_function  # noqa: WPS433
     from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
 
     if t is Degree:
         return True
-    if not is_library_class(t):
-        return False
+    if t is types.FunctionType:
+        return _library_function(v)
+    if t is types.MethodType:
+        stack.append(v.__func__)
+        stack.append(_IdentityOf(v.__self__))
+        return True
+    if not is_library_class(t) or _is_expr(v):
+        return False  # a caller's class; a node of a class not verified honest (:data:`_HONEST_LIBRARY`)
     if is_nominal_class(t, Bundle):
         name, dim = Bundle.name.fget(v), Bundle.dim.fget(v)
         return type(name) is str and (dim is None or type(dim) is int)
-    return is_nominal_class(t, BracketCalculus)
+    if is_nominal_class(t, BracketCalculus):
+        stack.extend(BracketCalculus.identity_fields(v))
+        return True
+    if callable(v) and callable(getattr(t, "identity_fields", None)):
+        return _identity_reads(v, stack)
+    stack.extend(_stored_values(v))
+    return True
 
 
 def _marked_pure(x, t) -> bool:
