@@ -86,7 +86,7 @@ def made_any() -> bool:
     return _made_any()
 
 
-def _phase1_kind(k) -> bool:
+def _phase1_kind(k: "Kind") -> bool:
     """Is ``k`` a type a caller node is abstracted at (:data:`ABSTRACTED_KINDS`;
     a concrete form / multivector degree; never a zero, an any-degree zero or
     a degree equation: no value claim is inherited)?"""

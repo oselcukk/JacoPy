@@ -518,3 +518,50 @@ def test_a_neutral_property_is_accepted_everywhere():
     w = T._world()
     for subject in (w["a2"], w["X"], Sum(w["f2"], w["g2"]), metric("g")):
         w["reg"].declare(subject, NonDegenerate())
+
+
+# --------------------------------------------------------------------- #
+# lane E note: a registry rebuilt from a record does not depend on order #
+# --------------------------------------------------------------------- #
+
+
+class _Record:
+    def __init__(self, requires):
+        self.requires = tuple(requires)
+
+
+def _compound_record():
+    """A record whose registry facts are a compound's ``Graded(0)`` and its operands' (read in that order)."""
+    from jacopy.core.registry import track_reads
+    from jacopy.proof.registry_facts import facts_from_log, facts_of, requirement_records
+
+    w = T._world()
+    fg = Product(w["f2"], w["g2"])
+    w["reg"].declare(fg, Graded(0))
+    with track_reads() as log:
+        for e in (fg, w["f2"], w["g2"]):
+            w["reg"].get(e, Graded)
+    res = _Record(requirement_records(facts_from_log(log)))
+    exprs = [f.expr for f in facts_of(res.requires) if f.declared and not f.raw]
+    assert len(exprs) == 3, exprs  # the compound and its operands
+    return res, fg
+
+
+def test_a_rebuilt_registry_declares_operands_before_their_compound():
+    from jacopy.proof.result import _registry_of_requirements
+
+    res, fg = _compound_record()
+    for order in (list(res.requires), list(reversed(res.requires))):
+        reg = _registry_of_requirements(order)
+        assert reg is not None and reg.get(fg, Graded) == Graded(0)
+
+
+def test_wrong_fix_a_rebuilt_registry_in_the_records_order(monkeypatch):
+    import jacopy.proof.result as RES
+
+    import jacopy.core.fields as F
+
+    res, fg = _compound_record()
+    compound_first = sorted(res.requires, key=lambda q: 0 if fg._repr_inner() in str(q) else 1)
+    monkeypatch.setattr(F, "iter_identity_nodes", lambda e: iter(()))  # WRONG-FIX: the record's own order
+    assert RES._registry_of_requirements(compound_first) is None

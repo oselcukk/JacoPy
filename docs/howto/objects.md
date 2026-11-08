@@ -115,7 +115,9 @@ statement about a map of TWO slots; evaluating such a head on more slots raises
 `MultiEvalSlotError`, and a symmetry of more slots is declared with
 `SlotSymmetries(n, generators)`. A declaration no judge would read is refused with
 `ConflictingDeclarationError`: `Scalar` on a compound such as `f + g` (a compound is constant
-by its parts), and a slot symmetry on a compound head such as `a ^ b` or `T + U`. `Closed`
+by its parts) or on an object whose type is no function (a 1-form, a vector field, `d`, a
+metric: the constant judgment reads the type), and a slot symmetry on a compound head such as
+`a ^ b` or `T + U`. `Closed`
 and `Poisson` are annotations: they grant nothing, so no engine acts on them until a rule
 reads them (declaring `Closed` does not make the tangent engine reduce $d\omega$ to zero),
 and they are refused only where the object's own type contradicts them (`Closed` on a
@@ -132,7 +134,9 @@ Order declarations (`NonCommuting`, `AntiCommuting` and `Graded`) are made with
   or of a slot-carrying object such as `g(X, Y)` or `{f, g}`, from its parts, and a
   simplification that expands or regroups it would lose a restriction stated of it. So
   `reg.declare(f + g, NonCommuting())`, or the same declaration for a whole compound class,
-  raises `ConflictingDeclarationError`.
+  raises `ConflictingDeclarationError`. `AntiCommuting` states an odd element: on an
+  object whose type gives it an even degree (`L_X`, a degree-0 derivation, a metric, a
+  2-form) it is refused.
 - `Graded` must agree with the degree the library reads from the object's type: a 1-form
   is of degree 1, `X ^ Y` of degree 2, a function such as `f + g` or `g(X, Y)` of degree 0.
   An operator has its own degree (`d` 1, `ι_X` −1) and a tensor or a metric degree 0.
@@ -143,13 +147,18 @@ Order declarations (`NonCommuting`, `AntiCommuting` and `Graded`) are made with
   arises later (an operand re-declared after its compound) is caught when the degree is
   read: every proof touching the object stays open, naming the conflicting declaration. A
   symbolic degree such as `Graded(n)` on a 1-form is read as the equation `n = 1`, which a
-  proof that relies on it lists among its requirements.
+  proof that relies on it lists among its requirements; the equations of all the symbolic
+  declarations must have a common integer solution (`Graded(n)` on a 1-form and on a 2-form
+  is refused). An operator built of others has the degree its parts give it (`[d, ι_X]` 0).
 - `reg.declare_for_predicate` takes no order declaration at all: the objects a predicate
   matches cannot be checked when it is declared.
 
 The other properties may be declared by a predicate, and on a compound where a judge reads
-them (`GradedCommutative`, `NonDegenerate`, the annotations); an order property may be
-declared on your own subclass node (`MySum(f, g)`), which the library never rewrites.
+them (`GradedCommutative`, `NonDegenerate`, the annotations); a predicate's declaration is
+checked on each object it matches when that object is typed, and one no judge reads there
+(`Symmetric` on a wedge, `Scalar` on a sum) leaves every proof holding the object open. An
+order property may be declared on your own subclass node (`MySum(f, g)`), which the library
+never rewrites.
 
 | Mathematics | In code | Meaning | Read by the engines |
 |---|---|---|---|

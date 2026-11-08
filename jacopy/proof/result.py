@@ -800,14 +800,21 @@ def _theorem_requirements(theorem, registry=FROM_CONTEXT):
 def _registry_of_requirements(requires):
     """A registry declaring exactly the declared registry facts among
     ``requires`` (``None`` when there are none or one cannot be rebuilt:
-    the gate then types without a registry — default reject)."""
+    the gate then types without a registry — default reject). The facts
+    are declared operands first (by the size of their subject, the record's
+    own order among equals): a compound's ``Graded`` is judged against the
+    degree its operands' declarations give it, so the rebuilt registry does
+    not depend on the order the record lists them in (K-SAG F26-T T0.0 gate
+    r1; lane E note)."""
     facts = [f for f in facts_of(requires) if f.declared and not f.raw]
     if not facts:
         return None
+    from jacopy.core.fields import iter_identity_nodes
     from jacopy.core.registry import PropertyRegistry
 
     reg = PropertyRegistry()
     try:
+        facts.sort(key=lambda f: sum(1 for _ in iter_identity_nodes(f.expr)))
         for f in facts:
             cls, payload = f.value
             reg.declare(f.expr, cls(**dict(payload)))
@@ -886,6 +893,8 @@ def check_goal(lhs: Expr, rhs: Expr, registry=None) -> Optional[str]:
         return clash
 
     with kind_cache(registry):
+        a: "Kind"
+        b: "Kind"
         a, b = kind_of(lhs, registry), kind_of(rhs, registry)
         for side, e, k in (("left", lhs, a), ("right", rhs, b)):
             if k.kind == "mismatch":

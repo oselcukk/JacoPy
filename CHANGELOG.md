@@ -11,6 +11,40 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG Phase 2.6, lane T stage T0.0: one degree reading judge)
+
+A node's degree is read in one place (`central/objects/kind.py`: `own_degree`, `declared_graded`,
+`degree_reading`, `anticommuting_parity`); a declaration that contradicts the node's own degree is refused
+when it is made and, should it be there anyway, when it is read (no proof path closes a goal holding it).
+
+- `Graded` is compared with the degree the node's type gives it on every node: a form, a p-vector and a
+  vector field their degree; an operator atom its own degree (`d` 1, `L_X` 0, `ι_X` −1, `Derivation("D", k)`
+  k); a compound operator the degree its operands give it (`[d, ι_X]` 0, `d·d` 2); a tensor leaf (`Metric`,
+  `InverseMetric`, `Tensor`) 0. `Graded(1)` on a metric, `Graded(0)` on `d`, `Graded(2)` on a caller's
+  1-form are refused. A compound the typing calls a tensor (`a ⊗ X`, `a + X`) reads no degree, so a
+  `Graded` on it is refused.
+- A library class whose instances carry a degree of their own (`Form`, `PVector`, every derivation class,
+  `ConnectionCoefficient`, `KroneckerDelta`, `ConnectionForm`, `ExteriorDerivative`, ...) refuses
+  `declare_for_class(cls, Graded(k))`: declare the degree on the instances.
+- A symbolic `Graded(n)` on a leaf is read as an equation (`n = 1` for `d`), stated in the verdict's
+  `requires` as a caller assumption; the equations of all a registry's symbolic declarations must have a
+  common integer solution (`Graded(n)` on a 1-form and on a 2-form is refused). On a node with Expr edges a
+  symbolic degree is accepted only when it is exactly the type's (`Graded(n)` on `an + bn`).
+- A declaration on a library node with Expr edges whose operands changed after it was made (the node's
+  type now gives another degree, or none) is refused when read.
+- `AntiCommuting` states an odd element: refused on a leaf whose type gives an even degree (`L_X`,
+  `Derivation("Dz", 0)`, a metric, an even form, a tensor class); on a node of a symbolic degree the
+  oddness is stated in `requires` ("its own degree n is odd").
+- A library property is accepted only on a subject shape some judgment reads (the unread-declaration
+  guard): `Scalar` on an atom whose type is no function (a form, a vector field, an operator, a tensor)
+  and on a compound; a slot symmetry (`Symmetric`, `Antisymmetric`, `SlotSymmetries`,
+  `GradedAntisymmetric`) on a compound head; `Closed` on a node that is no form; `Poisson` on a node that
+  is no bivector. The predicate route is judged where a matched node is read: a predicate that declares
+  `Symmetric` on a wedge makes every goal holding a wedge RESIDUAL.
+- `show_equal` returns a `CertifiedChain` (a `ProofChain`) carrying the verdict's `requires`.
+- A caller's `degree` property that raises while the goal is typed is reported as the caller's code
+  failing ("the engine raised ..."), the boundary `prove`, `certify` and `show_equal` share.
+
 ### Breaking (K-SAG Phase 2.6: lanes O, C and the merge MERGE-F26-OC)
 
 Fixes of the merge (MERGE-F26-OC fix round 1):

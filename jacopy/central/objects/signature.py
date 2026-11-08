@@ -263,7 +263,9 @@ def _multivector_slot(op):
 
 
 def _stated_multivector_degree(op):
-    return op.multivector_degree
+    from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1 K-2)
+
+    return own_degree(op, mode="raw", attr="multivector_degree")
 
 
 INTERIOR = Signature(
@@ -316,7 +318,7 @@ def _kinds():
     return K
 
 
-def _operand_degree(k):
+def _operand_degree(k: "Kind"):
     """The degree an operand kind states: a function is a 0-vector, a vector a
     1-vector, a multivector its degree."""
     if k.kind == "function":
@@ -365,7 +367,7 @@ def _join(results):
     return out
 
 
-def _match(pattern: Arg, inner, bindings) -> Optional[dict]:
+def _match(pattern: Arg, inner: "Kind", bindings) -> Optional[dict]:
     if inner.kind != pattern.kind:
         return None
     if pattern.parts != (inner.parts is not None):
@@ -533,7 +535,7 @@ _LOG: List[dict] = []
 _STATS = {"agree": 0, "diverge": 0, "raised": 0}
 
 
-def _describe(k) -> tuple:
+def _describe(k: "Kind") -> tuple:
     bundle = k.bundle
     name = getattr(bundle, "name", None) if bundle is not None else None
     return (k.kind, repr(k.degree), name if name is not None else (repr(bundle) if bundle is not None else None),

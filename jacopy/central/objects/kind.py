@@ -270,7 +270,7 @@ def _as_term(z: Kind) -> Kind:
                 parts=z.parts)
 
 
-def _graded_terms(kinds):
+def _graded_terms(kinds: Tuple[Kind, ...]) -> "List[Kind]":
     """The terms of a sum read in ONE graded algebra (K-SAG F25-T4): beside a
     form, a function is a 0-form (Ω^•(M)); beside a p-vector, a function is a
     0-vector and a vector a 1-vector (Λ^•TM) — but a vector field beside a
@@ -310,7 +310,7 @@ def _graded_terms(kinds):
     return kinds
 
 
-def _unify_value_kinds(kinds) -> Optional["Kind"]:
+def _unify_value_kinds(kinds: Tuple[Kind, ...])-> Optional["Kind"]:
     """The values of several terms read as ONE value type: the same kind,
     degree, signature, components and (recursively) fibre, with their bundles
     UNIFIED (:func:`_unify_bundles`; the most specific is carried). ``None`` when
@@ -337,7 +337,7 @@ def _unify_value_kinds(kinds) -> Optional["Kind"]:
                 values=values, parts=first.parts)
 
 
-def _merge(kinds) -> Kind:
+def _merge(kinds: Tuple[Kind, ...])-> Kind:
     """Combine the kinds of the terms of a sum: the numeral zero drops out;
     a zero ``0·x`` of a kind drops out only where a nonzero ``x`` would be a
     term (at any degree) — ``0·(X·Y) + Z`` adds the zero operator to a vector
@@ -546,32 +546,57 @@ class DegreeReading:
         return self.exterior_degree if self.exterior_degree is not None else self.declared
 
 
-#: the ways of reading a node's own ``degree`` attribute (:func:`own_degree`)
-_OWN_DEGREE_MODES = ("declared", "type", "raw")
+#: the ways of reading a node's own degree attribute (:func:`own_degree`)
+_OWN_DEGREE_MODES = ("declared", "type", "raw", "stated", "carries", "value")
+#: the degree attributes a node can carry (:func:`own_degree`): its degree (the operator / form /
+#: p-vector grading), its exterior-algebra lift (``wedge_degree``: a vector field 1) and the
+#: multivector degree an interior product ``ι_P`` stores (``multivector_degree``)
+DEGREE_ATTRIBUTES = ("degree", "wedge_degree", "multivector_degree")
 
 
-def own_degree(node, *, mode: str = "declared", statement: str = "has this degree"):
-    """THE one read of a node's own ``degree`` attribute.
+def own_degree(node, *, mode: str = "declared", attr: str = "degree", statement: Optional[str] = None,
+               default=None):
+    """THE one read of a node's own degree attribute ``attr`` (one of
+    :data:`DEGREE_ATTRIBUTES`; K-SAG F26-T T0.0, gate r1 K1 K-2: every
+    degree attribute, whatever its name, is read here).
 
     ``mode``:
 
     * ``"declared"`` — :func:`jacopy.core.trust.declared_attr` (a caller's
       class: recorded as the caller's declaration, its failure the caller's);
     * ``"type"`` — the TYPE-giving read (:func:`_type_attr`: the caller's
-      own statement recorded, a library value unrecorded);
+      own statement recorded, a library value unrecorded; ``degree`` and
+      ``wedge_degree``);
     * ``"raw"`` — the plain attribute of a node known to carry one (a
-      library form, p-vector, derivation, partial evaluation), unrecorded; an
+      library form, p-vector, derivation, partial evaluation, an interior
+      product's stored ``multivector_degree``), unrecorded; an
       ``AttributeError`` of a computed degree (``PartialEval`` of a non-form)
-      reaches the caller.
+      reaches the caller;
+    * ``"stated"`` — whether the CALLER's own class states the attribute
+      (:func:`jacopy.core.trust.user_stated`; a bool, nothing read);
+    * ``"carries"`` — whether the node carries the attribute at all (a bool:
+      a computed degree that raises ``AttributeError`` is not carried);
+    * ``"value"`` — :func:`jacopy.core.trust.declared_value` (unrecorded,
+      ``default`` when absent): the re-check of a recorded statement.
 
     Returns whatever the attribute holds (an ``int``, a ``Degree``, or
-    ``None``); the caller coerces."""
+    ``default``); the caller coerces."""
+    if attr not in DEGREE_ATTRIBUTES:
+        raise ValueError(f"own_degree: not a degree attribute: {attr!r} (one of {DEGREE_ATTRIBUTES})")
+    if statement is None:
+        statement = "has this degree" if attr == "degree" else "has this exterior degree"
     if mode == "declared":
-        return _declared_attr(node, "degree", statement=statement)
+        return _declared_attr(node, attr, default, statement=statement)
     if mode == "type":
-        return _type_attr(node, "degree", statement=statement)
+        return _type_attr(node, attr, default, statement=statement)
     if mode == "raw":
-        return node.degree
+        return getattr(node, attr)
+    if mode == "stated":
+        return _user_stated(node, attr)
+    if mode == "carries":
+        return hasattr(node, attr)
+    if mode == "value":
+        return _declared_value(node, attr, default=default)
     raise ValueError(f"own_degree: unknown mode {mode!r} (one of {_OWN_DEGREE_MODES})")
 
 
@@ -609,9 +634,16 @@ def declared_graded(expr, registry, *, read: str = "get", mro=None, level: bool 
     raise ValueError(f"declared_graded: unknown read {read!r}")
 
 
-def declared_degree(expr, registry, *, read: str = "get"):
+def declared_degree(expr, registry, *, read: str = "get") -> Optional[Degree]:
     """The degree of :func:`declared_graded`'s answer, or ``None``."""
-    prop = declared_graded(expr, registry, read=read)
+    return graded_degree(declared_graded(expr, registry, read=read))
+
+
+def graded_degree(prop) -> Optional[Degree]:
+    """THE read of the degree a ``Graded`` declaration states (``None`` for
+    no declaration): the declaration guards and the Scalar contract compare
+    it here, never on the property themselves (K-SAG F26-T T0.0 gate r1,
+    K1 K-1: a declared degree is read in one place)."""
     return None if prop is None else prop.degree
 
 
@@ -1144,7 +1176,7 @@ def has_vector_content(expr: Expr, registry=None) -> bool:
             if node in seen:
                 continue
             seen.add(node)
-            if isinstance(_type_attr(node, "wedge_degree", statement="has this exterior degree"), Degree):
+            if isinstance(own_degree(node, mode="type", attr="wedge_degree", statement="has this exterior degree"), Degree):
                 return True
             if kind_of(node, registry).kind in ("vector", "multivector"):
                 return True
@@ -1174,7 +1206,7 @@ def wedge_factor_degree(fac: Expr, registry=None) -> Degree:
     from jacopy.algebra.derivation import Act, degree_of
     from jacopy.core.wedge import Wedge
 
-    lift = _type_attr(fac, "wedge_degree", statement="has this exterior degree")
+    lift = own_degree(fac, mode="type", attr="wedge_degree", statement="has this exterior degree")
     if isinstance(lift, Degree):
         return lift
     k = kind_of(fac, registry)
@@ -1241,7 +1273,8 @@ def _certified_wedge_shift(op, registry):
         p = kind_of(op.multivector, registry)
         # the shift is the node's own degree (J-008: one source); the
         # registry only certifies that P IS a p-vector of that degree
-        if p.kind in ("vector", "multivector") and isinstance(p.degree, Degree) and p.degree == op.multivector_degree:
+        if p.kind in ("vector", "multivector") and isinstance(p.degree, Degree) \
+                and p.degree == own_degree(op, mode="raw", attr="multivector_degree"):
             return own_degree(op, mode="raw")
     return None
 
@@ -1624,7 +1657,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
 
     # --- derivation atoms: vector-valued ones carry a wedge lift ----
     if isinstance(expr, Derivation):
-        lift = _type_attr(expr, "wedge_degree", statement="has this exterior degree")
+        lift = own_degree(expr, mode="type", attr="wedge_degree", statement="has this exterior degree")
         if isinstance(lift, Degree):
             if lift == Degree.const(1):
                 return Kind("vector", bundle=getattr(expr, "bundle", None))
@@ -1720,7 +1753,7 @@ def _valued_as_tensor(k: Kind) -> Optional[Kind]:
     return Kind("tensor", signature=(1, p), bundle=bundle)
 
 
-def _valued_tensor_product(parts) -> Optional[Kind]:
+def _valued_tensor_product(parts: Tuple[Kind, ...])-> Optional[Kind]:
     """``α ⊗ v`` of ONE form ``α`` (over a base) and ONE value ``v`` of ANOTHER
     bundle (a section of E, a multivector or tensor of it): an element of
     Ω^p(M) ⊗ Γ(F) = Ω^p(M; F) — the very valued form ``α·v`` is (K-SAG F25-5,
@@ -1803,13 +1836,15 @@ def _kind_of_commutator(expr, registry) -> Kind:
     return _commutator_value(kinds, xs)
 
 
-def _commutator_value(kinds, xs) -> Kind:
+def _commutator_value(kinds: Tuple[Kind, ...], xs)-> Kind:
     """The commutator of operands ``xs`` of kinds ``kinds``
     (:func:`_kind_of_commutator`)."""
     if any(k.kind == "mismatch" for k in kinds):
         return MISMATCH
     if any(not k.known for k in kinds):
         return UNKNOWN
+    a: Kind
+    b: Kind
     a, b = kinds
     if a.kind == "vector" and b.kind == "vector":
         if all(is_operator_factor(k, x) for k, x in zip(kinds, xs)):
@@ -2265,7 +2300,7 @@ def _valued_form(degree, base, values: Kind) -> Kind:
     return Kind("valued_form", degree, bundle=base, values=values)
 
 
-def _kind_of_coefficient_product(children, kinds) -> Optional[Kind]:
+def _kind_of_coefficient_product(children, kinds: Tuple[Kind, ...])-> Optional[Kind]:
     """A product of FORM coefficients (forms, abstract graded scalars) with ONE
     other factor (K-SAG F25-T4; Oğuzhan's rule of 2026-10-29: an object that
     mathematics defines gets its type):
@@ -2288,6 +2323,8 @@ def _kind_of_coefficient_product(children, kinds) -> Optional[Kind]:
     other = [(i, c, k) for i, (c, k) in enumerate(rows) if k.kind != "form"]
     if not coeff or len(other) != 1:
         return None
+    k: Kind
+    fk: Kind
     i, c, k = other[0]
     degree = Degree.const(0)
     for _, fk in coeff:
@@ -2371,7 +2408,7 @@ def is_function_composition(prod, registry=None) -> bool:
     return bool(_kind_of_ordered_product(prod.children, kinds, registry, composition_only=True))
 
 
-def _kind_of_product(kinds) -> Kind:
+def _kind_of_product(kinds: Tuple[Kind, ...])-> Kind:
     """Scalars times ONE geometric element keep that element's type (f·X a
     vector, f·ω_p a p-form); a product of forms is their wedge (degrees
     add); two or more other geometric or operator factors are a
@@ -2439,9 +2476,9 @@ def user_declared_kind(n) -> Optional[Kind]:
     if _user_stated(n, "is_constant") and _declared_attr(n, "is_constant", False, statement="is constant") is True:
         return FUNCTION
     if isinstance(n, Derivation):
-        if not _user_stated(n, "wedge_degree"):
+        if not own_degree(n, mode="stated", attr="wedge_degree"):
             return None
-        lift = _declared_attr(n, "wedge_degree", statement="has this exterior degree")
+        lift = own_degree(n, attr="wedge_degree", statement="has this exterior degree")
         if isinstance(lift, bool) or not isinstance(lift, (int, Degree)):
             return None
         lift = Degree.const(lift) if isinstance(lift, int) else lift
@@ -2449,9 +2486,9 @@ def user_declared_kind(n) -> Optional[Kind]:
             return Kind("vector", bundle=getattr(n, "bundle", None))
         return Kind("operator", lift)
     stated = []
-    if _user_stated(n, "wedge_degree"):
-        stated.append(_declared_attr(n, "wedge_degree", statement="has this form degree"))
-    if _user_stated(n, "degree"):
+    if own_degree(n, mode="stated", attr="wedge_degree"):
+        stated.append(own_degree(n, attr="wedge_degree", statement="has this form degree"))
+    if own_degree(n, mode="stated"):
         stated.append(own_degree(n))
     for deg in stated:
         if isinstance(deg, bool) or deg is None:
@@ -2489,7 +2526,7 @@ def _registry_graded(expr, registry) -> Kind:
     return Kind("form", deg)
 
 
-def _kind_of_wedge(parts) -> Kind:
+def _kind_of_wedge(parts: Tuple[Kind, ...])-> Kind:
     """``∧`` adds exterior degrees: scalar factors are transparent
     (``f ∧ X = f·X``), all forms make a form, all vectors /
     multivectors make a multivector; anything else is unknown.
@@ -2815,7 +2852,7 @@ def _kind_of_zero_direction(op, arg, inner: Kind, registry) -> Kind:
     else:
         bundle = inner.bundle if inner.bundle is not None else TM
     if isinstance(op, MultivectorInterior):
-        (direction,) = p_vectors("_0", degree=op.multivector_degree, bundle=bundle)
+        (direction,) = p_vectors("_0", degree=own_degree(op, mode="raw", attr="multivector_degree"), bundle=bundle)
     else:
         (direction,) = vector_fields("_0", bundle=bundle)
     along = kind_of(Act(op.with_slots(direction), arg), registry)
@@ -3086,9 +3123,10 @@ def _act_value_of(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         return UNKNOWN
     if isinstance(op, MultivectorInterior):
         p = kind_of(op.multivector, registry)
-        if p.kind in ("vector", "multivector") and not is_unknown(p.degree) and p.degree != op.multivector_degree:
+        stored = own_degree(op, mode="raw", attr="multivector_degree")
+        if p.kind in ("vector", "multivector") and not is_unknown(p.degree) and p.degree != stored:
             return UNKNOWN  # the registry contradicts the node's stated degree
-        if p.kind == "function" and op.multivector_degree == Degree.const(0):
+        if p.kind == "function" and stored == Degree.const(0):
             # ι_f x of a 0-vector f is the multiplication f·x (K-SAG F25G4 T2a M-1:
             # ι_f θ = f·θ, and ι_0 θ = 0 along the zero 0-vector)
             return kind_of(Product(op.multivector, arg), registry)
@@ -3246,7 +3284,7 @@ def _act_value_of(expr, registry) -> Kind:  # noqa: C901 - one dispatch
         ):
             return FUNCTION
     if isinstance(op, Derivation):
-        lift = _type_attr(op, "wedge_degree", statement="has this exterior degree")
+        lift = own_degree(op, mode="type", attr="wedge_degree", statement="has this exterior degree")
         if isinstance(lift, Degree) and lift == Degree.const(1):
             # a vector field acting on a function (the numeral: the zero function)
             return FUNCTION if inner.kind in ("function", "zero") else UNKNOWN
@@ -3876,16 +3914,17 @@ def _operator_kind(expr, registry) -> Optional[Kind]:
         return _verdict_kind(_tilde_form_fit(expr.form, registry), Kind("operator"))
     if is_nominal(expr, MultivectorInterior):
         k = kind_of(expr.multivector, registry)
+        stored = own_degree(expr, mode="raw", attr="multivector_degree")
         if k.kind == "zero":
             return Kind("operator")
         if k.kind == "vector":
-            v = _OK if expr.multivector_degree == Degree.const(1) else _BAD
+            v = _OK if stored == Degree.const(1) else _BAD
         elif k.kind == "function":
             # a 0-vector IS a function (K-SAG F25G4 T2a M-1): ι_f along a 0-vector
             # f is the multiplication by f
-            v = _OK if expr.multivector_degree == Degree.const(0) else _BAD
+            v = _OK if stored == Degree.const(0) else _BAD
         elif k.kind == "multivector":
-            v = _OK if k.degree == expr.multivector_degree else (_UNK if is_unknown(k.degree) else _BAD)
+            v = _OK if k.degree == stored else (_UNK if is_unknown(k.degree) else _BAD)
         else:
             v = _fits(k, "multivector")
         return _verdict_kind(v, Kind("operator"))

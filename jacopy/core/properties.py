@@ -185,7 +185,9 @@ def scalar_contract_clash(graded, noncommuting, anticommuting):
     if anticommuting is not None:
         return anticommuting
     if graded is not None:
-        k = graded.degree.as_int()
+        from jacopy.central.objects.kind import graded_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1)
+
+        k = graded_degree(graded).as_int()
         if k is not None and k != 0:
             return graded
     return None
@@ -199,7 +201,11 @@ def plain_degree_zero(graded, noncommuting, anticommuting) -> bool:
     (:func:`jacopy.proof.strategies._plain_atom`)."""
     if noncommuting is not None or anticommuting is not None:
         return False
-    return graded is None or graded.degree.as_int() == 0
+    if graded is None:
+        return True
+    from jacopy.central.objects.kind import graded_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1)
+
+    return graded_degree(graded).as_int() == 0
 
 
 def scalar_contract_certified(scalar, graded, noncommuting, anticommuting) -> bool:

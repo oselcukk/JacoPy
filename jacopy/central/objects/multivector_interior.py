@@ -231,7 +231,9 @@ class MultivectorInteriorLinearityDefinition(Definition):
         # every piece has the operator's multivector degree (read in the
         # rule's registry); an inhomogeneous or ungradable piece leaves
         # the node inert
-        p = op.multivector_degree
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1 K-2)
+
+        p = own_degree(op, mode="raw", attr="multivector_degree")
         for c in pieces:
             try:
                 if _multivector_degree(c, self._registry) != p:
@@ -243,10 +245,11 @@ class MultivectorInteriorLinearityDefinition(Definition):
     def _zero_vector(self, op: "MultivectorInterior") -> bool:
         """``op`` contracts along a 0-vector: a FUNCTION by THE typing at the
         node's stated degree 0 (K-SAG F25G4 T2a M-1)."""
-        from jacopy.central.objects.kind import kind_of  # noqa: WPS433
+        from jacopy.central.objects.kind import kind_of, own_degree  # noqa: WPS433
         from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
 
-        return op.multivector_degree == Degree.const(0) and kind_of(op.multivector, self._registry).kind == "function"
+        return own_degree(op, mode="raw", attr="multivector_degree") == Degree.const(0) \
+            and kind_of(op.multivector, self._registry).kind == "function"
 
     def matches(self, expr) -> bool:
         # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
@@ -419,7 +422,9 @@ class MultivectorInteriorDecomposableFormDefinition(Definition):
         ):
             return None
         P = expr.op.multivector
-        p = expr.op.multivector_degree.as_int()  # the node's own identity data (J-008)
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1 K-2)
+
+        p = own_degree(expr.op, mode="raw", attr="multivector_degree").as_int()  # the node's own identity data (J-008)
         if p is None or p < 2:
             return None  # p = 1 is the ordinary interior's territory
         from jacopy.central.objects.kind import kind_of

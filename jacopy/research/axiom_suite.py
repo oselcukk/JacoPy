@@ -297,8 +297,9 @@ class AxiomSuite:
         self.structures = tuple(structures)
         self.declare_fi = declare_fi
         self.extra_rules = tuple(extra_rules)
+        slots: "Tuple[Kind, ...]" = tuple(data.type)  # the section type's slot kinds (no expression)
         self._top = max(
-            (s.degree for s in data.type if s.kind == "form"), default=0
+            (s.degree for s in slots if s.kind == "form"), default=0
         )
         self.last_engine = None
 
@@ -456,7 +457,7 @@ class AxiomSuite:
         self.last_engine = eng
         return eng
 
-    def _evaluate(self, comp: Expr, slot, *, avoid: Optional[set] = None) -> Expr:
+    def _evaluate(self, comp: Expr, slot: "Kind", *, avoid: Optional[set] = None) -> Expr:
         """The scalar/evaluated face of one component, on evaluation
         symbols FRESH with respect to ``comp`` (names not occurring in
         it)."""

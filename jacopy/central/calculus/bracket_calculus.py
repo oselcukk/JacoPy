@@ -755,9 +755,9 @@ class BracketCalculus:
             # read through THE accessor, so the proof records it as the
             # caller's ``user declaration`` — not as a degree guessed from an
             # evaluation's arity (K-SAG F25-R, MERGE25 §8.2)
-            from jacopy.core.trust import declared_attr  # noqa: WPS433
+            from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1 K-2)
 
-            w = declared_attr(expr, "wedge_degree", statement="has this form degree")
+            w = own_degree(expr, attr="wedge_degree", statement="has this form degree")
             if isinstance(w, bool) or not isinstance(w, (int, Degree)):
                 raise
             return Degree.const(w) if isinstance(w, int) else w

@@ -84,7 +84,7 @@ from jacopy.central.tangent.exterior import d
 # --------------------------------------------------------------------- #
 
 
-def _kind(expr: Expr, registry):
+def _kind(expr: Expr, registry) -> "Kind":
     from jacopy.central.objects.kind import kind_of
 
     return kind_of(expr, registry)

@@ -2010,11 +2010,18 @@ class UserDeclaration:
             return False
         if self.attr.startswith("<class: "):
             return True  # the class itself is the declaration
-        if self.args is not None:
-            # a hook: the class still provides it (its answer is the
-            # recorded one wherever the same class is asked the same thing)
-            return callable(declared_value(self.subject, self.attr))
-        return _value_key(declared_value(self.subject, self.attr)) == _value_key(self.value)
+        from jacopy.central.objects.kind import DEGREE_ATTRIBUTES, own_degree  # noqa: WPS433 - the type source
+
+        if self.attr in DEGREE_ATTRIBUTES:
+            # a recorded DEGREE statement is re-read by THE degree judge (K-SAG F26-T T0.0 gate r1, K1 K-1)
+            return self.args is None and _value_key(own_degree(self.subject, mode="value", attr=self.attr)) \
+                == _value_key(self.value)
+        else:  # noqa: RET505 - the else branch states that the judge took the degree statements
+            if self.args is not None:
+                # a hook: the class still provides it (its answer is the
+                # recorded one wherever the same class is asked the same thing)
+                return callable(declared_value(self.subject, self.attr))
+            return _value_key(declared_value(self.subject, self.attr)) == _value_key(self.value)
 
     def describe(self) -> str:
         """The record's text. ``caller assumption: …`` means one thing wherever it stands: a condition

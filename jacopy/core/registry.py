@@ -702,9 +702,9 @@ class PropertyRegistry:
                 why = self._graded_disagreement(prop, own, leaf=leaf)
         if why is None and isinstance(prop, Graded) and own is not None:
             # the equations of the symbolic declarations must have a common solution (KT K-2)
-            from jacopy.central.objects.kind import inconsistent_degree_equations  # noqa: WPS433
+            from jacopy.central.objects.kind import graded_degree, inconsistent_degree_equations  # noqa: WPS433
 
-            gap = prop.degree - own
+            gap = graded_degree(prop) - own
             if gap.as_int() is None:
                 why = inconsistent_degree_equations(self, extra=(gap,))
         if why is None:
@@ -840,8 +840,11 @@ class PropertyRegistry:
         """Why ``Graded(prop.degree)`` disagrees with the degree ``own`` read
         from the subject's type (``None``: none read), or ``None`` when it
         is accepted (the rule of :meth:`_order_declaration_conflict`)."""
+        from jacopy.central.objects.kind import graded_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1)
+
+        declared = graded_degree(prop)
         try:
-            symbolic = prop.degree.as_int() is None
+            symbolic = declared.as_int() is None
         except Exception:  # noqa: BLE001 - an unreadable degree is no concrete one
             symbolic = True
         if own is None:
@@ -849,13 +852,13 @@ class PropertyRegistry:
                 return None
             return "no degree is read from its type and it carries Expr edges; declare it on the leaf objects"
         if not leaf:
-            if (prop.degree - own).as_int() == 0:
+            if (declared - own).as_int() == 0:
                 return None  # exactly the degree its type gives it (a symbolic one too: an + bn, Graded(n))
             if symbolic:
                 return f"a symbolic degree on a node with Expr edges, whose type is read (degree {own})"
             return f"its type gives it degree {own}"
         try:
-            gap = prop.degree - own
+            gap = declared - own
             fixed, parity = gap.as_int(), gap.parity()
         except Exception:  # noqa: BLE001 - a gap that cannot be read is no agreement
             return f"its type gives it degree {own}"
@@ -893,10 +896,11 @@ class PropertyRegistry:
         class above the numerals (``Atom``, ``Expr``: its declaration
         answers for numerals only through the cascade, where the order
         judgment reads it before the type)."""
+        from jacopy.central.objects.kind import graded_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1)
         from jacopy.core.properties import AntiCommuting, Graded, NonCommuting  # noqa: WPS433
 
         if not (isinstance(prop, (NonCommuting, AntiCommuting)) or (
-                isinstance(prop, Graded) and prop.degree.as_int() not in (None, 0))):
+                isinstance(prop, Graded) and graded_degree(prop).as_int() not in (None, 0))):
             return
         from jacopy.core.expr import Integer, Neg, Power, Product, Rational, Sum  # noqa: WPS433
 

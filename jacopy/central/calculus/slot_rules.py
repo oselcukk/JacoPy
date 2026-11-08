@@ -142,11 +142,12 @@ class WedgeSumScalarDefinition(Definition):
 
     def _site(self, expr: Expr):
         from jacopy.algebra.derivation import degree_of
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1 K-2)
 
         for i, c in enumerate(expr.children):
             if isinstance(c, Sum):
                 return i, "sum"
-            if hasattr(c, "wedge_degree"):
+            if own_degree(c, mode="carries", attr="wedge_degree"):
                 continue
             try:
                 k = degree_of(c, self._registry).as_int()

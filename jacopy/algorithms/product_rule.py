@@ -571,7 +571,9 @@ def _classify(c: Expr, registry) -> Tuple[str, Optional[Degree]]:
         return _FORM, deg
     if k.kind in ("vector", "multivector") and deg is not None:
         return _MULTI, deg
-    lift = _declared_attr(c, "wedge_degree", statement="has this exterior degree")
+    from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1 K-2)
+
+    lift = own_degree(c, attr="wedge_degree", statement="has this exterior degree")
     if isinstance(lift, Degree):
         return _MULTI, lift
     return _OTHER, None
