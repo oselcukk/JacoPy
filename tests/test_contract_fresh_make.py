@@ -9,7 +9,7 @@ import os
 
 import jacopy
 from jacopy.core.expr import Symbol
-from jacopy.core.properties import NonCommuting
+from jacopy.core.properties import Closed
 from jacopy.core.registry import PropertyRegistry
 
 ROOT = os.path.dirname(os.path.abspath(jacopy.__file__))
@@ -59,10 +59,11 @@ def test_the_drinfeld_probe_avoids_a_predicate_declared_name():
     from jacopy.packages.drinfeld.examples import _probe
 
     reg = PropertyRegistry()
+    # a name-claiming predicate declaration (an order declaration is never made by a predicate, E-FIX-3)
     reg.declare_for_predicate(lambda e: isinstance(e, Symbol) and getattr(e, "name", "").startswith("f"),
-                              NonCommuting())
+                              Closed())
     f = _probe(reg)
-    assert not any(isinstance(p, NonCommuting) for p in reg.all_for(f)), f
+    assert not any(isinstance(p, Closed) for p in reg.all_for(f)), f
 
 
 def test_wrong_fix_without_make_the_probe_is_claimed(monkeypatch):
@@ -79,5 +80,5 @@ def test_wrong_fix_without_make_the_probe_is_claimed(monkeypatch):
 
     reg = PropertyRegistry()
     reg.declare_for_predicate(lambda e: isinstance(e, Symbol) and getattr(e, "name", "").startswith("f"),
-                              NonCommuting())
-    assert any(isinstance(p, NonCommuting) for p in reg.all_for(_probe(reg)))
+                              Closed())
+    assert any(isinstance(p, Closed) for p in reg.all_for(_probe(reg)))

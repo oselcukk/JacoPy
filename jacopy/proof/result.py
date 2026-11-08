@@ -1599,12 +1599,6 @@ def certify(
                 status="RESIDUAL", residual=residual if residual is not None else _difference(lhs, rhs),
                 reason="the chain relies on registry declarations the goal's registry does not make: "
                        + "; ".join(unmet_why), **common)
-        # an order restriction a predicate gives a LIBRARY compound of the goal or the chain: a conflict,
-        # never a proof (K-SAG lane E, KE K-5a; exact and class declarations are refused when made)
-        conflict = reg.compound_order_conflict((lhs, rhs) + steps + tuple(side_steps))
-        if conflict is not None:
-            return ProofResult(status="RESIDUAL", residual=residual if residual is not None
-                               else _difference(lhs, rhs), reason=conflict, **common)
     token = _SEAL.set(goal)
     try:
         if unverified:

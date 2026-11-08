@@ -437,20 +437,22 @@ class PropertyRegistry:
         reads it before the type. ``Graded(0)`` and the other declarations
         the type allows are accepted.
 
-        An order RESTRICTION (``NonCommuting``, ``AntiCommuting``, a
-        ``Graded`` of a symbolic degree) on a LIBRARY node that carries Expr
-        edges (a compound ``Sum(f, g)``, ``Product(k, m)``, ``X(f)``, and a
-        slot-carrying atom ``g(X, Y)``, ``{f, g}``, ``Flat(g)``) is refused
-        with :class:`~jacopy.errors.ConflictingDeclarationError` (THE guard
-        :meth:`_compound_order_restriction`, which :meth:`declare_for_class`
-        asks too): the library derives such a node's order reading from its
-        parts and its type, and a rule or a normalizer that rewrites the node
-        (distributes, collects, re-sorts it, pulls a factor out of a slot)
-        loses a restriction stated of the node itself, so a move it forbids
-        would be made. Declare it on the leaf objects. A ``Graded`` of a
-        concrete degree on such a node (read through its type) and a
-        permission (``Scalar``, ...) are accepted. A caller's compound node
-        is a leaf for the library (never rewritten): its declaration stands.
+        An ORDER declaration (``NonCommuting``, ``AntiCommuting``, ``Graded``
+        of any degree) on a LIBRARY node passes THE guard
+        :meth:`_order_declaration_conflict` (which :meth:`declare_for_class`
+        asks too; :meth:`declare_for_predicate` takes none):
+        ``NonCommuting`` / ``AntiCommuting`` only on a LEAF (no Expr edge:
+        ``f``, ``X``, ``g``), never on a node with Expr edges (a compound
+        ``Sum(f, g)``, ``Product(k, m)``, ``X(f)``, a slot-carrying atom
+        ``g(X, Y)``, ``{f, g}``, ``Flat(g)``); ``Graded`` must agree with the
+        degree the library reads from the node's type (a function: 0, a
+        1-form: 1, ``X ∧ Y``: 2), and where no degree is read it is accepted
+        on a leaf only. Otherwise
+        :class:`~jacopy.errors.ConflictingDeclarationError`: a rule or a
+        normalizer that rewrites the node, or a judge that reads the type,
+        would never see the declaration, so a move it forbids would be made.
+        A caller's node is a leaf for the library (never rewritten): its
+        declaration stands.
 
         The engine's opaque operand (:class:`~jacopy.core.opaque_operand.OpaqueOperand`,
         K-SAG lane E) is never a subject, alone or anywhere inside one:
@@ -463,8 +465,7 @@ class PropertyRegistry:
 
         refuse_registry_subject(expr=expr)
         self._numeral_order_conflict(prop, expr=expr)
-        self._compound_order_restriction(prop, expr=expr)
-        self._own_degree_conflict(expr, prop)
+        self._order_declaration_conflict(prop, expr=expr)
         self._version += 1
         bucket = self._props[expr]
         kind = type(prop)
@@ -486,146 +487,180 @@ class PropertyRegistry:
                 bucket.drop(kind)
                 raise
 
-    @staticmethod
-    def _compound_order_restriction(prop: Property, *, expr: Optional[Expr] = None,
+    def _order_declaration_conflict(self, prop: Property, *, expr: Optional[Expr] = None,
                                     cls: Optional[Type[Expr]] = None) -> None:
-        """THE order-restriction guard of both declaration paths (:meth:`declare`
-        and :meth:`declare_for_class`; K-SAG lane E, KE K-5a, KE r2 S-1 / K-3)
-        and of the predicate check (:meth:`compound_order_conflict`): an order
-        RESTRICTION (``NonCommuting``, ``AntiCommuting``, a ``Graded`` whose
-        degree is symbolic or unreadable) is stated only of a LEAF of the
-        library: an atom with no Expr edge (a symbol, a form, a vector field,
-        a metric). On a LIBRARY node that carries Expr edges (an exact
-        ``expr``: a compound ``Sum(f, g)``, or an atom with slots ``g(X, Y)``,
-        ``{f, g}``, ``Flat(g)``; a library ``cls`` above or beside the atoms,
-        ``Sum``, ``Expr``, or one whose nodes carry slots, ``MetricValue``) it
-        is refused: :class:`~jacopy.errors.ConflictingDeclarationError`. The
-        library derives such a node's order reading from its parts and its
-        type, and a rule or a normalizer that rewrites the node (distributes,
-        collects, re-sorts it, pulls a factor out of a slot, unfolds a
-        bracket) loses a restriction stated of the node itself; a symbolic
-        degree is read as the type's degree (an odd ``2n + 1`` on a function
-        would be read as 0). A ``Graded`` of a concrete degree is read by THE
-        order judgment through the node's type (a function declared of a
-        non-zero degree is never moved) and is accepted; so is a permission.
-        A caller's node or class is a leaf for the library (its declaration
-        stands). A node whose edges cannot be read is no leaf."""
-        from jacopy.core.expr import Atom  # noqa: WPS433
+        """THE order-declaration guard of both declaration paths (:meth:`declare`
+        and :meth:`declare_for_class`; K-SAG lane E: KE K-5a, KE r2 S-1 / K-3,
+        KE r3 S-1). An ORDER declaration is ``NonCommuting``,
+        ``AntiCommuting`` or ``Graded`` of any degree (``Graded(0)`` too: on a
+        1-form it would permit a swap the type forbids). Every one a judge
+        would not read is refused with
+        :class:`~jacopy.errors.ConflictingDeclarationError`:
+
+        * ``NonCommuting`` / ``AntiCommuting``: only of a library LEAF, an
+          atom with no Expr edge (a symbol, a form, a vector field, a
+          metric; a leaf class: an Atom class whose nodes carry no slot). A
+          node with Expr edges (``Sum(f, g)``, ``X(f)``, ``g(X, Y)``,
+          ``{f, g}``, ``Flat(g)``; the classes ``Sum``, ``Expr``,
+          ``MetricValue``) is rewritten by rules and normalizers that
+          derive its order from its parts, and the restriction is lost.
+        * ``Graded``: where the library reads the node's degree from its
+          TYPE (:meth:`_type_degree`: a function 0, a form / p-vector its
+          degree, a vector 1) the judges read the type, never the
+          declaration, so the declaration must agree with it: on a node with
+          edges it must be that very degree; on a leaf its difference must
+          not be a nonzero constant nor odd (a symbolic gap of an undecided
+          parity is an equation on the degree variables). Where no degree is
+          read from the type (a bare symbol, a metric, an operator) the
+          declaration is read by the order judgment of a leaf only: a node
+          with edges refuses it. A symbolic degree on a node with edges is
+          refused (its type is what is read). A library class whose
+          instances carry a degree of their own (``Form``, ``PVector``,
+          ``EndoForm``, and a class above them such as ``Atom``) states one
+          degree of instances of several: refused; a vector-field class
+          (every instance of degree 1) and a numeral class (degree 0) are
+          compared like a leaf.
+
+        A caller's node or class is a leaf for the library (never rewritten,
+        its declaration stands). A node whose edges or type cannot be read
+        is no leaf and has no read degree."""
         from jacopy.core.properties import AntiCommuting, Graded, NonCommuting  # noqa: WPS433
         from jacopy.core.trust import is_library_class  # noqa: WPS433
 
-        if isinstance(prop, Graded):
-            try:
-                concrete = prop.degree.as_int() is not None
-            except Exception:  # noqa: BLE001 - an unreadable degree is no concrete one
-                concrete = False
-            if concrete:
-                return
-        elif not isinstance(prop, (NonCommuting, AntiCommuting)):
+        if not isinstance(prop, (NonCommuting, AntiCommuting, Graded)):
             return
         if cls is not None:
             if not (isinstance(cls, type) and is_library_class(cls)):
                 return
-            slots = getattr(cls, "rewritable_slots", None)
-            if issubclass(cls, Atom) and (slots is None or (type(slots) is tuple and not slots)):
-                return  # a leaf class: its nodes carry no Expr edge
-            subject = f"the library compound class {cls.__name__} (its nodes carry Expr edges)"
+            leaf = self._leaf_class(cls)
+            subject = f"the library class {cls.__name__}"
+            if leaf:
+                if not isinstance(prop, Graded):
+                    return
+                varies, own = self._class_degree(cls)
+                why = ("its instances carry degrees of their own, which the library reads from their type"
+                       if varies else self._graded_disagreement(prop, own, leaf=True))
+            else:
+                why = "its nodes carry Expr edges; declare it on the leaf objects"
         else:
             if not is_library_class(type(expr)):
                 return
-            if isinstance(expr, Atom):
-                from jacopy.core.fields import edges  # noqa: WPS433
-
-                try:
-                    leaf = not edges(expr)
-                except Exception:  # noqa: BLE001 - edges that cannot be read: no leaf
-                    leaf = False
+            leaf = self._leaf_node(expr)
+            subject = f"the library node {expr!r}"
+            if not isinstance(prop, Graded):
                 if leaf:
                     return
-            subject = f"the library compound {expr!r} (a node with Expr edges)"
+                why = "a node with Expr edges; declare it on the leaf objects"
+            else:
+                why = self._graded_disagreement(prop, self._type_degree(expr, leaf=leaf), leaf=leaf)
+        if why is None:
+            return
         from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
 
         raise ConflictingDeclarationError(
-            f"{prop!r} declared on {subject}: the library derives such a node's order reading from its "
-            "parts and its type, and a restriction stated of the node itself is lost when a rule or a "
-            "normalizer rewrites it; declare it on the leaf objects"
+            f"{prop!r} declared on {subject}: {why}. The library reads the order of such a node from its "
+            "parts and its type, and a declaration it does not read would be lost"
         )
 
-    def compound_order_conflict(self, exprs, *, canonical: bool = True) -> Optional[str]:
-        """THE predicate side of :meth:`_compound_order_restriction` (K-SAG
-        lane E, KE K-5a, KE r2 S-1 / K-2 / K-3): an order-restriction
-        predicate declaration cannot be judged when it is made, and the node
-        it answers may be rewritten away before any read (a normalizer
-        distributes it). Asked by THE proof kernel before a verdict closes:
-        the first LIBRARY node that carries Expr edges (the guard's own
-        criterion: it would refuse the restriction declared on the node)
-        such a predicate matches, described as the conflict, or ``None``.
-        Every node FORM the proof touches is asked: the nodes of ``exprs``
-        (expressions, or proof steps: their ``before`` / ``after`` and
-        children; walked through the identity graph) as written and, with
-        ``canonical`` (the kernel's call), their canonical forms (the
-        registry-free canonicalization and the registry's ``simplify``
-        normal form of each expression: the forms the normalizers build
-        inside a step, ``g + f`` read as ``f + g``). A form that cannot be
-        built is a conflict (nothing is closed on a form no one read). No
-        such predicate declared: ``None`` without a walk."""
-        from jacopy.core.properties import AntiCommuting, Graded, NonCommuting  # noqa: WPS433
+    @staticmethod
+    def _leaf_node(expr: Expr) -> bool:
+        """Is the library node ``expr`` a LEAF: an atom with no Expr edge (an
+        edge set that cannot be read: no leaf)?"""
+        from jacopy.core.expr import Atom  # noqa: WPS433
+        from jacopy.core.fields import edges  # noqa: WPS433
 
-        def restricting(p) -> bool:
-            if isinstance(p, (NonCommuting, AntiCommuting)):
-                return True
-            if not isinstance(p, Graded):
-                return False
-            try:
-                return p.degree.as_int() is None
-            except Exception:  # noqa: BLE001 - an unreadable degree is no concrete one
-                return True
+        if not isinstance(expr, Atom):
+            return False
+        try:
+            return not edges(expr)
+        except Exception:  # noqa: BLE001 - edges that cannot be read: no leaf
+            return False
 
-        preds = [(pred, p) for pred, p in self._by_predicate if restricting(p)]
-        if not preds:
+    @staticmethod
+    def _leaf_class(cls: Type[Expr]) -> bool:
+        """Is the library class ``cls`` a LEAF class: an Atom class whose nodes
+        carry no slot (class-level ``rewritable_slots``)?"""
+        from jacopy.core.expr import Atom  # noqa: WPS433
+
+        slots = getattr(cls, "rewritable_slots", None)
+        return issubclass(cls, Atom) and (slots is None or (type(slots) is tuple and not slots))
+
+    def _type_degree(self, expr: Expr, *, leaf: bool):
+        """The degree the library reads from the TYPE of the library node
+        ``expr``, or ``None`` when its type reads none: a leaf by its own
+        registry-free typing (a form, a p-vector, a vector field; a bare
+        symbol is typed by its declarations, so it reads none), a node with
+        edges by the typing its operands give it under this registry (THE
+        reading of the order judgments: ``f + g`` of two functions is a
+        function, ``f·X`` a vector). A function reads 0; a form, a valued
+        form, a vector and a multivector their degree; a type of any degree
+        and every other kind read none. A typing that raises reads none."""
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
+        from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
+
+        try:
+            typed = kind_of(expr, None if leaf else self)
+        except Exception:  # noqa: BLE001 - a typing that cannot be read reads no degree
             return None
-        from jacopy.core.fields import iter_identity_nodes  # noqa: WPS433
-        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+        if typed.any_degree:
+            return None
+        if typed.kind == "function":
+            return Degree.const(0)
+        if typed.kind in ("form", "valued_form", "vector", "multivector") and isinstance(typed.degree, Degree):
+            return typed.degree
+        return None
 
-        roots, stack = [], list(exprs)
-        while stack:
-            x = stack.pop()
-            if isinstance(x, Expr):
-                roots.append(x)
-            elif hasattr(x, "before") and hasattr(x, "after"):
-                stack.extend((x.before, x.after, *getattr(x, "children", ())))
-        if canonical:
-            from jacopy.algorithms.canonicalize import canonicalize  # noqa: WPS433
-            from jacopy.algorithms.flatten import flatten  # noqa: WPS433
-            from jacopy.algorithms.simplify import simplify  # noqa: WPS433
+    @staticmethod
+    def _class_degree(cls: Type[Expr]):
+        """``(varies, degree)`` of the instances of the library leaf class
+        ``cls``: ``varies`` when its instances carry degrees of their own
+        that the class does not fix (a ``Form``, ``PVector`` or ``EndoForm``
+        class, or a class above one of the graded leaf classes such as
+        ``Atom``); else the one degree all instances are typed with (a
+        vector-field class: 1, a numeral class: 0) or ``None`` (no degree
+        read: ``Symbol``, ``Metric``)."""
+        from jacopy.central.objects.endomorphism import EndoForm  # noqa: WPS433
+        from jacopy.central.objects.form import Form  # noqa: WPS433
+        from jacopy.central.objects.multivector import PVector  # noqa: WPS433
+        from jacopy.central.objects.vector_field import VectorField  # noqa: WPS433
+        from jacopy.core.expr import Integer, Rational  # noqa: WPS433
+        from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
 
-            written, done = list(roots), set()
-            for root in written:
-                if id(root) in done:
-                    continue
-                done.add(id(root))
-                try:
-                    roots.append(canonicalize(flatten(root)))
-                    roots.append(simplify(root, self))
-                except Exception as ex:  # noqa: BLE001 - a form that cannot be built is not judged closed
-                    return (f"ConflictingDeclarationError: an order restriction is declared by a predicate and the "
-                            f"canonical form of {root!r} cannot be built to ask it ({type(ex).__name__})")
-        seen: set = set()
-        for root in roots:
-            for n in iter_identity_nodes(root):
-                if id(n) in seen:
-                    continue
-                seen.add(id(n))
-                for pred, p in preds:
-                    try:
-                        hit = bool(pred(n))
-                    except Exception:  # noqa: BLE001 - a predicate that raises on a node does not answer it
-                        hit = False
-                    try:
-                        if hit:
-                            self._compound_order_restriction(p, expr=n)
-                    except ConflictingDeclarationError as why:
-                        return f"ConflictingDeclarationError: by a predicate, {why}"
+        if issubclass(cls, VectorField):
+            return False, Degree.const(1)
+        if issubclass(cls, (Integer, Rational)):
+            return False, Degree.const(0)
+        graded = (Form, PVector, EndoForm, VectorField)
+        if issubclass(cls, graded) or any(issubclass(g, cls) for g in graded):
+            return True, None
+        return False, None
+
+    @staticmethod
+    def _graded_disagreement(prop: Property, own, *, leaf: bool) -> Optional[str]:
+        """Why ``Graded(prop.degree)`` disagrees with the degree ``own`` read
+        from the subject's type (``None``: none read), or ``None`` when it
+        is accepted (the rule of :meth:`_order_declaration_conflict`)."""
+        try:
+            symbolic = prop.degree.as_int() is None
+        except Exception:  # noqa: BLE001 - an unreadable degree is no concrete one
+            symbolic = True
+        if own is None:
+            if leaf:
+                return None
+            return "no degree is read from its type and it carries Expr edges; declare it on the leaf objects"
+        if not leaf:
+            if symbolic:
+                return f"a symbolic degree on a node with Expr edges, whose type is read (degree {own})"
+            if (prop.degree - own).as_int() != 0:
+                return f"its type gives it degree {own}"
+            return None
+        try:
+            gap = prop.degree - own
+            fixed, parity = gap.as_int(), gap.parity()
+        except Exception:  # noqa: BLE001 - a gap that cannot be read is no agreement
+            return f"its type gives it degree {own}"
+        if (fixed is not None and fixed != 0) or (fixed is None and parity == 1):
+            return f"its type gives it degree {own}"
         return None
 
     @staticmethod
@@ -676,38 +711,6 @@ class PropertyRegistry:
             f"{prop!r} declared on {subject}: the declaration contradicts the numeral's "
             "type (an R-constant of degree 0 that commutes with everything)"
         )
-
-    @staticmethod
-    def _own_degree_conflict(expr: Expr, prop: Property) -> None:
-        """A ``Graded(k)`` declared on an atom that CARRIES its own degree (a
-        form, a p-vector, a vector field as a 1-vector: THE registry-free
-        typing grades it) must state that degree: ``Graded(2)`` on a 1-form
-        is a contradiction, :class:`~jacopy.errors.ConflictingDeclarationError`
-        (F25G4 K3b K-2; the family of the compound-node check, Z-7). The
-        same degree is a redundant declaration (accepted). A gap that is not
-        a constant (a symbolic own degree ``p`` against ``Graded(2)``) is an
-        equation on the degree variable, not a contradiction: accepted, as
-        for a compound node. A symbol and an atom the typing does not grade
-        by itself (a tensor, a caller's atom) are not compared."""
-        from jacopy.core.expr import Symbol
-        from jacopy.core.properties import Graded
-
-        if not isinstance(prop, Graded) or not expr.is_atom or type(expr) is Symbol:
-            return
-        from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
-        from jacopy.core.symbolic_degree import Degree
-
-        own = kind_of(expr, None)
-        if own.kind not in ("form", "vector", "multivector") or not isinstance(own.degree, Degree):
-            return
-        gap = (prop.degree - own.degree).as_int()
-        if gap is not None and gap != 0:
-            from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
-
-            raise ConflictingDeclarationError(
-                f"Graded({prop.degree}) declared on {expr!r}, a {own.kind} of degree {own.degree}: "
-                "the declaration contradicts the atom's own degree"
-            )
 
     # ---- Scalar contract: levels, shadowing, validation -------------- #
 
@@ -887,7 +890,7 @@ class PropertyRegistry:
         if not isinstance(prop, Property):
             raise TypeError("declare_for_class: `prop` must be a Property")
         self._numeral_order_conflict(prop, cls=cls)
-        self._compound_order_restriction(prop, cls=cls)
+        self._order_declaration_conflict(prop, cls=cls)
         bucket = self._by_class.opened(cls)
         kind = type(prop)
         if bucket.holds(kind):
@@ -935,8 +938,17 @@ class PropertyRegistry:
         entry whose property type is being queried wins. Use sparingly,
         a badly-written predicate is the usual way to silently poison a
         registry.
+
+        An ORDER declaration (``NonCommuting``, ``AntiCommuting``,
+        ``Graded`` of any degree) is never made by a predicate:
+        :class:`~jacopy.errors.ConflictingDeclarationError`, before anything
+        changes (K-SAG lane E, E-FIX-3). Whether such a declaration is read
+        depends on the node it answers (a leaf, a node with Expr edges, the
+        degree its type gives it, :meth:`_order_declaration_conflict`), and
+        a predicate cannot be judged when it is made: the nodes it matches
+        include sub-groupings and forms an engine builds mid-proof. Declare
+        it with :meth:`declare` or :meth:`declare_for_class`.
         """
-        self._version += 1
         if not callable(predicate):
             raise TypeError(
                 "declare_for_predicate: `predicate` must be callable"
@@ -945,31 +957,32 @@ class PropertyRegistry:
             raise TypeError(
                 "declare_for_predicate: `prop` must be a Property"
             )
+        self._predicate_order_refusal(prop)
+        self._version += 1
         if any(p is predicate and q == prop for p, q in self._by_predicate):
             return  # the SAME predicate declaring the same property again: a no-op (J-013)
+        # no Scalar-contract check: of the contract's declarations only a
+        # Scalar reaches this level, the least specific one, so every
+        # Graded / NonCommuting / AntiCommuting answering for the same
+        # expression (exact or class level) shadows it (E-FIX-3)
         self._by_predicate.append((predicate, prop))
-        if self._contract_relevant(prop):
-            # the effective answers of every exact-declared expression
-            # the predicate covers; a predicate cannot be enumerated
-            # further, so the predicate-level contract is ALSO enforced
-            # at query time (scalar_contract_certified default-rejects)
-            def covered(e):
-                # a predicate written for one node type may raise on
-                # another exact-declared expression: not a match (the
-                # same predicate raising inside get() is the caller's
-                # concern, as on main)
-                try:
-                    return bool(predicate(e))
-                except Exception:
-                    return False
 
-            try:
-                self._validate_contract(
-                    exprs=[e for e in list(self._props) if covered(e)]
-                )
-            except Exception:
-                self._by_predicate.pop()
-                raise
+    @staticmethod
+    def _predicate_order_refusal(prop: Property) -> None:
+        """THE predicate-route guard (K-SAG lane E, E-FIX-3): an ORDER
+        declaration (``NonCommuting``, ``AntiCommuting``, ``Graded`` of any
+        degree) by a predicate:
+        :class:`~jacopy.errors.ConflictingDeclarationError`."""
+        from jacopy.core.properties import AntiCommuting, Graded, NonCommuting  # noqa: WPS433
+
+        if isinstance(prop, (NonCommuting, AntiCommuting, Graded)):
+            from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+            raise ConflictingDeclarationError(
+                f"{prop!r} declared by a predicate: an order declaration is made with declare(expr, ...) on "
+                "a leaf object or declare_for_class(cls, ...) on a leaf class, never by a predicate (the "
+                "nodes a predicate matches cannot be judged when it is declared)"
+            )
 
     # ---- query ----------------------------------------------------- #
 

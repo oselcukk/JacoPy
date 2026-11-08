@@ -394,7 +394,17 @@ def test_3_oracle_refuses_a_compound_with_its_own_declaration():
     r.declare(k, Scalar())
     r.declare(m, Scalar())
     assert check_equal(Act(X, Product(k, m)), Integer(0), registry=r, owners=[]).verdict == "AGREE"
+    # (E-FIX-3: a Graded the operands' typing contradicts is refused when declared; the node's own
+    # Graded(1) is reached through the declaration order: made while k is odd, then k made a constant)
+    from jacopy.errors import ConflictingDeclarationError
+
+    with pytest.raises(ConflictingDeclarationError):
+        r.declare(Product(k, m), Graded(1))
+    r.retract(k, Scalar)
+    r.declare(k, Graded(1))
     r.declare(Product(k, m), Graded(1))
+    r.retract(k, Graded)
+    r.declare(k, Scalar())
     assert not is_real_constant(Product(k, m), r)
     assert check_equal(Act(X, Product(k, m)), Integer(0), registry=r, owners=[]).verdict == "UNSUPPORTED"
 
@@ -443,7 +453,7 @@ def test_4_fD_citation_follows_the_raw_declarations():
     with r.axioms([Graded]):
         assert not ok(r)                                   # the filter hides nothing
     r = _fresh(f, x, y); r.declare_for_class(Symbol, AntiCommuting()); assert not ok(r)
-    r = _fresh(f, x, y); r.declare_for_predicate(lambda e: e == x, NonCommuting()); assert not ok(r)
+    r = _fresh(f, x, y); r.declare(x, NonCommuting()); assert not ok(r)   # was a predicate (E-FIX-3)
     r = PropertyRegistry(strict_axioms_only=True)
     for s in (f, x, y, Symbol("u0"), Symbol("u1")):
         r.declare(s, Graded(0))
@@ -478,22 +488,24 @@ def test_4_compound_constant_citation_follows_the_node_declaration():
         assert any(f.raw and f.expr == node for f in thm.registry_facts)
         eng = ExpansionEngine([TheoremDefinition(thm)])
         for mut, direct, cite in (
-            # K-SAG lane E (KE K-5a): an order restriction on a LIBRARY compound (exact or its class) is
-            # refused: the registry is left as it was (the node a constant); "refused" rows below
-            (lambda r: r.declare(node, NonCommuting()), "refused", None),
-            (lambda r: r.declare(node, Graded(1)), False, False),
+            # K-SAG lane E (KE K-5a, KE r3 S-1, E-FIX-3): an order declaration on a LIBRARY compound
+            # (exact or its class) is refused unless it is a Graded of the degree the operands type it
+            # (a function: 0), and a predicate never makes one: the registry is left as it was (the node
+            # a constant); "refused" rows below, the third entry the message they name
+            (lambda r: r.declare(node, NonCommuting()), "refused", "Expr edges"),
+            (lambda r: r.declare(node, Graded(1)), "refused", "degree 0"),
             # Graded(0) on the node: still a constant directly; the citation
             # compares raw facts EXACTLY ("no Graded" ≠ Graded(0)) — a sound
             # incompleteness, the direct proof closes
             (lambda r: r.declare(node, Graded(0)), True, False),
-            (lambda r: r.declare_for_class(type(node), NonCommuting()), "refused", None),
-            (lambda r: r.declare_for_predicate(lambda e: e == node, AntiCommuting()), False, False),
+            (lambda r: r.declare_for_class(type(node), NonCommuting()), "refused", "Expr edges"),
+            (lambda r: r.declare_for_predicate(lambda e: e == node, AntiCommuting()), "refused", "by a predicate"),
         ):
             r = src()
             if direct == "refused":
                 from jacopy.errors import ConflictingDeclarationError
 
-                with pytest.raises(ConflictingDeclarationError, match="library compound"):
+                with pytest.raises(ConflictingDeclarationError, match=cite):
                     mut(r)
                 assert is_real_constant(node, r) and check_citation(thm, eng, registry=r).ok, node
                 continue

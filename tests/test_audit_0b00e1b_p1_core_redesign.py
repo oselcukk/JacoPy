@@ -51,6 +51,7 @@ from jacopy.core.properties import (
 )
 from jacopy.core.registry import PropertyRegistry, track_reads
 from jacopy.core.symbolic_degree import Degree
+from jacopy.errors import ConflictingDeclarationError
 from jacopy.proof.result import prove
 from jacopy.proof.strategies import (
     AgreementOnGenerators,
@@ -135,19 +136,21 @@ def test_2_contract_on_effective_answers_any_path_any_order(clash, ls, lc, scala
     if not scalar_first:
         steps.reverse()
     D = Derivation("D", degree=0)
+    if lc == "predicate":
+        # an order declaration is never made by a predicate (K-SAG lane E,
+        # E-FIX-3): refused when made, in either order, the registry keeps
+        # the Scalar alone
+        d[ls](Scalar())
+        with pytest.raises(ConflictingDeclarationError):
+            d[lc](clash)
+        assert len(reg._by_predicate) == (1 if ls == "predicate" else 0)
+        assert reg.get(w, type(clash)) is None
+        assert is_real_constant(w, reg)
+        return
     if LEVEL[lc] < LEVEL[ls]:                      # shadowed: accepted
         for s in steps:
             s()
         assert reg.get(w, Scalar) is None
-        assert not is_real_constant(w, reg)
-        assert product_rule(Act(D, w), reg) == Act(D, w)
-        return
-    if lc == "predicate" and ls != "exact":
-        # a predicate cannot be enumerated at declaration time when no
-        # exact instance exists: the contradiction is caught at QUERY
-        # time (default-reject) — w is never certified a constant
-        for s in steps:
-            s()
         assert not is_real_constant(w, reg)
         assert product_rule(Act(D, w), reg) == Act(D, w)
         return
@@ -156,6 +159,10 @@ def test_2_contract_on_effective_answers_any_path_any_order(clash, ls, lc, scala
         steps[1]()
     assert len(reg) == 1                           # the refused mutation was undone
     assert is_real_constant(w, reg) == scalar_first
+
+
+class _SubSymbol(Symbol):
+    """A degree-free leaf class below ``Symbol`` (the class-depth corner)."""
 
 
 def test_2_retract_is_rechecked():
@@ -170,14 +177,16 @@ def test_2_retract_is_rechecked():
         reg.retract(x, Graded)
     assert reg.get(x, Graded).degree.as_int() == 0   # unchanged
     assert is_real_constant(x, reg)
-    # retract_for_class likewise
+    # retract_for_class likewise (two degree-free leaf classes, one above
+    # the other: a Graded on Atom is refused since E-FIX-3, its instances
+    # include forms of their own degree)
     reg = PropertyRegistry()
-    reg.declare_for_class(Symbol, Graded(0))
-    reg.declare_for_class(Symbol, Scalar())
-    reg.declare_for_class(Symbol.__mro__[1], Graded(2))
+    reg.declare_for_class(_SubSymbol, Graded(0))
+    reg.declare_for_class(_SubSymbol, Scalar())
+    reg.declare_for_class(Symbol, Graded(2))
     with pytest.raises(ScalarContractError):
-        reg.retract_for_class(Symbol, Graded)
-    assert is_real_constant(Symbol("y"), reg)
+        reg.retract_for_class(_SubSymbol, Graded)
+    assert is_real_constant(_SubSymbol("y"), reg)
     # retracting the shadowing declaration is fine: the symbol becomes
     # the class-level constant it was never said not to be
     reg = PropertyRegistry()
@@ -220,11 +229,18 @@ def test_3_noncommuting_is_never_a_constant():
     assert not is_real_constant(x, reg)
     assert sort_product(Product(D, x), reg)[0] == Product(D, x)
     assert product_rule(Act(D, x), reg) == Act(D, x)
-    # a predicate-level NonCommuting under a class-level Scalar cannot
-    # be enumerated at declaration: the predicate rejects at query time
+    # a predicate-level NonCommuting is never made (E-FIX-3): refused
+    # when declared; the class-level Scalar then answers alone
     reg = PropertyRegistry()
-    reg.declare_for_predicate(lambda e: isinstance(e, Symbol), NonCommuting())
+    with pytest.raises(ConflictingDeclarationError):
+        reg.declare_for_predicate(lambda e: isinstance(e, Symbol), NonCommuting())
     reg.declare_for_class(Symbol, Scalar())
+    assert is_real_constant(Symbol("q"), reg)
+    # the same pair one level up: a class-level NonCommuting over a
+    # predicate-level Scalar shadows it, never a constant
+    reg = PropertyRegistry()
+    reg.declare_for_predicate(lambda e: isinstance(e, Symbol), Scalar())
+    reg.declare_for_class(Symbol, NonCommuting())
     assert not is_real_constant(Symbol("q"), reg)
     assert not annihilates(D, Symbol("q"), reg)
     # AntiCommuting: a non-zero constant cannot anticommute

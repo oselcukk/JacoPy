@@ -209,10 +209,7 @@ def refuse_registry_subject(expr=None, cls=None) -> None:
     :func:`holds_placeholder`)."""
     held = False
     if expr is not None and _MADE[0]:
-        try:
-            held = holds_placeholder(expr)
-        except Exception:  # noqa: BLE001 - default-deny
-            held = True
+        held = holds_placeholder(expr)  # default-deny inside: an unreadable node counts as holding one
     if held or (isinstance(cls, type) and issubclass(cls, OpaqueOperand)):
         from jacopy.errors import JacoPyValueError
 

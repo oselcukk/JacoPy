@@ -30,7 +30,6 @@ import pytest
 from jacopy.algebra.derivation import Act, Derivation
 from jacopy.central.calculus.scalars import is_real_constant
 from jacopy.central.objects import forms, functions, vector_fields
-from jacopy.central.objects.form import Form
 from jacopy.central.objects.multivector import PVector
 from jacopy.central.tangent import tangent_engine
 from jacopy.core.expr import Atom, Integer, Neg, Power, Product, Sum, Symbol
@@ -45,6 +44,7 @@ from jacopy.core.properties import (
 )
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
+from jacopy.errors import ConflictingDeclarationError
 from jacopy.proof.expansion import Definition, ExpansionEngine
 from jacopy.proof.result import prove
 from jacopy.proof.strategies import AgreementOnGenerators, ProofFailure, _is_derivation_expr
@@ -247,8 +247,12 @@ def test_3_raw_contract_reads_are_citation_hypotheses():
     assert any(f.raw and f.prop_cls is Graded for f in thm.registry_facts)
     tgt = PropertyRegistry()
     is_sym = lambda e: isinstance(e, Symbol)  # noqa: E731
+    # an order declaration is never made by a predicate (E-FIX-3): the target's graded symbol is
+    # declared exactly, of a symbolic degree (not provably 0: the raw contract read rejects it)
+    with pytest.raises(ConflictingDeclarationError):
+        tgt.declare_for_predicate(is_sym, Graded(1))
     tgt.declare_for_predicate(is_sym, Scalar())
-    tgt.declare_for_predicate(is_sym, Graded(1))
+    tgt.declare(y, Graded(Degree.var("k")))
     eng = ExpansionEngine([TheoremDefinition(thm)])
     with tgt.axioms([Scalar]):
         assert not is_real_constant(y, tgt)
@@ -341,8 +345,13 @@ def test_4_oracle_corners_from_the_probes():
     cases = []
     r = PropertyRegistry(); r.declare_for_class(Atom, Scalar()); r.declare_for_class(Symbol, Graded(0))
     cases.append((r, w, False))                       # MRO depth: Graded(0)@Symbol shadows Scalar@Atom
-    r = PropertyRegistry(); r.declare_for_class(Atom, Scalar()); r.declare_for_class(Form, Graded(0))
-    cases.append((r, h, False))
+    # class depth one level down (a Graded on the Form class is refused since E-FIX-3: its instances
+    # carry degrees of their own; a degree-free leaf class below Symbol keeps the corner)
+    r = PropertyRegistry(); r.declare_for_class(Symbol, Scalar()); r.declare_for_class(_Coord, Graded(0))
+    cases.append((r, _Coord("w"), False))
+    cases.append((r, w, True))
+    r = PropertyRegistry(); r.declare_for_class(Atom, Scalar()); r.declare(h, Graded(0))
+    cases.append((r, h, False))                       # the 0-form under an exact Graded(0)
     r = PropertyRegistry(); r.declare_for_class(Symbol, Scalar()); r.declare_for_class(Symbol, Graded(0))
     cases.append((r, w, True))                        # same class: a constant
     r = PropertyRegistry(strict_axioms_only=True); r.declare(w, Scalar(provenance=Provenance.DERIVED, proof=PR))
@@ -374,31 +383,14 @@ def test_5_raw_declaration_on_the_compound_node_wins(prop):
     ck = Product(c, k)
     assert is_real_constant(ck, reg)
     assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
-    if not isinstance(prop, Graded):
-        # K-SAG lane E (KE K-5a): an order restriction on a LIBRARY compound is refused (the library derives
-        # the compound's order reading from its parts; a normalizer rewriting it would lose the restriction);
-        # nothing changes, the node stays a constant
-        from jacopy.errors import ConflictingDeclarationError
-
-        with pytest.raises(ConflictingDeclarationError, match="library compound"):
-            reg.declare(ck, prop)
-        assert is_real_constant(ck, reg) and not reg.has(ck, type(prop))
-        return
-    reg.declare(ck, prop)
-    assert not is_real_constant(ck, reg)
-    res = prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg)
-    if isinstance(prop, Graded):
-        # Graded(1) on a node its operands type a function contradicts the typing (K-SAG F25-4 D Z-7,
-        # F25-5 lane D): the goal stays open on the NAMED contradiction, never on one of the two silently
-        assert res.status == "RESIDUAL"
-        assert "ConflictingDeclarationError" in res.reason and "declared Graded(1)" in res.reason, res.reason
-    else:
-        # the node is not a constant BY ITS OWN DECLARATION (above); X(c·k) = 0 still
-        # holds through its parts (c, k Scalar, product rule) on every prove path
-        # (K-SAG A, gate 3 K-3: result.prove used to stall without the product rule)
-        assert res.status == "CLOSED"
-        names = [a.name for a in res.requires]
-        assert any("Scalar" in n and "on c" in n for n in names) and any("Scalar" in n and "on k" in n for n in names), names
+    # K-SAG lane E (KE K-5a, KE r3 S-1, E-FIX-3): an order declaration on a LIBRARY compound is refused
+    # unless it is a Graded of the degree its operands type it (a function: 0): NonCommuting /
+    # AntiCommuting are lost when a normalizer rewrites the node, Graded(1) contradicts the typing; nothing
+    # changes, the node stays a constant
+    with pytest.raises(ConflictingDeclarationError, match="Expr edges" if not isinstance(prop, Graded) else "degree 0"):
+        reg.declare(ck, prop)
+    assert is_real_constant(ck, reg) and not reg.has(ck, type(prop))
+    assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
     reg2 = PropertyRegistry()
     reg2.declare(c, Scalar())
     reg2.declare(k, Scalar())

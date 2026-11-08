@@ -992,86 +992,130 @@ def test_an_order_restriction_on_a_library_compound_is_refused():
     v = reg.version
     for subject in (Sum(f2, g2), Product(k, m), Act(X, f2)):
         for prop in (NonCommuting(), AntiCommuting()):
-            with pytest.raises(ConflictingDeclarationError, match="library compound"):
+            with pytest.raises(ConflictingDeclarationError, match="a node with Expr edges"):
                 reg.declare(subject, prop)
     from jacopy.core.expr import Expr
 
     for cls in (Sum, Product, Expr):
-        with pytest.raises(ConflictingDeclarationError, match="library compound class"):
+        with pytest.raises(ConflictingDeclarationError, match="its nodes carry Expr edges"):
             reg.declare_for_class(cls, NonCommuting())
     assert not any(reg.has(s, NonCommuting) or reg.has(s, AntiCommuting)
                    for s in (Sum(f2, g2), Product(k, m), Act(X, f2), f2, h2))
     assert reg.version >= v
-    reg.declare(Sum(f2, g2), Graded(0))  # a permission is accepted
+    reg.declare(Sum(f2, g2), Graded(0))  # the degree its operands type it (a function): accepted
     reg.declare(MySum(f2, g2), NonCommuting())  # a caller's compound node is a leaf for the library
     assert reg.has(MySum(f2, g2), NonCommuting)
     reg.declare(f2, NonCommuting())  # on the atoms
     PropertyRegistry().declare_for_class(jacopy.Symbol, AntiCommuting())  # an atom class
 
 
-def test_a_graded_declaration_on_a_library_compound_is_read_through_its_type():
-    """Graded(k != 0) on a compound is read (a function declared of a non-zero degree is never moved):
-    accepted, and the verdicts it should block stay open (the probe that kept Graded out of the guard)."""
+def test_a_graded_declaration_against_a_compounds_type_is_refused():
+    """``Graded(k != 0)`` on a compound its operands type a function was accepted in E-FIX-1 and left to the
+    use-time comparison of the typing; since E-FIX-3 a Graded the type reads otherwise is refused when made
+    (KE r3 S-1: on a vector or slot node no judge compared it), the agreeing ``Graded(0)`` is accepted."""
     from jacopy.core.properties import Graded
+    from jacopy.errors import ConflictingDeclarationError
 
     for subject_of in (lambda e: Sum(e[1], e[2]), lambda e: Product(e[4], e[5])):
         env = _k5a_world()
-        reg, h2, X, a2 = env[0], env[3], env[6], env[7]
+        reg = env[0]
         s = subject_of(env)
-        reg.declare(s, Graded(1))
-        eng = tangent_engine(registry=reg)
-        for lhs, rhs in ((Product(s, a2), Product(a2, s)), (Product(s, h2), Product(h2, s))):
-            assert not _closed(_run("prove", lhs, rhs, eng=eng, reg=reg)), (s, lhs)
+        for deg in (1, 2, -1):
+            with pytest.raises(ConflictingDeclarationError, match="its type gives it degree 0"):
+                reg.declare(s, Graded(deg))
+        assert not reg.has(s, Graded)
+        reg.declare(s, Graded(0))
 
 
 def test_wrong_fix_the_compound_guard_removed_the_ke_rows_close(monkeypatch):
     from jacopy.core.registry import PropertyRegistry as R
 
-    monkeypatch.setattr(R, "_compound_order_restriction", staticmethod(lambda prop, expr=None, cls=None: None))
+    monkeypatch.setattr(R, "_order_declaration_conflict", lambda self, prop, expr=None, cls=None: None)  # WRONG-FIX
     reg, f2, g2, h2, k, m, X, a2 = _k5a_world()
     s = Sum(f2, g2)
-    reg.declare(s, NonCommuting())  # WRONG-FIX: the restriction lands, then a normalizer rewrites s away
+    reg.declare(s, NonCommuting())  # the restriction lands, then a normalizer rewrites s away
     eng = tangent_engine(registry=reg)
     assert all(_closed(_run("prove", *row, eng=eng, reg=reg)) for row in _k5a_rows(s, h2, X, a2))
 
 
-def _predicate_world(which, prop):
+# --------------------------------------------------------------------- #
+# E-FIX-3 (K1 r3, KE r3 rule 2): no order declaration by a predicate     #
+# --------------------------------------------------------------------- #
+
+
+def _order_declarations():
+    from jacopy.core.properties import AntiCommuting, Graded
+
+    return {"NC": NonCommuting(), "AC": AntiCommuting(), "G0": Graded(0), "G1": Graded(1),
+            "Gn": Graded(Degree.var("n")), "G2n+1": Graded(Degree.var("n") * 2 + 1)}
+
+
+@pytest.mark.parametrize("prop", sorted(_order_declarations()))
+@pytest.mark.parametrize("which", ["sum", "product", "atom", "slot atom", "everything"])
+def test_an_order_declaration_by_a_predicate_is_refused(which, prop):
+    """The predicate route carries no order declaration (NonCommuting, AntiCommuting, Graded of any
+    degree), whatever it matches: refused before anything changes; the exact and class routes remain
+    (E-FIX-3, replacing the verdict-boundary conflict check of E-FIX-1/2)."""
+    from jacopy.errors import ConflictingDeclarationError
+
     reg, f2, g2, h2, k, m, X, a2 = _k5a_world()
-    s = Sum(f2, g2) if which == "sum" else Product(k, m)
-    reg.declare_for_predicate(lambda e, s=s: e == s, prop)
-    rows = _k5a_rows(s, h2, X, a2)
-    return reg, rows
+    subject = {"sum": Sum(f2, g2), "product": Product(k, m), "atom": h2,
+               "slot atom": _metric_value(X, X), "everything": None}[which]
+    pred = (lambda e: True) if subject is None else (lambda e, s=subject: e == s)
+    v, n = reg.version, len(reg._by_predicate)
+    with pytest.raises(ConflictingDeclarationError, match="by a predicate"):
+        reg.declare_for_predicate(pred, _order_declarations()[prop])
+    assert reg.version == v and len(reg._by_predicate) == n
 
 
-@pytest.mark.parametrize("which", ["sum", "product"])
-@pytest.mark.parametrize("prop", ["NC", "AC"])
-def test_a_predicate_restriction_reaching_a_library_compound_is_a_conflict_on_every_path(which, prop):
-    from jacopy.core.properties import AntiCommuting
+def test_a_permission_by_a_predicate_is_unchanged():
+    from jacopy.core.properties import Closed
 
-    reg, rows = _predicate_world(which, NonCommuting() if prop == "NC" else AntiCommuting())
-    eng = tangent_engine(registry=reg)
-    for lhs, rhs in rows:
-        for path in PATHS:
-            assert not _closed(_run(path, lhs, rhs, eng=eng, reg=reg)), (which, prop, path, lhs)
-        res = _run("prove", lhs, rhs, eng=eng, reg=reg)
-        assert "ConflictingDeclarationError" in res.reason and "library compound" in res.reason, res.reason
-
-
-def test_an_atom_predicate_restriction_is_unchanged():
     reg, f2, g2, h2, k, m, X, a2 = _k5a_world()
-    reg.declare_for_predicate(lambda e: e == h2, NonCommuting())
+    reg.declare_for_predicate(lambda e: e == Sum(f2, g2), Scalar())
+    reg.declare_for_predicate(lambda e: e == h2, Closed())
+    assert reg.has(Sum(f2, g2), Scalar) and reg.has(h2, Closed)
+
+
+def test_an_atom_order_restriction_is_declared_on_the_exact_route():
+    """The former atom-predicate row (``e == h2`` NonCommuting) on the exact route: read as before."""
+    reg, f2, g2, h2, k, m, X, a2 = _k5a_world()
+    reg.declare(h2, NonCommuting())
     eng = tangent_engine(registry=reg)
-    res = _run("prove", Product(f2, a2), Product(a2, f2), eng=eng, reg=reg)
-    assert _closed(res) and "ConflictingDeclarationError" not in (res.reason or "")
+    assert _closed(_run("prove", Product(f2, a2), Product(a2, f2), eng=eng, reg=reg))
+    assert not _closed(_run("prove", Product(h2, a2), Product(a2, h2), eng=eng, reg=reg))
 
 
-def test_wrong_fix_the_kernel_conflict_check_removed_the_predicate_rows_close(monkeypatch):
-    from jacopy.core.registry import PropertyRegistry as R
+def _subgrouping_rows():
+    """K1 r3's rows: a NonCommuting predicate naming a SUB-GROUPING of a flattened node (``k·m`` inside
+    ``k·m·a2``, ``f2 + g2`` inside ``f2 + g2 + h2``); the restriction forbids each swap, the verdict
+    boundary's node walk never met the named node."""
+    reg, f2, g2, h2, k, m, X, a2 = _k5a_world()
+    km, fg, fgh = Product(k, m), Sum(f2, g2), Sum(f2, g2, h2)
+    return reg, [(km, (Product(k, m, a2), Product(a2, k, m))),
+                 (fg, (Product(fgh, a2), Product(a2, fgh)))]
 
-    monkeypatch.setattr(R, "compound_order_conflict", lambda self, exprs: None)  # WRONG-FIX
-    reg, rows = _predicate_world("sum", NonCommuting())
+
+def test_a_sub_grouping_predicate_restriction_is_refused_on_every_route():
+    from jacopy.errors import ConflictingDeclarationError
+
+    reg, rows = _subgrouping_rows()
     eng = tangent_engine(registry=reg)
-    assert all(_closed(_run("prove", *row, eng=eng, reg=reg)) for row in rows)
+    for named, goal in rows:
+        with pytest.raises(ConflictingDeclarationError, match="by a predicate"):
+            reg.declare_for_predicate(lambda e, s=named: e == s, NonCommuting())
+        with pytest.raises(ConflictingDeclarationError, match="a node with Expr edges"):
+            reg.declare(named, NonCommuting())
+        assert _closed(_run("prove", *goal, eng=eng, reg=reg))  # true: nothing restricts the parts
+
+
+def test_wrong_fix_a_predicate_order_declaration_accepted_closes_the_sub_grouping_rows(monkeypatch):
+    monkeypatch.setattr(PropertyRegistry, "_predicate_order_refusal", staticmethod(lambda prop: None))  # WRONG-FIX
+    reg, rows = _subgrouping_rows()
+    for named, _ in rows:
+        reg.declare_for_predicate(lambda e, s=named: e == s, NonCommuting())
+    eng = tangent_engine(registry=reg)
+    assert all(_closed(_run("prove", *goal, eng=eng, reg=reg)) for _, goal in rows)
 
 
 # --------------------------------------------------------------------- #
@@ -1251,10 +1295,10 @@ def test_an_order_restriction_on_a_library_node_with_expr_edges_is_refused():
     subjects += [_metric_value(env["X"], env["Y"]), Flat(metric("g")), Interior(env["X"])]
     for subject in subjects:
         for prop in _order_props():
-            with pytest.raises(ConflictingDeclarationError, match="library compound"):
+            with pytest.raises(ConflictingDeclarationError, match="a node with Expr edges"):
                 reg.declare(subject, prop)
     for cls in (MetricValue, PoissonBracketValue, Flat, Interior):
-        with pytest.raises(ConflictingDeclarationError, match="library compound class"):
+        with pytest.raises(ConflictingDeclarationError, match="its nodes carry Expr edges"):
             reg.declare_for_class(cls, NonCommuting())
     assert not any(reg.has(s, NonCommuting) or reg.has(s, AntiCommuting) for s in subjects)
     reg.declare(env["f2"], NonCommuting())  # leaves: unchanged
@@ -1266,23 +1310,23 @@ def test_an_order_restriction_on_a_library_node_with_expr_edges_is_refused():
     PropertyRegistry().declare_for_class(Atom, NonCommuting())  # every atom: leaves read it too
 
 
-@pytest.mark.parametrize("prop", ["NC", "AC"])
 @pytest.mark.parametrize("subject", sorted(_SLOT_SUBJECTS))
-def test_a_predicate_restriction_on_a_slot_atom_is_a_conflict_on_every_path(subject, prop):
-    """KE r2's 36 ACCEPTS rows by the predicate route (``e == s``): RESIDUAL with the conflict, five paths."""
+def test_a_predicate_restriction_on_a_slot_atom_is_refused(subject):
+    """KE r2's 36 ACCEPTS rows by the predicate route (``e == s``): the declaration is refused when made
+    (E-FIX-3; E-FIX-2 left it to a conflict at the verdict boundary); the registry stays as it was and the
+    true rows' undeclared twins are what a proof sees."""
+    from jacopy.errors import ConflictingDeclarationError
+
     which, mk = _SLOT_SUBJECTS[subject]
     env = _slot_world()
     s = mk(env)
-    env["reg"].declare_for_predicate(lambda e, s=s: e == s, _order_props()[prop == "AC"])
-    eng = _slot_engine(which, env)
-    for lhs, rhs in _slot_rows(which, s, env):
-        for path in PATHS:
-            assert not _closed(_run(path, lhs, rhs, eng=eng, reg=env["reg"])), (subject, prop, path, lhs)
-        res = _run("prove", lhs, rhs, eng=eng, reg=env["reg"])
-        assert "ConflictingDeclarationError" in res.reason and "Expr edges" in res.reason, res.reason
+    for prop in _order_props():
+        with pytest.raises(ConflictingDeclarationError, match="by a predicate"):
+            env["reg"].declare_for_predicate(lambda e, s=s: e == s, prop)
+    assert not env["reg"]._by_predicate
 
 
-def _atom_criterion(prop, *, expr=None, cls=None):
+def _atom_criterion(self, prop, *, expr=None, cls=None):
     """E-FIX-1's guard: a compound is a node that is no Atom (slot atoms pass)."""
     from jacopy.core.expr import Atom
     from jacopy.core.properties import AntiCommuting
@@ -1299,16 +1343,12 @@ def _atom_criterion(prop, *, expr=None, cls=None):
 
 
 def test_wrong_fix_an_atom_based_criterion_lets_the_slot_atom_rows_close(monkeypatch):
-    monkeypatch.setattr(PropertyRegistry, "_compound_order_restriction", staticmethod(_atom_criterion))  # WRONG-FIX
-    for route in ("exact", "predicate"):
-        env = _slot_world()
-        s = _SLOT_SUBJECTS["g(Y,X)"][1](env)
-        if route == "exact":
-            env["reg"].declare(s, NonCommuting())  # accepted: the restriction lands on a node its rules rewrite
-        else:
-            env["reg"].declare_for_predicate(lambda e, s=s: e == s, NonCommuting())
-        eng = _slot_engine("metric", env)
-        assert all(_closed(_run("prove", *row, eng=eng, reg=env["reg"])) for row in _slot_rows("metric", s, env))
+    monkeypatch.setattr(PropertyRegistry, "_order_declaration_conflict", _atom_criterion)  # WRONG-FIX
+    env = _slot_world()
+    s = _SLOT_SUBJECTS["g(Y,X)"][1](env)
+    env["reg"].declare(s, NonCommuting())  # accepted: the restriction lands on a node its rules rewrite
+    eng = _slot_engine("metric", env)
+    assert all(_closed(_run("prove", *row, eng=eng, reg=env["reg"])) for row in _slot_rows("metric", s, env))
 
 
 # --------------------------------------------------------------------- #
@@ -1340,40 +1380,28 @@ def test_a_symbolic_graded_on_a_library_node_with_edges_is_refused():
     subjects = (Sum(f2, g2), Wedge(a2, b2), _metric_value(W["X"], W["Y"]))
     for deg in (n, n * 2 + 1, n * 2):
         for subject in subjects:
-            with pytest.raises(ConflictingDeclarationError, match="library compound"):
+            with pytest.raises(ConflictingDeclarationError, match="a symbolic degree on a node with Expr edges"):
                 reg.declare(subject, Graded(deg))
-        with pytest.raises(ConflictingDeclarationError, match="library compound class"):
+        with pytest.raises(ConflictingDeclarationError, match="its nodes carry Expr edges"):
             reg.declare_for_class(Sum, Graded(deg))
     assert not any(reg.has(x, Graded) for x in subjects)
-    reg.declare(Wedge(a2, b2), Graded(2))  # concrete: read through the type
+    reg.declare(Wedge(a2, b2), Graded(2))  # concrete, the degree its type gives it
     sn = jacopy.Symbol("sn")
     reg.declare(sn, Graded(n))  # a leaf: its symbolic parity is read
     PropertyRegistry().declare_for_class(jacopy.Symbol, Graded(n))
 
 
-def test_a_symbolic_graded_predicate_on_a_library_compound_is_a_conflict_on_every_path():
-    from jacopy.core.properties import Graded
-
-    reg, f2, g2, a2, b2, c2, s = _odd_world()
-    S = Sum(f2, g2)
-    reg.declare_for_predicate(lambda e: e == S, Graded(Degree.var("n") * 2 + 1))
-    eng = tangent_engine(registry=reg)
-    for path in PATHS:
-        assert not _closed(_run(path, Product(S, s), Product(s, S), eng=eng, reg=reg)), path
-    assert "Expr edges" in _run("prove", Product(S, s), Product(s, S), eng=eng, reg=reg).reason
-
-
 def test_wrong_fix_a_symbolic_graded_accepted_closes_against_the_declared_odd_degree(monkeypatch):
     from jacopy.core.properties import Graded
 
-    real = PropertyRegistry._compound_order_restriction
+    real = PropertyRegistry._order_declaration_conflict
 
-    def graded_passes(prop, *, expr=None, cls=None):
+    def graded_passes(self, prop, *, expr=None, cls=None):
         if isinstance(prop, Graded):
             return  # WRONG-FIX: a symbolic degree on a compound is accepted (read as the type's degree)
-        real(prop, expr=expr, cls=cls)
+        real(self, prop, expr=expr, cls=cls)
 
-    monkeypatch.setattr(PropertyRegistry, "_compound_order_restriction", staticmethod(graded_passes))
+    monkeypatch.setattr(PropertyRegistry, "_order_declaration_conflict", graded_passes)
     reg, f2, g2, a2, b2, c2, s = _odd_world()
     S, Wd = Sum(f2, g2), Wedge(a2, b2)
     odd = Graded(Degree.var("n") * 2 + 1)
@@ -1385,34 +1413,129 @@ def test_wrong_fix_a_symbolic_graded_accepted_closes_against_the_declared_odd_de
 
 
 # --------------------------------------------------------------------- #
-# E-FIX-2 (KE r2 K-2): the predicate is asked of every node form         #
+# E-FIX-3 (KE r3 S-1): a Graded must agree with the degree read from     #
+# the node's type; where none is read, a leaf only                       #
 # --------------------------------------------------------------------- #
 
 
-def _canonical_world():
-    reg, f2, g2, h2, k, m, X, a2 = _k5a_world()
-    reg.declare_for_predicate(lambda e: isinstance(e, Sum) and tuple(e.children) == (f2, g2), NonCommuting())
-    S = Sum(g2, f2)  # the goal as written: not the form the predicate names
-    return reg, (Product(S, a2), Product(a2, S))
+def _graded_world():
+    """KE r3's world: functions f2, g2, h2; vector fields X, Y, V; 1-forms a2, b2; an odd symbol s."""
+    from jacopy.core.properties import Graded
+    from jacopy.packages.poisson.core import poisson_structure
+
+    reg = PropertyRegistry()
+    f2, g2, h2 = functions("f2 g2 h2", registry=reg)
+    X, Y, V = vector_fields("X Y V")
+    a2, b2 = forms("a2 b2", degree=1)
+    s = jacopy.Symbol("s")
+    reg.declare(s, Graded(1))
+    return dict(reg=reg, f2=f2, g2=g2, h2=h2, X=X, Y=Y, V=V, a2=a2, b2=b2, s=s, P=poisson_structure("Pi"))
 
 
-def test_a_predicate_restriction_written_for_the_canonical_form_reaches_the_goal_as_written():
-    """The predicate names ``f2 + g2`` (canonical child order), the goal is written ``(g2 + f2)·a2``: the
-    proof's normalizers build ``f2 + g2`` inside a step, the steps record ``g2 + f2`` only. Asked of the
-    canonical forms too: RESIDUAL with the conflict on every path."""
-    reg, goal = _canonical_world()
-    eng = tangent_engine(registry=reg)
-    for path in PATHS:
-        assert not _closed(_run(path, *goal, eng=eng, reg=reg)), path
-    assert "Expr edges" in _run("prove", *goal, eng=eng, reg=reg).reason
+def _ke_r3_rows():
+    """``(label, subject, declared degree, engine kind, (lhs, rhs))``: KE r3 S-1 rows. Each row is TRUE by
+    the node's type and FALSE under the declared degree (the declaration flips the sign or forbids the
+    swap); at ``28bda97`` the declaration was accepted, read by no judge, and the row CLOSED on every path."""
+    from jacopy.central.tangent.exterior import CARTAN_TM
+
+    e = _graded_world()
+    lie = CARTAN_TM.lie
+    X, Y, V, a2, b2, s = e["X"], e["Y"], e["V"], e["a2"], e["b2"], e["s"]
+    om = Wedge(a2, b2)
+    gxy, bra = _metric_value(X, Y), e["P"].bracket(e["f2"], e["g2"])
+    rows = [("g(X,Y) G1", gxy, 1, "metric", (Product(gxy, s), Product(s, gxy))),
+            ("{f2,g2} G1", bra, 1, "poisson", (Product(bra, s), Product(s, bra)))]
+    for lab, vec in (("X+Y", Sum(X, Y)), ("f2 X", Product(e["f2"], X)), ("-X", Neg(X))):
+        for deg in (0, 2):
+            rows.append((f"{lab} G{deg}", vec, deg, "tangent", (Wedge(vec, V), Neg(Wedge(V, vec)))))
+    for deg in (1, 3):
+        rows.append((f"X^Y G{deg}", Wedge(X, Y), deg, "tangent", (Wedge(Wedge(X, Y), V), Wedge(V, Wedge(X, Y)))))
+    ix = lambda v, x: Act(Interior(v), x)  # noqa: E731
+    rows.append(("Interior(X) G0", Interior(X), 0, "tangent", (ix(X, ix(V, om)), Neg(ix(V, ix(X, om))))))
+    rows.append(("Lie(Y) G1", lie(Y), 1, "tangent",
+                 (Act(lie(Y), om), Sum(Wedge(Act(lie(Y), a2), b2), Wedge(a2, Act(lie(Y), b2))))))
+    rows.append(("a2 G2n (leaf)", a2, Degree.var("n") * 2, "tangent", (Wedge(a2, a2), Integer(0))))
+    return e, rows
 
 
-def test_wrong_fix_the_written_forms_only_let_the_reordered_goal_close(monkeypatch):
-    real = PropertyRegistry.compound_order_conflict
-    monkeypatch.setattr(PropertyRegistry, "compound_order_conflict",
-                        lambda self, exprs, canonical=True: real(self, exprs, canonical=False))  # WRONG-FIX
-    reg, goal = _canonical_world()
-    assert _closed(_run("prove", *goal, eng=tangent_engine(registry=reg), reg=reg))
+def _graded_engine(which, e):
+    if which == "tangent":
+        return tangent_engine(registry=e["reg"])
+    return _slot_engine(which, e)
+
+
+def test_ke_r3_graded_rows_are_refused_when_declared():
+    from jacopy.core.properties import Graded
+    from jacopy.errors import ConflictingDeclarationError
+
+    e, rows = _ke_r3_rows()
+    reg = e["reg"]
+    for lab, subject, deg, _, _ in rows:
+        with pytest.raises(ConflictingDeclarationError, match="degree"):
+            reg.declare(subject, Graded(deg))
+        assert not reg.has(subject, Graded), lab
+    assert len(rows) == 13
+
+
+def test_a_graded_on_a_node_its_type_grades_is_accepted_when_it_agrees():
+    """The redundant declaration of the type's own degree stays (harmless): a vector compound 1, ``X ∧ Y`` 2,
+    a function-typed slot atom 0, a 1-form leaf 1, a leaf whose symbolic gap is an equation (``Graded(n)``
+    on ``a2``); a node whose type reads no degree is a leaf only (``Interior(X)`` refused, a metric accepted)."""
+    from jacopy.core.properties import Graded
+    from jacopy.errors import ConflictingDeclarationError
+
+    e = _graded_world()
+    reg, X, Y = e["reg"], e["X"], e["Y"]
+    for subject, deg in ((Sum(X, Y), 1), (Product(e["f2"], X), 1), (Neg(X), 1), (Wedge(X, Y), 2),
+                         (_metric_value(X, Y), 0), (e["P"].bracket(e["f2"], e["g2"]), 0), (e["a2"], 1),
+                         (e["b2"], Degree.var("n"))):
+        reg.declare(subject, Graded(deg))
+        assert reg.get(subject, Graded).degree == Graded(deg).degree
+    for subject in (Interior(X), Flat(metric("g"))):
+        with pytest.raises(ConflictingDeclarationError, match="no degree is read from its type"):
+            reg.declare(subject, Graded(1))
+    reg.declare(metric("g"), Graded(1))  # a leaf of no read degree: the order judgment reads it
+    (h0,) = forms("h0", degree=0)
+    with pytest.raises(ConflictingDeclarationError, match="degree 0"):
+        reg.declare(h0, Graded(1))  # a 0-form is a function (E-FIX-3: compared too)
+
+
+def test_a_graded_on_a_library_class_is_compared_with_the_degree_its_instances_carry():
+    from jacopy.central.objects.multivector import PVector
+    from jacopy.core.expr import Atom
+    from jacopy.core.properties import Graded
+    from jacopy.errors import ConflictingDeclarationError
+
+    for cls in (Form, PVector, Atom):  # instances of several own degrees
+        for deg in (0, 1, Degree.var("n")):
+            with pytest.raises(ConflictingDeclarationError, match="degrees of their own"):
+                PropertyRegistry().declare_for_class(cls, Graded(deg))
+    with pytest.raises(ConflictingDeclarationError, match="degree 1"):
+        PropertyRegistry().declare_for_class(VectorField, Graded(0))
+    PropertyRegistry().declare_for_class(VectorField, Graded(1))
+    PropertyRegistry().declare_for_class(Integer, Graded(0))
+    with pytest.raises(ConflictingDeclarationError, match="degree 0"):
+        PropertyRegistry().declare_for_class(Integer, Graded(Degree.var("n") * 2 + 1))
+    PropertyRegistry().declare_for_class(jacopy.Symbol, Graded(1))  # degree-free leaves
+    PropertyRegistry().declare_for_class(type(metric("g")), Graded(2))
+    PropertyRegistry().declare_for_class(Form, NonCommuting())  # NC / AC on a leaf class: unchanged
+
+
+def test_wrong_fix_a_graded_accepted_against_the_type_closes_the_ke_r3_rows(monkeypatch):
+    monkeypatch.setattr(PropertyRegistry, "_graded_disagreement",
+                        staticmethod(lambda prop, own, *, leaf: None))  # WRONG-FIX: every Graded passes
+    from jacopy.core.properties import Graded
+
+    closed, labels = [], []
+    for i in range(len(_ke_r3_rows()[1])):
+        e, rows = _ke_r3_rows()  # one world per row: two rows declare the same subject differently
+        lab, subject, deg, which, goal = rows[i]
+        labels.append(lab)
+        e["reg"].declare(subject, Graded(deg))
+        assert e["reg"].has(subject, Graded), lab
+        if _closed(_run("prove", *goal, eng=_graded_engine(which, e), reg=e["reg"])):
+            closed.append(lab)
+    assert closed == labels, closed
 
 
 # --------------------------------------------------------------------- #

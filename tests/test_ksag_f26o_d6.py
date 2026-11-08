@@ -93,7 +93,7 @@ def test_the_exact_guard_reads_closedness_not_a_value():
         assert reg.has(site, NonCommuting), site
     for site in (Sum(v, Power(Integer(0), Integer(-1))), Product(Integer(2), v)):
         assert PropertyRegistry._numeral_order_conflict(NonCommuting(), expr=site) is None  # not a numeral
-        with pytest.raises(ConflictingDeclarationError, match="library compound"):
+        with pytest.raises(ConflictingDeclarationError, match="a node with Expr edges"):
             reg.declare(site, NonCommuting())
         assert not reg.has(site, NonCommuting), site
     for closed in (Sum(Integer(1), Rational(1, 2)), Power(Integer(2), Rational(1, 2)),

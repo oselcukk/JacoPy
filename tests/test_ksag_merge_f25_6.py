@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from jacopy.central.objects import tangent_bundle
-from jacopy.core.properties import Graded
+from jacopy.core.properties import Closed
 from jacopy.core.registry import PropertyRegistry
 
 
@@ -22,8 +22,9 @@ def test_a_fresh_generic_form_avoids_a_name_testing_predicate():
     from jacopy.proof.kernel.extensionality import fresh_generic_form
 
     reg = PropertyRegistry()
+    # any declaration claims the name (an order declaration is never made by a predicate, E-FIX-3)
     reg.declare_for_predicate(lambda e: isinstance(e, Form) and getattr(e, "name", "").startswith("α"),
-                              Graded(1))
+                              Closed())
     cert = fresh_generic_form(bundle=tangent_bundle(), avoid=(), registry=reg)
     name = cert.atom.name
     assert cert.sort == "form" and not name.startswith("α")

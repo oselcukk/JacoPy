@@ -132,10 +132,11 @@ def test_the_oracle_realizes_sn_on_the_same_predicate(env):
 def test_a_fresh_unclaimed_name_avoids_a_name_testing_predicate():
     from jacopy.central.objects.probe import ProbeFunction
     from jacopy.core.fresh import fresh_unclaimed_name
-    from jacopy.core.properties import Graded
+    from jacopy.core.properties import Closed
 
     reg = PropertyRegistry()
-    reg.declare_for_predicate(lambda e: getattr(e, "name", "").startswith("f"), Graded(1))
+    # any declaration claims the name (an order declaration is never made by a predicate, E-FIX-3)
+    reg.declare_for_predicate(lambda e: getattr(e, "name", "").startswith("f"), Closed())
     name = fresh_unclaimed_name("f", registry=reg, make=ProbeFunction)
     assert not name.startswith("f")
     with reg.untracked():
@@ -149,10 +150,10 @@ def test_a_fresh_unclaimed_name_avoids_a_name_testing_predicate():
 def test_a_declaration_answering_for_every_candidate_still_terminates():
     from jacopy.central.objects.probe import ProbeFunction
     from jacopy.core.fresh import fresh_unclaimed_name
-    from jacopy.core.properties import Graded
+    from jacopy.core.properties import Closed
 
     reg = PropertyRegistry()
-    reg.declare_for_predicate(lambda e: True, Graded(1))
+    reg.declare_for_predicate(lambda e: True, Closed())  # was Graded(1): never by a predicate (E-FIX-3)
     # total: the first name-unclaimed candidate; its certificate refuses it
     assert fresh_unclaimed_name("f", registry=reg, make=ProbeFunction) == "f"
 

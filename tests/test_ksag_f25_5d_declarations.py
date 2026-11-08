@@ -236,21 +236,41 @@ def _scalars_ck():
     return reg, Product(c, k)
 
 
+def _odd_then_scalar_ck():
+    """``c·k`` declared ``Graded(1)`` while ``c`` is odd (agreeing with the typing then), then ``c`` made a
+    constant: the node's own declaration now contradicts its operands' typing. Declared against the
+    typing directly, it is refused when made (K-SAG lane E, E-FIX-3); the declaration order still reaches
+    the use-time comparison."""
+    from jacopy.core.properties import Scalar
+
+    reg, ck = _scalars_ck()
+    c = ck.children[0]
+    with pytest.raises(ConflictingDeclarationError, match="degree 0"):
+        reg.declare(ck, Graded(1))
+    reg.retract(c, Scalar)
+    reg.declare(c, Graded(1))
+    reg.declare(ck, Graded(1))
+    reg.retract(c, Graded)
+    reg.declare(c, Scalar())
+    return reg, ck
+
+
 def test_z7_a_compound_declared_graded_against_its_typing_is_a_named_contradiction():
     from jacopy.algebra.derivation import Act
     from jacopy.central.tangent.tangent_expansion import tangent_engine
 
-    reg, ck = _scalars_ck()
-    reg.declare(ck, Graded(1))
+    reg, ck = _odd_then_scalar_ck()
     with pytest.raises(ConflictingDeclarationError, match=r"declared Graded\(1\) but its operands type it a function"):
         kind_of(ck, reg)
     for lhs, rhs in ((Act(X, ck), Integer(0)), (ck, ck), (Sum(ck, ck), Product(Integer(2), ck))):
         res = prove(lhs, rhs, engine=tangent_engine(registry=reg), registry=reg)
         assert res.status == "RESIDUAL" and "ConflictingDeclarationError" in res.reason, (lhs, res.reason)
+    # a form compound's type is its operands' alone: Graded(3) on a + b (a 1-form) is refused when declared
     (a, b) = forms("a b", degree=1)
     reg = PropertyRegistry()
-    reg.declare(Sum(a, b), Graded(3))
-    assert prove(Sum(a, b), Sum(b, a), registry=reg).status == "RESIDUAL"
+    with pytest.raises(ConflictingDeclarationError, match="degree 1"):
+        reg.declare(Sum(a, b), Graded(3))
+    assert reg.get(Sum(a, b), Graded) is None
 
 
 def test_z7_twin_an_agreeing_compound_declaration_is_no_contradiction():
@@ -267,20 +287,24 @@ def test_z7_twin_an_agreeing_compound_declaration_is_no_contradiction():
 
 
 def test_z7_a_symbolic_degree_gap_is_an_equation_not_a_contradiction():
-    """The typing reads a symbolic gap as an equation (no contradiction raised). An exact symbolic
-    ``Graded`` on a library compound is refused when declared (K-SAG lane E fix 2, KE r2 K-3: it was read
-    as the type's degree); a predicate declaration still reaches the typing, which keeps the gap an
-    equation (a proof meeting it reports the conflict at the verdict boundary)."""
+    """A symbolic ``Graded`` on a library compound is refused on every declaration route (K-SAG lane E fix
+    2, KE r2 K-3: it was read as the type's degree; E-FIX-3: a predicate makes no order declaration), so
+    the compound keeps the type its operands give it. On a LEAF a symbolic gap with a degree its type reads
+    is still an equation, not a contradiction (``Graded(p)`` on a 1-form); an odd gap is refused."""
     from jacopy.core.symbolic_degree import Degree
     from jacopy.errors import ConflictingDeclarationError
 
     (a,) = forms("a", degree=1)
     reg = PropertyRegistry()
     na = Neg(a)
-    with pytest.raises(ConflictingDeclarationError, match="library compound"):
+    with pytest.raises(ConflictingDeclarationError, match="symbolic degree"):
         reg.declare(na, Graded(Degree.var("p")))
-    reg.declare_for_predicate(lambda e: e == na, Graded(Degree.var("p")))
+    with pytest.raises(ConflictingDeclarationError, match="by a predicate"):
+        reg.declare_for_predicate(lambda e: e == na, Graded(Degree.var("p")))
     assert kind_of(na, reg).kind == "form"
+    reg.declare(a, Graded(Degree.var("p")))                       # p = 1: an equation on the leaf
+    with pytest.raises(ConflictingDeclarationError, match="degree 1"):
+        PropertyRegistry().declare(a, Graded(2 * Degree.var("p")))  # an even degree on a 1-form
 
 
 def test_z7_wrong_fix_without_the_comparison_the_contradiction_closes(monkeypatch):
@@ -291,8 +315,7 @@ def test_z7_wrong_fix_without_the_comparison_the_contradiction_closes(monkeypatc
 
     kind = sys.modules["jacopy.central.objects.kind"]
     monkeypatch.setattr(kind, "_compound_graded_conflict", lambda expr, registry, typed: None)
-    reg, ck = _scalars_ck()
-    reg.declare(ck, Graded(1))
+    reg, ck = _odd_then_scalar_ck()
     assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
 
 
@@ -330,9 +353,10 @@ def test_k3b_k2_graded_against_an_atoms_own_degree_is_refused():
 
     (a,) = forms("a", degree=1)
     (P,) = p_vectors("P", degree=2)
+    atom_degree = {a: 1, P: 2, X: 1}
     for atom, wrong in ((a, 2), (a, 0), (P, 1), (X, 0)):
         reg = PropertyRegistry()
-        with pytest.raises(ConflictingDeclarationError, match="contradicts the atom's own degree"):
+        with pytest.raises(ConflictingDeclarationError, match=f"its type gives it degree {atom_degree[atom]}"):
             reg.declare(atom, Graded(wrong))
         assert reg.get(atom, Graded) is None  # nothing was recorded
     # redundant declarations of the atom's own degree are accepted
