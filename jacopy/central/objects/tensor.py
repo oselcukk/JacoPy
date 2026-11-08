@@ -213,12 +213,13 @@ def signature_of(expr: Expr) -> Optional[Tuple[int, int]]:
     if isinstance(expr, VectorField):
         return (1, 0)
     from jacopy.central.objects.form import Form
+    from jacopy.central.objects.kind import own_degree  # THE degree judge (K-SAG F26-T T0.0)
     if isinstance(expr, Form):
-        p = expr.degree.as_int()
+        p = own_degree(expr, mode="raw").as_int()
         return None if p is None else (0, p)
     from jacopy.central.objects.multivector import PVector
     if isinstance(expr, PVector):
-        p = expr.degree.as_int()
+        p = own_degree(expr, mode="raw").as_int()
         return None if p is None else (p, 0)
     if isinstance(expr, Neg):
         return signature_of(expr.arg)

@@ -33,7 +33,6 @@ from typing import Iterable, Optional
 
 from jacopy.algebra.derivation import Act, Derivation
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum
-from jacopy.core.properties import Graded
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.diagnostics import (
     DiagnosticHint,
@@ -82,9 +81,11 @@ def _classifies(
     if registry is not None:
         from jacopy.central.calculus.scalars import is_real_constant  # noqa: WPS433
 
+        from jacopy.central.objects.kind import declared_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
         if is_real_constant(factor, registry):
             return True
-        if registry.get(factor, Graded) is not None:
+        if declared_degree(factor, registry) is not None:
             return True
     from jacopy.algebra.derivation import degree_of
     try:
@@ -117,7 +118,9 @@ def stalled_d_squared(
         outer_op = node.op
         if not isinstance(outer_op, Derivation):
             continue
-        deg = outer_op.degree
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
+        deg = own_degree(outer_op, mode="raw")
         parity = deg.parity()
         if parity != 1:
             continue
@@ -222,7 +225,9 @@ def unreduced_iota_on_df(
         d_op = inner.op
         if not isinstance(d_op, Derivation):
             continue
-        if d_op.degree.parity() != 1:
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
+        if own_degree(d_op, mode="raw").parity() != 1:
             continue
         if isinstance(vf, Derivation):
             # Plain-Derivation case is already handled by the default

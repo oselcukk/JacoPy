@@ -594,7 +594,14 @@ def _bind_wildcard(
     if wild.type_filter is not None:
         if registry is None:
             return False
-        if not registry.has(target, wild.type_filter):
+        from jacopy.core.properties import Graded  # noqa: WPS433
+
+        if wild.type_filter is Graded:
+            from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
+            if declared_graded(target, registry) is None:
+                return False
+        elif not registry.has(target, wild.type_filter):
             return False
     return _bind_single(wild.name, target, bindings)
 

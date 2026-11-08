@@ -314,7 +314,7 @@ def test_z7_wrong_fix_without_the_comparison_the_contradiction_closes(monkeypatc
     from jacopy.central.tangent.tangent_expansion import tangent_engine
 
     kind = sys.modules["jacopy.central.objects.kind"]
-    monkeypatch.setattr(kind, "_compound_graded_conflict", lambda expr, registry, typed: None)
+    monkeypatch.setattr(kind, "_graded_conflict", lambda expr, registry, typed: None)
     reg, ck = _odd_then_scalar_ck()
     assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
 
@@ -370,6 +370,9 @@ def test_k3b_k2_graded_against_an_atoms_own_degree_is_refused():
     (T,) = tensors("T", upper=0, lower=2)
     reg = PropertyRegistry()
     reg.declare(th, Graded(2))
-    reg.declare(T, Graded(2))
+    # K-SAG F26-T T0.0 (Q-T00-1): a tensor leaf is of degree 0, compared like every graded atom
+    with pytest.raises(ConflictingDeclarationError, match="its type gives it degree 0"):
+        reg.declare(T, Graded(2))
+    reg.declare(T, Graded(0))
     # a symbol's Graded is its type: never refused here
     reg.declare(Symbol("s"), Graded(3))

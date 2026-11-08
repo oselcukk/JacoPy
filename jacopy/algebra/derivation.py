@@ -241,10 +241,10 @@ def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
     # jacopy.core.trust.declared_attr). Those that do not carry a degree
     # on the instance, like Symbol, fall through to the registry path below.
     if isinstance(expr, Atom):
-        from jacopy.core.trust import declared_attr  # noqa: WPS433
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (K-SAG F26-T T0.0)
 
         # a caller's Atom subclass grades by ITS declaration: recorded (T1-S1)
-        _deg = declared_attr(expr, "degree", statement="has this degree")
+        _deg = own_degree(expr)
         if isinstance(_deg, Degree):
             return _deg
     if isinstance(expr, (Integer, Rational)):
@@ -267,8 +267,10 @@ def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
     # named "PartialEval" is no partial evaluation (K-SAG F25G T1 K-3)
     _pe_deg = None
     if type(expr) is PartialEval:
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (K-SAG F26-T T0.0)
+
         try:
-            _pe_deg = expr.degree  # the library node's own computed degree
+            _pe_deg = own_degree(expr, mode="raw")  # the library node's own computed degree
         except AttributeError:
             _pe_deg = None  # not a form (a tensor's partial map): no exterior degree
     if isinstance(_pe_deg, Degree):
@@ -415,9 +417,11 @@ def _degree_law(expr: Expr, registry: Optional[PropertyRegistry]) -> Degree:
 
         if is_real_constant(expr, registry):
             return Degree.const(0)
-        graded = registry.get(expr, Graded)
+        from jacopy.central.objects.kind import declared_degree  # noqa: WPS433 - THE degree judge (K-SAG F26-T T0.0)
+
+        graded = declared_degree(expr, registry)
         if graded is not None:
-            return graded.degree
+            return graded
     raise ValueError(
         f"Degree of {expr!r} is not determined; register it as Scalar "
         "or Graded, or wrap it in a Derivation"

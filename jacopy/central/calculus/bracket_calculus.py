@@ -916,9 +916,10 @@ class BracketCalculus:
             return self._typed_section(expr, registry)
         if self.is_section(expr, registry):
             return True
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
         from jacopy.central.objects.multivector import PVector
 
-        if isinstance(expr, PVector) and expr.degree == Degree.const(1):
+        if isinstance(expr, PVector) and own_degree(expr, mode="raw") == Degree.const(1):
             return True  # a 1-vector IS a section
         if isinstance(expr, Neg):
             return self.is_section_valued(expr.arg, registry)

@@ -167,7 +167,9 @@ def _bivector_sharp_on_tm(node, registry=None) -> bool:
     from jacopy.central.objects.multivector import PVector
 
     pi, alpha = node.pi, node.alpha
-    if type(pi) is not PVector or not _tangent(pi.bundle) or pi.degree.as_int() != 2:
+    from jacopy.central.objects.kind import own_degree  # THE degree judge (F26-T T0.0)
+
+    if type(pi) is not PVector or not _tangent(pi.bundle) or own_degree(pi, mode="raw").as_int() != 2:
         return False
     return _tm_covector(alpha, registry)
 
@@ -268,7 +270,7 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) 
     (``()`` when it qualifies). Registry reads are recorded on the
     enclosing read log (they are the certificate's hypotheses)."""
     from jacopy.central.calculus.scalars import is_real_constant
-    from jacopy.central.objects.kind import kind_of
+    from jacopy.central.objects.kind import declared_graded, kind_of
     from jacopy.core.properties import Graded
 
     avoid = tuple(avoid)
@@ -282,8 +284,9 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) 
         reasons.append(f"not of function kind (kind {k.kind!r}); declare it Graded(0) or use a fresh probe")
     if registry is not None:
         declared = False
+        own_graded = declared_graded(f, registry, read="peek")  # THE degree judge: all_for's Graded answer (F26-T T0.0)
         for prop in registry.all_for(f):
-            if isinstance(prop, Graded) and prop.degree == 0:
+            if isinstance(prop, Graded) and prop is own_graded and own_graded.degree == 0:
                 continue
             declared = True
             reasons.append(f"the registry declares {prop!r} on it (a generic probe carries no property)")
@@ -295,7 +298,7 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) 
         if not declared and name is not None and name in registry.claimed_names():
             # only a claimed name needs the probe's own declaration (a fresh probe reads nothing);
             # recorded: the probe's function typing is then a certificate fact
-            own = registry.get(f, Graded)
+            own = declared_graded(f, registry)
             besides = (f, own) if own is not None and own.degree == 0 else None
             if name in registry.claimed_names(besides=besides):
                 reasons.append(
@@ -583,8 +586,8 @@ def plain_symbol(e, registry, kinds) -> bool:
     is THE order judgment's reading (:func:`~jacopy.central.calculus.scalars.order_profile`;
     K-SAG F25-6 lane O, KS-2); raw reads, recorded as hypotheses."""
     from jacopy.central.calculus.scalars import order_profile, record_order_declarations
-    from jacopy.central.objects.kind import kind_of
-    from jacopy.core.properties import Graded, plain_degree_zero
+    from jacopy.central.objects.kind import declared_graded, kind_of
+    from jacopy.core.properties import plain_degree_zero
 
     if not symbol_atom(e):
         return False
@@ -593,7 +596,7 @@ def plain_symbol(e, registry, kinds) -> bool:
         return False
     if registry is None:
         return True  # nothing declared: plain
-    graded = registry.lookup(e, Graded, record=True).prop
+    graded = declared_graded(e, registry, read="raw_recorded")  # THE degree judge (F26-T T0.0)
     if k.kind == "form":
         graded = None
     record_order_declarations(e, registry)
@@ -709,6 +712,7 @@ def derivation_table():
     instances carry their degree."""
     from jacopy.algebra.derivation import Derivation
     from jacopy.algebra.lie_bracket_vf import LieBracketVF
+    from jacopy.central.objects.kind import own_degree  # THE degree judge (F26-T T0.0)
     from jacopy.central.algebroid.context import AnchoredVF
     from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, LieDerivative
     from jacopy.central.objects.interior import Interior
@@ -723,14 +727,14 @@ def derivation_table():
         LieDerivative: (lambda op, reg: _cartan(op) and is_tangent_vector_field(op.vector, reg), 0, "forms", "L_X: derivation of degree 0"),
         Interior: (lambda op, reg: is_tangent_vector_field(op.vector, reg), -1, "forms", "ι_X: graded derivation of degree −1"),
         MultivectorInterior: (
-            lambda op, reg: op.degree == -1 and is_tangent_vector_field(op.multivector, reg),
+            lambda op, reg: own_degree(op, mode="raw") == -1 and is_tangent_vector_field(op.multivector, reg),
             -1,
             "forms",
             "ι_P for a 1-vector P only",
         ),
         Derivation: (
-            lambda op, reg: op.degree.as_int() is not None and op.leibniz is not False,
-            lambda op: op.degree.as_int(),
+            lambda op, reg: own_degree(op, mode="raw").as_int() is not None and op.leibniz is not False,
+            lambda op: own_degree(op, mode="raw").as_int(),
             "forms",
             "an abstract graded derivation of concrete degree (the Derivation class contract)",
         ),

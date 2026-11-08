@@ -131,10 +131,15 @@ Order declarations (`NonCommuting`, `AntiCommuting` and `Graded`) are made with
   raises `ConflictingDeclarationError`.
 - `Graded` must agree with the degree the library reads from the object's type: a 1-form
   is of degree 1, `X ^ Y` of degree 2, a function such as `f + g` or `g(X, Y)` of degree 0.
+  An operator has its own degree (`d` 1, `ι_X` −1) and a tensor or a metric degree 0.
   Restating that degree is accepted; another one raises `ConflictingDeclarationError`. Where
-  the type gives no degree (a bare symbol, a metric) `Graded` is accepted on a leaf object
-  only. A class whose objects carry degrees of their own (`Form`, `PVector`) takes no
-  `Graded` declaration.
+  the type gives no degree (a bare symbol) `Graded` is accepted on a leaf object only. A
+  class whose objects carry degrees of their own (`Form`, `PVector`, `Derivation`, a frame
+  component such as `ConnectionCoefficient`) takes no `Graded` declaration. A conflict that
+  arises later (an operand re-declared after its compound) is caught when the degree is
+  read: every proof touching the object stays open, naming the conflicting declaration. A
+  symbolic degree such as `Graded(n)` on a 1-form is read as the equation `n = 1`, which a
+  proof that relies on it lists among its requirements.
 - `reg.declare_for_predicate` takes no order declaration at all: the objects a predicate
   matches cannot be checked when it is declared.
 

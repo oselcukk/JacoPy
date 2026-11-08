@@ -99,9 +99,9 @@ class PoissonBracketValue(Atom):
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``{f, g}`` of a bivector on two
         functions is a function."""
-        from jacopy.central.objects.kind import FUNCTION, MISMATCH, typed_from_operands
+        from jacopy.central.objects.kind import FUNCTION, MISMATCH, own_degree, typed_from_operands
 
-        if self._pi.degree != Degree.const(2):
+        if own_degree(self._pi, mode="raw") != Degree.const(2):
             return MISMATCH
         return typed_from_operands(FUNCTION, ((self._f, "function"), (self._g, "function")), registry)
 
@@ -169,9 +169,9 @@ class HamiltonianVF(Derivation):
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``X_f`` of a bivector and a function is
         a vector field on the bivector's bundle."""
-        from jacopy.central.objects.kind import Kind, MISMATCH, typed_from_operands
+        from jacopy.central.objects.kind import Kind, MISMATCH, own_degree, typed_from_operands
 
-        if self._pi.degree != Degree.const(2):
+        if own_degree(self._pi, mode="raw") != Degree.const(2):
             return MISMATCH
         return typed_from_operands(Kind("vector", bundle=self._pi.bundle), ((self._f, "function"),), registry)
 
@@ -265,10 +265,10 @@ class SharpVF(Derivation):
         bare numeral is the zero of the slot's space (the 1-forms of π's
         bundle): ``π♯(0)`` is the zero vector of that bundle."""
         from jacopy.central.objects.bundle import TM
-        from jacopy.central.objects.kind import Kind, MISMATCH, UNKNOWN, kind_of, typed_from_operands
+        from jacopy.central.objects.kind import Kind, MISMATCH, UNKNOWN, kind_of, own_degree, typed_from_operands
         from jacopy.proof.kernel.extensionality import is_tangent_vector_field
 
-        if self._pi.degree != Degree.const(2):
+        if own_degree(self._pi, mode="raw") != Degree.const(2):
             return MISMATCH
         ka = kind_of(self._alpha, registry)
         if ka.kind == "zero":
@@ -309,7 +309,9 @@ class PoissonStructure:
     def __init__(self, pi: PVector, *, declare=()) -> None:
         if not isinstance(pi, PVector):
             raise TypeError("PoissonStructure requires a PVector")
-        if pi.degree != Degree.const(2):
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
+        if own_degree(pi, mode="raw") != Degree.const(2):
             raise ValueError(
                 "a Poisson structure needs a bivector (degree 2)"
             )

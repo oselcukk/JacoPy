@@ -322,14 +322,14 @@ def _consistently_odd(n: Expr, registry: PropertyRegistry) -> bool:
     reads as an odd element: not a function by THE type source and its raw
     ``Graded`` absent or a concrete odd degree (a symbolic or an even degree
     is no shown parity)."""
-    from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - central objects sit above this module
+    from jacopy.central.objects.kind import declared_degree, kind_of  # noqa: WPS433 - central objects sit above this module
 
     if kind_of(n, registry).kind in ("function", "zero"):
         return False
-    graded = registry.lookup(n, Graded).prop
+    graded = declared_degree(n, registry, read="raw")  # THE degree judge's raw read (K-SAG F26-T T0.0)
     if graded is None:
         return True
-    k = graded.degree.as_int()
+    k = graded.as_int()
     return k is not None and k % 2 == 1
 
 
@@ -348,6 +348,7 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
     hit = _PROFILE_CACHE.get(key)
     if hit is not None and hit[0] is c and hit[1] is registry:
         return hit[2]
+    from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - central objects sit above this module
     from jacopy.core.fields import iter_identity_nodes
     from jacopy.core.registry import order_properties
 
@@ -377,7 +378,7 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                     # a numeral the caller declared of a non-zero degree: its type says degree 0, the
                     # declaration says otherwise (KC r4 M-3, the Graded(0) + NonCommuting rule): no one
                     # degree, never moved, never a sign or a zero
-                    g = registry.lookup(n, Graded).prop
+                    g = declared_graded(n, registry, read="raw")  # THE degree judge (K-SAG F26-T T0.0)
                     if g is not None and not plain_degree_zero(g, None, None):
                         conflicting.append(n)
                         ambiguous.append(n)
@@ -431,9 +432,13 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
 def _record_order_reads(profile: OrderProfile, registry: PropertyRegistry) -> None:
     """The declarations a verdict relies on become the reading step's
     hypotheses (raw facts, KS-8: the order reading lands in ``requires``)."""
+    from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
     for n in profile.conflicting + profile.even + profile.noncommuting + profile.anticommuting + profile.odd_nodes:
-        for cls in (NonCommuting, AntiCommuting) + ((Graded,) if isinstance(n, (Integer, Rational)) else ()):
+        for cls in (NonCommuting, AntiCommuting):
             registry.lookup(n, cls, record=True)
+        if isinstance(n, (Integer, Rational)):
+            declared_graded(n, registry, read="raw_recorded")
 
 
 def order_constant(c: Expr, registry: Optional[PropertyRegistry]) -> bool:
@@ -1236,10 +1241,13 @@ def declared_real_constant(
         # Graded / NonCommuting / AntiCommuting that make the
         # expression a non-constant — shadowing in the registry uses
         # the raw declarations for the same reason
+        from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
         scalar = registry.get(expr, Scalar)  # the visible Scalar: a recorded hypothesis
-        raw = tuple(
-            registry.lookup(expr, cls, record=record).prop  # recorded as RAW facts
-            for cls in (Graded, NonCommuting, AntiCommuting)
+        raw = (  # recorded as RAW facts
+            declared_graded(expr, registry, read="raw_recorded" if record else "raw"),
+            registry.lookup(expr, NonCommuting, record=record).prop,
+            registry.lookup(expr, AntiCommuting, record=record).prop,
         )
         return scalar_contract_certified(scalar, *raw)
 
@@ -1274,8 +1282,11 @@ def is_real_constant(
         if not all(is_real_constant(c, registry, record=record) for c in expr.children):
             return False  # (a negative answer records nothing)
         if registry is not None:
-            own = tuple(registry.lookup(expr, cls, record=record).prop
-                        for cls in (Graded, NonCommuting, AntiCommuting))
+            from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
+            own = (declared_graded(expr, registry, read="raw_recorded" if record else "raw"),
+                   registry.lookup(expr, NonCommuting, record=record).prop,
+                   registry.lookup(expr, AntiCommuting, record=record).prop)
             if not plain_degree_zero(*own):
                 return False
         return True

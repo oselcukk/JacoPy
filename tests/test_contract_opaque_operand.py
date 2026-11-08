@@ -36,7 +36,7 @@ from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.opaque_operand import OpaqueOperand
 from jacopy.core.pairing import Pairing
-from jacopy.core.properties import NonCommuting, Scalar
+from jacopy.core.properties import Closed, NonCommuting, Scalar
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.wedge import Wedge
@@ -888,7 +888,8 @@ def test_ratchet_r2_a_subject_holding_a_placeholder_is_refused():
         with pytest.raises(JacoPyValueError):
             reg.declare(subject, Scalar())
     assert reg.version == v and not list(reg._props)
-    reg.declare(Product(W["f"], W["g"]), Scalar())  # a subject without one: declared as before
+    # a subject without one: declared as before (an annotation: Scalar on a compound is no longer read, F26-T)
+    reg.declare(Product(W["f"], W["g"]), Closed())
 
 
 def test_wrong_fix_r2_the_subject_walk_reads_the_top_node_only(monkeypatch):
@@ -896,7 +897,7 @@ def test_wrong_fix_r2_the_subject_walk_reads_the_top_node_only(monkeypatch):
 
     monkeypatch.setattr(O, "holds_placeholder", lambda root: type(root) is OpaqueOperand)  # WRONG-FIX
     reg = PropertyRegistry()
-    reg.declare(Product(W["f"], _ph()), Scalar())
+    reg.declare(Product(W["f"], _ph()), Closed())
     assert len(list(reg._props)) == 1
 
 
@@ -1402,6 +1403,10 @@ def test_wrong_fix_a_symbolic_graded_accepted_closes_against_the_declared_odd_de
         real(self, prop, expr=expr, cls=cls)
 
     monkeypatch.setattr(PropertyRegistry, "_order_declaration_conflict", graded_passes)
+    import jacopy.central.objects.kind as K
+
+    # since K-SAG F26-T T0.0 the reading refuses the same declaration (the degree judge): both layers off
+    monkeypatch.setattr(K, "_graded_conflict", lambda expr, registry, typed: None)  # WRONG-FIX
     reg, f2, g2, a2, b2, c2, s = _odd_world()
     S, Wd = Sum(f2, g2), Wedge(a2, b2)
     odd = Graded(Degree.var("n") * 2 + 1)
@@ -1491,10 +1496,13 @@ def test_a_graded_on_a_node_its_type_grades_is_accepted_when_it_agrees():
                          (e["b2"], Degree.var("n"))):
         reg.declare(subject, Graded(deg))
         assert reg.get(subject, Graded).degree == Graded(deg).degree
-    for subject in (Interior(X), Flat(metric("g"))):
-        with pytest.raises(ConflictingDeclarationError, match="no degree is read from its type"):
-            reg.declare(subject, Graded(1))
-    reg.declare(metric("g"), Graded(1))  # a leaf of no read degree: the order judgment reads it
+    # K-SAG F26-T T0.0 (the degree judge): an operator atom has its own degree, a tensor leaf degree 0
+    with pytest.raises(ConflictingDeclarationError, match="its type gives it degree -1"):
+        reg.declare(Interior(X), Graded(1))
+    reg.declare(Flat(metric("g")), Graded(1))  # ♭ raises the degree by 1: agrees
+    with pytest.raises(ConflictingDeclarationError, match="its type gives it degree 0"):
+        reg.declare(metric("g"), Graded(1))
+    reg.declare(metric("g"), Graded(0))
     (h0,) = forms("h0", degree=0)
     with pytest.raises(ConflictingDeclarationError, match="degree 0"):
         reg.declare(h0, Graded(1))  # a 0-form is a function (E-FIX-3: compared too)
@@ -1517,13 +1525,20 @@ def test_a_graded_on_a_library_class_is_compared_with_the_degree_its_instances_c
     with pytest.raises(ConflictingDeclarationError, match="degree 0"):
         PropertyRegistry().declare_for_class(Integer, Graded(Degree.var("n") * 2 + 1))
     PropertyRegistry().declare_for_class(jacopy.Symbol, Graded(1))  # degree-free leaves
-    PropertyRegistry().declare_for_class(type(metric("g")), Graded(2))
+    # K-SAG F26-T T0.0 (Q-T00-1): a tensor class is of degree 0
+    with pytest.raises(ConflictingDeclarationError, match="degree 0"):
+        PropertyRegistry().declare_for_class(type(metric("g")), Graded(2))
+    PropertyRegistry().declare_for_class(type(metric("g")), Graded(0))
     PropertyRegistry().declare_for_class(Form, NonCommuting())  # NC / AC on a leaf class: unchanged
 
 
 def test_wrong_fix_a_graded_accepted_against_the_type_closes_the_ke_r3_rows(monkeypatch):
     monkeypatch.setattr(PropertyRegistry, "_graded_disagreement",
                         staticmethod(lambda prop, own, *, leaf: None))  # WRONG-FIX: every Graded passes
+    import jacopy.central.objects.kind as K
+
+    # since K-SAG F26-T T0.0 the reading refuses the same declaration (the degree judge): both layers off
+    monkeypatch.setattr(K, "_graded_conflict", lambda expr, registry, typed: None)  # WRONG-FIX
     from jacopy.core.properties import Graded
 
     closed, labels = [], []

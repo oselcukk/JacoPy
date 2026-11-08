@@ -176,7 +176,9 @@ def _symbolic_multivector_degree(expr: Expr, registry: Optional[PropertyRegistry
     if isinstance(expr, Neg):
         return _symbolic_multivector_degree(expr.arg, registry)
     if isinstance(expr, PVector):
-        return expr.degree
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
+        return own_degree(expr, mode="raw")
     if isinstance(expr, Wedge):
         total = Degree.const(0)
         for c in expr.children:

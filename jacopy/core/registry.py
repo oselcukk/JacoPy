@@ -598,21 +598,17 @@ class PropertyRegistry:
         documented signal (a :class:`~jacopy.errors.JacoPyError`, a node too
         deep to walk) reads none; any other exception is a bug and propagates
         (the typing-query ratchet: no broad handler around ``kind_of``)."""
-        from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above core
-        from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
+        from jacopy.central.objects.kind import degree_reading, kind_of  # noqa: WPS433 - the type source sits above core
         from jacopy.errors import JacoPyError  # noqa: WPS433
 
         try:
             typed = kind_of(expr, None if leaf else self)
+            if typed.any_degree:
+                return None
+            # THE degree judge's exterior reading (K-SAG F26-T T0.0): the declaration is not read here
+            return degree_reading(expr, None, typed=typed, operator=False).exterior_degree
         except (JacoPyError, RecursionError):  # the documented signals: no degree is read
             return None
-        if typed.any_degree:
-            return None
-        if typed.kind == "function":
-            return Degree.const(0)
-        if typed.kind in ("form", "valued_form", "vector", "multivector") and isinstance(typed.degree, Degree):
-            return typed.degree
-        return None
 
     @staticmethod
     def _class_degree(cls: Type[Expr]):
@@ -621,23 +617,14 @@ class PropertyRegistry:
         that the class does not fix (a ``Form``, ``PVector`` or ``EndoForm``
         class, or a class above one of the graded leaf classes such as
         ``Atom``); else the one degree all instances are typed with (a
-        vector-field class: 1, a numeral class: 0) or ``None`` (no degree
-        read: ``Symbol``, ``Metric``)."""
-        from jacopy.central.objects.endomorphism import EndoForm  # noqa: WPS433
-        from jacopy.central.objects.form import Form  # noqa: WPS433
-        from jacopy.central.objects.multivector import PVector  # noqa: WPS433
-        from jacopy.central.objects.vector_field import VectorField  # noqa: WPS433
-        from jacopy.core.expr import Integer, Rational  # noqa: WPS433
-        from jacopy.core.symbolic_degree import Degree  # noqa: WPS433
+        vector-field class: 1, a numeral class: 0, a tensor class: 0) or
+        ``None`` (no degree read: ``Symbol``) — THE degree judge's class
+        reading (:func:`~jacopy.central.objects.kind.class_degree_reading`,
+        K-SAG F26-T T0.0: a class whose instances carry a ``degree`` of their
+        own, ``ConnectionCoefficient``, ``ExteriorDerivative``, varies)."""
+        from jacopy.central.objects.kind import class_degree_reading  # noqa: WPS433 - the type source sits above core
 
-        if issubclass(cls, VectorField):
-            return False, Degree.const(1)
-        if issubclass(cls, (Integer, Rational)):
-            return False, Degree.const(0)
-        graded = (Form, PVector, EndoForm, VectorField)
-        if issubclass(cls, graded) or any(issubclass(g, cls) for g in graded):
-            return True, None
-        return False, None
+        return class_degree_reading(cls)
 
     @staticmethod
     def _graded_disagreement(prop: Property, own, *, leaf: bool) -> Optional[str]:
@@ -796,16 +783,18 @@ class PropertyRegistry:
         function into a constant.)"""
         if level == _EXACT:
             return False
-        for other in _contract_types()[1:]:
-            _, other_level = self._raw(expr, other, mro)
-            if other_level is not None and other_level < level:
-                return True
-        return False
+        from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+        from jacopy.core.properties import AntiCommuting, NonCommuting  # noqa: WPS433
+
+        levels = (declared_graded(expr, self, read="raw", mro=mro, level=True)[1],
+                  self._raw(expr, NonCommuting, mro)[1], self._raw(expr, AntiCommuting, mro)[1])
+        return any(other_level is not None and other_level < level for other_level in levels)
 
     def _effective_scalar(self, expr, mro=None):
         """The effective (shadowing applied, unfiltered) Scalar answer."""
-        scalar_cls = _contract_types()[0]
-        prop, level = self._raw(expr, scalar_cls, mro)
+        from jacopy.core.properties import Scalar  # noqa: WPS433
+
+        prop, level = self._raw(expr, Scalar, mro)
         if prop is None or self._scalar_shadowed(expr, mro, level):
             return None
         return prop
@@ -814,18 +803,18 @@ class PropertyRegistry:
         """Refuse the EFFECTIVE answers for ``expr`` (or a generic
         instance of ``mro[0]``) when an unshadowed Scalar meets a
         clashing declaration (:func:`~jacopy.core.properties.scalar_contract_clash`)."""
-        from jacopy.core.properties import ScalarContractError, scalar_contract_clash
+        from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+        from jacopy.core.properties import AntiCommuting, NonCommuting, ScalarContractError, scalar_contract_clash
 
         if expr is not None and mro is None:
             mro = type(expr).__mro__
         scalar = self._effective_scalar(expr, mro)
         if scalar is None:
             return
-        _, graded_cls, nc_cls, ac_cls = _contract_types()
         clash = scalar_contract_clash(
-            self._raw(expr, graded_cls, mro)[0],
-            self._raw(expr, nc_cls, mro)[0],
-            self._raw(expr, ac_cls, mro)[0],
+            declared_graded(expr, self, read="raw", mro=mro),
+            self._raw(expr, NonCommuting, mro)[0],
+            self._raw(expr, AntiCommuting, mro)[0],
         )
         if clash is not None:
             where = expr if expr is not None else f"<{mro[0].__name__}>"

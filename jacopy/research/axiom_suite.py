@@ -420,15 +420,15 @@ class AxiomSuite:
     def _scalar_degree(self, sym) -> Optional[int]:
         """The registry's declared degree of ``sym`` as an int, or
         ``None`` when undeclared / symbolic."""
-        from jacopy.core.properties import Graded
+        from jacopy.central.objects.kind import declared_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
 
         if self.registry is None:
             return None
-        prop = self.registry.get(sym, Graded)
-        if prop is None:
+        degree = declared_degree(sym, self.registry)
+        if degree is None:
             return None
         try:
-            return prop.degree.as_int()
+            return degree.as_int()
         except ValueError:
             return None
 

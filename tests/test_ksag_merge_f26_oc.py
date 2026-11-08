@@ -539,7 +539,7 @@ def test_e_wrong_fix_a_silent_conflicting_declaration_zeroes_the_square(monkeypa
     import jacopy.central.objects.kind as K
     from jacopy.algorithms.simplify import simplify
 
-    monkeypatch.setattr(K, "_compound_graded_conflict", lambda expr, registry, typed: None)
+    monkeypatch.setattr(K, "_graded_conflict", lambda expr, registry, typed: None)
     reg, lib, mine = _graded_compounds()
     assert simplify(Product(lib, lib), reg) != Product(lib, lib)  # one reading chosen silently
 

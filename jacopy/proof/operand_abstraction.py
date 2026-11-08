@@ -373,11 +373,17 @@ def _translated_entries(entries, abstraction: Optional[Abstraction]):
             faithful = False
             continue
         registry = abstraction.registry
+        from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+        from jacopy.core.properties import Graded  # noqa: WPS433
+
         for f in facts:  # re-read, recorded: the answers ARE the hypotheses (the same content, checked)
             if f.raw:
-                out.append((f.expr, f.prop_cls, registry.lookup(f.expr, f.prop_cls, record=True).prop, RAW_READ))
+                out.append((f.expr, f.prop_cls, declared_graded(f.expr, registry, read="raw_recorded")
+                            if f.prop_cls is Graded else registry.lookup(f.expr, f.prop_cls, record=True).prop,
+                            RAW_READ))
             else:
-                out.append((f.expr, f.prop_cls, registry.get(f.expr, f.prop_cls)))
+                out.append((f.expr, f.prop_cls, declared_graded(f.expr, registry) if f.prop_cls is Graded
+                            else registry.get(f.expr, f.prop_cls)))
     return out, faithful
 
 

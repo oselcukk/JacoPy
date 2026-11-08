@@ -427,7 +427,9 @@ ALLOWED_ZERO_DROPS = {
     ("packages/poisson/symplectic.py", "_cite_closedness_instances", "drop: lhs == Integer(0)"): _CITE,
     ("packages/poisson/tilde.py", "_cite_sn_general_instances", "drop: N == Integer(0)"): _CITE,
     ("packages/poisson/tilde.py", "_cite_sn_general_instances", "drop: lhs == Integer(0) or lhs in seen"): _CITE,
-    ("proof/kernel/extensionality.py", "function_probe_conditions", "drop: isinstance(prop, Graded) and prop.degree == 0"): _DEGREE,
+    # K-SAG F26-T T0.0: the probe's own Graded is read through THE degree judge (declared_graded)
+    ("proof/kernel/extensionality.py", "function_probe_conditions",
+     "drop: isinstance(prop, Graded) and prop is own_graded and (own_graded.degree == 0)"): _DEGREE,
     ("proof/kernel/extensionality.py", "_of_bundle", "filter: not _function_value(x, reg) and (not (type(x) is Integer and x.value == 0))"):
         "the judgment itself: a numeral 0 lives in every bundle",
     ("proof/theorems.py", "TheoremDefinition._term_count", "drop: expr == Integer(0)"): "counts terms (no rewrite)",

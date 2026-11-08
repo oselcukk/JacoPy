@@ -1168,17 +1168,20 @@ ALLOWED_UNRECORDED = {
     ("central/calculus/scalars.py", "order_profile", "lookup"):
         "the raw reads of that untracked scan; on acceptance every node's raw facts are recorded with "
         "lookup(record=True) per factor (record_order_scan), a found one on every verdict",
-    ("central/calculus/scalars.py", "_consistently_odd", "lookup"):
-        "inside order_profile's untracked scan: classifies a FOUND AntiCommuting node of no graded-value "
-        "degree (odd or no shown parity); its raw facts are recorded on every verdict (_record_order_reads)",
+    ("central/objects/kind.py", "declared_graded", "_raw"):
+        "THE degree judge's raw read (K-SAG F26-T T0.0), asked with read='raw' only: inside order_profile's "
+        "untracked scan (_consistently_odd: a FOUND AntiCommuting node of no graded-value degree; its raw facts "
+        "are recorded on every verdict, _record_order_reads) and by the registry's own Scalar-contract checks "
+        "(a declaration-time validation, no verdict)",
     ("central/calculus/scalars.py", "order_conflicts", "untracked"): "a report on an open verdict, never a licence",
     ("central/calculus/scalars.py", "declared_real_constant", "untracked"):
         "record=False only for the model oracle; the proof path records (default record=True)",
     ("central/calculus/scalars.py", "declared_real_constant", "peek"):
         "a NEGATIVE pre-filter; a positive answer is re-queried with get (recorded)",
-    ("central/objects/kind.py", "_compound_graded_conflict", "peek"):
-        "Z-7: a NEGATIVE pre-filter only; a Graded declaration that is there is re-read with get (recorded), "
-        "so a compound node with no declaration adds no hypothesis to every step",
+    ("central/objects/kind.py", "declared_graded", "peek"):
+        "Z-7 / F26-T T0.0 (the degree judge's _graded_conflict): a NEGATIVE pre-filter only; a Graded declaration "
+        "that is there is re-read with get (recorded), so a node with no declaration adds no hypothesis to every "
+        "step",
     ("central/calculus/scalars.py", "is_real_constant", "untracked"):
         "record=False only for the model oracle; the proof path records (default record=True)",
     ("proof/registry_facts.py", "answer", "lookup"):

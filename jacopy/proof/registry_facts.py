@@ -182,9 +182,15 @@ def answer(registry, fact: RegistryFact) -> Optional[tuple]:
     nothing declared)."""
     if registry is None:
         return None
-    if fact.raw:
-        return property_content(registry.lookup(fact.expr, fact.prop_cls).prop)
-    return property_content(registry.get(fact.expr, fact.prop_cls))
+    from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+    from jacopy.core.properties import Graded  # noqa: WPS433
+
+    if fact.prop_cls is Graded:
+        return property_content(declared_graded(fact.expr, registry, read="raw" if fact.raw else "get"))
+    else:  # noqa: RET505 - the else branch states that the judge took the Graded reads
+        if fact.raw:
+            return property_content(registry.lookup(fact.expr, fact.prop_cls).prop)
+        return property_content(registry.get(fact.expr, fact.prop_cls))
 
 
 def unmet(facts: Iterable[RegistryFact], registry) -> Tuple[RegistryFact, ...]:

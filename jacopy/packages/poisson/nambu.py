@@ -119,11 +119,14 @@ class NambuPoissonStructure:
             raise TypeError(
                 "NambuPoissonStructure requires a PVector"
             )
-        n = pi.degree.as_int()
+        from jacopy.central.objects.kind import own_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0)
+
+        degree = own_degree(pi, mode="raw")
+        n = degree.as_int()
         if n is None:
             raise ValueError(
                 "a Nambu-Poisson structure needs a (p+1)-vector of concrete "
-                f"degree, got degree {pi.degree} (symbolic)"
+                f"degree, got degree {degree} (symbolic)"
             )
         order = n - 1
         if order < 1:
@@ -289,9 +292,9 @@ class NambuSharpVF(Derivation):
     def value_kind(self, registry=None):
         """THE typing (K-SAG F25): ``Πω`` of a ``(p+1)``-vector and a
         ``p``-form of its bundle is a vector field on that bundle."""
-        from jacopy.central.objects.kind import Kind, MISMATCH, typed_from_operands
+        from jacopy.central.objects.kind import Kind, MISMATCH, own_degree, typed_from_operands
 
-        n = self._pi.degree.as_int()
+        n = own_degree(self._pi, mode="raw").as_int()
         if n is None or n < 2:
             return MISMATCH if n is not None else Kind("unknown")
         return typed_from_operands(Kind("vector", bundle=self._pi.bundle),

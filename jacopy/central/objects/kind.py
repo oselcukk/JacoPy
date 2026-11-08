@@ -480,8 +480,8 @@ def kind_of(expr: Expr, registry=None) -> Kind:
             hit = _kind_of_impl(expr, registry)
             if hit.kind != "mismatch" and _edge_mismatch(expr, registry):
                 hit = MISMATCH  # a known type error inside is carried up (K-SAG F25)
-            if registry is not None and not expr.is_atom:
-                _compound_graded_conflict(expr, registry, hit)
+            if registry is not None:
+                _graded_conflict(expr, registry, hit)
             memo[key] = hit
         return hit
     _MEMO_STATE.active = (registry, {})
@@ -491,38 +491,267 @@ def kind_of(expr: Expr, registry=None) -> Kind:
         _MEMO_STATE.active = active
 
 
-def _compound_graded_conflict(expr, registry, typed: Kind) -> None:
-    """A COMPOUND node's own ``Graded`` declaration must agree with the
-    type its operands give it (K-SAG F25-4 D Z-7, the principle of the
-    slot-declaration conflicts): ``c·k`` of two ``Scalar`` symbols is a
-    function, so ``Graded(1)`` on it contradicts the typing —
-    :class:`~jacopy.errors.ConflictingDeclarationError`, never one of the
-    two silently. Compared only where the typing grades the node by a
-    degree (a function: 0; a form / valued form of a known degree) and the
-    two degrees differ by a nonzero CONSTANT; a symbolic difference is an
-    equation on the degree variables, not a contradiction. The negative
-    answer is pre-filtered unrecorded (``peek``); a declaration that is
-    there is re-read with ``get`` (a recorded read)."""
-    from jacopy.core.properties import Graded
+# --------------------------------------------------------------------- #
+# THE degree / order reading judge (K-SAG F26-T, stage T0.0)             #
+# --------------------------------------------------------------------- #
+#
+# A node's degree is read HERE and nowhere else: its own ``degree``
+# attribute (:func:`own_degree`), the registry's ``Graded`` declaration
+# (:func:`declared_degree`) and the reading that puts them together with
+# the node's type (:func:`degree_reading`). Every other module asks these
+# functions; a second reader is how a declaration came to be accepted by
+# one reader and ignored by another (lane E gates K1 r3/r4, KE r3/r4).
 
-    if typed.kind == "function":
-        degree = Degree.const(0)
-    elif typed.kind in ("form", "valued_form") and isinstance(typed.degree, Degree):
-        degree = typed.degree
-    else:
-        return
-    if registry.peek(expr, Graded) is None:
-        return
-    declared = registry.get(expr, Graded)
-    gap = (declared.degree - degree).as_int()
-    if gap is not None and gap != 0:
+
+@dataclass(frozen=True)
+class DegreeReading:
+    """THE reading of one node's degree (:func:`degree_reading`).
+
+    ``operator_degree``
+        the node's own degree in the OPERATOR grading: the ``degree``
+        attribute of an atom that carries one (a derivation: ``d`` 1,
+        ``L_X`` 0, ``ι_X`` −1, a vector field 0; a ``k``-form ``k``), the
+        caller's statement recorded; ``None`` for a node without one. The
+        degree law (:func:`~jacopy.algebra.derivation.degree_of`) grades by it.
+    ``exterior_degree``
+        the node's intrinsic ORDER degree from its type, the grading the
+        order judgment and the sign rules read: a function or a zero 0, a
+        form / valued form / multivector its degree, a vector 1 (an element
+        of Λ¹), a tensor 0 (a C∞(M)-multilinear map, function-valued: it
+        commutes with forms; K-SAG F26-T Q-T00-1), an operator atom its
+        operator degree; ``None`` where the type gives none (an unknown node,
+        a compound operator).
+    ``declared``
+        the degree of the ``Graded`` declaration the registry gives the node
+        (cascade: exact, class), or ``None``.
+    ``equation``
+        where both degrees are present and their difference is symbolic of
+        an undecided parity: that difference, which must vanish (an equation
+        on the degree variables, not a contradiction); else ``None``.
+
+    Where both an exterior and a declared degree are present and differ
+    provably (a nonzero constant, or an odd parity) the reading is a
+    contradiction: :func:`degree_reading` raises, no reading is returned."""
+
+    operator_degree: Optional[Degree] = None
+    exterior_degree: Optional[Degree] = None
+    declared: Optional[Degree] = None
+    equation: Optional[Degree] = None
+
+    @property
+    def order_degree(self) -> Optional[Degree]:
+        """The degree the order judgment reads: the exterior degree, else the
+        declared one (a node whose type gives none is graded by its
+        declaration), else ``None``."""
+        return self.exterior_degree if self.exterior_degree is not None else self.declared
+
+
+#: the ways of reading a node's own ``degree`` attribute (:func:`own_degree`)
+_OWN_DEGREE_MODES = ("declared", "type", "raw")
+
+
+def own_degree(node, *, mode: str = "declared", statement: str = "has this degree"):
+    """THE one read of a node's own ``degree`` attribute.
+
+    ``mode``:
+
+    * ``"declared"`` — :func:`jacopy.core.trust.declared_attr` (a caller's
+      class: recorded as the caller's declaration, its failure the caller's);
+    * ``"type"`` — the TYPE-giving read (:func:`_type_attr`: the caller's
+      own statement recorded, a library value unrecorded);
+    * ``"raw"`` — the plain attribute of a node known to carry one (a
+      library form, p-vector, derivation, partial evaluation), unrecorded; an
+      ``AttributeError`` of a computed degree (``PartialEval`` of a non-form)
+      reaches the caller.
+
+    Returns whatever the attribute holds (an ``int``, a ``Degree``, or
+    ``None``); the caller coerces."""
+    if mode == "declared":
+        return _declared_attr(node, "degree", statement=statement)
+    if mode == "type":
+        return _type_attr(node, "degree", statement=statement)
+    if mode == "raw":
+        return node.degree
+    raise ValueError(f"own_degree: unknown mode {mode!r} (one of {_OWN_DEGREE_MODES})")
+
+
+def declared_graded(expr, registry, *, read: str = "get", mro=None, level: bool = False):
+    """THE one registry query of a ``Graded`` declaration: the ``Graded``
+    property that answers for ``expr``, or ``None`` (no registry, nothing
+    declared, or hidden). Every reader of a declared degree asks this
+    function (directly or through :func:`declared_degree`); the Scalar
+    contract's clash and shadowing checks too (a constancy decision feeds
+    the commute / scalar decisions).
+
+    ``read``: ``"get"`` (visible cascade, recorded: a hypothesis of the
+    step), ``"peek"`` (the same answer unrecorded: a pre-filter),
+    ``"raw"`` (the raw cascade, no visibility filter, unrecorded) or
+    ``"raw_recorded"`` (raw, recorded as a raw fact). With ``mro`` (a
+    generic instance of a class: ``expr`` ``None``) or ``level=True`` the
+    read is the raw cascade head, unrecorded, and ``level=True`` returns
+    ``(property, level)`` (the registry's specificity level, for the
+    contract's shadowing)."""
+    from jacopy.core.properties import Graded  # noqa: WPS433
+
+    if registry is None:
+        return (None, None) if level else None
+    if mro is not None or level:
+        if read != "raw":
+            raise ValueError("declared_graded: a class-generic or level read is raw and unrecorded")
+        hit = registry._raw(expr, Graded, mro)  # noqa: SLF001 - the registry's raw cascade head
+        return hit if level else hit[0]
+    if read == "get":
+        return registry.get(expr, Graded)
+    if read == "peek":
+        return registry.peek(expr, Graded)
+    if read in ("raw", "raw_recorded"):
+        return registry.lookup(expr, Graded, record=read == "raw_recorded").prop
+    raise ValueError(f"declared_graded: unknown read {read!r}")
+
+
+def declared_degree(expr, registry, *, read: str = "get"):
+    """The degree of :func:`declared_graded`'s answer, or ``None``."""
+    prop = declared_graded(expr, registry, read=read)
+    return None if prop is None else prop.degree
+
+
+def _as_degree_or_none(value) -> Optional[Degree]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return Degree.const(value)
+    return value if isinstance(value, Degree) else None
+
+
+def _operator_degree(expr) -> Optional[Degree]:
+    """The operator-grading degree of an ATOM carrying a ``degree``
+    attribute (:func:`own_degree`, ``"declared"``), else ``None``."""
+    from jacopy.core.expr import Atom  # noqa: WPS433
+
+    if not isinstance(expr, Atom):
+        return None
+    return _as_degree_or_none(own_degree(expr))
+
+
+def _exterior_degree(expr, typed: Kind, operator: Optional[Degree]) -> Optional[Degree]:
+    """The intrinsic order degree of ``expr`` from its type (see
+    :class:`DegreeReading`)."""
+    if isinstance(expr, Symbol):
+        stated = user_declared_kind(expr)
+        if stated is not None:
+            typed = stated  # a caller's symbol class states its own type: the registry is compared with it
+    if typed.kind in ("function", "zero"):
+        return Degree.const(0)
+    if typed.kind in ("form", "valued_form", "vector", "multivector"):
+        return typed.degree if isinstance(typed.degree, Degree) else None
+    if typed.kind == "tensor":
+        return Degree.const(0)
+    if typed.kind == "operator":
+        return operator
+    return None
+
+
+def degree_reading(expr, registry=None, *, typed: Optional[Kind] = None, read: str = "get",
+                   operator: bool = True) -> DegreeReading:
+    """THE degree / order reading of ``expr`` (:class:`DegreeReading`): its
+    operator degree, its exterior (order) degree from its type, the
+    ``Graded`` degree the registry declares (``read`` as in
+    :func:`declared_degree`), and the equation a symbolic declaration puts
+    on the degree variables. A declaration that contradicts the node's own
+    degree raises :class:`~jacopy.errors.ConflictingDeclarationError`: no
+    reader may use one of the two (K-SAG F26-T T0.0). ``typed`` is the node's
+    :func:`kind_of` under ``registry`` when the caller has it; ``operator=False``
+    skips the operator degree where the type does not need it (an operator
+    node's exterior degree IS its operator degree, so it is always read there)."""
+    if typed is None:
+        typed = kind_of(expr, registry)
+    operator = _operator_degree(expr) if operator or typed.kind == "operator" else None
+    exterior = _exterior_degree(expr, typed, operator)
+    declared = declared_degree(expr, registry, read=read)
+    reading = _judged(expr, DegreeReading(operator, exterior, declared), typed.kind)
+    if reading.equation is not None and read in ("get", "raw_recorded"):
+        # a symbolic declaration is read as the node's own degree: the step relies on the
+        # equation, stated as the caller's assumption (K-SAG F26-T Q-T00-2: visibly conditional)
+        from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+        note_user_assumption(expr, f"its declared degree {declared} equals its own degree {exterior} "
+                                   f"({reading.equation} = 0)")
+    return reading
+
+
+def _judged(expr, reading: DegreeReading, kind: str = "unknown") -> DegreeReading:
+    """Compare the exterior and the declared degree of ``reading``: a
+    provable difference raises, an undecided symbolic one is the reading's
+    equation."""
+    own, declared = reading.exterior_degree, reading.declared
+    if own is None or declared is None:
+        return reading
+    gap = declared - own
+    fixed, parity = gap.as_int(), gap.parity()
+    if fixed == 0:
+        return reading
+    if fixed is not None or parity == 1:
         from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
 
-        what = "a function" if typed.kind == "function" else f"a {typed.kind.replace('_', ' ')} of degree {degree}"
+        if not expr.is_atom:  # a compound: typed by its operands (the K-SAG F25-4 D Z-7 wording)
+            what = "a function" if kind == "function" else f"a {kind.replace('_', ' ')} of degree {own}"
+            raise ConflictingDeclarationError(
+                f"{expr!r} is declared Graded({declared}) but its operands type it {what}: "
+                "the declaration contradicts the typing"
+            )
         raise ConflictingDeclarationError(
-            f"{expr!r} is declared Graded({declared.degree}) but its operands type it {what}: "
-            "the declaration contradicts the typing"
+            f"{expr!r} is declared Graded({declared}) but its own degree is {own}: "
+            "the declaration contradicts the node, and no reading uses either"
         )
+    return replace(reading, equation=gap)
+
+
+def class_degree_reading(cls) -> Tuple[bool, Optional[Degree]]:
+    """THE degree reading of a generic instance of the library class ``cls``
+    (the class route of a declaration): ``(varies, degree)``. ``varies``
+    when its instances carry a degree of their own that only an instance
+    gives (the class states a ``degree`` attribute, as every derivation,
+    form, p-vector and degree-carrying package atom does — ``Γ``, ``δ``,
+    ``ω``, ``Q``, ``d`` —, or the class sits above a graded family:
+    ``Atom``, ``Expr``); else the one exterior degree every instance has (a
+    vector field 1, a numeral 0, a tensor 0) or ``None`` (no degree is read
+    from the type: ``Symbol``, ``FrameIndex``; the declaration is the
+    reading)."""
+    from jacopy.algebra.derivation import Derivation  # noqa: WPS433
+    from jacopy.central.objects.endomorphism import EndoForm  # noqa: WPS433
+    from jacopy.central.objects.form import Form  # noqa: WPS433
+    from jacopy.central.objects.metric import InverseMetric, Metric  # noqa: WPS433
+    from jacopy.central.objects.multivector import PVector  # noqa: WPS433
+    from jacopy.central.objects.tensor import Tensor  # noqa: WPS433
+    from jacopy.central.objects.vector_field import VectorField  # noqa: WPS433
+
+    if issubclass(cls, VectorField):
+        return False, Degree.const(1)
+    if issubclass(cls, (Integer, Rational)):
+        return False, Degree.const(0)
+    graded = (Form, PVector, EndoForm, Derivation)
+    if issubclass(cls, graded) or any(issubclass(g, cls) for g in graded + (VectorField,)):
+        return True, None
+    if _declared_attr(cls, "degree") is not None:  # the (library) class states a degree of its instances
+        return True, None
+    if issubclass(cls, (Tensor, Metric, InverseMetric)):
+        return False, Degree.const(0)
+    return False, None
+
+
+def _graded_conflict(expr, registry, typed: Kind) -> None:
+    """:func:`kind_of`'s call of the judge for every node it types under a
+    registry (atoms and compounds, every kind): a ``Graded`` declaration
+    that contradicts the node's own degree raises
+    :class:`~jacopy.errors.ConflictingDeclarationError` (K-SAG F25-4 D Z-7
+    for compounds, F26-T T0.0 for every node: ``d`` declared even, a metric
+    declared odd, a caller's 1-form declared ``Graded(0)``, ``k·X`` declared
+    after its operands changed). The negative answer is pre-filtered
+    unrecorded (``peek``); a declaration that is there is re-read with
+    ``get`` (a recorded read)."""
+    if declared_degree(expr, registry, read="peek") is None:
+        return
+    degree_reading(expr, registry, typed=typed, operator=False)
 
 
 def _edge_mismatch(expr, registry) -> bool:
@@ -788,7 +1017,7 @@ def _certified_wedge_shift(op, registry):
         # the shift is the node's own degree (J-008: one source); the
         # registry only certifies that P IS a p-vector of that degree
         if p.kind in ("vector", "multivector") and isinstance(p.degree, Degree) and p.degree == op.multivector_degree:
-            return op.degree
+            return own_degree(op, mode="raw")
     return None
 
 
@@ -1009,13 +1238,15 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
             return MISMATCH  # m̃ acts on forms only: m̃(X) of a vector is a known error (K-SAG F25-3)
         return UNKNOWN
     if isinstance(expr, Form):
-        if expr.degree == Degree.const(0):
+        own = own_degree(expr, mode="raw")
+        if own == Degree.const(0):
             return FUNCTION  # a 0-form is a function
-        return Kind("form", expr.degree, bundle=expr.bundle)
+        return Kind("form", own, bundle=expr.bundle)
     if isinstance(expr, PVector):
-        if expr.degree == Degree.const(0):
+        own = own_degree(expr, mode="raw")
+        if own == Degree.const(0):
             return FUNCTION  # a 0-vector is a function
-        return Kind("multivector", expr.degree, bundle=expr.bundle)
+        return Kind("multivector", own, bundle=expr.bundle)
     if isinstance(expr, Tensor):
         return Kind("tensor", signature=expr.signature, bundle=expr.bundle)
     if isinstance(expr, (Metric, InverseMetric)):
@@ -1194,7 +1425,7 @@ def _kind_of_impl(expr: Expr, registry=None) -> Kind:  # noqa: C901 - one dispat
         return Kind("operator")
 
     # --- other atoms: their own degree (0 = function, k = k-form) ---
-    deg = _type_attr(expr, "degree", statement="has this degree")
+    deg = own_degree(expr, mode="type")
     if isinstance(deg, Degree):
         if deg == Degree.const(0):
             return FUNCTION
@@ -1996,7 +2227,7 @@ def user_declared_kind(n) -> Optional[Kind]:
     if _user_stated(n, "wedge_degree"):
         stated.append(_declared_attr(n, "wedge_degree", statement="has this form degree"))
     if _user_stated(n, "degree"):
-        stated.append(_declared_attr(n, "degree", statement="has this degree"))
+        stated.append(own_degree(n))
     for deg in stated:
         if isinstance(deg, bool) or deg is None:
             continue
@@ -2021,15 +2252,13 @@ def _registry_graded(expr, registry) -> Kind:
     if registry is None:
         return UNKNOWN
     from jacopy.central.calculus.scalars import declared_real_constant  # noqa: WPS433 - calculus imports objects
-    from jacopy.core.properties import Graded
 
     if declared_real_constant(expr, registry):
         return FUNCTION
 
-    graded = registry.get(expr, Graded)
-    if graded is None:
+    deg = declared_degree(expr, registry)
+    if deg is None:
         return UNKNOWN
-    deg = graded.degree
     if deg == Degree.const(0):
         return FUNCTION
     return Kind("form", deg)
@@ -2798,7 +3027,7 @@ def _act_value_of(expr, registry) -> Kind:  # noqa: C901 - one dispatch
             return FUNCTION if inner.kind in ("function", "zero") else UNKNOWN
         if (
             not isinstance(lift, Degree)
-            and _type_attr(op, "degree", statement="has this degree") == Degree.const(0)
+            and own_degree(op, mode="type") == Degree.const(0)
             and inner.kind == "function"
         ):
             # a degree-0 derivation of C∞(M) maps functions to
