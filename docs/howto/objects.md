@@ -136,7 +136,12 @@ Order declarations (`NonCommuting`, `AntiCommuting` and `Graded`) are made with
   `reg.declare(f + g, NonCommuting())`, or the same declaration for a whole compound class,
   raises `ConflictingDeclarationError`. `AntiCommuting` states an odd element: on an
   object whose type gives it an even degree (`L_X`, a degree-0 derivation, a metric, a
-  2-form) it is refused.
+  2-form) it is refused, and so on a vector field: `X * X` is the composition `X(X(·))`
+  (operator degree 0), while `X ^ X = 0` holds without any declaration. The degree read
+  includes a `Graded` declared for the object, so `AntiCommuting` with `Graded(2)` is
+  refused in either order; a symbolic degree's oddness is an equation solved with the
+  other declarations (`Derivation("Dn", n)` and `Derivation("Dm", n + 1)` cannot both be
+  `AntiCommuting`).
 - `Graded` must agree with the degree the library reads from the object's type: a 1-form
   is of degree 1, `X ^ Y` of degree 2, a function such as `f + g` or `g(X, Y)` of degree 0.
   An operator has its own degree (`d` 1, `ι_X` −1) and a tensor or a metric degree 0.
@@ -148,8 +153,10 @@ Order declarations (`NonCommuting`, `AntiCommuting` and `Graded`) are made with
   read: every proof touching the object stays open, naming the conflicting declaration. A
   symbolic degree such as `Graded(n)` on a 1-form is read as the equation `n = 1`, which a
   proof that relies on it lists among its requirements; the equations of all the symbolic
-  declarations must have a common integer solution (`Graded(n)` on a 1-form and on a 2-form
-  is refused). An operator built of others has the degree its parts give it (`[d, ι_X]` 0).
+  declarations must have a common integer solution, decided exactly (`Graded(n)` on a 1-form
+  and on a 2-form is refused, and so is a system that has a rational but no integer
+  solution); a product of degree variables is not decided and is refused. An operator built
+  of others has the degree its parts give it (`[d, ι_X]` 0, `f * d` 1).
 - `reg.declare_for_predicate` takes no order declaration at all: the objects a predicate
   matches cannot be checked when it is declared.
 

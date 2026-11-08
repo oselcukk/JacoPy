@@ -19,28 +19,51 @@ when it is made and, should it be there anyway, when it is read (no proof path c
 
 - `Graded` is compared with the degree the node's type gives it on every node: a form, a p-vector and a
   vector field their degree; an operator atom its own degree (`d` 1, `L_X` 0, `ι_X` −1, `Derivation("D", k)`
-  k); a compound operator the degree its operands give it (`[d, ι_X]` 0, `d·d` 2); a tensor leaf (`Metric`,
-  `InverseMetric`, `Tensor`) 0. `Graded(1)` on a metric, `Graded(0)` on `d`, `Graded(2)` on a caller's
-  1-form are refused. A compound the typing calls a tensor (`a ⊗ X`, `a + X`) reads no degree, so a
-  `Graded` on it is refused.
+  k); a compound operator or tensor the degree the degree law's graded law gives it from its parts (one
+  source with `degree_of`: `[d, ι_X]` 0, `d·d` 2, `f·d` and `2·d` 1, `a ⊗ X` 1, `a ⊗ b` 2; an
+  inhomogeneous sum such as `a + X` none); a tensor leaf (`Metric`, `InverseMetric`, `Tensor`) 0.
+  `Graded(1)` on a metric, `Graded(0)` on `d`, `Graded(2)` on a caller's 1-form, `Graded(2)` on `f·d` are
+  refused; a `Graded` on a node whose type gives it no degree and that carries Expr edges is refused.
 - A library class whose instances carry a degree of their own (`Form`, `PVector`, every derivation class,
   `ConnectionCoefficient`, `KroneckerDelta`, `ConnectionForm`, `ExteriorDerivative`, ...) refuses
   `declare_for_class(cls, Graded(k))`: declare the degree on the instances.
 - A symbolic `Graded(n)` on a leaf is read as an equation (`n = 1` for `d`), stated in the verdict's
-  `requires` as a caller assumption; the equations of all a registry's symbolic declarations must have a
-  common integer solution (`Graded(n)` on a 1-form and on a 2-form is refused). On a node with Expr edges a
-  symbolic degree is accepted only when it is exactly the type's (`Graded(n)` on `an + bn`).
+  `requires` as a caller assumption. The equations of all a registry's degree declarations — every
+  `Graded` whose difference with the node's own degree is symbolic, every `AntiCommuting` condition "its
+  degree is odd" — must have a common INTEGER solution, decided exactly (`Graded(n)` on a 1-form and on a
+  2-form, `Graded(1 − 3m)` on a form of degree `3n`, `Graded(m)` on forms of degrees `2n` and `2k + 1` are
+  refused). An equation with a product of degree variables (`Graded(1)` on a form of degree `n·m`) is not
+  decided and is refused. The check runs on every declaration route, a caller's node and class included,
+  and refuses the declaration that makes the system inconsistent; a reading judges only the part of the
+  system its own variables touch. On a node with Expr edges a symbolic degree is accepted only when it is
+  exactly the type's (`Graded(n)` on `an + bn`).
 - A declaration on a library node with Expr edges whose operands changed after it was made (the node's
   type now gives another degree, or none) is refused when read.
-- `AntiCommuting` states an odd element: refused on a leaf whose type gives an even degree (`L_X`,
-  `Derivation("Dz", 0)`, a metric, an even form, a tensor class); on a node of a symbolic degree the
-  oddness is stated in `requires` ("its own degree n is odd").
+- `AntiCommuting` states an odd element, read WITH the registry: every degree of the node — its operator
+  degree (a composition product grades by it), its exterior degree (a wedge grades by it) and the `Graded`
+  declared for it — must be odd. Refused on a leaf whose type gives an even degree (`L_X`,
+  `Derivation("Dz", 0)`, a metric, an even form, a tensor class) and on a vector field or a vector-field
+  class (operator degree 0, exterior degree 1: `X·X` is the composition `X∘X`, which is no zero; `X ∧ X = 0`
+  needs no declaration); refused, in either declaration order and by class too, where a declared degree is
+  even (`Derivation("Dn", n)` with `Graded(2)`) or the conditions have no common integer solution with the
+  registry's equations (`Dn` and `Derivation("Dm", n + 1)` both `AntiCommuting`). On a node of a symbolic
+  degree the oddness is stated in `requires` ("its own degree n is odd"); an instance of a class declared
+  `AntiCommuting` is read odd only where the registry's equations force its degree odd.
 - A library property is accepted only on a subject shape some judgment reads (the unread-declaration
   guard): `Scalar` on an atom whose type is no function (a form, a vector field, an operator, a tensor)
   and on a compound; a slot symmetry (`Symmetric`, `Antisymmetric`, `SlotSymmetries`,
   `GradedAntisymmetric`) on a compound head; `Closed` on a node that is no form; `Poisson` on a node that
   is no bivector. The predicate route is judged where a matched node is read: a predicate that declares
-  `Symmetric` on a wedge makes every goal holding a wedge RESIDUAL.
+  `Symmetric` on a wedge makes every goal holding a wedge RESIDUAL. A caller's predicate that raises on a
+  node (`e.name` on a node without a name) does not match that node: its declaration is not used there, and
+  a verdict that read the node states it in `requires`.
+- `real_typing(branches)` belongs to the calling thread / context only (a context variable, part of every
+  typing memo key) and refuses a branch whose signature is not marked real (`Interior`: its signature would
+  turn the legacy-unknown `ι_{Df}` rows known).
+- `judge(Typed(expr, slot=, degree=))` answers one question one way: the slot's own degree and `degree` are
+  equations solved with the registry's (`Typed(an, slot="form", degree=1)` is the same `degree_equation` as
+  `Typed(an, degree=1)`, no longer `ill_typed`; `Typed(hn, degree=2)` with `hn` declared `Graded(3)` is
+  `ill_typed`); an operator's degree is its operator degree (`Typed(d, degree=1)` is typed).
 - `show_equal` returns a `CertifiedChain` (a `ProofChain`) carrying the verdict's `requires`.
 - A caller's `degree` property that raises while the goal is typed is reported as the caller's code
   failing ("the engine raised ..."), the boundary `prove`, `certify` and `show_equal` share.
