@@ -56,10 +56,15 @@ def _world():
     PropertyRegistry._order_declaration_conflict = lambda self, prop, expr=None, cls=None: None
     PropertyRegistry._degree_system_conflict = lambda self, prop, expr=None, cls=None: None
     try:
-        for s in (w1, w2, X1, X2, h1, h2):  # (h1, h2: functions, Graded(0) even: gate r2 ruling 1a)
+        for s in (w1, w2, X1, X2):
             reg.declare(s, AntiCommuting())
     finally:
         PropertyRegistry._order_declaration_conflict, PropertyRegistry._degree_system_conflict = guard, joint
+    # h1, h2: functions declared AntiCommuting — ACCEPTED when made with both guards on (gate r2 lead decision:
+    # a function symbol's Graded(0) and AntiCommuting are the caller's; THE order judgment reads them as a
+    # conflict, never a sign or a zero)
+    for s in (h1, h2):
+        reg.declare(s, AntiCommuting())
     o1 = Symbol("o1")
     reg.declare(o1, AntiCommuting())
     reg.declare(o1, Graded(1))

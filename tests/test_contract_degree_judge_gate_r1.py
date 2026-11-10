@@ -126,9 +126,16 @@ def test_a_symbolic_parity_closes_only_under_its_stated_condition():
 
 
 def test_the_odd_twins_still_close():
+    """An odd ABSTRACT derivation atom declared ``AntiCommuting`` squares to zero (the caller's axiom). ``d``'s
+    own square no longer closes from the declaration (gate r3 ruling 1, completeness loss 16: an operator whose
+    action the library knows passes nothing with a sign) — its applied twin closes undeclared."""
     w = T._world()
+    D1 = Derivation("D1", 1)
+    w["reg"].declare(D1, AntiCommuting())
+    assert T._closed_paths(Product(D1, D1), Z, _tan(w), w["reg"]) == list(T.PATHS)
+    assert T._closed_paths(Act(Product(T.D_EXT, T.D_EXT), w["f2"]), Z, _tan(w), w["reg"]) == list(T.PATHS)
     w["reg"].declare(T.D_EXT, AntiCommuting())
-    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == list(T.PATHS)
+    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == []
 
 
 def test_wrong_fix_anticommuting_read_as_odd_whatever_the_type(monkeypatch, no_guards):

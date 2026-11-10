@@ -212,23 +212,31 @@ def test_the_wedge_twins_and_the_odd_operators_still_close():
     X, Y = w["X"], w["Y"]
     assert T._closed_paths(Wedge(X, X), Z, _tan(w), w["reg"]) == list(T.PATHS)
     assert T._closed_paths(Wedge(X, Y), Neg(Wedge(Y, X)), _tan(w), w["reg"]) == list(T.PATHS)
-    w["reg"].declare(T.D_EXT, AntiCommuting())
-    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == list(T.PATHS)
+    # an ABSTRACT odd derivation atom (the caller's axiom; gate r3 ruling 1 (ii)) and a 1-form still close
+    D1 = Derivation("D1", 1)
+    w["reg"].declare(D1, AntiCommuting())
+    assert T._closed_paths(Product(D1, D1), Z, _tan(w), w["reg"]) == list(T.PATHS)
     o1 = Form("o1", degree=1)
     w["reg"].declare(o1, AntiCommuting())
     assert T._closed_paths(Product(o1, o1), Z, _tan(w), w["reg"]) == list(T.PATHS)
+    # ``d`` (an operator whose action the library knows) passes nothing with a sign, itself included (gate r3
+    # ruling 1; completeness loss 16): d·d = 0 is not closed from its AntiCommuting declaration
+    w["reg"].declare(T.D_EXT, AntiCommuting())
+    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == []
 
 
-def test_wrong_fix_a_vector_field_read_in_its_exterior_degree_only(monkeypatch, no_guards):
-    """WRONG-FIX: the parity read in the exterior grading alone (the gate r1 rule): X·X = 0 closes."""
+def test_wrong_fix_a_vector_field_read_in_its_exterior_degree_only(monkeypatch):
+    """WRONG-FIX: the parity read in the exterior grading alone (the gate r1 rule): ``AntiCommuting`` on a vector
+    field is accepted when made. (Its composition rows stay open even then: since gate r3 ruling 1 a vector
+    field passes nothing with a sign in a composition, whatever its declarations.)"""
     import jacopy.central.objects.kind as K_
 
     monkeypatch.setattr(K_, "parity_gradings",
                         lambda expr: [g for g in [K_.degree_reading(expr, None).exterior_degree] if g is not None])
     w = T._world()
-    w["reg"].declare(w["X"], AntiCommuting())
+    w["reg"].declare(w["X"], AntiCommuting())  # accepted: the mutant reads X odd (the real judge refuses it)
     lhs, rhs = _vf_rows(w)["X·X = 0"]
-    assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) != []
+    assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) == []
 
 
 # --------------------------------------------------------------------- #
