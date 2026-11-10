@@ -47,6 +47,9 @@ jobs:
           # tests/slow_tier.txt runs on every push; the duration ratchet of tests/conftest.py judges the
           # rest (node slow_tier_ratchet). No JACOPY_RUN_SLOW and no --oracle here (tests/test_slow_tier.py).
           JACOPY_RUN_SLOW_TIER: "1"
+          # The session-wide runtime degree tripwire (tests/_degree_tripwire.py) is opt-in locally;
+          # CI arms it on every supported Python.
+          JACOPY_DEGREE_TRIPWIRE: "1"
         run: |
           cd "$RUNNER_TEMP/run"
           python -m pytest tests -q -p no:cacheprovider
