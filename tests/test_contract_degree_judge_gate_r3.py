@@ -1,18 +1,15 @@
-"""The degree / order reading judge, gate round 3 (K-SAG F26-T T0; K1 r3 and KT r3 findings).
+"""The degree / order reading judge, gate round 3 (K-SAG F26-T T0; K1 r3 and KT r3 findings), on the
+relation surface of the AC step (the per-object ``AntiCommuting`` removed).
 
-* A SIGNED swap of two factors (``AntiCommuting``, ``GradedCommutative``) is admitted only where THE type judge
-  reads the product as one a signed swap may reorder (ruling 1): two non-operators (the wedge reading) or two
-  abstract derivation atoms (the caller's axiom). An operator whose action the library knows (``d``, ``ι``,
-  ``L``, a vector field, a typed derivation next to a form) passes nothing with a sign: ``d·a = −a·d`` is no
-  consequence of any declaration (``[d, a∧] = (da)∧``).
-* The witnesses one reading adds live in a name space of their own (ruling 2): two unrelated subjects are never
-  joined, and the verdict does not depend on the order of the declarations.
+* An operator whose action the library knows (``d``, ``ι``, ``L``, a vector field, a typed derivation next to a
+  form) passes nothing with a sign: ``d·a = −a·d`` is no consequence of any declaration (``[d, a∧] = (da)∧``).
+  Two operators trade places only by the caller's order relation (``AntiCommute`` / ``Commute``), or where the
+  library proves the square zero (``d∘d``, ``ι_X∘ι_X``: AC step ruling 2). A ``GradedCommutative`` that slips
+  past the declaration guard onto an operator is never read as a composition sign (THE type judge's reading).
+* Relations of several operators are read whatever the order of their declarations.
 * A caller's compound node with a symbolic ``Graded`` is an equation of the joint system (ruling 4).
-* A read-time parity contradiction is NAMED in the reason (ruling 5); so is a caller predicate that failed on a
-  node of the goal (ruling 6).
-* A function symbol declared ``AntiCommuting`` is accepted with both guards on, and read as a conflict (ruling 7).
-* A class-route oddness the registry's equations force cites the forcing declarations (ruling 8).
-* The wedge's sign reads the ``AntiCommuting`` parity condition, as the product's order does (ruling 9).
+* A caller predicate that failed on a node of the goal is named in the reason (ruling 6).
+* The wedge and the product read one parity: the degree's (``Graded(2*j + 1)`` for a symbolic odd one).
 """
 from __future__ import annotations
 
@@ -27,7 +24,7 @@ from jacopy.central.objects.form import Form
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM
 from jacopy.core.expr import Integer, Neg, Product, Sum, Symbol
-from jacopy.core.properties import AntiCommuting, Graded, GradedCommutative, Scalar
+from jacopy.core.properties import AntiCommute, Graded, GradedCommutative, Scalar
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.wedge import Wedge
@@ -64,12 +61,15 @@ def _requires_text(res) -> str:
 # --------------------------------------------------------------------- #
 
 
-def _operator_world(prop):
+def _operator_world(gc_on=()):
+    """``a`` a 1-form, ``D1`` an abstract derivation; ``GradedCommutative`` declared on the names in ``gc_on``
+    (the value ``a`` with the guards on; operators only with the guards off)."""
     w = T._world()
     (a,) = forms("a", degree=1)
     D1 = Derivation("D1", 1)
-    for s in (a, d, D1):
-        w["reg"].declare(s, prop())
+    subjects = {"a": a, "d": d, "D1": D1}
+    for name in gc_on:
+        w["reg"].declare(subjects[name], GradedCommutative())
     w.update(a=a, D1=D1)
     return w
 
@@ -91,32 +91,33 @@ _FALSE = ["d·a = -a·d", "D1·a = -a·D1", "(d·a)(f2) + (a·d)(f2) = 0", "(d·
 
 
 @pytest.mark.parametrize("label", _FALSE)
-@pytest.mark.parametrize("prop", [AntiCommuting, GradedCommutative], ids=["AC", "GC"])
-def test_a_known_operator_passes_no_form_with_a_sign(label, prop):
-    """KT r3 S-1 (AC) and the lead's GradedCommutative twin: ``(d·a)(f2) + (a·d)(f2) = f2·da`` (ℝ², ``a = x dy``,
-    ``f2 = 1``: ``dx∧dy ≠ 0``) — no path closes these rows."""
-    w = _operator_world(prop)
+@pytest.mark.parametrize("gc_on", [(), ("a",)], ids=["undeclared", "GC on a"])
+def test_a_known_operator_passes_no_form_with_a_sign(label, gc_on):
+    """KT r3 S-1 and the lead's GradedCommutative twin: ``(d·a)(f2) + (a·d)(f2) = f2·da`` (ℝ², ``a = x dy``,
+    ``f2 = 1``: ``dx∧dy ≠ 0``) — no path closes these rows, no declaration licenses them."""
+    w = _operator_world(gc_on)
     lhs, rhs = _false_rows(w)[label]
     assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) == [], label
 
 
-@pytest.mark.parametrize("label", ["d·a = -a·d", "(d·a)(f2) + (a·d)(f2) = 0"])
+@pytest.mark.parametrize("label", ["d·a = -a·d", "(d·a)(f2) + (a·d)(f2) = 0", "d·D1 = -D1·d"])
 def test_a_known_operator_passes_no_form_with_a_sign_without_the_guards(label, no_guards):
-    w = _operator_world(AntiCommuting)
+    """``GradedCommutative`` stored on ``d``, ``D1`` and ``a`` past the declaration guard: the read refuses the
+    composition sign all the same."""
+    w = _operator_world(("a", "d", "D1"))
     lhs, rhs = _false_rows(w)[label]
     assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) == [], label
 
 
-@pytest.mark.parametrize("prop", [AntiCommuting, GradedCommutative], ids=["AC", "GC"])
-def test_the_true_twins_keep_their_verdicts(prop):
-    """The rows the gate report names correct: two abstract derivation atoms (the caller's axiom) and two odd
-    forms still swap with the sign; the composition rows that were open stay open."""
-    w = _operator_world(prop)
+def test_the_true_twins_keep_their_verdicts():
+    """The rows the gate report names correct: two abstract derivation atoms swap by the caller's axiom, two odd
+    forms by their degrees; the composition rows that were open stay open."""
+    w = _operator_world()
     E1 = Derivation("E1", 1)
     (b1,) = forms("b1", degree=1)
-    for s in (E1, b1):
-        w["reg"].declare(s, prop())
     eng, reg, D1, a = _tan(w), w["reg"], w["D1"], w["a"]
+    reg.declare(AntiCommute(D1, E1))
+    reg.declare(AntiCommute(D1, D1))
     assert T._closed_paths(Product(D1, E1), Neg(Product(E1, D1)), eng, reg) == list(T.PATHS)
     assert T._closed_paths(Product(D1, D1), Z, eng, reg) == list(T.PATHS)
     assert T._closed_paths(Product(a, b1), Neg(Product(b1, a)), eng, reg) == list(T.PATHS)
@@ -126,48 +127,51 @@ def test_the_true_twins_keep_their_verdicts(prop):
     assert T._closed_paths(Act(Product(d, d), w["f2"]), Z, eng, reg) == list(T.PATHS)
 
 
-def test_completeness_loss_16_a_known_operator_with_itself():
-    """Completeness loss 16 (ledger): ``d`` declared ``AntiCommuting`` (or ``GradedCommutative``) no longer gives
-    ``d·d = 0`` (no signed swap of a known operator, itself included). The applied identity closes undeclared."""
-    for prop in (AntiCommuting, GradedCommutative):
-        w = _operator_world(prop)
-        assert T._closed_paths(Product(d, d), Z, _tan(w), w["reg"]) == [], prop
+def test_a_known_operator_square_the_library_proves_closes_undeclared():
+    """AC step ruling 2 (reverses completeness loss 16): ``d·d = 0`` and ``ι_X·ι_X = 0`` close with no
+    declaration — the operator spelling of the library's applied theorems, which close too."""
     w = T._world()
-    assert T._closed_paths(Act(Product(d, d), w["f2"]), Z, _tan(w), w["reg"]) == list(T.PATHS)
-    with pytest.raises(ConflictingDeclarationError):  # ι_X has edges: no AntiCommuting on it at all
-        w["reg"].declare(Interior(w["X"]), AntiCommuting())
+    iX = Interior(w["X"])
+    eng, reg = _tan(w), w["reg"]
+    assert T._closed_paths(Product(d, d), Z, eng, reg) == list(T.PATHS)
+    assert T._closed_paths(Act(Product(d, d), w["f2"]), Z, eng, reg) == list(T.PATHS)
+    assert T._closed_paths(Product(iX, iX), Z, eng, reg) == list(T.PATHS)
 
 
-def test_wrong_fix_the_order_judgment_without_the_type_judges_reading(monkeypatch):
-    """WRONG-FIX: the signed swap admitted without THE type judge's reading of the product (the r2 code)."""
+def test_wrong_fix_the_order_judgment_without_the_type_judges_reading(monkeypatch, no_guards):
+    """WRONG-FIX: the signed swap admitted without THE type judge's reading of the product (the r2 code): a
+    ``GradedCommutative`` stored on ``d`` and ``a`` past the guard signs ``d·a``."""
     import jacopy.central.objects.kind as K_
 
     monkeypatch.setattr(K_, "signed_swap_reading", lambda a, b, registry=None: "graded")
-    for prop in (AntiCommuting, GradedCommutative):
-        w = _operator_world(prop)
-        lhs, rhs = _false_rows(w)["d·a = -a·d"]
-        assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) != [], prop
+    w = _operator_world(("a", "d", "D1"))
+    lhs, rhs = _false_rows(w)["d·a = -a·d"]
+    assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) != []
 
 
 # --------------------------------------------------------------------- #
-# ruling 2: the reading's witnesses never name the registry's            #
+# relations of several operators, in either order                       #
 # --------------------------------------------------------------------- #
 
 
 def _two_fixed(w, order):
     Dm, Dn = Derivation("Dm", M), Derivation("Dn", N)
-    steps = [(Dm, AntiCommuting()), (Dm, Graded(1)), (Dn, AntiCommuting()), (Dn, Graded(3))]
+    steps = [(Dm, Graded(1)), (AntiCommute(Dm, Dm), None), (Dn, Graded(3)), (AntiCommute(Dn, Dn), None),
+             (AntiCommute(Dn, Dm), None)]
     if order == "Dn first":
-        steps = steps[2:] + steps[:2]
+        steps = steps[2:4] + steps[:2] + steps[4:]
     for s, p in steps:
-        w["reg"].declare(s, p)
+        if p is None:
+            w["reg"].declare(s)
+        else:
+            w["reg"].declare(s, p)
     return Dm, Dn
 
 
 @pytest.mark.parametrize("order", ["Dm first", "Dn first"])
-def test_two_unrelated_odd_derivations_close_in_either_order(order):
-    """K1 r3 M-1 / KT r3 M-1: ``Dm`` (m = 1) and ``Dn`` (n = 3), both AntiCommuting: a consistent system; every
-    row closes on every path, whatever the order of the declarations."""
+def test_two_unrelated_derivations_close_in_either_order(order):
+    """K1 r3 M-1 / KT r3 M-1 on the relation surface: ``Dm`` (m = 1) and ``Dn`` (n = 3) with their relations:
+    every row closes on every path, whatever the order of the declarations."""
     w = T._world()
     Dm, Dn = _two_fixed(w, order)
     eng, reg = _tan(w), w["reg"]
@@ -176,36 +180,17 @@ def test_two_unrelated_odd_derivations_close_in_either_order(order):
     assert T._closed_paths(Product(Dn, Dm), Neg(Product(Dm, Dn)), eng, reg) == list(T.PATHS)
 
 
-def test_two_symbolic_odd_derivations_close_in_either_order():
-    """KT r3 M-1 A1: ``Dn`` (n) and ``Dm`` (n + 2), both AntiCommuting: n odd ⇒ n + 2 odd."""
+def test_two_symbolic_derivations_close_in_either_order():
+    """KT r3 M-1 A1 on the relation surface: ``Dn`` (n) and ``Dm`` (n + 2), each squaring to zero by the
+    caller's axiom, in either order of declaration."""
     for first in (0, 1):
         w = T._world()
         Dn, Dm = Derivation("Dn", N), Derivation("Dm", N + 2)
         for s in ((Dn, Dm) if first == 0 else (Dm, Dn)):
-            w["reg"].declare(s, AntiCommuting())
+            w["reg"].declare(AntiCommute(s, s))
         eng, reg = _tan(w), w["reg"]
         assert T._closed_paths(Product(Dn, Dn), Z, eng, reg) == list(T.PATHS), first
         assert T._closed_paths(Product(Dm, Dm), Z, eng, reg) == list(T.PATHS), first
-
-
-def test_wrong_fix_one_witness_name_space(monkeypatch):
-    """WRONG-FIX: the reading's witnesses named like the registry's (the r2 code): the second subject is refused."""
-    import jacopy.central.objects.kind as K_
-
-    monkeypatch.setattr(K_, "_READ_WITNESS", K_._WITNESS)
-    w = T._world()
-    Dm, Dn = _two_fixed(w, "Dm first")
-    assert T._closed_paths(Product(Dn, Dn), Z, _tan(w), w["reg"]) == []
-
-
-def test_the_witness_name_spaces_are_disjoint():
-    import jacopy.central.objects.kind as K_
-
-    spaces = K_._WITNESS_SPACES
-    assert len(set(spaces)) == len(spaces)
-    assert not any(a != b and (a.startswith(b) or b.startswith(a)) for a in spaces for b in spaces)
-    with pytest.raises(ValueError):
-        K_._odd_condition(N, 0, "·other·")
 
 
 # --------------------------------------------------------------------- #
@@ -247,53 +232,8 @@ def test_wrong_fix_a_caller_compound_skipped_by_the_system(monkeypatch):
 
 
 # --------------------------------------------------------------------- #
-# rulings 5, 6: the reason names the contradiction and the predicate     #
+# ruling 6: the reason names the failed predicate                        #
 # --------------------------------------------------------------------- #
-
-
-def _class_contradiction(w, first):
-    Dn, hn = Derivation("Dn", N), Form("hn", degree=N)
-    steps = [("cls", Derivation, AntiCommuting()), ("node", hn, Graded(2))]
-    for kind, s, p in (steps if first == "class" else steps[::-1]):
-        if kind == "cls":
-            w["reg"].declare_for_class(s, p)
-        else:
-            w["reg"].declare(s, p)
-    return Dn
-
-
-@pytest.mark.parametrize("first", ["class", "graded"])
-@pytest.mark.parametrize("method", ["expand", "search"])
-def test_a_read_time_parity_contradiction_is_named(first, method):
-    """K1 r3 K-3 / KT r3 K-2: class ``Derivation`` AntiCommuting with ``hn`` (degree n) ``Graded(2)``: ``Dn`` read
-    odd has no common integer solution with n = 2 — RESIDUAL, and the reason says so."""
-    w = T._world()
-    Dn = _class_contradiction(w, first)
-    res = prove(Product(Dn, Dn), Z, engine=_tan(w), registry=w["reg"], method=method)
-    assert res.status != "CLOSED"
-    assert "no common integer solution" in (res.reason or ""), res.reason
-    assert "Dn" in (res.reason or "")
-
-
-def test_wrong_fix_the_contradiction_swallowed_as_the_budget(monkeypatch):
-    """WRONG-FIX: the contradiction read as any failure of the scan (the r2 code's budget)."""
-    from jacopy.central.calculus import scalars as S
-
-    real = S._consistently_odd
-
-    def swallowed(n, registry):
-        try:
-            return real(n, registry)
-        except ConflictingDeclarationError as exc:
-            raise RuntimeError(str(exc)) from None
-
-    monkeypatch.setattr(S, "_consistently_odd", swallowed)
-    S._PROFILE_CACHE.clear()
-    w = T._world()
-    Dn = _class_contradiction(w, "class")
-    res = prove(Product(Dn, Dn), Z, engine=_tan(w), registry=w["reg"])
-    assert res.status != "CLOSED"
-    assert "no common integer solution" not in (res.reason or "")
 
 
 def _boom_on_c(e):
@@ -327,96 +267,26 @@ def test_wrong_fix_the_predicate_failure_not_reported(monkeypatch):
 
 
 # --------------------------------------------------------------------- #
-# ruling 7: a function symbol declared AntiCommuting                     #
-# --------------------------------------------------------------------- #
-
-
-def test_a_function_declared_anticommuting_is_accepted_and_read_as_a_conflict():
-    """K1 r3 K-5 (the lead's decision after gate r2, locked): both guards on, the declaration is accepted; THE
-    order judgment never moves the function, and the reason names the conflict."""
-    from jacopy.central.objects import functions
-
-    reg = PropertyRegistry()
-    (h1,) = functions("h1", registry=reg)
-    s = Symbol("s")
-    reg.declare(s, Graded(1))
-    reg.declare(h1, AntiCommuting())  # no ConflictingDeclarationError: accepted
-    res = prove(Product(h1, h1), Z, registry=reg)
-    assert res.status == "RESIDUAL"
-    assert "h1 (a function (Graded(0)) also declared AntiCommuting)" in res.reason
-    assert prove(Product(h1, s), Neg(Product(s, h1)), registry=reg).status == "RESIDUAL"
-
-
-# --------------------------------------------------------------------- #
-# ruling 8: the forcing declarations are cited                           #
-# --------------------------------------------------------------------- #
-
-
-def _forced(w):
-    Dn = Derivation("Dn", N)
-    an = Form("an", degree=N)
-    w["reg"].declare_for_class(Derivation, AntiCommuting())
-    w["reg"].declare(an, Graded(3))
-    return Dn, an
-
-
-def test_a_forced_class_oddness_cites_what_forces_it():
-    """KT r3 K-1: class ``Derivation`` AntiCommuting, ``an`` (degree n) ``Graded(3)``: ``Dn·Dn = 0`` closes, and
-    its ``requires`` cite ``an``'s ``Graded(3)`` (retracted, the certificate is unmet)."""
-    w = T._world()
-    Dn, _ = _forced(w)
-    for path in ("prove", "search", "eas", "certify"):
-        res = T._run(path, Product(Dn, Dn), Z, _tan(w), w["reg"])
-        assert res.status == "CLOSED", path
-        text = _requires_text(res)
-        assert "Graded(degree=3) on an" in text, (path, text)
-        assert "forced by the declarations on" in text, (path, text)
-
-
-def test_wrong_fix_the_forcing_not_cited(monkeypatch):
-    import jacopy.central.objects.kind as K_
-
-    monkeypatch.setattr(K_, "_record_forcing", lambda expr, open_, subjects, registry: None)
-    w = T._world()
-    Dn, _ = _forced(w)
-    res = T._run("prove", Product(Dn, Dn), Z, _tan(w), w["reg"])
-    assert res.status == "CLOSED"
-    assert "Graded(degree=3) on an" not in _requires_text(res)
-
-
-# --------------------------------------------------------------------- #
-# ruling 9: the wedge's sign reads the AntiCommuting parity condition    #
+# ruling 9: the wedge and the product read one parity, the degree's     #
 # --------------------------------------------------------------------- #
 
 
 def _symbolic_odd(w):
-    bk, cm = Form("bk", degree=K), Form("cm", degree=M)
-    (Pp,) = p_vectors("Pp", degree=Degree.var("p"))
-    for s in (bk, cm, Pp):
-        w["reg"].declare(s, AntiCommuting())
+    """Forms / a p-vector of a symbolic ODD degree (``2k + 1``): the parity is the degree's, no declaration."""
+    bk, cm = Form("bk", degree=K * 2 + 1), Form("cm", degree=M * 2 + 1)
+    (Pp,) = p_vectors("Pp", degree=Degree.var("p") * 2 + 1)
     return bk, cm, Pp
 
 
-def test_the_wedge_and_the_product_read_the_same_parity_condition():
-    """KT r3 K-3: ``bk`` (k), ``cm`` (m), ``Pp`` (p) AntiCommuting: ``bk∧cm = −cm∧bk``, ``bk·cm = −cm·bk`` and
-    ``Pp∧Pp = 0`` close under the conditions "k / m / p is odd" (cited)."""
+def test_the_wedge_and_the_product_read_the_same_parity():
+    """KT r3 K-3 on the degree surface: ``bk``, ``cm``, ``Pp`` of odd symbolic degrees: ``bk∧cm = −cm∧bk``,
+    ``bk·cm = −cm·bk`` and ``Pp∧Pp = 0`` close; the wrong sign stays open."""
     w = T._world()
     bk, cm, Pp = _symbolic_odd(w)
     eng, reg = _tan(w), w["reg"]
-    for lhs, rhs, deg in ((Wedge(bk, cm), Neg(Wedge(cm, bk)), "k"), (Product(bk, cm), Neg(Product(cm, bk)), "k"),
-                          (Wedge(Pp, Pp), Z, "p")):
+    for lhs, rhs in ((Wedge(bk, cm), Neg(Wedge(cm, bk))), (Product(bk, cm), Neg(Product(cm, bk))),
+                     (Wedge(Pp, Pp), Z)):
         res = prove(lhs, rhs, engine=eng, registry=reg)
         assert res.status == "CLOSED", (lhs, rhs)
-        assert f"its own degree {deg} is odd" in _requires_text(res), _requires_text(res)
-    # the wrong sign stays open
     assert prove(Wedge(bk, cm), Wedge(cm, bk), engine=eng, registry=reg).status != "CLOSED"
-
-
-def test_wrong_fix_the_wedge_signed_by_its_raw_degrees(monkeypatch):
-    """WRONG-FIX: the wedge's slot canonicalization signs by its raw (symbolic) degrees (the r2 code)."""
-    from jacopy.central.calculus import scalars as S
-
-    monkeypatch.setattr(S, "order_parities", lambda items, parities, registry: parities)
-    w = T._world()
-    bk, cm, _ = _symbolic_odd(w)
-    assert prove(Wedge(bk, cm), Neg(Wedge(cm, bk)), engine=_tan(w), registry=w["reg"]).status != "CLOSED"
+    assert prove(Product(bk, cm), Product(cm, bk), engine=eng, registry=reg).status != "CLOSED"

@@ -1170,10 +1170,15 @@ ALLOWED_UNRECORDED = {
         "lookup(record=True) per factor (record_order_scan), a found one on every verdict",
     ("central/objects/kind.py", "declared_graded", "_raw"):
         "THE degree judge's raw read (K-SAG F26-T T0.0), asked with read='raw' only: inside order_profile's "
-        "untracked scan (_consistently_odd: a FOUND AntiCommuting node of no graded-value degree; its raw facts "
-        "are recorded on every verdict, _record_order_reads) and by the registry's own Scalar-contract checks "
-        "(a declaration-time validation, no verdict)",
+        "untracked scan (a numeral declared of a non-zero degree: its raw facts are recorded on every verdict, "
+        "_record_order_reads) and by the registry's own Scalar-contract checks (a declaration-time validation, "
+        "no verdict)",
     ("central/calculus/scalars.py", "order_conflicts", "untracked"): "a report on an open verdict, never a licence",
+    ("central/calculus/scalars.py", "one_sided_graded_commutative", "untracked"):
+        "a report on an open verdict (a one-sided GradedCommutative named in the reason), never a licence",
+    ("central/objects/kind.py", "operator_relation", "peek"):
+        "a POSITIVE-answer pre-filter of THE order relation of two operators; the relation that is there is "
+        "re-read with get (recorded: 'caller axiom' in requires), so an absent one adds no hypothesis to every step",
     ("central/calculus/scalars.py", "declared_real_constant", "untracked"):
         "record=False only for the model oracle; the proof path records (default record=True)",
     ("central/calculus/scalars.py", "declared_real_constant", "peek"):

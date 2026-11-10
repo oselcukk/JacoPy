@@ -34,7 +34,7 @@ from jacopy.core import fields, numeral, trust
 from jacopy.core.expr import Expr, Integer, Neg, Power, Product, Rational, Sum
 from jacopy.core.numeral import numeral_value
 from jacopy.core.order import structural_key
-from jacopy.core.properties import AntiCommuting, NonCommuting
+from jacopy.core.properties import NonCommuting
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
 from jacopy.proof import result as result_mod
@@ -441,7 +441,7 @@ def _order_setup(prop):
     return reg, f2, g2, h2
 
 
-@pytest.mark.parametrize("prop", (NonCommuting, AntiCommuting))
+@pytest.mark.parametrize("prop", (NonCommuting,))  # (AntiCommuting: refused on every route since K-SAG F26-T)
 @pytest.mark.parametrize("path", PATHS)
 def test_a_caller_compound_carries_its_contents_order_profile(path, prop):
     reg, f2, g2, h2 = _order_setup(prop)

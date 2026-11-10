@@ -84,11 +84,10 @@ def _cD_eq_E(coeff_props, gen_props):
 @pytest.mark.parametrize(
     "coeff,gens",
     [
-        ([Graded(0), AntiCommuting()], [Graded(0), AntiCommuting()]),   # [a] 2·c·v·x
+        # (the AntiCommuting rows — [a] 2·c·v·x and its one-sided twins — went with the per-object AntiCommuting,
+        # refused on every route since K-SAG F26-T; the NonCommuting rows lock the same refusal)
         ([Graded(0)], [Graded(0), NonCommuting()]),                    # [b] c·x·v − x·c·v
         ([Graded(0), NonCommuting()], [Graded(0)]),
-        ([Graded(0)], [Graded(0), AntiCommuting()]),
-        ([Graded(0), AntiCommuting()], [Graded(0)]),
         ([Graded(1)], [Graded(0)]),                                    # a 1-form is no coefficient
     ],
 )
@@ -100,15 +99,18 @@ def test_1_cD_eq_E_refused_without_commutation(coeff, gens):
 def test_1_cD_eq_E_control_closes():
     assert _cD_eq_E([Graded(0)], [Graded(0)]) is not None          # [c]
     assert _cD_eq_E([Scalar()], [Graded(0), NonCommuting()]) is not None   # a constant always commutes
-    assert _cD_eq_E([Scalar()], [Graded(0), AntiCommuting()]) is not None
 
 
 def test_1_gate5_p8_anticommuting_coefficient_is_refused():
+    # gate5/p8 ran with function symbols declared AntiCommuting; that declaration is refused since K-SAG F26-T
+    # (the per-object AntiCommuting was removed), so the order-declared coefficient here is NonCommuting
     reg = PropertyRegistry()
     f, g, h = Symbol("f"), Symbol("g"), Symbol("h")
+    with pytest.raises(ConflictingDeclarationError, match="AntiCommuting declaration was removed"):
+        reg.declare(f, AntiCommuting())
     for s in (f, g, h):
         reg.declare(s, Graded(0))
-        reg.declare(s, AntiCommuting())
+        reg.declare(s, NonCommuting())
     X, Y = vector_fields("X Y")
     eng = tangent_engine(registry=reg)
     eng.register(ExplicitAssumption(Act(Y, g), Product(f, Act(X, g))))
@@ -191,7 +193,10 @@ def test_2_cD_eq_E_not_citable_where_c_is_noncommuting():
     thm = Theorem("cD=E", "c·D = E", Product(c, D), E, chain).with_structural_requires()
     names = {str(f) for f in thm.registry_facts}
     assert any(n.startswith("c has no NonCommuting declared") for n in names)
-    assert any(n.startswith("x has no AntiCommuting declared") for n in names)
+    # the generators' order reads are hypotheses too (the absent AntiCommuting read went with the declaration,
+    # K-SAG F26-T: no reader asks it)
+    assert any(n.startswith("x has no NonCommuting declared") for n in names)
+    assert not any("AntiCommuting" in n for n in names)
     eng = ExpansionEngine([Gen(), TheoremDefinition(thm)])
     assert not check_citation(thm, eng, registry=tgt).ok
     assert prove(Product(c, D), E, engine=eng, registry=tgt).status == "RESIDUAL"
@@ -326,7 +331,7 @@ class _Env:
 
 
 _PROPS = {"S": Scalar, "G0": lambda: Graded(0), "G1": lambda: Graded(1), "Gk": lambda: Graded(Degree.var("k")),
-          "NC": NonCommuting, "AC": AntiCommuting}
+          "NC": NonCommuting}  # (no "AC": the per-object AntiCommuting is refused on every route, K-SAG F26-T)
 _LEVELS = ("exact", "class", "predicate")
 
 
@@ -342,7 +347,7 @@ def _combos():
 @pytest.mark.contract_table
 def test_6_oracle_and_engine_constant_predicates_agree():
     pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
-    # ONE test over the whole table (3528 combinations × 2 views); the
+    # ONE test over the whole table (1815 combinations × 2 views); the
     # first mismatch names its combination
     from jacopy.oracle.realize import _declared_constant
 
@@ -365,4 +370,4 @@ def test_6_oracle_and_engine_constant_predicates_agree():
         with reg.axioms([Scalar]):
             assert _declared_constant(w, _Env(reg)) == is_real_constant(w, reg), ("axioms", combo)
         checked += 1
-    assert checked == 3528
+    assert checked == 1815

@@ -30,7 +30,6 @@ ALLOWED_NON_NODES = {
     ("jacopy.core.properties", "Scalar"),
     ("jacopy.core.properties", "Graded"),
     ("jacopy.core.properties", "NonCommuting"),
-    ("jacopy.core.properties", "AntiCommuting"),
     # the library structure / carrier / bracket classes, compared by
     # object identity (never by class name)
     ("jacopy.central.algebroid.context", "Algebroid"),

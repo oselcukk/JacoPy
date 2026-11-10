@@ -1,8 +1,8 @@
 """The degree / order reading judge, gate round 1 (K-SAG F26-T T0.0; K1 r1 and KT r1 findings).
 
-* An ``AntiCommuting`` declaration states an ODD element: it is a degree reading and goes through THE judge
-  (``kind.anticommuting_parity``). Refused when made where the node's type gives an even degree; read as odd
-  only as far as the judge certifies (a symbolic degree: under the stated equation "its degree is odd").
+* No parity gives a composition a sign (K-SAG F26-T, the per-object ``AntiCommuting`` removed): an operator
+  squares to zero only by the caller's order relation (``AntiCommute(D, D)``, a recorded axiom) or where the
+  library proves it (``d∘d = 0``); an even operator never does without the relation.
 * A compound operator has the degree its operands give it (``|[A, B]| = |A| + |B|``): the reading refuses a
   contradicting ``Graded`` with the declaration guard switched off.
 * The unread-declaration guard covers the predicate route (judged where a matched node is read) and the
@@ -33,7 +33,7 @@ from jacopy.central.objects.multivector import PVector
 from jacopy.central.objects.tensor import Tensor
 from jacopy.central.objects.vector_field import VectorField
 from jacopy.core.expr import Integer, Neg, Product, Sum, Symbol
-from jacopy.core.properties import AntiCommuting, Closed, Graded, NonDegenerate, Poisson, Scalar, Symmetric
+from jacopy.core.properties import AntiCommute, Closed, Graded, NonDegenerate, Poisson, Scalar, Symmetric
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.tensor_product import TensorProduct
@@ -67,85 +67,60 @@ def _requires_text(res) -> str:
 
 
 # --------------------------------------------------------------------- #
-# K1 S-1: AntiCommuting is a parity reading                              #
+# K1 S-1: no parity squares an operator to zero (K-SAG F26-T AC step)   #
 # --------------------------------------------------------------------- #
-
-_EVEN_AC = {
-    "Derivation Dz (degree 0)": lambda w: Derivation("Dz", 0),
-    "Derivation D2 (degree 2)": lambda w: Derivation("D2", 2),
-    "metric g (a tensor leaf: 0)": lambda w: metric("g"),
-    "0-form h": lambda w: Form("h", degree=0),
-    # gate r2 ruling 1c: operator degree 0 (X·X is X∘X), exterior 1: odd in no product it stands in both
-    "vector field X": lambda w: w["X"],
-}
-_ODD_AC = {
-    "d": lambda w: T.D_EXT,
-    "Derivation Dn (degree n)": lambda w: Derivation("Dn", N),
-    "bare symbol t": lambda w: Symbol("t"),
-}
-
-
-@pytest.mark.parametrize("label", sorted(_EVEN_AC))
-def test_an_anticommuting_leaf_of_an_even_type_degree_is_refused(label):
-    w = T._world()
-    with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
-        w["reg"].declare(_EVEN_AC[label](w), AntiCommuting())
-
-
-@pytest.mark.parametrize("label", sorted(_ODD_AC))
-def test_an_anticommuting_leaf_of_an_odd_or_unread_degree_is_accepted(label):
-    w = T._world()
-    w["reg"].declare(_ODD_AC[label](w), AntiCommuting())
-
-
-def test_the_class_route_reads_the_same_parity():
-    with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
-        PropertyRegistry().declare_for_class(Tensor, AntiCommuting())
-    with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
-        PropertyRegistry().declare_for_class(VectorField, AntiCommuting())  # operator 0, exterior 1 (ruling 1c)
-    PropertyRegistry().declare_for_class(Derivation, AntiCommuting())  # instances vary: read per instance
 
 
 @pytest.mark.parametrize("op", [Derivation("Dz", 0), Derivation("D2", 2)], ids=["Dz", "D2"])
-def test_an_even_operator_declared_anticommuting_closes_nothing_without_the_guard(op, no_guards):
+def test_an_even_operator_closes_no_square_without_a_relation(op):
     """The K1 r1 S-1 rows: ``Dz·Dz = 0`` and ``D2·D2 = 0`` (false: an even operator does not square to 0)."""
     w = T._world()
-    w["reg"].declare(op, AntiCommuting())
     assert T._closed_paths(Product(op, op), Z, _tan(w), w["reg"]) == []
 
 
-def test_a_symbolic_parity_closes_only_under_its_stated_condition():
+def test_a_symbolic_operator_squares_to_zero_only_by_the_callers_axiom():
     w = T._world()
     Dn = Derivation("Dn", N)
-    w["reg"].declare(Dn, AntiCommuting())
     eng = _tan(w)
+    assert T._closed_paths(Product(Dn, Dn), Z, eng, w["reg"]) == []
+    w["reg"].declare(AntiCommute(Dn, Dn))
     assert T._closed_paths(Product(Dn, Dn), Z, eng, w["reg"]) == list(T.PATHS)
     for path in T.PATHS:
         res = T._run(path, Product(Dn, Dn), Z, eng, w["reg"])
-        assert "its own degree n is odd" in _requires_text(res), path
+        assert "caller axiom: Dn∘Dn = 0" in _requires_text(res), path
 
 
 def test_the_odd_twins_still_close():
-    """An odd ABSTRACT derivation atom declared ``AntiCommuting`` squares to zero (the caller's axiom). ``d``'s
-    own square no longer closes from the declaration (gate r3 ruling 1, completeness loss 16: an operator whose
-    action the library knows passes nothing with a sign) — its applied twin closes undeclared."""
+    """An odd ABSTRACT derivation atom squares to zero by the caller's axiom ``AntiCommute(D1, D1)``; ``d``'s
+    own square closes undeclared, the operator spelling of the library's ``d² = 0`` (AC step ruling 2), as its
+    applied twin does."""
     w = T._world()
     D1 = Derivation("D1", 1)
-    w["reg"].declare(D1, AntiCommuting())
+    assert T._closed_paths(Product(D1, D1), Z, _tan(w), w["reg"]) == []
+    w["reg"].declare(AntiCommute(D1, D1))
     assert T._closed_paths(Product(D1, D1), Z, _tan(w), w["reg"]) == list(T.PATHS)
     assert T._closed_paths(Act(Product(T.D_EXT, T.D_EXT), w["f2"]), Z, _tan(w), w["reg"]) == list(T.PATHS)
-    w["reg"].declare(T.D_EXT, AntiCommuting())
-    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == []
+    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == list(T.PATHS)
 
 
-def test_wrong_fix_anticommuting_read_as_odd_whatever_the_type(monkeypatch, no_guards):
+def test_wrong_fix_an_odd_degree_read_as_a_composition_sign(monkeypatch):
+    """WRONG-FIX: the operator relation granted by the parity of the degrees (the removed reading) — an odd
+    derivation squares to zero with no relation declared."""
     import jacopy.central.objects.kind as K
+    from jacopy.core.symbolic_degree import Degree as _Deg
 
-    monkeypatch.setattr(K, "anticommuting_parity", lambda expr, registry=None, note=False: True)  # WRONG-FIX
+    real = K.operator_relation
+
+    def by_parity(a, b, registry=None):
+        da, db = getattr(a, "degree", None), getattr(b, "degree", None)
+        if isinstance(da, _Deg) and isinstance(db, _Deg) and (da * db).parity() == 1:
+            return _Deg.const(1), "parity"
+        return real(a, b, registry)
+
+    monkeypatch.setattr(K, "operator_relation", by_parity)  # WRONG-FIX
     w = T._world()
-    Dz = Derivation("Dz", 0)
-    w["reg"].declare(Dz, AntiCommuting())
-    assert T._closed_paths(Product(Dz, Dz), Z, _tan(w), w["reg"]) != []
+    D1 = Derivation("D1", 1)
+    assert T._closed_paths(Product(D1, D1), Z, _tan(w), w["reg"]) != []
 
 
 # --------------------------------------------------------------------- #

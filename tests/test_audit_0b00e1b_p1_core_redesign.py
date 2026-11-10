@@ -9,7 +9,8 @@ M1-1 ≡ M1-2 (Scalar = ℝ-constant, ONE predicate
    ``X(f) = 0`` must not close;
 2. the contract is checked on the EFFECTIVE answers on every declaration
    path (exact / class / predicate / retract) in every order;
-3. ``NonCommuting`` (and ``AntiCommuting``) is never an ℝ-constant;
+3. ``NonCommuting`` is never an ℝ-constant (the per-object
+   ``AntiCommuting`` is refused on every route since K-SAG F26-T);
 4. the model oracle calls the SAME predicate;
 5. ``f·D`` is a derivation for a genuine function ``f`` (``D·f`` is not);
 6. negative Scalar answers are not hypotheses — the documented
@@ -122,7 +123,7 @@ def _declarers(reg, w):
 LEVEL = {"exact": 0, "class": 1, "predicate": 2}
 
 
-@pytest.mark.parametrize("clash", [Graded(1), NonCommuting(), AntiCommuting()])
+@pytest.mark.parametrize("clash", [Graded(1), NonCommuting()])
 @pytest.mark.parametrize("ls,lc", list(iproduct(LEVEL, LEVEL)))
 @pytest.mark.parametrize("scalar_first", [True, False])
 def test_2_contract_on_effective_answers_any_path_any_order(clash, ls, lc, scalar_first):
@@ -243,12 +244,14 @@ def test_3_noncommuting_is_never_a_constant():
     reg.declare_for_class(Symbol, NonCommuting())
     assert not is_real_constant(Symbol("q"), reg)
     assert not annihilates(D, Symbol("q"), reg)
-    # AntiCommuting: a non-zero constant cannot anticommute
+    # AntiCommuting: removed (K-SAG F26-T) — refused before anything is stored, so it never clashes with a
+    # later Scalar and never makes y a non-constant behind the caller's back
     reg = PropertyRegistry()
     y = Symbol("y")
-    reg.declare(y, AntiCommuting())
-    with pytest.raises(ScalarContractError):
-        reg.declare(y, Scalar())
+    with pytest.raises(ConflictingDeclarationError, match="AntiCommuting declaration was removed"):
+        reg.declare(y, AntiCommuting())
+    reg.declare(y, Scalar())
+    assert is_real_constant(y, reg)
 
 
 # --------------------------------------------------------------------- #
@@ -281,7 +284,7 @@ def test_4_oracle_constant_agrees_with_the_engine_predicate_on_function_atoms():
     reg2 = PropertyRegistry()
     reg2.declare_for_predicate(lambda e: True, Scalar())
     reg2.declare(h, Graded(0))
-    reg2.declare_for_class(Symbol, AntiCommuting())
+    reg2.declare_for_class(Symbol, NonCommuting())  # a class-level order declaration over a predicate Scalar
     cases += [(reg2, e) for e in (h, Symbol("t"), PVector("q", degree=0))]
     for r, e in cases:
         assert _declared_constant(e, _Env(r)) == is_real_constant(e, r), e
@@ -374,7 +377,7 @@ def test_6_negative_scalar_answers_are_not_hypotheses():
         c = Symbol("c")
         reg.declare(c, Scalar())
         assert is_real_constant(c, reg)
-    assert {entry[1] for entry in log if entry[0] == c} == {Scalar, Graded, NonCommuting, AntiCommuting}
+    assert {entry[1] for entry in log if entry[0] == c} == {Scalar, Graded, NonCommuting}
     # the contract: a Leibniz proof for FUNCTIONS stays citable where
     # one of them is later a constant (constants are functions) …
     eng = tangent_engine(registry=reg)

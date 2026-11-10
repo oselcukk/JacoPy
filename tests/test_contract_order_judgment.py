@@ -5,11 +5,12 @@ factor leave its slot": :func:`jacopy.central.calculus.scalars.order_judgment`
 (and its one-factor half :func:`~jacopy.central.calculus.scalars.order_movable`).
 
 * a factor whose declarations CONFLICT (a function, ``Graded(0)``, also
-  declared ``NonCommuting`` / ``AntiCommuting``), anywhere in its tree, is
-  never moved, never pulled, never gives a sign or a zero;
+  declared ``NonCommuting``), anywhere in its tree, is never moved, never
+  pulled out of a slot it does not lead, never gives a sign or a zero;
 * ``NonCommuting`` on ONE side suffices to forbid the move;
-* ``AntiCommuting`` gives ``-1`` only when both sides are consistently odd; a
-  lone ``AntiCommuting`` factor commutes only past a partner shown even;
+* a parity is read from the degree alone (the per-object ``AntiCommuting``
+  was removed, K-SAG F26-T): a symbol declared ``Graded(1)`` anticommutes with
+  an odd partner by THE degree law;
 * an ℝ-constant commutes with everything; a hidden order declaration is never
   replaced by a default; powers of one base commute.
 
@@ -35,7 +36,7 @@ from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Integer, Neg, Power, Product, Rational, Sum, Symbol
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
-from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, Scalar
+from jacopy.core.properties import Graded, NonCommuting, Scalar
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
 from jacopy.proof.judgment import Commutes, Movable, Status, judge
@@ -48,24 +49,22 @@ def _inv(e):
 
 def _world():
     reg = PropertyRegistry()
-    f, g, nc, h1, h2, q = functions("f g nc h1 h2 q", registry=reg)
+    # h1, h2: plain functions (they were functions also declared AntiCommuting — a declaration refused since
+    # K-SAG F26-T; only the wrong-twin row that is false for plain functions too keeps them)
+    f, g, nc, h1, h2 = functions("f g nc h1 h2", registry=reg)
     reg.declare(nc, NonCommuting())
-    for s in (h1, h2, q):
-        reg.declare(s, AntiCommuting())
     o1, o2 = Symbol("o1"), Symbol("o2")
     for o in (o1, o2):
-        reg.declare(o, AntiCommuting())
-        reg.declare(o, Graded(1))
+        reg.declare(o, Graded(1))  # odd by its degree (the removed AntiCommuting said no more)
     n = Symbol("n")
     reg.declare(n, NonCommuting())
-    u = Symbol("u")  # AntiCommuting, no degree: the caller's own statement
-    reg.declare(u, AntiCommuting())
+    u = Symbol("u")  # no declaration: no degree, no order law
     c = Symbol("c")
     reg.declare(c, Scalar())
     X, Y = vector_fields("X Y")
     a, b = forms("a b", degree=1)
     (w,) = forms("w", degree=2)
-    return dict(reg=reg, f=f, g=g, nc=nc, h1=h1, h2=h2, q=q, o1=o1, o2=o2, u=u, n=n, c=c, X=X, Y=Y, a=a, b=b, w=w)
+    return dict(reg=reg, f=f, g=g, nc=nc, h1=h1, h2=h2, o1=o1, o2=o2, u=u, n=n, c=c, X=X, Y=Y, a=a, b=b, w=w)
 
 
 W = _world()
@@ -84,17 +83,14 @@ JUDGMENT_ROWS = [
     ("plain functions", W["f"], W["g"], Status.DEFINED, 0),
     ("function and 1-form", W["f"], W["a"], Status.DEFINED, 0),
     ("1-forms (Koszul)", W["a"], W["b"], Status.DEFINED, 1),
-    ("odd AntiCommuting pair", W["o1"], W["o2"], Status.DEFINED, 1),
-    ("odd AntiCommuting beside a function (shown even)", W["o1"], W["f"], Status.DEFINED, 0),
-    # o1 is a graded value of odd degree (Graded(1)): its AntiCommuting says what THE degree law says, so the
-    # typing signs it against a 1-form (K-SAG F26-KO S-1 (a), M-1: one degree source)
-    ("odd-degree AntiCommuting value beside a 1-form (the degree law)", W["o1"], W["a"], Status.DEFINED, 1),
-    # u has no degree: its AntiCommuting is the caller's statement, free only past a partner shown even
-    ("ungraded AntiCommuting beside a 1-form (not shown even)", W["u"], W["a"], Status.UNRECOGNIZED, None),
-    ("ungraded AntiCommuting beside a function (shown even)", W["u"], W["f"], Status.DEFINED, 0),
-    ("conflicting AntiCommuting function beside a function", W["h1"], W["f"], Status.UNRECOGNIZED, None),
-    ("conflicting AntiCommuting pair", W["h1"], W["h2"], Status.UNRECOGNIZED, None),
-    ("conflicting AntiCommuting with itself: no sign", W["q"], W["q"], Status.DEFINED, 0),
+    ("odd Graded(1) pair", W["o1"], W["o2"], Status.DEFINED, 1),
+    ("odd Graded(1) beside a function", W["o1"], W["f"], Status.DEFINED, 0),
+    # o1 is a graded value of odd degree (Graded(1)): THE degree law signs it against a 1-form (one degree source)
+    ("odd Graded(1) value beside a 1-form (the degree law)", W["o1"], W["a"], Status.DEFINED, 1),
+    # u has no degree and no declaration: no order law beside a 1-form
+    ("ungraded symbol beside a 1-form", W["u"], W["a"], Status.UNRECOGNIZED, None),
+    ("ungraded symbol beside a function", W["u"], W["f"], Status.DEFINED, 0),
+    ("conflicting NonCommuting with itself: no sign", W["nc"], W["nc"], Status.DEFINED, 0),
     ("conflicting NonCommuting function", W["nc"], W["f"], Status.UNRECOGNIZED, None),
     ("NonCommuting on one side", W["f"], W["n"], Status.UNDEFINED, None),
     ("NonCommuting inside a power's base", W["f"], Power(W["n"], Integer(2)), Status.UNDEFINED, None),
@@ -131,7 +127,7 @@ def test_hidden_order_declaration_is_never_replaced_by_a_default():
 def test_commutes_and_movable_requirements_read_the_judgment():
     assert judge(Commutes(W["f"], W["g"]), REG).status is Status.DEFINED
     assert judge(Commutes(W["a"], W["b"]), REG).status is Status.UNDEFINED  # they anticommute
-    assert judge(Commutes(W["h1"], W["f"]), REG).code == "order_conflict"
+    assert judge(Commutes(W["nc"], W["f"]), REG).code == "order_conflict"
     assert judge(Movable(W["f"]), REG).status is Status.DEFINED
     assert judge(Movable(W["c"]), REG).status is Status.DEFINED
     assert judge(Movable(W["nc"]), REG).code == "order_conflict"
@@ -155,7 +151,7 @@ def _p(lhs, rhs):
     return prove(lhs, rhs, engine=ENG, registry=REG).status
 
 
-f, g, nc, h1, h2, q, o1, o2, n, c = (W[k] for k in ("f", "g", "nc", "h1", "h2", "q", "o1", "o2", "n", "c"))
+f, g, nc, h1, h2, o1, o2, n, c = (W[k] for k in ("f", "g", "nc", "h1", "h2", "o1", "o2", "n", "c"))
 X, Y, a, b, w = (W[k] for k in ("X", "Y", "a", "b", "w"))
 
 (_P2,) = p_vectors("P2", degree=2)
@@ -163,39 +159,24 @@ _IP = MultivectorInterior.of(_P2, REG)
 
 OPEN = [
     # sort
-    ("sort: conflicting AntiCommuting square", Product(h1, h1), Integer(0)),
-    ("sort: conflicting beside a function", Product(h1, f), Product(f, h1)),
-    ("sort: conflicting beside its derivative", Product(h1, d(h1)), Product(d(h1), h1)),
-    ("sort: conflicting beside a 1-form", Product(a, h1), Product(h1, a)),
     ("sort: conflicting NonCommuting beside a function", Product(nc, f), Product(f, nc)),
     ("sort: conflicting beside an evaluation", Product(nc, _ev(X, Y)), Product(_ev(X, Y), nc)),
-    ("sort: a second conflicting square", Product(q, q), Integer(0)),
     # power merge
     ("merge across a conflicting factor", Product(f, nc, _inv(f)), nc),
     ("merge across a conflicting factor (left)", Product(_inv(f), nc, f), nc),
-    ("merge across a conflicting pair", Product(h1, h2, _inv(h1)), h2),
     ("merge across a conflicting power", Product(f, Power(nc, Integer(2)), _inv(f)), Power(nc, Integer(2))),
     ("merge across a conflicting root", Product(f, Power(nc, Rational(1, 2)), _inv(f)), Power(nc, Rational(1, 2))),
     ("merge across a conflicting slot", Product(f, _ev(X, Product(nc, Y)), _inv(f)), _ev(X, Product(nc, Y))),
     ("merge across a conflicting head slot", Product(f, _ev(Product(nc, X), Y), _inv(f)), _ev(Product(nc, X), Y)),
     # derivative
-    ("derivative of a conflicting square", d(Product(h1, h1)), Product(Integer(2), h1, d(h1))),
     ("derivative of a conflicting inverse", d(_inv(nc)), Neg(Product(Power(nc, Integer(-2)), d(nc)))),
-    ("Leibniz past a conflicting factor", d(Product(h1, h2)), Sum(Product(d(h1), h2), Product(h1, d(h2)))),
-    # a WRONG twin, not a lock of the guard: unguarded, Leibniz signs h1 by its Graded(0) degree (+), so it never
-    # produces this odd sign (K1 M-1); the guards are locked by the row above and by test_ksag_f26o_d1
-    ("Leibniz past a conflicting factor, odd sign", d(Product(h1, h2)),
+    # a WRONG twin: Leibniz signs a function by its degree 0 (+), so it never produces this odd sign (K1 M-1)
+    ("Leibniz past a function, odd sign", d(Product(h1, h2)),
      Sum(Product(d(h1), h2), Neg(Product(h1, d(h2))))),
-    ("Leibniz of a conflicting square", d(Product(h1, h1)), Sum(Product(d(h1), h1), Product(h1, d(h1)))),
     # slot linearity
     ("slot: pull a conflicting factor", _ev(X, Product(nc, Y)), Product(nc, _ev(X, Y))),
     ("slot: pull a conflicting factor to the right", _ev(X, Product(nc, Y)), Product(_ev(X, Y), nc)),
     ("slot: pairing pull", Pairing(a, Product(nc, X)), Product(nc, Pairing(a, X))),
-    # a function also declared AntiCommuting has no one degree: never pulled, not even when it leads (lead
-    # decision A, correction round 2); the NonCommuting one leads in place (CLOSED below)
-    ("interior: pull an ambiguous factor", Act(Interior(X), Product(h1, a)), Product(h1, Act(Interior(X), a))),
-    ("head slot: pull an ambiguous factor", Pairing(Product(h1, a), X), Product(h1, Pairing(a, X))),
-    ("C-linear operator: pull an ambiguous factor", Act(_IP, Product(h1, w)), Product(h1, Act(_IP, w))),
     # the vector slot is read behind the form (a(nc·X)): pulling nc out passes the form, a move
     ("interior vector slot: pull a NonCommuting factor past the form", Act(Interior(Product(nc, X)), a),
      Product(nc, Pairing(a, X))),
@@ -205,8 +186,8 @@ CLOSED = [
     ("sort: plain functions", Product(f, g), Product(g, f)),
     ("sort: function and 1-form", Product(f, a), Product(a, f)),
     ("sort: R-constant beside conflicting", Product(c, nc), Product(nc, c)),
-    ("sort: odd AntiCommuting pair", Product(o1, o2), Neg(Product(o2, o1))),
-    ("sort: odd AntiCommuting square", Product(o1, o1), Integer(0)),
+    ("sort: odd Graded(1) pair", Product(o1, o2), Neg(Product(o2, o1))),
+    ("sort: odd Graded(1) square", Product(o1, o1), Integer(0)),
     ("sort: 1-form square", Product(a, a), Integer(0)),
     ("merge: f*f^-1", Product(f, _inv(f)), Integer(1)),
     ("merge: one conflicting base", Product(nc, _inv(nc)), Integer(1)),
@@ -244,13 +225,13 @@ def test_correct_twins_stay_closed(label, lhs, rhs):
 
 
 def test_conflicting_residual_names_the_conflict():
-    r = prove(Product(h1, f), Product(f, h1), engine=ENG, registry=REG)
+    r = prove(Product(nc, f), Product(f, nc), engine=ENG, registry=REG)
     assert r.status == "RESIDUAL" and "conflicting declarations" in r.reason
 
 
 def test_two_spellings_of_one_inverse_read_alike():
-    one = prove(_inv(Product(q, q)), Product(_inv(Product(q, q)), Integer(1)), engine=ENG, registry=REG).status
-    two = prove(_inv(Power(q, Integer(2))), Product(_inv(Power(q, Integer(2))), Integer(1)), engine=ENG,
+    one = prove(_inv(Product(nc, nc)), Product(_inv(Product(nc, nc)), Integer(1)), engine=ENG, registry=REG).status
+    two = prove(_inv(Power(nc, Integer(2))), Product(_inv(Power(nc, Integer(2))), Integer(1)), engine=ENG,
                 registry=REG).status
     assert one == two
 
@@ -259,15 +240,15 @@ def test_oracle_has_no_model_of_an_order_declaration():
     pytest.importorskip("sympy")
     from jacopy.oracle import check_equal
 
-    for lhs, rhs in ((Product(h1, f), Product(f, h1)), (Product(h1, d(h1)), Product(d(h1), h1)),
-                     (d(Product(h1, h1)), Product(Integer(2), h1, d(h1)))):
+    for lhs, rhs in ((Product(nc, f), Product(f, nc)), (Product(nc, d(nc)), Product(d(nc), nc)),
+                     (d(Product(nc, nc)), Product(Integer(2), nc, d(nc)))):
         assert check_equal(lhs, rhs, registry=REG, samples=2, timeout=60).verdict == "UNSUPPORTED"
     assert check_equal(Product(f, g), Product(g, f), registry=REG, samples=2, timeout=60).verdict == "AGREE"
 
 
 # ---- AST ratchet: who reads an order declaration -------------------------------------------------------------------
 
-#: Every function of the library that reads a NonCommuting / AntiCommuting / GradedCommutative declaration
+#: Every function of the library that reads a NonCommuting / GradedCommutative declaration
 #: (a registry has / get / lookup / peek / lookup_all naming the class). Two-way: a new reader is an error
 #: (route it through THE order judgment, or list it with a reason); a stale entry is an error.
 ORDER_READERS = {
@@ -276,7 +257,7 @@ ORDER_READERS = {
     ("central/calculus/scalars.py", "_record_order_reads"): "THE order judgment's record of what it relied on",
     ("central/calculus/scalars.py", "_order_by_typing"): "THE order judgment's typing step (GradedCommutative)",
     ("central/calculus/scalars.py", "declared_real_constant"):
-        "the Scalar contract (an R-constant is no order question: NonCommuting / AntiCommuting deny constancy)",
+        "the Scalar contract (an R-constant is no order question: NonCommuting denies constancy)",
     ("central/calculus/scalars.py", "is_real_constant"): "the Scalar contract's structural closure",
     ("central/calculus/scalars.py", "record_order_declarations"):
         "the raw reads a certificate records (extensionality.declared_noncommuting, plain_symbol); "
@@ -287,11 +268,14 @@ ORDER_READERS = {
     ("central/calculus/scalars.py", "record_order_scan"):
         "the record of an ACCEPTED move: the raw reads of every node of the factor's tree (KS-8, F26-KO K-3); "
         "the answer is order_profile's",
+    ("central/calculus/scalars.py", "one_sided_graded_commutative"):
+        "a report on an open verdict: names a product whose factors are GradedCommutative on one side only "
+        "(K-SAG F26-T AC step, ruling 3); untracked, never a licence",
     ("oracle/realize.py", "_order_unsupported"):
         "the oracle: a declared form / multivector / vector field has no model (UNSUPPORTED; F26-KO K-1)",
 }
 
-_ORDER_CLASSES = {"NonCommuting", "AntiCommuting", "GradedCommutative"}
+_ORDER_CLASSES = {"NonCommuting", "GradedCommutative"}
 _READS = {"has", "get", "lookup", "peek", "lookup_all"}
 
 

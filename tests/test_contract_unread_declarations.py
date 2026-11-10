@@ -134,8 +134,8 @@ def test_every_read_row_names_a_reader_that_exists():
     import importlib
 
     for prop, (role, readers, _) in declaration_readers().items():
-        if role == "annotation":
-            continue
+        if role in ("annotation", "removed"):
+            continue  # an annotation has no reader by definition; a removed property is refused everywhere (below)
         assert readers, prop
         for reader in readers:
             parts = reader.split(".")
@@ -147,6 +147,30 @@ def test_every_read_row_names_a_reader_that_exists():
                     break
             else:
                 raise AssertionError(reader)
+
+
+def test_a_removed_row_refuses_every_subject():
+    """K-SAG F26-T (AC step): the only "removed" row is the per-object ``AntiCommuting``; its shape refuses
+    every subject kind with a reason naming what to declare instead (two-way: no other row is "removed", and no
+    subject is accepted)."""
+    from jacopy.algebra.derivation import Derivation
+    from jacopy.core.properties import AntiCommuting
+
+    removed = {k for k, (role, _, _) in declaration_readers().items() if role == "removed"}
+    assert removed == {AntiCommuting}
+    role, readers, shape = declaration_readers()[AntiCommuting]
+    assert readers == ()
+    reg, f, g, X, Y, a, b = _world()
+    (q,) = p_vectors("q", degree=1)
+    subjects = [dict(expr=Derivation("D", 1)), dict(expr=X), dict(expr=a), dict(expr=q), dict(expr=f),
+                dict(expr=Symbol("s")), dict(cls=Derivation), dict(cls=VectorField), dict(cls=Form),
+                dict(cls=Symbol), dict()]
+    for subject in subjects:
+        why = shape(registry=reg, **subject)
+        assert isinstance(why, str) and why, subject
+    assert "AntiCommute(D, E)" in shape(expr=Derivation("D", 1))
+    assert "Graded(2*j + 1)" in shape(expr=a)
+    assert "GradedCommutative" in shape(expr=Symbol("s"))
 
 
 def _importable(importlib, name):

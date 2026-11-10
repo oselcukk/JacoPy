@@ -85,8 +85,7 @@ def _reg():
     reg.declare(f, Graded(0))
     reg.declare(n, Graded(0))
     reg.declare(n, NonCommuting())
-    reg.declare(a, Graded(0))
-    reg.declare(a, AntiCommuting())
+    reg.declare(a, Graded(0))  # (its AntiCommuting of round 4 is refused since K-SAG F26-T; ``n`` is the order leaf)
     for s in "uvxy":
         reg.declare(Symbol(s), Graded(0))
     return reg, f, n, a, Symbol("x"), Symbol("y")
@@ -105,7 +104,6 @@ PI = PVector("pi", degree=2)
     [
         lambda f, n, a, r: EndoForm("m", n),                      # [2]
         lambda f, n, a, r: EndoForm("m", Sum(f, n)),              # [3]
-        lambda f, n, a, r: EndoForm("m", a),                      # [4]
         lambda f, n, a, r: PoissonBracketValue(PI, n, f),         # [5]
         lambda f, n, a, r: n,                                     # [6]
         lambda f, n, a, r: EndoForm("m", _nc_form(r)),            # [9]
@@ -114,7 +112,7 @@ PI = PVector("pi", degree=2)
         lambda f, n, a, r: Symbol("undeclared"),
         lambda f, n, a, r: _sym(r, "t", Graded(Degree.var("k"))),
     ],
-    ids=["m(n)", "m(f+n)", "m(a)", "{n,f}", "n", "m(nw)", "nw", "Form(k)", "undeclared", "t:Gk"],
+    ids=["m(n)", "m(f+n)", "{n,f}", "n", "m(nw)", "nw", "Form(k)", "undeclared", "t:Gk"],
 )
 def test_1_opaque_or_unplain_coefficient_is_refused(mk):
     reg, f, n, a, x, y = _reg()
@@ -458,7 +456,8 @@ def test_4_fD_citation_follows_the_raw_declarations():
     r = _fresh(f, x, y); r.declare(f, NonCommuting()); assert not ok(r)
     with r.axioms([Graded]):
         assert not ok(r)                                   # the filter hides nothing
-    r = _fresh(f, x, y); r.declare_for_class(Symbol, AntiCommuting()); assert not ok(r)
+    # (the class route; its AntiCommuting of round 4 is refused since K-SAG F26-T, NonCommuting keeps it locked)
+    r = _fresh(f, x, y); r.declare_for_class(Symbol, NonCommuting()); assert not ok(r)
     r = _fresh(f, x, y); r.declare(x, NonCommuting()); assert not ok(r)   # was a predicate (E-FIX-3)
     r = PropertyRegistry(strict_axioms_only=True)
     for s in (f, x, y, Symbol("u0"), Symbol("u1")):
@@ -467,7 +466,7 @@ def test_4_fD_citation_follows_the_raw_declarations():
     r = _fresh(f, x, y); r.declare(f, NonCommuting()); r.retract(f, NonCommuting); assert ok(r)
     r = _fresh(f, x, y)
     with r.scope():
-        r.declare(y, AntiCommuting())
+        r.declare(y, NonCommuting())  # (was AntiCommuting: refused since K-SAG F26-T)
         assert not ok(r)
     assert ok(r)
     r = PropertyRegistry(); r.declare_for_class(Symbol, Graded(0)); assert ok(r)   # same content, class level
@@ -505,7 +504,11 @@ def test_4_compound_constant_citation_follows_the_node_declaration():
             # incompleteness, the direct proof closes
             (lambda r: r.declare(node, Graded(0)), True, False),
             (lambda r: r.declare_for_class(type(node), NonCommuting()), "refused", "Expr edges"),
-            (lambda r: r.declare_for_predicate(lambda e: e == node, AntiCommuting()), "refused", "by a predicate"),
+            # (was AntiCommuting by a predicate: that declaration is refused on every route since K-SAG F26-T;
+            # the predicate route's own order refusal is locked with NonCommuting, the removal by the row after)
+            (lambda r: r.declare_for_predicate(lambda e: e == node, NonCommuting()), "refused", "by a predicate"),
+            (lambda r: r.declare_for_predicate(lambda e: e == node, AntiCommuting()), "refused",
+             "AntiCommuting declaration was removed"),
         ):
             r = src()
             if direct == "refused":

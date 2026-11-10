@@ -87,8 +87,8 @@ DUMPS = {"asdict", "astuple", "__reduce_ex__", "__reduce__", "__getstate__"}
 #: (``declared_graded`` returns the ``Graded`` DECLARATION itself, a degree carrier: its ``degree`` is read by
 #: ``graded_degree``, so it is no judge output — the hole the runtime tripwire found in this round)
 JUDGE_OUTPUTS = {"declared_degree", "degree_reading", "own_degree", "kind_of", "graded_degree",
-                 "anticommuting_parity", "class_degree_reading", "parity_gradings", "class_parity_gradings",
-                 "type_degree", "typed_answer", "declaration_payload", "bracket_degree_shift"}
+                 "class_degree_reading", "type_degree", "typed_answer", "declaration_payload",
+                 "bracket_degree_shift"}
 
 
 def _load_packages():
@@ -1457,7 +1457,7 @@ def test_the_judge_reads_what_the_others_may_not():
         scan.visit(ast.parse(src))
         assert scan.hits, name
     users = {"own_degree": 0, "declared_graded": 0, "declared_degree": 0, "degree_reading": 0,
-             "class_degree_reading": 0, "anticommuting_parity": 0, "bracket_degree_shift": 0,
+             "class_degree_reading": 0, "bracket_degree_shift": 0,
              "hides_declarations": 0, "declaration_payload": 0}
     for rel, path in _library_files():
         if rel != KIND:
@@ -1638,13 +1638,18 @@ def test_the_structural_exclusions_hold(snippet):
     "graded = n.degree",
 ])
 def test_wrong_fix_a_second_reader_in_the_library_is_red(mutant):
-    """The mutants of the K1 r1 gate, written into the real ``_consistently_odd`` (scanned with its module)."""
+    """The mutants of the K1 r1 gate, written into the real ``record_order_declarations`` (an order reader of
+    one node ``n``, beside its registry read; scanned with its module — the K1 r1 host ``_consistently_odd`` was
+    removed with ``AntiCommuting``)."""
     from jacopy.central.calculus import scalars
 
-    src = inspect.getsource(scalars._consistently_odd)
-    body = src.replace("    certified = anticommuting_parity(n, registry)\n",
-                       f"    {mutant}\n    certified = anticommuting_parity(n, registry)\n")
+    src = inspect.getsource(scalars.record_order_declarations)
+    anchor = "    return registry.lookup(n, NonCommuting, record=True)"
+    body = src.replace(anchor, f"    {mutant}\n{anchor}")
     assert body != src
+    control = _Scan(os.path.join("central", "calculus", "scalars.py"), scalars, _passes(), infer=_inference())
+    control.visit(ast.parse(src))
+    assert not control.hits  # the host itself is clean: the mutant is what the scan sees
     scan = _Scan(os.path.join("central", "calculus", "scalars.py"), scalars, _passes(), infer=_inference())
     scan.visit(ast.parse(body))
     assert scan.hits, mutant

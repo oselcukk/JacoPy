@@ -5,7 +5,7 @@ as a permanent test.
 
 1. f·D NARROWED: the coefficient is an ℝ-constant (compound constants
    included) or ONE atom function symbol; every generator an atom of
-   function / form kind; no raw NonCommuting / AntiCommuting anywhere
+   function / form kind; no raw NonCommuting anywhere (AntiCommuting: refused since K-SAG F26-T)
    (cr6/p01, p03; gate6/g3). Documented completeness loss: a TRUE
    identity with a compound coefficient, ``(c + b)·D = E`` or
    ``c·b·D = E``, is no longer certified — name the coefficient as one
@@ -90,7 +90,8 @@ def _reg_fna():
     for s in (f, n, a, x, y):
         reg.declare(s, Graded(0))
     reg.declare(n, NonCommuting())
-    reg.declare(a, AntiCommuting())
+    # (``a`` was a function also declared AntiCommuting; that declaration is refused since K-SAG F26-T — the
+    # order-declared leaf of the rows below is ``n``)
     return reg, f, n, a, x, y
 
 
@@ -102,12 +103,12 @@ def _reg_fna():
 @pytest.mark.parametrize(
     "coeff",
     [
-        lambda f, n, a: Sum(f, n), lambda f, n, a: Sum(f, a), lambda f, n, a: Power(n, Integer(2)),
+        lambda f, n, a: Sum(f, n), lambda f, n, a: Power(n, Integer(2)),
         lambda f, n, a: n, lambda f, n, a: Neg(n), lambda f, n, a: Product(f, n),
         lambda f, n, a: Sum(Integer(2), n), lambda f, n, a: Sum(f, Product(f, n)),
-        lambda f, n, a: Act(vector_fields("X")[0], n), lambda f, n, a: a,
+        lambda f, n, a: Act(vector_fields("X")[0], n),
     ],
-    ids=["f+n", "f+a", "n^2", "n", "-n", "f*n", "2+n", "f+f*n", "X(n)", "a"],
+    ids=["f+n", "n^2", "n", "-n", "f*n", "2+n", "f+f*n", "X(n)"],
 )
 def test_1_compound_or_noncommuting_coefficient_is_refused(coeff):
     reg, f, n, a, x, y = _reg_fna()
@@ -202,7 +203,7 @@ def test_1_documented_completeness_loss_compound_true_identities():
 
 
 @pytest.mark.parametrize("filt", ["axioms-graded", "axioms-graded-scalar", "strict-derived"])
-@pytest.mark.parametrize("which", ["coeff-and-gens-AC", "gens-NC"])
+@pytest.mark.parametrize("which", ["coeff-and-gens-NC", "gens-NC"])
 def test_2_filters_never_hide_a_commutation_constraint(filt, which):
     strict = filt == "strict-derived"
     reg = PropertyRegistry(strict_axioms_only=strict)
@@ -210,9 +211,11 @@ def test_2_filters_never_hide_a_commutation_constraint(filt, which):
     for s in (c, x, y):
         reg.declare(s, Graded(0))
     mk = (lambda cls: cls(provenance=Provenance.DERIVED, proof=PR)) if strict else (lambda cls: cls())
-    if which == "coeff-and-gens-AC":
+    if which == "coeff-and-gens-NC":
+        # (was AntiCommuting on c, x, y: refused since K-SAG F26-T; NonCommuting is the order declaration
+        # that remains, on the coefficient too)
         for s in (c, x, y):
-            reg.declare(s, mk(AntiCommuting))
+            reg.declare(s, mk(NonCommuting))
     else:
         for s in (x, y):
             reg.declare(s, mk(NonCommuting))
@@ -280,11 +283,10 @@ _PROPS = {
     "S": lambda: Scalar(), "Sd": lambda: Scalar(provenance=Provenance.DERIVED, proof=PR),
     "G0": lambda: Graded(0), "G1": lambda: Graded(1), "Gk": lambda: Graded(Degree.var("k")),
     "NC": lambda: NonCommuting(), "NCd": lambda: NonCommuting(provenance=Provenance.DERIVED, proof=PR),
-    "AC": lambda: AntiCommuting(),
-}
+}  # (no "AC": the per-object AntiCommuting is refused on every route since K-SAG F26-T)
 _LEVELS = ("exact", "class:Coord", "class:Symbol", "class:Atom", "predicate")
 _FILTERS = {"none": None, "empty": [], "S": [Scalar], "G": [Graded], "GS": [Graded, Scalar],
-            "all": [Scalar, Graded, NonCommuting, AntiCommuting]}
+            "all": [Scalar, Graded, NonCommuting]}
 
 
 def _declare(reg, w, name, level):
@@ -310,9 +312,9 @@ def _combos():
 def test_4_oracle_and_engine_agree_over_hierarchy_filters_and_strict():
     pytest.importorskip("sympy")  # the model oracle needs the optional ``oracle`` extra
     # ONE test over the whole table: 1–2 declarations from {S, DERIVED S,
-    # G0, G1, Gk, NC, DERIVED NC, AC} at exact / class (subclass, Symbol,
+    # G0, G1, Gk, NC, DERIVED NC} at exact / class (subclass, Symbol,
     # Atom) / predicate level × every axioms subset × axiom / strict mode
-    # = 17 280 comparisons on a Symbol-subclass instance; the first
+    # = 13 020 comparisons on a Symbol-subclass instance; the first
     # mismatch names its combination
     from jacopy.oracle.realize import _declared_constant
 
@@ -333,7 +335,7 @@ def test_4_oracle_and_engine_agree_over_hierarchy_filters_and_strict():
                     with reg.axioms(allowed):
                         assert _declared_constant(w, _Env(reg)) == is_real_constant(w, reg), (combo, strict, filt)
                 checked += 1
-    assert checked == 17280
+    assert checked == 13020
 
 
 def test_4_oracle_corners_from_the_probes():
@@ -384,10 +386,12 @@ def test_5_raw_declaration_on_the_compound_node_wins(prop):
     assert is_real_constant(ck, reg)
     assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
     # K-SAG lane E (KE K-5a, KE r3 S-1, E-FIX-3): an order declaration on a LIBRARY compound is refused
-    # unless it is a Graded of the degree its operands type it (a function: 0): NonCommuting /
-    # AntiCommuting are lost when a normalizer rewrites the node, Graded(1) contradicts the typing; nothing
-    # changes, the node stays a constant
-    with pytest.raises(ConflictingDeclarationError, match="Expr edges" if not isinstance(prop, Graded) else "degree 0"):
+    # unless it is a Graded of the degree its operands type it (a function: 0): NonCommuting is lost when a
+    # normalizer rewrites the node, Graded(1) contradicts the typing, AntiCommuting is refused on every subject
+    # (K-SAG F26-T: the per-object declaration was removed); nothing changes, the node stays a constant
+    why = {"Graded": "degree 0", "NonCommuting": "Expr edges",
+           "AntiCommuting": "AntiCommuting declaration was removed"}[type(prop).__name__]
+    with pytest.raises(ConflictingDeclarationError, match=why):
         reg.declare(ck, prop)
     assert is_real_constant(ck, reg) and not reg.has(ck, type(prop))
     assert prove(Act(X, ck), Integer(0), engine=tangent_engine(registry=reg), registry=reg).status == "CLOSED"
@@ -416,8 +420,7 @@ def test_5_compound_constants_never_zero_a_non_constant(guard, monkeypatch):
     (w0,) = forms("w0", degree=0)
     reg.declare(w0, Scalar())
     a = Symbol("a")
-    reg.declare(a, Graded(0))
-    reg.declare(a, AntiCommuting())
+    reg.declare(a, Graded(0))  # a non-constant function (its AntiCommuting of round 3 is refused since K-SAG F26-T)
     q2 = PVector("q2", degree=2)
     # a bivector "constant": refused when declared (K-SAG F26-T T0.0 gate r1, K1 K-5: its type is no
     # function and the constant judgment reads the type), and the kind refuses it either way below

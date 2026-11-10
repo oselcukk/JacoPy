@@ -1,9 +1,9 @@
 """The degree / order reading judge, gate round 2 (K-SAG F26-T T0; K1 r2 and KT r2 findings).
 
-* ``AntiCommuting`` is a parity reading WITH the registry (ruling 1): the degrees it must read odd are the
-  node's operator and exterior degree and the ``Graded`` declared for it; "odd" conditions are integer
-  equations solved together with every ``Graded`` equation of the registry. A vector field is degree 0 in a
-  composition product and 1 in a wedge: no product reads it odd in both, so ``AntiCommuting`` is refused on it.
+* No parity gives a composition a sign (K-SAG F26-T AC step; the per-object ``AntiCommuting`` of ruling 1 is
+  removed): a false operator row closes on no path whatever the degree declarations, an operator squares to
+  zero only by the caller's ``AntiCommute(D, D)``, and a vector field (degree 0 in a composition, 1 in a wedge)
+  closes no composition row.
 * The joint system is decided EXACTLY over the integers, a product of degree variables is never read as
   solvable, the check runs on every declaration route (a caller's node or class too) and blames the
   declaration that makes the system inconsistent; a reading judges only the part of the system it touches
@@ -26,7 +26,7 @@ from jacopy.central.objects.form import Form
 from jacopy.central.objects.kind import degree_reading, kind_of
 from jacopy.central.objects.vector_field import VectorField
 from jacopy.core.expr import Integer, Neg, Product, Sum, Symbol
-from jacopy.core.properties import AntiCommuting, Graded, Scalar, Symmetric
+from jacopy.core.properties import AntiCommute, Graded, Scalar, Symmetric
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.tensor_product import TensorProduct
@@ -59,135 +59,65 @@ def _requires_text(res) -> str:
 
 
 # --------------------------------------------------------------------- #
-# ruling 1a / 1b: AntiCommuting read with the registry                   #
+# ruling 1a / 1b (K-SAG F26-T AC step): no parity, declared or read,     #
+# gives a composition a sign                                            #
 # --------------------------------------------------------------------- #
 
 
-def _dn_even(w, graded, order):
+def _dn_even(w, graded):
     Dn = Derivation("Dn", N)
-    steps = [(Dn, AntiCommuting()), (Dn, Graded(graded))]
-    for subject, prop in (steps if order == "AC first" else steps[::-1]):
-        w["reg"].declare(subject, prop)
+    w["reg"].declare(Dn, Graded(graded))
     return Product(Dn, Dn), Z
 
 
-def _dn_fixed_elsewhere(w, _graded=None, _order=None):
+def _dn_fixed_elsewhere(w, _graded=None):
     """``n`` fixed even by ANOTHER node (``w2`` a 2-form declared ``Graded(n)``: n = 2)."""
     Dn = Derivation("Dn", N)
     (w2,) = forms("w2", degree=2)
-    w["reg"].declare(Dn, AntiCommuting())
     w["reg"].declare(w2, Graded(N))
     return Product(Dn, Dn), Z
 
 
-def _two_odd_conditions(w, _graded=None, _order=None):
-    """``Dn`` and ``Dm = Derivation(n + 1)`` both AntiCommuting: n odd and n + 1 odd."""
+def _two_symbolic(w, _graded=None):
+    """``Dn`` and ``Dm = Derivation(n + 1)``: n(n + 1) is even, Dn·Dm = +Dm·Dn."""
     Dn, Dm = Derivation("Dn", N), Derivation("Dm", N + 1)
-    w["reg"].declare(Dn, AntiCommuting())
-    w["reg"].declare(Dm, AntiCommuting())
     return Sum(Product(Dn, Dm), Product(Dm, Dn)), Z
 
 
-def _class_route(w, graded, order):
-    Dn = Derivation("Dn", N)
-    steps = [("class", None), ("exact", graded)]
-    for how, g in (steps if order == "AC first" else steps[::-1]):
-        if how == "class":
-            w["reg"].declare_for_class(Derivation, AntiCommuting())
-        else:
-            w["reg"].declare(Dn, Graded(g))
-    return Product(Dn, Dn), Z
-
-
 _PARITY_ROWS = {
-    **{f"Dn AC + Graded({g}) [{o}]": (_dn_even, g, o) for g in (0, 2, K * 2) for o in ("AC first", "G first")},
-    "Dn AC, w2 Graded(n) (n = 2)": (_dn_fixed_elsewhere, None, None),
-    "Dn AC, Dm(n+1) AC": (_two_odd_conditions, None, None),
-    **{f"class Derivation AC + Dn Graded(2) [{o}]": (_class_route, 2, o) for o in ("AC first", "G first")},
+    **{f"Dn Graded({g})": (_dn_even, g) for g in (0, 2, K * 2)},
+    "Dn, w2 Graded(n) (n = 2)": (_dn_fixed_elsewhere, None),
+    "Dn, Dm(n+1)": (_two_symbolic, None),
 }
 
 
 @pytest.mark.parametrize("label", sorted(_PARITY_ROWS))
-def test_an_odd_reading_against_the_registrys_equations_is_refused_when_declared(label):
-    make, graded, order = _PARITY_ROWS[label]
-    with pytest.raises(ConflictingDeclarationError, match="no common integer solution"):
-        make(T._world(), graded, order)
-
-
-@pytest.mark.parametrize("label", sorted(_PARITY_ROWS))
-def test_an_odd_reading_against_the_registrys_equations_closes_nothing_without_the_guards(label, no_guards):
-    """K1 r2 S-1 / S-2, KT r2 S-1 (a)-(d): every row is FALSE (n even; n(n+1) even: Dn·Dm = +Dm·Dn)."""
-    make, graded, order = _PARITY_ROWS[label]
+def test_a_false_operator_row_closes_nothing_without_a_relation(label):
+    """K1 r2 S-1 / S-2, KT r2 S-1 (a)-(d): every row is FALSE (n even; n(n+1) even: Dn·Dm = +Dm·Dn); no
+    degree declaration licenses a composition sign — only an order relation does."""
+    make, graded = _PARITY_ROWS[label]
     w = T._world()
-    lhs, rhs = make(w, graded, order)
+    lhs, rhs = make(w, graded)
     assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) == [], label
 
 
-def test_a_symbolic_odd_reading_closes_under_its_condition():
+def test_a_symbolic_operator_squares_to_zero_only_by_the_callers_axiom():
     w = T._world()
     Dn = Derivation("Dn", N)
-    w["reg"].declare(Dn, AntiCommuting())
+    assert T._closed_paths(Product(Dn, Dn), Z, _tan(w), w["reg"]) == []
+    w["reg"].declare(AntiCommute(Dn, Dn))
     for path in T.PATHS:
         res = T._run(path, Product(Dn, Dn), Z, _tan(w), w["reg"])
-        assert T._closed(res) and "its own degree n is odd" in _requires_text(res), path
-    Do = Derivation("Do", K * 2 + 1)  # decided parity: no condition
-    w["reg"].declare(Do, AntiCommuting())
+        assert T._closed(res) and "caller axiom: Dn∘Dn = 0" in _requires_text(res), path
+    Do = Derivation("Do", K * 2 + 1)  # a decided odd parity gives no sign either: the relation does
+    assert T._closed_paths(Product(Do, Do), Z, _tan(w), w["reg"]) == []
+    w["reg"].declare(AntiCommute(Do, Do))
     assert T._closed_paths(Product(Do, Do), Z, _tan(w), w["reg"]) == list(T.PATHS)
-
-
-def test_a_class_route_reads_an_instance_odd_only_where_the_registry_forces_it(no_guards):
-    """A class's AntiCommuting does not list its instances' conditions: an instance of an undecided parity
-    shows none (no move); one the registry's equations fix odd is read odd."""
-    w = T._world()
-    w["reg"].declare_for_class(Derivation, AntiCommuting())
-    Dn, Dm = Derivation("Dn", N), Derivation("Dm", M)
-    w["reg"].declare(Dm, Graded(1))  # m = 1: forced odd
-    assert T._closed_paths(Product(Dn, Dn), Z, _tan(w), w["reg"]) == []
-    assert T._closed_paths(Product(Dm, Dm), Z, _tan(w), w["reg"]) != []
-
-
-def _without_parity_conditions(monkeypatch):
-    import jacopy.central.objects.kind as K_
-
-    real = K_._registry_degree_equations
-    monkeypatch.setattr(K_, "_registry_degree_equations",
-                        lambda registry: [(s, e) for s, e in real(registry) if not any(
-                            v.startswith(K_._WITNESS) for v in e.variables())])
-
-
-def test_wrong_fix_the_parity_reading_without_the_registry(monkeypatch, no_guards):
-    """WRONG-FIX (the K1 r2 S-1 regression, the gate r1 code): the parity read from the type alone and the
-    registry's equations holding no parity condition — ``Dn`` with ``Graded(2)`` read odd, ``Dn·Dn = 0``
-    closes. (Either layer alone holds the row: the Graded reading of ``Dn`` meets the condition "n odd" in the
-    system, and the parity reading meets "n = 2".)"""
-    import jacopy.central.objects.kind as K_
-
-    real = K_.anticommuting_parity
-    monkeypatch.setattr(K_, "anticommuting_parity", lambda expr, registry=None, note=False: real(expr, None, note=note))
-    _without_parity_conditions(monkeypatch)
-    w = T._world()
-    lhs, rhs = _dn_even(w, 2, "AC first")
-    assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) != []
-
-
-def test_wrong_fix_no_parity_condition_in_the_system(monkeypatch):
-    """WRONG-FIX (K1 r2 S-2): the AntiCommuting conditions left out of the registry's equations — n odd and
-    n + 1 odd are both accepted."""
-    _without_parity_conditions(monkeypatch)
-    _two_odd_conditions(T._world())
 
 
 # --------------------------------------------------------------------- #
 # ruling 1c: a vector field is no odd element                            #
 # --------------------------------------------------------------------- #
-
-
-def test_anticommuting_on_a_vector_field_is_refused():
-    w = T._world()
-    with pytest.raises(ConflictingDeclarationError, match="operator, exterior"):
-        w["reg"].declare(w["X"], AntiCommuting())
-    with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
-        PropertyRegistry().declare_for_class(VectorField, AntiCommuting())
 
 
 def _vf_rows(w):
@@ -198,11 +128,10 @@ def _vf_rows(w):
 
 
 @pytest.mark.parametrize("label", ["X·X = 0", "X·Y = -Y·X", "(X·X)(f2) = 0", "(X·Y)(f2) = -(Y·X)(f2)"])
-def test_anticommuting_vector_fields_close_no_composition_row(label, no_guards):
-    """KT r2 S-2: X·X is X∘X ((X·X)(f) = X(X(f)) = 2 for X = ∂x, f = x²): no path closes these rows."""
+def test_vector_fields_close_no_composition_row(label):
+    """KT r2 S-2: X·X is X∘X ((X·X)(f) = X(X(f)) = 2 for X = ∂x, f = x²): no path closes these rows (no
+    declaration on a vector field and no relation of two of them is accepted: both are library operators)."""
     w = T._world()
-    for v in (w["X"], w["Y"]):
-        w["reg"].declare(v, AntiCommuting())
     lhs, rhs = _vf_rows(w)[label]
     assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) == [], label
 
@@ -212,31 +141,14 @@ def test_the_wedge_twins_and_the_odd_operators_still_close():
     X, Y = w["X"], w["Y"]
     assert T._closed_paths(Wedge(X, X), Z, _tan(w), w["reg"]) == list(T.PATHS)
     assert T._closed_paths(Wedge(X, Y), Neg(Wedge(Y, X)), _tan(w), w["reg"]) == list(T.PATHS)
-    # an ABSTRACT odd derivation atom (the caller's axiom; gate r3 ruling 1 (ii)) and a 1-form still close
+    # an ABSTRACT odd derivation atom squares to zero by the caller's axiom; a 1-form by its degree
     D1 = Derivation("D1", 1)
-    w["reg"].declare(D1, AntiCommuting())
+    w["reg"].declare(AntiCommute(D1, D1))
     assert T._closed_paths(Product(D1, D1), Z, _tan(w), w["reg"]) == list(T.PATHS)
     o1 = Form("o1", degree=1)
-    w["reg"].declare(o1, AntiCommuting())
     assert T._closed_paths(Product(o1, o1), Z, _tan(w), w["reg"]) == list(T.PATHS)
-    # ``d`` (an operator whose action the library knows) passes nothing with a sign, itself included (gate r3
-    # ruling 1; completeness loss 16): d·d = 0 is not closed from its AntiCommuting declaration
-    w["reg"].declare(T.D_EXT, AntiCommuting())
-    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == []
-
-
-def test_wrong_fix_a_vector_field_read_in_its_exterior_degree_only(monkeypatch):
-    """WRONG-FIX: the parity read in the exterior grading alone (the gate r1 rule): ``AntiCommuting`` on a vector
-    field is accepted when made. (Its composition rows stay open even then: since gate r3 ruling 1 a vector
-    field passes nothing with a sign in a composition, whatever its declarations.)"""
-    import jacopy.central.objects.kind as K_
-
-    monkeypatch.setattr(K_, "parity_gradings",
-                        lambda expr: [g for g in [K_.degree_reading(expr, None).exterior_degree] if g is not None])
-    w = T._world()
-    w["reg"].declare(w["X"], AntiCommuting())  # accepted: the mutant reads X odd (the real judge refuses it)
-    lhs, rhs = _vf_rows(w)["X·X = 0"]
-    assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) == []
+    # ``d``'s own square closes undeclared: the operator spelling of the library's d² = 0 (AC step ruling 2)
+    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == list(T.PATHS)
 
 
 # --------------------------------------------------------------------- #
