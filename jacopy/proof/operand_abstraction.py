@@ -336,7 +336,7 @@ def translate_reads(entries, abstraction: Abstraction):
     caller's nodes (the step's hypotheses), or ``None`` when one cannot be
     stated so: the source answers the query differently from its placeholder
     (the abstraction is not faithful there), or a non-registry record holds a
-    placeholder. An order read (``NonCommuting`` / ``AntiCommuting``) of a
+    placeholder. An order read (``NonCommuting``) of a
     placeholder stands for the same read of every node of its source's
     identity graph: the placeholder's order profile summarises them all."""
     from jacopy.proof.registry_facts import facts_from_log
@@ -400,7 +400,7 @@ def _translate_fact(expr, prop_cls, value, raw, abstraction: Abstraction, out: l
     of the caller's nodes into ``out`` (:func:`translate_reads`); ``False``
     when it cannot be (the source answers otherwise, or no registry)."""
     from jacopy.core.fields import iter_identity_nodes
-    from jacopy.core.properties import AntiCommuting, NonCommuting
+    from jacopy.core.properties import NonCommuting
     from jacopy.proof.registry_facts import RegistryFact, answer, same_content
 
     registry = abstraction.registry
@@ -412,11 +412,11 @@ def _translate_fact(expr, prop_cls, value, raw, abstraction: Abstraction, out: l
     fact = RegistryFact(restored, prop_cls, value, raw=raw)
     if not same_content(fact.value, answer(registry, fact)):
         return False  # the source answers otherwise: the placeholder does not stand for it here
-    order = prop_cls in (NonCommuting, AntiCommuting)
+    order = prop_cls is NonCommuting
     if type(expr) is OpaqueOperand and (order or fact.value is None):
         # the placeholder's order reading / an absence it answered stands for that reading of EVERY node of
         # its source's identity graph (the library twin's rule reads the nodes it sees there): each is
-        # recorded of its node (an order read raw: the order judgment reads raw). Beyond NC / AC, an absence
+        # recorded of its node (an order read raw: the order judgment reads raw). Beyond NC, an absence
         # of another class reaches a placeholder: ``GradedCommutative`` in ``⟨c, f·X⟩ = f·⟨c, X⟩`` for
         # ``c = MySum(a, b)``, where the twin states it of ``a`` and ``b`` (E-FIX-2, K1 r2 K-1)
         raw = raw or order

@@ -206,7 +206,7 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
             ]
             # a coefficient enters the slot only when THE order judgment lets it move
             # (order_movable; K-SAG F25-6 lane O, KP K-r4: a function also declared
-            # NonCommuting / AntiCommuting is moved from neither side into a slot), and a
+            # NonCommuting is moved from neither side into a slot), and a
             # coefficient BEHIND the evaluation first passes it (S-r2: f·w(X, nc·Y)·f^(−1))
             if len(evals) == 1 and all(
                 is_scalar_function(c, registry) and order_movable(c, registry).admits for c in rest

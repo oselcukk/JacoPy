@@ -197,9 +197,9 @@ def _predicate_matches(pred, prop, expr, *, note: bool = False) -> bool:
 
 
 def _contract_types():
-    from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, Scalar
+    from jacopy.core.properties import Graded, NonCommuting, Scalar
 
-    return Scalar, Graded, NonCommuting, AntiCommuting
+    return Scalar, Graded, NonCommuting
 
 
 def type_properties():
@@ -215,10 +215,13 @@ def order_properties():
     """The property types the product sort reads to decide whether two
     factors may trade places and with which sign: the type properties
     plus :class:`~jacopy.core.properties.GradedCommutative` (K-SAG F25G4
-    K4 M-1; :func:`~jacopy.algorithms.sort_product._swap_behavior`)."""
-    from jacopy.core.properties import GradedCommutative
+    K4 M-1; :func:`~jacopy.algorithms.sort_product._swap_behavior`) and the
+    stored :class:`~jacopy.core.properties.OrderRelation` of two operator
+    atoms (K-SAG F26-T: read by THE order judgment, hidden like any other
+    declaration by strict mode and :meth:`PropertyRegistry.axioms`)."""
+    from jacopy.core.properties import GradedCommutative, OrderRelation
 
-    return _contract_types() + (GradedCommutative,)
+    return _contract_types() + (GradedCommutative, OrderRelation)
 
 
 # --------------------------------------------------------------------- #
@@ -322,15 +325,92 @@ def _typed_against(expr, cls, kinds, why, *, degree=None) -> Optional[str]:
     return None
 
 
+_ANTICOMMUTING_OPERATOR = ("anticommuting is a relation between two operators, not a property of one: declare "
+                            "it with registry.declare(AntiCommute(D, E)) (D∘D = 0: AntiCommute(D, D); several "
+                            "at once: registry.declare_anticommuting(D, E, F))")
+_ANTICOMMUTING_GRADED = ("the parity of a graded value is read from its degree: declare its degree with Graded "
+                         "(Graded(2*j + 1) for a symbolic odd degree)")
+_ANTICOMMUTING_SYMBOL = ("a plain symbol anticommutes by its degree: declare GradedCommutative and an odd Graded "
+                         "degree (Graded(1), or Graded(2*j + 1) for a symbolic one)")
+
+
+def _subject_reads_as_operator(expr=None, cls=None) -> Optional[bool]:
+    """Does the subject read as an OPERATOR factor in a product (a derivation,
+    a vector field, an operator-typed symbol: a composition), ``False`` for a
+    value of known kind, ``None`` when its kind is not known (a bare symbol, a
+    class that fixes no kind)? The type source is THE typing, without a
+    registry (a symbol typed only by its registry ``Graded`` reads as a
+    value)."""
+    if cls is not None:
+        from jacopy.algebra.derivation import Derivation
+        from jacopy.central.objects.multivector import PVector
+        from jacopy.central.objects.vector_field import VectorField
+        from jacopy.core.expr import Integer, Rational
+
+        if issubclass(cls, (Derivation, VectorField)):
+            return True
+        from jacopy.central.objects.form import Form
+
+        if issubclass(cls, (Form, PVector, Integer, Rational)):
+            return False
+        return None
+    from jacopy.central.objects.kind import is_operator_factor, kind_of
+    from jacopy.errors import JacoPyError
+
+    try:
+        typed = kind_of(expr, None)
+    except (JacoPyError, RecursionError):
+        return None  # a type that cannot be read: no kind
+    if not typed.known:
+        return None
+    return is_operator_factor(typed, expr)
+
+
+def _anticommuting_removed(expr=None, cls=None, registry=None) -> str:
+    """Why the removed per-object ``AntiCommuting`` is refused on this subject,
+    naming what to declare instead (K-SAG F26-T, design note §4): an operator
+    states the relation itself; a form, a multivector or a function its
+    degree; a plain symbol ``GradedCommutative`` and an odd degree."""
+    operator = _subject_reads_as_operator(expr, cls) if (expr is not None or cls is not None) else None
+    if operator:
+        return _ANTICOMMUTING_OPERATOR
+    if operator is False:
+        return _ANTICOMMUTING_GRADED
+    if cls is None and expr is not None:
+        return _ANTICOMMUTING_SYMBOL
+    return f"{_ANTICOMMUTING_OPERATOR}; {_ANTICOMMUTING_GRADED}; {_ANTICOMMUTING_SYMBOL}"
+
+
+def _graded_commutative_shape(expr=None, cls=None, registry=None) -> Optional[str]:
+    """``GradedCommutative``: read for a pair of VALUES that both carry it
+    (:func:`~jacopy.central.calculus.scalars._order_by_typing`); an operator
+    (a derivation, a vector field, an operator-typed symbol) composes, and
+    composition is not graded commutative."""
+    if _subject_reads_as_operator(expr, cls):
+        return ("an operator composes, and composition is not graded commutative: declare the relation itself, "
+                "registry.declare(AntiCommute(D, E)) or registry.declare(Commute(D, E))")
+    return None
+
+
+def _relation_only(expr=None, cls=None, registry=None) -> Optional[str]:
+    """``Vanishes`` / ``OrderRelation``: read only as an order relation of two
+    operator atoms, declared with :meth:`PropertyRegistry.declare` (a
+    ``Commutator(D, E)`` that vanishes, or a statement ``AntiCommute(D, E)`` /
+    ``Commute(D, E)``); never by class or by predicate."""
+    return ("read only as an order relation of two operator atoms: declare registry.declare(Commutator(D, E), "
+            "Vanishes()), registry.declare(AntiCommute(D, E)) or registry.declare(Commute(D, E))")
+
+
 def declaration_readers():
     """THE table ``{property class: (role, readers, shape)}``: ``role`` is
-    ``"read"``, ``"order"`` (:meth:`PropertyRegistry._order_declaration_conflict`)
-    or ``"annotation"``; ``readers`` names the judges that read it;
+    ``"read"``, ``"order"`` (:meth:`PropertyRegistry._order_declaration_conflict`),
+    ``"annotation"`` or ``"removed"`` (refused on every subject, naming what to
+    declare instead); ``readers`` names the judges that read it;
     ``shape(expr=…, cls=…, registry=…)`` is ``None`` where the declaration is
     accepted and the reason it is refused otherwise."""
     from jacopy.core.properties import (
         AntiCommuting, Antisymmetric, Closed, Graded, GradedAntisymmetric, GradedCommutative, NonCommuting,
-        NonDegenerate, Poisson, Scalar, SlotSymmetries, Symmetric,
+        NonDegenerate, OrderRelation, Poisson, Scalar, SlotSymmetries, Symmetric, Vanishes,
     )
 
     slots = ("core.multi_eval.MultiEval.slot_symmetry", "core.multi_eval.admits_alternation",
@@ -339,13 +419,15 @@ def declaration_readers():
         Scalar: ("read", ("central.calculus.scalars.is_real_constant",), _scalar_shape),
         Graded: ("order", ("central.objects.kind.degree_reading",), _anything),
         NonCommuting: ("order", ("central.calculus.scalars.order_profile",), _anything),
-        AntiCommuting: ("order", ("central.calculus.scalars.order_profile",), _anything),
+        AntiCommuting: ("removed", (), _anticommuting_removed),
         Symmetric: ("read", slots, _slot_symmetry_shape),
         Antisymmetric: ("read", slots, _slot_symmetry_shape),
         SlotSymmetries: ("read", slots, _slot_symmetry_shape),
         GradedAntisymmetric: ("read", slots, _slot_symmetry_shape),
         NonDegenerate: ("read", ("proof.kernel.extensionality.nondegeneracy_source",), _anything),
-        GradedCommutative: ("read", ("central.calculus.scalars._order_by_typing",), _anything),
+        GradedCommutative: ("read", ("central.calculus.scalars._order_by_typing",), _graded_commutative_shape),
+        OrderRelation: ("order", ("central.objects.kind.operator_relation",), _relation_only),
+        Vanishes: ("order", ("central.objects.kind.operator_relation",), _relation_only),
         Closed: ("annotation", (), _closed_annotation),
         Poisson: ("annotation", (), _poisson_annotation),
     }
@@ -572,10 +654,17 @@ class PropertyRegistry:
 
     # ---- mutation: exact --------------------------------------------- #
 
-    def declare(self, expr: Expr, prop: Property) -> None:
+    def declare(self, expr, prop: Optional[Property] = None) -> None:
         """Attach ``prop`` to the exact expression ``expr``.
 
-        A ``NonCommuting`` / ``AntiCommuting`` / ``Graded(k ≠ 0)`` declaration
+        ORDER RELATIONS (K-SAG F26-T): ``declare(AntiCommute(D, E))``,
+        ``declare(Commute(D, E))`` and ``declare(Commutator(D, E),
+        Vanishes())`` state the caller's axiom ``D∘E = ∓E∘D`` about two
+        operator atoms (:meth:`_declare_relation`); the removed per-object
+        ``AntiCommuting`` is refused on every subject, naming what to declare
+        instead.
+
+        A ``NonCommuting`` / ``Graded(k ≠ 0)`` declaration
         on a NUMERAL (a library or a caller's ``Integer`` / ``Rational``, or a
         CLOSED arithmetic of them: every node a library ``Neg`` / ``Sum`` /
         ``Product`` / ``Power`` over such leaves) contradicts the numeral's
@@ -589,11 +678,11 @@ class PropertyRegistry:
         reads it before the type. ``Graded(0)`` and the other declarations
         the type allows are accepted.
 
-        An ORDER declaration (``NonCommuting``, ``AntiCommuting``, ``Graded``
+        An ORDER declaration (``NonCommuting``, ``Graded``
         of any degree) on a LIBRARY node passes THE guard
         :meth:`_order_declaration_conflict` (which :meth:`declare_for_class`
         asks too; :meth:`declare_for_predicate` takes none):
-        ``NonCommuting`` / ``AntiCommuting`` only on a LEAF (no Expr edge:
+        ``NonCommuting`` only on a LEAF (no Expr edge:
         ``f``, ``X``, ``g``), never on a node with Expr edges (a compound
         ``Sum(f, g)``, ``Product(k, m)``, ``X(f)``, a slot-carrying atom
         ``g(X, Y)``, ``{f, g}``, ``Flat(g)``); ``Graded`` must agree with the
@@ -609,6 +698,11 @@ class PropertyRegistry:
         The engine's opaque operand (:class:`~jacopy.core.opaque_operand.OpaqueOperand`,
         K-SAG lane E) is never a subject, alone or anywhere inside one:
         :class:`~jacopy.errors.JacoPyValueError`, before anything changes."""
+        from jacopy.core.properties import RelationStatement  # noqa: WPS433
+
+        if isinstance(expr, RelationStatement) and prop is None:
+            self._declare_relation(expr.left, expr.right, expr.sign)
+            return
         if not isinstance(expr, Expr):
             raise TypeError("Registry key must be an Expr")
         if not isinstance(prop, Property):
@@ -616,6 +710,9 @@ class PropertyRegistry:
         from jacopy.core.opaque_operand import refuse_registry_subject  # noqa: WPS433
 
         refuse_registry_subject(expr=expr)
+        if self._vanishing_commutator(expr, prop):
+            return
+        self._removed_declaration_refusal(prop, expr=expr)
         self._numeral_order_conflict(prop, expr=expr)
         self._order_declaration_conflict(prop, expr=expr)
         self._unread_declaration_conflict(prop, expr=expr)
@@ -641,27 +738,163 @@ class PropertyRegistry:
                 bucket.drop(kind)
                 raise
 
+    # ---- order relations of operator atoms (K-SAG F26-T) -------------- #
+
+    @staticmethod
+    def _removed_declaration_refusal(prop: Property, *, expr: Optional[Expr] = None,
+                                     cls: Optional[Type[Expr]] = None, predicate: bool = False) -> None:
+        """THE refusal of the removed per-object ``AntiCommuting`` (a caller's
+        subclass of it included), on every declaration route, naming what to
+        declare instead (:func:`_anticommuting_removed`)."""
+        from jacopy.core.properties import AntiCommuting  # noqa: WPS433
+
+        if not isinstance(prop, AntiCommuting):
+            return
+        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+        why = _anticommuting_removed(expr=None if predicate else expr, cls=cls)
+        subject = ("a predicate" if predicate else
+                   f"the class {cls.__name__}" if cls is not None else repr(expr))
+        raise ConflictingDeclarationError(
+            f"AntiCommuting declared on {subject}: the per-object AntiCommuting declaration was removed; {why}"
+        )
+
+    @staticmethod
+    def _relation_key(left: Expr, right: Expr) -> Expr:
+        """THE key an order relation of ``left`` and ``right`` is stored on: the
+        graded commutator of the two, in THE structural order (one key for
+        ``AntiCommute(D, E)`` and ``AntiCommute(E, D)``)."""
+        from jacopy.algebra.commutator import Commutator  # noqa: WPS433 - the algebra layer sits above core
+        from jacopy.core.order import structural_key  # noqa: WPS433
+
+        if structural_key(right) < structural_key(left):
+            left, right = right, left
+        return Commutator(left, right)
+
+    def _vanishing_commutator(self, expr: Expr, prop: Property) -> bool:
+        """``declare(Commutator(D, E), Vanishes())``: the graded commutator
+        ``[D, E] = D∘E − (−1)^{|D||E|} E∘D`` vanishes, so ``D∘E = (−1)^{|D||E|}
+        E∘D`` — the order relation of that sign, when THE degree judge decides
+        the parity of ``|D||E|`` (:func:`~jacopy.central.objects.kind.commutator_sign`);
+        otherwise :class:`~jacopy.errors.ConflictingDeclarationError` ("declare
+        AntiCommute / Commute"). ``True`` when the declaration was this one
+        (stored as the relation); ``False`` for every other declaration."""
+        from jacopy.core.properties import Vanishes  # noqa: WPS433
+        from jacopy.core.trust import library_instance  # noqa: WPS433
+
+        if type(prop) is not Vanishes:
+            return False
+        from jacopy.algebra.commutator import Commutator  # noqa: WPS433
+
+        if not library_instance(expr, Commutator):
+            return False  # judged as every other declaration: no judge reads it there (refused)
+        from jacopy.central.objects.kind import commutator_sign  # noqa: WPS433 - THE degree judge
+        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+        sign = commutator_sign(expr.a, expr.b)
+        if sign is None:
+            raise ConflictingDeclarationError(
+                f"Vanishes() declared on {expr!r}: the degrees of {expr.a!r} and {expr.b!r} do not decide the "
+                "parity of the sign (−1)^{|D||E|} of the graded commutator; declare the relation itself, "
+                "registry.declare(AntiCommute(D, E)) or registry.declare(Commute(D, E))"
+            )
+        self._declare_relation(expr.a, expr.b, sign, commutator=True)
+        return True
+
+    @staticmethod
+    def _relation_statement(key: Expr, sign: int, *, commutator: bool = False) -> str:
+        """THE text of the relation stored on ``key`` (``Commutator(a, b)`` in
+        THE structural order): ``a∘b = −b∘a``, ``a∘a = 0``, ``a∘b = b∘a``;
+        ``[a, b] = 0, so …`` when stated as a vanishing commutator."""
+        from jacopy.core.trust import same_value  # noqa: WPS433
+
+        a, b = key.a._repr_inner(), key.b._repr_inner()
+        if sign < 0:
+            text = f"{a}∘{a} = 0" if same_value(key.a, key.b) else f"{a}∘{b} = −{b}∘{a}"
+        else:
+            text = f"{a}∘{b} = {b}∘{a}"
+        return f"[{a}, {b}] = 0, so {text}" if commutator else text
+
+    def _declare_relation(self, left, right, sign: int, *, commutator: bool = False) -> None:
+        """Store the caller's axiom ``left∘right = sign · right∘left`` as an
+        :class:`~jacopy.core.properties.OrderRelation` on THE key
+        (:meth:`_relation_key`), after THE type judge accepts the pair
+        (:func:`~jacopy.central.objects.kind.relation_refusal`, design note §4:
+        two abstract operator atoms, or an abstract one and a library operator;
+        refused between two library operators, an operator and a value, two
+        values, a compound and anything, and ``Commute(D, D)``, which states
+        nothing). The SAME relation again is a no-op; another relation of the
+        same pair raises :class:`ValueError` (retract first)."""
+        from jacopy.central.objects.kind import relation_refusal  # noqa: WPS433 - THE type judge
+        from jacopy.core.opaque_operand import refuse_registry_subject  # noqa: WPS433
+        from jacopy.core.properties import OrderRelation  # noqa: WPS433
+        from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
+        for x in (left, right):
+            if not isinstance(x, Expr):
+                raise TypeError("an order relation relates two expressions")
+            refuse_registry_subject(expr=x)
+        key = self._relation_key(left, right)
+        statement = self._relation_statement(key, sign, commutator=commutator)
+        why = relation_refusal(left, right, sign)
+        if why is not None:
+            raise ConflictingDeclarationError(f"the relation {statement} is refused: {why}")
+        self._version += 1
+        bucket = self._props[key]
+        held = bucket.of(OrderRelation)
+        if held is not None:
+            if held.sign == sign:
+                return  # the SAME relation again (in either spelling): a no-op (J-013)
+            raise ValueError(
+                f"conflicting order relation already declared on {key!r}: {held.statement} vs {statement}; "
+                "retract first"
+            )
+        bucket.put(OrderRelation, OrderRelation(sign, statement))
+
+    def retract_relation(self, left: Expr, right: Expr) -> Optional[Property]:
+        """Withdraw the order relation of ``left`` and ``right`` (either
+        order): every verdict that rests on it is withdrawn with it (its
+        ``requires`` name it; the registry's version changes)."""
+        from jacopy.core.properties import OrderRelation  # noqa: WPS433
+
+        self._version += 1
+        bucket = self._props.get(self._relation_key(left, right))
+        return None if bucket is None else bucket.drop(OrderRelation)
+
+    def declare_anticommuting(self, *operators) -> None:
+        """Shorthand: ``AntiCommute(D, E)`` for every pair and
+        ``AntiCommute(D, D)`` for every square of ``operators``, each its own
+        axiom record. All or nothing: a refused relation leaves the registry
+        unchanged."""
+        from jacopy.core.properties import AntiCommute  # noqa: WPS433
+
+        if not operators:
+            raise TypeError("declare_anticommuting needs at least one operator")
+        snap = self._snapshot()
+        try:
+            for i, a in enumerate(operators):
+                for b in operators[i:]:
+                    self.declare(AntiCommute(a, b))
+        except BaseException:
+            self._restore(snap)
+            raise
+
     def _order_declaration_conflict(self, prop: Property, *, expr: Optional[Expr] = None,
                                     cls: Optional[Type[Expr]] = None) -> None:
         """THE order-declaration guard of both declaration paths (:meth:`declare`
         and :meth:`declare_for_class`; K-SAG lane E: KE K-5a, KE r2 S-1 / K-3,
-        KE r3 S-1). An ORDER declaration is ``NonCommuting``,
-        ``AntiCommuting`` or ``Graded`` of any degree (``Graded(0)`` too: on a
-        1-form it would permit a swap the type forbids). Every one a judge
-        would not read is refused with
+        KE r3 S-1). An ORDER declaration is ``NonCommuting`` or ``Graded`` of
+        any degree (``Graded(0)`` too: on a 1-form it would permit a swap the
+        type forbids). Every one a judge would not read is refused with
         :class:`~jacopy.errors.ConflictingDeclarationError`:
 
-        * ``NonCommuting`` / ``AntiCommuting``: only of a library LEAF, an
+        * ``NonCommuting``: only of a library LEAF, an
           atom with no Expr edge (a symbol, a form, a vector field, a
           metric; a leaf class: an Atom class whose nodes carry no slot). A
           node with Expr edges (``Sum(f, g)``, ``X(f)``, ``g(X, Y)``,
           ``{f, g}``, ``Flat(g)``; the classes ``Sum``, ``Expr``,
           ``MetricValue``) is rewritten by rules and normalizers that
           derive its order from its parts, and the restriction is lost.
-          ``AntiCommuting`` states an ODD element: a leaf (or a leaf class)
-          whose type gives it an even degree (``L_X``, a degree-0
-          derivation, a metric, a tensor class) is refused
-          (:meth:`_odd_disagreement`, THE degree judge's parity reading).
         * ``Graded``: the declaration is compared with the degree THE
           degree judge reads from the node's TYPE (:meth:`_type_degree`:
           a function 0, a form / p-vector its degree, a vector 1, an
@@ -686,10 +919,10 @@ class PropertyRegistry:
         A caller's node or class is a leaf for the library (never rewritten,
         its declaration stands). A node whose edges or type cannot be read
         is no leaf and has no read degree."""
-        from jacopy.core.properties import AntiCommuting, Graded, NonCommuting  # noqa: WPS433
+        from jacopy.core.properties import Graded, NonCommuting  # noqa: WPS433
         from jacopy.core.trust import is_library_class  # noqa: WPS433
 
-        if not isinstance(prop, (NonCommuting, AntiCommuting, Graded)):
+        if not isinstance(prop, (NonCommuting, Graded)):
             return
         own = None
         if cls is not None:
@@ -699,9 +932,7 @@ class PropertyRegistry:
             subject = f"the library class {cls.__name__}"
             if leaf:
                 varies, own = self._class_degree(cls)
-                if isinstance(prop, AntiCommuting):
-                    why = self._odd_class_disagreement(cls)
-                elif not isinstance(prop, Graded):
+                if not isinstance(prop, Graded):
                     return
                 else:
                     why = ("its instances carry degrees of their own, which the library reads from their type"
@@ -714,17 +945,14 @@ class PropertyRegistry:
             leaf = self._leaf_node(expr)
             subject = f"the library node {expr!r}"
             if not isinstance(prop, Graded):
-                if not leaf:
-                    why = "a node with Expr edges; declare it on the leaf objects"
-                elif isinstance(prop, AntiCommuting):
-                    why = self._odd_node_disagreement(expr)
-                else:
+                if leaf:
                     return
+                why = "a node with Expr edges; declare it on the leaf objects"
             else:
                 own = self._type_degree(expr, leaf=leaf)
                 why = self._graded_disagreement(prop, own, leaf=leaf)
-        # the equations of the symbolic declarations and the AntiCommuting parity conditions must have a common
-        # integer solution: judged once the declaration is stored (:meth:`_degree_system_conflict`, every route)
+        # the equations of the symbolic declarations must have a common integer solution: judged once the
+        # declaration is stored (:meth:`_degree_system_conflict`, every route)
         if why is None:
             return
         from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
@@ -891,61 +1119,19 @@ class PropertyRegistry:
             return f"its type gives it degree {own}"
         return None
 
-    @staticmethod
-    def _odd_disagreement(gradings) -> Optional[str]:
-        """Why ``AntiCommuting`` (an ODD element: THE degree judge's parity
-        reading, :func:`~jacopy.central.objects.kind.anticommuting_parity`)
-        disagrees with the degrees ``gradings`` the subject's type gives it
-        (its operator and its exterior degree: :func:`~jacopy.central.objects.kind.parity_gradings`),
-        or ``None`` (no degree read, odd ones, or symbolic ones of an
-        undecided parity: equations "its degree is odd", judged with the
-        registry's other equations once the declaration is stored). K-SAG
-        F26-T T0.0 gate r1, K1 S-1; gate r2 ruling 1c: a vector field is
-        degree 0 in a composition product and 1 in a wedge, never odd in
-        both."""
-        from jacopy.central.objects.kind import degree_is_even  # noqa: WPS433 - THE degree judge's parity
-
-        even = next(iter(g for g in gradings or () if degree_is_even(g)), None)
-        if even is None:
-            return None
-        if len(gradings) > 1:
-            return (f"its type gives it the degrees {', '.join(str(g) for g in gradings)} (operator, exterior), "
-                    f"and {even} is even: an anticommuting element is odd in every product it stands in")
-        return f"its type gives it the even degree {even}, and an anticommuting element is odd"
-
-    def _odd_node_disagreement(self, expr: Expr) -> Optional[str]:
-        """:meth:`_odd_disagreement` of a library leaf node, its degrees read
-        by THE degree judge from its type (a typing that answers with its
-        documented signal reads none)."""
-        from jacopy.central.objects.kind import parity_gradings  # noqa: WPS433 - the type source sits above core
-        from jacopy.errors import JacoPyError  # noqa: WPS433
-
-        try:
-            return self._odd_disagreement(parity_gradings(expr))
-        except (JacoPyError, RecursionError):  # the documented signals: no degree is read
-            return None
-
-    def _odd_class_disagreement(self, cls: Type[Expr]) -> Optional[str]:
-        """:meth:`_odd_disagreement` of a library leaf class (every instance's
-        degrees; a class whose instances carry their own reads none here)."""
-        from jacopy.central.objects.kind import class_parity_gradings  # noqa: WPS433
-
-        return self._odd_disagreement(class_parity_gradings(cls))
-
     def _degree_system_conflict(self, prop: Property, *, expr: Optional[Expr] = None,
                                 cls: Optional[Type[Expr]] = None) -> None:
         """THE joint check of the degree declarations, on EVERY declaration
         route (a library or a caller's node or class; K-SAG F26-T T0 gate r2,
-        ruling 2): once a ``Graded`` or ``AntiCommuting`` declaration is
-        stored, the integer equations of the registry's degree declarations
-        (THE degree judge's :func:`~jacopy.central.objects.kind.degree_declaration_conflict`:
-        symbolic ``Graded`` equations, ``AntiCommuting`` parity conditions)
+        ruling 2): once a ``Graded`` declaration is stored, the integer
+        equations of the registry's symbolic degree declarations (THE degree
+        judge's :func:`~jacopy.central.objects.kind.degree_declaration_conflict`)
         must have a common integer solution in the part the declared
         subject touches; otherwise :class:`~jacopy.errors.ConflictingDeclarationError`
         names THIS declaration (the caller undoes the store)."""
-        from jacopy.core.properties import AntiCommuting, Graded  # noqa: WPS433
+        from jacopy.core.properties import Graded  # noqa: WPS433
 
-        if not isinstance(prop, (Graded, AntiCommuting)):
+        if not isinstance(prop, Graded):
             return
         from jacopy.central.objects.kind import degree_declaration_conflict  # noqa: WPS433
 
@@ -968,7 +1154,7 @@ class PropertyRegistry:
     def _numeral_order_conflict(prop: Property, *, expr: Optional[Expr] = None,
                                 cls: Optional[Type[Expr]] = None) -> None:
         """THE numeral guard of both declaration paths (:meth:`declare` and
-        :meth:`declare_for_class`): a ``NonCommuting`` / ``AntiCommuting`` /
+        :meth:`declare_for_class`): a ``NonCommuting`` /
         ``Graded(k ≠ 0)`` declaration on a numeral (an exact ``expr`` that is
         a library or a caller's ``Integer`` / ``Rational``, or a CLOSED
         arithmetic of them: every node a library ``Neg`` / ``Sum`` /
@@ -983,9 +1169,9 @@ class PropertyRegistry:
         answers for numerals only through the cascade, where the order
         judgment reads it before the type)."""
         from jacopy.central.objects.kind import graded_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1)
-        from jacopy.core.properties import AntiCommuting, Graded, NonCommuting  # noqa: WPS433
+        from jacopy.core.properties import Graded, NonCommuting  # noqa: WPS433
 
-        if not (isinstance(prop, (NonCommuting, AntiCommuting)) or (
+        if not (isinstance(prop, NonCommuting) or (
                 isinstance(prop, Graded) and graded_degree(prop).as_int() not in (None, 0))):
             return
         from jacopy.core.expr import Integer, Neg, Power, Product, Rational, Sum  # noqa: WPS433
@@ -1092,16 +1278,16 @@ class PropertyRegistry:
 
     def _scalar_shadowed(self, expr, mro, level) -> bool:
         """Is a Scalar found at ``level`` shadowed by a STRICTLY more
-        specific Graded / NonCommuting / AntiCommuting declaration?
+        specific Graded / NonCommuting declaration?
         (Raw declarations: a visibility filter must not turn a declared
         function into a constant.)"""
         if level == _EXACT:
             return False
         from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
-        from jacopy.core.properties import AntiCommuting, NonCommuting  # noqa: WPS433
+        from jacopy.core.properties import NonCommuting  # noqa: WPS433
 
         levels = (declared_graded(expr, self, read="raw", mro=mro, level=True)[1],
-                  self._raw(expr, NonCommuting, mro)[1], self._raw(expr, AntiCommuting, mro)[1])
+                  self._raw(expr, NonCommuting, mro)[1])
         return any(other_level is not None and other_level < level for other_level in levels)
 
     def _effective_scalar(self, expr, mro=None):
@@ -1118,7 +1304,7 @@ class PropertyRegistry:
         instance of ``mro[0]``) when an unshadowed Scalar meets a
         clashing declaration (:func:`~jacopy.core.properties.scalar_contract_clash`)."""
         from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
-        from jacopy.core.properties import AntiCommuting, NonCommuting, ScalarContractError, scalar_contract_clash
+        from jacopy.core.properties import NonCommuting, ScalarContractError, scalar_contract_clash
 
         if expr is not None and mro is None:
             mro = type(expr).__mro__
@@ -1128,7 +1314,6 @@ class PropertyRegistry:
         clash = scalar_contract_clash(
             declared_graded(expr, self, read="raw", mro=mro),
             self._raw(expr, NonCommuting, mro)[0],
-            self._raw(expr, AntiCommuting, mro)[0],
         )
         if clash is not None:
             where = expr if expr is not None else f"<{mro[0].__name__}>"
@@ -1155,13 +1340,27 @@ class PropertyRegistry:
                     self._check_contract(e)
 
     def retract(
-        self, expr: Expr, prop_cls: Type[Property]
+        self, expr, prop_cls: Optional[Type[Property]] = None
     ) -> Optional[Property]:
         """Remove the exact-expression property of type ``prop_cls``.
         A retract that would EXPOSE a Scalar contradiction (the removed
         declaration was shadowing one, or was the ``Graded(0)`` hiding
         a class-level ``Graded(k)``) is refused and leaves the registry
-        unchanged."""
+        unchanged. ``retract(AntiCommute(D, E))`` / ``retract(Commute(D,
+        E))`` / ``retract(Commutator(D, E), Vanishes)`` withdraw the order
+        relation of the pair (:meth:`retract_relation`)."""
+        from jacopy.core.properties import RelationStatement, Vanishes  # noqa: WPS433
+
+        if isinstance(expr, RelationStatement) and prop_cls is None:
+            return self.retract_relation(expr.left, expr.right)
+        if prop_cls is Vanishes:
+            from jacopy.algebra.commutator import Commutator  # noqa: WPS433
+            from jacopy.core.trust import library_instance  # noqa: WPS433
+
+            if library_instance(expr, Commutator):
+                return self.retract_relation(expr.a, expr.b)
+        if prop_cls is None:
+            raise TypeError("retract(expr, prop_cls) needs the property class")
         self._version += 1
         bucket = self._props.get(expr)
         if bucket is None:
@@ -1196,6 +1395,7 @@ class PropertyRegistry:
             raise TypeError("declare_for_class: `cls` must be an Expr subclass")
         if not isinstance(prop, Property):
             raise TypeError("declare_for_class: `prop` must be a Property")
+        self._removed_declaration_refusal(prop, cls=cls)
         self._numeral_order_conflict(prop, cls=cls)
         self._order_declaration_conflict(prop, cls=cls)
         self._unread_declaration_conflict(prop, cls=cls)
@@ -1264,8 +1464,8 @@ class PropertyRegistry:
            declaration is not used there, and the ``requires`` of a verdict
            that read the node say so.
 
-        An ORDER declaration (``NonCommuting``, ``AntiCommuting``,
-        ``Graded`` of any degree) is never made by a predicate:
+        An ORDER declaration (``NonCommuting``, ``Graded`` of any degree, an
+        order relation) is never made by a predicate:
         :class:`~jacopy.errors.ConflictingDeclarationError`, before anything
         changes (K-SAG lane E, E-FIX-3). Whether such a declaration is read
         depends on the node it answers (a leaf, a node with Expr edges, the
@@ -1282,25 +1482,26 @@ class PropertyRegistry:
             raise TypeError(
                 "declare_for_predicate: `prop` must be a Property"
             )
+        self._removed_declaration_refusal(prop, predicate=True)
         self._predicate_order_refusal(prop)
         self._version += 1
         if any(p is predicate and q == prop for p, q in self._by_predicate):
             return  # the SAME predicate declaring the same property again: a no-op (J-013)
         # no Scalar-contract check: of the contract's declarations only a
         # Scalar reaches this level, the least specific one, so every
-        # Graded / NonCommuting / AntiCommuting answering for the same
+        # Graded / NonCommuting answering for the same
         # expression (exact or class level) shadows it (E-FIX-3)
         self._by_predicate.append((predicate, prop))
 
     @staticmethod
     def _predicate_order_refusal(prop: Property) -> None:
         """THE predicate-route guard (K-SAG lane E, E-FIX-3): an ORDER
-        declaration (``NonCommuting``, ``AntiCommuting``, ``Graded`` of any
-        degree) by a predicate:
+        declaration (``NonCommuting``, ``Graded`` of any degree, an order
+        relation: ``OrderRelation`` / ``Vanishes``) by a predicate:
         :class:`~jacopy.errors.ConflictingDeclarationError`."""
-        from jacopy.core.properties import AntiCommuting, Graded, NonCommuting  # noqa: WPS433
+        from jacopy.core.properties import Graded, NonCommuting, OrderRelation, Vanishes  # noqa: WPS433
 
-        if isinstance(prop, (NonCommuting, AntiCommuting, Graded)):
+        if isinstance(prop, (NonCommuting, Graded, OrderRelation, Vanishes)):
             from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
 
             raise ConflictingDeclarationError(
@@ -1340,7 +1541,7 @@ class PropertyRegistry:
         sees the symbol as declared but hidden (:meth:`hides`) — except
         that a class/predicate-level :class:`~jacopy.core.properties.Scalar`
         shadowed by a strictly more specific ``Graded`` / ``NonCommuting``
-        / ``AntiCommuting`` declaration answers ``None`` (the Scalar
+        declaration answers ``None`` (the Scalar
         contract's specificity rule).
         """
         visible = None
@@ -1352,8 +1553,8 @@ class PropertyRegistry:
                 and self._scalar_shadowed(expr, None, level)
             ):
                 # Scalar contract: a generic-level Scalar is shadowed
-                # by a strictly more specific Graded / NonCommuting /
-                # AntiCommuting declaration — the expression is a graded
+                # by a strictly more specific Graded / NonCommuting
+                # declaration — the expression is a graded
                 # element (a function for Graded(0)), not a constant;
                 # the shadow is decided on RAW data and stops the cascade
                 break

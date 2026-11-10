@@ -1954,30 +1954,38 @@ def with_incidents(result: "ProofResult", incidents) -> "ProofResult":
 def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofResult":
     """``result`` with the goal's CONFLICTING DECLARATIONS named in the reason
     of a goal that did not close, each with the declarations that conflict:
-    a factor declared both a function (``Graded(0)``) and ``NonCommuting`` /
-    ``AntiCommuting``, a value of even degree declared ``AntiCommuting``, is
-    never moved past another factor — neither declaration is silently chosen
+    a factor declared both a function (``Graded(0)``) and ``NonCommuting``, a
+    numeral declared of a non-zero degree, is never moved past another
+    factor — neither declaration is silently chosen
     (:func:`jacopy.central.calculus.scalars.order_conflicts`, the judgment
     :func:`~jacopy.central.calculus.scalars.scalar_split` asks; K-SAG F25-3,
-    F25G2 T2a M-1). A CLOSED / UNVERIFIED / INVALID verdict stays."""
+    F25G2 T2a M-1). A product in which only some factors are declared
+    ``GradedCommutative`` is named too: a one-sided declaration gives no sign
+    (:func:`~jacopy.central.calculus.scalars.one_sided_graded_commutative`;
+    K-SAG F26-T). A CLOSED / UNVERIFIED / INVALID verdict stays."""
     import dataclasses
 
     if result.status not in ("RESIDUAL", "BUDGET"):
         return result
-    from jacopy.central.calculus.scalars import order_conflicts  # noqa: WPS433
+    from jacopy.central.calculus.scalars import one_sided_graded_commutative, order_conflicts  # noqa: WPS433
 
     reg = _context_registry(registry)
     named = {}
+    one_sided = {}
     for side in (lhs, rhs):
         for s, why in order_conflicts(side, reg):
             named.setdefault(s._repr_inner(), why)
+        for product, have, lack in one_sided_graded_commutative(side, reg):
+            one_sided.setdefault(product, (have, lack))
     texts = []
     if named:
-        # each factor with the declarations that conflict (MERGE-F26-OC: an even-degree AntiCommuting value is
-        # no "function (Graded(0))"; a read-time parity contradiction in THE degree judge's own words, gate r3
-        # K1 K-3 / KT K-2)
+        # each factor with the declarations that conflict
         texts.append("conflicting declarations: " + ", ".join(f"{n} ({why})" for n, why in named.items())
                      + "; such a factor is never moved past another one")
+    if one_sided:
+        texts.append("GradedCommutative declared on one side only: " + ", ".join(
+            f"in {p}, {', '.join(have)} declared GradedCommutative but {', '.join(lack)} not"
+            for p, (have, lack) in one_sided.items()) + "; the Koszul swap needs it on both factors")
     failed = predicate_failures_text(lhs, rhs, reg)
     if failed:
         texts.append(failed)

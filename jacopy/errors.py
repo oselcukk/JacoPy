@@ -327,7 +327,7 @@ class ScalarContractError(ContractViolationError):
     """A DECLARATION contradicts the :class:`~jacopy.core.properties.Scalar`
     contract (a Scalar is an ℝ-constant): an expression whose EFFECTIVE
     registry answers are ``Scalar`` together with ``Graded(k ≠ 0)``,
-    ``NonCommuting`` or ``AntiCommuting`` (refused by the registry on
+    or ``NonCommuting`` (refused by the registry on
     every declaration path — exact, class, predicate, retract —
     order-independently)."""
 

@@ -584,7 +584,7 @@ def symbol_atom(e) -> bool:
 
 def plain_symbol(e, registry, kinds) -> bool:
     """A single symbol (:func:`symbol_atom`) of one of ``kinds`` that is
-    PLAIN by its RAW declarations (no ``NonCommuting`` / ``AntiCommuting``;
+    PLAIN by its RAW declarations (no ``NonCommuting``;
     ``Graded`` absent or the constant 0 — for a form its degree is its
     kind): it commutes with every graded-commutative value. The order half
     is THE order judgment's reading (:func:`~jacopy.central.calculus.scalars.order_profile`;
@@ -604,13 +604,13 @@ def plain_symbol(e, registry, kinds) -> bool:
     if k.kind == "form":
         graded = None
     record_order_declarations(e, registry)
-    return plain_degree_zero(graded, None, None) and not order_profile(e, registry).declared
+    return plain_degree_zero(graded, None) and not order_profile(e, registry).declared
 
 
 def declared_noncommuting(e, registry=None) -> bool:
     """Does any atom of ``e``'s identity graph (children, slots, references,
     payload — a leaf hidden in an opaque atom included) carry a RAW
-    ``NonCommuting`` / ``AntiCommuting`` (or a hidden order) declaration?
+    ``NonCommuting`` (or a hidden order) declaration?
     The answer is THE order judgment's reading of ``e``
     (:func:`~jacopy.central.calculus.scalars.order_profile`, K-SAG F25-6
     lane O: one reading, KS-2); the raw reads of the atoms are recorded

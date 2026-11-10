@@ -146,6 +146,11 @@ class RegistryFact:
         tag = " (raw declaration)" if self.raw else ""
         if self.value is None:
             return f"{self.expr._repr_inner()} has no {what} declared{tag}"
+        from jacopy.core.properties import OrderRelation  # noqa: WPS433
+
+        if self.prop_cls is OrderRelation:
+            # an order relation of two operators is the caller's axiom, stated as the caller wrote it (K-SAG F26-T)
+            return f"caller axiom: {dict(self.value[1]).get('statement', '?')}{tag}"
         payload = ", ".join(f"{k}={v}" for k, v in self.value[1])
         return f"{what}({payload}) on {self.expr._repr_inner()}{tag}"
 

@@ -53,7 +53,7 @@ from jacopy.central.tangent.schouten import SchoutenBracket
 from jacopy.core.expr import Integer, Neg, Power, Product, Rational, Sum, Symbol
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
-from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, Scalar
+from jacopy.core.properties import Graded, NonCommuting, Scalar
 from jacopy.core.wedge import Wedge
 from jacopy.packages.poisson.core import HamiltonianVF, PoissonBracketValue, SharpVF
 from jacopy.packages.poisson.koszul_forms import KoszulBracket
@@ -457,8 +457,8 @@ def _declared_constant(e, env) -> bool:
       without ``Scalar``, not a DERIVED property in strict mode;
     * SHADOWED — not a constant — by a strictly more specific (rank:
       exact < class by MRO depth < predicate) raw ``Graded`` (any
-      degree) / ``NonCommuting`` / ``AntiCommuting``;
-    * not a constant when a raw ``NonCommuting`` / ``AntiCommuting``
+      degree) / ``NonCommuting``;
+    * not a constant when a raw ``NonCommuting``
       exists, or the raw ``Graded`` degree is not the constant ``0`` (a
       symbolic degree certifies nothing). Raw: a filter never hides a
       clash.
@@ -474,7 +474,6 @@ def _declared_constant(e, env) -> bool:
         return False  # a form / multivector symbol of non-zero or symbolic degree
     graded, _, g_rank = reg.lookup(e, Graded)
     nc, _, nc_rank = reg.lookup(e, NonCommuting)
-    ac, _, ac_rank = reg.lookup(e, AntiCommuting)
     wl = reg.axiom_whitelist
 
     def hidden(prop) -> bool:
@@ -500,7 +499,7 @@ def _declared_constant(e, env) -> bool:
         i = next((j for j, p in enumerate(decls) if not hidden(p)), None)
         return i is None or not all(same(h, decls[i]) for h in decls[:i])
 
-    if any(hidden_for(cls) for cls in (Graded, NonCommuting, AntiCommuting)):
+    if any(hidden_for(cls) for cls in (Graded, NonCommuting)):
         return False
     scalar = None
     hidden_above = []
@@ -508,7 +507,7 @@ def _declared_constant(e, env) -> bool:
     # constant"; hidden, only a visible one below stating the same fact may answer
     for cand, _, rank in reg.lookup_all(e, Scalar):
         if any(other is not None and other_rank < rank
-               for other, other_rank in ((graded, g_rank), (nc, nc_rank), (ac, ac_rank))):
+               for other, other_rank in ((graded, g_rank), (nc, nc_rank))):
             return False  # shadowed: a graded element, not a constant
         if hidden(cand):
             hidden_above.append(cand)
@@ -519,7 +518,7 @@ def _declared_constant(e, env) -> bool:
         break
     if scalar is None:
         return False
-    if nc is not None or ac is not None:
+    if nc is not None:
         return False
     return graded is None or graded.degree.as_int() == 0
 
@@ -527,12 +526,12 @@ def _declared_constant(e, env) -> bool:
 def _compound_declared(e, env, path) -> None:
     """A Neg / Sum / Product that ITSELF carries a raw declaration the
     engine treats as a constancy clash (``Graded(k ≠ 0)``,
-    ``NonCommuting``, ``AntiCommuting``) is modelled by neither side:
+    ``NonCommuting``) is modelled by neither side:
     the oracle does not guess — UNSUPPORTED."""
     reg = env.registry
     if reg is None:
         return
-    for cls in (Graded, NonCommuting, AntiCommuting):
+    for cls in (Graded, NonCommuting):
         own = reg.lookup(e, cls).prop
         if own is not None and (cls is not Graded or own.degree.as_int() != 0):
             raise Unsupported(f"{type(e).__name__}[declared {cls.__name__}]", path)
@@ -540,16 +539,15 @@ def _compound_declared(e, env, path) -> None:
 
 def _order_unsupported(e, env, path):
     """An atom (a form, a multivector, a vector field) the caller declared
-    ``NonCommuting`` / ``AntiCommuting`` (raw, any level) has no model: the
+    ``NonCommuting`` (raw, any level) has no model: the
     model's products follow the degree law alone, so it would AGREE (or
     DISAGREE) where THE order judgment reads the declaration (K-SAG F26-KO
     K-1; F25G5 K3c K-4) — UNSUPPORTED, never a verdict."""
     reg = env.registry
     if reg is None:
         return
-    for cls in (NonCommuting, AntiCommuting):
-        if reg.lookup(e, cls).prop is not None:
-            raise Unsupported(f"{type(e).__name__}[declared {cls.__name__}]", path)
+    if reg.lookup(e, NonCommuting).prop is not None:
+        raise Unsupported(f"{type(e).__name__}[declared NonCommuting]", path)
 
 
 @register(Symbol)
@@ -557,16 +555,15 @@ def _symbol(e, env, path):
     """Scalar contract: a ``Scalar`` symbol (any declaration level) is a
     CONSTANT; a ``Graded(0)`` symbol is a function (``functions(...)``);
     anything else (undeclared, graded ≠ 0) has no model. A symbol the caller
-    declared ``NonCommuting`` / ``AntiCommuting`` (raw, any level) has no
+    declared ``NonCommuting`` (raw, any level) has no
     model either: the model's functions commute, so it would read the symbol
     by its ``Graded(0)`` declaration alone and AGREE where THE order judgment
     refuses (K-SAG F25-6 lane O, F25G5 K3c K-4) — UNSUPPORTED, never AGREE."""
     reg = env.registry
     if reg is None:
         raise Unsupported("Symbol[no-registry]", path)
-    for cls in (NonCommuting, AntiCommuting):
-        if reg.lookup(e, cls).prop is not None:
-            raise Unsupported(f"Symbol[declared {cls.__name__}]", path)
+    if reg.lookup(e, NonCommuting).prop is not None:
+        raise Unsupported("Symbol[declared NonCommuting]", path)
     if _declared_constant(e, env):
         return env.model.constant(atom_key(e))
     g = reg.peek(e, Graded)

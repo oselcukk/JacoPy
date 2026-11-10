@@ -13,7 +13,6 @@ from typing import Optional
 from jacopy.algebra.commutator import is_certified_derivation
 from jacopy.core.expr import Atom, Expr, Integer, Neg, Product, Rational, Sum
 from jacopy.core.properties import (
-    AntiCommuting,
     Graded,
     NonCommuting,
     Scalar,
@@ -61,7 +60,7 @@ def is_pullable_scalar(
     absorbed by the typing of the coefficient, not of the slot —
     K-SAG MERGE2 §9.4, F25 lane R) — and THE order judgment lets it leave
     its place (:func:`order_movable`: a function the caller also declared
-    ``NonCommuting`` / ``AntiCommuting`` stays in its slot; K-SAG F25-6
+    ``NonCommuting`` stays in its slot; K-SAG F25-6
     lane O). The typing half alone is :func:`is_nonzero_function`.
 
     ``passes`` (required, no default; MERGE-F26-OC fix round 2, item 1): the
@@ -141,7 +140,7 @@ def scalar_split(
 
     def pullable(c):
         # THE order judgment's one-factor half (order_movable): a function the caller ALSO declared
-        # NonCommuting / AntiCommuting (anywhere in its tree) is never pulled out of its slot, the
+        # NonCommuting (anywhere in its tree) is never pulled out of its slot, the
         # LEADING one included (K-SAG F25-6 lane O; F25G5 K3d K-1, K3e M-2: ⟨a, nc·X⟩ = nc·a(X))
         return (is_nonzero_function(c, registry) and (not constants_only or is_real_constant(c, registry))
                 and order_movable(c, registry).admits)
@@ -170,7 +169,7 @@ def scalar_split(
         for i, ok in enumerate(flags):
             if not ok:
                 continue
-            # a degree-0 factor the caller ALSO declared NonCommuting / AntiCommuting is not pullable
+            # a degree-0 factor the caller ALSO declared NonCommuting is not pullable
             # (order_movable, above); every move past a factor before it is THE order judgment's
             # (K-SAG F25-3, F25G2 T2a M-1; the legacy guard retired in lane O step 9)
             for j in range(i):
@@ -204,29 +203,13 @@ class OrderProfile:
 
     * ``conflicting`` — nodes typed a ``C^∞(M)`` function by THE type source
       (:func:`is_pullable_scalar`) that the caller ALSO declared
-      ``NonCommuting`` / ``AntiCommuting``: the declarations disagree on
-      whether the node may move, and neither reading is chosen;
-    * ``noncommuting`` — the other ``NonCommuting`` declared nodes;
-    * ``even`` — ``AntiCommuting`` nodes that are graded VALUES (a form, a
-      multivector, a ``Graded`` element) of a concrete EVEN degree by THE
-      degree law (:func:`~jacopy.algebra.derivation.degree_of`): the
-      product of values is graded commutative, so the declaration
-      contradicts the degree (like ``Graded(0)`` + ``AntiCommuting``) and
+      ``NonCommuting``, and numerals the caller declared of a non-zero
+      degree: the declarations disagree on whether the node may move, and
       neither reading is chosen;
-    * ``odd_nodes`` — the other ``AntiCommuting`` nodes that are
-      consistently odd: a graded value of a concrete odd degree (the
-      declaration agrees with the degree law), or an operator / an
-      ungraded symbol whose ``AntiCommuting`` is the caller's own
-      statement (``Graded`` absent or a concrete odd degree): inside a
-      factor their sign is THE degree law's;
-    * ``anticommuting`` — the remaining ``AntiCommuting`` nodes (a
-      symbolic degree, an operator of even declared degree): no parity is
-      shown;
-    * ``odd`` — the factor ITSELF is a consistently odd ``AntiCommuting``
-      node and holds no other order declaration; ``lawful`` — and it is a
-      graded value whose odd degree THE degree law gives (its
-      ``AntiCommuting`` says no more than that law: its partner's typing
-      decides the sign);
+    * ``ambiguous`` — the conflicting nodes with no one degree (a numeral
+      declared of a non-zero degree; a function declared only
+      ``NonCommuting`` keeps its degree 0);
+    * ``noncommuting`` — the other ``NonCommuting`` declared nodes;
     * ``hidden`` — a node whose order declarations the visibility filters
       hide (strict mode, ``axioms()``): no default stands in for it; or a
       COMPOUND (no :class:`~jacopy.core.expr.Atom`) of an OPAQUE identity
@@ -241,43 +224,34 @@ class OrderProfile:
     Read RAW (a visibility filter never hides a declaration that forbids a
     move) and untracked; a verdict records what it relies on: the positive
     declarations found, and on an accepted move the absent ones of every
-    node of the factor's tree (:func:`record_order_scan`)."""
+    node of the factor's tree (:func:`record_order_scan`).
 
-    __slots__ = ("conflicting", "noncommuting", "anticommuting", "odd_nodes", "odd", "hidden", "budget", "even",
-                 "lawful", "ambiguous", "contradictions")
+    No parity is read here: a parity is the degree's (THE degree law), and
+    two operators trade places only by an order RELATION of the two
+    (:func:`~jacopy.central.objects.kind.operator_relation`; K-SAG F26-T, the
+    per-object ``AntiCommuting`` removed)."""
 
-    def __init__(self, conflicting=(), noncommuting=(), anticommuting=(), odd_nodes=(), odd=False, hidden=False,
-                 budget=False, even=(), lawful=False, ambiguous=(), contradictions=()):
+    __slots__ = ("conflicting", "noncommuting", "hidden", "budget", "ambiguous")
+
+    def __init__(self, conflicting=(), noncommuting=(), hidden=False, budget=False, ambiguous=()):
         self.conflicting = tuple(conflicting)
-        # ``(node, why)`` of the AntiCommuting nodes (also in ``even``: never moved) whose declarations THE degree
-        # judge found contradictory when the factor was read (no common integer solution, an even degree)
-        self.contradictions = tuple(contradictions)
-        # the conflicting nodes ALSO declared AntiCommuting: a function whose declarations give it no one
-        # degree (Graded(0) and odd); a function declared only NonCommuting keeps its degree 0
         self.ambiguous = tuple(ambiguous)
         self.noncommuting = tuple(noncommuting)
-        self.anticommuting = tuple(anticommuting)
-        self.odd_nodes = tuple(odd_nodes)
-        self.odd = odd
         self.hidden = hidden
         self.budget = budget
-        self.even = tuple(even)
-        self.lawful = lawful
 
     @property
     def restricts(self) -> bool:
         """Does a node's declaration restrict a move (THE order judgment's
-        refusals: a conflict, an even-degree ``AntiCommuting`` value,
-        ``NonCommuting``, an ``AntiCommuting`` node of no shown parity, the
-        factor itself odd, a hidden declaration, the budget)?"""
-        return bool(self.conflicting or self.even or self.noncommuting or self.anticommuting or self.odd
-                    or self.hidden or self.budget)
+        refusals: a conflict, ``NonCommuting``, a hidden declaration, the
+        budget)?"""
+        return bool(self.conflicting or self.noncommuting or self.hidden or self.budget)
 
     @property
     def declared(self) -> bool:
-        """Does any node carry a ``NonCommuting`` / ``AntiCommuting`` or a
-        hidden order declaration (the legacy guards' question)?"""
-        return bool(self.restricts or self.odd_nodes)
+        """Does any node carry a ``NonCommuting`` or a hidden order
+        declaration (the legacy guards' question)?"""
+        return self.restricts
 
 
 _CLEAN = OrderProfile()
@@ -289,53 +263,6 @@ def _defined():
     from jacopy.proof.judgment import Status  # noqa: WPS433 - the judgment sits above this module
 
     return Status.DEFINED
-
-
-def _value_degree_parity(n: Expr, registry: PropertyRegistry):
-    """The parity THE degree law gives a graded VALUE ``n`` (a form, a
-    multivector, a ``Graded`` element: the product sort's ``value`` /
-    ``elem`` classes, whose products are graded commutative): ``0`` / ``1``
-    for a concrete degree, ``"symbolic"`` for a symbolic one, ``None`` when
-    ``n`` is no graded value (an operator, a vector field, an ungraded
-    symbol: there an ``AntiCommuting`` declaration is the caller's own
-    statement)."""
-    from jacopy.algebra.derivation import degree_of
-    from jacopy.central.objects.kind import product_factor_class  # noqa: WPS433 - THE type judge's factor class
-
-    try:
-        if product_factor_class(n, registry) not in ("value", "elem"):
-            return None
-    except Exception:  # noqa: BLE001 - an unreadable class shows no parity (never a permission)
-        return "symbolic"
-    try:
-        deg = degree_of(n, registry)
-    except (ValueError, TypeError):
-        return None  # an ungraded value: no degree law reading; its AntiCommuting is the caller's statement
-    except Exception:  # noqa: BLE001
-        return "symbolic"
-    if deg is None:
-        return None
-    k = deg.as_int()
-    return "symbolic" if k is None else k % 2
-
-
-def _consistently_odd(n: Expr, registry: PropertyRegistry) -> bool:
-    """``n`` declared ``AntiCommuting`` and no graded value
-    (:func:`_value_degree_parity` ``None``: an operator, an ungraded symbol)
-    reads as an odd element only as far as THE degree judge certifies it
-    with the registry (:func:`~jacopy.central.objects.kind.anticommuting_parity`,
-    K-SAG F26-T T0.0 gate r1, K1 S-1; gate r2 ruling 1): its degrees — its
-    type's operator and exterior degree and its declared ``Graded`` — are
-    odd, jointly with the registry's degree equations (a contradiction:
-    the judge raises, the profile reads no permission); a node with no
-    degree at all (a bare symbol, no ``Graded``) is odd when it is not a
-    function by THE type source."""
-    from jacopy.central.objects.kind import anticommuting_parity, kind_of  # noqa: WPS433 - central objects sit above this module
-
-    certified = anticommuting_parity(n, registry)
-    if certified is not None:
-        return certified
-    return kind_of(n, registry).kind not in ("function", "zero")
 
 
 def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile:
@@ -357,10 +284,7 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
     from jacopy.core.fields import iter_identity_nodes
     from jacopy.core.registry import order_properties
 
-    from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
-
-    conflicting, noncommuting, anticommuting, odd_nodes, even, lawful_nodes = [], [], [], [], [], []
-    ambiguous, contradictions = [], []
+    conflicting, noncommuting, ambiguous = [], [], []
     hidden = budget = held = False
     order = order_properties()
     with registry.untracked():
@@ -373,8 +297,7 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                     break
                 if type(n) is OpaqueOperand:  # its source's reading (lane E); the tree is never kept
                     held, hidden, budget = True, hidden or n.profile.hidden, budget or n.profile.budget
-                    for into, part in zip((conflicting, ambiguous, noncommuting, anticommuting, even, odd_nodes,
-                                           lawful_nodes), n.profile_parts()):
+                    for into, part in zip((conflicting, ambiguous, noncommuting), n.profile_parts()):
                         into.extend(part)
                     continue
                 if hides_declarations(n, registry, order):  # THE degree judge's read of the filter (Graded)
@@ -386,59 +309,21 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                     # declaration says otherwise (KC r4 M-3, the Graded(0) + NonCommuting rule): no one
                     # degree, never moved, never a sign or a zero
                     g = declared_graded(n, registry, read="raw")  # THE degree judge (K-SAG F26-T T0.0)
-                    if g is not None and not plain_degree_zero(g, None, None):
+                    if g is not None and not plain_degree_zero(g, None):
                         conflicting.append(n)
                         ambiguous.append(n)
                         continue
-                nc = registry.lookup(n, NonCommuting).prop is not None
-                ac = registry.lookup(n, AntiCommuting).prop is not None
-                if not (nc or ac):
+                if registry.lookup(n, NonCommuting).prop is None:
                     continue
                 if is_nonzero_function(n, registry):
                     conflicting.append(n)
-                    if ac:
-                        ambiguous.append(n)
-                elif nc:
-                    noncommuting.append(n)
                 else:
-                    # ONE degree source (K-SAG F26-KO S-1): a graded value's parity is THE degree law's
-                    parity = _value_degree_parity(n, registry)
-                    if parity == 0:
-                        even.append(n)
-                    elif parity == 1:
-                        odd_nodes.append(n)
-                        lawful_nodes.append(n)
-                    elif parity in (None, "symbolic"):
-                        # an operator / an ungraded symbol (None), or a graded value of a SYMBOLIC degree: odd as
-                        # far as THE degree judge certifies it with the registry — an exact declaration under the
-                        # condition "its degree is odd" (K-SAG F26-T T0 gate r3, KT K-3: the wedge's sign reads
-                        # the same condition as the product's order)
-                        try:
-                            odd_n = _consistently_odd(n, registry)
-                        except ConflictingDeclarationError as exc:
-                            # the declarations contradict the node (no common integer solution, an even
-                            # degree): a conflict like an even AntiCommuting value — never moved — and NAMED
-                            # (K-SAG F26-T T0 gate r3, K1 K-3 / KT K-2: never swallowed as the budget)
-                            even.append(n)
-                            contradictions.append((n, str(exc).splitlines()[0] if str(exc) else repr(exc)))
-                            continue
-                        (odd_nodes if odd_n else anticommuting).append(n)
-                    else:
-                        anticommuting.append(n)
+                    noncommuting.append(n)
         except RecursionError:
             budget = True
         except Exception:  # noqa: BLE001 - a tree the walk cannot read is not read: never a permission
             budget = True
-    odd = any(n is c for n in odd_nodes)
-    lawful = odd and any(n is c for n in lawful_nodes)
-    if odd:
-        odd_nodes = [n for n in odd_nodes if n is not c]
-        # the factor itself odd: its sign is the AntiCommuting law's only when nothing else is declared inside
-        if odd_nodes or conflicting or noncommuting or anticommuting or even:
-            anticommuting.append(c)
-            odd = lawful = False
-    profile = OrderProfile(conflicting, noncommuting, anticommuting, odd_nodes, odd, hidden, budget, even, lawful,
-                           ambiguous, contradictions)
+    profile = OrderProfile(conflicting, noncommuting, hidden, budget, ambiguous)
     if not profile.declared:
         profile = _CLEAN
     if held:
@@ -454,27 +339,10 @@ def _record_order_reads(profile: OrderProfile, registry: PropertyRegistry) -> No
     hypotheses (raw facts, KS-8: the order reading lands in ``requires``)."""
     from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
 
-    for n in profile.conflicting + profile.even + profile.noncommuting + profile.anticommuting + profile.odd_nodes:
-        for cls in (NonCommuting, AntiCommuting):
-            registry.lookup(n, cls, record=True)
+    for n in profile.conflicting + profile.noncommuting:
+        registry.lookup(n, NonCommuting, record=True)
         if isinstance(n, (Integer, Rational)):
             declared_graded(n, registry, read="raw_recorded")
-    _note_odd(profile.odd_nodes, registry)
-
-
-def _note_odd(nodes, registry) -> None:
-    """A verdict that relies on the oddness of ``AntiCommuting`` nodes
-    records what THE degree judge certified it under: the ``Graded`` it read
-    (a raw fact) and, for a symbolic degree, the condition "its degree is
-    odd" (K-SAG F26-T T0.0 gate r1, K1 S-1; gate r2 ruling 1)."""
-    from jacopy.central.objects.kind import anticommuting_parity  # noqa: WPS433 - THE degree judge
-    from jacopy.errors import JacoPyError  # noqa: WPS433
-
-    for n in nodes:
-        try:
-            anticommuting_parity(n, registry, note=True)
-        except JacoPyError:  # a contradiction never made the node odd: nothing to state
-            continue
 
 
 def order_constant(c: Expr, registry: Optional[PropertyRegistry]) -> bool:
@@ -482,7 +350,7 @@ def order_constant(c: Expr, registry: Optional[PropertyRegistry]) -> bool:
     of ``c`` carries an order declaration. The judgment reads the caller's
     declarations BEFORE the type (KC r4 M-3, lead decision "what the caller
     gave"): a numeral the caller declared ``NonCommuting`` /
-    ``AntiCommuting`` / of a non-zero degree is a conflicting declaration
+    of a non-zero degree is a conflicting declaration
     (:class:`OrderProfile` ``conflicting``), never the free swap of a
     constant."""
     return is_real_constant(c, registry) and not order_profile(c, registry).declared
@@ -495,9 +363,9 @@ _SCAN_RECORDED_LIMIT = 4096
 def record_order_scan(c: Expr, registry: Optional[PropertyRegistry]) -> None:
     """An ACCEPTED move of ``c`` (THE order judgment's ``DEFINED``) rests on
     what the scan of ``c``'s tree found — above all on what it did NOT find:
-    no node of the tree is declared ``NonCommuting`` / ``AntiCommuting``.
-    Those answers become the step's hypotheses: the RAW ``NonCommuting`` /
-    ``AntiCommuting`` read of every node of the identity graph, recorded
+    no node of the tree is declared ``NonCommuting``.
+    Those answers become the step's hypotheses: the RAW ``NonCommuting``
+    read of every node of the identity graph, recorded
     (``lookup(record=True)``; KS-8, K-SAG F26-KO K-3). A citing registry that
     declares one of them later answers differently, so the certificate is
     unmet there. The absent answers aggregate into the one "relies on
@@ -523,8 +391,7 @@ def record_order_scan(c: Expr, registry: Optional[PropertyRegistry]) -> None:
             count += 1
             if count > ORDER_SCAN_BUDGET:
                 break  # the verdict itself refused a tree this large (budget): nothing was accepted on it
-            for cls in (NonCommuting, AntiCommuting):
-                registry.lookup(n, cls, record=True)
+            registry.lookup(n, NonCommuting, record=True)
     except Exception:  # noqa: BLE001 - the profile read the same graph; a failing accessor read nothing
         pass
     from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
@@ -537,12 +404,10 @@ def record_order_scan(c: Expr, registry: Optional[PropertyRegistry]) -> None:
 
 
 def record_order_declarations(n: Expr, registry: PropertyRegistry) -> bool:
-    """Record the RAW ``NonCommuting`` / ``AntiCommuting`` reads of ONE node
-    as hypotheses (present or absent: a certificate that relies on their
-    absence states it); ``True`` when one is declared."""
-    nc = registry.lookup(n, NonCommuting, record=True).prop is not None
-    ac = registry.lookup(n, AntiCommuting, record=True).prop is not None
-    return nc or ac
+    """Record the RAW ``NonCommuting`` read of ONE node as a hypothesis
+    (present or absent: a certificate that relies on its absence states it);
+    ``True`` when it is declared."""
+    return registry.lookup(n, NonCommuting, record=True).prop is not None
 
 
 def _same_base(a: Expr, b: Expr) -> bool:
@@ -561,10 +426,9 @@ def order_movable(c: Expr, registry: Optional[PropertyRegistry]):
     another factor or out of a slot at all? A :class:`~jacopy.proof.judgment.Verdict`:
     ``DEFINED`` for an ℝ-constant or a factor without order declarations;
     ``UNRECOGNIZED`` ``order_conflict`` (a function the caller also declared
-    ``NonCommuting`` / ``AntiCommuting``), ``order_hidden``, ``budget``,
-    ``order_parity_unknown`` (an ``AntiCommuting`` node: its partner decides);
-    ``UNDEFINED`` ``order_forbidden`` (a ``NonCommuting`` node). Records the
-    positive declarations it relies on."""
+    ``NonCommuting``, a numeral declared of a non-zero degree),
+    ``order_hidden``, ``budget``; ``UNDEFINED`` ``order_forbidden`` (a
+    ``NonCommuting`` node). Records the positive declarations it relies on."""
     from jacopy.proof.judgment import Status, Verdict  # noqa: WPS433 - the judgment sits above this module
 
     if order_constant(c, registry):  # the declarations before the type (KC r4 M-3)
@@ -578,11 +442,9 @@ def order_movable(c: Expr, registry: Optional[PropertyRegistry]):
         return Verdict(Status.UNRECOGNIZED, "budget")
     if p.hidden:
         return Verdict(Status.UNRECOGNIZED, "order_hidden")
-    if p.conflicting or p.even:
+    if p.conflicting:
         return Verdict(Status.UNRECOGNIZED, "order_conflict")
-    if p.noncommuting:
-        return Verdict(Status.UNDEFINED, "order_forbidden")
-    return Verdict(Status.UNRECOGNIZED, "order_parity_unknown")
+    return Verdict(Status.UNDEFINED, "order_forbidden")
 
 
 def order_passable(c: Expr, registry: Optional[PropertyRegistry]):
@@ -590,11 +452,10 @@ def order_passable(c: Expr, registry: Optional[PropertyRegistry]):
     gives ``c`` (a Leibniz rule's ``D(a·b) = D(a)·b ± a·D(b)``: the second
     term moves ``D`` past ``a``)? The order judgment's question for a
     passed factor (K-SAG F25-6 lane O): ``DEFINED`` unless the factor holds
-    a conflicting node (UNRECOGNIZED ``order_conflict``: a function also
-    declared ``AntiCommuting`` has no one degree), an ``AntiCommuting`` node
-    of no shown parity, a hidden order declaration or exceeds the budget. A
-    ``NonCommuting`` or consistently odd node leaves the sign to the degree
-    law. Records the declarations it relies on."""
+    a node of no one degree (UNRECOGNIZED ``order_conflict``: a numeral
+    declared of a non-zero degree), a hidden order declaration or exceeds
+    the budget. A ``NonCommuting`` node leaves the sign to the degree law.
+    Records the declarations it relies on."""
     from jacopy.proof.judgment import Status, Verdict  # noqa: WPS433 - the judgment sits above this module
 
     p = order_profile(c, registry)
@@ -606,13 +467,11 @@ def order_passable(c: Expr, registry: Optional[PropertyRegistry]):
         return Verdict(Status.UNRECOGNIZED, "budget")
     if p.hidden:
         return Verdict(Status.UNRECOGNIZED, "order_hidden")
-    if p.ambiguous or p.even:
-        # a function also declared AntiCommuting, an even value also declared AntiCommuting: no one
-        # degree, no sign (a function declared only NonCommuting keeps degree 0: D passes it with +,
-        # the order of the factors is kept; K-SAG F26-KO r2 M-3, lead decision A)
+    if p.ambiguous:
+        # a numeral declared of a non-zero degree: no one degree, no sign (a function declared only
+        # NonCommuting keeps degree 0: D passes it with +, the order of the factors is kept; K-SAG F26-KO
+        # r2 M-3, lead decision A)
         return Verdict(Status.UNRECOGNIZED, "order_conflict")
-    if p.anticommuting:
-        return Verdict(Status.UNRECOGNIZED, "order_parity_unknown")
     record_order_scan(c, registry)
     return Verdict(Status.DEFINED, "degree_law")
 
@@ -659,10 +518,9 @@ def order_leading_pull(factors, registry: Optional[PropertyRegistry]) -> int:
     ``NonCommuting`` (degree 0, no order law with anything) is pulled
     like a plain one: ``(f·α) ∧ β = f·(α ∧ β)``, ``⟨f·α, X⟩ = f·⟨α, X⟩``.
     The run stops at the first factor that is no nonzero function by THE
-    type source, or whose tree holds a function also declared
-    ``AntiCommuting`` (no one degree: never pulled), an even-degree
-    ``AntiCommuting`` value, an ``AntiCommuting`` node of no shown parity,
-    a hidden declaration or exceeds the budget. A factor NOT leading (one
+    type source, or whose tree holds a node of no one degree (a numeral
+    declared of a non-zero degree: never pulled), a hidden declaration or
+    exceeds the budget. A factor NOT leading (one
     written behind another, or behind a slot's head) is no business of
     this helper: its pull is a move, THE order judgment's. Records what
     the accepted pull relies on."""
@@ -679,11 +537,9 @@ def order_leads(c: Expr, registry: Optional[PropertyRegistry]):
     LEADING factor (nothing order-relevant written before it), be pulled
     out to the front in place? ``DEFINED`` (``real_constant``,
     ``leading_pull``) for a nonzero function by THE type source whose tree
-    holds no ambiguous function, even-degree ``AntiCommuting`` value,
-    ``AntiCommuting`` node of no shown parity, hidden declaration and fits
-    the budget; ``UNRECOGNIZED`` otherwise (``not_a_function``,
-    ``order_conflict``, ``order_parity_unknown``, ``order_hidden``,
-    ``budget``). Never CONDITIONAL."""
+    holds no node of no one degree, no hidden declaration and fits the
+    budget; ``UNRECOGNIZED`` otherwise (``not_a_function``,
+    ``order_conflict``, ``order_hidden``, ``budget``). Never CONDITIONAL."""
     from jacopy.proof.judgment import Status, Verdict  # noqa: WPS433 - the judgment sits above this module
 
     if not is_nonzero_function(c, registry):
@@ -697,10 +553,8 @@ def order_leads(c: Expr, registry: Optional[PropertyRegistry]):
             return Verdict(Status.UNRECOGNIZED, "budget")
         if p.hidden:
             return Verdict(Status.UNRECOGNIZED, "order_hidden")
-        if p.ambiguous or p.even:
+        if p.ambiguous:
             return Verdict(Status.UNRECOGNIZED, "order_conflict")
-        if p.anticommuting:
-            return Verdict(Status.UNRECOGNIZED, "order_parity_unknown")
     record_order_scan(c, registry)
     return Verdict(Status.DEFINED, "leading_pull")
 
@@ -724,26 +578,25 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
        commutes with every ℝ-linear operator, a ``NonCommuting`` one
        included);
     3. a side holding a CONFLICTING node (a function also declared
-       ``NonCommuting`` / ``AntiCommuting``, anywhere in its tree): never
-       moved, never a sign or a zero (UNRECOGNIZED ``order_conflict``) —
-       except past a power of its own base (``same_base``); so is a graded
-       value of even degree also declared ``AntiCommuting``
-       (:class:`OrderProfile` ``even``);
+       ``NonCommuting``, a numeral declared of a non-zero degree, anywhere
+       in its tree): never moved, never a sign or a zero (UNRECOGNIZED
+       ``order_conflict``) — except past a power of its own base
+       (``same_base``);
     4. a ``NonCommuting`` node on ONE side suffices: UNDEFINED
        ``order_forbidden`` (again except ``same_base``);
-    5. ``AntiCommuting``: ``-1`` only when BOTH sides are themselves
-       consistently odd (:class:`OrderProfile` ``odd``) and THE type judge
-       reads the product ``a·b`` as one a signed swap may reorder
-       (:func:`~jacopy.central.objects.kind.signed_swap_reading`: two
-       non-operators, or two abstract derivation atoms; else UNRECOGNIZED
-       ``order_operator`` — K-SAG F26-T T0 gate r3, ruling 1); one
-       ``AntiCommuting`` side commutes only past a partner SHOWN of even
-       degree that holds no ``AntiCommuting`` node; else UNRECOGNIZED
-       ``order_parity_unknown`` — unless that side is a graded value of odd
-       degree (``lawful``: the declaration says what THE degree law says),
-       which the typing of step 6 signs;
+    5. two OPERATORS (THE type judge reads the product ``a·b`` as a
+       composition, :func:`~jacopy.central.objects.kind.signed_swap_reading`)
+       trade places only by an order RELATION of the two, THE one reader
+       of the registry's relations
+       (:func:`~jacopy.central.objects.kind.operator_relation`; K-SAG F26-T):
+       the caller's axiom ``AntiCommute(D, E)`` / ``Commute(D, E)`` / a
+       vanishing ``Commutator(D, E)`` (``anticommute`` with ``-1``,
+       ``commute`` with ``+1``; the axiom is recorded and lands in the
+       verdict's ``requires``), or a square the library proves zero
+       (``d∘d``, ``ι_X∘ι_X``: ``anticommute``). No parity and no
+       declaration on ONE factor gives a composition a sign;
     6. the typing (THE type judge's factor classes, :func:`_order_by_typing`):
-       ``GradedCommutative`` pairs (under the same reading as step 5) and graded values swap with the Koszul
+       ``GradedCommutative`` pairs of values and graded values swap with the Koszul
        sign, a function commutes with a value, operator compositions keep
        their order. ``module=True`` asks the question of a ``C^∞``-module
        (a linear slot's scalar pull-out): a function commutes with every
@@ -771,11 +624,9 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
     if registry is None:
         registry = PropertyRegistry()
     pa, pb = order_profile(a, registry), order_profile(b, registry)
-    for p, x in ((pa, a), (pb, b)):
+    for p in (pa, pb):
         if p.declared:
             _record_order_reads(p, registry)
-        if p.odd:
-            _note_odd((x,), registry)
     if pa.budget or pb.budget:
         return Verdict(Status.UNRECOGNIZED, "budget"), None
     if pa.hidden or pb.hidden:
@@ -785,14 +636,14 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
     else:
         a_const, b_const = a in constants, b in constants
     # the declarations before the type (KC r4 M-3): a constant carrying an order declaration (a numeral
-    # declared NonCommuting / AntiCommuting / of a non-zero degree) is no free swap; its profile decides
+    # declared NonCommuting / of a non-zero degree) is no free swap; its profile decides
     a_const, b_const = a_const and not pa.declared, b_const and not pb.declared
     if a_const or b_const:
         return Verdict(Status.DEFINED, "real_constant"), Degree.const(0)
     # the factor's own declarations, read TRACKED as the product sort always did (an absent one is a
     # recorded hypothesis "relies on undeclared properties"); the tree's are in the profile
     own_nc = registry.has(a, NonCommuting) or registry.has(b, NonCommuting)
-    if pa.conflicting or pb.conflicting or pa.even or pb.even:
+    if pa.conflicting or pb.conflicting:
         if _same_base(a, b):
             return Verdict(Status.DEFINED, "same_base"), Degree.const(0)
         return Verdict(Status.UNRECOGNIZED, "order_conflict"), None
@@ -800,48 +651,23 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
         if _same_base(a, b):
             return Verdict(Status.DEFINED, "same_base"), Degree.const(0)
         return Verdict(Status.UNDEFINED, "order_forbidden"), None
-    if pa.anticommuting or pb.anticommuting:
-        return Verdict(Status.UNRECOGNIZED, "order_parity_unknown"), None
-    own_ac = (registry.has(a, AntiCommuting), registry.has(b, AntiCommuting))
-    if pa.odd or pb.odd or any(own_ac):
-        if pa.odd and pb.odd:
-            # THE type judge reads the product a·b (K-SAG F26-T T0 gate r3, ruling 1): the declared
-            # anticommutation is a SIGNED swap, admitted only for two non-operators (the wedge reading) or two
-            # abstract derivation atoms (the caller's axiom); an operator whose action the library knows passes
-            # nothing with a sign (``d·a = −a·d`` is no consequence: [d, a∧] = (da)∧)
-            from jacopy.central.objects.kind import signed_swap_reading  # noqa: WPS433 - THE type judge
+    from jacopy.central.objects.kind import operator_relation, signed_swap_reading  # noqa: WPS433 - THE type judge
 
-            if signed_swap_reading(a, b, registry) == "composition":
-                return Verdict(Status.UNRECOGNIZED, "order_operator"), None
-            return Verdict(Status.DEFINED, "anticommute"), Degree.const(1)
-        if (pa.odd or own_ac[0]) and (pb.odd or own_ac[1]):
-            return Verdict(Status.UNRECOGNIZED, "order_parity_unknown"), None
-        lone_a = pa.odd or own_ac[0]
-        other = b if lone_a else a
-        # a graded value whose AntiCommuting agrees with its odd degree (lawful): THE degree law, through
-        # the typing below, signs it against its partner; the caller's own AntiCommuting (an operator, an
-        # ungraded symbol) frees it only past a partner shown even
-        if not (pa if lone_a else pb).lawful and not _shown_even(other, registry):
-            return Verdict(Status.UNRECOGNIZED, "order_parity_unknown"), None
-    # an odd AntiCommuting node INSIDE a factor (o(X), a power of o): THE degree law signs it
+    if signed_swap_reading(a, b, registry) == "composition":
+        # two operators trade places only by an order RELATION of the two (K-SAG F26-T): the caller's axiom
+        # or a square the library proves zero — THE one reader of the registry's relations
+        relation = operator_relation(a, b, registry)
+        if relation is not None:
+            delta = relation[0]
+            record_order_scan(a, registry)
+            record_order_scan(b, registry)
+            return Verdict(Status.DEFINED, "anticommute" if delta.parity() == 1 else "commute"), delta
     verdict, delta = _order_by_typing(a, b, registry, module=module)
     if verdict.status is Status.DEFINED:
         # the typing's permission rests on the absent order declarations of both trees (KS-8)
         record_order_scan(a, registry)
         record_order_scan(b, registry)
     return verdict, delta
-
-
-def _shown_even(e: Expr, registry: PropertyRegistry) -> bool:
-    """THE degree law certifies ``e`` a concrete even degree."""
-    from jacopy.algebra.derivation import degree_of
-
-    try:
-        deg = degree_of(e, registry)
-    except (ValueError, TypeError):
-        return False
-    k = deg.as_int() if deg is not None else None
-    return k is not None and k % 2 == 0
 
 
 def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bool = False):
@@ -858,8 +684,9 @@ def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bo
         # THE type judge's reading of the product a·b (gate r3 ruling 1 / 1b): every signed swap below rests on it
         reading = signed_swap_reading(a, b, registry)
         if registry.has(a, GradedCommutative) and registry.has(b, GradedCommutative):
-            # the declared Koszul swap is a SIGNED swap: only where THE type judge reads the product as one
-            # a signed swap may reorder (no operator factor, or two abstract derivation atoms)
+            # the declared Koszul swap is a SIGNED swap of two VALUES: an operator composes (a
+            # GradedCommutative declaration on one is refused where it is made; read here, never a sign);
+            # both declarations are recorded, the caller's assumption of graded commutativity
             if reading == "composition":
                 return Verdict(Status.UNRECOGNIZED, "order_operator"), None
             return Verdict(Status.DEFINED, "koszul"), _degree_of(a, registry) * _degree_of(b, registry)
@@ -1045,11 +872,9 @@ def order_permits_permutation(factors, registry: Optional[PropertyRegistry]) -> 
     """May a normal form reorder ``factors`` (the children of one graded
     product, a wedge) by THE degree law's signs? When no factor holds an
     order declaration: yes (the typing's question, not this one). Otherwise
-    THE order judgment of EVERY pair must be ``DEFINED``: a consistently odd
-    ``AntiCommuting`` factor sorts with its ``-1`` (the degree law's sign),
-    a conflicting one (a function, or an even-degree value, also declared
-    ``AntiCommuting``), a ``NonCommuting`` one, one of no shown parity
-    stops the reordering (K-SAG F26-KO M-1, lane O step 9).
+    THE order judgment of EVERY pair must be ``DEFINED``: a conflicting
+    factor, a ``NonCommuting`` one, a hidden one stops the reordering
+    (K-SAG F26-KO M-1, lane O step 9).
 
     The normal form then signs and zeroes by THE degree law, so the
     judgment's sign must BE the degree law's for every pair: a pair the
@@ -1079,27 +904,9 @@ def _degree_law_parity(a: Expr, b: Expr, registry: Optional[PropertyRegistry]):
     from jacopy.algorithms.sort_product import _degree_of  # noqa: WPS433 - THE degree law (the sort's reader)
 
     try:
-        law = (_degree_of(a, registry) * _degree_of(b, registry)).parity()
-        if law is not None:
-            return law
-        pa, pb = _certified_parity(a, registry), _certified_parity(b, registry)
+        return (_degree_of(a, registry) * _degree_of(b, registry)).parity()
     except Exception:  # noqa: BLE001 - an unreadable degree shows no parity (never a permission)
         return None
-    return None if pa is None or pb is None else pa * pb
-
-
-def _certified_parity(x: Expr, registry: Optional[PropertyRegistry]):
-    """The parity of ``x``'s degree: THE degree law's when decided, else ``1``
-    for a factor THE order judgment reads as a consistently odd
-    ``AntiCommuting`` element (a symbolic degree under the condition "it is
-    odd", which the verdict records; K-SAG F26-T T0 gate r3, KT K-3), else
-    ``None``."""
-    from jacopy.algorithms.sort_product import _degree_of  # noqa: WPS433
-
-    p = _degree_of(x, registry).parity()
-    if p is not None:
-        return p
-    return 1 if order_profile(x, registry).odd else None
 
 
 def _judged_swap_parity(a: Expr, b: Expr, registry: Optional[PropertyRegistry]):
@@ -1162,7 +969,6 @@ def order_sorted_factors(items, symmetry=None, parities=None, registry: Optional
     if order_permits_permutation(items, registry):
         if symmetry is None:
             return None
-        parities = order_parities(items, parities, registry)
         if admit_zero:
             r = canonical_slots(items, symmetry, parities=parities, registry=registry)
         else:
@@ -1191,32 +997,6 @@ def order_sorted_factors(items, symmetry=None, parities=None, registry: Optional
     return r
 
 
-def order_parities(items, parities, registry: Optional[PropertyRegistry]):
-    """The degree parities a graded product's slot canonicalization signs by,
-    once THE order judgment admitted the permutation of ``items``
-    (:func:`order_permits_permutation`): ``parities`` (the wedge's degrees),
-    with each slot whose degree is symbolic of an undecided parity replaced by
-    ``1`` where the judgment reads the factor as a consistently odd
-    ``AntiCommuting`` element (:func:`_certified_parity`; its condition "the
-    degree is odd" was recorded by the judgment). One reading for the wedge
-    and the product spellings (K-SAG F26-T T0 gate r3, KT K-3:
-    ``bk ∧ cm = −cm ∧ bk`` as ``bk·cm = −cm·bk``)."""
-    from jacopy.core.symbolic_degree import Degree
-
-    if parities is None:
-        return None
-    out = []
-    for x, p in zip(items, parities):
-        if isinstance(p, Degree) and p.parity() is None:
-            try:
-                if _certified_parity(x, registry) == 1:
-                    p = Degree.const(1)
-            except Exception:  # noqa: BLE001 - an unreadable degree keeps the wedge's own (undecided) reading
-                pass
-        out.append(p)
-    return tuple(out)
-
-
 def record_order_permutation(factors, registry: Optional[PropertyRegistry]) -> None:
     """A normal form that DID reorder or zero ``factors`` (the children of a
     graded product) records what the move rests on: the absent / present
@@ -1232,31 +1012,19 @@ def order_agreement_refusal(lhs: Expr, rhs: Expr, registry: Optional[PropertyReg
     a strategy that decides the goal from a model of its own (agreement on
     generic sections evaluates the sides by the degree law alone) asks THE
     order judgment first (K-SAG F26-KO S-1 (b), K-5; K1 K-1). ``None`` when
-    no node of either side holds an order declaration, or when every one is
-    a consistently odd ``AntiCommuting`` node and THE order judgment admits
-    the reordering of every product / wedge of the sides
-    (:func:`order_permits_permutation`): there the degree law and the
-    declarations agree. Otherwise the reason (a conflicting declaration, an
-    even-degree ``AntiCommuting`` value, ``NonCommuting``, an
-    ``AntiCommuting`` node of no shown parity, a hidden declaration, the
-    budget): the strategy refuses, it never picks one reading."""
-    from jacopy.core.expr import Product as _Product
-    from jacopy.core.fields import iter_identity_nodes
-    from jacopy.core.wedge import Wedge
-
+    no node of either side holds an order declaration: there the degree law
+    is the only reading. Otherwise the reason (a conflicting declaration,
+    ``NonCommuting``, a hidden declaration, the budget): the strategy
+    refuses, it never picks one reading. (An order RELATION of two operators
+    is the caller's axiom about a composition, which agreement on generic
+    sections does not model: a side whose products hold such a pair is
+    judged by the rewriting strategies, never by a second reading.)"""
     for side in (lhs, rhs):
         p = order_profile(side, registry)
         if p.declared:  # a side without order declarations: nothing for the judgment to refuse
             _record_order_reads(p, registry)
-            if p.budget or p.hidden or p.conflicting or p.even or p.noncommuting or p.anticommuting:
-                return (f"the order declarations of {side._repr_inner()} are THE order judgment's "
-                        "(conflicting, NonCommuting, no shown parity or hidden): no second reading")
-            for n in iter_identity_nodes(side):
-                # a REFUSAL reads a caller's product / wedge subclass as one too (stricter, never a
-                # permission; the rewriting reads ask library_instance)
-                if isinstance(n, (_Product, Wedge)) and not order_permits_permutation(n.children, registry):
-                    return (f"THE order judgment refuses to reorder {n._repr_inner()}: "
-                            "no second reading of its AntiCommuting factors")
+            return (f"the order declarations of {side._repr_inner()} are THE order judgment's "
+                    "(conflicting, NonCommuting or hidden): no second reading")
     for side in (lhs, rhs):
         record_order_scan(side, registry)  # the accepted reading rests on the absent declarations too
     return None
@@ -1264,7 +1032,7 @@ def order_agreement_refusal(lhs: Expr, rhs: Expr, registry: Optional[PropertyReg
 
 def _declared_noncommuting(c: Expr, registry: Optional[PropertyRegistry]) -> bool:
     """Does ``c`` hold, anywhere in its tree, an order declaration that
-    restricts a move (``NonCommuting``, ``AntiCommuting``, a hidden order
+    restricts a move (``NonCommuting``, a hidden order
     declaration; :func:`order_profile`)? The legacy guard of
     :func:`scalar_split` and of the wedge normal form, retired in lane O step 9
     (both now ask THE order judgment); kept as a report; reads untracked."""
@@ -1275,14 +1043,11 @@ def order_conflicts(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:
     """The nodes of ``expr`` whose declarations disagree on whether they may
     move past another factor, each with what disagrees: ``(node, why)``.
     A ``C^∞(M)`` function by THE type source (:func:`is_pullable_scalar`)
-    that the caller ALSO declared ``NonCommuting`` / ``AntiCommuting``, a
-    numeral declared of a non-zero degree (:class:`OrderProfile`
-    ``conflicting``), a graded value of an even degree declared
-    ``AntiCommuting`` (``even``: its degree says it commutes). THE order
+    that the caller ALSO declared ``NonCommuting``, a numeral declared of a
+    non-zero degree (:class:`OrderProfile` ``conflicting``). THE order
     judgment never moves such a factor (K-SAG F25-6 lane O); a verdict that
-    leaves the goal open names them and the conflicting declaration
-    (MERGE-F26-OC: an even-degree value is no "function"). Sorted by
-    display; reads the registry untracked (a report, never a licence)."""
+    leaves the goal open names them and the conflicting declaration. Sorted
+    by display; reads the registry untracked (a report, never a licence)."""
     if registry is None:
         return ()
     found = {}
@@ -1291,16 +1056,43 @@ def order_conflicts(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:
         for n in profile.conflicting:
             if isinstance(n, (Integer, Rational)):
                 why = "a numeral also declared of a non-zero degree"
-            elif any(m is n for m in profile.ambiguous):
-                why = "a function (Graded(0)) also declared AntiCommuting"
             else:
                 why = "a function (Graded(0)) also declared NonCommuting"
             found.setdefault(n._repr_inner(), (n, why))
-        named = {id(n): why for n, why in profile.contradictions}
-        for n in profile.even:
-            why = named.get(id(n), "a value of even degree also declared AntiCommuting")
-            found.setdefault(n._repr_inner(), (n, why))
     return tuple(found[k] for k in sorted(found))
+
+
+def one_sided_graded_commutative(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:
+    """The products of ``expr`` (``Product`` / ``Wedge`` nodes) in which some
+    factors are declared ``GradedCommutative`` and some are not (K-SAG F26-T,
+    AC step ruling 3): ``(product, declared, undeclared)`` with the factors'
+    displays. A one-sided declaration gives no sign — the Koszul swap of THE
+    order judgment needs it on BOTH factors — and it is never silent: a
+    verdict that leaves the goal open names it (:func:`jacopy.proof.result.with_order_conflicts`).
+    ℝ-constants are no partners (they commute freely). Reads untracked (a
+    report, never a licence)."""
+    if registry is None or not isinstance(expr, Expr):
+        return ()
+    from jacopy.core.fields import iter_identity_nodes
+    from jacopy.core.properties import GradedCommutative
+    from jacopy.core.wedge import Wedge
+
+    out = []
+    with registry.untracked():
+        try:
+            nodes = list(iter_identity_nodes(expr))
+        except Exception:  # noqa: BLE001 - a tree the walk cannot read reports nothing (never a licence)
+            return ()
+        for n in nodes:
+            if not isinstance(n, (Product, Wedge)):
+                continue
+            factors = [c for c in n.children if not is_real_constant(c, registry, record=False)]
+            have = [c for c in factors if registry.get(c, GradedCommutative) is not None]
+            lack = [c for c in factors if registry.get(c, GradedCommutative) is None]
+            if have and lack:
+                out.append((n._repr_inner(), tuple(c._repr_inner() for c in have),
+                            tuple(c._repr_inner() for c in lack)))
+    return tuple(out)
 
 
 def declared_real_constant(
@@ -1312,15 +1104,15 @@ def declared_real_constant(
     for ``expr`` certify an ℝ-constant —
     :func:`~jacopy.core.properties.scalar_contract_certified` on
     ``Scalar`` (shadowing already applied by the registry), ``Graded``,
-    ``NonCommuting``, ``AntiCommuting``.
+    ``NonCommuting``.
 
     Reads. A NEGATIVE Scalar answer is pre-filtered with
     :meth:`~jacopy.core.registry.PropertyRegistry.peek` and NOT
     recorded as a hypothesis; a positive one is re-queried with ``get``
-    (the visible Scalar) and the three clash answers are read RAW
+    (the visible Scalar) and the two clash answers are read RAW
     (:meth:`~jacopy.core.registry.PropertyRegistry.lookup`, recorded as
     raw facts — a visibility filter never hides a clash), so
-    all four become the hypotheses of the step that relies on them. Why the negative is not
+    all three become the hypotheses of the step that relies on them. Why the negative is not
     a hypothesis (the documented contract, locked by
     ``test_m1_1_negative_scalar_answers_are_not_hypotheses``): constants
     are functions, so every rewrite the engine performs for a
@@ -1342,7 +1134,7 @@ def declared_real_constant(
         # the clash is decided on the RAW declarations: a
         # visibility filter (axioms whitelist / strict mode) narrows
         # which Scalar declaration may be USED, it never hides the
-        # Graded / NonCommuting / AntiCommuting that make the
+        # Graded / NonCommuting that make the
         # expression a non-constant — shadowing in the registry uses
         # the raw declarations for the same reason
         from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
@@ -1351,7 +1143,6 @@ def declared_real_constant(
         raw = (  # recorded as RAW facts
             declared_graded(expr, registry, read="raw_recorded" if record else "raw"),
             registry.lookup(expr, NonCommuting, record=record).prop,
-            registry.lookup(expr, AntiCommuting, record=record).prop,
         )
         return scalar_contract_certified(scalar, *raw)
 
@@ -1371,7 +1162,7 @@ def is_real_constant(
     ``True`` for a numeral, or for an ATOM that is (1) certified by the
     registry (:func:`declared_real_constant`: effective ``Scalar`` —
     shadowing applied — and no ``Graded(k ≠ 0)`` / symbolic degree /
-    ``NonCommuting`` / ``AntiCommuting``) and (2) of ``function`` kind
+    ``NonCommuting``) and (2) of ``function`` kind
     for the ONE type source :func:`~jacopy.central.objects.kind.kind_of`
     (a vector field, an operator or a form of non-zero degree declared
     Scalar is NOT a constant — default-reject). Anything else: ``False``.
@@ -1389,8 +1180,7 @@ def is_real_constant(
             from jacopy.central.objects.kind import declared_graded  # noqa: WPS433 - THE degree judge (F26-T T0.0)
 
             own = (declared_graded(expr, registry, read="raw_recorded" if record else "raw"),
-                   registry.lookup(expr, NonCommuting, record=record).prop,
-                   registry.lookup(expr, AntiCommuting, record=record).prop)
+                   registry.lookup(expr, NonCommuting, record=record).prop)
             if not plain_degree_zero(*own):
                 return False
         return True

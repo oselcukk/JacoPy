@@ -166,8 +166,8 @@ class Leads(Requirement):
     order-relevant is written before it), is pulled out to the front in
     place: THE order-preserving pull admits it
     (:func:`jacopy.central.calculus.scalars.order_leads`; a function
-    declared ``NonCommuting`` leads, one also declared ``AntiCommuting``
-    never; K-SAG F26-KO r2 M-3, lead decision A). The rule that declares
+    declared ``NonCommuting`` leads, a numeral declared of a non-zero
+    degree never; K-SAG F26-KO r2 M-3, lead decision A). The rule that declares
     it vouches for the position; the judge decides the factor."""
 
     factor: Expr

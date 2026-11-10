@@ -682,8 +682,8 @@ def _expand_leibniz(
     degrees: List[Degree] = []
     # THE order judgment of every factor the operator passes (all but the last; K-SAG F25-6
     # lane O, lead decision 3 of F25G5), whatever its degree (F26-O r3 item 7: a degree-0 D
-    # passes them too): a factor whose declarations conflict (a function also declared
-    # AntiCommuting) is passed by no rule — the node stays inert
+    # passes them too): a factor whose declarations conflict (a numeral declared of a
+    # non-zero degree) is passed by no rule — the node stays inert
     from jacopy.central.calculus.scalars import order_passable, passes_written_content  # noqa: WPS433
 
     # and the content the operator writes BEFORE its operand (``ι̃_a(f·X)`` IS ``⟨a, f·X⟩``: f passes a;

@@ -132,7 +132,7 @@ class Scalar(Property):
     THE predicate is
     :func:`~jacopy.central.calculus.scalars.is_real_constant` (a numeral,
     or an atom of function kind whose effective answer is Scalar with
-    no Graded(k ≠ 0) / NonCommuting / AntiCommuting); the engine's
+    no Graded(k ≠ 0) / NonCommuting); the engine's
     contract step, product_rule, sort_product, degree_of, kind_of,
     AgreementOnGenerators, the diagnostics and the model oracle all
     call it — nothing else decides "is this a constant". The facts it
@@ -143,7 +143,7 @@ class Scalar(Property):
     (class or predicate) is inherited by an expression only when
     nothing STRICTLY MORE SPECIFIC says what that expression is: an
     exact ``Graded(k)`` (any ``k``, ``0`` included — ``functions(...)``
-    declares ``Graded(0)``) or ``NonCommuting`` / ``AntiCommuting``
+    declares ``Graded(0)``) or ``NonCommuting``
     shadows a class-level Scalar, and a class-level one shadows a
     predicate-level Scalar. Mathematically: ``Graded(0)`` on ``f`` says
     "``f`` is a degree-0 element (a function)", and a function never
@@ -156,7 +156,7 @@ class Scalar(Property):
 
     CONTRADICTION. Where the Scalar is NOT shadowed (it is at least as
     specific as the clashing declaration) and the effective answers
-    also give ``Graded(k ≠ 0)``, ``NonCommuting`` or ``AntiCommuting``,
+    also give ``Graded(k ≠ 0)`` or ``NonCommuting``,
     the declaration is refused with :class:`ScalarContractError`
     (:func:`scalar_contract_clash`), on every path and in every order,
     retract included. A symbolic degree is not provably non-zero: it is
@@ -174,16 +174,14 @@ class Scalar(Property):
     """
 
 
-def scalar_contract_clash(graded, noncommuting, anticommuting):
+def scalar_contract_clash(graded, noncommuting):
     """The ONE definition of a declaration that CONTRADICTS an
     effective (unshadowed) ``Scalar`` on the same expression: a
-    ``Graded`` whose degree is a non-zero CONSTANT, a ``NonCommuting``
-    or an ``AntiCommuting``. Returns the clashing property or ``None``.
+    ``Graded`` whose degree is a non-zero CONSTANT or a ``NonCommuting``.
+    Returns the clashing property or ``None``.
     A symbolic degree is not provably non-zero and does not clash."""
     if noncommuting is not None:
         return noncommuting
-    if anticommuting is not None:
-        return anticommuting
     if graded is not None:
         from jacopy.central.objects.kind import graded_degree  # noqa: WPS433 - THE degree judge (F26-T T0.0 r1)
 
@@ -193,13 +191,12 @@ def scalar_contract_clash(graded, noncommuting, anticommuting):
     return None
 
 
-def plain_degree_zero(graded, noncommuting, anticommuting) -> bool:
-    """The ONE rule "no ``NonCommuting``, no ``AntiCommuting``, ``Graded``
-    absent or the CONSTANT ``0``" (a symbolic degree certifies nothing;
-    default-reject). Shared by the ℝ-constant certificate below and by
-    the f·D commutation certificate of AgreementOnGenerators
-    (:func:`jacopy.proof.strategies._plain_atom`)."""
-    if noncommuting is not None or anticommuting is not None:
+def plain_degree_zero(graded, noncommuting) -> bool:
+    """The ONE rule "no ``NonCommuting``, ``Graded`` absent or the CONSTANT
+    ``0``" (a symbolic degree certifies nothing; default-reject). Shared by
+    the ℝ-constant certificate below and by the f·D commutation certificate
+    of AgreementOnGenerators (:func:`jacopy.proof.strategies._plain_atom`)."""
+    if noncommuting is not None:
         return False
     if graded is None:
         return True
@@ -208,13 +205,13 @@ def plain_degree_zero(graded, noncommuting, anticommuting) -> bool:
     return graded_degree(graded).as_int() == 0
 
 
-def scalar_contract_certified(scalar, graded, noncommuting, anticommuting) -> bool:
+def scalar_contract_certified(scalar, graded, noncommuting) -> bool:
     """The ONE registry-level certificate of the ℝ-constant: an
     effective ``Scalar`` answer and :func:`plain_degree_zero` on the
-    other three answers (stricter than :func:`scalar_contract_clash`).
+    other two answers (stricter than :func:`scalar_contract_clash`).
     The structural half (the atom is of function kind) is added by
     :func:`~jacopy.central.calculus.scalars.is_real_constant`."""
-    return scalar is not None and plain_degree_zero(graded, noncommuting, anticommuting)
+    return scalar is not None and plain_degree_zero(graded, noncommuting)
 
 
 @dataclass(frozen=True)
@@ -356,12 +353,27 @@ class NonCommuting(Property):
 
 @dataclass(frozen=True)
 class AntiCommuting(Property):
-    """Expression anti-commutes past other ``AntiCommuting`` factors.
+    """REMOVED: a per-object anticommutation marker (K-SAG F26-T).
 
-    Satisfies ``a * b = - b * a`` at the element level. This is the
-    ungraded version, :class:`GradedCommutative` is the right choice
-    when signs depend on degrees.
-    """
+    To anticommute is not a property of one object: it is a relation
+    between two objects in a given product. The marker said two things at
+    once — "anticommutes with the other marked factors" and "is an odd
+    element" — which agree in an exterior algebra but not under
+    composition (an odd derivation ``D`` has ``D∘D = ½[D, D]``, an even
+    derivation, which is not zero in general). Declaring it is refused on
+    every route (:meth:`~jacopy.core.registry.PropertyRegistry.declare`,
+    ``declare_for_class``, ``declare_for_predicate``) with
+    :class:`~jacopy.errors.ConflictingDeclarationError`, naming what to
+    declare instead:
+
+    * a form, a multivector: the parity is read from the degree
+      (``Graded(2*j + 1)`` for a symbolic odd degree);
+    * a plain symbol: :class:`GradedCommutative` and an odd ``Graded``
+      degree;
+    * an operator: the relation itself, :class:`AntiCommute` /
+      :class:`Commute` (or ``declare_anticommuting``).
+
+    The class stays importable so that the refusal can say this."""
 
 
 @dataclass(frozen=True)
@@ -372,4 +384,92 @@ class GradedCommutative(Property):
     An element that is both ``Graded(degree=d)`` and ``GradedCommutative``
     is the typical case for symbols living in a graded-commutative
     algebra (differential forms, polyvector fields, and so on).
+
+    Read only for a pair of factors that BOTH carry it, neither of them an
+    operator: the sign is the Koszul sign of their degrees, and the swap
+    records both declarations among the verdict's ``requires`` (graded
+    commutativity is the caller's assumption: in a Clifford algebra odd
+    elements do not anticommute). A factor declared next to one that is
+    not gives no sign, and the verdict's reason names the factor that
+    lacks it. Declared on an operator it is refused: composition is not
+    graded commutative (declare :class:`AntiCommute` / :class:`Commute`).
     """
+
+
+@dataclass(frozen=True)
+class Vanishes(Property):
+    """The expression is zero. Read on one subject only: the graded
+    commutator ``Commutator(D, E)`` of two operator atoms,
+    ``[D, E] = D∘E − (−1)^{|D||E|} E∘D = 0``. The registry turns it into
+    the order relation it states (:class:`AntiCommute` when ``|D||E|`` is
+    odd, :class:`Commute` when it is even); when the parity of ``|D||E|``
+    is not decided by the degrees, the declaration is refused (declare the
+    relation itself). Declared on any other subject it is refused (no
+    judge reads it there)."""
+
+
+@dataclass(frozen=True)
+class OrderRelation(Property):
+    """The STORED form of an order relation between two operator atoms
+    (:class:`AntiCommute`, :class:`Commute`, ``Commutator(D, E)`` +
+    :class:`Vanishes`): ``D∘E = sign · E∘D``, stored on the key
+    ``Commutator(D, E)`` (the pair in the canonical order). Not declared
+    directly: the registry builds it from a statement and refuses it
+    otherwise. A verdict that uses it records it among its ``requires`` as
+    ``caller axiom: <statement>``; retracting it (``retract(AntiCommute(D,
+    E))``) withdraws every verdict that rests on it."""
+
+    sign: int
+    statement: str
+
+
+class RelationStatement:
+    """A caller's statement of an order relation between two operator
+    atoms, declared with ``registry.declare(statement)`` and withdrawn with
+    ``registry.retract(statement)``. It is the caller's axiom, read only by
+    THE order judgment (:func:`~jacopy.central.calculus.scalars.order_judgment`),
+    also inside a longer product (``E·D·D``, ``F·D·E``). Accepted between two
+    abstract operator atoms (``Derivation("D", 1)``), or an abstract one and
+    a library operator (``d``, ``ι_X``, ``L_X``); refused between two library
+    operators (their commutator is a library theorem), between an operator
+    and a value (``[D, a∧] = (Da)∧``: what is meant is ``D(a) = 0``), and
+    between two values (the wedge sign comes from the degrees)."""
+
+    __slots__ = ("_left", "_right")
+
+    #: the sign of ``left∘right = sign · right∘left``
+    sign = 0
+
+    def __init__(self, left, right) -> None:
+        from jacopy.core.expr import Expr  # noqa: WPS433 - the expression layer imports this module
+
+        if not isinstance(left, Expr) or not isinstance(right, Expr):
+            raise TypeError(f"{type(self).__name__}(left, right) relates two expressions")
+        self._left = left
+        self._right = right
+
+    @property
+    def left(self):
+        return self._left
+
+    @property
+    def right(self):
+        return self._right
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self._left!r}, {self._right!r})"
+
+
+class AntiCommute(RelationStatement):
+    """``D∘E = −E∘D`` (``AntiCommute(D, D)``: ``D∘D = 0``), the caller's axiom
+    (:class:`RelationStatement`)."""
+
+    __slots__ = ()
+    sign = -1
+
+
+class Commute(RelationStatement):
+    """``D∘E = E∘D``, the caller's axiom (:class:`RelationStatement`)."""
+
+    __slots__ = ()
+    sign = 1

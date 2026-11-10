@@ -393,7 +393,7 @@ class AgreementOnGenerators(Strategy):
         # D²(x·x) = 2 for D(x) = 1. Refuse anything not certified as
         # a derivation expression.
         # the certificate's registry reads (the coefficient's kind and
-        # commutativity, the generators' NonCommuting / AntiCommuting /
+        # commutativity, the generators' NonCommuting /
         # Graded answers) are HYPOTHESES of the step: a
         # theorem c·D = E proved with c a function must not be cited
         # where c is NonCommuting

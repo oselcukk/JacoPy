@@ -1440,7 +1440,7 @@ class HeadScalarDefinition(Definition):
         # had its own copy): a ZERO multiple stays in the head slot (whether
         # ⟨0·α, Y⟩ is 0 is THE typed zero judgment's — pulled out, 0·⟨α, Y⟩ would
         # hide a typed form behind an evaluation, K-SAG MERGE2), and a function
-        # declared NonCommuting / AntiCommuting, or one behind an operator, never
+        # declared NonCommuting, or one behind an operator, never
         # moves
         from jacopy.central.calculus.scalars import scalar_split
 
@@ -1901,7 +1901,7 @@ class PairingVectorScalarDefinition(Definition):
 
     def _slot_split(self, v: Expr, expr: Expr):
         # THE scalar pull-out (scalars.scalar_split): a function declared
-        # NonCommuting / AntiCommuting, or one behind an operator, never moves
+        # NonCommuting, or one behind an operator, never moves
         # (K-SAG F25-5 lane D: this rule had its own copy of the pull-out); the
         # pulled factor passes what is written before its slot (_passes)
         from jacopy.central.calculus.scalars import scalar_split

@@ -963,207 +963,10 @@ def _judged(expr, reading: DegreeReading, kind: str = "unknown") -> DegreeReadin
     return replace(reading, equation=gap)
 
 
-def parity_gradings(expr) -> "List[Degree]":
-    """THE gradings the TYPE of ``expr`` gives it without a registry, in
-    which an ``AntiCommuting`` declaration must read it odd (K-SAG F26-T
-    T0 gate r2, ruling 1c): its OPERATOR degree (a composition product
-    grades by it: ``X·X`` is ``X∘X``) and its EXTERIOR degree (a wedge
-    grades by it), the distinct ones, in that order. A form, ``d``,
-    ``ι_X``, ``Derivation("Dn", n)`` give one degree (the two agree); a
-    vector field gives two of different parities (operator 0, exterior 1:
-    no product reads it odd in both); a bare symbol gives none."""
-    reading = degree_reading(expr, None, operator=True)
-    out = []
-    for g in (reading.operator_degree, reading.exterior_degree):
-        if g is not None and all(g != h for h in out):
-            out.append(g)
-    return out
-
-
-def class_parity_gradings(cls) -> "Optional[List[Degree]]":
-    """The gradings every instance of the library class ``cls`` has (the
-    class route of :func:`parity_gradings`): a vector-field class its
-    operator 0 and exterior 1, a class of one exterior degree that degree
-    (:func:`class_degree_reading`), none for a class whose instances carry
-    no degree (``Symbol``); ``None`` when its instances carry degrees of
-    their own (each instance is read where it is read)."""
-    from jacopy.central.objects.vector_field import VectorField  # noqa: WPS433
-
-    if issubclass(cls, VectorField):
-        return [Degree.const(0), Degree.const(1)]
-    varies, own = class_degree_reading(cls)
-    if varies:
-        return None
-    return [] if own is None else [own]
-
-
-def _with_declared(gradings, declared) -> "List[Degree]":
-    """``gradings`` and the declared degree ``declared`` (when given and not already one of them)."""
-    out = list(gradings)
-    if declared is not None and all(declared != g for g in out):
-        out.append(declared)
-    return out
-
-
-def degree_is_even(g: Degree) -> bool:
-    """Is the degree ``g`` provably even (its parity decided, and 0)?"""
-    return g.parity() == 0
-
-
-def _odd_condition(g: Degree, tag, space: str) -> Degree:
-    """The integer equation "``g`` is odd": ``g − 2t − 1 = 0`` with ``t`` a
-    fresh integer witness, named by ``tag`` inside the witness name space
-    ``space`` (:data:`_WITNESS`: the registry's equations; :data:`_READ_WITNESS`:
-    the conditions one reading adds; :data:`_EVEN_WITNESS`: the question
-    "is it forced odd"). The spaces are disjoint, and no degree variable of
-    the caller's spells a name of them: a reading's witness never names a
-    witness of the registry's, so two unrelated subjects are never joined
-    through a shared witness (K-SAG F26-T T0 gate r3, M-1)."""
-    if space not in _WITNESS_SPACES:
-        raise ValueError(f"unknown witness name space {space!r}")
-    return g - Degree.var(f"{space}{tag}") * 2 - 1
-
-
-def _even_condition(g: Degree, tag, space: str) -> Degree:
-    """The integer equation "``g`` is even": ``g − 2t = 0`` (witness named as in :func:`_odd_condition`)."""
-    if space not in _WITNESS_SPACES:
-        raise ValueError(f"unknown witness name space {space!r}")
-    return g - Degree.var(f"{space}{tag}") * 2
-
-
-#: the name space of the integer witnesses of the REGISTRY's parity conditions (:func:`_registry_degree_equations`)
-_WITNESS = "·parity·"
-#: the name space of the witnesses one READING adds to the registry's system (:func:`anticommuting_parity`)
-_READ_WITNESS = "·read-parity·"
-#: the name space of the witness of the question "is the degree forced odd" (:func:`_forced_odd`)
-_EVEN_WITNESS = "·even-parity·"
-_WITNESS_SPACES = (_WITNESS, _READ_WITNESS, _EVEN_WITNESS)
-
-
-def anticommuting_parity(expr, registry=None, *, note: bool = False) -> Optional[bool]:
-    """THE parity reading of an ``AntiCommuting`` declaration on ``expr``
-    (K-SAG F26-T T0.0 gate r1, K1 S-1; gate r2 ruling 1): an anticommuting
-    element is ODD, so the declaration is a degree reading and goes through
-    this judge, WITH the registry.
-
-    The degrees read: the gradings its type gives it (:func:`parity_gradings`:
-    operator and exterior), and the ``Graded`` degree the registry declares
-    for it (exact or by class). Each must be odd:
-
-    * one provably even (``Derivation("Dz", 0)``, ``L_X``, a metric, a
-      vector field's operator degree 0, ``Graded(2)``) — the declaration
-      contradicts the node: :class:`~jacopy.errors.ConflictingDeclarationError`,
-      nothing reads it as odd;
-    * all provably odd (``d``, ``ι_X``) — ``True``;
-    * some symbolic of an undecided parity (``Derivation("Dn", n)``) — each
-      "is odd" is an integer equation (``n − 2t − 1 = 0``) solved TOGETHER
-      with the equations of the registry's declarations (:func:`inconsistent_degree_equations`:
-      every symbolic ``Graded`` and every ``AntiCommuting`` parity condition
-      of the registry): no common integer solution (``n`` odd with ``n = 2``,
-      ``n`` odd with ``n + 1`` odd) contradicts the node. Else, an EXACT
-      declaration on ``expr`` (its condition is one of the registry's
-      equations, so every reading is judged against every other) is read
-      odd under the condition, stated as the caller's assumption when
-      ``note`` (a verdict that relies on the oddness records it); a
-      declaration by CLASS (whose instances the registry's equations do not
-      list) is read odd only where the registry's equations force the
-      degree odd, else no parity is shown (``False``);
-    * no degree at all (a bare symbol with no ``Graded``) — ``None``: the
-      declaration itself is the reading.
-
-    ``NonCommuting`` states no parity (only that no move is licensed); no
-    other library order property implies one."""
-    # a verdict that relies on the oddness (``note``) records the Graded it read, as a raw fact
-    gradings = _with_declared(parity_gradings(expr), declared_degree(
-        expr, registry, read="raw_recorded" if note else "raw") if registry is not None else None)
-    if not gradings:
-        return None
-    from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
-
-    even = next(iter(g for g in gradings if degree_is_even(g)), None)
-    if even is not None:
-        raise ConflictingDeclarationError(
-            f"{expr!r} is declared AntiCommuting (an odd element) but its degree {even} is even: "
-            "the declaration contradicts the node, and no reading uses it"
-        )
-    open_ = [g for g in gradings if g.parity() is None]
-    if not open_:
-        return True
-    if registry is not None:
-        why = inconsistent_degree_equations(registry, extra=tuple(
-            _odd_condition(g, i, _READ_WITNESS) for i, g in enumerate(open_)))
-        if why is not None:
-            raise ConflictingDeclarationError(
-                f"{expr!r} is declared AntiCommuting (an odd element), which reads its degree "
-                f"{' and '.join(str(g) for g in open_)} odd: {why}"
-            )
-        if not _exact_anticommuting(expr, registry):
-            # a class's declaration: its instance's oddness is not among the registry's equations — read
-            # only where they force it, and then the forcing declarations are what the verdict rests on
-            forcing = [_forced_odd(registry, g) for g in open_]
-            if any(f is None for f in forcing):
-                return False
-            if note:
-                subjects = []
-                for f in forcing:
-                    subjects.extend(s for s in f if not any(s is t for t in subjects))
-                _record_forcing(expr, open_, subjects, registry)
-    if note:
-        from jacopy.core.trust import note_user_assumption  # noqa: WPS433
-
-        note_user_assumption(expr, f"its AntiCommuting declaration reads it odd: its own degree "
-                                   f"{' and '.join(str(g) for g in open_)} is odd")
-    return True
-
-
-def _exact_anticommuting(expr, registry) -> bool:
-    """Is ``expr`` itself (not only its class) a subject of the registry's
-    store (:func:`_degree_declarations`: declared ``AntiCommuting`` or
-    ``Graded`` exactly), so that its parity condition is one of the
-    registry's equations (:func:`_registry_degree_equations`)?"""
-    from jacopy.core.trust import same_value  # noqa: WPS433
-
-    return not _edged_library_node(expr) and any(
-        cls is None and same_value(e, expr) for e, cls, _, _ in _degree_declarations(registry))
-
-
-def _forced_odd(registry, g: Degree) -> Optional[list]:
-    """Do the registry's equations force ``g`` odd ("``g`` even" has no
-    common integer solution with them; a system the solver cannot decide
-    forces nothing)? The subjects (nodes, classes) whose declarations'
-    equations force it — the part of the system the question reaches —
-    or ``None`` when ``g`` is not forced odd."""
-    part, subjects = _connected_pairs((_even_condition(g, 0, _EVEN_WITNESS),), _registry_degree_equations(registry))
-    status, _ = _integer_status(part)
-    return subjects if status == "infeasible" else None
-
-
-def _record_forcing(expr, open_, subjects, registry) -> None:
-    """A verdict that relies on a class-route oddness the registry's equations
-    FORCE records what forces it (K-SAG F26-T T0 gate r3, KT K-1): each
-    forcing node's ``Graded`` / ``AntiCommuting`` declaration as a raw fact
-    (a citing registry without it answers differently), and the forcing as
-    the caller's assumption on ``expr``."""
-    from jacopy.central.calculus.scalars import record_order_declarations  # noqa: WPS433 - O's raw order reads
-    from jacopy.core.trust import note_user_assumption  # noqa: WPS433
-
-    names = []
-    for s in subjects:
-        if isinstance(s, type):
-            names.append(f"the declarations on the class {s.__name__}")
-            continue
-        declared_graded(s, registry, read="raw_recorded")
-        record_order_declarations(s, registry)  # its AntiCommuting (present or absent), as a raw fact
-        names.append(f"the declarations on {s._repr_inner() if isinstance(s, Expr) else s!r}")
-    note_user_assumption(expr, f"its degree {' and '.join(str(g) for g in open_)} is odd as forced by "
-                               f"{', '.join(names) if names else 'the registry'}")
-
-
 def inconsistent_degree_equations(registry, *, extra=(), affected=None) -> Optional[str]:
     """Why the integer equations of the registry's degree declarations
     (:func:`_registry_degree_equations`: each symbolic ``Graded`` on a node
-    or a class whose type gives it its own degree, ``declared − own = 0``;
-    each ``AntiCommuting``'s "its degree is odd", ``g − 2t − 1 = 0``),
+    or a class whose type gives it its own degree, ``declared − own = 0``),
     together with ``extra``, have no common integer solution in the part of
     the system ``extra`` touches — or ``None`` when they have one (K-SAG
     F26-T T0.0 gate r1, KT K-2; gate r2 ruling 2: a jointly inconsistent
@@ -1236,29 +1039,22 @@ def _registry_degree_equations(registry) -> "List[Tuple[object, Degree]]":
       differ symbolically (``Graded(n)`` on a 1-form, ``Graded(3)`` on a
       form of degree ``n``): ``declared − own = 0``, the own degree read
       from the type without a registry (a caller's stated degree is
-      recorded as it is read);
-    * an ``AntiCommuting`` on a leaf node or on a class of fixed gradings:
-      for each of its degrees (:func:`parity_gradings` / :func:`class_parity_gradings`
-      and the ``Graded`` the registry declares for it) that is not provably
-      odd, "it is odd": ``g − 2t − 1 = 0`` (a provably even one is an
-      equation with no solution).
+      recorded as it is read).
+
+    (A parity is read from the degree alone: no declaration states one of
+    its own; the removed per-object ``AntiCommuting`` added none.)
 
     Never cached: a declaration is judged right after it is stored, and a
     caller's node is read afresh."""
     out = []
-    tag = 0
-    stored = list(_degree_declarations(registry))
-    ac_classes = tuple(cls for _, cls, _, anti in stored if cls is not None and anti)
-    for expr, cls, declared, anti in stored:
+    for expr, cls, declared in _degree_declarations(registry):
         subject = expr if cls is None else cls
         if cls is None and _edged_library_node(expr):
             # a LIBRARY node with edges: its declaration is its type's degree exactly (the declaration guard).
             # A caller's node — a leaf or a compound (a ``Wedge`` subclass): its symbolic declaration is an
             # equation of the system like any other (K-SAG F26-T T0 gate r3, K1 K-2)
             continue
-        if cls is None and not anti and ac_classes and isinstance(expr, ac_classes):
-            anti = True  # a node declared here whose class is declared AntiCommuting: its parity is judged here too
-        if declared is not None and (cls is not None or type(expr) is not Symbol or declared.as_int() is None):
+        if cls is not None or type(expr) is not Symbol or declared.as_int() is None:
             # (a concrete declaration on a library bare symbol, a function's Graded(0), is its type: no equation)
             if cls is not None:
                 varies, own = class_degree_reading(cls)
@@ -1269,53 +1065,28 @@ def _registry_degree_equations(registry) -> "List[Tuple[object, Degree]]":
                 gap = declared - own
                 if gap.as_int() is None:
                     out.append((subject, gap))
-        if anti:
-            for g in _parity_conditions_of(registry, expr, cls):
-                out.append((subject, _odd_condition(g, tag, _WITNESS)))
-                tag += 1
     return out
 
 
-def _parity_conditions_of(registry, expr, cls) -> "List[Degree]":
-    """The degrees of an ``AntiCommuting`` subject (a leaf ``expr`` or a class ``cls``) that are not provably
-    odd: each must be odd (:func:`_registry_degree_equations`). A class whose instances carry degrees of their
-    own lists none (each instance is read where it is read)."""
-    if cls is None:
-        own_gradings = parity_gradings(expr)
-        graded = declared_degree(expr, registry, read="raw")
-    else:
-        own_gradings = class_parity_gradings(cls)
-        if own_gradings is None:
-            return []
-        graded = graded_degree(declared_graded(None, registry, read="raw", mro=cls.__mro__))
-    if graded is not None and graded.as_int() is not None and not own_gradings:
-        # a CONCRETE declared degree of a node whose type gives none (a function symbol's Graded(0)):
-        # the caller's declarations, read where the node is read (KC r4 M-3: an even one is a conflicting
-        # declaration of the order judgment, never a sign); no variable joins it to the system
-        graded = None
-    return [g for g in _with_declared(own_gradings, graded) if g.parity() != 1]
-
-
 def _degree_declarations(registry):
-    """``(expr, cls, graded degree or None, anticommuting)`` of every
-    ``Graded`` or ``AntiCommuting`` declaration the registry holds, exact
-    (``cls`` ``None``) and by class (``expr`` ``None``): THE judge's
-    enumeration of the registry's store."""
-    from jacopy.core.properties import AntiCommuting, Graded  # noqa: WPS433
+    """``(expr, cls, graded degree)`` of every ``Graded`` declaration the
+    registry holds, exact (``cls`` ``None``) and by class (``expr`` ``None``):
+    THE judge's enumeration of the registry's store."""
+    from jacopy.core.properties import Graded  # noqa: WPS433
 
     for expr, bucket in registry._props.items():  # noqa: SLF001 - the registry's exact store
-        graded, anti = bucket.of(Graded), bucket.of(AntiCommuting)
-        if graded is not None or anti is not None:
-            yield expr, None, None if graded is None else graded.degree, anti is not None
+        graded = bucket.of(Graded)
+        if graded is not None:
+            yield expr, None, graded.degree
     for cls, bucket in registry._by_class.items():  # noqa: SLF001 - the registry's class store
-        graded, anti = bucket.of(Graded), bucket.of(AntiCommuting)
-        if graded is not None or anti is not None:
-            yield None, cls, None if graded is None else graded.degree, anti is not None
+        graded = bucket.of(Graded)
+        if graded is not None:
+            yield None, cls, graded.degree
 
 
 def degree_declaration_conflict(registry, *, expr=None, cls=None) -> Optional[str]:
-    """Why the registry's degree system, now holding a ``Graded`` /
-    ``AntiCommuting`` declaration on ``expr`` (or on the class ``cls``), has
+    """Why the registry's degree system, now holding a ``Graded``
+    declaration on ``expr`` (or on the class ``cls``), has
     no integer solution in the part the declared subject's equations touch
     (the subject itself; for a class, the class, its subclasses and the
     exact-declared instances), or ``None`` — the declaration-time check of
@@ -2949,30 +2720,176 @@ def abstract_derivation_atom(e) -> bool:
 
 def signed_swap_reading(a, b, registry=None) -> str:
     """THE type judge's reading of the product ``a·b`` for a SIGNED swap
-    (``a·b = ±b·a`` by an ``AntiCommuting`` or a ``GradedCommutative``
-    declaration, or by the Koszul default; K-SAG F26-T T0 gate r3, ruling 1).
-    Every code path that trades two factors of a product asks it through THE
-    order judgment (:func:`~jacopy.central.calculus.scalars.order_judgment`)
-    — never by a reading of its own:
+    (``a·b = ±b·a`` by a ``GradedCommutative`` declaration or by the Koszul
+    default; K-SAG F26-T T0 gate r3, ruling 1). Every code path that trades
+    two factors of a product asks it through THE order judgment
+    (:func:`~jacopy.central.calculus.scalars.order_judgment`) — never by a
+    reading of its own:
 
     * ``"graded"`` — neither factor is an operator (:func:`product_factor_class`
       not ``"op"``): the product of values, the wedge reading; the sign is
-      the declarations' / the degree law's;
-    * ``"derivations"`` — both are abstract derivation atoms
-      (:func:`abstract_derivation_atom`): their declared anticommutation is
-      the caller's own axiom about them;
-    * ``"composition"`` — otherwise: an operator factor composes, and an
-      operator whose action the library knows (``d``, ``ι``, ``L``, a vector
-      field, a typed derivation next to a form or a function) passes no
-      factor with a sign, whatever is declared: its commutator with the
-      other factor is the library's Leibniz rule (``[d, a∧] = (da)∧``),
-      never ``0``."""
+      the degree law's;
+    * ``"composition"`` — otherwise: an operator factor composes, and no
+      parity and no declaration on one factor gives a composition a sign:
+      two operators trade places only by an order RELATION of the two
+      (:func:`operator_relation`: the caller's axiom ``AntiCommute(D, E)`` /
+      ``Commute(D, E)``, or a square the library proves zero), and an
+      operator whose action the library knows passes a form or a function
+      only by its Leibniz rule (``[d, a∧] = (da)∧``), never with a sign."""
     ca, cb = product_factor_class(a, registry), product_factor_class(b, registry)
     if ca != "op" and cb != "op":
         return "graded"
-    if abstract_derivation_atom(a) and abstract_derivation_atom(b):
-        return "derivations"
     return "composition"
+
+
+def relation_subject(e) -> str:
+    """THE type judge's class of ``e`` as a SUBJECT of an order relation
+    (K-SAG F26-T, design note §4), read from its own type (no registry):
+
+    * ``"abstract"`` — an operator ATOM whose action the library does not
+      know: a :func:`abstract_derivation_atom` (``Derivation("D", 1)``), or a
+      caller's atom typed an operator whose nearest library class is no
+      library operator class;
+    * ``"library"`` — an operator atom whose action the library knows
+      (``d``, ``ι_X``, ``L_X``, a vector field, a caller's subclass of one);
+    * ``"compound"`` — an operator that is no atom (a composition, a sum, a
+      commutator): a relation is read between adjacent ATOMS of a product;
+    * ``"value"`` — no operator (a form, a function, a multivector, a bare
+      symbol, a tensor value)."""
+    from jacopy.algebra.derivation import Derivation  # noqa: WPS433
+    from jacopy.core.expr import Atom  # noqa: WPS433
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+    try:
+        typed = kind_of(e, None)
+    except Exception:  # noqa: BLE001 - a subject whose type cannot be read is no operator atom of a relation
+        return "compound"
+    if not is_operator_factor(typed, e):
+        return "value"
+    if not isinstance(e, Atom):
+        return "compound"
+    if abstract_derivation_atom(e):
+        return "abstract"
+    nearest = next((k for k in type(e).__mro__ if is_library_class(k)), None)
+    if nearest is None or any(nearest is k for k in (Derivation, Symbol, Atom, Expr)):
+        return "abstract"  # no library class says what it does
+    return "library"
+
+
+def relation_refusal(left, right, sign: int) -> Optional[str]:
+    """Why THE type judge refuses the order relation ``left∘right = sign ·
+    right∘left`` as the caller's axiom, or ``None`` when it is accepted
+    (design note §4, the table of K-SAG F26-T):
+
+    * two abstract operator atoms, or an abstract one and a library
+      operator (``D`` commutes with ``d``): accepted, the caller's axiom;
+    * two library operators: refused — their commutator is a library
+      theorem (``AntiCommute(d, ι_X)`` would make ``L_X = 0``; ``d∘d = 0``
+      holds without a declaration);
+    * an operator and a value: refused — ``[D, a∧] = (Da)∧``, so what is
+      meant is ``D(a) = 0``;
+    * two values: refused — the sign of a product of values (the wedge)
+      comes from their degrees;
+    * a compound operator: refused — the relation is read between adjacent
+      atoms of a product;
+    * ``Commute(D, D)``: refused — it states nothing."""
+    from jacopy.core.trust import same_value  # noqa: WPS433
+
+    ka, kb = relation_subject(left), relation_subject(right)
+    if sign > 0 and same_value(left, right):
+        return "an operator commutes with itself; the relation states nothing"
+    if "compound" in (ka, kb):
+        return ("an order relation is read between adjacent operator ATOMS of a product; a composite operator "
+                "is no such atom (declare the relation of its atoms)")
+    if ka == "value" and kb == "value":
+        return ("neither is an operator: the sign of a product of values (the wedge) comes from their degrees; "
+                "declare their Graded degrees")
+    if "value" in (ka, kb):
+        op, val = (left, right) if kb == "value" else (right, left)
+        o, v = op._repr_inner(), val._repr_inner()
+        return (f"{v} is no operator: the commutator of {o} with the multiplication by {v} is the multiplication by "
+                f"{o}({v}), so what is meant is {o}({v}) = 0; state that (an ExplicitAssumption rule "
+                f"{o}({v}) = 0), not an order relation")
+    if ka == "library" and kb == "library":
+        if same_value(left, right):
+            return ("an operator whose action the library knows: its square is the library's (d∘d = 0 and "
+                    "ι_X∘ι_X = 0 hold without a declaration), never the caller's axiom")
+        return ("both are operators whose action the library knows: their commutator is a library theorem "
+                "(AntiCommute(d, ι_X) would make L_X = 0), never the caller's axiom")
+    return None
+
+
+def commutator_sign(a, b) -> Optional[int]:
+    """The sign ``(−1)^{|a||b|}`` of the graded commutator ``[a, b] = a∘b −
+    (−1)^{|a||b|} b∘a`` by THE degree judge's operator degrees (``−1``,
+    ``+1``), or ``None`` when a degree is not read or the parity of the
+    product is not decided (``Derivation("Dn", n)``: declare the relation
+    itself)."""
+    try:
+        da = degree_reading(a, None, operator=True).operator_degree
+        db = degree_reading(b, None, operator=True).operator_degree
+    except Exception:  # noqa: BLE001 - a degree that cannot be read decides nothing
+        return None
+    if da is None or db is None:
+        return None
+    parity = (da * db).parity()
+    if parity is None:
+        return None
+    return -1 if parity == 1 else 1
+
+
+def _library_square_zero(x) -> bool:
+    """Is ``x∘x = 0`` a theorem the library proves for ``x`` APPLIED (K-SAG
+    F26-T, kayıp 16 / AC step ruling 2: the operator spelling of the same
+    theorem, no new claim)? Exactly the de Rham ``d`` of the TM Cartan
+    calculus (``d² = 0``: :func:`~jacopy.central.tangent.exterior.prove_d_squared_zero_on_functions`,
+    the cited ``d_squared_zero``) and the interior product ``ι_X`` of a
+    vector ``X`` (``ι_X ι_X ω = 0``: the alternation of ``ω``) — library
+    classes only, by identity (a caller's subclass is its own operator). No
+    general ``x·x = 0``."""
+    from jacopy.central.objects.interior import Interior  # noqa: WPS433
+
+    if type(x) is Interior:
+        try:
+            return _as_vector(kind_of(x.vector, None)).kind == "vector"
+        except Exception:  # noqa: BLE001 - a vector whose type cannot be read proves nothing
+            return False
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to  # noqa: WPS433
+    from jacopy.central.tangent.exterior import CARTAN_TM  # noqa: WPS433
+
+    return type(x) is ExteriorDerivative and belongs_to(x, CARTAN_TM)
+
+
+def operator_relation(a, b, registry=None) -> Optional[Tuple[Degree, str]]:
+    """THE order relation of two adjacent operator factors ``a·b`` — the ONE
+    reader of the registry's order relations (K-SAG F26-T, design note §3),
+    asked only by THE order judgment
+    (:func:`~jacopy.central.calculus.scalars.order_judgment`):
+    ``(delta, source)`` with ``a·b = (−1)^delta · b·a``, or ``None``.
+
+    * ``"library_square"`` — ``a`` and ``b`` are one operator whose square
+      the library proves zero (:func:`_library_square_zero`): ``x∘x = −x∘x``;
+    * ``"caller_axiom"`` — the registry holds the caller's relation of the
+      pair (``AntiCommute`` / ``Commute`` / a vanishing ``Commutator``),
+      VISIBLE (strict mode, ``axioms()``); the read is recorded, so the
+      verdict's ``requires`` carry ``caller axiom: <statement>``, and a
+      citing registry without it, or this registry after a retract, answers
+      differently."""
+    from jacopy.core.trust import same_value  # noqa: WPS433
+
+    if same_value(a, b) and _library_square_zero(a):
+        return Degree.const(1), "library_square"
+    if registry is None:
+        return None
+    from jacopy.core.properties import OrderRelation  # noqa: WPS433
+
+    key = registry._relation_key(a, b)  # noqa: SLF001 - THE key of the registry's relation store
+    if registry.peek(key, OrderRelation) is None:
+        return None  # nothing declared (or hidden): no permission, no absent read piles up
+    rel = registry.get(key, OrderRelation)  # the caller's axiom, recorded as the verdict's hypothesis
+    if rel is None:
+        return None
+    return Degree.const(0 if rel.sign > 0 else 1), "caller_axiom"
 
 
 def _kind_of_ordered_product(children, kinds, registry, *, composition_only=False):

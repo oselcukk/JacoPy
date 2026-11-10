@@ -136,11 +136,9 @@ class OpaqueOperand(Atom):
     def profile_parts(self) -> tuple:
         """The source's order reading as the parts of an enclosing tree's
         reading (``order_profile``'s walk), in this order: conflicting,
-        ambiguous, noncommuting, anticommuting, even, odd nodes (the source
-        itself listed when it is odd), lawful nodes (likewise)."""
-        p, src = self._profile, self._source_key
-        return (p.conflicting, p.ambiguous, p.noncommuting, p.anticommuting, p.even,
-                p.odd_nodes + ((src,) if p.odd else ()), (src,) if p.lawful else ())
+        ambiguous, noncommuting."""
+        p = self._profile
+        return (p.conflicting, p.ambiguous, p.noncommuting)
 
     @property
     def source_key(self):

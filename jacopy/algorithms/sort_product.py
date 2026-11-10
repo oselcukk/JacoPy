@@ -34,7 +34,6 @@ from jacopy.algebra.derivation import Derivation
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, library_numeral
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 from jacopy.core.properties import (
-    AntiCommuting,
     Graded,
     GradedCommutative,
     NonCommuting,
@@ -101,7 +100,7 @@ def _is_real_constant(factor: Expr, registry: PropertyRegistry) -> bool:
     degree 0 without a Graded declaration."""
     global _IS_REAL_CONSTANT
     if _IS_REAL_CONSTANT is None:
-        # THE order judgment's constant: a numeral the caller declared NonCommuting / AntiCommuting /
+        # THE order judgment's constant: a numeral the caller declared NonCommuting /
         # of a non-zero degree is no constant of the sort (KC r4 M-3: the declarations before the type)
         from jacopy.central.calculus.scalars import order_constant  # noqa: WPS433
 
@@ -188,23 +187,18 @@ def _swap_behavior(
       contract Scalar = ℝ-constant; ``D∘c = c∘D + D(c) =
       c∘D``, consistent with :func:`product_rule` killing ``D(c)``).
     * Either factor carries :class:`NonCommuting`, swap forbidden.
-    * Both carry :class:`AntiCommuting`, swap produces a flat ``-1``
-      (parity delta ``1``) — and both carry :class:`GradedCommutative`,
-      ``(-1)^{|a||b|}`` — only where THE type judge reads the product
-      ``a·b`` as one that a signed swap may reorder
-      (:func:`~jacopy.central.objects.kind.signed_swap_reading`: no operator
-      factor, or two abstract derivation atoms): an operator whose action
-      the library knows never passes a form or a function with a sign
-      (``d·a ≠ −a·d``; K-SAG F26-T T0 gate r3, ruling 1).
-    * Either factor is not a certified graded VALUE
-      (:func:`~jacopy.central.objects.kind.product_factor_class`: a Derivation, a commutator, a vector /
-      multivector, a vector applied to a vector, …) with no explicit
-      marker pair above: swap FORBIDDEN. A Product of
-      operators is a composition, and composition is not governed by
-      the Koszul rule — degree alone would silently "prove"
-      ``X∘Y = Y∘X`` for degree-0 operators. Order is preserved;
-      commutativity must be opted
-      into via the markers.
+    * Two OPERATORS (a composition, THE type judge's
+      :func:`~jacopy.central.objects.kind.signed_swap_reading`) swap only by
+      an order relation of the two
+      (:func:`~jacopy.central.objects.kind.operator_relation`): the caller's
+      ``AntiCommute(D, E)`` (``-1``; with ``D = E`` the product is zero) /
+      ``Commute(D, E)`` (``+1``), or a square the library proves zero
+      (``d·d``, ``ι_X·ι_X``). Otherwise the composition keeps its order:
+      degree alone would silently "prove" ``X∘Y = Y∘X`` for degree-0
+      operators, and an operator whose action the library knows never
+      passes a form or a function with a sign (``d·a ≠ −a·d``).
+    * Both carry :class:`GradedCommutative` (two values),
+      ``(-1)^{|a||b|}``.
     * Both plain :class:`Graded` VALUES (forms, functions,
       multivectors — the implicit Koszul default), swap produces
       ``(-1)^{|a||b|}``.
@@ -214,10 +208,9 @@ def _swap_behavior(
     lane O): it reads the declarations of each factor's whole tree (a
     ``NonCommuting`` symbol inside a power's base or a slot forbids the
     move), never moves a function the caller also declared
-    ``NonCommuting`` / ``AntiCommuting`` (no sign, no zero from it), and
-    gives ``-1`` only to two consistently odd ``AntiCommuting`` factors; a
-    hidden order declaration (strict mode, ``axioms()``) is never replaced
-    by a default (K-SAG F25-4 T5).
+    ``NonCommuting`` (no sign, no zero from it); a hidden order
+    declaration (strict mode, ``axioms()``) is never replaced by a default
+    (K-SAG F25-4 T5).
     """
     from jacopy.central.calculus.scalars import order_judgment  # noqa: WPS433 - THE order judgment
 

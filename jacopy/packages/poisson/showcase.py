@@ -261,7 +261,7 @@ class SharpPairingLinearityDefinition(Definition):
 
     def _scalar_split(self, term: Expr, alpha: Expr):
         # THE scalar pull-out (scalars.scalar_split, K-SAG F25-6 lane O, F25G5 K3e K-1: this rule had
-        # its own copy, which moved a function declared NonCommuting / AntiCommuting and one behind an
+        # its own copy, which moved a function declared NonCommuting and one behind an
         # operator): every pullable factor, one core left; the factor leaving the vector slot passes
         # the form written before it (``⟨α, f·V⟩``)
         from jacopy.central.calculus.scalars import scalar_split

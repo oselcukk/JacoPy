@@ -36,6 +36,10 @@ from jacopy.core.properties import (
     NonCommuting,
     AntiCommuting,
     GradedCommutative,
+    Vanishes,
+    OrderRelation,
+    AntiCommute,
+    Commute,
 )
 from jacopy.core.registry import (
     PropertyRegistry,
@@ -112,6 +116,10 @@ __all__ = [
     "NonCommuting",
     "AntiCommuting",
     "GradedCommutative",
+    "Vanishes",
+    "OrderRelation",
+    "AntiCommute",
+    "Commute",
     # registry
     "PropertyRegistry",
     "default_registry",
