@@ -141,7 +141,13 @@ Order declarations (`NonCommuting`, `AntiCommuting` and `Graded`) are made with
   includes a `Graded` declared for the object, so `AntiCommuting` with `Graded(2)` is
   refused in either order; a symbolic degree's oddness is an equation solved with the
   other declarations (`Derivation("Dn", n)` and `Derivation("Dm", n + 1)` cannot both be
-  `AntiCommuting`).
+  `AntiCommuting`). In a product, `AntiCommuting` and `GradedCommutative` swap two factors
+  with a sign only when neither is an operator (forms, functions, symbols: the wedge
+  reading) or both are abstract derivations such as `Derivation("D1", 1)` (the anticommutation
+  is then your own statement about them). An operator whose action the library knows (`d`,
+  `ι_X`, `L_X`, a vector field, a derivation next to a form) is never moved past another
+  factor with a sign: `d * a` is the composition `d(a ^ ·)`, and `d * a + a * d` is
+  `d(a) ^ ·`, not zero.
 - `Graded` must agree with the degree the library reads from the object's type: a 1-form
   is of degree 1, `X ^ Y` of degree 2, a function such as `f + g` or `g(X, Y)` of degree 0.
   An operator has its own degree (`d` 1, `ι_X` −1) and a tensor or a metric degree 0.

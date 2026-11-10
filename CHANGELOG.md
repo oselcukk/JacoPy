@@ -48,7 +48,23 @@ when it is made and, should it be there anyway, when it is read (no proof path c
   even (`Derivation("Dn", n)` with `Graded(2)`) or the conditions have no common integer solution with the
   registry's equations (`Dn` and `Derivation("Dm", n + 1)` both `AntiCommuting`). On a node of a symbolic
   degree the oddness is stated in `requires` ("its own degree n is odd"); an instance of a class declared
-  `AntiCommuting` is read odd only where the registry's equations force its degree odd.
+  `AntiCommuting` is read odd only where the registry's equations force its degree odd, and the verdict
+  then cites the declarations that force it. The conditions one reading adds never share a witness with
+  the registry's (two unrelated odd derivations close in either declaration order).
+- A signed swap of two product factors (by `AntiCommuting`, by `GradedCommutative`, or by the Koszul
+  default) is admitted only where the type judge reads the product as one a signed swap may reorder:
+  neither factor an operator (the wedge reading), or both abstract derivation atoms (`Derivation("D1", 1)`,
+  whose anticommutation is the caller's own axiom). An operator whose action the library knows (`d`, `ι`,
+  `L`, a vector field, a typed derivation next to a form or a function) passes no factor with a sign,
+  whatever is declared: `d·a = −a·d` and `D1·a = −a·D1` no longer close (`[d, a∧] = (da)∧`), nor does
+  `d·d = 0` from a declaration on `d` (`(d·d)(f) = 0` closes undeclared).
+- A form or p-vector of a symbolic degree declared `AntiCommuting` is read odd by the wedge's sign as by
+  the product's order: `bk ∧ cm = −cm ∧ bk` and `Pp ∧ Pp = 0` close under the condition "its degree is
+  odd", as `bk·cm = −cm·bk` does.
+- A symbolic `Graded` on a caller's compound node (a `Wedge` subclass) is an equation of the joint degree
+  system like any other.
+- A goal left open names, in its reason, the `AntiCommuting` declarations found contradictory when read
+  ("... no common integer solution") and the caller predicates that raised on a node of the goal.
 - A library property is accepted only on a subject shape some judgment reads (the unread-declaration
   guard): `Scalar` on an atom whose type is no function (a form, a vector field, an operator, a tensor)
   and on a compound; a slot symmetry (`Symmetric`, `Antisymmetric`, `SlotSymmetries`,
