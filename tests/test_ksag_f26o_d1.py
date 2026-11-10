@@ -27,6 +27,7 @@ from jacopy.core.pairing import Pairing
 from jacopy.core.properties import Graded, NonCommuting
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
+from jacopy.errors import ProofFailure
 from jacopy.proof.judgment import Status
 from jacopy.proof.kernel.form_agreement import AgreementOnVectorFields
 from jacopy.proof.registry_facts import facts_of, unmet
@@ -141,6 +142,21 @@ def test_agreement_asks_the_order_judgment():
     assert order_agreement_refusal(Product(a1, a2), Neg(Product(a2, a1)), REG) is None
     chain = AgreementOnVectorFields().prove(Wedge(a1, b), Neg(Wedge(b, a1)), registry=REG, engine=ENG)
     assert chain
+
+
+def test_a_symbol_of_no_degree_has_no_sign_on_any_route():
+    """Fix round 4 (test audit r4 B-2): the AC step dropped ``order_agreement_refusal(u·a, −a·u)`` — ``u`` was a
+    degree-less ``AntiCommuting`` symbol, a subject that is gone; the second reader refuses only a DECLARED
+    conflict and answers ``None`` for the undeclared ``u`` (whose order judgment is UNRECOGNIZED). What the line
+    protected — no sign for a factor of no degree — is locked here at the verdict: neither twin closes, by the
+    order judgment or by the agreement strategy."""
+    assert order_judgment(u, a, REG)[0].status is Status.UNRECOGNIZED
+    for rhs in (Neg(Product(a, u)), Product(a, u)):
+        for eng in (None, ENG):
+            assert prove(Product(u, a), rhs, registry=REG, engine=eng).status != "CLOSED", (rhs, eng)
+            assert prove(Product(u, a), rhs, registry=REG, engine=eng, method="search").status != "CLOSED"
+        with pytest.raises(ProofFailure):
+            AgreementOnVectorFields().prove(Product(u, a), rhs, registry=REG, engine=ENG)
 
 
 def test_accepted_move_records_the_tree_and_a_later_declaration_unmeets_it():
