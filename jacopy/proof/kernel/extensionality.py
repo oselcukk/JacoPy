@@ -270,7 +270,7 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) 
     (``()`` when it qualifies). Registry reads are recorded on the
     enclosing read log (they are the certificate's hypotheses)."""
     from jacopy.central.calculus.scalars import is_real_constant
-    from jacopy.central.objects.kind import declared_graded, graded_degree, kind_of
+    from jacopy.central.objects.kind import declared_graded, declared_properties, graded_degree, kind_of
     from jacopy.core.properties import Graded
 
     avoid = tuple(avoid)
@@ -285,7 +285,7 @@ def function_probe_conditions(f: Expr, *, avoid: Iterable[Expr], registry=None) 
     if registry is not None:
         declared = False
         own_graded = declared_graded(f, registry, read="peek")  # THE degree judge: all_for's Graded answer (F26-T T0.0)
-        for prop in registry.all_for(f):
+        for prop in declared_properties(f, registry):  # THE judge's enumeration (all_for: a Graded query)
             if isinstance(prop, Graded) and prop is own_graded and graded_degree(own_graded) == 0:
                 continue
             declared = True
@@ -324,7 +324,9 @@ def section_probe_conditions(w: Expr, *, bundle, avoid: Iterable[Expr], registry
         reasons.append(f"not a section of {bundle!r} ({v})")
     if registry is not None:
         declared = False
-        for prop in registry.all_for(w):
+        from jacopy.central.objects.kind import declared_properties  # noqa: WPS433 - THE judge's enumeration
+
+        for prop in declared_properties(w, registry):
             declared = True
             reasons.append(f"the registry declares {prop!r} on it (a generic section carries no property)")
         # whose the NAME is: any exact declaration involving it, hidden or on
@@ -357,7 +359,9 @@ def form_probe_conditions(w: Expr, *, bundle, avoid: Iterable[Expr], registry=No
         reasons.append(f"not a 1-form of {bundle!r} ({k.kind})")
     if registry is not None:
         declared = False
-        for prop in registry.all_for(w):
+        from jacopy.central.objects.kind import declared_properties  # noqa: WPS433 - THE judge's enumeration
+
+        for prop in declared_properties(w, registry):
             declared = True
             reasons.append(f"the registry declares {prop!r} on it (a generic form carries no property)")
         name = atom_name(w)

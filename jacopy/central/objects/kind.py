@@ -679,6 +679,19 @@ def declared_graded(expr, registry, *, read: str = "get", mro=None, level: bool 
     raise ValueError(f"declared_graded: unknown read {read!r}")
 
 
+def declared_properties(expr, registry) -> tuple:
+    """Every property the registry makes visible for ``expr``
+    (:meth:`~jacopy.core.registry.PropertyRegistry.all_for`, recorded as it
+    records), a ``Graded`` declaration among them: THE judge's enumeration
+    for a reader that asks WHICH declarations a node carries (a generic
+    probe carries none). A ``Graded`` it hands out is the judge's answer; its
+    degree is read through :func:`graded_degree` only (K-SAG F26-T T0 gate
+    r3, ruling 3: ``all_for`` is a ``Graded`` query)."""
+    if registry is None:
+        return ()
+    return tuple(registry.all_for(expr))
+
+
 def declared_degree(expr, registry, *, read: str = "get") -> Optional[Degree]:
     """The degree of :func:`declared_graded`'s answer, or ``None``."""
     return graded_degree(declared_graded(expr, registry, read=read))
@@ -3092,7 +3105,7 @@ def undeclared_structure_in(x, registry=None):
             continue
         seen.add(id(n))
         if not is_library_class(type(n)) and user_declared_kind(n) is None \
-                and (registry is None or not tuple(registry.all_for(n))):
+                and not declared_properties(n, registry):
             from jacopy.algebra.derivation import Derivation
 
             if isinstance(n, Derivation):

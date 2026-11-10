@@ -198,8 +198,7 @@ def _answered_for(registry, atom: Expr) -> bool:
     """Does a declaration of ``registry`` answer for ``atom`` (a fresh atom:
     only a class or a predicate declaration can)? Unrecorded."""
     try:
-        with registry.untracked():
-            return any(True for _ in registry.all_for(atom))
+        return atom in registry  # the store's own visibility question (all_for, unrecorded)
     except Exception:  # noqa: BLE001 - a predicate that cannot answer may claim the atom
         return True
 

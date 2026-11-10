@@ -1013,9 +1013,10 @@ def _untyped_leaf(n: Expr, registry) -> bool:
 def _symmetry_only(n: Expr, registry) -> bool:
     """``n`` is a symbol whose registry declarations are only slot symmetries
     (the reason the gate names, K-SAG F25-T4)."""
+    from jacopy.central.objects.kind import declared_properties  # noqa: WPS433 - THE judge's enumeration
     from jacopy.core.expr import Symbol
 
-    return isinstance(n, Symbol) and registry is not None and bool(tuple(registry.all_for(n)))
+    return isinstance(n, Symbol) and registry is not None and bool(declared_properties(n, registry))
 
 
 def _undeclared_structure(side: str, node: Expr) -> str:
