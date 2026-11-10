@@ -30,7 +30,8 @@ it at the top, so that every page can be run on its own.
 import jacopy
 from jacopy.core import Degree, Scalar
 from jacopy.core import (Closed, NonDegenerate, Poisson, Symmetric, Antisymmetric,
-                         GradedAntisymmetric, AntiCommuting, GradedCommutative, Graded)
+                         GradedAntisymmetric, GradedCommutative, Graded,
+                         AntiCommute, Commute, Vanishes)
 from jacopy.central.objects.frame import FrameIndex
 from jacopy.central.algebroid import (algebroid, tangent_algebroid, section_map,
                                       locality_projector, DECLARATIONS, LEVELS)
@@ -108,7 +109,8 @@ When a concrete dimension is needed (for example $n=3$ in the Hodge star), creat
 ## Property declarations
 
 Declarations are written `reg.declare(object, Property())`. The central engines and the
-simplifier read `Scalar`, `Graded`, `AntiCommuting` and `GradedCommutative`, and the slot
+simplifier read `Scalar`, `Graded`, `GradedCommutative` and the order relations of
+operators (below), and the slot
 symmetries `Symmetric`, `Antisymmetric` and `SlotSymmetries` of an untyped evaluated head
 (`MultiEval(Q, X, Y)`; an assumption the proof then requires). `Antisymmetric` is a
 statement about a map of TWO slots; evaluating such a head on more slots raises
@@ -126,28 +128,43 @@ $[\pi,\pi]_{SN}=0$ are declared on the package structures instead (see
 [Poisson](poisson.md)). Declaring an equal property a second time is a no-op; declaring a
 conflicting one on the same object raises `ValueError`.
 
-Order declarations (`NonCommuting`, `AntiCommuting` and `Graded`) are made with
+Order declarations (`NonCommuting` and `Graded`) are made with
 `reg.declare` or `reg.declare_for_class` only, and must agree with what the library reads:
 
-- `NonCommuting` and `AntiCommuting` go on leaf objects, those with no sub-expression such
+- `NonCommuting` goes on leaf objects, those with no sub-expression such
   as `f`, `X` or `g`. The library derives the order of a compound such as `f + g` or `k * m`,
   or of a slot-carrying object such as `g(X, Y)` or `{f, g}`, from its parts, and a
   simplification that expands or regroups it would lose a restriction stated of it. So
   `reg.declare(f + g, NonCommuting())`, or the same declaration for a whole compound class,
-  raises `ConflictingDeclarationError`. `AntiCommuting` states an odd element: on an
-  object whose type gives it an even degree (`L_X`, a degree-0 derivation, a metric, a
-  2-form) it is refused, and so on a vector field: `X * X` is the composition `X(X(·))`
-  (operator degree 0), while `X ^ X = 0` holds without any declaration. The degree read
-  includes a `Graded` declared for the object, so `AntiCommuting` with `Graded(2)` is
-  refused in either order; a symbolic degree's oddness is an equation solved with the
-  other declarations (`Derivation("Dn", n)` and `Derivation("Dm", n + 1)` cannot both be
-  `AntiCommuting`). In a product, `AntiCommuting` and `GradedCommutative` swap two factors
-  with a sign only when neither is an operator (forms, functions, symbols: the wedge
-  reading) or both are abstract derivations such as `Derivation("D1", 1)` (the anticommutation
-  is then your own statement about them). An operator whose action the library knows (`d`,
-  `ι_X`, `L_X`, a vector field, a derivation next to a form) is never moved past another
-  factor with a sign: `d * a` is the composition `d(a ^ ·)`, and `d * a + a * d` is
-  `d(a) ^ ·`, not zero.
+  raises `ConflictingDeclarationError`.
+- A parity is read from the degree alone. Two forms, multivectors or graded symbols swap in
+  a product with the Koszul sign of their degrees (`a * b = -b * a` for two 1-forms,
+  `a * a = 0`); a symbolic odd degree is declared as such, `Graded(2*j + 1)`.
+  `GradedCommutative` applies to two values that both carry it; on one factor only it gives
+  no sign, and a proof left open says so. On an operator it is refused: composition is not
+  graded commutative.
+- An operator product is a composition, and two operators trade places only by a relation
+  of the two that you state, your axiom: `reg.declare(AntiCommute(D, E))` for
+  $D\circ E=-E\circ D$, `reg.declare(AntiCommute(D, D))` for $D\circ D=0$,
+  `reg.declare(Commute(D, E))` for $D\circ E=E\circ D$, and
+  `reg.declare(Commutator(D, E), Vanishes())` for $[D,E]=0$, whose sign
+  $(-1)^{\lvert D\rvert\lvert E\rvert}$ is read from the degrees (refused when their parity is
+  not decided). `reg.declare_anticommuting(D, E, F)` states every pair and every square, each
+  its own axiom. A relation is accepted between two abstract operators (such as
+  `Derivation("D", 1)`) or an abstract operator and one the library knows (`d`, `ι_X`, `L_X`,
+  a vector field). It is refused between two operators the library knows (their commutator
+  is a theorem of the library: `AntiCommute(d, ι_X)` would make $L_X=0$), between an
+  operator and a form or function (the commutator of `D` with the multiplication by `a` is
+  the multiplication by `D(a)`: state `D(a) = 0` itself), and between two values (their sign
+  comes from their degrees). A proof that uses a relation lists it in its requirements as
+  `caller axiom: D∘E = −E∘D`, inside a longer product too (`E * D * D`, `F * D * E`);
+  `reg.retract(AntiCommute(D, E))` withdraws it. Without a relation no composition trades
+  places: `d * a` is the composition `d(a ^ ·)`, and `d * a + a * d` is `d(a) ^ ·`, not zero.
+  The squares the library proves, `d * d = 0` and `ι_X * ι_X = 0`, need no declaration.
+- `AntiCommuting` (a per-object anticommutation marker) was removed: declaring it is refused
+  with `ConflictingDeclarationError`, naming what to declare instead (the relation for an
+  operator, `Graded` for a form or a multivector, `GradedCommutative` and an odd `Graded` for
+  a plain symbol).
 - `Graded` must agree with the degree the library reads from the object's type: a 1-form
   is of degree 1, `X ^ Y` of degree 2, a function such as `f + g` or `g(X, Y)` of degree 0.
   An operator has its own degree (`d` 1, `ι_X` −1) and a tensor or a metric degree 0.
@@ -183,8 +200,9 @@ never rewrites.
 | $B(a,b)=B(b,a)$ | `reg.declare(P, Symmetric())` | symmetry | yes: slot order of `MultiEval(P, a, b)` |
 | $B(a,b)=-B(b,a)$ | `reg.declare(Q, Antisymmetric())` | antisymmetry of a two-slot map | yes: slot order and repeated-slot zero of `MultiEval(Q, a, b)` |
 | $B(a,b)=-(-1)^{\lvert a\rvert\lvert b\rvert}B(b,a)$ | `reg.declare(T, GradedAntisymmetric())` | graded antisymmetry | recorded only |
-| $ab=-ba$ | `reg.declare(jacopy.Symbol("theta"), AntiCommuting())` | ungraded anticommutation | yes: product sorting in the simplifier |
-| $ab=(-1)^{\lvert a\rvert\lvert b\rvert}ba$ | `reg.declare(jacopy.Symbol("xi"), GradedCommutative())` | graded commutativity | yes: product sorting in the simplifier |
+| $D\circ E=-E\circ D$ | `reg.declare(AntiCommute(D, E))` | your axiom about two operators | yes: product sorting in the simplifier |
+| $D\circ E=E\circ D$ | `reg.declare(Commute(D, E))` | your axiom about two operators | yes: product sorting in the simplifier |
+| $ab=(-1)^{\lvert a\rvert\lvert b\rvert}ba$ | `reg.declare(jacopy.Symbol("xi"), GradedCommutative())` | graded commutativity (on both factors) | yes: product sorting in the simplifier |
 | Is $\omega$ closed? | `reg.has(omega, Closed)` | declaration query (returns `True` after the declaration above) | |
 | The declaration itself | `reg.get(omega, Closed)` | the property object, with provenance `AXIOM` | |
 

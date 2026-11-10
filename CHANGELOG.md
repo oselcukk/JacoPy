@@ -11,10 +11,48 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG Phase 2.6, lane T: `AntiCommuting` removed; order relations of operators)
+
+To anticommute is a relation between two objects in a given product, not a property of one, and a
+parity is read from the degree alone. The per-object `AntiCommuting` declaration said two things at once
+("anticommutes with the other marked factors" and "is an odd element"); they agree in an exterior
+algebra but not under composition (an odd derivation `D` has `D∘D = ½[D, D]`, a derivation, not zero in
+general). This changes what released code (0.1.0) may declare.
+
+- `AntiCommuting` is refused on every declaration route (`declare`, `declare_for_class`,
+  `declare_for_predicate`) with `ConflictingDeclarationError`, naming what to declare instead. The class
+  stays importable.
+- Operators trade places in a product (a composition) only by a relation of the two that the caller
+  states, the caller's axiom: `reg.declare(AntiCommute(D, E))` (`D∘E = −E∘D`; `AntiCommute(D, D)`:
+  `D∘D = 0`), `reg.declare(Commute(D, E))`, `reg.declare(Commutator(D, E), Vanishes())` (the sign
+  `(−1)^{|D||E|}` read from the degrees; refused when their parity is not decided) and the shorthand
+  `reg.declare_anticommuting(D, E, F)` (every pair and every square, each its own record). A relation
+  is accepted between two abstract operator atoms or an abstract one and a library operator (`d`,
+  `ι_X`, `L_X`, a vector field); it is refused between two library operators (their commutator is a
+  library theorem), between an operator and a form or a function (`[D, a∧] = (Da)∧`: state `D(a) = 0`),
+  between two values and on a composite operator. It holds inside a longer product (`E·D·D = 0`,
+  `F·D·E = −D·E·F`). A verdict that uses it carries `caller axiom: D∘E = −E∘D` in its `requires` on
+  every proof path; `reg.retract(AntiCommute(D, E))` withdraws it. It is stored as an `OrderRelation`
+  on the key `Commutator(D, E)`, hidden by `axioms()` like any other declaration.
+- `d·d = 0` (the de Rham `d` of TM) and `ι_X·ι_X = 0` close without a declaration: the operator form of
+  the theorems the library proves applied (`d(d(f)) = 0`, `ι_X ι_X ω = 0`). No other square does.
+- `GradedCommutative` is refused on an operator (a derivation, a vector field, a class of them). It is read
+  for a pair of values that both carry it; a product in which only some factors carry it gives no sign,
+  and a goal left open names the factors.
+- Migration. A form: `reg.declare(a, AntiCommuting())` → nothing (a 1-form is odd by its degree), or
+  `Graded(2*j + 1)` for a symbol of a symbolic odd degree. A plain symbol: `reg.declare(theta,
+  AntiCommuting())` → `reg.declare(theta, Graded(1))` (with `GradedCommutative()` on both factors where
+  wanted). An operator: `reg.declare(D, AntiCommuting())` → `reg.declare(AntiCommute(D, E))` for the pairs
+  meant, `reg.declare(AntiCommute(D, D))` for `D∘D = 0`, or `reg.declare_anticommuting(D, E)`.
+- Removed with the declaration: the parity reading of `AntiCommuting` (`kind.anticommuting_parity`,
+  `parity_gradings`, `class_parity_gradings`), its integer parity conditions in the joint degree system,
+  its forcing citations, the read-time parity contradictions it produced, and the wedge parity condition
+  it added (`scalars.order_parities`). The joint integer check of the symbolic `Graded` declarations stays.
+
 ### Breaking (K-SAG Phase 2.6, lane T stage T0.0: one degree reading judge)
 
 A node's degree is read in one place (`central/objects/kind.py`: `own_degree`, `declared_graded`,
-`degree_reading`, `anticommuting_parity`); a declaration that contradicts the node's own degree is refused
+`degree_reading`); a declaration that contradicts the node's own degree is refused
 when it is made and, should it be there anyway, when it is read (no proof path closes a goal holding it).
 
 - `Graded` is compared with the degree the node's type gives it on every node: a form, a p-vector and a
@@ -29,8 +67,7 @@ when it is made and, should it be there anyway, when it is read (no proof path c
   `declare_for_class(cls, Graded(k))`: declare the degree on the instances.
 - A symbolic `Graded(n)` on a leaf is read as an equation (`n = 1` for `d`), stated in the verdict's
   `requires` as a caller assumption. The equations of all a registry's degree declarations — every
-  `Graded` whose difference with the node's own degree is symbolic, every `AntiCommuting` condition "its
-  degree is odd" — must have a common INTEGER solution, decided exactly (`Graded(n)` on a 1-form and on a
+  `Graded` whose difference with the node's own degree is symbolic — must have a common INTEGER solution, decided exactly (`Graded(n)` on a 1-form and on a
   2-form, `Graded(1 − 3m)` on a form of degree `3n`, `Graded(m)` on forms of degrees `2n` and `2k + 1` are
   refused). An equation with a product of degree variables (`Graded(1)` on a form of degree `n·m`) is not
   decided and is refused. The check runs on every declaration route, a caller's node and class included,
@@ -39,32 +76,16 @@ when it is made and, should it be there anyway, when it is read (no proof path c
   exactly the type's (`Graded(n)` on `an + bn`).
 - A declaration on a library node with Expr edges whose operands changed after it was made (the node's
   type now gives another degree, or none) is refused when read.
-- `AntiCommuting` states an odd element, read WITH the registry: every degree of the node — its operator
-  degree (a composition product grades by it), its exterior degree (a wedge grades by it) and the `Graded`
-  declared for it — must be odd. Refused on a leaf whose type gives an even degree (`L_X`,
-  `Derivation("Dz", 0)`, a metric, an even form, a tensor class) and on a vector field or a vector-field
-  class (operator degree 0, exterior degree 1: `X·X` is the composition `X∘X`, which is no zero; `X ∧ X = 0`
-  needs no declaration); refused, in either declaration order and by class too, where a declared degree is
-  even (`Derivation("Dn", n)` with `Graded(2)`) or the conditions have no common integer solution with the
-  registry's equations (`Dn` and `Derivation("Dm", n + 1)` both `AntiCommuting`). On a node of a symbolic
-  degree the oddness is stated in `requires` ("its own degree n is odd"); an instance of a class declared
-  `AntiCommuting` is read odd only where the registry's equations force its degree odd, and the verdict
-  then cites the declarations that force it. The conditions one reading adds never share a witness with
-  the registry's (two unrelated odd derivations close in either declaration order).
-- A signed swap of two product factors (by `AntiCommuting`, by `GradedCommutative`, or by the Koszul
-  default) is admitted only where the type judge reads the product as one a signed swap may reorder:
-  neither factor an operator (the wedge reading), or both abstract derivation atoms (`Derivation("D1", 1)`,
-  whose anticommutation is the caller's own axiom). An operator whose action the library knows (`d`, `ι`,
-  `L`, a vector field, a typed derivation next to a form or a function) passes no factor with a sign,
-  whatever is declared: `d·a = −a·d` and `D1·a = −a·D1` no longer close (`[d, a∧] = (da)∧`), nor does
-  `d·d = 0` from a declaration on `d` (`(d·d)(f) = 0` closes undeclared).
-- A form or p-vector of a symbolic degree declared `AntiCommuting` is read odd by the wedge's sign as by
-  the product's order: `bk ∧ cm = −cm ∧ bk` and `Pp ∧ Pp = 0` close under the condition "its degree is
-  odd", as `bk·cm = −cm·bk` does.
+- (The parity reading of `AntiCommuting` introduced at this stage is superseded: the declaration is
+  removed, see the section above.)
+- A signed swap of two product factors (by `GradedCommutative` or by the Koszul default) is admitted only
+  where the type judge reads the product as one a signed swap may reorder: neither factor an operator (the
+  wedge reading). An operator whose action the library knows (`d`, `ι`, `L`, a vector field, a typed
+  derivation next to a form or a function) passes no factor with a sign, whatever is declared:
+  `d·a = −a·d` and `D1·a = −a·D1` no longer close (`[d, a∧] = (da)∧`).
 - A symbolic `Graded` on a caller's compound node (a `Wedge` subclass) is an equation of the joint degree
   system like any other.
-- A goal left open names, in its reason, the `AntiCommuting` declarations found contradictory when read
-  ("... no common integer solution") and the caller predicates that raised on a node of the goal.
+- A goal left open names, in its reason, the caller predicates that raised on a node of the goal.
 - A library property is accepted only on a subject shape some judgment reads (the unread-declaration
   guard): `Scalar` on an atom whose type is no function (a form, a vector field, an operator, a tensor)
   and on a compound; a slot symmetry (`Symmetric`, `Antisymmetric`, `SlotSymmetries`,

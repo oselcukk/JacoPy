@@ -217,7 +217,7 @@ single predicate, `jacopy.central.calculus.scalars.is_real_constant`;
 the engine, `product_rule`, `sort_product`, `degree_of`, `kind_of`,
 `AgreementOnGenerators`, the diagnostics and the model oracle all call
 it. A declaration that contradicts the contract (`Scalar` together with
-`Graded(k ≠ 0)`, `NonCommuting` or `AntiCommuting`) raises
+`Graded(k ≠ 0)` or `NonCommuting`) raises
 `ScalarContractError`. The registry facts the predicate read become
 `registry` requirements of the step.
 
