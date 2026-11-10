@@ -655,7 +655,15 @@ class _Scan(ast.NodeVisitor):
 
     def visit_Yield(self, node):
         if self.collect is not None and self.fstack and self.fstack[-1].get("key") is not None:
-            self.collect.ret.setdefault(self.fstack[-1]["key"], []).append(False)  # a generator: no one value
+            key = self.fstack[-1]["key"]
+            self.collect.ret.setdefault(key, []).append(False)  # a generator: no one value
+            # what a generator YIELDS is the collection its callers iterate (``for n in iter_nodes(c)``): each
+            # yielded value must be shown no node, or the loop variable is a node (fix round 4, test audit
+            # B-1: an empty evidence list read as "no node" made every generator's items safe)
+            v = node.value
+            many = v is None or (self._non_node_collection(v, 0) if isinstance(node, ast.YieldFrom)
+                                 else self._non_node(v))
+            self.collect.ret_many.setdefault(key, []).append(many)
         self.generic_visit(node)
 
     visit_YieldFrom = visit_Yield
@@ -1654,6 +1662,38 @@ def test_wrong_fix_a_second_reader_in_the_library_is_red(mutant):
     scan = _Scan(os.path.join("central", "calculus", "scalars.py"), scalars, _passes(), infer=_inference())
     scan.visit(ast.parse(body))
     assert scan.hits, mutant
+
+
+@pytest.mark.parametrize("mutant", [
+    "graded = getattr(registry, 'lookup')(n, Graded).prop",
+    "graded = registry.lookup(n, Graded).prop",
+    "graded = n.degree",
+    "graded = getattr(n, 'degree', None)",
+])
+def test_wrong_fix_a_second_reader_on_a_walked_node_is_red(mutant):
+    """Test audit r4 B-1: the K1 r1 mutants written into THE order judgment's scan ``order_profile``, on the
+    node of its walk ``for n in iter_identity_nodes(c)`` — static, whatever the runtime tripwire (the scan judged
+    a generator's items "no node" on empty evidence and missed ``n.degree`` there)."""
+    from jacopy.central.calculus import scalars
+
+    src = inspect.getsource(scalars.order_profile)
+    anchor = "                if registry.lookup(n, NonCommuting).prop is None:"
+    body = src.replace(anchor, f"                {mutant}\n{anchor}")
+    assert body != src
+    control = _Scan(os.path.join("central", "calculus", "scalars.py"), scalars, _passes(), infer=_inference())
+    control.visit(ast.parse(src))
+    assert not control.hits
+    scan = _Scan(os.path.join("central", "calculus", "scalars.py"), scalars, _passes(), infer=_inference())
+    scan.visit(ast.parse(body))
+    assert scan.hits, mutant
+
+
+def test_a_generator_yields_nodes_unless_shown_otherwise():
+    """The items of a library generator are no node only when every value it yields is shown no node: the nodes
+    of ``iter_identity_nodes`` are nodes."""
+    from jacopy.core import fields
+
+    assert _scan_source("def f(c):\n    for n in iter_identity_nodes(c):\n        return n.degree\n", module=fields)
 
 
 def test_wrong_fix_a_trusted_annotation_is_red():
