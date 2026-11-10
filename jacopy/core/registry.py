@@ -1543,6 +1543,25 @@ class PropertyRegistry:
         keys = tuple(e for e, props in self._props.items() if props and not left_out(e, props))
         return names_in(*keys) if keys else frozenset()
 
+    def predicate_failures(self, expr: Expr) -> tuple:
+        """``(property type name, exception text)`` of each CALLER predicate
+        (:meth:`declare_for_predicate`) that raises on ``expr`` — read there
+        as not matching (:func:`_predicate_matches`), so its declaration is
+        not used for ``expr``. A report for a verdict's reason (K-SAG F26-T T0
+        gate r3, K1 K-4): not recorded, never a licence."""
+        out = []
+        for pred, p in self._by_predicate:
+            if str(getattr(pred, "__module__", "") or "").startswith("jacopy."):
+                continue  # a library predicate's failure is a bug: it propagates where it is read
+            try:
+                pred(expr)
+            except Exception as exc:  # noqa: BLE001 - the caller's predicate failing on this node is the report
+                text = str(exc).splitlines()[0][:120] if str(exc) else ""
+                item = (type(p).__name__, f"{type(exc).__name__}: {text}" if text else type(exc).__name__)
+                if item not in out:
+                    out.append(item)
+        return tuple(out)
+
     def __contains__(self, expr: object) -> bool:
         """Does ``expr`` have any VISIBLE property (the answer of
         :meth:`all_for`, with the same filters and shadowing; not

@@ -244,11 +244,14 @@ class OrderProfile:
     node of the factor's tree (:func:`record_order_scan`)."""
 
     __slots__ = ("conflicting", "noncommuting", "anticommuting", "odd_nodes", "odd", "hidden", "budget", "even",
-                 "lawful", "ambiguous")
+                 "lawful", "ambiguous", "contradictions")
 
     def __init__(self, conflicting=(), noncommuting=(), anticommuting=(), odd_nodes=(), odd=False, hidden=False,
-                 budget=False, even=(), lawful=False, ambiguous=()):
+                 budget=False, even=(), lawful=False, ambiguous=(), contradictions=()):
         self.conflicting = tuple(conflicting)
+        # ``(node, why)`` of the AntiCommuting nodes (also in ``even``: never moved) whose declarations THE degree
+        # judge found contradictory when the factor was read (no common integer solution, an even degree)
+        self.contradictions = tuple(contradictions)
         # the conflicting nodes ALSO declared AntiCommuting: a function whose declarations give it no one
         # degree (Graded(0) and odd); a function declared only NonCommuting keeps its degree 0
         self.ambiguous = tuple(ambiguous)
@@ -297,10 +300,10 @@ def _value_degree_parity(n: Expr, registry: PropertyRegistry):
     symbol: there an ``AntiCommuting`` declaration is the caller's own
     statement)."""
     from jacopy.algebra.derivation import degree_of
-    from jacopy.algorithms.sort_product import _swap_class  # noqa: WPS433 - the sort's classes
+    from jacopy.central.objects.kind import product_factor_class  # noqa: WPS433 - THE type judge's factor class
 
     try:
-        if _swap_class(n, registry) not in ("value", "elem"):
+        if product_factor_class(n, registry) not in ("value", "elem"):
             return None
     except Exception:  # noqa: BLE001 - an unreadable class shows no parity (never a permission)
         return "symbolic"
@@ -354,8 +357,10 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
     from jacopy.core.fields import iter_identity_nodes
     from jacopy.core.registry import order_properties
 
+    from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
+
     conflicting, noncommuting, anticommuting, odd_nodes, even, lawful_nodes = [], [], [], [], [], []
-    ambiguous = []
+    ambiguous, contradictions = [], []
     hidden = budget = held = False
     order = order_properties()
     with registry.untracked():
@@ -403,8 +408,21 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                     elif parity == 1:
                         odd_nodes.append(n)
                         lawful_nodes.append(n)
-                    elif parity is None and _consistently_odd(n, registry):
-                        odd_nodes.append(n)
+                    elif parity in (None, "symbolic"):
+                        # an operator / an ungraded symbol (None), or a graded value of a SYMBOLIC degree: odd as
+                        # far as THE degree judge certifies it with the registry — an exact declaration under the
+                        # condition "its degree is odd" (K-SAG F26-T T0 gate r3, KT K-3: the wedge's sign reads
+                        # the same condition as the product's order)
+                        try:
+                            odd_n = _consistently_odd(n, registry)
+                        except ConflictingDeclarationError as exc:
+                            # the declarations contradict the node (no common integer solution, an even
+                            # degree): a conflict like an even AntiCommuting value — never moved — and NAMED
+                            # (K-SAG F26-T T0 gate r3, K1 K-3 / KT K-2: never swallowed as the budget)
+                            even.append(n)
+                            contradictions.append((n, str(exc).splitlines()[0] if str(exc) else repr(exc)))
+                            continue
+                        (odd_nodes if odd_n else anticommuting).append(n)
                     else:
                         anticommuting.append(n)
         except RecursionError:
@@ -420,7 +438,7 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
             anticommuting.append(c)
             odd = lawful = False
     profile = OrderProfile(conflicting, noncommuting, anticommuting, odd_nodes, odd, hidden, budget, even, lawful,
-                           ambiguous)
+                           ambiguous, contradictions)
     if not profile.declared:
         profile = _CLEAN
     if held:
@@ -714,14 +732,18 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
     4. a ``NonCommuting`` node on ONE side suffices: UNDEFINED
        ``order_forbidden`` (again except ``same_base``);
     5. ``AntiCommuting``: ``-1`` only when BOTH sides are themselves
-       consistently odd (:class:`OrderProfile` ``odd``); one
+       consistently odd (:class:`OrderProfile` ``odd``) and THE type judge
+       reads the product ``a·b`` as one a signed swap may reorder
+       (:func:`~jacopy.central.objects.kind.signed_swap_reading`: two
+       non-operators, or two abstract derivation atoms; else UNRECOGNIZED
+       ``order_operator`` — K-SAG F26-T T0 gate r3, ruling 1); one
        ``AntiCommuting`` side commutes only past a partner SHOWN of even
        degree that holds no ``AntiCommuting`` node; else UNRECOGNIZED
        ``order_parity_unknown`` — unless that side is a graded value of odd
        degree (``lawful``: the declaration says what THE degree law says),
        which the typing of step 6 signs;
-    6. the typing (the product sort's classes, :func:`_order_by_typing`):
-       ``GradedCommutative`` pairs and graded values swap with the Koszul
+    6. the typing (THE type judge's factor classes, :func:`_order_by_typing`):
+       ``GradedCommutative`` pairs (under the same reading as step 5) and graded values swap with the Koszul
        sign, a function commutes with a value, operator compositions keep
        their order. ``module=True`` asks the question of a ``C^∞``-module
        (a linear slot's scalar pull-out): a function commutes with every
@@ -783,6 +805,14 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
     own_ac = (registry.has(a, AntiCommuting), registry.has(b, AntiCommuting))
     if pa.odd or pb.odd or any(own_ac):
         if pa.odd and pb.odd:
+            # THE type judge reads the product a·b (K-SAG F26-T T0 gate r3, ruling 1): the declared
+            # anticommutation is a SIGNED swap, admitted only for two non-operators (the wedge reading) or two
+            # abstract derivation atoms (the caller's axiom); an operator whose action the library knows passes
+            # nothing with a sign (``d·a = −a·d`` is no consequence: [d, a∧] = (da)∧)
+            from jacopy.central.objects.kind import signed_swap_reading  # noqa: WPS433 - THE type judge
+
+            if signed_swap_reading(a, b, registry) == "composition":
+                return Verdict(Status.UNRECOGNIZED, "order_operator"), None
             return Verdict(Status.DEFINED, "anticommute"), Degree.const(1)
         if (pa.odd or own_ac[0]) and (pb.odd or own_ac[1]):
             return Verdict(Status.UNRECOGNIZED, "order_parity_unknown"), None
@@ -821,12 +851,19 @@ def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bo
     from jacopy.core.symbolic_degree import Degree
     from jacopy.proof.judgment import Status, Verdict  # noqa: WPS433
 
-    from jacopy.algorithms.sort_product import _degree_of, _swap_class  # noqa: WPS433 - the sort's classes
+    from jacopy.algorithms.sort_product import _degree_of  # noqa: WPS433 - THE degree law (the sort's reader)
+    from jacopy.central.objects.kind import product_factor_class, signed_swap_reading  # noqa: WPS433 - THE type judge
 
     try:
+        # THE type judge's reading of the product a·b (gate r3 ruling 1 / 1b): every signed swap below rests on it
+        reading = signed_swap_reading(a, b, registry)
         if registry.has(a, GradedCommutative) and registry.has(b, GradedCommutative):
+            # the declared Koszul swap is a SIGNED swap: only where THE type judge reads the product as one
+            # a signed swap may reorder (no operator factor, or two abstract derivation atoms)
+            if reading == "composition":
+                return Verdict(Status.UNRECOGNIZED, "order_operator"), None
             return Verdict(Status.DEFINED, "koszul"), _degree_of(a, registry) * _degree_of(b, registry)
-        ca, cb = _swap_class(a, registry), _swap_class(b, registry)
+        ca, cb = product_factor_class(a, registry), product_factor_class(b, registry)
         if module and "scalar" in (ca, cb):
             from jacopy.central.objects.kind import commutes_with_functions  # noqa: WPS433
 
@@ -840,7 +877,7 @@ def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bo
             return Verdict(Status.UNRECOGNIZED, "order_operator"), None
         if "scalar" in (ca, cb):
             return Verdict(Status.DEFINED, "function"), Degree.const(0)  # a C∞ function commutes with values
-        if ca == "value" and cb == "value":
+        if ca == "value" and cb == "value" and reading == "graded":
             # implicit default: both graded VALUES → Koszul, the sign read by THE degree law
             return Verdict(Status.DEFINED, "koszul"), _degree_of(a, registry) * _degree_of(b, registry)
     except ValueError:  # an ungraded factor (UngradedFactorError) has no order
@@ -1042,9 +1079,27 @@ def _degree_law_parity(a: Expr, b: Expr, registry: Optional[PropertyRegistry]):
     from jacopy.algorithms.sort_product import _degree_of  # noqa: WPS433 - THE degree law (the sort's reader)
 
     try:
-        return (_degree_of(a, registry) * _degree_of(b, registry)).parity()
+        law = (_degree_of(a, registry) * _degree_of(b, registry)).parity()
+        if law is not None:
+            return law
+        pa, pb = _certified_parity(a, registry), _certified_parity(b, registry)
     except Exception:  # noqa: BLE001 - an unreadable degree shows no parity (never a permission)
         return None
+    return None if pa is None or pb is None else pa * pb
+
+
+def _certified_parity(x: Expr, registry: Optional[PropertyRegistry]):
+    """The parity of ``x``'s degree: THE degree law's when decided, else ``1``
+    for a factor THE order judgment reads as a consistently odd
+    ``AntiCommuting`` element (a symbolic degree under the condition "it is
+    odd", which the verdict records; K-SAG F26-T T0 gate r3, KT K-3), else
+    ``None``."""
+    from jacopy.algorithms.sort_product import _degree_of  # noqa: WPS433
+
+    p = _degree_of(x, registry).parity()
+    if p is not None:
+        return p
+    return 1 if order_profile(x, registry).odd else None
 
 
 def _judged_swap_parity(a: Expr, b: Expr, registry: Optional[PropertyRegistry]):
@@ -1107,6 +1162,7 @@ def order_sorted_factors(items, symmetry=None, parities=None, registry: Optional
     if order_permits_permutation(items, registry):
         if symmetry is None:
             return None
+        parities = order_parities(items, parities, registry)
         if admit_zero:
             r = canonical_slots(items, symmetry, parities=parities, registry=registry)
         else:
@@ -1133,6 +1189,32 @@ def order_sorted_factors(items, symmetry=None, parities=None, registry: Optional
     if r == ZERO or (r is not None and (r[0] == -1 or any(a is not b for a, b in zip(r[1], items)))):
         record_order_permutation(items, registry)  # an accepted move or zero records (KS-8, r2 M-1)
     return r
+
+
+def order_parities(items, parities, registry: Optional[PropertyRegistry]):
+    """The degree parities a graded product's slot canonicalization signs by,
+    once THE order judgment admitted the permutation of ``items``
+    (:func:`order_permits_permutation`): ``parities`` (the wedge's degrees),
+    with each slot whose degree is symbolic of an undecided parity replaced by
+    ``1`` where the judgment reads the factor as a consistently odd
+    ``AntiCommuting`` element (:func:`_certified_parity`; its condition "the
+    degree is odd" was recorded by the judgment). One reading for the wedge
+    and the product spellings (K-SAG F26-T T0 gate r3, KT K-3:
+    ``bk ∧ cm = −cm ∧ bk`` as ``bk·cm = −cm·bk``)."""
+    from jacopy.core.symbolic_degree import Degree
+
+    if parities is None:
+        return None
+    out = []
+    for x, p in zip(items, parities):
+        if isinstance(p, Degree) and p.parity() is None:
+            try:
+                if _certified_parity(x, registry) == 1:
+                    p = Degree.const(1)
+            except Exception:  # noqa: BLE001 - an unreadable degree keeps the wedge's own (undecided) reading
+                pass
+        out.append(p)
+    return tuple(out)
 
 
 def record_order_permutation(factors, registry: Optional[PropertyRegistry]) -> None:
@@ -1214,8 +1296,10 @@ def order_conflicts(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:
             else:
                 why = "a function (Graded(0)) also declared NonCommuting"
             found.setdefault(n._repr_inner(), (n, why))
+        named = {id(n): why for n, why in profile.contradictions}
         for n in profile.even:
-            found.setdefault(n._repr_inner(), (n, "a value of even degree also declared AntiCommuting"))
+            why = named.get(id(n), "a value of even degree also declared AntiCommuting")
+            found.setdefault(n._repr_inner(), (n, why))
     return tuple(found[k] for k in sorted(found))
 
 

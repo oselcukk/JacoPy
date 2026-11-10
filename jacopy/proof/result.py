@@ -1896,10 +1896,12 @@ def prove(
         # an early exit names the opaque nodes too (whatever the status; MERGE-F26-OC fix round 1, KC M-2)
         if status == "INVALID":
             return with_opaque_nodes(ProofResult.invalid(goal, reason, generality=generality, owner=owner), lhs, rhs)
-        # an untyped goal does not run: it cannot close (K-SAG F25, D1)
-        return with_opaque_nodes(ProofResult(
+        # an untyped goal does not run: it cannot close (K-SAG F25, D1); its reason names the conflicting
+        # declarations and the failed caller predicates as every RESIDUAL of prove does (gate r3, K1 K-4)
+        return with_opaque_nodes(with_order_conflicts(ProofResult(
             goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), reason=reason,
-            chain=ProofChain([]), budget=Budget(0, max_steps), generality=generality, owner=owner), lhs, rhs)
+            chain=ProofChain([]), budget=Budget(0, max_steps), generality=generality, owner=owner),
+            lhs, rhs, registry), lhs, rhs)
     gate_step = gate_declarations_step(lhs, gate_log)
     from jacopy.proof.expansion import rule_incidents
 
@@ -1968,13 +1970,48 @@ def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofRes
     for side in (lhs, rhs):
         for s, why in order_conflicts(side, reg):
             named.setdefault(s._repr_inner(), why)
-    if not named:
+    texts = []
+    if named:
+        # each factor with the declarations that conflict (MERGE-F26-OC: an even-degree AntiCommuting value is
+        # no "function (Graded(0))"; a read-time parity contradiction in THE degree judge's own words, gate r3
+        # K1 K-3 / KT K-2)
+        texts.append("conflicting declarations: " + ", ".join(f"{n} ({why})" for n, why in named.items())
+                     + "; such a factor is never moved past another one")
+    failed = predicate_failures_text(lhs, rhs, reg)
+    if failed:
+        texts.append(failed)
+    if not texts:
         return result
-    # each factor with the declarations that conflict (MERGE-F26-OC: an even-degree AntiCommuting value is
-    # no "function (Graded(0))")
-    text = ("conflicting declarations: " + ", ".join(f"{n} ({why})" for n, why in named.items())
-            + "; such a factor is never moved past another one")
+    text = "; ".join(texts)
     return dataclasses.replace(result, reason=(result.reason + "; " if result.reason else "") + text)
+
+
+def predicate_failures_text(lhs, rhs, registry) -> str:
+    """The nodes of the goal on which a CALLER's predicate declaration raised
+    (read there as not matching: its declaration is not used for the node;
+    K-SAG F26-T T0 gate r2 ruling 3, gate r3 K1 K-4), named for the reason of
+    a goal that did not close, where it may be why. ``""`` when none."""
+    if registry is None:
+        return ""
+    from jacopy.core.fields import iter_identity_nodes
+    from jacopy.errors import JacoPyValueError
+
+    texts = []
+    for side in (lhs, rhs):
+        if not isinstance(side, Expr):
+            continue
+        try:
+            nodes = list(iter_identity_nodes(side))
+        except JacoPyValueError:
+            continue
+        for n in nodes:
+            texts.extend(f"{n._repr_inner()} (the predicate declaring {prop} raised {exc})"
+                         for prop, exc in registry.predicate_failures(n))
+    if not texts:
+        return ""
+    items = sorted(set(texts))  # the report's texts, each once (never a key of an expression)
+    shown = ", ".join(items[:4]) + (f", … ({len(items)} in all)" if len(items) > 4 else "")
+    return f"caller predicates that failed and were read as not matching: {shown}"
 
 
 #: the key tag of the record a node of an OPAQUE identity adds to ``requires`` (MERGE-F26-OC)

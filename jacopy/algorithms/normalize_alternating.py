@@ -144,6 +144,7 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
         order_leading_pull,
         order_leads,
         order_movable,
+        order_parities,
         order_passes,
         order_permits_permutation,
         order_sorted_factors,
@@ -264,7 +265,10 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
 
         view = symmetry_of(Wedge(*children), registry)
         if order_permits_permutation(view.items, registry):
-            r = canonical_slots(view.items, view.symmetry, parities=view.parities, registry=registry)
+            # the parities THE order judgment reads (an AntiCommuting factor of a symbolic degree: odd under
+            # the condition it recorded; gate r3, KT K-3)
+            r = canonical_slots(view.items, view.symmetry, parities=order_parities(view.items, view.parities, registry),
+                                registry=registry)
             if r == ZERO or (r is not None and (r[0] == -1 or any(a is not b for a, b in zip(r[1], children)))):
                 record_order_permutation(children, registry)  # an accepted move or zero records (KS-8)
         else:

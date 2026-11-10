@@ -997,20 +997,34 @@ def degree_is_even(g: Degree) -> bool:
     return g.parity() == 0
 
 
-def _odd_condition(g: Degree, tag) -> Degree:
+def _odd_condition(g: Degree, tag, space: str) -> Degree:
     """The integer equation "``g`` is odd": ``g − 2t − 1 = 0`` with ``t`` a
-    fresh integer witness (named by ``tag``; a name no degree variable of
-    the caller's spells)."""
-    return g - Degree.var(f"{_WITNESS}{tag}") * 2 - 1
+    fresh integer witness, named by ``tag`` inside the witness name space
+    ``space`` (:data:`_WITNESS`: the registry's equations; :data:`_READ_WITNESS`:
+    the conditions one reading adds; :data:`_EVEN_WITNESS`: the question
+    "is it forced odd"). The spaces are disjoint, and no degree variable of
+    the caller's spells a name of them: a reading's witness never names a
+    witness of the registry's, so two unrelated subjects are never joined
+    through a shared witness (K-SAG F26-T T0 gate r3, M-1)."""
+    if space not in _WITNESS_SPACES:
+        raise ValueError(f"unknown witness name space {space!r}")
+    return g - Degree.var(f"{space}{tag}") * 2 - 1
 
 
-def _even_condition(g: Degree, tag) -> Degree:
-    """The integer equation "``g`` is even": ``g − 2t = 0``."""
-    return g - Degree.var(f"{_WITNESS}{tag}") * 2
+def _even_condition(g: Degree, tag, space: str) -> Degree:
+    """The integer equation "``g`` is even": ``g − 2t = 0`` (witness named as in :func:`_odd_condition`)."""
+    if space not in _WITNESS_SPACES:
+        raise ValueError(f"unknown witness name space {space!r}")
+    return g - Degree.var(f"{space}{tag}") * 2
 
 
-#: the name prefix of the integer witnesses of the parity conditions
+#: the name space of the integer witnesses of the REGISTRY's parity conditions (:func:`_registry_degree_equations`)
 _WITNESS = "·parity·"
+#: the name space of the witnesses one READING adds to the registry's system (:func:`anticommuting_parity`)
+_READ_WITNESS = "·read-parity·"
+#: the name space of the witness of the question "is the degree forced odd" (:func:`_forced_odd`)
+_EVEN_WITNESS = "·even-parity·"
+_WITNESS_SPACES = (_WITNESS, _READ_WITNESS, _EVEN_WITNESS)
 
 
 def anticommuting_parity(expr, registry=None, *, note: bool = False) -> Optional[bool]:
@@ -1063,14 +1077,24 @@ def anticommuting_parity(expr, registry=None, *, note: bool = False) -> Optional
     if not open_:
         return True
     if registry is not None:
-        why = inconsistent_degree_equations(registry, extra=tuple(_odd_condition(g, i) for i, g in enumerate(open_)))
+        why = inconsistent_degree_equations(registry, extra=tuple(
+            _odd_condition(g, i, _READ_WITNESS) for i, g in enumerate(open_)))
         if why is not None:
             raise ConflictingDeclarationError(
                 f"{expr!r} is declared AntiCommuting (an odd element), which reads its degree "
                 f"{' and '.join(str(g) for g in open_)} odd: {why}"
             )
-        if not _exact_anticommuting(expr, registry) and not all(_forced_odd(registry, g) for g in open_):
-            return False  # a class's declaration: its instance's oddness is not among the registry's equations
+        if not _exact_anticommuting(expr, registry):
+            # a class's declaration: its instance's oddness is not among the registry's equations — read
+            # only where they force it, and then the forcing declarations are what the verdict rests on
+            forcing = [_forced_odd(registry, g) for g in open_]
+            if any(f is None for f in forcing):
+                return False
+            if note:
+                subjects = []
+                for f in forcing:
+                    subjects.extend(s for s in f if not any(s is t for t in subjects))
+                _record_forcing(expr, open_, subjects, registry)
     if note:
         from jacopy.core.trust import note_user_assumption  # noqa: WPS433
 
@@ -1086,15 +1110,40 @@ def _exact_anticommuting(expr, registry) -> bool:
     registry's equations (:func:`_registry_degree_equations`)?"""
     from jacopy.core.trust import same_value  # noqa: WPS433
 
-    return leaf_node(expr) and any(cls is None and same_value(e, expr) for e, cls, _, _ in _degree_declarations(registry))
+    return not _edged_library_node(expr) and any(
+        cls is None and same_value(e, expr) for e, cls, _, _ in _degree_declarations(registry))
 
 
-def _forced_odd(registry, g: Degree) -> bool:
+def _forced_odd(registry, g: Degree) -> Optional[list]:
     """Do the registry's equations force ``g`` odd ("``g`` even" has no
     common integer solution with them; a system the solver cannot decide
-    forces nothing)?"""
-    status, _ = _equation_status(registry, (_even_condition(g, "even"),))
-    return status == "infeasible"
+    forces nothing)? The subjects (nodes, classes) whose declarations'
+    equations force it — the part of the system the question reaches —
+    or ``None`` when ``g`` is not forced odd."""
+    part, subjects = _connected_pairs((_even_condition(g, 0, _EVEN_WITNESS),), _registry_degree_equations(registry))
+    status, _ = _integer_status(part)
+    return subjects if status == "infeasible" else None
+
+
+def _record_forcing(expr, open_, subjects, registry) -> None:
+    """A verdict that relies on a class-route oddness the registry's equations
+    FORCE records what forces it (K-SAG F26-T T0 gate r3, KT K-1): each
+    forcing node's ``Graded`` / ``AntiCommuting`` declaration as a raw fact
+    (a citing registry without it answers differently), and the forcing as
+    the caller's assumption on ``expr``."""
+    from jacopy.central.calculus.scalars import record_order_declarations  # noqa: WPS433 - O's raw order reads
+    from jacopy.core.trust import note_user_assumption  # noqa: WPS433
+
+    names = []
+    for s in subjects:
+        if isinstance(s, type):
+            names.append(f"the declarations on the class {s.__name__}")
+            continue
+        declared_graded(s, registry, read="raw_recorded")
+        record_order_declarations(s, registry)  # its AntiCommuting (present or absent), as a raw fact
+        names.append(f"the declarations on {s._repr_inner() if isinstance(s, Expr) else s!r}")
+    note_user_assumption(expr, f"its degree {' and '.join(str(g) for g in open_)} is odd as forced by "
+                               f"{', '.join(names) if names else 'the registry'}")
 
 
 def inconsistent_degree_equations(registry, *, extra=(), affected=None) -> Optional[str]:
@@ -1136,22 +1185,32 @@ def _connected_part(seed, pool):
     """``seed`` and every equation of ``pool`` that shares a degree variable
     with it, transitively (a part of a system with no variable in common
     with the rest is solved on its own)."""
+    return _connected_pairs(seed, [(None, e) for e in pool])[0]
+
+
+def _connected_pairs(seed, pairs):
+    """``(equations, subjects)``: :func:`_connected_part` of the ``(subject,
+    equation)`` pairs, with the subjects whose equations joined the part
+    (in the registry's order, each once)."""
     part = list(seed)
+    subjects = []
     reached = set().union(*(e.variables() for e in seed)) if seed else set()
-    rest = list(pool)
+    rest = list(pairs)
     grew = True
     while grew:
         grew = False
         keep = []
-        for e in rest:
+        for s, e in rest:
             if e.variables() & reached:
                 part.append(e)
+                if s is not None and not any(s is t for t in subjects):
+                    subjects.append(s)
                 reached |= e.variables()
                 grew = True
             else:
-                keep.append(e)
+                keep.append((s, e))
         rest = keep
-    return part
+    return part, subjects
 
 
 def _registry_degree_equations(registry) -> "List[Tuple[object, Degree]]":
@@ -1179,8 +1238,11 @@ def _registry_degree_equations(registry) -> "List[Tuple[object, Degree]]":
     ac_classes = tuple(cls for _, cls, _, anti in stored if cls is not None and anti)
     for expr, cls, declared, anti in stored:
         subject = expr if cls is None else cls
-        if cls is None and not leaf_node(expr):
-            continue  # a node with edges: its declaration is its type's degree exactly, or a caller's node's own
+        if cls is None and _edged_library_node(expr):
+            # a LIBRARY node with edges: its declaration is its type's degree exactly (the declaration guard).
+            # A caller's node — a leaf or a compound (a ``Wedge`` subclass): its symbolic declaration is an
+            # equation of the system like any other (K-SAG F26-T T0 gate r3, K1 K-2)
+            continue
         if cls is None and not anti and ac_classes and isinstance(expr, ac_classes):
             anti = True  # a node declared here whose class is declared AntiCommuting: its parity is judged here too
         if declared is not None and (cls is not None or type(expr) is not Symbol or declared.as_int() is None):
@@ -1196,7 +1258,7 @@ def _registry_degree_equations(registry) -> "List[Tuple[object, Degree]]":
                     out.append((subject, gap))
         if anti:
             for g in _parity_conditions_of(registry, expr, cls):
-                out.append((subject, _odd_condition(g, tag)))
+                out.append((subject, _odd_condition(g, tag, _WITNESS)))
                 tag += 1
     return out
 
@@ -2813,6 +2875,91 @@ def commutes_with_functions(c, registry=None) -> bool:
     and of the product typing."""
     k = kind_of(c, registry)
     return k.known and not is_operator_factor(k, c)
+
+
+def _has_operator_content(e) -> bool:
+    """Does ``e`` hold an operator (a derivation, a commutator) outside the
+    argument slot of an application (``D(x)`` is a value)?"""
+    from jacopy.algebra.commutator import Commutator  # noqa: WPS433
+    from jacopy.algebra.derivation import Act, Derivation  # noqa: WPS433
+
+    if isinstance(e, (Derivation, Commutator)):
+        return True
+    if isinstance(e, Act):
+        return _has_operator_content(e.arg)  # the op slot is an application
+    return any(_has_operator_content(c) for c in e.children)
+
+
+def product_factor_class(e, registry=None) -> str:
+    """THE type judge's class of ``e`` as a FACTOR of a product (the order
+    judgment's and the product sort's one reading; K-SAG F26-T T0 gate r3,
+    ruling 1b): ``"scalar"`` (kind function / zero), ``"value"`` (a form, or
+    an untyped vector-free value such as ``D(x)``), ``"elem"`` (a
+    multivector-type element with a certified exterior degree, ``d̃X``), else
+    ``"op"`` — vectors, operators, tensors, mismatches and commutators read
+    as operators in a product (a composition): they never move by a degree."""
+    k = kind_of(e, registry).kind
+    if k in ("function", "zero"):
+        return "scalar"
+    if k == "form":
+        return "value"
+    if k == "multivector":
+        return "elem"
+    if k != "unknown":
+        return "op"  # vector, operator, tensor, mismatch
+    if _has_operator_content(e):
+        if has_vector_content(e, registry):
+            try:
+                wedge_factor_degree(e, registry)
+                return "elem"
+            except ValueError:
+                return "op"
+        return "op"
+    return "value"
+
+
+def abstract_derivation_atom(e) -> bool:
+    """Is ``e`` an ABSTRACT derivation atom — a ``Derivation`` whose action the
+    library does not know (``Derivation("D1", 1)``, or a caller's direct
+    subclass of it), as opposed to an operator whose action the library
+    defines (``d``, ``ι_X``, ``L_X``, a vector field, the multivector
+    interior product: a library subclass)? The nearest library class of its
+    type is ``Derivation`` itself."""
+    from jacopy.algebra.derivation import Derivation  # noqa: WPS433
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+    if not isinstance(e, Derivation) or not e.is_atom:
+        return False
+    nearest = next((k for k in type(e).__mro__ if is_library_class(k)), None)
+    return nearest is Derivation
+
+
+def signed_swap_reading(a, b, registry=None) -> str:
+    """THE type judge's reading of the product ``a·b`` for a SIGNED swap
+    (``a·b = ±b·a`` by an ``AntiCommuting`` or a ``GradedCommutative``
+    declaration, or by the Koszul default; K-SAG F26-T T0 gate r3, ruling 1).
+    Every code path that trades two factors of a product asks it through THE
+    order judgment (:func:`~jacopy.central.calculus.scalars.order_judgment`)
+    — never by a reading of its own:
+
+    * ``"graded"`` — neither factor is an operator (:func:`product_factor_class`
+      not ``"op"``): the product of values, the wedge reading; the sign is
+      the declarations' / the degree law's;
+    * ``"derivations"`` — both are abstract derivation atoms
+      (:func:`abstract_derivation_atom`): their declared anticommutation is
+      the caller's own axiom about them;
+    * ``"composition"`` — otherwise: an operator factor composes, and an
+      operator whose action the library knows (``d``, ``ι``, ``L``, a vector
+      field, a typed derivation next to a form or a function) passes no
+      factor with a sign, whatever is declared: its commutator with the
+      other factor is the library's Leibniz rule (``[d, a∧] = (da)∧``),
+      never ``0``."""
+    ca, cb = product_factor_class(a, registry), product_factor_class(b, registry)
+    if ca != "op" and cb != "op":
+        return "graded"
+    if abstract_derivation_atom(a) and abstract_derivation_atom(b):
+        return "derivations"
+    return "composition"
 
 
 def _kind_of_ordered_product(children, kinds, registry, *, composition_only=False):

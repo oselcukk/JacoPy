@@ -189,11 +189,15 @@ def _swap_behavior(
       c∘D``, consistent with :func:`product_rule` killing ``D(c)``).
     * Either factor carries :class:`NonCommuting`, swap forbidden.
     * Both carry :class:`AntiCommuting`, swap produces a flat ``-1``
-      (parity delta ``1``).
-    * Both carry :class:`GradedCommutative`, swap produces
-      ``(-1)^{|a||b|}``.
+      (parity delta ``1``) — and both carry :class:`GradedCommutative`,
+      ``(-1)^{|a||b|}`` — only where THE type judge reads the product
+      ``a·b`` as one that a signed swap may reorder
+      (:func:`~jacopy.central.objects.kind.signed_swap_reading`: no operator
+      factor, or two abstract derivation atoms): an operator whose action
+      the library knows never passes a form or a function with a sign
+      (``d·a ≠ −a·d``; K-SAG F26-T T0 gate r3, ruling 1).
     * Either factor is not a certified graded VALUE
-      (:func:`_swap_class`: a Derivation, a commutator, a vector /
+      (:func:`~jacopy.central.objects.kind.product_factor_class`: a Derivation, a commutator, a vector /
       multivector, a vector applied to a vector, …) with no explicit
       marker pair above: swap FORBIDDEN. A Product of
       operators is a composition, and composition is not governed by
@@ -223,49 +227,9 @@ def _swap_behavior(
     return (False, Degree.const(0))
 
 
-def _swap_class(e: Expr, registry: PropertyRegistry) -> str:
-    """Default-reject classification for the implicit swap:
-    ``scalar`` (kind_of function/zero), ``value``
-    (a form, or an untyped vector-free value such as ``D(x)`` for a
-    declared ``Graded`` x), ``elem`` (a multivector-type element with a
-    certified exterior degree, e.g. ``d̃X``), else ``op`` — vectors
-    and commutators read as operators in a Product, so they never
-    move."""
-    from jacopy.central.objects.kind import (  # noqa: WPS433
-        has_vector_content,
-        kind_of,
-        wedge_factor_degree,
-    )
-
-    k = kind_of(e, registry).kind
-    if k in ("function", "zero"):
-        return "scalar"
-    if k == "form":
-        return "value"
-    if k == "multivector":
-        return "elem"
-    if k != "unknown":
-        return "op"  # vector, operator, tensor, mismatch
-    if _has_operator_content(e):
-        if has_vector_content(e, registry):
-            try:
-                wedge_factor_degree(e, registry)
-                return "elem"
-            except ValueError:
-                return "op"
-        return "op"
-    return "value"
-
-
-def _has_operator_content(e: Expr) -> bool:
-    from jacopy.algebra.commutator import Commutator
-    from jacopy.algebra.derivation import Act
-
-    if isinstance(e, (Derivation, Commutator)):
-        return True
-    if isinstance(e, Act):
-        return _has_operator_content(e.arg)  # the op slot is an application
-    return any(_has_operator_content(c) for c in e.children)
+# (a factor's class in a product — value, scalar, element or operator — and the product's reading for a
+# signed swap are THE type judge's: kind.product_factor_class / kind.signed_swap_reading, asked by THE
+# order judgment; K-SAG F26-T T0 gate r3, ruling 1b. The sort keeps no classification of its own.)
 
 
 # --------------------------------------------------------------------- #
