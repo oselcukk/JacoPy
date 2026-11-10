@@ -28,14 +28,20 @@ general). This changes what released code (0.1.0) may declare.
   `(−1)^{|D||E|}` read from the degrees; refused when their parity is not decided) and the shorthand
   `reg.declare_anticommuting(D, E, F)` (every pair and every square, each its own record). A relation
   is accepted between two abstract operator atoms or an abstract one and a library operator (`d`,
-  `ι_X`, `L_X`, a vector field); it is refused between two library operators (their commutator is a
-  library theorem), between an operator and a form or a function (`[D, a∧] = (Da)∧`: state `D(a) = 0`),
+  `ι_X`, `L_X`, a vector field); it is refused between two library operators (what their composition is
+  follows from the library's own rules; for two vector fields `X∘Y − Y∘X` is the Lie bracket `[X, Y]`, whose
+  vanishing is a consistent hypothesis with no relation spelling yet), between an operator and a form or a
+  function (`[D, a∧] = (Da)∧`: state `D(a) = 0`),
   between two values and on a composite operator. It holds inside a longer product (`E·D·D = 0`,
   `F·D·E = −D·E·F`). A verdict that uses it carries `caller axiom: D∘E = −E∘D` in its `requires` on
   every proof path; `reg.retract(AntiCommute(D, E))` withdraws it. It is stored as an `OrderRelation`
   on the key `Commutator(D, E)`, hidden by `axioms()` like any other declaration.
-- `d·d = 0` (the de Rham `d` of TM) and `ι_X·ι_X = 0` close without a declaration: the operator form of
-  the theorems the library proves applied (`d(d(f)) = 0`, `ι_X ι_X ω = 0`). No other square does.
+- No square is an order relation, and an operator spelling of a square gets the verdict of its applied
+  spelling: `(d·d)(f) = 0` closes on a function as `d(d(f)) = 0` does, `(ι_X·ι_X)(ω) = 0` on a form of a
+  concrete degree as `ι_X(ι_X(ω)) = 0` does. `d·d = 0` as an operator identity (and `d·d·ι_X`, `d**2`, …)
+  is the cited theorem `d² = 0`: it closes, like `d(d(ω)) = 0` on a form, only with
+  `DSquaredZeroDefinition` registered on the engine, and the proof lists it among `theorems_cited`.
+  `ι_X·ι_X = 0` as an operator identity has no rule and stays open. No other square closes.
 - `GradedCommutative` is refused on an operator (a derivation, a vector field, a class of them). It is read
   for a pair of values that both carry it; a product in which only some factors carry it gives no sign,
   and a goal left open names the factors.

@@ -1,8 +1,9 @@
 """The degree / order reading judge, gate round 1 (K-SAG F26-T T0.0; K1 r1 and KT r1 findings).
 
 * No parity gives a composition a sign (K-SAG F26-T, the per-object ``AntiCommuting`` removed): an operator
-  squares to zero only by the caller's order relation (``AntiCommute(D, D)``, a recorded axiom) or where the
-  library proves it (``d∘d = 0``); an even operator never does without the relation.
+  squares to zero only by the caller's order relation (``AntiCommute(D, D)``, a recorded axiom) or by the
+  library's own rule (``(d·d)(f) = 0`` on functions; ``d·d = 0`` only with the cited ``d² = 0``, as its applied
+  spelling, fix round 4); an even operator never does without the relation.
 * A compound operator has the degree its operands give it (``|[A, B]| = |A| + |B|``): the reading refuses a
   contradicting ``Graded`` with the declaration guard switched off.
 * The unread-declaration guard covers the predicate route (judged where a matched node is read) and the
@@ -92,15 +93,22 @@ def test_a_symbolic_operator_squares_to_zero_only_by_the_callers_axiom():
 
 def test_the_odd_twins_still_close():
     """An odd ABSTRACT derivation atom squares to zero by the caller's axiom ``AntiCommute(D1, D1)``; ``d``'s
-    own square closes undeclared, the operator spelling of the library's ``d² = 0`` (AC step ruling 2), as its
-    applied twin does."""
+    square closes where its applied spelling does (fix round 4, one verdict per statement): on a function in the
+    always-on engine, as an operator identity only with the cited ``d² = 0`` (``d(d(a)) = 0`` alike)."""
+    from jacopy.central.tangent.cartan_rules import DSquaredZeroDefinition
+
     w = T._world()
     D1 = Derivation("D1", 1)
     assert T._closed_paths(Product(D1, D1), Z, _tan(w), w["reg"]) == []
     w["reg"].declare(AntiCommute(D1, D1))
     assert T._closed_paths(Product(D1, D1), Z, _tan(w), w["reg"]) == list(T.PATHS)
     assert T._closed_paths(Act(Product(T.D_EXT, T.D_EXT), w["f2"]), Z, _tan(w), w["reg"]) == list(T.PATHS)
-    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == list(T.PATHS)
+    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == []
+    assert T._closed_paths(Act(T.D_EXT, Act(T.D_EXT, w["a2"])), Z, _tan(w), w["reg"]) == []
+    cited = _tan(w)
+    cited.register(DSquaredZeroDefinition())
+    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, cited, w["reg"]) == list(T.PATHS)
+    assert T._closed_paths(Act(T.D_EXT, Act(T.D_EXT, w["a2"])), Z, cited, w["reg"]) == list(T.PATHS)
 
 
 def test_wrong_fix_an_odd_degree_read_as_a_composition_sign(monkeypatch):

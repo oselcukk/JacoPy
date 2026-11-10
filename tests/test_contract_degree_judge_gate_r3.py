@@ -3,8 +3,8 @@ relation surface of the AC step (the per-object ``AntiCommuting`` removed).
 
 * An operator whose action the library knows (``d``, ``ι``, ``L``, a vector field, a typed derivation next to a
   form) passes nothing with a sign: ``d·a = −a·d`` is no consequence of any declaration (``[d, a∧] = (da)∧``).
-  Two operators trade places only by the caller's order relation (``AntiCommute`` / ``Commute``), or where the
-  library proves the square zero (``d∘d``, ``ι_X∘ι_X``: AC step ruling 2). A ``GradedCommutative`` that slips
+  Two operators trade places only by the caller's order relation (``AntiCommute`` / ``Commute``); a square the
+  library proves zero closes where its applied spelling does (fix round 4). A ``GradedCommutative`` that slips
   past the declaration guard onto an operator is never read as a composition sign (THE type judge's reading).
 * Relations of several operators are read whatever the order of their declarations.
 * A caller's compound node with a symbolic ``Graded`` is an equation of the joint system (ruling 4).
@@ -127,15 +127,26 @@ def test_the_true_twins_keep_their_verdicts():
     assert T._closed_paths(Act(Product(d, d), w["f2"]), Z, eng, reg) == list(T.PATHS)
 
 
-def test_a_known_operator_square_the_library_proves_closes_undeclared():
-    """AC step ruling 2 (reverses completeness loss 16): ``d·d = 0`` and ``ι_X·ι_X = 0`` close with no
-    declaration — the operator spelling of the library's applied theorems, which close too."""
+def test_a_known_operator_square_has_the_verdict_of_its_applied_spelling():
+    """Fix round 4 (one statement, one verdict; narrows AC step ruling 2 / completeness loss 16): with no
+    declaration ``(d·d)(f2) = 0`` and ``(ι_X·ι_X)(w2) = 0`` close as ``d(d(f2)) = 0`` and ``ι_X(ι_X(w2)) = 0`` do;
+    the bare ``d·d = 0`` (every degree) closes only with the cited ``d² = 0``, as ``d(d(a2)) = 0``; the bare
+    ``ι_X·ι_X = 0`` has no always-on rule for every degree and stays open."""
+    from jacopy.central.tangent.cartan_rules import DSquaredZeroDefinition
+
     w = T._world()
     iX = Interior(w["X"])
+    (w2,) = forms("w2", degree=2)
     eng, reg = _tan(w), w["reg"]
-    assert T._closed_paths(Product(d, d), Z, eng, reg) == list(T.PATHS)
     assert T._closed_paths(Act(Product(d, d), w["f2"]), Z, eng, reg) == list(T.PATHS)
-    assert T._closed_paths(Product(iX, iX), Z, eng, reg) == list(T.PATHS)
+    assert T._closed_paths(Act(Product(iX, iX), w2), Z, eng, reg) == list(T.PATHS)
+    assert T._closed_paths(Product(d, d), Z, eng, reg) == []
+    assert T._closed_paths(Act(d, Act(d, w["a2"])), Z, eng, reg) == []
+    assert T._closed_paths(Product(iX, iX), Z, eng, reg) == []
+    cited = _tan(w)
+    cited.register(DSquaredZeroDefinition())
+    assert T._closed_paths(Product(d, d), Z, cited, reg) == list(T.PATHS)
+    assert T._closed_paths(Act(d, Act(d, w["a2"])), Z, cited, reg) == list(T.PATHS)
 
 
 def test_wrong_fix_the_order_judgment_without_the_type_judges_reading(monkeypatch, no_guards):

@@ -11,8 +11,10 @@ from the degree alone.
   abstract operator atoms or an abstract one and a library operator; refused between two library operators, an
   operator and a value, two values, a compound and anything. A verdict that uses one carries
   ``caller axiom: <statement>`` in its ``requires`` on every path (prove, search, EAS, certify, show_equal),
-  inside a longer product too; a retract withdraws it. A square the library proves zero (``d∘d``, ``ι_X∘ι_X``)
-  closes without a declaration (AC step ruling 2) — no general ``x·x = 0``.
+  inside a longer product too; a retract withdraws it. No general ``x·x = 0``, and no square is an order
+  relation: one statement, one verdict in every spelling (fix round 4) — ``d·d = 0``, ``(d·d)(ω) = 0`` and
+  ``d(d(ω)) = 0`` close by the same rule (the cited ``d² = 0``, opt-in, named in ``theorems_cited``; on functions
+  the always-on ``d² = 0`` reached through ``d(d(f))``); ``ι_X·ι_X`` closes applied where ``ι_X(ι_X(ω))`` does.
 * ``GradedCommutative``: refused on an operator; read for a pair of values that both carry it (both
   declarations in ``requires``); a one-sided declaration gives no sign and is named in the reason.
 * The wedge verdicts are the degree law's: ``a∧b = −b∧a``, ``a∧a = 0``, ``o1·o2 = −o2·o1`` (``Graded(1)``).
@@ -230,17 +232,77 @@ def test_a_hidden_relation_licenses_nothing():
 
 
 # --------------------------------------------------------------------- #
-# AC step ruling 2: the library's own squares, no general x·x = 0        #
+# fix round 4: one statement, one verdict — d² = 0 in every spelling      #
 # --------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize("op", ["d", "iX"])
-def test_a_square_the_library_proves_applied_closes_undeclared(op):
+def _d_spellings(w):
+    """``{label: (lhs, on functions)}``: the applied and the operator spellings of ``d² = 0``, with neighbours
+    (a flattened / nested product, a sum, a power, a constant multiple, a product inside an application)."""
+    d, a, f2, iX = w["d"], w["a"], w["f2"], w["iX"]
+    from jacopy.core.expr import Power
+
+    (ak,) = forms("ak", degree=Degree.var("k"))
+    dd = Product(d, d)
+    return {
+        "d(d(f2))": (Act(d, Act(d, f2)), True),
+        "(d·d)(f2)": (Act(dd, f2), True),
+        "d(d(a))": (Act(d, Act(d, a)), False),
+        "d(d(w))": (Act(d, Act(d, w["w"])), False),
+        "(d·d)(a)": (Act(dd, a), False),
+        "(d·d)(w)": (Act(dd, w["w"]), False),
+        "(d·d)(ak)": (Act(dd, ak), False),
+        "d·d": (dd, False),
+        "d·d·ι_X": (Product(d, d, iX), False),
+        "ι_X·d·d": (Product(iX, d, d), False),
+        "d·(d·ι_X)": (Product(d, Product(d, iX)), False),
+        "2·d·d": (Product(Integer(2), d, d), False),
+        "d·d + d·d": (Sum(dd, dd), False),
+        "d**2": (Power(d, Integer(2)), False),
+        "(d·d·ι_X)(w)": (Act(Product(d, d, iX), w["w"]), False),
+    }
+
+
+def _cited(w):
+    from jacopy.central.tangent.cartan_rules import DSquaredZeroDefinition
+
+    eng = _eng(w)
+    eng.register(DSquaredZeroDefinition())
+    return eng
+
+
+@pytest.mark.parametrize("label", sorted(_d_spellings(_world())))
+def test_d_squared_has_one_verdict_in_every_spelling(label):
+    """The always-on engines prove ``d² = 0`` on functions (``(d·d)(f)`` unfolds to ``d(d(f))``); on forms and as
+    an operator identity (a statement for every degree) it is the CITED theorem: open without it, closed with it
+    on every path, the citation in ``theorems_cited`` — the applied and the operator spelling alike."""
     w = _world()
-    x = w[op]
-    assert T._closed_paths(Product(x, x), Z, _eng(w), w["reg"]) == list(T.PATHS)
-    applied = Act(x, Act(x, w["f2"] if op == "d" else w["w"]))
-    assert T._closed_paths(applied, Z, _eng(w), w["reg"]) == list(T.PATHS)  # the theorem it spells
+    lhs, on_functions = _d_spellings(w)[label]
+    assert T._closed_paths(lhs, Z, _eng(w), w["reg"]) == (list(T.PATHS) if on_functions else []), label
+    eng = _cited(w)
+    assert T._closed_paths(lhs, Z, eng, w["reg"]) == list(T.PATHS), label
+    if not on_functions:
+        for path in ("prove", "search", "eas", "certify"):
+            cited = T._run(path, lhs, Z, eng, w["reg"]).theorems_cited
+            assert any("d² = 0" in p.name for p in cited), (label, path)
+
+
+def test_the_interior_square_closes_where_its_applied_spelling_closes():
+    """``ι_X(ι_X(ω)) = 0`` closes on forms of a concrete degree (the evaluation's alternation), not on a form of
+    symbolic degree; ``(ι_X·ι_X)(ω)`` has the same verdict on every path, and the bare ``ι_X·ι_X = 0`` — a
+    statement for every degree, which no always-on rule makes — closes nowhere."""
+    w = _world()
+    iX, eng = w["iX"], _eng(w)
+    (ak,) = forms("ak", degree=Degree.var("k"))
+    ii = Product(iX, iX)
+    for x in (w["a"], w["w"]):
+        assert T._closed_paths(Act(iX, Act(iX, x)), Z, eng, w["reg"]) == list(T.PATHS)
+        assert T._closed_paths(Act(ii, x), Z, eng, w["reg"]) == list(T.PATHS)
+    assert T._closed_paths(Act(iX, Act(iX, ak)), Z, eng, w["reg"]) == []
+    assert T._closed_paths(Act(ii, ak), Z, eng, w["reg"]) == []
+    for lhs in (ii, Product(w["d"], iX, iX, w["d"])):
+        assert T._closed_paths(lhs, Z, eng, w["reg"]) == []
+        assert T._closed_paths(lhs, Z, _cited(w), w["reg"]) == []
 
 
 @pytest.mark.parametrize("op", ["lie", "X", "D", "Dz"])
@@ -248,14 +310,53 @@ def test_no_other_square_closes_undeclared(op):
     w = _world()
     x = w[op]
     assert T._closed_paths(Product(x, x), Z, _eng(w), w["reg"]) == []
+    assert T._closed_paths(Product(x, x), Z, _cited(w), w["reg"]) == []
+
+
+def test_wrong_fix_a_square_closed_as_an_order_relation(monkeypatch):
+    """WRONG-FIX (the AC step's operator square): the order judgment trades ``d`` past itself as a library
+    square — ``d·d = 0`` closes in the always-on engine with no theorem cited, so the two spellings of ``d² = 0``
+    on a form get two verdicts again."""
+    import jacopy.central.objects.kind as K
+    from jacopy.core.trust import same_value
+
+    real = K.operator_relation
+
+    def library_square(a, b, registry=None):
+        if same_value(a, b) and same_value(a, CARTAN_TM.d):
+            return Degree.const(1), "library_square"
+        return real(a, b, registry)
+
+    monkeypatch.setattr(K, "operator_relation", library_square)
+    w = _world()
+    assert T._closed_paths(Product(w["d"], w["d"]), Z, _eng(w), w["reg"]) != []
+    assert T._closed_paths(Act(w["d"], Act(w["d"], w["a"])), Z, _eng(w), w["reg"]) == []
+    assert not T._run("prove", Product(w["d"], w["d"]), Z, _eng(w), w["reg"]).theorems_cited
+
+
+def test_wrong_fix_the_operator_spelling_left_out_of_the_cited_rule(monkeypatch):
+    """WRONG-FIX: the cited ``d² = 0`` matching only the applied spelling — ``d·d = 0`` stays open with the theorem
+    cited while ``d(d(a)) = 0`` closes: two verdicts for one statement."""
+    from jacopy.central.tangent.cartan_rules import DSquaredZeroDefinition
+
+    real = DSquaredZeroDefinition._matches_shape
+    monkeypatch.setattr(DSquaredZeroDefinition, "_matches_shape",
+                        lambda self, expr: isinstance(expr, Act) and real(self, expr))
+    w = _world()
+    assert T._closed_paths(Act(w["d"], Act(w["d"], w["a"])), Z, _cited(w), w["reg"]) == list(T.PATHS)
+    assert T._closed_paths(Product(w["d"], w["d"]), Z, _cited(w), w["reg"]) != list(T.PATHS)
 
 
 def test_wrong_fix_every_square_read_as_zero(monkeypatch):
-    """WRONG-FIX: a general ``x·x = 0`` (the library-square source for every operator): ``Dz·Dz = 0`` and
-    ``X·X = 0`` close — both false."""
+    """WRONG-FIX: a general ``x·x = 0`` (every operator's square an order relation): ``Dz·Dz = 0`` closes —
+    false."""
     import jacopy.central.objects.kind as K
+    from jacopy.core.trust import same_value
 
-    monkeypatch.setattr(K, "_library_square_zero", lambda x: True)
+    real = K.operator_relation
+    monkeypatch.setattr(K, "operator_relation",
+                        lambda a, b, registry=None: (Degree.const(1), "square") if same_value(a, b)
+                        else real(a, b, registry))
     w = _world()
     assert T._closed_paths(Product(w["Dz"], w["Dz"]), Z, _eng(w), w["reg"]) != []
 
@@ -274,9 +375,13 @@ _ACCEPTED = {
 }
 
 _REFUSED = {
-    "two library operators": (lambda w: AntiCommute(w["d"], w["iX"]), "library theorem"),
-    "two vector fields": (lambda w: Commute(w["X"], w["Y"]), "library theorem"),
-    "a library square": (lambda w: AntiCommute(w["d"], w["d"]), "square is the library's"),
+    "two library operators": (lambda w: AntiCommute(w["d"], w["iX"]), "would make L_X = 0"),
+    "two vector fields": (lambda w: Commute(w["X"], w["Y"]),
+                          "is the Lie bracket .X, Y. of two vector fields; that it vanishes (coordinate fields) is "
+                          "a consistent hypothesis, not a library theorem"),
+    "a library square": (lambda w: AntiCommute(w["d"], w["d"]), "d∘d = 0 is the library's theorem d² = 0"),
+    "the square of L_X": (lambda w: AntiCommute(w["lie"], w["lie"]), "L_X∘L_X and X∘X are no zero"),
+    "the square of a vector field": (lambda w: AntiCommute(w["X"], w["X"]), "L_X∘L_X and X∘X are no zero"),
     "an operator and a form": (lambda w: AntiCommute(w["D"], w["a"]), "what is meant is D(a) = 0"),
     "a library operator and a function": (lambda w: Commute(w["d"], w["f2"]), "what is meant is d(f2) = 0"),
     "an operator and a plain symbol": (lambda w: AntiCommute(w["s"], w["E"]), "what is meant is E(s) = 0"),

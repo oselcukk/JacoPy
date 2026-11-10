@@ -431,7 +431,9 @@ class RelationStatement:
     also inside a longer product (``E·D·D``, ``F·D·E``). Accepted between two
     abstract operator atoms (``Derivation("D", 1)``), or an abstract one and
     a library operator (``d``, ``ι_X``, ``L_X``); refused between two library
-    operators (their commutator is a library theorem), between an operator
+    operators (what their composition is follows from the library's own
+    rules; for two vector fields ``X∘Y − Y∘X`` is the Lie bracket, whose
+    vanishing has no relation spelling yet), between an operator
     and a value (``[D, a∧] = (Da)∧``: what is meant is ``D(a) = 0``), and
     between two values (the wedge sign comes from the degrees)."""
 

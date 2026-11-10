@@ -592,9 +592,9 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
        the caller's axiom ``AntiCommute(D, E)`` / ``Commute(D, E)`` / a
        vanishing ``Commutator(D, E)`` (``anticommute`` with ``-1``,
        ``commute`` with ``+1``; the axiom is recorded and lands in the
-       verdict's ``requires``), or a square the library proves zero
-       (``d∘d``, ``ι_X∘ι_X``: ``anticommute``). No parity and no
-       declaration on ONE factor gives a composition a sign;
+       verdict's ``requires``). A square the library proves zero is no
+       relation (``d∘d = 0`` is the library's rule ``d² = 0``). No parity
+       and no declaration on ONE factor gives a composition a sign;
     6. the typing (THE type judge's factor classes, :func:`_order_by_typing`):
        ``GradedCommutative`` pairs of values and graded values swap with the Koszul
        sign, a function commutes with a value, operator compositions keep
@@ -654,8 +654,8 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
     from jacopy.central.objects.kind import operator_relation, signed_swap_reading  # noqa: WPS433 - THE type judge
 
     if signed_swap_reading(a, b, registry) == "composition":
-        # two operators trade places only by an order RELATION of the two (K-SAG F26-T): the caller's axiom
-        # or a square the library proves zero — THE one reader of the registry's relations
+        # two operators trade places only by an order RELATION of the two (K-SAG F26-T): the caller's axiom,
+        # THE one reader of the registry's relations
         relation = operator_relation(a, b, registry)
         if relation is not None:
             delta = relation[0]

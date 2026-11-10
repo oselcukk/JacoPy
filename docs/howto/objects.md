@@ -154,15 +154,24 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   not decided). `reg.declare_anticommuting(D, E, F)` states every pair and every square, each
   its own axiom. A relation is accepted between two abstract operators (such as
   `Derivation("D", 1)`) or an abstract operator and one the library knows (`d`, `ι_X`, `L_X`,
-  a vector field). It is refused between two operators the library knows (their commutator
-  is a theorem of the library: `AntiCommute(d, ι_X)` would make $L_X=0$), between an
+  a vector field). It is refused between two operators the library knows (what their
+  composition is follows from the library's own rules: `AntiCommute(d, ι_X)` would make
+  $L_X=0$; for two vector fields $X\circ Y-Y\circ X$ is the Lie bracket $[X,Y]$, and that it
+  vanishes, as for coordinate fields, is a consistent hypothesis that has no relation spelling
+  yet), between an
   operator and a form or function (the commutator of `D` with the multiplication by `a` is
   the multiplication by `D(a)`: state `D(a) = 0` itself), and between two values (their sign
   comes from their degrees). A proof that uses a relation lists it in its requirements as
   `caller axiom: D∘E = −E∘D`, inside a longer product too (`E * D * D`, `F * D * E`);
   `reg.retract(AntiCommute(D, E))` withdraws it. Without a relation no composition trades
   places: `d * a` is the composition `d(a ^ ·)`, and `d * a + a * d` is `d(a) ^ ·`, not zero.
-  The squares the library proves, `d * d = 0` and `ι_X * ι_X = 0`, need no declaration.
+  A square the library proves needs no declaration, and an operator spelling of it gets the
+  verdict of its applied spelling: `(d * d)(f) = 0` closes on a function as `d(d(f)) = 0` does,
+  and `(ι_X * ι_X)(w) = 0` on a form of a concrete degree as `ι_X(ι_X(w)) = 0` does. `d * d = 0`
+  as an operator identity is `d² = 0` in every degree, a theorem the library cites without a
+  general derivation: it closes, like `d(d(w)) = 0` on a form, only when the cited
+  `DSquaredZeroDefinition` is registered on the engine, and the proof names it among its cited
+  theorems. `ι_X * ι_X = 0` as an operator identity has no rule and stays open.
 - `AntiCommuting` (a per-object anticommutation marker) was removed: declaring it is refused
   with `ConflictingDeclarationError`, naming what to declare instead (the relation for an
   operator, `Graded` for a form or a multivector, `GradedCommutative` and an odd `Graded` for

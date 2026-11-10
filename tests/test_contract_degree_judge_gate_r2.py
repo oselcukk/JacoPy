@@ -147,8 +147,15 @@ def test_the_wedge_twins_and_the_odd_operators_still_close():
     assert T._closed_paths(Product(D1, D1), Z, _tan(w), w["reg"]) == list(T.PATHS)
     o1 = Form("o1", degree=1)
     assert T._closed_paths(Product(o1, o1), Z, _tan(w), w["reg"]) == list(T.PATHS)
-    # ``d``'s own square closes undeclared: the operator spelling of the library's d² = 0 (AC step ruling 2)
-    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == list(T.PATHS)
+    # ``d``'s own square: the verdict of its applied spelling (fix round 4) — on a function always, as an operator
+    # identity only with the cited d² = 0
+    from jacopy.central.tangent.cartan_rules import DSquaredZeroDefinition
+
+    assert T._closed_paths(Act(Product(T.D_EXT, T.D_EXT), w["f2"]), Z, _tan(w), w["reg"]) == list(T.PATHS)
+    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, _tan(w), w["reg"]) == []
+    cited = _tan(w)
+    cited.register(DSquaredZeroDefinition())
+    assert T._closed_paths(Product(T.D_EXT, T.D_EXT), Z, cited, w["reg"]) == list(T.PATHS)
 
 
 # --------------------------------------------------------------------- #

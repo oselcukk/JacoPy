@@ -45,7 +45,7 @@ from typing import Optional
 
 from jacopy.algebra.derivation import Act, degree_of
 from jacopy.algebra.lie_bracket_vf import LieBracketVF
-from jacopy.core.expr import Expr, Integer, Neg, Sum
+from jacopy.core.expr import Expr, Integer, Neg, Power, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
 from jacopy.proof.expansion import Definition
@@ -190,9 +190,20 @@ class DSquaredZeroDefinition(Definition):
     engines; ``d² = 0`` is proven on TM up to p = 5 via cited Jacobi
     instances). Registered opt-in by the
     Nambu engine, where ``d(dF∧…)`` shapes must die inside interior
-    slots."""
+    slots.
 
-    anchor = Act
+    ONE fact, every spelling (K-SAG F26-T fix round 4, no two verdicts for
+    one statement): the operator spelling of the same theorem — two
+    ADJACENT de Rham ``d`` factors of a composition (``d·d``, ``ι_X·d·d``,
+    ``2·d·d``) and a power ``d**k`` (``k ≥ 2``) — is this rule too, so
+    ``d·d = 0`` closes exactly where ``d(d(ω)) = 0`` closes: with the cited
+    theorem registered, its step tagged ``theorem`` and cited
+    (``theorems_cited``). Without it the always-on engines prove ``d² = 0``
+    on functions only (:class:`DSquaredZeroTypedDefinition`, reached by
+    ``(d·d)(f)`` through the composition's unfolding ``d(d(f))``), and the
+    operator identity, a statement for every degree, stays open."""
+
+    anchor = (Act, Product, Power)
 
     def __init__(self) -> None:
         self.name = "theorem d² = 0: d(d(x)) → 0 (proven, Phase 2/audit)"
@@ -204,20 +215,25 @@ class DSquaredZeroDefinition(Definition):
 
         return self._matches_shape(expr) and typed_site(expr)
 
-    def _matches_shape(self, expr: Expr) -> bool:
+    @staticmethod
+    def _tm_d(x) -> bool:
         from jacopy.central.calculus.bracket_calculus import (
             ExteriorDerivative,
             belongs_to,
         )
 
-        return (
-            isinstance(expr, Act)
-            and isinstance(expr.op, ExteriorDerivative)
-            and belongs_to(expr.op, CARTAN_TM)
-            and isinstance(expr.arg, Act)
-            and isinstance(expr.arg.op, ExteriorDerivative)
-            and belongs_to(expr.arg.op, CARTAN_TM)
-        )
+        return isinstance(x, ExteriorDerivative) and belongs_to(x, CARTAN_TM)
+
+    def _matches_shape(self, expr: Expr) -> bool:
+        if isinstance(expr, Act):
+            return self._tm_d(expr.op) and isinstance(expr.arg, Act) and self._tm_d(expr.arg.op)
+        if isinstance(expr, Product):
+            kids = expr.children
+            return any(self._tm_d(x) and self._tm_d(y) for x, y in zip(kids, kids[1:]))
+        if isinstance(expr, Power):
+            k = expr.exponent_value()  # THE numeral reading of the exponent
+            return self._tm_d(expr.base) and k is not None and k.denominator == 1 and k >= 2
+        return False
 
     def rewrite(self, expr: Expr) -> Expr:
         return Integer(0)

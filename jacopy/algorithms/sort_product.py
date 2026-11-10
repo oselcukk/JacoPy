@@ -192,8 +192,9 @@ def _swap_behavior(
       an order relation of the two
       (:func:`~jacopy.central.objects.kind.operator_relation`): the caller's
       ``AntiCommute(D, E)`` (``-1``; with ``D = E`` the product is zero) /
-      ``Commute(D, E)`` (``+1``), or a square the library proves zero
-      (``d·d``, ``ι_X·ι_X``). Otherwise the composition keeps its order:
+      ``Commute(D, E)`` (``+1``). A square the library proves zero is no
+      swap: ``d·d = 0`` is the library's rule ``d² = 0`` (where the applied
+      ``d(d(x)) = 0`` closes), not this sort's. Otherwise the composition keeps its order:
       degree alone would silently "prove" ``X∘Y = Y∘X`` for degree-0
       operators, and an operator whose action the library knows never
       passes a form or a function with a sign (``d·a ≠ −a·d``).

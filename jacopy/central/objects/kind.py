@@ -2733,9 +2733,12 @@ def signed_swap_reading(a, b, registry=None) -> str:
       parity and no declaration on one factor gives a composition a sign:
       two operators trade places only by an order RELATION of the two
       (:func:`operator_relation`: the caller's axiom ``AntiCommute(D, E)`` /
-      ``Commute(D, E)``, or a square the library proves zero), and an
-      operator whose action the library knows passes a form or a function
-      only by its Leibniz rule (``[d, a∧] = (da)∧``), never with a sign."""
+      ``Commute(D, E)``), and an operator whose action the library knows
+      passes a form or a function only by its Leibniz rule
+      (``[d, a∧] = (da)∧``), never with a sign. A square the library proves
+      zero is no order relation: ``d∘d = 0`` is the library's rule ``d² = 0``
+      itself (:class:`~jacopy.central.tangent.cartan_rules.DSquaredZeroDefinition`,
+      where the applied ``d(d(x)) = 0`` closes), never a swap."""
     ca, cb = product_factor_class(a, registry), product_factor_class(b, registry)
     if ca != "op" and cb != "op":
         return "graded"
@@ -2780,9 +2783,11 @@ def relation_refusal(left, right, sign: int) -> Optional[str]:
 
     * two abstract operator atoms, or an abstract one and a library
       operator (``D`` commutes with ``d``): accepted, the caller's axiom;
-    * two library operators: refused — their commutator is a library
-      theorem (``AntiCommute(d, ι_X)`` would make ``L_X = 0``; ``d∘d = 0``
-      holds without a declaration);
+    * two library operators: refused — what their composition is follows
+      from the library's own rules (Leibniz, Cartan, ``d² = 0``), never from
+      the caller's axiom (``AntiCommute(d, ι_X)`` would make ``L_X = 0``);
+      a library operator's square (``d∘d``, ``ι_X∘ι_X``, ``L_X∘L_X``,
+      ``X∘X``) is refused alike;
     * an operator and a value: refused — ``[D, a∧] = (Da)∧``, so what is
       meant is ``D(a) = 0``;
     * two values: refused — the sign of a product of values (the wedge)
@@ -2809,10 +2814,18 @@ def relation_refusal(left, right, sign: int) -> Optional[str]:
                 f"{o}({v}) = 0), not an order relation")
     if ka == "library" and kb == "library":
         if same_value(left, right):
-            return ("an operator whose action the library knows: its square is the library's (d∘d = 0 and "
-                    "ι_X∘ι_X = 0 hold without a declaration), never the caller's axiom")
-        return ("both are operators whose action the library knows: their commutator is a library theorem "
-                "(AntiCommute(d, ι_X) would make L_X = 0), never the caller's axiom")
+            return ("an operator whose action the library knows: what its square is follows from the library's "
+                    "own rules, never from the caller's axiom (d∘d = 0 is the library's theorem d² = 0, "
+                    "ι_X(ι_X(ω)) = 0 the alternation of ω; L_X∘L_X and X∘X are no zero)")
+        if all(_as_vector(kind_of(x, None)).kind == "vector" for x in (left, right)):
+            o, p = left._repr_inner(), right._repr_inner()
+            return (f"{o}∘{p} − {p}∘{o} is the Lie bracket [{o}, {p}] of two vector fields; that it vanishes "
+                    "(coordinate fields) is a consistent hypothesis, not a library theorem, but an order relation "
+                    "of two operators whose action the library knows is not accepted (completeness loss 17: "
+                    "the hypothesis has no spelling that reorders compositions yet)")
+        return ("both are operators whose action the library knows: their commutator follows from the "
+                "library's own rules (Leibniz, Cartan: [d, ι_X] = L_X, so AntiCommute(d, ι_X) would make "
+                "L_X = 0), never from the caller's axiom")
     return None
 
 
@@ -2832,25 +2845,6 @@ def commutator_sign(a, b) -> Optional[int]:
     return -1 if parity == 1 else 1
 
 
-def _library_square_zero(x) -> bool:
-    """Is ``x∘x = 0`` a theorem the library proves for ``x`` APPLIED (K-SAG
-    F26-T, kayıp 16 / AC step ruling 2: the operator spelling of the same
-    theorem, no new claim)? Exactly the de Rham ``d`` of the TM Cartan
-    calculus (``d² = 0``: :func:`~jacopy.central.tangent.exterior.prove_d_squared_zero_on_functions`,
-    the cited ``d_squared_zero``) and the interior product ``ι_X`` of a
-    vector ``X`` (``ι_X ι_X ω = 0``: the alternation of ``ω``) — library
-    classes only, by identity (a caller's subclass is its own operator). No
-    general ``x·x = 0``."""
-    from jacopy.central.objects.interior import Interior  # noqa: WPS433
-
-    if type(x) is Interior:
-        return _as_vector(kind_of(x.vector, None)).kind == "vector"
-    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to  # noqa: WPS433
-    from jacopy.central.tangent.exterior import CARTAN_TM  # noqa: WPS433
-
-    return type(x) is ExteriorDerivative and belongs_to(x, CARTAN_TM)
-
-
 def operator_relation(a, b, registry=None) -> Optional[Tuple[Degree, str]]:
     """THE order relation of two adjacent operator factors ``a·b`` — the ONE
     reader of the registry's order relations (K-SAG F26-T, design note §3),
@@ -2858,18 +2852,16 @@ def operator_relation(a, b, registry=None) -> Optional[Tuple[Degree, str]]:
     (:func:`~jacopy.central.calculus.scalars.order_judgment`):
     ``(delta, source)`` with ``a·b = (−1)^delta · b·a``, or ``None``.
 
-    * ``"library_square"`` — ``a`` and ``b`` are one operator whose square
-      the library proves zero (:func:`_library_square_zero`): ``x∘x = −x∘x``;
-    * ``"caller_axiom"`` — the registry holds the caller's relation of the
-      pair (``AntiCommute`` / ``Commute`` / a vanishing ``Commutator``),
-      VISIBLE (strict mode, ``axioms()``); the read is recorded, so the
-      verdict's ``requires`` carry ``caller axiom: <statement>``, and a
-      citing registry without it, or this registry after a retract, answers
-      differently."""
-    from jacopy.core.trust import same_value  # noqa: WPS433
-
-    if same_value(a, b) and _library_square_zero(a):
-        return Degree.const(1), "library_square"
+    ``"caller_axiom"`` — the registry holds the caller's relation of the
+    pair (``AntiCommute`` / ``Commute`` / a vanishing ``Commutator``),
+    VISIBLE (strict mode, ``axioms()``); the read is recorded, so the
+    verdict's ``requires`` carry ``caller axiom: <statement>``, and a citing
+    registry without it, or this registry after a retract, answers
+    differently. There is no second source: a square the library proves
+    zero is the library's rule, not an order relation (``d∘d = 0`` is
+    :class:`~jacopy.central.tangent.cartan_rules.DSquaredZeroDefinition`,
+    the rule the applied ``d(d(x)) = 0`` closes by; K-SAG F26-T fix round
+    4, no two verdicts for one statement)."""
     if registry is None:
         return None
     from jacopy.core.properties import OrderRelation  # noqa: WPS433
