@@ -221,6 +221,17 @@ def test_a_commutator_vanishes_by_a_relation_of_its_own_sign_only(label):
     assert T._closed_paths(Commutator(w[x], w[y]), Z, _eng(w), w["reg"]) == []
 
 
+def test_an_applied_commutator_has_one_verdict_on_every_path():
+    """The commutator in the operator of an application (``[D, E](a)``, ``(2·[D, E])(a)``) is left to the product
+    rule's unfolding (``D(E(a)) + E(D(a))``, which no relation reaches yet: recorded); the simplifier does not
+    zero it there, so no path closes it while another leaves it open."""
+    w = _world()
+    D, E = w["D"], w["E"]
+    w["reg"].declare(Commutator(D, E), Vanishes())
+    for lhs in (Act(Commutator(D, E), w["a"]), Act(Product(Integer(2), Commutator(D, E)), w["a"])):
+        assert T._closed_paths(lhs, Z, _eng(w), w["reg"]) in ([], list(T.PATHS)), lhs
+
+
 def test_a_hidden_or_retracted_relation_makes_no_commutator_vanish():
     w = _world()
     D, E = w["D"], w["E"]

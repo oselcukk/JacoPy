@@ -306,22 +306,33 @@ def vanishing_commutators(expr: Expr, registry: PropertyRegistry) -> Expr:
     K-SAG F26-T fix round 4 (K1 r4 K-2, KT r4 K-3): the relation a caller
     declares as ``Commutator(D, E)`` + ``Vanishes()`` — or as
     ``AntiCommute`` / ``Commute`` of that sign — closes in its own spelling
-    ``[D, E] = 0`` too. A caller's commutator node is not rewritten."""
+    ``[D, E] = 0`` too. A caller's commutator node is not rewritten.
+
+    Not inside the OPERATOR of an application (``[D, E](a)``, ``(2·[D, E])(a)``):
+    an applied commutator is unfolded by the product rule into nested
+    applications (``D(E(a)) + E(D(a))``), which no relation reaches yet
+    (K1 r4 K-7 / KT r4 K-2, recorded); rewriting it here would close it on
+    the paths that simplify before they unfold and leave it open on the
+    others — two verdicts for one statement."""
     from jacopy.algebra.commutator import Commutator  # noqa: WPS433 - the algebra layer
+    from jacopy.algebra.derivation import Act  # noqa: WPS433
     from jacopy.central.calculus.scalars import commutator_vanishes  # noqa: WPS433 - THE order judgment
     from jacopy.core.trust import library_instance, library_rewrite_allowed  # noqa: WPS433
 
-    def walk(e: Expr) -> Expr:
+    def walk(e: Expr, applied: bool) -> Expr:
         if e.is_atom:
             return e
-        kids = tuple(walk(c) for c in e.children)
+        if library_instance(e, Act):
+            kids = (walk(e.op, True), walk(e.arg, applied))
+        else:
+            kids = tuple(walk(c, applied) for c in e.children)
         out = e if all(a is b for a, b in zip(kids, e.children)) else library_rebuild(e, kids)
-        if (library_instance(out, Commutator) and library_rewrite_allowed(out)
+        if (not applied and library_instance(out, Commutator) and library_rewrite_allowed(out)
                 and commutator_vanishes(out.a, out.b, registry)):
             return Integer(0)
         return out
 
-    return walk(expr)
+    return walk(expr, False)
 
 
 def _sort_all_products(expr: Expr, registry: PropertyRegistry) -> Expr:
