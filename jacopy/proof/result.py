@@ -1971,21 +1971,20 @@ def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofRes
 
     reg = _context_registry(registry)
     named = {}
-    one_sided = {}
+    one_sided = []
     for side in (lhs, rhs):
         for s, why in order_conflicts(side, reg):
             named.setdefault(s._repr_inner(), why)
-        for product, have, lack in one_sided_graded_commutative(side, reg):
-            one_sided.setdefault(product, (have, lack))
+        one_sided.extend(f"in {shown}, {', '.join(have)} declared GradedCommutative but {', '.join(lack)} not"
+                         for shown, have, lack in one_sided_graded_commutative(side, reg))
     texts = []
     if named:
         # each factor with the declarations that conflict
         texts.append("conflicting declarations: " + ", ".join(f"{n} ({why})" for n, why in named.items())
                      + "; such a factor is never moved past another one")
     if one_sided:
-        texts.append("GradedCommutative declared on one side only: " + ", ".join(
-            f"in {p}, {', '.join(have)} declared GradedCommutative but {', '.join(lack)} not"
-            for p, (have, lack) in one_sided.items()) + "; the Koszul swap needs it on both factors")
+        texts.append("GradedCommutative declared on one side only: " + ", ".join(dict.fromkeys(one_sided))
+                     + "; the Koszul swap needs it on both factors")
     failed = predicate_failures_text(lhs, rhs, reg)
     if failed:
         texts.append(failed)

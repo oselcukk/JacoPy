@@ -661,7 +661,9 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
             delta = relation[0]
             record_order_scan(a, registry)
             record_order_scan(b, registry)
-            return Verdict(Status.DEFINED, "anticommute" if delta.parity() == 1 else "commute"), delta
+            if delta.parity() == 1:
+                return Verdict(Status.DEFINED, "anticommute"), delta
+            return Verdict(Status.DEFINED, "commute"), delta
     verdict, delta = _order_by_typing(a, b, registry, module=module)
     if verdict.status is Status.DEFINED:
         # the typing's permission rests on the absent order declarations of both trees (KS-8)
