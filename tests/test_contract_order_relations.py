@@ -487,6 +487,21 @@ def test_a_symbolic_odd_degree_is_declared_by_its_degree():
         assert T._closed_paths(Product(m, q), rhs, _eng(w), w["reg"]) == []
 
 
+def test_a_form_of_symbolic_degree_is_odd_by_its_own_degree_only():
+    """Completeness loss 18 (AC step): a form built with an odd degree expression signs (``b∧c = −c∧b``); a form of
+    degree ``k`` declared ``Graded(2*j + 1)`` does not — the declaration is the equation ``k = 2j + 1`` the verdict
+    would require, never the form's parity (Q-T00-2)."""
+    w = _world()
+    K, M = Degree.var("k"), Degree.var("m")
+    b, c = Form("b", degree=2 * J + 1), Form("c", degree=2 * M + 1)
+    assert T._closed_paths(Wedge(b, c), Neg(Wedge(c, b)), _eng(w), w["reg"]) == list(T.PATHS)
+    assert T._closed_paths(Wedge(b, b), Z, _eng(w), w["reg"]) == list(T.PATHS)
+    bk, cm = Form("bk", degree=K), Form("cm", degree=M)
+    w["reg"].declare(bk, Graded(2 * J + 1))
+    w["reg"].declare(cm, Graded(2 * Degree.var("i") + 1))
+    assert T._closed_paths(Wedge(bk, cm), Neg(Wedge(cm, bk)), _eng(w), w["reg"]) == []
+
+
 def test_two_ungraded_graded_commutative_symbols_have_no_sign():
     """``GradedCommutative`` gives no degree: two declared symbols of no degree trade places on no path."""
     w = _world()

@@ -40,7 +40,10 @@ general). This changes what released code (0.1.0) may declare.
   for a pair of values that both carry it; a product in which only some factors carry it gives no sign,
   and a goal left open names the factors.
 - Migration. A form: `reg.declare(a, AntiCommuting())` → nothing (a 1-form is odd by its degree), or
-  `Graded(2*j + 1)` for a symbol of a symbolic odd degree. A plain symbol: `reg.declare(theta,
+  `Graded(2*j + 1)` for a symbol of a symbolic odd degree; a form of a symbolic odd degree is built with
+  `degree=2*j + 1` (a `Graded` declared on a form of another symbolic degree, `degree=k`, is an equation
+  `k = 2j + 1` the verdict requires, not a parity: `bk ∧ cm = −cm ∧ bk` no longer closes for forms of degrees
+  `k`, `m` whose oddness was stated only by `AntiCommuting`). A plain symbol: `reg.declare(theta,
   AntiCommuting())` → `reg.declare(theta, Graded(1))` (with `GradedCommutative()` on both factors where
   wanted). An operator: `reg.declare(D, AntiCommuting())` → `reg.declare(AntiCommute(D, E))` for the pairs
   meant, `reg.declare(AntiCommute(D, D))` for `D∘D = 0`, or `reg.declare_anticommuting(D, E)`.

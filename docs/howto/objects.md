@@ -139,7 +139,9 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   raises `ConflictingDeclarationError`.
 - A parity is read from the degree alone. Two forms, multivectors or graded symbols swap in
   a product with the Koszul sign of their degrees (`a * b = -b * a` for two 1-forms,
-  `a * a = 0`); a symbolic odd degree is declared as such, `Graded(2*j + 1)`.
+  `a * a = 0`); a symbolic odd degree is given as such: a form is built with
+  `degree=2*j + 1`, a symbol declares `Graded(2*j + 1)` (a `Graded` declared on a form of
+  another symbolic degree is an equation the proof requires, not its parity).
   `GradedCommutative` applies to two values that both carry it; on one factor only it gives
   no sign, and a proof left open says so. On an operator it is refused: composition is not
   graded commutative.

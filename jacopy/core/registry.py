@@ -328,8 +328,10 @@ def _typed_against(expr, cls, kinds, why, *, degree=None) -> Optional[str]:
 _ANTICOMMUTING_OPERATOR = ("anticommuting is a relation between two operators, not a property of one: declare "
                             "it with registry.declare(AntiCommute(D, E)) (D∘D = 0: AntiCommute(D, D); several "
                             "at once: registry.declare_anticommuting(D, E, F))")
-_ANTICOMMUTING_GRADED = ("the parity of a graded value is read from its degree: declare its degree with Graded "
-                         "(Graded(2*j + 1) for a symbolic odd degree)")
+_ANTICOMMUTING_GRADED = ("the parity of a graded value is read from its degree: give it an odd degree (a form "
+                         "built with degree=2*j + 1 for a symbolic odd one; on a symbol typed by its declaration, "
+                         "Graded(2*j + 1)) — a Graded declared on a form of another symbolic degree is an "
+                         "equation, not its parity")
 _ANTICOMMUTING_SYMBOL = ("a plain symbol anticommutes by its degree: declare GradedCommutative and an odd Graded "
                          "degree (Graded(1), or Graded(2*j + 1) for a symbolic one)")
 
