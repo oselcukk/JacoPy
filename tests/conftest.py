@@ -16,6 +16,7 @@ is listed as unused. A test-local ``oracle_mode("strict")`` still wins.
 
 import json
 import os
+import sys
 from collections import Counter
 
 import pytest
@@ -47,6 +48,11 @@ def pytest_configure(config):
         "markers",
         "oracle_exempt(reason): the test closes a deliberately false equation; "
         "--oracle=strict reports its refuting verdicts as EXEMPT instead of failing it",
+    )
+    config.addinivalue_line(
+        "markers",
+        "degree_tripwire: arm the runtime degree tripwire (tests/_degree_tripwire.py) for this test whatever "
+        "JACOPY_DEGREE_TRIPWIRE says (the tripwire's own tests)",
     )
     mode = config.getoption("--oracle")
     if mode is None or mode == "off":
@@ -146,6 +152,9 @@ def pytest_sessionfinish(session, exitstatus):
 
 
 def pytest_terminal_summary(terminalreporter):
+    # read by audit/tools/run_tests.py into the record's meta.json (``degree_tripwire_reported``)
+    terminalreporter.write_line(f"degree tripwire: {'on' if degree_tripwire_session_on() else 'off'} "
+                                f"(session-wide, {DEGREE_TRIPWIRE_SWITCH})")
     s = _STATE.get("summary")
     if not s:
         return
@@ -192,23 +201,51 @@ def _positive_typing(request):
 
 # --------------------------------------------------------------------- #
 # The one degree reader, at runtime (K-SAG F26-T T0 gate r2, ruling 4): #
-# for the whole session every library read of a node's degree, of a    #
-# Graded declaration's degree and every registry query of Graded must   #
-# come from THE degree judge (tests/_degree_tripwire.py)                #
+# every library read of a node's degree, of a Graded declaration's      #
+# degree and every registry query of Graded must come from THE degree   #
+# judge (tests/_degree_tripwire.py). OFF by default (Faz 2.6): with     #
+# JACOPY_DEGREE_TRIPWIRE=1 it is armed for the whole session (a gate    #
+# round and every merge need that run green); a test marked             #
+# degree_tripwire (the tripwire's own tests) is armed whatever the      #
+# switch says, and disarmed after it. Off, no wrapper is installed.     #
 # --------------------------------------------------------------------- #
+
+DEGREE_TRIPWIRE_SWITCH = "JACOPY_DEGREE_TRIPWIRE"
+
+
+def degree_tripwire_session_on() -> bool:
+    """Is the degree tripwire armed for the whole session (``JACOPY_DEGREE_TRIPWIRE=1``; the tripwire's census
+    mode, ``JACOPY_DEGREE_TRIPWIRE_CENSUS``, implies it)?"""
+    return (os.environ.get(DEGREE_TRIPWIRE_SWITCH, "").strip() == "1"
+            or bool(os.environ.get("JACOPY_DEGREE_TRIPWIRE_CENSUS")))
 
 
 @pytest.fixture(autouse=True)
-def _degree_tripwire():
+def _degree_tripwire(request):
+    session_on = degree_tripwire_session_on()
+    if not session_on and request.node.get_closest_marker("degree_tripwire") is None:
+        yield
+        dt = sys.modules.get("_degree_tripwire")
+        if dt is not None and dt.installed():  # a test installed it by hand: off again for the next test
+            dt.uninstall()
+        return
     try:
         import _degree_tripwire as dt
     except ImportError:  # this conftest copied into a pytester session without the suite's modules
         yield
         return
-    dt.install()
+    if session_on:
+        dt.install()
+    else:
+        dt.arm()
     start = dt.mark()
-    yield
-    found = dt.since(start)
+    try:
+        yield
+    finally:
+        found = dt.since(start)
+        if not session_on:
+            dt.uninstall()
+            del dt.VIOLATIONS[start:]
     if found:
         sample = "; ".join(f"{k} {f}:{fn}:{line} ({w})" for k, f, fn, line, w in found[:3])
         pytest.fail(f"a library degree read outside THE degree judge (tests/_degree_tripwire.py): {len(found)} — "

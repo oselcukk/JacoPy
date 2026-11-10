@@ -3,7 +3,8 @@ K-2; gate r2 ruling 4).
 
 Two halves, both default-deny:
 
-* **At runtime** (``tests/_degree_tripwire.py``, enabled for the whole test session by ``conftest``): every
+* **At runtime** (``tests/_degree_tripwire.py``; ``conftest`` arms it for the whole session with
+  ``JACOPY_DEGREE_TRIPWIRE=1`` and for the tests marked ``degree_tripwire`` in every run): every
   library read of a node's degree attribute, of a ``Graded`` declaration's degree and every registry query of
   ``Graded`` is checked against its call stack: THE judge does it, or a structural rule allows it. Whatever the
   spelling, a read that runs is seen.
@@ -1664,7 +1665,8 @@ def test_wrong_fix_a_trusted_annotation_is_red():
 
 # --------------------------------------------------------------------- #
 # the runtime tripwire (tests/_degree_tripwire.py; conftest arms it for #
-# the whole session): each shape, run as LIBRARY code, is seen          #
+# each test marked degree_tripwire, the switch on or off): each shape,  #
+# run as LIBRARY code, is seen                                          #
 # --------------------------------------------------------------------- #
 
 #: shapes that run (the static-only ones — annotations, a helper's name — have no runtime twin of their own: the
@@ -1707,6 +1709,7 @@ def _run_as_library(src, x, registry):
     return space["f"](x, registry)
 
 
+@pytest.mark.degree_tripwire
 @pytest.mark.parametrize("label", sorted(RUNTIME_SHAPES))
 def test_the_runtime_tripwire_sees_every_shape_run_as_library_code(label):
     import _degree_tripwire as dt
@@ -1727,6 +1730,7 @@ def test_the_runtime_tripwire_sees_every_shape_run_as_library_code(label):
     assert found, label
 
 
+@pytest.mark.degree_tripwire
 def test_the_runtime_tripwire_lets_the_judge_and_a_caller_read():
     import _degree_tripwire as dt
 
@@ -1798,6 +1802,7 @@ def _r3_runtime(label):
     return found, value
 
 
+@pytest.mark.degree_tripwire
 @pytest.mark.parametrize("label", sorted(R3_SHAPES))
 def test_every_gate_r3_shape_is_red(label):
     """K1 r3 K-1: each of the 9 shapes, written as library code, is red — in the layer :data:`R3_LAYERS` names,
@@ -1819,6 +1824,7 @@ def test_every_gate_r3_shape_is_red(label):
     assert layers >= R3_LAYERS[label] and layers, (label, layers)
 
 
+@pytest.mark.degree_tripwire
 def test_wrong_fix_a_tripwire_with_gate_r2s_whole_module_permissions(monkeypatch):
     """WRONG-FIX (gate r3 ruling 3): the slot unwrapped and ``all_for`` unchecked — the runtime-only shapes run
     free."""
@@ -1848,6 +1854,7 @@ def test_the_tripwire_permits_function_by_function():
     assert not hasattr(dt, "PROTOCOL_FILES")
 
 
+@pytest.mark.degree_tripwire
 def test_wrong_fix_a_tripwire_that_trusts_every_jacopy_frame(monkeypatch):
     """WRONG-FIX: a tripwire that lets every library frame read (the static ratchet's blind spots run free)."""
     import _degree_tripwire as dt

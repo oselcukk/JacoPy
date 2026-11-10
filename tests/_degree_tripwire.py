@@ -36,6 +36,12 @@ the registry's private stores read).
 (whole protocol modules, the oracle, the read object's class family) decide, and every grant the function-level
 rules above would NOT make is written to ``<dir>/census-<pid>.txt`` at exit (how :data:`PERMITTED` is kept
 complete).
+
+The switch (K-SAG F26-T, Faz 2.6): the session-wide tripwire is OFF by default and ``JACOPY_DEGREE_TRIPWIRE=1``
+turns it on (:func:`enabled`); off, ``conftest`` installs no wrapper at all. A gate round and every merge need a
+green fast run with it on (``audit/tools/run_tests.py --degree-tripwire``). The tripwire's own tests carry
+``@pytest.mark.degree_tripwire``: ``conftest`` arms it for each of them (:func:`arm`) and takes it off again
+afterwards (:func:`uninstall`), so they prove the guard in every run, the switch on or off.
 """
 from __future__ import annotations
 
@@ -393,3 +399,110 @@ def mark() -> int:
 
 def since(start: int) -> list:
     return VIOLATIONS[start:]
+
+
+# --------------------------------------------------------------------- #
+# The switch (K-SAG F26-T, Faz 2.6): on for a session, or for one test  #
+# --------------------------------------------------------------------- #
+
+#: ``1`` arms the tripwire for the whole session (``conftest``); anything else leaves it off
+SWITCH = "JACOPY_DEGREE_TRIPWIRE"
+_MISSING = object()
+#: what :func:`arm` saw before :func:`install` replaced it: ``(owner, name, original or _MISSING)``
+_RESTORE: list = []
+#: a library class -> {degree attribute / slot name: its original object} (classes held weakly)
+_CLASS_ORIGINALS = weakref.WeakKeyDictionary()
+
+
+def enabled(environ=None) -> bool:
+    """Is the session-wide tripwire switched on (``JACOPY_DEGREE_TRIPWIRE=1``; the census mode implies it)?"""
+    environ = os.environ if environ is None else environ
+    return environ.get(SWITCH, "").strip() == "1" or bool(environ.get("JACOPY_DEGREE_TRIPWIRE_CENSUS"))
+
+
+def installed() -> bool:
+    return bool(_STATE["installed"])
+
+
+def _library_classes():
+    from jacopy.core.expr import Expr
+
+    seen, stack = set(), [Expr]
+    while stack:
+        for sub in stack.pop().__subclasses__():
+            if sub not in seen:
+                seen.add(sub)
+                stack.append(sub)
+                if sub.__module__.startswith("jacopy."):
+                    yield sub
+
+
+def _remember_classes() -> None:
+    for cls in _library_classes():
+        mine = _CLASS_ORIGINALS.setdefault(cls, {})
+        for name in DEGREE_ATTRIBUTES + DEGREE_SLOTS:
+            v = cls.__dict__.get(name, _MISSING)
+            if v is not _MISSING and name not in mine and not isinstance(v, _TrippedProperty):
+                mine[name] = v
+
+
+def arm() -> None:
+    """:func:`install`, first recording every object it replaces, so that :func:`uninstall` puts the same
+    objects back."""
+    if not _STATE["installed"]:
+        from jacopy.core import registry as R
+        from jacopy.core.properties import Graded
+
+        for owner, names in ((Graded, ("degree",)), (R._ClassTable, ("of", "holds", "drop")),
+                             (R.PropertyRegistry, ("get", "peek", "lookup", "lookup_all", "has", "hides", "_raw",
+                                                   "_cascade", "all_for"))):
+            _RESTORE.extend((owner, n, owner.__dict__.get(n, _MISSING)) for n in names)
+    if len(sys.modules) != _STATE["modules"]:
+        _remember_classes()
+    install()
+
+
+def _unwrapped(cls, name, wrapper):
+    """The original of a wrapper :func:`arm` did not see installed (a class wrapped by a later bare
+    :func:`install`): a slot's member descriptor, or the property rebuilt around the original getter."""
+    original = _CLASS_ORIGINALS.get(cls, {}).get(name, _MISSING)
+    if original is not _MISSING:
+        return original
+    inner = getattr(wrapper, "__wrapped__", None)
+    if inner is not None:  # a slot
+        return inner
+    return property(wrapper.fget.__wrapped__, wrapper.fset, wrapper.fdel, wrapper.__doc__)
+
+
+def uninstall() -> None:
+    """Undo :func:`arm` (the tripwire off again): every wrapped attribute gets its original back (a slot's
+    stored values live in the slot and stay) and the module forgets what it wrapped, so a later :func:`arm`
+    wraps afresh. Violations already recorded stay in :data:`VIOLATIONS`."""
+    if not _STATE["installed"]:
+        return
+    for cls in list(_library_classes()):
+        for name in DEGREE_ATTRIBUTES + DEGREE_SLOTS:
+            v = cls.__dict__.get(name)
+            if isinstance(v, _TrippedProperty):
+                setattr(cls, name, _unwrapped(cls, name, v))
+    _CLASS_ORIGINALS.clear()
+    for owner, name, original in reversed(_RESTORE):
+        if original is not _MISSING:
+            setattr(owner, name, original)
+        elif name in owner.__dict__:
+            delattr(owner, name)
+    del _RESTORE[:]
+    # installed by a bare install() (nothing recorded): the wrappers carry their originals
+    from jacopy.core import registry as R
+    from jacopy.core.properties import Graded
+
+    if isinstance(Graded.__dict__.get("degree"), _TrippedProperty):
+        delattr(Graded, "degree")  # a dataclass field with a default factory: no class attribute
+    for owner in (R.PropertyRegistry, R._ClassTable):
+        for name, v in list(vars(owner).items()):
+            if getattr(v, "__code__", None) is not None and v.__code__.co_filename == _THIS and \
+                    hasattr(v, "__wrapped__"):
+                setattr(owner, name, v.__wrapped__)
+    _STATE.update(installed=False, modules=0, wrapped=weakref.WeakSet(), look_through=set(), judge=set(),
+                  graded=None, registry_file=None)
+    _STATE["own"].clear()
