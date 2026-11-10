@@ -1091,16 +1091,23 @@ def order_conflicts(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:
 
 
 def one_sided_graded_commutative(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:
-    """The products of ``expr`` (``Product`` / ``Wedge`` nodes) in which some
-    factors are declared ``GradedCommutative`` and some are not (K-SAG F26-T,
-    AC step ruling 3): ``(product, declared, undeclared)`` with the factors'
-    displays. A one-sided declaration gives no sign — the Koszul swap of THE
-    order judgment needs it on BOTH factors — and it is never silent: a
-    verdict that leaves the goal open names it (:func:`jacopy.proof.result.with_order_conflicts`).
-    ℝ-constants are no partners (they commute freely). Reads untracked (a
-    report, never a licence)."""
+    """The products of ``expr`` (``Product`` / ``Wedge`` nodes) where a
+    ``GradedCommutative`` declaration does not do what it may seem to (K-SAG
+    F26-T, AC step ruling 3; fix round 4, K1 r4 K-3 / K-4):
+    ``(product, declared, undeclared, operators)`` with the factors'
+    displays — some factors declared and some not (``undeclared``), or a
+    declared factor that is an OPERATOR (``operators``: a class declaration
+    that reaches a caller's operator class derived from it later; an
+    operator composes and the declaration is never read there). The
+    declaration is no sign source of its own (two values swap by the Koszul
+    sign of their ``Graded`` degrees, declared or not), and it is never
+    silent: a verdict that leaves the goal open names it
+    (:func:`jacopy.proof.result.with_order_conflicts`). ℝ-constants are no
+    partners (they commute freely). Reads untracked (a report, never a
+    licence)."""
     if registry is None or not isinstance(expr, Expr):
         return ()
+    from jacopy.central.objects.kind import product_factor_class  # noqa: WPS433 - THE type judge
     from jacopy.core.fields import iter_identity_nodes
     from jacopy.core.properties import GradedCommutative
     from jacopy.core.wedge import Wedge
@@ -1117,9 +1124,10 @@ def one_sided_graded_commutative(expr: Expr, registry: Optional[PropertyRegistry
             factors = [c for c in n.children if not is_real_constant(c, registry, record=False)]
             have = [c for c in factors if registry.get(c, GradedCommutative) is not None]
             lack = [c for c in factors if registry.get(c, GradedCommutative) is None]
-            if have and lack:
+            ops = [c for c in have if product_factor_class(c, registry) == "op"]
+            if (have and lack) or ops:
                 out.append((n._repr_inner(), tuple(c._repr_inner() for c in have),
-                            tuple(c._repr_inner() for c in lack)))
+                            tuple(c._repr_inner() for c in lack), tuple(c._repr_inner() for c in ops)))
     return tuple(out)
 
 

@@ -391,7 +391,37 @@ def _graded_commutative_shape(expr=None, cls=None, registry=None) -> Optional[st
     if _subject_reads_as_operator(expr, cls):
         return ("an operator composes, and composition is not graded commutative: declare the relation itself, "
                 "registry.declare(AntiCommute(D, E)) or registry.declare(Commute(D, E))")
+    if cls is not None:
+        # a class some of whose objects are operators (Expr, Atom, a caller's mixin of an operator class):
+        # the declaration would reach those operators, where it is never read (K-SAG F26-T fix round 4, K1 r4
+        # K-4: no declaration is silently without effect) — refused, naming the operator classes it holds
+        held = _operator_classes_under(cls)
+        if held:
+            return (f"the class {cls.__name__} holds operator classes ({', '.join(held)}), and an operator "
+                    "composes: composition is not graded commutative. Declare GradedCommutative on the values "
+                    "themselves or on a class of values; for operators declare the relation itself, "
+                    "registry.declare(AntiCommute(D, E)) or registry.declare(Commute(D, E))")
     return None
+
+
+def _operator_classes_under(cls) -> tuple:
+    """The names of the OPERATOR classes (``Derivation`` and its subclasses: ``d``, ``ι_X``, ``L_X``, a vector
+    field, a caller's derivation) among ``cls`` and the classes derived from it, sorted (a few, for the
+    refusal's text)."""
+    from jacopy.algebra.derivation import Derivation
+
+    found, stack, seen = set(), [cls], set()
+    while stack:
+        k = stack.pop()
+        if k in seen:
+            continue
+        seen.add(k)
+        if issubclass(k, Derivation):
+            found.add(k.__name__)
+            continue  # its own subclasses are operators too: the name of the root is enough
+        stack.extend(k.__subclasses__())
+    names = sorted(found)
+    return tuple(names[:4]) + (("…",) if len(names) > 4 else ())
 
 
 def _relation_only(expr=None, cls=None, registry=None) -> Optional[str]:

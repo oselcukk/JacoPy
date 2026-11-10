@@ -615,6 +615,91 @@ def test_graded_commutative_is_refused_on_an_operator(subject):
             w["reg"].declare_for_class(cls, GradedCommutative())
 
 
+def test_graded_commutative_on_a_class_holding_operators_is_refused():
+    """K1 r4 K-4: a class some of whose objects are operators (``Expr``, ``Atom``, a caller's base class of an
+    operator class) takes no ``GradedCommutative``: it would reach operators, where it is never read. A class of
+    values takes it."""
+    from jacopy.core.expr import Atom, Expr
+
+    class OpBase(Atom):
+        pass
+
+    class OpDerivation(OpBase, Derivation):
+        pass
+
+    class ValueBase(Symbol):
+        pass
+
+    for cls in (Expr, Atom, OpBase):
+        reg = PropertyRegistry()
+        with pytest.raises(ConflictingDeclarationError, match="holds operator classes .*Derivation"):
+            reg.declare_for_class(cls, GradedCommutative())
+        assert len(reg) == 0
+    for cls in (Symbol, Form, ValueBase):
+        reg = PropertyRegistry()
+        reg.declare_for_class(cls, GradedCommutative())
+        assert len(reg) == 1
+
+
+def _late_operator_world():
+    """A caller's class declared ``GradedCommutative`` while it holds no operator class, then an operator class
+    and a form class derived from it (the declaration reaches them; the guards are ON)."""
+    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
+    from jacopy.core.expr import Atom
+
+    reg = PropertyRegistry()
+
+    class Tagged(Atom):
+        pass
+
+    reg.declare_for_class(Tagged, GradedCommutative())
+
+    class TaggedDerivation(Tagged, Derivation):
+        pass
+
+    class TaggedD(Tagged, ExteriorDerivative):
+        pass
+
+    class TaggedForm(Tagged, Form):
+        pass
+
+    D, E = TaggedDerivation("D", 1), TaggedDerivation("E", 1)
+    dt = TaggedD("Cartan-TM", calculus=CARTAN_TM)
+    a = TaggedForm("a", degree=1)
+    assert all(reg.has(x, GradedCommutative) for x in (D, E, dt, a))
+    return reg, D, E, dt, a
+
+
+def _late_rows(D, E, dt, a):
+    return {"D·E = −E·D": (Product(D, E), Neg(Product(E, D))), "D·D = 0": (Product(D, D), Z),
+            "D·a = −a·D": (Product(D, a), Neg(Product(a, D))), "d·a = −a·d": (Product(dt, a), Neg(Product(a, dt))),
+            "d·D = −D·d": (Product(dt, D), Neg(Product(D, dt)))}
+
+
+def test_graded_commutative_reaching_an_operator_signs_no_composition_and_is_named():
+    """K1 r4 K-4 (the guards ON, the general API): a ``GradedCommutative`` that reaches operators through a class
+    gives no composition a sign on any path — THE type judge's reading of the product refuses it where it is read —
+    and a goal left open names it."""
+    reg, D, E, dt, a = _late_operator_world()
+    eng = tangent_engine(registry=reg)
+    for label, (lhs, rhs) in _late_rows(D, E, dt, a).items():
+        assert T._closed_paths(lhs, rhs, eng, reg) == [], label
+    res = T._run("prove", Product(D, E), Neg(Product(E, D)), eng, reg)
+    assert "GradedCommutative reaches an operator" in res.reason and "D, E" in res.reason, res.reason
+
+
+def test_wrong_fix_the_composition_read_as_graded_with_the_guards_on(monkeypatch):
+    """WRONG-FIX (K1 r4 mutant ME, through the general API with the guards on): the read without THE type judge's
+    composition reading signs the operators the class declaration reached."""
+    import jacopy.central.objects.kind as K
+
+    monkeypatch.setattr(K, "signed_swap_reading", lambda a, b, registry=None: "graded")
+    reg, D, E, dt, a = _late_operator_world()
+    eng = tangent_engine(registry=reg)
+    closed = {label: T._closed_paths(lhs, rhs, eng, reg) for label, (lhs, rhs) in _late_rows(D, E, dt, a).items()}
+    assert closed["D·E = −E·D"] and closed["d·a = −a·d"], closed
+
+
 def test_graded_commutative_by_a_predicate_on_an_operator_is_refused_where_read():
     w = _world()
     D, E = w["D"], w["E"]

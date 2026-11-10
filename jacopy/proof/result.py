@@ -1960,7 +1960,8 @@ def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofRes
     (:func:`jacopy.central.calculus.scalars.order_conflicts`, the judgment
     :func:`~jacopy.central.calculus.scalars.scalar_split` asks; K-SAG F25-3,
     F25G2 T2a M-1). A product in which only some factors are declared
-    ``GradedCommutative`` is named too: a one-sided declaration gives no sign
+    ``GradedCommutative``, or in which the declaration reaches an operator,
+    is named too: the declaration is no sign source of its own
     (:func:`~jacopy.central.calculus.scalars.one_sided_graded_commutative`;
     K-SAG F26-T). A CLOSED / UNVERIFIED / INVALID verdict stays."""
     import dataclasses
@@ -1972,11 +1973,15 @@ def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofRes
     reg = _context_registry(registry)
     named = {}
     one_sided = []
+    on_operators = []
     for side in (lhs, rhs):
         for s, why in order_conflicts(side, reg):
             named.setdefault(s._repr_inner(), why)
-        one_sided.extend(f"in {shown}, {', '.join(have)} declared GradedCommutative but {', '.join(lack)} not"
-                         for shown, have, lack in one_sided_graded_commutative(side, reg))
+        for shown, have, lack, ops in one_sided_graded_commutative(side, reg):
+            if lack:
+                one_sided.append(f"in {shown}, {', '.join(have)} declared GradedCommutative but {', '.join(lack)} not")
+            if ops:
+                on_operators.append(f"in {shown}, {', '.join(ops)}")
     texts = []
     if named:
         # each factor with the declarations that conflict
@@ -1984,7 +1989,14 @@ def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofRes
                      + "; such a factor is never moved past another one")
     if one_sided:
         texts.append("GradedCommutative declared on one side only: " + ", ".join(dict.fromkeys(one_sided))
-                     + "; the Koszul swap needs it on both factors")
+                     + "; GradedCommutative is no sign source of its own: two values swap by the Koszul sign of "
+                     "their Graded degrees (Graded(k) on a plain symbol types it a graded-commutative k-form), "
+                     "a factor of no degree has no sign, and an operator composes")
+    if on_operators:
+        texts.append("GradedCommutative reaches an operator (by a class declaration): "
+                     + ", ".join(dict.fromkeys(on_operators))
+                     + "; an operator composes and composition is not graded commutative, so it is not read there "
+                     "(declare the relation itself: AntiCommute(D, E) / Commute(D, E))")
     failed = predicate_failures_text(lhs, rhs, reg)
     if failed:
         texts.append(failed)
