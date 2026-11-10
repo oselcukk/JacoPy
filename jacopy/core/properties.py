@@ -368,8 +368,9 @@ class AntiCommuting(Property):
 
     * a form, a multivector: the parity is read from the degree
       (``Graded(2*j + 1)`` for a symbolic odd degree);
-    * a plain symbol: :class:`GradedCommutative` and an odd ``Graded``
-      degree;
+    * a plain symbol: an odd ``Graded`` degree, which types it a form of
+      that degree (graded commutative; :class:`NonCommuting` too for a
+      graded algebra that is not graded commutative);
     * an operator: the relation itself, :class:`AntiCommute` /
       :class:`Commute` (or ``declare_anticommuting``).
 
@@ -378,21 +379,27 @@ class AntiCommuting(Property):
 
 @dataclass(frozen=True)
 class GradedCommutative(Property):
-    """Expression obeys the Koszul sign rule: ``a*b = (-1)^{|a||b|} b*a``.
+    """States the Koszul sign rule ``a*b = (-1)^{|a||b|} b*a`` of a value.
 
-    Orthogonal to :class:`Graded`, which supplies the degree itself.
-    An element that is both ``Graded(degree=d)`` and ``GradedCommutative``
-    is the typical case for symbols living in a graded-commutative
-    algebra (differential forms, polyvector fields, and so on).
+    What it does today (K-SAG F26-T fix round 4, measured): it changes no
+    verdict. The sign of two values comes from their degrees alone:
+    ``Graded(k)`` on a plain symbol types it a k-form, an element of a
+    graded-commutative algebra, so two such symbols swap with the Koszul
+    sign with or without this declaration, and the verdict's ``requires``
+    name the ``Graded`` declarations ("typed a form of degree k: graded
+    commutative"), not this one. It gives no degree either: two symbols
+    declared ``GradedCommutative`` and no ``Graded`` have no sign. For a
+    graded algebra that is NOT graded commutative (Clifford generators,
+    matrix- or Lie-algebra-valued forms) declare :class:`NonCommuting` on
+    the graded symbol: its products then keep their order.
 
-    Read only for a pair of factors that BOTH carry it, neither of them an
-    operator: the sign is the Koszul sign of their degrees, and the swap
-    records both declarations among the verdict's ``requires`` (graded
-    commutativity is the caller's assumption: in a Clifford algebra odd
-    elements do not anticommute). A factor declared next to one that is
-    not gives no sign, and the verdict's reason names the factor that
-    lacks it. Declared on an operator it is refused: composition is not
-    graded commutative (declare :class:`AntiCommute` / :class:`Commute`).
+    It is read (THE order judgment's typing step) for a pair of values
+    that both carry it, with the degree law's sign; a product in which it
+    is declared on some factors only, or reaches an operator, is named in
+    the reason of a goal left open. Declared on an operator, on an
+    operator class or on a class holding operator classes (``Expr``,
+    ``Atom``) it is refused: composition is not graded commutative
+    (declare :class:`AntiCommute` / :class:`Commute`).
     """
 
 

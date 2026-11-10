@@ -142,9 +142,15 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   `a * a = 0`); a symbolic odd degree is given as such: a form is built with
   `degree=2*j + 1`, a symbol declares `Graded(2*j + 1)` (a `Graded` declared on a form of
   another symbolic degree is an equation the proof requires, not its parity).
-  `GradedCommutative` applies to two values that both carry it; on one factor only it gives
-  no sign, and a proof left open says so. On an operator it is refused: composition is not
-  graded commutative.
+  Graded on a plain symbol types it as a graded-commutative k-form; declare NonCommuting for a
+  non-commutative graded algebra such as Clifford or matrix-valued forms. A proof that swaps
+  such a symbol lists `Graded(degree=1) on p (typed a form of degree 1: graded commutative)`
+  among its requirements. `GradedCommutative` changes no verdict: the sign comes from the
+  `Graded` degrees whether or not it is declared, and it gives no degree of its own (two
+  symbols that declare it and no degree have no sign). A product in which it is declared on
+  some factors only is named in the reason of a proof left open. On an operator, on an
+  operator class or on a class that holds operator classes (`Expr`, `Atom`) it is refused:
+  composition is not graded commutative.
 - An operator product is a composition, and two operators trade places only by a relation
   of the two that you state, your axiom: `reg.declare(AntiCommute(D, E))` for
   $D\circ E=-E\circ D$, `reg.declare(AntiCommute(D, D))` for $D\circ D=0$,
@@ -180,8 +186,8 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   theorems. `ι_X * ι_X = 0` as an operator identity has no rule and stays open.
 - `AntiCommuting` (a per-object anticommutation marker) was removed: declaring it is refused
   with `ConflictingDeclarationError`, naming what to declare instead (the relation for an
-  operator, `Graded` for a form or a multivector, `GradedCommutative` and an odd `Graded` for
-  a plain symbol).
+  operator, `Graded` for a form or a multivector, an odd `Graded` for a plain symbol, with
+  `NonCommuting` too for a graded algebra that is not graded commutative).
 - `Graded` must agree with the degree the library reads from the object's type: a 1-form
   is of degree 1, `X ^ Y` of degree 2, a function such as `f + g` or `g(X, Y)` of degree 0.
   An operator has its own degree (`d` 1, `ι_X` −1) and a tensor or a metric degree 0.
@@ -219,7 +225,7 @@ never rewrites.
 | $B(a,b)=-(-1)^{\lvert a\rvert\lvert b\rvert}B(b,a)$ | `reg.declare(T, GradedAntisymmetric())` | graded antisymmetry | recorded only |
 | $D\circ E=-E\circ D$ | `reg.declare(AntiCommute(D, E))` | your axiom about two operators | yes: product sorting in the simplifier |
 | $D\circ E=E\circ D$ | `reg.declare(Commute(D, E))` | your axiom about two operators | yes: product sorting in the simplifier |
-| $ab=(-1)^{\lvert a\rvert\lvert b\rvert}ba$ | `reg.declare(jacopy.Symbol("xi"), GradedCommutative())` | graded commutativity (on both factors) | yes: product sorting in the simplifier |
+| $ab=(-1)^{\lvert a\rvert\lvert b\rvert}ba$ | `reg.declare(jacopy.Symbol("xi"), GradedCommutative())` | graded commutativity, already implied by a `Graded` degree | no verdict of its own: the sign comes from `Graded` |
 | Is $\omega$ closed? | `reg.has(omega, Closed)` | declaration query (returns `True` after the declaration above) | |
 | The declaration itself | `reg.get(omega, Closed)` | the property object, with provenance `AXIOM` | |
 

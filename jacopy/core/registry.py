@@ -332,8 +332,10 @@ _ANTICOMMUTING_GRADED = ("the parity of a graded value is read from its degree: 
                          "built with degree=2*j + 1 for a symbolic odd one; on a symbol typed by its declaration, "
                          "Graded(2*j + 1)) — a Graded declared on a form of another symbolic degree is an "
                          "equation, not its parity")
-_ANTICOMMUTING_SYMBOL = ("a plain symbol anticommutes by its degree: declare GradedCommutative and an odd Graded "
-                         "degree (Graded(1), or Graded(2*j + 1) for a symbolic one)")
+_ANTICOMMUTING_SYMBOL = ("a plain symbol anticommutes by its degree: declare an odd Graded degree (Graded(1), or "
+                         "Graded(2*j + 1) for a symbolic one), which types it a form of that degree, an element of a "
+                         "graded-commutative algebra; for a graded algebra that is not graded commutative (Clifford "
+                         "generators, matrix-valued forms) declare NonCommuting too")
 
 
 def _subject_reads_as_operator(expr=None, cls=None) -> Optional[bool]:

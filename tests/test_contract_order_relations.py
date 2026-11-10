@@ -40,7 +40,7 @@ from jacopy.central.tangent.exterior import CARTAN_TM
 from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Integer, Neg, Product, Sum, Symbol
 from jacopy.core.properties import (
-    AntiCommute, AntiCommuting, Commute, Graded, GradedCommutative, OrderRelation, Vanishes,
+    AntiCommute, AntiCommuting, Commute, Graded, GradedCommutative, NonCommuting, OrderRelation, Vanishes,
 )
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
@@ -561,7 +561,8 @@ _AC_SUBJECTS = {
     "a bivector": (lambda w: p_vectors("P", degree=2)[0], "Graded(2*j + 1)"),
     "a 1-vector (a vector field)": (lambda w: p_vectors("V", degree=1)[0], "AntiCommute(D, E)"),
     "a function": (lambda w: w["f2"], "Graded(2*j + 1)"),
-    "a plain symbol": (lambda w: w["s"], "GradedCommutative and an odd Graded"),
+    "a plain symbol": (lambda w: w["s"], "declare an odd Graded degree (Graded(1), or Graded(2*j + 1) for a "
+                                         "symbolic one), which types it a form of that degree"),
 }
 
 
@@ -833,6 +834,51 @@ def test_a_one_sided_graded_commutative_gives_no_sign_and_is_named():
         res = T._run(path, Product(s, t), Product(t, s), _eng(w), reg)
         assert res.status == "RESIDUAL"
         assert "s declared GradedCommutative but t not" in res.reason, res.reason
+
+
+def test_the_one_sided_report_says_what_signs_a_product():
+    """K1 r4 K-3: the report names the one-sided declaration without claiming the sign needs it — a ``Graded(1)``
+    symbol swaps with another one with or without ``GradedCommutative`` (the false twin stays open, and its reason
+    says the sign source is the degrees); next to an operator it names the composition."""
+    w = _world()
+    reg = w["reg"]
+    p, q = Symbol("p"), Symbol("q")
+    for x in (p, q):
+        reg.declare(x, Graded(1))
+    reg.declare(p, GradedCommutative())
+    _closed_with(Product(p, q), Neg(Product(q, p)), w, "Graded(degree=1) on q")
+    res = T._run("prove", Product(p, q), Product(q, p), _eng(w), reg)
+    assert res.status == "RESIDUAL"
+    assert "p declared GradedCommutative but q not" in res.reason, res.reason
+    assert "no sign source of its own" in res.reason and "needs it on both" not in res.reason, res.reason
+    res = T._run("prove", Product(p, w["D"]), Neg(Product(w["D"], p)), _eng(w), reg)
+    assert "an operator composes" in res.reason, res.reason
+
+
+def test_a_graded_symbol_is_typed_a_graded_commutative_form_in_its_requirement():
+    """KT r4 K-4: ``Graded(k)`` on a plain symbol types it a k-form — the assumption the Koszul sign rests on, named
+    in ``requires``; ``GradedCommutative`` changes no verdict; ``NonCommuting`` is the way out for an algebra that
+    is not graded commutative (Clifford generators)."""
+    for with_gc in (False, True):
+        w = _world()
+        reg = w["reg"]
+        p, q = Symbol("p"), Symbol("q")
+        for x in (p, q):
+            reg.declare(x, Graded(1))
+            if with_gc:
+                reg.declare(x, GradedCommutative())
+        _closed_with(Product(p, q), Neg(Product(q, p)), w,
+                     "Graded(degree=1) on p (typed a form of degree 1: graded commutative)")
+        _closed_with(Product(p, p), Z, w, "typed a form of degree 1: graded commutative")
+        assert T._closed_paths(Product(p, q), Product(q, p), _eng(w), reg) == []
+    w = _world()
+    reg = w["reg"]
+    e1, e2 = Symbol("e1"), Symbol("e2")
+    for x in (e1, e2):
+        reg.declare(x, Graded(1))
+    reg.declare(e1, NonCommuting())
+    for lhs, rhs in ((Product(e1, e2), Neg(Product(e2, e1))), (Product(e1, e1), Z), (Wedge(e1, e1), Z)):
+        assert T._closed_paths(lhs, rhs, _eng(w), reg) == [], (lhs, rhs)
 
 
 def test_wrong_fix_a_one_sided_report_dropped(monkeypatch):

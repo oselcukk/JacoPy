@@ -45,16 +45,20 @@ general). This changes what released code (0.1.0) may declare.
   is the cited theorem `d² = 0`: it closes, like `d(d(ω)) = 0` on a form, only with
   `DSquaredZeroDefinition` registered on the engine, and the proof lists it among `theorems_cited`.
   `ι_X·ι_X = 0` as an operator identity has no rule and stays open. No other square closes.
-- `GradedCommutative` is refused on an operator (a derivation, a vector field, a class of them). It is read
-  for a pair of values that both carry it; a product in which only some factors carry it gives no sign,
-  and a goal left open names the factors.
+- `GradedCommutative` is refused on an operator (a derivation, a vector field, a class of them) and on a
+  class that holds operator classes (`Expr`, `Atom`). It changes no verdict: `Graded(k)` on a plain symbol
+  types it a graded-commutative k-form, so the Koszul sign comes from the `Graded` degrees (the
+  requirement reads `Graded(degree=1) on p (typed a form of degree 1: graded commutative)`); declare
+  `NonCommuting` on a graded symbol of an algebra that is not graded commutative (Clifford generators,
+  matrix-valued forms). A product in which it is declared on some factors only, or in which it reaches an
+  operator, is named in the reason of a goal left open.
 - Migration. A form: `reg.declare(a, AntiCommuting())` → nothing (a 1-form is odd by its degree), or
   `Graded(2*j + 1)` for a symbol of a symbolic odd degree; a form of a symbolic odd degree is built with
   `degree=2*j + 1` (a `Graded` declared on a form of another symbolic degree, `degree=k`, is an equation
   `k = 2j + 1` the verdict requires, not a parity: `bk ∧ cm = −cm ∧ bk` no longer closes for forms of degrees
   `k`, `m` whose oddness was stated only by `AntiCommuting`). A plain symbol: `reg.declare(theta,
-  AntiCommuting())` → `reg.declare(theta, Graded(1))` (with `GradedCommutative()` on both factors where
-  wanted). An operator: `reg.declare(D, AntiCommuting())` → `reg.declare(AntiCommute(D, E))` for the pairs
+  AntiCommuting())` → `reg.declare(theta, Graded(1))` (plus `NonCommuting()` for a graded algebra that is
+  not graded commutative). An operator: `reg.declare(D, AntiCommuting())` → `reg.declare(AntiCommute(D, E))` for the pairs
   meant, `reg.declare(AntiCommute(D, D))` for `D∘D = 0`, or `reg.declare_anticommuting(D, E)`.
 - Removed with the declaration: the parity reading of `AntiCommuting` (`kind.anticommuting_parity`,
   `parity_gradings`, `class_parity_gradings`), its integer parity conditions in the joint degree system,
