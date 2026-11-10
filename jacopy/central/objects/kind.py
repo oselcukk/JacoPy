@@ -2760,10 +2760,7 @@ def relation_subject(e) -> str:
     from jacopy.core.expr import Atom  # noqa: WPS433
     from jacopy.core.trust import is_library_class  # noqa: WPS433
 
-    try:
-        typed = kind_of(e, None)
-    except Exception:  # noqa: BLE001 - a subject whose type cannot be read is no operator atom of a relation
-        return "compound"
+    typed = kind_of(e, None)  # a typing that fails is the typing's report (no broad handler: the typing ratchet)
     if not is_operator_factor(typed, e):
         return "value"
     if not isinstance(e, Atom):
@@ -2825,11 +2822,8 @@ def commutator_sign(a, b) -> Optional[int]:
     ``+1``), or ``None`` when a degree is not read or the parity of the
     product is not decided (``Derivation("Dn", n)``: declare the relation
     itself)."""
-    try:
-        da = degree_reading(a, None, operator=True).operator_degree
-        db = degree_reading(b, None, operator=True).operator_degree
-    except Exception:  # noqa: BLE001 - a degree that cannot be read decides nothing
-        return None
+    da = degree_reading(a, None, operator=True).operator_degree
+    db = degree_reading(b, None, operator=True).operator_degree
     if da is None or db is None:
         return None
     parity = (da * db).parity()
@@ -2850,10 +2844,7 @@ def _library_square_zero(x) -> bool:
     from jacopy.central.objects.interior import Interior  # noqa: WPS433
 
     if type(x) is Interior:
-        try:
-            return _as_vector(kind_of(x.vector, None)).kind == "vector"
-        except Exception:  # noqa: BLE001 - a vector whose type cannot be read proves nothing
-            return False
+        return _as_vector(kind_of(x.vector, None)).kind == "vector"
     from jacopy.central.calculus.bracket_calculus import ExteriorDerivative, belongs_to  # noqa: WPS433
     from jacopy.central.tangent.exterior import CARTAN_TM  # noqa: WPS433
 
