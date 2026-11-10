@@ -127,6 +127,8 @@ def _simplify(expr: Expr, registry, max_iterations: int) -> Expr:
         #    associative chains (a * (b*c) branches that were behind
         #    a Sum) that would confuse sort_product.
         step = flatten(step)
+        if registry is not None:
+            step = vanishing_commutators(step, registry)
         step = absorb_zero_products(step, registry)
         if registry is not None:
             step = _sort_all_products(step, registry)
@@ -293,6 +295,33 @@ def _zero_linear_node(expr: Expr, registry, operator: bool) -> bool:
     if not library_rewrite_allowed(expr, es):
         return False  # a caller's node is not the library's linear node (K-SAG F26 C)
     return is_zero_product(expr, registry, operator=operator)
+
+
+def vanishing_commutators(expr: Expr, registry: PropertyRegistry) -> Expr:
+    """``[a, b] → 0`` (bottom-up) for every graded commutator THE order
+    judgment reads as zero
+    (:func:`~jacopy.central.calculus.scalars.commutator_vanishes`: the
+    caller's order relation of the pair, of the commutator's own sign; read
+    and recorded there, so the verdict's ``requires`` carry the axiom).
+    K-SAG F26-T fix round 4 (K1 r4 K-2, KT r4 K-3): the relation a caller
+    declares as ``Commutator(D, E)`` + ``Vanishes()`` — or as
+    ``AntiCommute`` / ``Commute`` of that sign — closes in its own spelling
+    ``[D, E] = 0`` too. A caller's commutator node is not rewritten."""
+    from jacopy.algebra.commutator import Commutator  # noqa: WPS433 - the algebra layer
+    from jacopy.central.calculus.scalars import commutator_vanishes  # noqa: WPS433 - THE order judgment
+    from jacopy.core.trust import library_instance, library_rewrite_allowed  # noqa: WPS433
+
+    def walk(e: Expr) -> Expr:
+        if e.is_atom:
+            return e
+        kids = tuple(walk(c) for c in e.children)
+        out = e if all(a is b for a, b in zip(kids, e.children)) else library_rebuild(e, kids)
+        if (library_instance(out, Commutator) and library_rewrite_allowed(out)
+                and commutator_vanishes(out.a, out.b, registry)):
+            return Integer(0)
+        return out
+
+    return walk(expr)
 
 
 def _sort_all_products(expr: Expr, registry: PropertyRegistry) -> Expr:

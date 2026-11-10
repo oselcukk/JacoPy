@@ -163,7 +163,13 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   the multiplication by `D(a)`: state `D(a) = 0` itself), and between two values (their sign
   comes from their degrees). A proof that uses a relation lists it in its requirements as
   `caller axiom: D∘E = −E∘D`, inside a longer product too (`E * D * D`, `F * D * E`);
-  `reg.retract(AntiCommute(D, E))` withdraws it. Without a relation no composition trades
+  `reg.retract(AntiCommute(D, E))` withdraws it (only the relation named: `reg.retract(Commute(D, E))`
+  leaves an `AntiCommute(D, E)` in place). The relation also closes as the graded commutator
+  it states: `Commutator(D, E) = 0` closes when the relation's sign is
+  $(-1)^{\lvert D\rvert\lvert E\rvert}$ (declared with `Vanishes()`, or `AntiCommute` of two
+  odd operators, `Commute` of an even one), with the axiom in the requirements; a relation of
+  the other sign leaves it open (`Commute(D, E)` of two odd operators makes
+  $[D,E]=2\,D\circ E$). Without a relation no composition trades
   places: `d * a` is the composition `d(a ^ ·)`, and `d * a + a * d` is `d(a) ^ ·`, not zero.
   A square the library proves needs no declaration, and an operator spelling of it gets the
   verdict of its applied spelling: `(d * d)(f) = 0` closes on a function as `d(d(f)) = 0` does,

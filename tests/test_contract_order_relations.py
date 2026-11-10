@@ -175,6 +175,90 @@ def test_a_vanishing_commutator_reads_its_sign_from_the_degrees():
         w["reg"].declare(Commutator(w["Dn"], D), Vanishes())  # |Dn||D| = n: undecided
 
 
+_COMMUTATOR_DECLARED = {
+    # declaration, the commutator it makes zero, the axiom's text
+    "Commutator(D, E) + Vanishes": (lambda w: (Commutator(w["D"], w["E"]), Vanishes()), ("D", "E"),
+                                    "caller axiom: [D, E] = 0, so D∘E = −E∘D"),
+    "AntiCommute(D, E)": (lambda w: (AntiCommute(w["D"], w["E"]),), ("D", "E"), "caller axiom: D∘E = −E∘D"),
+    "AntiCommute(D, D)": (lambda w: (AntiCommute(w["D"], w["D"]),), ("D", "D"), "caller axiom: D∘D = 0"),
+    "Commute(Dz, D)": (lambda w: (Commute(w["Dz"], w["D"]),), ("Dz", "D"), "caller axiom:"),
+    "Commutator(Dz, D) + Vanishes": (lambda w: (Commutator(w["Dz"], w["D"]), Vanishes()), ("D", "Dz"),
+                                     "= 0, so"),
+}
+
+
+@pytest.mark.parametrize("label", sorted(_COMMUTATOR_DECLARED))
+def test_a_declared_relation_closes_in_its_commutator_spelling(label):
+    """K1 r4 K-2 / KT r4 K-3: the relation a caller declares closes as the graded commutator it states,
+    ``[D, E] = D∘E − (−1)^{|D||E|} E∘D = 0``, in either order and inside a sum, a product, a negation, on every
+    path, the axiom in ``requires``."""
+    w = _world()
+    make, (x, y), text = _COMMUTATOR_DECLARED[label]
+    w["reg"].declare(*make(w))
+    X, Y, F = w[x], w[y], w["F"]
+    c = Commutator(X, Y)
+    for lhs, rhs in ((c, Z), (Commutator(Y, X), Z), (Product(Integer(2), c), Z), (Neg(c), Z), (Product(c, F), Z),
+                     (Product(w["f2"], c), Z), (Sum(c, Product(X, Y)), Product(X, Y))):
+        _closed_with(lhs, rhs, w, text)
+
+
+_COMMUTATOR_OPEN = {
+    # a relation of the other sign, an undecided sign, no relation, a hidden one
+    "Commute(D, E): [D, E] = 2·D∘E": (lambda w: w["reg"].declare(Commute(w["D"], w["E"])), ("D", "E")),
+    "AntiCommute(Dz, D): [Dz, D] = 2·Dz∘D": (lambda w: w["reg"].declare(AntiCommute(w["Dz"], w["D"])), ("Dz", "D")),
+    "AntiCommute(Dn, D): the sign of [Dn, D] undecided": (lambda w: w["reg"].declare(AntiCommute(w["Dn"], w["D"])),
+                                                          ("Dn", "D")),
+    "nothing declared": (lambda w: None, ("D", "E")),
+    "AntiCommute(D, E), D∘D asked": (lambda w: w["reg"].declare(AntiCommute(w["D"], w["E"])), ("D", "D")),
+}
+
+
+@pytest.mark.parametrize("label", sorted(_COMMUTATOR_OPEN))
+def test_a_commutator_vanishes_by_a_relation_of_its_own_sign_only(label):
+    w = _world()
+    make, (x, y) = _COMMUTATOR_OPEN[label]
+    make(w)
+    assert T._closed_paths(Commutator(w[x], w[y]), Z, _eng(w), w["reg"]) == []
+
+
+def test_a_hidden_or_retracted_relation_makes_no_commutator_vanish():
+    w = _world()
+    D, E = w["D"], w["E"]
+    w["reg"].declare(Commutator(D, E), Vanishes())
+    with w["reg"].axioms([Graded]):
+        assert T._closed_paths(Commutator(D, E), Z, _eng(w), w["reg"]) == []
+    w["reg"].retract(Commutator(D, E), Vanishes)
+    assert T._closed_paths(Commutator(D, E), Z, _eng(w), w["reg"]) == []
+
+
+def test_wrong_fix_a_commutator_vanishing_by_any_relation(monkeypatch):
+    """WRONG-FIX: the commutator read as zero whatever the sign of the relation — ``Commute(D, E)`` of two odd
+    derivations makes ``[D, E] = 0`` close (false: ``[D, E] = D∘E + E∘D = 2·D∘E``)."""
+    import jacopy.central.calculus.scalars as S
+
+    real_judgment = S.order_judgment
+
+    def any_relation(a, b, registry):
+        verdict, _ = real_judgment(a, b, registry)
+        return verdict.code in ("anticommute", "commute")
+
+    monkeypatch.setattr(S, "commutator_vanishes", any_relation)
+    w = _world()
+    w["reg"].declare(Commute(w["D"], w["E"]))
+    assert T._closed_paths(Commutator(w["D"], w["E"]), Z, _eng(w), w["reg"]) != []
+
+
+def test_wrong_fix_a_commutator_vanishing_by_the_degrees_alone(monkeypatch):
+    """WRONG-FIX: the commutator read as zero by its sign alone (no relation asked) — ``[D, E] = 0`` closes with
+    nothing declared."""
+    import jacopy.central.calculus.scalars as S
+    import jacopy.central.objects.kind as K
+
+    monkeypatch.setattr(S, "commutator_vanishes", lambda a, b, registry: K.commutator_sign(a, b) is not None)
+    w = _world()
+    assert T._closed_paths(Commutator(w["D"], w["E"]), Z, _eng(w), w["reg"]) != []
+
+
 def test_declare_anticommuting_states_every_pair_and_square_as_its_own_axiom():
     w = _world()
     D, E, F = w["D"], w["E"], w["F"]

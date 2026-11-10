@@ -672,6 +672,32 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
     return verdict, delta
 
 
+def commutator_vanishes(a: Expr, b: Expr, registry: Optional[PropertyRegistry]) -> bool:
+    """Is the graded commutator ``[a, b] = a∘b − (−1)^{|a||b|} b∘a`` of two
+    operator factors ZERO by THE order judgment (K-SAG F26-T fix round 4, K1
+    r4 K-2 / KT r4 K-3: the declared relation itself closes)? Exactly when
+    the judgment trades the pair by an order RELATION (the caller's axiom
+    ``AntiCommute`` / ``Commute`` / a vanishing ``Commutator``, recorded, so
+    the verdict's ``requires`` carry it) whose sign is the commutator's own
+    sign ``(−1)^{|a||b|}`` (THE degree judge,
+    :func:`~jacopy.central.objects.kind.commutator_sign`): then
+    ``a∘b = (−1)^{|a||b|} b∘a`` and ``[a, b] = 0``. A relation of the other
+    sign (``Commute(D, E)`` of two odd ``D``, ``E``: ``[D, E] = 2·D∘E``), a
+    sign the degrees do not decide, or no relation: ``False``."""
+    from jacopy.central.objects.kind import commutator_sign, signed_swap_reading  # noqa: WPS433 - THE type judge
+    from jacopy.proof.judgment import Status  # noqa: WPS433
+
+    if signed_swap_reading(a, b, registry) != "composition":
+        return False
+    sign = commutator_sign(a, b)
+    if sign is None:
+        return False
+    verdict, delta = order_judgment(a, b, registry)
+    if verdict.status is not Status.DEFINED or verdict.code not in ("anticommute", "commute"):
+        return False
+    return (-1 if delta.parity() == 1 else 1) == sign
+
+
 def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bool = False):
     """Step 6 of :func:`order_judgment`: the order the TYPING gives two
     factors without order declarations (the product sort's classes)."""

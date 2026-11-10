@@ -34,7 +34,10 @@ general). This changes what released code (0.1.0) may declare.
   function (`[D, a∧] = (Da)∧`: state `D(a) = 0`),
   between two values and on a composite operator. It holds inside a longer product (`E·D·D = 0`,
   `F·D·E = −D·E·F`). A verdict that uses it carries `caller axiom: D∘E = −E∘D` in its `requires` on
-  every proof path; `reg.retract(AntiCommute(D, E))` withdraws it. It is stored as an `OrderRelation`
+  every proof path; `reg.retract(AntiCommute(D, E))` withdraws it (only the relation it names: a relation
+  of the pair with the other sign stays). The relation closes in its commutator spelling too:
+  `Commutator(D, E) = 0` closes when the relation's sign is the commutator's `(−1)^{|D||E|}`, with the
+  axiom in `requires`; a relation of the other sign leaves it open. It is stored as an `OrderRelation`
   on the key `Commutator(D, E)`, hidden by `axioms()` like any other declaration.
 - No square is an order relation, and an operator spelling of a square gets the verdict of its applied
   spelling: `(d·d)(f) = 0` closes on a function as `d(d(f)) = 0` does, `(ι_X·ι_X)(ω) = 0` on a form of a
