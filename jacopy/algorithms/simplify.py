@@ -317,8 +317,9 @@ def vanishing_commutators(expr: Expr, registry: PropertyRegistry) -> Expr:
     from jacopy.algebra.commutator import Commutator  # noqa: WPS433 - the algebra layer
     from jacopy.algebra.derivation import Act  # noqa: WPS433
     from jacopy.central.calculus.scalars import commutator_vanishes  # noqa: WPS433 - THE order judgment
-    from jacopy.core.trust import library_instance, library_rewrite_allowed  # noqa: WPS433
+    from jacopy.core.trust import library_instance  # noqa: WPS433 - a caller's commutator is no library one
 
+    # (the pipeline runs on a tree of library nodes only: _simplify's gate, library_rewrite_allowed(pipeline=True))
     def walk(e: Expr, applied: bool) -> Expr:
         if e.is_atom:
             return e
@@ -327,8 +328,9 @@ def vanishing_commutators(expr: Expr, registry: PropertyRegistry) -> Expr:
         else:
             kids = tuple(walk(c, applied) for c in e.children)
         out = e if all(a is b for a, b in zip(kids, e.children)) else library_rebuild(e, kids)
-        if (not applied and library_instance(out, Commutator) and library_rewrite_allowed(out)
-                and commutator_vanishes(out.a, out.b, registry)):
+        if applied:
+            return out  # in the operator of an application: left to the product rule's unfolding
+        if library_instance(out, Commutator) and commutator_vanishes(out.a, out.b, registry):
             return Integer(0)
         return out
 

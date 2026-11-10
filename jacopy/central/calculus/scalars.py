@@ -692,8 +692,10 @@ def commutator_vanishes(a: Expr, b: Expr, registry: Optional[PropertyRegistry]) 
     sign = commutator_sign(a, b)
     if sign is None:
         return False
+    # THE judgment's sign, never its code (the rule-requirements ratchet): for a composition a DEFINED swap
+    # rests on a relation (or is the trivial one of a factor with itself), so a∘b = (−1)^delta b∘a holds
     verdict, delta = order_judgment(a, b, registry)
-    if verdict.status is not Status.DEFINED or verdict.code not in ("anticommute", "commute"):
+    if verdict.status is not Status.DEFINED or delta is None:
         return False
     return (-1 if delta.parity() == 1 else 1) == sign
 

@@ -170,7 +170,10 @@ def test_a_removed_row_refuses_every_subject():
         assert isinstance(why, str) and why, subject
     assert "AntiCommute(D, E)" in shape(expr=Derivation("D", 1))
     assert "Graded(2*j + 1)" in shape(expr=a)
-    assert "GradedCommutative" in shape(expr=Symbol("s"))
+    # fix round 4 (KT r4 K-4): a plain symbol is told its odd Graded degree (which types it a graded-commutative
+    # form) and NonCommuting for an algebra that is not graded commutative — GradedCommutative changes no verdict
+    assert "declare an odd Graded degree" in shape(expr=Symbol("s"))
+    assert "NonCommuting" in shape(expr=Symbol("s"))
 
 
 def _importable(importlib, name):
