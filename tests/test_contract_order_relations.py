@@ -213,6 +213,44 @@ def test_a_retract_withdraws_the_verdict_and_a_citing_registry_without_it_is_unm
     assert T._closed_paths(Product(D, E), Neg(Product(E, D)), _eng(w), w["reg"]) == []
 
 
+def test_a_retract_withdraws_only_the_relation_it_names():
+    """K1 r4 K-5: ``retract(Commute(D, E))`` on a registry holding ``AntiCommute(D, E)`` (the two are never declared
+    together) withdraws nothing; so does a vanishing commutator of the other sign (``[Dz, D] = 0`` is
+    ``Dz∘D = D∘Dz``) or of an undecided sign. The same relation in another spelling (``[D, E] = 0`` for two odd
+    ``D``, ``E``) is the relation named, and goes."""
+    w = _world()
+    reg, D, E, Dz, Dn = w["reg"], w["D"], w["E"], w["Dz"], w["Dn"]
+    reg.declare(AntiCommute(D, E))
+    reg.declare(AntiCommute(Dz, D))
+    reg.declare(AntiCommute(Dn, D))
+    assert reg.retract(Commute(D, E)) is None
+    assert reg.retract(Commute(E, D)) is None
+    assert reg.retract(Commutator(Dz, D), Vanishes) is None  # |Dz||D| = 0: [Dz, D] = 0 is Dz∘D = D∘Dz
+    assert reg.retract(Commutator(Dn, D), Vanishes) is None  # |Dn||D| = n: no sign, no relation named
+    _closed_with(Product(D, E), Neg(Product(E, D)), w, "caller axiom: D∘E = −E∘D")
+    _closed_with(Product(D, Dz), Neg(Product(Dz, D)), w, "caller axiom:")
+    _closed_with(Product(D, Dn), Neg(Product(Dn, D)), w, "caller axiom:")
+    got = reg.retract(Commutator(E, D), Vanishes)  # |D||E| = 1: [E, D] = 0 IS E∘D = −D∘E
+    assert isinstance(got, OrderRelation) and got.sign == -1
+    assert T._closed_paths(Product(D, E), Neg(Product(E, D)), _eng(w), reg) == []
+    assert reg.retract(AntiCommute(D, Dz)).sign == -1
+    assert T._closed_paths(Product(D, Dz), Neg(Product(Dz, D)), _eng(w), reg) == []
+
+
+def test_wrong_fix_a_retract_that_ignores_the_sign(monkeypatch):
+    """WRONG-FIX (the K-5 code): the retract drops the pair's relation whatever sign it names —
+    ``retract(Commute(D, E))`` withdraws ``AntiCommute(D, E)`` and ``D·E = −E·D`` stops closing."""
+    def drop_any(self, left, right, sign):
+        bucket = self._props.get(self._relation_key(left, right))
+        return None if bucket is None else bucket.drop(OrderRelation)
+
+    monkeypatch.setattr(PropertyRegistry, "retract_relation", drop_any)
+    w = _world()
+    w["reg"].declare(AntiCommute(w["D"], w["E"]))
+    assert w["reg"].retract(Commute(w["D"], w["E"])) is not None
+    assert T._closed_paths(Product(w["D"], w["E"]), Neg(Product(w["E"], w["D"])), _eng(w), w["reg"]) == []
+
+
 def test_one_relation_per_pair_and_the_same_relation_again_is_a_no_op():
     w = _world()
     D, E = w["D"], w["E"]

@@ -853,15 +853,25 @@ class PropertyRegistry:
             )
         bucket.put(OrderRelation, OrderRelation(sign, statement))
 
-    def retract_relation(self, left: Expr, right: Expr) -> Optional[Property]:
-        """Withdraw the order relation of ``left`` and ``right`` (either
+    def retract_relation(self, left: Expr, right: Expr, sign: Optional[int]) -> Optional[Property]:
+        """Withdraw the order relation ``left∘right = sign · right∘left`` (either
         order): every verdict that rests on it is withdrawn with it (its
-        ``requires`` name it; the registry's version changes)."""
+        ``requires`` name it; the registry's version changes). Only the
+        relation NAMED is withdrawn (K-SAG F26-T fix round 4, K1 r4 K-5): a
+        relation of the pair with the other sign stays, and the retract
+        returns ``None`` as for any property that is not there; ``sign``
+        ``None`` (a vanishing commutator whose sign the degrees do not decide)
+        names no relation."""
         from jacopy.core.properties import OrderRelation  # noqa: WPS433
 
         self._version += 1
         bucket = self._props.get(self._relation_key(left, right))
-        return None if bucket is None else bucket.drop(OrderRelation)
+        if bucket is None or sign is None:
+            return None
+        held = bucket.of(OrderRelation)
+        if held is None or held.sign != sign:
+            return None
+        return bucket.drop(OrderRelation)
 
     def declare_anticommuting(self, *operators) -> None:
         """Shorthand: ``AntiCommute(D, E)`` for every pair and
@@ -1350,17 +1360,20 @@ class PropertyRegistry:
         a class-level ``Graded(k)``) is refused and leaves the registry
         unchanged. ``retract(AntiCommute(D, E))`` / ``retract(Commute(D,
         E))`` / ``retract(Commutator(D, E), Vanishes)`` withdraw the order
-        relation of the pair (:meth:`retract_relation`)."""
+        relation they name (:meth:`retract_relation`): the one of their sign,
+        never the pair's relation of the other sign."""
         from jacopy.core.properties import RelationStatement, Vanishes  # noqa: WPS433
 
         if isinstance(expr, RelationStatement) and prop_cls is None:
-            return self.retract_relation(expr.left, expr.right)
+            return self.retract_relation(expr.left, expr.right, expr.sign)
         if prop_cls is Vanishes:
             from jacopy.algebra.commutator import Commutator  # noqa: WPS433
             from jacopy.core.trust import library_instance  # noqa: WPS433
 
             if library_instance(expr, Commutator):
-                return self.retract_relation(expr.a, expr.b)
+                from jacopy.central.objects.kind import commutator_sign  # noqa: WPS433 - THE degree judge
+
+                return self.retract_relation(expr.a, expr.b, commutator_sign(expr.a, expr.b))
         if prop_cls is None:
             raise TypeError("retract(expr, prop_cls) needs the property class")
         self._version += 1
