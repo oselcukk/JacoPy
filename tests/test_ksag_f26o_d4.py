@@ -25,15 +25,14 @@ from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Integer, Product, Sum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
-from jacopy.core.properties import AntiCommuting, NonCommuting
+from jacopy.core.properties import NonCommuting
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.judgment import admit
 from jacopy.proof.registry_facts import facts_of, unmet
 from jacopy.proof.result import prove
 
 REG = PropertyRegistry()
-f, g, h1, f2 = functions("f g h1 f2", registry=REG)
-REG.declare(h1, AntiCommuting())
+f, g, f2 = functions("f g f2", registry=REG)
 REG.declare(f2, NonCommuting())
 X, Y, V = vector_fields("X Y V")
 (Xn,) = vector_fields("Xn")
@@ -74,7 +73,8 @@ OPEN = [
     ("M-1 t(Xn,fY) = t(fXn,Y)", ME(t, Xn, Product(f, Y)), ME(t, Product(f, Xn), Y)),
     ("M-1 (f2 w)(fX,Y) = f f2 w(X,Y)", ME(Product(f2, w), Product(f, X), Y), Product(f, f2, ME(w, X, Y))),
     ("M-1 f wn(X,Y) = wn(fX,Y) [collecting]", Product(f, ME(wn, X, Y)), ME(wn, Product(f, X), Y)),
-    ("M-1 w(X,h1 Y) = h1 w(X,Y)", ME(w, X, Product(h1, Y)), Product(h1, ME(w, X, Y))),
+    # (the former row w(X, h1·Y) = h1·w(X, Y) — h1 a function also declared AntiCommuting — has no subject
+    # since the per-object AntiCommuting was removed, K-SAG F26-T AC step)
 ]
 
 CLOSED = [

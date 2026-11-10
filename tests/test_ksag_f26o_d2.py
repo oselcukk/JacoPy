@@ -6,14 +6,15 @@
   matrix-valued connection form has ``A ∧ A ≠ 0``; ``F = dA + A ∧ A``). Consistently odd forms keep their
   zero and their sign (``a1 ∧ a1 = 0``, ``a ∧ b = −b ∧ a``).
 * Every accepted reordering / zero of the wedge normal form records the order reading of its factors: a
-  later ``NonCommuting`` / ``AntiCommuting`` declaration leaves the certificate unmet. A slot symmetry
+  later ``NonCommuting`` declaration leaves the certificate unmet. A slot symmetry
   (``w(X, Y) = −w(Y, X)``) is the map's declaration, not a move of factors: no record.
 * THE order-preserving pull (one helper, :func:`~jacopy.central.calculus.scalars.order_leading_pull`): the
   LEADING functions of an expression are pulled out in their written order, a function declared
   ``NonCommuting`` included (nothing is passed): through a sign and a nested product of the wedge's leading
-  child, the head slot of an evaluation, ``ι_X``, ``d`` and the graded Leibniz rule. A function also
-  declared ``AntiCommuting`` (no one degree) is never pulled. A factor written behind another one (a
-  wedge's second child, a slot behind the form) is moved by a pull: THE order judgment refuses it."""
+  child, the head slot of an evaluation, ``ι_X``, ``d`` and the graded Leibniz rule. A factor written
+  behind another one (a wedge's second child, a slot behind the form) is moved by a pull: THE order
+  judgment refuses it. (The odd forms ``a1``, ``a2`` are plain 1-forms: a parity is read from the degree
+  alone since the per-object ``AntiCommuting`` was removed, K-SAG F26-T AC step.)"""
 from __future__ import annotations
 
 import pytest
@@ -33,7 +34,7 @@ from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Integer, Neg, Product, Sum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
-from jacopy.core.properties import AntiCommuting, NonCommuting
+from jacopy.core.properties import NonCommuting
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
 from jacopy.proof.judgment import Leads, Movable, Status, admit, judge
@@ -43,8 +44,7 @@ from jacopy.proof.result import prove
 
 def _world():
     reg = PropertyRegistry()
-    f, g, h1, f2, f3 = functions("f g h1 f2 f3", registry=reg)
-    reg.declare(h1, AntiCommuting())
+    f, g, f2, f3 = functions("f g f2 f3", registry=reg)
     reg.declare(f2, NonCommuting())
     reg.declare(f3, NonCommuting())
     X, Y = vector_fields("X Y")
@@ -52,15 +52,13 @@ def _world():
     (w,) = forms("w", degree=2)
     an, a1, a2 = forms("an a1 a2", degree=1)
     reg.declare(an, NonCommuting())
-    for s in (a1, a2):
-        reg.declare(s, AntiCommuting())
-    return dict(reg=reg, f=f, g=g, h1=h1, f2=f2, f3=f3, X=X, Y=Y, a=a, b=b, c=c, w=w, an=an, a1=a1, a2=a2)
+    return dict(reg=reg, f=f, g=g, f2=f2, f3=f3, X=X, Y=Y, a=a, b=b, c=c, w=w, an=an, a1=a1, a2=a2)
 
 
 W = _world()
 REG = W["reg"]
 ENG = tangent_engine(registry=REG)
-f, g, h1, f2, f3, X, Y = (W[k] for k in ("f", "g", "h1", "f2", "f3", "X", "Y"))
+f, g, f2, f3, X, Y = (W[k] for k in ("f", "g", "f2", "f3", "X", "Y"))
 a, b, c, w, an, a1, a2 = (W[k] for k in ("a", "b", "c", "w", "an", "a1", "a2"))
 ENGINES = {"default": None, "tangent": ENG}
 METHODS = {"expand": None, "search": "search"}
@@ -88,12 +86,8 @@ OPEN = [
     ("M-2 order change of two NonCommuting functions", Wedge(Product(f3, f2, a), b), Product(f2, f3, Wedge(a, b))),
     ("M-2 a function out of the second child", Wedge(a, Product(f2, b)), Product(f2, Wedge(a, b))),
     ("M-2 a function behind a form", Wedge(Product(a, f2), b), Product(f2, Wedge(a, b))),
-    ("M-2 an ambiguous function leading", Wedge(Product(h1, a), b), Product(h1, Wedge(a, b))),
-    ("M-2 an ambiguous function behind a sign", Wedge(Neg(Product(h1, a)), b), Neg(Product(h1, Wedge(a, b)))),
-    ("M-2 an ambiguous function behind a plain one", Wedge(Product(g, h1, a), b), Product(g, h1, Wedge(a, b))),
-    ("M-3 d of an ambiguous multiple", d(Product(h1, a)), Sum(Wedge(d(h1), a), Product(h1, d(a)))),
-    ("M-3 head slot, ambiguous", Pairing(Product(h1, a), X), Product(h1, Pairing(a, X))),
-    ("M-3 interior, ambiguous", Act(Interior(X), Product(h1, a)), Product(h1, Act(Interior(X), a))),
+    # (the "ambiguous function" rows — a function also declared AntiCommuting — have no subject since the
+    # per-object AntiCommuting was removed: the declaration is refused, K-SAG F26-T AC step)
     ("M-3 interior vector slot (read behind the form)", Act(Interior(Product(f2, X)), a),
      Product(f2, Pairing(a, X))),
     ("M-3 pairing vector slot (behind the form)", Pairing(a, Product(f2, X)), Product(f2, Pairing(a, X))),
@@ -102,7 +96,6 @@ OPEN = [
     ("M-3 swap of a NonCommuting function", Product(f2, f), Product(f, f2)),
     # item 5 (cross, KC r2): an application carries the order declarations of its argument
     ("item 5 X(f2) g = g X(f2)", Product(Act(X, f2), g), Product(g, Act(X, f2))),
-    ("item 5 X(h1) g = g X(h1)", Product(Act(X, h1), g), Product(g, Act(X, h1))),
 ]
 
 CLOSED = [
@@ -149,7 +142,7 @@ def test_the_permutation_uses_the_judgments_exponent():
     verdict, delta = order_judgment(an, an, REG)
     assert verdict.status is Status.DEFINED and delta.parity() == 0  # same_base: an·an = an·an
     assert not order_permits_permutation([an, an], REG)  # the degree law's exponent is 1: no reordering
-    assert order_permits_permutation([a1, a1], REG)  # odd AntiCommuting: the judgment's 1 is the law's
+    assert order_permits_permutation([a1, a1], REG)  # a plain odd form: the judgment's 1 is the law's
     assert normalize_alternating(Wedge(an, an), REG) == Wedge(an, an)
     assert normalize_alternating(Wedge(a1, a1), REG) == Integer(0)
     # a nested wedge / a product child brings its factors to the flattened check
@@ -178,7 +171,6 @@ LATER = [
     ("a^a = 0", Wedge(a, a), Integer(0), "a", NonCommuting),
     ("a*a = 0", Product(a, a), Integer(0), "a", NonCommuting),
     ("a^b^c = -b^a^c", Wedge(a, b, c), Neg(Wedge(b, a, c)), "b", NonCommuting),
-    ("a^b = -b^a, then b AntiCommuting", Wedge(a, b), Neg(Wedge(b, a)), "b", AntiCommuting),
 ]
 
 
@@ -205,13 +197,9 @@ def test_slot_symmetry_is_the_maps_declaration_not_a_move():
 def test_one_helper_for_the_order_preserving_pull():
     assert order_leading_pull((g, f2, a), REG) == 2  # g and f2 lead; a is no function
     assert order_leading_pull((f2, f3, a), REG) == 2  # two NonCommuting functions, their order kept
-    assert order_leading_pull((h1, a), REG) == 0  # an ambiguous function never leads
-    assert order_leading_pull((g, h1, a), REG) == 1
     assert judge(Leads(f2), REG).status is Status.DEFINED
-    assert judge(Leads(h1), REG).code == "order_conflict"
     assert judge(Movable(f2), REG).code == "order_conflict"  # a MOVE of f2 is still refused
     head = Product(f2, a)
     reqs = pull_requirements(head, [f2], leads=True, registry=REG)
     assert reqs == [Leads(f2)] and admit(reqs, REG)
     assert not admit(pull_requirements(head, [f2], registry=REG), REG)  # not leading: a move
-    assert not admit(pull_requirements(Product(h1, a), [h1], leads=True, registry=REG), REG)

@@ -1,8 +1,9 @@
 """K-SAG Phase 2.6 merge of lanes O (the order judgment) and C (the caller subclass trust boundary): the lines
 the two lanes left to each other, each with its regression test and a wrong-fix control.
 
-* a. an open goal names each conflicting order declaration for what it is: an even-degree value declared
-  ``AntiCommuting`` is no "function (Graded(0))".
+* a. an open goal names each conflicting order declaration for what it is (a function also declared
+  ``NonCommuting``; the per-object ``AntiCommuting`` these rows also read was removed, K-SAG F26-T AC step:
+  its declaration is refused where it is made).
 * b. where the lanes met, one verdict: an application of a NonCommuting function and a NonCommuting caller
   compound never move (every path), their undeclared twins do.
 * f. fix round 1: a compound of an opaque identity hides its content's order declarations (the order
@@ -17,7 +18,7 @@ import pytest
 
 from jacopy.central.objects import forms, functions, vector_fields
 from jacopy.core.expr import Integer, Neg, Product, Sum
-from jacopy.core.properties import AntiCommuting, NonCommuting
+from jacopy.core.properties import NonCommuting
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.result import prove
 
@@ -27,60 +28,30 @@ from jacopy.proof.result import prove
 # --------------------------------------------------------------------- #
 
 
-def _declare_past_the_guard(reg, subject, prop):
-    """Declare ``prop`` with the declaration-time order guard switched off: ``AntiCommuting`` on a form of
-    even degree is refused when made since K-SAG F26-T T0.0 gate r1 (K1 S-1: an anticommuting element is
-    odd); these rows test the READ side of such a declaration (THE order judgment's conflict report), which
-    stays sound without the guard (and without the joint degree check of gate r2, which refuses the same
-    declaration once stored). A FUNCTION symbol declared ``AntiCommuting`` needs no bypass: it is accepted
-    with both guards on (gate r2 lead decision) and read as a conflict."""
-    guard, joint = PropertyRegistry._order_declaration_conflict, PropertyRegistry._degree_system_conflict
-    PropertyRegistry._order_declaration_conflict = lambda self, prop, expr=None, cls=None: None
-    PropertyRegistry._degree_system_conflict = lambda self, prop, expr=None, cls=None: None
-    try:
-        reg.declare(subject, prop)
-    finally:
-        PropertyRegistry._order_declaration_conflict, PropertyRegistry._degree_system_conflict = guard, joint
-
-
 def _conflicts():
     reg = PropertyRegistry()
-    f2, h1, g = functions("f2 h1 g", registry=reg)
+    f2, g = functions("f2 g", registry=reg)
     reg.declare(f2, NonCommuting())
-    # a function declared AntiCommuting: ACCEPTED when made, both guards on (F26-T gate r2, lead decision: never
-    # refused at declaration); THE order judgment reads it as a conflict (Graded(0) and odd)
-    reg.declare(h1, AntiCommuting())
-    w1, w2 = forms("w1 w2", degree=2)
-    for s in (w1, w2):
-        _declare_past_the_guard(reg, s, AntiCommuting())
-    return reg, f2, h1, g, w1, w2
+    return reg, f2, g
 
 
 @pytest.mark.parametrize("method", ("expand", "search"))
 def test_a_an_open_goal_names_what_conflicts(method):
-    reg, f2, h1, g, w1, w2 = _conflicts()
-    even = prove(Product(w1, w2), Product(w2, w1), registry=reg, method=method)
-    assert even.status == "RESIDUAL"
-    assert "w1 (a value of even degree also declared AntiCommuting)" in even.reason, even.reason
-    assert "function" not in even.reason.split("conflicting declarations:")[1], even.reason
+    reg, f2, g = _conflicts()
     nc = prove(Product(f2, g), Product(g, f2), registry=reg, method=method)
     assert nc.status == "RESIDUAL" and "f2 (a function (Graded(0)) also declared NonCommuting)" in nc.reason
-    ac = prove(Product(h1, g), Product(g, h1), registry=reg, method=method)
-    assert ac.status == "RESIDUAL" and "h1 (a function (Graded(0)) also declared AntiCommuting)" in ac.reason
     # the twin: undeclared factors close, nothing is named
     plain = prove(Product(g, g), Product(g, g), registry=reg, method=method)
     assert plain.status == "CLOSED"
 
 
-def test_a_wrong_fix_the_report_of_conflicting_functions_only_is_seen(monkeypatch):
+def test_a_wrong_fix_an_unnamed_conflict_is_seen(monkeypatch):
     import jacopy.central.calculus.scalars as S
 
-    real = S.order_conflicts
-    reg, f2, h1, g, w1, w2 = _conflicts()
-    monkeypatch.setattr(S, "order_conflicts", lambda expr, registry: tuple(
-        (n, why) for n, why in real(expr, registry) if "function" in why))
-    even = prove(Product(w1, w2), Product(w2, w1), registry=reg)
-    assert even.status == "RESIDUAL" and "w1 (" not in (even.reason or "")
+    reg, f2, g = _conflicts()
+    monkeypatch.setattr(S, "order_conflicts", lambda expr, registry: ())  # WRONG-FIX: the report silenced
+    nc = prove(Product(f2, g), Product(g, f2), registry=reg)
+    assert nc.status == "RESIDUAL" and "f2 (" not in (nc.reason or "")
 
 
 # --------------------------------------------------------------------- #
@@ -609,7 +580,8 @@ def test_e_wrong_fix_an_unnamed_opaque_node_is_seen(monkeypatch):
 def _hiding_world():
     """``KeyProd`` / ``KeySum``: an honest-looking ``_key`` extension (an opaque identity, lead decision (a)):
     the identity walk stops at the node, the typing reads its content. ``u`` and ``an`` NonCommuting,
-    ``h1`` AntiCommuting (a conflicting function), ``K`` an opaque ATOM (a 1-form with a ``_key`` field)."""
+    ``h1`` a plain function (its former AntiCommuting declaration is refused since the per-object
+    AntiCommuting was removed, K-SAG F26-T AC step), ``K`` an opaque ATOM (a 1-form with a ``_key`` field)."""
     from jacopy.central.objects.form import Form
 
     class KeyProd(Product):
@@ -636,7 +608,6 @@ def _hiding_world():
     reg = PropertyRegistry()
     f, g, h, u, h1 = functions("f g h u h1", registry=reg)
     reg.declare(u, NonCommuting())
-    reg.declare(h1, AntiCommuting())  # a function: accepted when made, read as a conflict (F26-T gate r2, lead decision)
     a, b, an = forms("a b an", degree=1)
     reg.declare(an, NonCommuting())
     return reg, KeyProd, KeySum, OpForm("K"), f, g, h, u, h1, a, b, an
@@ -650,7 +621,6 @@ def _hidden_rows(w):
     return [
         (Product(f, kp), Product(kp, f)),  # f passes an opaque product over a NonCommuting u
         (Product(f, KeySum(u, g)), Product(KeySum(u, g), f)),
-        (Product(f, KeyProd(h1, g)), Product(KeyProd(h1, g), f)),  # a conflicting leaf
         (Product(f, kp, h), Product(kp, f, h)),
         (Product(f, MySum(kp, h)), Product(MySum(kp, h), f)),  # nested in an honest compound
         (Wedge(a, Product(kp, b)), Product(kp, Wedge(a, b))),  # a pull past a
@@ -999,33 +969,32 @@ def _research_order_world():
     reg.declare(f2, NonCommuting())
     a, b, an = forms("a b an", degree=1)
     reg.declare(an, NonCommuting())
-    (w1,) = forms("w1", degree=2)
-    _declare_past_the_guard(reg, w1, AntiCommuting())
-    return reg, f2, a, b, an, w1
+    # (the former even 2-form declared AntiCommuting past the guard has no subject since the per-object
+    # AntiCommuting was removed, K-SAG F26-T AC step)
+    return reg, f2, a, b, an
 
 
 def _research_order_rows(w):
     from jacopy.core.wedge import Wedge
 
-    reg, f2, a, b, an, w1 = w
+    reg, f2, a, b, an = w
     return [
         (Wedge(an, b), Neg(Wedge(b, an))),
         (Wedge(b, an), Neg(Wedge(an, b))),
         (Wedge(Product(f2, a), b), Neg(Wedge(b, Product(f2, a)))),
-        (Wedge(w1, b), Wedge(b, w1)),  # a conflicting declaration (an even form declared AntiCommuting)
     ]
 
 
 @pytest.mark.parametrize("method", PATHS)
 def test_i_the_research_wedge_order_is_the_order_judgments(method):
     """The research engine's ``WedgeGradedOrderDefinition`` sorted the factors by its own degree law: a
-    NonCommuting factor and a conflicting declaration were swapped (``a_n ∧ b = −b ∧ a_n`` CLOSED). Its order
+    NonCommuting factor was swapped (``a_n ∧ b = −b ∧ a_n`` CLOSED). Its order
     is THE order judgment's now (the tangent wedge normal form's sort); the twin and the leading pull close
     on both engines (KO M-2)."""
     from jacopy.core.wedge import Wedge
 
     w = _research_order_world()
-    reg, f2, a, b, an, w1 = w
+    reg, f2, a, b, an = w
     for lhs, rhs in _research_order_rows(w):
         assert _research(lhs, rhs, reg, method) == "RESIDUAL", (lhs, rhs)
     assert _research(Wedge(a, b), Neg(Wedge(b, a)), reg, method) == "CLOSED"
@@ -1259,22 +1228,40 @@ def test_i_a_stale_outside_entry_is_red(monkeypatch):
     assert "jacopy.core.expr:Atom" in _stale_outside(trees)
 
 
-def test_i_the_schouten_wedge_leibniz_sign_asks_the_judgment():
-    """K1 r2 K-4: the Schouten-Nijenhuis wedge-Leibniz terms move the bracket past a wedge factor; the
-    sign is the degree law's only where THE order judgment passes that factor (``order_passable`` in the
-    same branch). A factor holding a function of conflicting declarations (``h_1·X``, ``h_1`` also declared
-    AntiCommuting: no one degree) leaves the bracket unexpanded; the plain twin expands."""
-    from jacopy.central.calculus.scalars import order_passable
+class _OpaqueProd(Product):
+    """An honest-looking ``_key`` extension (an opaque identity, section f): its order profile is ``hidden``."""
+
+    def __init__(self, *t):
+        super().__init__(*t)
+        self.tag = "t"
+
+    def _key(self):
+        return (*super()._key(), self.tag)
+
+
+def _hidden_order_factor():
+    """``h1·X`` spelled as an opaque compound: a vector of degree 1 whose order THE order judgment does not
+    read (``order_passable``: ``order_hidden``). It replaces the former factor ``h1·X`` with ``h1`` a function
+    also declared ``AntiCommuting`` (no one degree), refused since the per-object ``AntiCommuting`` was
+    removed (K-SAG F26-T AC step): the same verdict, a factor THE order judgment does not pass."""
     from jacopy.central.objects import functions, vector_fields
-    from jacopy.central.tangent import schouten as SC
-    from jacopy.core.properties import AntiCommuting
-    from jacopy.core.wedge import Wedge
 
     reg = PropertyRegistry()
     X, Y, Z = vector_fields("X Y Z")
     (h1,) = functions("h1", registry=reg)
-    reg.declare(h1, AntiCommuting())  # a function: accepted when made, read as a conflict (F26-T gate r2, lead decision)
-    hX = Product(h1, X)
+    return reg, X, Y, Z, _OpaqueProd(h1, X)
+
+
+def test_i_the_schouten_wedge_leibniz_sign_asks_the_judgment():
+    """K1 r2 K-4: the Schouten-Nijenhuis wedge-Leibniz terms move the bracket past a wedge factor; the
+    sign is the degree law's only where THE order judgment passes that factor (``order_passable`` in the
+    same branch). A factor THE order judgment does not pass (``h_1·X`` as an opaque compound: its order is
+    hidden) leaves the bracket unexpanded; the plain twin expands."""
+    from jacopy.central.calculus.scalars import order_passable
+    from jacopy.central.tangent import schouten as SC
+    from jacopy.core.wedge import Wedge
+
+    reg, X, Y, Z, hX = _hidden_order_factor()
     assert SC.multivector_degree(hX, reg) == 1 and not order_passable(hX, reg).admits
     assert SC._sn_expand(Z, Wedge(X, Y), reg) is not None  # noqa: SLF001
     assert SC._sn_expand(Wedge(X, Y), Z, reg) is not None  # noqa: SLF001
@@ -1284,21 +1271,16 @@ def test_i_the_schouten_wedge_leibniz_sign_asks_the_judgment():
 
 def test_i_wrong_fix_the_schouten_sign_without_the_judgment_is_seen(monkeypatch):
     from jacopy.central.calculus import scalars as S
-    from jacopy.central.objects import functions, vector_fields
     from jacopy.central.tangent import schouten as SC
-    from jacopy.core.properties import AntiCommuting
     from jacopy.core.wedge import Wedge
     from jacopy.proof.judgment import Status, Verdict
 
-    reg = PropertyRegistry()
-    X, Y, Z = vector_fields("X Y Z")
-    (h1,) = functions("h1", registry=reg)
-    reg.declare(h1, AntiCommuting())  # a function: accepted when made, read as a conflict (F26-T gate r2, lead decision)
+    reg, X, Y, Z, hX = _hidden_order_factor()
     real = S.order_passable
     # the old branch: the passed wedge factor is not asked (only the function coefficient is)
     monkeypatch.setattr(S, "order_passable", lambda c, r: Verdict(Status.DEFINED, "degree_law")
                         if isinstance(c, Product) and X in c.children else real(c, r))
-    assert SC._sn_expand(Z, Wedge(Product(h1, X), Y), reg) is not None  # noqa: SLF001
+    assert SC._sn_expand(Z, Wedge(hX, Y), reg) is not None  # noqa: SLF001
 
 
 def test_i_wrong_fix_a_rule_with_a_degree_law_of_its_own_is_seen():

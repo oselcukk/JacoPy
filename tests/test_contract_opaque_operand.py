@@ -916,7 +916,7 @@ def _sensitivity_misses(goal, base, subject):
     a fresh registry like ``W``'s, that takes the verdict out of CLOSED while ``base.requires`` holds no
     fact on that node and property (raw or visible): a dependency the certificate does not state."""
     from jacopy.core.fields import iter_identity_nodes
-    from jacopy.core.properties import AntiCommuting, Graded
+    from jacopy.core.properties import Graded
     from jacopy.proof.registry_facts import facts_of
 
     stated = {(f.expr._repr_inner(), f.prop_cls) for f in facts_of(base.requires)}
@@ -928,7 +928,8 @@ def _sensitivity_misses(goal, base, subject):
                 nodes.setdefault(shown, n)
     misses = []
     for shown, n in nodes.items():
-        for prop in (NonCommuting(), AntiCommuting(), Graded(1)):
+        # (AntiCommuting left the list: the per-object declaration is refused, K-SAG F26-T AC step)
+        for prop in (NonCommuting(), Graded(1)):
             if isinstance(prop, Graded) and not n.is_atom:
                 # a compound's Graded is judged by THE goal gate in every context the verdict is used in
                 # (kind.py _compound_graded_conflict, a negative pre-filter: no absence recorded by design,
@@ -990,13 +991,13 @@ def _k5a_rows(s, h2, X, a2):
 
 
 def test_an_order_restriction_on_a_library_compound_is_refused():
-    from jacopy.core.properties import AntiCommuting, Graded
+    from jacopy.core.properties import Graded
     from jacopy.errors import ConflictingDeclarationError
 
     reg, f2, g2, h2, k, m, X, a2 = _k5a_world()
     v = reg.version
     for subject in (Sum(f2, g2), Product(k, m), Act(X, f2)):
-        for prop in (NonCommuting(), AntiCommuting()):
+        for prop in (NonCommuting(),):
             with pytest.raises(ConflictingDeclarationError, match="a node with Expr edges"):
                 reg.declare(subject, prop)
     from jacopy.core.expr import Expr
@@ -1004,14 +1005,13 @@ def test_an_order_restriction_on_a_library_compound_is_refused():
     for cls in (Sum, Product, Expr):
         with pytest.raises(ConflictingDeclarationError, match="its nodes carry Expr edges"):
             reg.declare_for_class(cls, NonCommuting())
-    assert not any(reg.has(s, NonCommuting) or reg.has(s, AntiCommuting)
-                   for s in (Sum(f2, g2), Product(k, m), Act(X, f2), f2, h2))
+    assert not any(reg.has(s, NonCommuting) for s in (Sum(f2, g2), Product(k, m), Act(X, f2), f2, h2))
     assert reg.version >= v
     reg.declare(Sum(f2, g2), Graded(0))  # the degree its operands type it (a function): accepted
     reg.declare(MySum(f2, g2), NonCommuting())  # a caller's compound node is a leaf for the library
     assert reg.has(MySum(f2, g2), NonCommuting)
     reg.declare(f2, NonCommuting())  # on the atoms
-    PropertyRegistry().declare_for_class(jacopy.Symbol, AntiCommuting())  # an atom class
+    PropertyRegistry().declare_for_class(jacopy.Symbol, NonCommuting())  # an atom class
 
 
 def test_a_graded_declaration_against_a_compounds_type_is_refused():
@@ -1049,16 +1049,17 @@ def test_wrong_fix_the_compound_guard_removed_the_ke_rows_close(monkeypatch):
 
 
 def _order_declarations():
-    from jacopy.core.properties import AntiCommuting, Graded
+    from jacopy.core.properties import Graded
 
-    return {"NC": NonCommuting(), "AC": AntiCommuting(), "G0": Graded(0), "G1": Graded(1),
+    # (AntiCommuting left the table: the per-object declaration is refused on every route, K-SAG F26-T AC step)
+    return {"NC": NonCommuting(), "G0": Graded(0), "G1": Graded(1),
             "Gn": Graded(Degree.var("n")), "G2n+1": Graded(Degree.var("n") * 2 + 1)}
 
 
 @pytest.mark.parametrize("prop", sorted(_order_declarations()))
 @pytest.mark.parametrize("which", ["sum", "product", "atom", "slot atom", "everything"])
 def test_an_order_declaration_by_a_predicate_is_refused(which, prop):
-    """The predicate route carries no order declaration (NonCommuting, AntiCommuting, Graded of any
+    """The predicate route carries no order declaration (NonCommuting, Graded of any
     degree), whatever it matches: refused before anything changes; the exact and class routes remain
     (E-FIX-3, replacing the verdict-boundary conflict check of E-FIX-1/2)."""
     from jacopy.errors import ConflictingDeclarationError
@@ -1275,21 +1276,20 @@ def _slot_rows(which, s, env):
 
 
 def _order_props():
-    from jacopy.core.properties import AntiCommuting
+    # (KE r2 read NC and AC; the per-object AntiCommuting is refused on every route since the K-SAG F26-T AC
+    # step — test_contract_order_relations — so the NC half of KE r2's 36 rows remains)
+    return (NonCommuting(),)
 
-    return (NonCommuting(), AntiCommuting())
 
-
-def test_ke_r2_slot_atom_rows_are_thirty_six():
+def test_ke_r2_slot_atom_rows_are_eighteen():
     env = _slot_world()
-    assert sum(len(_slot_rows(w, mk(env), env)) * len(_order_props()) for w, mk in _SLOT_SUBJECTS.values()) == 36
+    assert sum(len(_slot_rows(w, mk(env), env)) * len(_order_props()) for w, mk in _SLOT_SUBJECTS.values()) == 18
 
 
 def test_an_order_restriction_on_a_library_node_with_expr_edges_is_refused():
-    """NC / AC on a library atom that carries Expr slots (``g(Y, X)``, ``{f, g}``, ``Flat(g)``, the canonical
+    """NC on a library atom that carries Expr slots (``g(Y, X)``, ``{f, g}``, ``Flat(g)``, the canonical
     ``g(X, Y)`` too: the guard reads the node's edges, not its slot order) is refused at declare, exact and
     class routes; a leaf (an atom with no Expr edge) and a leaf class are unchanged."""
-    from jacopy.core.properties import AntiCommuting
     from jacopy.errors import ConflictingDeclarationError
     from jacopy.packages.metric_affine.metric import MetricValue
     from jacopy.packages.poisson.core import PoissonBracketValue
@@ -1305,18 +1305,11 @@ def test_an_order_restriction_on_a_library_node_with_expr_edges_is_refused():
     for cls in (MetricValue, PoissonBracketValue, Flat, Interior):
         with pytest.raises(ConflictingDeclarationError, match="its nodes carry Expr edges"):
             reg.declare_for_class(cls, NonCommuting())
-    assert not any(reg.has(s, NonCommuting) or reg.has(s, AntiCommuting) for s in subjects)
+    assert not any(reg.has(s, NonCommuting) for s in subjects)
     reg.declare(env["f2"], NonCommuting())  # leaves: unchanged
     reg.declare(metric("g"), NonCommuting())
-    # (an AntiCommuting leaf must be odd by its type: a metric is degree 0, K-SAG F26-T T0.0 gate r1 K1 S-1)
-    with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
-        reg.declare(metric("h"), AntiCommuting())
-    # (nor is a vector field: operator degree 0 in X·Y = X∘Y, exterior 1 in X∧Y — F26-T T0 gate r2, ruling 1c)
-    with pytest.raises(ConflictingDeclarationError, match="anticommuting element is odd"):
-        reg.declare(env["Y"], AntiCommuting())
-    from jacopy.central.objects.form import Form
-
-    reg.declare(Form("o1", degree=1), AntiCommuting())  # an odd leaf
+    # (the AntiCommuting leaf rows — metric, vector field refused, odd 1-form accepted — left with the per-object
+    # AntiCommuting: refused on every subject, K-SAG F26-T AC step, test_contract_order_relations)
     reg.declare(env["X"], NonCommuting())
     PropertyRegistry().declare_for_class(VectorField, NonCommuting())
     from jacopy.core.expr import Atom
@@ -1326,7 +1319,7 @@ def test_an_order_restriction_on_a_library_node_with_expr_edges_is_refused():
 
 @pytest.mark.parametrize("subject", sorted(_SLOT_SUBJECTS))
 def test_a_predicate_restriction_on_a_slot_atom_is_refused(subject):
-    """KE r2's 36 ACCEPTS rows by the predicate route (``e == s``): the declaration is refused when made
+    """KE r2's ACCEPTS rows (the NC half of its 36: 18) by the predicate route (``e == s``): the declaration is refused when made
     (E-FIX-3; E-FIX-2 left it to a conflict at the verdict boundary); the registry stays as it was and the
     true rows' undeclared twins are what a proof sees."""
     from jacopy.errors import ConflictingDeclarationError
@@ -1343,11 +1336,10 @@ def test_a_predicate_restriction_on_a_slot_atom_is_refused(subject):
 def _atom_criterion(self, prop, *, expr=None, cls=None):
     """E-FIX-1's guard: a compound is a node that is no Atom (slot atoms pass)."""
     from jacopy.core.expr import Atom
-    from jacopy.core.properties import AntiCommuting
     from jacopy.core.trust import is_library_class
     from jacopy.errors import ConflictingDeclarationError
 
-    if not isinstance(prop, (NonCommuting, AntiCommuting)):
+    if not isinstance(prop, NonCommuting):
         return
     if cls is not None:
         if is_library_class(cls) and not issubclass(cls, Atom):
@@ -1599,13 +1591,12 @@ def test_a_non_order_absence_the_placeholder_answered_is_stated_of_its_source_gr
 
 
 def test_wrong_fix_only_order_reads_of_a_placeholder_are_stated_of_its_source_graph(monkeypatch):
-    from jacopy.core.properties import AntiCommuting
     from jacopy.proof.registry_facts import RegistryFact
 
     real = OA._translate_fact
 
     def order_only(expr, prop_cls, value, raw, abstraction, out):
-        if type(expr) is OpaqueOperand and value is None and prop_cls not in (NonCommuting, AntiCommuting):
+        if type(expr) is OpaqueOperand and value is None and prop_cls is not NonCommuting:
             src = OA.restore(expr, abstraction)  # WRONG-FIX: the absence stated of the source node only
             if src is None:
                 return False

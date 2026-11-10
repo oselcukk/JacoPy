@@ -18,7 +18,7 @@ from jacopy.central.calculus.scalars import order_constant, order_judgment, writ
 from jacopy.central.objects import Tensor, forms, functions, partial_eval, vector_fields
 from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Atom, Integer, Product, Rational, Sum, Symbol
-from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, Scalar
+from jacopy.core.properties import Graded, NonCommuting, Scalar
 from jacopy.core.registry import PropertyRegistry
 from jacopy.errors import ConflictingDeclarationError
 from jacopy.proof.judgment import admit
@@ -39,7 +39,8 @@ class _MyRational(Rational):
     pass
 
 
-ORDER_PROPS = [NonCommuting(), AntiCommuting(), Graded(1), Graded(-2)]
+#: (AntiCommuting left the list: the per-object declaration is refused on every subject, K-SAG F26-T AC step)
+ORDER_PROPS = [NonCommuting(), Graded(1), Graded(-2)]
 
 
 @pytest.mark.parametrize("prop", ORDER_PROPS, ids=repr)

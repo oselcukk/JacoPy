@@ -20,7 +20,7 @@ import pytest
 
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import Integer, Neg, Power, Product, Rational, Sum, Symbol
-from jacopy.core.properties import AntiCommuting, Graded, NonCommuting
+from jacopy.core.properties import Graded, NonCommuting
 from jacopy.core.registry import PropertyRegistry
 
 ROOT = pathlib.Path(__import__("jacopy").__file__).parent
@@ -106,12 +106,12 @@ def _env():
     reg = PropertyRegistry()
     f, g, k = functions("f g k", registry=reg)
     (X,) = vector_fields("X")
-    nc, ac = Symbol("nc"), Symbol("ac")
-    for s in (nc, ac):
-        reg.declare(s, Graded(0))
+    nc = Symbol("nc")
+    reg.declare(nc, Graded(0))
     reg.declare(nc, NonCommuting())
-    reg.declare(ac, AntiCommuting())
-    return dict(reg=reg, f=f, g=g, k=k, X=X, nc=nc, ac=ac, eng=tangent_engine(registry=reg))
+    # (a function declared AntiCommuting — the former ``ac`` — is refused where it is declared since the
+    # per-object AntiCommuting was removed, K-SAG F26-T AC step: test_contract_order_relations)
+    return dict(reg=reg, f=f, g=g, k=k, X=X, nc=nc, eng=tangent_engine(registry=reg))
 
 
 def _prove(env, lhs, rhs):
@@ -169,11 +169,10 @@ def test_same_base_merge_records_the_inputs_conditions():
     assert status == "CLOSED" and any("> 0" in c for c in conds), conds
 
 
-@pytest.mark.parametrize("which", ["nc", "ac"])
+@pytest.mark.parametrize("which", ["nc"])
 def test_g5_1_the_merge_itself_refuses_to_pass_a_noncommuting_factor(which):
-    """The merge (THE site of G5-1) keeps the run as written around a NonCommuting or AntiCommuting
-    factor — for the natural base's regrouping too. (The sorter's own reading of a lone AntiCommuting
-    factor is lane O's, G5-7: not asked here.)"""
+    """The merge (THE site of G5-1) keeps the run as written around a NonCommuting
+    factor — for the natural base's regrouping too."""
     from jacopy.algorithms.canonicalize import _merge_scalar_powers
     from jacopy.proof.registry_facts import registry_context
 
@@ -300,9 +299,9 @@ def test_s_c_a_hidden_noncommuting_symbol_is_never_passed():
     from jacopy.central.calculus.scalars import _declared_noncommuting
 
     env = _env()
-    f, g, h, X, nc, ac = env["f"], env["g"], env["f"], env["X"], env["nc"], env["ac"]
+    f, g, h, X, nc = env["f"], env["g"], env["f"], env["X"], env["nc"]
     (h,) = __import__("jacopy.central.objects", fromlist=["functions"]).functions("h", registry=env["reg"])
-    for s in (nc, ac):
+    for s in (nc,):
         assert _declared_noncommuting(Sum(f, s), env["reg"]) and _declared_noncommuting(Act(X, s), env["reg"])
         assert _declared_noncommuting(Power(Sum(f, s), Integer(-1)), env["reg"])
     assert not _declared_noncommuting(Sum(f, g), env["reg"]) and not _declared_noncommuting(Act(X, f), env["reg"])
@@ -310,8 +309,7 @@ def test_s_c_a_hidden_noncommuting_symbol_is_never_passed():
     for lhs, rhs in ((Product(inv, h, Sum(f, nc)), h), (Product(Sum(f, nc), h, inv), h),
                      (Product(f, Sum(nc, g), Power(f, Integer(-1))), Sum(nc, g)),
                      (Product(f, Act(X, nc), Power(f, Integer(-1))), Act(X, nc)),
-                     (Act(X, inv), Neg(Product(Power(Sum(f, nc), Integer(-2)), Act(X, Sum(f, nc))))),
-                     (Product(Power(Sum(f, ac), Integer(-1)), h, Sum(f, ac)), h)):
+                     (Act(X, inv), Neg(Product(Power(Sum(f, nc), Integer(-2)), Act(X, Sum(f, nc)))))):
         assert _prove(env, lhs, rhs)[0] == "RESIDUAL", lhs
     # the twins with a plain function in the way close
     assert _prove(env, Product(Power(Sum(f, g), Integer(-1)), h, Sum(f, g)), h)[0] == "CLOSED"

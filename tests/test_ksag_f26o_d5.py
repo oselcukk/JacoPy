@@ -27,7 +27,7 @@ from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Integer, Product, Rational, Sum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
-from jacopy.core.properties import AntiCommuting, Graded, NonCommuting, Scalar
+from jacopy.core.properties import Graded, NonCommuting, Scalar
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
 from jacopy.errors import ConflictingDeclarationError
@@ -38,9 +38,8 @@ from jacopy.proof.result import prove
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "jacopy"
 
 REG = PropertyRegistry()
-f, g, h, f2, h1 = functions("f g h f2 h1", registry=REG)
+f, g, h, f2 = functions("f g h f2", registry=REG)
 REG.declare(f2, NonCommuting())
-REG.declare(h1, AntiCommuting())
 X, Y, V = vector_fields("X Y V")
 (Xn,) = vector_fields("Xn")
 REG.declare(Xn, NonCommuting())
@@ -308,7 +307,7 @@ def test_a_declared_antisymmetric_head_is_passed_alone_and_recorded():
 
 
 # -------------------------------------------------------------------------------------- item 3
-@pytest.mark.parametrize("prop", [NonCommuting(), AntiCommuting(), Graded(1), Graded(-2)], ids=repr)
+@pytest.mark.parametrize("prop", [NonCommuting(), Graded(1), Graded(-2)], ids=repr)
 @pytest.mark.parametrize("numeral", [Integer(2), Integer(0), Rational(1, 2), Integer(-3)], ids=repr)
 def test_an_order_declaration_on_a_numeral_is_refused(numeral, prop):
     class MyInt(Integer):
@@ -668,18 +667,19 @@ def test_a_leibniz_rule_never_passes_a_conflicting_factor():
 
     rule = LieBracketLeibnizDefinition(REG)
     assert rule._scalar_split(Product(f, Y)) is not None  # noqa: SLF001
-    assert rule._scalar_split(Product(h1, Y)) is None  # noqa: SLF001
     assert rule._scalar_split(Product(f2, Y)) is None  # noqa: SLF001
 
 
 def test_the_schouten_wedge_leibniz_never_passes_a_conflicting_factor():
     from jacopy.central.tangent.schouten import _sn_expand
 
-    # plain f: the Leibniz expansion [X, f·Y] = X(f)·Y + f·[X, Y]; h1 (no one degree) is never pulled out and
-    # passed: no Leibniz sum (the bracket stays a bracket of the unsplit operand)
+    # plain f: the Leibniz expansion [X, f·Y] = X(f)·Y + f·[X, Y]; f2 (a function also declared NonCommuting:
+    # conflicting) is never pulled out and passed: no Leibniz sum (the bracket stays a bracket of the unsplit
+    # operand). (Its former subject, a function also declared AntiCommuting, is refused since the per-object
+    # AntiCommuting was removed, K-SAG F26-T AC step.)
     assert isinstance(_sn_expand(X, Product(f, Y), REG), Sum)
-    assert not isinstance(_sn_expand(X, Product(h1, Y), REG), Sum)
-    assert not isinstance(_sn_expand(Product(h1, Y), X, REG), Sum)
+    assert not isinstance(_sn_expand(X, Product(f2, Y), REG), Sum)
+    assert not isinstance(_sn_expand(Product(f2, Y), X, REG), Sum)
 
 
 def test_the_frame_pairing_rule_passes_the_coframe(monkeypatch):
@@ -709,5 +709,4 @@ def test_the_d_leibniz_splits_refuse_a_trailing_factor_that_may_not_move():
 
     for split in (split_c, split_d):
         assert split(_R(), Product(f, g)) == (f, g)
-        assert split(_R(), Product(f, h1)) is None  # h1: no one degree, never passes D
         assert split(_R(), Product(f, f2)) is None  # f2 moved in front of f

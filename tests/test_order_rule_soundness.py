@@ -26,7 +26,7 @@ from jacopy.central.objects.multivector import PVector  # noqa: E402
 from jacopy.core.expr import Product  # noqa: E402
 from jacopy.core.multi_eval import MultiEval  # noqa: E402
 from jacopy.core.pairing import Pairing  # noqa: E402
-from jacopy.core.properties import AntiCommuting, NonCommuting  # noqa: E402
+from jacopy.core.properties import NonCommuting  # noqa: E402
 from jacopy.core.registry import PropertyRegistry  # noqa: E402
 from jacopy.proof.judgment import admit  # noqa: E402
 
@@ -55,9 +55,8 @@ def _cases():
     from jacopy.packages.poisson.showcase import SharpPairingLinearityDefinition
 
     reg = PropertyRegistry()
-    f, nc, ac = functions("f nc ac", registry=reg)
+    f, nc = functions("f nc", registry=reg)
     reg.declare(nc, NonCommuting())
-    reg.declare(ac, AntiCommuting())
     (X,) = vector_fields("X")
     a, b = forms("a b", degree=1)
     (pi,) = p_vectors("pi", degree=2)
@@ -81,9 +80,8 @@ def _cases():
             ("SharpPairingLinearityDefinition", label, SharpPairingLinearityDefinition(P, reg),
              Pairing(b, Product(s, P.sharp_vf(a))), Product(s, Pairing(b, P.sharp_vf(a)))),
         ]
-    # the head slot's broken condition: a function also declared AntiCommuting (no one degree) never leads
-    rows.append(("HeadScalarDefinition", "broken", HeadScalarDefinition(reg), Pairing(Product(ac, a), X),
-                 Product(ac, Pairing(a, X))))
+    # (the head slot's former broken row — a function also declared AntiCommuting — has no subject since the
+    # per-object AntiCommuting was removed: the declaration is refused, K-SAG F26-T AC step)
     rows += _passing_rows(reg, f, nc, X, a)
     rows += _passing_rows_r6(reg, f, nc, X, a)
     return reg, rows

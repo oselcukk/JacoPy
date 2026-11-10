@@ -11,8 +11,10 @@
   is proven without it (forms stay open).
 * K1 r3 M-1 / K2: the alternation zero of a wedge in THE zero judgment and the bare slot canonicalization
   of a wedge ask THE order judgment.
-* Item 7: a degree-0 operator passes a factor only when THE order judgment admits it (a function also
-  declared ``AntiCommuting`` is passed by no rule)."""
+* Item 7: a degree-0 operator passes a factor only when THE order judgment admits it.
+
+(The odd forms ``a1``, ``a2`` are plain 1-forms; the former function declared ``AntiCommuting`` has no
+subject since the per-object ``AntiCommuting`` was removed, K-SAG F26-T AC step.)"""
 from __future__ import annotations
 
 import pytest
@@ -30,7 +32,7 @@ from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Integer, Neg, Power, Product, Sum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
-from jacopy.core.properties import AntiCommuting, NonCommuting
+from jacopy.core.properties import NonCommuting
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.wedge import Wedge
 from jacopy.proof.kernel.extensionality import zero_reason
@@ -40,8 +42,7 @@ from jacopy.proof.result import prove
 
 def _world():
     reg = PropertyRegistry()
-    f, g, h1, f2, f3 = functions("f g h1 f2 f3", registry=reg)
-    reg.declare(h1, AntiCommuting())
+    f, g, f2, f3 = functions("f g f2 f3", registry=reg)
     reg.declare(f2, NonCommuting())
     reg.declare(f3, NonCommuting())
     X, Y = vector_fields("X Y")
@@ -49,15 +50,13 @@ def _world():
     (w,) = forms("w", degree=2)
     an, a1, a2 = forms("an a1 a2", degree=1)
     reg.declare(an, NonCommuting())
-    for s in (a1, a2):
-        reg.declare(s, AntiCommuting())
-    return dict(reg=reg, f=f, g=g, h1=h1, f2=f2, f3=f3, X=X, Y=Y, a=a, b=b, c=c, w=w, an=an, a1=a1, a2=a2)
+    return dict(reg=reg, f=f, g=g, f2=f2, f3=f3, X=X, Y=Y, a=a, b=b, c=c, w=w, an=an, a1=a1, a2=a2)
 
 
 W = _world()
 REG = W["reg"]
 ENG = tangent_engine(registry=REG)
-f, g, h1, f2, f3, X, Y = (W[k] for k in ("f", "g", "h1", "f2", "f3", "X", "Y"))
+f, g, f2, f3, X, Y = (W[k] for k in ("f", "g", "f2", "f3", "X", "Y"))
 a, b, c, w, an, a1, a2 = (W[k] for k in ("a", "b", "c", "w", "an", "a1", "a2"))
 METHODS = {"expand": None, "search": "search"}
 NABLA = connection("∇")
@@ -107,7 +106,6 @@ CLOSED = [
     # M-3: d∘d = 0
     ("M-3 d(d(f2)) = 0", d(d(f2)), Integer(0)),
     ("M-3 d(d(f2))^a = 0", Wedge(d(d(f2)), a), Integer(0)),
-    ("M-3 d(d(h1)) = 0", d(d(h1)), Integer(0)),
     ("M-3 d(df2^a) = -df2^da", d(Wedge(d(f2), a)), Neg(Wedge(d(f2), d(a)))),
     ("M-3 d(d(f)) = 0", d(d(f)), Integer(0)),
     # items 6 / 7: Leibniz of a degree-0 operator
@@ -127,7 +125,6 @@ OPEN = [
     ("M-1 a1*an*a1 = 0", Product(a1, an, a1), Integer(0)),
     ("M-1 an^a = -a^an", Wedge(an, a), Neg(Wedge(a, an))),
     ("M-1 a^(f2 b) = f2 (a^b)", Wedge(a, Product(f2, b)), Product(f2, Wedge(a, b))),
-    ("M-1 (h1 a)^b = h1 (a^b)", Wedge(Product(h1, a), b), Product(h1, Wedge(a, b))),
     ("S-1 an^an = 0", Wedge(an, an), Integer(0)),
     ("S-1 an*an = 0", Product(an, an), Integer(0)),
     ("S-1 (an^an)^b = 0", Wedge(Wedge(an, an), b), Integer(0)),
@@ -142,11 +139,6 @@ OPEN = [
     ("M-2 i_{fX}(f2 a) = f f2 a(X)", Act(Interior(Product(f, X)), Product(f2, a)), Product(f, f2, Pairing(a, X))),
     ("M-2 i_{fX}(an) = f an(X)", Act(Interior(Product(f, X)), an), Product(f, Pairing(an, X))),
     ("M-2 f2 f = f f2", Product(f2, f), Product(f, f2)),
-    # item 7: a degree-0 operator never passes an ambiguous function
-    ("item 7 nabla_X(h1 Y) = h1 nabla_X Y + X(h1) Y", NABLA(X, Product(h1, Y)),
-     Sum(Product(h1, NABLA(X, Y)), Product(Act(X, h1), Y))),
-    ("item 7 L_X(h1 a) = X(h1) a + h1 L_X a", Act(lie_derivative(X), Product(h1, a)),
-     Sum(Product(Act(X, h1), a), Product(h1, Act(lie_derivative(X), a)))),
 ]
 
 
@@ -172,8 +164,6 @@ def test_the_wedge_normal_form_sorts_around_a_refused_factor():
     # an in-place function: the wedge is the product around it, no factor moves
     assert normalize_alternating(Wedge(b, Product(f2, Wedge(a, c))), REG) == Product(b, f2, Wedge(a, c))
     assert normalize_alternating(Wedge(an, Product(f, a)), REG) == Product(an, f, a)
-    # an ambiguous function is not even spelled in place
-    assert normalize_alternating(Wedge(b, h1, a), REG) == Wedge(b, h1, a)
 
 
 def test_a_pass_past_a_factor_records_and_a_later_declaration_unmeets_it():
@@ -191,17 +181,8 @@ def test_a_degree_zero_leibniz_records():
                 registry=REG, engine=ENG)
     assert res.status == "CLOSED"
     later = PropertyRegistry()
-    later.declare(f, AntiCommuting())
+    later.declare(f, NonCommuting())
     assert any(fa.expr == f for fa in unmet(facts_of(res.requires), later))
-
-
-def test_a_degree_zero_operator_over_a_wedge_never_passes_an_ambiguous_child():
-    from jacopy.algorithms.product_rule import product_rule
-
-    node = Act(lie_derivative(X), Wedge(Product(h1, a), b))
-    assert product_rule(node, REG) == node
-    plain = Act(lie_derivative(X), Wedge(Product(f, a), b))
-    assert product_rule(plain, REG) != plain  # the twin expands
 
 
 def test_the_bare_wedge_canonicalization_asks_the_order_judgment():
