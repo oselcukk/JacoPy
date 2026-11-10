@@ -1186,9 +1186,6 @@ ALLOWED_UNRECORDED = {
         "record=False only for the model oracle; the proof path records (default record=True)",
     ("proof/registry_facts.py", "answer", "lookup"):
         "re-reads an already RECORDED raw fact to compare it with the citing registry (the fact is the record)",
-    ("core/fresh.py", "_answered_for", "untracked"):
-        "fresh-name SELECTION only (skip a candidate a class / predicate declaration answers for): it decides no "
-        "verdict; the minted object's certificate re-reads the registry, recorded (K-SAG F25G4 K4 K-1)",
 }
 
 
