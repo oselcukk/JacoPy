@@ -374,6 +374,9 @@ def _key_closure(cls, library=_in_library, hits=None, allowed=None):
         reads, calls, imports = _self_uses(f, me)
         for r in reads:
             k, obj = _resolve(cls, r)
+            # the suite's degree tripwire wraps a degree SLOT in a checking property (tests/_degree_tripwire.py,
+            # gate r3 ruling 3): the storage it wraps is what the class defines
+            obj = getattr(obj, "__wrapped__", obj) if isinstance(obj, property) else obj
             out[r] = "unresolved" if k is None else type(obj).__name__
             if k is not None and library(k) and (inspect.isfunction(obj) or isinstance(obj, property)):
                 todo.append((obj, None))

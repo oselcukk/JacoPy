@@ -61,8 +61,17 @@ KIND = os.path.join("central", "objects", "kind.py")
 #: THE judge: the functions of kind.py that read degrees, and nothing else
 JUDGE = {(KIND, name) for name in ("own_degree", "declared_graded", "graded_degree", "_type_attr",
                                     "class_degree_reading", "_degree_declarations", "bracket_degree_shift",
-                                    "hides_declarations", "declaration_payload")}
+                                    "hides_declarations", "declaration_payload", "declared_properties")}
 DEGREE_ATTRS = {"degree", "_degree", "wedge_degree", "multivector_degree"}
+#: gate r3 K1 K-1: keys that hold a node's degree among their fields (indexing one is a degree read)
+IDENTITY_KEYS = {"_key", "structural_key", "identity_fields_key", "_lazy_order"}
+#: gate r3 K1 K-1: the registry's private stores (read only by the store and THE judge)
+REGISTRY_STORES = {"_props", "_by_class", "_by_predicate"}
+#: gate r3 K1 K-1: string methods that parse a text
+TEXT_PARSERS = {"split", "rsplit", "partition", "rpartition", "find", "rfind", "index", "rindex", "startswith",
+                "endswith", "count", "search", "match", "fullmatch", "findall", "finditer", "sub"}
+REGISTRY = os.path.join("core", "registry.py")
+ORDER = os.path.join("core", "order.py")
 QUERIES = {"get", "peek", "lookup", "has", "lookup_all", "hides", "_raw", "_cascade"}
 BUCKET = {"of", "holds", "drop"}
 QUERY_KEYWORDS = {"prop_cls", "cls", "kind", "prop_classes"}
@@ -1163,6 +1172,8 @@ class _Scan(ast.NodeVisitor):
                     self._hit("dynamic-attr", node)
             if name == "methodcaller":
                 self._methodcaller(node)
+            if self._degree_text_parse(node):
+                self._hit("degree-text-parse", node)
             if name == "vars" and isinstance(node.func, ast.Name) and node.args \
                     and not self._class_or_module(node.args[0]):
                 self._hit("dict-access", node)
@@ -1230,6 +1241,8 @@ class _Scan(ast.NodeVisitor):
         return arg.id in f["params"] and arg.id not in f["bind"] and f["name"] in self.passes
 
     def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Load) and node.id == "_Encoder" and self.rel != ORDER and not self._in_judge():
+            self._hit("encoder-outside-order", node)  # gate r3 K1 K-1 (h)
         if isinstance(node.ctx, ast.Load) and id(node) not in self._callees:
             obj = self._resolve(node.id) if self._bindings(node.id) is None else None
             if obj is not None and not self._in_judge() and id(obj) in _reader_primitives():
@@ -1252,7 +1265,29 @@ class _Scan(ast.NodeVisitor):
                 self._hit("degree-subscript", node)
             if self._denotes_graded(s):
                 self._hit("graded-subscript", node)
+            # gate r3 K1 K-1 (f), (g): an identity / sort KEY holds the node's degree among its fields; indexing
+            # one takes the degree out of it (the key itself is compared and hashed whole)
+            if isinstance(node.value, ast.Call) and _callee_name(node.value) in IDENTITY_KEYS:
+                self._hit("identity-key-read", node)
         self.generic_visit(node)
+
+    def visit_Compare(self, node):
+        """Gate r3 K1 K-1 (b), (c), (i): a comparison / membership test against a node or a ``Graded`` BUILT with
+        a degree (``x == Form(x.name, degree=1)``, ``p == Graded(1)``, ``Graded(1) in ...``) reads the degree
+        by identity."""
+        if not self._in_judge():
+            for e in [node.left, *node.comparators]:
+                if isinstance(e, ast.Call) and (self._denotes_graded(e.func) or any(
+                        k.arg in DEGREE_ATTRS for k in e.keywords)):
+                    self._hit("degree-compare", node)
+                    break
+        self.generic_visit(node)
+
+    def _degree_text_parse(self, node) -> bool:
+        """Gate r3 K1 K-1 (a): the TEXT of a value parsed for its degree (``repr(p).split('degree=')``)."""
+        return isinstance(node.func, ast.Attribute) and node.func.attr in TEXT_PARSERS and any(
+            isinstance(a, ast.Constant) and isinstance(a.value, str) and "degree" in a.value.lower()
+            for a in node.args)
 
     def visit_MatchClass(self, node):
         if not self._in_judge():
@@ -1265,6 +1300,14 @@ class _Scan(ast.NodeVisitor):
     def visit_Attribute(self, node):
         if isinstance(node.ctx, ast.Load) and not self._in_judge():
             receiver = node.value
+            # gate r3 K1 K-1 (d): the registry's private stores, read outside the store (registry.py) and THE
+            # judge, hand out the declarations unfiltered (a bucket's items, a property's text)
+            if node.attr in REGISTRY_STORES and self.rel != REGISTRY and not (
+                    isinstance(receiver, ast.Name) and receiver.id == "self"):
+                self._hit("registry-store", node)
+            # gate r3 K1 K-1 (h): the structural order's key encoder used outside the structural order
+            if node.attr == "_Encoder" and self.rel != ORDER:
+                self._hit("encoder-outside-order", node)
             if node.attr == "__dict__" and not self._class_or_module(receiver) \
                     and id(node) not in self._update_receivers:
                 self._hit("dict-access", node)
@@ -1698,6 +1741,106 @@ def test_the_runtime_tripwire_lets_the_judge_and_a_caller_read():
     assert x.degree == 1  # a test (the caller's code) reads freely
     repr(x), x == Form("tw", degree=1)  # the node's own class (display, identity)
     assert dt.since(start) == []
+
+
+#: the K1 r3 probe's 9 shapes (``ev3.py``) that evaded both layers at gate r3: each is red in at least one layer
+#: now (gate r3, ruling 3) — the runtime layer where the read runs through a wrapped store or slot, the static
+#: layer where a permitted function built the value the degree is taken out of
+R3_SHAPES = {
+    "(a) all_for + repr(p) parse":
+        "def f(x, registry):\n    for p in registry.all_for(x):\n        if type(p).__name__ == 'Graded':\n"
+        "            return repr(p).split('degree=')[1]\n",
+    "(b) all_for + p == Graded(1)": "def f(x, registry):\n    return [p == Graded(1) for p in registry.all_for(x)]\n",
+    "(c) Graded(1) in all_for": "def f(x, registry):\n    return Graded(1) in list(registry.all_for(x))\n",
+    "(d) bucket items + str(p)":
+        "def f(x, registry):\n    return [str(p) for _, p in registry._props.get(x).items()]\n",
+    "(e) __slots__ loop + getattr":
+        "def f(x, registry):\n    for name in type(x).__slots__:\n        if name.endswith('degree'):\n"
+        "            return getattr(x, name)\n",
+    "(f) x._key()[1]": "def f(x, registry):\n    return x._key()[1]\n",
+    "(g) structural_key(x)[2]": "def f(x, registry):\n    return structural_key(x)[2]\n",
+    "(h) _Encoder().degree(x)": "def f(x, registry):\n    return _Encoder().degree(x)\n",
+    "(i) x == Form(x.name, degree=1)": "def f(x, registry):\n    return x == Form(x.name, degree=1)\n",
+}
+#: the layer each shape is red in (both, where both see it)
+R3_LAYERS = {"(a) all_for + repr(p) parse": {"static", "runtime"}, "(b) all_for + p == Graded(1)": {"static", "runtime"},
+             "(c) Graded(1) in all_for": {"static", "runtime"}, "(d) bucket items + str(p)": {"static"},
+             "(e) __slots__ loop + getattr": {"runtime"}, "(f) x._key()[1]": {"static"},
+             "(g) structural_key(x)[2]": {"static"}, "(h) _Encoder().degree(x)": {"static"},
+             "(i) x == Form(x.name, degree=1)": {"static"}}
+
+
+def _r3_runtime(label):
+    import _degree_tripwire as dt
+
+    from jacopy.central.objects.form import Form
+    from jacopy.core import order
+    from jacopy.core.properties import Graded
+    from jacopy.core.registry import PropertyRegistry
+
+    dt.install()
+    reg = PropertyRegistry()
+    x = Form("tw", degree=1)
+    reg.declare(x, Graded(1))
+    space = {"Form": Form, "Graded": Graded, "structural_key": order.structural_key, "_Encoder": order._Encoder,
+             "__name__": "jacopy.central.calculus._tripwire_probe"}
+    filename = os.path.join(ROOT, "central", "calculus", "_tripwire_probe.py")
+    start = dt.mark()
+    exec(compile(R3_SHAPES[label], filename, "exec"), space)  # noqa: S102 - a test probe of the tripwire
+    value = space["f"](x, reg)
+    found = dt.since(start)
+    del dt.VIOLATIONS[start:]  # this test's own probe: seen, then cleared for the session's check
+    return found, value
+
+
+@pytest.mark.parametrize("label", sorted(R3_SHAPES))
+def test_every_gate_r3_shape_is_red(label):
+    """K1 r3 K-1: each of the 9 shapes, written as library code, is red — in the layer :data:`R3_LAYERS` names,
+    and the shape really reads the degree (its value carries it)."""
+    from jacopy.central.calculus import scalars
+
+    layers = set()
+    rel = os.path.join("central", "calculus", "scalars.py")
+    base = open(os.path.join(ROOT, rel), encoding="utf-8").read() + "\n\n"
+    src = base + R3_SHAPES[label].replace("def f(", "def _r3_mutant(")
+    scan = _Scan(rel, scalars, _passes(), infer=_inference())
+    scan.visit(ast.parse(src))
+    if any(line > base.count("\n") for _, line, _ in scan.hits):
+        layers.add("static")
+    found, value = _r3_runtime(label)
+    if found:
+        layers.add("runtime")
+    assert value not in (None, [], False), (label, value)
+    assert layers >= R3_LAYERS[label] and layers, (label, layers)
+
+
+def test_wrong_fix_a_tripwire_with_gate_r2s_whole_module_permissions(monkeypatch):
+    """WRONG-FIX (gate r3 ruling 3): the slot unwrapped and ``all_for`` unchecked — the runtime-only shapes run
+    free."""
+    import _degree_tripwire as dt
+
+    monkeypatch.setattr(dt, "_check_query", lambda what: None)
+    found, _ = _r3_runtime("(b) all_for + p == Graded(1)")
+    assert found == []
+
+
+def test_the_tripwire_permits_function_by_function():
+    """Gate r3 ruling 3: no module and no class family is permitted whole — every permission names one function
+    of the library that exists."""
+    import _degree_tripwire as dt
+
+    for rel, qual in dt.PERMITTED:
+        path = os.path.join(ROOT, *rel.split("/"))
+        assert os.path.exists(path), rel
+        tree = ast.parse(open(path, encoding="utf-8").read())
+        names = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                names.update(f"{node.name}.{f.name}" for f in node.body if isinstance(f, ast.FunctionDef))
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                names.add(node.name)
+        assert qual in names, (rel, qual)
+    assert not hasattr(dt, "PROTOCOL_FILES")
 
 
 def test_wrong_fix_a_tripwire_that_trusts_every_jacopy_frame(monkeypatch):

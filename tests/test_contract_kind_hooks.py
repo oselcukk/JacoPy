@@ -32,6 +32,9 @@ ALLOWED = {
         "a CALLER's function_valued callable (a declaration): a broken declaration certifies nothing",
     ("central/objects/kind.py", "_kind_of_bracket", "ValueError"):
         "the bracket's apply_degree protocol: ValueError = a symbolic degree, typed by Degree arithmetic below",
+    ("central/objects/kind.py", "product_factor_class", "ValueError"):
+        "wedge_factor_degree's documented refusal (no certified exterior degree): the factor is read as an "
+        "operator, never a value (sort_product._swap_class moved into THE type judge, gate r3 ruling 1b)",
     ("central/objects/kind.py", "is_one_form_leg", "ValueError"):
         "degree_of's documented 'undetermined' answer (the leg is then no 1-form)",
     ("central/calculus/bracket_calculus.py", "form_degree", "ValueError"):

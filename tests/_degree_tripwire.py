@@ -1,54 +1,102 @@
-"""The suite-wide runtime tripwire of the one degree reader (K-SAG F26-T T0 gate r2, ruling 4 (i)).
+"""The suite-wide runtime tripwire of the one degree reader (K-SAG F26-T T0 gate r2, ruling 4 (i); gate r3,
+ruling 3).
 
 DEFAULT-DENY at runtime, whatever the spelling of the read: for the whole test session (``conftest``), every
 read of a library node's degree attribute (``degree``, ``wedge_degree``, ``multivector_degree``: every
-property of that name on a library expression class), every read of a ``Graded`` declaration's ``degree``,
-and every registry query of ``Graded`` (``get`` / ``peek`` / ``lookup`` / ``lookup_all`` / ``has`` / ``hides``
-/ ``_raw`` / ``_cascade`` / ``all_for`` and a store bucket's ``of`` / ``holds`` / ``drop``) is checked against
-its call stack. It is allowed only when the first library frame doing it is THE degree judge
-(:data:`JUDGE_FUNCTIONS` in ``central/objects/kind.py``), after looking through:
+property of that name on a library expression class), every read of a degree SLOT a library class stores it
+in (``_degree``, ``_wedge_degree``, ``_multivector_degree``: the storage behind those properties), every read
+of a ``Graded`` declaration's ``degree``, every registry query of ``Graded`` (``get`` / ``peek`` / ``lookup`` /
+``lookup_all`` / ``has`` / ``hides`` / ``_raw`` / ``_cascade`` and a store bucket's ``of`` / ``holds`` /
+``drop``) and every ``all_for`` whose answer holds a ``Graded`` is checked against its call stack.
 
-* the trust layer's recorded-read helpers (``declared_attr`` & co., the judge reads a caller's attribute
-  through them), a library degree property's own body (a computed degree reading its parts), the standard
-  library (``functools.reduce(getattr, ...)`` is the library frame that called it) and this module;
+The read is looked through: the trust layer's recorded-read helpers (``declared_attr`` & co., the judge reads a
+caller's attribute through them), a library degree property's own body (a computed degree reading its parts),
+the standard library (``functools.reduce(getattr, ...)`` is the library frame that called it) and this module.
+The first frame left is allowed only when it is
 
-or when that frame is STRUCTURAL by rule (never by a list of call sites):
+* a function of THE degree judge (:data:`JUDGE_FUNCTIONS` in ``central/objects/kind.py``);
+* code outside the library (a test, a caller's class: the caller's own read), or the generic copy / pickle /
+  dataclass protocol of the standard library;
+* a method of the read object's own class family reading ITS OWN ``self`` (its storage, identity, display:
+  the frame's ``self`` is the object read; never another node);
+* a function named in :data:`PERMITTED` — FUNCTION by function, each with its reason (no module and no class
+  family is allowed whole; gate r3, ruling 3): the generic field protocol, the identity and the structural
+  order's key, the oracle's model readers;
+* for a query, the store itself (the registry calling its own query methods).
 
-* a method of the read object's own class family (its identity, display, comparison: the frame's function is
-  defined in a class of ``type(obj).__mro__``);
-* the generic field protocol, which reads every field of a node by its field list (``core/fields.py``,
-  ``core/expr.py``, ``core/trust.py``'s identity readers, the structural order's key encoder in
-  ``core/order.py``; ``dataclasses`` / ``copy`` / ``pickle``);
-* the store itself for a query (the registry calling its own query methods: a ``Scalar`` read's shadowing
-  rule reads ``Graded`` raw inside the store);
-* the oracle (independence: its module boundary).
+A read by code outside the library is the caller's own. A violation is recorded; ``conftest`` fails the test
+that made it.
 
-A read by code outside the library (a test, a caller's class) is the caller's own. A violation is recorded;
-``conftest`` fails the test that made it.
+What this layer cannot see is the static ratchet's (``tests/test_contract_single_degree_reader.py``): a degree
+taken out of a value a permitted function built (an identity / sort key indexed, the structural encoder run
+outside the structural order, a comparison against a node built with a degree, a declaration's text parsed,
+the registry's private stores read).
+
+``JACOPY_DEGREE_TRIPWIRE_CENSUS=<dir>`` (a measuring mode, never a test run's): the broad rules of gate r2
+(whole protocol modules, the oracle, the read object's class family) decide, and every grant the function-level
+rules above would NOT make is written to ``<dir>/census-<pid>.txt`` at exit (how :data:`PERMITTED` is kept
+complete).
 """
 from __future__ import annotations
 
+import atexit
 import os
 import sys
 import sysconfig
+import weakref
 
 import jacopy
 
 ROOT = os.path.dirname(os.path.abspath(jacopy.__file__)) + os.sep
 DEGREE_ATTRIBUTES = ("degree", "wedge_degree", "multivector_degree")
+#: the slots a library class stores a degree in (the storage behind :data:`DEGREE_ATTRIBUTES`)
+DEGREE_SLOTS = tuple("_" + a for a in DEGREE_ATTRIBUTES)
 #: THE degree judge: the functions of ``central/objects/kind.py`` that read a degree (the AST ratchet's JUDGE)
 JUDGE_FUNCTIONS = ("own_degree", "declared_graded", "graded_degree", "_type_attr", "class_degree_reading",
-                   "_degree_declarations", "bracket_degree_shift", "hides_declarations", "declaration_payload")
-#: the generic field protocol: modules that read every field of a node by its field list
-PROTOCOL_FILES = tuple(os.path.join(ROOT, *p) for p in (("core", "fields.py"), ("core", "expr.py"),
-                                                          ("core", "trust.py"), ("core", "order.py")))
+                   "_degree_declarations", "bracket_degree_shift", "hides_declarations", "declaration_payload",
+                   "declared_properties")
 PROTOCOL_STDLIB = ("dataclasses.py", "copy.py", "copyreg.py", "pickle.py")
+
+#: the library functions allowed to read a degree that are no judge function and no own-``self`` read, each
+#: with its reason (gate r3, ruling 3: function by function). Keyed ``(path under jacopy/, qualified name)``.
+#: Kept by the census mode (below) over the fast suite: every entry fired there, none is missing there.
+PERMITTED = {
+    # the generic field protocol: reads every field of a node by its field list (identity, copy, rebuild)
+    ("core/fields.py", "field_values"): "the generic field protocol (every field by the field list)",
+    ("core/fields.py", "rebuilt_as"): "the generic rebuild of a node from its fields",
+    ("core/expr.py", "slot_state"): "a node's slot state for copy / pickle (every slot by the slot list)",
+    # the structural order's key: the encoder builds a sort key, never hands a degree out (the static ratchet
+    # forbids the encoder outside core/order.py and indexing the key)
+    ("core/order.py", "_Encoder.degree"): "the structural order's key",
+    # the oracle: an independent model of the node (independence — it never asks the judge it checks)
+    ("oracle/check.py", "_owner_obstruction"): "the oracle's model",
+    ("oracle/check.py", "_poisson_bivector_owner"): "the oracle's model",
+    ("oracle/check.py", "_structure_info"): "the oracle's model",
+    ("oracle/check.py", "max_exterior_degree"): "the oracle's model",
+    ("oracle/check.py", "scan"): "the oracle's model",
+    ("oracle/check.py", "structure_bivector_keys"): "the oracle's model",
+    ("oracle/realize.py", "_compound_declared"): "the oracle's model (a declared compound: unsupported)",
+    ("oracle/realize.py", "_declared_constant"): "the oracle's independent Scalar contract",
+    ("oracle/realize.py", "_form"): "the oracle's model",
+    ("oracle/realize.py", "_nambu_sharp"): "the oracle's model",
+    ("oracle/realize.py", "_pvector"): "the oracle's model",
+    ("oracle/realize.py", "_symbol"): "the oracle's model",
+    ("oracle/realize.py", "_vector_field"): "the oracle's model",
+    ("oracle/realize.py", "atom_key"): "the oracle's model",
+}
+
 _STDLIB = os.path.realpath(sysconfig.get_paths()["stdlib"]) + os.sep
 _THIS = os.path.abspath(__file__)
+_CENSUS = os.environ.get("JACOPY_DEGREE_TRIPWIRE_CENSUS")
 
 VIOLATIONS: list = []
-_STATE = {"installed": False, "modules": 0, "wrapped": set(), "look_through": set(), "judge": set(),
-          "own": {}, "stdlib": {}, "graded": None, "registry_file": None}
+CENSUS: dict = {}
+#: classes are held WEAKLY (a caller's class, a test's throwaway class, is never kept alive by the tripwire)
+_STATE = {"installed": False, "modules": 0, "wrapped": weakref.WeakSet(), "look_through": set(), "judge": set(),
+          "own": weakref.WeakKeyDictionary(), "stdlib": {}, "graded": None, "registry_file": None}
+#: gate r2's whole-module permissions — the census mode's reference only
+_BROAD_FILES = tuple(os.path.join(ROOT, *p) for p in (("core", "fields.py"), ("core", "expr.py"),
+                                                      ("core", "trust.py"), ("core", "order.py")))
 
 
 def _with_nested(code) -> set:
@@ -72,7 +120,7 @@ def _is_stdlib(filename: str) -> bool:
 
 def _own_codes(cls) -> set:
     """The code objects of every function the class family of ``cls`` defines (methods, properties' accessors,
-    static / class methods): a frame running one of them is the object's own class reading its own field."""
+    static / class methods)."""
     hit = _STATE["own"].get(cls)
     if hit is None:
         hit = set()
@@ -103,14 +151,64 @@ def _first_frame():
     return None
 
 
-def _structural(frame, obj) -> bool:
+def _key_of(code):
+    return (os.path.relpath(code.co_filename, ROOT).replace(os.sep, "/"), getattr(code, "co_qualname", code.co_name))
+
+
+def _qualified(code):
+    """``(path, qualified name)`` of a frame's function; a nested code (a comprehension, a lambda) answers for
+    the function that defines it (its qualified name up to ``<locals>``)."""
+    rel, qual = _key_of(code)
+    head = qual.split(".<locals>")[0]
+    return rel, head
+
+
+def _own_self_read(frame, obj) -> bool:
+    if obj is None or frame.f_code not in _own_codes(type(obj)):
+        return False
+    f = frame
+    while f is not None and f.f_code in _own_codes(type(obj)):  # a comprehension inside the method: its parent
+        try:
+            if f.f_locals.get("self") is obj:
+                return True
+        except Exception:  # noqa: BLE001 - an unreadable frame grants nothing
+            return False
+        if not f.f_code.co_name.startswith("<"):
+            return False
+        f = f.f_back
+    return False
+
+
+def _allowed(frame, obj) -> bool:
     code = frame.f_code
     fn = code.co_filename
     if code in _STATE["judge"] or not fn.startswith(ROOT) or fn.endswith(PROTOCOL_STDLIB):
         return True
-    if fn.startswith(os.path.join(ROOT, "oracle") + os.sep) or fn in PROTOCOL_FILES:
+    key = _qualified(code)
+    if key in PERMITTED:
+        if _CENSUS:
+            CENSUS[("PERMITTED",) + key] = CENSUS.get(("PERMITTED",) + key, 0) + 1
+        return True
+    return _own_self_read(frame, obj)
+
+
+def _broad(frame, obj) -> bool:
+    """Gate r2's rules (whole protocol modules, the oracle, the read object's class family): the census only."""
+    code = frame.f_code
+    fn = code.co_filename
+    if fn.startswith(os.path.join(ROOT, "oracle") + os.sep) or fn in _BROAD_FILES:
         return True
     return obj is not None and code in _own_codes(type(obj))
+
+
+def _structural(frame, obj) -> bool:
+    if _allowed(frame, obj):
+        return True
+    if _CENSUS and _broad(frame, obj):
+        key = _qualified(frame.f_code)
+        CENSUS[key] = CENSUS.get(key, 0) + 1
+        return True
+    return False
 
 
 def _record(kind: str, frame, what: str) -> None:
@@ -155,6 +253,25 @@ def _trip_property(prop: property, attr: str) -> property:
     return _TrippedProperty(tripped, prop.fset, prop.fdel, prop.__doc__)
 
 
+def _trip_slot(slot, attr: str) -> property:
+    """A degree SLOT (a member descriptor) whose every read is checked; the storage stays the slot's."""
+
+    def get(self):
+        _check_read(self, attr)
+        return slot.__get__(self, type(self))
+
+    def put(self, value):
+        slot.__set__(self, value)
+
+    def drop(self):
+        slot.__delete__(self)
+
+    _STATE["look_through"].update((get.__code__, put.__code__, drop.__code__))
+    tripped = _TrippedProperty(get, put, drop)
+    tripped.__wrapped__ = slot
+    return tripped
+
+
 def _wrap_classes() -> None:
     from jacopy.core.expr import Expr
 
@@ -172,6 +289,11 @@ def _wrap_classes() -> None:
                 v = sub.__dict__.get(attr)
                 if type(v) is property and v.fget is not None:
                     setattr(sub, attr, _trip_property(v, attr))
+                    _STATE["own"].clear()
+            for slot_name in DEGREE_SLOTS:
+                v = sub.__dict__.get(slot_name)
+                if v is not None and type(v).__name__ == "member_descriptor":
+                    setattr(sub, slot_name, _trip_slot(v, slot_name))
                     _STATE["own"].clear()
 
 
@@ -221,10 +343,32 @@ def _wrap_registry() -> None:
     for name in ("of", "holds", "drop"):
         wrap(R._ClassTable, name, 0)
 
+    # ``all_for`` names no property class: its answer is checked — one holding a Graded is a Graded query
+    orig_all_for = R.PropertyRegistry.all_for
+
+    def all_for(self, expr):
+        props = list(orig_all_for(self, expr))
+        if any(type(p) is Graded for p in props):
+            _check_query("PropertyRegistry.all_for (a Graded in the answer)")
+        return iter(props)
+
+    all_for.__wrapped__ = orig_all_for
+    R.PropertyRegistry.all_for = all_for
+
+
+def _write_census() -> None:
+    if not CENSUS:
+        return
+    os.makedirs(_CENSUS, exist_ok=True)
+    with open(os.path.join(_CENSUS, f"census-{os.getpid()}.txt"), "a", encoding="utf-8") as fh:
+        for key, n in sorted(CENSUS.items()):
+            fh.write("\t".join(key) + f"\t{n}\n")
+
 
 def install() -> None:
-    """Wrap every library degree property, ``Graded.degree`` and the registry's ``Graded`` queries (once);
-    wrap the library classes defined since the last call (a package imported by a later test)."""
+    """Wrap every library degree property and slot, ``Graded.degree``, the registry's ``Graded`` queries and
+    ``all_for`` (once); wrap the library classes defined since the last call (a package imported by a later
+    test)."""
     if not _STATE["installed"]:
         from jacopy.central.objects import kind
 
@@ -235,6 +379,8 @@ def install() -> None:
             "declared_attr", "declared_value", "library_value", "user_stated", "_provider"))
         _graded_degree_field()
         _wrap_registry()
+        if _CENSUS:
+            atexit.register(_write_census)
         _STATE["installed"] = True
     if len(sys.modules) != _STATE["modules"]:
         _STATE["modules"] = len(sys.modules)
