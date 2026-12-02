@@ -2722,9 +2722,8 @@ def signed_swap_reading(a, b, registry=None) -> str:
     """THE type judge's reading of the product ``a·b`` for a SIGNED swap
     (``a·b = ±b·a`` by the Koszul sign of the degrees; K-SAG F26-T T0 gate
     r3, ruling 1). Every code path that trades two factors of a product asks
-    it through THE order judgment
-    (:func:`~jacopy.central.calculus.scalars.order_judgment`) — never by a
-    reading of its own:
+    it through THE order judgment (:func:`~jacopy.central.calculus.scalars.order_judgment`)
+    — never by a reading of its own:
 
     * ``"graded"`` — neither factor is an operator (:func:`product_factor_class`
       not ``"op"``): the product of values, the wedge reading; the sign of two
