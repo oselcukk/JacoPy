@@ -40,7 +40,7 @@ general). This changes what released code (0.1.0) may declare.
   axiom in `requires`; a relation of the other sign leaves it open. It is stored as an `OrderRelation`
   on the key `Commutator(D, E)`, hidden by `axioms()` like any other declaration.
 - No square is an order relation, and an operator spelling of a square gets the verdict of its applied
-  spelling: `(d·d)(f) = 0` closes on a function as `d(d(f)) = 0` does, `(ι_X·ι_X)(ω) = 0` on a form of a
+  spelling: `Act(d * d, f) = 0` closes on a function as `d(d(f)) = 0` does, `Act(ι_X * ι_X, ω) = 0` on a form of a
   concrete degree as `ι_X(ι_X(ω)) = 0` does. `d·d = 0` as an operator identity (and `d·d·ι_X`, `d**2`, …)
   is the cited theorem `d² = 0`: it closes, like `d(d(ω)) = 0` on a form, only with
   `DSquaredZeroDefinition` registered on the engine, and the proof lists it among `theorems_cited`.

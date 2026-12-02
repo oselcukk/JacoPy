@@ -103,7 +103,7 @@ def parse_blocks(text: str) -> list[Block]:
     return blocks
 
 
-_TIMING = re.compile(r"\d+(?:\.\d+)?\s?s\b")
+_TIMING = re.compile(r" ?\d+(?:\.\d+)?\s?s\b")  # a leading pad space too: "( 9.9s)" and "(12.3s)" read alike
 
 
 def _normalise(output: str) -> str:

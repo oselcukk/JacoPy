@@ -134,15 +134,17 @@ assumptions used:
 ```python
 from jacopy.proof.result import prove
 r = prove(P.bracket(f, g), -P.bracket(g, f), engine=poisson_engine(registry=reg, structures=(P,), declare_sn=False), registry=reg)
-print(r.status, r.requires)
+print(r.status, sorted({a.kind for a in r.requires}))
 ```
 
 ```text
-CLOSED ()
+CLOSED ['registry']
 ```
 
-Antisymmetry of the Poisson bracket holds for every bivector, so it closes without any
-assumption. The Jacobi identity needs the declaration $[\pi,\pi]_{SN}=0$:
+Antisymmetry of the Poisson bracket holds for every bivector, so it closes with no
+structure axiom: the requirements are registry records only (the degree 0 of `f` and `g`,
+and that `pi` carries no symmetry declaration of its own). The Jacobi identity needs the
+declaration $[\pi,\pi]_{SN}=0$:
 
 ```python
 res = poisson.prove_poisson_jacobi(P, f, g, h, registry=reg)
@@ -152,7 +154,7 @@ print(jacopy.to_latex(chain.initial))
 ```
 
 ```text
-UNVERIFIED 3 steps; ['declared', 'structure', 'scope', 'unreplayed']
+UNVERIFIED 3 steps; ['declared', 'registry', 'registry', 'registry', 'structure', 'scope', 'unreplayed']
 \{f,\, g\}
 ```
 

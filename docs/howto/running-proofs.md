@@ -66,7 +66,7 @@ print(len(default_engine().definitions))                     # structural rule o
 ```
 
 ```text
-25 28 30
+31 32 34
 1
 ```
 
@@ -169,7 +169,7 @@ print(report.hints[0].category)
 ```
 
 ```text
-((X(f) * h) + (X(h) * f)) True
+((f * X(h)) + (h * X(f))) True
 L_X = X on functions: CLOSED 1 step(s)
 stalled-d-squared
 ```
@@ -204,7 +204,7 @@ print(len(jacopy.show_equal(jacopy.lie_bracket(X, Y)(f), jacopy.Zero,
 
 ```text
 [·,·]_SN(pi, pi)
-CLOSED
+RESIDUAL
 axiom
 3
 ```

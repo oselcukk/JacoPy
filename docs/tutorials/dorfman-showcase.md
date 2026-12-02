@@ -83,13 +83,13 @@ print(report)
 
 ```text
 axiom suite for standard on TM ⊕ Λ¹T*M
-  CLOSED   right-Leibniz          TM             ( 0.00s)
-  CLOSED   right-Leibniz          Λ¹T*M          ( 0.04s)
-  CLOSED   symmetric part         TM             ( 0.00s)
-  CLOSED   symmetric part         Λ¹T*M          ( 0.01s)
-  CLOSED   anchor morphism        ρ on probe     ( 0.00s)
-  CLOSED   metric invariance      pairing component 1 (scalar) ( 0.02s)
-  CLOSED   Leibniz-Jacobi         TM             ( 0.01s 18 steps)
+  CLOSED   right-Leibniz          TM             ( 0.00s 13 steps)
+  CLOSED   right-Leibniz          Λ¹T*M          ( 0.04s 58 steps)
+  CLOSED   symmetric part         TM             ( 0.00s 6 steps)
+  CLOSED   symmetric part         Λ¹T*M          ( 0.01s 42 steps)
+  CLOSED   anchor morphism        ρ on probe     ( 0.00s 5 steps)
+  CLOSED   metric invariance      pairing component 1 (scalar) ( 0.02s 42 steps)
+  CLOSED   Leibniz-Jacobi         TM             ( 0.01s 19 steps)
   CLOSED   Leibniz-Jacobi         Λ¹T*M          ( 1.09s 445 steps)
   → ALL CLOSED
 ```
@@ -122,11 +122,11 @@ print(AxiomSuite(twisted, registry=reg, probe=h, structures=(theta,)).run(e1, e2
 ( 1   θ♯ )
 ( 0   1  )
 axiom suite for standard_Ψ on TM ⊕ Λ¹T*M
-  CLOSED   right-Leibniz          TM             ( 0.23s)
-  CLOSED   right-Leibniz          Λ¹T*M          ( 0.11s)
-  CLOSED   symmetric part         TM             ( 0.12s)
-  CLOSED   symmetric part         Λ¹T*M          ( 0.06s)
-  CLOSED   anchor morphism        ρ on probe     ( 0.11s)
+  CLOSED   right-Leibniz          TM             ( 0.23s 214 steps)
+  CLOSED   right-Leibniz          Λ¹T*M          ( 0.11s 144 steps)
+  CLOSED   symmetric part         TM             ( 0.12s 170 steps)
+  CLOSED   symmetric part         Λ¹T*M          ( 0.06s 114 steps)
+  CLOSED   anchor morphism        ρ on probe     ( 0.11s 146 steps)
   → ALL CLOSED
 ```
 
@@ -154,8 +154,8 @@ for r in report.results[:2]:
 
 ```text
 False
-RESIDUAL | (V(h) * theta(d(f), omega))
-RESIDUAL | (theta(d(f), omega) * ⟨eta, ξ₁⟩)
+RESIDUAL | (-(V(h) * theta(omega, d(f))))
+RESIDUAL | (-(theta(omega, d(f)) * ⟨eta, ξ₁⟩))
 ```
 
 Both residuals come from right Leibniz: the extra anchor term

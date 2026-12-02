@@ -26,7 +26,7 @@ print(ag.LEVELS["leibniz"])
 ```
 
 ```text
-('right-leibniz', 'left-leibniz', 'anchor-morphism', 'jacobi', 'antisymmetric', 'symmetric-part', 'metric-invariance', 'regular', 'bourbaki-invariance', 'courant-invariance', 'exact')
+('right-leibniz', 'left-leibniz', 'anchor-morphism', 'jacobi', 'antisymmetric', 'symmetric-part', 'metric-invariance', 'regular', 'bourbaki-invariance', 'courant-invariance', 'exact', 'positive-rank')
 ('right-leibniz', 'antisymmetric', 'jacobi')
 ('right-leibniz', 'jacobi')
 ```
@@ -113,7 +113,7 @@ print(result0.residual)
 
 ```text
 RESIDUAL
-((-ρ([u,v]_K0)(f)) + ρ(u)(ρ(v)(f)) + (-ρ(v)(ρ(u)(f))))
+(ρ(u)(ρ(v)(f)) + (-ρ(v)(ρ(u)(f))) + (-ρ([u,v]_K0)(f)))
 ```
 
 The proof does not close, and the residual is exactly the failure of the anchor to
@@ -144,7 +144,7 @@ UNVERIFIED | ρ([u,v]) = [ρ(u), ρ(v)] on L (every Leibniz algebroid is pre-Lei
 8 steps
 declared | Leibniz-Jacobi (L): J(u,v,w) = 0
 declared | right-Leibniz (L): [u, fv] = ρ(u)(f)v + f[u,v]
-registry | registry declaration: Graded(degree=0) on f (a function; acts by multiplication)
+registry | registry declaration: Graded(degree=0) on f (a function; acts by ...
 registry | registry: relies on undeclared properties (f has no NonCommuting ...
 structure | Algebroid('L', bundle=Bundle('L')) declaring ['jacobi', 'right- ...
 unreplayed | theorem anchor_morphism_L_u_v: chain does not replay into its ...

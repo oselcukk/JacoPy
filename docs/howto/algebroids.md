@@ -49,7 +49,7 @@ print(DECLARATIONS)
 ```
 
 ```text
-('right-leibniz', 'left-leibniz', 'anchor-morphism', 'jacobi', 'antisymmetric', 'symmetric-part', 'metric-invariance', 'regular', 'bourbaki-invariance', 'courant-invariance', 'exact')
+('right-leibniz', 'left-leibniz', 'anchor-morphism', 'jacobi', 'antisymmetric', 'symmetric-part', 'metric-invariance', 'regular', 'bourbaki-invariance', 'courant-invariance', 'exact', 'positive-rank')
 ```
 
 Level names (`LEVELS`) switch on several axioms at once. Axioms that can be derived from the
@@ -161,6 +161,6 @@ print(jacopy.to_ascii(engA.expand(jacobiator(A, a1, a2, a3))[0]))
 L^E_u(v) closes in 2 steps
 J_E(u,v,w) closes in 2 steps
 P(L(Df,u,v)) closes in 2 steps
-ρ(P(L(mu,u,v))) closes in 2 steps
+ρ(P(L(mu,u,v))) closes in 3 steps
 [u,[v,w]_A]_A - [[u,v]_A,w]_A - [v,[u,w]_A]_A
 ```

@@ -153,7 +153,7 @@ for lhs, rhs in [
 ⟨d(f), X⟩ closes in 2 steps
 ⟨ι_X(omega), Y⟩ closes in 2 steps
 L_X(Y) closes in 2 steps
-[X,(f * Y)]_VF(h) closes in 6 steps
+[X,(f * Y)]_VF(h) closes in 4 steps
 ∇_X(f) closes in 2 steps
 ⟨e^c, [e_a,e_b]_VF⟩ closes in 2 steps
 ```

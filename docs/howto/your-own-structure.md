@@ -430,7 +430,7 @@ print(diagnose(res1.residual, registry=reg, engine=eng1).hints)
 ```text
 CLOSED True
 ['antisymmetry: [a, b] = −[b, a]', 'right Leibniz: [a, g·b] = ρ(a)(g)·b + g·[a, b]', 'antisymmetry: [a, b] = −[b, a]', 'simplify']
-['declared', 'registry', 'structure'] 2
+['caller', 'registry'] 0
 True None
 []
 ```
@@ -439,7 +439,7 @@ True None
 |---|---|---|
 | status | `res2.status` | `CLOSED`, `RESIDUAL`, `BUDGET` or `INVALID`. A residual term is not a refutation |
 | proof steps | `[s.rule for s in res2.chain.steps]` | Each step carries the rule that justifies it |
-| assumptions used | `res2.requires` | Records with `kind` and `name`; kinds include `declared`, `structure`, `registry` |
+| assumptions used | `res2.requires` | Records with `kind` and `name`; kinds include `caller` (an axiom you wrote), `declared`, `structure`, `registry` |
 | only the declared axioms | `res2.declared` | |
 | residual term | `res1.residual` | An expression for `RESIDUAL`, `None` for `CLOSED` |
 | summary text | `res2.summary()` | Status, goal, assumption lines and the step budget |

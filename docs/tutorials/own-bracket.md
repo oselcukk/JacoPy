@@ -114,7 +114,7 @@ CLOSED: [X,Y]_phi(h) = (-[Y,X]_phi(h))  — under the assumptions below
   generality: generic-function
   requires caller: definition: [A,B]_φ = [A,B] + φ(A)·B − φ(B)·A ×2
   requires registry: registry declaration: Graded(degree=0) on h (a function; acts by multiplication)
-  requires registry: registry: relies on undeclared properties (⟨phi, X⟩ has no Graded declared; Y(h) has no Graded declared; ⟨phi, X⟩ has no NonCommuting declared; … (12 in all))
+  requires registry: registry: relies on undeclared properties (phi has no NonCommuting declared (raw declaration); X has no NonCommuting declared (raw declaration); Y has no NonCommuting declared (raw declaration); … (13 in all))
   via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x) ×5
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×2
   via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×4
@@ -143,7 +143,7 @@ print(result_jacobi.status, len(result_jacobi.chain.steps), "steps")
 ```
 
 ```text
-RESIDUAL 158 steps
+RESIDUAL 164 steps
 ```
 
 The residual is long. By hand, the cyclic sum reduces to two kinds of terms,

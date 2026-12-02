@@ -138,7 +138,7 @@ print(len(s.last_solutions), "proofs found")
 ```
 
 ```text
-label-setting 98 1 3
+label-setting 107 1 3
 [3]
 1 proofs found
 ```

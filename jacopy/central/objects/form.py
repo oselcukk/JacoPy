@@ -158,6 +158,13 @@ def forms(
     ``forms("ω η", degree=1)`` returns two 1-forms. Even for a single
     name the return value is a tuple: ``(ω,) = forms("ω", degree=1)``.
     No registry is needed.
+
+    ``bundle=B`` makes forms ON ``B``: sections of ``Λ^p B*``, evaluated
+    on sections of ``B`` (default ``TM``: ordinary forms). It does not
+    make ``B``-VALUED forms: a form with values in ``E`` (an element of
+    ``Ω(M; E)``) is the product of an ordinary form and a section,
+    ``a * u`` (``(u,) = E.sections("u")``), whose value ``u`` is carried
+    through every evaluation and interior product.
     """
     if not isinstance(names, str):
         raise TypeError("names must be a whitespace-separated str")

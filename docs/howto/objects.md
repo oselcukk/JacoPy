@@ -85,7 +85,7 @@ The table lists the same objects one by one.
 | Graded derivation $D$, $\lvert D\rvert=1$ | `D = jacopy.Derivation("D", degree=1)` | A named graded derivation; `D(f)` applies it and the graded Leibniz rule is automatic. | `D` |
 | Leibniz algebroid $(E,\rho,[\cdot,\cdot]_E)$ | `E = algebroid("E", declare=("leibniz",))` | `declare` switches axioms on, individually (`DECLARATIONS`) or by level name (`LEVELS`; `leibniz` = right-leibniz + jacobi). See [Algebroids](algebroids.md). | `E` |
 | Sections $u,v,w\in\Gamma(E)$ | `u, v, w = E.sections("u v w")` | Sections of the bundle $E$; they act on functions only through the anchor. | `u v w` |
-| $E$-1-form $\mu\in\Gamma(E^*)$ | `(mu,) = jacopy.forms("mu", degree=1, bundle=E.bundle)` | The form bundle is selected with `bundle=E.bundle`. | `mu` |
+| $E$-1-form $\mu\in\Gamma(E^*)$ | `(mu,) = jacopy.forms("mu", degree=1, bundle=E.bundle)` | The form bundle is selected with `bundle=E.bundle`: a form ON $E$ (a section of $\Lambda E^*$, evaluated on sections of $E$), not an $E$-valued form. An $E$-valued form $\alpha\otimes u\in\Omega(M;E)$ is an ordinary form times a section: `a * u` with `(u,) = E.sections("u")`. | `mu` |
 | Algebroid without axioms $A$ and its sections | `A = algebroid("A"); a1, a2, a3 = A.sections("u v w"); (muA,) = jacopy.forms("mu", degree=1, bundle=A.bundle)` | No axioms at all, only definitions. The defect formulas live here. | `A` |
 | Lie algebroid with anchor morphism $K$ | `K = algebroid("K", declare=("lie", "anchor-morphism")); k1, k2, k3 = K.sections("u v w"); (muK,) = jacopy.forms("mu", degree=1, bundle=K.bundle)` | `lie` = right-leibniz + antisymmetric + jacobi. | `K` |
 | Courant algebroid $C$ (with fibre metric) | `C = algebroid("C", declare=("courant",)); c1, c2, c3 = C.sections("u v w")` | `courant` = symmetric-part + metric-invariance + jacobi; fibre metric $g_C$. | `C` |
@@ -185,8 +185,9 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   $[D,E]=2\,D\circ E$). Without a relation no composition trades
   places: `d * a` is the composition `d(a ^ ·)`, and `d * a + a * d` is `d(a) ^ ·`, not zero.
   A square the library proves needs no declaration, and an operator spelling of it gets the
-  verdict of its applied spelling: `(d * d)(f) = 0` closes on a function as `d(d(f)) = 0` does,
-  and `(ι_X * ι_X)(w) = 0` on a form of a concrete degree as `ι_X(ι_X(w)) = 0` does. `d * d = 0`
+  verdict of its applied spelling: `jacopy.Act(d * d, f) = 0` closes on a function as `d(d(f)) = 0`
+  does, and `jacopy.Act(ι_X * ι_X, w) = 0` on a form of a concrete degree as `ι_X(ι_X(w)) = 0` does
+  (a product of operators is a composition; it is applied with `Act`, not called). `d * d = 0`
   as an operator identity is `d² = 0` in every degree, a theorem the library cites without a
   general derivation: it closes, like `d(d(w)) = 0` on a form, only when the cited
   `DSquaredZeroDefinition` is registered on the engine, and the proof names it among its cited

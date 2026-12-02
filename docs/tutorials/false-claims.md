@@ -128,8 +128,8 @@ print("rhs at (1, 2, -1):", rhs_value.subs(point))
 
 ```text
 model: R^3 seed=909666996476491335
-lhs at (1, 2, -1): 1972
-rhs at (1, 2, -1): 946
+lhs at (1, 2, -1): -837
+rhs at (1, 2, -1): -864
 ```
 
 Two different numbers: the claim is false in this model, hence false in general.
