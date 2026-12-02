@@ -862,27 +862,38 @@ def test_two_symbols_of_no_degree_have_no_sign():
         assert T._closed_paths(Product(s, t), rhs, _eng(w), w["reg"]) == []
 
 
-def test_a_graded_symbol_is_typed_a_graded_commutative_form_in_its_requirement():
-    """KT r4 K-4: ``Graded(k)`` on a plain symbol types it a k-form — the assumption the Koszul sign rests on, named
-    in ``requires``; ``NonCommuting`` is the way out for an algebra that is not graded commutative (Clifford
-    generators)."""
+class _MySymbol(Symbol):
+    pass
+
+
+@pytest.mark.parametrize("cls", [Symbol, _MySymbol], ids=["Symbol", "a caller's Symbol class"])
+@pytest.mark.parametrize("degree", [1, -1])
+def test_a_graded_symbol_swap_names_its_degree_and_the_absent_noncommuting(cls, degree):
+    """KT r4 K-4 / K1 r5 K-6 (fix round 5): the Koszul swap of two graded symbols rests on their ``Graded``
+    declarations and on the absence of ``NonCommuting`` (the algebra is graded commutative), both in ``requires``
+    on every path — for a caller's symbol class and a negative degree alike; no record glosses the declaration as
+    "graded commutative" (no such declaration exists). ``NonCommuting`` is the way out for an algebra that is not
+    graded commutative (Clifford generators): the swap stays open."""
     w = _world()
     reg = w["reg"]
-    p, q = Symbol("p"), Symbol("q")
+    p, q = cls("p"), cls("q")
     for x in (p, q):
-        reg.declare(x, Graded(1))
-    _closed_with(Product(p, q), Neg(Product(q, p)), w,
-                 "Graded(degree=1) on p (typed a form of degree 1: graded commutative)")
-    _closed_with(Product(p, p), Z, w, "typed a form of degree 1: graded commutative")
+        reg.declare(x, Graded(degree))
+    _closed_with(Product(p, q), Neg(Product(q, p)), w, f"Graded(degree={degree}) on p")
+    _closed_with(Product(p, q), Neg(Product(q, p)), w, "p has no NonCommuting declared")
+    for path in T.PATHS:
+        assert "graded commutative" not in _requires(T._run(path, Product(p, q), Neg(Product(q, p)), _eng(w), reg))
     assert T._closed_paths(Product(p, q), Product(q, p), _eng(w), reg) == []
     w = _world()
     reg = w["reg"]
-    e1, e2 = Symbol("e1"), Symbol("e2")
+    e1, e2 = cls("e1"), cls("e2")
     for x in (e1, e2):
-        reg.declare(x, Graded(1))
+        reg.declare(x, Graded(degree))
     reg.declare(e1, NonCommuting())
     for lhs, rhs in ((Product(e1, e2), Neg(Product(e2, e1))), (Product(e1, e1), Z), (Wedge(e1, e1), Z)):
         assert T._closed_paths(lhs, rhs, _eng(w), reg) == [], (lhs, rhs)
+    res = T._run("prove", Product(e1, e2), Neg(Product(e2, e1)), _eng(w), reg)
+    assert "graded commutative" not in _requires(res)
 
 
 # --------------------------------------------------------------------- #

@@ -21,7 +21,7 @@ from jacopy.central.objects.vector_field import VectorField
 from jacopy.central.tangent.tangent_expansion import tangent_engine
 from jacopy.core.expr import Neg, Product, Sum, Symbol
 from jacopy.core.properties import (
-    Antisymmetric, Closed, GradedAntisymmetric, NonDegenerate, Poisson, Scalar, SlotSymmetries, Symmetric,
+    Antisymmetric, Closed, Graded, GradedAntisymmetric, NonDegenerate, Poisson, Scalar, SlotSymmetries, Symmetric,
 )
 from jacopy.core.registry import PropertyRegistry, declaration_readers
 from jacopy.core.wedge import Wedge
@@ -200,3 +200,104 @@ def test_wrong_fix_an_ignored_restriction_closes_a_false_row(monkeypatch):
     reg.declare(Wedge(a, b), Symmetric())
     res = prove(Wedge(a, b), Neg(Wedge(b, a)), engine=tangent_engine(registry=reg), registry=reg)
     assert res.status == "CLOSED"
+
+
+# --------------------------------------------------------------------- #
+# K-SAG F26-T fix round 5, item 2 (K1 r5 K-1): a declaration refused     #
+# where it is read is a verdict on every path, never an escaped error    #
+# --------------------------------------------------------------------- #
+
+
+def _refused_where_read():
+    """``{label: (setup, the reason's text)}``: a declaration accepted when made and refused where it is read
+    (a predicate matching a node of a shape no judge reads; a ``Graded`` of a compound contradicted by an operand
+    re-declared after it), and a goal whose product holds the node."""
+    def pred(prop, pick, goal):
+        def setup(w):
+            target = pick(w)
+            w["reg"].declare_for_predicate(lambda e, _t=target: e is _t, prop)
+            return goal(w)
+        return setup
+
+    def later_graded(w):
+        reg, s = w["reg"], Symbol("s")
+        reg.declare(s, Graded(0))
+        sa = Product(s, w["a"])
+        reg.declare(sa, Graded(1))
+        reg.retract(s, Graded)
+        reg.declare(s, Graded(1))
+        return Product(sa, w["b"]), Neg(Product(w["b"], sa))
+
+    def every_wedge(w):
+        w["reg"].declare_for_predicate(lambda e: isinstance(e, Wedge), Symmetric())
+        return Wedge(w["a"], w["b"]), Neg(Wedge(w["b"], w["a"]))
+
+    swap = lambda x, y: (lambda w: (Product(w[x], w[y]), Neg(Product(w[y], w[x]))))  # noqa: E731
+    by_pred = "declared by a predicate that matches"
+    return {
+        "Scalar on a 1-form, a·b": (pred(Scalar(), lambda w: w["a"], swap("a", "b")), by_pred),
+        "Scalar on a 1-form, a∧b": (pred(Scalar(), lambda w: w["a"],
+                                         lambda w: (Wedge(w["a"], w["b"]), Neg(Wedge(w["b"], w["a"])))), by_pred),
+        "Scalar on an operator, D·E": (pred(Scalar(), lambda w: w["D"], swap("D", "E")), by_pred),
+        "Scalar on a bivector, P·a": (pred(Scalar(), lambda w: w["P"], swap("P", "a")), by_pred),
+        "Symmetric on a wedge": (every_wedge, by_pred),
+        "Closed on a vector field, X·Y": (pred(Closed(), lambda w: w["X"], swap("X", "Y")), by_pred),
+        "Poisson on a 1-form, a·b": (pred(Poisson(), lambda w: w["a"], swap("a", "b")), by_pred),
+        "Graded of s·a, s re-declared": (later_graded, "is declared Graded(1)"),
+    }
+
+
+def _refusal_world():
+    from jacopy.algebra.derivation import Derivation
+
+    reg, f, g, X, Y, a, b = _world()
+    (P,) = p_vectors("P", degree=2)
+    return dict(reg=reg, f=f, X=X, Y=Y, a=a, b=b, P=P, D=Derivation("D", 1), E=Derivation("E", 1))
+
+
+@pytest.mark.parametrize("label", sorted(_refused_where_read()))
+def test_a_declaration_refused_where_it_is_read_is_a_verdict_on_every_path(label):
+    """prove, search and EAS return RESIDUAL naming the refused declaration (the r5 escape: a report built on the
+    open verdict typed the goal again and the read-time refusal escaped as ``ConflictingDeclarationError``);
+    certify and show_equal refuse the chain with their ``ProofFailure``, as on any open goal."""
+    from jacopy.errors import ProofFailure
+    from jacopy.proof import certify
+    from jacopy.proof.result import Goal
+    from jacopy.proof.strategies import ExpandAndSimplify
+    from jacopy.proof.verifier import show_equal
+
+    setup, why = _refused_where_read()[label]
+    w = _refusal_world()
+    lhs, rhs = setup(w)
+    reg = w["reg"]
+    eng = tangent_engine(registry=reg)
+    for kwargs in ({}, {"method": "search", "prefer": "shortest"}, {"method": ExpandAndSimplify()}):
+        res = prove(lhs, rhs, engine=eng, registry=reg, **kwargs)
+        assert res.status == "RESIDUAL" and why in res.reason, (kwargs, res.status, res.reason)
+    with pytest.raises(ProofFailure):
+        certify(Goal(lhs, rhs), ExpandAndSimplify().prove(lhs, rhs, registry=reg, engine=eng), registry=reg,
+                engine=eng)
+    with pytest.raises(ProofFailure):
+        show_equal(lhs, rhs, engine=eng, registry=reg)
+
+
+def test_wrong_fix_a_report_that_types_the_goal_again_lets_the_refusal_escape(monkeypatch):
+    """WRONG-FIX (the r5 escape's shape): the report on an open verdict reads the factors' type under the
+    registry again (as the removed one-sided GradedCommutative report did) — the read-time refusal escapes
+    ``prove``."""
+    import jacopy.central.calculus.scalars as S
+    from jacopy.core.fields import iter_identity_nodes
+
+    real = S.order_conflicts
+
+    def typing_again(expr, registry):
+        for n in iter_identity_nodes(expr):
+            S.is_real_constant(n, registry, record=False)
+        return real(expr, registry)
+
+    monkeypatch.setattr(S, "order_conflicts", typing_again)
+    setup, _ = _refused_where_read()["Scalar on a 1-form, a·b"]
+    w = _refusal_world()
+    lhs, rhs = setup(w)
+    with pytest.raises(ConflictingDeclarationError):
+        prove(lhs, rhs, engine=tangent_engine(registry=w["reg"]), registry=w["reg"])

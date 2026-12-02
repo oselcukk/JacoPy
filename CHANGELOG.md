@@ -79,6 +79,11 @@ general). This changes what released code (0.1.0) may declare.
   contracts both form parts: `ι_X a * (c * u) − a * (ι_X c * u)`. The nested valued form was taken for the
   value and its term dropped, so `ι_X(a * (c * u)) = ι_X((c * u) * a)` closed, although `(c * u) * a =
   −a * (c * u)` in Ω(M; E).
+- The requirement of a plain symbol's `Graded(k)` declaration no longer adds "(typed a form of degree k:
+  graded commutative)": it missed a caller's `Symbol` subclass, stood on a symbol also declared
+  `NonCommuting` and named a form of negative degree. The assumption a Koszul swap of graded symbols rests
+  on is the absence of `NonCommuting`, which the swap records of each factor (`p has no NonCommuting
+  declared`).
 
 ### Breaking (K-SAG Phase 2.6, lane T stage T0.0: one degree reading judge)
 

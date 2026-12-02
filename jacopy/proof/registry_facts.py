@@ -243,13 +243,13 @@ def _reading(f) -> str:
     """What the library READS a declaration as, when it says more than its
     name: ``Graded(0)`` on a symbol makes it a function, and a function in
     operator position acts by multiplication (K-SAG F25-R, U open 4 — a
-    degree-0 OPERATOR is a ``Derivation`` subclass); ``Graded(k)`` of another
-    degree on a plain symbol types it a form of that degree, an element of a
-    graded-commutative algebra (K-SAG F26-T fix round 4, KT r4 K-4: the
-    assumption the Koszul sign of such a symbol rests on — a graded algebra
-    that is not graded commutative, Clifford or matrix-valued forms, is
-    declared ``NonCommuting`` too)."""
-    from jacopy.core.expr import Symbol
+    degree-0 OPERATOR is a ``Derivation`` subclass). Another degree says no
+    more than its name: the assumption a Koszul swap of a graded symbol rests
+    on (the algebra is graded commutative) is the absence of ``NonCommuting``,
+    which the swap records of each factor (K-SAG F26-T fix round 5, K1 r5
+    K-6: the gloss "typed a form of degree k: graded commutative" missed a
+    caller's symbol class, stood on a ``NonCommuting`` symbol and named a
+    form of negative degree)."""
     from jacopy.core.properties import Graded
     from jacopy.core.symbolic_degree import Degree
 
@@ -258,8 +258,6 @@ def _reading(f) -> str:
     degree = dict(f.value[1]).get("degree")
     if degree in (0, Degree.const(0)):
         return " (a function; acts by multiplication)"
-    if type(f.expr) is Symbol:
-        return f" (typed a form of degree {degree}: graded commutative)"
     return ""
 
 

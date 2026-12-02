@@ -144,8 +144,8 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   another symbolic degree is an equation the proof requires, not its parity).
   Graded on a plain symbol types it as a graded-commutative k-form; declare NonCommuting for a
   non-commutative graded algebra such as Clifford or matrix-valued forms. A proof that swaps
-  such a symbol lists `Graded(degree=1) on p (typed a form of degree 1: graded commutative)`
-  among its requirements. A multivector next to a form keeps its order: their mixed product
+  such a symbol lists `Graded(degree=1) on p` and `p has no NonCommuting declared` (the algebra
+  is graded commutative) among its requirements. A multivector next to a form keeps its order: their mixed product
   has no canonical sign law (`a * V` is the multivector-valued form `a ⊗ V`, and the library
   evaluates both orders on `X` to `a(X) * V`).
 - `GradedCommutative` was removed: the Koszul sign rule is a law of the product of a graded
