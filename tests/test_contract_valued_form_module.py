@@ -101,3 +101,20 @@ def test_no_swap_law_beyond_the_module(pair):
             "valued-valued": (Product(a, _u), Product(b, _v))}[pair]
     assert _closed_paths(Product(x, y), Product(y, x)) == []
     assert _closed_paths(Product(x, y), Neg(Product(y, x))) == []
+
+
+@pytest.mark.parametrize("value", sorted(_VALUES))
+@pytest.mark.parametrize("p,q", _DEGREES)
+def test_the_interior_contracts_both_form_parts_with_the_sign_of_the_first(value, p, q):
+    """``ι_X(α·(β·u)) = ι_Xα·(β·u) + (−1)^p α·ι_X(β·u)`` in every degree (gate r6 KT K-4: the round-5 test held
+    p = q = 1 only, so a constant ``−`` passed it); the other sign never closes."""
+    a, bu = _A[p], Product(_B[q], _VALUES[value])
+    lhs = Act(_iX, Product(a, bu))
+
+    def split(sign):
+        from jacopy.core.expr import Sum
+
+        return Sum(Product(Act(_iX, a), bu), _sign(sign, Product(a, Act(_iX, bu))))
+
+    assert _closed_paths(lhs, split(p)) == list(PATHS)
+    assert _closed_paths(lhs, split(p + 1)) == []

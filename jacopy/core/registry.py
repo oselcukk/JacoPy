@@ -332,7 +332,7 @@ _ANTICOMMUTING_GRADED = ("the parity of a graded value is read from its degree: 
                          "Graded(2*j + 1)) — a Graded declared on a form of another symbolic degree is an "
                          "equation, not its parity")
 _ANTICOMMUTING_SYMBOL = ("a plain symbol anticommutes by its degree: declare an odd Graded degree (Graded(1), or "
-                         "Graded(2*j + 1) for a symbolic one), which types it a form of that degree, an element of a "
+                         "Graded(2*j + 1) for a symbolic one), an element of that degree of a "
                          "graded-commutative algebra; for a graded algebra that is not graded commutative (Clifford "
                          "generators, matrix-valued forms) declare NonCommuting too")
 
@@ -385,21 +385,20 @@ def _anticommuting_removed(expr=None, cls=None, registry=None) -> str:
 
 
 _GRADED_COMMUTATIVE_REMOVED = (
-    "the Koszul sign rule is a law of the product of a graded algebra, not a property of one element: two values "
-    "trade places with the sign their degrees give (a form built with forms(..., degree=k); a plain symbol "
-    "declared Graded(k), which types it a form of that degree, with NonCommuting too for a graded algebra that is "
-    "not graded commutative); two operators compose and trade places only by a relation you declare, "
-    "registry.declare(AntiCommute(D, E)) or registry.declare(Commute(D, E)); a product of a multivector and a form "
-    "has no sign law, and its factors keep their order")
+    "the Koszul sign rule is a law of the product of a graded algebra, not a property of one element: two forms or "
+    "graded symbols trade places with the sign their degrees give (a form built with forms(..., degree=k); a plain "
+    "symbol declared Graded(k), an element of degree k of a graded-commutative algebra, with NonCommuting too for one "
+    "that is not graded commutative); two operators compose and trade places only by a relation you declare, "
+    "registry.declare(AntiCommute(D, E)) or registry.declare(Commute(D, E)); for a multivector and a form no swap "
+    "of their product is certified (none of its laws is canonical), and its factors keep their order")
 
 
 def _graded_commutative_removed(expr=None, cls=None, registry=None) -> str:
     """Why the removed ``GradedCommutative`` is refused on every subject
     (K-SAG F26-T fix round 5, the owner's ruling of 2026-12-02): the Koszul
     rule belongs to a graded algebra and its product, not to an element;
-    the sign of two values is read from their degrees, two operators trade
-    places by a declared relation, and the mixed multivector-form product
-    has no canonical sign law."""
+    which pairs swap, and why the mixed multivector-form product does not, is
+    :func:`~jacopy.central.calculus.scalars._order_by_typing`'s."""
     return _GRADED_COMMUTATIVE_REMOVED
 
 

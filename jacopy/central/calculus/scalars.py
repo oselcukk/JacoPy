@@ -597,9 +597,8 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
        and no declaration on ONE factor gives a composition a sign;
     6. the typing (THE type judge's factor classes, :func:`_order_by_typing`):
        two graded values swap with the Koszul sign of their degrees, a
-       function commutes with a value, operator compositions keep their
-       order, and a multivector next to a form keeps its order (no sign law
-       of that product). ``module=True`` asks the question of a ``C^∞``-module
+       function commutes with a value, and every other pair keeps its order
+       (which and why: there). ``module=True`` asks the question of a ``C^∞``-module
        (a linear slot's scalar pull-out): a function commutes with every
        value of known kind that is not an operator factor
        (:func:`~jacopy.central.objects.kind.commutes_with_functions`).
@@ -703,7 +702,18 @@ def commutator_vanishes(a: Expr, b: Expr, registry: Optional[PropertyRegistry]) 
 
 def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bool = False):
     """Step 6 of :func:`order_judgment`: the order the TYPING gives two
-    factors without order declarations (the product sort's classes)."""
+    factors without order declarations. THE place of the swap laws of two
+    factors, by the type judge's reading of ``a·b``
+    (:func:`~jacopy.central.objects.kind.signed_swap_reading`): a composition
+    keeps its order (step 4 reads the relations); a C∞ function commutes with
+    every element; two graded values (forms, functions, ``Graded`` symbols)
+    trade places with the Koszul sign of THE degree law. No other pair is
+    given a swap law, and its factors keep their order: for a multivector
+    beside a form none is canonical (three standard structures, three laws:
+    Ω ⊗ 𝔛 unsigned, the graded tensor product signed, the Clifford algebra of
+    T ⊕ T* neither); a form beside a section, a tensor or a valued form waits
+    for the typing of those products (what the library EVALUATES them to is
+    each evaluation rule's: ``(a·P)(X)``, ``ι_X``)."""
     from jacopy.core.symbolic_degree import Degree
     from jacopy.proof.judgment import Status, Verdict  # noqa: WPS433
 
@@ -711,8 +721,7 @@ def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bo
     from jacopy.central.objects.kind import product_factor_class, signed_swap_reading  # noqa: WPS433 - THE type judge
 
     try:
-        # THE type judge's reading of the product a·b (gate r3 ruling 1 / 1b): every signed swap below rests on it
-        reading = signed_swap_reading(a, b, registry)
+        reading = signed_swap_reading(a, b, registry)  # a composition, or a product of elements: THE type judge's
         ca, cb = product_factor_class(a, registry), product_factor_class(b, registry)
         if module and "scalar" in (ca, cb):
             from jacopy.central.objects.kind import commutes_with_functions  # noqa: WPS433
@@ -721,19 +730,14 @@ def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bo
             if (ca == "scalar" and cb == "scalar") or commutes_with_functions(other, registry):
                 return Verdict(Status.DEFINED, "function"), Degree.const(0)
             return Verdict(Status.UNRECOGNIZED, "order_operator"), None
-        if "op" in (ca, cb):
-            # operator composition (a Derivation, a commutator, a vector field, …): no implicit
-            # commutativity — only certified VALUES swap
+        if reading == "composition":
             return Verdict(Status.UNRECOGNIZED, "order_operator"), None
         if "scalar" in (ca, cb):
-            return Verdict(Status.DEFINED, "function"), Degree.const(0)  # a C∞ function commutes with values
-        if ca == "value" and cb == "value" and reading == "graded":
-            # implicit default: both graded VALUES → Koszul, the sign read by THE degree law
+            return Verdict(Status.DEFINED, "function"), Degree.const(0)
+        if "elem" not in (ca, cb):
             return Verdict(Status.DEFINED, "koszul"), _degree_of(a, registry) * _degree_of(b, registry)
     except ValueError:  # an ungraded factor (UngradedFactorError) has no order
         return Verdict(Status.UNRECOGNIZED, "order_ungraded"), None
-    # a multivector-type element next to another non-scalar: the Product reading (wedge vs
-    # composition) and the grading are not certified — keep the order
     return Verdict(Status.UNRECOGNIZED, "order_unknown"), None
 
 

@@ -30,14 +30,9 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
-from jacopy.algebra.derivation import Derivation
-from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, library_numeral
+from jacopy.core.expr import Expr, Integer, Neg, Product
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
-from jacopy.core.properties import (
-    Graded,
-    NonCommuting,
-)
-from jacopy.core.registry import PropertyRegistry, order_properties
+from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 
 
@@ -199,8 +194,8 @@ def _swap_behavior(
       passes a form or a function with a sign (``d·a ≠ −a·d``).
     * Both graded VALUES (forms, functions, symbols declared
       :class:`Graded` — the Koszul law of their degrees), swap produces
-      ``(-1)^{|a||b|}``. A multivector next to a form keeps its order
-      (that product has no sign law).
+      ``(-1)^{|a||b|}``. Every other pair keeps its order (the laws and
+      their limits: :func:`~jacopy.central.calculus.scalars._order_by_typing`).
 
     The answer is THE order judgment's
     (:func:`~jacopy.central.calculus.scalars.order_judgment`, K-SAG F25-6

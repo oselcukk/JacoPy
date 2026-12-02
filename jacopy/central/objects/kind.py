@@ -2726,9 +2726,9 @@ def signed_swap_reading(a, b, registry=None) -> str:
     — never by a reading of its own:
 
     * ``"graded"`` — neither factor is an operator (:func:`product_factor_class`
-      not ``"op"``): the product of values, the wedge reading; the sign of two
-      values is the degree law's (a multivector next to a form has no sign
-      law: the typing step keeps their order);
+      not ``"op"``): a product of elements, not a composition; which such
+      pairs trade places, and with which sign, is the typing step's
+      (:func:`~jacopy.central.calculus.scalars._order_by_typing`);
     * ``"composition"`` — otherwise: an operator factor composes, and no
       parity and no declaration on one factor gives a composition a sign:
       two operators trade places only by an order RELATION of the two

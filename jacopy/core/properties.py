@@ -368,9 +368,9 @@ class AntiCommuting(Property):
 
     * a form, a multivector: the parity is read from the degree
       (``Graded(2*j + 1)`` for a symbolic odd degree);
-    * a plain symbol: an odd ``Graded`` degree, which types it a form of
-      that degree (graded commutative; :class:`NonCommuting` too for a
-      graded algebra that is not graded commutative);
+    * a plain symbol: an odd ``Graded`` degree, an element of that degree of
+      a graded-commutative algebra (:class:`NonCommuting` too for a graded
+      algebra that is not graded commutative);
     * an operator: the relation itself, :class:`AntiCommute` /
       :class:`Commute` (or ``declare_anticommuting``).
 
@@ -383,8 +383,9 @@ class GradedCommutative(Property):
 
     The Koszul sign rule ``a*b = (-1)^{|a||b|} b*a`` is a law of the
     product of a given graded algebra, not a property of one element:
-    forms satisfy it under ``∧``, multivectors under ``∧``; the mixed
-    product of a multivector and a form has no canonical sign law, and an
+    forms satisfy it under ``∧``, multivectors under ``∧``; for the mixed
+    product of a multivector and a form no swap is certified (see
+    :func:`~jacopy.central.calculus.scalars._order_by_typing`), and an
     operator composition never has it (there the graded commutator is
     defined). Declared on a 1-form and a 3-vector, the marker signed their
     mixed product, against the library's own evaluation of it. Declaring it
@@ -394,15 +395,14 @@ class GradedCommutative(Property):
     :class:`~jacopy.errors.ConflictingDeclarationError`, naming what to
     declare instead:
 
-    * two values: nothing — their sign is read from their degrees (a form
-      built with ``forms(..., degree=k)``; a plain symbol declared
-      ``Graded(k)``, which types it a form of that degree, with
-      :class:`NonCommuting` too for a graded algebra that is not graded
+    * two forms or graded symbols: nothing — their sign is read from their
+      degrees (a form built with ``forms(..., degree=k)``; a plain symbol
+      declared ``Graded(k)``, an element of degree k of a graded-commutative
+      algebra, with :class:`NonCommuting` too for one that is not graded
       commutative, such as Clifford generators);
     * two operators: the relation itself, :class:`AntiCommute` /
       :class:`Commute`;
-    * a multivector next to a form: no sign law, the factors keep their
-      order.
+    * a multivector next to a form: nothing (no swap is certified).
 
     The class stays importable so that the refusal can say this.
     """

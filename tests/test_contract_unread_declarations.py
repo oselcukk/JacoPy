@@ -179,7 +179,7 @@ def test_a_removed_row_refuses_every_subject():
     # fix round 5: the sign of two values is their degrees', two operators trade places by a declared relation,
     # the mixed multivector-form product has no sign law
     shape = declaration_readers()[GradedCommutative][2]
-    for guide in ("Graded(k)", "AntiCommute(D, E)", "a multivector and a form has no sign law"):
+    for guide in ("Graded(k)", "AntiCommute(D, E)", "for a multivector and a form no swap of their product is certified"):
         assert guide in shape(expr=a), guide
 
 

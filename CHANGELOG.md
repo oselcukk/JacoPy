@@ -47,15 +47,18 @@ general). This changes what released code (0.1.0) may declare.
   `ι_X·ι_X = 0` as an operator identity has no rule and stays open. No other square closes.
 - `GradedCommutative` (a per-object Koszul sign marker) was removed too: the Koszul sign rule is a law of
   the product of a graded algebra, not a property of one element (forms satisfy it under `∧`, multivectors
-  under `∧`; the mixed product of a multivector and a form has no canonical sign law; an operator
+  under `∧`; for the mixed product of a multivector and a form no swap is certified, see below; an operator
   composition never has it). Declared on a 1-form `a` and a 3-vector `V`, it signed their mixed product,
   `a * V = -(V * a)`, while the library's own evaluations close `(a * V)(X) = a(X) * V = (V * a)(X)`: together
   `V = -V`. It is refused on every declaration route with `ConflictingDeclarationError`, naming what to
-  declare instead; the class stays importable. `Graded(k)` on a plain symbol types it a graded-commutative
-  k-form, so two such symbols swap with the Koszul sign of their `Graded` degrees; declare `NonCommuting` on a
-  graded symbol of an algebra that is not graded commutative (Clifford generators, matrix-valued forms). A
-  multivector next to a form keeps its order. The requirement records `… has no GradedCommutative declared`
-  are no longer produced (nothing reads the declaration).
+  declare instead; the class stays importable. `Graded(k)` on a plain symbol makes it an element of degree k
+  of a graded-commutative algebra, so two such symbols swap with the Koszul sign of their `Graded` degrees;
+  declare `NonCommuting` on a graded symbol of an algebra that is not graded commutative (Clifford
+  generators, matrix-valued forms). For a multivector next to a form no swap of their product is certified,
+  and its factors keep their order: three standard structures give three laws (multivector-valued forms,
+  unsigned; the graded tensor product, signed; the Clifford algebra of `T ⊕ T*`, neither), none canonical; the
+  library's evaluation of the product (`(a * V)(X) = a(X) * V`) is its evaluation rule. The requirement
+  records `… has no GradedCommutative declared` are no longer produced (nothing reads the declaration).
 - Migration of `GradedCommutative`: two values, `reg.declare(x, GradedCommutative())` → nothing (a form's
   degree gives the sign; a plain symbol declares `Graded(k)`); two operators → `reg.declare(AntiCommute(D,
   E))` / `reg.declare(Commute(D, E))`; a multivector and a form → no declaration states a sign of their
@@ -76,9 +79,10 @@ general). This changes what released code (0.1.0) may declare.
 ### Fixed (K-SAG Phase 2.6, lane T fix round 5)
 
 - The interior product of a form times a bundle-valued (or multivector-valued) form, `ι_X(a * (c * u))`,
-  contracts both form parts: `ι_X a * (c * u) − a * (ι_X c * u)`. The nested valued form was taken for the
-  value and its term dropped, so `ι_X(a * (c * u)) = ι_X((c * u) * a)` closed, although `(c * u) * a =
-  −a * (c * u)` in Ω(M; E).
+  contracts both form parts: `ι_X a * (c * u) + (−1)^p a * (ι_X c * u)` (p = |a|). The nested valued form was
+  taken for the value and its term dropped, so for odd p and |c| `ι_X(a * (c * u)) = ι_X((c * u) * a)` closed,
+  although `(c * u) * a = (−1)^{p|c|} a * (c * u)` in Ω(M; E) (and for an even p the dropped term made
+  `ι_X(a * (c * u)) = ι_X a * (c * u)` close).
 - The requirement of a plain symbol's `Graded(k)` declaration no longer adds "(typed a form of degree k:
   graded commutative)": it missed a caller's `Symbol` subclass, stood on a symbol also declared
   `NonCommuting` and named a form of negative degree. The assumption a Koszul swap of graded symbols rests

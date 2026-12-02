@@ -163,6 +163,26 @@ def test_wrong_fix_a_signed_verdict_without_the_reading_is_red(name):
     assert bad, name
 
 
+def test_wrong_fix_the_typing_step_without_the_reading_signs_a_composition(monkeypatch):
+    """WRONG-FIX, by behaviour (gate r6 KY K-1): the typing step tells a composition from a product of
+    elements by the type judge's reading alone. With a reading that calls every product graded, an abstract
+    operator of degree 1 passes a 1-form with the Koszul sign: ``D·a = −(a·D)`` closes. With the real reading
+    it stays open (no relation of D and a is stated)."""
+    from jacopy.central.objects import kind
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
+    from jacopy.proof.result import prove
+
+    D, (a,) = Derivation("D", 1), forms("a", degree=1)
+
+    def status():
+        reg = PropertyRegistry()
+        return prove(Product(D, a), Neg(Product(a, D)), engine=tangent_engine(registry=reg), registry=reg).status
+
+    assert status() != "CLOSED"
+    monkeypatch.setattr(kind, "signed_swap_reading", lambda x, y, registry=None: "graded")
+    assert status() == "CLOSED"
+
+
 def test_wrong_fix_a_new_signed_swap_source_elsewhere_is_red():
     src = ("def sort_my_way(a, b, registry):\n"
            "    if registry.has(a, Graded) and registry.has(b, Graded):\n"

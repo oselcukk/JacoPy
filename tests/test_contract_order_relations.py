@@ -632,7 +632,7 @@ _AC_SUBJECTS = {
     "a 1-vector (a vector field)": (lambda w: p_vectors("V", degree=1)[0], "AntiCommute(D, E)"),
     "a function": (lambda w: w["f2"], "Graded(2*j + 1)"),
     "a plain symbol": (lambda w: w["s"], "declare an odd Graded degree (Graded(1), or Graded(2*j + 1) for a "
-                                         "symbolic one), which types it a form of that degree"),
+                                         "symbolic one), an element of that degree of a graded-commutative algebra"),
 }
 
 
@@ -694,7 +694,8 @@ _GC_SUBJECTS = {
 }
 #: what the refusal names instead: the degrees of two values, the relation of two operators, no law of the mixed
 #: multivector-form product
-_GC_GUIDANCE = ("Graded(k)", "forms(..., degree=k)", "AntiCommute(D, E)", "a multivector and a form has no sign law")
+_GC_GUIDANCE = ("Graded(k)", "forms(..., degree=k)", "AntiCommute(D, E)",
+                "for a multivector and a form no swap of their product is certified")
 
 
 @pytest.mark.parametrize("label", sorted(_GC_SUBJECTS))
@@ -795,7 +796,7 @@ def test_wrong_fix_without_the_graded_commutative_refusal_nothing_reads_it(monke
     swap of experiment K stays open."""
     w, a, V, X = _experiment_k()
     monkeypatch.setattr(PropertyRegistry, "_removed_declaration_refusal", staticmethod(lambda *a, **k: None))
-    with pytest.raises(ConflictingDeclarationError, match="no sign law.*would be lost"):
+    with pytest.raises(ConflictingDeclarationError, match="no swap of their product is certified.*would be lost"):
         w["reg"].declare(a, GradedCommutative())
     monkeypatch.setattr(PropertyRegistry, "_unread_declaration_conflict", lambda self, *a, **k: None)
     for x in (a, V):

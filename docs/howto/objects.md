@@ -137,17 +137,22 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   simplification that expands or regroups it would lose a restriction stated of it. So
   `reg.declare(f + g, NonCommuting())`, or the same declaration for a whole compound class,
   raises `ConflictingDeclarationError`.
-- A parity is read from the degree alone. Two forms, multivectors or graded symbols swap in
-  a product with the Koszul sign of their degrees (`a * b = -b * a` for two 1-forms,
-  `a * a = 0`); a symbolic odd degree is given as such: a form is built with
+- A parity is read from the degree alone. Two forms or graded symbols swap in a product with
+  the Koszul sign of their degrees (`a * b = -b * a` for two 1-forms, `a * a = 0`; two
+  multivectors swap in `jacopy.wedge`, their `*` product is not defined); a symbolic odd
+  degree is given as such: a form is built with
   `degree=2*j + 1`, a symbol declares `Graded(2*j + 1)` (a `Graded` declared on a form of
   another symbolic degree is an equation the proof requires, not its parity).
-  Graded on a plain symbol types it as a graded-commutative k-form; declare NonCommuting for a
-  non-commutative graded algebra such as Clifford or matrix-valued forms. A proof that swaps
+  `Graded(k)` on a plain symbol makes it an element of degree k of a graded-commutative
+  algebra; declare NonCommuting for a non-commutative graded algebra such as Clifford or
+  matrix-valued forms. A proof that swaps
   such a symbol lists `Graded(degree=1) on p` and `p has no NonCommuting declared` (the algebra
-  is graded commutative) among its requirements. A multivector next to a form keeps its order: their mixed product
-  has no canonical sign law (`a * V` is the multivector-valued form `a ⊗ V`, and the library
-  evaluates both orders on `X` to `a(X) * V`).
+  is graded commutative) among its requirements. For a multivector next to a form no swap of
+  their product is certified, and the factors keep their order: three standard structures
+  give three laws (multivector-valued forms `Ω ⊗ 𝔛`, unsigned; the graded tensor product,
+  signed; the Clifford algebra of `T ⊕ T*`, neither) and none is the canonical one. What the
+  library evaluates the product to is its evaluation rule: `a * V` is the multivector-valued
+  form `a ⊗ V`, and both orders evaluate on `X` to `a(X) * V`.
 - `GradedCommutative` was removed: the Koszul sign rule is a law of the product of a graded
   algebra, not a property of one element. Declaring it is refused on every route with
   `ConflictingDeclarationError`, naming what to declare instead (the degree of a value, the
