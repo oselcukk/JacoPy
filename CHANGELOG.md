@@ -73,6 +73,13 @@ general). This changes what released code (0.1.0) may declare.
   its forcing citations, the read-time parity contradictions it produced, and the wedge parity condition
   it added (`scalars.order_parities`). The joint integer check of the symbolic `Graded` declarations stays.
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 5)
+
+- The interior product of a form times a bundle-valued (or multivector-valued) form, `ι_X(a * (c * u))`,
+  contracts both form parts: `ι_X a * (c * u) − a * (ι_X c * u)`. The nested valued form was taken for the
+  value and its term dropped, so `ι_X(a * (c * u)) = ι_X((c * u) * a)` closed, although `(c * u) * a =
+  −a * (c * u)` in Ω(M; E).
+
 ### Breaking (K-SAG Phase 2.6, lane T stage T0.0: one degree reading judge)
 
 A node's degree is read in one place (`central/objects/kind.py`: `own_degree`, `declared_graded`,

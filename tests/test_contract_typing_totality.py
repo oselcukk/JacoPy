@@ -540,6 +540,40 @@ def test_wrong_fix_the_generic_leibniz_split_contracts_the_value(monkeypatch):
     assert holds_bad(pr.product_rule(lhs, reg))
 
 
+_PATHS = ("prove", "search", "eas")
+
+
+def _closed_on(lhs, rhs, eng, reg):
+    from jacopy.proof.strategies import ExpandAndSimplify
+
+    kwargs = {"prove": {}, "search": {"method": "search", "prefer": "shortest"}, "eas": {"method": ExpandAndSimplify()}}
+    return [p for p in _PATHS if prove(lhs, rhs, engine=eng, registry=reg, **kwargs[p]).status == "CLOSED"]
+
+
+@pytest.mark.parametrize("value", ["u", "P"])
+def test_the_interior_of_a_form_times_a_valued_form_contracts_both_form_parts(value):
+    """K-SAG F26-T fix round 5 (the swap / evaluation matrix): ``ι_Y(a·(c·u))`` for a 1-form ``a`` and an
+    E-valued (or multivector-valued) 1-form ``c·u`` is ``ι_Y a·(c·u) − a·(ι_Y c·u)``: the nested valued form is
+    no value, its form part is contracted too. The split that took ``c·u`` for the value dropped the second
+    term, so ``ι_Y(a·(c·u)) = ι_Y((c·u)·a)`` closed while ``(c·u)·a = −a·(c·u)`` in Ω(M; E)."""
+    from jacopy.algebra.derivation import Act
+    from jacopy.central.objects import forms
+    from jacopy.central.objects.interior import Interior
+    from jacopy.core.expr import Product
+
+    W, _ = _nodes()
+    Y, a, reg = W["Y"], W["a"], W["reg"]
+    (c,) = forms("c", degree=1)
+    cu = Product(c, W[value])
+    eng = tangent_engine(registry=reg)
+    iY = Interior(Y)
+    full = Sum(Product(Act(iY, a), cu), Neg(Product(a, Product(Act(iY, c), W[value]))))
+    assert _closed_on(Act(iY, Product(a, cu)), full, eng, reg) == list(_PATHS)
+    assert _closed_on(Act(iY, Product(a, cu)), Product(Act(iY, a), cu), eng, reg) == []
+    assert _closed_on(Act(iY, Product(a, cu)), Neg(Act(iY, Product(cu, a))), eng, reg) == list(_PATHS)
+    assert _closed_on(Act(iY, Product(a, cu)), Act(iY, Product(cu, a)), eng, reg) == []
+
+
 def _tce():
     from jacopy.central.objects import PVector, forms, vector_fields
     from jacopy.central.objects.tensor import Tensor

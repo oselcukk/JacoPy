@@ -316,9 +316,13 @@ def _valued_form_split(op: Expr, prod: Product, registry):
 
     if type(op) is not Interior or kind_of(prod, registry).kind != "valued_form":
         return None
-    forms = [c for c in prod.children if kind_of(c, registry).kind in ("function", "form", "zero")]
-    values = [c for c in prod.children if kind_of(c, registry).kind not in ("function", "form", "zero")]
-    if len(values) != 1 or not forms:
+    kinds = [kind_of(c, registry).kind for c in prod.children]
+    forms = [c for c, k in zip(prod.children, kinds) if k in ("function", "form", "zero")]
+    values = [c for c, k in zip(prod.children, kinds) if k not in ("function", "form", "zero")]
+    if len(values) != 1 or not forms or "valued_form" in kinds:
+        # a valued form among the factors (α·(β·u)) is no value: ι_X contracts its form part too, by the graded
+        # Leibniz split over the factors (K-SAG F26-T fix round 5: ι_X(α·(β·u)) gave ι_X α·(β·u), the term
+        # −α·ι_X(β·u) dropped)
         return None
     form_part = forms[0] if len(forms) == 1 else Product(*forms)
     return Product(_expand_act(op, form_part, registry), values[0])
