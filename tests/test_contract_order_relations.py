@@ -423,6 +423,62 @@ def test_d_squared_has_one_verdict_in_every_spelling(label):
             assert any("d² = 0" in p.name for p in cited), (label, path)
 
 
+def _not_d_squared(w):
+    """Products and powers of ``d`` that are NOT ``d² = 0``: ``d`` not adjacent to ``d`` (``d∘ι_X∘d = d∘L_X``,
+    ``d(f·dω) = df∧dω``) and the first power (``d**1 = d``)."""
+    from jacopy.core.expr import Power
+
+    d, iX, f2 = w["d"], w["iX"], w["f2"]
+    return {
+        "nonadjacent": {"d·ι_X·d": Product(d, iX, d), "(d·ι_X)·d": Product(Product(d, iX), d),
+                        "d·f2·d": Product(d, f2, d), "(d·ι_X·d)(w)": Act(Product(d, iX, d), w["w"])},
+        "first power": {"d**1": Power(d, Integer(1)), "(d**1)(w)": Act(Power(d, Integer(1)), w["w"]),
+                        "(d**1)(a)": Act(Power(d, Integer(1)), w["a"])},
+    }
+
+
+def test_the_cited_d_squared_needs_two_adjacent_d():
+    """K1 r5 K-7 (mutant MG: "two d anywhere in the product"): the cited ``d² = 0`` closes a product only where two
+    ``d`` stand next to each other; ``d·ι_X·d = 0`` and ``d·f2·d = 0`` are false and close on no path, with the
+    citation or without it."""
+    w = _world()
+    for label, lhs in _not_d_squared(w)["nonadjacent"].items():
+        assert T._closed_paths(lhs, Z, _cited(w), w["reg"]) == [], label
+        assert T._closed_paths(lhs, Z, _eng(w), w["reg"]) == [], label
+
+
+def test_the_cited_d_squared_needs_a_power_of_at_least_two():
+    """K1 r5 K-7 (mutant MH: the power threshold lowered to 1): ``d**1`` is ``d``, and ``d**1 = 0``,
+    ``(d**1)(w) = 0`` are false and close on no path, with the citation or without it."""
+    w = _world()
+    for label, lhs in _not_d_squared(w)["first power"].items():
+        assert T._closed_paths(lhs, Z, _cited(w), w["reg"]) == [], label
+        assert T._closed_paths(lhs, Z, _eng(w), w["reg"]) == [], label
+
+
+@pytest.mark.parametrize("mutant", ["nonadjacent", "first power"])
+def test_wrong_fix_the_cited_d_squared_shape_widened(mutant, monkeypatch):
+    """WRONG-FIX (K1 r5 mutants MG and MH): the cited rule's shape widened — two ``d`` anywhere in a product, or a
+    power from 1 — closes a false row of the guard above."""
+    from jacopy.central.tangent.cartan_rules import DSquaredZeroDefinition
+    from jacopy.core.expr import Power
+
+    real = DSquaredZeroDefinition._matches_shape
+
+    def widened(self, expr):
+        if mutant == "nonadjacent" and isinstance(expr, Product):
+            return sum(1 for x in expr.children if self._tm_d(x)) >= 2
+        if mutant == "first power" and isinstance(expr, Power):
+            k = expr.exponent_value()
+            return self._tm_d(expr.base) and k is not None and k.denominator == 1 and k >= 1
+        return real(self, expr)
+
+    monkeypatch.setattr(DSquaredZeroDefinition, "_matches_shape", widened)
+    w = _world()
+    rows = _not_d_squared(w)[mutant]
+    assert any(T._closed_paths(lhs, Z, _cited(w), w["reg"]) for lhs in rows.values()), mutant
+
+
 def test_the_interior_square_closes_where_its_applied_spelling_closes():
     """``ι_X(ι_X(ω)) = 0`` closes on forms of a concrete degree (the evaluation's alternation), not on a form of
     symbolic degree; ``(ι_X·ι_X)(ω)`` has the same verdict on every path, and the bare ``ι_X·ι_X = 0`` — a
