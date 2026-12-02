@@ -417,8 +417,8 @@ def _translate_fact(expr, prop_cls, value, raw, abstraction: Abstraction, out: l
         # the placeholder's order reading / an absence it answered stands for that reading of EVERY node of
         # its source's identity graph (the library twin's rule reads the nodes it sees there): each is
         # recorded of its node (an order read raw: the order judgment reads raw). Beyond NC, an absence
-        # of another class reaches a placeholder: ``GradedCommutative`` in ``⟨c, f·X⟩ = f·⟨c, X⟩`` for
-        # ``c = MySum(a, b)``, where the twin states it of ``a`` and ``b`` (E-FIX-2, K1 r2 K-1)
+        # of any other class a rule reads of a placeholder is stated the same way (E-FIX-2, K1 r2 K-1: in
+        # ``⟨c, f·X⟩ = f·⟨c, X⟩`` for ``c = MySum(a, b)`` the twin states its absences of ``a`` and ``b``)
         raw = raw or order
         for count, n in enumerate(iter_identity_nodes(restored)):
             if count >= ABSTRACTION_BUDGET:

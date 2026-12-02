@@ -2720,15 +2720,16 @@ def abstract_derivation_atom(e) -> bool:
 
 def signed_swap_reading(a, b, registry=None) -> str:
     """THE type judge's reading of the product ``a·b`` for a SIGNED swap
-    (``a·b = ±b·a`` by a ``GradedCommutative`` declaration or by the Koszul
-    default; K-SAG F26-T T0 gate r3, ruling 1). Every code path that trades
-    two factors of a product asks it through THE order judgment
+    (``a·b = ±b·a`` by the Koszul sign of the degrees; K-SAG F26-T T0 gate
+    r3, ruling 1). Every code path that trades two factors of a product asks
+    it through THE order judgment
     (:func:`~jacopy.central.calculus.scalars.order_judgment`) — never by a
     reading of its own:
 
     * ``"graded"`` — neither factor is an operator (:func:`product_factor_class`
-      not ``"op"``): the product of values, the wedge reading; the sign is
-      the degree law's;
+      not ``"op"``): the product of values, the wedge reading; the sign of two
+      values is the degree law's (a multivector next to a form has no sign
+      law: the typing step keeps their order);
     * ``"composition"`` — otherwise: an operator factor composes, and no
       parity and no declaration on one factor gives a composition a sign:
       two operators trade places only by an order RELATION of the two

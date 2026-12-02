@@ -17,9 +17,9 @@ Two-way ratchet, no allow list:
   judgment alone. The factor classes of a product are THE type judge's (``kind.product_factor_class``): no library
   module but ``kind.py`` defines a function of that role.
 * **At runtime.** Over a corpus of factor pairs (operators the library knows, abstract derivation atoms, forms
-  of each parity, functions, vector fields) under each declaration (``GradedCommutative`` on every value, order
-  relations of operators, none), the entries that reorder a product (the product sort, the simplifier) are run; a
-  result that trades two non-constant factors holding an operator must rest on THE type judge's reading of that
+  of each parity, functions, vector fields) under each declaration (order relations of operators, none; the
+  per-object ``GradedCommutative`` is removed, fix round 5), the entries that reorder a product (the product
+  sort, the simplifier) are run; a result that trades two non-constant factors holding an operator must rest on THE type judge's reading of that
   pair, asked during the run; where the reading is ``composition`` the trade must rest on the relation of the
   pair, asked during the run and found (two values traded by the wedge's own graded symmetry are the graded
   reading itself). A swap path that does not ask is red (the mutant below); a relation read outside the judge is
@@ -42,7 +42,7 @@ from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM
 from jacopy.core.expr import Neg, Product
 from jacopy.core.order import structural_key
-from jacopy.core.properties import AntiCommute, Commute, GradedCommutative
+from jacopy.core.properties import AntiCommute, Commute
 from jacopy.core.registry import PropertyRegistry
 
 ROOT = pathlib.Path(jacopy.__file__).parent
@@ -165,7 +165,7 @@ def test_wrong_fix_a_signed_verdict_without_the_reading_is_red(name):
 
 def test_wrong_fix_a_new_signed_swap_source_elsewhere_is_red():
     src = ("def sort_my_way(a, b, registry):\n"
-           "    if registry.has(a, GradedCommutative) and registry.has(b, GradedCommutative):\n"
+           "    if registry.has(a, Graded) and registry.has(b, Graded):\n"
            "        return Verdict(Status.DEFINED, 'anticommute'), -1\n")
     bad, _ = _unread_signed_sites([("algorithms/sort_product.py", ast.parse(src).body[0])])
     assert bad
@@ -276,15 +276,8 @@ def _traded(out, x, y) -> bool:
 
 
 def _declare_scenario(scenario, reg, at):
-    """``GradedCommutative`` on every value (refused on an operator, where it is not made); the caller's order
-    relations of the operators the table accepts; or nothing."""
-    if scenario == "GradedCommutative":
-        for e in at.values():
-            try:
-                reg.declare(e, GradedCommutative())
-            except Exception:  # noqa: BLE001 - refused on an operator: not made
-                pass
-    elif scenario == "relations":
+    """The caller's order relations of the operators the table accepts; or nothing."""
+    if scenario == "relations":
         reg.declare(AntiCommute(at["D1"], at["E1"]))
         reg.declare(AntiCommute(at["D1"], at["D1"]))
         reg.declare(Commute(at["D1"], at["d"]))
@@ -310,7 +303,7 @@ def _run_corpus(monkeypatch):
     monkeypatch.setattr(K_, "signed_swap_reading", spy)
     monkeypatch.setattr(K_, "operator_relation", relation_spy)
     bad = []
-    for scenario in ("GradedCommutative", "relations", None):
+    for scenario in ("relations", None):
         reg, at = _atoms()
         _declare_scenario(scenario, reg, at)
         for (nx, x), (ny, y) in itertools.product(at.items(), repeat=2):

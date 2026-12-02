@@ -250,12 +250,12 @@ def test_oracle_has_no_model_of_an_order_declaration():
 
 #: Every function of the library that reads a NonCommuting / GradedCommutative declaration
 #: (a registry has / get / lookup / peek / lookup_all naming the class). Two-way: a new reader is an error
-#: (route it through THE order judgment, or list it with a reason); a stale entry is an error.
+#: (route it through THE order judgment, or list it with a reason); a stale entry is an error. GradedCommutative
+#: is removed (K-SAG F26-T fix round 5): it has no reader, and a new one is an error.
 ORDER_READERS = {
     ("central/calculus/scalars.py", "order_profile"): "THE order judgment's scan",
     ("central/calculus/scalars.py", "order_judgment"): "THE order judgment (the factor's own declarations, recorded)",
     ("central/calculus/scalars.py", "_record_order_reads"): "THE order judgment's record of what it relied on",
-    ("central/calculus/scalars.py", "_order_by_typing"): "THE order judgment's typing step (GradedCommutative)",
     ("central/calculus/scalars.py", "declared_real_constant"):
         "the Scalar contract (an R-constant is no order question: NonCommuting denies constancy)",
     ("central/calculus/scalars.py", "is_real_constant"): "the Scalar contract's structural closure",
@@ -268,9 +268,6 @@ ORDER_READERS = {
     ("central/calculus/scalars.py", "record_order_scan"):
         "the record of an ACCEPTED move: the raw reads of every node of the factor's tree (KS-8, F26-KO K-3); "
         "the answer is order_profile's",
-    ("central/calculus/scalars.py", "one_sided_graded_commutative"):
-        "a report on an open verdict: names a product whose factors are GradedCommutative on one side only "
-        "(K-SAG F26-T AC step, ruling 3); untracked, never a licence",
     ("oracle/realize.py", "_order_unsupported"):
         "the oracle: a declared form / multivector / vector field has no model (UNSUPPORTED; F26-KO K-1)",
 }

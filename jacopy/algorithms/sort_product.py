@@ -35,7 +35,6 @@ from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, library_nume
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 from jacopy.core.properties import (
     Graded,
-    GradedCommutative,
     NonCommuting,
 )
 from jacopy.core.registry import PropertyRegistry, order_properties
@@ -198,11 +197,10 @@ def _swap_behavior(
       degree alone would silently "prove" ``X∘Y = Y∘X`` for degree-0
       operators, and an operator whose action the library knows never
       passes a form or a function with a sign (``d·a ≠ −a·d``).
-    * Both carry :class:`GradedCommutative` (two values),
-      ``(-1)^{|a||b|}``.
-    * Both plain :class:`Graded` VALUES (forms, functions,
-      multivectors — the implicit Koszul default), swap produces
-      ``(-1)^{|a||b|}``.
+    * Both graded VALUES (forms, functions, symbols declared
+      :class:`Graded` — the Koszul law of their degrees), swap produces
+      ``(-1)^{|a||b|}``. A multivector next to a form keeps its order
+      (that product has no sign law).
 
     The answer is THE order judgment's
     (:func:`~jacopy.central.calculus.scalars.order_judgment`, K-SAG F25-6

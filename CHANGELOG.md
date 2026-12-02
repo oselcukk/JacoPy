@@ -45,13 +45,21 @@ general). This changes what released code (0.1.0) may declare.
   is the cited theorem `d² = 0`: it closes, like `d(d(ω)) = 0` on a form, only with
   `DSquaredZeroDefinition` registered on the engine, and the proof lists it among `theorems_cited`.
   `ι_X·ι_X = 0` as an operator identity has no rule and stays open. No other square closes.
-- `GradedCommutative` is refused on an operator (a derivation, a vector field, a class of them) and on a
-  class that holds operator classes (`Expr`, `Atom`). It changes no verdict: `Graded(k)` on a plain symbol
-  types it a graded-commutative k-form, so the Koszul sign comes from the `Graded` degrees (the
-  requirement reads `Graded(degree=1) on p (typed a form of degree 1: graded commutative)`); declare
-  `NonCommuting` on a graded symbol of an algebra that is not graded commutative (Clifford generators,
-  matrix-valued forms). A product in which it is declared on some factors only, or in which it reaches an
-  operator, is named in the reason of a goal left open.
+- `GradedCommutative` (a per-object Koszul sign marker) was removed too: the Koszul sign rule is a law of
+  the product of a graded algebra, not a property of one element (forms satisfy it under `∧`, multivectors
+  under `∧`; the mixed product of a multivector and a form has no canonical sign law; an operator
+  composition never has it). Declared on a 1-form `a` and a 3-vector `V`, it signed their mixed product,
+  `a * V = -(V * a)`, while the library's own evaluations close `(a * V)(X) = a(X) * V = (V * a)(X)`: together
+  `V = -V`. It is refused on every declaration route with `ConflictingDeclarationError`, naming what to
+  declare instead; the class stays importable. `Graded(k)` on a plain symbol types it a graded-commutative
+  k-form, so two such symbols swap with the Koszul sign of their `Graded` degrees; declare `NonCommuting` on a
+  graded symbol of an algebra that is not graded commutative (Clifford generators, matrix-valued forms). A
+  multivector next to a form keeps its order. The requirement records `… has no GradedCommutative declared`
+  are no longer produced (nothing reads the declaration).
+- Migration of `GradedCommutative`: two values, `reg.declare(x, GradedCommutative())` → nothing (a form's
+  degree gives the sign; a plain symbol declares `Graded(k)`); two operators → `reg.declare(AntiCommute(D,
+  E))` / `reg.declare(Commute(D, E))`; a multivector and a form → no declaration states a sign of their
+  product (none is canonical).
 - Migration. A form: `reg.declare(a, AntiCommuting())` → nothing (a 1-form is odd by its degree), or
   `Graded(2*j + 1)` for a symbol of a symbolic odd degree; a form of a symbolic odd degree is built with
   `degree=2*j + 1` (a `Graded` declared on a form of another symbolic degree, `degree=k`, is an equation

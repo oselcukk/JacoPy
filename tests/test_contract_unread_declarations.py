@@ -150,30 +150,37 @@ def test_every_read_row_names_a_reader_that_exists():
 
 
 def test_a_removed_row_refuses_every_subject():
-    """K-SAG F26-T (AC step): the only "removed" row is the per-object ``AntiCommuting``; its shape refuses
-    every subject kind with a reason naming what to declare instead (two-way: no other row is "removed", and no
-    subject is accepted)."""
+    """K-SAG F26-T: the "removed" rows are the per-object ``AntiCommuting`` (AC step) and ``GradedCommutative``
+    (fix round 5); each shape refuses every subject kind with a reason naming what to declare instead (two-way:
+    no other row is "removed", and no subject is accepted)."""
     from jacopy.algebra.derivation import Derivation
-    from jacopy.core.properties import AntiCommuting
+    from jacopy.core.properties import AntiCommuting, GradedCommutative
 
     removed = {k for k, (role, _, _) in declaration_readers().items() if role == "removed"}
-    assert removed == {AntiCommuting}
-    role, readers, shape = declaration_readers()[AntiCommuting]
-    assert readers == ()
+    assert removed == {AntiCommuting, GradedCommutative}
     reg, f, g, X, Y, a, b = _world()
     (q,) = p_vectors("q", degree=1)
     subjects = [dict(expr=Derivation("D", 1)), dict(expr=X), dict(expr=a), dict(expr=q), dict(expr=f),
                 dict(expr=Symbol("s")), dict(cls=Derivation), dict(cls=VectorField), dict(cls=Form),
                 dict(cls=Symbol), dict()]
-    for subject in subjects:
-        why = shape(registry=reg, **subject)
-        assert isinstance(why, str) and why, subject
+    for klass in (AntiCommuting, GradedCommutative):
+        role, readers, shape = declaration_readers()[klass]
+        assert readers == ()
+        for subject in subjects:
+            why = shape(registry=reg, **subject)
+            assert isinstance(why, str) and why, (klass, subject)
+    shape = declaration_readers()[AntiCommuting][2]
     assert "AntiCommute(D, E)" in shape(expr=Derivation("D", 1))
     assert "Graded(2*j + 1)" in shape(expr=a)
     # fix round 4 (KT r4 K-4): a plain symbol is told its odd Graded degree (which types it a graded-commutative
-    # form) and NonCommuting for an algebra that is not graded commutative — GradedCommutative changes no verdict
+    # form) and NonCommuting for an algebra that is not graded commutative
     assert "declare an odd Graded degree" in shape(expr=Symbol("s"))
     assert "NonCommuting" in shape(expr=Symbol("s"))
+    # fix round 5: the sign of two values is their degrees', two operators trade places by a declared relation,
+    # the mixed multivector-form product has no sign law
+    shape = declaration_readers()[GradedCommutative][2]
+    for guide in ("Graded(k)", "AntiCommute(D, E)", "a multivector and a form has no sign law"):
+        assert guide in shape(expr=a), guide
 
 
 def _importable(importlib, name):

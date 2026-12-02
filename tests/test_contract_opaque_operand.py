@@ -1561,42 +1561,46 @@ def test_wrong_fix_a_graded_accepted_against_the_type_closes_the_ke_r3_rows(monk
 
 
 # --------------------------------------------------------------------- #
-# E-FIX-2 (K1 r2 K-1): a non-order absence read of a placeholder         #
+# E-FIX-2 (K1 r2 K-1): an absence read of a placeholder                   #
 # --------------------------------------------------------------------- #
 
 
-def _gc_goal():
+def _absence_goal():
     f, X, a, b = W["f"], W["X"], W["a"], W["b"]
     c, lc = MySum(a, b), Sum(a, b)
     return ((Pairing(c, Product(f, X)), Product(f, Pairing(c, X))),
             (Pairing(lc, Product(f, X)), Product(f, Pairing(lc, X))))
 
 
-def _gc_facts(res):
-    from jacopy.core.properties import GradedCommutative
+def _absences_of(res, names=("a", "b")):
+    """The ``(property class, node)`` absences ("not declared") the verdict records of the named nodes."""
     from jacopy.proof.registry_facts import facts_of
 
-    return {f.expr._repr_inner() for f in facts_of(res.requires) if f.prop_cls is GradedCommutative and f.value is None}
+    return {(f.prop_cls.__name__, f.expr._repr_inner()) for f in facts_of(res.requires)
+            if f.value is None and f.expr._repr_inner() in names}
 
 
-def test_a_non_order_absence_the_placeholder_answered_is_stated_of_its_source_graph():
-    """``⟨c, f·X⟩ = f·⟨c, X⟩`` (``c = MySum(a, b)``): the rule reads that ``GradedCommutative`` is absent of
-    the placeholder; the twin ``⟨a + b, f·X⟩`` states that absence of ``a`` and ``b``, and the caller's
-    certificate states it of every node of ``c``'s identity graph alike."""
-    mine, twin = _gc_goal()
+def test_an_absence_the_placeholder_answered_is_stated_of_its_source_graph():
+    """``⟨c, f·X⟩ = f·⟨c, X⟩`` (``c = MySum(a, b)``): every absence the rule reads of the placeholder, the twin
+    ``⟨a + b, f·X⟩`` states of ``a`` and ``b``, and the caller's certificate states of every node of ``c``'s
+    identity graph alike (K-SAG F26-T fix round 5: the lock read ``GradedCommutative``, which is no longer read;
+    the absences read here are ``NonCommuting``'s, measured: no rule reads a non-order absence of this
+    placeholder any more)."""
+    mine, twin = _absence_goal()
     r_mine, r_twin = _run("prove", *mine), _run("prove", *twin)
     assert _closed(r_mine) and _closed(r_twin)
-    assert {"a", "b"} <= _gc_facts(r_twin)
-    assert {"a", "b"} <= _gc_facts(r_mine)
+    expected = _absences_of(r_twin)
+    assert {name for _, name in expected} == {"a", "b"}, expected
+    assert expected <= _absences_of(r_mine), (expected, _absences_of(r_mine))
 
 
-def test_wrong_fix_only_order_reads_of_a_placeholder_are_stated_of_its_source_graph(monkeypatch):
+def test_wrong_fix_an_absence_of_a_placeholder_stated_of_its_source_node_only(monkeypatch):
     from jacopy.proof.registry_facts import RegistryFact
 
     real = OA._translate_fact
 
-    def order_only(expr, prop_cls, value, raw, abstraction, out):
-        if type(expr) is OpaqueOperand and value is None and prop_cls is not NonCommuting:
+    def source_only(expr, prop_cls, value, raw, abstraction, out):
+        if type(expr) is OpaqueOperand and value is None:
             src = OA.restore(expr, abstraction)  # WRONG-FIX: the absence stated of the source node only
             if src is None:
                 return False
@@ -1604,10 +1608,12 @@ def test_wrong_fix_only_order_reads_of_a_placeholder_are_stated_of_its_source_gr
             return True
         return real(expr, prop_cls, value, raw, abstraction, out)
 
-    monkeypatch.setattr(OA, "_translate_fact", order_only)
-    mine, _ = _gc_goal()
+    monkeypatch.setattr(OA, "_translate_fact", source_only)
+    mine, twin = _absence_goal()
     res = _run("prove", *mine)
-    assert _closed(res) and not {"a", "b"} <= _gc_facts(res)
+    assert _closed(res) and not _absences_of(_run("prove", *twin)) <= _absences_of(res)
+
+
 
 
 # --------------------------------------------------------------------- #

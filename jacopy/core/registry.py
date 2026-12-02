@@ -214,14 +214,13 @@ def type_properties():
 def order_properties():
     """The property types the product sort reads to decide whether two
     factors may trade places and with which sign: the type properties
-    plus :class:`~jacopy.core.properties.GradedCommutative` (K-SAG F25G4
-    K4 M-1; :func:`~jacopy.algorithms.sort_product._swap_behavior`) and the
-    stored :class:`~jacopy.core.properties.OrderRelation` of two operator
-    atoms (K-SAG F26-T: read by THE order judgment, hidden like any other
-    declaration by strict mode and :meth:`PropertyRegistry.axioms`)."""
-    from jacopy.core.properties import GradedCommutative, OrderRelation
+    (K-SAG F25G4 K4 M-1; :func:`~jacopy.algorithms.sort_product._swap_behavior`)
+    and the stored :class:`~jacopy.core.properties.OrderRelation` of two
+    operator atoms (K-SAG F26-T: read by THE order judgment, hidden like any
+    other declaration by strict mode and :meth:`PropertyRegistry.axioms`)."""
+    from jacopy.core.properties import OrderRelation
 
-    return _contract_types() + (GradedCommutative, OrderRelation)
+    return _contract_types() + (OrderRelation,)
 
 
 # --------------------------------------------------------------------- #
@@ -374,7 +373,7 @@ def _anticommuting_removed(expr=None, cls=None, registry=None) -> str:
     """Why the removed per-object ``AntiCommuting`` is refused on this subject,
     naming what to declare instead (K-SAG F26-T, design note §4): an operator
     states the relation itself; a form, a multivector or a function its
-    degree; a plain symbol ``GradedCommutative`` and an odd degree."""
+    degree; a plain symbol an odd ``Graded`` degree."""
     operator = _subject_reads_as_operator(expr, cls) if (expr is not None or cls is not None) else None
     if operator:
         return _ANTICOMMUTING_OPERATOR
@@ -385,45 +384,23 @@ def _anticommuting_removed(expr=None, cls=None, registry=None) -> str:
     return f"{_ANTICOMMUTING_OPERATOR}; {_ANTICOMMUTING_GRADED}; {_ANTICOMMUTING_SYMBOL}"
 
 
-def _graded_commutative_shape(expr=None, cls=None, registry=None) -> Optional[str]:
-    """``GradedCommutative``: read for a pair of VALUES that both carry it
-    (:func:`~jacopy.central.calculus.scalars._order_by_typing`); an operator
-    (a derivation, a vector field, an operator-typed symbol) composes, and
-    composition is not graded commutative."""
-    if _subject_reads_as_operator(expr, cls):
-        return ("an operator composes, and composition is not graded commutative: declare the relation itself, "
-                "registry.declare(AntiCommute(D, E)) or registry.declare(Commute(D, E))")
-    if cls is not None:
-        # a class some of whose objects are operators (Expr, Atom, a caller's mixin of an operator class):
-        # the declaration would reach those operators, where it is never read (K-SAG F26-T fix round 4, K1 r4
-        # K-4: no declaration is silently without effect) — refused, naming the operator classes it holds
-        held = _operator_classes_under(cls)
-        if held:
-            return (f"the class {cls.__name__} holds operator classes ({', '.join(held)}), and an operator "
-                    "composes: composition is not graded commutative. Declare GradedCommutative on the values "
-                    "themselves or on a class of values; for operators declare the relation itself, "
-                    "registry.declare(AntiCommute(D, E)) or registry.declare(Commute(D, E))")
-    return None
+_GRADED_COMMUTATIVE_REMOVED = (
+    "the Koszul sign rule is a law of the product of a graded algebra, not a property of one element: two values "
+    "trade places with the sign their degrees give (a form built with forms(..., degree=k); a plain symbol "
+    "declared Graded(k), which types it a form of that degree, with NonCommuting too for a graded algebra that is "
+    "not graded commutative); two operators compose and trade places only by a relation you declare, "
+    "registry.declare(AntiCommute(D, E)) or registry.declare(Commute(D, E)); a product of a multivector and a form "
+    "has no sign law, and its factors keep their order")
 
 
-def _operator_classes_under(cls) -> tuple:
-    """The names of the OPERATOR classes (``Derivation`` and its subclasses: ``d``, ``ι_X``, ``L_X``, a vector
-    field, a caller's derivation) among ``cls`` and the classes derived from it, sorted (a few, for the
-    refusal's text)."""
-    from jacopy.algebra.derivation import Derivation
-
-    found, stack, seen = set(), [cls], set()
-    while stack:
-        k = stack.pop()
-        if k in seen:
-            continue
-        seen.add(k)
-        if issubclass(k, Derivation):
-            found.add(k.__name__)
-            continue  # its own subclasses are operators too: the name of the root is enough
-        stack.extend(k.__subclasses__())
-    names = sorted(found)
-    return tuple(names[:4]) + (("…",) if len(names) > 4 else ())
+def _graded_commutative_removed(expr=None, cls=None, registry=None) -> str:
+    """Why the removed ``GradedCommutative`` is refused on every subject
+    (K-SAG F26-T fix round 5, the owner's ruling of 2026-12-02): the Koszul
+    rule belongs to a graded algebra and its product, not to an element;
+    the sign of two values is read from their degrees, two operators trade
+    places by a declared relation, and the mixed multivector-form product
+    has no canonical sign law."""
+    return _GRADED_COMMUTATIVE_REMOVED
 
 
 def _relation_only(expr=None, cls=None, registry=None) -> Optional[str]:
@@ -459,7 +436,7 @@ def declaration_readers():
         SlotSymmetries: ("read", slots, _slot_symmetry_shape),
         GradedAntisymmetric: ("read", slots, _slot_symmetry_shape),
         NonDegenerate: ("read", ("proof.kernel.extensionality.nondegeneracy_source",), _anything),
-        GradedCommutative: ("read", ("central.calculus.scalars._order_by_typing",), _graded_commutative_shape),
+        GradedCommutative: ("removed", (), _graded_commutative_removed),
         OrderRelation: ("order", ("central.objects.kind.operator_relation",), _relation_only),
         Vanishes: ("order", ("central.objects.kind.operator_relation",), _relation_only),
         Closed: ("annotation", (), _closed_annotation),
@@ -777,20 +754,22 @@ class PropertyRegistry:
     @staticmethod
     def _removed_declaration_refusal(prop: Property, *, expr: Optional[Expr] = None,
                                      cls: Optional[Type[Expr]] = None, predicate: bool = False) -> None:
-        """THE refusal of the removed per-object ``AntiCommuting`` (a caller's
-        subclass of it included), on every declaration route, naming what to
-        declare instead (:func:`_anticommuting_removed`)."""
-        from jacopy.core.properties import AntiCommuting  # noqa: WPS433
-
-        if not isinstance(prop, AntiCommuting):
+        """THE refusal of a removed per-object declaration (the ``"removed"``
+        rows of :func:`declaration_readers`: ``AntiCommuting``,
+        ``GradedCommutative``; a caller's subclass of one included), on every
+        declaration route, naming what to declare instead (the row's text)."""
+        removed = next(((klass, row[2]) for klass, row in declaration_readers().items()
+                        if row[0] == "removed" and isinstance(prop, klass)), None)
+        if removed is None:
             return
         from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
 
-        why = _anticommuting_removed(expr=None if predicate else expr, cls=cls)
+        klass, shape = removed
+        why = shape(expr=None if predicate else expr, cls=cls)
         subject = ("a predicate" if predicate else
                    f"the class {cls.__name__}" if cls is not None else repr(expr))
         raise ConflictingDeclarationError(
-            f"AntiCommuting declared on {subject}: the per-object AntiCommuting declaration was removed; {why}"
+            f"{klass.__name__} declared on {subject}: the per-object {klass.__name__} declaration was removed; {why}"
         )
 
     @staticmethod

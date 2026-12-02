@@ -4,8 +4,9 @@ relation surface of the AC step (the per-object ``AntiCommuting`` removed).
 * An operator whose action the library knows (``d``, ``ι``, ``L``, a vector field, a typed derivation next to a
   form) passes nothing with a sign: ``d·a = −a·d`` is no consequence of any declaration (``[d, a∧] = (da)∧``).
   Two operators trade places only by the caller's order relation (``AntiCommute`` / ``Commute``); a square the
-  library proves zero closes where its applied spelling does (fix round 4). A ``GradedCommutative`` that slips
-  past the declaration guard onto an operator is never read as a composition sign (THE type judge's reading).
+  library proves zero closes where its applied spelling does (fix round 4). A degree restated on the form
+  licenses nothing either, and the removed ``GradedCommutative`` stored past every guard is read by nothing
+  (fix round 5).
 * Relations of several operators are read whatever the order of their declarations.
 * A caller's compound node with a symbolic ``Graded`` is an equation of the joint system (ruling 4).
 * A caller predicate that failed on a node of the goal is named in the reason (ruling 6).
@@ -24,7 +25,7 @@ from jacopy.central.objects.form import Form
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM
 from jacopy.core.expr import Integer, Neg, Product, Sum, Symbol
-from jacopy.core.properties import AntiCommute, Graded, GradedCommutative, Scalar
+from jacopy.core.properties import AntiCommute, Graded, GradedCommutative, Scalar  # GradedCommutative: removed
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.core.wedge import Wedge
@@ -41,9 +42,11 @@ d = CARTAN_TM.d
 
 @pytest.fixture
 def no_guards(monkeypatch):
-    """Every declaration-time guard switched off (the joint degree check too): the reading alone must hold."""
+    """Every declaration-time guard switched off (the joint degree check and the refusal of a removed declaration
+    too): the reading alone must hold."""
     for name in ("_order_declaration_conflict", "_unread_declaration_conflict", "_degree_system_conflict"):
         monkeypatch.setattr(PropertyRegistry, name, lambda self, prop, expr=None, cls=None: None)
+    monkeypatch.setattr(PropertyRegistry, "_removed_declaration_refusal", staticmethod(lambda *a, **k: None))
 
 
 def _tan(w):
@@ -61,15 +64,16 @@ def _requires_text(res) -> str:
 # --------------------------------------------------------------------- #
 
 
-def _operator_world(gc_on=()):
-    """``a`` a 1-form, ``D1`` an abstract derivation; ``GradedCommutative`` declared on the names in ``gc_on``
-    (the value ``a`` with the guards on; operators only with the guards off)."""
+def _operator_world(declared=(), prop=None):
+    """``a`` a 1-form, ``D1`` an abstract derivation; ``prop`` (default ``Graded(1)``, the form's own degree
+    restated) declared on the names in ``declared`` — the removed ``GradedCommutative`` only with every guard
+    off."""
     w = T._world()
     (a,) = forms("a", degree=1)
     D1 = Derivation("D1", 1)
     subjects = {"a": a, "d": d, "D1": D1}
-    for name in gc_on:
-        w["reg"].declare(subjects[name], GradedCommutative())
+    for name in declared:
+        w["reg"].declare(subjects[name], prop if prop is not None else Graded(1))
     w.update(a=a, D1=D1)
     return w
 
@@ -91,20 +95,20 @@ _FALSE = ["d·a = -a·d", "D1·a = -a·D1", "(d·a)(f2) + (a·d)(f2) = 0", "(d·
 
 
 @pytest.mark.parametrize("label", _FALSE)
-@pytest.mark.parametrize("gc_on", [(), ("a",)], ids=["undeclared", "GC on a"])
-def test_a_known_operator_passes_no_form_with_a_sign(label, gc_on):
-    """KT r3 S-1 and the lead's GradedCommutative twin: ``(d·a)(f2) + (a·d)(f2) = f2·da`` (ℝ², ``a = x dy``,
-    ``f2 = 1``: ``dx∧dy ≠ 0``) — no path closes these rows, no declaration licenses them."""
-    w = _operator_world(gc_on)
+@pytest.mark.parametrize("declared", [(), ("a",)], ids=["undeclared", "Graded(1) on a"])
+def test_a_known_operator_passes_no_form_with_a_sign(label, declared):
+    """KT r3 S-1 and the lead's twin with a declaration on the form: ``(d·a)(f2) + (a·d)(f2) = f2·da`` (ℝ²,
+    ``a = x dy``, ``f2 = 1``: ``dx∧dy ≠ 0``) — no path closes these rows, no declaration licenses them."""
+    w = _operator_world(declared)
     lhs, rhs = _false_rows(w)[label]
     assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) == [], label
 
 
 @pytest.mark.parametrize("label", ["d·a = -a·d", "(d·a)(f2) + (a·d)(f2) = 0", "d·D1 = -D1·d"])
 def test_a_known_operator_passes_no_form_with_a_sign_without_the_guards(label, no_guards):
-    """``GradedCommutative`` stored on ``d``, ``D1`` and ``a`` past the declaration guard: the read refuses the
-    composition sign all the same."""
-    w = _operator_world(("a", "d", "D1"))
+    """The removed ``GradedCommutative`` stored on ``d``, ``D1`` and ``a`` past every declaration guard (its
+    refusal too): nothing reads it, and no path closes these rows."""
+    w = _operator_world(("a", "d", "D1"), GradedCommutative())
     lhs, rhs = _false_rows(w)[label]
     assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) == [], label
 
@@ -147,17 +151,6 @@ def test_a_known_operator_square_has_the_verdict_of_its_applied_spelling():
     cited.register(DSquaredZeroDefinition())
     assert T._closed_paths(Product(d, d), Z, cited, reg) == list(T.PATHS)
     assert T._closed_paths(Act(d, Act(d, w["a2"])), Z, cited, reg) == list(T.PATHS)
-
-
-def test_wrong_fix_the_order_judgment_without_the_type_judges_reading(monkeypatch, no_guards):
-    """WRONG-FIX: the signed swap admitted without THE type judge's reading of the product (the r2 code): a
-    ``GradedCommutative`` stored on ``d`` and ``a`` past the guard signs ``d·a``."""
-    import jacopy.central.objects.kind as K_
-
-    monkeypatch.setattr(K_, "signed_swap_reading", lambda a, b, registry=None: "graded")
-    w = _operator_world(("a", "d", "D1"))
-    lhs, rhs = _false_rows(w)["d·a = -a·d"]
-    assert T._closed_paths(lhs, rhs, _tan(w), w["reg"]) != []
 
 
 # --------------------------------------------------------------------- #

@@ -5,7 +5,7 @@ from the degree alone.
 
 * ``AntiCommuting`` is refused on every declaration route (exact, class, predicate), naming what to declare
   instead: an operator its relation (``AntiCommute(D, E)``), a form / multivector its degree, a plain symbol
-  ``GradedCommutative`` and an odd degree. The class stays importable.
+  an odd ``Graded`` degree. The class stays importable.
 * An operator composition trades places only by an order RELATION of the two: the caller's axiom
   (``AntiCommute``, ``Commute``, ``Commutator(D, E)`` + ``Vanishes``, ``declare_anticommuting``) between two
   abstract operator atoms or an abstract one and a library operator; refused between two library operators, an
@@ -15,10 +15,13 @@ from the degree alone.
   relation: one statement, one verdict in every spelling (fix round 4) — ``d·d = 0``, ``(d·d)(ω) = 0`` and
   ``d(d(ω)) = 0`` close by the same rule (the cited ``d² = 0``, opt-in, named in ``theorems_cited``; on functions
   the always-on ``d² = 0`` reached through ``d(d(f))``); ``ι_X·ι_X`` closes applied where ``ι_X(ι_X(ω))`` does.
-* ``GradedCommutative``: refused on an operator; read for a pair of values that both carry it (both
-  declarations in ``requires``); a one-sided declaration gives no sign and is named in the reason.
+* ``GradedCommutative`` is removed too (fix round 5, the owner's ruling of 2026-12-02: the Koszul rule is a law
+  of a graded algebra's product, not of an element): refused on every subject and every route, naming what to
+  declare instead. Two values swap by the Koszul sign of their degrees; the mixed product of a multivector and a
+  form has no sign law (experiment K: with the marker on a 1-form and a 3-vector, ``a·V = −(V·a)`` closed in the
+  registry where the library's own evaluations ``(a·V)(X) = a(X)·V = (V·a)(X)`` close, so ``V = −V``).
 * The wedge verdicts are the degree law's: ``a∧b = −b∧a``, ``a∧a = 0``, ``o1·o2 = −o2·o1`` (``Graded(1)``).
-* Static ratchet: no library code reads ``AntiCommuting`` except to refuse it.
+* Static ratchet: no library code reads ``AntiCommuting`` or ``GradedCommutative`` except to refuse it.
 """
 from __future__ import annotations
 
@@ -617,106 +620,131 @@ def test_wrong_fix_without_the_refusal_the_unread_guard_still_refuses_and_nothin
     assert T._closed_paths(Product(w["D"], w["D"]), Z, _eng(w), w["reg"]) == []
 
 
-@pytest.mark.parametrize("subject", ["D", "d", "X", "iX"])
-def test_graded_commutative_is_refused_on_an_operator(subject):
+_GC_SUBJECTS = {
+    # every kind of subject: values of each kind, operators, compounds
+    "a 1-form": lambda w: w["a"],
+    "a 2-form": lambda w: w["w"],
+    "a function": lambda w: w["f2"],
+    "a plain symbol": lambda w: w["s"],
+    "a bivector": lambda w: p_vectors("P", degree=2)[0],
+    "a 3-vector": lambda w: p_vectors("V", degree=3)[0],
+    "an abstract derivation": lambda w: w["D"],
+    "d": lambda w: w["d"],
+    "ι_X": lambda w: w["iX"],
+    "a vector field": lambda w: w["X"],
+    "a product of two forms": lambda w: Product(w["a"], w["b"]),
+    "a wedge": lambda w: Wedge(w["a"], w["b"]),
+    "a composition": lambda w: Product(w["D"], w["E"]),
+}
+#: what the refusal names instead: the degrees of two values, the relation of two operators, no law of the mixed
+#: multivector-form product
+_GC_GUIDANCE = ("Graded(k)", "forms(..., degree=k)", "AntiCommute(D, E)", "a multivector and a form has no sign law")
+
+
+@pytest.mark.parametrize("label", sorted(_GC_SUBJECTS))
+def test_graded_commutative_is_refused_on_every_subject_naming_what_to_declare(label):
     w = _world()
-    with pytest.raises(ConflictingDeclarationError, match="composition is not graded commutative"):
-        w["reg"].declare(w[subject], GradedCommutative())
-    for cls in (Derivation, VectorField):
-        with pytest.raises(ConflictingDeclarationError, match="composition is not graded commutative"):
-            w["reg"].declare_for_class(cls, GradedCommutative())
+    before = len(w["reg"])
+    with pytest.raises(ConflictingDeclarationError, match="GradedCommutative declaration was removed") as err:
+        w["reg"].declare(_GC_SUBJECTS[label](w), GradedCommutative())
+    for guide in _GC_GUIDANCE:
+        assert guide in str(err.value), guide
+    assert len(w["reg"]) == before
 
 
-def test_graded_commutative_on_a_class_holding_operators_is_refused():
-    """K1 r4 K-4: a class some of whose objects are operators (``Expr``, ``Atom``, a caller's base class of an
-    operator class) takes no ``GradedCommutative``: it would reach operators, where it is never read. A class of
-    values takes it."""
+@pytest.mark.parametrize("route", ["Symbol", "Form", "PVector", "Derivation", "VectorField", "Expr", "Atom",
+                                   "predicate", "subclass"])
+def test_graded_commutative_is_refused_on_every_route(route):
+    from jacopy.central.objects.multivector import PVector
     from jacopy.core.expr import Atom, Expr
 
-    class OpBase(Atom):
-        pass
-
-    class OpDerivation(OpBase, Derivation):
-        pass
-
-    class ValueBase(Symbol):
-        pass
-
-    for cls in (Expr, Atom, OpBase):
-        reg = PropertyRegistry()
-        with pytest.raises(ConflictingDeclarationError, match="holds operator classes .*Derivation"):
-            reg.declare_for_class(cls, GradedCommutative())
-        assert len(reg) == 0
-    for cls in (Symbol, Form, ValueBase):
-        reg = PropertyRegistry()
-        reg.declare_for_class(cls, GradedCommutative())
-        assert len(reg) == 1
-
-
-def _late_operator_world():
-    """A caller's class declared ``GradedCommutative`` while it holds no operator class, then an operator class
-    and a form class derived from it (the declaration reaches them; the guards are ON)."""
-    from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
-    from jacopy.core.expr import Atom
-
     reg = PropertyRegistry()
+    with pytest.raises(ConflictingDeclarationError, match="GradedCommutative declaration was removed"):
+        if route == "predicate":
+            reg.declare_for_predicate(lambda e: True, GradedCommutative())
+        elif route == "subclass":
+            class MyGC(GradedCommutative):
+                pass
 
-    class Tagged(Atom):
-        pass
-
-    reg.declare_for_class(Tagged, GradedCommutative())
-
-    class TaggedDerivation(Tagged, Derivation):
-        pass
-
-    class TaggedD(Tagged, ExteriorDerivative):
-        pass
-
-    class TaggedForm(Tagged, Form):
-        pass
-
-    D, E = TaggedDerivation("D", 1), TaggedDerivation("E", 1)
-    dt = TaggedD("Cartan-TM", calculus=CARTAN_TM)
-    a = TaggedForm("a", degree=1)
-    assert all(reg.has(x, GradedCommutative) for x in (D, E, dt, a))
-    return reg, D, E, dt, a
+            reg.declare(Symbol("s"), MyGC())
+        else:
+            reg.declare_for_class({"Symbol": Symbol, "Form": Form, "PVector": PVector, "Derivation": Derivation,
+                                   "VectorField": VectorField, "Expr": Expr, "Atom": Atom}[route],
+                                  GradedCommutative())
+    assert len(reg) == 0
 
 
-def _late_rows(D, E, dt, a):
-    return {"D·E = −E·D": (Product(D, E), Neg(Product(E, D))), "D·D = 0": (Product(D, D), Z),
-            "D·a = −a·D": (Product(D, a), Neg(Product(a, D))), "d·a = −a·d": (Product(dt, a), Neg(Product(a, dt))),
-            "d·D = −D·d": (Product(dt, D), Neg(Product(D, dt)))}
-
-
-def test_graded_commutative_reaching_an_operator_signs_no_composition_and_is_named():
-    """K1 r4 K-4 (the guards ON, the general API): a ``GradedCommutative`` that reaches operators through a class
-    gives no composition a sign on any path — THE type judge's reading of the product refuses it where it is read —
-    and a goal left open names it."""
-    reg, D, E, dt, a = _late_operator_world()
-    eng = tangent_engine(registry=reg)
-    for label, (lhs, rhs) in _late_rows(D, E, dt, a).items():
-        assert T._closed_paths(lhs, rhs, eng, reg) == [], label
-    res = T._run("prove", Product(D, E), Neg(Product(E, D)), eng, reg)
-    assert "GradedCommutative reaches an operator" in res.reason and "D, E" in res.reason, res.reason
-
-
-def test_wrong_fix_the_composition_read_as_graded_with_the_guards_on(monkeypatch):
-    """WRONG-FIX (K1 r4 mutant ME, through the general API with the guards on): the read without THE type judge's
-    composition reading signs the operators the class declaration reached."""
-    import jacopy.central.objects.kind as K
-
-    monkeypatch.setattr(K, "signed_swap_reading", lambda a, b, registry=None: "graded")
-    reg, D, E, dt, a = _late_operator_world()
-    eng = tangent_engine(registry=reg)
-    closed = {label: T._closed_paths(lhs, rhs, eng, reg) for label, (lhs, rhs) in _late_rows(D, E, dt, a).items()}
-    assert closed["D·E = −E·D"] and closed["d·a = −a·d"], closed
-
-
-def test_graded_commutative_by_a_predicate_on_an_operator_is_refused_where_read():
+def _experiment_k():
+    """Experiment K (CIKTI-DANISMA-2026-12-02 SENTEZ §9.1): ``a`` a 1-form, ``V`` a 3-vector, ``X`` a vector
+    field, one registry."""
     w = _world()
-    D, E = w["D"], w["E"]
-    w["reg"].declare_for_predicate(lambda e: e is D or e is E, GradedCommutative())
-    assert T._closed_paths(Product(D, E), Neg(Product(E, D)), _eng(w), w["reg"]) == []
+    (V,) = p_vectors("V", degree=3)
+    a, X = w["a"], w["X"]
+    return w, a, V, X
+
+
+def _experiment_k_evaluations(a, V, X):
+    """The library's own evaluations of the mixed product: ``a·V`` is the Λ³TM-valued 1-form ``a ⊗ V``, and
+    both orders evaluate on ``X`` to ``a(X)·V``."""
+    from jacopy.core.multi_eval import MultiEval
+
+    return ((MultiEval(Product(a, V), X), Product(MultiEval(a, X), V)),
+            (MultiEval(Product(V, a), X), Product(MultiEval(a, X), V)))
+
+
+def test_experiment_k_the_mixed_product_of_a_form_and_a_multivector_has_no_sign():
+    """Experiment K regression (fix round 5, item 1): the marker is refused on the 1-form and on the 3-vector, the
+    swap ``a·V = −(V·a)`` closes on no path, and in the same registry the library's own evaluations
+    ``(a·V)(X) = a(X)·V`` and ``(V·a)(X) = a(X)·V`` close on every path (with the swap they forced ``V = −V``);
+    ``(V·a)(X) = −a(X)·V`` stays open."""
+    w, a, V, X = _experiment_k()
+    for x in (a, V):
+        with pytest.raises(ConflictingDeclarationError, match="GradedCommutative declaration was removed"):
+            w["reg"].declare(x, GradedCommutative())
+    eng = _eng(w)
+    assert T._closed_paths(Product(a, V), Neg(Product(V, a)), eng, w["reg"]) == []
+    for lhs, rhs in _experiment_k_evaluations(a, V, X):
+        assert T._closed_paths(lhs, rhs, eng, w["reg"]) == list(T.PATHS), (lhs, rhs)
+    (lhs, rhs), = _experiment_k_evaluations(a, V, X)[1:]
+    assert T._closed_paths(lhs, Neg(rhs), eng, w["reg"]) == []
+
+
+def test_wrong_fix_a_koszul_sign_for_the_mixed_product(monkeypatch):
+    """WRONG-FIX (the removed reading, now without a declaration): THE order judgment's typing step gives every
+    pair that is no composition the Koszul sign of the degrees — ``a·V = −(V·a)`` closes where the library's own
+    evaluations of both orders close too (the contradiction of experiment K)."""
+    import jacopy.central.calculus.scalars as S
+    from jacopy.algorithms.sort_product import _degree_of
+    from jacopy.central.objects.kind import signed_swap_reading
+    from jacopy.proof.judgment import Status, Verdict
+
+    real = S._order_by_typing
+
+    def koszul_for_every_value(a, b, registry, *, module=False):
+        if not module and signed_swap_reading(a, b, registry) == "graded":
+            return Verdict(Status.DEFINED, "koszul"), _degree_of(a, registry) * _degree_of(b, registry)
+        return real(a, b, registry, module=module)
+
+    monkeypatch.setattr(S, "_order_by_typing", koszul_for_every_value)
+    w, a, V, X = _experiment_k()
+    eng = _eng(w)
+    assert T._closed_paths(Product(a, V), Neg(Product(V, a)), eng, w["reg"]) != []
+    for lhs, rhs in _experiment_k_evaluations(a, V, X):
+        assert T._closed_paths(lhs, rhs, eng, w["reg"]) != []
+
+
+def test_wrong_fix_without_the_graded_commutative_refusal_nothing_reads_it(monkeypatch):
+    """WRONG-FIX (a second channel): the refusal switched off — the unread-declaration guard refuses it too (its
+    row is "removed"); with both off the marker is stored on the 1-form and the 3-vector and NOTHING reads it: the
+    swap of experiment K stays open."""
+    w, a, V, X = _experiment_k()
+    monkeypatch.setattr(PropertyRegistry, "_removed_declaration_refusal", staticmethod(lambda *a, **k: None))
+    with pytest.raises(ConflictingDeclarationError, match="no sign law.*would be lost"):
+        w["reg"].declare(a, GradedCommutative())
+    monkeypatch.setattr(PropertyRegistry, "_unread_declaration_conflict", lambda self, *a, **k: None)
+    for x in (a, V):
+        w["reg"].declare(x, GradedCommutative())
+    assert T._closed_paths(Product(a, V), Neg(Product(V, a)), _eng(w), w["reg"]) == []
 
 
 # --------------------------------------------------------------------- #
@@ -773,7 +801,7 @@ def test_wrong_fix_a_parity_read_as_a_licence_in_a_composition(monkeypatch):
 
 
 # --------------------------------------------------------------------- #
-# GradedCommutative: both sides, records, one-sided named (ruling 3)     #
+# graded symbols: the sign is the degree law's (fix round 5: no marker)   #
 # --------------------------------------------------------------------- #
 
 
@@ -782,15 +810,14 @@ def _symbols(reg, **degrees):
     for name, deg in degrees.items():
         s = Symbol(name)
         reg.declare(s, Graded(deg))
-        reg.declare(s, GradedCommutative())
         out[name] = s
     return out
 
 
-def test_a_pair_of_graded_commutative_symbols_swaps_by_the_degree_law():
+def test_a_pair_of_graded_symbols_swaps_by_the_degree_law():
     """A plain symbol declared ``Graded(k)`` is typed like a k-form (the library's convention), so the Koszul sign
     of the pair is THE degree law's and the verdict rests on the two ``Graded`` declarations; mixed degrees give
-    ``+``, the wrong sign stays open."""
+    ``+``, the wrong sign stays open, and next to an operator the product is a composition (no sign)."""
     w = _world()
     s = _symbols(w["reg"], p=1, q=1, r=2)
     p, q, r = s["p"], s["q"], s["r"]
@@ -800,6 +827,7 @@ def test_a_pair_of_graded_commutative_symbols_swaps_by_the_degree_law():
     _closed_with(Product(p, r), Product(r, p), w, "Graded(degree=2) on r")
     assert T._closed_paths(Product(p, r), Neg(Product(r, p)), _eng(w), w["reg"]) == []
     assert T._closed_paths(Product(p, q), Product(q, p), _eng(w), w["reg"]) == []
+    assert T._closed_paths(Product(p, w["D"]), Neg(Product(w["D"], p)), _eng(w), w["reg"]) == []
 
 
 def test_a_symbolic_odd_degree_is_declared_by_its_degree():
@@ -826,62 +854,27 @@ def test_a_form_of_symbolic_degree_is_odd_by_its_own_degree_only():
     assert T._closed_paths(Wedge(bk, cm), Neg(Wedge(cm, bk)), _eng(w), w["reg"]) == []
 
 
-def test_two_ungraded_graded_commutative_symbols_have_no_sign():
-    """``GradedCommutative`` gives no degree: two declared symbols of no degree trade places on no path."""
+def test_two_symbols_of_no_degree_have_no_sign():
+    """A degree is what signs a swap: two plain symbols of no degree trade places on no path."""
     w = _world()
     s, t = w["s"], w["t"]
-    for x in (s, t):
-        w["reg"].declare(x, GradedCommutative())
     for rhs in (Product(t, s), Neg(Product(t, s))):
         assert T._closed_paths(Product(s, t), rhs, _eng(w), w["reg"]) == []
 
 
-def test_a_one_sided_graded_commutative_gives_no_sign_and_is_named():
-    w = _world()
-    reg = w["reg"]
-    s, t = w["s"], w["t"]
-    reg.declare(s, GradedCommutative())
-    for path in ("prove", "search"):
-        res = T._run(path, Product(s, t), Product(t, s), _eng(w), reg)
-        assert res.status == "RESIDUAL"
-        assert "s declared GradedCommutative but t not" in res.reason, res.reason
-
-
-def test_the_one_sided_report_says_what_signs_a_product():
-    """K1 r4 K-3: the report names the one-sided declaration without claiming the sign needs it — a ``Graded(1)``
-    symbol swaps with another one with or without ``GradedCommutative`` (the false twin stays open, and its reason
-    says the sign source is the degrees); next to an operator it names the composition."""
+def test_a_graded_symbol_is_typed_a_graded_commutative_form_in_its_requirement():
+    """KT r4 K-4: ``Graded(k)`` on a plain symbol types it a k-form — the assumption the Koszul sign rests on, named
+    in ``requires``; ``NonCommuting`` is the way out for an algebra that is not graded commutative (Clifford
+    generators)."""
     w = _world()
     reg = w["reg"]
     p, q = Symbol("p"), Symbol("q")
     for x in (p, q):
         reg.declare(x, Graded(1))
-    reg.declare(p, GradedCommutative())
-    _closed_with(Product(p, q), Neg(Product(q, p)), w, "Graded(degree=1) on q")
-    res = T._run("prove", Product(p, q), Product(q, p), _eng(w), reg)
-    assert res.status == "RESIDUAL"
-    assert "p declared GradedCommutative but q not" in res.reason, res.reason
-    assert "no sign source of its own" in res.reason and "needs it on both" not in res.reason, res.reason
-    res = T._run("prove", Product(p, w["D"]), Neg(Product(w["D"], p)), _eng(w), reg)
-    assert "an operator composes" in res.reason, res.reason
-
-
-def test_a_graded_symbol_is_typed_a_graded_commutative_form_in_its_requirement():
-    """KT r4 K-4: ``Graded(k)`` on a plain symbol types it a k-form — the assumption the Koszul sign rests on, named
-    in ``requires``; ``GradedCommutative`` changes no verdict; ``NonCommuting`` is the way out for an algebra that
-    is not graded commutative (Clifford generators)."""
-    for with_gc in (False, True):
-        w = _world()
-        reg = w["reg"]
-        p, q = Symbol("p"), Symbol("q")
-        for x in (p, q):
-            reg.declare(x, Graded(1))
-            if with_gc:
-                reg.declare(x, GradedCommutative())
-        _closed_with(Product(p, q), Neg(Product(q, p)), w,
-                     "Graded(degree=1) on p (typed a form of degree 1: graded commutative)")
-        _closed_with(Product(p, p), Z, w, "typed a form of degree 1: graded commutative")
-        assert T._closed_paths(Product(p, q), Product(q, p), _eng(w), reg) == []
+    _closed_with(Product(p, q), Neg(Product(q, p)), w,
+                 "Graded(degree=1) on p (typed a form of degree 1: graded commutative)")
+    _closed_with(Product(p, p), Z, w, "typed a form of degree 1: graded commutative")
+    assert T._closed_paths(Product(p, q), Product(q, p), _eng(w), reg) == []
     w = _world()
     reg = w["reg"]
     e1, e2 = Symbol("e1"), Symbol("e2")
@@ -890,16 +883,6 @@ def test_a_graded_symbol_is_typed_a_graded_commutative_form_in_its_requirement()
     reg.declare(e1, NonCommuting())
     for lhs, rhs in ((Product(e1, e2), Neg(Product(e2, e1))), (Product(e1, e1), Z), (Wedge(e1, e1), Z)):
         assert T._closed_paths(lhs, rhs, _eng(w), reg) == [], (lhs, rhs)
-
-
-def test_wrong_fix_a_one_sided_report_dropped(monkeypatch):
-    import jacopy.central.calculus.scalars as S
-
-    monkeypatch.setattr(S, "one_sided_graded_commutative", lambda expr, registry: ())
-    w = _world()
-    w["reg"].declare(w["s"], GradedCommutative())
-    res = T._run("prove", Product(w["s"], w["t"]), Product(w["t"], w["s"]), _eng(w), w["reg"])
-    assert "GradedCommutative" not in res.reason
 
 
 # --------------------------------------------------------------------- #
@@ -919,13 +902,16 @@ def test_the_wedge_verdicts_are_unchanged():
 
 
 # --------------------------------------------------------------------- #
-# design §8.7: no library code reads AntiCommuting except to refuse it   #
+# design §8.7: no library code reads a removed declaration except to refuse it (AntiCommuting; fix round 5:
+# GradedCommutative)
 # --------------------------------------------------------------------- #
 
+_REMOVED = ("AntiCommuting", "GradedCommutative")
 
-def _anticommuting_users(sources):
-    """``(file, function or "<module>")`` of every reference to the name ``AntiCommuting`` in library code (an
-    import, a load, an attribute), the class definition itself aside."""
+
+def _removed_users(sources, name):
+    """``(file, function or "<module>")`` of every reference to the name ``name`` in library code (an import, a
+    load, an attribute), the class definition itself aside."""
     out = set()
     for rel, tree in sources:
         owner = {}
@@ -934,10 +920,10 @@ def _anticommuting_users(sources):
                 for n in ast.walk(fn):
                     owner[id(n)] = fn.name
         for n in ast.walk(tree):
-            hit = ((isinstance(n, ast.Name) and n.id == "AntiCommuting")
-                   or (isinstance(n, ast.Attribute) and n.attr == "AntiCommuting")
-                   or (isinstance(n, ast.alias) and n.name == "AntiCommuting")
-                   or (isinstance(n, ast.Constant) and n.value == "AntiCommuting"))
+            hit = ((isinstance(n, ast.Name) and n.id == name)
+                   or (isinstance(n, ast.Attribute) and n.attr == name)
+                   or (isinstance(n, ast.alias) and n.name == name)
+                   or (isinstance(n, ast.Constant) and n.value == name))
             if hit:
                 out.add((rel, owner.get(id(n), "<module>")))
     return out
@@ -948,24 +934,25 @@ def _library_sources():
         yield path.relative_to(ROOT).as_posix(), ast.parse(path.read_text(encoding="utf-8"))
 
 
-#: the refusal, the readers table that names it "removed", and the export of the class (THE design: the class
-#: stays importable so that the refusal can say what to declare) — and nothing else
+#: the readers table that names it "removed" (THE refusal reads its rows) and the export of the class (THE design:
+#: the class stays importable so that the refusal can say what to declare) — and nothing else
 _REFUSERS = {
-    ("core/registry.py", "_removed_declaration_refusal"),
     ("core/registry.py", "declaration_readers"),
     ("core/__init__.py", "<module>"),
 }
 
 
-def test_no_library_code_reads_anticommuting_except_to_refuse_it():
-    assert _anticommuting_users(_library_sources()) == _REFUSERS
+@pytest.mark.parametrize("name", _REMOVED)
+def test_no_library_code_reads_a_removed_declaration_except_to_refuse_it(name):
+    assert _removed_users(_library_sources(), name) == _REFUSERS
 
 
+@pytest.mark.parametrize("name", _REMOVED)
 @pytest.mark.parametrize("src", [
-    "def order_profile(n, registry):\n    return registry.lookup(n, AntiCommuting).prop is not None\n",
-    "from jacopy.core.properties import AntiCommuting\n",
-    "def reader(n, registry):\n    return registry.has(n, getattr(properties, 'AntiCommuting'))\n",
+    "def order_profile(n, registry):\n    return registry.lookup(n, {name}).prop is not None\n",
+    "from jacopy.core.properties import {name}\n",
+    "def reader(n, registry):\n    return registry.has(n, getattr(properties, '{name}'))\n",
 ], ids=["lookup", "import", "getattr by name"])
-def test_wrong_fix_a_second_anticommuting_reader_is_red(src):
-    sources = list(_library_sources()) + [("central/calculus/scalars.py", ast.parse(src))]
-    assert _anticommuting_users(sources) != _REFUSERS
+def test_wrong_fix_a_second_reader_of_a_removed_declaration_is_red(src, name):
+    sources = list(_library_sources()) + [("central/calculus/scalars.py", ast.parse(src.format(name=name)))]
+    assert _removed_users(sources, name) != _REFUSERS

@@ -1174,8 +1174,6 @@ ALLOWED_UNRECORDED = {
         "_record_order_reads) and by the registry's own Scalar-contract checks (a declaration-time validation, "
         "no verdict)",
     ("central/calculus/scalars.py", "order_conflicts", "untracked"): "a report on an open verdict, never a licence",
-    ("central/calculus/scalars.py", "one_sided_graded_commutative", "untracked"):
-        "a report on an open verdict (a one-sided GradedCommutative named in the reason), never a licence",
     ("central/objects/kind.py", "operator_relation", "peek"):
         "a POSITIVE-answer pre-filter of THE order relation of two operators; the relation that is there is "
         "re-read with get (recorded: 'caller axiom' in requires), so an absent one adds no hypothesis to every step",

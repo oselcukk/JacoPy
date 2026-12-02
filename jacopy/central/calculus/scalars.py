@@ -596,9 +596,10 @@ def order_judgment(a: Expr, b: Expr, registry: Optional[PropertyRegistry], *, co
        relation (``d∘d = 0`` is the library's rule ``d² = 0``). No parity
        and no declaration on ONE factor gives a composition a sign;
     6. the typing (THE type judge's factor classes, :func:`_order_by_typing`):
-       ``GradedCommutative`` pairs of values and graded values swap with the Koszul
-       sign, a function commutes with a value, operator compositions keep
-       their order. ``module=True`` asks the question of a ``C^∞``-module
+       two graded values swap with the Koszul sign of their degrees, a
+       function commutes with a value, operator compositions keep their
+       order, and a multivector next to a form keeps its order (no sign law
+       of that product). ``module=True`` asks the question of a ``C^∞``-module
        (a linear slot's scalar pull-out): a function commutes with every
        value of known kind that is not an operator factor
        (:func:`~jacopy.central.objects.kind.commutes_with_functions`).
@@ -703,7 +704,6 @@ def commutator_vanishes(a: Expr, b: Expr, registry: Optional[PropertyRegistry]) 
 def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bool = False):
     """Step 6 of :func:`order_judgment`: the order the TYPING gives two
     factors without order declarations (the product sort's classes)."""
-    from jacopy.core.properties import GradedCommutative
     from jacopy.core.symbolic_degree import Degree
     from jacopy.proof.judgment import Status, Verdict  # noqa: WPS433
 
@@ -713,13 +713,6 @@ def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bo
     try:
         # THE type judge's reading of the product a·b (gate r3 ruling 1 / 1b): every signed swap below rests on it
         reading = signed_swap_reading(a, b, registry)
-        if registry.has(a, GradedCommutative) and registry.has(b, GradedCommutative):
-            # the declared Koszul swap is a SIGNED swap of two VALUES: an operator composes (a
-            # GradedCommutative declaration on one is refused where it is made; read here, never a sign);
-            # both declarations are recorded, the caller's assumption of graded commutativity
-            if reading == "composition":
-                return Verdict(Status.UNRECOGNIZED, "order_operator"), None
-            return Verdict(Status.DEFINED, "koszul"), _degree_of(a, registry) * _degree_of(b, registry)
         ca, cb = product_factor_class(a, registry), product_factor_class(b, registry)
         if module and "scalar" in (ca, cb):
             from jacopy.central.objects.kind import commutes_with_functions  # noqa: WPS433
@@ -1090,47 +1083,6 @@ def order_conflicts(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:
                 why = "a function (Graded(0)) also declared NonCommuting"
             found.setdefault(n._repr_inner(), (n, why))
     return tuple(found[k] for k in sorted(found))
-
-
-def one_sided_graded_commutative(expr: Expr, registry: Optional[PropertyRegistry]) -> tuple:
-    """The products of ``expr`` (``Product`` / ``Wedge`` nodes) where a
-    ``GradedCommutative`` declaration does not do what it may seem to (K-SAG
-    F26-T, AC step ruling 3; fix round 4, K1 r4 K-3 / K-4):
-    ``(product, declared, undeclared, operators)`` with the factors'
-    displays — some factors declared and some not (``undeclared``), or a
-    declared factor that is an OPERATOR (``operators``: a class declaration
-    that reaches a caller's operator class derived from it later; an
-    operator composes and the declaration is never read there). The
-    declaration is no sign source of its own (two values swap by the Koszul
-    sign of their ``Graded`` degrees, declared or not), and it is never
-    silent: a verdict that leaves the goal open names it
-    (:func:`jacopy.proof.result.with_order_conflicts`). ℝ-constants are no
-    partners (they commute freely). Reads untracked (a report, never a
-    licence)."""
-    if registry is None or not isinstance(expr, Expr):
-        return ()
-    from jacopy.central.objects.kind import product_factor_class  # noqa: WPS433 - THE type judge
-    from jacopy.core.fields import iter_identity_nodes
-    from jacopy.core.properties import GradedCommutative
-    from jacopy.core.wedge import Wedge
-
-    out = []
-    with registry.untracked():
-        try:
-            nodes = list(iter_identity_nodes(expr))
-        except Exception:  # noqa: BLE001 - a tree the walk cannot read reports nothing (never a licence)
-            return ()
-        for n in nodes:
-            if not isinstance(n, (Product, Wedge)):
-                continue
-            factors = [c for c in n.children if not is_real_constant(c, registry, record=False)]
-            have = [c for c in factors if registry.get(c, GradedCommutative) is not None]
-            lack = [c for c in factors if registry.get(c, GradedCommutative) is None]
-            ops = [c for c in have if product_factor_class(c, registry) == "op"]
-            if (have and lack) or ops:
-                out.append((n._repr_inner(), tuple(c._repr_inner() for c in have),
-                            tuple(c._repr_inner() for c in lack), tuple(c._repr_inner() for c in ops)))
-    return tuple(out)
 
 
 def declared_real_constant(

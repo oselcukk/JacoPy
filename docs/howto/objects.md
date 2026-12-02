@@ -30,7 +30,7 @@ it at the top, so that every page can be run on its own.
 import jacopy
 from jacopy.core import Degree, Scalar
 from jacopy.core import (Closed, NonDegenerate, Poisson, Symmetric, Antisymmetric,
-                         GradedAntisymmetric, GradedCommutative, Graded,
+                         GradedAntisymmetric, Graded,
                          AntiCommute, Commute, Vanishes)
 from jacopy.central.objects.frame import FrameIndex
 from jacopy.central.algebroid import (algebroid, tangent_algebroid, section_map,
@@ -109,7 +109,7 @@ When a concrete dimension is needed (for example $n=3$ in the Hodge star), creat
 ## Property declarations
 
 Declarations are written `reg.declare(object, Property())`. The central engines and the
-simplifier read `Scalar`, `Graded`, `GradedCommutative` and the order relations of
+simplifier read `Scalar`, `Graded` and the order relations of
 operators (below), and the slot
 symmetries `Symmetric`, `Antisymmetric` and `SlotSymmetries` of an untyped evaluated head
 (`MultiEval(Q, X, Y)`; an assumption the proof then requires). `Antisymmetric` is a
@@ -145,12 +145,14 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   Graded on a plain symbol types it as a graded-commutative k-form; declare NonCommuting for a
   non-commutative graded algebra such as Clifford or matrix-valued forms. A proof that swaps
   such a symbol lists `Graded(degree=1) on p (typed a form of degree 1: graded commutative)`
-  among its requirements. `GradedCommutative` changes no verdict: the sign comes from the
-  `Graded` degrees whether or not it is declared, and it gives no degree of its own (two
-  symbols that declare it and no degree have no sign). A product in which it is declared on
-  some factors only is named in the reason of a proof left open. On an operator, on an
-  operator class or on a class that holds operator classes (`Expr`, `Atom`) it is refused:
-  composition is not graded commutative.
+  among its requirements. A multivector next to a form keeps its order: their mixed product
+  has no canonical sign law (`a * V` is the multivector-valued form `a ⊗ V`, and the library
+  evaluates both orders on `X` to `a(X) * V`).
+- `GradedCommutative` was removed: the Koszul sign rule is a law of the product of a graded
+  algebra, not a property of one element. Declaring it is refused on every route with
+  `ConflictingDeclarationError`, naming what to declare instead (the degree of a value, the
+  relation of two operators). Declared on a 1-form and a 3-vector it used to sign their
+  mixed product, `a * V = -(V * a)`, against the library's own evaluation of it.
 - An operator product is a composition, and two operators trade places only by a relation
   of the two that you state, your axiom: `reg.declare(AntiCommute(D, E))` for
   $D\circ E=-E\circ D$, `reg.declare(AntiCommute(D, D))` for $D\circ D=0$,
@@ -207,7 +209,7 @@ Order declarations (`NonCommuting` and `Graded`) are made with
   matches cannot be checked when it is declared.
 
 The other properties may be declared by a predicate, and on a compound where a judge reads
-them (`GradedCommutative`, `NonDegenerate`, the annotations); a predicate's declaration is
+them (`NonDegenerate`, the annotations); a predicate's declaration is
 checked on each object it matches when that object is typed, and one no judge reads there
 (`Symmetric` on a wedge, `Scalar` on a sum) leaves every proof holding the object open. An
 order property may be declared on your own subclass node (`MySum(f, g)`), which the library
@@ -225,7 +227,7 @@ never rewrites.
 | $B(a,b)=-(-1)^{\lvert a\rvert\lvert b\rvert}B(b,a)$ | `reg.declare(T, GradedAntisymmetric())` | graded antisymmetry | recorded only |
 | $D\circ E=-E\circ D$ | `reg.declare(AntiCommute(D, E))` | your axiom about two operators | yes: product sorting in the simplifier |
 | $D\circ E=E\circ D$ | `reg.declare(Commute(D, E))` | your axiom about two operators | yes: product sorting in the simplifier |
-| $ab=(-1)^{\lvert a\rvert\lvert b\rvert}ba$ | `reg.declare(jacopy.Symbol("xi"), GradedCommutative())` | graded commutativity, already implied by a `Graded` degree | no verdict of its own: the sign comes from `Graded` |
+| $ab=(-1)^{\lvert a\rvert\lvert b\rvert}ba$ | no declaration: `Graded` degrees give it (`GradedCommutative` is removed and refused) | the Koszul law of two values | yes: Koszul signs |
 | Is $\omega$ closed? | `reg.has(omega, Closed)` | declaration query (returns `True` after the declaration above) | |
 | The declaration itself | `reg.get(omega, Closed)` | the property object, with provenance `AXIOM` | |
 

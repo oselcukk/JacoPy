@@ -379,27 +379,32 @@ class AntiCommuting(Property):
 
 @dataclass(frozen=True)
 class GradedCommutative(Property):
-    """States the Koszul sign rule ``a*b = (-1)^{|a||b|} b*a`` of a value.
+    """REMOVED: a per-object Koszul sign marker (K-SAG F26-T fix round 5).
 
-    What it does today (K-SAG F26-T fix round 4, measured): it changes no
-    verdict. The sign of two values comes from their degrees alone:
-    ``Graded(k)`` on a plain symbol types it a k-form, an element of a
-    graded-commutative algebra, so two such symbols swap with the Koszul
-    sign with or without this declaration, and the verdict's ``requires``
-    name the ``Graded`` declarations ("typed a form of degree k: graded
-    commutative"), not this one. It gives no degree either: two symbols
-    declared ``GradedCommutative`` and no ``Graded`` have no sign. For a
-    graded algebra that is NOT graded commutative (Clifford generators,
-    matrix- or Lie-algebra-valued forms) declare :class:`NonCommuting` on
-    the graded symbol: its products then keep their order.
+    The Koszul sign rule ``a*b = (-1)^{|a||b|} b*a`` is a law of the
+    product of a given graded algebra, not a property of one element:
+    forms satisfy it under ``∧``, multivectors under ``∧``; the mixed
+    product of a multivector and a form has no canonical sign law, and an
+    operator composition never has it (there the graded commutator is
+    defined). Declared on a 1-form and a 3-vector, the marker signed their
+    mixed product, against the library's own evaluation of it. Declaring it
+    is refused on every route
+    (:meth:`~jacopy.core.registry.PropertyRegistry.declare`,
+    ``declare_for_class``, ``declare_for_predicate``) with
+    :class:`~jacopy.errors.ConflictingDeclarationError`, naming what to
+    declare instead:
 
-    It is read (THE order judgment's typing step) for a pair of values
-    that both carry it, with the degree law's sign; a product in which it
-    is declared on some factors only, or reaches an operator, is named in
-    the reason of a goal left open. Declared on an operator, on an
-    operator class or on a class holding operator classes (``Expr``,
-    ``Atom``) it is refused: composition is not graded commutative
-    (declare :class:`AntiCommute` / :class:`Commute`).
+    * two values: nothing — their sign is read from their degrees (a form
+      built with ``forms(..., degree=k)``; a plain symbol declared
+      ``Graded(k)``, which types it a form of that degree, with
+      :class:`NonCommuting` too for a graded algebra that is not graded
+      commutative, such as Clifford generators);
+    * two operators: the relation itself, :class:`AntiCommute` /
+      :class:`Commute`;
+    * a multivector next to a form: no sign law, the factors keep their
+      order.
+
+    The class stays importable so that the refusal can say this.
     """
 
 
