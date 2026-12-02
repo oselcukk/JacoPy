@@ -122,9 +122,16 @@ def substituted_index_names(
 
 
 class FrameField(VectorField):
-    """``e_a`` — an indexed section of a frame (degree 0)."""
+    """``e_a`` — the section of index ``a`` of the frame ``e`` (degree 0).
+    Its identity is its ORIGIN: the frame's identity fields (name, bundle)
+    and the index. The name ``e_a`` joins the two and only displays them
+    (``e`` with index ``1_2`` and ``e_1`` with index ``2`` both print
+    ``e_1_2`` and are two sections)."""
 
-    __slots__ = ("_index",)
+    __slots__ = ("_frame_name", "_index")
+
+    #: the joined display name is not the identity; (frame, index) is
+    display_name_is_identity = False
 
     def __init__(
         self,
@@ -135,6 +142,7 @@ class FrameField(VectorField):
     ) -> None:
         idx = _index_str(index)
         super().__init__(f"{frame_name}_{idx}", bundle=bundle, degree=0)
+        self._frame_name = frame_name
         self._index = idx
 
     @property
@@ -144,7 +152,10 @@ class FrameField(VectorField):
     @property
     def base_name(self) -> str:
         """The owning frame's name (``"e"`` for ``e_a``)."""
-        return self._name[: -(len(self._index) + 1)]
+        return self._frame_name
+
+    def _key(self) -> Any:
+        return (self._frame_name, self._index, self._degree, self._bundle)
 
     @property
     def index_names(self) -> Tuple[str, ...]:
@@ -162,9 +173,13 @@ class FrameField(VectorField):
 
 
 class CoframeField(Form):
-    """``e^a`` — an indexed 1-form of a coframe (degree 1)."""
+    """``e^a`` — the 1-form of index ``a`` of the coframe ``e`` (degree 1).
+    Its identity is its origin, (coframe, index), as for :class:`FrameField`."""
 
-    __slots__ = ("_index",)
+    __slots__ = ("_frame_name", "_index")
+
+    #: the joined display name is not the identity; (coframe, index) is
+    display_name_is_identity = False
 
     def __init__(
         self,
@@ -175,6 +190,7 @@ class CoframeField(Form):
     ) -> None:
         idx = _index_str(index)
         super().__init__(f"{coframe_name}^{idx}", degree=1, bundle=bundle)
+        self._frame_name = coframe_name
         self._index = idx
 
     @property
@@ -184,7 +200,10 @@ class CoframeField(Form):
     @property
     def base_name(self) -> str:
         """The owning coframe's name (``"e"`` for ``e^a``)."""
-        return self._name[: -(len(self._index) + 1)]
+        return self._frame_name
+
+    def _key(self) -> Any:
+        return (self._frame_name, self._index, self._degree, self._bundle)
 
     @property
     def index_names(self) -> Tuple[str, ...]:

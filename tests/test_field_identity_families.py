@@ -26,6 +26,7 @@ from jacopy.central.objects import Bundle, PVector, forms, functions, vector_fie
 from jacopy.central.objects.bundle import TM
 from jacopy.central.objects.connection import CovariantOp
 from jacopy.central.objects.endomorphism import EndoVF
+from jacopy.central.objects.frame import Coframe, Frame
 from jacopy.central.objects.interior import Interior
 from jacopy.central.objects.metric import Metric
 from jacopy.central.objects.multivector_interior import MultivectorInterior
@@ -133,6 +134,14 @@ FAMILIES = {
     "TildeAnholonomyCoefficient": (lambda pi, fr, x, y, z: TildeAnholonomyCoefficient(pi, fr, x, y, z),
                                    dict(pi=P2, fr="e", x="a", y="b", z="c"),
                                    dict(pi=Q2, fr="f", x="b", y="a", z="d"), None),
+    # K-SAG F26-T fix round 6 (gate r6 S-1, S-2): a component is (frame, index), not its joined
+    # name; an inverse metric records the metric it inverts
+    "FrameField": (lambda fr, i, bundle=TM: Frame(fr, bundle=bundle).field(i), dict(fr="e", i="1_2", bundle=TM),
+                   dict(fr="e_1", i="2", bundle=E), None),
+    "CoframeField": (lambda fr, i, bundle=TM: Coframe(fr, bundle=bundle).field(i), dict(fr="e", i="1^2", bundle=TM),
+                     dict(fr="e^1", i="2", bundle=E), None),
+    "InverseMetric": (lambda g, name: g.inverse(name), dict(g=Metric("g"), name="k"),
+                      dict(g=Metric("h"), name="j"), None),
 }
 
 

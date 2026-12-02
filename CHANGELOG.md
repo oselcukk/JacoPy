@@ -85,6 +85,16 @@ general). This changes what released code (0.1.0) may declare.
   on is the absence of `NonCommuting`, which the swap records of each factor (`p has no NonCommuting
   declared`).
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 6)
+
+- A frame component is the pair (frame, index): `frame("e").field("1_2")` and `frame("e_1").field("2")`
+  both print `e_1_2` and are two sections (`ι_u a = ι_v a` closed); the same for coframe components.
+  `FrameField` / `CoframeField` compare by their frame's name and bundle and the index; the joined name
+  only displays them.
+- An inverse metric records the metric it inverts: `g.inverse("k")` and `h.inverse("k")` are two tensors
+  (`g⁻¹(a, a) = h⁻¹(a, a)` closed). `InverseMetric(name, bundle=..., metric=...)`; an inverse metric declared
+  by name alone (`metric=None`) is no longer equal to `g.inverse()` of the same name.
+
 ### Breaking (K-SAG Phase 2.6, lane T stage T0.0: one degree reading judge)
 
 A node's degree is read in one place (`central/objects/kind.py`: `own_degree`, `declared_graded`,

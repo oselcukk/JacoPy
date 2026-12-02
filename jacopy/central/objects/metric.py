@@ -90,9 +90,11 @@ class Metric(Atom):
         return Flat(self)
 
     def inverse(self, name: Optional[str] = None) -> "InverseMetric":
-        """The inverse metric ``g⁻¹`` — a ``(2, 0)`` tensor."""
+        """The inverse metric ``g⁻¹`` — a ``(2, 0)`` tensor; it records
+        ``g`` as its origin (the inverses of two metrics are two tensors,
+        whatever they are called)."""
         inv_name = name if name is not None else f"{self._name}⁻¹"
-        return InverseMetric(inv_name, bundle=self._bundle)
+        return InverseMetric(inv_name, bundle=self._bundle, metric=self)
 
 
 class InverseMetric(Atom):
@@ -100,20 +102,31 @@ class InverseMetric(Atom):
 
     ``g⁻¹(α, β)`` maps two 1-forms to a scalar (symmetric). Produces
     the musical (raising) map ``g^♯``.
+
+    Its identity is its name, its bundle and its ORIGIN ``metric``: the
+    metric it inverts (``g.inverse()``), or ``None`` for an inverse metric
+    declared directly by name, which inverts no metric the library knows.
+    The metric is a reference (the structure the tensor belongs to), never
+    walked nor substituted.
     """
 
-    __slots__ = ("_name", "_bundle")
+    __slots__ = ("_name", "_bundle", "_metric")
 
     #: the inverse of a symmetric form is symmetric: g⁻¹(α, β) = g⁻¹(β, α)
     symmetric_values = True
 
-    def __init__(self, name: str = "g⁻¹", *, bundle: Optional[Bundle] = None) -> None:
+    reference_fields = ("_metric",)
+
+    def __init__(self, name: str = "g⁻¹", *, bundle: Optional[Bundle] = None, metric: Optional[Metric] = None) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("InverseMetric name must be a non-empty str")
         if bundle is not None and not isinstance(bundle, Bundle):
             raise TypeError("bundle must be a Bundle instance")
+        if metric is not None and not isinstance(metric, Metric):
+            raise TypeError("an inverse metric's origin is a Metric")
         self._name = name
         self._bundle = bundle if bundle is not None else TM
+        self._metric = metric
 
     @property
     def name(self) -> str:
@@ -124,12 +137,17 @@ class InverseMetric(Atom):
         return self._bundle
 
     @property
+    def metric(self) -> Optional[Metric]:
+        """The metric this tensor inverts (``None``: declared by name)."""
+        return self._metric
+
+    @property
     def signature(self) -> Tuple[int, int]:
         """``(2, 0)`` — two contravariant slots."""
         return (2, 0)
 
     def _key(self) -> Any:
-        return ("InverseMetric", self._name, self._bundle)
+        return ("InverseMetric", self._name, self._bundle, self._metric)
 
     def _repr_inner(self) -> str:
         return self._name

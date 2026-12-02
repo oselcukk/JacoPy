@@ -1,0 +1,186 @@
+"""An object derived from another one carries its ORIGIN in its identity
+(K-SAG F26-T fix round 6, gate r6 S-1, S-2 and their siblings).
+
+Two objects are equal only when their equality comes from a definition or a
+declaration; a name is a notation. A component of a frame is the pair
+(frame, index); the inverse of a metric is determined by that metric. Each
+row below builds two objects of DIFFERENT origin that print alike (the same
+name, or names that a join makes alike) and asserts that they are different
+nodes and that no proof path closes their equality; the twin built twice from
+the SAME origin stays equal and closes on every path.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+import jacopy
+from jacopy.central.objects import forms
+from jacopy.central.objects.bundle import Bundle
+from jacopy.central.objects.frame import coframe, frame
+from jacopy.central.objects.interior import Interior
+from jacopy.central.objects.metric import InverseMetric, metric
+from jacopy.central.tangent.tangent_expansion import tangent_engine
+from jacopy.core.order import structural_key
+from jacopy.core.registry import PropertyRegistry
+from jacopy.proof import certify
+from jacopy.proof.result import Goal, prove
+from jacopy.proof.strategies import ExpandAndSimplify
+from jacopy.proof.verifier import show_equal
+
+PATHS = ("prove", "search", "eas", "certify", "show_equal")
+
+
+def _run(path, lhs, rhs, eng, reg):
+    try:
+        if path == "prove":
+            return prove(lhs, rhs, engine=eng, registry=reg)
+        if path == "search":
+            return prove(lhs, rhs, engine=eng, registry=reg, method="search", prefer="shortest")
+        if path == "eas":
+            return prove(lhs, rhs, engine=eng, registry=reg, method=ExpandAndSimplify())
+        if path == "certify":
+            chain = ExpandAndSimplify().prove(lhs, rhs, registry=reg, engine=eng)
+            return certify(Goal(lhs, rhs), chain, registry=reg, engine=eng)
+        if path == "show_equal":
+            return show_equal(lhs, rhs, engine=eng, registry=reg)
+    except jacopy.errors.JacoPyError:
+        return None
+    raise AssertionError(path)
+
+
+def _closed_paths(lhs, rhs):
+    reg = PropertyRegistry()
+    eng = tangent_engine(registry=reg)
+    out = []
+    for p in PATHS:
+        res = _run(p, lhs, rhs, eng, reg)
+        status = getattr(res, "status", None)
+        if res is not None and (status == "CLOSED" if status is not None else True):
+            out.append(p)
+    return out
+
+
+(_a,) = forms("a", degree=1)
+
+
+def _distinct(u, v):
+    assert u != v and v != u
+    assert structural_key(u) != structural_key(v)
+
+
+# --- S-1: a frame component is (frame, index) ---------------------------------------------
+
+
+def test_two_frame_components_that_print_alike_are_two_sections():
+    u, v = frame("e").field("1_2"), frame("e_1").field("2")
+    assert repr(u) == repr(v)  # the display joins frame and index: unchanged
+    _distinct(u, v)
+    assert u.base_name == "e" and u.index == "1_2" and v.base_name == "e_1" and v.index == "2"
+    assert _closed_paths(Interior(u)(_a), Interior(v)(_a)) == []
+
+
+def test_two_coframe_components_that_print_alike_are_two_forms():
+    s, t = coframe("e").field("1^2"), coframe("e^1").field("2")
+    assert repr(s) == repr(t)
+    _distinct(s, t)
+    (X,) = jacopy.central.objects.vector_fields("X")
+    assert _closed_paths(Interior(X)(s), Interior(X)(t)) == []
+
+
+def test_a_frame_component_built_twice_from_one_frame_is_one_section():
+    u, w = frame("e").field("1_2"), frame("e").field("1_2")
+    assert u == w and hash(u) == hash(w) and structural_key(u) == structural_key(w)
+    assert _closed_paths(Interior(u)(_a), Interior(w)(_a)) == list(PATHS)
+    s, t = coframe("e").field("1^2"), coframe("e").field("1^2")
+    assert s == t and hash(s) == hash(t)
+
+
+def test_a_frame_component_of_another_bundle_is_another_section():
+    E = Bundle("E")
+    _distinct(frame("e").field("a"), frame("e", bundle=E).field("a"))
+    _distinct(coframe("e").field("a"), coframe("e", bundle=E).field("a"))
+
+
+def test_index_renaming_keeps_the_frame():
+    from jacopy.central.objects.frame import FrameIndex
+
+    u = frame("e_1").field("a")
+    w = u.substitute_atom(FrameIndex("a"), FrameIndex("b"))
+    assert w == frame("e_1").field("b") and w != frame("e").field("1_b")
+
+
+# --- S-2: the inverse of a metric is determined by that metric ----------------------------
+
+
+def test_the_inverses_of_two_metrics_under_one_name_are_two_tensors():
+    g, h = metric("g"), metric("h")
+    k_g, k_h = g.inverse("k"), h.inverse("k")
+    assert repr(k_g) == repr(k_h) == "k"  # the chosen name still displays
+    _distinct(k_g, k_h)
+    assert k_g.metric == g and k_h.metric == h
+    assert _closed_paths(k_g(_a, _a), k_h(_a, _a)) == []
+
+
+def test_the_inverse_of_a_metric_built_twice_is_one_tensor():
+    k1, k2 = metric("g").inverse("k"), metric("g").inverse("k")
+    assert k1 == k2 and hash(k1) == hash(k2) and structural_key(k1) == structural_key(k2)
+    assert metric("g").inverse() == metric("g").inverse()
+    assert _closed_paths(k1(_a, _a), k2(_a, _a)) == list(PATHS)
+
+
+def test_a_declared_inverse_metric_is_not_the_inverse_of_a_metric_it_does_not_name():
+    # an inverse metric declared by name inverts no metric the library knows:
+    # nothing makes it g's inverse (no definition, no declaration)
+    g = metric("g")
+    declared = InverseMetric("g⁻¹")
+    assert declared.metric is None
+    _distinct(declared, g.inverse())
+    assert _closed_paths(declared(_a, _a), g.inverse()(_a, _a)) == []
+    assert InverseMetric("h") == InverseMetric("h")
+
+
+def test_the_inverse_of_a_metric_of_another_bundle_is_another_tensor():
+    E = Bundle("E")
+    _distinct(metric("g").inverse("k"), metric("g", bundle=E).inverse("k"))
+
+
+# --- found by the round-6 identity sweep; closing them changes a public API or a design --------
+# (strict xfail: an XPASS means the gap closed and the test must become a plain test)
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "sweep row D03b: the inverse-metric component g^{ab} (metric_affine.inverse_metric_component) records no "
+    "frame; its contraction rule reads the same node as the component of whichever frame it is summed with, so "
+    "Σ_s g^{as} g(e_s,e_c) = Σ_s g^{as} g(f_s,f_c) closes for two frames. Closing it gives the public constructor "
+    "a frame parameter (API decision, chef)"))
+def test_the_inverse_metric_component_is_read_in_one_frame():
+    from jacopy.central.objects.frame import frame_sum
+    from jacopy.core.expr import Product
+    from jacopy.packages.metric_affine.metric import inverse_metric_component, metric as pmetric
+    from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
+
+    g = pmetric("g")
+
+    def contraction(F):
+        return frame_sum(F, "s", Product(inverse_metric_component(g, "a", "s"), g(F.field("s"), F.field("c"))))
+
+    reg = PropertyRegistry()
+    eng = metric_affine_engine(registry=reg)
+    x, y = contraction(frame("e")), contraction(frame("f"))
+    assert [p for p in PATHS if (lambda r: r is not None and getattr(r, "status", "CLOSED") == "CLOSED")(_run(p, x, y, eng, reg))] == []
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "sweep rows D15-D17 (atlas candidate 4): the derived context E^∇ (metric_affine.derived_algebroid) is "
+    "algebroid(f'{base.name}^∇', base.bundle): it carries neither the base's anchor nor the connection (chosen "
+    "only when the engine is built), and a caller's algebroid of that name is the same carrier. Carrying them "
+    "is a redesign of the derived context (T-A/B / metric_affine owner)"))
+def test_the_derived_context_carries_its_base():
+    from jacopy.central.algebroid.context import algebroid
+    from jacopy.packages.metric_affine.derived import derived_algebroid
+
+    E = Bundle("E")
+    base, other = algebroid("A", E), algebroid("A", E, anchor_name="σ")
+    assert derived_algebroid(base) != derived_algebroid(other)
+    assert derived_algebroid(base) != algebroid("A^∇", E)
