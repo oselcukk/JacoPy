@@ -94,6 +94,10 @@ general). This changes what released code (0.1.0) may declare.
 - An inverse metric records the metric it inverts: `g.inverse("k")` and `h.inverse("k")` are two tensors
   (`g⁻¹(a, a) = h⁻¹(a, a)` closed). `InverseMetric(name, bundle=..., metric=...)`; an inverse metric declared
   by name alone (`metric=None`) is no longer equal to `g.inverse()` of the same name.
+- A valued form written forms·value has the normal form (their wedge)·value: `a * (c * u)`, `a * c * u` and
+  `(a ∧ c) * u` are one element (Ω(M; E) = Ω(M) ⊗ Γ(E); the value is not moved). So
+  `ι_X(a * (c * u)) = (−1)^{pq} ι_X((c * u) * a)` (p = |a|, q = |c|) closes for every p, q on every proof path;
+  it closed only for p = q = 1, or by search.
 
 ### Breaking (K-SAG Phase 2.6, lane T stage T0.0: one degree reading judge)
 

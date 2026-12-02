@@ -329,13 +329,20 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
         return rebuilt
     if library_instance(rebuilt, Wedge):
         return _normalize_wedge(rebuilt, registry)
-    split = product_wedge_split(rebuilt, registry)
+    split, value = product_wedge_split(rebuilt, registry), ()
+    if split is None and library_instance(rebuilt, Product) and len(rebuilt.children) > 2:
+        from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above algorithms
+
+        if kind_of(rebuilt, registry).kind == "valued_form":
+            # a valued form written forms·value (Ω(M; E) = Ω(M) ⊗ Γ(E)): its form part has the same normal
+            # form, so α·(β·u), α·β·u and (α∧β)·u are one element; the value is not moved
+            split, value = product_wedge_split(Product(*rebuilt.children[:-1]), registry), rebuilt.children[-1:]
     if split is not None and len(split[1]) >= 2:
         # THE normal form of a product of forms is their wedge (``df·α`` and
         # ``df ∧ α`` are one element; K-SAG F25G4 K3c M-4, K3a M-1)
         scalars, factors = split
         wedge = _normalize_wedge(Wedge(*factors), registry)
-        return Product(*scalars, wedge) if scalars else wedge
+        return Product(*scalars, wedge, *value) if scalars or value else wedge
     from jacopy.core.pairing import Pairing, form_first  # noqa: WPS433
 
     if library_instance(rebuilt, Pairing):
