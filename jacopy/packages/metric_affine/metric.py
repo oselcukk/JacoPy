@@ -595,9 +595,11 @@ class MetricInverseContractionDefinition(Definition):
 class NonMetricity(Atom):
     """``Q(X, Y, Z)`` — the non-metricity of ``(∇, g)``, a scalar
     ``C^∞`` function (canonical definition
-    ``Q(X,Y,Z) := X(g(Y,Z)) − g(∇_X Y, Z) − g(Y, ∇_X Z)``)."""
+    ``Q(X,Y,Z) := X(g(Y,Z)) − g(∇_X Y, Z) − g(Y, ∇_X Z)``). Its identity
+    holds both parents whole: the connection (name, ``bundle``, structure)
+    and the metric (name, ``metric_bundle``; default: the connection's)."""
 
-    __slots__ = ("_connection_name", "_bundle", "_metric_name", "_X", "_Y", "_Z", "_structure")
+    __slots__ = ("_connection_name", "_bundle", "_metric_name", "_X", "_Y", "_Z", "_structure", "_metric_bundle")
 
     def __init__(
         self,
@@ -609,6 +611,7 @@ class NonMetricity(Atom):
         *,
         bundle: Optional[Bundle] = None,
         structure=None,
+        metric_bundle: Optional[Bundle] = None,
     ) -> None:
         from jacopy.central.objects.connection import connection_structure
 
@@ -621,6 +624,7 @@ class NonMetricity(Atom):
         # the anchor that differentiates g (K-SAG F25-5 lane R, T2b K-N6)
         self._structure = connection_structure(structure, self._bundle)
         self._metric_name = metric_name
+        self._metric_bundle = metric_bundle if metric_bundle is not None else self._bundle
         self._X = X
         self._Y = Y
         self._Z = Z
@@ -632,6 +636,11 @@ class NonMetricity(Atom):
     @property
     def metric_name(self) -> str:
         return self._metric_name
+
+    @property
+    def metric_bundle(self) -> Bundle:
+        """The metric's bundle (its identity with ``metric_name``)."""
+        return self._metric_bundle
 
     @property
     def connection_structure(self):
@@ -661,6 +670,7 @@ class NonMetricity(Atom):
             Z,
             bundle=self._bundle,
             structure=self._structure,
+            metric_bundle=self._metric_bundle,
         ))
 
     def value_kind(self, registry=None):
@@ -682,6 +692,7 @@ class NonMetricity(Atom):
             self._bundle,
             self._structure,
             self._metric_name,
+            self._metric_bundle,
             self._X,
             self._Y,
             self._Z,
@@ -709,7 +720,7 @@ def nonmetricity(
         # g(Y, Z) of that bundle; K-SAG F25-4 lane R)
         raise ValueError(f"nonmetricity: the metric {g.name} lives on {gb!r}, the connection on {conn.bundle!r}")
     return NonMetricity(
-        conn.name, g.name, X, Y, Z, bundle=conn.bundle, structure=conn.structure
+        conn.name, g.name, X, Y, Z, bundle=conn.bundle, structure=conn.structure, metric_bundle=g.bundle
     )
 
 
@@ -762,7 +773,7 @@ class NonMetricityExpansionDefinition(Definition):
                 CovariantOp(expr.connection_name, a, bundle=expr.bundle, structure=expr.connection_structure), b
             )
 
-        B = expr.bundle  # the pair's bundle (identity of ∇ and of g)
+        B = expr.metric_bundle  # the values of THE metric of the pair (its name and bundle)
         return Sum(
             Act(self._direction(expr, X), MetricValue(g, Y, Z, bundle=B)),
             Neg(MetricValue(g, nabla(X, Y), Z, bundle=B)),

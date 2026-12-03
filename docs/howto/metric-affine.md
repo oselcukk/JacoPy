@@ -124,7 +124,7 @@ print(jacopy.normalize(eng_lc, MA.nonmetricity(nabla, g, X, Y, Z), reg).expr)
 | $Ric_{bd}=\sum_s\langle e^s,R(e_s,e_b)e_d\rangle$ | `MA.ricci_component(nabla, fr, "b", "d")` | | $\sum_{s \in e} \langle e^{s}, R(e_{s}, e_{b})e_{d} \rangle$ | |
 | $R=\sum_{s,t}g^{st}Ric_{st}$ | `MA.ricci_scalar(nabla, fr, g)` | `bounds=("s","t","u")` (kw) | $\sum_s\sum_t g^{st}\,(\sum_u \langle e^{u}, R(e_{u}, e_{s})e_{t} \rangle)$ | |
 | $G_{bd}=Ric_{bd}-\tfrac12R\,g_{bd}$ | `MA.einstein_component(nabla, fr, g, "b", "d")` | | $(\sum_s\langle e^{s}, R(e_{s}, e_{b})e_{d}\rangle) - \frac{1}{2}(\dots)\,g(e_{b}, e_{d})$ | Trace identities (dimension $n$) are out of scope |
-| $Q_{ab}$, $Q_{ab}(v)=Q(v,e_a,e_b)$ | `MA.nonmetricity_form(nabla, g, fr, "a", "b")` | | `NonMetricityForm` $Q_{ab}$ | Evaluation: once `MA.NonMetricityFormEvaluationDefinition(nabla, g, fr)` is added to the engine, $\langle Q_{ab},X\rangle\to X(g(e_a,e_b))-g(e_b,\nabla_X e_a)-g(e_a,\nabla_X e_b)$ |
+| $Q_{ab}$, $Q_{ab}(v)=Q(v,e_a,e_b)$ | `MA.nonmetricity_form(nabla, g, fr, "a", "b")` | nabla, g, fr: on one tangent bundle `TM` (another bundle: `ValueError`) | `NonMetricityForm` $Q_{ab}$ | The form records its connection, metric and frame (each name and bundle). Evaluation: once `MA.NonMetricityFormEvaluationDefinition(nabla, g, fr)` is added to the engine, $\langle Q_{ab},X\rangle\to X(g(e_a,e_b))-g(e_b,\nabla_X e_a)-g(e_a,\nabla_X e_b)$ |
 | component formula for $Q_{ab}(e_c)$ | `MA.nonmetricity_form_component_formula(nabla, g, fr, "a", "b", "c")` | | $e_{c}(g(e_{a}, e_{b})) - \sum_s \Gamma^{s}_{ca}\, g(e_{s}, e_{b}) - \sum_s \Gamma^{s}_{cb}\, g(e_{a}, e_{s})$ | |
 
 ## Computing with concrete components

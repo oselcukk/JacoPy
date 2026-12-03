@@ -63,9 +63,12 @@ from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 class NonMetricityForm(Atom):
     """``Q_ab(∇, g)`` — the non-metricity 1-form on a frame (degree 1),
     defined by its evaluation ``Q_ab(v) := Q(∇,g)(v, e_a, e_b)``
-    [ADM (2.12)]."""
+    [ADM (2.12)]. Its identity holds its three parents whole: the
+    connection (name, bundle; on TM a connection has no structure), the
+    metric (name, bundle) and the frame (name, bundle)."""
 
-    __slots__ = ("_connection_name", "_metric_name", "_frame_name", "_a", "_b")
+    __slots__ = ("_connection_name", "_metric_name", "_frame_name", "_a", "_b",
+                 "_connection_bundle", "_metric_bundle", "_frame_bundle")
 
     #: one slot — trivially alternating (``admits_alternation``)
     alternating_values = True
@@ -77,12 +80,23 @@ class NonMetricityForm(Atom):
         frame_name: str,
         a: str,
         b: str,
+        *,
+        connection_bundle=None,
+        metric_bundle=None,
+        frame_bundle=None,
     ) -> None:
+        from jacopy.central.objects.bundle import TM
+
         self._connection_name = connection_name
         self._metric_name = metric_name
         self._frame_name = frame_name
         self._a = a
         self._b = b
+        # the form is built on TM only (nonmetricity_form refuses another
+        # bundle); TM and its dimension flavours are different bundles
+        self._connection_bundle = connection_bundle if connection_bundle is not None else TM
+        self._metric_bundle = metric_bundle if metric_bundle is not None else TM
+        self._frame_bundle = frame_bundle if frame_bundle is not None else TM
 
     @property
     def connection_name(self) -> str:
@@ -96,22 +110,20 @@ class NonMetricityForm(Atom):
     def frame_name(self) -> str:
         return self._frame_name
 
-    # identity of the connection / metric / frame the form is recorded on:
-    # the form is built on TM only (nonmetricity_form refuses another
-    # bundle), so the bundle of all three is TM
+    # identity of the connection / metric / frame the form is recorded on
+    # (read by Connection.owns, Metric.owns and Frame.owns)
     @property
     def bundle(self):
-        from jacopy.central.objects.bundle import TM
-
-        return TM
+        """The metric's bundle (with ``metric_name``: the metric identity)."""
+        return self._metric_bundle
 
     @property
     def connection_bundle(self):
-        return self.bundle
+        return self._connection_bundle
 
     @property
     def frame_identity(self):
-        return (self._frame_name, self.bundle)
+        return (self._frame_name, self._frame_bundle)
 
     @property
     def lower(self) -> Tuple[str, str]:
@@ -128,6 +140,9 @@ class NonMetricityForm(Atom):
             self._frame_name,
             self._a,
             self._b,
+            self._connection_bundle,
+            self._metric_bundle,
+            self._frame_bundle,
         )
 
     def _repr_inner(self) -> str:
@@ -150,25 +165,35 @@ class NonMetricityForm(Atom):
             self._metric_name,
             self._frame_name,
             *renamed,
+            connection_bundle=self._connection_bundle,
+            metric_bundle=self._metric_bundle,
+            frame_bundle=self._frame_bundle,
         )
 
 
 def nonmetricity_form(
     conn: Connection, g: Metric, fr: Frame, a: IndexLike, b: IndexLike
 ) -> NonMetricityForm:
-    """``Q_ab(∇, g)`` of the connection and metric on the frame."""
+    """``Q_ab(∇, g)`` of the connection and metric on the frame (all three
+    on TM, one tangent bundle)."""
     if not isinstance(conn, Connection):
         raise TypeError("nonmetricity_form expects a Connection")
     if not isinstance(fr, Frame):
         raise TypeError("nonmetricity_form expects a Frame")
     g = as_metric_context(g)
-    if not (is_tangent_bundle(conn.bundle) and is_tangent_bundle(fr.bundle)):
+    from jacopy.central.objects.operand import unify_bundles  # noqa: WPS433  (THE typing identity, KS-9)
+
+    bundles = (conn.bundle, g.bundle, fr.bundle)
+    if not all(is_tangent_bundle(B) for B in bundles):
         raise ValueError(
             "nonmetricity_form is built on TM only (the E-non-metricity "
             "1-form is not an atom in this package)"
         )
+    if not unify_bundles(list(bundles))[0]:
+        raise ValueError(f"nonmetricity_form: the connection, the metric and the frame live on {bundles!r}, not one TM")
     return NonMetricityForm(
-        conn.name, g.name, fr.name, frame_index_str(a), frame_index_str(b)
+        conn.name, g.name, fr.name, frame_index_str(a), frame_index_str(b),
+        connection_bundle=conn.bundle, metric_bundle=g.bundle, frame_bundle=fr.bundle,
     )
 
 

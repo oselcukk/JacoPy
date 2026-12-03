@@ -219,3 +219,63 @@ def test_the_derived_context_carries_its_base():
     base, other = algebroid("A", E), algebroid("A", E, anchor_name="σ")
     assert derived_algebroid(base) != derived_algebroid(other)
     assert derived_algebroid(base) != algebroid("A^∇", E)
+
+
+# --- round 6b: a derived object holds EVERY identity field of its parents (second sweep) ----------------
+
+
+def test_the_nonmetricity_records_the_bundle_of_its_metric():
+    # sweep 2 row D04: Q(∇, g) recorded the metric by name and the CONNECTION's bundle; a metric on TM and one
+    # on TM(dim=3) are two metrics, and the definition unfolds into the values of the metric it was built from
+    from jacopy.central.objects import vector_fields
+    from jacopy.central.objects.bundle import TangentBundle
+    from jacopy.central.objects.connection import connection
+    from jacopy.packages.metric_affine.metric import metric as pmetric, nonmetricity
+
+    TM3 = TangentBundle(dim=3)
+    X, Y, Z = vector_fields("X Y Z")
+    nab = connection(bundle=TM3)
+    q1, q2 = nonmetricity(nab, pmetric("g"), X, Y, Z), nonmetricity(nab, pmetric("g", bundle=TM3), X, Y, Z)
+    _distinct(q1, q2)
+    assert q1.metric_bundle == pmetric("g").bundle and q2.metric_bundle == TM3
+    assert _metric_affine_closed_paths(q1, q2) == []
+    twin = nonmetricity(connection(bundle=TM3), pmetric("g"), X, Y, Z)
+    assert q1 == twin and hash(q1) == hash(twin)
+
+
+def test_the_nonmetricity_form_records_its_connection_metric_and_frame():
+    # sweep 2 rows D06-D08: Q_ab(∇, g) on a frame recorded the three parents by name only (every bundle read as TM)
+    from jacopy.central.objects import vector_fields
+    from jacopy.central.objects.bundle import TangentBundle
+    from jacopy.central.objects.connection import connection
+    from jacopy.core.pairing import Pairing
+    from jacopy.packages.metric_affine.metric import metric as pmetric
+    from jacopy.packages.metric_affine.nonmetricity_forms import nonmetricity_form
+
+    TM3, TM2 = TangentBundle(dim=3), TangentBundle(dim=2)
+    (X,) = vector_fields("X")
+    nab, g, e = connection(), pmetric("g"), frame("e")
+    q = nonmetricity_form(nab, g, e, "a", "b")
+    q3 = nonmetricity_form(connection(bundle=TM3), pmetric("g", bundle=TM3), frame("e", bundle=TM3), "a", "b")
+    _distinct(q, q3)
+    _distinct(nonmetricity_form(nab, g, frame("e", bundle=TM3), "a", "b"),
+              nonmetricity_form(nab, g, frame("e", bundle=TM2), "a", "b"))
+    _distinct(q, nonmetricity_form(nab, pmetric("g", bundle=TM3), e, "a", "b"))
+    _distinct(q, nonmetricity_form(connection(bundle=TM3), g, e, "a", "b"))
+    assert _metric_affine_closed_paths(Pairing(q, X), Pairing(q3, X)) == []
+    twin = nonmetricity_form(connection(), pmetric("g"), frame("e"), "a", "b")
+    assert q == twin and hash(q) == hash(twin) and structural_key(q) == structural_key(twin)
+
+
+def test_the_nonmetricity_form_refuses_a_metric_off_the_tangent_bundle():
+    # Q_ab(∇, g) of a connection on TM and a metric on E is no pair (nonmetricity refuses it too); it was accepted
+    # with the metric's bundle dropped: <Q_ab(∇, g_E), X> = <Q_ab(∇, g_TM), X> closed on five paths
+    from jacopy.central.objects.bundle import TangentBundle
+    from jacopy.central.objects.connection import connection
+    from jacopy.packages.metric_affine.metric import metric as pmetric
+    from jacopy.packages.metric_affine.nonmetricity_forms import nonmetricity_form
+
+    with pytest.raises(ValueError):
+        nonmetricity_form(connection(), pmetric("g", bundle=Bundle("E")), frame("e"), "a", "b")
+    with pytest.raises(ValueError):  # two declared dimensions are two bundles
+        nonmetricity_form(connection(bundle=TangentBundle(dim=3)), pmetric("g"), frame("e", bundle=TangentBundle(dim=2)), "a", "b")

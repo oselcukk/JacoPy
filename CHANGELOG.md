@@ -26,6 +26,19 @@ of commit `0b00e1b` (2026-09-30).
   `inverse_metric_component(g, fr, a, b)` (the frame you contract it with; `ricci_scalar(conn, fr, g)` and
   `prove_ricci_scalar_components` already pass theirs).
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 6b: a derived object holds every identity field of its parents)
+
+- The non-metricity `Q(X, Y, Z)` of `(∇, g)` recorded the metric by its name and the connection's bundle: for a
+  connection on `TM(dim=3)` the non-metricities of a metric on `TM` and of one on `TM(dim=3)` were one node, and the
+  definition unfolded into the values of the connection's bundle. It records the metric's bundle
+  (`NonMetricity(..., metric_bundle=...)`, `metric_bundle` property) and unfolds into the values of its own metric.
+- The non-metricity 1-form `Q_ab(∇, g)` on a frame recorded its connection, metric and frame by name only and read
+  every bundle as `TM`: forms of `TM` and `TM(dim=3)`, or of frames on `TM(dim=3)` and `TM(dim=2)`, were one node,
+  and a metric on another bundle than `TM` was accepted with its bundle dropped
+  (`⟨Q_ab(∇, g_E), X⟩ = ⟨Q_ab(∇, g_TM), X⟩` closed). It records the three bundles
+  (`NonMetricityForm(..., connection_bundle=, metric_bundle=, frame_bundle=)`), and `nonmetricity_form` refuses a
+  metric off `TM` and three bundles that are not one `TM` (`ValueError`).
+
 ### Breaking (K-SAG Phase 2.6, lane T: `AntiCommuting` removed; order relations of operators)
 
 To anticommute is a relation between two objects in a given product, not a property of one, and a
