@@ -566,6 +566,10 @@ class MetricInverseContractionDefinition(Definition):
         g_val = factors[val]
         if not Metric(g_inv.metric_name, bundle=g_inv.bundle).owns(g_val):
             return None  # one metric: name AND bundle (THE metric identity test)
+        from jacopy.central.calculus.indexed_rules import multiplies_between
+
+        if not multiplies_between(factors, inv, val):
+            return None  # a derivative between them acts on the second factor (gate r8 adversary S2)
         # the summation runs over the FRAME of the legs (T2b L4-3) and of the
         # component g^{as} (sweep D03b): a sum over another frame (or another
         # bundle's frame) is not this contraction

@@ -73,6 +73,26 @@ def range_holds(range_, label: str) -> Optional[bool]:
     return True if label in listed else None
 
 
+def multiplies_between(factors, i: int, j: int, registry: Optional[PropertyRegistry] = None) -> bool:
+    """May factors ``i`` and ``j`` of a product be brought together? THE
+    judgment of a rule that takes two factors out of a product and puts
+    their result elsewhere: every factor written BETWEEN them must act by
+    multiplication — a ``C^∞(M)`` function that may be passed
+    (:func:`~jacopy.central.calculus.scalars.is_pullable_scalar`). A
+    derivative written between them (``g^{as}·X·g_{sb}``) acts on the second
+    one, and the product of the two is not what stands there. ``registry``
+    ``None``: the proof context's."""
+    from jacopy.central.calculus.scalars import is_pullable_scalar
+
+    if registry is None:
+        from jacopy.proof.registry_facts import current_context
+
+        ctx = current_context()
+        registry = ctx[0] if ctx is not None else None
+    lo, hi = sorted((i, j))
+    return all(is_pullable_scalar(c, registry, passes=()) for c in factors[lo + 1:hi])
+
+
 def _empty_range(range_) -> bool:
     """The range holds no label: the sum over it is the empty sum, ``0``,
     whatever is summed."""

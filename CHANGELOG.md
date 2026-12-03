@@ -11,6 +11,15 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 8: the inverse-metric contraction keeps a derivative between its factors)
+
+- `Σ_s g^{as}·X·g_{sb}` is the operator `f ↦ Σ_s g^{as} X(g_{sb} f)`: the vector field X written between the two
+  factors differentiates `g_{sb}`. `MetricInverseContractionDefinition` took the two factors out of the product
+  wherever they stood and put `δ^a_b` in front, dropping `Σ_s g^{as} X(g_{sb})` (on the real line with
+  `g_11 = exp(x)` and `X = ∂_x`, it closed `1 = 0`). Two factors are now brought together only when every factor
+  between them acts by multiplication (a function that may be passed: the pull judgment,
+  `indexed_rules.multiplies_between`); adjacent factors and a function between them contract as before.
+
 ### Breaking (K-SAG Phase 2.6, lane T fix round 8: the derived context carries its connection)
 
 - The bracket of the derived context `E^∇` is `[u,v]_E − Σ_s L(e^s, ∇_{e_s}u, v)`: it depends on the connection ∇
