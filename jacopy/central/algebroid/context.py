@@ -71,21 +71,41 @@ class AlgebroidCarrier:
     about the same bracket, and their bookkeeping is the ownership layer's
     (:mod:`jacopy.proof.ownership`: a structure with fewer declarations is
     a sub-structure of one with more). An algebroid's carrier is
-    :attr:`Algebroid.carrier`; a node built by an algebroid records it."""
+    :attr:`Algebroid.carrier`; a node built by an algebroid records it.
 
-    __slots__ = ("_name", "_bundle", "_anchor_name")
+    A structure DEFINED from another one (the derived context ``E^∇`` of
+    :func:`jacopy.packages.metric_affine.derived.derived_algebroid`: its
+    anchor and bracket are given by the base's) also records ``base``, the
+    base's carrier, and ``derivation``, the construction (``"∇"``, ``"∇̂"``):
+    the derived structures of two bases are two structures, whatever they
+    are called."""
+
+    __slots__ = ("_name", "_bundle", "_anchor_name", "_base", "_derivation")
     __reduce_ex__ = slots_reduce_ex
 
-    def __init__(self, name: str, bundle: Bundle, anchor_name: str) -> None:
+    def __init__(
+        self,
+        name: str,
+        bundle: Bundle,
+        anchor_name: str,
+        base: Optional["AlgebroidCarrier"] = None,
+        derivation: Optional[str] = None,
+    ) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("AlgebroidCarrier name must be a non-empty str")
         if not isinstance(bundle, Bundle):
             raise TypeError("AlgebroidCarrier bundle must be a Bundle")
         if not isinstance(anchor_name, str) or not anchor_name:
             raise ValueError("AlgebroidCarrier anchor_name must be a non-empty str")
+        if (base is None) != (derivation is None):
+            raise ValueError("AlgebroidCarrier: a base and its derivation are given together")
+        if base is not None and (type(base) is not AlgebroidCarrier or not isinstance(derivation, str) or not derivation):
+            raise TypeError("AlgebroidCarrier base must be an AlgebroidCarrier and derivation a non-empty str")
         self._name = name
         self._bundle = bundle
         self._anchor_name = anchor_name
+        self._base = base
+        self._derivation = derivation
 
     @property
     def name(self) -> str:
@@ -99,16 +119,34 @@ class AlgebroidCarrier:
     def anchor_name(self) -> str:
         return self._anchor_name
 
+    @property
+    def base(self) -> Optional["AlgebroidCarrier"]:
+        """The carrier of the structure this one is defined from (``None``
+        for a structure of its own)."""
+        return self._base
+
+    @property
+    def derivation(self) -> Optional[str]:
+        """The construction from :attr:`base` (``None`` without a base)."""
+        return self._derivation
+
     def _key(self) -> Any:
         # THE bundle identity (jacopy.core.trust.bundle_identity reads the same
         # library key; called as the library function, a subclass cannot change it)
-        return (self._name, Bundle._key(self._bundle), self._anchor_name)
+        own = (self._name, Bundle._key(self._bundle), self._anchor_name)
+        if self._base is None:
+            return own
+        return own + (AlgebroidCarrier._key(self._base), self._derivation)
 
     def identity_fields(self) -> Tuple:
-        """``(name, bundle, anchor)`` — compared by THE identity-fields core
-        (:func:`jacopy.core.order.same_identity`), shared with frames and
-        connections."""
-        return (self._name, self._bundle, self._anchor_name)
+        """``(name, bundle, anchor)``, followed for a derived structure by
+        the base's identity fields and the derivation — compared by THE
+        identity-fields core (:func:`jacopy.core.order.same_identity`),
+        shared with frames and connections."""
+        own = (self._name, self._bundle, self._anchor_name)
+        if self._base is None:
+            return own
+        return own + AlgebroidCarrier.identity_fields(self._base) + (self._derivation,)
 
     def __eq__(self, other: object) -> bool:
         from jacopy.core.order import same_identity
@@ -124,7 +162,8 @@ class AlgebroidCarrier:
         return hash(("algebroid-carrier",) + identity_fields_key(*AlgebroidCarrier.identity_fields(self)))
 
     def __repr__(self) -> str:
-        return f"AlgebroidCarrier({self._name!r}, bundle={self._bundle!r}, anchor={self._anchor_name!r})"
+        base = "" if self._base is None else f", base={self._base!r}, derivation={self._derivation!r}"
+        return f"AlgebroidCarrier({self._name!r}, bundle={self._bundle!r}, anchor={self._anchor_name!r}{base})"
 
 
 def _structure_fields(algebroid) -> Tuple[str, Optional[AlgebroidCarrier], Optional["Algebroid"]]:
@@ -1024,9 +1063,15 @@ class Algebroid:
     anchor_name
         The anchor (``"ρ"``; identity: ``ρ(u)`` and ``σ(u)`` of two
         anchors are different vector fields).
+    base, derivation
+        For a structure defined from another one (a derived context,
+        :func:`jacopy.packages.metric_affine.derived.derived_algebroid`):
+        that algebroid (or its carrier) and the construction's label
+        (identity, :class:`AlgebroidCarrier`).
 
     The identity a node records is :attr:`carrier` (name + bundle +
-    anchor); the declarations are hypotheses, not identity.
+    anchor, and the base of a derived structure); the declarations are
+    hypotheses, not identity.
     """
 
     __slots__ = ("_carrier", "_declarations")
@@ -1039,6 +1084,8 @@ class Algebroid:
         *,
         anchor_name: str = "ρ",
         declare=(),
+        base=None,
+        derivation: Optional[str] = None,
     ) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("Algebroid name must be a non-empty str")
@@ -1048,7 +1095,8 @@ class Algebroid:
             raise ValueError("Algebroid anchor_name must be a non-empty str")
         # THE identity, built (and validated) once: every node, ``==`` and
         # ``hash`` read this one carrier (K4X-D2 K-2)
-        self._carrier = AlgebroidCarrier(name, bundle, anchor_name)
+        base_carrier = structure_carrier(base) if isinstance(base, Algebroid) else base
+        self._carrier = AlgebroidCarrier(name, bundle, anchor_name, base_carrier, derivation)
         self._declarations = _normalize_declarations(declare)
 
     # ---- identity ----------------------------------------------------- #
@@ -1094,13 +1142,14 @@ class Algebroid:
 
     def with_declarations(self, *declare) -> "Algebroid":
         """A copy of this context with additional declarations."""
-        c = self._carrier
-        return Algebroid(
-            c.name,
-            c.bundle,
-            anchor_name=c.anchor_name,
-            declare=tuple(self._declarations) + tuple(declare),
-        )
+        return Algebroid.declaring(self, *self._declarations, *declare)
+
+    def declaring(self, *declare) -> "Algebroid":
+        """The same structure (this carrier, a derived structure's base
+        included) declaring exactly ``declare``."""
+        c = Algebroid.carrier.fget(self)
+        return Algebroid(c.name, c.bundle, anchor_name=c.anchor_name, declare=declare, base=c.base,
+                         derivation=c.derivation)
 
     @property
     def is_tangent(self) -> bool:
@@ -1153,12 +1202,14 @@ class Algebroid:
 
     def _identity_key(self) -> Any:
         """The structure's identity (the same data as ``==``): name,
-        bundle, anchor, declarations — read by the node field contract
-        when a node references this algebroid."""
+        bundle, anchor, declarations (and a derived structure's base) —
+        read by the node field contract when a node references this
+        algebroid."""
         from jacopy.core.trust import structure_declarations
 
         c = self._carrier
-        return ("algebroid", c.name, c.bundle, c.anchor_name, structure_declarations(self))
+        base = () if c.base is None else (c.base, c.derivation)
+        return ("algebroid", c.name, c.bundle, c.anchor_name, structure_declarations(self)) + base
 
     def __eq__(self, other: object) -> bool:
         # the carrier (name, bundle, anchor; THE identity-fields core) and the
@@ -1183,7 +1234,8 @@ class Algebroid:
         # diagnostic (K-SAG F25-I, K-2)
         c = self._carrier
         anchor = "" if c.anchor_name == "ρ" else f", anchor={c.anchor_name!r}"
-        return f"Algebroid({c.name!r}, bundle={c.bundle!r}{anchor})"
+        base = "" if c.base is None else f", base={c.base!r}"
+        return f"Algebroid({c.name!r}, bundle={c.bundle!r}{anchor}{base})"
 
     # ---- structure ---------------------------------------------------- #
 

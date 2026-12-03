@@ -372,7 +372,7 @@ def _stripped(alg: Algebroid) -> Algebroid:
 
     if isinstance(alg, BourbakiAlgebroid):
         return alg.stripped()
-    return Algebroid(alg.name, alg.bundle, anchor_name=alg.anchor_name)
+    return Algebroid.declaring(alg)
 
 
 def general_twist_engine(

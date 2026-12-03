@@ -187,7 +187,7 @@ recorded in the proof's `requires` as a caller assumption naming the data set.
 
 | Math | In code | Arguments | Result | Note |
 |---|---|---|---|---|
-| $E^\nabla$ / $E^{\hat\nabla}$ | `Dn = MA.derived_algebroid(E)` / `Dh = MA.derived_algebroid(E, projected=True)` | base: algebroid | `Algebroid('E^∇', bundle=Bundle('E'))` | Has no declarations of its own |
+| $E^\nabla$ / $E^{\hat\nabla}$ | `Dn = MA.derived_algebroid(E)` / `Dh = MA.derived_algebroid(E, projected=True)` | base: algebroid | `Algebroid('E^∇', bundle=Bundle('E'), base=AlgebroidCarrier('E', bundle=Bundle('E'), anchor='ρ'))` | Has no declarations of its own; records its base (the derived contexts of two bases are two structures) |
 | is it projected? | `MA.derived_is_projected(E, Dh)` | | `True` | |
 | $d(\nabla)f$ | `MA.d_derived(Dn, f)` | Dn: derived algebroid | $d_E^{\nabla}(f)$ | Closed node; `derived_engine` expands it |
 | $\mathcal L^\nabla_uf$ | `MA.lie_derived(Dn, u)(f)` | | $L^E{}^{\nabla}_{u}(f)$ | Returns an operator, which is then applied |

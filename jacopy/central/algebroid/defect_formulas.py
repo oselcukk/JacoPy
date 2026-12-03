@@ -298,16 +298,13 @@ def prove_defect_d_squared_on_one_forms_general(
         Pairing(mu, _S(alg, v, alg.bracket(u, w))),
     )
     if engine is None:
-        from jacopy.central.algebroid.context import algebroid
+        from jacopy.central.algebroid.context import Algebroid
 
         # the copy keeps alg's ALTERNATION (its d is alg's d: belongs_to tells a
         # same-named calculus' d apart by its skewness, K-SAG F25G S-20 / A-1);
         # every other declaration (J → 0, …) is left out
         keep = ("antisymmetric",) if alg.declares("antisymmetric") else ()
-        bare = algebroid(
-            alg.name, alg.bundle, anchor_name=alg.anchor_name, declare=keep
-        )
-        engine = _engine(bare, registry)
+        engine = _engine(Algebroid.declaring(alg, *keep), registry)
     return _prove(alg, node, registry, engine, max_steps)
 
 

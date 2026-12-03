@@ -72,7 +72,7 @@ from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
 from jacopy.proof.theorems import Theorem, TheoremBook, cite
 from jacopy.bibliography import cite as bib_cite
-from jacopy.central.algebroid.context import Algebroid, algebroid
+from jacopy.central.algebroid.context import Algebroid
 from jacopy.central.algebroid.algebroid_expansion import algebroid_engine
 from jacopy.central.algebroid.operators import jacobiator
 from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
@@ -213,12 +213,7 @@ def _without_jacobi(alg: Algebroid) -> Algebroid:
     """The same algebroid context minus the ``jacobi`` declaration —
     used for the expansion legs, where the Jacobiator must unfold
     definitionally instead of vanishing outright."""
-    return algebroid(
-        alg.name,
-        alg.bundle,
-        anchor_name=alg.anchor_name,
-        declare=tuple(sorted(_t_structure_declarations(alg) - {"jacobi"})),
-    )
+    return Algebroid.declaring(alg, *sorted(_t_structure_declarations(alg) - {"jacobi"}))
 
 
 # --------------------------------------------------------------------- #

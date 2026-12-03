@@ -11,6 +11,17 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 7: the derived context carries its base)
+
+- `derived_algebroid(B)` (the context `E^∇` whose anchor and bracket are defined from `B`'s) was
+  `algebroid(f"{B.name}^∇", B.bundle)`: the derived contexts of two bases of one name and bundle (anchors `ρ` and
+  `σ`), and a caller's own `algebroid("A^∇", E)`, were one structure, so the engine built for `A` closed
+  `derived_algebroid(B).act(u, f) = A.act(u, f)` and `derived_algebroid(B).bracket(u, v) = modified_bracket(A, ...)`
+  with no requirement. The derived context now records its base (the base's carrier) and the construction
+  (`AlgebroidCarrier.base`, `.derivation`; `Algebroid(..., base=, derivation=)`), every node it builds (anchor,
+  bracket, coboundary, calculus operators, its E-connection) carries them, and its anchor is the base's. A copy with
+  other declarations keeps the base (`Algebroid.declaring`). The connection is still chosen when the engine is built.
+
 ### Breaking (K-SAG Phase 2.6, lane T fix round 6b: an inverse-metric component carries its frame)
 
 - `g^{ab} = g⁻¹(e^a, e^b)` is a component on a frame, and the components on two frames are two functions.

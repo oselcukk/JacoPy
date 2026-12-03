@@ -52,7 +52,6 @@ from jacopy.central.algebroid.context import (
     Algebroid,
     AlgebroidBracket,
     AnchoredVF,
-    algebroid,
 )
 from jacopy.central.algebroid.calculus import algebroid_calculus
 from jacopy.central.algebroid.locality import LocalityProjector
@@ -170,11 +169,20 @@ def derived_algebroid(
 ) -> Algebroid:
     """The derived context ``E^∇`` (or ``E^∇̂``) on the base's
     bundle. Carries NO hierarchy declarations of its own — every
-    property must be bridged or proven."""
+    property must be bridged or proven.
+
+    Its anchor and bracket are DEFINED from the base's, so its identity
+    records the base (its carrier) and the construction: the derived
+    contexts of two bases (another anchor, say) are two structures, and so
+    is a caller's algebroid of the same name. Its anchor is the base's
+    (``ρ_{E^∇} = ρ_E``)."""
     suffix = "∇̂" if projected else "∇"
-    return algebroid(
+    return Algebroid(
         name if name is not None else f"{base.name}^{suffix}",
         base.bundle,
+        anchor_name=base.anchor_name,
+        base=base,
+        derivation=suffix,
     )
 
 

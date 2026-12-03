@@ -206,19 +206,88 @@ def test_the_inverse_metric_component_takes_a_frame_of_the_metric_bundle():
         inverse_metric_component(pmetric("g"), "e", "a", "b")
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "sweep rows D15-D17 (atlas candidate 4): the derived context E^∇ (metric_affine.derived_algebroid) is "
-    "algebroid(f'{base.name}^∇', base.bundle): it carries neither the base's anchor nor the connection (chosen "
-    "only when the engine is built), and a caller's algebroid of that name is the same carrier. Carrying them "
-    "is a redesign of the derived context (T-A/B / metric_affine owner)"))
+# --- round 7: the derived context E^∇ carries its base (sweep rows D15-D17; gate r7 adversary S2) -------------
+# The anchor and the bracket of derived_algebroid(B) are DEFINED from B's: the derived contexts of two bases
+# (one name, one bundle, anchors ρ and σ) are two structures, and so is a caller's algebroid named "A^∇". The
+# connection is still chosen when the engine is built (derived_engine), not recorded by the context.
+
+
+def _two_bases():
+    from jacopy.central.algebroid.context import algebroid
+
+    E = Bundle("E")
+    return E, algebroid("A", E, anchor_name="ρ"), algebroid("A", E, anchor_name="σ")
+
+
+def _derived_closed_paths(base, lhs, rhs, reg):
+    from jacopy.packages.metric_affine.derived import derived_algebroid, derived_engine
+    from jacopy.packages.metric_affine.e_connection import e_connection
+
+    eng = derived_engine(base, derived_algebroid(base), e_connection(base), frame("e", bundle=base.bundle), registry=reg)
+    return [p for p in PATHS
+            if (lambda r: r is not None and getattr(r, "status", "CLOSED") == "CLOSED")(_run(p, lhs, rhs, eng, reg))]
+
+
 def test_the_derived_context_carries_its_base():
     from jacopy.central.algebroid.context import algebroid
     from jacopy.packages.metric_affine.derived import derived_algebroid
 
-    E = Bundle("E")
-    base, other = algebroid("A", E), algebroid("A", E, anchor_name="σ")
+    E, base, other = _two_bases()
     assert derived_algebroid(base) != derived_algebroid(other)
     assert derived_algebroid(base) != algebroid("A^∇", E)
+    assert derived_algebroid(base).carrier.base == base.carrier
+    assert derived_algebroid(base, projected=True) != derived_algebroid(base)
+    twin = derived_algebroid(algebroid("A", E, anchor_name="ρ"))
+    assert twin == derived_algebroid(base) and hash(twin) == hash(derived_algebroid(base))
+
+
+def test_the_nodes_of_two_derived_contexts_are_two_nodes():
+    from jacopy.central.algebroid.calculus import algebroid_calculus
+    from jacopy.central.algebroid.context import algebroid
+    from jacopy.central.algebroid.operators import jacobiator
+    from jacopy.central.objects import functions
+    from jacopy.packages.metric_affine.derived import derived_algebroid
+    from jacopy.packages.metric_affine.e_connection import e_connection
+
+    E, base, other = _two_bases()
+    (f,) = functions("f", registry=PropertyRegistry())
+    u, v, w = base.sections("u v w")
+    da, db, user = derived_algebroid(base), derived_algebroid(other), algebroid("A^∇", E)
+    for x, y in ((da.anchor(u), db.anchor(u)), (da.bracket(u, v), db.bracket(u, v)), (da.D(f), db.D(f)),
+                 (jacobiator(da, u, v, w), jacobiator(db, u, v, w)),
+                 (algebroid_calculus(da).d, algebroid_calculus(db).d),
+                 (e_connection(da)(u, v), e_connection(db)(u, v)),
+                 (da.bracket(u, v), user.bracket(u, v)), (da.anchor(u), user.anchor(u))):
+        _distinct(x, y)
+    # the same base built twice gives the same derived nodes
+    db2 = derived_algebroid(algebroid("A", E, anchor_name="σ"))
+    assert db.bracket(u, v) == db2.bracket(u, v) and structural_key(db.anchor(u)) == structural_key(db2.anchor(u))
+    # a copy with other declarations is the same structure (the base is kept)
+    assert da.with_declarations("antisymmetric").carrier == da.carrier
+
+
+def test_a_derived_context_reads_its_own_base_only():
+    # gate r7 adversary S2: the engine built for A closed derived_algebroid(B).act(u,f) = A.act(u,f) and
+    # derived_algebroid(B).bracket(u,v) = modified_bracket(A, ...) on five paths with no requirement; with
+    # B's anchor and bracket zero and A's the transported vector-field bracket, the first reads 0 = 1
+    from jacopy.central.algebroid.context import algebroid
+    from jacopy.central.objects import functions
+    from jacopy.packages.metric_affine.admissible import modified_bracket
+    from jacopy.packages.metric_affine.derived import derived_algebroid
+    from jacopy.packages.metric_affine.e_connection import e_connection
+
+    E, base, other = _two_bases()
+    reg = PropertyRegistry()
+    (f,) = functions("f", registry=reg)
+    u, v = base.sections("u v")
+    modified = modified_bracket(base, e_connection(base), frame("e", bundle=E), u, v)
+    for wrong in (derived_algebroid(other), algebroid("A^∇", E)):
+        assert _derived_closed_paths(base, wrong.act(u, f), base.act(u, f), reg) == []
+        assert _derived_closed_paths(base, wrong.bracket(u, v), modified, reg) == []
+    # the bridges of the base's own derived context still hold on every path
+    own = derived_algebroid(algebroid("A", E, anchor_name="ρ"))
+    assert _derived_closed_paths(base, own.act(u, f), base.act(u, f), reg) == list(PATHS)
+    assert _derived_closed_paths(base, own.bracket(u, v), modified, reg) == list(PATHS)
 
 
 # --- round 6b: a derived object holds EVERY identity field of its parents (second sweep) ----------------

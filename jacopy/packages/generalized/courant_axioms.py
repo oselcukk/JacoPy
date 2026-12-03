@@ -1655,13 +1655,8 @@ def prove_bracket_with_d(
     # anchor-morphism would derail the probe (ρ([x,y]) opens into
     # Lie brackets) — so they run on the [C2]-free twin context
     # (same name and bundle: identical atoms).
-    alg_no_c2 = Algebroid(
-        alg.name,
-        alg.bundle,
-        anchor_name=alg.anchor_name,
-        declare=tuple(
-            d for d in _t_structure_declarations(alg) if d != "anchor-morphism"
-        ),
+    alg_no_c2 = Algebroid.declaring(
+        alg, *(d for d in _t_structure_declarations(alg) if d != "anchor-morphism")
     )
     aux = _fresh_section(alg, x, y, f, registry=registry)
     cited_record(prove_d_pairing_formula(
