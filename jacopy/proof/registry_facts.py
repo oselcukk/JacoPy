@@ -346,7 +346,8 @@ def stated_requirements(steps) -> tuple:
     """The label requirements a computation states that is NOT replayed
     against a goal (side steps; the chain of a record that does not
     replay): those of its top-level steps about a variable free in the step
-    — each such step states its two sides as written."""
+    — each such step states its two sides as written — and those about a
+    position of a frame (a constant: a hypothesis about the frame alone)."""
     from jacopy.core.binding import free_vars
     from jacopy.core.index import requirements_among
 
@@ -355,7 +356,7 @@ def stated_requirements(steps) -> tuple:
         asked = requirements_among(getattr(s, "registry_facts", ()))
         free = free_vars(s.before) | free_vars(s.after) if asked else frozenset()
         for r in asked:
-            if r.var in free:
+            if r.var in free or r.position is not None:
                 out.setdefault(r, None)
     return tuple(out)
 

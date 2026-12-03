@@ -177,9 +177,18 @@ def test_a_chain_about_a_free_label_is_replayed_under_a_binder_inside_its_range(
     for binder in (e, e.dual(), frame("k")):
         under = certify(Goal(_sum("c", binder, inner), _sum("c", binder, _F)), free.chain, registry=_REG, engine=eng)
         assert under.status == "CLOSED" and _index_requirements(under) == [], binder
-    for binder in (h, (1, 2), None):
+    for binder in (h, (0, 1), ("a", 0), None):  # 0 lies below the frame's base: the range is not inside it
         under = certify(Goal(_sum("c", binder, inner), _sum("c", binder, _F)), free.chain, registry=_REG, engine=eng)
         assert under.status != "CLOSED", binder
+    # the chef's ruling on the round's point (a): on a frame of undeclared rank the positions 1 and 2 are indices
+    # under a requirement each, so the range (1, 2) is inside the frame under those two (was: undecided, open)
+    under = certify(Goal(_sum("c", (1, 2), inner), _sum("c", (1, 2), _F)), free.chain, registry=_REG, engine=eng)
+    assert under.status == "CLOSED" and len(_index_requirements(under)) == 2
+    e1 = frame("e", bundle=TangentBundle(dim=1))  # a declared rank decides: 2 is no index of it
+    inner1 = _sum("s", e1, Product(kronecker_delta("s", "c"), _F))
+    free1 = prove(inner1, _F, engine=eng, registry=_REG)
+    decided = certify(Goal(_sum("c", (1, 2), inner1), _sum("c", (1, 2), _F)), free1.chain, registry=_REG, engine=eng)
+    assert decided.status != "CLOSED"
     # the reversed and the pickled chain keep the requirement
     again = pickle.loads(pickle.dumps(free.chain))
     assert certify(Goal(_sum("c", h, inner), _sum("c", h, _F)), again, registry=_REG, engine=eng).status != "CLOSED"

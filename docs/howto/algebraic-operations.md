@@ -144,8 +144,10 @@ component at another position of a frame of known rank is refused when it is bui
 
 The Kronecker contraction $\sum_{s\in I}\delta^s_c\,t(s)=t(c)$ fires only when $c$ is in the range $I$, and the
 inverse-metric contraction $\sum_{s}g^{as}g(e_s,e_c)=\delta^a_c$ asks the same question of $a$ and $c$. A position is
-in a frame of known rank when it is one of its positions; in a frame whose rank is not declared it is undecided and
-the sum stays as written. A label bound by an enclosing sum (the innermost one that binds the name) is in $I$ when
+in a frame of known rank when it is one of its positions. In a frame whose rank is not declared (`jacopy.frame("e")`
+on `TM`) a position from the frame's `index_base` on is an index exactly when the rank reaches it: the contraction
+fires and the result says so, listing `index: 2 is an index of the frame e of TM: its rank, which is not declared, is
+at least 2 …` under `requires`; a position below the base is in no frame. A label bound by an enclosing sum (the innermost one that binds the name) is in $I$ when
 its binder's range is contained in $I$: the same frame, a frame or coframe of the same bundle with the same
 `index_base`, a subset of an explicit range; over a frame of another bundle the sum stays as written. A name that
 no enclosing sum binds is, by convention, an index of the frame, and the result says so: it lists

@@ -11,6 +11,21 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 9: a position of a frame of undeclared rank is an index under a requirement)
+
+- `Σ_{s∈e} δ^s_2 e_s = e_2` on `jacopy.frame("e")` (a frame of `TM`: no rank declared) holds exactly when the frame
+  has a position 2, that is when its rank is at least `2 − index_base + 1`. The round's first answer was "unknown",
+  which left every such statement open: measured on the index table, a user who writes integer labels on a frame of
+  undeclared rank lost 32 true rows. The membership judgment now answers "in" under that REQUIREMENT, as it does for
+  a free index name: the step records it, the result lists
+  `index: 2 is an index of the frame e of TM: its rank, which is not declared, is at least 2 (index_base=1)` under
+  `requires` and is not "assumption-free", and a replay or a citation carries it to the result that uses it. Several
+  positions give several requirements.
+- Nothing else moves: a position below the frame's base is in no frame; on a frame of declared rank a position is
+  decided (in or out, nothing required; out of range it is refused when the node is built); a frame of declared
+  rank is another frame than the one of undeclared rank with the same name (a frame's identity holds its bundle,
+  the bundle's its rank), so a requirement about one is never used on the other.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 9: one restoration for every node; small items)
 
 - Every node is restored (pickle, copy) by one method, `Expr.__setstate__`: the saved fields are set, a library node
@@ -118,9 +133,9 @@ of commit `0b00e1b` (2026-09-30).
   is no label is refused when the sum is built, and so is a repeated label however it is written (`(1, "1")`,
   `frozenset({1, "1"})`, `(Integer(1), 1)`). The stored range holds the canonical values (`("1", Integer(2))` is
   stored and compared as `(1, 2)`).
-- On a frame whose rank is not declared a position is neither in nor out of the frame (unless it lies below the
-  base): `Σ_{s∈e} δ^s_2 e_s` stays as written on `jacopy.frame("e")`. Declare the rank
-  (`jacopy.tangent_bundle(dim=n)`), or use a name for the index.
+- On a frame whose rank is not declared a position from the base on is an index under a requirement the result
+  lists (see "a position of a frame of undeclared rank" above; this entry first said such a position was neither in
+  nor out and the sum stayed as written). A position below the base is in no frame.
 
 ### Fixed (K-SAG Phase 2.6, lane T fix round 9: one membership judgment)
 

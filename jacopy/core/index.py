@@ -409,8 +409,9 @@ def empty(range_) -> bool:
 
 
 def _position_in_frame(k: int, frame: FrameRange) -> str:
-    """Is the position ``k`` one of ``base … base+rank−1``? With a rank that is not declared nothing is known
-    from the base on (below it the position is in no frame)."""
+    """Is the position ``k`` one of ``base … base+rank−1``? With a rank that is not declared nothing is DECIDED
+    from the base on (below it the position is in no frame): the membership judgment then answers under a
+    requirement (:func:`_member`)."""
     base, rank = frame.index_base, frame.rank
     if k < base:
         return OUT
@@ -425,9 +426,11 @@ def member(label: IndexLabel, range_, scope: Optional[Scope] = None) -> str:
 
     * every label is in the unrestricted range;
     * a POSITION is in a frame of declared rank exactly when it is one of ``base … base+rank−1``; below the
-      base it is in no frame; from the base on, in a frame of undeclared rank, nothing is known; it is in an
-      explicit range that lists it, out of one that lists positions only, unknown otherwise (a listed name
-      may denote it);
+      base it is in no frame; from the base on, in a frame of UNDECLARED rank, it is an index when the rank
+      reaches it — a REQUIREMENT of whatever rests on the answer, recorded and carried like the convention
+      for a free name below ("k is an index of the frame": the rank is at least ``k − base + 1``); it is in
+      an explicit range that lists it, out of one that lists positions only, unknown otherwise (a listed
+      name may denote it);
     * a NAME bound by a sum enclosing the site is in the range when its binder's whole range is
       (:func:`subset`), unknown otherwise;
     * a NAME no enclosing sum binds is an index of a frame — the free-index convention, a REQUIREMENT of
@@ -437,8 +440,11 @@ def member(label: IndexLabel, range_, scope: Optional[Scope] = None) -> str:
 
 
 def _member(label: IndexLabel, range_, scope: Scope, assume: bool = True) -> Tuple[str, Tuple]:
-    """``(verdict, the requirements an "in" rests on)`` — :func:`member`. ``assume`` false: the free-index
-    convention is not taken (a free name is an index of a frame only where that is shown)."""
+    """``(verdict, the requirements an "in" rests on)`` — :func:`member`. ``assume`` false: no
+    requirement is taken (a free name, and a position of a frame of undeclared rank, is an index only where
+    that is shown)."""
+    from jacopy.core.binding import BoundVar  # noqa: WPS433
+
     target = index_range(range_)
     if target is UNIVERSE:
         return IN, ()
@@ -446,12 +452,14 @@ def _member(label: IndexLabel, range_, scope: Scope, assume: bool = True) -> Tup
         return UNKNOWN, ()
     if label.is_position:
         if isinstance(target, FrameRange):
-            return _position_in_frame(label.position, target), ()
+            verdict = _position_in_frame(label.position, target)
+            if verdict != UNKNOWN or not assume:
+                return verdict, ()
+            # from the base on, rank not declared: an index exactly when the rank reaches it
+            return IN, (IndexRequirement(BoundVar("index", label.text), range_, convention=True),)
         if label in target:
             return IN, ()
         return (OUT if target.all_positions else UNKNOWN), ()
-    from jacopy.core.binding import BoundVar  # noqa: WPS433
-
     var = BoundVar("index", label.name)
     bound = scope.binder_of(var)
     if bound is not None:
@@ -515,7 +523,9 @@ class IndexRequirement:
 
     Two sources. THE CONVENTION (``convention`` true): the membership judgment, when it answers "in" for a
     NAME no enclosing sum binds — the name is an index of the frame it is asked against (the free-index
-    convention; :func:`holds`). THE GATE (``convention`` false): the engine's firing gate, for every variable a
+    convention; :func:`holds`) — and for a POSITION, from the base on, of a frame whose rank is not declared:
+    the position is an index of that frame, i.e. its rank is at least ``k − base + 1`` (``var`` then carries
+    the position's text and is no variable: :attr:`position`). THE GATE (``convention`` false): the engine's firing gate, for every variable a
     binder of the site binds and the site mentions — the firing was made for the values that binder gives it
     — and, with the unrestricted range, for every other free name the firing is a schema in. Either way the
     firing was checked to be a schema in ``var`` (it fires alike on a fresh name), so the requirement reads
@@ -553,9 +563,20 @@ class IndexRequirement:
     def __reduce__(self):
         return (IndexRequirement, (self.var, self.range_, self.convention))
 
+    @property
+    def position(self) -> Optional[int]:
+        """The position the requirement is about (``None``: it is about a variable). A position is a
+        constant: no binder binds it and no equality has it among its free variables, so the requirement is
+        a hypothesis about the frame alone and is carried wherever the step goes."""
+        return label_of_text(self.var.key).position if self.var.sort == "index" else None
+
     def describe(self) -> str:
         who = self.var.key if self.var.sort == "index" else self.var.key._repr_inner()
         target = index_range(self.range_)
+        if isinstance(target, FrameRange) and self.position is not None:
+            return (f"{who} is an index of the frame {target.name} of {target.bundle.name}: its rank, which is "
+                    f"not declared, is at least {self.position - target.index_base + 1} "
+                    f"(index_base={target.index_base})")
         if isinstance(target, FrameRange):
             return (f"{who} is an index of the frame {target.name} of {target.bundle.name}: one of the "
                     f"{target.describe_indices()}")
@@ -656,7 +677,7 @@ def meets(requirement: IndexRequirement) -> bool:
         return True
     if requirement.var.sort != "index":
         return index_range(requirement.range_) is UNIVERSE
-    verdict, rests_on = _member(IndexLabel(name=requirement.var.key), requirement.range_, scope,
+    verdict, rests_on = _member(label_of_text(requirement.var.key), requirement.range_, scope,
                                 assume=requirement.convention)
     if verdict != IN:
         return False
@@ -699,7 +720,7 @@ def usable(requirements, scope: Scope, free) -> Optional[Tuple[IndexRequirement,
         if scope.binder_of(var) is not None:
             continue
         for r in asked:
-            if var not in free:
+            if var not in free and r.position is None:
                 if r.convention:
                     # a hypothesis about a name OUTSIDE the equality (a label the explicit range of an
                     # enclosing binder lists, taken for an index of a frame): it stays one
@@ -709,7 +730,8 @@ def usable(requirements, scope: Scope, free) -> Optional[Tuple[IndexRequirement,
                 if index_range(r.range_) is not UNIVERSE:
                     return None
                 continue
-            verdict, rests_on = _member(IndexLabel(name=var.key), r.range_, scope, assume=r.convention)
+            # a free name, or a position (a constant: asked again of its frame, as recorded)
+            verdict, rests_on = _member(label_of_text(var.key), r.range_, scope, assume=r.convention)
             if verdict != IN:
                 return None
             carried.extend(rests_on)

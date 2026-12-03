@@ -800,7 +800,10 @@ def _gate_requirements(rule, site: Expr, after: Expr, scope, claims):
     claims = tuple(dict.fromkeys(claims))
     token = mute_claims()
     try:
-        recorded = _schema_requirements(rule, site, after, scope, [r.var for r in claims if r.var.sort == "index"])
+        # the NAMES a range was claimed for must be schemas; a claim about a position (an index of a frame of
+        # undeclared rank) is about a constant: there is no name to rename
+        claimed = [r.var for r in claims if r.var.sort == "index" and r.position is None]
+        recorded = _schema_requirements(rule, site, after, scope, claimed)
     finally:
         close_claims(token)
     return None if recorded is None else claims + recorded

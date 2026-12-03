@@ -233,10 +233,16 @@ def test_a_position_is_in_a_frame_of_known_rank_when_it_is_one_of_its_positions(
     assert _closed(frame_sum(z3, "s", kronecker_delta("s", 3)), _ONE) == []
 
 
-def test_a_position_of_a_frame_of_undeclared_rank_is_undecided():
-    # rank unknown: position 2 is an index only when the rank is at least 2, which nothing says
+def test_a_position_of_a_frame_of_undeclared_rank_is_an_index_under_a_requirement():
+    # rank unknown: position 2 is an index exactly when the rank is at least 2. The round first left this open
+    # ("undecided"); by the chef's ruling on the round's point (a) it closes under that requirement, which the
+    # result lists (tests/test_contract_index_rank.py holds the rule's own tests). Below the base nothing changes.
     e = frame("e")
-    assert _closed(frame_sum(e, "s", kronecker_delta("s", 2)), _ONE) == []
+    assert _closed(frame_sum(e, "s", kronecker_delta("s", 2)), _ONE) == list(PATHS)
+    listed = prove(frame_sum(e, "s", kronecker_delta("s", 2)), _ONE, engine=MA.metric_affine_engine(registry=_REG),
+                   registry=_REG).requires
+    assert [a.name for a in listed if a.kind == "index" and a.name.startswith("2 is an index of the frame e")]
+    assert _closed(frame_sum(e, "s", kronecker_delta("s", 0)), _ONE) == []
     assert _closed(frame_sum(e, "s", kronecker_delta("s", "c")), _ONE) == list(PATHS)
 
 
@@ -274,8 +280,10 @@ def test_the_inverse_metric_contraction_asks_the_same_membership():
     e = frame("e")  # rank not declared: a tuple is not known to be all of it
     assert _closed(contraction(e, (1, 2, 3), "a", "b"), kronecker_delta("a", "b")) == []
     assert _closed(contraction(e, e, "a", "b"), kronecker_delta("a", "b")) == list(PATHS)
-    # a position of a frame of undeclared rank is undecided here as in the Kronecker contraction
-    assert _closed(contraction(e, e, 2, 2), _ONE) == []
+    # a position of a frame of undeclared rank is judged here as in the Kronecker contraction: an index under a
+    # requirement from the base on (the chef's ruling on the round's point (a); was: undecided), none below it
+    assert _closed(contraction(e, e, 2, 2), _ONE) == list(PATHS)
+    assert _closed(contraction(e, e, 0, 0), _ONE) == []
 
 
 def test_component_input_enumerates_the_frame_s_positions():
