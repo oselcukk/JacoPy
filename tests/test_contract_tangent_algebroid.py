@@ -55,6 +55,7 @@ def test_the_anchor_node_is_not_built_on_the_tangent_bundle():
 def test_a_derived_context_of_a_tangent_algebroid_is_refused():
     # E^∇ has the base's anchor and the bracket [u,v] - Λ(u,v): on TM that is not the tangent algebroid
     from jacopy.packages.metric_affine.derived import derived_algebroid
+    from jacopy.packages.metric_affine.e_connection import e_connection
 
     with pytest.raises(ValueError, match="tangent"):
-        derived_algebroid(tangent_algebroid())
+        derived_algebroid(tangent_algebroid(), e_connection(tangent_algebroid()))

@@ -64,9 +64,9 @@ from jacopy.central.objects.frame import Frame, IndexLike
 from jacopy.central.algebroid.context import Algebroid
 from jacopy.central.algebroid.locality import LocalityProjector
 from jacopy.packages.metric_affine.derived import (
+    _own_projector,
     d_derived,
     derived_algebroid,
-    derived_is_projected,
 )
 from jacopy.packages.metric_affine.frame_components import (
     ConnectionFormEvaluationDefinition,
@@ -123,9 +123,9 @@ def e_cartan_engine(
     )
     from jacopy.packages.metric_affine.modified import _engine
 
-    projected_bracket = derived_is_projected(base, derived)
-    if projected_bracket and projector is None:
-        raise ValueError("the projected derived context E^∇̂ needs the projector")
+    # the context's own connection and frame; a projected context needs its
+    # own projector, an unprojected one may be given the base's (its rules)
+    own_projector = _own_projector(base, derived, conn, fr, projector, exact=False)
     engine = _engine(
         base, fr, registry,
         projectors=(projector,) if projector is not None else (),
@@ -134,10 +134,7 @@ def e_cartan_engine(
     engine.register(IntrinsicDDefinition(calc, registry))
     engine.register(IntrinsicLDefinition(calc, registry))
     engine.register(
-        DerivedBracketBridgeDefinition(
-            base, derived, conn, fr,
-            projector if projected_bracket else None,
-        )
+        DerivedBracketBridgeDefinition(base, derived, conn, fr, own_projector)
     )
     engine.register(DerivedAnchorBridgeDefinition(base, derived))
     if decomposed:
@@ -165,18 +162,21 @@ def e_cartan_first_sides(
     *,
     bound: Optional[str] = None,
     projected_d: bool = False,
+    projector: Optional[LocalityProjector] = None,
 ):
     """``(lhs, rhs, derived)`` of the first equation on ``(e_b, e_c)``:
     ``⟨e^a, ᴸT(e_b,e_c)⟩`` and
     ``d(∇)e^a(e_b,e_c) + (Σ_s ω^a_s ∧ e^s)(e_b,e_c)``
-    (``projected_d=True`` puts ``d̂(∇)`` in — a WRONG statement, kept
-    for the honest-failure test)."""
+    (``projected_d=True`` puts ``d̂(∇)`` of ``E^∇̂`` with ``projector`` in
+    — a WRONG statement, kept for the honest-failure test)."""
     from jacopy.core.indexed_sum import IndexedSum
     from jacopy.core.wedge import Wedge
     from jacopy.central.objects.frame import FrameIndex
 
+    if projected_d and projector is None:
+        raise ValueError("projected_d=True: d̂(∇) is the derivative of E^∇̂, which needs its projector (projector=)")
     bound = bound_index_label(bound, a, b, c)
-    derived = derived_algebroid(base, projected=projected_d)
+    derived = derived_algebroid(base, conn, projector=projector if projected_d else None)
     e_up = fr.dual().field(a)
     eb, ec = fr.field(b), fr.field(c)
     wedge_sum = IndexedSum(
@@ -236,7 +236,7 @@ def e_cartan_second_sides(
     from jacopy.central.objects.frame import FrameIndex
 
     bound = bound_index_label(bound, a, b, c, d)
-    derived = derived_algebroid(base, projected=projected_d)
+    derived = derived_algebroid(base, conn, projector=projector if projected_d else None)
     ec, ed = fr.field(c), fr.field(d)
     lhs = Pairing(
         fr.dual().field(a),

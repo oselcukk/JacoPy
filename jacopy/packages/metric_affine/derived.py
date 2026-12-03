@@ -60,6 +60,7 @@ from jacopy.packages.metric_affine.e_bianchi import (
     _lam_hat,
 )
 from jacopy.packages.metric_affine.modified import _engine
+from jacopy.core.old_call import refuses_old_call
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
 
 
@@ -80,12 +81,9 @@ class DerivedBracketBridgeDefinition(Definition):
     ) -> None:
         # the bridge is the DEFINITION of a derived context of ``base``: an
         # unrelated algebroid (another name, another bundle) is refused
-        # here, and the projector must match the context (K-SAG F25-R, T2b L4-6)
-        if derived_is_projected(base, derived) != (projector is not None):
-            raise ValueError(
-                "derived context and projector disagree: E^∇̂ needs the "
-                "projector, E^∇ must not get one"
-            )
+        # here, and the connection, projector and frame must be the context's
+        # own (K-SAG F25-R, T2b L4-6; F26-T fix round 8)
+        _own_projector(base, derived, conn, fr, projector, exact=True)
         self._base = base
         self._derived = derived
         self._conn = conn
@@ -161,42 +159,95 @@ class DerivedAnchorBridgeDefinition(Definition):
         return self._base.anchor(expr.section)
 
 
+def _old_derived_call(*args, **kwargs) -> Optional[str]:
+    """The message for the call before fix round 8 (no connection, or
+    ``projected=``): the connection cannot be guessed."""
+    if "projected" in kwargs or (len(args) < 2 and "connection" not in kwargs):
+        return (
+            "derived_algebroid(base, connection, *, projector=None, name=None): the derived context is defined by a "
+            "connection ∇ of its base (its bracket is [u,v]_E − Σ_s L(e^s, ∇_{e_s}u, v)) and the projected one also "
+            "by a locality projector of its base; since fix round 8 both are part of its identity. Write "
+            "derived_algebroid(base, e_connection(base, '∇')) for E^∇ and derived_algebroid(base, connection, "
+            "projector=P) for E^∇̂ (projected=True is gone), and give derived_engine the same connection and projector"
+        )
+    return None
+
+
+@refuses_old_call(_old_derived_call)
 def derived_algebroid(
     base: Algebroid,
+    connection: Connection,
     *,
-    projected: bool = False,
+    projector: Optional[LocalityProjector] = None,
     name: Optional[str] = None,
 ) -> Algebroid:
-    """The derived context ``E^∇`` (or ``E^∇̂``) on the base's
-    bundle. Carries NO hierarchy declarations of its own — every
+    """The derived context ``E^∇`` of ``base`` and its connection
+    ``connection`` (with ``projector``: the projected context ``E^∇̂``) on
+    the base's bundle. Carries NO hierarchy declarations of its own — every
     property must be bridged or proven.
 
-    Its anchor and bracket are DEFINED from the base's, so its identity
-    records the base (its carrier) and the construction: the derived
-    contexts of two bases (another anchor, say) are two structures, and so
-    is a caller's algebroid of the same name. Its anchor is the base's
-    (``ρ_{E^∇} = ρ_E``)."""
-    suffix = "∇̂" if projected else "∇"
+    Its anchor and bracket are DEFINED from the base, the connection and
+    the projector, so its identity records all three: the derived contexts
+    of two bases, of two connections of one base or of two projectors are
+    two structures, and so is a caller's algebroid of the same name. Its
+    anchor is the base's (``ρ_{E^∇} = ρ_E``). ``name`` is a display name
+    (default ``"<base>^<connection>"``, with a hat when projected)."""
+    if not isinstance(connection, Connection):
+        raise TypeError(_old_derived_call(base))
+    hat = "̂" if projector is not None else ""
     return Algebroid(
-        name if name is not None else f"{base.name}^{suffix}",
+        name if name is not None else f"{base.name}^{connection.name}{hat}",
         base.bundle,
         anchor_name=base.anchor_name,
         base=base,
-        derivation=suffix,
+        derivation=connection,
+        projector=projector,
     )
+
+
+def derived_parts(base: Algebroid, derived: Algebroid):
+    """``(connection, projector)`` of ``derived``, a derived context of
+    ``base`` — read from its identity (its carrier records the base, the
+    connection and the projector); any other structure is refused: the
+    bridge a derived context gets must be its own."""
+    c = Algebroid.carrier.fget(derived) if isinstance(derived, Algebroid) else None
+    if c is None or c.base is None or c.base != Algebroid.carrier.fget(base):
+        raise ValueError(
+            f"{getattr(derived, 'name', derived)!r} is not a derived context of {base.name!r} "
+            "(use derived_algebroid(base, connection, projector=…))"
+        )
+    return c.derivation, c.projector
 
 
 def derived_is_projected(base: Algebroid, derived: Algebroid) -> bool:
-    """``True`` for ``E^∇̂``, ``False`` for ``E^∇`` (the contexts
-    :func:`derived_algebroid` builds on ``base``); anything else is
-    refused — the bridge a derived context gets must be its own."""
-    for projected in (False, True):
-        if derived == derived_algebroid(base, projected=projected):
-            return projected
-    raise ValueError(
-        f"{derived.name!r} is not a derived context of {base.name!r} "
-        "(use derived_algebroid(base, projected=…))"
-    )
+    """``True`` for ``E^∇̂``, ``False`` for ``E^∇`` (a context
+    :func:`derived_algebroid` builds on ``base``, whatever its display
+    name); anything else is refused."""
+    return derived_parts(base, derived)[1] is not None
+
+
+def _own_projector(base, derived, conn, fr, projector, *, exact: bool):
+    """THE check that an engine or bridge of ``derived`` is given the
+    context's own connection, a frame of the base's bundle and (``exact``)
+    exactly its projector — without ``exact`` an unprojected context may be
+    given the base's projector for its rules. Returns the context's
+    projector."""
+    from jacopy.central.objects.operand import same_bundle
+
+    own_conn, own_proj = derived_parts(base, derived)
+    if not (type(conn) is Connection and conn == own_conn):
+        raise ValueError(
+            f"{derived.name!r} is derived with the connection {own_conn!r}, not {conn!r}: its bracket is that "
+            "connection's (derived_algebroid(base, connection) builds the context of another connection)"
+        )
+    if not (isinstance(fr, Frame) and same_bundle(fr.bundle, base.bundle)):
+        raise ValueError(f"the frame must be a frame of {base.name!r}'s bundle {base.bundle!r}; got {fr!r}")
+    if (own_proj is None and projector is not None and exact) or (
+            own_proj is not None and (projector is None or projector != own_proj)):
+        own = "not projected" if own_proj is None else f"projected with {own_proj.name!r}"
+        given = "no projector" if projector is None else f"the projector {projector.name!r}"
+        raise ValueError(f"derived context and projector disagree: {derived.name!r} is {own}, given {given}")
+    return own_proj
 
 
 def derived_engine(
@@ -209,12 +260,11 @@ def derived_engine(
     projector: Optional[LocalityProjector] = None,
 ):
     """The base metric-affine engine + the derived context's Cartan
-    rules (``IntrinsicD/L`` of ``calc_{E^∇}``) + the two bridges."""
-    if derived_is_projected(base, derived) != (projector is not None):
-        raise ValueError(
-            "derived context and projector disagree: E^∇̂ needs the "
-            "projector, E^∇ must not get one"
-        )
+    rules (``IntrinsicD/L`` of ``calc_{E^∇}``) + the two bridges.
+    ``conn`` and ``projector`` must be the context's own (the ones
+    :func:`derived_algebroid` was given) and ``fr`` a frame of the base's
+    bundle; anything else is refused."""
+    _own_projector(base, derived, conn, fr, projector, exact=True)
     projectors = (projector,) if projector is not None else ()
     engine = _engine(base, fr, registry, projectors=projectors)
     calc = algebroid_calculus(derived)
@@ -256,9 +306,7 @@ def prove_derived_magic_on_functions(
     generic Cartan magic, inherited through the bridges)."""
     from jacopy.central.objects.interior import Interior
 
-    derived = derived_algebroid(
-        base, projected=projector is not None
-    )
+    derived = derived_algebroid(base, conn, projector=projector)
     iota = Interior(u)
     lhs = Act(lie_derived(derived, u), f)
     rhs = Sum(
@@ -295,7 +343,7 @@ def prove_projected_d_squared_on_functions(
     (kernel rule ``ρ(𝒫L) = 0``), so the base ``anchor-morphism``
     declaration closes the function-level ``d²``. The UNPROJECTED
     ``d(∇)`` version honestly fails (``ρ(Λ) ≠ 0`` in general)."""
-    derived = derived_algebroid(base, projected=True)
+    derived = derived_algebroid(base, conn, projector=projector)
     node = MultiEval(
         d_derived(derived, d_derived(derived, f)),
         u,
@@ -336,9 +384,7 @@ def prove_derived_magic_on_forms(
     from jacopy.core.pairing import Pairing
     from jacopy.central.objects.interior import Interior
 
-    derived = derived_algebroid(
-        base, projected=projector is not None
-    )
+    derived = derived_algebroid(base, conn, projector=projector)
     calc = algebroid_calculus(derived)
     iota = Interior(u)
 
@@ -403,7 +449,7 @@ def prove_projected_d_squared_associator(
         projected_modified_bracket,
     )
 
-    derived = derived_algebroid(base, projected=True)
+    derived = derived_algebroid(base, conn, projector=projector)
 
     def bhat(p, q):
         return projected_modified_bracket(

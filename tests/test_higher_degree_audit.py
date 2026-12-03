@@ -132,7 +132,7 @@ class TestAlgebroidHigherDegrees:
         nabla = e_connection(E)
         fr = Frame("e", bundle=E.bundle)
         P = locality_projector(E)
-        D = derived_algebroid(E, projected=True)
+        D = derived_algebroid(E, nabla, projector=P)
         calc = algebroid_calculus(D)
         iota = Interior(u)
         lhs = _ev(Act(lie_derived(D, u), om), slots)

@@ -79,12 +79,14 @@ class AlgebroidCarrier:
 
     A structure DEFINED from another one (the derived context ``E^∇`` of
     :func:`jacopy.packages.metric_affine.derived.derived_algebroid`: its
-    anchor and bracket are given by the base's) also records ``base``, the
-    base's carrier, and ``derivation``, the construction (``"∇"``, ``"∇̂"``):
-    the derived structures of two bases are two structures, whatever they
-    are called."""
+    anchor is the base's and its bracket ``[u,v]_E − Σ_s L(e^s, ∇_{e_s}u, v)``)
+    also records what defines it: ``base``, the base's carrier,
+    ``derivation``, the connection ∇ of the base, and ``projector``, the
+    locality projector 𝒫 of the projected context ``E^∇̂`` (``None``
+    otherwise). The derived structures of two bases, of two connections or
+    of two projectors are two structures, whatever they are called."""
 
-    __slots__ = ("_name", "_bundle", "_anchor_name", "_base", "_derivation")
+    __slots__ = ("_name", "_bundle", "_anchor_name", "_base", "_derivation", "_projector")
     __reduce_ex__ = slots_reduce_ex
 
     def __init__(
@@ -93,7 +95,8 @@ class AlgebroidCarrier:
         bundle: Bundle,
         anchor_name: str,
         base: Optional["AlgebroidCarrier"] = None,
-        derivation: Optional[str] = None,
+        derivation=None,
+        projector=None,
     ) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("AlgebroidCarrier name must be a non-empty str")
@@ -101,10 +104,10 @@ class AlgebroidCarrier:
             raise TypeError("AlgebroidCarrier bundle must be a Bundle")
         if not isinstance(anchor_name, str) or not anchor_name:
             raise ValueError("AlgebroidCarrier anchor_name must be a non-empty str")
-        if (base is None) != (derivation is None):
-            raise ValueError("AlgebroidCarrier: a base and its derivation are given together")
-        if base is not None and (type(base) is not AlgebroidCarrier or not isinstance(derivation, str) or not derivation):
-            raise TypeError("AlgebroidCarrier base must be an AlgebroidCarrier and derivation a non-empty str")
+        if (base is None) != (derivation is None) or (base is None and projector is not None):
+            raise ValueError("AlgebroidCarrier: a base, its connection (derivation) and a projector are given together")
+        if base is not None:
+            _check_derivation(bundle, anchor_name, base, derivation, projector)
         if is_tangent_bundle(bundle) and (anchor_name != "ρ" or base is not None):
             raise ValueError(_tangent_refusal(name, bundle, anchor_name, base))
         self._name = name
@@ -112,6 +115,7 @@ class AlgebroidCarrier:
         self._anchor_name = anchor_name
         self._base = base
         self._derivation = derivation
+        self._projector = projector
 
     @property
     def name(self) -> str:
@@ -132,9 +136,23 @@ class AlgebroidCarrier:
         return self._base
 
     @property
-    def derivation(self) -> Optional[str]:
-        """The construction from :attr:`base` (``None`` without a base)."""
+    def derivation(self):
+        """The connection of :attr:`base` the structure is derived with
+        (``None`` without a base)."""
         return self._derivation
+
+    @property
+    def projector(self):
+        """The locality projector of a projected derived structure
+        ``E^∇̂`` (``None`` otherwise)."""
+        return self._projector
+
+    def _derivation_fields(self) -> Tuple:
+        # the connection (name, bundle: its structure is the base, checked at
+        # construction) and the projector (name, definition variant; its
+        # algebroid is the base, checked) — always four fields
+        conn, proj = self._derivation, self._projector
+        return (conn.name, conn.bundle) + ((None, None) if proj is None else (proj.name, proj.admissible))
 
     def _key(self) -> Any:
         # THE bundle identity (jacopy.core.trust.bundle_identity reads the same
@@ -142,17 +160,19 @@ class AlgebroidCarrier:
         own = (self._name, Bundle._key(self._bundle), self._anchor_name)
         if self._base is None:
             return own
-        return own + (AlgebroidCarrier._key(self._base), self._derivation)
+        name, bundle, proj, variant = AlgebroidCarrier._derivation_fields(self)
+        return own + (AlgebroidCarrier._key(self._base), name, Bundle._key(bundle), proj, variant)
 
     def identity_fields(self) -> Tuple:
         """``(name, bundle, anchor)``, followed for a derived structure by
-        the base's identity fields and the derivation — compared by THE
-        identity-fields core (:func:`jacopy.core.order.same_identity`),
+        the base's identity fields, the connection's (name, bundle) and the
+        projector's (name, variant; ``None, None`` without one) — compared by
+        THE identity-fields core (:func:`jacopy.core.order.same_identity`),
         shared with frames and connections."""
         own = (self._name, self._bundle, self._anchor_name)
         if self._base is None:
             return own
-        return own + AlgebroidCarrier.identity_fields(self._base) + (self._derivation,)
+        return own + AlgebroidCarrier.identity_fields(self._base) + AlgebroidCarrier._derivation_fields(self)
 
     def __eq__(self, other: object) -> bool:
         from jacopy.core.order import same_identity
@@ -169,7 +189,41 @@ class AlgebroidCarrier:
 
     def __repr__(self) -> str:
         base = "" if self._base is None else f", base={self._base!r}, derivation={self._derivation!r}"
-        return f"AlgebroidCarrier({self._name!r}, bundle={self._bundle!r}, anchor={self._anchor_name!r}{base})"
+        proj = "" if self._projector is None else f", projector={self._projector.name!r}"
+        return f"AlgebroidCarrier({self._name!r}, bundle={self._bundle!r}, anchor={self._anchor_name!r}{base}{proj})"
+
+
+#: the derived structure's definition, when a carrier is given something else
+_DERIVED_BY_A_CONNECTION = (
+    "a derived structure is defined by a connection of its base (derivation=), and the projected one also by "
+    "a locality projector of its base (projector=): write derived_algebroid(base, connection) or "
+    "derived_algebroid(base, connection, projector=P) (jacopy.packages.metric_affine)"
+)
+
+
+def _check_derivation(bundle: Bundle, anchor_name: str, base, derivation, projector) -> None:
+    """THE invariants of a derived structure (one place, every constructor
+    path reaches it): it lives on its base's bundle with its base's anchor
+    (``ρ_{E^∇} = ρ_E``), its connection is a connection OF the base, and its
+    projector, if any, is a locality projector OF the base."""
+    from jacopy.central.algebroid.locality import LocalityProjector
+    from jacopy.central.objects.connection import Connection, connection_structure, same_connection_structure
+
+    if type(base) is not AlgebroidCarrier or type(derivation) is not Connection:
+        raise TypeError(f"AlgebroidCarrier base must be an AlgebroidCarrier and derivation a Connection: "
+                        f"{_DERIVED_BY_A_CONNECTION}")
+    from jacopy.core.order import same_identity
+
+    if not same_identity((bundle, anchor_name), (base.bundle, base.anchor_name)):
+        raise ValueError(f"a structure derived from {base!r} lives on its bundle with its anchor "
+                         f"(ρ_{{E^∇}} = ρ_E): {_DERIVED_BY_A_CONNECTION}")
+    if not (_same_bundle_id(derivation.bundle, base.bundle)
+            and same_connection_structure(derivation.structure, connection_structure(base, base.bundle))):
+        raise ValueError(f"the connection {derivation!r} is not a connection of {base!r} "
+                         f"(e_connection(base, name) gives one): {_DERIVED_BY_A_CONNECTION}")
+    if projector is not None and not (type(projector) is LocalityProjector and projector.algebroid.carrier == base):
+        raise ValueError(f"the projector {projector!r} is not a locality projector of {base!r}: "
+                         f"{_DERIVED_BY_A_CONNECTION}")
 
 
 def _tangent_refusal(name: str, bundle: Bundle, anchor_name: str, base) -> str:
@@ -1086,15 +1140,16 @@ class Algebroid:
     anchor_name
         The anchor (``"ρ"``; identity: ``ρ(u)`` and ``σ(u)`` of two
         anchors are different vector fields).
-    base, derivation
+    base, derivation, projector
         For a structure defined from another one (a derived context,
         :func:`jacopy.packages.metric_affine.derived.derived_algebroid`):
-        that algebroid (or its carrier) and the construction's label
+        that algebroid (or its carrier), the connection of it the structure
+        is derived with, and the locality projector of a projected one
         (identity, :class:`AlgebroidCarrier`).
 
     The identity a node records is :attr:`carrier` (name + bundle +
-    anchor, and the base of a derived structure); the declarations are
-    hypotheses, not identity.
+    anchor, and the base, connection and projector of a derived
+    structure); the declarations are hypotheses, not identity.
 
     On a tangent bundle the algebroid is the tangent algebroid (anchor the
     identity, bracket the Lie bracket, :func:`tangent_algebroid`): another
@@ -1114,7 +1169,8 @@ class Algebroid:
         anchor_name: str = "ρ",
         declare=(),
         base=None,
-        derivation: Optional[str] = None,
+        derivation=None,
+        projector=None,
     ) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError("Algebroid name must be a non-empty str")
@@ -1125,7 +1181,7 @@ class Algebroid:
         # THE identity, built (and validated) once: every node, ``==`` and
         # ``hash`` read this one carrier (K4X-D2 K-2)
         base_carrier = structure_carrier(base) if isinstance(base, Algebroid) else base
-        self._carrier = AlgebroidCarrier(name, bundle, anchor_name, base_carrier, derivation)
+        self._carrier = AlgebroidCarrier(name, bundle, anchor_name, base_carrier, derivation, projector)
         self._declarations = _normalize_declarations(declare)
 
     # ---- identity ----------------------------------------------------- #
@@ -1174,11 +1230,11 @@ class Algebroid:
         return Algebroid.declaring(self, *self._declarations, *declare)
 
     def declaring(self, *declare) -> "Algebroid":
-        """The same structure (this carrier, a derived structure's base
-        included) declaring exactly ``declare``."""
+        """The same structure (this carrier, a derived structure's base,
+        connection and projector included) declaring exactly ``declare``."""
         c = Algebroid.carrier.fget(self)
         return Algebroid(c.name, c.bundle, anchor_name=c.anchor_name, declare=declare, base=c.base,
-                         derivation=c.derivation)
+                         derivation=c.derivation, projector=c.projector)
 
     @property
     def is_tangent(self) -> bool:
@@ -1231,13 +1287,13 @@ class Algebroid:
 
     def _identity_key(self) -> Any:
         """The structure's identity (the same data as ``==``): name,
-        bundle, anchor, declarations (and a derived structure's base) —
-        read by the node field contract when a node references this
-        algebroid."""
+        bundle, anchor, declarations (and a derived structure's carrier,
+        whose key holds its base, connection and projector) — read by the
+        node field contract when a node references this algebroid."""
         from jacopy.core.trust import structure_declarations
 
         c = self._carrier
-        base = () if c.base is None else (c.base, c.derivation)
+        base = () if c.base is None else (c,)
         return ("algebroid", c.name, c.bundle, c.anchor_name, structure_declarations(self)) + base
 
     def __eq__(self, other: object) -> bool:
@@ -1263,8 +1319,9 @@ class Algebroid:
         # diagnostic (K-SAG F25-I, K-2)
         c = self._carrier
         anchor = "" if c.anchor_name == "ρ" else f", anchor={c.anchor_name!r}"
-        base = "" if c.base is None else f", base={c.base!r}"
-        return f"Algebroid({c.name!r}, bundle={c.bundle!r}{anchor}{base})"
+        base = "" if c.base is None else f", base={c.base!r}, derivation={c.derivation!r}"
+        proj = "" if c.projector is None else f", projector={c.projector.name!r}"
+        return f"Algebroid({c.name!r}, bundle={c.bundle!r}{anchor}{base}{proj})"
 
     # ---- structure ---------------------------------------------------- #
 

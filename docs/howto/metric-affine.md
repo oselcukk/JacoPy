@@ -45,8 +45,8 @@ nE  = MA.e_connection(E)             # E-connection (for E = TM the ordinary con
 frE = Frame("e", bundle=E.bundle)    # frame on E
 P   = locality_projector(E)          # locality projector
 engE = MA.e_connection_engine(E, registry=reg, projectors=(P,))
-Dn = MA.derived_algebroid(E)                     # derived algebroid E^nabla
-Dh = MA.derived_algebroid(E, projected=True)     # projected version
+Dn = MA.derived_algebroid(E, nE)                 # derived algebroid E^nabla of the connection nE
+Dh = MA.derived_algebroid(E, nE, projector=P)    # projected version (with its projector)
 ```
 
 - `MA.metric("g")` and the top-level {py:func}`jacopy.metric` are different objects: the
@@ -187,8 +187,8 @@ recorded in the proof's `requires` as a caller assumption naming the data set.
 
 | Math | In code | Arguments | Result | Note |
 |---|---|---|---|---|
-| $E^\nabla$ / $E^{\hat\nabla}$ | `Dn = MA.derived_algebroid(E)` / `Dh = MA.derived_algebroid(E, projected=True)` | base: algebroid | `Algebroid('E^∇', bundle=Bundle('E'), base=AlgebroidCarrier('E', bundle=Bundle('E'), anchor='ρ'))` | Has no declarations of its own; records its base (the derived contexts of two bases are two structures) |
-| is it projected? | `MA.derived_is_projected(E, Dh)` | | `True` | |
+| $E^\nabla$ / $E^{\hat\nabla}$ | `Dn = MA.derived_algebroid(E, nE)` / `Dh = MA.derived_algebroid(E, nE, projector=P)` | base: algebroid, connection: an E-connection of the base; `projector`, `name` (kw) | `Algebroid('E^∇', bundle=Bundle('E'), base=AlgebroidCarrier('E', bundle=Bundle('E'), anchor='ρ'), derivation=Connection('∇', bundle=Bundle('E'), algebroid='E'))` | Has no declarations of its own; records its base, its connection and its projector (two bases, two connections or two projectors give two structures; `name` is a display name only) |
+| is it projected? | `MA.derived_is_projected(E, Dh)` | | `True` | Read from the context (its projector) |
 | $d(\nabla)f$ | `MA.d_derived(Dn, f)` | Dn: derived algebroid | $d_E^{\nabla}(f)$ | Closed node; `derived_engine` expands it |
 | $\mathcal L^\nabla_uf$ | `MA.lie_derived(Dn, u)(f)` | | $L^E{}^{\nabla}_{u}(f)$ | Returns an operator, which is then applied |
 | derived engine | `MA.derived_engine(E, Dn, nE, frE, registry=reg)` | `projector` (kw) | `ExpansionEngine` | |

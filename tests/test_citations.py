@@ -540,7 +540,7 @@ def test_adm_3_44_opposite_overall_sign_does_not_close(adm):
     reg, E, u, v, w, nabla, fr, P = adm
     (alpha,) = forms("α", degree=1, bundle=E.bundle)
     assert prove_projected_d_squared_associator(E, nabla, fr, P, alpha, u, v, w, registry=reg).require().steps
-    D = derived_algebroid(E, projected=True)
+    D = derived_algebroid(E, nabla, projector=P)
 
     def bhat(p, q):
         return projected_modified_bracket(E, nabla, fr, P, p, q)

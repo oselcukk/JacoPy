@@ -11,6 +11,27 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG Phase 2.6, lane T fix round 8: the derived context carries its connection)
+
+- The bracket of the derived context `E^∇` is `[u,v]_E − Σ_s L(e^s, ∇_{e_s}u, v)`: it depends on the connection ∇
+  (and the projected one on the locality projector 𝒫 as well), but the context recorded only its base, and the
+  connection was chosen when the engine was built. Two connections C and D of one algebroid met in one node
+  `[u,v]_{A^∇}`: a bridge proved under C and cited under D, or the two one-step transcripts joined, closed
+  `mod_C[u,v] = mod_D[u,v]` with no requirement (over a point with `L(e*,e,e) = e`, `C_e e = 0`, `D_e e = e` the
+  two sides are 0 and −e). The connection and the projector are now identity fields of the derived context
+  (`AlgebroidCarrier.derivation` is the connection, `.projector` the projector; `Algebroid(..., base=,
+  derivation=, projector=)`), checked once at construction: the context lives on its base's bundle with its base's
+  anchor, its connection is a connection of the base and its projector a locality projector of the base.
+  `derived_engine`, `e_cartan_engine` and the bracket bridge refuse a connection, a projector or a frame that is not
+  the context's own (a frame of another bundle included), and "is this a derived context of `A`" is read from the
+  context itself, so `derived_algebroid(A, C, name="custom")` gets its own bridge (before: refused by its engine).
+- Signature: `derived_algebroid(base, connection, *, projector=None, name=None)`. The old calls
+  `derived_algebroid(base)` and `derived_algebroid(base, projected=True)` are refused with a `TypeError` saying what
+  to write; nothing is built from them. Migration: `derived_algebroid(E)` → `derived_algebroid(E, nabla)` with the
+  E-connection `nabla` given to `derived_engine`; `derived_algebroid(E, projected=True)` →
+  `derived_algebroid(E, nabla, projector=P)`. The default display name names the connection (`E^∇` for a
+  connection named `∇`). `e_cartan_first_sides(..., projected_d=True)` takes the projector (`projector=`).
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 7: the derived context carries its base)
 
 - `derived_algebroid(B)` (the context `E^∇` whose anchor and bracket are defined from `B`'s) was

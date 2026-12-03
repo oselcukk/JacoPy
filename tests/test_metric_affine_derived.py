@@ -80,7 +80,7 @@ class TestProjectedDSquared:
         """d(∇)²f ≠ 0 in general — ρ(Λ) does not vanish; exactly why
         ADM introduces the PROJECTED d̂."""
         reg, f, E, u, v, nabla, fr, _ = setup
-        derived = derived_algebroid(E, projected=False)
+        derived = derived_algebroid(E, nabla)
         node = MultiEval(
             d_derived(derived, d_derived(derived, f)),
             u,
@@ -195,7 +195,7 @@ class TestDerivedMagicHigherForms:
         reg, _, E, u, v, nabla, fr, P = setup
         (w,) = E.sections("w")
         (alpha,) = forms("α", degree=1, bundle=E.bundle)
-        D = derived_algebroid(E, projected=True)
+        D = derived_algebroid(E, nabla, projector=P)
         node = MultiEval(
             d_derived(D, d_derived(D, alpha)),
             u,

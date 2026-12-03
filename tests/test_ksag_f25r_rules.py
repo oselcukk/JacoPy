@@ -621,7 +621,9 @@ def test_derived_bridges_belong_to_a_derived_context():
     F = algebroid("F", bundle=E.bundle)  # same bundle, not E's derived context
     with pytest.raises(ValueError):
         DER.DerivedAnchorBridgeDefinition(E, F)
-    D = DER.derived_algebroid(E)
+    from jacopy.packages.metric_affine.e_connection import e_connection
+
+    D = DER.derived_algebroid(E, e_connection(E))
     eng = ExpansionEngine([DER.DerivedAnchorBridgeDefinition(E, D)])
     assert prove(Act(D.anchor(u), f), Act(E.anchor(u), f), engine=eng, registry=reg).status == "CLOSED"
 

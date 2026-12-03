@@ -104,7 +104,7 @@ class TestECartanFirst:
 
         reg, E, nabla, fr, P = alg
         lhs, rhs, derived = e_cartan_first_sides(
-            E, nabla, fr, "a", "b", "c", projected_d=True
+            E, nabla, fr, "a", "b", "c", projected_d=True, projector=P
         )
         with pytest.raises(ProofFailure):
             ExpandAndSimplify().prove(
@@ -529,9 +529,9 @@ class TestDerivedContextConsistency:
         from jacopy.packages.metric_affine.derived import derived_algebroid
         from jacopy.packages.metric_affine.e_cartan import e_cartan_engine
 
-        reg, E, nabla, fr, _ = alg
+        reg, E, nabla, fr, P = alg
         with pytest.raises(ValueError):
-            e_cartan_engine(E, derived_algebroid(E, projected=True), nabla, fr, registry=reg)
+            e_cartan_engine(E, derived_algebroid(E, nabla, projector=P), nabla, fr, registry=reg)
 
     def test_foreign_context_refused(self, alg):
         from jacopy.packages.metric_affine.e_cartan import e_cartan_engine
@@ -549,9 +549,9 @@ class TestDerivedContextConsistency:
 
         reg, E, nabla, fr, P = alg
         with pytest.raises(ValueError):
-            derived_engine(E, derived_algebroid(E), nabla, fr, registry=reg, projector=P)
+            derived_engine(E, derived_algebroid(E, nabla), nabla, fr, registry=reg, projector=P)
         with pytest.raises(ValueError):
-            derived_engine(E, derived_algebroid(E, projected=True), nabla, fr, registry=reg)
+            derived_engine(E, derived_algebroid(E, nabla, projector=P), nabla, fr, registry=reg)
 
 
 def test_component_formula_guards_the_bound_index(tm):
