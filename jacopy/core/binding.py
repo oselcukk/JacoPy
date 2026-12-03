@@ -147,6 +147,23 @@ def enclosing_range(label: str) -> Tuple[bool, Any]:
     return False, None
 
 
+def made_under(scope: Tuple, binders: Sequence[Expr], before: Expr) -> bool:
+    """May an equality ``before = …`` established under the binders ``scope``
+    (``(dummy, range)`` pairs, :attr:`jacopy.proof.step.ProofStep.scope`) be
+    substituted at a site under ``binders``? Every binder there that CAPTURES a
+    free variable of ``before`` must be one the equality was made under: the
+    same bound variable over the same range (THE binder range identity,
+    :func:`range_key`). An equality about a free label is not one for every
+    value another binder gives it."""
+    loose = free_vars(before)
+    recorded = {binder_var(dummy): range_key(range_) for dummy, range_ in scope}
+    for b in binders:
+        bv = binder_var(b.dummy)
+        if bv in loose and (bv not in recorded or recorded[bv] != range_key(getattr(b, "range_", None))):
+            return False
+    return True
+
+
 def _index_labels(node: Expr) -> Tuple[str, ...]:
     labels = getattr(node, "index_names", None)
     if not labels:

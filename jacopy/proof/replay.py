@@ -82,29 +82,22 @@ def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, scope=()):
     with the same range): an equality about a free label (``Σ_{s∈e} δ^s_c
     = 1``, c an index of e) is not an equality for every value a binder of
     another range gives c (K-SAG F26-T fix round 8)."""
-    from jacopy.core.binding import occurs_free
+    from jacopy.core.binding import made_under
     from jacopy.core.traverse import iter_sites
-    from jacopy.core.trust import identity_key
     from jacopy.proof.registry_facts import current_context
     from jacopy.proof.validity import UNIVERSAL, apply_at
 
     v = UNIVERSAL if validity is None else validity
     ctx = current_context()
     registry = ctx[0] if ctx is not None else None
-    recorded = {identity_key(dummy): range_ for dummy, range_ in scope}  # the binders the step was made under
     for site, rebuild, binders in iter_sites(expr, scopes="binders"):
         hit = apply_at(v, old, new, site, registry)
         if hit is None:
             continue
-        if any(occurs_free(b.dummy, old) and recorded.get(identity_key(b.dummy), _UNRECORDED) != b.range_
-               for b in binders):
+        if binders and not made_under(scope, binders, old):
             continue  # the site's binder captures a free variable of the step, which was not made under it
         return rebuild(hit)
     return None
-
-
-#: no binder of that variable was recorded by the step
-_UNRECORDED = object()
 
 
 def replay(start: Expr, steps) -> Tuple[Optional[Expr], str]:
