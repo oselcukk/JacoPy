@@ -22,6 +22,14 @@ of commit `0b00e1b` (2026-09-30).
   bracket, coboundary, calculus operators, its E-connection) carries them, and its anchor is the base's. A copy with
   other declarations keeps the base (`Algebroid.declaring`). The connection is still chosen when the engine is built.
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 7: a finite sum reads its range)
+
+- The Kronecker contraction `Σ_s δ^s_b t(s) → t(b)` substituted `b` whatever the summation range: over the explicit
+  range `("1",)` it closed `Σ_s δ^s_2 = 1` (the only summand is `δ^1_2 = 0`), and over the empty range it closed the
+  empty sum to `1`. It now contracts only when the range holds `b` (`indexed_rules.range_holds`: a frame holds every
+  index label, an explicit tuple the labels it lists; a label a non-empty tuple does not list is left alone, since a
+  name not listed may still denote a listed position). The sum over the empty range is `0`.
+
 ### Breaking (K-SAG Phase 2.6, lane T fix round 6b: an inverse-metric component carries its frame)
 
 - `g^{ab} = g⁻¹(e^a, e^b)` is a component on a frame, and the components on two frames are two functions.

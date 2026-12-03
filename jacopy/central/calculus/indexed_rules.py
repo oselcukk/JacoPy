@@ -6,8 +6,8 @@ The core nodes (:class:`~jacopy.core.indexed_sum.IndexedSum`,
 these are their definitional semantics:
 
 * :class:`IndexedSumLinearityDefinition` — ``Σ_s (a + b) → Σ_s a +
-  Σ_s b``, ``Neg`` pull-out, ``Σ_s 0 → 0``, and pulling out factors
-  free of the bound index.
+  Σ_s b``, ``Neg`` pull-out, ``Σ_s 0 → 0``, the sum over the empty
+  range ``→ 0``, and pulling out factors free of the bound index.
 * :class:`IndexedSumEvalPushInDefinition` — evaluation commutes with
   the (finite) sum: ``(Σ_s ω_s)(X…) → Σ_s ω_s(X…)`` (guarded: the
   arguments must not capture the bound index).
@@ -17,7 +17,8 @@ these are their definitional semantics:
   arrive when a consumer needs them).
 * :class:`KroneckerContractionDefinition` — ``Σ_s δ^s_c · t(s) →
   t(c)`` (and ``Σ_s δ^s_c → 1``): the bound index contracts against a
-  Kronecker delta via the name-based substitution protocol.
+  Kronecker delta via the name-based substitution protocol, when the
+  range holds ``c`` (:func:`range_holds`).
 
 Which occurrence is bound is decided ONCE, by
 :mod:`jacopy.core.binding` (free variables, capture-avoiding
@@ -49,6 +50,33 @@ def contains_index(expr: Expr, name: str) -> bool:
     from jacopy.core.binding import BoundVar, free_vars
 
     return BoundVar("index", name) in free_vars(expr)
+
+
+def range_holds(range_, label: str) -> Optional[bool]:
+    """Is the index ``label`` in the summation range ``range_``? Read from
+    the range itself: a frame or coframe (and an unbounded range,
+    ``None``) holds every index label; an explicit tuple / frozenset of
+    labels holds the labels it lists (an ``int`` is the label it spells)
+    and, when it is empty, no label at all (``False``). A label a
+    non-empty tuple does not list is undecided (``None``): a label is a
+    name, and a name not listed may still denote a listed position. Any
+    other range decides nothing (``None``)."""
+    from jacopy.central.objects.frame import Coframe, Frame
+
+    if range_ is None or isinstance(range_, (Frame, Coframe)):
+        return True
+    if type(range_) not in (tuple, frozenset):
+        return None
+    if not range_:
+        return False
+    listed = {x if type(x) is str else str(x) for x in range_ if type(x) in (str, int)}
+    return True if label in listed else None
+
+
+def _sums_to_zero(expr: IndexedSum) -> bool:
+    """``Σ_s 0`` and the sum over a range that holds no label (the empty
+    sum) are ``0``, whatever is summed."""
+    return expr.body == Integer(0) or range_holds(expr.range_, "") is False
 
 
 class IndexedSumLinearityDefinition(Definition):
@@ -116,7 +144,7 @@ class IndexedSumLinearityDefinition(Definition):
         if not isinstance(expr, IndexedSum):
             return False
         body = expr.body
-        if isinstance(body, (Sum, Neg)) or body == Integer(0):
+        if isinstance(body, (Sum, Neg)) or _sums_to_zero(expr):
             return True
         if isinstance(body, Product):
             split = self._split(expr)
@@ -130,7 +158,7 @@ class IndexedSumLinearityDefinition(Definition):
         def rebuilt(new_body: Expr) -> Expr:
             return IndexedSum(expr.dummy, expr.range_, new_body)
 
-        if body == Integer(0):
+        if _sums_to_zero(expr):
             return Integer(0)
         if isinstance(body, Sum):
             return Sum(*(rebuilt(c) for c in body.children))
@@ -330,6 +358,8 @@ class KroneckerContractionDefinition(Definition):
                 other = c.upper
             else:
                 continue
+            if range_holds(expr.range_, other) is not True:
+                continue  # Σ_{s∈R} δ^s_b F(s) is F(b) only for b in R (gate r7 adversary S4)
             rest = factors[:k] + factors[k + 1 :]
             return sign, rest, other
         return None
