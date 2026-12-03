@@ -776,8 +776,10 @@ def same_set(a, b, scope: Optional[Scope] = None) -> str:
 
 def refuse_outside(label: IndexLabel, frame: FrameRange, what: str) -> None:
     """THE construction refusal of an index a frame does not have: a position :func:`member` judges
-    :data:`OUT` of a frame of declared rank (a name, and a position of a frame of undeclared rank, pass)."""
-    if not label.is_position or frame.rank is None or _position_in_frame(label.position, frame) != OUT:
+    :data:`OUT` of the frame — beyond a declared rank, or below the frame's base whatever the rank (a name
+    passes, and so does a position from the base on of a frame of undeclared rank: an index under a
+    requirement)."""
+    if not label.is_position or _position_in_frame(label.position, frame) != OUT:
         return
     raise JacoPyValueError(
         f"{what}: {label.text} is not an index of the frame {frame.name!r}, whose indices are the "

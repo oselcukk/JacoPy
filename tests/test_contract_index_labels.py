@@ -165,8 +165,12 @@ def test_a_frame_declares_its_index_base_and_the_default_is_one():
             with pytest.raises(ValueError, match="index_base"):
                 fr.dual().field(k)
     assert e3.field(1) != z3.field(1)  # two frames: the first vector of one, the second of the other
-    fr = frame("e")  # no declared rank: nothing is refused when the field is built
-    fr.field(7), fr.field(0)
+    fr = frame("e")  # no declared rank: a position from the base on builds (an index under a requirement)
+    fr.field(7), fr.field(1)
+    # below the base the frame has no position whatever its rank: refused when built, as on a declared rank
+    # (the chef's ruling, point 12; this row first asserted that fr.field(0) builds)
+    with pytest.raises(ValueError, match="index_base"):
+        fr.field(0)
 
 
 def test_the_components_of_a_frame_refuse_a_position_it_does_not_have():
@@ -283,7 +287,8 @@ def test_the_inverse_metric_contraction_asks_the_same_membership():
     # a position of a frame of undeclared rank is judged here as in the Kronecker contraction: an index under a
     # requirement from the base on (the chef's ruling on the round's point (a); was: undecided), none below it
     assert _closed(contraction(e, e, 2, 2), _ONE) == list(PATHS)
-    assert _closed(contraction(e, e, 0, 0), _ONE) == []
+    with pytest.raises(ValueError, match="index_base"):  # point 12: g^{0 s} on a base-1 frame is refused when built
+        contraction(e, e, 0, 0)
 
 
 def test_component_input_enumerates_the_frame_s_positions():

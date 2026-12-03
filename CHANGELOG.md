@@ -11,6 +11,16 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG Phase 2.6, lane T fix round 9: a position below a frame's base is refused when the node is built)
+
+- `jacopy.frame("e").field(0)` — a field, a coframe field, a connection or anholonomy coefficient, an inverse-metric
+  component at a position below the frame's `index_base` — is refused when it is built on a frame whose rank is not
+  declared too, by the same clause and message as on a frame of declared rank
+  (`0 is not an index of the frame 'e', whose indices are the positions from 1 on (index_base=1, rank not declared);
+  declare another first position with frame(..., index_base=…)`). Before, the node was built and every statement
+  about it stayed open without a word. A user who counts from 0 declares `frame("e", index_base=0)`. A Kronecker
+  delta carries no frame and is built as before; under a sum over the frame it is simply not contracted there.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 9: a cited claim is judged from its record where it is cited)
 
 - A theorem whose claim carries a label requirement (`Σ_{s∈e} δ^s_c = 1` proved for a free `c`: "c is an index of

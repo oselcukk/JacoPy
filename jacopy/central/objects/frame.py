@@ -134,9 +134,10 @@ def check_frame_indices(frame_name: str, bundle, index_base: int, labels, what: 
     """THE construction check of a node that carries indices of a frame: a
     position the frame does not have is refused
     (:func:`jacopy.core.index.refuse_outside`: a frame of declared rank
-    holds ``index_base … index_base+rank−1``; a name, and any label of a
-    frame of undeclared rank, pass)."""
-    if bundle is None or bundle.dim is None:
+    holds ``index_base … index_base+rank−1``; a frame of undeclared rank
+    holds no position below its ``index_base``; a name passes, and so does a
+    position from the base on of a frame of undeclared rank)."""
+    if bundle is None:
         return
     fr = None
     for text in labels:

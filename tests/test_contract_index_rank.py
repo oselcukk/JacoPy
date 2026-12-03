@@ -89,6 +89,34 @@ def test_a_position_from_the_base_on_is_an_index_under_a_requirement():
     assert _closed(lhs, Act(_E.field(1), _F)) == []
 
 
+def test_a_node_with_a_position_below_the_base_is_refused_when_built():
+    """Second follow-up, point 12: below its base a frame has no position whatever its rank, so the node is
+    refused when it is built — on a frame of undeclared rank by the same clause and message as on one of
+    declared rank (it names ``index_base``). Before, ``e_0`` on ``jacopy.frame("e")`` was built and every
+    statement about it stayed open without a word: a user who counts from 0 was not told why."""
+    import pytest
+
+    from jacopy.central.tangent.anholonomy import anholonomy_coefficient
+
+    g, nabla = MA.metric("g"), jacopy.connection()
+    builders = (
+        lambda fr, k: fr.field(k), lambda fr, k: fr.dual().field(k),
+        lambda fr, k: MA.connection_coefficient(nabla, fr, k, "a", "b"),
+        lambda fr, k: MA.connection_coefficient(nabla, fr, "a", "b", k),
+        lambda fr, k: MA.inverse_metric_component(g, fr, k, "s"),
+        lambda fr, k: anholonomy_coefficient(fr, "a", k, "b"),
+    )
+    zero_based = frame("e", index_base=0)
+    for build in builders:
+        for fr, below in ((_E, 0), (_E, -1), (zero_based, -1), (_E2, 0)):
+            with pytest.raises(ValueError, match=r"is not an index of the frame 'e'.*index_base") as refused:
+                build(fr, below)
+            assert f"index_base={fr.index_base}" in str(refused.value)
+        build(_E, 1), build(_E, 7), build(zero_based, 0)  # from the base on a frame of undeclared rank holds it
+    assert "rank not declared" in str(refused.value) or "rank 2" in str(refused.value)
+    kronecker_delta("s", 0), kronecker_delta(0, -1)  # δ carries no frame: it builds (the recorded limit)
+
+
 def test_a_position_below_the_base_is_in_no_frame():
     assert _closed(_sum("s", _E, kronecker_delta("s", 0)), _ONE) == []
     assert _closed(_sum("s", _E, kronecker_delta("s", -1)), _ONE) == []

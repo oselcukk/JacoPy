@@ -140,14 +140,17 @@ An index label is a **position** (an integer: `1`, `"1"` and `Integer(1)` are on
 or a **name** (`"a"`). A spelling that looks like a number without being the integer (`"01"`, `"+1"`, `"1.0"`) is
 refused. The indices of a frame are the positions `index_base`, …, `index_base + n - 1`, where $n$ is the rank of its
 bundle and `index_base` is `1` unless the frame declares another (`jacopy.frame("e", index_base=0)`); a field or a
-component at another position of a frame of known rank is refused when it is built. The dummy of a sum is a name.
+component at another position of a frame of known rank is refused when it is built, and so is one at a position below
+the `index_base` of a frame whose rank is not declared (`jacopy.frame("e").field(0)`: the message names `index_base`).
+The dummy of a sum is a name.
 
 The Kronecker contraction $\sum_{s\in I}\delta^s_c\,t(s)=t(c)$ fires only when $c$ is in the range $I$, and the
 inverse-metric contraction $\sum_{s}g^{as}g(e_s,e_c)=\delta^a_c$ asks the same question of $a$ and $c$. A position is
 in a frame of known rank when it is one of its positions. In a frame whose rank is not declared (`jacopy.frame("e")`
 on `TM`) a position from the frame's `index_base` on is an index exactly when the rank reaches it: the contraction
 fires and the result says so, listing `index: 2 is an index of the frame e of TM: its rank, which is not declared, is
-at least 2 …` under `requires`; a position below the base is in no frame. A label bound by an enclosing sum (the innermost one that binds the name) is in $I$ when
+at least 2 …` under `requires`; a position below the base is in no frame (a `δ`, which carries no frame, is simply not
+contracted there). A label bound by an enclosing sum (the innermost one that binds the name) is in $I$ when
 its binder's range is contained in $I$: the same frame, a frame or coframe of the same bundle with the same
 `index_base`, a subset of an explicit range; over a frame of another bundle the sum stays as written. A name that
 no enclosing sum binds is, by convention, an index of the frame, and the result says so: it lists

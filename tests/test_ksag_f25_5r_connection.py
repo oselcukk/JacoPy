@@ -80,7 +80,7 @@ def test_kn6_every_node_recorded_on_a_connection_keeps_its_algebroid():
     assert Q != Q2
     rule = NonMetricityExpansionDefinition(E)
     assert rule.matches(Q) and not rule.matches(Q2)
-    fr = Frame("e", bundle=E.bundle)
+    fr = Frame("e", bundle=E.bundle, index_base=0)  # the test counts positions from 0: declared (F26-T fix round 9)
     assert connection_coefficient(n, fr, 0, 0, 1) != connection_coefficient(n2, fr, 0, 0, 1)
     for x in (n.op(u), torsion(n, u, v), Q, connection_coefficient(n, fr, 0, 0, 1)):
         assert pickle.loads(pickle.dumps(x)) == x
