@@ -70,25 +70,41 @@ class ChainShape:
         return f"connected ({self.form})" if self.ok else f"not a proof of the claim: {self.reason}"
 
 
-def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None):
+def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, scope=()):
     """``expr`` with the first site of ``old`` (engine traversal order)
     rewritten to ``new``; ``None`` when there is none. ``validity`` (the
     step's; ``None`` = an object equality) decides what a site is
     (:func:`jacopy.proof.validity.apply_at`), membership read in the
     current proof's registry context (unknown → none: registry-free
-    members only)."""
+    members only). A site under a binder that CAPTURES a free variable of
+    ``old`` is a site only when the step was established under that binder
+    (``scope``, :attr:`~jacopy.proof.step.ProofStep.scope`: the same dummy
+    with the same range): an equality about a free label (``Σ_{s∈e} δ^s_c
+    = 1``, c an index of e) is not an equality for every value a binder of
+    another range gives c (K-SAG F26-T fix round 8)."""
+    from jacopy.core.binding import occurs_free
     from jacopy.core.traverse import iter_sites
+    from jacopy.core.trust import identity_key
     from jacopy.proof.registry_facts import current_context
     from jacopy.proof.validity import UNIVERSAL, apply_at
 
     v = UNIVERSAL if validity is None else validity
     ctx = current_context()
     registry = ctx[0] if ctx is not None else None
-    for site, rebuild in iter_sites(expr):
+    recorded = {identity_key(dummy): range_ for dummy, range_ in scope}  # the binders the step was made under
+    for site, rebuild, binders in iter_sites(expr, scopes="binders"):
         hit = apply_at(v, old, new, site, registry)
-        if hit is not None:
-            return rebuild(hit)
+        if hit is None:
+            continue
+        if any(occurs_free(b.dummy, old) and recorded.get(identity_key(b.dummy), _UNRECORDED) != b.range_
+               for b in binders):
+            continue  # the site's binder captures a free variable of the step, which was not made under it
+        return rebuild(hit)
     return None
+
+
+#: no binder of that variable was recorded by the step
+_UNRECORDED = object()
 
 
 def replay(start: Expr, steps) -> Tuple[Optional[Expr], str]:
@@ -99,7 +115,7 @@ def replay(start: Expr, steps) -> Tuple[Optional[Expr], str]:
             cur = s.after
             continue
         try:
-            nxt = _replace_first(cur, s.before, s.after, s.validity)
+            nxt = _replace_first(cur, s.before, s.after, s.validity, getattr(s, "scope", ()))
         except Exception as exc:  # a rebuild refused the substitution
             return None, f"step {i} [{s.rule}] could not be replayed: {type(exc).__name__}: {exc}"
         if nxt is None:
@@ -127,7 +143,8 @@ def chain_shape(lhs: Expr, rhs: Expr, chain) -> ChainShape:
     )
     first_reason = ""
     for form, start, end in candidates:
-        if not same_value(steps[0].before, start) and _replace_first(start, steps[0].before, steps[0].after, steps[0].validity) is None:
+        if not same_value(steps[0].before, start) and _replace_first(
+                start, steps[0].before, steps[0].after, steps[0].validity, getattr(steps[0], "scope", ())) is None:
             continue
         final, reason = replay(start, steps)
         if final is None:

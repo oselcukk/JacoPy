@@ -53,24 +53,88 @@ def contains_index(expr: Expr, name: str) -> bool:
 
 
 def range_holds(range_, label: str) -> Optional[bool]:
-    """Is the index ``label`` in the summation range ``range_``? Read from
-    the range itself: a frame or coframe (and an unbounded range,
-    ``None``) holds every index label; an explicit tuple / frozenset of
-    labels holds the labels it lists (an ``int`` is the label it spells)
-    and, when it is empty, no label at all (``False``). A label a
-    non-empty tuple does not list is undecided (``None``): a label is a
-    name, and a name not listed may still denote a listed position. Any
-    other range decides nothing (``None``)."""
-    from jacopy.central.objects.frame import Coframe, Frame
+    """Is the index ``label`` in the summation range ``range_``? ``True``,
+    ``False`` or undecided (``None``; a rule that needs membership does not
+    fire). Read from the label's BINDER first: a label bound by a sum
+    enclosing the site (:func:`jacopy.core.binding.enclosing_range`) is in
+    ``range_`` when its binder's whole range is (:func:`range_within`) —
+    its spelling says nothing. A label free in the whole expression
+    (:func:`_free_label_in`):
 
-    if range_ is None or isinstance(range_, (Frame, Coframe)):
-        return True
+    * a frame or coframe of known rank n holds its positions ``0 … n−1``
+      (an integer label: the positions :class:`ComponentInput` and the
+      model checker enumerate); a symbolic label, or any label of a frame
+      of symbolic rank, is an index of the frame — the free-index
+      convention, under which ``Σ_s δ^s_c α(e_s) = α(e_c)``;
+    * an explicit range — a tuple or frozenset of labels (an ``int`` is the
+      label it spells; a range is a SET: a repeated label is refused when the
+      sum is built; a Python ``range`` of positions is built as the tuple of
+      them, ``range(0)`` as the empty one) — holds the labels it lists; an
+      empty one holds none (``False``); a label it does not list is
+      undecided (a name not listed may still denote a listed position);
+    * ``None`` is THE unbounded range: every index label is in it (and it is
+      not known to be finite: a sum over it is not judged as a finite sum).
+
+    Any other range decides nothing."""
+    from jacopy.core.binding import enclosing_range
+
+    bound, outer = enclosing_range(label)
+    if bound:
+        return range_within(outer, range_)
+    return _free_label_in(range_, label)
+
+
+def _listed(range_) -> Optional[frozenset]:
+    """The labels an EXPLICIT range lists (``None`` for any other range; a
+    Python ``range`` is made a tuple when the sum is built)."""
     if type(range_) not in (tuple, frozenset):
         return None
-    if not range_:
+    return frozenset(x if type(x) is str else str(x) for x in range_ if type(x) in (str, int))
+
+
+def _free_label_in(range_, label: str) -> Optional[bool]:
+    """Membership of a label no enclosing sum binds (:func:`range_holds`)."""
+    from jacopy.central.objects.frame import Coframe, Frame
+
+    if range_ is None:
+        return True
+    if isinstance(range_, (Frame, Coframe)):
+        rank = range_.bundle.dim
+        if rank is None or not label.isdigit():
+            return True
+        return int(label) < rank
+    listed = _listed(range_)
+    if listed is None:
+        return None
+    if not listed:
         return False
-    listed = {x if type(x) is str else str(x) for x in range_ if type(x) in (str, int)}
     return True if label in listed else None
+
+
+def range_within(outer, inner) -> Optional[bool]:
+    """Is every label of the range ``outer`` (the binder of a label) in the
+    range ``inner``? ``True`` for the same frame, a frame or coframe of the
+    same bundle (one index set), an explicit range whose every label
+    ``inner`` holds, or the frame positions an explicit ``inner`` lists in
+    full; a frame of another bundle decides nothing (``None``: a δ between
+    the indices of two bundles' frames is a component of a bundle map, the
+    sum stays as written)."""
+    from jacopy.central.objects.frame import Coframe, Frame
+    from jacopy.core.trust import same_bundle
+
+    if outer is None:
+        return True if inner is None else None
+    if isinstance(outer, (Frame, Coframe)):
+        if isinstance(inner, (Frame, Coframe)):
+            return True if same_bundle(outer.bundle, inner.bundle) else None
+        listed, rank = _listed(inner), outer.bundle.dim
+        if listed is not None and rank is not None and all(str(k) in listed for k in range(rank)):
+            return True
+        return True if inner is None else None
+    listed = _listed(outer)
+    if listed is None:
+        return None
+    return True if all(_free_label_in(inner, x) is True for x in listed) else None
 
 
 def multiplies_between(factors, i: int, j: int, registry: Optional[PropertyRegistry] = None) -> bool:
@@ -94,9 +158,11 @@ def multiplies_between(factors, i: int, j: int, registry: Optional[PropertyRegis
 
 
 def _empty_range(range_) -> bool:
-    """The range holds no label: the sum over it is the empty sum, ``0``,
+    """The range holds no label (an explicit range that lists none, asked
+    of the range itself): the sum over it is the empty sum, ``0``,
     whatever is summed."""
-    return range_holds(range_, "") is False
+    listed = _listed(range_)
+    return listed is not None and not listed
 
 
 class IndexedSumLinearityDefinition(Definition):
@@ -110,7 +176,8 @@ class IndexedSumLinearityDefinition(Definition):
     ``Σ_s ⟨e^s,v⟩·ρ(w)·B_s`` keeps ``ρ(w)`` inside — pulling it out
     would make it act on ``⟨e^s,v⟩`` too (a spurious Leibniz term)."""
 
-    name = "indexed sum linearity: Σ_s(a + b) = Σ_s a + Σ_s b, free prefix/suffix factors pull out"
+    name = ("indexed sum linearity: Σ_s(a + b) = Σ_s a + Σ_s b, free prefix/suffix factors pull out, "
+            "the empty sum is 0")
     anchor = IndexedSum
 
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:

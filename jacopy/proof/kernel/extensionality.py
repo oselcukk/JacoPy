@@ -897,7 +897,7 @@ def non_derivation_table():
 ZERO_SIGNATURE = ("zero", "any")
 
 
-#: the slots a structural zero is typed for (round 12); ``0·x = 0`` is a module axiom, so a tensor and a
+#: the slots a structural zero is typed for (round 12); ``0·x = 0`` holds in every module, so a tensor and a
 #: valued form have their zeros too (K-SAG F26-T fix round 7, gate r7 KT K-1)
 ZERO_SLOTS = ("operator", "section", "tangent", "multivector", "form", "function", "vector_field", "tensor",
               "valued_form")
@@ -1043,9 +1043,10 @@ def _zero_kind_structural(e, slot, reg):
 
 def _finite_frame_sum(e) -> bool:
     """``e`` is the library :class:`~jacopy.core.indexed_sum.IndexedSum`
-    over a frame / coframe index range (a finite sum); a sum over an
-    undeclared range (``None``, an opaque object) may be a series and is
-    not judged."""
+    over a frame / coframe index range (a finite sum); a sum over the
+    unbounded range ``None`` (every label is in it, it is not known to be
+    finite: :func:`jacopy.central.calculus.indexed_rules.range_holds`) or an
+    opaque object may be a series and is not judged."""
     from jacopy.central.objects.frame import Coframe, Frame, FrameIndex
     from jacopy.core.indexed_sum import IndexedSum
 

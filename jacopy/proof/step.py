@@ -116,6 +116,7 @@ class ProofStep:
         "_source",
         "_licence",
         "_validity",
+        "_scope",
         "__weakref__",
     )
     __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
@@ -291,6 +292,17 @@ class ProofStep:
         produce through its gate. Part of the step's state: copies and
         pickles keep it."""
         return self._licence
+
+    @property
+    def scope(self) -> tuple:
+        """The binders the engine's firing site lay under, as ``(dummy,
+        range)`` pairs, innermost last (``()`` at a site no binder encloses,
+        and for a step the engine did not produce). The step's equality was
+        established for the variables those binders bind with THOSE ranges:
+        the chain replay substitutes it under a binder that captures one of
+        its free variables only when the step records that binder
+        (:func:`jacopy.proof.replay`)."""
+        return getattr(self, "_scope", ())
 
     @property
     def validity(self):

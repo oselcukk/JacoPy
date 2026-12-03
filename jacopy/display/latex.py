@@ -675,8 +675,13 @@ def _load_core_handlers() -> None:
     @_register(IndexedSum)
     def _isum(expr, ctx):
         dummy = to_latex(expr.dummy, 0)
+        from jacopy.core.indexed_sum import explicit_range_text
+
         rng = getattr(expr.range_, "name", None)
+        shown = explicit_range_text(expr.range_)
         sub = f"{dummy} \\in {latex_name(rng)}" if rng else dummy
+        if shown is not None:
+            sub = f"{dummy} \\in " + shown.replace("{", "\\{").replace("}", "\\}")
         body = to_latex(expr.body, _P_SUM + 1)
         return _wrap(f"\\sum_{{{sub}}} {body}", _P_SUM, ctx)
 

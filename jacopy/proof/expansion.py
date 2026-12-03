@@ -711,24 +711,34 @@ def _alpha_invariant(rule, site: Expr, after: Expr, bound) -> bool:
     library rule may rewrite differently on different names (a capture
     guard α-renames only when names clash): both rewrites are equalities,
     the rule's own responsibility."""
-    from jacopy.core.binding import binder_var, canonical_binder_key, free_vars, fresh_var, substitute
+    from jacopy.core.binding import (
+        binder_var, canonical_binder_key, enclosing_scope, free_vars, fresh_var, reset_enclosing, set_enclosing,
+        substitute,
+    )
 
     in_site = free_vars(site)
     renamed_site, renamed_after = site, after
+    renames = {}
     for dummy in bound:
         if binder_var(dummy) not in in_site:
             continue
         fresh = fresh_var(dummy, avoid=(site, after, renamed_site, renamed_after))
         renamed_site = substitute(renamed_site, dummy, fresh)
         renamed_after = substitute(renamed_after, dummy, fresh)
+        renames[dummy] = fresh
     if renamed_site is site:
         return True
-    if not rule.matches(renamed_site):
-        return False
-    if is_library_rule(rule):
-        _discard_pending(rule, renamed_site)
-        return True
-    out = rule.rewrite(renamed_site)
+    # the renamed variable keeps its binder: the same range under the fresh name
+    token = set_enclosing(tuple((renames.get(d, d), r) for d, r in enclosing_scope()))
+    try:
+        if not rule.matches(renamed_site):
+            return False
+        if is_library_rule(rule):
+            _discard_pending(rule, renamed_site)
+            return True
+        out = rule.rewrite(renamed_site)
+    finally:
+        reset_enclosing(token)
     _discard_side(rule, renamed_site)
     return out == renamed_after or canonical_binder_key(out) == canonical_binder_key(renamed_after)
 
@@ -1339,6 +1349,10 @@ class ExpansionEngine:
                 )))
         # the licence label from the firing gate (sealed into the step's state)
         step._licence = label
+        # the binders the firing site lies under (what the replay may substitute the step under)
+        from jacopy.core.binding import enclosing_scope
+
+        step._scope = enclosing_scope()
         if is_library_engine(self):
             # minted only by the library engine's own matching/rewriting
             # path (an engine subclass could hand any ``after``) — and only
@@ -1365,9 +1379,19 @@ class ExpansionEngine:
         :func:`jacopy.core.traverse.iter_sites` (shared with the proof
         search and the chain replay).
         """
+        from jacopy.core.binding import reset_enclosing, scope_of, set_enclosing
+
         with self._context():
-            for site, rebuild, bound in iter_sites(expr, scopes=True):
-                step = self._fire_and_build(site, bound=bound)
+            for site, rebuild, binders in iter_sites(expr, scopes="binders"):
+                if not binders:
+                    step = self._fire_and_build(site)
+                else:
+                    # a rule may ask the binder of a label bound outside its site (enclosing_range)
+                    token = set_enclosing(scope_of(binders))
+                    try:
+                        step = self._fire_and_build(site, bound=tuple(b.dummy for b in binders))
+                    finally:
+                        reset_enclosing(token)
                 if step is not None:
                     return rebuild(step.after), step
         return expr, None

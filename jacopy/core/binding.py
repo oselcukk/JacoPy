@@ -32,6 +32,7 @@ instead of risking an alias.
 
 from __future__ import annotations
 
+import contextvars
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, Iterable, Mapping, Optional, Sequence, Tuple
 
@@ -109,6 +110,41 @@ def binder_var(dummy: Expr) -> BoundVar:
     if binds_index_label(dummy):
         return BoundVar("index", _label(dummy))
     return BoundVar("atom", dummy)
+
+
+#: the binders enclosing the site a rule is asked about, as ``(dummy, range)`` pairs, innermost last (set by the
+#: engine's site traversal, :func:`jacopy.core.traverse.iter_sites` with ``scopes="binders"``; empty elsewhere)
+_ENCLOSING = contextvars.ContextVar("jacopy_enclosing_binders", default=())
+
+
+def set_enclosing(scope: Tuple) -> Any:
+    """Make ``scope`` (``(dummy, range)`` pairs, innermost last) the binders enclosing the site the rules are
+    asked about; returns the token for :func:`reset_enclosing`."""
+    return _ENCLOSING.set(scope)
+
+
+def reset_enclosing(token: Any) -> None:
+    _ENCLOSING.reset(token)
+
+
+def enclosing_scope() -> Tuple:
+    """The ``(dummy, range)`` pairs of the binders enclosing the current site (innermost last)."""
+    return _ENCLOSING.get()
+
+
+def scope_of(binders: Sequence[Expr]) -> Tuple:
+    """The ``(dummy, range)`` pairs of binder nodes (a binder without a range: ``None``)."""
+    return tuple((b.dummy, getattr(b, "range_", None)) for b in binders)
+
+
+def enclosing_range(label: str) -> Tuple[bool, Any]:
+    """Is the index ``label`` bound by a binder ENCLOSING the current site (the site is a part of that binder's
+    body)? ``(True, range)`` of the innermost such binder, ``(False, None)`` for a label free in the whole
+    expression — what a rule that reads a label's range asks (THE binder of a label, not its spelling)."""
+    for dummy, range_ in reversed(_ENCLOSING.get()):
+        if binds_index_label(dummy) and _label(dummy) == label:
+            return True, range_
+    return False, None
 
 
 def _index_labels(node: Expr) -> Tuple[str, ...]:

@@ -136,6 +136,13 @@ See {py:func}`jacopy.hodge`.
 | $\delta^a_b$ | `kronecker_delta("a", "b")` | upper, lower index | constant | `\delta^{a}_{b}` | 1 for equal indices |
 | $\sum_s\langle e^s,X\rangle e_s$ | `indexed_sum(s, e, ce.field("s")(X) * e.field("s"))` | dummy index; range (a frame); body | type of the body | `\sum_{s \in e} \langle e^{s},\, X \rangle \, e_{s}` | Equality is up to renaming of the dummy index |
 
+The Kronecker contraction $\sum_{s\in I}\delta^s_c\,t(s)=t(c)$ fires only when $c$ is in the range $I$. A label
+bound by an enclosing sum is in $I$ when its binder's range is contained in $I$ (the same frame, a frame or coframe
+of the same bundle, a subset of an explicit tuple); over a frame of another bundle the sum stays as written. A free
+integer label is a position $0,\dots,n-1$ of a frame of known rank $n$. A free symbolic label is, by convention, an
+index of the frame. An explicit range is a tuple (or frozenset) of labels; a repeated label is refused, and
+`range(n)` stands for the tuple of positions $0,\dots,n-1$.
+
 ## Bundle endomorphisms
 
 | Mathematics | In code | Arguments | Result | LaTeX | Note |

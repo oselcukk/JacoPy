@@ -11,6 +11,26 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 8: range membership is read from the binder and the rank)
+
+- Round 7 read the membership of a label in a summation range from the label's spelling: a frame "held every label",
+  so on `TangentBundle(dim=1)` (one position) `Σ_s (δ^s_1 + δ^s_2) = 2` closed, and a label bound by an OUTER sum
+  over a frame of another bundle was contracted (`Σ_{c∈h} Σ_{s∈e} δ^s_c = Σ_{c∈h} 1`, false when rank h > rank e),
+  while `Σ_{c∈(1,2)} Σ_{s∈(1,2)} δ^s_c = Σ_{c∈(1,2)} 1` (true) no longer closed. `range_holds` now asks the
+  label's binder first: the engine's site traversal records the binders enclosing a site
+  (`core.binding.enclosing_range`), and a bound label is in a range when its binder's whole range is (the same
+  frame, a frame or coframe of the same bundle, a listed subset); a frame of another bundle decides nothing (the
+  sum stays as written: a δ between two bundles' indices is a component of a bundle map). A free integer label is
+  a position of a frame of known rank when it is one of its positions `0 … rank−1` (the positions `ComponentInput`
+  and the model checker enumerate); a free symbolic label is an index of the frame (the free-index convention). A
+  proof step records the binders it was made under (`ProofStep.scope`), and the chain replay substitutes it under a
+  binder that captures one of its free labels only when it was made under that binder: a step proved for a free
+  `c` no longer certifies the statement under `Σ_{c∈h}`.
+- A range is a set of labels: a tuple that repeats a label is refused when the sum is built; `range(n)` is built as
+  the tuple of its positions (`range(0)` is the empty range); `None` is the unbounded range (every label is in it,
+  it is not known to be finite). An explicit range is shown (`Σ_s∈(1,2)`, `Σ_s∈()`, LaTeX `\sum_{s \in (1,2)}`),
+  and the linearity rule's name says that the empty sum is 0.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 8: the inverse-metric contraction keeps a derivative between its factors)
 
 - `Σ_s g^{as}·X·g_{sb}` is the operator `f ↦ Σ_s g^{as} X(g_{sb} f)`: the vector field X written between the two
@@ -84,7 +104,7 @@ of commit `0b00e1b` (2026-09-30).
 
 ### Fixed (K-SAG Phase 2.6, lane T fix round 7: zero and function coefficients of a valued form)
 
-- `0·x = 0` is a module axiom, but the typed zero judgment had no slot for a tensor or a valued form: `0·T`,
+- `0·x = 0` holds in every module (a consequence of the module axioms: `0·x = (0+0)·x`), but the typed zero judgment had no slot for a tensor or a valued form: `0·T`,
   `0·β·u`, `0·(β·u)`, `β·0·u`, `0·β·P` did not reduce to `0`. The judgment (`ZERO_SLOTS`, one place) now has the
   slots `tensor` and `valued_form`: a product with a zero factor is the zero valued form when it is defined and THE
   typing reads it as a valued form. This also closes the regression `ι_X((β·v)·f) = ι_X(f·(β·v))` (its Leibniz term
@@ -100,10 +120,12 @@ of commit `0b00e1b` (2026-09-30).
 ### Fixed (K-SAG Phase 2.6, lane T fix round 7: a finite sum reads its range)
 
 - The Kronecker contraction `Σ_s δ^s_b t(s) → t(b)` substituted `b` whatever the summation range: over the explicit
-  range `("1",)` it closed `Σ_s δ^s_2 = 1` (the only summand is `δ^1_2 = 0`), and over the empty range it closed the
+  range `("1",)` it closed `Σ_s δ^s_2 = 1` (the only summand is `δ^1_2`, which the library keeps symbolic: two
+  distinct labels may name one position; it is not 1), and over the empty range it closed the
   empty sum to `1`. It now contracts only when the range holds `b` (`indexed_rules.range_holds`: a frame holds every
   index label, an explicit tuple the labels it lists; a label a non-empty tuple does not list is left alone, since a
-  name not listed may still denote a listed position). The sum over the empty range is `0`.
+  name not listed may still denote a listed position). The sum over the empty range is `0`. (Corrected in fix round
+  8: a frame of known rank holds its positions only, and a label bound by an enclosing sum is read from its binder.)
 
 ### Breaking (K-SAG Phase 2.6, lane T fix round 6b: an inverse-metric component carries its frame)
 

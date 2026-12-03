@@ -59,7 +59,16 @@ class IndexedSum(Expr):
             )
         if not isinstance(body, Expr):
             raise TypeError("IndexedSum body must be an Expr")
+        if type(range_) is range:
+            # a Python range of positions IS the explicit range of those positions (range(0): the empty one)
+            range_ = tuple(range_)
         range_key(range_)  # an unhashable range is refused (no repr identity)
+        if type(range_) is tuple:
+            labels = [x if type(x) is str else str(x) for x in range_]
+            if len(set(labels)) != len(labels):
+                # a range is a SET of index labels (an int is the label it spells): Σ_{s∈(2,2)} would be read as
+                # one term by the membership rules and as two by a caller who means a list (K-SAG F26-T r8)
+                raise ValueError(f"IndexedSum: the range {range_!r} repeats a label; a range is a set of labels")
         self._dummy = dummy
         self._range = range_
         self._body = body
@@ -124,7 +133,8 @@ class IndexedSum(Expr):
         name = getattr(self._range, "name", None)
         if name is not None:
             return f"∈{name}"
-        return ""
+        shown = explicit_range_text(self._range)
+        return f"∈{shown}" if shown is not None else ""
 
     # ---- substitution + α-renaming (jacopy.core.binding) ------------ #
 
@@ -179,6 +189,17 @@ class IndexedSum(Expr):
 def indexed_sum(dummy: Atom, range_: Any, body: Expr) -> IndexedSum:
     """Functional constructor mirroring ``multi_eval`` / ``pairing``."""
     return IndexedSum(dummy, range_, body)
+
+
+def explicit_range_text(range_: Any):
+    """The display of an EXPLICIT range — a tuple ``(1,2)``, a frozenset
+    ``{1,2}`` — or ``None`` for any other range: the verdict of a finite sum
+    depends on its range, so the range is shown (the empty one too, ``()``)."""
+    if type(range_) is tuple:
+        return "(" + ",".join(str(x) for x in range_) + ")"
+    if type(range_) is frozenset:
+        return "{" + ",".join(sorted(str(x) for x in range_)) + "}"
+    return None
 
 
 # --------------------------------------------------------------------- #
