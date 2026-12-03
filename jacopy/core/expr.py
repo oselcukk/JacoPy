@@ -60,6 +60,26 @@ def slot_state(obj):
 _object_state = getattr(object, "__getstate__", None) or slot_state
 
 
+def state_slots(state) -> dict:
+    """The saved fields of a default pickle / copy state (:func:`slot_state`'s
+    shape: ``(dict or None, slots)``, or a bare dictionary). A class whose
+    restoration must pass its constructor's judgment reads its saved fields
+    here — those a pickle written by an older version lacks are simply absent
+    (K-SAG F26-T fix round 8)."""
+    if type(state) is tuple and len(state) == 2:
+        d, slots = state
+        return {**(d or {}), **(slots or {})}
+    return dict(state or {})
+
+
+def restore_slots(obj, state) -> None:
+    """Set the saved fields of ``state`` on ``obj`` (what the default
+    restoration does), for a ``__setstate__`` that then asks the class's
+    constructor judgment of the restored object."""
+    for name, value in state_slots(state).items():
+        object.__setattr__(obj, name, value)
+
+
 class NodeMeta:
     """What the library knows of ONE node of a PURE library tree (K-SAG
     PERF-2): every node of the tree (its edges, all the way down) is of a

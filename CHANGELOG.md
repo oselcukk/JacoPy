@@ -11,6 +11,17 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 8: a restored algebroid passes its constructor's judgment)
+
+- Pickle and copy restore a slotted object without `__init__`. An algebroid on `TM` with anchor σ pickled by the
+  round-7 library (where the constructor accepted it) came back on this version and closed `T.act(X, f) = X(f)`
+  (false for σ = 0) on every path, and the legitimate `algebroid("E")` from the same pickle lost `==`, `hash` and
+  `repr` (the carrier fields added in round 7 were missing). `AlgebroidCarrier.__setstate__` now fills the fields an
+  older version did not save with today's defaults (no base, connection or projector) and runs the constructor on
+  the result: what today's constructor refuses is refused on load with the same message, what it accepts comes back
+  whole. The anchor node on the tangent algebroid, which the constructor refuses, is refused on restore as well
+  (`core.expr.restore_slots`, `state_slots`).
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 8: range membership is read from the binder and the rank)
 
 - Round 7 read the membership of a label in a summation range from the label's spelling: a frame "held every label",

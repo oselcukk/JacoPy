@@ -117,6 +117,17 @@ class AlgebroidCarrier:
         self._derivation = derivation
         self._projector = projector
 
+    def __setstate__(self, state) -> None:
+        # a restored carrier (pickle, copy) is BUILT: the fields an older version did not save take today's
+        # defaults (no base, no connection, no projector) and the constructor's judgment is asked of the result
+        # with the constructor's own code; what the constructor refuses is refused here with the same message
+        # (gate r8 SA S3 / M1, K1 S-1 / K-1)
+        from jacopy.core.expr import state_slots
+
+        saved = state_slots(state)
+        AlgebroidCarrier.__init__(self, saved.get("_name"), saved.get("_bundle"), saved.get("_anchor_name"),
+                                  saved.get("_base"), saved.get("_derivation"), saved.get("_projector"))
+
     @property
     def name(self) -> str:
         return self._name
@@ -394,8 +405,39 @@ def resolve_bare_name(alg, node, registry=None):
 #: The one fibre metric of an algebroid (``Algebroid.metric`` builds ``g``).
 METRIC_NAME = "g"
 
+#: what the tangent algebroid's structure methods give instead of an opaque node of that class
+_ON_THE_TANGENT_ALGEBROID = {
+    "AnchoredVF": "the anchor is the identity, alg.anchor(X) is X itself",
+}
 
-class AnchoredVF(Derivation):
+
+def _not_on_the_tangent_algebroid(node: str, carrier) -> None:
+    """THE refusal of an opaque algebroid node on the tangent algebroid: its
+    structure methods give name-free nodes there (the identity anchor, the Lie
+    bracket, ``df``), so an opaque node of that structure would be a second,
+    untyped reading of the same value. Asked by the node's constructor and by
+    its restoration (pickle, copy)."""
+    if carrier is not None and is_tangent_bundle(carrier.bundle):
+        raise ValueError(f"{node}: on the tangent algebroid {_ON_THE_TANGENT_ALGEBROID[node]}; "
+                         "no opaque node is built")
+
+
+class _RestoredOnCarrier:
+    """A node recorded on an algebroid carrier whose constructor refuses some
+    carriers: its restoration (pickle, copy) sets the saved fields and asks
+    the same judgment (:func:`_not_on_the_tangent_algebroid`), so a node an
+    older version saved is refused as a fresh one would be."""
+
+    __slots__ = ()
+
+    def __setstate__(self, state) -> None:
+        from jacopy.core.expr import restore_slots
+
+        restore_slots(self, state)
+        _not_on_the_tangent_algebroid(type(self).__name__, getattr(self, "_carrier", None))
+
+
+class AnchoredVF(_RestoredOnCarrier, Derivation):
     """``ρ(u)`` — the anchored image of a section, a genuine vector
     field (degree-0 derivation on functions).
 
@@ -430,12 +472,8 @@ class AnchoredVF(Derivation):
         if not isinstance(section, Expr):
             raise TypeError("AnchoredVF requires an Expr section")
         alg_name, carrier, _ = _structure_fields(algebroid)
+        _not_on_the_tangent_algebroid("AnchoredVF", carrier)
         if carrier is not None:
-            if is_tangent_bundle(carrier.bundle):
-                raise ValueError(
-                    "AnchoredVF: on the tangent algebroid the anchor is the identity, alg.anchor(X) is X itself; "
-                    "no anchor node is built"
-                )
             if anchor_name is not None and anchor_name != carrier.anchor_name:
                 raise ValueError(
                     f"AnchoredVF: anchor_name {anchor_name!r} is not the algebroid's anchor {carrier.anchor_name!r}"
