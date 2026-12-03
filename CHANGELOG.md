@@ -11,6 +11,23 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 9: a cited claim is judged from its record where it is cited)
+
+- A theorem whose claim carries a label requirement (`Σ_{s∈e} δ^s_c = 1` proved for a free `c`: "c is an index of
+  the frame e") no longer fired by citation: the firing gate tried every rule on a fresh name, and a citation matches
+  its claim exactly. Where `c` is free this was a regression of this round (the citation alone closed the statement
+  before it); under `Σ_{c∈e}` the citation alone never fired. A citation is not code to try on another name: it uses
+  one recorded equality. `TheoremDefinition.recorded_equality()` gives the gate what the claim was established under,
+  read off the theorem's own chain by the kernel's replay (`ChainShape.claim`), and the gate asks the one scope check
+  of it (`jacopy.core.index.usable`), as the replay does of a recorded step; the trial match is kept for the
+  variables outside the claim and for every other rule.
+- Cited where `c` is free, the requirement is taken and listed by the citing result; cited under a sum over `c`
+  whose range lies inside the requirement's range, it is discharged; under a sum ranging elsewhere (another bundle's
+  frame, another index base, positions the frame does not have, the unrestricted range) the citation does not fire;
+  a claim that is a fact about one name (some step of its chain states no requirement of it) is not cited under a
+  sum over that name; a citation whose result would bring a bound name into the site is refused as before.
+  `docs/howto/algebraic-operations.md` shows the three cases with an engine that holds only the citation.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 9: a position of a frame of undeclared rank is an index under a requirement)
 
 - `Σ_{s∈e} δ^s_2 e_s = e_2` on `jacopy.frame("e")` (a frame of `TM`: no rank declared) holds exactly when the frame

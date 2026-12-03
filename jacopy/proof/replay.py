@@ -63,36 +63,50 @@ class ChainShape:
     or not ok with the ``reason`` of the first failure. ``requires``: the
     label requirements the replayed chain carries to its claim
     (:class:`~jacopy.core.index.IndexRequirement`: a name free in the claim
-    is an index of a frame)."""
+    is an index of a frame). ``claim`` (collected on request,
+    ``chain_shape(claim=True)``): what the replayed chain as ONE recorded
+    equality was established under — for every variable its steps leave
+    free and ALL state a requirement of, those requirements; a variable some
+    step mentions with none is absent (the claim is a fact about that one
+    name). A citation of the claim is judged from it by THE scope check, as
+    a replayed step is from its own (:func:`jacopy.core.index.usable`)."""
 
     ok: bool
     form: Optional[str] = None
     reason: str = ""
     requires: Tuple = ()
+    claim: Tuple = ()
 
     def __str__(self) -> str:
         return f"connected ({self.form})" if self.ok else f"not a proof of the claim: {self.reason}"
 
 
-def _used_at(old: Expr, new: Expr, requirements, binders) -> Optional[tuple]:
+def _used_at(old: Expr, new: Expr, requirements, binders, claim: Optional[dict] = None) -> Optional[tuple]:
     """THE scope check of a replayed step (:func:`jacopy.core.index.usable`):
     may the equality ``old = new``, established under ``requirements`` (the
     step's :class:`~jacopy.core.index.IndexRequirement` records), be used at
     a site under ``binders``? ``None`` when it may not — a binder there
     captures a variable the step is not a schema in, or ranges outside the
     step's requirement, or a label free there does not meet it; otherwise
-    the requirements the use carries on to the claim."""
-    from jacopy.core.index import scope_under, usable
+    the requirements the use carries on to the claim. ``claim`` (a
+    collector, :attr:`ChainShape.claim`): what the use states of each
+    variable it leaves free — its requirements, or ``None`` once a step
+    mentions the variable with none."""
+    from jacopy.core.index import scope_under, state_claim, usable
 
     scope = scope_under(binders)
-    if not scope and not requirements:
+    if not scope and not requirements and claim is None:
         return ()
     from jacopy.core.binding import free_vars
 
-    return usable(requirements, scope, free_vars(old) | free_vars(new))
+    free = free_vars(old) | free_vars(new)
+    carried = usable(requirements, scope, free) if scope or requirements else ()
+    if carried is not None and claim is not None:
+        state_claim(claim, requirements, scope, free)
+    return carried
 
 
-def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, requirements=(), carried=None):
+def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, requirements=(), carried=None, claim=None):
     """``expr`` with the first site of ``old`` (engine traversal order)
     rewritten to ``new``; ``None`` when there is none. ``validity`` (the
     step's; ``None`` = an object equality) decides what a site is
@@ -115,7 +129,7 @@ def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, requirements
         hit = apply_at(v, old, new, site, registry)
         if hit is None:
             continue
-        more = _used_at(old, new, requirements, binders)
+        more = _used_at(old, new, requirements, binders, claim)
         if more is None:
             continue
         if carried is not None:
@@ -130,17 +144,19 @@ def _requirements(step) -> tuple:
     return requirements_among(getattr(step, "registry_facts", ()))
 
 
-def replay(start: Expr, steps, carried: Optional[list] = None) -> Tuple[Optional[Expr], str]:
+def replay(start: Expr, steps, carried: Optional[list] = None,
+           claim: Optional[dict] = None) -> Tuple[Optional[Expr], str]:
     """Run ``steps`` from ``start``; ``(final, "")`` or ``(None, reason)``.
     Every step — one that restates the whole running expression too — is
     asked whether it may be used where it is replayed (:func:`_used_at`);
     the label requirements the chain carries to its claim are appended to
-    ``carried``."""
+    ``carried``, what the chain states of its free variables is collected in
+    ``claim``."""
     cur = start
     for i, s in enumerate(steps):
         asked = _requirements(s)
         if same_value(s.before, cur):
-            more = _used_at(s.before, s.after, asked, ())
+            more = _used_at(s.before, s.after, asked, (), claim)
             if more is None:
                 return None, (
                     f"step {i} [{s.rule}] was established under a requirement that does not hold where it is "
@@ -151,7 +167,7 @@ def replay(start: Expr, steps, carried: Optional[list] = None) -> Tuple[Optional
             cur = s.after
             continue
         try:
-            nxt = _replace_first(cur, s.before, s.after, s.validity, asked, carried)
+            nxt = _replace_first(cur, s.before, s.after, s.validity, asked, carried, claim)
         except Exception as exc:  # a rebuild refused the substitution
             return None, f"step {i} [{s.rule}] could not be replayed: {type(exc).__name__}: {exc}"
         if nxt is None:
@@ -163,9 +179,11 @@ def replay(start: Expr, steps, carried: Optional[list] = None) -> Tuple[Optional
     return cur, ""
 
 
-def chain_shape(lhs: Expr, rhs: Expr, chain) -> ChainShape:
+def chain_shape(lhs: Expr, rhs: Expr, chain, claim: bool = False) -> ChainShape:
     """Does ``chain`` replay into a proof of ``lhs = rhs``
-    (module docstring)? The first matching endpoint form wins."""
+    (module docstring)? The first matching endpoint form wins. ``claim``:
+    also collect what the chain as one recorded equality was established
+    under (:attr:`ChainShape.claim`; asked by a citation of the claim)."""
     steps = tuple(getattr(chain, "steps", chain))
     if not steps:
         if same_value(lhs, rhs):
@@ -182,13 +200,16 @@ def chain_shape(lhs: Expr, rhs: Expr, chain) -> ChainShape:
         if not same_value(steps[0].before, start) and _replace_first(
                 start, steps[0].before, steps[0].after, steps[0].validity, _requirements(steps[0])) is None:
             continue
+        from jacopy.core.index import claim_requirements, new_claim  # noqa: WPS433
+
         carried: list = []
-        final, reason = replay(start, steps, carried)
+        stated = new_claim() if claim else None
+        final, reason = replay(start, steps, carried, stated)
         if final is None:
             first_reason = first_reason or f"{form}: {reason}"
             continue
         if same_value(final, end):
-            return ChainShape(True, form, requires=tuple(dict.fromkeys(carried)))
+            return ChainShape(True, form, requires=tuple(dict.fromkeys(carried)), claim=claim_requirements(stated))
         first_reason = first_reason or (
             f"{form}: the chain ends at {final._repr_inner()[:120]}, not at {end._repr_inner()[:120]}"
         )

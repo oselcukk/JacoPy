@@ -738,6 +738,31 @@ def usable(requirements, scope: Scope, free) -> Optional[Tuple[IndexRequirement,
     return tuple(dict.fromkeys(carried))
 
 
+def new_claim() -> dict:
+    """A collector of what a chain, replayed as ONE recorded equality, states of its free variables
+    (:func:`state_claim`, :func:`claim_requirements`)."""
+    return {}
+
+
+def state_claim(claim: dict, requirements, scope: Scope, free) -> None:
+    """Record in ``claim`` what one replayed step — established under ``requirements``, used at a site of
+    ``scope``, with the free variables ``free`` — states of each variable it leaves free: its requirements about
+    the variable, or, once a step mentions the variable with none, that the chain is a fact about that one name
+    (``None``, kept whatever later steps state)."""
+    for var in free:
+        if scope.binder_of(var) is not None or claim.get(var, ()) is None:
+            continue
+        asked = tuple(r for r in requirements if r.var == var)
+        claim[var] = claim.get(var, ()) + asked if asked else None
+
+
+def claim_requirements(claim: Optional[dict]) -> Tuple[IndexRequirement, ...]:
+    """The requirements a replayed chain was established under as one equality: those of every variable ALL of
+    whose steps state one (the claim holds for every value in their ranges: :func:`usable` lets a binder
+    ranging inside them bind it). A variable some step mentions with none has none (a binder would capture it)."""
+    return tuple(dict.fromkeys(r for asked in (claim or {}).values() for r in asked or ()))
+
+
 def same_set(a, b, scope: Optional[Scope] = None) -> str:
     """Do the ranges ``a`` and ``b`` hold the same labels, each once (a sum over one is the sum over the other)?
     :data:`IN` or :data:`UNKNOWN`: each is inside the other (:func:`subset`), and neither is an explicit range
@@ -773,6 +798,7 @@ __all__ = [
     "Scope",
     "UNIVERSE",
     "UNKNOWN",
+    "claim_requirements",
     "close_claims",
     "dummy_label",
     "empty",
@@ -788,6 +814,7 @@ __all__ = [
     "meets",
     "member",
     "mute_claims",
+    "new_claim",
     "open_claims",
     "refuse_outside",
     "requirements_among",
@@ -795,6 +822,7 @@ __all__ = [
     "scope_under",
     "site_scope",
     "standalone",
+    "state_claim",
     "subset",
     "usable",
 ]

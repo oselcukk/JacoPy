@@ -687,6 +687,27 @@ def _registry_reasons(theorem: Theorem, registry=REGISTRY_FROM_CONTEXT) -> Tuple
     return unmet_registry_reasons(facts, registry)
 
 
+def _claim_of(theorem: Theorem) -> tuple:
+    """``(requirements, free variables)`` of ``theorem``'s claim as ONE
+    recorded equality (:meth:`TheoremDefinition.recorded_equality`): the
+    requirements are read off the theorem's chain by the kernel's replay,
+    run at no site (:func:`jacopy.core.index.standalone`). A chain none of
+    whose steps states a requirement is not replayed for it: its claim has
+    none."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.index import requirements_among, standalone
+
+    about = free_vars(theorem.lhs) | free_vars(theorem.rhs)
+    steps = tuple(getattr(theorem.proof, "steps", theorem.proof) or ())
+    if not any(requirements_among(getattr(s, "registry_facts", ())) for s in steps):
+        return (), about
+    from jacopy.proof.replay import chain_shape
+
+    with standalone():
+        shape = chain_shape(theorem.lhs, theorem.rhs, steps, claim=True)
+    return (shape.claim if shape.ok else ()), about
+
+
 def _label_requirements_met(theorem: Theorem) -> bool:
     """Does every label requirement of ``theorem`` (its ``index`` records)
     hold at the site the rules are being asked about? Each is asked of THE
@@ -769,6 +790,9 @@ class TheoremDefinition(Definition):
         # engine state's key)
         self._verdict = None
         self._engine = None
+        # what the cited claim was established under (:meth:`recorded_equality`): a function of the record
+        # alone, read off its chain here, once (no state is written after construction)
+        self._claim = _claim_of(theorem)
         direction = "⇐" if self._reverse else "⇒"
         self.name = f"theorem {theorem.name} {direction}: {theorem.statement}"
         if theorem.legacy:
@@ -794,6 +818,20 @@ class TheoremDefinition(Definition):
     @property
     def allow_legacy(self) -> bool:
         return self._allow_legacy
+
+    def recorded_equality(self):
+        """The cited claim as ONE recorded equality: ``(requirements, free
+        variables)`` (:meth:`jacopy.proof.expansion.Definition.recorded_equality`).
+        The requirements are read off the theorem's own chain by the kernel's
+        replay (:attr:`jacopy.proof.replay.ChainShape.claim`): for every
+        variable all of whose steps state a requirement, those requirements —
+        the claim holds for every value in their ranges, so the citation may
+        be used under a sum ranging inside them, and where the variable is
+        free under the convention they record. A variable some step mentions
+        with no requirement has none: the claim is a fact about that one
+        name, usable only where the name is free. A chain that does not
+        replay states nothing."""
+        return self._claim
 
     # ---- binding to an engine ------------------------------------------- #
 

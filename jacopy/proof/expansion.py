@@ -461,6 +461,20 @@ class Definition(ABC, metaclass=_RuleMeta):
         """
         return None
 
+    def recorded_equality(self):
+        """``None``: the rule's rewrite is computed by its code (the firing
+        gate checks by a trial match that it is a schema in the variables a
+        binder binds). A rule that USES ONE RECORDED EQUALITY (a citation of a
+        proved claim) returns ``(requirements, free variables)``: what that
+        equality was established under
+        (:class:`~jacopy.core.index.IndexRequirement` records, as a proof
+        step carries them) and the variables free in it. The gate then asks
+        THE scope check (:func:`jacopy.core.index.usable`) of the record for
+        those variables, as the replay asks it of a recorded step; the trial
+        match covers only the variables outside the record. Read for library
+        rules only (a caller's rule is held to the trial)."""
+        return None
+
     def requirements(self, expr: Expr):
         """What this rule NEEDS to fire at ``expr`` (K-SAG F25-6 pilot P1,
         :mod:`jacopy.proof.judgment`): a sequence of
@@ -733,19 +747,33 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
     the renamed variable keeps that binder's range."""
     from jacopy.central.objects.frame import FrameIndex  # noqa: WPS433 - THE index atom (a fresh name's carrier)
     from jacopy.core.binding import free_vars
-    from jacopy.core.index import IndexRequirement, index_names
+    from jacopy.core.index import IndexRequirement, index_names, usable
 
     in_site, in_after = free_vars(site), free_vars(after)
     inner = scope.innermost()
     bound = [(var, dummy, range_) for var, (_, dummy, range_) in inner.items() if var in in_site or var in in_after]
     if any(var not in in_site for var, _, _ in bound):
         return None
+    # A rule that USES ONE RECORDED EQUALITY (a citation of a proved claim) is, for the variables of that
+    # equality, judged from its record by THE scope check — as the replay judges a recorded step — and not by
+    # a trial: the record is one equality, and what it holds for is what its proof established (a binder of
+    # the site must range inside the record's requirement; a variable the record has no requirement for is a
+    # fact about that one name, which a binder would capture). A name a range was CLAIMED for must be one the
+    # record is a schema in: the claim is recorded on the step as "for every value in the range".
+    record = rule.recorded_equality() if is_library_rule(rule) else None
+    stated, about = record if record is not None else ((), frozenset())
+    if record is not None:
+        schema = {r.var for r in stated}
+        if usable(stated, scope, about) is None or any(var in about and var not in schema for var in claimed):
+            return None
     # MUST be schemas: the bound variables the site mentions, and the free names the firing claimed a range for
-    must = {var: dummy for var, dummy, _ in bound}
-    must.update((var, FrameIndex(var.key)) for var in claimed if var in in_site and var not in inner)
+    must = {var: dummy for var, dummy, _ in bound if var not in about}
+    must.update((var, FrameIndex(var.key)) for var in claimed
+                if var in in_site and var not in inner and var not in about)
     # MAY be schemas: every other free index NAME of the site (a position is a constant); where the firing is
     # one, the step says so (the unrestricted range: no hypothesis), and may later be used under a binder of it
-    others = {var: FrameIndex(var.key) for var in index_names(in_site) if var not in must and var not in inner}
+    others = {var: FrameIndex(var.key) for var in index_names(in_site)
+              if var not in must and var not in inner and var not in about}
     if _alpha_invariant(rule, site, after, scope, {**must, **others}):
         free_schema = tuple(others)
     elif others and _alpha_invariant(rule, site, after, scope, must):
@@ -755,7 +783,8 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
     else:
         free_schema = ()
     return (tuple(IndexRequirement(var, range_) for var, _, range_ in bound)
-            + tuple(IndexRequirement(var, None) for var in free_schema))
+            + tuple(IndexRequirement(var, None) for var in free_schema)
+            + tuple(r for r in stated if r.var not in inner and (r.var in in_site or r.var in in_after)))
 
 
 def _alpha_invariant(rule, site: Expr, after: Expr, scope, variables) -> bool:

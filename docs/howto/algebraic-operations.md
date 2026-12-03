@@ -159,6 +159,47 @@ labels: an element that is not a label and a repeated label are refused, it hold
 position it does not list is outside it when it lists positions only. `range(1, n + 1)` stands for the tuple of
 positions $1,\dots,n$; `None` is the unrestricted range, which holds every label.
 
+A cited theorem carries its requirement to where it is cited. The engine below holds nothing but the citation of
+$\sum_{s\in e}\delta^s_c=1$: cited for a free $c$ the result lists the requirement, under $\sum_{c\in e}$ it is
+discharged, and under a sum over the three indices of another bundle's frame the citation does not fire.
+
+```python
+import jacopy
+import jacopy.packages.metric_affine as MA
+from jacopy.central.objects.bundle import Bundle, TangentBundle
+from jacopy.central.objects.frame import FrameIndex, frame, kronecker_delta
+from jacopy.core.expr import Integer
+from jacopy.core.indexed_sum import IndexedSum
+from jacopy.proof.theorems import Theorem, TheoremDefinition
+
+fr_e = frame("e", bundle=TangentBundle(dim=2))
+fr_h = frame("h", bundle=Bundle("B", dim=3))
+unit = Integer(1)
+lemma_lhs = IndexedSum(FrameIndex("s"), fr_e, kronecker_delta("s", "c"))
+proved = jacopy.prove(lemma_lhs, unit, engine=MA.metric_affine_engine(registry=reg), registry=reg)
+lemma = Theorem("delta", "Σ_s δ^s_c = 1", lemma_lhs, unit, proved.chain).with_structural_requires(registry=reg)
+
+citing = jacopy.ExpansionEngine()
+citing.register(TheoremDefinition(lemma))
+
+
+def over(frame_or_range):
+    return (IndexedSum(FrameIndex("c"), frame_or_range, lemma_lhs), IndexedSum(FrameIndex("c"), frame_or_range, unit))
+
+
+free = jacopy.prove(lemma_lhs, unit, engine=citing, registry=reg)
+print(free.status, [a.name for a in free.requires if a.kind == "index"])
+inside = jacopy.prove(*over(fr_e), engine=citing, registry=reg)
+print(inside.status, [a.name for a in inside.requires if a.kind == "index"])
+print(jacopy.prove(*over(fr_h), engine=citing, registry=reg).status)
+```
+
+```text
+CLOSED ['c is an index of the frame e of TM: one of the positions 1 … 2 (index_base=1, rank 2)']
+CLOSED []
+RESIDUAL
+```
+
 ## Bundle endomorphisms
 
 | Mathematics | In code | Arguments | Result | LaTeX | Note |
