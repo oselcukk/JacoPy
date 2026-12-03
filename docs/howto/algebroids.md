@@ -125,10 +125,20 @@ algebroids.
 
 ## Reduction to $TM$
 
-Every algebroid on a tangent bundle (`TM`, or a dimension-tagged `TangentBundle`) is the tangent algebroid, whatever
-its name: anchor the identity, bracket the Lie bracket. An algebroid on $TM$ with another anchor, such as
-$(TM, 0, 0)$, cannot be written there: `algebroid("A", TM, anchor_name="σ")` is refused (`ValueError`); build it on a
-`Bundle` of another name, `algebroid("A", Bundle("A"), anchor_name="σ")`.
+By the library's convention an algebroid on a tangent bundle (the class `TangentBundle`: `TM`, or a dimension-tagged
+`TangentBundle(dim=n)`) has the identity anchor and behaves as the tangent algebroid: its anchor is the identity,
+its bracket the Lie bracket and its coboundary `d`, whatever its name (the name stays part of its identity:
+`algebroid("A", TM)` and `tangent_algebroid()` are two objects with the same nodes). From the level `pre-leibniz`
+up this is a theorem (an anchor-morphism bracket on $TM$ with the identity anchor is the Lie bracket); below it
+it is the library's convention, since a weaker structure such as $[X,Y]' = \nabla_XY - \nabla_YX$ also has the
+identity anchor. The library cannot express another anchor on $TM$: $(TM, \sigma, [\cdot,\cdot]_\sigma)$ with
+$\sigma \neq \mathrm{id}$, e.g. $(TM, 0, 0)$, is a legitimate algebroid, but `algebroid("A", TM, anchor_name="σ")`
+is refused (`ValueError`; `anchor_name="id"` too: the identity anchor is written by leaving `anchor_name` at its
+default). Build such a structure on a `Bundle` (the class `Bundle`, not `TangentBundle`):
+`algebroid("A", Bundle("A"), anchor_name="σ")`; it keeps the abstract axioms but not the identification with $TM$.
+The derived context of the tangent algebroid, `derived_algebroid(tangent_algebroid(), connection)`, is the tangent
+algebroid again (its locality operator vanishes): it is built, and its anchor, bracket and `d(∇)` are the
+tangent ones.
 
 | Mathematics | In code | Arguments | Result | LaTeX | Note |
 |---|---|---|---|---|---|

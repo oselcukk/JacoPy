@@ -11,6 +11,25 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 8: on TM a refusal hits only what the library cannot express)
+
+- Round 7 refused every structure on a tangent bundle other than the tangent algebroid, the derived context of the
+  tangent algebroid included. That context is the tangent algebroid again (a Lie algebroid's locality operator
+  vanishes, so `[u,v]^∇ = [u,v]`), and `d(∇)f = df` on `E = TM` no longer could be stated. It is built again:
+  `derived_algebroid(tangent_algebroid(), connection)` has the identity anchor, the Lie bracket and `d(∇) = d`.
+- "The anchor is the identity" is one judgment, `anchor_expressible` (the identity anchor of TM is written by the
+  default `anchor_name`; any other name, `"id"` included, is refused), and the refusal says what the library cannot
+  do: it cannot express another anchor on TM (`(TM, 0, 0)` exists mathematically); such a structure is built on a
+  `Bundle` (the class, not a `TangentBundle`), with advice that builds (for an algebroid named `TM` it advises
+  another name, since the tangent calculus name is reserved).
+- The texts say what is mathematics and what is the library's convention: an identity-anchored algebroid on TM is
+  the tangent algebroid by a theorem from the level `pre-leibniz` up, and by convention below it; such an algebroid
+  behaves as the tangent algebroid and keeps its name in its identity (`algebroid("A", TM) != tangent_algebroid()`,
+  with the same nodes).
+- The opaque nodes of a tangent carrier that the structure's methods never build (`AlgebroidBracket`,
+  `CoboundaryForm`, `EMetric`, `MetricSharp`, as `AnchoredVF` before) are refused at
+  construction and on restore; a derived structure on another bundle than its base's is refused (since item 1).
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 8: a restored algebroid passes its constructor's judgment)
 
 - Pickle and copy restore a slotted object without `__init__`. An algebroid on `TM` with anchor σ pickled by the

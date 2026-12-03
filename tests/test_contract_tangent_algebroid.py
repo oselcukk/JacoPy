@@ -52,10 +52,13 @@ def test_the_anchor_node_is_not_built_on_the_tangent_bundle():
         AnchoredVF(algebroid("A", TM).carrier, X)
 
 
-def test_a_derived_context_of_a_tangent_algebroid_is_refused():
-    # E^∇ has the base's anchor and the bracket [u,v] - Λ(u,v): on TM that is not the tangent algebroid
+def test_a_derived_context_of_a_tangent_algebroid_is_the_tangent_algebroid():
+    # fix round 8 (gate r8 MK M-1 = K1 M-1; chef's decision 1): E^∇ has the base's anchor and the bracket
+    # [u,v] - Λ(u,v); on TM the locality operator vanishes, so it is the tangent algebroid again (round 7 refused
+    # it). Its bridges are measured in test_contract_tangent_derived.py
     from jacopy.packages.metric_affine.derived import derived_algebroid
     from jacopy.packages.metric_affine.e_connection import e_connection
 
-    with pytest.raises(ValueError, match="tangent"):
-        derived_algebroid(tangent_algebroid(), e_connection(tangent_algebroid()))
+    X, Y = vector_fields("X Y")
+    D = derived_algebroid(tangent_algebroid(), e_connection(tangent_algebroid()))
+    assert D.is_tangent and D.anchor(X) is X and D.bracket(X, Y) == lie_bracket(X, Y)

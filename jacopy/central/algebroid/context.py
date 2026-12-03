@@ -36,11 +36,17 @@ anchor is the identity *literally* (``anchor(u) is u``), its bracket
 IS :func:`~jacopy.central.tangent.lie_bracket.lie_bracket`, and its
 coboundary is the usual ``df``. The algebroid engine delegates to the
 tangent engine for it — the usual calculus is the instantiation, not
-a parallel code path. Every algebroid on a tangent bundle (``TM`` or a
-dimension-tagged ``TangentBundle``) IS this reduction, whatever its name;
-a structure on TM that is not (another anchor, a derived context) is
-refused at construction with what to write instead: an algebroid with
-another anchor lives on a :class:`Bundle` of another name than TM.
+a parallel code path. By the library's convention an algebroid on a
+tangent bundle (the class ``TangentBundle``: ``TM`` or a dimension-tagged
+one) has the identity anchor and behaves as this reduction, whatever its
+name (the name stays in its identity). From the level ``pre-leibniz`` up
+this is a theorem (an anchor-morphism bracket with the identity anchor is
+the Lie bracket); below it, the library's convention. The library cannot
+express another anchor on TM (``(TM, 0, 0)`` exists mathematically): such
+an algebroid is refused at construction with what to write instead, a
+structure on a :class:`Bundle` (not a ``TangentBundle``). The derived
+context of an algebroid on TM is built: its locality operator vanishes, so
+it is the tangent reduction again.
 """
 
 from __future__ import annotations
@@ -108,8 +114,8 @@ class AlgebroidCarrier:
             raise ValueError("AlgebroidCarrier: a base, its connection (derivation) and a projector are given together")
         if base is not None:
             _check_derivation(bundle, anchor_name, base, derivation, projector)
-        if is_tangent_bundle(bundle) and (anchor_name != "ρ" or base is not None):
-            raise ValueError(_tangent_refusal(name, bundle, anchor_name, base))
+        if not anchor_expressible(bundle, anchor_name):
+            raise ValueError(_tangent_refusal(name, bundle, anchor_name))
         self._name = name
         self._bundle = bundle
         self._anchor_name = anchor_name
@@ -237,15 +243,33 @@ def _check_derivation(bundle: Bundle, anchor_name: str, base, derivation, projec
                          f"{_DERIVED_BY_A_CONNECTION}")
 
 
-def _tangent_refusal(name: str, bundle: Bundle, anchor_name: str, base) -> str:
-    """Why a structure on a tangent bundle that is not the tangent
-    algebroid cannot be built, and what to write instead."""
-    what = (f"the anchor {anchor_name!r} is not the identity" if base is None
-            else f"a structure derived from {base!r} has the bracket of its construction, not the Lie bracket")
+#: the name of an algebroid's anchor when none is given (``ρ``); on a tangent bundle it names the identity map
+DEFAULT_ANCHOR = "ρ"
+
+
+def anchor_expressible(bundle: Bundle, anchor_name: str) -> bool:
+    """THE judgment "the library can express this anchor on this bundle":
+    every anchor on a :class:`Bundle`; on a tangent bundle (the class
+    ``TangentBundle``) only the identity anchor, which the library writes
+    by the default name :data:`DEFAULT_ANCHOR` — any other name (``σ``,
+    ``N``, ``"id"`` included) would be a second anchor of TM (another map,
+    or a second name of the identity), which the library does not express.
+    The one place both the refusal and its message read."""
+    return not is_tangent_bundle(bundle) or anchor_name == DEFAULT_ANCHOR
+
+
+def _tangent_refusal(name: str, bundle: Bundle, anchor_name: str) -> str:
+    """Why an algebroid with another anchor on a tangent bundle cannot be
+    built, and what to write instead (advice that builds: a name other than
+    the tangent bundle's, whose calculus name is reserved)."""
+    other = name if name != bundle.name else f"{name}_{anchor_name}"
     return (
-        f"an algebroid on the tangent bundle {bundle!r} is the tangent algebroid (anchor the identity, bracket the "
-        f"Lie bracket), and {what}: write tangent_algebroid() for the tangent algebroid, or build this structure on a "
-        f"Bundle of another name than TM, e.g. algebroid({name!r}, Bundle({name!r}), anchor_name={anchor_name!r})"
+        f"the library cannot express an algebroid on the tangent bundle {bundle!r} with the anchor {anchor_name!r}: "
+        f"on a TangentBundle the anchor is the identity map, written by leaving anchor_name at its default "
+        f"{DEFAULT_ANCHOR!r} (another name, 'id' included, would name a second anchor of TM), and such an algebroid "
+        f"behaves as the tangent algebroid (tangent_algebroid()). A structure with another anchor, such as "
+        f"(TM, 0, 0), is built on a Bundle (the class Bundle, not TangentBundle), e.g. "
+        f"algebroid({other!r}, Bundle({other!r}), anchor_name={anchor_name!r})"
     )
 
 
@@ -408,6 +432,10 @@ METRIC_NAME = "g"
 #: what the tangent algebroid's structure methods give instead of an opaque node of that class
 _ON_THE_TANGENT_ALGEBROID = {
     "AnchoredVF": "the anchor is the identity, alg.anchor(X) is X itself",
+    "AlgebroidBracket": "the bracket is the Lie bracket, alg.bracket(X, Y)",
+    "CoboundaryForm": "the coboundary is d, alg.D(f) is d(f)",
+    "EMetric": "there is no fibre E-metric at this layer (alg.metric refuses it)",
+    "MetricSharp": "there is no fibre E-metric at this layer (alg.sharp refuses it)",
 }
 
 
@@ -537,7 +565,7 @@ class AnchoredVF(_RestoredOnCarrier, Derivation):
         return (self._degree, self._algebroid_name, self._anchor_name, self._carrier, self._section)
 
 
-class AlgebroidBracket(Derivation):
+class AlgebroidBracket(_RestoredOnCarrier, Derivation):
     """``[u, v]_E`` — the opaque algebroid bracket of two sections.
 
     Again a section of ``E`` (so again a degree-0 atom that the anchor
@@ -570,6 +598,7 @@ class AlgebroidBracket(Derivation):
         if not isinstance(u, Expr) or not isinstance(v, Expr):
             raise TypeError("AlgebroidBracket requires Expr sections")
         alg_name, carrier, _ = _structure_fields(algebroid)
+        _not_on_the_tangent_algebroid("AlgebroidBracket", carrier)
         super().__init__("AlgebroidBracket", degree=0)
         self._init_display(name, f"[{u._repr_inner()},{v._repr_inner()}]_{alg_name}")
         self._algebroid_name = alg_name
@@ -626,7 +655,7 @@ class AlgebroidBracket(Derivation):
         )
 
 
-class CoboundaryForm(Atom):
+class CoboundaryForm(_RestoredOnCarrier, Atom):
     """``Df`` — the coboundary of a function, an E-1-form.
 
     ``D := ρ* ∘ d`` with the defining evaluation
@@ -649,6 +678,7 @@ class CoboundaryForm(Atom):
         if not isinstance(f, Expr):
             raise TypeError("CoboundaryForm requires an Expr function")
         alg_name, carrier, _ = _structure_fields(algebroid)
+        _not_on_the_tangent_algebroid("CoboundaryForm", carrier)
         if carrier is not None:
             if bundle is not None and not _same_bundle_id(bundle, carrier.bundle):
                 raise ValueError("CoboundaryForm: bundle is not the algebroid's bundle")
@@ -813,7 +843,7 @@ def locality_term(alg: "Algebroid", f: Expr, u: Expr, v: Expr) -> LocalityOperat
     return LocalityOperator(alg, alg.D(f), u, v)
 
 
-class EMetric(Atom):
+class EMetric(_RestoredOnCarrier, Atom):
     """``g(u, v)`` — evaluation of the fibre E-metric on two sections,
     a ``C^∞(M)`` function [MC Def 3.1; B §4].
 
@@ -871,6 +901,7 @@ class EMetric(Atom):
             carrier = Algebroid.carrier.fget(struct)
         if not isinstance(metric_name, str) or not metric_name:
             raise ValueError("EMetric: metric_name must be a non-empty str")
+        _not_on_the_tangent_algebroid("EMetric", carrier)
         self._algebroid_name = alg_name
         self._metric_name = metric_name
         self._u = u
@@ -961,7 +992,7 @@ class EMetric(Atom):
         )
 
 
-class MetricSharp(Derivation):
+class MetricSharp(_RestoredOnCarrier, Derivation):
     """``g⁻¹(ω)`` — the inverse-metric image of an E-1-form, itself a
     section of ``E`` (the metric analogue of a musical sharp).
 
@@ -1000,6 +1031,7 @@ class MetricSharp(Derivation):
         alg_name, carrier, struct = _structure_fields(algebroid_name)
         if not isinstance(metric_name, str) or not metric_name:
             raise ValueError("MetricSharp: metric_name must be a non-empty str")
+        _not_on_the_tangent_algebroid("MetricSharp", carrier)
         super().__init__("MetricSharp", degree=0)
         self._init_display(name, f"{metric_name}⁻¹({form._repr_inner()})")
         self._algebroid_name = alg_name
@@ -1189,11 +1221,15 @@ class Algebroid:
     anchor, and the base, connection and projector of a derived
     structure); the declarations are hypotheses, not identity.
 
-    On a tangent bundle the algebroid is the tangent algebroid (anchor the
-    identity, bracket the Lie bracket, :func:`tangent_algebroid`): another
-    ``anchor_name`` or a ``base`` there is refused (``ValueError``) — an
-    algebroid with another anchor is built on a :class:`Bundle` of another
-    name than TM.
+    On a tangent bundle (the class ``TangentBundle``) the library writes only
+    the identity anchor (the default ``anchor_name``) and the algebroid
+    behaves as the tangent algebroid (bracket the Lie bracket,
+    :func:`tangent_algebroid`) — a theorem from ``pre-leibniz`` up, the
+    library's convention below. The library cannot express another anchor
+    there: another ``anchor_name`` is refused (``ValueError``,
+    :func:`anchor_expressible`); such an algebroid is built on a
+    :class:`Bundle`. A derived structure (``base``) on TM is built: it is
+    the tangent algebroid again.
     """
 
     __slots__ = ("_carrier", "_declarations")
@@ -1450,7 +1486,7 @@ def algebroid(
     (:data:`DECLARATIONS`) or bundled levels (:data:`LEVELS`), e.g.
     ``declare=("leibniz",)`` for right-Leibniz + Leibniz-Jacobi.
     ``anchor_name`` names the anchor map (identity); on a tangent bundle
-    only the identity anchor exists (:class:`Algebroid`).
+    the library expresses only the identity anchor (:class:`Algebroid`).
     """
     if bundle is None:
         bundle = Bundle(name)
