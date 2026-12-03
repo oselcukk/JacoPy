@@ -36,7 +36,11 @@ anchor is the identity *literally* (``anchor(u) is u``), its bracket
 IS :func:`~jacopy.central.tangent.lie_bracket.lie_bracket`, and its
 coboundary is the usual ``df``. The algebroid engine delegates to the
 tangent engine for it — the usual calculus is the instantiation, not
-a parallel code path.
+a parallel code path. Every algebroid on a tangent bundle (``TM`` or a
+dimension-tagged ``TangentBundle``) IS this reduction, whatever its name;
+a structure on TM that is not (another anchor, a derived context) is
+refused at construction with what to write instead: an algebroid with
+another anchor lives on a :class:`Bundle` of another name than TM.
 """
 
 from __future__ import annotations
@@ -101,6 +105,8 @@ class AlgebroidCarrier:
             raise ValueError("AlgebroidCarrier: a base and its derivation are given together")
         if base is not None and (type(base) is not AlgebroidCarrier or not isinstance(derivation, str) or not derivation):
             raise TypeError("AlgebroidCarrier base must be an AlgebroidCarrier and derivation a non-empty str")
+        if is_tangent_bundle(bundle) and (anchor_name != "ρ" or base is not None):
+            raise ValueError(_tangent_refusal(name, bundle, anchor_name, base))
         self._name = name
         self._bundle = bundle
         self._anchor_name = anchor_name
@@ -164,6 +170,18 @@ class AlgebroidCarrier:
     def __repr__(self) -> str:
         base = "" if self._base is None else f", base={self._base!r}, derivation={self._derivation!r}"
         return f"AlgebroidCarrier({self._name!r}, bundle={self._bundle!r}, anchor={self._anchor_name!r}{base})"
+
+
+def _tangent_refusal(name: str, bundle: Bundle, anchor_name: str, base) -> str:
+    """Why a structure on a tangent bundle that is not the tangent
+    algebroid cannot be built, and what to write instead."""
+    what = (f"the anchor {anchor_name!r} is not the identity" if base is None
+            else f"a structure derived from {base!r} has the bracket of its construction, not the Lie bracket")
+    return (
+        f"an algebroid on the tangent bundle {bundle!r} is the tangent algebroid (anchor the identity, bracket the "
+        f"Lie bracket), and {what}: write tangent_algebroid() for the tangent algebroid, or build this structure on a "
+        f"Bundle of another name than TM, e.g. algebroid({name!r}, Bundle({name!r}), anchor_name={anchor_name!r})"
+    )
 
 
 def _structure_fields(algebroid) -> Tuple[str, Optional[AlgebroidCarrier], Optional["Algebroid"]]:
@@ -359,6 +377,11 @@ class AnchoredVF(Derivation):
             raise TypeError("AnchoredVF requires an Expr section")
         alg_name, carrier, _ = _structure_fields(algebroid)
         if carrier is not None:
+            if is_tangent_bundle(carrier.bundle):
+                raise ValueError(
+                    "AnchoredVF: on the tangent algebroid the anchor is the identity, alg.anchor(X) is X itself; "
+                    "no anchor node is built"
+                )
             if anchor_name is not None and anchor_name != carrier.anchor_name:
                 raise ValueError(
                     f"AnchoredVF: anchor_name {anchor_name!r} is not the algebroid's anchor {carrier.anchor_name!r}"
@@ -1072,6 +1095,12 @@ class Algebroid:
     The identity a node records is :attr:`carrier` (name + bundle +
     anchor, and the base of a derived structure); the declarations are
     hypotheses, not identity.
+
+    On a tangent bundle the algebroid is the tangent algebroid (anchor the
+    identity, bracket the Lie bracket, :func:`tangent_algebroid`): another
+    ``anchor_name`` or a ``base`` there is refused (``ValueError``) — an
+    algebroid with another anchor is built on a :class:`Bundle` of another
+    name than TM.
     """
 
     __slots__ = ("_carrier", "_declarations")
@@ -1325,6 +1354,8 @@ def algebroid(
     ``declare`` opts into the property hierarchy: atomic axioms
     (:data:`DECLARATIONS`) or bundled levels (:data:`LEVELS`), e.g.
     ``declare=("leibniz",)`` for right-Leibniz + Leibniz-Jacobi.
+    ``anchor_name`` names the anchor map (identity); on a tangent bundle
+    only the identity anchor exists (:class:`Algebroid`).
     """
     if bundle is None:
         bundle = Bundle(name)

@@ -22,6 +22,19 @@ of commit `0b00e1b` (2026-09-30).
   bracket, coboundary, calculus operators, its E-connection) carries them, and its anchor is the base's. A copy with
   other declarations keeps the base (`Algebroid.declaring`). The connection is still chosen when the engine is built.
 
+### Breaking (K-SAG Phase 2.6, lane T fix round 7: an algebroid on TM is the tangent algebroid, or it is refused)
+
+- Every algebroid on a tangent bundle was built as the tangent algebroid (anchor the identity, bracket the Lie
+  bracket) and `anchor_name` was dropped silently: for `algebroid("A", TM, anchor_name="σ")`, `σ(X) = X`,
+  `[X, Y]_A = [X, Y]`, `⟨Df, X⟩ = X(f)`, antisymmetry and Jacobi closed with no requirement, although
+  `(TM, σ, [·,·]_σ)` with `σ ≠ id` is a legitimate algebroid (e.g. `(TM, 0, 0)`). The library cannot express it on
+  `TM`; the constructor now refuses another anchor on a tangent bundle (`TM` or a dimension-tagged `TangentBundle`),
+  and so a derived context of an algebroid on `TM`, with a `ValueError` saying what to write
+  (`tangent_algebroid()`, or the algebroid on a `Bundle` of another name). `AnchoredVF` is not built on the tangent
+  algebroid (its anchor is the identity, `alg.anchor(X) is X`). An algebroid on a tangent bundle with the identity
+  anchor is the tangent algebroid, whatever its name (documented). Migration: `algebroid("A", TM, anchor_name="σ")` →
+  `algebroid("A", Bundle("A"), anchor_name="σ")`.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 7: a finite sum reads its range)
 
 - The Kronecker contraction `Σ_s δ^s_b t(s) → t(b)` substituted `b` whatever the summation range: over the explicit

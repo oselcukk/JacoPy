@@ -19,7 +19,7 @@ are read from the source of the current version.
 | `reg.scope()` | context manager on `PropertyRegistry` | | every declaration made inside the block is rolled back at the end | [Objects](../howto/objects.md) |
 | `reg.axioms([...])` | context manager on `PropertyRegistry` | | inside the block only the listed property types are visible | [Objects](../howto/objects.md) |
 | `declare=` | `jacopy.central.algebroid.algebroid`; `poisson_structure`, `nambu_structure` | `()` | the axioms the structure satisfies, as atomic names (`DECLARATIONS`) or level names (`LEVELS`, for example `"leibniz"` = right Leibniz + Jacobi) | [Algebroids](../howto/algebroids.md), [Poisson](../howto/poisson.md) |
-| `anchor_name=` | `algebroid` | `"ρ"` | the printed name of the anchor | [Algebroids](../howto/algebroids.md) |
+| `anchor_name=` | `algebroid` | `"ρ"` | the anchor map (identity: `ρ(u)` and `σ(u)` of two anchors are different vector fields); on a tangent bundle only the identity anchor exists, another one is refused (build it on a `Bundle` of another name than `TM`) | [Algebroids](../howto/algebroids.md) |
 
 ## Engines
 

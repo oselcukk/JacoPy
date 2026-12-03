@@ -125,6 +125,11 @@ algebroids.
 
 ## Reduction to $TM$
 
+Every algebroid on a tangent bundle (`TM`, or a dimension-tagged `TangentBundle`) is the tangent algebroid, whatever
+its name: anchor the identity, bracket the Lie bracket. An algebroid on $TM$ with another anchor, such as
+$(TM, 0, 0)$, cannot be written there: `algebroid("A", TM, anchor_name="σ")` is refused (`ValueError`); build it on a
+`Bundle` of another name, `algebroid("A", Bundle("A"), anchor_name="σ")`.
+
 | Mathematics | In code | Arguments | Result | LaTeX | Note |
 |---|---|---|---|---|---|
 | $\rho=\mathrm{id}$ | `TMa.anchor(X)` | section of $TM$ | the same X | `X` | Returns `X` itself |
