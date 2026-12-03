@@ -73,10 +73,10 @@ def range_holds(range_, label: str) -> Optional[bool]:
     return True if label in listed else None
 
 
-def _sums_to_zero(expr: IndexedSum) -> bool:
-    """``Σ_s 0`` and the sum over a range that holds no label (the empty
-    sum) are ``0``, whatever is summed."""
-    return expr.body == Integer(0) or range_holds(expr.range_, "") is False
+def _empty_range(range_) -> bool:
+    """The range holds no label: the sum over it is the empty sum, ``0``,
+    whatever is summed."""
+    return range_holds(range_, "") is False
 
 
 class IndexedSumLinearityDefinition(Definition):
@@ -144,7 +144,7 @@ class IndexedSumLinearityDefinition(Definition):
         if not isinstance(expr, IndexedSum):
             return False
         body = expr.body
-        if isinstance(body, (Sum, Neg)) or _sums_to_zero(expr):
+        if isinstance(body, (Sum, Neg)) or body == Integer(0) or _empty_range(expr.range_):
             return True
         if isinstance(body, Product):
             split = self._split(expr)
@@ -158,8 +158,10 @@ class IndexedSumLinearityDefinition(Definition):
         def rebuilt(new_body: Expr) -> Expr:
             return IndexedSum(expr.dummy, expr.range_, new_body)
 
-        if _sums_to_zero(expr):
+        if body == Integer(0):
             return Integer(0)
+        if _empty_range(expr.range_):
+            return Integer(0)  # the empty sum: no term is evaluated, none is dropped
         if isinstance(body, Sum):
             return Sum(*(rebuilt(c) for c in body.children))
         if isinstance(body, Neg):
