@@ -176,7 +176,9 @@ def test_the_inverse_metric_component_is_read_in_one_frame():
     g = pmetric("g")
     e, f = frame("e"), frame("f")
     _distinct(inverse_metric_component(g, e, "a", "b"), inverse_metric_component(g, f, "a", "b"))
-    assert inverse_metric_component(g, e, "a", "b").frame_identity == ("e", e.bundle)
+    assert inverse_metric_component(g, e, "a", "b").frame_identity == ("e", e.bundle, e.index_base)
+    zero_based = frame("e", index_base=0)  # the index base is a field of the frame's identity, carried too
+    _distinct(inverse_metric_component(g, e, "a", "b"), inverse_metric_component(g, zero_based, "a", "b"))
     # the round-6 probe: one component summed against the legs of two frames
     x, y = _inverse_contraction(g, e, e), _inverse_contraction(g, e, f)
     assert _metric_affine_closed_paths(x, y) == []

@@ -135,28 +135,34 @@ expressions on them.
 
 ```python
 data = MA.ComponentInput(fr, dim=2, connection=nabla, total=True, holonomic=True)
-data.set_gamma("0", "0", "1", f)          # Gamma^0_01 = f; total=True: every other component is 0
+data.set_gamma(1, 1, 2, f)          # Gamma^1_12 = f; total=True: every other component is 0
 data2 = MA.ComponentInput(fr, dim=2, connection=nabla, metric=g, total=True, holonomic=True)
-data2.set_metric("0", "0", 1); data2.set_metric("1", "1", h)     # g_00 = 1, g_11 = h
-print(jacopy.to_latex(data.evaluate(MA.curvature_component_formula(nabla, fr, "0", "1", "0", "1"), registry=reg)))
+data2.set_metric(1, 1, 1); data2.set_metric(2, 2, h)     # g_11 = 1, g_22 = h
+print(jacopy.to_latex(data.evaluate(MA.curvature_component_formula(nabla, fr, 1, 2, 1, 2), registry=reg)))
 ```
 
 ```text
--e_{1}\!\left(f\right)
+-e_{2}\!\left(f\right)
 ```
 
 | Math | In code | Arguments | Result | Note |
 |---|---|---|---|---|
-| $R^0{}_{101}$ when $\Gamma^0_{01}=f$ | `data.evaluate(MA.curvature_component_formula(nabla, fr, "0", "1", "0", "1"), registry=reg)` | expression, registry | $-e_{1}(f)$ | |
-| $Ric_{11}$ with the same data | `data.evaluate(MA.ricci_component(nabla, fr, "1", "1"), registry=reg, engine=eng_dec)` | `engine`: engine with frame completeness declared | $-e_{1}(f)$ | With the default engine the $R$ node stays unexpanded; the `decompositions` declaration is needed |
-| $g_{11}$ | `data2.metric_component(("1", "1"))` | key: index pair | $h$ | |
-| $g(e_1,e_1)$ | `data2.evaluate(g(fr.field("1"), fr.field("1")), registry=reg)` | | $h$ | |
+| $R^1{}_{212}$ when $\Gamma^1_{12}=f$ | `data.evaluate(MA.curvature_component_formula(nabla, fr, 1, 2, 1, 2), registry=reg)` | expression, registry | $-e_{2}(f)$ | |
+| $Ric_{22}$ with the same data | `data.evaluate(MA.ricci_component(nabla, fr, 2, 2), registry=reg, engine=eng_dec)` | `engine`: engine with frame completeness declared | $-e_{2}(f)$ | With the default engine the $R$ node stays unexpanded; the `decompositions` declaration is needed |
+| $g_{22}$ | `data2.metric_component(("2", "2"))` | key: the stored texts of an index pair | $h$ | |
+| $g(e_2,e_2)$ | `data2.evaluate(g(fr.field(2), fr.field(2)), registry=reg)` | | $h$ | |
+
+An integer index is a **position** of the frame; `2`, `"2"` and `Integer(2)` are one label. A frame's
+positions start at its `index_base`, which is `1` unless the frame declares another
+(`jacopy.frame("e", index_base=0)` for the positions `0`, …, `dim-1`), and there are `dim` of them:
+`ComponentInput(fr, dim=2)` holds the positions `1` and `2`, and a setter given another position raises
+`ValueError`.
 
 Other inputs: `set_anholonomy(c, a, b, value)` ($\gamma^c_{ab}$; antisymmetry is
 automatic) and `set_pi(a, b, value)` ($\theta^{ab}$). With `total=False` (the default),
 components that are not given stay symbolic. `total=True` and `holonomic=True` need the
 dimension (`dim=`, or a frame on a bundle with a dimension): only a label that names a basis
-position (`"0"`, …, `str(dim-1)`) is set to 0, a bound summation label never is
+position (`index_base`, …, `index_base + dim - 1`) is set to 0, a bound summation label never is
 (`ComponentInput(fr, total=True)` without a dimension raises `ValueError`). Coefficients are
 matched to the data set by identity: frame name **and** bundle, connection name **and** bundle,
 metric name **and** bundle. $\Gamma$ components belong to one connection: `set_gamma` needs

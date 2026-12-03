@@ -273,7 +273,7 @@ def test_concrete_frame_witness_gamma_2_20_is_7():
 
 @pytest.mark.parametrize("total", [False, True])
 def test_non_canonical_order_is_not_swallowed(total):
-    fr = frame("b")
+    fr = frame("b", index_base=0)  # positions 0, 1, 2 (the tests of this block are written 0-based)
     data = ComponentInput(fr, dim=3, total=total)
     data.set_anholonomy(2, 2, 0, 7)  # γ^2_{20} = 7 (non-canonical order)
     assert _eq(data.evaluate(anholonomy_coefficient(fr, 2, 2, 0)), _Int(7))
@@ -285,7 +285,7 @@ def test_non_canonical_order_is_not_swallowed(total):
 def test_lane_acceptance_symbolic_value():
     reg = PropertyRegistry()
     (h,) = functions("h", registry=reg)
-    fr = frame()
+    fr = frame(index_base=0)
     data = ComponentInput(fr, dim=2, total=True)
     data.set_anholonomy("0", "1", "0", h)  # γ^0_{10} = h
     g01 = data.evaluate(anholonomy_coefficient(fr, "0", "0", "1"), registry=reg)
@@ -297,7 +297,7 @@ def test_lane_acceptance_symbolic_value():
 def test_canonical_and_non_canonical_entry_agree():
     reg = PropertyRegistry()
     (h,) = functions("h", registry=reg)
-    fr = frame()
+    fr = frame(index_base=0)
     a = ComponentInput(fr, dim=2, total=True)
     a.set_anholonomy("0", "0", "1", Neg(h))
     b = ComponentInput(fr, dim=2, total=True)
@@ -310,7 +310,7 @@ def test_canonical_and_non_canonical_entry_agree():
 
 
 def test_consistent_explicit_partner_is_accepted():
-    fr = frame("b")
+    fr = frame("b", index_base=0)
     data = ComponentInput(fr, dim=3, total=True)
     data.set_anholonomy(2, 2, 0, 7)
     data.set_anholonomy(2, 0, 2, -7)  # the same fact, other order
@@ -321,7 +321,7 @@ def test_consistent_explicit_partner_is_accepted():
 def test_overwrite_updates_both_orders_and_diagonal_raises():
     # Chief's decision: overwrite like set_gamma/set_pi/set_metric, but
     # always both orders together (value and −value).
-    fr = frame("b")
+    fr = frame("b", index_base=0)
     data = ComponentInput(fr, dim=3, total=True)
     data.set_anholonomy(2, 2, 0, 7)
     data.set_anholonomy(2, 0, 2, 5)  # redefine via the other order
@@ -337,7 +337,7 @@ def test_commuting_symbolic_partner_is_accepted():
     # h·k and k·h are the same scalar: the partner write must not fail.
     reg = PropertyRegistry()
     h, k = functions("h k", registry=reg)
-    fr = frame()
+    fr = frame(index_base=0)
     data = ComponentInput(fr, dim=2, total=True)
     data.set_anholonomy("0", "1", "0", Product(h, k))
     data.set_anholonomy("0", "0", "1", Neg(Product(k, h)))

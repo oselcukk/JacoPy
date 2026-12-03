@@ -28,9 +28,15 @@ only stores the binder and delegates to it:
    Kronecker contraction, and frame decomposition live in the rule
    modules.
 
-The range is an identity value: hashable, with its own ``==`` (a
-frame, a coframe, a tuple of indices); an unhashable range is refused
-(two ranges are never identified by their repr text).
+The range is an identity value: hashable, with its own ``==``; an
+unhashable range is refused (two ranges are never identified by their
+repr text). Its typed reading is :func:`jacopy.core.index.index_range`:
+``None`` (the unrestricted range), a frame or coframe (its bundle's
+rank and its declared index base), an explicit set of labels (a tuple
+or frozenset, stored as the canonical values of its labels: an element
+that is no label and a repeated label are refused here), or an opaque
+object. The dummy of an index sum is a NAME: an integer label is a
+constant (:func:`jacopy.core.index.dummy_label`).
 """
 
 from __future__ import annotations
@@ -52,6 +58,7 @@ class IndexedSum(Expr):
 
     def __init__(self, dummy: Atom, range_: Any, body: Expr) -> None:
         from jacopy.core.binding import range_key
+        from jacopy.core.index import dummy_label, explicit_range
 
         if not isinstance(dummy, Atom):
             raise TypeError(
@@ -59,16 +66,12 @@ class IndexedSum(Expr):
             )
         if not isinstance(body, Expr):
             raise TypeError("IndexedSum body must be an Expr")
-        if type(range_) is range:
-            # a Python range of positions IS the explicit range of those positions (range(0): the empty one)
-            range_ = tuple(range_)
         range_key(range_)  # an unhashable range is refused (no repr identity)
-        if type(range_) is tuple:
-            labels = [x if type(x) is str else str(x) for x in range_]
-            if len(set(labels)) != len(labels):
-                # a range is a SET of index labels (an int is the label it spells): Σ_{s∈(2,2)} would be read as
-                # one term by the membership rules and as two by a caller who means a list (K-SAG F26-T r8)
-                raise ValueError(f"IndexedSum: the range {range_!r} repeats a label; a range is a set of labels")
+        # THE typed reading of the two things a sum binds over (jacopy.core.index): the dummy of an index sum is a
+        # NAME (a position is a constant); an explicit range is the set of labels its elements name, an element
+        # that is no label and a repeated label refused (a Python range of positions is the tuple of them)
+        dummy_label(dummy)
+        range_ = explicit_range(range_)
         self._dummy = dummy
         self._range = range_
         self._body = body
@@ -193,13 +196,11 @@ def indexed_sum(dummy: Atom, range_: Any, body: Expr) -> IndexedSum:
 
 def explicit_range_text(range_: Any):
     """The display of an EXPLICIT range — a tuple ``(1,2)``, a frozenset
-    ``{1,2}`` — or ``None`` for any other range: the verdict of a finite sum
-    depends on its range, so the range is shown (the empty one too, ``()``)."""
-    if type(range_) is tuple:
-        return "(" + ",".join(str(x) for x in range_) + ")"
-    if type(range_) is frozenset:
-        return "{" + ",".join(sorted(str(x) for x in range_)) + "}"
-    return None
+    ``{1,2}`` — or ``None`` for any other range
+    (:func:`jacopy.core.index.explicit_range_text`, the typed reading)."""
+    from jacopy.core.index import explicit_range_text as shown
+
+    return shown(range_)
 
 
 # --------------------------------------------------------------------- #

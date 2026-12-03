@@ -366,13 +366,14 @@ class InverseMetricComponent(Atom):
     (:class:`MetricInverseContractionDefinition`), well-posed by the
     metric's definitional non-degeneracy. The components on two frames
     are two functions: the identity holds the metric (name, bundle) and
-    the frame (name, bundle), as their context objects (sweep D03b)."""
+    the frame (name, bundle, index base), as their context objects (sweep
+    D03b)."""
 
-    __slots__ = ("_metric_name", "_frame_name", "_first", "_second", "_bundle", "_frame_bundle")
+    __slots__ = ("_metric_name", "_frame_name", "_first", "_second", "_bundle", "_frame_bundle", "_index_base")
 
     @refuses_old_call(lambda *args, **kw: _old_named_call(
-        "InverseMetricComponent(metric_name, frame_name, first, second, *, bundle=None, frame_bundle=None)",
-        args[1:], kw))
+        "InverseMetricComponent(metric_name, frame_name, first, second, *, bundle=None, frame_bundle=None, "
+        "index_base=None)", args[1:], kw))
     def __init__(
         self,
         metric_name: str,
@@ -382,8 +383,10 @@ class InverseMetricComponent(Atom):
         *,
         bundle=None,
         frame_bundle=None,
+        index_base=None,
     ) -> None:
         from jacopy.central.objects.bundle import TM
+        from jacopy.central.objects.frame import _index_base, check_frame_indices, frame_index_str
         from jacopy.central.objects.operand import same_bundle  # noqa: WPS433  (THE typing identity)
 
         if not isinstance(frame_name, str) or not frame_name:
@@ -395,15 +398,18 @@ class InverseMetricComponent(Atom):
                              f"the metric {metric_name} on {bundle!r}")
         self._metric_name = metric_name
         self._frame_name = frame_name
-        self._first = first
-        self._second = second
+        self._first = frame_index_str(first)
+        self._second = frame_index_str(second)
         # The FULL metric identity is (name, bundle): same-named
         # metrics on different bundles have different inverse
-        # components. The frame is (name, bundle) too; its bundle
-        # defaults to the metric's, and it is a frame of the metric's
-        # bundle (checked above, by the node itself).
+        # components. The frame is (name, bundle, index base) too; its
+        # bundle defaults to the metric's, and it is a frame of the
+        # metric's bundle (checked above, by the node itself).
         self._bundle = bundle
         self._frame_bundle = frame_bundle
+        self._index_base = _index_base(index_base)
+        check_frame_indices(frame_name, frame_bundle, self._index_base, (self._first, self._second),
+                            f"inverse metric component {metric_name}^{{{self._first} {self._second}}}")
 
     @property
     def metric_name(self) -> str:
@@ -415,8 +421,10 @@ class InverseMetricComponent(Atom):
 
     @property
     def frame_identity(self):
-        """``(frame name, frame bundle)`` — read by :meth:`Frame.owns`."""
-        return (self._frame_name, self._frame_bundle)
+        """``(frame name, frame bundle, index base)`` — read by :meth:`Frame.owns`."""
+        from jacopy.central.objects.frame import stored_index_base
+
+        return (self._frame_name, self._frame_bundle, stored_index_base(self))
 
     @property
     def bundle(self):
@@ -435,7 +443,7 @@ class InverseMetricComponent(Atom):
         return (self._first, self._second)
 
     def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
-        from jacopy.central.objects.frame import substituted_index_names
+        from jacopy.central.objects.frame import stored_index_base, substituted_index_names
 
         if self == dummy:
             return target
@@ -445,10 +453,13 @@ class InverseMetricComponent(Atom):
         if renamed is None:
             return self
         return inverse_metric_component_named(
-            self._metric_name, self._frame_name, *renamed, bundle=self._bundle, frame_bundle=self._frame_bundle
+            self._metric_name, self._frame_name, *renamed, bundle=self._bundle, frame_bundle=self._frame_bundle,
+            index_base=stored_index_base(self),
         )
 
     def _key(self) -> Any:
+        from jacopy.central.objects.frame import stored_index_base
+
         return (
             self._metric_name,
             self._frame_name,
@@ -456,6 +467,7 @@ class InverseMetricComponent(Atom):
             self._second,
             self._bundle,
             self._frame_bundle,
+            stored_index_base(self),
         )
 
     def _repr_inner(self) -> str:
@@ -499,16 +511,20 @@ _COFRAME = ("inverse_metric_component(g, fr, a, b): fr is the frame (e_a) the co
 
 
 @refuses_old_call(lambda *args, **kw: _old_named_call(
-    "inverse_metric_component_named(metric_name, frame_name, a, b, *, bundle=None, frame_bundle=None)", args, kw))
+    "inverse_metric_component_named(metric_name, frame_name, a, b, *, bundle=None, frame_bundle=None, "
+    "index_base=None)", args, kw))
 def inverse_metric_component_named(
-    metric_name: str, frame_name: str, first: str, second: str, *, bundle=None, frame_bundle=None
+    metric_name: str, frame_name: str, first: str, second: str, *, bundle=None, frame_bundle=None, index_base=None
 ) -> InverseMetricComponent:
     """``g^{ab}`` on the frame ``frame_name`` in canonical (sorted) index
     order — the symmetry of the inverse metric as a canonical form."""
+    from jacopy.central.objects.frame import frame_index_str
+
+    first, second = frame_index_str(first), frame_index_str(second)
     if first > second:
         first, second = second, first
     return InverseMetricComponent(
-        metric_name, frame_name, first, second, bundle=bundle, frame_bundle=frame_bundle
+        metric_name, frame_name, first, second, bundle=bundle, frame_bundle=frame_bundle, index_base=index_base
     )
 
 
@@ -536,6 +552,7 @@ def inverse_metric_component(
         frame_index_str(second),
         bundle=g.bundle,
         frame_bundle=fr.bundle,
+        index_base=fr.index_base,
     )
 
 
@@ -599,13 +616,18 @@ class MetricInverseContractionDefinition(Definition):
 
         if not multiplies_between(factors, inv, val):
             return None  # a derivative between them acts on the second factor (gate r8 adversary S2)
-        # the summation runs over the FRAME of the legs (T2b L4-3) and of the
-        # component g^{as} (sweep D03b): a sum over another frame (or another
-        # bundle's frame) is not this contraction
-        from jacopy.central.objects.frame import Frame
+        # the legs are fields of the FRAME of the component g^{as} (T2b L4-3, sweep D03b), and the summation
+        # runs over exactly that frame's index set: the frame itself, a frame or coframe with the same index
+        # set, or an explicit range listing its positions (THE range judgment, jacopy.core.index.same_set)
+        from jacopy.central.objects.frame import frame_of
+        from jacopy.core.index import IN, FrameRange, same_set
 
+        fr = frame_of(g_inv)
         rng = expr.range_
-        if not (isinstance(rng, Frame) and rng.owns(g_inv) and rng.owns(g_val.X) and rng.owns(g_val.Y)):
+        # a FRAME range is that frame itself (the identity discipline of T2b L4-3: a sum written over another
+        # frame is not rewritten as this frame's contraction); an explicit range holds exactly its positions
+        over_the_frame = rng == fr if isinstance(rng, FrameRange) else same_set(rng, fr) == IN
+        if not (over_the_frame and fr.owns(g_val.X) and fr.owns(g_val.Y)):
             return None
         # identity check reaches the bundle too: g^{as} of one
         # bundle must not contract a same-named metric's values on
@@ -625,6 +647,10 @@ class MetricInverseContractionDefinition(Definition):
         ]
         if any(contains_index(c, dummy) for c in rest):
             return None
+        from jacopy.central.calculus.indexed_rules import index_in_range
+
+        if not (index_in_range(up[0], fr) and index_in_range(low[0], fr)):
+            return None  # g^{as} g_{sc} = δ^a_c is stated for indices a, c of the frame (THE membership judgment)
         return sign, rest, up[0], low[0]
 
     def matches(self, expr) -> bool:

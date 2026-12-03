@@ -49,7 +49,11 @@ from jacopy.central.objects.frame import (
     Frame,
     FrameField,
     IndexLike,
+    _index_base,
+    check_frame_indices,
     frame_index_str,
+    frame_of,
+    stored_index_base,
 )
 from jacopy.central.tangent.anholonomy import anholonomy_coefficient
 from jacopy.central.tangent.exterior import d
@@ -83,7 +87,7 @@ class ConnectionCoefficient(Atom):
     is imposed."""
 
     __slots__ = ("_connection_name", "_frame_name", "_upper", "_first", "_second", "_bundle", "_connection_bundle",
-                 "_connection_structure")
+                 "_connection_structure", "_index_base")
 
     def __init__(
         self,
@@ -96,15 +100,16 @@ class ConnectionCoefficient(Atom):
         bundle: Optional[Bundle] = None,
         connection_bundle: Optional[Bundle] = None,
         connection_structure=None,
+        index_base: Optional[int] = None,
     ) -> None:
         self._connection_name = connection_name
         self._frame_name = frame_name
-        self._upper = upper
-        self._first = first
-        self._second = second
-        # identity (K-SAG 2.5 lane K, T2b L4-2): the FRAME is (name, bundle)
-        # and the CONNECTION is (name, bundle), as their context objects; the
-        # defaults are TM, the default of Frame / Connection
+        self._upper = frame_index_str(upper)
+        self._first = frame_index_str(first)
+        self._second = frame_index_str(second)
+        # identity (K-SAG 2.5 lane K, T2b L4-2): the FRAME is (name, bundle,
+        # index base) and the CONNECTION is (name, bundle), as their context
+        # objects; the defaults are TM, the default of Frame / Connection
         self._bundle = _bundle_or_tm(bundle)
         self._connection_bundle = _bundle_or_tm(connection_bundle)
         # the connection's structure (an E-connection's algebroid carrier;
@@ -112,6 +117,8 @@ class ConnectionCoefficient(Atom):
         from jacopy.central.objects.connection import connection_structure as _structure
 
         self._connection_structure = _structure(connection_structure, self._connection_bundle)
+        self._index_base = _index_base(index_base)
+        check_frame_indices(frame_name, self._bundle, self._index_base, self.index_names, "connection coefficient")
 
     @property
     def connection_name(self) -> str:
@@ -137,8 +144,8 @@ class ConnectionCoefficient(Atom):
 
     @property
     def frame_identity(self):
-        """``(frame name, bundle)`` — read by :meth:`Frame.owns`."""
-        return (self._frame_name, self._bundle)
+        """``(frame name, bundle, index base)`` — read by :meth:`Frame.owns`."""
+        return (self._frame_name, self._bundle, stored_index_base(self))
 
     def of_connection(self, conn) -> bool:
         """``Γ`` of THIS connection (name and bundle)."""
@@ -166,6 +173,7 @@ class ConnectionCoefficient(Atom):
             self._bundle,
             self._connection_bundle,
             self._connection_structure,
+            stored_index_base(self),
         )
 
     def _repr_inner(self) -> str:
@@ -191,7 +199,7 @@ class ConnectionCoefficient(Atom):
         return ConnectionCoefficient(
             self._connection_name, self._frame_name, *renamed,
             bundle=self._bundle, connection_bundle=self._connection_bundle,
-            connection_structure=self._connection_structure,
+            connection_structure=self._connection_structure, index_base=stored_index_base(self),
         )
 
 
@@ -216,6 +224,7 @@ def connection_coefficient(
         bundle=fr.bundle,
         connection_bundle=conn.bundle,
         connection_structure=conn.structure,
+        index_base=fr.index_base,
     )
 
 
@@ -224,7 +233,7 @@ class ConnectionForm(Atom):
     by its evaluation ``ω^a_b(X) := ⟨e^a, ∇_X e_b⟩``."""
 
     __slots__ = ("_connection_name", "_frame_name", "_upper", "_lower", "_bundle", "_connection_bundle",
-                 "_connection_structure")
+                 "_connection_structure", "_index_base")
 
     #: Alternation certificate (``admits_alternation``): ω^a_b is a
     #: 1-form — one slot, so trivially alternating; its tensoriality
@@ -243,12 +252,13 @@ class ConnectionForm(Atom):
         bundle: Optional[Bundle] = None,
         connection_bundle: Optional[Bundle] = None,
         connection_structure=None,
+        index_base: Optional[int] = None,
     ) -> None:
         self._connection_name = connection_name
         self._frame_name = frame_name
-        self._upper = upper
-        self._lower = lower
-        # identity (T2b L4-2): frame (name, bundle) and connection (name, bundle)
+        self._upper = frame_index_str(upper)
+        self._lower = frame_index_str(lower)
+        # identity (T2b L4-2): frame (name, bundle, index base) and connection (name, bundle)
         self._bundle = _bundle_or_tm(bundle)
         self._connection_bundle = _bundle_or_tm(connection_bundle)
         # the connection's structure (an E-connection's algebroid carrier;
@@ -256,6 +266,8 @@ class ConnectionForm(Atom):
         from jacopy.central.objects.connection import connection_structure as _structure
 
         self._connection_structure = _structure(connection_structure, self._connection_bundle)
+        self._index_base = _index_base(index_base)
+        check_frame_indices(frame_name, self._bundle, self._index_base, self.index_names, "connection 1-form")
 
     @property
     def connection_name(self) -> str:
@@ -281,8 +293,8 @@ class ConnectionForm(Atom):
 
     @property
     def frame_identity(self):
-        """``(frame name, bundle)`` — read by :meth:`Frame.owns`."""
-        return (self._frame_name, self._bundle)
+        """``(frame name, bundle, index base)`` — read by :meth:`Frame.owns`."""
+        return (self._frame_name, self._bundle, stored_index_base(self))
 
     def of_connection(self, conn) -> bool:
         """``ω`` of THIS connection (name and bundle)."""
@@ -309,6 +321,7 @@ class ConnectionForm(Atom):
             self._bundle,
             self._connection_bundle,
             self._connection_structure,
+            stored_index_base(self),
         )
 
     def _repr_inner(self) -> str:
@@ -331,7 +344,7 @@ class ConnectionForm(Atom):
         return ConnectionForm(
             self._connection_name, self._frame_name, *renamed,
             bundle=self._bundle, connection_bundle=self._connection_bundle,
-            connection_structure=self._connection_structure,
+            connection_structure=self._connection_structure, index_base=stored_index_base(self),
         )
 
 
@@ -370,6 +383,7 @@ def connection_form(
     return ConnectionForm(
         conn.name, fr.name, frame_index_str(upper), frame_index_str(lower),
         bundle=fr.bundle, connection_bundle=conn.bundle, connection_structure=conn.structure,
+        index_base=fr.index_base,
     )
 
 
@@ -397,8 +411,8 @@ def _is_frame_covariant(node: Expr, alpha: CoframeField):
 
 
 def _frame_of(alpha: CoframeField) -> Frame:
-    """The frame dual to the coframe field's coframe (its name AND bundle)."""
-    return Frame(alpha.base_name, bundle=alpha.bundle)
+    """The frame dual to the coframe field's coframe (its name, bundle AND index base)."""
+    return frame_of(alpha)
 
 
 class FrameConnectionCoefficientDefinition(Definition):
@@ -428,6 +442,7 @@ class FrameConnectionCoefficientDefinition(Definition):
         return ConnectionCoefficient(
             conn_name, alpha.base_name, alpha.index, b, c,
             bundle=alpha.bundle, connection_bundle=conn_bundle, connection_structure=conn_structure,
+            index_base=alpha.index_base,
         )
 
 

@@ -33,6 +33,7 @@ from jacopy.core.trust import same_bundle as _same_bundle_id
 from typing import Any, Optional, Tuple, Union
 
 from jacopy.core.expr import Atom, Expr, One, Symbol
+from jacopy.core.index import DEFAULT_INDEX_BASE, FrameRange, index_label, label_of_text, refuse_outside
 from jacopy.core.pairing import Pairing
 from jacopy.central.objects.bundle import Bundle, TM
 from jacopy.central.objects.form import Form
@@ -64,7 +65,7 @@ class FrameIndex(Atom):
 
         if not isinstance(name, str) or not name:
             raise ValueError("FrameIndex name must be a non-empty str")
-        self._index_name = check_label(name)
+        self._index_name = check_label(label_of_text(name).text)
         self._kind = kind
 
     @property
@@ -86,16 +87,49 @@ IndexLike = Union[str, int, FrameIndex]
 
 
 def _index_str(index: IndexLike) -> str:
-    if isinstance(index, FrameIndex):
-        return index.name
-    if isinstance(index, bool) or not isinstance(index, (str, int)):
-        raise TypeError("frame index must be a str, int or FrameIndex")
-    s = str(index)
-    if not s:
-        raise ValueError("frame index must be non-empty")
+    """The canonical text of the label ``index`` names (THE label
+    constructor, :func:`jacopy.core.index.index_label`: ``1``, ``"1"`` and
+    ``Integer(1)`` are one label; a value that is no label is refused)."""
     from jacopy.core.binding import check_label
 
-    return check_label(s)
+    return check_label(index_label(index).text)
+
+
+def _index_base(index_base) -> int:
+    """A frame's declared first position (default
+    :data:`~jacopy.core.index.DEFAULT_INDEX_BASE`)."""
+    if index_base is None:
+        return DEFAULT_INDEX_BASE
+    if type(index_base) is not int or index_base < 0:
+        raise ValueError("index_base is a non-negative int (the frame's first position)")
+    return index_base
+
+
+def stored_index_base(node) -> int:
+    """The index base a frame, a frame field or a frame coefficient
+    stores; an object restored from a pickle written before frames
+    declared a base has none and reads as the default."""
+    try:
+        return node._index_base
+    except AttributeError:
+        return DEFAULT_INDEX_BASE
+
+
+def check_frame_indices(frame_name: str, bundle, index_base: int, labels, what: str) -> None:
+    """THE construction check of a node that carries indices of a frame: a
+    position the frame does not have is refused
+    (:func:`jacopy.core.index.refuse_outside`: a frame of declared rank
+    holds ``index_base … index_base+rank−1``; a name, and any label of a
+    frame of undeclared rank, pass)."""
+    if bundle is None or bundle.dim is None:
+        return
+    fr = None
+    for text in labels:
+        label = label_of_text(text)
+        if label.is_position:
+            if fr is None:
+                fr = Frame(frame_name, bundle=bundle, index_base=index_base)
+            refuse_outside(label, fr, what)
 
 
 #: Public name of :func:`_index_str` — the string name of a frame index
@@ -123,12 +157,12 @@ def substituted_index_names(
 
 class FrameField(VectorField):
     """``e_a`` — the section of index ``a`` of the frame ``e`` (degree 0).
-    Its identity is its ORIGIN: the frame's identity fields (name, bundle)
-    and the index. The name ``e_a`` joins the two and only displays them
-    (``e`` with index ``1_2`` and ``e_1`` with index ``2`` both print
-    ``e_1_2`` and are two sections)."""
+    Its identity is its ORIGIN: the frame's identity fields (name, bundle,
+    index base) and the index. The name ``e_a`` joins the two and only
+    displays them (``e`` with index ``1_2`` and ``e_1`` with index ``2``
+    both print ``e_1_2`` and are two sections)."""
 
-    __slots__ = ("_frame_name", "_index")
+    __slots__ = ("_frame_name", "_index", "_index_base")
 
     #: the joined display name is not the identity; (frame, index) is
     display_name_is_identity = False
@@ -139,11 +173,14 @@ class FrameField(VectorField):
         index: IndexLike,
         *,
         bundle: Optional[Bundle] = None,
+        index_base: Optional[int] = None,
     ) -> None:
         idx = _index_str(index)
         super().__init__(f"{frame_name}_{idx}", bundle=bundle, degree=0)
         self._frame_name = frame_name
         self._index = idx
+        self._index_base = _index_base(index_base)
+        check_frame_indices(frame_name, self.bundle, self._index_base, (idx,), f"frame field {frame_name}_{idx}")
 
     @property
     def index(self) -> str:
@@ -154,8 +191,13 @@ class FrameField(VectorField):
         """The owning frame's name (``"e"`` for ``e_a``)."""
         return self._frame_name
 
+    @property
+    def index_base(self) -> int:
+        """The owning frame's declared first position."""
+        return stored_index_base(self)
+
     def _key(self) -> Any:
-        return (self._frame_name, self._index, self._degree, self._bundle)
+        return (self._frame_name, self._index, self._degree, self._bundle, stored_index_base(self))
 
     @property
     def index_names(self) -> Tuple[str, ...]:
@@ -169,14 +211,14 @@ class FrameField(VectorField):
         )
         if renamed is None:
             return self
-        return FrameField(self.base_name, renamed[0], bundle=self.bundle)
+        return FrameField(self.base_name, renamed[0], bundle=self.bundle, index_base=self.index_base)
 
 
 class CoframeField(Form):
     """``e^a`` — the 1-form of index ``a`` of the coframe ``e`` (degree 1).
     Its identity is its origin, (coframe, index), as for :class:`FrameField`."""
 
-    __slots__ = ("_frame_name", "_index")
+    __slots__ = ("_frame_name", "_index", "_index_base")
 
     #: the joined display name is not the identity; (coframe, index) is
     display_name_is_identity = False
@@ -187,11 +229,14 @@ class CoframeField(Form):
         index: IndexLike,
         *,
         bundle: Optional[Bundle] = None,
+        index_base: Optional[int] = None,
     ) -> None:
         idx = _index_str(index)
         super().__init__(f"{coframe_name}^{idx}", degree=1, bundle=bundle)
         self._frame_name = coframe_name
         self._index = idx
+        self._index_base = _index_base(index_base)
+        check_frame_indices(coframe_name, self.bundle, self._index_base, (idx,), f"coframe field {coframe_name}^{idx}")
 
     @property
     def index(self) -> str:
@@ -202,8 +247,13 @@ class CoframeField(Form):
         """The owning coframe's name (``"e"`` for ``e^a``)."""
         return self._frame_name
 
+    @property
+    def index_base(self) -> int:
+        """The owning coframe's declared first position."""
+        return stored_index_base(self)
+
     def _key(self) -> Any:
-        return (self._frame_name, self._index, self._degree, self._bundle)
+        return (self._frame_name, self._index, self._degree, self._bundle, stored_index_base(self))
 
     @property
     def index_names(self) -> Tuple[str, ...]:
@@ -217,42 +267,52 @@ class CoframeField(Form):
         )
         if renamed is None:
             return self
-        return CoframeField(self.base_name, renamed[0], bundle=self.bundle)
+        return CoframeField(self.base_name, renamed[0], bundle=self.bundle, index_base=self.index_base)
 
 
-def frame_identity_of(node) -> Optional[Tuple[str, Bundle]]:
-    """``(frame name, bundle)`` a node records about the frame it belongs
-    to: a frame / coframe field (its base name and bundle), or a frame
-    coefficient exposing ``frame_identity`` (Γ, ω, γ̃ …); ``None`` for
-    anything else (no frame identity: default reject)."""
+def frame_identity_of(node) -> Optional[Tuple[str, Bundle, int]]:
+    """``(frame name, bundle, index base)`` a node records about the frame
+    it belongs to: a frame / coframe field, or a frame coefficient exposing
+    ``frame_identity`` (Γ, ω, γ̃ …); ``None`` for anything else (no frame
+    identity: default reject)."""
     if isinstance(node, (FrameField, CoframeField)):
-        return (node.base_name, node.bundle)
+        return (node.base_name, node.bundle, node.index_base)
     fid = getattr(node, "frame_identity", None) if isinstance(node, Expr) else None
-    if isinstance(fid, tuple) and len(fid) == 2 and isinstance(fid[0], str) and isinstance(fid[1], Bundle):
+    if (isinstance(fid, tuple) and len(fid) == 3 and isinstance(fid[0], str) and isinstance(fid[1], Bundle)
+            and type(fid[2]) is int):
         return fid
     return None
 
 
-def _same_frame(name: str, bundle: Bundle, node) -> bool:
+def frame_of(node) -> Optional["Frame"]:
+    """THE frame a node belongs to (its recorded
+    :func:`frame_identity_of`: name, bundle and index base), or ``None``."""
+    fid = frame_identity_of(node)
+    return None if fid is None else Frame(fid[0], bundle=fid[1], index_base=fid[2])
+
+
+def _same_frame(name: str, bundle: Bundle, index_base: int, node) -> bool:
     from jacopy.core.order import same_identity  # THE identity-fields core
 
     fid = frame_identity_of(node)
-    return fid is not None and same_identity((name, bundle), fid)
+    return fid is not None and same_identity((name, bundle, index_base), fid)
 
 
-class Coframe:
-    """``(e^a)`` — the dual 1-form basis of a frame."""
+class _FrameContext(FrameRange):
+    """What :class:`Frame` and :class:`Coframe` share: the identity fields
+    (name, bundle, index base) and their restoration."""
 
-    __slots__ = ("_name", "_bundle")
+    __slots__ = ("_name", "_bundle", "_index_base")
     __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
 
-    def __init__(self, name: str = "e", *, bundle: Optional[Bundle] = None) -> None:
+    def __init__(self, name: str = "e", *, bundle: Optional[Bundle] = None, index_base: Optional[int] = None) -> None:
         if not isinstance(name, str) or not name:
-            raise ValueError("Coframe name must be a non-empty str")
+            raise ValueError(f"{type(self).__name__} name must be a non-empty str")
         if bundle is not None and not isinstance(bundle, Bundle):
             raise TypeError("bundle must be a Bundle instance")
         self._name = name
         self._bundle = bundle if bundle is not None else TM
+        self._index_base = _index_base(index_base)
 
     @property
     def name(self) -> str:
@@ -262,9 +322,36 @@ class Coframe:
     def bundle(self) -> Bundle:
         return self._bundle
 
+    @property
+    def index_base(self) -> int:
+        """The first position of the frame: its indices are the positions
+        ``index_base … index_base+rank−1`` (declared with
+        ``frame(..., index_base=…)``; default
+        :data:`~jacopy.core.index.DEFAULT_INDEX_BASE`)."""
+        return stored_index_base(self)
+
+    def _key(self):
+        """Value identity (the structural order encodes ranges by it)."""
+        return (self._name, self._bundle, self.index_base)
+
+    def _same(self, other: "_FrameContext") -> bool:
+        from jacopy.core.order import same_identity  # THE identity-fields core
+
+        return same_identity(self._key(), other._key())
+
+    def __repr__(self) -> str:
+        base = "" if self.index_base == DEFAULT_INDEX_BASE else f", index_base={self.index_base}"
+        return f"{type(self).__name__}({self._name!r}, bundle={self._bundle!r}{base})"
+
+
+class Coframe(_FrameContext):
+    """``(e^a)`` — the dual 1-form basis of a frame."""
+
+    __slots__ = ()
+
     def field(self, index: IndexLike) -> CoframeField:
         """``e^a`` — the coframe 1-form with the given upper index."""
-        return CoframeField(self._name, index, bundle=self._bundle)
+        return CoframeField(self._name, index, bundle=self._bundle, index_base=self.index_base)
 
     def fields(self, indices: str) -> Tuple[CoframeField, ...]:
         """``e^a, e^b, …`` for whitespace-separated indices."""
@@ -274,60 +361,36 @@ class Coframe:
         return tuple(self.field(i) for i in parts)
 
     def dual(self) -> "Frame":
-        """The dual frame ``(e_a)`` of this coframe (same name + bundle)."""
-        return Frame(self._name, bundle=self._bundle)
+        """The dual frame ``(e_a)`` of this coframe (same name, bundle and index base)."""
+        return Frame(self._name, bundle=self._bundle, index_base=self.index_base)
 
     def owns(self, node) -> bool:
         """THE coframe identity test: ``node`` is a field ``e^a`` OF THIS
-        coframe — its name AND bundle (a same-named coframe of another
-        bundle is another coframe; the name alone never decides)."""
-        return isinstance(node, CoframeField) and _same_frame(self._name, self._bundle, node)
+        coframe — its name, bundle AND index base (a same-named coframe of
+        another bundle is another coframe; the name alone never decides)."""
+        return isinstance(node, CoframeField) and _same_frame(self._name, self._bundle, self.index_base, node)
 
     def __eq__(self, other: object) -> bool:
-        from jacopy.core.order import same_identity  # THE identity-fields core
-
-        return isinstance(other, Coframe) and same_identity((self._name, self._bundle), (other._name, other._bundle))
+        return isinstance(other, Coframe) and self._same(other)
 
     def __hash__(self) -> int:
-        return hash(("coframe", self._name, self._bundle))
-
-    def _key(self):
-        """Value identity (the structural order encodes ranges by it)."""
-        return (self._name, self._bundle)
-
-    def __repr__(self) -> str:
-        return f"Coframe({self._name!r}, bundle={self._bundle!r})"
+        return hash(("coframe", self._name, self._bundle, self.index_base))
 
 
-class Frame:
+class Frame(_FrameContext):
     """``(e_a)`` — a local basis of sections of a bundle.
 
     A context object (not an Expr). Produces the indexed frame fields
-    (:meth:`field`) and the dual coframe (:meth:`dual`).
+    (:meth:`field`) and the dual coframe (:meth:`dual`). Its indices are
+    the positions ``index_base … index_base+rank−1`` (``index_base``
+    defaults to 1; the rank is the bundle's ``dim``).
     """
 
-    __slots__ = ("_name", "_bundle")
-    __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
-
-    def __init__(self, name: str = "e", *, bundle: Optional[Bundle] = None) -> None:
-        if not isinstance(name, str) or not name:
-            raise ValueError("Frame name must be a non-empty str")
-        if bundle is not None and not isinstance(bundle, Bundle):
-            raise TypeError("bundle must be a Bundle instance")
-        self._name = name
-        self._bundle = bundle if bundle is not None else TM
-
-    @property
-    def name(self) -> str:
-        return self._name
-
-    @property
-    def bundle(self) -> Bundle:
-        return self._bundle
+    __slots__ = ()
 
     def field(self, index: IndexLike) -> FrameField:
         """``e_a`` — the frame section with the given lower index."""
-        return FrameField(self._name, index, bundle=self._bundle)
+        return FrameField(self._name, index, bundle=self._bundle, index_base=self.index_base)
 
     def fields(self, indices: str) -> Tuple[FrameField, ...]:
         """``e_a, e_b, …`` for whitespace-separated indices."""
@@ -337,17 +400,17 @@ class Frame:
         return tuple(self.field(i) for i in parts)
 
     def dual(self) -> Coframe:
-        """The dual coframe ``(e^a)`` (same name + bundle)."""
-        return Coframe(self._name, bundle=self._bundle)
+        """The dual coframe ``(e^a)`` (same name, bundle and index base)."""
+        return Coframe(self._name, bundle=self._bundle, index_base=self.index_base)
 
     def owns(self, node) -> bool:
         """THE frame identity test: ``node`` is a field ``e_a`` OF THIS
         frame, or a frame coefficient (Γ, ω, γ̃ …) recorded on it — the
-        frame's name AND bundle (K-SAG phase 2.5 lane K: the name alone
-        never identifies a frame)."""
+        frame's name, bundle AND index base (K-SAG phase 2.5 lane K: the
+        name alone never identifies a frame)."""
         if isinstance(node, CoframeField):
             return False
-        return _same_frame(self._name, self._bundle, node)
+        return _same_frame(self._name, self._bundle, self.index_base, node)
 
     def pairing(self, upper: IndexLike, lower: IndexLike) -> Pairing:
         """``⟨e^a, e_b⟩`` — the duality pairing node.
@@ -358,29 +421,23 @@ class Frame:
         return Pairing(self.dual().field(upper), self.field(lower))
 
     def __eq__(self, other: object) -> bool:
-        from jacopy.core.order import same_identity  # THE identity-fields core
-
-        return isinstance(other, Frame) and same_identity((self._name, self._bundle), (other._name, other._bundle))
+        return isinstance(other, Frame) and self._same(other)
 
     def __hash__(self) -> int:
-        return hash(("frame", self._name, self._bundle))
-
-    def _key(self):
-        """Value identity (the structural order encodes ranges by it)."""
-        return (self._name, self._bundle)
-
-    def __repr__(self) -> str:
-        return f"Frame({self._name!r}, bundle={self._bundle!r})"
+        return hash(("frame", self._name, self._bundle, self.index_base))
 
 
-def frame(name: str = "e", *, bundle: Optional[Bundle] = None) -> Frame:
-    """Create a local frame ``(e_a)``."""
-    return Frame(name, bundle=bundle)
+def frame(name: str = "e", *, bundle: Optional[Bundle] = None, index_base: Optional[int] = None) -> Frame:
+    """Create a local frame ``(e_a)``. ``index_base`` declares its first
+    position (default 1): on a bundle of rank ``n`` its indices are
+    ``index_base … index_base+n−1``, and a position outside them is
+    refused where a field or a component of the frame is built."""
+    return Frame(name, bundle=bundle, index_base=index_base)
 
 
-def coframe(name: str = "e", *, bundle: Optional[Bundle] = None) -> Coframe:
-    """Create a local coframe ``(e^a)``."""
-    return Coframe(name, bundle=bundle)
+def coframe(name: str = "e", *, bundle: Optional[Bundle] = None, index_base: Optional[int] = None) -> Coframe:
+    """Create a local coframe ``(e^a)`` (``index_base`` as for :func:`frame`)."""
+    return Coframe(name, bundle=bundle, index_base=index_base)
 
 
 class KroneckerDelta(Atom):
@@ -398,9 +455,9 @@ class KroneckerDelta(Atom):
     #: Constant-function marker (see product_rule): D(δ^a_b) = 0.
     is_constant = True
 
-    def __init__(self, upper: str, lower: str) -> None:
-        self._upper = upper
-        self._lower = lower
+    def __init__(self, upper: IndexLike, lower: IndexLike) -> None:
+        self._upper = _index_str(upper)
+        self._lower = _index_str(lower)
 
     @property
     def upper(self) -> str:

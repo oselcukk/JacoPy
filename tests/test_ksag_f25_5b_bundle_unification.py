@@ -348,7 +348,7 @@ def test_K_N7_inverse_metric_contraction_unifies_metric_and_frame():
     assert fires(TM3, TM3)
     with pytest.raises(ValueError):  # two declared dimensions: no such component (the node refuses it)
         fires(TM2, TM3)
-    assert inverse_metric_component(metric("g"), Frame("e", bundle=TM3), "a", "s").frame_identity == ("e", TM3)
+    assert inverse_metric_component(metric("g"), Frame("e", bundle=TM3), "a", "s").frame_identity == ("e", TM3, 1)
     with pytest.raises(ValueError):
         inverse_metric_component(metric("g", bundle=TM2), Frame("e", bundle=TM3), "a", "s")
 

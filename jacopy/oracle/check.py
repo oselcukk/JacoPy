@@ -717,7 +717,8 @@ def _run(lhs, rhs, *, registry, families, samples, base_seed, dvars, lowering, d
             model = _make_model(nm, seed, s, families=families, assign=assign, label=label, plan=plan,
                                 fams=fams, need=need)
             dims = _index_dims(plan, model)
-            for ia in SEL.index_assignments(plan.free_labels if plan is not None else {}, dims, seed):
+            for ia in SEL.index_assignments(plan.free_labels if plan is not None else {}, dims, seed,
+                                            plan.label_bases if plan is not None else None):
                 eq, lv, rv, amb = _evaluate(lhs, rhs, model, registry, "value", deadline, ia)
                 desc = model.describe() + (f" indices {ia}" if ia else "")
                 models.append(desc)

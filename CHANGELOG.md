@@ -11,6 +11,53 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG Phase 2.6, lane T fix round 9: index labels and summation ranges are typed)
+
+- **An integer index is a position, and a frame's positions start at its `index_base`, which is 1 by default.**
+  `jacopy.frame("e", bundle=B)` on a bundle of rank `n` holds the positions `1 … n`; declare another first position
+  with `jacopy.frame("e", bundle=B, index_base=0)` (`coframe` alike; `Frame.dual()` keeps it). Before, positions were
+  `0 … n−1`. `ComponentInput(fr, dim=n)` and the model checker (`jacopy.oracle`) enumerate the same positions.
+  Migration: write `1 … n` (`data.set_gamma(1, 1, 2, f)` for the old `("0", "0", "1")`), or declare
+  `index_base=0` on the frame.
+- A field or component of a frame of known rank at a position the frame does not have is refused when it is built
+  (`e.field(3)` on rank 2, `connection_coefficient`, `connection_form`, `inverse_metric_component`,
+  `anholonomy_coefficient`, `nonmetricity_form`, `tilde_anholonomy_coefficient`, `Frame.pairing`, the setters of
+  `ComponentInput`): `ValueError`, naming the frame's positions and its `index_base`. A Kronecker delta carries no
+  frame; its labels are judged where a sum over a range meets them.
+- `index_base` is part of a frame's identity, and of every node built on the frame (frame and coframe fields,
+  `γ`, `Γ`, `ω`, `g^{ab}`, `Q_ab`, `γ̃`): two frames of one name and bundle with different bases are two frames.
+- `1`, `"1"` and `Integer(1)` are one label (the position 1); `-1` is the position −1. A spelling that looks like a
+  number without being the canonical decimal of an integer (`"01"`, `"+1"`, `" 1"`, `"1.0"`, `"²"`) is refused, and
+  so is a value that is no label (`True`, `1.0`, a tuple). The dummy of a sum is a name: `IndexedSum(FrameIndex("2"),
+  …)` is refused (an integer is a constant, a sum binds a variable).
+- An explicit range (a tuple, a frozenset, a Python `range`) is the set of labels its elements name: an element that
+  is no label is refused when the sum is built, and so is a repeated label however it is written (`(1, "1")`,
+  `frozenset({1, "1"})`, `(Integer(1), 1)`). The stored range holds the canonical values (`("1", Integer(2))` is
+  stored and compared as `(1, 2)`).
+- On a frame whose rank is not declared a position is neither in nor out of the frame (unless it lies below the
+  base): `Σ_{s∈e} δ^s_2 e_s` stays as written on `jacopy.frame("e")`. Declare the rank
+  (`jacopy.tangent_bundle(dim=n)`), or use a name for the index.
+
+### Fixed (K-SAG Phase 2.6, lane T fix round 9: one membership judgment)
+
+- "Is this label in this range", "is this range inside that one" and "is this range empty" are answered in one
+  module, `jacopy.core.index` (`member`, `subset`, `empty`, three-valued: in / out / unknown), from the typed label
+  (`IndexLabel`: a position or a name) and the typed range (the unrestricted range `None`, a frame or coframe with
+  its rank and index base, an explicit set of labels). The readers that judged a label by its spelling are removed
+  (`indexed_rules.range_holds`, `range_within`, `_listed`, `_free_label_in`, `_empty_range`).
+- Gate r9 findings closed by it: a negative integer was read as a symbolic name, hence as an index of every frame
+  (`Σ_{s∈e} δ^s_{-1} = 1` closed on a frame of rank 2; the position −1 is in no frame); an explicit range whose
+  elements were `Integer`, `FrameIndex` or `True` was read as empty, so `Σ_{s∈(Integer(1), Integer(2))} c = 0`
+  closed (the range is `(1, 2)`; `True` is refused); `frozenset({1, "1"})` passed the repeated-label refusal.
+- The inverse-metric contraction `Σ_s g^{as} g(e_s, e_c) = δ^a_c` asks the same judgment as the Kronecker
+  contraction: `a` and `c` are indices of the component's frame, and the sum runs over exactly that frame's index
+  set — the frame, a frame or coframe with the same index set, or an explicit range listing every position of a
+  frame of known rank (`Σ_{s∈(1,2,3)} g^{1s} g(e_s, e_3) = δ^1_3` on rank 3 closes; over `(1, 2)` it does not).
+- A dummy name bound twice (`Σ_{c∈(1,2,3)} Σ_{c∈(1,2)} Σ_{s∈(1,2)} δ^s_c`): the engine's capture guard renamed the
+  shadowed outer binder too and the inner contraction stopped firing; the innermost binder of a name is the one
+  that binds it (`jacopy.core.index.Scope`), and the scope of a site is set by the firing gate itself, at a site no
+  binder encloses too.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 8: small items)
 
 - `inverse_metric_component(g, fr, first, second)`, `inverse_metric_component_named(...)` and

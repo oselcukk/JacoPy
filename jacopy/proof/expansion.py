@@ -699,7 +699,7 @@ def _assert_licensed(d) -> None:
     return _declarations.assert_fire_licensed(d)
 
 
-def _alpha_invariant(rule, site: Expr, after: Expr, bound) -> bool:
+def _alpha_invariant(rule, site: Expr, after: Expr, scope) -> bool:
     """Does ``rule``'s firing at ``site`` not CAPTURE the bound variables
     ``site`` mentions? Each such variable is renamed fresh and the rule
     must still match the renamed site: a match that depends on the literal
@@ -710,26 +710,28 @@ def _alpha_invariant(rule, site: Expr, after: Expr, bound) -> bool:
     unreviewed code could smuggle the capture through a uniform match. A
     library rule may rewrite differently on different names (a capture
     guard α-renames only when names clash): both rewrites are equalities,
-    the rule's own responsibility."""
-    from jacopy.core.binding import (
-        binder_var, canonical_binder_key, enclosing_scope, free_vars, fresh_var, reset_enclosing, set_enclosing,
-        substitute,
-    )
+    the rule's own responsibility.
+
+    ``scope`` is the site's :class:`~jacopy.core.index.Scope`: a variable is
+    renamed ONCE, at the binder that binds it there (the innermost one; a
+    shadowed outer binder of the same name binds nothing at the site), and
+    the renamed variable keeps that binder's range."""
+    from jacopy.core.binding import canonical_binder_key, free_vars, fresh_var, substitute
+    from jacopy.core.index import enter_site, leave_site
 
     in_site = free_vars(site)
     renamed_site, renamed_after = site, after
     renames = {}
-    for dummy in bound:
-        if binder_var(dummy) not in in_site:
+    for var, (_, dummy, _range) in scope.innermost().items():
+        if var not in in_site:
             continue
         fresh = fresh_var(dummy, avoid=(site, after, renamed_site, renamed_after))
         renamed_site = substitute(renamed_site, dummy, fresh)
         renamed_after = substitute(renamed_after, dummy, fresh)
-        renames[dummy] = fresh
+        renames[var] = fresh
     if renamed_site is site:
         return True
-    # the renamed variable keeps its binder: the same range under the fresh name
-    token = set_enclosing(tuple((renames.get(d, d), r) for d, r in enclosing_scope()))
+    token = enter_site(scope.renamed(renames))
     try:
         if not rule.matches(renamed_site):
             return False
@@ -738,7 +740,7 @@ def _alpha_invariant(rule, site: Expr, after: Expr, bound) -> bool:
             return True
         out = rule.rewrite(renamed_site)
     finally:
-        reset_enclosing(token)
+        leave_site(token)
     _discard_side(rule, renamed_site)
     return out == renamed_after or canonical_binder_key(out) == canonical_binder_key(renamed_after)
 
@@ -1083,15 +1085,15 @@ class ExpansionEngine:
         candidates.sort(key=lambda pair: pair[0])
         return candidates
 
-    def _fire(self, expr: Expr, candidates=None, *, bound=()):
+    def _fire(self, expr: Expr, candidates=None, *, scope=None):
         """``(rule, rewritten, registry facts, licence label)`` for the
         first matching rule at ``expr`` (among ``candidates`` when given,
         else the engine's own), or ``None`` — the first of
         :meth:`_firings`."""
-        fired = self._firings(expr, candidates, first_only=True, bound=bound)
+        fired = self._firings(expr, candidates, first_only=True, scope=scope)
         return fired[0] if fired else None
 
-    def _firings(self, expr: Expr, candidates=None, *, first_only: bool = False, bound=()):
+    def _firings(self, expr: Expr, candidates=None, *, first_only: bool = False, scope=None):
         """Every matching rule at ``expr`` in candidate order, as
         ``(rule, rewritten, registry facts, licence label)`` — THE firing
         gate (the expansion engine takes the first, the proof search all
@@ -1105,13 +1107,23 @@ class ExpansionEngine:
         requested, a candidate the declaration gate refuses is not a move
         (its error is raised only for the first-match engine).
 
-        ``bound`` — the dummies of the binders enclosing the site
-        (:func:`jacopy.core.traverse.iter_sites` with ``scopes=True``): a
-        firing is a move only when it does not CAPTURE them — when the
-        site mentions a bound variable the rule must fire the same way on
-        the site with that variable renamed fresh (an α-invariant,
-        schematic rewrite); a fact about one literal name (``e_a = Y``)
-        does not reach the bound occurrence of ``a`` (lane B gate 2 S-1)."""
+        ``scope`` — the :class:`~jacopy.core.index.Scope` of the site (the
+        binders enclosing it, :func:`jacopy.core.traverse.iter_sites` with
+        ``binders=True``; ``None``: a site no binder encloses). The gate
+        makes it THE scope the rules are asked in (a rule that judges a
+        label's membership reads the label's binder there,
+        :func:`jacopy.core.index.member`) — at a site without binders too,
+        so a firing nested in another firing never reads the outer site's
+        binders. A firing is a move only when it does not CAPTURE the
+        scope's variables — when the site mentions a bound variable the
+        rule must fire the same way on the site with that variable renamed
+        fresh (an α-invariant, schematic rewrite); a fact about one literal
+        name (``e_a = Y``) does not reach the bound occurrence of ``a``
+        (lane B gate 2 S-1)."""
+        from jacopy.core.index import EMPTY_SCOPE, enter_site, leave_site
+
+        scope = EMPTY_SCOPE if scope is None else scope
+        bound = scope.dummies()
         own = candidates is None
         candidates = self._candidates(expr) if own else [(None, d) for d in candidates]
         if own and isinstance(expr, Act):
@@ -1137,6 +1149,7 @@ class ExpansionEngine:
         ctx = current_context()
         memo = kind_cache(ctx[0] if ctx else None)
         memo.__enter__()
+        site_token = enter_site(scope)
         foreign = None  # does the site hold a caller's subclass of a concrete library class? (asked once)
         abstraction = None  # the site with its caller nodes abstracted (K-SAG lane E), made once
         try:
@@ -1187,7 +1200,7 @@ class ExpansionEngine:
                                             _discard_side(d, site)
                                             continue
                                     after = d.rewrite(site)
-                                    captures = bool(bound) and not _alpha_invariant(d, site, after, bound)
+                                    captures = bool(scope) and not _alpha_invariant(d, site, after, scope)
                                 except budget:
                                     raise
                                 except Exception:  # noqa: BLE001 - THE engine boundary on the abstract site
@@ -1263,7 +1276,7 @@ class ExpansionEngine:
                         _rule_raised(d, exc)
                         _discard_side(d, expr)
                         continue
-                    if bound and not _alpha_invariant(d, expr, after, bound):
+                    if scope and not _alpha_invariant(d, expr, after, scope):
                         _discard_side(d, expr)
                         continue
                     # the STEP's hypotheses: the fired rule's own reads
@@ -1272,6 +1285,7 @@ class ExpansionEngine:
                         break
             return out
         finally:
+            leave_site(site_token)
             memo.__exit__(None, None, None)
             # the WHOLE log reaches an enclosing log: when this engine
             # runs inside another rule's decision, that decision also
@@ -1279,7 +1293,7 @@ class ExpansionEngine:
             # (proof-trust-2 #1; the earlier r3 #6 slice dropped them)
             end_reads(log)
 
-    def _build_step(self, expr: Expr, after: Expr, d: Definition, label=None) -> ProofStep:
+    def _build_step(self, expr: Expr, after: Expr, d: Definition, label=None, scope=None) -> ProofStep:
         """Create the :class:`ProofStep` for a fired rewrite, with mode-dependent children.
 
         The engine's opaque operand (K-SAG lane E) never enters a step: a
@@ -1350,9 +1364,7 @@ class ExpansionEngine:
         # the licence label from the firing gate (sealed into the step's state)
         step._licence = label
         # the binders the firing site lies under (what the replay may substitute the step under)
-        from jacopy.core.binding import enclosing_scope
-
-        step._scope = enclosing_scope()
+        step._scope = () if scope is None else scope.pairs()
         if is_library_engine(self):
             # minted only by the library engine's own matching/rewriting
             # path (an engine subclass could hand any ``after``) — and only
@@ -1379,29 +1391,24 @@ class ExpansionEngine:
         :func:`jacopy.core.traverse.iter_sites` (shared with the proof
         search and the chain replay).
         """
-        from jacopy.core.binding import reset_enclosing, scope_of, set_enclosing
+        from jacopy.core.index import scope_under
 
         with self._context():
-            for site, rebuild, binders in iter_sites(expr, scopes="binders"):
-                if not binders:
-                    step = self._fire_and_build(site)
-                else:
-                    # a rule may ask the binder of a label bound outside its site (enclosing_range)
-                    token = set_enclosing(scope_of(binders))
-                    try:
-                        step = self._fire_and_build(site, bound=tuple(b.dummy for b in binders))
-                    finally:
-                        reset_enclosing(token)
+            for site, rebuild, binders in iter_sites(expr, binders=True):
+                # the site's scope: what a rule asks of a label bound outside its site, and what a firing
+                # there must not capture (the gate, _firings)
+                step = (self._fire_and_build(site, scope=scope_under(binders)) if binders
+                        else self._fire_and_build(site))
                 if step is not None:
                     return rebuild(step.after), step
         return expr, None
 
-    def _fire_and_build(self, expr: Expr, candidates=None, bound=()) -> Optional[ProofStep]:
-        fired = self._fire(expr, candidates, bound=bound) if bound else self._fire(expr, candidates)
+    def _fire_and_build(self, expr: Expr, candidates=None, scope=None) -> Optional[ProofStep]:
+        fired = self._fire(expr, candidates, scope=scope) if scope else self._fire(expr, candidates)
         if fired is None:
             return None
         d, after, facts, label = fired
-        step = self._build_step(expr, after, d, label)
+        step = self._build_step(expr, after, d, label, scope)
         if facts:
             step._registry_facts = facts
         return step

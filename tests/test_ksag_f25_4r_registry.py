@@ -313,9 +313,10 @@ def _components():
 
     reg = PropertyRegistry()
     (f,) = functions("f", registry=reg)
-    fr = mkframe()
+    fr = mkframe(index_base=0)  # the positions "0", "1" of the data sets below
     c1, c2 = connection(), connection("∇'")
-    G = lambda cn: FC.ConnectionCoefficient(cn.name, fr.name, "0", "0", "1")  # noqa: E731
+    G = lambda cn: FC.ConnectionCoefficient(cn.name, fr.name, "0", "0", "1",  # noqa: E731
+                                            index_base=fr.index_base)
     return reg, f, fr, c1, c2, G
 
 

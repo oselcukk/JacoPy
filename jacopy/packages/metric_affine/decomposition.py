@@ -115,7 +115,7 @@ class ConnectionFrameDecompositionDefinition(Definition):
                 ConnectionCoefficient(
                     self._conn.name, self._frame.name, s, b, c,
                     bundle=self._frame.bundle, connection_bundle=self._conn.bundle,
-                    connection_structure=self._conn.structure,
+                    connection_structure=self._conn.structure, index_base=self._frame.index_base,
                 ),
                 self._frame.field(s),
             ),
@@ -164,7 +164,8 @@ class BracketFrameDecompositionDefinition(Definition):
             FrameIndex(s),
             self._frame,
             Product(
-                AnholonomyCoefficient(self._frame.name, s, a, b, bundle=self._frame.bundle),
+                AnholonomyCoefficient(self._frame.name, s, a, b, bundle=self._frame.bundle,
+                                      index_base=self._frame.index_base),
                 self._frame.field(s),
             ),
         )

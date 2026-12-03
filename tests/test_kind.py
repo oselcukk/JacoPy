@@ -87,7 +87,7 @@ def test_calculus_operators_shift_degrees(cast):
 
 
 def test_frame_fields_carry_their_bundle():
-    fr = frame(bundle=TangentBundle(dim=3))
+    fr = frame(bundle=TangentBundle(dim=3), index_base=0)  # the positions 0, 1, 2
     k = kind_of(fr.dual().field("0"))
     assert k.kind == "form" and k.degree == 1 and k.bundle.dim == 3
     assert kind_of(fr.field("1")).kind == "vector"

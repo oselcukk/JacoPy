@@ -50,7 +50,7 @@ from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.central.objects.connection import Connection
-from jacopy.central.objects.frame import Frame, IndexLike, frame_index_str
+from jacopy.central.objects.frame import Frame, IndexLike, frame_index_str, stored_index_base
 from jacopy.packages.metric_affine.metric import (
     Metric,
     MetricValue,
@@ -65,10 +65,10 @@ class NonMetricityForm(Atom):
     defined by its evaluation ``Q_ab(v) := Q(∇,g)(v, e_a, e_b)``
     [ADM (2.12)]. Its identity holds its three parents whole: the
     connection (name, bundle; on TM a connection has no structure), the
-    metric (name, bundle) and the frame (name, bundle)."""
+    metric (name, bundle) and the frame (name, bundle, index base)."""
 
     __slots__ = ("_connection_name", "_metric_name", "_frame_name", "_a", "_b",
-                 "_connection_bundle", "_metric_bundle", "_frame_bundle")
+                 "_connection_bundle", "_metric_bundle", "_frame_bundle", "_index_base")
 
     #: one slot — trivially alternating (``admits_alternation``)
     alternating_values = True
@@ -84,8 +84,10 @@ class NonMetricityForm(Atom):
         connection_bundle=None,
         metric_bundle=None,
         frame_bundle=None,
+        index_base=None,
     ) -> None:
         from jacopy.central.objects.bundle import TM
+        from jacopy.central.objects.frame import _index_base, check_frame_indices
         from jacopy.central.objects.operand import unify_bundles  # noqa: WPS433  (THE typing identity, KS-9)
 
         bundles = tuple(B if B is not None else TM for B in (connection_bundle, metric_bundle, frame_bundle))
@@ -100,9 +102,12 @@ class NonMetricityForm(Atom):
         self._connection_name = connection_name
         self._metric_name = metric_name
         self._frame_name = frame_name
-        self._a = a
-        self._b = b
+        self._a = frame_index_str(a)
+        self._b = frame_index_str(b)
         self._connection_bundle, self._metric_bundle, self._frame_bundle = bundles
+        self._index_base = _index_base(index_base)
+        check_frame_indices(frame_name, self._frame_bundle, self._index_base, (self._a, self._b),
+                            "non-metricity 1-form")
 
     @property
     def connection_name(self) -> str:
@@ -135,7 +140,7 @@ class NonMetricityForm(Atom):
 
     @property
     def frame_identity(self):
-        return (self._frame_name, self._frame_bundle)
+        return (self._frame_name, self._frame_bundle, stored_index_base(self))
 
     @property
     def lower(self) -> Tuple[str, str]:
@@ -155,6 +160,7 @@ class NonMetricityForm(Atom):
             self._connection_bundle,
             self._metric_bundle,
             self._frame_bundle,
+            stored_index_base(self),
         )
 
     def _repr_inner(self) -> str:
@@ -180,6 +186,7 @@ class NonMetricityForm(Atom):
             connection_bundle=self._connection_bundle,
             metric_bundle=self._metric_bundle,
             frame_bundle=self._frame_bundle,
+            index_base=stored_index_base(self),
         )
 
 
@@ -195,7 +202,7 @@ def nonmetricity_form(
     g = as_metric_context(g)
     return NonMetricityForm(
         conn.name, g.name, fr.name, frame_index_str(a), frame_index_str(b),
-        connection_bundle=conn.bundle, metric_bundle=g.bundle, frame_bundle=fr.bundle,
+        connection_bundle=conn.bundle, metric_bundle=g.bundle, frame_bundle=fr.bundle, index_base=fr.index_base,
     )
 
 

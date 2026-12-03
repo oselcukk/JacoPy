@@ -1044,9 +1044,9 @@ def _zero_kind_structural(e, slot, reg):
 def _finite_frame_sum(e) -> bool:
     """``e`` is the library :class:`~jacopy.core.indexed_sum.IndexedSum`
     over a frame / coframe index range (a finite sum); a sum over the
-    unbounded range ``None`` (every label is in it, it is not known to be
-    finite: :func:`jacopy.central.calculus.indexed_rules.range_holds`) or an
-    opaque object may be a series and is not judged."""
+    unrestricted range ``None`` (every label is in it, it is not known to be
+    finite: :data:`jacopy.core.index.UNIVERSE`) or an opaque object may be
+    a series and is not judged."""
     from jacopy.central.objects.frame import Coframe, Frame, FrameIndex
     from jacopy.core.indexed_sum import IndexedSum
 

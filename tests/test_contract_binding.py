@@ -229,10 +229,16 @@ def test_reserved_index_labels_are_refused():
         kronecker_delta("a", "\x00b0")
     with pytest.raises(BinderCaptureError):
         FrameIndex("\x00b0")
-    # ... and, for an atom built around the label constructors, where it is keyed
+    # ... by the atom's own constructor (it asks the same label constructor since K-SAG F26-T fix round 9) ...
     from jacopy.central.objects.frame import KroneckerDelta
 
-    S = IndexedSum(FrameIndex("a"), IRANGE, KroneckerDelta("a", "\x00b0") * kronecker_delta("a", "c"))
+    with pytest.raises(BinderCaptureError):
+        KroneckerDelta("a", "\x00b0")
+    # ... and, for an atom restored around the constructors (a saved state), where it is keyed
+    forged = KroneckerDelta.__new__(KroneckerDelta)
+    object.__setattr__(forged, "_upper", "a")
+    object.__setattr__(forged, "_lower", "\x00b0")
+    S = IndexedSum(FrameIndex("a"), IRANGE, forged * kronecker_delta("a", "c"))
     with pytest.raises(BinderCaptureError):
         canonical_binder_key(S)
 

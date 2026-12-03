@@ -54,6 +54,7 @@ from jacopy.central.objects.frame import (
     FrameField,
     IndexLike,
     frame_index_str,
+    frame_of,
 )
 from jacopy.central.tangent.exterior import d
 from jacopy.central.tangent.lie_bracket import lie_bracket
@@ -68,23 +69,27 @@ class AnholonomyCoefficient(Atom):
     the frame Jacobi identity is made of.
     """
 
-    __slots__ = ("_frame_name", "_upper", "_first", "_second", "_bundle")
+    __slots__ = ("_frame_name", "_upper", "_first", "_second", "_bundle", "_index_base")
 
     def __init__(
-        self, frame_name: str, upper: str, first: str, second: str, *, bundle=None
+        self, frame_name: str, upper: str, first: str, second: str, *, bundle=None, index_base=None
     ) -> None:
         from jacopy.central.objects.bundle import TM, Bundle
+        from jacopy.central.objects.frame import _index_base, check_frame_indices
 
         if bundle is not None and not isinstance(bundle, Bundle):
             raise TypeError("bundle must be a Bundle instance")
         self._frame_name = frame_name
-        self._upper = upper
-        self._first = first
-        self._second = second
-        # the FRAME is (name, bundle) (K-SAG 2.5 lane K): γ of a same-named
-        # frame on another bundle is another coefficient. The default is TM
-        # (the default of Frame); library constructors always pass it.
+        self._upper = frame_index_str(upper)
+        self._first = frame_index_str(first)
+        self._second = frame_index_str(second)
+        # the FRAME is (name, bundle, index base) (K-SAG 2.5 lane K): γ of a
+        # same-named frame on another bundle is another coefficient. The
+        # default is TM (the default of Frame); library constructors always
+        # pass it.
         self._bundle = bundle if bundle is not None else TM
+        self._index_base = _index_base(index_base)
+        check_frame_indices(frame_name, self._bundle, self._index_base, self.index_names, "anholonomy coefficient")
 
     @property
     def frame_name(self) -> str:
@@ -97,8 +102,10 @@ class AnholonomyCoefficient(Atom):
 
     @property
     def frame_identity(self):
-        """``(frame name, bundle)`` — read by :meth:`Frame.owns`."""
-        return (self._frame_name, self._bundle)
+        """``(frame name, bundle, index base)`` — read by :meth:`Frame.owns`."""
+        from jacopy.central.objects.frame import stored_index_base
+
+        return (self._frame_name, self._bundle, stored_index_base(self))
 
     @property
     def upper(self) -> str:
@@ -113,7 +120,9 @@ class AnholonomyCoefficient(Atom):
         return Degree.const(0)
 
     def _key(self) -> Any:
-        return (self._frame_name, self._upper, self._first, self._second, self._bundle)
+        from jacopy.central.objects.frame import stored_index_base
+
+        return (self._frame_name, self._upper, self._first, self._second, self._bundle, stored_index_base(self))
 
     def _repr_inner(self) -> str:
         # Include the frame name for non-default frames so two frames'
@@ -140,7 +149,8 @@ class AnholonomyCoefficient(Atom):
         )
         if renamed is None:
             return self
-        return AnholonomyCoefficient(self._frame_name, *renamed, bundle=self._bundle)
+        return AnholonomyCoefficient(self._frame_name, *renamed, bundle=self._bundle,
+                                     index_base=self._index_base)
 
 
 def anholonomy_coefficient(
@@ -161,8 +171,8 @@ def anholonomy_coefficient(
     if a == b:
         return Integer(0)
     if a > b:
-        return Neg(AnholonomyCoefficient(fr.name, c, b, a, bundle=fr.bundle))
-    return AnholonomyCoefficient(fr.name, c, a, b, bundle=fr.bundle)
+        return Neg(AnholonomyCoefficient(fr.name, c, b, a, bundle=fr.bundle, index_base=fr.index_base))
+    return AnholonomyCoefficient(fr.name, c, a, b, bundle=fr.bundle, index_base=fr.index_base)
 
 
 # --------------------------------------------------------------------- #
@@ -203,15 +213,14 @@ class FrameBracketCoefficientDefinition(Definition):
             isinstance(X.X, FrameField) and isinstance(X.Y, FrameField)
         ):
             return False
-        # THE frame identity test (name + bundle): the legs are fields of
-        # the coframe's own frame
-        fr = Frame(alpha.base_name, bundle=alpha.bundle)
+        # THE frame identity test (name, bundle, index base): the legs are
+        # fields of the coframe's own frame
+        fr = frame_of(alpha)
         return fr.owns(X.X) and fr.owns(X.Y)
 
     def rewrite(self, expr: Expr) -> Expr:
         alpha, br = pairing_roles(expr, lambda x: isinstance(x, CoframeField))
-        fr = Frame(alpha.base_name, bundle=alpha.bundle)
-        return anholonomy_coefficient(fr, alpha.index, br.X.index, br.Y.index)
+        return anholonomy_coefficient(frame_of(alpha), alpha.index, br.X.index, br.Y.index)
 
 
 class HolonomicFrameDefinition(Definition):

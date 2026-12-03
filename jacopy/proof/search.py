@@ -157,19 +157,12 @@ def _definition_moves(
     child of the whole-expression step."""
     at_site = is_library_engine(engine)
     moves: List[Tuple[Expr, ProofStep]] = []
-    from jacopy.core.binding import reset_enclosing, scope_of, set_enclosing
+    from jacopy.core.index import scope_under
 
-    for site, rebuild, binders in iter_sites(root, scopes="binders"):
-        # a rule may ask the binder of a label bound outside its site (enclosing_range)
-        token = set_enclosing(scope_of(binders)) if binders else None
-        try:
-            firings = engine._firings(site, bound=tuple(b.dummy for b in binders))
-            built = [(engine._build_step(site, after_sub, d, label), after_sub, facts)
-                     for d, after_sub, facts, label in firings]
-        finally:
-            if token is not None:
-                reset_enclosing(token)
-        for local, after_sub, facts in built:
+    for site, rebuild, binders in iter_sites(root, binders=True):
+        scope = scope_under(binders)  # what the gate asks the rules in, and what a firing must not capture
+        for d, after_sub, facts, label in engine._firings(site, scope=scope):
+            local = engine._build_step(site, after_sub, d, label, scope)
             if facts:
                 local._registry_facts = facts
             after_root = rebuild(after_sub)

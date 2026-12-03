@@ -9,9 +9,9 @@ Usage sketch::
 
     fr = frame()
     data = ComponentInput(fr, dim=2, connection=conn, metric=g)
-    data.set_gamma("0", "0", "1", f)        # Γ^0_{01} = f
-    data.set_metric("0", "0", Integer(1))   # g_00 = 1
-    data.set_metric("1", "1", h)            # g_11 = h
+    data.set_gamma(1, 1, 2, f)        # Γ^1_{12} = f
+    data.set_metric(1, 1, Integer(1))   # g_11 = 1
+    data.set_metric(2, 2, h)            # g_22 = h
     value = data.evaluate(some_component_expr, registry=reg)
 
 Rules of the game:
@@ -87,8 +87,11 @@ class ComponentInput:
         self._pi = pi
         self._total = bool(total)
         self._holonomic = bool(holonomic)
+        # the frame's positions: its declared index base on, ``dim`` of them (the frame's own declaration,
+        # jacopy.core.index; a frame built with index_base=0 enumerates 0 … dim−1)
+        base = fr.index_base
         self._indices: Tuple[str, ...] = (
-            tuple(str(i) for i in range(dim))
+            tuple(str(i) for i in range(base, base + dim))
             if dim is not None
             else ()
         )
@@ -113,6 +116,25 @@ class ComponentInput:
             )
         return v
 
+    def _labels(self, *indices) -> Tuple[str, ...]:
+        """The stored texts of the labels a setter is given (THE label
+        constructor, :func:`jacopy.core.index.index_label`); a position that
+        is not one of the data set's declared positions is refused — it would
+        name a component the frame does not have."""
+        from jacopy.core.index import index_label
+
+        labels = tuple(index_label(i) for i in indices)
+        if self._dim is not None:
+            base = self._frame.index_base
+            for label in labels:
+                if label.is_position and not base <= label.position < base + self._dim:
+                    raise ValueError(
+                        f"{label.text} is not a position of this data set: the frame {self._frame.name!r} holds "
+                        f"the positions {base} … {base + self._dim - 1} (index_base={base}, dim {self._dim}); "
+                        "declare another first position with frame(..., index_base=…)"
+                    )
+        return tuple(label.text for label in labels)
+
     def set_gamma(self, upper, first, second, value) -> None:
         """``Γ^upper_{first second} := value`` — the coefficients of THE
         connection of this data set: Γ components belong to one connection
@@ -123,9 +145,7 @@ class ComponentInput:
             raise ValueError(
                 "Γ components belong to a connection: pass connection= to ComponentInput"
             )
-        self._gamma[
-            (str(upper), str(first), str(second))
-        ] = self._value(value)
+        self._gamma[self._labels(upper, first, second)] = self._value(value)
 
     def set_anholonomy(
         self, upper, first, second, value
@@ -146,7 +166,7 @@ class ComponentInput:
         from jacopy.algorithms.simplify import simplify
         from jacopy.core.expr import Neg
 
-        c, a, b = str(upper), str(first), str(second)
+        c, a, b = self._labels(upper, first, second)
         v = self._value(value)
         if a == b:
             if v != Integer(0) and simplify(v) != Integer(0):
@@ -168,8 +188,9 @@ class ComponentInput:
     def set_metric(self, a, b, value) -> None:
         """``g_{ab} := value`` (symmetric: both orders stored)."""
         v = self._value(value)
-        self._metric_components[(str(a), str(b))] = v
-        self._metric_components[(str(b), str(a))] = v
+        a, b = self._labels(a, b)
+        self._metric_components[(a, b)] = v
+        self._metric_components[(b, a)] = v
 
     def set_pi(self, a, b, value) -> None:
         """``θ^{ab} := value`` (antisymmetric: the swapped order
@@ -177,8 +198,9 @@ class ComponentInput:
         from jacopy.core.expr import Neg
 
         v = self._value(value)
-        self._pi_components[(str(a), str(b))] = v
-        self._pi_components[(str(b), str(a))] = (
+        a, b = self._labels(a, b)
+        self._pi_components[(a, b)] = v
+        self._pi_components[(b, a)] = (
             Integer(0) if v == Integer(0) else Neg(v)
         )
 

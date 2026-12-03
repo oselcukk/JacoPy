@@ -470,7 +470,9 @@ def prove_projector_differs_from_pr2_on_a_frame(
 ) -> Tuple[ProofResult, ProofResult, ProofResult]:
     """THE FINDING on [MC Prop 4.2], certified by a WITNESS: on a frame
     ``(e_a)`` of declared dimension ``dim ≥ 2`` take ``B = e⁰ ∧ e¹``
-    and ``U = e₀``. Then the form component of
+    and ``U = e₀``, writing ``e₀``, ``e₁`` for the frame's first two fields
+    (the positions ``index_base`` and ``index_base + 1``: ``e_1``, ``e_2``
+    on a frame with the default base). Then the form component of
     ``P_B(U, 0) − pr₂(U, 0) = (0, ι_{e₀}(e⁰ ∧ e¹))`` paired with ``e₁``
     normalizes to the literal ``1`` (and with ``e₀`` to ``0``): the gap
     is a 1-form with value 1 on a basis vector, hence non-zero by
@@ -498,8 +500,10 @@ def prove_projector_differs_from_pr2_on_a_frame(
     from jacopy.core.wedge import Wedge
 
     co = fr.dual()
-    e0, e1 = fr.field("0"), fr.field("1")
-    B = Wedge(co.field("0"), co.field("1"))
+    # the frame's first two positions (its declared index base on; ``e₀``, ``e₁`` below are these two fields)
+    first, second = fr.index_base, fr.index_base + 1
+    e0, e1 = fr.field(first), fr.field(second)
+    B = Wedge(co.field(first), co.field(second))
     gap_vec, gap_form = _pair_diff(b_field_projector(B, e0, Integer(0), registry=registry), (Integer(0), Integer(0)))
     engine = _engine(registry, concrete_frame=(fr, dim))
     # three claims, each its own goal (J-019) and the RECORDED engine

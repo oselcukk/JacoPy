@@ -55,7 +55,8 @@ def _frame_by_name(monkeypatch):
     import importlib
 
     fr = importlib.import_module("jacopy.central.objects.frame")
-    monkeypatch.setattr(fr, "_same_frame", lambda name, bundle, node: (fr.frame_identity_of(node) or (None,))[0] == name)
+    monkeypatch.setattr(fr, "_same_frame",
+                        lambda name, bundle, index_base, node: (fr.frame_identity_of(node) or (None,))[0] == name)
 
 
 @pytest.fixture
@@ -396,12 +397,16 @@ def test_L44_a_total_component_input_needs_a_dimension():
         ComponentInput(Frame("e"), holonomic=True)
     from jacopy.central.objects import connection
 
-    data = ComponentInput(Frame("e"), dim=2, total=True, connection=connection())
+    zero_based = Frame("e", index_base=0)  # the positions "0", "1"
+    data = ComponentInput(zero_based, dim=2, total=True, connection=connection())
     assert data.gamma(("0", "0", "1")) == Integer(0)
     # Γ zeros belong to a connection: a total set without one states none (K-SAG F25-4 lane R)
-    assert ComponentInput(Frame("e"), dim=2, total=True).gamma(("0", "0", "1")) is None
+    assert ComponentInput(zero_based, dim=2, total=True).gamma(("0", "0", "1")) is None
     assert data.gamma(("s", "0", "1")) is None  # a bound label is never a position
-    assert ComponentInput(Frame("e")).gamma(("0", "0", "1")) is None
+    assert ComponentInput(zero_based).gamma(("0", "0", "1")) is None
+    # the default frame holds the positions 1, 2: "0" is no position of it, "1" and "2" are
+    one_based = ComponentInput(Frame("e"), dim=2, total=True, connection=connection())
+    assert one_based.gamma(("1", "1", "2")) == Integer(0) and one_based.gamma(("0", "0", "1")) is None
 
 
 # --------------------------------------------------------------------- #

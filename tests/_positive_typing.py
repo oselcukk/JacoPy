@@ -76,8 +76,8 @@ def install():
         return
     orig = X.ExpansionEngine._firings
 
-    def _firings(self, expr, candidates=None, *, first_only=False, bound=()):
-        out = orig(self, expr, candidates, first_only=first_only, bound=bound)
+    def _firings(self, expr, candidates=None, *, first_only=False, scope=None):
+        out = orig(self, expr, candidates, first_only=first_only, scope=scope)
         if not _STATE["on"]:
             return out
         for d, *_ in out:

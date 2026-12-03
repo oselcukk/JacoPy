@@ -18,7 +18,8 @@ these are their definitional semantics:
 * :class:`KroneckerContractionDefinition` — ``Σ_s δ^s_c · t(s) →
   t(c)`` (and ``Σ_s δ^s_c → 1``): the bound index contracts against a
   Kronecker delta via the name-based substitution protocol, when the
-  range holds ``c`` (:func:`range_holds`).
+  range holds ``c`` (:func:`index_in_range`, THE membership judgment of
+  :mod:`jacopy.core.index`).
 
 Which occurrence is bound is decided ONCE, by
 :mod:`jacopy.core.binding` (free variables, capture-avoiding
@@ -31,6 +32,7 @@ from __future__ import annotations
 from typing import Optional
 
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
+from jacopy.core.index import empty
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
@@ -52,89 +54,15 @@ def contains_index(expr: Expr, name: str) -> bool:
     return BoundVar("index", name) in free_vars(expr)
 
 
-def range_holds(range_, label: str) -> Optional[bool]:
-    """Is the index ``label`` in the summation range ``range_``? ``True``,
-    ``False`` or undecided (``None``; a rule that needs membership does not
-    fire). Read from the label's BINDER first: a label bound by a sum
-    enclosing the site (:func:`jacopy.core.binding.enclosing_range`) is in
-    ``range_`` when its binder's whole range is (:func:`range_within`) —
-    its spelling says nothing. A label free in the whole expression
-    (:func:`_free_label_in`):
+def index_in_range(text: str, range_) -> bool:
+    """Is the index an indexed atom stores as ``text`` in the summation
+    range ``range_`` at the site the rule is asked about? THE membership
+    judgment (:func:`jacopy.core.index.member`, read from the typed label
+    and range and the site's binders); a rule that needs membership fires
+    only on a decided "in"."""
+    from jacopy.core.index import IN, label_of_text, member
 
-    * a frame or coframe of known rank n holds its positions ``0 … n−1``
-      (an integer label: the positions :class:`ComponentInput` and the
-      model checker enumerate); a symbolic label, or any label of a frame
-      of symbolic rank, is an index of the frame — the free-index
-      convention, under which ``Σ_s δ^s_c α(e_s) = α(e_c)``;
-    * an explicit range — a tuple or frozenset of labels (an ``int`` is the
-      label it spells; a range is a SET: a repeated label is refused when the
-      sum is built; a Python ``range`` of positions is built as the tuple of
-      them, ``range(0)`` as the empty one) — holds the labels it lists; an
-      empty one holds none (``False``); a label it does not list is
-      undecided (a name not listed may still denote a listed position);
-    * ``None`` is THE unbounded range: every index label is in it (and it is
-      not known to be finite: a sum over it is not judged as a finite sum).
-
-    Any other range decides nothing."""
-    from jacopy.core.binding import enclosing_range
-
-    bound, outer = enclosing_range(label)
-    if bound:
-        return range_within(outer, range_)
-    return _free_label_in(range_, label)
-
-
-def _listed(range_) -> Optional[frozenset]:
-    """The labels an EXPLICIT range lists (``None`` for any other range; a
-    Python ``range`` is made a tuple when the sum is built)."""
-    if type(range_) not in (tuple, frozenset):
-        return None
-    return frozenset(x if type(x) is str else str(x) for x in range_ if type(x) in (str, int))
-
-
-def _free_label_in(range_, label: str) -> Optional[bool]:
-    """Membership of a label no enclosing sum binds (:func:`range_holds`)."""
-    from jacopy.central.objects.frame import Coframe, Frame
-
-    if range_ is None:
-        return True
-    if isinstance(range_, (Frame, Coframe)):
-        rank = range_.bundle.dim
-        if rank is None or not label.isdigit():
-            return True
-        return int(label) < rank
-    listed = _listed(range_)
-    if listed is None:
-        return None
-    if not listed:
-        return False
-    return True if label in listed else None
-
-
-def range_within(outer, inner) -> Optional[bool]:
-    """Is every label of the range ``outer`` (the binder of a label) in the
-    range ``inner``? ``True`` for the same frame, a frame or coframe of the
-    same bundle (one index set), an explicit range whose every label
-    ``inner`` holds, or the frame positions an explicit ``inner`` lists in
-    full; a frame of another bundle decides nothing (``None``: a δ between
-    the indices of two bundles' frames is a component of a bundle map, the
-    sum stays as written)."""
-    from jacopy.central.objects.frame import Coframe, Frame
-    from jacopy.core.trust import same_bundle
-
-    if outer is None:
-        return True if inner is None else None
-    if isinstance(outer, (Frame, Coframe)):
-        if isinstance(inner, (Frame, Coframe)):
-            return True if same_bundle(outer.bundle, inner.bundle) else None
-        listed, rank = _listed(inner), outer.bundle.dim
-        if listed is not None and rank is not None and all(str(k) in listed for k in range(rank)):
-            return True
-        return True if inner is None else None
-    listed = _listed(outer)
-    if listed is None:
-        return None
-    return True if all(_free_label_in(inner, x) is True for x in listed) else None
+    return member(label_of_text(text), range_) == IN
 
 
 def multiplies_between(factors, i: int, j: int, registry: Optional[PropertyRegistry] = None) -> bool:
@@ -155,14 +83,6 @@ def multiplies_between(factors, i: int, j: int, registry: Optional[PropertyRegis
         registry = ctx[0] if ctx is not None else None
     lo, hi = sorted((i, j))
     return all(is_pullable_scalar(c, registry, passes=()) for c in factors[lo + 1:hi])
-
-
-def _empty_range(range_) -> bool:
-    """The range holds no label (an explicit range that lists none, asked
-    of the range itself): the sum over it is the empty sum, ``0``,
-    whatever is summed."""
-    listed = _listed(range_)
-    return listed is not None and not listed
 
 
 class IndexedSumLinearityDefinition(Definition):
@@ -231,7 +151,7 @@ class IndexedSumLinearityDefinition(Definition):
         if not isinstance(expr, IndexedSum):
             return False
         body = expr.body
-        if isinstance(body, (Sum, Neg)) or body == Integer(0) or _empty_range(expr.range_):
+        if isinstance(body, (Sum, Neg)) or body == Integer(0) or empty(expr.range_):
             return True
         if isinstance(body, Product):
             split = self._split(expr)
@@ -247,7 +167,7 @@ class IndexedSumLinearityDefinition(Definition):
 
         if body == Integer(0):
             return Integer(0)
-        if _empty_range(expr.range_):
+        if empty(expr.range_):
             return Integer(0)  # the empty sum: no term is evaluated, none is dropped
         if isinstance(body, Sum):
             return Sum(*(rebuilt(c) for c in body.children))
@@ -447,7 +367,7 @@ class KroneckerContractionDefinition(Definition):
                 other = c.upper
             else:
                 continue
-            if range_holds(expr.range_, other) is not True:
+            if not index_in_range(other, expr.range_):
                 continue  # Σ_{s∈R} δ^s_b F(s) is F(b) only for b in R (gate r7 adversary S4)
             rest = factors[:k] + factors[k + 1 :]
             return sign, rest, other

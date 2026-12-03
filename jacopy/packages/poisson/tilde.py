@@ -464,27 +464,31 @@ class TildeAnholonomyCoefficient(Atom):
     bracket of two coframe fields decomposed against the frame
     (a genuine function, degree 0)."""
 
-    __slots__ = ("_pi", "_frame_name", "_first", "_second", "_lower", "_bundle")
+    __slots__ = ("_pi", "_frame_name", "_first", "_second", "_lower", "_bundle", "_index_base")
 
     #: The owner structure's bivector: identity, never walked nor
     #: substituted (field contract, K1-16).
     reference_fields = ("_pi",)
 
     def __init__(
-        self, pi, frame_name: str, first: str, second: str, lower: str, *, bundle=None
+        self, pi, frame_name: str, first: str, second: str, lower: str, *, bundle=None, index_base=None
     ) -> None:
         from jacopy.central.objects.bundle import TM, Bundle
+        from jacopy.central.objects.frame import _index_base, check_frame_indices
 
         if bundle is not None and not isinstance(bundle, Bundle):
             raise TypeError("bundle must be a Bundle instance")
         self._pi = pi
         self._frame_name = frame_name
-        self._first = first
-        self._second = second
-        self._lower = lower
-        # the FRAME is (name, bundle) — T2b L1-5: a same-named frame of
-        # another bundle has other coefficients (default TM, as Frame)
+        self._first = frame_index_str(first)
+        self._second = frame_index_str(second)
+        self._lower = frame_index_str(lower)
+        # the FRAME is (name, bundle, index base) — T2b L1-5: a same-named
+        # frame of another bundle has other coefficients (default TM, as Frame)
         self._bundle = bundle if bundle is not None else TM
+        self._index_base = _index_base(index_base)
+        check_frame_indices(frame_name, self._bundle, self._index_base, self.index_names,
+                            "tilde anholonomy coefficient")
 
     @property
     def frame_name(self) -> str:
@@ -496,8 +500,10 @@ class TildeAnholonomyCoefficient(Atom):
 
     @property
     def frame_identity(self):
-        """``(frame name, bundle)`` — read by :meth:`Frame.owns`."""
-        return (self._frame_name, self._bundle)
+        """``(frame name, bundle, index base)`` — read by :meth:`Frame.owns`."""
+        from jacopy.central.objects.frame import stored_index_base
+
+        return (self._frame_name, self._bundle, stored_index_base(self))
 
     @property
     def degree(self) -> Degree:
@@ -516,6 +522,8 @@ class TildeAnholonomyCoefficient(Atom):
         return (self._first, self._second, self._lower)
 
     def _key(self) -> Any:
+        from jacopy.central.objects.frame import stored_index_base
+
         return (
             self._pi,
             self._frame_name,
@@ -523,6 +531,7 @@ class TildeAnholonomyCoefficient(Atom):
             self._second,
             self._lower,
             self._bundle,
+            stored_index_base(self),
         )
 
     def _repr_inner(self) -> str:
@@ -547,9 +556,9 @@ def tilde_anholonomy_coefficient(
         return Integer(0)
     if a > b:
         return Neg(
-            TildeAnholonomyCoefficient(P.pi, fr.name, b, a, c, bundle=fr.bundle)
+            TildeAnholonomyCoefficient(P.pi, fr.name, b, a, c, bundle=fr.bundle, index_base=fr.index_base)
         )
-    return TildeAnholonomyCoefficient(P.pi, fr.name, a, b, c, bundle=fr.bundle)
+    return TildeAnholonomyCoefficient(P.pi, fr.name, a, b, c, bundle=fr.bundle, index_base=fr.index_base)
 
 
 class TildeAnholonomyDefinition(Definition):

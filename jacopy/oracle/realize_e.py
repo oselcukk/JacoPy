@@ -53,7 +53,7 @@ from jacopy.oracle.realize import (
     norm,
     register,
 )
-from jacopy.oracle.values import EFormV, FormV, SecV, VecV
+from jacopy.oracle.values import EFormV, FormV, SecV, VecV, position_of
 
 # --------------------------------------------------------------------- #
 # Helpers                                                                #
@@ -157,9 +157,28 @@ def _oneform_comps(om: EFormV, R, r):
 
 
 def _index(env, label, path):
+    """The value of an index label in this run, as a LABEL value (a frame
+    holds ``index_base … index_base+rank−1``): a position label is the
+    integer it names (a constant, never assigned); a name is the run's
+    assignment, or the value its enclosing sum gives it."""
+    position = position_of(label)
+    if position is not None:
+        return position
     if label not in env.indices:
         raise Unsupported("FrameIndex[unassigned]", path, label)
     return env.indices[label]
+
+
+def _slot(env, base, label, n, path):
+    """The model's 0-based slot of ``label`` on a frame whose declared first
+    position is ``base`` (the node's own ``index_base``): its value minus
+    the base; a value the frame does not hold is not modelled."""
+    if type(base) is not int:
+        raise Unsupported("FrameIndex[no index base]", path, label)
+    k = _index(env, label, path) - base
+    if not 0 <= k < n:
+        raise Unsupported("FrameIndex[out of range]", path)
+    return k
 
 
 # --------------------------------------------------------------------- #
@@ -521,9 +540,7 @@ def _frame_field(e, env, path):
     the bundle (det = 1); ``a`` is the run's value of the index label."""
     b = _frame_bundle(e)
     cols, _ = env.model.frame(e.base_name, b)
-    k = _index(env, e.index, path)
-    if k >= len(cols):
-        raise Unsupported("FrameIndex[out of range]", path)
+    k = _slot(env, e.index_base, e.index, len(cols), path)
     return VecV(cols[k]) if b is None else SecV(b, cols[k])
 
 
@@ -532,9 +549,7 @@ def _coframe_field(e, env, path):
     """``e^a``: the dual coframe, ``⟨e^a, e_b⟩ = δ^a_b``."""
     b = _frame_bundle(e)
     _, rows = env.model.frame(e.base_name, b)
-    k = _index(env, e.index, path)
-    if k >= len(rows):
-        raise Unsupported("FrameIndex[out of range]", path)
+    k = _slot(env, e.index_base, e.index, len(rows), path)
     if b is None:
         return norm(FormV({(i,): c for i, c in enumerate(rows[k]) if not c.is_zero}), env.R)
     from jacopy.oracle.models.algebroid import alt_form
@@ -555,8 +570,9 @@ def _anholonomy(e, env, path):
     if not is_tangent_bundle(e.bundle):
         raise Unsupported("AnholonomyCoefficient[non-TM frame]", path)
     cols, rows = env.model.frame(e.frame_name, None)
-    c = _index(env, e.upper, path)
-    a, b = (_index(env, x, path) for x in e.lower)
+    base = e.frame_identity[2]  # the frame's declared first position
+    c = _slot(env, base, e.upper, len(rows), path)
+    a, b = (_slot(env, base, x, len(cols), path) for x in e.lower)
     br = V.vf_bracket(R, cols[a], cols[b])
     return sum((rows[c][i] * br[i] for i in range(R.n)), R.zero())
 
@@ -584,10 +600,13 @@ def _indexed_sum(e, env, path):
         # restated independently): not modelled
         raise Unsupported("IndexedSum[dummy]", path)
     name = e.dummy.name
+    base = getattr(rng, "index_base", None)  # the frame's declared first position (the same declaration the
+    if type(base) is not int:                # library's membership judgment reads)
+        raise Unsupported("IndexedSum[range without an index base]", path)
     saved = env.indices.get(name)
     vals = []
     try:
-        for k in range(dim):
+        for k in range(base, base + dim):
             env.indices[name] = k
             vals.append(env.value(e.body, path + ("Σ", k)))
     finally:

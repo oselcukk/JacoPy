@@ -136,12 +136,22 @@ See {py:func}`jacopy.hodge`.
 | $\delta^a_b$ | `kronecker_delta("a", "b")` | upper, lower index | constant | `\delta^{a}_{b}` | 1 for equal indices |
 | $\sum_s\langle e^s,X\rangle e_s$ | `indexed_sum(s, e, ce.field("s")(X) * e.field("s"))` | dummy index; range (a frame); body | type of the body | `\sum_{s \in e} \langle e^{s},\, X \rangle \, e_{s}` | Equality is up to renaming of the dummy index |
 
-The Kronecker contraction $\sum_{s\in I}\delta^s_c\,t(s)=t(c)$ fires only when $c$ is in the range $I$. A label
-bound by an enclosing sum is in $I$ when its binder's range is contained in $I$ (the same frame, a frame or coframe
-of the same bundle, a subset of an explicit tuple); over a frame of another bundle the sum stays as written. A free
-integer label is a position $0,\dots,n-1$ of a frame of known rank $n$. A free symbolic label is, by convention, an
-index of the frame. An explicit range is a tuple (or frozenset) of labels; a repeated label is refused, and
-`range(n)` stands for the tuple of positions $0,\dots,n-1$.
+An index label is a **position** (an integer: `1`, `"1"` and `Integer(1)` are one label, `-1` is the integer $-1$)
+or a **name** (`"a"`). A spelling that looks like a number without being the integer (`"01"`, `"+1"`, `"1.0"`) is
+refused. The indices of a frame are the positions `index_base`, …, `index_base + n - 1`, where $n$ is the rank of its
+bundle and `index_base` is `1` unless the frame declares another (`jacopy.frame("e", index_base=0)`); a field or a
+component at another position of a frame of known rank is refused when it is built. The dummy of a sum is a name.
+
+The Kronecker contraction $\sum_{s\in I}\delta^s_c\,t(s)=t(c)$ fires only when $c$ is in the range $I$, and the
+inverse-metric contraction $\sum_{s}g^{as}g(e_s,e_c)=\delta^a_c$ asks the same question of $a$ and $c$. A position is
+in a frame of known rank when it is one of its positions; in a frame whose rank is not declared it is undecided and
+the sum stays as written. A label bound by an enclosing sum (the innermost one that binds the name) is in $I$ when
+its binder's range is contained in $I$: the same frame, a frame or coframe of the same bundle with the same
+`index_base`, a subset of an explicit range; over a frame of another bundle the sum stays as written. A name that
+no enclosing sum binds is, by convention, an index of the frame. An explicit range is a tuple (or frozenset) of
+labels: an element that is not a label and a repeated label are refused, it holds the labels it lists, and a
+position it does not list is outside it when it lists positions only. `range(1, n + 1)` stands for the tuple of
+positions $1,\dots,n$; `None` is the unrestricted range, which holds every label.
 
 ## Bundle endomorphisms
 

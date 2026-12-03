@@ -55,7 +55,7 @@ from jacopy.core.indexed_sum import IndexedSum
 from jacopy.oracle.models.algebroid import (
     AM, AS, CI, FAMILIES, J, LL, MI, MODELED, REG, RL, SP, build_structure, family_rank,
 )
-from jacopy.oracle.values import Unsupported
+from jacopy.oracle.values import Unsupported, position_of
 
 #: licensing rule CLASS (the first entry of its sealed key) → the
 #: declared axiom it states. Never the rule's display name (review M-4:
@@ -263,14 +263,30 @@ def _children(e):
             yield s
 
 
+def _node_index_base(e):
+    """The declared first position of the frame an indexed node belongs to
+    (a frame or coframe field, an anholonomy coefficient); ``None`` for a
+    Kronecker delta, which belongs to no frame."""
+    if isinstance(e, (FrameField, CoframeField)):
+        return e.index_base
+    if isinstance(e, AnholonomyCoefficient):
+        return e.frame_identity[2]
+    return None
+
+
 def scan_algebroid(*exprs, max_nodes: int = 20_000):
     """``(algebroid names, non-TM bundles, free index labels → bundle,
-    needs)`` where ``needs[name]`` ⊆ {"metric", "locality"} lists what
-    the equation's nodes require of the structure. Free labels are those
-    not bound by an enclosing IndexedSum."""
+    needs, free index labels → index base)`` where ``needs[name]`` ⊆
+    {"metric", "locality"} lists what the equation's nodes require of the
+    structure. Free labels are the NAMES not bound by an enclosing
+    IndexedSum (a position label is a constant, never assigned); a name's
+    index base is that of the first frame it is seen on (the frame's own
+    declaration, read from the node), and ``bases[None]`` that of the first
+    frame a sum runs over (what a name seen on no frame is given)."""
     names, bundles = set(), BundleSet()  # bundles by library identity, never by a bundle's __eq__/__hash__
     needs: Dict[str, set] = {}
     free: Dict[str, object] = {}
+    bases: Dict[str, int] = {}
     count = 0
     stack = [(e, frozenset()) for e in exprs]
     seen = set()
@@ -305,20 +321,28 @@ def scan_algebroid(*exprs, max_nodes: int = 20_000):
             if isinstance(e, AnholonomyCoefficient) or (
                     isinstance(e, (FrameField, CoframeField)) and is_tangent_bundle(b)):
                 needs.setdefault(None, set()).add("tm-frame")
+            base = _node_index_base(e)
             for lab in e.index_names:
+                if position_of(lab) is not None:
+                    continue
                 if lab not in bound and free.get(lab) is None:
                     # a label seen on an E-frame ranges over rank(E)
                     free[lab] = b
+                if lab not in bound and base is not None:
+                    bases.setdefault(lab, base)
         if isinstance(e, IndexedSum):
             nb = bound | ({e.dummy.name} if type(e.dummy) is FrameIndex else set())
             rb = getattr(e.range_, "bundle", None)
+            sum_base = getattr(e.range_, "index_base", None)
+            if type(sum_base) is int:
+                bases.setdefault(None, sum_base)
             if rb is not None and not is_tangent_bundle(rb):
                 bundles.add(rb)
             stack.append((e.body, nb))
             continue
         for c in _children(e):
             stack.append((c, bound))
-    return names, bundles, free, needs
+    return names, bundles, free, needs, bases
 
 
 # --------------------------------------------------------------------- #
@@ -386,6 +410,7 @@ class AlgebroidPlan:
         self.algebroids: Dict[str, dict] = {}  # name → info + target + plans
         self.bundles = BundleMap()  # non-TM bundle → algebroid name or None (keyed by bundle identity)
         self.free_labels: Dict[str, object] = {}
+        self.label_bases: Dict[str, int] = {}  # free label → the index base of the frame it was seen on
         self.notes: List[str] = []
 
     @property
@@ -418,9 +443,10 @@ class AlgebroidPlan:
 
 def plan_algebroids(lhs, rhs, owners, requires, chain, need: int):
     """Build the :class:`AlgebroidPlan` or raise :class:`Unsupported`."""
-    names, bundles, free, needs = scan_algebroid(lhs, rhs)
+    names, bundles, free, needs, bases = scan_algebroid(lhs, rhs)
     plan = AlgebroidPlan()
     plan.free_labels = free
+    plan.label_bases = bases
     if "tm-frame" in needs.get(None, ()) and algebroid_usage(requires, chain) is None:
         # the holonomic-frame rule ([e_a, e_b] → 0, anholonomy.py) is an
         # OWNERLESS assumption: with an unknown record it may have been
@@ -519,16 +545,24 @@ def leak_counter_plans(plan: AlgebroidPlan, need: int):
 # --------------------------------------------------------------------- #
 
 
-def index_assignments(free: Dict[str, object], dims: Dict[str, int], seed: int) -> List[Dict[str, int]]:
+def index_assignments(free: Dict[str, object], dims: Dict[str, int], seed: int,
+                      bases: Optional[Dict[str, int]] = None) -> List[Dict[str, int]]:
     """EVERY assignment of values to the free index labels (distinct
     labels may name the same index — ``kronecker_delta`` keeps ``δ^a_b``
-    symbolic, so equal and unequal values must all hold). More than
-    :data:`MAX_INDEX_ASSIGNMENTS` is UNSUPPORTED(index-sampling): a
-    sample could miss the one refuting assignment."""
+    symbolic, so equal and unequal values must all hold). A label takes the
+    index values of its frame: ``base … base+dim−1`` (``bases``: the index
+    base of the frame the label was seen on; for a label seen on no frame
+    — on Kronecker deltas only — that of the first frame a sum of the
+    equation runs over, ``bases[None]``, and 0 when there is none: nothing
+    then fixes a first position). More than :data:`MAX_INDEX_ASSIGNMENTS`
+    is UNSUPPORTED(index-sampling): a sample could miss the one refuting
+    assignment."""
     labels = sorted(free)
     if not labels:
         return [{}]
-    ranges = [range(dims[lab]) for lab in labels]
+    bases = bases or {}
+    fallback = bases.get(None, 0)
+    ranges = [range(bases.get(lab, fallback), bases.get(lab, fallback) + dims[lab]) for lab in labels]
     total = 1
     for r in ranges:
         total *= len(r)
