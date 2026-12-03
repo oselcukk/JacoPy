@@ -235,6 +235,9 @@ def e_cartan_second_sides(
     from jacopy.core.wedge import Wedge
     from jacopy.central.objects.frame import FrameIndex
 
+    if projector is None:  # both sides are stated with it: without one the helper stated d(∇) for d̂(∇) in silence
+        raise ValueError("e_cartan_second_sides: the second equation is stated with the locality projector of E^∇̂ "
+                         "(projector=); projected_d=False only puts d(∇) on the right-hand side")
     bound = bound_index_label(bound, a, b, c, d)
     derived = derived_algebroid(base, conn, projector=projector if projected_d else None)
     ec, ed = fr.field(c), fr.field(d)

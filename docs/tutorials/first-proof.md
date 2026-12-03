@@ -145,21 +145,19 @@ print(result.summary())
 ```text
 CLOSED: [X,(f * Y)]_VF(g) = ((X(f) * Y(g)) + (f * [X,Y]_VF(g)))  — under the assumptions below
   generality: generic-function
-  requires registry: registry declaration: Graded(degree=0) on f (a function; acts by multiplication)
   requires registry: registry declaration: Graded(degree=0) on g (a function; acts by multiplication)
-  requires registry: registry: relies on undeclared properties (X(f) has no Graded declared; Y(g) has no Graded declared; X(Y(g)) has no Graded declared; … (9 in all))
-  via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
-  via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x)
+  requires registry: registry declaration: Graded(degree=0) on f (a function; acts by multiplication)
+  requires registry: registry: relies on undeclared properties (f has no NonCommuting declared (raw declaration); X(Y(g)) has no NonCommuting declared (raw declaration); X has no NonCommuting declared (raw declaration); … (11 in all))
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×2
   via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×3
   via canonicalization: simplify ×2
-  budget: 9/1024 steps; jacopy 0.1.0
+  budget: 7/1024 steps; jacopy 0.1.0
 ```
 
 The `requires` lines say that the proof used the registry entries "$f$ and $g$
 have degree $0$", that is, that $f$ and $g$ are functions. The last `requires`
-line collects the registry queries that came back "not declared" (for example, no
-grading is declared for $X(f)$, so it is treated as degree $0$). These answers are
+line collects the registry queries that came back "not declared" (for example,
+$f$ is not declared `NonCommuting`, so it commutes with what it multiplies). These answers are
 hypotheses of the proof as well: the result may be reused only where the registry
 gives the same answers. The `via` lines count the rules used.
 
@@ -167,7 +165,8 @@ For comparison, the Jacobi identity
 
 $$[X,[Y,Z]](h) + [Y,[Z,X]](h) + [Z,[X,Y]](h) = 0$$
 
-follows from the definition of the bracket alone and closes *assumption-free*:
+follows from the definition of the bracket alone; the one requirement the result
+lists is that $h$ is a function:
 
 ```python
 (Z,) = jacopy.vector_fields("Z")
@@ -179,14 +178,15 @@ print(prove(jacobi, jacopy.Zero, engine=engine(), registry=reg).summary())
 ```
 
 ```text
-CLOSED: ([X,[Y,Z]_VF]_VF(h) + [Y,[Z,X]_VF]_VF(h) + [Z,[X,Y]_VF]_VF(h)) = 0  — assumption-free
+CLOSED: ([X,[Y,Z]_VF]_VF(h) + [Y,[Z,X]_VF]_VF(h) + [Z,[X,Y]_VF]_VF(h)) = 0  — under the assumptions below
   generality: generic-function
+  requires registry: registry declaration: Graded(degree=0) on h (a function; acts by multiplication)
   via definition: Lie bracket definition: [X, Y](f) = X(Y(f)) - Y(X(f)) ×9
   via definition: graded Leibniz / Act linearity (slot-reachable product rule) ×3
-  via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0 ×2
-  via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x) ×3
+  via theorem: bracket orientation: [B, A] = −[A, B], [A, A] = 0
+  via definition: Act linearity in the operator: (A + B)(x), (−A)(x), (c·A)(x) ×2
   via canonicalization: simplify
-  budget: 18/1024 steps; jacopy 0.1.0
+  budget: 16/1024 steps; jacopy 0.1.0
 ```
 
 ## LaTeX

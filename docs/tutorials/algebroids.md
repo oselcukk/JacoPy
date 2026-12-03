@@ -175,7 +175,9 @@ anchor morphism is not derivable here: the proof needs the declarations ['right-
 A proved theorem enters another proof only by explicit citation. We put it in a
 `TheoremBook` and cite it into the engine of $L$. Because the record is
 `unreplayed`, JacoPy refuses to cite it silently; we must pass
-`allow_legacy=True`, and the citing result then carries the marker.
+`allow_legacy=True`, and the citing result then carries the marker and is
+`UNVERIFIED`, not `CLOSED`: a proof that rests on a record the kernel did not
+replay is not a replayed proof.
 
 ```python
 book = jacopy.TheoremBook()
@@ -192,17 +194,19 @@ for req in resultL.requires:
 ```
 
 ```text
-CLOSED
+UNVERIFIED
 declared | Leibniz-Jacobi (L): J(u,v,w) = 0
 declared | right-Leibniz (L): [u, fv] = ρ(u)(f)v + f[u,v]
 structure | Algebroid('L', bundle=Bundle('L')) declaring ['jacobi', 'right- ...
 unreplayed | theorem anchor_morphism_L_u_v: chain does not replay into its ...
-registry | registry declaration: Graded(degree=0) on f (a function; acts by multiplication)
-registry | registry: relies on undeclared properties (f has no NonCommuting ...
+registry | registry declaration: Graded(degree=0) on f (a function; acts by ...
+registry | registry: relies on undeclared properties (ρ(u)(ρ(v)(f)) has no ...
 ```
 
-Now $d_L^2 f = 0$ closes on a Leibniz algebroid, and its assumptions are traced
-through the citation back to right Leibniz and Jacobi.
+Now the chain for $d_L^2 f = 0$ reaches $0$ on a Leibniz algebroid, and its
+assumptions are traced through the citation back to right Leibniz and Jacobi. The
+status stays `UNVERIFIED` because of the `unreplayed` line: the cited record is
+one the kernel could not replay.
 
 ## What you learned
 

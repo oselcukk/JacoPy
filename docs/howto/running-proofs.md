@@ -231,13 +231,13 @@ together. When it runs out the result is `BUDGET`, which, like `RESIDUAL`, is no
 refutation:
 
 ```python
-for budget in (2, 1024):
+for budget in (1, 1024):
     print(budget, prove_result(jacopy.multi_eval(d(d(f)), X, Y), engine=eng, registry=reg,
                                max_steps=budget).status)
 ```
 
 ```text
-2 BUDGET
+1 BUDGET
 1024 CLOSED
 ```
 

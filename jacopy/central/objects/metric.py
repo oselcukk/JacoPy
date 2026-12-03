@@ -137,6 +137,11 @@ class InverseMetric(Atom):
         self._bundle = bundle
         self._metric = metric
 
+    def _restored(self) -> None:
+        # the constructor itself judges the saved fields (gate r9 K1 K-3: an inverse metric on another bundle
+        # than its metric's, saved by a version that built it, loaded whole)
+        InverseMetric.__init__(self, self._name, bundle=self._bundle, metric=self._metric)
+
     @property
     def name(self) -> str:
         return self._name

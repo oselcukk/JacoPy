@@ -182,6 +182,11 @@ class ConnectionCoefficient(Atom):
             return base
         return f"Γ({self._connection_name},{self._frame_name})" + base[1:]
 
+    def _restored(self) -> None:
+        from jacopy.central.objects.frame import restored_on_frame
+
+        restored_on_frame(self)
+
     @property
     def index_names(self) -> Tuple[str, ...]:
         return (self._upper, self._first, self._second)
@@ -326,6 +331,11 @@ class ConnectionForm(Atom):
 
     def _repr_inner(self) -> str:
         return f"ω^{self._upper}_{self._lower}"
+
+    def _restored(self) -> None:
+        from jacopy.central.objects.frame import restored_on_frame
+
+        restored_on_frame(self)
 
     @property
     def index_names(self) -> Tuple[str, ...]:

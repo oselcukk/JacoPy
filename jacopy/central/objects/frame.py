@@ -105,14 +105,29 @@ def _index_base(index_base) -> int:
     return index_base
 
 
+#: the first position of a frame saved before frames declared one: those versions counted positions from 0
+SAVED_WITHOUT_INDEX_BASE = 0
+
+
 def stored_index_base(node) -> int:
     """The index base a frame, a frame field or a frame coefficient
-    stores; an object restored from a pickle written before frames
-    declared a base has none and reads as the default."""
+    stores. An object restored from a pickle written before frames declared
+    a base has none: it reads as the base its writer meant
+    (:data:`SAVED_WITHOUT_INDEX_BASE`), so its integer indices keep their
+    meaning — and it is another frame than today's default one of the same
+    name, never silently re-read under the new default."""
     try:
         return node._index_base
     except AttributeError:
-        return DEFAULT_INDEX_BASE
+        return SAVED_WITHOUT_INDEX_BASE
+
+
+def restored_on_frame(node) -> None:
+    """THE restoration judgment of a node that carries indices of a frame
+    (its ``_restored``): the construction check, asked of the saved fields."""
+    fid = frame_identity_of(node)
+    if fid is not None:
+        check_frame_indices(fid[0], fid[1], fid[2], node.index_names, type(node).__name__)
 
 
 def check_frame_indices(frame_name: str, bundle, index_base: int, labels, what: str) -> None:
@@ -199,6 +214,9 @@ class FrameField(VectorField):
     def _key(self) -> Any:
         return (self._frame_name, self._index, self._degree, self._bundle, stored_index_base(self))
 
+    def _restored(self) -> None:
+        restored_on_frame(self)
+
     @property
     def index_names(self) -> Tuple[str, ...]:
         return (self._index,)
@@ -254,6 +272,9 @@ class CoframeField(Form):
 
     def _key(self) -> Any:
         return (self._frame_name, self._index, self._degree, self._bundle, stored_index_base(self))
+
+    def _restored(self) -> None:
+        restored_on_frame(self)
 
     @property
     def index_names(self) -> Tuple[str, ...]:

@@ -166,6 +166,11 @@ class NonMetricityForm(Atom):
     def _repr_inner(self) -> str:
         return f"Q_{self._a}{self._b}"
 
+    def _restored(self) -> None:
+        from jacopy.central.objects.frame import restored_on_frame
+
+        restored_on_frame(self)
+
     @property
     def index_names(self) -> Tuple[str, ...]:
         return (self._a, self._b)

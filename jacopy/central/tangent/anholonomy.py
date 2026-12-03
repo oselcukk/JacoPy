@@ -135,6 +135,11 @@ class AnholonomyCoefficient(Atom):
             f"_{self._first}{self._second}"
         )
 
+    def _restored(self) -> None:
+        from jacopy.central.objects.frame import restored_on_frame
+
+        restored_on_frame(self)
+
     @property
     def index_names(self) -> Tuple[str, ...]:
         return (self._upper, self._first, self._second)

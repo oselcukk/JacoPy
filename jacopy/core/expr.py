@@ -80,6 +80,30 @@ def restore_slots(obj, state) -> None:
         object.__setattr__(obj, name, value)
 
 
+#: slots a restored library node may lack: the per-node cache, and a frame's index base, whose absence has a
+#: declared reading (:func:`jacopy.central.objects.frame.stored_index_base`)
+_MAY_BE_UNSET = frozenset({"_meta", "_index_base"})
+
+
+def refuse_unsaved_fields(obj) -> None:
+    """Refuse a restored node that lacks a field its class declares: a
+    pickle written by a version that did not record it. The field is part of
+    the node's identity and cannot be guessed; unrefused, the node would
+    fail later, inside ``hash`` or ``repr``, with an ``AttributeError`` that
+    names no cause (gate r8 M-a, gate r9 K1)."""
+    import copyreg
+
+    missing = [n for n in copyreg._slotnames(type(obj)) if n not in _MAY_BE_UNSET and not hasattr(obj, n)]
+    if missing:
+        from jacopy.errors import JacoPyValueError
+
+        raise JacoPyValueError(
+            f"{type(obj).__name__}: this object was saved by an earlier version of the library, which did not record "
+            f"{', '.join(missing)}; that part of its identity cannot be guessed. Build the object again with this "
+            "version"
+        )
+
+
 class NodeMeta:
     """What the library knows of ONE node of a PURE library tree (K-SAG
     PERF-2): every node of the tree (its edges, all the way down) is of a
@@ -138,6 +162,24 @@ class Expr(ABC):
             slots = {k: v for k, v in state[1].items() if k != "_meta"}
             return (state[0], slots) if slots else state[0]
         return state
+
+    def __setstate__(self, state) -> None:
+        # THE restoration of a node (pickle, copy): the saved fields are set as the default restoration sets
+        # them; a library node that lacks a declared field is refused by name; then the node is asked what its
+        # constructor asks (:meth:`_restored`), so what a constructor refuses today a pickle does not bring in
+        d, slots = state if type(state) is tuple and len(state) == 2 else (state, None)
+        if d:
+            self.__dict__.update(d)
+        for name, value in (slots or {}).items():
+            object.__setattr__(self, name, value)
+        if _is_library_class(type(self)):
+            refuse_unsaved_fields(self)
+        self._restored()
+
+    def _restored(self) -> None:
+        """The constructor's refusals, asked of the restored node. A class
+        whose constructor refuses some arguments overrides it with the same
+        judgment the constructor calls; the default asks nothing."""
 
     # ---- structural protocol ---------------------------------------- #
 
@@ -388,6 +430,7 @@ META_OF = Expr._meta.__get__
 #: THE trust module's table of library classes known honest (``id(class) -> class``; the same dict
 #: object, filled there): the fast path of ``==`` / ``hash``
 from jacopy.core.trust import _HONEST_LIBRARY, _MARKED_CLASSES, _NODE_META, hash_keepable as _hash_keepable  # noqa: E402,E501
+from jacopy.core.trust import is_library_class as _is_library_class  # noqa: E402
 
 _NODE_META[0] = NodeMeta  # the class of the pure-tree mark the trust module writes and reads (PERF-2)
 #: ``NodeMeta.hash`` of a marked node whose key holds a value the hash cache does not keep

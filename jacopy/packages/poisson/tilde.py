@@ -517,6 +517,11 @@ class TildeAnholonomyCoefficient(Atom):
     def lower(self) -> str:
         return self._lower
 
+    def _restored(self) -> None:
+        from jacopy.central.objects.frame import restored_on_frame
+
+        restored_on_frame(self)
+
     @property
     def index_names(self) -> Tuple[str, ...]:
         return (self._first, self._second, self._lower)

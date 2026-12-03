@@ -438,6 +438,14 @@ class InverseMetricComponent(Atom):
     def degree(self) -> Degree:
         return Degree.const(0)
 
+    def _restored(self) -> None:
+        # the constructor itself judges the saved fields (the bundles agree; the positions are the frame's)
+        from jacopy.central.objects.frame import stored_index_base
+
+        InverseMetricComponent.__init__(self, self._metric_name, self._frame_name, self._first, self._second,
+                                        bundle=self._bundle, frame_bundle=self._frame_bundle,
+                                        index_base=stored_index_base(self))
+
     @property
     def index_names(self) -> Tuple[str, ...]:
         return (self._first, self._second)

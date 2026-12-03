@@ -129,6 +129,14 @@ ALLOWED_DYNAMIC = {
         "looks up the library builder of a structure's own calculus by module path (lane F25-3S)",
     ("core/expr.py", "slot_state", "getattr"):
         "an object's set slots for its default pickle / copy state: object.__getstate__ by hand on Python 3.10 (K1 PERF2)",
+    # K-SAG F26-T fix round 9, item 5: Expr.__setstate__ is THE restoration of a node. It sets the saved state as
+    # Python's default restoration does (the instance dictionary of a caller's class is updated, the slots set), so a
+    # caller's class is restored as before; it reads no trust attribute and decides nothing from the state
+    ("core/expr.py", "Expr.__setstate__", ".__dict__"):
+        "the default restoration of an instance dictionary, done by hand because the class defines __setstate__",
+    ("core/expr.py", "refuse_unsaved_fields", "hasattr"):
+        "is a declared slot of a restored library node set (names from copyreg._slotnames): a pickle of an earlier "
+        "version that did not record a field is refused by name instead of failing later in hash / repr",
     ("core/fields.py", "_stored_field", ".__dict__"): "a dataclass field as stored (payload scan, K-53/C4)",
     ("core/fields.py", "_stored_field", "getattr"): "a dataclass field without storage (payload scan)",
     ("core/fields.py", "_stores_registry", ".__dict__"): "registry-field detection on the node's own storage",

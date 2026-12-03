@@ -11,6 +11,29 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 9: one restoration for every node; small items)
+
+- Every node is restored (pickle, copy) by one method, `Expr.__setstate__`: the saved fields are set, a library node
+  that lacks a field its class declares is refused by name ("saved by an earlier version of the library, which did
+  not record …" instead of an `AttributeError` later, inside `hash` or `repr`), and the node is asked what its
+  constructor asks (`_restored`). The central `InverseMetric` and the package's `InverseMetricComponent` are judged
+  by their constructors again (an inverse metric on another bundle than its metric's, saved by a version that built
+  it, loaded whole); the frame-carrying nodes are asked the position check; the opaque algebroid nodes keep their
+  refusal on the tangent algebroid, and a subclass of one gets that refusal, not a `KeyError`. A caller's node
+  class is restored as before.
+- A frame, a frame field or a frame coefficient saved before frames declared an index base reads as base 0, the
+  base its writer counted from: its integer indices keep their meaning, and it is another frame than today's
+  default (base 1) frame of the same name. It is never re-read under the new default.
+- `e_cartan_second_sides(..., projector=None)` is refused: with `projected_d=True` it stated `d(∇)` for `d̂(∇)`
+  without a word.
+- The default anchor name is read from one constant (`DEFAULT_ANCHOR`) at the four sites of
+  `central/algebroid/context.py` that spelled it.
+- Docs: three printed outputs that the library no longer prints are corrected, with the sentences around them
+  (`docs/tutorials/algebroids.md`: a citation with `allow_legacy=True` is `UNVERIFIED`, not `CLOSED`;
+  `docs/howto/running-proofs.md`: the budget example runs out at 1 step, not 2;
+  `docs/tutorials/first-proof.md`: the two summaries, and "assumption-free" for a result that lists that `h` is a
+  function). `docs/check_examples.py --outputs` passes on every page.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 9: the refusal on TM names the path that works; texts)
 
 - `algebroid(name, TM, anchor_name="σ")` is still refused, and the refusal no longer says "the library cannot

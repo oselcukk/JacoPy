@@ -466,17 +466,16 @@ def _not_on_the_tangent_algebroid(node: str, carrier) -> None:
 
 class _RestoredOnCarrier:
     """A node recorded on an algebroid carrier whose constructor refuses some
-    carriers: its restoration (pickle, copy) sets the saved fields and asks
+    carriers: its restoration (:meth:`jacopy.core.expr.Expr._restored`) asks
     the same judgment (:func:`_not_on_the_tangent_algebroid`), so a node an
-    older version saved is refused as a fresh one would be."""
+    older version saved is refused as a fresh one would be. A subclass is
+    judged as the library class it extends."""
 
     __slots__ = ()
 
-    def __setstate__(self, state) -> None:
-        from jacopy.core.expr import restore_slots
-
-        restore_slots(self, state)
-        _not_on_the_tangent_algebroid(type(self).__name__, getattr(self, "_carrier", None))
+    def _restored(self) -> None:
+        node = next(k.__name__ for k in type(self).__mro__ if k.__name__ in _ON_THE_TANGENT_ALGEBROID)
+        _not_on_the_tangent_algebroid(node, getattr(self, "_carrier", None))
 
 
 class AnchoredVF(_RestoredOnCarrier, Derivation):
@@ -522,7 +521,7 @@ class AnchoredVF(_RestoredOnCarrier, Derivation):
                 )
             anchor_name = carrier.anchor_name
         elif anchor_name is None:
-            anchor_name = "ρ"
+            anchor_name = DEFAULT_ANCHOR
         super().__init__("AnchoredVF", degree=0)
         self._init_display(name, f"{anchor_name}({section._repr_inner()})")
         self._algebroid_name = alg_name
@@ -1256,7 +1255,7 @@ class Algebroid:
         name: str,
         bundle: Bundle,
         *,
-        anchor_name: str = "ρ",
+        anchor_name: str = DEFAULT_ANCHOR,
         declare=(),
         base=None,
         derivation=None,
@@ -1408,7 +1407,7 @@ class Algebroid:
         # same-named algebroids with another anchor read apart in a
         # diagnostic (K-SAG F25-I, K-2)
         c = self._carrier
-        anchor = "" if c.anchor_name == "ρ" else f", anchor={c.anchor_name!r}"
+        anchor = "" if c.anchor_name == DEFAULT_ANCHOR else f", anchor={c.anchor_name!r}"
         base = "" if c.base is None else f", base={c.base!r}, derivation={c.derivation!r}"
         proj = "" if c.projector is None else f", projector={c.projector.name!r}"
         return f"Algebroid({c.name!r}, bundle={c.bundle!r}{anchor}{base}{proj})"
@@ -1492,7 +1491,7 @@ def algebroid(
     name: str,
     bundle: Optional[Bundle] = None,
     *,
-    anchor_name: str = "ρ",
+    anchor_name: str = DEFAULT_ANCHOR,
     declare=(),
 ) -> Algebroid:
     """Create an algebroid context on ``bundle`` (default: a fresh
