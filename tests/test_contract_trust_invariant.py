@@ -134,9 +134,6 @@ ALLOWED_DYNAMIC = {
     # caller's class is restored as before; it reads no trust attribute and decides nothing from the state
     ("core/expr.py", "Expr.__setstate__", ".__dict__"):
         "the default restoration of an instance dictionary, done by hand because the class defines __setstate__",
-    ("core/expr.py", "refuse_unsaved_fields", "hasattr"):
-        "is a declared slot of a restored library node set (names from copyreg._slotnames): a pickle of an earlier "
-        "version that did not record a field is refused by name instead of failing later in hash / repr",
     ("core/fields.py", "_stored_field", ".__dict__"): "a dataclass field as stored (payload scan, K-53/C4)",
     ("core/fields.py", "_stored_field", "getattr"): "a dataclass field without storage (payload scan)",
     ("core/fields.py", "_stores_registry", ".__dict__"): "registry-field detection on the node's own storage",

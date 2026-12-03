@@ -85,15 +85,16 @@ def restore_slots(obj, state) -> None:
 _MAY_BE_UNSET = frozenset({"_meta", "_index_base"})
 
 
-def refuse_unsaved_fields(obj) -> None:
-    """Refuse a restored node that lacks a field its class declares: a
-    pickle written by a version that did not record it. The field is part of
-    the node's identity and cannot be guessed; unrefused, the node would
-    fail later, inside ``hash`` or ``repr``, with an ``AttributeError`` that
-    names no cause (gate r8 M-a, gate r9 K1)."""
+def refuse_unsaved_fields(obj, saved) -> None:
+    """Refuse a restored node whose saved state (the field names ``saved``)
+    lacks a field its class declares: a pickle written by a version that did
+    not record it. The field is part of the node's identity and cannot be
+    guessed; unrefused, the node would fail later, inside ``hash`` or
+    ``repr``, with an ``AttributeError`` that names no cause (gate r8 M-a,
+    gate r9 K1). Only the NAMES are compared: no field of the node is read."""
     import copyreg
 
-    missing = [n for n in copyreg._slotnames(type(obj)) if n not in _MAY_BE_UNSET and not hasattr(obj, n)]
+    missing = [n for n in copyreg._slotnames(type(obj)) if n not in _MAY_BE_UNSET and n not in saved]
     if missing:
         from jacopy.errors import JacoPyValueError
 
@@ -173,7 +174,7 @@ class Expr(ABC):
         for name, value in (slots or {}).items():
             object.__setattr__(self, name, value)
         if _is_library_class(type(self)):
-            refuse_unsaved_fields(self)
+            refuse_unsaved_fields(self, slots or ())
         self._restored()
 
     def _restored(self) -> None:
