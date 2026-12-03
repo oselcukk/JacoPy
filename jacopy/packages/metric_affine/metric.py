@@ -171,13 +171,15 @@ class Metric:
     def owns(self, node) -> bool:
         """THE metric identity test: ``node`` (a value ``g(X,Y)``, an
         inverse component ``g^{ab}``, a non-metricity datum …, exposing
-        ``metric_name`` and ``bundle``) is of THIS metric — name AND
-        bundle, by the one identity-fields core
+        ``metric_name`` and the metric's bundle: ``metric_bundle`` on a node
+        that records several bundles, else ``bundle``) is of THIS metric —
+        name AND bundle, by the one identity-fields core
         (:func:`jacopy.core.order.same_identity`)."""
         from jacopy.core.order import same_identity
 
         name = getattr(node, "metric_name", None) if isinstance(node, Expr) else None
-        bundle = getattr(node, "bundle", None)
+        bundle = getattr(node, "metric_bundle", None)
+        bundle = getattr(node, "bundle", None) if bundle is None else bundle
         if not isinstance(name, str) or not isinstance(bundle, Bundle):
             return False
         return same_identity((self._name, self._bundle), (name, bundle))
@@ -372,15 +374,24 @@ class InverseMetricComponent(Atom):
         metric_name: str,
         frame_name: str,
         first: str,
-        second: str,
+        second: Optional[str] = None,
         *,
         bundle=None,
         frame_bundle=None,
     ) -> None:
         from jacopy.central.objects.bundle import TM
+        from jacopy.central.objects.operand import same_bundle  # noqa: WPS433  (THE typing identity)
 
+        if second is None:
+            raise TypeError(_OLD_CALL.format(call="InverseMetricComponent(metric_name, frame_name, first, second, "
+                                                  "*, bundle=None, frame_bundle=None)"))
         if not isinstance(frame_name, str) or not frame_name:
             raise TypeError("InverseMetricComponent: the frame name must be a non-empty str")
+        bundle = bundle if bundle is not None else TM
+        frame_bundle = frame_bundle if frame_bundle is not None else bundle
+        if not same_bundle(frame_bundle, bundle):
+            raise ValueError(f"InverseMetricComponent: the frame {frame_name} lives on {frame_bundle!r}, "
+                             f"the metric {metric_name} on {bundle!r}")
         self._metric_name = metric_name
         self._frame_name = frame_name
         self._first = first
@@ -388,9 +399,10 @@ class InverseMetricComponent(Atom):
         # The FULL metric identity is (name, bundle): same-named
         # metrics on different bundles have different inverse
         # components. The frame is (name, bundle) too; its bundle
-        # defaults to the metric's.
-        self._bundle = bundle if bundle is not None else TM
-        self._frame_bundle = frame_bundle if frame_bundle is not None else self._bundle
+        # defaults to the metric's, and it is a frame of the metric's
+        # bundle (checked above, by the node itself).
+        self._bundle = bundle
+        self._frame_bundle = frame_bundle
 
     @property
     def metric_name(self) -> str:
@@ -446,14 +458,25 @@ class InverseMetricComponent(Atom):
         )
 
     def _repr_inner(self) -> str:
-        return f"{self._metric_name}^{self._first}{self._second}"
+        # the frame is printed when it is not the default one, as for Γ (connection_coefficient):
+        # two frames' components are two functions and must not print alike
+        frame = "" if self._frame_name == "e" else f"({self._frame_name})"
+        return f"{self._metric_name}{frame}^{self._first}{self._second}"
+
+
+#: the refusal of the call without a frame (the signature before fix round 6b; no shim: the frame cannot be guessed)
+_OLD_CALL = ("{call}: an inverse-metric component is taken on a frame, which the old call (g, a, b) does not give; "
+             "write inverse_metric_component(g, fr, a, b) with the frame fr you contract it with")
 
 
 def inverse_metric_component_named(
-    metric_name: str, frame_name: str, first: str, second: str, *, bundle=None, frame_bundle=None
+    metric_name: str, frame_name: str, first: str, second: Optional[str] = None, *, bundle=None, frame_bundle=None
 ) -> InverseMetricComponent:
     """``g^{ab}`` on the frame ``frame_name`` in canonical (sorted) index
     order — the symmetry of the inverse metric as a canonical form."""
+    if second is None:
+        raise TypeError(_OLD_CALL.format(call="inverse_metric_component_named(metric_name, frame_name, a, b, "
+                                              "*, bundle=None, frame_bundle=None)"))
     if first > second:
         first, second = second, first
     return InverseMetricComponent(
@@ -462,21 +485,21 @@ def inverse_metric_component_named(
 
 
 def inverse_metric_component(
-    g: Metric, fr, first, second
+    g: Metric, fr, first, second=None
 ) -> InverseMetricComponent:
     """``g^{ab}`` of the metric ``g`` on the frame ``fr`` (canonical index
     order); the metric and the frame travel into the component's
-    identity. The frame is a frame of the metric's bundle (the typing
-    compatibility: ``TM`` and ``TM(dim=3)`` are one bundle)."""
+    identity. The frame is a frame of the metric's bundle, checked by the
+    component itself with the typing's bundle test
+    (:func:`~jacopy.central.objects.operand.same_bundle`, for which ``TM``
+    and ``TM(dim=3)`` are one bundle, so the pair is accepted); the
+    component records the bundles it was given, so components on frames of
+    ``TM`` and of ``TM(dim=3)`` are two nodes."""
     from jacopy.central.objects.frame import Frame, frame_index_str
-    from jacopy.central.objects.operand import same_bundle  # noqa: WPS433  (THE typing identity)
 
     g = as_metric_context(g)
-    if not isinstance(fr, Frame):
-        raise TypeError("inverse_metric_component expects a Frame")
-    if not same_bundle(fr.bundle, g.bundle):
-        raise ValueError(f"inverse_metric_component: the frame {fr.name} lives on {fr.bundle!r}, "
-                         f"the metric {g.name} on {g.bundle!r}")
+    if not isinstance(fr, Frame) or second is None:
+        raise TypeError(_OLD_CALL.format(call="inverse_metric_component(g, fr, a, b) expects a Frame fr"))
     return inverse_metric_component_named(
         g.name,
         fr.name,

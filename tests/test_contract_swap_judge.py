@@ -164,10 +164,13 @@ def test_wrong_fix_a_signed_verdict_without_the_reading_is_red(name):
 
 
 def test_wrong_fix_the_typing_step_without_the_reading_signs_a_composition(monkeypatch):
-    """WRONG-FIX, by behaviour (gate r6 KY K-1): the typing step tells a composition from a product of
-    elements by the type judge's reading alone. With a reading that calls every product graded, an abstract
-    operator of degree 1 passes a 1-form with the Koszul sign: ``D·a = −(a·D)`` closes. With the real reading
-    it stays open (no relation of D and a is stated)."""
+    """WRONG-FIX, by behaviour (gate r6 KY K-1, r7 KY K-1): the typing step tells a composition from a product
+    of elements by the type judge's reading, and gives the Koszul sign to two graded VALUES only (named, not by
+    exclusion). With a reading that calls every product graded, the reading's verdict for an abstract operator
+    of degree 1 beside a 1-form changes (the reading is read), but no sign is given to the operator:
+    ``D·a = −(a·D)`` stays open either way (no relation of D and a is stated); a sign given by exclusion would
+    close it under that reading."""
+    from jacopy.central.calculus import scalars
     from jacopy.central.objects import kind
     from jacopy.central.tangent.tangent_expansion import tangent_engine
     from jacopy.proof.result import prove
@@ -178,9 +181,13 @@ def test_wrong_fix_the_typing_step_without_the_reading_signs_a_composition(monke
         reg = PropertyRegistry()
         return prove(Product(D, a), Neg(Product(a, D)), engine=tangent_engine(registry=reg), registry=reg).status
 
-    assert status() != "CLOSED"
+    def code():
+        return scalars._order_by_typing(D, a, PropertyRegistry())[0].code
+
+    assert status() != "CLOSED" and code() == "order_operator"
     monkeypatch.setattr(kind, "signed_swap_reading", lambda x, y, registry=None: "graded")
-    assert status() == "CLOSED"
+    assert code() != "order_operator"
+    assert status() != "CLOSED"
 
 
 def test_wrong_fix_a_new_signed_swap_source_elsewhere_is_red():

@@ -124,8 +124,17 @@ class InverseMetric(Atom):
             raise TypeError("bundle must be a Bundle instance")
         if metric is not None and not isinstance(metric, Metric):
             raise TypeError("an inverse metric's origin is a Metric")
+        if bundle is None:
+            bundle = metric.bundle if metric is not None else TM
+        elif metric is not None:
+            from jacopy.central.objects.operand import same_bundle  # noqa: WPS433  (THE typing identity)
+
+            if not same_bundle(bundle, metric.bundle):
+                # the inverse of g ∈ Γ(S²B*) is a section of S²B: a tensor of another bundle is not it
+                raise ValueError(f"InverseMetric {name!r}: the metric {metric.name!r} lives on {metric.bundle!r}, "
+                                 f"not on {bundle!r}")
         self._name = name
-        self._bundle = bundle if bundle is not None else TM
+        self._bundle = bundle
         self._metric = metric
 
     @property

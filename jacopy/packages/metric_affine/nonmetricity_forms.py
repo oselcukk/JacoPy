@@ -86,17 +86,23 @@ class NonMetricityForm(Atom):
         frame_bundle=None,
     ) -> None:
         from jacopy.central.objects.bundle import TM
+        from jacopy.central.objects.operand import unify_bundles  # noqa: WPS433  (THE typing identity, KS-9)
 
+        bundles = tuple(B if B is not None else TM for B in (connection_bundle, metric_bundle, frame_bundle))
+        # built on TM only; the three parents live on one TM for the typing (TM and TM(dim=3) unify), and the
+        # node records the three bundles it was given (identity: TM and TM(dim=3) give two nodes)
+        if not all(is_tangent_bundle(B) for B in bundles):
+            raise ValueError("a non-metricity 1-form is built on TM only (the E-non-metricity 1-form is not an atom "
+                             f"in this package); got the bundles {bundles!r}")
+        if not unify_bundles(list(bundles))[0]:
+            raise ValueError(f"a non-metricity 1-form: the connection, the metric and the frame live on {bundles!r}, "
+                             "not one TM")
         self._connection_name = connection_name
         self._metric_name = metric_name
         self._frame_name = frame_name
         self._a = a
         self._b = b
-        # the form is built on TM only (nonmetricity_form refuses another
-        # bundle); TM and its dimension flavours are different bundles
-        self._connection_bundle = connection_bundle if connection_bundle is not None else TM
-        self._metric_bundle = metric_bundle if metric_bundle is not None else TM
-        self._frame_bundle = frame_bundle if frame_bundle is not None else TM
+        self._connection_bundle, self._metric_bundle, self._frame_bundle = bundles
 
     @property
     def connection_name(self) -> str:
@@ -114,6 +120,12 @@ class NonMetricityForm(Atom):
     # (read by Connection.owns, Metric.owns and Frame.owns)
     @property
     def bundle(self):
+        """The bundle the form lives on: ``Q_ab(v)`` is evaluated on the
+        directions ``v`` of ∇, so the connection's (read by the typing)."""
+        return self._connection_bundle
+
+    @property
+    def metric_bundle(self):
         """The metric's bundle (with ``metric_name``: the metric identity)."""
         return self._metric_bundle
 
@@ -175,22 +187,12 @@ def nonmetricity_form(
     conn: Connection, g: Metric, fr: Frame, a: IndexLike, b: IndexLike
 ) -> NonMetricityForm:
     """``Q_ab(∇, g)`` of the connection and metric on the frame (all three
-    on TM, one tangent bundle)."""
+    on TM, one tangent bundle; checked by :class:`NonMetricityForm`)."""
     if not isinstance(conn, Connection):
         raise TypeError("nonmetricity_form expects a Connection")
     if not isinstance(fr, Frame):
         raise TypeError("nonmetricity_form expects a Frame")
     g = as_metric_context(g)
-    from jacopy.central.objects.operand import unify_bundles  # noqa: WPS433  (THE typing identity, KS-9)
-
-    bundles = (conn.bundle, g.bundle, fr.bundle)
-    if not all(is_tangent_bundle(B) for B in bundles):
-        raise ValueError(
-            "nonmetricity_form is built on TM only (the E-non-metricity "
-            "1-form is not an atom in this package)"
-        )
-    if not unify_bundles(list(bundles))[0]:
-        raise ValueError(f"nonmetricity_form: the connection, the metric and the frame live on {bundles!r}, not one TM")
     return NonMetricityForm(
         conn.name, g.name, fr.name, frame_index_str(a), frame_index_str(b),
         connection_bundle=conn.bundle, metric_bundle=g.bundle, frame_bundle=fr.bundle,

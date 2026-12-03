@@ -35,6 +35,23 @@ of commit `0b00e1b` (2026-09-30).
   anchor is the tangent algebroid, whatever its name (documented). Migration: `algebroid("A", TM, anchor_name="σ")` →
   `algebroid("A", Bundle("A"), anchor_name="σ")`.
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 7: metric-affine checks and messages)
+
+- The old call `inverse_metric_component(g, a, b)` (and `inverse_metric_component_named(name, a, b)`,
+  `InverseMetricComponent(name, a, b)`) failed with Python's "missing argument 'second'"; it is refused with a
+  `TypeError` that names the new signature `inverse_metric_component(g, fr, a, b)` (no compatibility layer: the
+  frame cannot be guessed). A frame given by name where the `Frame` goes is refused the same way.
+- The bundle checks live in the nodes: `InverseMetricComponent` (and so `inverse_metric_component_named`) refuses
+  a frame of another bundle than the metric's, `NonMetricityForm` refuses a bundle off `TM` and three bundles that
+  are not one `TM`, and `InverseMetric(name, bundle=B, metric=g)` refuses a bundle other than `g`'s (without
+  `bundle`, it lives on `g`'s bundle).
+- `NonMetricityForm.bundle` is the bundle the form lives on (the connection's: `Q_ab(v)` is evaluated on the
+  directions of ∇); the metric's bundle is `NonMetricityForm.metric_bundle`, which `Metric.owns` reads.
+- A metric is symmetric by definition: `Antisymmetric` declared on a metric (or an inverse metric) is refused
+  (`ConflictingDeclarationError`), as `Vanishes` is.
+- A component of the inverse metric on a frame other than `e` prints its frame (`g(f)^ab`, LaTeX `g_{(f)}^{ab}`),
+  as `Γ(∇,f)^a_bc` does: the components on two frames no longer print alike.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 7: zero and function coefficients of a valued form)
 
 - `0·x = 0` is a module axiom, but the typed zero judgment had no slot for a tensor or a valued form: `0·T`,
@@ -174,9 +191,10 @@ general). This changes what released code (0.1.0) may declare.
   (`g⁻¹(a, a) = h⁻¹(a, a)` closed). `InverseMetric(name, bundle=..., metric=...)`; an inverse metric declared
   by name alone (`metric=None`) is no longer equal to `g.inverse()` of the same name.
 - A valued form written forms·value has the normal form (their wedge)·value: `a * (c * u)`, `a * c * u` and
-  `(a ∧ c) * u` are one element (Ω(M; E) = Ω(M) ⊗ Γ(E); the value is not moved). So
-  `ι_X(a * (c * u)) = (−1)^{pq} ι_X((c * u) * a)` (p = |a|, q = |c|) closes for every p, q on every proof path;
-  it closed only for p = q = 1, or by search.
+  `(a ∧ c) * u` are one element (Ω(M; E) = Ω(M) ⊗ Γ(E), the tensor product over C∞(M); the value is not moved).
+  So `ι_X(a * (c * u)) = (−1)^{pq} ι_X((c * u) * a)` (p = |a|, q = |c|) closes on every proof path for the
+  degrees measured, p, q ∈ {1, 2, 3}, with a section of E or a trivector as the value; it closed only for
+  p = q = 1, or by search. (A function coefficient, p = 0, closes since fix round 7.)
 
 ### Breaking (K-SAG Phase 2.6, lane T stage T0.0: one degree reading judge)
 

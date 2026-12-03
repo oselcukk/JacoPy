@@ -339,14 +339,15 @@ def test_K_N7_inverse_metric_contraction_unifies_metric_and_frame():
     def fires(gb, fb):
         g = metric("g") if gb is None else metric("g", bundle=gb)
         e = Frame("e", bundle=fb)
-        # the node itself (the factory refuses a frame of another bundle, below): the rule unifies too
+        # the node built by name (its constructor checks the bundles itself since fix round 7): the rule unifies too
         comp = inverse_metric_component_named("g", "e", "a", "s", bundle=g.bundle, frame_bundle=fb)
         body = Product(comp, g(e.field("s"), e.field("c")))
         return rule.matches(IndexedSum(FrameIndex("s"), e, body))
 
     assert fires(None, TM3)  # a dimensionless metric on a TM(dim=3) frame: one TM
     assert fires(TM3, TM3)
-    assert not fires(TM2, TM3)  # two declared dimensions: no contraction
+    with pytest.raises(ValueError):  # two declared dimensions: no such component (the node refuses it)
+        fires(TM2, TM3)
     assert inverse_metric_component(metric("g"), Frame("e", bundle=TM3), "a", "s").frame_identity == ("e", TM3)
     with pytest.raises(ValueError):
         inverse_metric_component(metric("g", bundle=TM2), Frame("e", bundle=TM3), "a", "s")

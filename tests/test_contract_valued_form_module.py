@@ -1,8 +1,10 @@
-"""Forms times a valued form: Ω(M; E) = Ω(M) ⊗ Γ(E) is a graded Ω(M)-module (K-SAG F26-T fix round 6,
-item 2; gate r6 M-1, MK K-2, KY K-2).
+"""Forms times a valued form: Ω(M; E) = Ω(M) ⊗ Γ(E), the tensor product over C∞(M), is a graded Ω(M)-module
+(K-SAG F26-T fix round 6, item 2; gate r6 M-1, MK K-2, KY K-2).
 
-``α∧(β⊗u) = (α∧β)⊗u`` and ``(β⊗u)∧α = (−1)^{pq} α∧(β⊗u)`` (p = |α|, q = |β|): ``ι_X`` is a derivation of
-degree −1, so ``ι_X(α·(β·u)) = (−1)^{pq} ι_X((β·u)·α)`` for every p, q, and the wrong sign never closes.
+``α∧(β⊗u) = (α∧β)⊗u`` and ``(β⊗u)∧α = (−1)^{pq} α∧(β⊗u)`` (p = |α|, q = |β|): the second gives
+``ι_X(α·(β·u)) = (−1)^{pq} ι_X((β·u)·α)`` (apply ι_X to both sides of the swap), measured here for
+p, q ∈ {1, 2, 3}, and the wrong sign never closes. ``ι_X`` being a derivation of degree −1 is the Leibniz rule
+of the next test, not the reason of this one.
 One element written as two trees, ``α·(β·u)``, ``α·β·u`` and ``(α∧β)·u``, has one normal form: the form
 part of a valued form written forms·value is their wedge (the value is not moved).
 

@@ -80,6 +80,11 @@ def test_a_slot_symmetry_is_refused_where_no_evaluation_reads_it(prop):
         with pytest.raises(ConflictingDeclarationError, match="atom head only"):
             reg.declare_for_class(cls, prop)
     for subject in (Tensor("T", upper=0, lower=2), Symbol("h"), metric("g"), a):
+        if type(prop) is Antisymmetric and subject == metric("g"):
+            # a metric is symmetric by definition: declared antisymmetric it is zero, refused (fix round 7, KT K-5)
+            with pytest.raises(ConflictingDeclarationError, match="symmetric by definition"):
+                PropertyRegistry().declare(subject, prop)
+            continue
         PropertyRegistry().declare(subject, prop)
     for cls in (Tensor, Metric, InverseMetric, Form, VectorField):
         PropertyRegistry().declare_for_class(cls, prop)

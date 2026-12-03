@@ -275,6 +275,17 @@ def _slot_symmetry_shape(expr=None, cls=None, registry=None) -> Optional[str]:
     return None
 
 
+def _antisymmetric_shape(expr=None, cls=None, registry=None) -> Optional[str]:
+    """``Antisymmetric``: as every slot symmetry, and refused on a head its
+    class grants SYMMETRIC (a metric, its inverse): with the definition it
+    says the map is zero (K-SAG F26-T fix round 7, gate r7 KT K-5)."""
+    from jacopy.core.trust import class_grant  # noqa: WPS433 - trust imports this module lazily
+
+    if expr is not None and class_grant(expr, "symmetric_values") is True:
+        return "a metric is symmetric by definition (a symmetric bilinear form); declared antisymmetric it is zero"
+    return _slot_symmetry_shape(expr, cls, registry)
+
+
 def _anything(expr=None, cls=None, registry=None) -> Optional[str]:
     return None
 
@@ -431,7 +442,7 @@ def declaration_readers():
         NonCommuting: ("order", ("central.calculus.scalars.order_profile",), _anything),
         AntiCommuting: ("removed", (), _anticommuting_removed),
         Symmetric: ("read", slots, _slot_symmetry_shape),
-        Antisymmetric: ("read", slots, _slot_symmetry_shape),
+        Antisymmetric: ("read", slots, _antisymmetric_shape),
         SlotSymmetries: ("read", slots, _slot_symmetry_shape),
         GradedAntisymmetric: ("read", slots, _slot_symmetry_shape),
         NonDegenerate: ("read", ("proof.kernel.extensionality.nondegeneracy_source",), _anything),

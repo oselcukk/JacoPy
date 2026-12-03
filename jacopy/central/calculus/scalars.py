@@ -734,7 +734,7 @@ def _order_by_typing(a: Expr, b: Expr, registry: PropertyRegistry, *, module: bo
             return Verdict(Status.UNRECOGNIZED, "order_operator"), None
         if "scalar" in (ca, cb):
             return Verdict(Status.DEFINED, "function"), Degree.const(0)
-        if "elem" not in (ca, cb):
+        if ca == cb == "value":  # two graded values: the Koszul sign (the docstring's law, stated positively)
             return Verdict(Status.DEFINED, "koszul"), _degree_of(a, registry) * _degree_of(b, registry)
     except ValueError:  # an ungraded factor (UngradedFactorError) has no order
         return Verdict(Status.UNRECOGNIZED, "order_ungraded"), None

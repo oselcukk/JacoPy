@@ -981,7 +981,9 @@ def _load_metric_affine_handlers() -> None:
     @_register(InverseMetricComponent)
     def _invcomp(expr, _ctx):
         a, b = expr.upper
-        return f"{latex_name(expr.metric_name)}^{{{latex_name(str(a))}{latex_name(str(b))}}}"
+        # the frame when it is not the default one (as the text form): two frames' components print apart
+        frame = "" if expr.frame_name == "e" else f"_{{({latex_name(expr.frame_name)})}}"
+        return f"{latex_name(expr.metric_name)}{frame}^{{{latex_name(str(a))}{latex_name(str(b))}}}"
 
     @_register(NonMetricity)
     def _nonmet(expr, _ctx):
