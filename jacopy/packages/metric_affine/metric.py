@@ -29,6 +29,7 @@ The metric layer of the metric-affine package.
 from __future__ import annotations
 from jacopy.core.order import precedes
 from jacopy.core.expr import slots_reduce_ex
+from jacopy.core.old_call import refuses_old_call
 from jacopy.central.objects.operand import unify_bundles as _unify_bundles  # KS-9 (K-SAG F25-5 B)
 
 from typing import Any, Optional, Tuple
@@ -369,12 +370,15 @@ class InverseMetricComponent(Atom):
 
     __slots__ = ("_metric_name", "_frame_name", "_first", "_second", "_bundle", "_frame_bundle")
 
+    @refuses_old_call(lambda *args, **kw: _old_named_call(
+        "InverseMetricComponent(metric_name, frame_name, first, second, *, bundle=None, frame_bundle=None)",
+        args[1:], kw))
     def __init__(
         self,
         metric_name: str,
         frame_name: str,
         first: str,
-        second: Optional[str] = None,
+        second: str,
         *,
         bundle=None,
         frame_bundle=None,
@@ -382,9 +386,6 @@ class InverseMetricComponent(Atom):
         from jacopy.central.objects.bundle import TM
         from jacopy.central.objects.operand import same_bundle  # noqa: WPS433  (THE typing identity)
 
-        if second is None:
-            raise TypeError(_OLD_CALL.format(call="InverseMetricComponent(metric_name, frame_name, first, second, "
-                                                  "*, bundle=None, frame_bundle=None)"))
         if not isinstance(frame_name, str) or not frame_name:
             raise TypeError("InverseMetricComponent: the frame name must be a non-empty str")
         bundle = bundle if bundle is not None else TM
@@ -469,14 +470,41 @@ _OLD_CALL = ("{call}: an inverse-metric component is taken on a frame, which the
              "write inverse_metric_component(g, fr, a, b) with the frame fr you contract it with")
 
 
+def _old_named_call(call: str, args, kwargs):
+    """The message for a by-name call with three positionals: it is the old
+    call ``(name, a, b)`` (no frame) or a forgotten second index — the two are
+    spelled alike, so the message names both."""
+    if len(args) == 3 and "second" not in kwargs:
+        return (f"{call} takes a metric name, a frame name and two indices; three were given: the call before fix "
+                "round 6b, (name, a, b), gave no frame — " + _OLD_CALL.format(call="").lstrip(": "))
+    return None
+
+
+def _old_component_call(g=None, fr=None, *args, **kwargs):
+    """The message for :func:`inverse_metric_component` called the old way
+    ``(g, a, b)`` (an index where the frame goes), or with a coframe; a Frame
+    with a forgotten index gets Python's own error."""
+    from jacopy.central.objects.frame import Coframe, Frame
+
+    if isinstance(fr, Coframe):
+        return _COFRAME
+    if not isinstance(fr, Frame):
+        return _OLD_CALL.format(call="inverse_metric_component(g, fr, a, b) expects a Frame fr")
+    return None
+
+
+#: a coframe where the frame goes
+_COFRAME = ("inverse_metric_component(g, fr, a, b): fr is the frame (e_a) the component is taken on, not its "
+            "coframe; write inverse_metric_component(g, cf.dual(), a, b) for the coframe cf")
+
+
+@refuses_old_call(lambda *args, **kw: _old_named_call(
+    "inverse_metric_component_named(metric_name, frame_name, a, b, *, bundle=None, frame_bundle=None)", args, kw))
 def inverse_metric_component_named(
-    metric_name: str, frame_name: str, first: str, second: Optional[str] = None, *, bundle=None, frame_bundle=None
+    metric_name: str, frame_name: str, first: str, second: str, *, bundle=None, frame_bundle=None
 ) -> InverseMetricComponent:
     """``g^{ab}`` on the frame ``frame_name`` in canonical (sorted) index
     order — the symmetry of the inverse metric as a canonical form."""
-    if second is None:
-        raise TypeError(_OLD_CALL.format(call="inverse_metric_component_named(metric_name, frame_name, a, b, "
-                                              "*, bundle=None, frame_bundle=None)"))
     if first > second:
         first, second = second, first
     return InverseMetricComponent(
@@ -484,8 +512,9 @@ def inverse_metric_component_named(
     )
 
 
+@refuses_old_call(_old_component_call)
 def inverse_metric_component(
-    g: Metric, fr, first, second=None
+    g: Metric, fr, first, second
 ) -> InverseMetricComponent:
     """``g^{ab}`` of the metric ``g`` on the frame ``fr`` (canonical index
     order); the metric and the frame travel into the component's
@@ -498,8 +527,8 @@ def inverse_metric_component(
     from jacopy.central.objects.frame import Frame, frame_index_str
 
     g = as_metric_context(g)
-    if not isinstance(fr, Frame) or second is None:
-        raise TypeError(_OLD_CALL.format(call="inverse_metric_component(g, fr, a, b) expects a Frame fr"))
+    if not isinstance(fr, Frame):
+        raise TypeError(_old_component_call(g, fr))
     return inverse_metric_component_named(
         g.name,
         fr.name,

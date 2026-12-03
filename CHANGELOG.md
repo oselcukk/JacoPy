@@ -11,6 +11,15 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 8: small items)
+
+- `inverse_metric_component(g, fr, first, second)`, `inverse_metric_component_named(...)` and
+  `InverseMetricComponent(...)` require `second` again (round 7 refused the old call through a fake default
+  `second=None`, which the signatures advertised and which named the old call for calls that were not it). The
+  old-call message is given to the old call only (`jacopy.core.old_call.refuses_old_call`), a coframe where the
+  frame goes has its own message, a forgotten second index gets Python's own error.
+- The refusal of `Antisymmetric` on a metric points to the right object (a 2-form, `jacopy.forms(name, degree=2)`).
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 8: on TM a refusal hits only what the library cannot express)
 
 - Round 7 refused every structure on a tangent bundle other than the tangent algebroid, the derived context of the
@@ -144,6 +153,9 @@ of commit `0b00e1b` (2026-09-30).
   closed only on the search path. In a product the typing reads as a valued form (an element of the `C∞(M)`-module
   `Ω(M; E)`), the normal form puts the function coefficients first, then the wedge of the forms, then the value; a
   function declared `NonCommuting` stays, the value is not moved past a form, and `X·f` (an operator) is unchanged.
+  (Measured for section, multivector and tensor values; with a vector-field value `(a·Y)·f` is read through
+  `Y·f`, the operator `Y∘f`, so a function written after a vector-field value is not moved — corrected in fix
+  round 8 after gate r8 KT K-1.)
 - Not closed (recorded, strict xfail): `ι_X` on an E-valued 0-form (`ι_X ι_Y(β·u) = 0`, `ι_X(f·u) = 0`) is INVALID,
   because the typing reads such a form as a section of `E`.
 

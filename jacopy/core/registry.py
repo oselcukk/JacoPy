@@ -282,7 +282,7 @@ def _antisymmetric_shape(expr=None, cls=None, registry=None) -> Optional[str]:
     from jacopy.core.trust import class_grant  # noqa: WPS433 - trust imports this module lazily
 
     if expr is not None and class_grant(expr, "symmetric_values") is True:
-        return "a metric is symmetric by definition (a symmetric bilinear form); declared antisymmetric it is zero"
+        return "a metric is symmetric by definition, and nondegenerate; an antisymmetric one is jacopy.forms(n, degree=2)"
     return _slot_symmetry_shape(expr, cls, registry)
 
 
