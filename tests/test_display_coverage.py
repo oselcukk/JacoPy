@@ -192,7 +192,7 @@ def _recipes():
         "SymplecticHamiltonianVF": SymplecticHamiltonianVF(a2, f),
         "TildeAnholonomyCoefficient": TildeAnholonomyCoefficient(P.pi, "e", "a", "b", "c"),
         "MetricValue": MetricValue("g", X, Y),
-        "InverseMetricComponent": InverseMetricComponent("g", "a", "b"),
+        "InverseMetricComponent": InverseMetricComponent("g", "e", "a", "b"),
         "NonMetricity": NonMetricity("∇", "g", X, Y, Z),
         "Torsion": Torsion("∇", X, Y), "Curvature": Curvature("∇", X, Y, Z),
         "ConnectionCoefficient": ConnectionCoefficient("∇", "e", "a", "b", "c"),

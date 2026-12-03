@@ -355,37 +355,55 @@ class MetricValueBilinearityDefinition(Definition):
 
 
 class InverseMetricComponent(Atom):
-    """``g^{ab}`` — a component of the inverse metric on a frame; a
-    scalar function. Symmetric: the factory
+    """``g^{ab} := g⁻¹(e^a, e^b)`` — a component of the inverse metric on
+    the frame ``(e_a)``; a scalar function. Symmetric: the factory
     :func:`inverse_metric_component` canonicalizes the index order.
     Its DEFINING property is the contraction
-    ``Σ_s g^{as}·g(e_s, e_c) = δ^a_c``
+    ``Σ_s g^{as}·g(e_s, e_c) = δ^a_c`` over the legs of ITS frame
     (:class:`MetricInverseContractionDefinition`), well-posed by the
-    metric's definitional non-degeneracy."""
+    metric's definitional non-degeneracy. The components on two frames
+    are two functions: the identity holds the metric (name, bundle) and
+    the frame (name, bundle), as their context objects (sweep D03b)."""
 
-    __slots__ = ("_metric_name", "_first", "_second", "_bundle")
+    __slots__ = ("_metric_name", "_frame_name", "_first", "_second", "_bundle", "_frame_bundle")
 
     def __init__(
         self,
         metric_name: str,
+        frame_name: str,
         first: str,
         second: str,
         *,
         bundle=None,
+        frame_bundle=None,
     ) -> None:
         from jacopy.central.objects.bundle import TM
 
+        if not isinstance(frame_name, str) or not frame_name:
+            raise TypeError("InverseMetricComponent: the frame name must be a non-empty str")
         self._metric_name = metric_name
+        self._frame_name = frame_name
         self._first = first
         self._second = second
         # The FULL metric identity is (name, bundle): same-named
         # metrics on different bundles have different inverse
-        # components.
+        # components. The frame is (name, bundle) too; its bundle
+        # defaults to the metric's.
         self._bundle = bundle if bundle is not None else TM
+        self._frame_bundle = frame_bundle if frame_bundle is not None else self._bundle
 
     @property
     def metric_name(self) -> str:
         return self._metric_name
+
+    @property
+    def frame_name(self) -> str:
+        return self._frame_name
+
+    @property
+    def frame_identity(self):
+        """``(frame name, frame bundle)`` — read by :meth:`Frame.owns`."""
+        return (self._frame_name, self._frame_bundle)
 
     @property
     def bundle(self):
@@ -414,15 +432,17 @@ class InverseMetricComponent(Atom):
         if renamed is None:
             return self
         return inverse_metric_component_named(
-            self._metric_name, *renamed, bundle=self._bundle
+            self._metric_name, self._frame_name, *renamed, bundle=self._bundle, frame_bundle=self._frame_bundle
         )
 
     def _key(self) -> Any:
         return (
             self._metric_name,
+            self._frame_name,
             self._first,
             self._second,
             self._bundle,
+            self._frame_bundle,
         )
 
     def _repr_inner(self) -> str:
@@ -430,30 +450,40 @@ class InverseMetricComponent(Atom):
 
 
 def inverse_metric_component_named(
-    metric_name: str, first: str, second: str, *, bundle=None
+    metric_name: str, frame_name: str, first: str, second: str, *, bundle=None, frame_bundle=None
 ) -> InverseMetricComponent:
-    """``g^{ab}`` in canonical (sorted) index order — the symmetry of
-    the inverse metric as a canonical form."""
+    """``g^{ab}`` on the frame ``frame_name`` in canonical (sorted) index
+    order — the symmetry of the inverse metric as a canonical form."""
     if first > second:
         first, second = second, first
     return InverseMetricComponent(
-        metric_name, first, second, bundle=bundle
+        metric_name, frame_name, first, second, bundle=bundle, frame_bundle=frame_bundle
     )
 
 
 def inverse_metric_component(
-    g: Metric, first, second
+    g: Metric, fr, first, second
 ) -> InverseMetricComponent:
-    """``g^{ab}`` of the metric ``g`` (canonical index order); the
-    metric's bundle travels into the component's identity."""
-    from jacopy.central.objects.frame import frame_index_str
+    """``g^{ab}`` of the metric ``g`` on the frame ``fr`` (canonical index
+    order); the metric and the frame travel into the component's
+    identity. The frame is a frame of the metric's bundle (the typing
+    compatibility: ``TM`` and ``TM(dim=3)`` are one bundle)."""
+    from jacopy.central.objects.frame import Frame, frame_index_str
+    from jacopy.central.objects.operand import same_bundle  # noqa: WPS433  (THE typing identity)
 
     g = as_metric_context(g)
+    if not isinstance(fr, Frame):
+        raise TypeError("inverse_metric_component expects a Frame")
+    if not same_bundle(fr.bundle, g.bundle):
+        raise ValueError(f"inverse_metric_component: the frame {fr.name} lives on {fr.bundle!r}, "
+                         f"the metric {g.name} on {g.bundle!r}")
     return inverse_metric_component_named(
         g.name,
+        fr.name,
         frame_index_str(first),
         frame_index_str(second),
         bundle=g.bundle,
+        frame_bundle=fr.bundle,
     )
 
 
@@ -513,12 +543,13 @@ class MetricInverseContractionDefinition(Definition):
         g_val = factors[val]
         if not Metric(g_inv.metric_name, bundle=g_inv.bundle).owns(g_val):
             return None  # one metric: name AND bundle (THE metric identity test)
-        # the summation runs over the FRAME of the legs (T2b L4-3): a sum over
-        # another frame (or another bundle's frame) is not this contraction
+        # the summation runs over the FRAME of the legs (T2b L4-3) and of the
+        # component g^{as} (sweep D03b): a sum over another frame (or another
+        # bundle's frame) is not this contraction
         from jacopy.central.objects.frame import Frame
 
         rng = expr.range_
-        if not (isinstance(rng, Frame) and rng.owns(g_val.X) and rng.owns(g_val.Y)):
+        if not (isinstance(rng, Frame) and rng.owns(g_inv) and rng.owns(g_val.X) and rng.owns(g_val.Y)):
             return None
         # identity check reaches the bundle too: g^{as} of one
         # bundle must not contract a same-named metric's values on

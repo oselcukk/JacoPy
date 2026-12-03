@@ -92,7 +92,7 @@ print(jacopy.normalize(eng_lc, MA.nonmetricity(nabla, g, X, Y, Z), reg).expr)
 |---|---|---|---|---|
 | $g(X,Y)$ | `g(X, Y)` | X, Y: vector field | `MetricValue` (scalar) $g(X, Y)$ | The engine puts it into symmetric order: `g(Y, X)` → $g(X, Y)$ (`MetricValueSymmetryDefinition`) |
 | $g(fX,Y)=f\,g(X,Y)$ | `eng.expand(g(f*X, Y))[0]` | f: function | $f \, g(X, Y)$ | `MetricValueBilinearityDefinition` |
-| $g^{ab}$ | `MA.inverse_metric_component(g, "b", "a")` | g: `Metric`; indices: str | `InverseMetricComponent` $g^{ab}$ | The index order is canonicalized (symmetry); by name: `MA.inverse_metric_component_named("g", "b", "a")` |
+| $g^{ab}=g^{-1}(e^a,e^b)$ | `MA.inverse_metric_component(g, fr, "b", "a")` | g: `Metric`; fr: `Frame` of g's bundle; indices: str | `InverseMetricComponent` $g^{ab}$ | A component on the frame `fr`: the components on two frames are two functions, and $\sum_s g^{as}g(e_s,e_c)=\delta^a_c$ contracts only over the legs of that frame. The index order is canonicalized (symmetry); by name: `MA.inverse_metric_component_named("g", "e", "b", "a")` |
 | converting to a metric context | `MA.as_metric_context(jacopy.metric("g"))` | the core $g$ atom | `Metric('g', bundle=TM)` | Bridge between the top-level `jacopy.metric` and the package `Metric` |
 | $\nabla_XY$ | `nabla(X, Y)` or `jacopy.covariant_derivative(nabla, X, Y)` | nabla: connection; X, Y: vector field | $\nabla_{X}(Y)$ | Both notations give the same node |
 | $\nabla_{fX+Y}Z=f\nabla_XZ+\nabla_YZ$ | `eng.expand(nabla(f*X + Y, Z))[0]` | | $f \, \nabla_{X}(Z) + \nabla_{Y}(Z)$ | `ConnectionDirectionLinearityDefinition` |

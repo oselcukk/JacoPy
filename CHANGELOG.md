@@ -11,6 +11,21 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG Phase 2.6, lane T fix round 6b: an inverse-metric component carries its frame)
+
+- `g^{ab} = g⁻¹(e^a, e^b)` is a component on a frame, and the components on two frames are two functions.
+  `inverse_metric_component(g, a, b)` recorded no frame, so its defining contraction
+  `Σ_s g^{as} g(e_s, e_c) = δ^a_c` read the same node as the component of whichever frame it was summed
+  over: `Σ_s g^{as} g(e_s, e_c) = Σ_s g^{as} g(f_s, f_c)` closed for two frames `e`, `f`. The component now
+  records its frame (name and bundle, as `connection_coefficient(conn, fr, ...)` does), the contraction fires
+  only over the legs of that frame, and a frame of another bundle than the metric's is refused
+  (`ValueError`). New signatures: `inverse_metric_component(g, fr, a, b)`,
+  `inverse_metric_component_named(metric_name, frame_name, a, b, *, bundle=None, frame_bundle=None)`,
+  `InverseMetricComponent(metric_name, frame_name, first, second, *, bundle=None, frame_bundle=None)`.
+  Migration: pass the frame the component is taken on, `inverse_metric_component(g, a, b)` →
+  `inverse_metric_component(g, fr, a, b)` (the frame you contract it with; `ricci_scalar(conn, fr, g)` and
+  `prove_ricci_scalar_components` already pass theirs).
+
 ### Breaking (K-SAG Phase 2.6, lane T: `AntiCommuting` removed; order relations of operators)
 
 To anticommute is a relation between two objects in a given product, not a property of one, and a

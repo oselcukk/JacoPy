@@ -149,26 +149,61 @@ def test_the_inverse_of_a_metric_of_another_bundle_is_another_tensor():
 # (strict xfail: an XPASS means the gap closed and the test must become a plain test)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "sweep row D03b: the inverse-metric component g^{ab} (metric_affine.inverse_metric_component) records no "
-    "frame; its contraction rule reads the same node as the component of whichever frame it is summed with, so "
-    "Σ_s g^{as} g(e_s,e_c) = Σ_s g^{as} g(f_s,f_c) closes for two frames. Closing it gives the public constructor "
-    "a frame parameter (API decision, chef)"))
-def test_the_inverse_metric_component_is_read_in_one_frame():
-    from jacopy.central.objects.frame import frame_sum
-    from jacopy.core.expr import Product
-    from jacopy.packages.metric_affine.metric import inverse_metric_component, metric as pmetric
+def _metric_affine_closed_paths(lhs, rhs):
     from jacopy.packages.metric_affine.metric_affine_expansion import metric_affine_engine
-
-    g = pmetric("g")
-
-    def contraction(F):
-        return frame_sum(F, "s", Product(inverse_metric_component(g, "a", "s"), g(F.field("s"), F.field("c"))))
 
     reg = PropertyRegistry()
     eng = metric_affine_engine(registry=reg)
-    x, y = contraction(frame("e")), contraction(frame("f"))
-    assert [p for p in PATHS if (lambda r: r is not None and getattr(r, "status", "CLOSED") == "CLOSED")(_run(p, x, y, eng, reg))] == []
+    return [p for p in PATHS
+            if (lambda r: r is not None and getattr(r, "status", "CLOSED") == "CLOSED")(_run(p, lhs, rhs, eng, reg))]
+
+
+def _inverse_contraction(g, F, G):
+    """``Σ_s g^{as} g(G_s, G_c)`` with ``g^{as}`` the component on the frame ``F``."""
+    from jacopy.central.objects.frame import frame_sum
+    from jacopy.core.expr import Product
+    from jacopy.packages.metric_affine.metric import inverse_metric_component
+
+    return frame_sum(G, "s", Product(inverse_metric_component(g, F, "a", "s"), g(G.field("s"), G.field("c"))))
+
+
+def test_the_inverse_metric_component_is_read_in_one_frame():
+    # sweep row D03b: g^{ab} := g^{-1}(e^a, e^b) is a component ON A FRAME; the components on two frames are
+    # two functions, and the defining contraction Σ_s g^{as} g(e_s, e_c) = δ^a_c holds on the frame of g^{as} only
+    from jacopy.central.objects.frame import kronecker_delta
+    from jacopy.packages.metric_affine.metric import inverse_metric_component, metric as pmetric
+
+    g = pmetric("g")
+    e, f = frame("e"), frame("f")
+    _distinct(inverse_metric_component(g, e, "a", "b"), inverse_metric_component(g, f, "a", "b"))
+    assert inverse_metric_component(g, e, "a", "b").frame_identity == ("e", e.bundle)
+    # the round-6 probe: one component summed against the legs of two frames
+    x, y = _inverse_contraction(g, e, e), _inverse_contraction(g, e, f)
+    assert _metric_affine_closed_paths(x, y) == []
+    # the component of frame e summed against the legs of frame f is not the defining contraction
+    assert _metric_affine_closed_paths(y, kronecker_delta("a", "c")) == []
+    # each frame's component contracts with its own legs: both sides are δ^a_c (a true equality)
+    assert _metric_affine_closed_paths(x, kronecker_delta("a", "c")) == list(PATHS)
+    assert _metric_affine_closed_paths(x, _inverse_contraction(g, f, f)) == list(PATHS)
+
+
+def test_the_inverse_metric_component_of_one_frame_built_twice_is_one_function():
+    from jacopy.packages.metric_affine.metric import inverse_metric_component, metric as pmetric
+
+    g = pmetric("g")
+    c1, c2 = inverse_metric_component(g, frame("e"), "b", "a"), inverse_metric_component(pmetric("g"), frame("e"), "a", "b")
+    assert c1 == c2 and hash(c1) == hash(c2) and structural_key(c1) == structural_key(c2)
+    assert _metric_affine_closed_paths(_inverse_contraction(g, frame("e"), frame("e")),
+                                       _inverse_contraction(pmetric("g"), frame("e"), frame("e"))) == list(PATHS)
+
+
+def test_the_inverse_metric_component_takes_a_frame_of_the_metric_bundle():
+    from jacopy.packages.metric_affine.metric import inverse_metric_component, metric as pmetric
+
+    with pytest.raises(ValueError):
+        inverse_metric_component(pmetric("g"), frame("e", bundle=Bundle("E")), "a", "b")
+    with pytest.raises(TypeError):
+        inverse_metric_component(pmetric("g"), "e", "a", "b")
 
 
 @pytest.mark.xfail(strict=True, reason=(

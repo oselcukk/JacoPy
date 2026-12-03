@@ -926,7 +926,7 @@ def ricci_scalar(
             FrameIndex(t),
             fr,
             Product(
-                inverse_metric_component(g, s, t),
+                inverse_metric_component(g, fr, s, t),
                 ricci_component(conn, fr, s, t, bound=u),
             ),
         ),
@@ -986,7 +986,7 @@ def prove_ricci_scalar_components(
             FrameIndex("t"),
             fr,
             Product(
-                inverse_metric_component(g, "s", "t"),
+                inverse_metric_component(g, fr, "s", "t"),
                 IndexedSum(
                     FrameIndex("u"),
                     fr,

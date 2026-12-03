@@ -365,10 +365,13 @@ def test_L43_inverse_metric_contraction_runs_over_the_legs_frame(reg):
 
     g = metric("g")
     e, h = Frame("e"), Frame("h")
-    body = Product(inverse_metric_component(g, "a", "s"), g(e.field("s"), e.field("c")))
+    body = Product(inverse_metric_component(g, e, "a", "s"), g(e.field("s"), e.field("c")))
     rule = MetricInverseContractionDefinition()
     assert rule.matches(IndexedSum(FrameIndex("s"), e, body))
     assert not rule.matches(IndexedSum(FrameIndex("s"), h, body))
+    # the component of frame h against the legs of frame e, summed over e: not the contraction (sweep D03b)
+    body_h = Product(inverse_metric_component(g, h, "a", "s"), g(e.field("s"), e.field("c")))
+    assert not rule.matches(IndexedSum(FrameIndex("s"), e, body_h))
 
 
 def test_L43_wrong_fix_frame_by_name_reopens_the_E_frame(monkeypatch):

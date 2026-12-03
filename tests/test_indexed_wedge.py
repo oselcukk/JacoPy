@@ -413,7 +413,7 @@ class TestInverseMetric:
             FrameIndex("s"),
             fr,
             Product(
-                inverse_metric_component(g, "a", "s"),
+                inverse_metric_component(g, fr, "a", "s"),
                 g(fr.field("s"), fr.field("c")),
             ),
         )
@@ -422,10 +422,11 @@ class TestInverseMetric:
         assert any("inverse metric" in s.rule for s in steps)
 
     def test_symmetric_canonical_order(self, setup):
+        _, _, fr = setup
         g = metric()
         assert inverse_metric_component(
-            g, "b", "a"
-        ) == inverse_metric_component(g, "a", "b")
+            g, fr, "b", "a"
+        ) == inverse_metric_component(g, fr, "a", "b")
 
     def test_distinct_metrics_do_not_contract(self, setup):
         reg, nabla, fr = setup
@@ -435,7 +436,7 @@ class TestInverseMetric:
             FrameIndex("s"),
             fr,
             Product(
-                inverse_metric_component(h, "a", "s"),
+                inverse_metric_component(h, fr, "a", "s"),
                 g(fr.field("s"), fr.field("c")),
             ),
         )
@@ -455,7 +456,7 @@ class TestInverseMetric:
             FrameIndex("s"),
             fr,
             Product(
-                inverse_metric_component(g, "a", "s"),
+                inverse_metric_component(g, fr, "a", "s"),
                 g(fr.field("s"), fr.field("c")),
                 connection_coefficient(nabla, fr, "a", "b", "s"),
             ),
