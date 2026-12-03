@@ -118,3 +118,36 @@ def test_the_interior_contracts_both_form_parts_with_the_sign_of_the_first(value
 
     assert _closed_paths(lhs, split(p)) == list(PATHS)
     assert _closed_paths(lhs, split(p + 1)) == []
+
+
+# --- the plain swap (fix round 6b, item 3) -----------------------------------------------------------------------
+# a·(b·u) = (−1)^{pq} (b·u)·a holds in Ω(M; E) (the right action (β⊗u)∧α := (β∧α)⊗u). It does not close: simplify
+# flattens (b·u)·a to b·u·a first (algorithms/simplify.py, step 1); the valued-form normal form of
+# normalize_alternating gathers the forms of a product only when the value is its LAST factor, so a·b·u becomes
+# (a∧b)·u while b·u·a stays; and the value never passes the form a, because the type judge reads a section (and a
+# valued form) beside a form as an operator (product_factor_class "op", signed_swap_reading "composition", order
+# judgment "order_operator") while kind_of types the same u·a as an E-valued form. The Product node does not record
+# which product it is (the module product of a value and a form, or a composition): the mixed-product type of the
+# later redesign (T-A/B). Moving the value inside the flat product is the form × section law, which this stage does
+# not give (test_no_swap_law_beyond_the_module, "form-section"). It did not close on 9e3b7ca either.
+
+_PLAIN_SWAP_REASON = (
+    "plain swap a·(b·u) = (−1)^{pq}(b·u)·a: simplify flattens (b·u)·a to b·u·a, the valued-form normal form needs "
+    "the value last, and the order judgment reads a section / valued form beside a form as a composition "
+    "(product_factor_class 'op', order_operator) while kind_of types u·a as a valued form: the Product node does not "
+    "record which product it is (mixed-product type, T-A/B); closing it is the form × section law")
+
+
+@pytest.mark.xfail(strict=True, reason=_PLAIN_SWAP_REASON)
+@pytest.mark.parametrize("value", sorted(_VALUES))
+@pytest.mark.parametrize("p,q", _DEGREES)
+def test_the_plain_swap_of_a_form_and_a_valued_form_closes(value, p, q):
+    a, bu = _A[p], Product(_B[q], _VALUES[value])
+    assert _closed_paths(Product(a, bu), _sign(p * q, Product(bu, a))) == list(PATHS)
+
+
+@pytest.mark.parametrize("value", sorted(_VALUES))
+@pytest.mark.parametrize("p,q", _DEGREES)
+def test_the_plain_swap_with_the_wrong_sign_never_closes(value, p, q):
+    a, bu = _A[p], Product(_B[q], _VALUES[value])
+    assert _closed_paths(Product(a, bu), _sign(p * q + 1, Product(bu, a))) == []
