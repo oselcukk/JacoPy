@@ -11,6 +11,17 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 9: a stored registry and engine work in another process)
+
+- A `PropertyRegistry` pickled in one process and loaded in another answered "nothing declared" for every
+  expression it held: `reg.lookup(f, Graded)` gave an empty declaration, a correct proof was refused with "declare
+  it" for a declared `f`, and an engine stored with its registry left its own goals `RESIDUAL`. The registry files
+  declarations under their property class in a table keyed by `id(class)` (so that no class's `__eq__` decides a
+  lookup), and that table was pickled with the saving process's addresses as keys. The tables now pickle their
+  entries and are filed again where they are loaded (`_ClassTable.__reduce__`, `_ExprTable.__reduce__`); a registry
+  pickle written by an earlier version is filed again on load too (`__setstate__`). Inside one process nothing
+  changes.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 9: a free label's range is a requirement; one scope check)
 
 - `Σ_{s∈e} δ^s_c t(s) = t(c)` holds for the indices `c` of the frame `e`. For a free `c` the library takes `c` to

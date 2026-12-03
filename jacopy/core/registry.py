@@ -470,6 +470,14 @@ class _ExprTable:
         for e, bucket in (items.items() if hasattr(items, "items") else items):
             self[e] = bucket if isinstance(bucket, _ClassTable) else _ClassTable(bucket)
 
+    def __reduce__(self):
+        # a copy or a pickle carries the (expression, bucket) pairs and files them again where it is loaded
+        return (_ExprTable, (self.items(),))
+
+    def __setstate__(self, state) -> None:
+        # a pickle written before the table reduced to its pairs (keys of the saving process): filed again
+        self.__init__(list(state[1]["_d"].values()))
+
     @staticmethod
     def _key(e):
         from jacopy.core.trust import identity_key  # noqa: WPS433 - trust imports this module lazily
@@ -521,7 +529,11 @@ class _ClassTable:
     :meth:`put` / :meth:`drop` / :meth:`opened`; the mapping protocol
     (``[]``, ``in``, ``get``, ``pop``, iteration over the classes) answers by
     identity alike. ``factory``: indexing a missing class opens
-    ``factory()`` (the ``defaultdict`` the table replaces)."""
+    ``factory()`` (the ``defaultdict`` the table replaces).
+
+    An ``id`` is an address of ONE process: a pickle carries the ``(class,
+    value)`` pairs and the table is filed again where it is loaded (pickled
+    as it stood, every read missed in another process: gate r9 MK M-1)."""
 
     __slots__ = ("_d", "_factory")
 
@@ -530,6 +542,13 @@ class _ClassTable:
         self._factory = factory
         for cls, value in (items.items() if hasattr(items, "items") else items):
             self.put(cls, value)
+
+    def __reduce__(self):
+        return (_ClassTable, (self.items(), self._factory))
+
+    def __setstate__(self, state) -> None:
+        # a pickle written before the table reduced to its pairs (addresses of the saving process): filed again
+        self.__init__(list(state[1]["_d"].values()), state[1].get("_factory"))
 
     # the library's reads and writes
     def of(self, cls, default=None):

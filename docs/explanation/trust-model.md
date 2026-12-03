@@ -582,6 +582,11 @@ differ from the engine it was originally built against (a rule built
 before later registrations, then registered): such a rule may decide
 differently after a pickle. Library rules do not read an engine in their
 constructors (a theorem citation's `modulo` engine is read lazily).
+A registry, and an engine with the registry it was built on, saved in one
+process work in another: the registry's tables pickle their (expression,
+class, declaration) entries and file them again where they are loaded. A
+stored chain or theorem is, as above, a hand-built record in the process
+that loads it: it is certified or proved again there, not trusted.
 Copying a container that holds structures and their rules therefore copies the structures and shares the rules; a rule built for
 `A` works with a copy `A2` of `A` because the two are the same structure
 (`same_structure`). The test suite checks the invariant
