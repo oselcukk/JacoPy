@@ -477,9 +477,14 @@ class InverseMetricComponent(Atom):
         return f"{self._metric_name}{frame}^{self._first}{self._second}"
 
 
-#: the refusal of the call without a frame (the signature before fix round 6b; no shim: the frame cannot be guessed)
+#: the refusal of the call without a frame (an earlier signature; no shim: the frame cannot be guessed)
 _OLD_CALL = ("{call}: an inverse-metric component is taken on a frame, which the old call (g, a, b) does not give; "
              "write inverse_metric_component(g, fr, a, b) with the frame fr you contract it with")
+
+#: a call that binds, with something that is no Frame where the frame goes (a frame's name, say)
+_NOT_A_FRAME = ("inverse_metric_component(g, fr, a, b): fr must be the Frame the component is taken on, got {fr!r}; "
+                "write frame(name, bundle=…) there, or inverse_metric_component_named(metric_name, frame_name, a, b) "
+                "for names")
 
 
 def _old_named_call(call: str, args, kwargs):
@@ -487,8 +492,8 @@ def _old_named_call(call: str, args, kwargs):
     call ``(name, a, b)`` (no frame) or a forgotten second index — the two are
     spelled alike, so the message names both."""
     if len(args) == 3 and "second" not in kwargs:
-        return (f"{call} takes a metric name, a frame name and two indices; three were given: the call before fix "
-                "round 6b, (name, a, b), gave no frame — " + _OLD_CALL.format(call="").lstrip(": "))
+        return (f"{call} takes a metric name, a frame name and two indices; three were given: an index is missing, "
+                "or it is the old call (name, a, b), which gave no frame — " + _OLD_CALL.format(call="").lstrip(": "))
     return None
 
 
@@ -540,11 +545,11 @@ def inverse_metric_component(
     and ``TM(dim=3)`` are one bundle, so the pair is accepted); the
     component records the bundles it was given, so components on frames of
     ``TM`` and of ``TM(dim=3)`` are two nodes."""
-    from jacopy.central.objects.frame import Frame, frame_index_str
+    from jacopy.central.objects.frame import Coframe, Frame, frame_index_str
 
     g = as_metric_context(g)
-    if not isinstance(fr, Frame):
-        raise TypeError(_old_component_call(g, fr))
+    if not isinstance(fr, Frame):  # the call binds: it is not the earlier call, and is not called one
+        raise TypeError(_old_component_call(g, fr) if isinstance(fr, Coframe) else _NOT_A_FRAME.format(fr=fr))
     return inverse_metric_component_named(
         g.name,
         fr.name,

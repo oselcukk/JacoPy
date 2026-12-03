@@ -282,8 +282,16 @@ def _antisymmetric_shape(expr=None, cls=None, registry=None) -> Optional[str]:
     from jacopy.core.trust import class_grant  # noqa: WPS433 - trust imports this module lazily
 
     if expr is not None and class_grant(expr, "symmetric_values") is True:
-        return "a metric is symmetric by definition, and nondegenerate; an antisymmetric one is jacopy.forms(n, degree=2)"
+        return _Contradiction(
+            "a metric is symmetric by definition, and nondegenerate; an antisymmetric one is jacopy.forms(n, degree=2)")
     return _slot_symmetry_shape(expr, cls, registry)
+
+
+class _Contradiction(str):
+    """A refusal reason that says the object's own type CONTRADICTS the
+    declaration (the other reasons say no judge would read it)."""
+
+    __slots__ = ()
 
 
 def _anything(expr=None, cls=None, registry=None) -> Optional[str]:
@@ -305,6 +313,7 @@ def _typed_against(expr, cls, kinds, why, *, degree=None) -> Optional[str]:
     by its registry ``Graded`` contradicts nothing) is KNOWN and none of
     ``kinds`` (of ``degree`` when given); a class is typed by a generic
     instance only where the class fixes the kind."""
+    why = _Contradiction(why)
     if cls is not None:
         from jacopy.algebra.derivation import Derivation
         from jacopy.central.objects.metric import InverseMetric, Metric
@@ -1036,9 +1045,8 @@ class PropertyRegistry:
         from jacopy.errors import ConflictingDeclarationError  # noqa: WPS433
 
         subject = f"the class {cls.__name__}" if cls is not None else repr(expr)
-        raise ConflictingDeclarationError(
-            f"{prop!r} declared on {subject}: {why}. A declaration no judge reads would be lost"
-        )
+        tail = "" if type(why) is _Contradiction else ". A declaration no judge reads would be lost"
+        raise ConflictingDeclarationError(f"{prop!r} declared on {subject}: {why}{tail}")
 
     def predicate_declaration_conflict(self, expr: Expr) -> None:
         """THE unread-declaration guard of the PREDICATE route (K-SAG F26-T

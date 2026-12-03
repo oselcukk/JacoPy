@@ -193,7 +193,7 @@ recorded in the proof's `requires` as a caller assumption naming the data set.
 
 | Math | In code | Arguments | Result | Note |
 |---|---|---|---|---|
-| $E^\nabla$ / $E^{\hat\nabla}$ | `Dn = MA.derived_algebroid(E, nE)` / `Dh = MA.derived_algebroid(E, nE, projector=P)` | base: algebroid, connection: an E-connection of the base; `projector`, `name` (kw) | `Algebroid('E^∇', bundle=Bundle('E'), base=AlgebroidCarrier('E', bundle=Bundle('E'), anchor='ρ'), derivation=Connection('∇', bundle=Bundle('E'), algebroid='E'))` | Has no declarations of its own; records its base, its connection and its projector (two bases, two connections or two projectors give two structures; `name` is a display name only) |
+| $E^\nabla$ / $E^{\hat\nabla}$ | `Dn = MA.derived_algebroid(E, nE)` / `Dh = MA.derived_algebroid(E, nE, projector=P)` | base: algebroid, connection: an E-connection of the base; `projector`, `name` (kw) | `Algebroid('E^∇', bundle=Bundle('E'), base=AlgebroidCarrier('E', bundle=Bundle('E'), anchor='ρ'), derivation=Connection('∇', bundle=Bundle('E'), algebroid='E'))` | Has no declarations of its own; records its base, its connection and its projector (two bases, two connections or two projectors give two structures, and so do two names: `name` is part of the identity, as an algebroid's name is) |
 | is it projected? | `MA.derived_is_projected(E, Dh)` | | `True` | Read from the context (its projector) |
 | $d(\nabla)f$ | `MA.d_derived(Dn, f)` | Dn: derived algebroid | $d_E^{\nabla}(f)$ | Closed node; `derived_engine` expands it |
 | $\mathcal L^\nabla_uf$ | `MA.lie_derived(Dn, u)(f)` | | $L^E{}^{\nabla}_{u}(f)$ | Returns an operator, which is then applied |

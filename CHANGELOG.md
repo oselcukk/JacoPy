@@ -11,6 +11,30 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 9: the refusal on TM names the path that works; texts)
+
+- `algebroid(name, TM, anchor_name="σ")` is still refused, and the refusal no longer says "the library cannot
+  express" it: the `algebroid()` constructor does not build a second anchor on a tangent bundle, but the calculus of
+  such a bracket is expressible, and the message names it first:
+  `BracketCalculus(name, anchor=…, bracket=…, bundle=TM)` (with `IntrinsicDDefinition(calculus, registry)` on a
+  tangent engine), then the abstract structure on a `Bundle`. `docs/howto/algebroids.md` shows both.
+- "An identity-anchored algebroid on TM is the tangent algebroid": a theorem where the bracket is an anchor
+  morphism (`pre-leibniz`, `pre-courant` declare it; right Leibniz with Jacobi, `leibniz` and `lie`, implies it),
+  the library's convention where it is not (`almost-leibniz`, `local`, `almost-courant`, `metric`). The earlier
+  wording "from the level `pre-leibniz` up" read `LEVELS` as a chain, which it is not.
+- The derived context of the tangent algebroid is the tangent algebroid again because on TM the locality operator
+  is forced to vanish (`L(df, X, Y) = 0` and the differentials span `T*M`); the earlier entry gave "a Lie
+  algebroid's locality operator vanishes" as the reason, which for a non-surjective anchor is a choice, not a
+  consequence.
+- `derived_algebroid(..., name=…)`: the name is part of the identity, as every algebroid's name is (the docstring
+  and `docs/howto/metric-affine.md` called it a display name). Its refusals no longer name an audit round, name
+  `e_connection` by its module, and a call that binds with something that is no connection is told so instead of
+  being called an earlier call; likewise `inverse_metric_component(g, "e", a, b)` (a frame's name where the frame
+  goes) is told what `fr` must be.
+- `Antisymmetric` on a metric, and every declaration the object's own type contradicts, is refused with the
+  contradiction alone; the sentence "A declaration no judge reads would be lost" stays on the refusals it is true
+  of.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 9: a stored registry and engine work in another process)
 
 - A `PropertyRegistry` pickled in one process and loaded in another answered "nothing declared" for every
@@ -107,8 +131,8 @@ of commit `0b00e1b` (2026-09-30).
 ### Fixed (K-SAG Phase 2.6, lane T fix round 8: on TM a refusal hits only what the library cannot express)
 
 - Round 7 refused every structure on a tangent bundle other than the tangent algebroid, the derived context of the
-  tangent algebroid included. That context is the tangent algebroid again (a Lie algebroid's locality operator
-  vanishes, so `[u,v]^∇ = [u,v]`), and `d(∇)f = df` on `E = TM` no longer could be stated. It is built again:
+  tangent algebroid included. That context is the tangent algebroid again (on TM the locality operator is forced
+  to vanish, so `[u,v]^∇ = [u,v]`), and `d(∇)f = df` on `E = TM` no longer could be stated. It is built again:
   `derived_algebroid(tangent_algebroid(), connection)` has the identity anchor, the Lie bracket and `d(∇) = d`.
 - "The anchor is the identity" is one judgment, `anchor_expressible` (the identity anchor of TM is written by the
   default `anchor_name`; any other name, `"id"` included, is refused), and the refusal says what the library cannot
@@ -116,7 +140,8 @@ of commit `0b00e1b` (2026-09-30).
   `Bundle` (the class, not a `TangentBundle`), with advice that builds (for an algebroid named `TM` it advises
   another name, since the tangent calculus name is reserved).
 - The texts say what is mathematics and what is the library's convention: an identity-anchored algebroid on TM is
-  the tangent algebroid by a theorem from the level `pre-leibniz` up, and by convention below it; such an algebroid
+  the tangent algebroid by a theorem where its bracket is an anchor morphism, and by convention where it is not
+  (fix round 9 corrected the wording "from the level `pre-leibniz` up"); such an algebroid
   behaves as the tangent algebroid and keeps its name in its identity (`algebroid("A", TM) != tangent_algebroid()`,
   with the same nodes).
 - The opaque nodes of a tangent carrier that the structure's methods never build (`AlgebroidBracket`,

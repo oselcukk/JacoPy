@@ -39,14 +39,20 @@ tangent engine for it — the usual calculus is the instantiation, not
 a parallel code path. By the library's convention an algebroid on a
 tangent bundle (the class ``TangentBundle``: ``TM`` or a dimension-tagged
 one) has the identity anchor and behaves as this reduction, whatever its
-name (the name stays in its identity). From the level ``pre-leibniz`` up
-this is a theorem (an anchor-morphism bracket with the identity anchor is
-the Lie bracket); below it, the library's convention. The library cannot
-express another anchor on TM (``(TM, 0, 0)`` exists mathematically): such
-an algebroid is refused at construction with what to write instead, a
-structure on a :class:`Bundle` (not a ``TangentBundle``). The derived
-context of an algebroid on TM is built: its locality operator vanishes, so
-it is the tangent reduction again.
+name (the name stays in its identity). Where the bracket is an anchor
+morphism — an axiom of the levels ``pre-leibniz`` and ``pre-courant``, a
+consequence of right Leibniz with Jacobi (``leibniz``, ``lie``) — this is a
+theorem (an anchor-morphism bracket with the identity anchor is the Lie
+bracket); where it is not (``almost-leibniz``, ``local``,
+``almost-courant``, ``metric``), the library's convention. The
+``algebroid()`` constructor does not build another anchor on TM (``(TM, 0,
+0)`` exists mathematically): it refuses one with what to write instead —
+the calculus of the bracket, ``BracketCalculus(name, anchor=…, bracket=…,
+bundle=TM)``, which the library does express, or an abstract structure on
+a :class:`Bundle` (not a ``TangentBundle``). The derived context of an
+algebroid on TM is built: on TM the locality operator is forced to vanish
+(``L(df, X, Y) = 0`` and the differentials span ``T*M``), so it is the
+tangent reduction again.
 """
 
 from __future__ import annotations
@@ -248,27 +254,35 @@ DEFAULT_ANCHOR = "ρ"
 
 
 def anchor_expressible(bundle: Bundle, anchor_name: str) -> bool:
-    """THE judgment "the library can express this anchor on this bundle":
-    every anchor on a :class:`Bundle`; on a tangent bundle (the class
-    ``TangentBundle``) only the identity anchor, which the library writes
-    by the default name :data:`DEFAULT_ANCHOR` — any other name (``σ``,
-    ``N``, ``"id"`` included) would be a second anchor of TM (another map,
-    or a second name of the identity), which the library does not express.
-    The one place both the refusal and its message read."""
+    """THE judgment "the ``algebroid()`` constructor can build this anchor
+    on this bundle": every anchor on a :class:`Bundle`; on a tangent bundle
+    (the class ``TangentBundle``) only the identity anchor, which the
+    constructor writes by the default name :data:`DEFAULT_ANCHOR` — any
+    other name (``σ``, ``N``, ``"id"`` included) would be a second anchor
+    of TM (another map, or a second name of the identity), which an
+    :class:`Algebroid` does not record (the calculus of such a bracket is
+    expressible: :func:`_tangent_refusal` says how). The one place both the
+    refusal and its message read."""
     return not is_tangent_bundle(bundle) or anchor_name == DEFAULT_ANCHOR
 
 
 def _tangent_refusal(name: str, bundle: Bundle, anchor_name: str) -> str:
-    """Why an algebroid with another anchor on a tangent bundle cannot be
-    built, and what to write instead (advice that builds: a name other than
-    the tangent bundle's, whose calculus name is reserved)."""
+    """Why ``algebroid()`` does not build another anchor on a tangent
+    bundle, and the two things to write instead, both of which build: the
+    calculus of the bracket on TM itself, and an abstract structure on a
+    ``Bundle`` (under a name other than the tangent bundle's, whose calculus
+    name is reserved)."""
     other = name if name != bundle.name else f"{name}_{anchor_name}"
     return (
-        f"the library cannot express an algebroid on the tangent bundle {bundle!r} with the anchor {anchor_name!r}: "
-        f"on a TangentBundle the anchor is the identity map, written by leaving anchor_name at its default "
+        f"algebroid() does not build an algebroid on the tangent bundle {bundle!r} with the anchor {anchor_name!r}: "
+        f"on a TangentBundle it writes only the identity anchor, by leaving anchor_name at its default "
         f"{DEFAULT_ANCHOR!r} (another name, 'id' included, would name a second anchor of TM), and such an algebroid "
-        f"behaves as the tangent algebroid (tangent_algebroid()). A structure with another anchor, such as "
-        f"(TM, 0, 0), is built on a Bundle (the class Bundle, not TangentBundle), e.g. "
+        f"behaves as the tangent algebroid (tangent_algebroid()). A bracket on TM with another anchor, such as "
+        f"(TM, 0, 0), is written as a calculus: jacopy.central.calculus.BracketCalculus({other!r}, anchor=…, "
+        f"bracket=…, bundle=<this tangent bundle>) with the anchor and the bracket as functions of sections (its "
+        f"exterior derivative is .d; register IntrinsicDDefinition(calculus, registry) on tangent_engine(registry=…) "
+        f"to expand it). As an abstract structure with declared axioms, without the identification with TM, it is "
+        f"built on a Bundle (the class Bundle, not TangentBundle): "
         f"algebroid({other!r}, Bundle({other!r}), anchor_name={anchor_name!r})"
     )
 
@@ -1224,12 +1238,14 @@ class Algebroid:
     On a tangent bundle (the class ``TangentBundle``) the library writes only
     the identity anchor (the default ``anchor_name``) and the algebroid
     behaves as the tangent algebroid (bracket the Lie bracket,
-    :func:`tangent_algebroid`) — a theorem from ``pre-leibniz`` up, the
-    library's convention below. The library cannot express another anchor
+    :func:`tangent_algebroid`) — a theorem where the bracket is an anchor
+    morphism, the library's convention where it is not (the module
+    docstring names the levels). This class does not record another anchor
     there: another ``anchor_name`` is refused (``ValueError``,
-    :func:`anchor_expressible`); such an algebroid is built on a
-    :class:`Bundle`. A derived structure (``base``) on TM is built: it is
-    the tangent algebroid again.
+    :func:`anchor_expressible`) with the two things to write instead — the
+    calculus ``BracketCalculus(name, anchor=…, bracket=…, bundle=TM)``, or
+    an abstract algebroid on a :class:`Bundle`. A derived structure
+    (``base``) on TM is built: it is the tangent algebroid again.
     """
 
     __slots__ = ("_carrier", "_declarations")

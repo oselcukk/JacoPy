@@ -159,17 +159,22 @@ class DerivedAnchorBridgeDefinition(Definition):
         return self._base.anchor(expr.section)
 
 
+#: what a derived context is made of, and how it is written (the two refusals below end with it)
+_DERIVED_CALL = (
+    "the derived context is defined by a connection ∇ of its base (its bracket is [u,v]_E − Σ_s L(e^s, ∇_{e_s}u, v)) "
+    "and the projected one also by a locality projector of its base; both are part of its identity. Write "
+    "derived_algebroid(base, connection) for E^∇, with connection = jacopy.packages.metric_affine.e_connection(base, "
+    "'∇'), and derived_algebroid(base, connection, projector=P) for E^∇̂, and give derived_engine the same connection "
+    "and projector"
+)
+
+
 def _old_derived_call(*args, **kwargs) -> Optional[str]:
-    """The message for the call before fix round 8 (no connection, or
-    ``projected=``): the connection cannot be guessed."""
+    """The message for the earlier call (no connection, or ``projected=``):
+    the connection cannot be guessed."""
     if "projected" in kwargs or (len(args) < 2 and "connection" not in kwargs):
-        return (
-            "derived_algebroid(base, connection, *, projector=None, name=None): the derived context is defined by a "
-            "connection ∇ of its base (its bracket is [u,v]_E − Σ_s L(e^s, ∇_{e_s}u, v)) and the projected one also "
-            "by a locality projector of its base; since fix round 8 both are part of its identity. Write "
-            "derived_algebroid(base, e_connection(base, '∇')) for E^∇ and derived_algebroid(base, connection, "
-            "projector=P) for E^∇̂ (projected=True is gone), and give derived_engine the same connection and projector"
-        )
+        gone = " (the projected= argument is gone)" if "projected" in kwargs else ""
+        return f"derived_algebroid(base, connection, *, projector=None, name=None){gone}: {_DERIVED_CALL}"
     return None
 
 
@@ -190,10 +195,14 @@ def derived_algebroid(
     the projector, so its identity records all three: the derived contexts
     of two bases, of two connections of one base or of two projectors are
     two structures, and so is a caller's algebroid of the same name. Its
-    anchor is the base's (``ρ_{E^∇} = ρ_E``). ``name`` is a display name
-    (default ``"<base>^<connection>"``, with a hat when projected)."""
+    anchor is the base's (``ρ_{E^∇} = ρ_E``). ``name`` (default
+    ``"<base>^<connection>"``, with a hat when projected) is the
+    algebroid's name and, like every algebroid's name, part of its
+    identity: the same base, connection and projector under two names are
+    two structures, and their bracket nodes differ."""
     if not isinstance(connection, Connection):
-        raise TypeError(_old_derived_call(base))
+        raise TypeError(f"derived_algebroid(base, connection): connection must be a Connection of the base, got "
+                        f"{connection!r}; {_DERIVED_CALL}")
     hat = "̂" if projector is not None else ""
     return Algebroid(
         name if name is not None else f"{base.name}^{connection.name}{hat}",

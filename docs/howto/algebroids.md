@@ -128,17 +128,29 @@ algebroids.
 By the library's convention an algebroid on a tangent bundle (the class `TangentBundle`: `TM`, or a dimension-tagged
 `TangentBundle(dim=n)`) has the identity anchor and behaves as the tangent algebroid: its anchor is the identity,
 its bracket the Lie bracket and its coboundary `d`, whatever its name (the name stays part of its identity:
-`algebroid("A", TM)` and `tangent_algebroid()` are two objects with the same nodes). From the level `pre-leibniz`
-up this is a theorem (an anchor-morphism bracket on $TM$ with the identity anchor is the Lie bracket); below it
-it is the library's convention, since a weaker structure such as $[X,Y]' = \nabla_XY - \nabla_YX$ also has the
-identity anchor. The library cannot express another anchor on $TM$: $(TM, \sigma, [\cdot,\cdot]_\sigma)$ with
-$\sigma \neq \mathrm{id}$, e.g. $(TM, 0, 0)$, is a legitimate algebroid, but `algebroid("A", TM, anchor_name="σ")`
-is refused (`ValueError`; `anchor_name="id"` too: the identity anchor is written by leaving `anchor_name` at its
-default). Build such a structure on a `Bundle` (the class `Bundle`, not `TangentBundle`):
-`algebroid("A", Bundle("A"), anchor_name="σ")`; it keeps the abstract axioms but not the identification with $TM$.
+`algebroid("A", TM)` and `tangent_algebroid()` are two objects with the same nodes). Where the bracket is an anchor
+morphism this is a theorem (an anchor-morphism bracket on $TM$ with the identity anchor is the Lie bracket): the
+levels `pre-leibniz` and `pre-courant` declare it, and right Leibniz with Jacobi (`leibniz`, `lie`) implies it.
+Where it is not (`almost-leibniz`, `local`, `almost-courant`, `metric`) it is the library's convention, since a
+weaker structure such as $[X,Y]' = \nabla_XY - \nabla_YX$ also has the identity anchor.
+
+$(TM, \sigma, [\cdot,\cdot]_\sigma)$ with $\sigma \neq \mathrm{id}$, e.g. $(TM, 0, 0)$, is a legitimate algebroid.
+The `algebroid()` constructor does not build it: `algebroid("A", TM, anchor_name="σ")` is refused (`ValueError`;
+`anchor_name="id"` too: the identity anchor is written by leaving `anchor_name` at its default). The library
+expresses it in two other ways, and the refusal names both:
+
+- as a calculus on $TM$ itself, from the anchor and the bracket as functions of sections:
+  `BracketCalculus("TM_N", anchor=lambda X: N(X), bracket=..., bundle=TM)` (`jacopy.central.calculus`), with
+  `IntrinsicDDefinition(calculus, registry)` registered on a tangent engine to expand its `d`. For
+  `N = section_map("N", TM, TM)` and $[X,Y]_N = [NX,Y] + [X,NY] - N[X,Y]$ this closes
+  $\langle d_N f, X\rangle = N(X)(f)$ and the formula of $d_N\alpha$ on two vector fields, and leaves their false
+  twins open;
+- as an abstract structure with declared axioms on a `Bundle` (the class `Bundle`, not `TangentBundle`):
+  `algebroid("A", Bundle("A"), anchor_name="σ")`; it keeps the abstract axioms but not the identification with $TM$.
+
 The derived context of the tangent algebroid, `derived_algebroid(tangent_algebroid(), connection)`, is the tangent
-algebroid again (its locality operator vanishes): it is built, and its anchor, bracket and `d(∇)` are the
-tangent ones.
+algebroid again: on $TM$ the locality operator is forced to vanish ($L(df, X, Y) = 0$, and the differentials span
+$T^*M$). It is built, and its anchor, bracket and `d(∇)` are the tangent ones.
 
 | Mathematics | In code | Arguments | Result | LaTeX | Note |
 |---|---|---|---|---|---|

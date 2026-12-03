@@ -84,9 +84,11 @@ def test_another_anchor_on_the_tangent_bundle_is_refused_with_advice_that_works(
         with pytest.raises(ValueError) as err:
             algebroid(name, TM, anchor_name=anchor)
         text = str(err.value)
-        assert "cannot express" in text and "Bundle" in text
+        # fix round 9 (chef's decision 8): the message no longer says the library cannot express the structure;
+        # it names the calculus that expresses it, then the abstract structure on a Bundle
+        assert "cannot express" not in text and "BracketCalculus" in text and "Bundle" in text
         # the advice builds a structure whose engine builds (for the name TM too)
-        advised = text.split("e.g. ", 1)[1]
+        advised = text.rsplit("TangentBundle): ", 1)[1]
         alg = eval(advised, {"algebroid": algebroid, "Bundle": Bundle})  # noqa: S307 - the message's own advice
         assert not alg.is_tangent
         algebroid_engine(alg, registry=PropertyRegistry())

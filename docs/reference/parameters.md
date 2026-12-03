@@ -19,7 +19,7 @@ are read from the source of the current version.
 | `reg.scope()` | context manager on `PropertyRegistry` | | every declaration made inside the block is rolled back at the end | [Objects](../howto/objects.md) |
 | `reg.axioms([...])` | context manager on `PropertyRegistry` | | inside the block only the listed property types are visible | [Objects](../howto/objects.md) |
 | `declare=` | `jacopy.central.algebroid.algebroid`; `poisson_structure`, `nambu_structure` | `()` | the axioms the structure satisfies, as atomic names (`DECLARATIONS`) or level names (`LEVELS`, for example `"leibniz"` = right Leibniz + Jacobi) | [Algebroids](../howto/algebroids.md), [Poisson](../howto/poisson.md) |
-| `anchor_name=` | `algebroid` | `"ρ"` | the anchor map (identity: `ρ(u)` and `σ(u)` of two anchors are different vector fields); on a tangent bundle (`TangentBundle`) the library writes only the identity anchor, by the default name: it cannot express another anchor there (one exists mathematically, e.g. $(TM, 0, 0)$), so another `anchor_name` (`"id"` included) is refused; build such a structure on a `Bundle` (not a `TangentBundle`) | [Algebroids](../howto/algebroids.md) |
+| `anchor_name=` | `algebroid` | `"ρ"` | the anchor map (identity: `ρ(u)` and `σ(u)` of two anchors are different vector fields); on a tangent bundle (`TangentBundle`) `algebroid()` writes only the identity anchor, by the default name: another `anchor_name` (`"id"` included) is refused (such a structure exists mathematically, e.g. $(TM, 0, 0)$); write its calculus, `BracketCalculus(name, anchor=…, bracket=…, bundle=TM)`, or build the abstract structure on a `Bundle` (not a `TangentBundle`) | [Algebroids](../howto/algebroids.md) |
 
 ## Engines
 
