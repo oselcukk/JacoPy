@@ -60,29 +60,50 @@ ENDPOINT_FORMS = ("reflexive", "lhs→rhs", "rhs→lhs", "lhs−rhs→0", "rhs�
 @dataclass(frozen=True)
 class ChainShape:
     """The replay verdict: ``ok`` with the endpoint ``form`` it matched,
-    or not ok with the ``reason`` of the first failure."""
+    or not ok with the ``reason`` of the first failure. ``requires``: the
+    label requirements the replayed chain carries to its claim
+    (:class:`~jacopy.core.index.IndexRequirement`: a name free in the claim
+    is an index of a frame)."""
 
     ok: bool
     form: Optional[str] = None
     reason: str = ""
+    requires: Tuple = ()
 
     def __str__(self) -> str:
         return f"connected ({self.form})" if self.ok else f"not a proof of the claim: {self.reason}"
 
 
-def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, scope=()):
+def _used_at(old: Expr, new: Expr, requirements, binders) -> Optional[tuple]:
+    """THE scope check of a replayed step (:func:`jacopy.core.index.usable`):
+    may the equality ``old = new``, established under ``requirements`` (the
+    step's :class:`~jacopy.core.index.IndexRequirement` records), be used at
+    a site under ``binders``? ``None`` when it may not — a binder there
+    captures a variable the step is not a schema in, or ranges outside the
+    step's requirement, or a label free there does not meet it; otherwise
+    the requirements the use carries on to the claim."""
+    from jacopy.core.index import scope_under, usable
+
+    scope = scope_under(binders)
+    if not scope and not requirements:
+        return ()
+    from jacopy.core.binding import free_vars
+
+    return usable(requirements, scope, free_vars(old) | free_vars(new))
+
+
+def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, requirements=(), carried=None):
     """``expr`` with the first site of ``old`` (engine traversal order)
     rewritten to ``new``; ``None`` when there is none. ``validity`` (the
     step's; ``None`` = an object equality) decides what a site is
     (:func:`jacopy.proof.validity.apply_at`), membership read in the
     current proof's registry context (unknown → none: registry-free
-    members only). A site under a binder that CAPTURES a free variable of
-    ``old`` is a site only when the step was established under that binder
-    (``scope``, :attr:`~jacopy.proof.step.ProofStep.scope`: the same dummy
-    with the same range): an equality about a free label (``Σ_{s∈e} δ^s_c
-    = 1``, c an index of e) is not an equality for every value a binder of
-    another range gives c (K-SAG F26-T fix round 8)."""
-    from jacopy.core.binding import made_under
+    members only). A site is one only where the step may be USED
+    (:func:`_used_at`, ``requirements``: the step's label requirements):
+    an equality about a free label (``Σ_{s∈e} δ^s_c = 1``, c an index of e)
+    is not an equality for every value a binder of another range gives c,
+    and one made under a binder is not one about a free label. The
+    requirements the use carries on are appended to ``carried``."""
     from jacopy.core.traverse import iter_sites
     from jacopy.proof.registry_facts import current_context
     from jacopy.proof.validity import UNIVERSAL, apply_at
@@ -94,27 +115,49 @@ def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, scope=()):
         hit = apply_at(v, old, new, site, registry)
         if hit is None:
             continue
-        if binders and not made_under(scope, binders, old):
-            continue  # the site's binder captures a free variable of the step, which was not made under it
+        more = _used_at(old, new, requirements, binders)
+        if more is None:
+            continue
+        if carried is not None:
+            carried.extend(more)
         return rebuild(hit)
     return None
 
 
-def replay(start: Expr, steps) -> Tuple[Optional[Expr], str]:
-    """Run ``steps`` from ``start``; ``(final, "")`` or ``(None, reason)``."""
+def _requirements(step) -> tuple:
+    from jacopy.core.index import requirements_among
+
+    return requirements_among(getattr(step, "registry_facts", ()))
+
+
+def replay(start: Expr, steps, carried: Optional[list] = None) -> Tuple[Optional[Expr], str]:
+    """Run ``steps`` from ``start``; ``(final, "")`` or ``(None, reason)``.
+    Every step — one that restates the whole running expression too — is
+    asked whether it may be used where it is replayed (:func:`_used_at`);
+    the label requirements the chain carries to its claim are appended to
+    ``carried``."""
     cur = start
     for i, s in enumerate(steps):
+        asked = _requirements(s)
         if same_value(s.before, cur):
+            more = _used_at(s.before, s.after, asked, ())
+            if more is None:
+                return None, (
+                    f"step {i} [{s.rule}] was established under a requirement that does not hold where it is "
+                    "used: " + "; ".join(r.describe() for r in asked)[:240]
+                )
+            if carried is not None:
+                carried.extend(more)
             cur = s.after
             continue
         try:
-            nxt = _replace_first(cur, s.before, s.after, s.validity, getattr(s, "scope", ()))
+            nxt = _replace_first(cur, s.before, s.after, s.validity, asked, carried)
         except Exception as exc:  # a rebuild refused the substitution
             return None, f"step {i} [{s.rule}] could not be replayed: {type(exc).__name__}: {exc}"
         if nxt is None:
             return None, (
                 f"step {i} [{s.rule}] rewrites {s.before._repr_inner()[:120]}, which does not occur in "
-                f"the running expression {cur._repr_inner()[:120]}"
+                f"the running expression {cur._repr_inner()[:120]} at a site where it may be used"
             )
         cur = nxt
     return cur, ""
@@ -137,14 +180,15 @@ def chain_shape(lhs: Expr, rhs: Expr, chain) -> ChainShape:
     first_reason = ""
     for form, start, end in candidates:
         if not same_value(steps[0].before, start) and _replace_first(
-                start, steps[0].before, steps[0].after, steps[0].validity, getattr(steps[0], "scope", ())) is None:
+                start, steps[0].before, steps[0].after, steps[0].validity, _requirements(steps[0])) is None:
             continue
-        final, reason = replay(start, steps)
+        carried: list = []
+        final, reason = replay(start, steps, carried)
         if final is None:
             first_reason = first_reason or f"{form}: {reason}"
             continue
         if same_value(final, end):
-            return ChainShape(True, form)
+            return ChainShape(True, form, requires=tuple(dict.fromkeys(carried)))
         first_reason = first_reason or (
             f"{form}: the chain ends at {final._repr_inner()[:120]}, not at {end._repr_inner()[:120]}"
         )

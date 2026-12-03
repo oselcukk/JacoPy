@@ -148,7 +148,11 @@ in a frame of known rank when it is one of its positions; in a frame whose rank 
 the sum stays as written. A label bound by an enclosing sum (the innermost one that binds the name) is in $I$ when
 its binder's range is contained in $I$: the same frame, a frame or coframe of the same bundle with the same
 `index_base`, a subset of an explicit range; over a frame of another bundle the sum stays as written. A name that
-no enclosing sum binds is, by convention, an index of the frame. An explicit range is a tuple (or frozenset) of
+no enclosing sum binds is, by convention, an index of the frame, and the result says so: it lists
+`index: c is an index of the frame e …` under `requires` (it is not "assumption-free"). The requirement travels
+with the proof: a theorem proved for a free `c` is cited where `c` is free (the citing result inherits the
+requirement) or under a sum over `c` whose range lies inside that frame, and nowhere else; a step made under a sum
+over `c` is not a statement about a free `c`. An explicit range is a tuple (or frozenset) of
 labels: an element that is not a label and a repeated label are refused, it holds the labels it lists, and a
 position it does not list is outside it when it lists positions only. `range(1, n + 1)` stands for the tuple of
 positions $1,\dots,n$; `None` is the unrestricted range, which holds every label.

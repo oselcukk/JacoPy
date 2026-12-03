@@ -57,12 +57,14 @@ def contains_index(expr: Expr, name: str) -> bool:
 def index_in_range(text: str, range_) -> bool:
     """Is the index an indexed atom stores as ``text`` in the summation
     range ``range_`` at the site the rule is asked about? THE membership
-    judgment (:func:`jacopy.core.index.member`, read from the typed label
-    and range and the site's binders); a rule that needs membership fires
-    only on a decided "in"."""
-    from jacopy.core.index import IN, label_of_text, member
+    judgment (:func:`jacopy.core.index.holds`: :func:`~jacopy.core.index.member`
+    read from the typed label and range and the site's binders); a rule
+    that needs membership fires only on a decided "in", and an "in" that
+    rests on the free-index convention (a name no enclosing sum binds is
+    an index of the frame) is recorded as a requirement of the firing."""
+    from jacopy.core.index import holds, label_of_text
 
-    return member(label_of_text(text), range_) == IN
+    return holds(label_of_text(text), range_)
 
 
 def multiplies_between(factors, i: int, j: int, registry: Optional[PropertyRegistry] = None) -> bool:

@@ -11,6 +11,32 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 9: a free label's range is a requirement; one scope check)
+
+- `Σ_{s∈e} δ^s_c t(s) = t(c)` holds for the indices `c` of the frame `e`. For a free `c` the library takes `c` to
+  be one (the free-index convention), and now says so: the result lists `index: c is an index of the frame e …`
+  under `requires` and no longer prints "assumption-free" (new assumption kind `index`). A position of a frame of
+  known rank, a label an explicit range lists and a label bound in the claim itself need no requirement.
+- The requirement travels with the proof. A step records what it was established under
+  (`ProofStep.registry_facts`: `jacopy.core.index.IndexRequirement` records, next to the registry answers): the
+  convention above, and, for a step made under a sum over `c`, "`c` takes its values in that sum's range". They
+  survive a whole-expression restatement, a reversal, a copy and a pickle of the step.
+- One judgment decides where a step, a chain or a theorem may be used (`jacopy.core.index.usable`, asked by the
+  engine's firing gate, the chain replay — for a step that restates the whole expression too —, the
+  whole-expression wrapper and a citation): a sum over `c` at the site must range inside the requirement's range
+  (containment, not identity: a chain proved for a free `c` certifies the statement under `Σ_{c∈e}` again); a
+  `c` free at the site must be assumable — only the convention is — and the requirement goes on to the result; a
+  variable the site binds that the step has no requirement for is a capture; a firing whose output brings a bound
+  variable into a site that does not mention it is a capture.
+- Gate r9 findings closed by it: a step made under `Σ_{c∈(1,2)}` was sliced out of its chain and certified
+  `Σ_{s∈(1,2)} δ^s_c = 1` for a free `c`, and a theorem built from it closed that false statement on every path;
+  a lemma proved for a free `c` (`f g = Σ_{s∈e} δ^s_c f g`) was cited under `Σ_{c∈h}` over another bundle's frame
+  (`3 f g = 2 f g`); a dummy name bound twice over two ranges lost three proof paths (the replay tested the
+  shadowed outer binder too); a legitimate chain replayed under a binder inside its range was `UNVERIFIED`.
+- Removed: `ProofStep.scope`, `core.binding.made_under`, `enclosing_range`, `set_enclosing`, `reset_enclosing`,
+  `enclosing_scope`, `scope_of`, `iter_sites(scopes=…)` (`iter_sites(binders=True)` yields the enclosing binder
+  nodes). An engine run inside a firing keeps that firing's scope.
+
 ### Breaking (K-SAG Phase 2.6, lane T fix round 9: index labels and summation ranges are typed)
 
 - **An integer index is a position, and a frame's positions start at its `index_base`, which is 1 by default.**

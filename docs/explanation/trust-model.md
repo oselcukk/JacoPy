@@ -158,6 +158,7 @@ of one of the kinds in `jacopy.proof.result.ASSUMPTION_KINDS`:
 | `textual` | A prose entry (`from_axioms`) that no step accounts for: kept visible, but not a verification input. | an assumption in a footnote |
 | `legacy` | Recorded but not structurally verified (a step whose rule has no role, an unverified citation, a chain that does not prove its claim). | "the source says it is proved" |
 | `unreplayed` | The requirements were derived, but the chain does not replay into $\text{lhs}=\text{rhs}$. | a lemma that cannot be checked line by line |
+| `index` | A free index name was taken to be an index of a frame ("c is an index of the frame e"): the free-index convention, stated. It is asked again wherever the result is used: a citation under a sum over that name needs the sum's range to lie inside the frame. | "for $c = 1,\dots,n$" |
 
 **Rule roles.** A rule's `role` decides how a fired step is classified:
 `definition` produces no assumption; `assumption` (a declared axiom)

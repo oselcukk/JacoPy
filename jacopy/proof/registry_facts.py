@@ -56,12 +56,20 @@ UNDECLARED_TAG = "registry-undeclared"
 #: key tag of a ``caller`` record carrying a caller declaration
 #: (:class:`jacopy.core.trust.UserDeclaration`)
 USER_TAG = "user-declaration"
+#: key tag of an ``index`` record: ``("index", IndexRequirement)``
+INDEX_TAG = "index"
 
 
 def _is_user(f) -> bool:
     from jacopy.core.trust import UserDeclaration
 
     return type(f) is UserDeclaration
+
+
+def _is_index_requirement(f) -> bool:
+    from jacopy.core.index import IndexRequirement
+
+    return type(f) is IndexRequirement
 
 
 def is_structure_declaration(f) -> bool:
@@ -276,7 +284,10 @@ def requirement_records(facts: Iterable[RegistryFact]):
                    key=(USER_TAG, f))
         for f in facts if _is_user(f)
     ]
-    facts = tuple(f for f in facts if not _is_user(f) and not is_structure_declaration(f))
+    # an index requirement is no registry answer either: its record is made where the chain is replayed
+    # (jacopy.proof.result.index_records), from the requirements the replay carries to the claim
+    facts = tuple(f for f in facts if not _is_user(f) and not is_structure_declaration(f)
+                  and not _is_index_requirement(f))
     out += [
         Assumption("registry", f"registry declaration: {f.describe()}{_reading(f)}", example=f.expr, key=(DECLARED_TAG, f))
         for f in facts if f.declared
@@ -306,6 +317,46 @@ def facts_of(requires) -> Tuple[RegistryFact, ...]:
         elif key[0] == UNDECLARED_TAG:
             for f in key[1]:
                 out.setdefault(f, None)
+    return tuple(out)
+
+
+def index_records(requirements):
+    """The ``"index"`` :class:`~jacopy.proof.result.Assumption` records of
+    label requirements (:class:`~jacopy.core.index.IndexRequirement`): "c is
+    an index of the frame e". One record per requirement; a citation asks
+    each again at its site (:func:`jacopy.core.index.meets`)."""
+    from jacopy.proof.result import Assumption
+
+    return tuple(Assumption("index", r.describe(), key=(INDEX_TAG, r)) for r in dict.fromkeys(requirements))
+
+
+def index_requirements_of(requires) -> tuple:
+    """The label requirements carried by the ``"index"`` records of ``requires``."""
+    out: dict = {}
+    for a in requires or ():
+        if _t_record_kind(a) != "index":
+            continue
+        key = _t_key_of(a)
+        if isinstance(key, tuple) and len(key) == 2 and key[0] == INDEX_TAG and _is_index_requirement(key[1]):
+            out.setdefault(key[1], None)
+    return tuple(out)
+
+
+def stated_requirements(steps) -> tuple:
+    """The label requirements a computation states that is NOT replayed
+    against a goal (side steps; the chain of a record that does not
+    replay): those of its top-level steps about a variable free in the step
+    — each such step states its two sides as written."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.index import requirements_among
+
+    out: dict = {}
+    for s in steps:
+        asked = requirements_among(getattr(s, "registry_facts", ()))
+        free = free_vars(s.before) | free_vars(s.after) if asked else frozenset()
+        for r in asked:
+            if r.var in free:
+                out.setdefault(r, None)
     return tuple(out)
 
 
@@ -342,10 +393,13 @@ __all__ = [
     "current_context",
     "facts_from_log",
     "facts_of",
+    "index_records",
+    "index_requirements_of",
     "is_structure_declaration",
     "property_content",
     "registry_context",
     "requirement_records",
+    "stated_requirements",
     "step_facts",
     "unmet",
     "user_facts_of",

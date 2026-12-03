@@ -162,11 +162,11 @@ def _definition_moves(
     for site, rebuild, binders in iter_sites(root, binders=True):
         scope = scope_under(binders)  # what the gate asks the rules in, and what a firing must not capture
         for d, after_sub, facts, label in engine._firings(site, scope=scope):
-            local = engine._build_step(site, after_sub, d, label, scope)
+            local = engine._build_step(site, after_sub, d, label)
             if facts:
                 local._registry_facts = facts
             after_root = rebuild(after_sub)
-            moves.append((after_root, _whole_step(root, after_root, local, at_site=at_site)))
+            moves.append((after_root, _whole_step(root, after_root, local, at_site=at_site, scope=scope)))
     return moves
 
 

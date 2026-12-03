@@ -174,19 +174,24 @@ class NormalizationBudgetExceeded(ProofFailure, RuntimeError):
 def _expand(engine, expr: Expr, max_steps: int, record: bool, wrap=None):
     """One expansion pass keeping its partial steps: ``(expr, steps,
     exhausted)``. Unlike ``engine.expand`` it does not raise on the
-    step budget — the caller decides. ``wrap(before, after, local)``
+    step budget — the caller decides. ``wrap(before, after, local, scope)``
     turns the engine's LOCAL step into the recorded one (whole-expression
-    transcripts)."""
+    transcripts); ``scope`` is the site the library engine fired at
+    (:meth:`~jacopy.proof.expansion.ExpansionEngine.expand_site`), ``None``
+    for another engine's step."""
+    from jacopy.proof.expansion import is_library_engine
+
+    fire = engine.expand_site if is_library_engine(engine) else (lambda e: (*engine.expand_once(e), None))
     steps: List[ProofStep] = []
     cur = expr
     n = 0
     for _ in range(max_steps):
-        nxt, step = engine.expand_once(cur)
+        nxt, step, scope = fire(cur)
         if step is None:
             return cur, steps, n, False
         n += 1
         if record:
-            steps.append(step if wrap is None else wrap(cur, nxt, step))
+            steps.append(step if wrap is None else wrap(cur, nxt, step, scope))
         cur = nxt
     nxt, step = engine.expand_once(cur)
     if step is None:
@@ -247,8 +252,8 @@ def normalize(
 
         at_site = is_library_engine(engine)
 
-        def wrap(before, after, local):
-            return _whole_step(before, after, local, at_site=at_site)
+        def wrap(before, after, local, scope):
+            return _whole_step(before, after, local, at_site=at_site, scope=scope)
 
     with registry_context(registry):
         return _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, record, stop_when, wrap)

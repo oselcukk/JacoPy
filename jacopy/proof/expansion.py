@@ -699,32 +699,75 @@ def _assert_licensed(d) -> None:
     return _declarations.assert_fire_licensed(d)
 
 
-def _alpha_invariant(rule, site: Expr, after: Expr, scope) -> bool:
-    """Does ``rule``'s firing at ``site`` not CAPTURE the bound variables
-    ``site`` mentions? Each such variable is renamed fresh and the rule
-    must still match the renamed site: a match that depends on the literal
-    name of a bound variable (``e_a = Y`` at the bound ``e_a``) is a fact
-    about one name, not a congruence under the binder. A caller's rule is
-    also held to its output — the renamed site must rewrite to the renamed
-    result (up to α-equivalence) — since a name-dependent rewrite of
-    unreviewed code could smuggle the capture through a uniform match. A
-    library rule may rewrite differently on different names (a capture
-    guard α-renames only when names clash): both rewrites are equalities,
-    the rule's own responsibility.
+def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
+    """THE capture check of the firing gate. ``None`` when ``rule``'s firing
+    ``site → after`` under ``scope`` CAPTURES; otherwise the requirements the
+    gate records on the step (:class:`~jacopy.core.index.IndexRequirement`):
+    for every variable a binder of the scope binds and the site mentions,
+    "the variable takes its values in that binder's range"; for every other
+    free index name of the site the firing is a schema in, "the variable
+    takes its values in the unrestricted range" (no hypothesis: the step
+    holds for every such label, and may be used under a binder of it).
+
+    * A firing whose OUTPUT brings a bound variable of the scope into a site
+      that does not mention it is a capture (a lemma about a free label
+      ``c`` cited inside ``Σ_c``: the citation's result is about one name).
+    * Each bound variable the site mentions — and each free name the firing
+      made a membership claim about (``claimed``: the labels the judgment
+      took to be indices of a frame) — is renamed fresh, and the rule must
+      still match the renamed site: a match that depends on the literal
+      name (``e_a = Y`` at the bound ``e_a``) is a fact about one name, not
+      a schema. A caller's rule is also held to its output — the renamed
+      site must rewrite to the renamed result (up to α-equivalence) — since
+      a name-dependent rewrite of unreviewed code could smuggle the capture
+      through a uniform match. A library rule may rewrite differently on
+      different names (a capture guard α-renames only when names clash):
+      both rewrites are equalities, the rule's own responsibility.
+    * The other free index names of the site are tried in the same renaming
+      (one trial match); a firing that is no schema in them is a fact about
+      those names — admitted where they are free, recorded without them.
 
     ``scope`` is the site's :class:`~jacopy.core.index.Scope`: a variable is
     renamed ONCE, at the binder that binds it there (the innermost one; a
     shadowed outer binder of the same name binds nothing at the site), and
     the renamed variable keeps that binder's range."""
-    from jacopy.core.binding import canonical_binder_key, free_vars, fresh_var, substitute
+    from jacopy.central.objects.frame import FrameIndex  # noqa: WPS433 - THE index atom (a fresh name's carrier)
+    from jacopy.core.binding import free_vars
+    from jacopy.core.index import IndexRequirement, index_names
+
+    in_site, in_after = free_vars(site), free_vars(after)
+    inner = scope.innermost()
+    bound = [(var, dummy, range_) for var, (_, dummy, range_) in inner.items() if var in in_site or var in in_after]
+    if any(var not in in_site for var, _, _ in bound):
+        return None
+    # MUST be schemas: the bound variables the site mentions, and the free names the firing claimed a range for
+    must = {var: dummy for var, dummy, _ in bound}
+    must.update((var, FrameIndex(var.key)) for var in claimed if var in in_site and var not in inner)
+    # MAY be schemas: every other free index NAME of the site (a position is a constant); where the firing is
+    # one, the step says so (the unrestricted range: no hypothesis), and may later be used under a binder of it
+    others = {var: FrameIndex(var.key) for var in index_names(in_site) if var not in must and var not in inner}
+    if _alpha_invariant(rule, site, after, scope, {**must, **others}):
+        free_schema = tuple(others)
+    elif others and _alpha_invariant(rule, site, after, scope, must):
+        free_schema = ()
+    elif must:
+        return None
+    else:
+        free_schema = ()
+    return (tuple(IndexRequirement(var, range_) for var, _, range_ in bound)
+            + tuple(IndexRequirement(var, None) for var in free_schema))
+
+
+def _alpha_invariant(rule, site: Expr, after: Expr, scope, variables) -> bool:
+    """Does ``rule`` fire at ``site`` alike when ``variables`` (``{variable:
+    its dummy atom}``) are renamed fresh — THE trial match of the capture
+    check (:func:`_schema_requirements`)? The renamed bound variables keep
+    their binders' ranges (``scope.renamed``)."""
+    from jacopy.core.binding import canonical_binder_key, fresh_var, substitute
     from jacopy.core.index import enter_site, leave_site
 
-    in_site = free_vars(site)
-    renamed_site, renamed_after = site, after
-    renames = {}
-    for var, (_, dummy, _range) in scope.innermost().items():
-        if var not in in_site:
-            continue
+    renamed_site, renamed_after, renames = site, after, {}
+    for var, dummy in variables.items():
         fresh = fresh_var(dummy, avoid=(site, after, renamed_site, renamed_after))
         renamed_site = substitute(renamed_site, dummy, fresh)
         renamed_after = substitute(renamed_after, dummy, fresh)
@@ -743,6 +786,24 @@ def _alpha_invariant(rule, site: Expr, after: Expr, scope) -> bool:
         leave_site(token)
     _discard_side(rule, renamed_site)
     return out == renamed_after or canonical_binder_key(out) == canonical_binder_key(renamed_after)
+
+
+def _gate_requirements(rule, site: Expr, after: Expr, scope, claims):
+    """The requirements of the firing ``site → after`` (``None``: it
+    captures): the convention requirements its membership judgments rest on
+    (``claims``, collected by the gate: :func:`jacopy.core.index.open_claims`)
+    and what the gate records itself (:func:`_schema_requirements`). The
+    membership claims the check's own trial match makes are about fresh
+    names: they are collected by nobody."""
+    from jacopy.core.index import close_claims, mute_claims
+
+    claims = tuple(dict.fromkeys(claims))
+    token = mute_claims()
+    try:
+        recorded = _schema_requirements(rule, site, after, scope, [r.var for r in claims if r.var.sort == "index"])
+    finally:
+        close_claims(token)
+    return None if recorded is None else claims + recorded
 
 
 def _discard_pending(rule, expr: Expr) -> None:
@@ -1107,22 +1168,25 @@ class ExpansionEngine:
         requested, a candidate the declaration gate refuses is not a move
         (its error is raised only for the first-match engine).
 
-        ``scope`` — the :class:`~jacopy.core.index.Scope` of the site (the
-        binders enclosing it, :func:`jacopy.core.traverse.iter_sites` with
-        ``binders=True``; ``None``: a site no binder encloses). The gate
+        ``scope`` — the :class:`~jacopy.core.index.Scope` of the site
+        (:func:`jacopy.core.index.scope_under` of the binders enclosing it,
+        :func:`jacopy.core.traverse.iter_sites` with ``binders=True``;
+        ``None``: no binder of the expression encloses the site). The gate
         makes it THE scope the rules are asked in (a rule that judges a
         label's membership reads the label's binder there,
-        :func:`jacopy.core.index.member`) — at a site without binders too,
-        so a firing nested in another firing never reads the outer site's
-        binders. A firing is a move only when it does not CAPTURE the
+        :func:`jacopy.core.index.member`) — at every site, so a rule never
+        reads the binders of another site of the same traversal; an engine
+        run INSIDE a firing (a rule normalizing an expression built from
+        its site) keeps that firing's scope and adds its own binders to
+        it. A firing is a move only when it does not CAPTURE the
         scope's variables — when the site mentions a bound variable the
         rule must fire the same way on the site with that variable renamed
         fresh (an α-invariant, schematic rewrite); a fact about one literal
         name (``e_a = Y``) does not reach the bound occurrence of ``a``
         (lane B gate 2 S-1)."""
-        from jacopy.core.index import EMPTY_SCOPE, enter_site, leave_site
+        from jacopy.core.index import close_claims, enter_site, leave_site, open_claims, site_scope
 
-        scope = EMPTY_SCOPE if scope is None else scope
+        scope = site_scope() if scope is None else scope
         bound = scope.dummies()
         own = candidates is None
         candidates = self._candidates(expr) if own else [(None, d) for d in candidates]
@@ -1150,11 +1214,15 @@ class ExpansionEngine:
         memo = kind_cache(ctx[0] if ctx else None)
         memo.__enter__()
         site_token = enter_site(scope)
+        # the convention requirements the candidates' membership judgments rest on (a free name taken for an
+        # index of a frame), collected like the reads: a firing's own are those from its ``claimed`` mark on
+        claims_token, claims = open_claims()
         foreign = None  # does the site hold a caller's subclass of a concrete library class? (asked once)
         abstraction = None  # the site with its caller nodes abstracted (K-SAG lane E), made once
         try:
             for _, d in candidates:
                 site = expr
+                claimed = len(claims)
                 if is_library_rule(d):
                     # a LIBRARY rule rewrites only the library's own objects (K-SAG F25-5 C,
                     # THE predicate jacopy.core.trust.library_node): a caller's subclass of a
@@ -1200,7 +1268,8 @@ class ExpansionEngine:
                                             _discard_side(d, site)
                                             continue
                                     after = d.rewrite(site)
-                                    captures = bool(scope) and not _alpha_invariant(d, site, after, scope)
+                                    gate = _gate_requirements(d, site, after, scope, claims[claimed:])
+                                    captures = gate is None
                                 except budget:
                                     raise
                                 except Exception:  # noqa: BLE001 - THE engine boundary on the abstract site
@@ -1222,7 +1291,7 @@ class ExpansionEngine:
                             # citation's per-call state keyed by the abstract site
                             _operand_abstraction.scrub_log(log, start, abstraction)
                             _operand_abstraction.drop_call_state(d, site)
-                    out.append((d, restored, tuple(dict.fromkeys(abstraction.reads + reads)), label))
+                    out.append((d, restored, tuple(dict.fromkeys(abstraction.reads + reads + gate)), label))
                     if first_only:
                         break
                     continue
@@ -1276,15 +1345,20 @@ class ExpansionEngine:
                         _rule_raised(d, exc)
                         _discard_side(d, expr)
                         continue
-                    if scope and not _alpha_invariant(d, expr, after, scope):
+                    # THE capture check: the firing is a schema in every variable the scope binds and in every
+                    # free name it claimed a range for; the gate records what it was established under
+                    gate = _gate_requirements(d, expr, after, scope, claims[claimed:])
+                    if gate is None:
                         _discard_side(d, expr)
                         continue
-                    # the STEP's hypotheses: the fired rule's own reads
-                    out.append((d, after, facts_from_log(log[start:]), label))
+                    # the STEP's hypotheses: the fired rule's own reads (registry answers, the ranges its
+                    # membership judgments rest on) and the binders it was made under
+                    out.append((d, after, tuple(dict.fromkeys(facts_from_log(log[start:]) + gate)), label))
                     if first_only:
                         break
             return out
         finally:
+            close_claims(claims_token)
             leave_site(site_token)
             memo.__exit__(None, None, None)
             # the WHOLE log reaches an enclosing log: when this engine
@@ -1293,7 +1367,7 @@ class ExpansionEngine:
             # (proof-trust-2 #1; the earlier r3 #6 slice dropped them)
             end_reads(log)
 
-    def _build_step(self, expr: Expr, after: Expr, d: Definition, label=None, scope=None) -> ProofStep:
+    def _build_step(self, expr: Expr, after: Expr, d: Definition, label=None) -> ProofStep:
         """Create the :class:`ProofStep` for a fired rewrite, with mode-dependent children.
 
         The engine's opaque operand (K-SAG lane E) never enters a step: a
@@ -1363,8 +1437,6 @@ class ExpansionEngine:
                 )))
         # the licence label from the firing gate (sealed into the step's state)
         step._licence = label
-        # the binders the firing site lies under (what the replay may substitute the step under)
-        step._scope = () if scope is None else scope.pairs()
         if is_library_engine(self):
             # minted only by the library engine's own matching/rewriting
             # path (an engine subclass could hand any ``after``) — and only
@@ -1391,24 +1463,35 @@ class ExpansionEngine:
         :func:`jacopy.core.traverse.iter_sites` (shared with the proof
         search and the chain replay).
         """
+        out, step, _scope = self.expand_site(expr)
+        return out, step
+
+    def expand_site(self, expr: Expr):
+        """:meth:`expand_once`, with the scope of the site the rule fired at:
+        ``(rewritten expression, step, scope)``. The step is the LOCAL one
+        (``site → rewritten site``) with the requirements it was established
+        under; the scope (:class:`~jacopy.core.index.Scope`: the binders
+        enclosing the site) is what a caller that restates the step of the
+        whole expression needs to know which of them those binders meet
+        (:func:`jacopy.proof.result._whole_step`)."""
         from jacopy.core.index import scope_under
 
         with self._context():
             for site, rebuild, binders in iter_sites(expr, binders=True):
                 # the site's scope: what a rule asks of a label bound outside its site, and what a firing
                 # there must not capture (the gate, _firings)
-                step = (self._fire_and_build(site, scope=scope_under(binders)) if binders
-                        else self._fire_and_build(site))
+                scope = scope_under(binders)
+                step = self._fire_and_build(site, scope=scope) if binders else self._fire_and_build(site)
                 if step is not None:
-                    return rebuild(step.after), step
-        return expr, None
+                    return rebuild(step.after), step, scope
+        return expr, None, scope_under(())
 
     def _fire_and_build(self, expr: Expr, candidates=None, scope=None) -> Optional[ProofStep]:
         fired = self._fire(expr, candidates, scope=scope) if scope else self._fire(expr, candidates)
         if fired is None:
             return None
         d, after, facts, label = fired
-        step = self._build_step(expr, after, d, label, scope)
+        step = self._build_step(expr, after, d, label)
         if facts:
             step._registry_facts = facts
         return step

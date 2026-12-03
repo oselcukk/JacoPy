@@ -70,7 +70,7 @@ from jacopy.errors import JacoPyError
 from jacopy.proof.expansion import is_library_engine
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
-from jacopy.proof.registry_facts import is_structure_declaration, user_facts_of
+from jacopy.proof.registry_facts import index_records, is_structure_declaration, stated_requirements, user_facts_of
 from jacopy.proof.replay import chain_shape, chain_verdict, replay, unaccountable_steps
 from jacopy.proof.theorems import GENERALITY_TAGS, Theorem
 from jacopy.proof.validity import OnDomain, derive_validity
@@ -90,7 +90,8 @@ UNVERIFYING_KINDS = ("legacy", "unreplayed")
 _SEAL = contextvars.ContextVar("jacopy_proof_kernel_seal", default=None)
 #: "the registry of the current proof context" (a keyword default)
 FROM_CONTEXT = object()
-ASSUMPTION_KINDS = ("declared", "hypothesis", "caller", "structure", "scope", "legacy", "textual", "registry", "unreplayed", "domain")
+ASSUMPTION_KINDS = ("declared", "hypothesis", "caller", "structure", "scope", "legacy", "textual", "registry", "unreplayed", "domain",
+                    "index")
 PROVENANCE_KINDS = ("theorem", "definition", "canonicalization", "engine-step", "computation")
 
 _CANONICAL_RULES = ("simplify", "canonicalize", "normalize", "collect", "sort", "flatten", "distribute")
@@ -271,6 +272,11 @@ def _classify(steps: Iterable[ProofStep], principal=None):
                 # citing step's claim ``Act(lhs, a) = Act(rhs, a)`` is an
                 # object equality — the restriction is discharged at the
                 # citation (jacopy.proof.validity.admits)
+                continue
+            if kind == "index":
+                # NOT inherited: a label requirement of the cited record is asked again at the citation's
+                # site (jacopy.core.index.meets) — met by a binder there, or recorded on the citing step and
+                # carried to the citing claim by the replay
                 continue
             if kind in ASSUMPTION_KINDS:
                 bump(assumptions, kind, a.name, _t_owner_of(a), a.example, _t_key_of(a))
@@ -455,17 +461,45 @@ def _hashable(x):
         return repr(x)
 
 
-def _whole_step(before: Expr, after: Expr, local: ProofStep, *, at_site: bool = False) -> ProofStep:
+def _facts_under(local: ProofStep, scope) -> tuple:
+    """The facts of the local step ``local`` as the step of the WHOLE
+    expression states them, ``scope`` being the binders between the root
+    and the local step's site: every registry fact as it is; of the label
+    requirements (:class:`~jacopy.core.index.IndexRequirement`) only those
+    the binders do not meet — THE scope check
+    (:func:`jacopy.core.index.usable`): a requirement about a variable a
+    binder of the scope binds, with that binder's range inside the
+    requirement's, is discharged; one about a name free in the whole
+    expression is carried on. ``scope`` ``None`` (a caller that does not
+    know the site): the facts as they are."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.index import IndexRequirement, requirements_among, usable
+
+    facts = tuple(getattr(local, "registry_facts", ()) or ())
+    asked = requirements_among(facts)
+    if scope is None or not asked:
+        return facts
+    carried = usable(asked, scope, free_vars(local.before) | free_vars(local.after))
+    if carried is None:  # not reached for a step the gate just admitted at this site: nothing is dropped
+        return facts
+    return tuple(dict.fromkeys(tuple(f for f in facts if type(f) is not IndexRequirement) + carried))
+
+
+def _whole_step(before: Expr, after: Expr, local: ProofStep, *, at_site: bool = False, scope=None) -> ProofStep:
     """A whole-expression step carrying the engine's local step (a
     subterm rewrite) as its child; the same rule, tag, owner, role and
-    citation, so classification is unchanged."""
+    citation, so classification is unchanged. ``scope``: the binders of the
+    whole expression enclosing the local step's site
+    (:meth:`~jacopy.proof.expansion.ExpansionEngine.expand_site`) — the
+    whole step carries the label requirements they do not meet
+    (:func:`_facts_under`)."""
     if _same(local.before, before) and _same(local.after, after):
         return local
     wrapper = ProofStep(
         before, after, rule=local.rule, justification=local.justification, children=[local],
         provenance_tag=local.provenance_tag, owner=_t_owner_of(local), role=_t_step_role(local),
         cites=getattr(local, "cites", None), key=_t_key_of(local),
-        registry_facts=getattr(local, "registry_facts", ()),
+        registry_facts=_facts_under(local, scope),
         source=getattr(local, "source", None),
         validity=local.validity,
     )
@@ -772,6 +806,10 @@ def _theorem_requirements(theorem, registry=FROM_CONTEXT):
             f"theorem {theorem.name}: chain does not replay into its claim — " + "; ".join(verdict.soft),
             _t_owner_of(theorem), key=("unreplayed", theorem.name),
         ))
+    # the label requirements of the claim: what the replay carries to it; for a chain that does not replay,
+    # every requirement its top-level steps state of a free variable (asked again at every citation)
+    out.extend(index_records(verdict.shape.requires if verdict.shape.ok
+                             else stated_requirements(theorem.proof.steps)))
     reg = _context_registry(registry)
     if reg is None:
         # no registry given and no proof context: the claim is typed under
@@ -1617,6 +1655,12 @@ def certify(
         unverified = [f"the chain does not replay into the goal: {shape.reason}"]
     else:
         unverified = [a.name for a in req if _t_record_kind(a) in UNVERIFYING_KINDS]
+        # the label requirements the replayed chain carries to the claim (a name free in the goal is an index
+        # of a frame: the free-index convention, stated), and those of a separate side computation
+        have = {_t_key_of(a) for a in req if _t_record_kind(a) == "index"}
+        req = req + tuple(a for a in index_records(shape.requires + stated_requirements(side_steps))
+                          if _t_key_of(a) not in have)
+        common["requires"] = req
     if reg is not None:
         # the chain's registry hypotheses against THE goal's registry — the
         # same judgment a citation makes (K-SAG F25-4, K2 K-2): a chain whose

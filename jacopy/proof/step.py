@@ -116,10 +116,19 @@ class ProofStep:
         "_source",
         "_licence",
         "_validity",
-        "_scope",
         "__weakref__",
     )
     __reduce_ex__ = slots_reduce_ex  # every pickle protocol (review K-65)
+
+    def __setstate__(self, state) -> None:
+        # the saved fields this layout has; one it no longer has is dropped (``_scope``, the binder stack an
+        # unreleased layout stored: what a step may be used under is read from the requirements it records,
+        # :attr:`registry_facts`)
+        from jacopy.core.expr import state_slots
+
+        for name, value in state_slots(state).items():
+            if name in ProofStep.__slots__:
+                object.__setattr__(self, name, value)
 
     #: Recognised provenance tags. ``None`` means the step carries no
     #: provenance claim (e.g. a structural rewrite like ``product-rule``).
@@ -278,9 +287,17 @@ class ProofStep:
 
     @property
     def registry_facts(self) -> tuple:
-        """The registry answers (:class:`~jacopy.proof.registry_facts.RegistryFact`)
-        this step's computation consulted; ``()`` when it consulted none
-        or its producer does not record them."""
+        """What this step's equality was established under: the registry
+        answers its computation consulted
+        (:class:`~jacopy.proof.registry_facts.RegistryFact`, caller and
+        structure declarations) and its LABEL requirements
+        (:class:`~jacopy.core.index.IndexRequirement`: "c is an index of the
+        frame e", "c takes its values in the range of the binder the step
+        was made under"). ``()`` when there is none or its producer does not
+        record them. Part of the step's state: a whole-expression restatement,
+        a reversal, a copy and a pickle keep them, and the chain replay asks
+        the label requirements again wherever the step is used
+        (:func:`jacopy.core.index.usable`)."""
         return self._registry_facts
 
     @property
@@ -292,17 +309,6 @@ class ProofStep:
         produce through its gate. Part of the step's state: copies and
         pickles keep it."""
         return self._licence
-
-    @property
-    def scope(self) -> tuple:
-        """The binders the engine's firing site lay under, as ``(dummy,
-        range)`` pairs, innermost last (``()`` at a site no binder encloses,
-        and for a step the engine did not produce). The step's equality was
-        established for the variables those binders bind with THOSE ranges:
-        the chain replay substitutes it under a binder that captures one of
-        its free variables only when the step records that binder
-        (:func:`jacopy.proof.replay`)."""
-        return getattr(self, "_scope", ())
 
     @property
     def validity(self):

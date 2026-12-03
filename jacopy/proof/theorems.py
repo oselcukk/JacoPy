@@ -687,6 +687,17 @@ def _registry_reasons(theorem: Theorem, registry=REGISTRY_FROM_CONTEXT) -> Tuple
     return unmet_registry_reasons(facts, registry)
 
 
+def _label_requirements_met(theorem: Theorem) -> bool:
+    """Does every label requirement of ``theorem`` (its ``index`` records)
+    hold at the site the rules are being asked about? Each is asked of THE
+    membership judgment there; one met by the free-index convention is
+    recorded as a requirement of the citing firing."""
+    from jacopy.core.index import meets
+    from jacopy.proof.registry_facts import index_requirements_of
+
+    return all(meets(r) for r in index_requirements_of(theorem.requires))
+
+
 def unmet_registry_reasons(facts, registry) -> Tuple[str, ...]:
     """THE judgment of registry hypotheses against a registry (``()`` when
     ``registry`` answers every fact the same way): shared by a citation
@@ -873,6 +884,12 @@ class TheoremDefinition(Definition):
         # citing registry context: a theorem
         # proved with ``x`` Scalar does not fire where ``x`` is not
         if _registry_reasons(self._theorem):
+            _pending_take(("modulo", id(self), expr))
+            return False
+        # the LABEL requirements are checked per SITE: a record proved for an index c of a frame is cited
+        # where c is free (the requirement becomes the citing step's) or under a binder of c that ranges
+        # inside that frame — THE membership judgment at the citing site (jacopy.core.index.meets)
+        if not _label_requirements_met(self._theorem):
             _pending_take(("modulo", id(self), expr))
             return False
         return True

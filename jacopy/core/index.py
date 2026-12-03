@@ -124,7 +124,8 @@ _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
 
 def _number_like(text: str) -> bool:
     """Is ``text`` a spelling of a number once compatibility characters are folded and the space around it is
-    dropped (``"01"``, ``"+1"``, ``" 1"``, ``"1.0"``, full-width ``"１"``, ``"²"``, Arabic-Indic ``"٣"``)? A label
+    dropped (``"01"``, ``"+1"``, ``" 1"``, ``"1.0"``, a full-width or superscript digit, a digit of another
+    script)? A label
     that only starts with a digit (``"1_2"``, ``"1a"``) is a name."""
     folded = unicodedata.normalize("NFKC", text).strip()
     return not folded or _NUMBER.fullmatch(folded) is not None
@@ -339,10 +340,6 @@ class Scope:
         """The dummy atoms of every enclosing binder, outermost first."""
         return tuple(b[1] for b in self._bindings)
 
-    def pairs(self) -> Tuple:
-        """The ``(dummy, range)`` pairs of every enclosing binder, outermost first."""
-        return tuple((b[1], b[2]) for b in self._bindings)
-
     def renamed(self, renames: dict) -> "Scope":
         """The scope with the innermost binder of each variable in ``renames`` (``{variable: new dummy}``)
         binding the new dummy instead: the renamed variable keeps its binder's range."""
@@ -366,12 +363,18 @@ EMPTY_SCOPE = Scope(())
 
 def scope_under(binders) -> Scope:
     """The scope of a site under the binder NODES ``binders`` (outermost first;
-    :func:`jacopy.core.traverse.iter_sites` with ``binders=True``)."""
+    :func:`jacopy.core.traverse.iter_sites` with ``binders=True``) of an expression examined at the current
+    site: the current site's scope (:func:`site_scope`; empty outside a firing), then ``binders``. A
+    computation a rule runs inside its own firing — a nested normalization of an expression built from its
+    site, the replay of a sub-proof — keeps the binders of the site it runs at: a label they bind is bound
+    there too, never a free name taken for an index of a frame."""
+    outer = site_scope()
     if not binders:
-        return EMPTY_SCOPE
+        return outer
     from jacopy.core.binding import binder_var  # noqa: WPS433
 
-    return Scope(tuple((binder_var(b.dummy), b.dummy, getattr(b, "range_", None)) for b in binders))
+    return Scope(outer._bindings + tuple((binder_var(b.dummy), b.dummy, getattr(b, "range_", None))
+                                         for b in binders))
 
 #: the scope of the site the rules are being asked about (set by the engine's firing gate; the root elsewhere)
 _SITE = contextvars.ContextVar("jacopy_site_scope", default=EMPTY_SCOPE)
@@ -406,6 +409,8 @@ def empty(range_) -> bool:
 
 
 def _position_in_frame(k: int, frame: FrameRange) -> str:
+    """Is the position ``k`` one of ``base … base+rank−1``? With a rank that is not declared nothing is known
+    from the base on (below it the position is in no frame)."""
     base, rank = frame.index_base, frame.rank
     if k < base:
         return OUT
@@ -425,29 +430,37 @@ def member(label: IndexLabel, range_, scope: Optional[Scope] = None) -> str:
       may denote it);
     * a NAME bound by a sum enclosing the site is in the range when its binder's whole range is
       (:func:`subset`), unknown otherwise;
-    * a NAME no enclosing sum binds is an index of a frame (the free-index convention); it is in an explicit
+    * a NAME no enclosing sum binds is an index of a frame — the free-index convention, a REQUIREMENT of
+      whatever rests on the answer (:func:`holds` records it, :func:`usable` carries it); it is in an explicit
       range that lists it, unknown otherwise."""
-    scope = site_scope() if scope is None else scope
+    return _member(label, range_, site_scope() if scope is None else scope)[0]
+
+
+def _member(label: IndexLabel, range_, scope: Scope, assume: bool = True) -> Tuple[str, Tuple]:
+    """``(verdict, the requirements an "in" rests on)`` — :func:`member`. ``assume`` false: the free-index
+    convention is not taken (a free name is an index of a frame only where that is shown)."""
     target = index_range(range_)
     if target is UNIVERSE:
-        return IN
+        return IN, ()
     if target is OPAQUE:
-        return UNKNOWN
+        return UNKNOWN, ()
     if label.is_position:
         if isinstance(target, FrameRange):
-            return _position_in_frame(label.position, target)
+            return _position_in_frame(label.position, target), ()
         if label in target:
-            return IN
-        return OUT if target.all_positions else UNKNOWN
+            return IN, ()
+        return (OUT if target.all_positions else UNKNOWN), ()
     from jacopy.core.binding import BoundVar  # noqa: WPS433
 
-    bound = scope.binder_of(BoundVar("index", label.name))
+    var = BoundVar("index", label.name)
+    bound = scope.binder_of(var)
     if bound is not None:
         depth, binder_range = bound
-        return IN if subset(binder_range, range_, scope.below(depth)) == IN else UNKNOWN
+        verdict, rests_on = _subset(binder_range, range_, scope.below(depth))
+        return (IN, rests_on) if verdict == IN else (UNKNOWN, ())
     if isinstance(target, FrameRange):
-        return IN
-    return IN if label in target else UNKNOWN
+        return (IN, (IndexRequirement(var, range_, convention=True),)) if assume else (UNKNOWN, ())
+    return (IN if label in target else UNKNOWN), ()
 
 
 def _same_index_set(a: FrameRange, b: FrameRange) -> bool:
@@ -463,20 +476,244 @@ def subset(inner, outer, scope: Optional[Scope] = None) -> str:
     (one index set), and inside an explicit range that lists every one of its positions; an explicit range is
     inside ``outer`` when each of its labels is (:func:`member`). A frame of another bundle decides nothing:
     a δ between the indices of two bundles' frames is a component of a bundle map."""
-    scope = site_scope() if scope is None else scope
+    return _subset(inner, outer, site_scope() if scope is None else scope)[0]
+
+
+def _subset(inner, outer, scope: Scope) -> Tuple[str, Tuple]:
+    """``(verdict, the requirements an "in" rests on)`` — :func:`subset`."""
     target, source = index_range(outer), index_range(inner)
     if target is UNIVERSE:
-        return IN
-    if source is UNIVERSE or source is OPAQUE or target is OPAQUE:
-        return IN if (source is OPAQUE and target is OPAQUE and inner == outer) else UNKNOWN
+        return IN, ()
+    if source is UNIVERSE:
+        return UNKNOWN, ()
+    if type(inner) is type(outer) and inner == outer:
+        return IN, ()  # one stored range: one set of labels
+    if source is OPAQUE or target is OPAQUE:
+        return UNKNOWN, ()
     if isinstance(source, FrameRange):
         if isinstance(target, FrameRange):
-            return IN if _same_index_set(source, target) else UNKNOWN
+            return (IN if _same_index_set(source, target) else UNKNOWN), ()
         rank, base = source.rank, source.index_base
         if rank is not None and all(IndexLabel(position=k) in target for k in range(base, base + rank)):
-            return IN
-        return UNKNOWN
-    return IN if all(member(x, outer, scope) == IN for x in source.labels) else UNKNOWN
+            return IN, ()
+        return UNKNOWN, ()
+    rests_on: list = []
+    for x in source.labels:
+        verdict, more = _member(x, outer, scope)
+        if verdict != IN:
+            return UNKNOWN, ()
+        rests_on.extend(more)
+    return IN, tuple(rests_on)
+
+
+# --------------------------------------------------------------------- #
+# Requirements and THE scope check                                      #
+# --------------------------------------------------------------------- #
+
+class IndexRequirement:
+    """"The variable ``var`` takes its values in ``range_``": the hypothesis an equality was established under.
+
+    Two sources. THE CONVENTION (``convention`` true): the membership judgment, when it answers "in" for a
+    NAME no enclosing sum binds — the name is an index of the frame it is asked against (the free-index
+    convention; :func:`holds`). THE GATE (``convention`` false): the engine's firing gate, for every variable a
+    binder of the site binds and the site mentions — the firing was made for the values that binder gives it
+    — and, with the unrestricted range, for every other free name the firing is a schema in. Either way the
+    firing was checked to be a schema in ``var`` (it fires alike on a fresh name), so the requirement reads
+    "for every ``var`` in ``range_``".
+
+    A requirement travels with the step (:attr:`jacopy.proof.step.ProofStep.registry_facts`: recorded on the
+    read log, kept by every copy, reversal and pickle of the step) and is asked again wherever the step is
+    used (:func:`usable`). Only a convention requirement may be ASSUMED of a free name — it is then a
+    requirement of the result; a gate requirement is met by a binder ranging inside it (or shown: the
+    unrestricted range, a listed label), so a step made under a binder never certifies a claim about a free
+    label.
+    """
+
+    __slots__ = ("var", "range_", "convention", "_k")
+
+    def __init__(self, var, range_, convention: bool = False) -> None:
+        from jacopy.core.binding import BoundVar, range_key  # noqa: WPS433
+
+        if type(var) is not BoundVar:
+            raise JacoPyTypeError("an IndexRequirement is about a bound variable (jacopy.core.binding.BoundVar)")
+        object.__setattr__(self, "var", var)
+        object.__setattr__(self, "range_", range_)
+        object.__setattr__(self, "convention", bool(convention))
+        object.__setattr__(self, "_k", (var, range_key(range_), bool(convention)))
+
+    def __setattr__(self, name, value):
+        raise AttributeError("an IndexRequirement is immutable")
+
+    def __eq__(self, other: object) -> bool:
+        return type(other) is IndexRequirement and self._k == other._k
+
+    def __hash__(self) -> int:
+        return hash(self._k)
+
+    def __reduce__(self):
+        return (IndexRequirement, (self.var, self.range_, self.convention))
+
+    def describe(self) -> str:
+        who = self.var.key if self.var.sort == "index" else self.var.key._repr_inner()
+        target = index_range(self.range_)
+        if isinstance(target, FrameRange):
+            return (f"{who} is an index of the frame {target.name} of {target.bundle.name}: one of the "
+                    f"{target.describe_indices()}")
+        if target is UNIVERSE:
+            return f"{who} is an index (the unrestricted range)"
+        shown = explicit_range_text(self.range_)
+        return f"{who} is in the range {shown if shown is not None else repr(self.range_)}"
+
+    __str__ = describe
+
+    def __repr__(self) -> str:
+        return f"IndexRequirement({self.describe()})"
+
+
+def index_names(variables) -> Tuple:
+    """The index NAMES among ``variables`` (:func:`jacopy.core.binding.free_vars`): the variables of index sort
+    that are names — a position is a constant, never a variable."""
+    return tuple(v for v in variables if v.sort == "index" and label_of_text(v.key).name is not None)
+
+
+def requirements_among(facts) -> Tuple[IndexRequirement, ...]:
+    """The :class:`IndexRequirement` records among the facts a step carries."""
+    return tuple(f for f in facts or () if type(f) is IndexRequirement)
+
+
+#: the open collectors of convention requirements: one list per firing in progress, outermost first
+_CLAIMS = contextvars.ContextVar("jacopy_index_claims", default=())
+
+
+def open_claims():
+    """Start collecting the convention requirements judged from here on: ``(token, sink)``; the firing gate
+    opens one per site and closes it with :func:`close_claims`. A requirement judged while several collectors
+    are open (an engine a rule runs inside its own firing) reaches every one of them: what a nested computation
+    assumed of a free name, the firing that ran it assumed too."""
+    sink: list = []
+    return _CLAIMS.set(_CLAIMS.get() + (sink,)), sink
+
+
+def mute_claims():
+    """Collect nothing until :func:`close_claims` (the gate's trial match on fresh names; a standalone proof a
+    rule runs for a record of its own): returns the token."""
+    return _CLAIMS.set(())
+
+
+def close_claims(token) -> None:
+    _CLAIMS.reset(token)
+
+
+class standalone:
+    """``with standalone():`` — a computation that is NOT about the site the rules are being asked at: a record
+    a rule proves once for itself (a lazily proved theorem it cites). It runs at no site (no binder of the
+    asking site binds its labels) and its requirements are its own record's, not the asking firing's — so the
+    record does not depend on where it was first asked for."""
+
+    __slots__ = ("_tokens",)
+
+    def __enter__(self):
+        self._tokens = (_SITE.set(EMPTY_SCOPE), _CLAIMS.set(()))
+        return self
+
+    def __exit__(self, *exc) -> None:
+        site, claims = self._tokens
+        _CLAIMS.reset(claims)
+        _SITE.reset(site)
+
+
+def _note(requirement: IndexRequirement) -> None:
+    """Record ``requirement`` with every firing in progress (:func:`open_claims`)."""
+    for sink in _CLAIMS.get():
+        sink.append(requirement)
+
+
+def holds(label: IndexLabel, range_) -> bool:
+    """THE question a rule asks at its site: is ``label`` in ``range_``? :func:`member` at the current site's
+    scope, decided "in"; an answer that rests on the free-index convention is recorded as a requirement of the
+    firing (:class:`IndexRequirement`)."""
+    verdict, rests_on = _member(label, range_, site_scope())
+    if verdict != IN:
+        return False
+    for requirement in rests_on:
+        _note(requirement)
+    return True
+
+
+def meets(requirement: IndexRequirement) -> bool:
+    """Does ``requirement`` hold at the current site (the question a citation asks of each requirement of the
+    cited record, :func:`holds` for the variable itself)? A variable the site's scope binds needs its binder's
+    range inside the requirement's; a free NAME is asked by :func:`holds`; a free variable of another sort
+    meets only the unrestricted range."""
+    scope = site_scope()
+    bound = scope.binder_of(requirement.var)
+    if bound is not None:
+        verdict, rests_on = _subset(bound[1], requirement.range_, scope.below(bound[0]))
+        if verdict != IN:
+            return False
+        for r in rests_on:
+            _note(r)
+        return True
+    if requirement.var.sort != "index":
+        return index_range(requirement.range_) is UNIVERSE
+    verdict, rests_on = _member(IndexLabel(name=requirement.var.key), requirement.range_, scope,
+                                assume=requirement.convention)
+    if verdict != IN:
+        return False
+    for r in rests_on:
+        _note(r)
+    return True
+
+
+def usable(requirements, scope: Scope, free) -> Optional[Tuple[IndexRequirement, ...]]:
+    """THE scope check: may an equality established under ``requirements`` be used at a site of ``scope``?
+    ``free`` are the free variables of its two sides (:func:`jacopy.core.binding.free_vars`). ``None`` when it
+    may not; otherwise the requirements the use carries on (those of the variables free at the site).
+
+    * A variable of the equality that a binder of the site BINDS must have a requirement — without one the
+      equality is a fact about that one name, and the binder would capture it — and the binder's range must be
+      inside the requirement's range (:func:`subset`).
+    * A variable that stays free must satisfy its requirement there (:func:`member`): a CONVENTION
+      requirement ("an index of a frame", taken by the membership judgment for a free name) is carried on as
+      a requirement of the result; any other must be shown (the unrestricted range, a listed label) — a
+      requirement a binder made is not assumed of a free label.
+    * A requirement about a variable the equality does not mention says nothing of the equality; a
+      convention requirement about a name free at the site stays a hypothesis of the result (the firing
+      rested on it: a label the explicit range of a binder lists)."""
+    by_var: dict = {}
+    for r in requirements:
+        by_var.setdefault(r.var, []).append(r)
+    carried: list = []
+    for var, (depth, _dummy, binder_range) in scope.innermost().items():
+        if var not in free:
+            continue
+        asked = by_var.get(var)
+        if not asked:
+            return None
+        for r in asked:
+            verdict, rests_on = _subset(binder_range, r.range_, scope.below(depth))
+            if verdict != IN:
+                return None
+            carried.extend(rests_on)
+    for var, asked in by_var.items():
+        if scope.binder_of(var) is not None:
+            continue
+        for r in asked:
+            if var not in free:
+                if r.convention:
+                    # a hypothesis about a name OUTSIDE the equality (a label the explicit range of an
+                    # enclosing binder lists, taken for an index of a frame): it stays one
+                    carried.append(r)
+                continue
+            if var.sort != "index":
+                if index_range(r.range_) is not UNIVERSE:
+                    return None
+                continue
+            verdict, rests_on = _member(IndexLabel(name=var.key), r.range_, scope, assume=r.convention)
+            if verdict != IN:
+                return None
+            carried.extend(rests_on)
+    return tuple(dict.fromkeys(carried))
 
 
 def same_set(a, b, scope: Optional[Scope] = None) -> str:
@@ -507,25 +744,35 @@ __all__ = [
     "FrameRange",
     "IN",
     "IndexLabel",
+    "IndexRequirement",
     "LabelSet",
     "OPAQUE",
     "OUT",
     "Scope",
     "UNIVERSE",
     "UNKNOWN",
+    "close_claims",
     "dummy_label",
     "empty",
     "enter_site",
     "explicit_range",
     "explicit_range_text",
+    "holds",
     "index_label",
+    "index_names",
     "index_range",
     "label_of_text",
     "leave_site",
+    "meets",
     "member",
+    "mute_claims",
+    "open_claims",
     "refuse_outside",
+    "requirements_among",
     "same_set",
     "scope_under",
     "site_scope",
+    "standalone",
     "subset",
+    "usable",
 ]
