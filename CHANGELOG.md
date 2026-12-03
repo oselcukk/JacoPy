@@ -35,6 +35,21 @@ of commit `0b00e1b` (2026-09-30).
   anchor is the tangent algebroid, whatever its name (documented). Migration: `algebroid("A", TM, anchor_name="σ")` →
   `algebroid("A", Bundle("A"), anchor_name="σ")`.
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 7: zero and function coefficients of a valued form)
+
+- `0·x = 0` is a module axiom, but the typed zero judgment had no slot for a tensor or a valued form: `0·T`,
+  `0·β·u`, `0·(β·u)`, `β·0·u`, `0·β·P` did not reduce to `0`. The judgment (`ZERO_SLOTS`, one place) now has the
+  slots `tensor` and `valued_form`: a product with a zero factor is the zero valued form when it is defined and THE
+  typing reads it as a valued form. This also closes the regression `ι_X((β·v)·f) = ι_X(f·(β·v))` (its Leibniz term
+  `ι_X(f)·(β·v)` was left as `0·β·v`).
+- A function written after the value of a valued form stayed there: `α·u·f = f·α·u`, `α·β·P·f = f·(α∧β)·P` did not
+  close, and the depth-3 right action `ι_X((β·(γ·P))·α) = (−1)^{pq+pr} ι_X(α·(β·(γ·P)))` with a multivector value
+  closed only on the search path. In a product the typing reads as a valued form (an element of the `C∞(M)`-module
+  `Ω(M; E)`), the normal form puts the function coefficients first, then the wedge of the forms, then the value; a
+  function declared `NonCommuting` stays, the value is not moved past a form, and `X·f` (an operator) is unchanged.
+- Not closed (recorded, strict xfail): `ι_X` on an E-valued 0-form (`ι_X ι_Y(β·u) = 0`, `ι_X(f·u) = 0`) is INVALID,
+  because the typing reads such a form as a section of `E`.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 7: a finite sum reads its range)
 
 - The Kronecker contraction `Σ_s δ^s_b t(s) → t(b)` substituted `b` whatever the summation range: over the explicit

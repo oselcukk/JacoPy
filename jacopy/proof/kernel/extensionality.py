@@ -897,8 +897,12 @@ def non_derivation_table():
 ZERO_SIGNATURE = ("zero", "any")
 
 
-#: the slots a structural zero is typed for (round 12)
-ZERO_SLOTS = ("operator", "section", "tangent", "multivector", "form", "function", "vector_field")
+#: the slots a structural zero is typed for (round 12); ``0·x = 0`` is a module axiom, so a tensor and a
+#: valued form have their zeros too (K-SAG F26-T fix round 7, gate r7 KT K-1)
+ZERO_SLOTS = ("operator", "section", "tangent", "multivector", "form", "function", "vector_field", "tensor",
+              "valued_form")
+#: the slots a FACTOR of a valued form is a zero of (its forms, its coefficients, its value)
+_VALUE_ZERO_SLOTS = ("function", "form", "section", "tangent", "multivector", "tensor")
 
 
 def structurally_zero(e, registry=None, slot: str = "operator") -> bool:
@@ -982,6 +986,12 @@ def _zero_kind_structural(e, slot, reg):
         # structural judgment of the body holds for every value of a, never
         # for a captured one (K-SAG F25G3 K4X-G M-1)
         return _zero_kind(e.body, slot, reg)
+    if t is Product and slot == "valued_form":
+        # forms · value with a zero factor: the zero valued form when the product is DEFINED and THE typing reads
+        # it as a valued form (0·x = 0 in the module; a factor is a zero of its own value slot)
+        if not any(_zero_kind(c, s, reg) is not None for c in e.children for s in _VALUE_ZERO_SLOTS):
+            return None
+        return "typed" if _defined(e, reg) and _typed(e, slot, reg) else None
     if t is Product:
         zeros, typed, coeffs, constants = 0, 0, 0, 0
         for c in e.children:
@@ -1491,6 +1501,12 @@ def _typed(c, slot, reg) -> bool:
                 # 12, kept under the F25G product typing)
                 return all(_typed(x, "any", reg) for x in slots_of(c))
         return _typed(c, "vector_field", reg)
+    if slot == "valued_form":
+        # a valued form is a PRODUCT (forms · value): THE typing reads it as a whole
+        try:
+            return kind_of(c, reg).kind == "valued_form"
+        except JacoPyError:
+            return False
     t = type(c)
     if t is Neg:
         return _typed(c.arg, slot, reg)
@@ -1635,7 +1651,7 @@ def _of_bundle(c, bundle, reg) -> bool:
 
 #: the slot names the typed judgment answers (a slot may also be
 #: ``(name, bundle)``); ``"vector"``: a vector of any bundle
-TYPED_SLOTS = ZERO_SLOTS + ("vector", "tensor")
+TYPED_SLOTS = ZERO_SLOTS + ("vector",)
 
 
 def zero_by_linearity(zero, slot, others=(), registry=None) -> bool:

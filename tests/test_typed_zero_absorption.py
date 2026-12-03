@@ -14,7 +14,7 @@ import pytest
 
 from jacopy.algebra.derivation import Act
 from jacopy.algorithms import simplify
-from jacopy.central.objects import PVector, forms, functions, vector_fields
+from jacopy.central.objects import Bundle, PVector, forms, functions, tensors, vector_fields
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.engine import tangent_engine
 from jacopy.core.expr import Integer, Power, Product, Symbol
@@ -31,6 +31,8 @@ a, b = forms("α β", degree=1)
 (w,) = forms("ω", degree=2)
 P = PVector("P", degree=2)
 Z = Integer(0)
+(u,) = vector_fields("u", bundle=Bundle("E"))
+(T,) = tensors("T", upper=1, lower=1)
 
 
 def _slots(e):
@@ -53,6 +55,19 @@ TABLE = {
     "0·ω(X)": (Product(Z, MultiEval(w, X)), {"form"}),
     "0·ω(X,Y,X)": (Product(Z, MultiEval(w, X, Y, X)), set()),  # more arguments than slots: ill-typed
     "hsym·0": (Product(Symbol("hsym"), Z), set()),
+    # 0·x = 0 is a module axiom for every element x of a module, a tensor and a valued form included
+    # (K-SAG F26-T fix round 7, gate r7 KT K-1)
+    "0·T": (Product(Z, T), {"tensor"}),
+    "0·f·T": (Product(Z, f, T), {"tensor"}),
+    "0·α·u": (Product(Z, a, u), {"valued_form"}),
+    "0·(α·u)": (Product(Z, Product(a, u)), {"valued_form"}),
+    "α·0·u": (Product(a, Z, u), {"valued_form"}),
+    "0·f·α·u": (Product(Z, f, a, u), {"valued_form"}),
+    "0·ω·u": (Product(Z, w, u), {"valued_form"}),
+    "0·α·P": (Product(Z, a, P), {"valued_form"}),
+    "0·α·T": (Product(Z, a, T), {"valued_form"}),
+    "0·α·X": (Product(Z, a, X), {"valued_form"}),
+    "0·⟨α,β⟩·u": (Product(Z, Pairing(a, b), u), set()),
 }
 
 

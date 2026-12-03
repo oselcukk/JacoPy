@@ -104,6 +104,27 @@ def product_wedge_split(node: Expr, registry):
     return None
 
 
+def _valued_form_normal(node: Expr, registry) -> Expr:
+    """THE normal form of a product THE typing reads as a valued form (Ω(M; E) = Ω(M) ⊗_{C∞(M)} Γ(E), a
+    C∞(M)-module): its function coefficients first, wherever they are written (C∞(M) is central in the module;
+    a function the caller declared NonCommuting stays, :func:`~jacopy.central.calculus.scalars.is_pullable_scalar`),
+    then its form part in the normal form of a product of forms (their wedge), then the value. So α·(β·u),
+    α·β·u, (α∧β)·u and α·β·u·f / f·α·β·u are one element each; the value is not moved past a form."""
+    from jacopy.central.calculus.scalars import is_pullable_scalar  # noqa: WPS433 - calculus sits above algorithms
+    from jacopy.core.expr import Product
+    from jacopy.core.wedge import Wedge
+
+    coeffs, rest = [], []
+    for c in node.children:
+        (coeffs if is_pullable_scalar(c, registry, passes=()) else rest).append(c)
+    head = rest[:-1]
+    split = product_wedge_split(Product(*head), registry) if len(head) >= 2 else None
+    if split is not None and len(split[1]) >= 2:
+        head = [*split[0], _normalize_wedge(Wedge(*split[1]), registry)]
+    out = coeffs + head + rest[-1:]
+    return node if tuple(out) == tuple(node.children) else Product(*out)
+
+
 def _one_slot_pairing(node: MultiEval, registry):
     """THE normal form of a 1-form evaluated on ONE vector: the pairing
     ``α(X) = ⟨α, X⟩`` (the spelling every engine rule produces — the
@@ -329,20 +350,18 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
         return rebuilt
     if library_instance(rebuilt, Wedge):
         return _normalize_wedge(rebuilt, registry)
-    split, value = product_wedge_split(rebuilt, registry), ()
+    split = product_wedge_split(rebuilt, registry)
     if split is None and library_instance(rebuilt, Product) and len(rebuilt.children) > 2:
         from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - the type source sits above algorithms
 
         if kind_of(rebuilt, registry).kind == "valued_form":
-            # a valued form written forms·value (Ω(M; E) = Ω(M) ⊗ Γ(E)): its form part has the same normal
-            # form, so α·(β·u), α·β·u and (α∧β)·u are one element; the value is not moved
-            split, value = product_wedge_split(Product(*rebuilt.children[:-1]), registry), rebuilt.children[-1:]
+            return _valued_form_normal(rebuilt, registry)
     if split is not None and len(split[1]) >= 2:
         # THE normal form of a product of forms is their wedge (``df·α`` and
         # ``df ∧ α`` are one element; K-SAG F25G4 K3c M-4, K3a M-1)
         scalars, factors = split
         wedge = _normalize_wedge(Wedge(*factors), registry)
-        return Product(*scalars, wedge, *value) if scalars or value else wedge
+        return Product(*scalars, wedge) if scalars else wedge
     from jacopy.core.pairing import Pairing, form_first  # noqa: WPS433
 
     if library_instance(rebuilt, Pairing):
