@@ -53,8 +53,8 @@ from jacopy.central.calculus.scalars import is_scalar_function  # noqa: F401  (r
 from jacopy.central.objects.connection import CovariantOp
 from jacopy.central.objects.frame import (
     CoframeField,
-    Frame,
     FrameField,
+    frame_of,
     kronecker_delta,
 )
 from jacopy.proof.result import ProofResult, prove as _kernel_prove, prover
@@ -103,10 +103,13 @@ class FrameDualityDefinition(Definition):
 
     Fires on a :class:`Pairing` whose form slot is a
     :class:`CoframeField` and whose vector slot is a
-    :class:`FrameField` sharing the same base name and bundle. Equal
-    index labels give ``1``; distinct labels give the symbolic
-    ``δ^a_b`` (fixed-index reading — see
-    :func:`~jacopy.central.objects.frame.kronecker_delta`).
+    :class:`FrameField` of the SAME frame: its name, its bundle and its
+    index base (a frame's identity,
+    :func:`~jacopy.central.objects.frame.frame_of`; the duality holds
+    between a frame and its own dual coframe, and ``frame("e")`` and
+    ``frame("e", index_base=0)`` are two frames). Equal index labels give
+    ``1``; distinct labels give the symbolic ``δ^a_b`` (fixed-index
+    reading — see :func:`~jacopy.central.objects.frame.kronecker_delta`).
     """
 
     name = "frame duality: ⟨e^a, e_b⟩ = δ^a_b"
@@ -129,8 +132,9 @@ class FrameDualityDefinition(Definition):
         if roles is None:
             return False
         co, field = roles
-        # THE frame identity test (name + bundle): e_b of the coframe's own frame
-        return isinstance(field, FrameField) and Frame(co.base_name, bundle=co.bundle).owns(field)
+        # THE frame identity test: e_b of the coframe's OWN frame, read from the coframe field (frame_of: name,
+        # bundle and index base — never rebuilt from the name and the bundle, which is the frame of base 1)
+        return isinstance(field, FrameField) and frame_of(co).owns(field)
 
     def rewrite(self, expr: Expr) -> Expr:
         co, field = self._roles(expr)

@@ -11,6 +11,21 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 10: the frame duality reads the frame from the coframe field)
+
+- On a frame declared `index_base=0` the duality `⟨e^a, e_b⟩ = δ^a_b` never fired: the rule rebuilt the coframe's
+  frame from its name and bundle, that is with the default base 1, and that frame does not own a field of the
+  0-based one. A regression of fix round 9, which made the base part of a frame's identity: a user who declares
+  `jacopy.frame("e", index_base=0)` (the path the documentation names for counting from 0) lost the definition of
+  the dual basis (`⟨e^k, e_j⟩ = δ^k_j`, `Σ_s Γ^s_{jm}⟨e^k, e_s⟩ = Γ^k_{jm}`; unreduced `⟨e^0, e_0⟩` factors in the
+  component workflow). For the same reason the coframe of the 0-based frame was paired with a field of the
+  1-based frame of the same name: `⟨e0^1, e1_1⟩ = 1` closed "assumption-free" (two different frames; read as one
+  frame renumbered it is `⟨e0^1, e0_0⟩ = 0`).
+- The rule now asks `frame_of(coframe field).owns(field)`: the frame a node belongs to is read from the node, with
+  its three identity fields. No call in the library builds a `Frame`, a `Coframe` or a frame field without
+  `index_base` any more (a test scans for it), and every node class that carries a frame's identity keeps the
+  frame through a rename, a substitution, a pickle and a copy (run for the eight classes).
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 10: a computation started inside a firing runs at no site)
 
 - A proof, a replay or a normalization that a rule starts while the engine asks it at a site took that site's
