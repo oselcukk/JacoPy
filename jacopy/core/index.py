@@ -387,7 +387,12 @@ class Scope:
         binder binds the names its binder's range lists (:func:`listed_names`, read outside that binder), and
         so on — ``{variable: (depth, dummy atom, range) of its binder, or None when it is free}``. ``None``
         when one of them is not the variable its name denotes at the site (a name shadowed between the site
-        and the range that lists it): a record names its variables, so such a site has no record."""
+        and the range that lists it): a record names its variables, so such a site has no record.
+
+        The mapping comes in a FIXED order, whatever order ``variables`` come in (they are a set): the bound
+        variables in their binders' order (outermost first), then the free index names by name, then any
+        other free variable. What a step records and what the trial match renames follow it, so neither
+        changes from one process to the next."""
         from jacopy.core.binding import BoundVar  # noqa: WPS433
 
         out: dict = {}
@@ -406,7 +411,10 @@ class Scope:
             out[var] = (depth, self._bindings[depth][1], range_)
             outside = self.below(depth)
             todo.extend((BoundVar("index", name), outside) for name in listed_names(range_))
-        return out
+        bound = sorted((var for var, hit in out.items() if hit is not None), key=lambda var: out[var][0])
+        names = sorted((var for var, hit in out.items() if hit is None and var.sort == "index"), key=lambda var: var.key)
+        rest = [var for var, hit in out.items() if hit is None and var.sort != "index"]
+        return {var: out[var] for var in (*bound, *names, *rest)}
 
     def renamed(self, renames: dict) -> "Scope":
         """The scope with each variable of ``renames`` (``{variable: new dummy}``) renamed as the site sees it:

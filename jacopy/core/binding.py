@@ -255,6 +255,41 @@ def fresh_var(proto: Atom, *, avoid: Iterable[Expr] = (), avoid_names: Iterable[
     return renamed_atom(proto, name)
 
 
+def fresh_vars_in_order(protos: Iterable[Atom], *, avoid: Iterable[Expr] = (), avoid_names: Iterable[str] = ()) -> Dict[Atom, Atom]:
+    """An ORDER-PRESERVING fresh renaming of the dummies ``protos``:
+    ``{proto: fresh atom}``, each fresh atom of its proto's class, the
+    fresh names pairwise distinct and occurring in none of ``avoid``,
+    ``avoid_names`` and ``protos``, and handed out so that two protos of
+    one class and their two fresh atoms stand in the same structural order
+    (:mod:`jacopy.core.order`). The result does not depend on the order
+    ``protos`` come in.
+
+    A rule may orient by the ORDER of the names it meets (a canonical
+    direction: ``[e_u, e_s] → −[e_s, e_u]``) and still hold for every
+    value of them; what it may not do is depend on the name itself. A
+    renaming that asks "does the rule fire alike on other names" therefore
+    keeps the order (THE trial match of the firing gate)."""
+    from jacopy.core.order import sorted_structurally  # noqa: WPS433
+
+    ordered = sorted_structurally(dict.fromkeys(protos))
+    avoid = tuple(avoid) + tuple(ordered)
+    avoid_names = tuple(avoid_names)
+    made: list = []
+    classes: Dict[type, Tuple[list, list]] = {}
+    for proto in ordered:
+        fresh = fresh_var(proto, avoid=(*avoid, *made), avoid_names=avoid_names)
+        made.append(fresh)
+        mine, theirs = classes.setdefault(type(proto), ([], []))
+        mine.append(proto)
+        theirs.append(fresh)
+    out: Dict[Atom, Atom] = {}
+    for mine, theirs in classes.values():
+        # the protos of one class come in their structural order; the fresh atoms made for them are put in
+        # that order too, and the k-th proto takes the k-th
+        out.update(zip(mine, sorted_structurally(theirs)))
+    return out
+
+
 def _label_or_name(atom: Atom) -> str:
     name = getattr(atom, "name", None)
     if isinstance(name, str) and name:
@@ -665,6 +700,7 @@ __all__ = [
     "canonical_body",
     "free_vars",
     "fresh_var",
+    "fresh_vars_in_order",
     "index_marker",
     "instantiate_binder",
     "is_binder",

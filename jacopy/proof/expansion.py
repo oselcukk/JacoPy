@@ -760,7 +760,7 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
     from jacopy.core.index import IndexRequirement, index_names, usable
 
     in_site, in_after = free_vars(site), free_vars(after)
-    reach = scope.reach(in_site | in_after) if scope else {}
+    reach = scope.reach(in_site | in_after)  # in a fixed order: the binders' order, then the free names by name
     if reach is None or any(scope.binder_of(var) is not None for var in claimed):
         return None
     bound = [(var, hit[1], hit[2]) for var, hit in reach.items() if hit is not None]
@@ -781,11 +781,14 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
     # MUST be schemas: the bound variables the firing is about, and the free names it claimed a range for
     must = {var: dummy for var, dummy, _ in bound if var not in about}
     must.update((var, FrameIndex(var.key)) for var in claimed if var not in about)
-    # MAY be schemas: every other free index NAME the firing is about (a position is a constant); where the
-    # firing is one, the step says so (the unrestricted range: no hypothesis), and may later be used under a
-    # binder of it
-    others = {var: FrameIndex(var.key) for var in index_names(in_site | frozenset(reach))
-              if var not in must and reach.get(var) is None and var not in about}
+    # MAY be schemas: every other free index NAME the firing is about (a position is a constant) — one the SITE
+    # mentions, or one a binder's range lists; where the firing is one, the step says so (the unrestricted
+    # range: no hypothesis), and may later be used under a binder of it. A free name only the RESULT mentions
+    # is not tried: the trial asks the rule at the site, which does not hold that name, so the step records
+    # nothing for it (a fact about that one name).
+    others = {var: FrameIndex(var.key) for var in index_names(reach)
+              if var not in must and reach[var] is None and var not in about
+              and (var in in_site or var not in in_after)}
     if _alpha_invariant(rule, site, after, scope, {**must, **others}):
         free_schema = tuple(others)
     elif others and _alpha_invariant(rule, site, after, scope, must):
@@ -806,18 +809,24 @@ def _alpha_invariant(rule, site: Expr, after: Expr, scope, variables) -> bool:
     check (:func:`_schema_requirements`)? The variables are renamed in the
     site and in the scope (:meth:`jacopy.core.index.Scope.renamed`: a renamed
     bound variable keeps its binder's range, and a range that lists a
-    renamed variable lists its new name)."""
-    from jacopy.core.binding import canonical_binder_key, fresh_var, substitute
+    renamed variable lists its new name).
+
+    The renaming KEEPS THE ORDER of the names
+    (:func:`jacopy.core.binding.fresh_vars_in_order`): a canonical-direction
+    rule (``[e_u, e_s] → −[e_s, e_u]``) fires by the order of the names it
+    meets and holds for every value of them, so it fires alike exactly on
+    names in the same order; the answer does not depend on the order
+    ``variables`` come in. A fresh name is fresh for the scope too (its
+    dummies, the names its ranges list)."""
+    from jacopy.core.binding import canonical_binder_key, fresh_vars_in_order, substitute
     from jacopy.core.index import enter_site, leave_site
 
     renamed_site, renamed_after, renames = site, after, {}
-    taken = scope.names()  # a fresh name is fresh for the scope too (its dummies, the names its ranges list)
-    for var, dummy in variables.items():
-        fresh = fresh_var(dummy, avoid=(site, after, renamed_site, renamed_after, *renames.values()),
-                          avoid_names=taken)
+    by_dummy = {dummy: var for var, dummy in variables.items()}
+    for dummy, fresh in fresh_vars_in_order(by_dummy, avoid=(site, after), avoid_names=scope.names()).items():
         renamed_site = substitute(renamed_site, dummy, fresh)
         renamed_after = substitute(renamed_after, dummy, fresh)
-        renames[var] = fresh
+        renames[by_dummy[dummy]] = fresh
     renamed_scope = scope.renamed(renames)
     if renamed_site is site and renamed_scope is scope:
         return True

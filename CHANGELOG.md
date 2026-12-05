@@ -71,6 +71,12 @@ of commit `0b00e1b` (2026-09-30).
   the binder of `c` as well, and renames the scope's ranges in its trial. A firing whose record would use one
   name for two variables (a name shadowed between the site and a range that lists it) is not made.
 - A listed name may not use the reserved prefix of the binder markers (as every index label a caller writes).
+- Follow-up (same round): the firing gate's trial match renames by an order-preserving map
+  (`jacopy.core.binding.fresh_vars_in_order`), and the variables a step records come in a fixed order (binder
+  order, then name order). The first form of this change took the names from a set: a canonical-direction rule
+  (`[e_u, e_s] → −[e_s, e_u]`, which fires by the order of its operands) met fresh names in an order that changed
+  from process to process, and the Ricci scalar proof closed or was left with a residual by the run's hash seed.
+  A free name only the result of a firing mentions gets no schema record (as before the round).
 
 ### Breaking (K-SAG Phase 2.6, lane T fix round 9: a position below a frame's base is refused when the node is built)
 
