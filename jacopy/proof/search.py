@@ -59,7 +59,7 @@ from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry, track_reads
 from jacopy.core.traverse import iter_sites
 from jacopy.core.trust import identity_key, same_value
-from jacopy.proof.registry_facts import facts_from_log, in_registry_context
+from jacopy.proof.registry_facts import facts_from_log, in_registry_context, pass_facts
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import ExpansionEngine, default_engine, is_library_engine
 from jacopy.proof.result import _whole_step
@@ -187,7 +187,7 @@ def _sweep_moves(
                     rule="product-rule",
                     justification="graded Leibniz + linearity",
                     key=("pass", "product-rule"),
-                    registry_facts=facts_from_log(log),
+                    registry_facts=pass_facts(root, pr, facts_from_log(log)),
                 )),
             )
         )
@@ -203,7 +203,7 @@ def _sweep_moves(
                     rule="simplify",
                     justification="canonical-form pipeline",
                     key=("pass", "simplify"),
-                    registry_facts=facts_from_log(log),
+                    registry_facts=pass_facts(root, sp, facts_from_log(log)),
                 )),
             )
         )

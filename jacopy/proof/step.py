@@ -293,8 +293,11 @@ class ProofStep:
         structure declarations) and its LABEL requirements
         (:class:`~jacopy.core.index.IndexRequirement`: "c is an index of the
         frame e", "c takes its values in the range of the binder the step
-        was made under"). ``()`` when there is none or its producer does not
-        record them. Part of the step's state: a whole-expression restatement,
+        was made under", and, over the unrestricted range, "the step is a
+        schema in c": the firing gate records it of a rule it tried on a
+        fresh name, a normalization pass of every index name it mentions).
+        ``()`` when there is none or its producer does not record them. Part
+        of the step's state: a whole-expression restatement,
         a reversal, a copy and a pickle keep them, and the chain replay asks
         the label requirements again wherever the step is used
         (:func:`jacopy.core.index.usable`)."""

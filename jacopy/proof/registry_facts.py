@@ -323,11 +323,14 @@ def facts_of(requires) -> Tuple[RegistryFact, ...]:
 def index_records(requirements):
     """The ``"index"`` :class:`~jacopy.proof.result.Assumption` records of
     label requirements (:class:`~jacopy.core.index.IndexRequirement`): "c is
-    an index of the frame e". One record per requirement; a citation asks
-    each again at its site (:func:`jacopy.core.index.meets`)."""
+    an index of the frame e". One record per HYPOTHESIS (a requirement over
+    the unrestricted range restricts nothing: it says the step is a schema in
+    the name and is no assumption of a result); a citation asks each again
+    at its site (:func:`jacopy.core.index.meets`)."""
     from jacopy.proof.result import Assumption
 
-    return tuple(Assumption("index", r.describe(), key=(INDEX_TAG, r)) for r in dict.fromkeys(requirements))
+    return tuple(Assumption("index", r.describe(), key=(INDEX_TAG, r))
+                 for r in dict.fromkeys(requirements) if r.hypothesis)
 
 
 def index_requirements_of(requires) -> tuple:
@@ -359,6 +362,37 @@ def stated_requirements(steps) -> tuple:
             if r.var in free or r.position is not None:
                 out.setdefault(r, None)
     return tuple(out)
+
+
+def schema_records(before: Expr, after: Expr, facts=()) -> tuple:
+    """The records "this step is a SCHEMA in the index name v" of a step ``before = after`` whose producer does
+    not read a label — a library normalization pass, an identity: one
+    :class:`~jacopy.core.index.IndexRequirement` over the unrestricted range (no hypothesis: the step holds for
+    every value of ``v``) for every index NAME free in its two sides. Such a producer meets a name only through
+    node equality and the structural order — a choice between two spellings that are equal for every value —
+    and through a registry answer about an expression that carries the name: a name in the subject of a
+    DECLARED answer among ``facts`` (the answers the producer read) gets no record, the step rests on a
+    declaration about that one name. A "nothing declared" answer is the generic case and excludes nothing. The
+    firing gate records the same of a rule's firing after trying it on a fresh name; with the record a step
+    may be used under a sum over ``v``, and a claim proved through it is a claim for every ``v``."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.index import IndexRequirement, index_names
+
+    names = index_names(free_vars(before) | free_vars(after))
+    if not names:
+        return ()
+    about: set = set()
+    for f in facts:
+        if type(f) is RegistryFact and f.declared:
+            about |= free_vars(f.expr)
+    return tuple(IndexRequirement(v, None) for v in sorted(names, key=lambda v: v.key) if v not in about)
+
+
+def pass_facts(before: Expr, after: Expr, facts=()) -> tuple:
+    """The facts a LIBRARY pass step ``before → after`` carries: the registry answers the pass read (``facts``)
+    and the record of the index names it is a schema in (:func:`schema_records`)."""
+    facts = tuple(facts)
+    return facts + schema_records(before, after, facts)
 
 
 def user_facts_of(requires) -> tuple:
@@ -397,9 +431,11 @@ __all__ = [
     "index_records",
     "index_requirements_of",
     "is_structure_declaration",
+    "pass_facts",
     "property_content",
     "registry_context",
     "requirement_records",
+    "schema_records",
     "stated_requirements",
     "step_facts",
     "unmet",

@@ -267,16 +267,17 @@ def _normalize(engine, expr, registry, rounds, max_steps, fns, inner_rounds, rec
         if not rec:
             return fn(before, registry)
         from jacopy.core.registry import track_reads
-        from jacopy.proof.registry_facts import facts_from_log
+        from jacopy.proof.registry_facts import facts_from_log, pass_facts
 
         with track_reads() as log:
             after = fn(before, registry)
         if not same_value(after, before):
             rule, why = PASS_RULES.get(name, (name, "normalization pass"))
             if PASSES.get(name) is fn:
-                # a LIBRARY pass: keyed and minted
-                chain.append(_mint(ProofStep(before, after, rule=rule, justification=why,
-                                             key=("pass", rule), registry_facts=facts_from_log(log))))
+                # a LIBRARY pass: keyed and minted; it does not read a label, so its step is a schema in the
+                # index names it mentions and says so (jacopy.proof.registry_facts.schema_records)
+                chain.append(_mint(ProofStep(before, after, rule=rule, justification=why, key=("pass", rule),
+                                             registry_facts=pass_facts(before, after, facts_from_log(log)))))
             else:
                 # a caller-supplied callable is the caller's word: no key,
                 # not minted — a hand-built step

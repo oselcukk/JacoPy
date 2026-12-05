@@ -116,8 +116,10 @@ def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, requirements
     (:func:`_used_at`, ``requirements``: the step's label requirements):
     an equality about a free label (``Σ_{s∈e} δ^s_c = 1``, c an index of e)
     is not an equality for every value a binder of another range gives c,
-    and one made under a binder is not one about a free label. The
-    requirements the use carries on are appended to ``carried``."""
+    and one made under a sum over an explicit set is not one about a free
+    label (made under a sum over a frame it is the free statement under "c
+    is an index of that frame", which the use carries on). The requirements
+    the use carries on are appended to ``carried``."""
     from jacopy.core.traverse import iter_sites
     from jacopy.proof.registry_facts import current_context
     from jacopy.proof.validity import UNIVERSAL, apply_at

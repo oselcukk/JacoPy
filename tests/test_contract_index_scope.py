@@ -112,8 +112,12 @@ def test_a_decided_membership_is_no_requirement():
 
 
 def test_a_step_made_under_a_binder_does_not_certify_the_claim_about_a_free_label():
+    """A step made under a sum over an EXPLICIT set: membership in the set is shown, never assumed of a free
+    label. (The same step made under a sum over a FRAME is the free statement under "c is an index of that
+    frame": the next test; fix round 10 item 2, gate r10 K1 M-3. Before, that requirement was refused of a free
+    label and the pair ``(_E2, (1, 2))`` stood in this loop.)"""
     eng = _engine()
-    for outer, inner in (((1, 2), (1, 2)), (_E2, (1, 2))):
+    for outer, inner in (((1, 2), (1, 2)),):
         body = _sum("s", inner, kronecker_delta("s", "c"))
         parent = prove(_sum("c", outer, body), _sum("c", outer, _ONE), engine=eng, registry=_REG)
         assert parent.status == "CLOSED"
@@ -129,6 +133,26 @@ def test_a_step_made_under_a_binder_does_not_certify_the_claim_about_a_free_labe
             # the same step survives a pickle with its requirement
             again = pickle.loads(pickle.dumps(sliced))
             assert certify(Goal(body, _ONE), again, registry=_REG, engine=eng).status != "CLOSED"
+
+
+def test_a_step_made_under_a_sum_over_a_frame_states_its_hypothesis_for_a_free_label():
+    """``Σ_{c∈e2} Σ_{s∈(1,2)} δ^s_c = Σ_{c∈e2} 1``: the contraction is made "for every index c of e2". Read for a
+    free c it is ``Σ_{s∈(1,2)} δ^s_c = 1`` UNDER that hypothesis, which the result lists; without it the statement
+    is false (c = 3) and no fresh proof closes it."""
+    eng = _engine()
+    body = _sum("s", (1, 2), kronecker_delta("s", "c"))
+    parent = prove(_sum("c", _E2, body), _sum("c", _E2, _ONE), engine=eng, registry=_REG)
+    assert parent.status == "CLOSED"
+    assert _closed(body, _ONE, eng) == []
+    local = [s for s in _steps(parent.chain) if "Kronecker" in s.rule and s.before == body]
+    assert local
+    for step in local:
+        for chain in (ProofChain([step]), pickle.loads(pickle.dumps(ProofChain([step])))):
+            res = certify(Goal(body, _ONE), chain, registry=_REG, engine=eng)
+            assert res.status in ("CLOSED", "UNVERIFIED")  # a pickled step is not minted: UNVERIFIED
+            (req,) = _index_requirements(res)
+            assert "c is an index of the frame e" in req.name and "assumption-free" not in str(res)
+    assert certify(Goal(body, _ONE), ProofChain(local[:1]), registry=_REG, engine=eng).status == "CLOSED"
 
 
 def test_a_step_made_under_a_frame_binder_carries_its_requirement_to_the_free_claim():

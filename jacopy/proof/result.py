@@ -71,6 +71,7 @@ from jacopy.proof.expansion import is_library_engine
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
 from jacopy.proof.registry_facts import index_records, is_structure_declaration, stated_requirements, user_facts_of
+from jacopy.proof.registry_facts import pass_facts, schema_records
 from jacopy.proof.replay import chain_shape, chain_verdict, replay, unaccountable_steps
 from jacopy.proof.theorems import GENERALITY_TAGS, Theorem
 from jacopy.proof.validity import OnDomain, derive_validity
@@ -2181,7 +2182,10 @@ def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
     every transcript it seals, so the ONE place requirements are derived
     from a chain (:func:`_classify`) records them. The gate itself states
     no fact; it passes on the declaration it read. ``None`` when the gate
-    read none."""
+    read none. An identity holds for every value of the index names it
+    mentions, and the step says so (:func:`~jacopy.proof.registry_facts.schema_records`):
+    without the record every claim sealed through it would read as a fact
+    about those names."""
     facts = tuple(f for f in facts_from_log(gate_log) if _is_user_fact(f))
     if not facts:
         return None
@@ -2190,7 +2194,7 @@ def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
     return _mint(ProofStep(
         start, start, rule=f"prove gate: the goal is typed by {whose[0]} declarations",
         justification=f"{whose[1]} declarations the typing gate read (recorded, not used to rewrite)",
-        key=("pass", "gate"), registry_facts=facts,
+        key=("pass", "gate"), registry_facts=facts + schema_records(start, start),
     ))
 
 
@@ -2279,7 +2283,7 @@ def step_conditions_step(start: Expr, step_log, steps: Sequence[ProofStep] = ())
     return _mint(ProofStep(
         start, start, rule="step definedness: the chain's intermediate powers are defined only under conditions",
         justification="the conditions of the non-natural powers at the steps' ends (recorded, not used to rewrite)",
-        key=STEP_DEFINEDNESS_KEY, registry_facts=facts,
+        key=STEP_DEFINEDNESS_KEY, registry_facts=facts + schema_records(start, start),
     ))
 
 
@@ -2345,7 +2349,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         # cancels under the canonical form (the strategies' closing
         # criterion, lhs − rhs → 0) — a library pass step joins them
         bridge = _mint(ProofStep(left, right, rule="simplify", justification="lhs − rhs cancels under canonical form",
-                                 key=("pass", "simplify"), registry_facts=facts))
+                                 key=("pass", "simplify"), registry_facts=pass_facts(left, right, facts)))
         chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
         return certify(goal, chain, **seal, **closing)
     # the two normal forms differ: the verdict is the kernel's on the
@@ -2376,7 +2380,8 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     if not _same(diff, _difference(left, right)) or facts:
         side.append(_mint(ProofStep(_difference(left, right), diff, rule="simplify",
                                     justification="canonical-form pipeline on the difference of the normal forms",
-                                    key=("pass", "simplify"), registry_facts=facts)))
+                                    key=("pass", "simplify"),
+                                    registry_facts=pass_facts(_difference(left, right), diff, facts))))
     return certify(goal, ProofChain(lsteps), side_steps=side, residual=diff, **seal)
 
 

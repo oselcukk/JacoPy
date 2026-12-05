@@ -530,11 +530,11 @@ def _one_variable(var, a: Scope, b: Scope) -> bool:
     return a.variable(var) is b.variable(var)
 
 
-def _member(label: IndexLabel, where: Scope, range_, scope: Scope, assume: bool = True) -> Tuple[str, Tuple]:
+def _member(label: IndexLabel, where: Scope, range_, scope: Scope) -> Tuple[str, Tuple]:
     """``(verdict, the requirements an "in" rests on)`` — :func:`member`, the label read at a site of scope
     ``where`` and the range at a site of scope ``scope`` (the range of a binder stands outside that binder, a
-    label under it). ``assume`` false: no requirement is taken (a free name, and a position of a frame of
-    undeclared rank, is an index only where that is shown)."""
+    label under it). ONE answer, whoever asks: a rule at its site, the scope check of a reused step, a
+    citation."""
     from jacopy.core.binding import BoundVar  # noqa: WPS433
 
     target = index_range(range_)
@@ -545,10 +545,10 @@ def _member(label: IndexLabel, where: Scope, range_, scope: Scope, assume: bool 
     if label.is_position:
         if isinstance(target, FrameRange):
             verdict = _position_in_frame(label.position, target)
-            if verdict != UNKNOWN or not assume:
+            if verdict != UNKNOWN:
                 return verdict, ()
             # from the base on, rank not declared: an index exactly when the rank reaches it
-            return IN, (IndexRequirement(BoundVar("index", label.text), range_, convention=True),)
+            return IN, (IndexRequirement(BoundVar("index", label.text), range_),)
         if label in target:
             return IN, ()
         return (OUT if target.all_positions else UNKNOWN), ()
@@ -560,8 +560,8 @@ def _member(label: IndexLabel, where: Scope, range_, scope: Scope, assume: bool 
         depth, binder_range = bound
         verdict, rests_on = _subset(binder_range, where.below(depth), range_, scope)
         return (IN, rests_on) if verdict == IN else (UNKNOWN, ())
-    if isinstance(target, FrameRange) and assume:
-        return IN, (IndexRequirement(var, range_, convention=True),)
+    if isinstance(target, FrameRange):
+        return IN, (IndexRequirement(var, range_),)
     return UNKNOWN, ()
 
 
@@ -616,35 +616,37 @@ def _subset(inner, inner_scope: Scope, outer, outer_scope: Scope) -> Tuple[str, 
 class IndexRequirement:
     """"The variable ``var`` takes its values in ``range_``": the hypothesis an equality was established under.
 
-    Two sources. THE CONVENTION (``convention`` true): the membership judgment, when it answers "in" for a
-    NAME no enclosing sum binds — the name is an index of the frame it is asked against (the free-index
-    convention; :func:`holds`) — and for a POSITION, from the base on, of a frame whose rank is not declared:
-    the position is an index of that frame, i.e. its rank is at least ``k − base + 1`` (``var`` then carries
-    the position's text and is no variable: :attr:`position`). THE GATE (``convention`` false): the engine's firing gate, for every variable a
-    binder of the site binds and the site mentions — the firing was made for the values that binder gives it
-    — and, with the unrestricted range, for every other free name the firing is a schema in. Either way the
-    firing was checked to be a schema in ``var`` (it fires alike on a fresh name), so the requirement reads
-    "for every ``var`` in ``range_``".
+    Who writes one. The membership judgment, when it answers "in" for a NAME no enclosing sum binds — the name
+    is an index of the frame it is asked against (the free-index convention; :func:`holds`) — and for a
+    POSITION, from the base on, of a frame whose rank is not declared: the position is an index of that frame,
+    i.e. its rank is at least ``k − base + 1`` (``var`` then carries the position's text and is no variable:
+    :attr:`position`). The engine's firing gate, for every variable a firing is about that a binder of the site
+    binds — the firing was made for the values that binder gives it — and, with the unrestricted range, for
+    every other free name the firing is a schema in. A normalization pass, with the unrestricted range, for the
+    free names of its step. Either way the step is a schema in ``var`` (the gate tried the rule on a fresh
+    name; a pass does not read a label), so the requirement reads "for every ``var`` in ``range_``", whoever
+    wrote it: one statement, one record.
 
-    A requirement travels with the step (:attr:`jacopy.proof.step.ProofStep.registry_facts`: recorded on the
-    read log, kept by every copy, reversal and pickle of the step) and is asked again wherever the step is
-    used (:func:`usable`). Only a convention requirement may be ASSUMED of a free name — it is then a
-    requirement of the result; a gate requirement is met by a binder ranging inside it (or shown: the
-    unrestricted range, a listed label), so a step made under a binder never certifies a claim about a free
-    label.
+    A requirement travels with the step (:attr:`jacopy.proof.step.ProofStep.registry_facts`: kept by every
+    copy, reversal and pickle of the step) and is asked again wherever the step is used (:func:`usable`), of
+    the one membership judgment: under a sum over ``var`` that sum must range inside ``range_``; where ``var``
+    is free it is an index of a frame by the convention — "c takes its values in the frame e", written under
+    ``Σ_{c∈e}``, IS "c is an index of e" for a free ``c``, and becomes a requirement of the result — while
+    membership in an explicit range is shown (a listed label), never assumed.
     """
 
-    __slots__ = ("var", "range_", "convention", "_k")
+    __slots__ = ("var", "range_", "_k")
 
-    def __init__(self, var, range_, convention: bool = False) -> None:
+    def __init__(self, var, range_, source=None) -> None:
+        # ``source``: read and dropped. A record saved by the first layout of this class (fix round 9) carried
+        # a flag for who wrote it; the two kinds are one statement, so nothing reads it.
         from jacopy.core.binding import BoundVar, range_key  # noqa: WPS433
 
         if type(var) is not BoundVar:
             raise JacoPyTypeError("an IndexRequirement is about a bound variable (jacopy.core.binding.BoundVar)")
         object.__setattr__(self, "var", var)
         object.__setattr__(self, "range_", range_)
-        object.__setattr__(self, "convention", bool(convention))
-        object.__setattr__(self, "_k", (var, range_key(range_), bool(convention)))
+        object.__setattr__(self, "_k", (var, range_key(range_)))
 
     def __setattr__(self, name, value):
         raise AttributeError("an IndexRequirement is immutable")
@@ -656,7 +658,7 @@ class IndexRequirement:
         return hash(self._k)
 
     def __reduce__(self):
-        return (IndexRequirement, (self.var, self.range_, self.convention))
+        return (IndexRequirement, (self.var, self.range_))
 
     @property
     def position(self) -> Optional[int]:
@@ -664,6 +666,12 @@ class IndexRequirement:
         constant: no binder binds it and no equality has it among its free variables, so the requirement is
         a hypothesis about the frame alone and is carried wherever the step goes."""
         return label_of_text(self.var.key).position if self.var.sort == "index" else None
+
+    @property
+    def hypothesis(self) -> bool:
+        """Does the requirement restrict its variable? One over the unrestricted range does not: it only says
+        the step is a schema in the variable ("for every value"), and is no assumption of a result."""
+        return index_range(self.range_) is not UNIVERSE
 
     def describe(self) -> str:
         who = self.var.key if self.var.sort == "index" else self.var.key._repr_inner()
@@ -764,9 +772,9 @@ def _asked(requirement: IndexRequirement, scope: Scope) -> Optional[Tuple]:
 
     * A variable a binder of the site BINDS: the binder's range (read outside that binder) must be inside
       the requirement's range (:func:`subset`).
-    * A variable that stays free is asked of :func:`member`: a CONVENTION requirement ("an index of a
-      frame", taken by the membership judgment for a free name; a position of a frame of undeclared rank) is
-      taken again and rests on itself; any other must be shown (the unrestricted range, a listed label). A
+    * A variable that stays free is asked of :func:`member`: a free name is an index of a frame by the
+      convention (the requirement is taken, and rests on itself: it goes on to the result), a position of a
+      frame of undeclared rank likewise; membership in an explicit range must be shown (a listed label). A
       free variable of another sort meets only the unrestricted range."""
     var = requirement.var
     bound = scope.binder_of(var)
@@ -776,8 +784,7 @@ def _asked(requirement: IndexRequirement, scope: Scope) -> Optional[Tuple]:
     elif var.sort != "index":
         verdict, rests_on = (IN if index_range(requirement.range_) is UNIVERSE else UNKNOWN), ()
     else:
-        verdict, rests_on = _member(label_of_text(var.key), scope, requirement.range_, scope,
-                                    assume=requirement.convention)
+        verdict, rests_on = _member(label_of_text(var.key), scope, requirement.range_, scope)
     return rests_on if verdict == IN else None
 
 
@@ -807,8 +814,10 @@ def mentioned(requirements, free) -> set:
 def usable(requirements, scope: Scope, free) -> Optional[Tuple[IndexRequirement, ...]]:
     """THE scope check: may an equality established under ``requirements`` be used at a site of ``scope``?
     ``free`` are the free variables of its two sides (:func:`jacopy.core.binding.free_vars`). ``None`` when it
-    may not; otherwise the requirements the use carries on (those its answers rest on: the hypotheses about the
-    variables free at the site).
+    may not; otherwise what the use states of the variables free at the site, the requirements it carries on:
+    the hypotheses its answers rest on (an index of a frame, by the convention) and, unchanged, the records
+    over the unrestricted range (no hypothesis: "a schema in this name", which the equality stays wherever it
+    is restated).
 
     * A variable the equality mentions (in its sides, or in the range of one of its requirements) that a
       binder of the site BINDS must have a requirement — without one the equality is a fact about that one
@@ -824,6 +833,8 @@ def usable(requirements, scope: Scope, free) -> Optional[Tuple[IndexRequirement,
         if rests_on is None:
             return None
         carried.extend(rests_on)
+        if not r.hypothesis and scope.binder_of(r.var) is None:
+            carried.append(r)
     return tuple(dict.fromkeys(carried))
 
 

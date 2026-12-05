@@ -156,8 +156,11 @@ its binder's range is contained in $I$: the same frame, a frame or coframe of th
 no enclosing sum binds is, by convention, an index of the frame, and the result says so: it lists
 `index: c is an index of the frame e …` under `requires` (it is not "assumption-free"). The requirement travels
 with the proof: a theorem proved for a free `c` is cited where `c` is free (the citing result inherits the
-requirement) or under a sum over `c` whose range lies inside that frame, and nowhere else; a step made under a sum
-over `c` is not a statement about a free `c`. An explicit range is a tuple (or frozenset) of
+requirement) or under a sum over `c` whose range lies inside that frame, and nowhere else. It does not matter that
+the proof normalizes (the product rule and the canonical form do not read a label: their steps hold for every `c`
+and say so). A step made under a sum over `c` holds for the values that sum gives `c`: over a frame, it is the
+statement about a free `c` under "`c` is an index of that frame"; over an explicit set it is not a statement about
+a free `c`, since membership in a set is shown, never assumed. An explicit range is a tuple (or frozenset) of
 labels: an element that is not a label and a repeated label are refused, it holds the labels it lists, and a
 position it does not list is outside it when it lists positions only. A name it lists is an occurrence of that
 variable, read outside the sum whose range it is: in $\sum_{c\in e}\sum_{a\in\{c\}}t(a)$ the listed `c` is the one the

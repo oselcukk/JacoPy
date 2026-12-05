@@ -777,11 +777,11 @@ class DerivedBracketStrategy:
         obstruction_raw = bracket.jacobi_obstruction_raw()
         obstruction = bracket.jacobi_obstruction(registry)
         from jacopy.core.registry import track_reads
-        from jacopy.proof.registry_facts import facts_from_log
+        from jacopy.proof.registry_facts import facts_from_log, pass_facts
 
         with track_reads() as _log:
             reduced = simplify(obstruction, registry)
-        simplify_facts = facts_from_log(_log)
+        simplify_facts = pass_facts(obstruction, reduced, facts_from_log(_log))
 
         chain = ProofChain()
         # Step 1: apply the derived bracket theorem, the triple Jacobi

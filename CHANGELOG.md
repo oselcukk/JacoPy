@@ -11,6 +11,32 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 10: every step says whether it is a schema in its index names)
+
+- A theorem about a free index `c` whose proof normalizes (`Σ_s δ^s_c e_s(f·h) = e_c(f)·h + f·e_c(h)`: a Kronecker
+  step, then the product rule and the canonical form) was no longer citable, not even where `c` is free: a
+  regression of fix round 9 (measured: 40 rows that closed by the citation alone before it). The round made "a
+  step that mentions `c` without a requirement" mean "a fact about the one name `c`", and only steps the firing
+  gate had tried on a fresh name recorded anything. A normalization pass (`product-rule`, `simplify`) does not read
+  a label: it meets a name only through node equality and the structural order, which choose between two
+  spellings equal for every value, and through a registry answer about an expression that carries the name, which
+  its step records. Its step now says so: a record over the unrestricted range for every free index name of its
+  two sides, except a name in the subject of a declaration the pass read
+  (`jacopy.proof.registry_facts.schema_records`; in `normalize`, the search's two sweeps, `prove`'s bridge and
+  side steps, the derived-bracket strategy's simplification, and the two identity steps of the kernel).
+- Such a claim is cited where `c` is free (the citing result lists the requirement), under a sum over `c` that
+  ranges inside the requirement, and its chain is replayed under such a sum
+  (`certify(Σ_c lemma, the chain of the free-c lemma)`).
+- A step restated for the whole expression keeps the record that it is a schema in the names left free there
+  (before, only a root-level firing kept it). A record over the unrestricted range is no assumption and is never
+  listed under `requires`.
+- "c takes its values in the frame e", recorded by a step made under `Σ_{c∈e}`, IS "c is an index of e" for a free
+  `c`: the membership judgment gives one answer whoever asks, and the step read for a free `c` closes its
+  statement UNDER that requirement, which the result lists (before, a requirement a binder had made was refused
+  of a free label, so `Σ_{s∈e} δ^s_c = 1` could not be certified by the step that proves it under `Σ_{c∈e}`).
+  A requirement about an explicit set is still shown (a listed label), never assumed.
+  `IndexRequirement` no longer carries a flag for who wrote it.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 10: a name listed in an explicit range is a variable)
 
 - `Σ_{a∈("c",)} t(a)` sums over the set `{c}`: the listed `c` is an occurrence of the variable `c`, read outside
