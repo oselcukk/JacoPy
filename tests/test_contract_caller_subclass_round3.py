@@ -380,8 +380,6 @@ NUMERAL_ALLOWED = {
                                           "(cls is Rational: a caller's subclass keeps its class, KC r2 K-7)",
     ("core/expr.py", "Neg.make"): "the library numerals exactly (type is), a caller's numeral gets a Neg node",
     ("algorithms/canonicalize.py", "_as_fraction"): "after library_numeral: which of the two library classes",
-    ("algorithms/product_rule.py", "_zero_leibniz_term"): "== Integer(0) is type-exact: a caller's numeral is never "
-                                                          "the library's 0 (lane-shared function, no line granted)",
 }
 
 

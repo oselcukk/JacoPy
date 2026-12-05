@@ -1365,10 +1365,17 @@ class HeadSumDefinition(Definition):
 
     def matches(self, expr: Expr) -> bool:
         # positive typing (K-SAG F25G, lane T): the rule fires only on a TYPED
-        # site — asked after the (cheap) shape test, where the rule would fire
-        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+        # site — asked after the (cheap) shape test, where the rule would fire;
+        # and every evaluation it writes is typed too: a typed head sum is never
+        # split into an ill-typed evaluation (a zero summand of another degree,
+        # tolerated in the sum, ``⟨α + 0·B, Y⟩``, would stand alone as the
+        # mismatch ``⟨0·B, Y⟩`` that no rule may absorb; K-SAG F26-MEK, MEK-1).
+        # The node stays until simplify absorbs that summand, then splits.
+        from jacopy.proof.kernel.extensionality import typed_node, typed_site  # noqa: WPS433
 
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", None))
+        reg = getattr(self, "_registry", None)
+        return self._matches_shape(expr) and typed_site(expr, reg) \
+            and all(typed_node(term, reg) for term in self._split(expr))
 
     def _matches_shape(self, expr: Expr) -> bool:
         if isinstance(expr, Pairing):
@@ -1380,6 +1387,12 @@ class HeadSumDefinition(Definition):
             # never raises on an ill-typed operand (K-SAG F25G K2 K-1)
             return isinstance(expr.head, Sum) and self._terms(expr) is not None
         return False
+
+    def _split(self, expr: Expr):
+        """The evaluations the split writes, one per head term."""
+        if isinstance(expr, Pairing):
+            return tuple(Pairing(term, expr.X) for term in expr.alpha.children)
+        return self._terms(expr)
 
     def _terms(self, expr: Expr):
         from jacopy.errors import JacoPyError  # noqa: WPS433
@@ -1409,11 +1422,7 @@ class HeadSumDefinition(Definition):
         return given
 
     def rewrite(self, expr: Expr) -> Expr:
-        if isinstance(expr, Pairing):
-            return Sum(
-                *(Pairing(term, expr.X) for term in expr.alpha.children)
-            )
-        return Sum(*self._terms(expr))
+        return Sum(*self._split(expr))
 
 
 class HeadScalarDefinition(Definition):
