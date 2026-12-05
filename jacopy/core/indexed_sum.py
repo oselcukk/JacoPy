@@ -35,8 +35,12 @@ repr text). Its typed reading is :func:`jacopy.core.index.index_range`:
 rank and its declared index base), an explicit set of labels (a tuple
 or frozenset, stored as the canonical values of its labels: an element
 that is no label and a repeated label are refused here), or an opaque
-object. The dummy of an index sum is a NAME: an integer label is a
-constant (:func:`jacopy.core.index.dummy_label`).
+object. A name an explicit range lists is an occurrence of that variable
+(:func:`jacopy.core.index.listed_names`): the range stands OUTSIDE the
+sum's own binder, so the name is bound by an enclosing sum or free, and
+:mod:`jacopy.core.binding` counts, renames and substitutes it like any
+other occurrence. The dummy of an index sum is a NAME: an integer label
+is a constant (:func:`jacopy.core.index.dummy_label`).
 """
 
 from __future__ import annotations

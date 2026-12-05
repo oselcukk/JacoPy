@@ -717,19 +717,28 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
     """THE capture check of the firing gate. ``None`` when ``rule``'s firing
     ``site → after`` under ``scope`` CAPTURES; otherwise the requirements the
     gate records on the step (:class:`~jacopy.core.index.IndexRequirement`):
-    for every variable a binder of the scope binds and the site mentions,
+    for every variable the firing is ABOUT that a binder of the scope binds,
     "the variable takes its values in that binder's range"; for every other
-    free index name of the site the firing is a schema in, "the variable
-    takes its values in the unrestricted range" (no hypothesis: the step
-    holds for every such label, and may be used under a binder of it).
+    free index name it is about and is a schema in, "the variable takes its
+    values in the unrestricted range" (no hypothesis: the step holds for
+    every such label, and may be used under a binder of it).
+
+    The variables a firing is about (:meth:`jacopy.core.index.Scope.reach`):
+    those the site and the result mention and, for each one a binder binds,
+    the names its binder's range lists (``Σ_{c∈e} Σ_{a∈(c,)}``: a step about
+    ``a`` is a step about ``c`` too), and so on. A record names its
+    variables: a firing about a variable whose name is shadowed at the site,
+    or that claimed a range for a free name the site binds again, has no
+    record and is not made.
 
     * A firing whose OUTPUT brings a bound variable of the scope into a site
       that does not mention it is a capture (a lemma about a free label
       ``c`` cited inside ``Σ_c``: the citation's result is about one name).
-    * Each bound variable the site mentions — and each free name the firing
-      made a membership claim about (``claimed``: the labels the judgment
-      took to be indices of a frame) — is renamed fresh, and the rule must
-      still match the renamed site: a match that depends on the literal
+    * Each bound variable the firing is about — and each free name the
+      firing made a membership claim about (``claimed``: the labels the
+      judgment took to be indices of a frame, in the site or in a range of
+      the scope) — is renamed fresh, in the site and in the scope, and the
+      rule must still match the renamed site: a match that depends on the literal
       name (``e_a = Y`` at the bound ``e_a``) is a fact about one name, not
       a schema. A caller's rule is also held to its output — the renamed
       site must rewrite to the renamed result (up to α-equivalence) — since
@@ -737,9 +746,10 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
       through a uniform match. A library rule may rewrite differently on
       different names (a capture guard α-renames only when names clash):
       both rewrites are equalities, the rule's own responsibility.
-    * The other free index names of the site are tried in the same renaming
-      (one trial match); a firing that is no schema in them is a fact about
-      those names — admitted where they are free, recorded without them.
+    * The other free index names the firing is about are tried in the same
+      renaming (one trial match); a firing that is no schema in them is a
+      fact about those names — admitted where they are free, recorded
+      without them.
 
     ``scope`` is the site's :class:`~jacopy.core.index.Scope`: a variable is
     renamed ONCE, at the binder that binds it there (the innermost one; a
@@ -750,9 +760,11 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
     from jacopy.core.index import IndexRequirement, index_names, usable
 
     in_site, in_after = free_vars(site), free_vars(after)
-    inner = scope.innermost()
-    bound = [(var, dummy, range_) for var, (_, dummy, range_) in inner.items() if var in in_site or var in in_after]
-    if any(var not in in_site for var, _, _ in bound):
+    reach = scope.reach(in_site | in_after) if scope else {}
+    if reach is None or any(scope.binder_of(var) is not None for var in claimed):
+        return None
+    bound = [(var, hit[1], hit[2]) for var, hit in reach.items() if hit is not None]
+    if any(var in in_after and var not in in_site for var, _, _ in bound):
         return None
     # A rule that USES ONE RECORDED EQUALITY (a citation of a proved claim) is, for the variables of that
     # equality, judged from its record by THE scope check — as the replay judges a recorded step — and not by
@@ -766,14 +778,14 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
         schema = {r.var for r in stated}
         if usable(stated, scope, about) is None or any(var in about and var not in schema for var in claimed):
             return None
-    # MUST be schemas: the bound variables the site mentions, and the free names the firing claimed a range for
+    # MUST be schemas: the bound variables the firing is about, and the free names it claimed a range for
     must = {var: dummy for var, dummy, _ in bound if var not in about}
-    must.update((var, FrameIndex(var.key)) for var in claimed
-                if var in in_site and var not in inner and var not in about)
-    # MAY be schemas: every other free index NAME of the site (a position is a constant); where the firing is
-    # one, the step says so (the unrestricted range: no hypothesis), and may later be used under a binder of it
-    others = {var: FrameIndex(var.key) for var in index_names(in_site)
-              if var not in must and var not in inner and var not in about}
+    must.update((var, FrameIndex(var.key)) for var in claimed if var not in about)
+    # MAY be schemas: every other free index NAME the firing is about (a position is a constant); where the
+    # firing is one, the step says so (the unrestricted range: no hypothesis), and may later be used under a
+    # binder of it
+    others = {var: FrameIndex(var.key) for var in index_names(in_site | frozenset(reach))
+              if var not in must and reach.get(var) is None and var not in about}
     if _alpha_invariant(rule, site, after, scope, {**must, **others}):
         free_schema = tuple(others)
     elif others and _alpha_invariant(rule, site, after, scope, must):
@@ -784,26 +796,32 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
         free_schema = ()
     return (tuple(IndexRequirement(var, range_) for var, _, range_ in bound)
             + tuple(IndexRequirement(var, None) for var in free_schema)
-            + tuple(r for r in stated if r.var not in inner and (r.var in in_site or r.var in in_after)))
+            + tuple(r for r in stated
+                    if scope.binder_of(r.var) is None and (r.var in in_site or r.var in in_after)))
 
 
 def _alpha_invariant(rule, site: Expr, after: Expr, scope, variables) -> bool:
     """Does ``rule`` fire at ``site`` alike when ``variables`` (``{variable:
     its dummy atom}``) are renamed fresh — THE trial match of the capture
-    check (:func:`_schema_requirements`)? The renamed bound variables keep
-    their binders' ranges (``scope.renamed``)."""
+    check (:func:`_schema_requirements`)? The variables are renamed in the
+    site and in the scope (:meth:`jacopy.core.index.Scope.renamed`: a renamed
+    bound variable keeps its binder's range, and a range that lists a
+    renamed variable lists its new name)."""
     from jacopy.core.binding import canonical_binder_key, fresh_var, substitute
     from jacopy.core.index import enter_site, leave_site
 
     renamed_site, renamed_after, renames = site, after, {}
+    taken = scope.names()  # a fresh name is fresh for the scope too (its dummies, the names its ranges list)
     for var, dummy in variables.items():
-        fresh = fresh_var(dummy, avoid=(site, after, renamed_site, renamed_after))
+        fresh = fresh_var(dummy, avoid=(site, after, renamed_site, renamed_after, *renames.values()),
+                          avoid_names=taken)
         renamed_site = substitute(renamed_site, dummy, fresh)
         renamed_after = substitute(renamed_after, dummy, fresh)
         renames[var] = fresh
-    if renamed_site is site:
+    renamed_scope = scope.renamed(renames)
+    if renamed_site is site and renamed_scope is scope:
         return True
-    token = enter_site(scope.renamed(renames))
+    token = enter_site(renamed_scope)
     try:
         if not rule.matches(renamed_site):
             return False

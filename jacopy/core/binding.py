@@ -78,12 +78,22 @@ def is_binder(node: Expr) -> bool:
     return isinstance(node, IndexedSum)
 
 
-def _make_binder(node: Expr, dummy: Atom, body: Expr) -> Expr:
+def _make_binder(node: Expr, dummy: Atom, body: Expr, range_=None) -> Expr:
+    """The binder ``node`` with another dummy and body (and, when given, another range)."""
     from jacopy.core.indexed_sum import IndexedSum
 
     if not isinstance(node, IndexedSum):  # pragma: no cover - guarded by is_binder
         raise JacoPyTypeError("not a binder")
-    return IndexedSum(dummy, node.range_, body)
+    return IndexedSum(dummy, node.range_ if range_ is None else range_, body)
+
+
+def _listed_vars(range_) -> FrozenSet["BoundVar"]:
+    """The variables that occur in a binder's explicit range: the names it lists
+    (:func:`jacopy.core.index.listed_names` — ``Σ_{a∈(c,)}`` sums over ``{c}``). They occur OUTSIDE the
+    binder: its own dummy does not bind them."""
+    from jacopy.core.index import listed_names  # noqa: WPS433 - THE reading of a range's names
+
+    return frozenset(BoundVar("index", name) for name in listed_names(range_))
 
 
 def binds_index_label(atom: Expr) -> bool:
@@ -126,8 +136,10 @@ def _index_labels(node: Expr) -> Tuple[str, ...]:
 def free_vars(expr: Expr) -> FrozenSet[BoundVar]:
     """Every variable occurring FREE in ``expr``: atom-sort for every
     atom leaf, index-sort for every string label (and for an
-    index-binding atom itself), minus what an enclosing binder binds
-    (shadowing respected). Walks children and slots of every node."""
+    index-binding atom itself) and for every name the explicit range of
+    a binder lists, minus what an enclosing binder binds (shadowing
+    respected; a binder's range stands outside it). Walks children and
+    slots of every node."""
     if not isinstance(expr, Expr):
         raise JacoPyTypeError("free_vars expects an Expr")
     memo: Dict[int, FrozenSet[BoundVar]] = {}
@@ -151,9 +163,7 @@ def _free(node: Expr, memo: Dict[int, FrozenSet[BoundVar]]) -> FrozenSet[BoundVa
         bv = binder_var(node.dummy)
         inner = frozenset(x for x in _free(node.body, memo) if not _bound_by(x, bv))
         rng = node.range_
-        if isinstance(rng, Expr):
-            inner = inner | _free(rng, memo)
-        out = inner
+        out = inner | (_free(rng, memo) if isinstance(rng, Expr) else _listed_vars(rng))
     else:
         acc = set()
         if node.is_atom:
@@ -320,11 +330,13 @@ def substitute(expr: Expr, var: Atom, value: Expr) -> Expr:
     """``expr[var := value]``, capture-avoiding.
 
     ``var`` is an atom: atom sort replaces its occurrences; an
-    index-binding atom renames its label, and then ``value`` must be an
-    index-binding atom too. A binder that binds ``var`` shadows it; a
-    binder whose dummy occurs free in ``value`` (while ``var`` occurs
-    free in its body) is α-renamed first with a fresh dummy. Returns
-    ``expr`` itself when nothing changes."""
+    index-binding atom renames its label — in the indexed atoms and in
+    the explicit ranges that list it — and then ``value`` must be an
+    index-binding atom too. A binder that binds ``var`` shadows it in its
+    body (its range stands outside it and is substituted); a binder whose
+    dummy occurs free in ``value`` (while ``var`` occurs free in its body)
+    is α-renamed first with a fresh dummy. Returns ``expr`` itself when
+    nothing changes."""
     if not isinstance(expr, Expr) or not isinstance(value, Expr):
         raise JacoPyTypeError("substitute expects Exprs")
     bv = binder_var(var)
@@ -353,20 +365,27 @@ def _subst(node, var, bv, value, value_free, memo):
     if is_binder(node):
         dummy, body = node.dummy, node.body
         dv = binder_var(dummy)
-        if dv == bv:
-            return node  # shadowed (unreachable: bv would not be free)
-        if dv in value_free:
-            # α-rename the binder away from the value's free variables
-            new_dummy = fresh_var(dummy, avoid=(body, value, var))
-            body = substitute(body, dummy, new_dummy)
-            dummy = new_dummy
-        new_body = _subst(body, var, bv, value, value_free, {})
         rng = node.range_
-        if isinstance(rng, Expr):  # pragma: no cover - ranges are opaque today
+        if isinstance(rng, Expr):  # pragma: no cover - no library range is an expression today
             raise JacoPyTypeError("an Expr-valued binder range is not supported by substitution")
-        if dummy is node.dummy and new_body is node.body:
+        new_range = rng
+        if bv.sort == "index":
+            # the range stands OUTSIDE the binder: a name it lists is substituted whatever the dummy is
+            from jacopy.core.index import index_label, substituted_range  # noqa: WPS433
+
+            new_range = substituted_range(rng, bv.key, index_label(value))
+        if dv == bv:
+            new_body = body  # the body is shadowed
+        else:
+            if dv in value_free and bv in _free(body, memo):
+                # α-rename the binder away from the value's free variables
+                new_dummy = fresh_var(dummy, avoid=(body, value, var))
+                body = substitute(body, dummy, new_dummy)
+                dummy = new_dummy
+            new_body = _subst(body, var, bv, value, value_free, {})
+        if dummy is node.dummy and new_body is node.body and new_range is rng:
             return node
-        return _make_binder(node, dummy, new_body)
+        return _make_binder(node, dummy, new_body, new_range)
     if node.is_atom:
         out = node
         slots = slots_of(node)

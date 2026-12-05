@@ -159,7 +159,10 @@ with the proof: a theorem proved for a free `c` is cited where `c` is free (the 
 requirement) or under a sum over `c` whose range lies inside that frame, and nowhere else; a step made under a sum
 over `c` is not a statement about a free `c`. An explicit range is a tuple (or frozenset) of
 labels: an element that is not a label and a repeated label are refused, it holds the labels it lists, and a
-position it does not list is outside it when it lists positions only. `range(1, n + 1)` stands for the tuple of
+position it does not list is outside it when it lists positions only. A name it lists is an occurrence of that
+variable, read outside the sum whose range it is: in $\sum_{c\in e}\sum_{a\in\{c\}}t(a)$ the listed `c` is the one the
+outer sum binds (the sum is $\sum_{c\in e}t(c)$), renaming the outer dummy renames it, a substitution for `c` reaches
+it, and with no enclosing sum over `c` it is a free index of the expression. `range(1, n + 1)` stands for the tuple of
 positions $1,\dots,n$; `None` is the unrestricted range, which holds every label.
 
 A cited theorem carries its requirement to where it is cited. The engine below holds nothing but the citation of

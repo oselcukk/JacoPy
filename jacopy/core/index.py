@@ -32,7 +32,9 @@ values:
   the positions ``base … base+rank−1``;
 * a :class:`LabelSet` — an explicit tuple or frozenset of labels
   (:func:`explicit_range` builds its stored form and refuses an element
-  that is not a label and a repeated label);
+  that is not a label and a repeated label). A NAME it lists is an
+  occurrence of a variable (:func:`listed_names`), read outside the sum
+  whose range it is: bound by a sum enclosing that one, or free;
 * :data:`OPAQUE` — any other hashable object: nothing is decided.
 
 Verdicts are three-valued: :data:`IN`, :data:`OUT`, :data:`UNKNOWN`; a
@@ -260,12 +262,18 @@ def explicit_range(range_):
     """The STORED form of a range a caller wrote: a Python ``range`` of positions is the tuple of them; a tuple
     or frozenset is the tuple / frozenset of its labels' canonical values (:attr:`IndexLabel.value`), refused
     when an element is not a label (:func:`index_label`) or a label is repeated — a range is a SET of labels,
-    and ``1``, ``"1"`` and ``Integer(1)`` are one label; any other range is returned as it is."""
+    and ``1``, ``"1"`` and ``Integer(1)`` are one label; any other range is returned as it is. A listed name is
+    an occurrence of a variable (:func:`listed_names`): like every index label a caller writes it may not use
+    the prefix of the nameless binder markers (:func:`jacopy.core.binding.check_label`)."""
     if type(range_) is range:
         range_ = tuple(range_)
     if type(range_) not in _EXPLICIT:
         return range_
+    from jacopy.core.binding import check_label  # noqa: WPS433
+
     labels = [index_label(x) for x in range_]
+    for x in labels:
+        check_label(x.text)
     if len(set(labels)) != len(labels):
         raise JacoPyValueError(f"IndexedSum: the range {range_!r} repeats a label; a range is a set of labels")
     return type(range_)(x.value for x in labels)
@@ -287,6 +295,30 @@ def index_range(range_):
 
 def _label_order(label: IndexLabel):
     return (0, label.position, "") if label.is_position else (1, 0, label.name)
+
+
+def listed_names(range_) -> Tuple[str, ...]:
+    """The NAMES an explicit range lists (in the order written for a tuple; none for any other range). A listed
+    name is an OCCURRENCE OF A VARIABLE: ``Σ_{a∈(c,)}`` sums over the set ``{c}`` and depends on ``c``. The range
+    of a sum is read outside its own binder, so the name is bound by a sum ENCLOSING that one, or free. THE
+    reading of every question about variables: the free variables, the substitution and the α-canonical key
+    (:mod:`jacopy.core.binding`), the fresh-name service (:mod:`jacopy.core.fresh`), the membership judgment
+    and the scope check below."""
+    listed = index_range(range_)
+    if type(listed) is not LabelSet:
+        return ()
+    return tuple(x.name for x in listed.labels if x.name is not None)
+
+
+def substituted_range(range_, name: str, label: IndexLabel):
+    """``range_[name := label]``: the explicit range with the listed name ``name`` replaced by ``label`` (any
+    range that does not list the name is returned as it is). A range is a SET of labels: a label the
+    replacement makes listed twice is listed once (``{s, 1}[s := 1] = {1}``)."""
+    listed = index_range(range_)
+    old = IndexLabel(name=name)
+    if type(listed) is not LabelSet or old not in listed:
+        return range_
+    return type(range_)(x.value for x in dict.fromkeys(label if x == old else x for x in listed.labels))
 
 
 def explicit_range_text(range_) -> Optional[str]:
@@ -340,18 +372,69 @@ class Scope:
         """The dummy atoms of every enclosing binder, outermost first."""
         return tuple(b[1] for b in self._bindings)
 
-    def renamed(self, renames: dict) -> "Scope":
-        """The scope with the innermost binder of each variable in ``renames`` (``{variable: new dummy}``)
-        binding the new dummy instead: the renamed variable keeps its binder's range."""
-        from jacopy.core.binding import binder_var  # noqa: WPS433
+    def variable(self, var):
+        """WHICH variable the name ``var`` denotes at a site of this scope: the entry of its innermost binder,
+        or ``None`` for a free name. Two sites of one expression see one variable under a name exactly when
+        this is the same object (:func:`_one_variable`)."""
+        hit = self.binder_of(var)
+        return None if hit is None else self._bindings[hit[0]]
 
-        inner = self.innermost()
-        out = list(self._bindings)
-        for var, new_dummy in renames.items():
-            hit = inner.get(var)
-            if hit is not None:
-                out[hit[0]] = (binder_var(new_dummy), new_dummy, hit[2])
-        return Scope(tuple(out))
+    def reach(self, variables) -> Optional[dict]:
+        """The variables a site of this scope that mentions ``variables`` is ABOUT: those, and for each one a
+        binder binds the names its binder's range lists (:func:`listed_names`, read outside that binder), and
+        so on — ``{variable: (depth, dummy atom, range) of its binder, or None when it is free}``. ``None``
+        when one of them is not the variable its name denotes at the site (a name shadowed between the site
+        and the range that lists it): a record names its variables, so such a site has no record."""
+        from jacopy.core.binding import BoundVar  # noqa: WPS433
+
+        out: dict = {}
+        todo = [(var, self) for var in variables]
+        while todo:
+            var, where = todo.pop()
+            if where.variable(var) is not self.variable(var):
+                return None
+            if var in out:
+                continue
+            hit = self.binder_of(var)
+            if hit is None:
+                out[var] = None
+                continue
+            depth, range_ = hit
+            out[var] = (depth, self._bindings[depth][1], range_)
+            outside = self.below(depth)
+            todo.extend((BoundVar("index", name), outside) for name in listed_names(range_))
+        return out
+
+    def renamed(self, renames: dict) -> "Scope":
+        """The scope with each variable of ``renames`` (``{variable: new dummy}``) renamed as the site sees it:
+        its innermost binder binds the new dummy and keeps its range, and every range of the scope that lists
+        THAT variable (the same binder's, or the free name where no binder binds it) lists the new name. The
+        scope itself when it mentions none of them."""
+        from jacopy.core.binding import BoundVar, binder_var  # noqa: WPS433
+
+        out = []
+        for i, entry in enumerate(self._bindings):
+            var, dummy, range_ = entry
+            outside = self.below(i)
+            for name in listed_names(range_):
+                listed = BoundVar("index", name)
+                if listed in renames and outside.variable(listed) is self.variable(listed):
+                    range_ = substituted_range(range_, name, index_label(renames[listed]))
+            if var in renames and self.variable(var) is entry:
+                dummy = renames[var]
+                var = binder_var(dummy)
+            out.append(entry if dummy is entry[1] and range_ is entry[2] else (var, dummy, range_))
+        return self if all(a is b for a, b in zip(out, self._bindings)) else Scope(tuple(out))
+
+    def names(self) -> Tuple[str, ...]:
+        """Every index name the scope uses: the labels its dummies bind and the names its ranges list (what a
+        fresh name made for a site of the scope must avoid)."""
+        out: list = []
+        for var, _dummy, range_ in self._bindings:
+            if var.sort == "index":
+                out.append(var.key)
+            out.extend(listed_names(range_))
+        return tuple(dict.fromkeys(out))
 
     def __repr__(self) -> str:
         return "Scope(" + ", ".join(f"{b[1]!r}∈{b[2]!r}" for b in self._bindings) + ")"
@@ -431,18 +514,27 @@ def member(label: IndexLabel, range_, scope: Optional[Scope] = None) -> str:
       for a free name below ("k is an index of the frame": the rank is at least ``k − base + 1``); it is in
       an explicit range that lists it, out of one that lists positions only, unknown otherwise (a listed
       name may denote it);
+    * a NAME is in an explicit range that lists it — lists THAT variable: the name the range lists (read where
+      the range stands) and the label denote one variable (one binder binds both, or none binds either);
     * a NAME bound by a sum enclosing the site is in the range when its binder's whole range is
-      (:func:`subset`), unknown otherwise;
+      (:func:`subset`; the binder's range is read outside that binder), unknown otherwise;
     * a NAME no enclosing sum binds is an index of a frame — the free-index convention, a REQUIREMENT of
-      whatever rests on the answer (:func:`holds` records it, :func:`usable` carries it); it is in an explicit
-      range that lists it, unknown otherwise."""
-    return _member(label, range_, site_scope() if scope is None else scope)[0]
+      whatever rests on the answer (:func:`holds` records it, :func:`usable` carries it); unknown otherwise."""
+    scope = site_scope() if scope is None else scope
+    return _member(label, scope, range_, scope)[0]
 
 
-def _member(label: IndexLabel, range_, scope: Scope, assume: bool = True) -> Tuple[str, Tuple]:
-    """``(verdict, the requirements an "in" rests on)`` — :func:`member`. ``assume`` false: no
-    requirement is taken (a free name, and a position of a frame of undeclared rank, is an index only where
-    that is shown)."""
+def _one_variable(var, a: Scope, b: Scope) -> bool:
+    """Does the name ``var`` denote ONE variable at a site of scope ``a`` and at a site of scope ``b`` (two
+    sites of one expression: one binder binds it at both, or it is free at both)?"""
+    return a.variable(var) is b.variable(var)
+
+
+def _member(label: IndexLabel, where: Scope, range_, scope: Scope, assume: bool = True) -> Tuple[str, Tuple]:
+    """``(verdict, the requirements an "in" rests on)`` — :func:`member`, the label read at a site of scope
+    ``where`` and the range at a site of scope ``scope`` (the range of a binder stands outside that binder, a
+    label under it). ``assume`` false: no requirement is taken (a free name, and a position of a frame of
+    undeclared rank, is an index only where that is shown)."""
     from jacopy.core.binding import BoundVar  # noqa: WPS433
 
     target = index_range(range_)
@@ -461,14 +553,16 @@ def _member(label: IndexLabel, range_, scope: Scope, assume: bool = True) -> Tup
             return IN, ()
         return (OUT if target.all_positions else UNKNOWN), ()
     var = BoundVar("index", label.name)
-    bound = scope.binder_of(var)
+    if type(target) is LabelSet and label in target and _one_variable(var, where, scope):
+        return IN, ()
+    bound = where.binder_of(var)
     if bound is not None:
         depth, binder_range = bound
-        verdict, rests_on = _subset(binder_range, range_, scope.below(depth))
+        verdict, rests_on = _subset(binder_range, where.below(depth), range_, scope)
         return (IN, rests_on) if verdict == IN else (UNKNOWN, ())
-    if isinstance(target, FrameRange):
-        return (IN, (IndexRequirement(var, range_, convention=True),)) if assume else (UNKNOWN, ())
-    return (IN if label in target else UNKNOWN), ()
+    if isinstance(target, FrameRange) and assume:
+        return IN, (IndexRequirement(var, range_, convention=True),)
+    return UNKNOWN, ()
 
 
 def _same_index_set(a: FrameRange, b: FrameRange) -> bool:
@@ -479,25 +573,26 @@ def _same_index_set(a: FrameRange, b: FrameRange) -> bool:
 
 def subset(inner, outer, scope: Optional[Scope] = None) -> str:
     """Is every label of the range ``inner`` in the range ``outer``? :data:`IN` or :data:`UNKNOWN` (never
-    decided :data:`OUT`: no rule needs it). Everything is inside the unrestricted range; an equal range is
+    decided :data:`OUT`: no rule needs it). Everything is inside the unrestricted range; an opaque range is
     inside itself; a frame or coframe is inside a frame or coframe of the same bundle with the same index base
     (one index set), and inside an explicit range that lists every one of its positions; an explicit range is
     inside ``outer`` when each of its labels is (:func:`member`). A frame of another bundle decides nothing:
     a δ between the indices of two bundles' frames is a component of a bundle map."""
-    return _subset(inner, outer, site_scope() if scope is None else scope)[0]
+    scope = site_scope() if scope is None else scope
+    return _subset(inner, scope, outer, scope)[0]
 
 
-def _subset(inner, outer, scope: Scope) -> Tuple[str, Tuple]:
-    """``(verdict, the requirements an "in" rests on)`` — :func:`subset`."""
+def _subset(inner, inner_scope: Scope, outer, outer_scope: Scope) -> Tuple[str, Tuple]:
+    """``(verdict, the requirements an "in" rests on)`` — :func:`subset`, each range read at a site of its own
+    scope: two explicit ranges spelled alike under two binders of a name they list are two sets."""
     target, source = index_range(outer), index_range(inner)
     if target is UNIVERSE:
         return IN, ()
     if source is UNIVERSE:
         return UNKNOWN, ()
-    if type(inner) is type(outer) and inner == outer:
-        return IN, ()  # one stored range: one set of labels
     if source is OPAQUE or target is OPAQUE:
-        return UNKNOWN, ()
+        # an opaque range lists no name the library reads: one stored object is one set, whatever encloses it
+        return (IN if type(inner) is type(outer) and inner == outer else UNKNOWN), ()
     if isinstance(source, FrameRange):
         if isinstance(target, FrameRange):
             return (IN if _same_index_set(source, target) else UNKNOWN), ()
@@ -507,7 +602,7 @@ def _subset(inner, outer, scope: Scope) -> Tuple[str, Tuple]:
         return UNKNOWN, ()
     rests_on: list = []
     for x in source.labels:
-        verdict, more = _member(x, outer, scope)
+        verdict, more = _member(x, inner_scope, outer, outer_scope)
         if verdict != IN:
             return UNKNOWN, ()
         rests_on.extend(more)
@@ -653,7 +748,8 @@ def holds(label: IndexLabel, range_) -> bool:
     """THE question a rule asks at its site: is ``label`` in ``range_``? :func:`member` at the current site's
     scope, decided "in"; an answer that rests on the free-index convention is recorded as a requirement of the
     firing (:class:`IndexRequirement`)."""
-    verdict, rests_on = _member(label, range_, site_scope())
+    scope = site_scope()
+    verdict, rests_on = _member(label, scope, range_, scope)
     if verdict != IN:
         return False
     for requirement in rests_on:
@@ -661,80 +757,73 @@ def holds(label: IndexLabel, range_) -> bool:
     return True
 
 
+def _asked(requirement: IndexRequirement, scope: Scope) -> Optional[Tuple]:
+    """THE question of one requirement where the equality it belongs to is used, a site of ``scope``: ``None``
+    when it does not hold there, otherwise the requirements its "in" rests on. The requirement's variable and
+    the names its range lists are the variables those names denote at the site.
+
+    * A variable a binder of the site BINDS: the binder's range (read outside that binder) must be inside
+      the requirement's range (:func:`subset`).
+    * A variable that stays free is asked of :func:`member`: a CONVENTION requirement ("an index of a
+      frame", taken by the membership judgment for a free name; a position of a frame of undeclared rank) is
+      taken again and rests on itself; any other must be shown (the unrestricted range, a listed label). A
+      free variable of another sort meets only the unrestricted range."""
+    var = requirement.var
+    bound = scope.binder_of(var)
+    if bound is not None:
+        depth, binder_range = bound
+        verdict, rests_on = _subset(binder_range, scope.below(depth), requirement.range_, scope)
+    elif var.sort != "index":
+        verdict, rests_on = (IN if index_range(requirement.range_) is UNIVERSE else UNKNOWN), ()
+    else:
+        verdict, rests_on = _member(label_of_text(var.key), scope, requirement.range_, scope,
+                                    assume=requirement.convention)
+    return rests_on if verdict == IN else None
+
+
 def meets(requirement: IndexRequirement) -> bool:
     """Does ``requirement`` hold at the current site (the question a citation asks of each requirement of the
-    cited record, :func:`holds` for the variable itself)? A variable the site's scope binds needs its binder's
-    range inside the requirement's; a free NAME is asked by :func:`holds`; a free variable of another sort
-    meets only the unrestricted range."""
-    scope = site_scope()
-    bound = scope.binder_of(requirement.var)
-    if bound is not None:
-        verdict, rests_on = _subset(bound[1], requirement.range_, scope.below(bound[0]))
-        if verdict != IN:
-            return False
-        for r in rests_on:
-            _note(r)
-        return True
-    if requirement.var.sort != "index":
-        return index_range(requirement.range_) is UNIVERSE
-    verdict, rests_on = _member(label_of_text(requirement.var.key), requirement.range_, scope,
-                                assume=requirement.convention)
-    if verdict != IN:
+    cited record: :func:`_asked`, the one question :func:`usable` asks)? What the answer rests on is recorded
+    as a requirement of the citing firing."""
+    rests_on = _asked(requirement, site_scope())
+    if rests_on is None:
         return False
     for r in rests_on:
         _note(r)
     return True
 
 
+def mentioned(requirements, free) -> set:
+    """The variables an equality established under ``requirements`` MENTIONS: the free variables of its two
+    sides (``free``) and the names the ranges of its requirements list (:func:`listed_names`)."""
+    from jacopy.core.binding import BoundVar  # noqa: WPS433
+
+    out = set(free)
+    for r in requirements:
+        out.update(BoundVar("index", name) for name in listed_names(r.range_))
+    return out
+
+
 def usable(requirements, scope: Scope, free) -> Optional[Tuple[IndexRequirement, ...]]:
     """THE scope check: may an equality established under ``requirements`` be used at a site of ``scope``?
     ``free`` are the free variables of its two sides (:func:`jacopy.core.binding.free_vars`). ``None`` when it
-    may not; otherwise the requirements the use carries on (those of the variables free at the site).
+    may not; otherwise the requirements the use carries on (those its answers rest on: the hypotheses about the
+    variables free at the site).
 
-    * A variable of the equality that a binder of the site BINDS must have a requirement — without one the
-      equality is a fact about that one name, and the binder would capture it — and the binder's range must be
-      inside the requirement's range (:func:`subset`).
-    * A variable that stays free must satisfy its requirement there (:func:`member`): a CONVENTION
-      requirement ("an index of a frame", taken by the membership judgment for a free name) is carried on as
-      a requirement of the result; any other must be shown (the unrestricted range, a listed label) — a
-      requirement a binder made is not assumed of a free label.
-    * A requirement about a variable the equality does not mention says nothing of the equality; a
-      convention requirement about a name free at the site stays a hypothesis of the result (the firing
-      rested on it: a label the explicit range of a binder lists)."""
-    by_var: dict = {}
-    for r in requirements:
-        by_var.setdefault(r.var, []).append(r)
+    * A variable the equality mentions (in its sides, or in the range of one of its requirements) that a
+      binder of the site BINDS must have a requirement — without one the equality is a fact about that one
+      name, and the binder would capture it.
+    * EVERY requirement is asked at the site (:func:`_asked`), whether or not its variable occurs in the two
+      sides: a hypothesis about a name only a range lists is a hypothesis all the same."""
+    stated = {r.var for r in requirements}
+    if any(var not in stated and scope.binder_of(var) is not None for var in mentioned(requirements, free)):
+        return None
     carried: list = []
-    for var, (depth, _dummy, binder_range) in scope.innermost().items():
-        if var not in free:
-            continue
-        asked = by_var.get(var)
-        if not asked:
+    for r in requirements:
+        rests_on = _asked(r, scope)
+        if rests_on is None:
             return None
-        for r in asked:
-            verdict, rests_on = _subset(binder_range, r.range_, scope.below(depth))
-            if verdict != IN:
-                return None
-            carried.extend(rests_on)
-    for var, asked in by_var.items():
-        if scope.binder_of(var) is not None:
-            continue
-        for r in asked:
-            if var not in free and r.position is None:
-                if r.convention:
-                    # a hypothesis about a name OUTSIDE the equality (a label the explicit range of an
-                    # enclosing binder lists, taken for an index of a frame): it stays one
-                    carried.append(r)
-                continue
-            if var.sort != "index":
-                if index_range(r.range_) is not UNIVERSE:
-                    return None
-                continue
-            # a free name, or a position (a constant: asked again of its frame, as recorded)
-            verdict, rests_on = _member(label_of_text(var.key), r.range_, scope, assume=r.convention)
-            if verdict != IN:
-                return None
-            carried.extend(rests_on)
+        carried.extend(rests_on)
     return tuple(dict.fromkeys(carried))
 
 
@@ -746,10 +835,10 @@ def new_claim() -> dict:
 
 def state_claim(claim: dict, requirements, scope: Scope, free) -> None:
     """Record in ``claim`` what one replayed step — established under ``requirements``, used at a site of
-    ``scope``, with the free variables ``free`` — states of each variable it leaves free: its requirements about
-    the variable, or, once a step mentions the variable with none, that the chain is a fact about that one name
-    (``None``, kept whatever later steps state)."""
-    for var in free:
+    ``scope``, with the free variables ``free`` — states of each variable it mentions or has a requirement
+    about and leaves free: its requirements about the variable, or, once a step mentions the variable with
+    none, that the chain is a fact about that one name (``None``, kept whatever later steps state)."""
+    for var in mentioned(requirements, free) | {r.var for r in requirements}:
         if scope.binder_of(var) is not None or claim.get(var, ()) is None:
             continue
         asked = tuple(r for r in requirements if r.var == var)
@@ -813,8 +902,10 @@ __all__ = [
     "index_range",
     "label_of_text",
     "leave_site",
+    "listed_names",
     "meets",
     "member",
+    "mentioned",
     "mute_claims",
     "new_claim",
     "open_claims",
@@ -826,5 +917,6 @@ __all__ = [
     "standalone",
     "state_claim",
     "subset",
+    "substituted_range",
     "usable",
 ]

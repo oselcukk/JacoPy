@@ -59,8 +59,11 @@ def names_in(*exprs: Expr) -> FrozenSet[str]:
     """Every name reachable from ``exprs`` through their IDENTITY graph
     (:func:`jacopy.core.fields.iter_identity_nodes`: children, slots,
     references and identity payload of every node): atom names, string
-    index labels (``index_names``) and binder dummies."""
+    index labels (``index_names``), binder dummies and the names a
+    binder's explicit range lists (occurrences of variables too:
+    :func:`jacopy.core.index.listed_names`)."""
     from jacopy.core.fields import iter_identity_nodes
+    from jacopy.core.index import listed_names
     from jacopy.errors import JacoPyTypeError
 
     out: Set[str] = set()
@@ -78,6 +81,7 @@ def names_in(*exprs: Expr) -> FrozenSet[str]:
                 if name is not None:
                     out.add(name)
                 out.update(_index_labels(dummy))
+                out.update(listed_names(node.range_))
     return frozenset(out)
 
 

@@ -11,6 +11,28 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 10: a name listed in an explicit range is a variable)
+
+- `Σ_{a∈("c",)} t(a)` sums over the set `{c}`: the listed `c` is an occurrence of the variable `c`, read outside
+  the sum whose range it is, so an enclosing `Σ_c` binds it. The membership judgment read it so; the free
+  variables, the α-canonical key (`==`, hash), the substitution, the fresh-name service and the scope check of a
+  reused step did not see it at all. The two readings closed false statements: by structural equality alone
+  `Σ_{i∈(2,)} Σ_{i∈(1,)} Σ_{j∈(i,)} δ^j_1 = Σ_{i∈(2,)} Σ_{k∈(1,)} Σ_{j∈(i,)} δ^j_1` (that is `1 = 0`), and by
+  replay a lemma proved for the indices `c` of a frame under a sum over another range, with its requirement
+  dropped (`2 = 3`, "assumption-free"). Now there is one answer (`jacopy.core.index.listed_names`):
+  `free_vars` counts a listed name; renaming a dummy renames the ranges it binds (`Σ_{c∈I} Σ_{a∈(c,)} …` equals
+  `Σ_{d∈I} Σ_{a∈(d,)} …` and nothing else); a substitution reaches a range, and a range is a set
+  (`{s, 1}[s := 1] = {1}`), so the Kronecker contraction instantiates `Σ_{a∈(s,)}` too; a fresh name avoids listed
+  names; a factor whose range lists the dummy is not pulled out of the sum.
+- The membership judgment reads a label and a range each where it stands: "listed" means the same variable (one
+  binder binds both, or none), so two ranges spelled alike under two binders of a name they list are two sets.
+- The scope check asks EVERY requirement of a step where the step is used, whether or not its variable occurs in
+  the two sides (a hypothesis about a name only a range lists was skipped), and the variables a step mentions
+  include the names its requirements' ranges list. The firing gate records, with "a takes its values in `(c,)`",
+  the binder of `c` as well, and renames the scope's ranges in its trial. A firing whose record would use one
+  name for two variables (a name shadowed between the site and a range that lists it) is not made.
+- A listed name may not use the reserved prefix of the binder markers (as every index label a caller writes).
+
 ### Breaking (K-SAG Phase 2.6, lane T fix round 9: a position below a frame's base is refused when the node is built)
 
 - `jacopy.frame("e").field(0)` — a field, a coframe field, a connection or anholonomy coefficient, an inverse-metric
