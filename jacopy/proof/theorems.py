@@ -690,12 +690,13 @@ def _registry_reasons(theorem: Theorem, registry=REGISTRY_FROM_CONTEXT) -> Tuple
 def _claim_of(theorem: Theorem) -> tuple:
     """``(requirements, free variables)`` of ``theorem``'s claim as ONE
     recorded equality (:meth:`TheoremDefinition.recorded_equality`): the
-    requirements are read off the theorem's chain by the kernel's replay,
-    run at no site (:func:`jacopy.core.index.standalone`). A chain none of
-    whose steps states a requirement is not replayed for it: its claim has
-    none."""
+    requirements are read off the theorem's chain by the kernel's replay (a
+    computation about the theorem's own claim: like every computation it
+    starts at no site, also when a rule builds the citation while it is
+    asked at one). A chain none of whose steps states a requirement is not
+    replayed for it: its claim has none."""
     from jacopy.core.binding import free_vars
-    from jacopy.core.index import requirements_among, standalone
+    from jacopy.core.index import requirements_among
 
     about = free_vars(theorem.lhs) | free_vars(theorem.rhs)
     steps = tuple(getattr(theorem.proof, "steps", theorem.proof) or ())
@@ -703,8 +704,7 @@ def _claim_of(theorem: Theorem) -> tuple:
         return (), about
     from jacopy.proof.replay import chain_shape
 
-    with standalone():
-        shape = chain_shape(theorem.lhs, theorem.rhs, steps, claim=True)
+    shape = chain_shape(theorem.lhs, theorem.rhs, steps, claim=True)
     return (shape.claim if shape.ok else ()), about
 
 
@@ -1013,6 +1013,13 @@ class TheoremDefinition(Definition):
         # hypotheses of the citing step (J-012). While it runs every
         # TheoremDefinition falls back to exact matching (sound — the
         # nested pass just sees fewer rewrites; no regress).
+        # The normalized expression is BUILT FROM THE SITE this citation is
+        # asked at, and its normal form becomes this citation's rewrite: the
+        # one computation a rule starts that is about the asking site. It
+        # says so (inherit_site): a label the site's binders bind stays
+        # bound in it, and what its membership judgments assume, this
+        # firing assumes.
+        from jacopy.core.index import inherit_site
         from jacopy.core.registry import evidence_reads
         from jacopy.proof.normalize import normalize
         from jacopy.proof.registry_facts import current_context
@@ -1021,7 +1028,7 @@ class TheoremDefinition(Definition):
         registry = ctx[0] if ctx is not None else None
         token = _IN_MODULO.set(True)
         try:
-            with evidence_reads():
+            with evidence_reads(), inherit_site():
                 nf = normalize(self._modulo, diff_seed, registry, rounds=12,
                                max_steps=self._modulo_max_steps, record=True)
         except (JacoPyError, RuntimeError):

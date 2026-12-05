@@ -43,9 +43,12 @@ rule contracts only on :data:`IN`.
 A label bound by a sum ENCLOSING the site a rule is asked about is in a
 range when its binder's whole range is (:func:`subset`); the binders are
 the site's :class:`Scope`, set by the engine's firing gate
-(:func:`at_site`) — the innermost binder of a name is the one that
+(:func:`enter_site`) — the innermost binder of a name is the one that
 binds it. A name no enclosing sum binds is an index of a frame by the
-free-index convention.
+free-index convention. A computation a rule starts while it is asked at a
+site (a proof, a replay, a normalization) is about its own expression and
+starts under the empty scope; one about an expression built from the
+site says so (:class:`inherit_site`).
 """
 
 from __future__ import annotations
@@ -446,12 +449,14 @@ EMPTY_SCOPE = Scope(())
 
 def scope_under(binders) -> Scope:
     """The scope of a site under the binder NODES ``binders`` (outermost first;
-    :func:`jacopy.core.traverse.iter_sites` with ``binders=True``) of an expression examined at the current
-    site: the current site's scope (:func:`site_scope`; empty outside a firing), then ``binders``. A
-    computation a rule runs inside its own firing — a nested normalization of an expression built from its
-    site, the replay of a sub-proof — keeps the binders of the site it runs at: a label they bind is bound
-    there too, never a free name taken for an index of a frame."""
-    outer = site_scope()
+    :func:`jacopy.core.traverse.iter_sites` with ``binders=True``) of the expression a computation examines:
+    the scope the computation STARTED under, then ``binders``. A computation starts under the empty scope —
+    a proof, a replay, a normalization is about its own expression, also when a rule starts it while the
+    firing gate is asking that rule at a site: the binders of the asking site are not its own. Only a
+    computation that says it is about an expression built from the asking site starts under that site's scope
+    (:class:`inherit_site`): there a label the site's binders bind is bound too, never a free name taken for
+    an index of a frame."""
+    outer = _STARTS.get()[0]
     if not binders:
         return outer
     from jacopy.core.binding import binder_var  # noqa: WPS433
@@ -462,19 +467,45 @@ def scope_under(binders) -> Scope:
 #: the scope of the site the rules are being asked about (set by the engine's firing gate; the root elsewhere)
 _SITE = contextvars.ContextVar("jacopy_site_scope", default=EMPTY_SCOPE)
 
+#: what a computation started at this point begins with: ``(the scope it starts under, the open collectors its
+#: membership claims also reach)``. Nothing, unless it asked for the site it is started at (:class:`inherit_site`)
+_STARTS = contextvars.ContextVar("jacopy_nested_start", default=(EMPTY_SCOPE, ()))
+
 
 def enter_site(scope: Scope):
-    """Make ``scope`` the scope of the site the rules are asked about; returns the token for :func:`leave_site`."""
-    return _SITE.set(scope)
+    """Make ``scope`` the scope of the site the rules are asked about; returns the token for :func:`leave_site`.
+    Whatever a rule STARTS while it is asked there begins with nothing of the site (:func:`scope_under`,
+    :func:`open_claims`), unless it asks (:class:`inherit_site`)."""
+    return _SITE.set(scope), _STARTS.set((EMPTY_SCOPE, ()))
 
 
 def leave_site(token) -> None:
-    _SITE.reset(token)
+    site, starts = token
+    _STARTS.reset(starts)
+    _SITE.reset(site)
 
 
 def site_scope() -> Scope:
     """The scope of the site the rules are being asked about."""
     return _SITE.get()
+
+
+class inherit_site:
+    """``with inherit_site():`` — the computations started inside the block are ABOUT the site the rules are
+    being asked at: an engine a rule runs on an expression it built from its site, whose result becomes part
+    of that rule's own rewrite (the normalization of a modulo citation). They start under the site's scope (a
+    label the site's binders bind stays bound) and what their membership judgments assume, the asking firing
+    assumes too (its collector is theirs). Everything else a rule starts — a proof of a record of its own, the
+    replay of a chain — is a computation about its own expression and starts with nothing: the default."""
+
+    __slots__ = ("_token",)
+
+    def __enter__(self):
+        self._token = _STARTS.set((_SITE.get(), _CLAIMS.get()))
+        return self
+
+    def __exit__(self, *exc) -> None:
+        _STARTS.reset(self._token)
 
 
 # --------------------------------------------------------------------- #
@@ -711,39 +742,23 @@ _CLAIMS = contextvars.ContextVar("jacopy_index_claims", default=())
 
 def open_claims():
     """Start collecting the convention requirements judged from here on: ``(token, sink)``; the firing gate
-    opens one per site and closes it with :func:`close_claims`. A requirement judged while several collectors
-    are open (an engine a rule runs inside its own firing) reaches every one of them: what a nested computation
-    assumed of a free name, the firing that ran it assumed too."""
+    opens one per site, BEFORE it enters the site (:func:`enter_site`), and closes it with
+    :func:`close_claims`. The new collector stands alone — what a computation assumes of a free name is its
+    own result's requirement — unless the computation was started as one about the asking site
+    (:class:`inherit_site`): then the collectors of that firing stay open beside it, and a requirement judged
+    inside reaches every one of them (what the nested computation assumed, the firing that ran it assumed
+    too)."""
     sink: list = []
-    return _CLAIMS.set(_CLAIMS.get() + (sink,)), sink
+    return _CLAIMS.set(_STARTS.get()[1] + (sink,)), sink
 
 
 def mute_claims():
-    """Collect nothing until :func:`close_claims` (the gate's trial match on fresh names; a standalone proof a
-    rule runs for a record of its own): returns the token."""
+    """Collect nothing until :func:`close_claims` (the gate's trial match on fresh names): returns the token."""
     return _CLAIMS.set(())
 
 
 def close_claims(token) -> None:
     _CLAIMS.reset(token)
-
-
-class standalone:
-    """``with standalone():`` — a computation that is NOT about the site the rules are being asked at: a record
-    a rule proves once for itself (a lazily proved theorem it cites). It runs at no site (no binder of the
-    asking site binds its labels) and its requirements are its own record's, not the asking firing's — so the
-    record does not depend on where it was first asked for."""
-
-    __slots__ = ("_tokens",)
-
-    def __enter__(self):
-        self._tokens = (_SITE.set(EMPTY_SCOPE), _CLAIMS.set(()))
-        return self
-
-    def __exit__(self, *exc) -> None:
-        site, claims = self._tokens
-        _CLAIMS.reset(claims)
-        _SITE.reset(site)
 
 
 def _note(requirement: IndexRequirement) -> None:
@@ -911,6 +926,7 @@ __all__ = [
     "index_label",
     "index_names",
     "index_range",
+    "inherit_site",
     "label_of_text",
     "leave_site",
     "listed_names",
@@ -925,7 +941,6 @@ __all__ = [
     "same_set",
     "scope_under",
     "site_scope",
-    "standalone",
     "state_claim",
     "subset",
     "substituted_range",

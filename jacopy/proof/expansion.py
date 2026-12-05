@@ -1225,18 +1225,21 @@ class ExpansionEngine:
         makes it THE scope the rules are asked in (a rule that judges a
         label's membership reads the label's binder there,
         :func:`jacopy.core.index.member`) — at every site, so a rule never
-        reads the binders of another site of the same traversal; an engine
-        run INSIDE a firing (a rule normalizing an expression built from
-        its site) keeps that firing's scope and adds its own binders to
-        it. A firing is a move only when it does not CAPTURE the
+        reads the binders of another site of the same traversal. A
+        computation a rule STARTS while it is asked here (an engine, a
+        proof, a replay) starts with nothing of this site; only one that
+        says it is about an expression built from the site
+        (:class:`jacopy.core.index.inherit_site`: the normalization of a
+        modulo citation) keeps this firing's scope, adds its own binders to
+        it, and shares its collector. A firing is a move only when it does not CAPTURE the
         scope's variables — when the site mentions a bound variable the
         rule must fire the same way on the site with that variable renamed
         fresh (an α-invariant, schematic rewrite); a fact about one literal
         name (``e_a = Y``) does not reach the bound occurrence of ``a``
         (lane B gate 2 S-1)."""
-        from jacopy.core.index import close_claims, enter_site, leave_site, open_claims, site_scope
+        from jacopy.core.index import close_claims, enter_site, leave_site, open_claims, scope_under
 
-        scope = site_scope() if scope is None else scope
+        scope = scope_under(()) if scope is None else scope
         bound = scope.dummies()
         own = candidates is None
         candidates = self._candidates(expr) if own else [(None, d) for d in candidates]
@@ -1263,10 +1266,12 @@ class ExpansionEngine:
         ctx = current_context()
         memo = kind_cache(ctx[0] if ctx else None)
         memo.__enter__()
-        site_token = enter_site(scope)
         # the convention requirements the candidates' membership judgments rest on (a free name taken for an
-        # index of a frame), collected like the reads: a firing's own are those from its ``claimed`` mark on
+        # index of a frame), collected like the reads: a firing's own are those from its ``claimed`` mark on.
+        # Opened BEFORE the site is entered: the collector of a computation that inherits an outer site stays
+        # beside the outer firing's, and entering the site makes whatever starts inside it stand alone
         claims_token, claims = open_claims()
+        site_token = enter_site(scope)
         foreign = None  # does the site hold a caller's subclass of a concrete library class? (asked once)
         abstraction = None  # the site with its caller nodes abstracted (K-SAG lane E), made once
         try:
@@ -1408,8 +1413,8 @@ class ExpansionEngine:
                         break
             return out
         finally:
-            close_claims(claims_token)
             leave_site(site_token)
+            close_claims(claims_token)
             memo.__exit__(None, None, None)
             # the WHOLE log reaches an enclosing log: when this engine
             # runs inside another rule's decision, that decision also

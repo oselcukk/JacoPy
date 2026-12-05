@@ -11,6 +11,19 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 10: a computation started inside a firing runs at no site)
+
+- A proof, a replay or a normalization that a rule starts while the engine asks it at a site took that site's
+  binders for its own: a caller's rule that proved `Σ_{s∈e} δ^s_c = 1` (a free `c`) while it was asked at a site
+  under `Σ_{c∈(1,2)}` got the result with "c is an index of e" replaced by the outer binder's two positions (and
+  a chain that does not certify outside the firing). Fix round 9 made inheritance the default and marked two
+  places as standing alone. It is now the other way round: every computation starts under the empty scope with
+  no collector of the asking firing (`jacopy.core.index.scope_under`; the gate resets what starts inside a site
+  when it enters it), and the one computation that IS about the asking site says so
+  (`with jacopy.core.index.inherit_site():` in `TheoremDefinition._matches_modulo`: it normalizes an expression
+  built from the site, and its normal form becomes the citation's rewrite). `jacopy.core.index.standalone` is
+  removed: it described the default.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 10: every step says whether it is a schema in its index names)
 
 - A theorem about a free index `c` whose proof normalizes (`Σ_s δ^s_c e_s(f·h) = e_c(f)·h + f·e_c(h)`: a Kronecker

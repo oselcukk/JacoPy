@@ -45,7 +45,6 @@ class CitedTheoremMixin:
 
     def _cited(self):
         if self._cited_theorem is _UNBUILT:
-            from jacopy.core.index import standalone
             from jacopy.core.registry import evidence_reads
 
             try:
@@ -54,10 +53,13 @@ class CitedTheoremMixin:
                 # (its chain records them; every citing step inherits
                 # them through ``cites``), not hypotheses of whichever
                 # step first asked for the theorem — so the steps' records
-                # do not depend on the order the rule is consulted in; for
-                # the same reason the proof runs at no site (standalone):
-                # the binders of the site that first asked are not its own
-                with evidence_reads(), standalone():
+                # do not depend on the order the rule is consulted in. For
+                # the same reason the proof runs at no site: like every
+                # computation a rule starts while it is asked, it begins
+                # under the empty scope with no collector of the asking
+                # firing (jacopy.core.index.scope_under), so the binders of
+                # the site that first asked are not its own
+                with evidence_reads():
                     self._cited_theorem = self._prove_cited()
             except (NotImplementedError, RecursionError):
                 # programming errors (both are RuntimeError subclasses):
