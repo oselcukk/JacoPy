@@ -89,7 +89,7 @@ def iter_sites(expr: Expr, *, binders: bool = False) -> Iterator:
     ``(site, rebuild, binders)``: the binder NODES enclosing the site,
     outermost first — what a firing there must not capture and what a rule
     asks of a label bound outside its site (the site's scope,
-    :meth:`jacopy.core.index.Scope.of`)."""
+    :func:`jacopy.core.index.scope_under`)."""
     if not isinstance(expr, Expr):
         raise TypeError("iter_sites expects an Expr")
     sites = _sites(expr)

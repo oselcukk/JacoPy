@@ -128,6 +128,15 @@ def _index_labels(node: Expr) -> Tuple[str, ...]:
     return tuple(x for x in labels if isinstance(x, str))
 
 
+def _index_vars(labels) -> FrozenSet["BoundVar"]:
+    """The index VARIABLES among the label texts ``labels``: the names. A position (``e_2``, ``δ^s_1``) is a
+    constant — no binder binds it, nothing is substituted for it, and it is no free variable of an expression
+    (:func:`jacopy.core.index.name_texts`, the reading of the stored texts)."""
+    from jacopy.core.index import name_texts  # noqa: WPS433
+
+    return frozenset(BoundVar("index", x) for x in name_texts(labels))
+
+
 # --------------------------------------------------------------------- #
 # Free variables                                                        #
 # --------------------------------------------------------------------- #
@@ -135,11 +144,12 @@ def _index_labels(node: Expr) -> Tuple[str, ...]:
 
 def free_vars(expr: Expr) -> FrozenSet[BoundVar]:
     """Every variable occurring FREE in ``expr``: atom-sort for every
-    atom leaf, index-sort for every string label (and for an
-    index-binding atom itself) and for every name the explicit range of
-    a binder lists, minus what an enclosing binder binds (shadowing
-    respected; a binder's range stands outside it). Walks children and
-    slots of every node."""
+    atom leaf, index-sort for every index NAME an indexed atom carries
+    (and an index-binding atom itself) and for every name the explicit
+    range of a binder lists, minus what an enclosing binder binds
+    (shadowing respected; a binder's range stands outside it). A POSITION
+    (``e_2``, ``δ^s_1``) is a constant, not a variable: it is not counted.
+    Walks children and slots of every node."""
     if not isinstance(expr, Expr):
         raise JacoPyTypeError("free_vars expects an Expr")
     memo: Dict[int, FrozenSet[BoundVar]] = {}
@@ -168,11 +178,10 @@ def _free(node: Expr, memo: Dict[int, FrozenSet[BoundVar]]) -> FrozenSet[BoundVa
         acc = set()
         if node.is_atom:
             if binds_index_label(node):
-                acc.add(BoundVar("index", _label(node)))
+                acc |= _index_vars((_label(node),))
             else:
                 acc.add(BoundVar("atom", node))
-        for lab in _index_labels(node):
-            acc.add(BoundVar("index", lab))
+        acc |= _index_vars(_index_labels(node))
         # the whole IDENTITY: edges, and Exprs held by references / payload
         for e in identity_neighbours(node):
             acc |= _free(e, memo)
@@ -371,7 +380,10 @@ def substitute(expr: Expr, var: Atom, value: Expr) -> Expr:
     body (its range stands outside it and is substituted); a binder whose
     dummy occurs free in ``value`` (while ``var`` occurs free in its body)
     is α-renamed first with a fresh dummy. Returns ``expr`` itself when
-    nothing changes."""
+    nothing changes — in particular when ``var`` carries a POSITION: a
+    position is a constant, it is no variable of any expression
+    (:func:`free_vars`), so nothing is substituted for it (the indexed
+    atoms' own renaming reads it the same way)."""
     if not isinstance(expr, Expr) or not isinstance(value, Expr):
         raise JacoPyTypeError("substitute expects Exprs")
     bv = binder_var(var)

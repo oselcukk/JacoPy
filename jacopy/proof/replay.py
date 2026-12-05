@@ -68,14 +68,16 @@ class ChainShape:
     equality was established under — for every variable its steps leave
     free and ALL state a requirement of, those requirements; a variable some
     step mentions with none is absent (the claim is a fact about that one
-    name). A citation of the claim is judged from it by THE scope check, as
-    a replayed step is from its own (:func:`jacopy.core.index.usable`)."""
+    name); ``None`` when the claim is no usable record
+    (:func:`jacopy.core.index.claim_requirements`). A citation of the claim
+    is judged from it, and from nothing else, by THE scope check, as a
+    replayed step is from its own (:func:`jacopy.core.index.usable`)."""
 
     ok: bool
     form: Optional[str] = None
     reason: str = ""
     requires: Tuple = ()
-    claim: Tuple = ()
+    claim: Optional[Tuple] = ()
 
     def __str__(self) -> str:
         return f"connected ({self.form})" if self.ok else f"not a proof of the claim: {self.reason}"

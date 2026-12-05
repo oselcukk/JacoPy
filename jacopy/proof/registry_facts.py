@@ -325,8 +325,9 @@ def index_records(requirements):
     label requirements (:class:`~jacopy.core.index.IndexRequirement`): "c is
     an index of the frame e". One record per HYPOTHESIS (a requirement over
     the unrestricted range restricts nothing: it says the step is a schema in
-    the name and is no assumption of a result); a citation asks each again
-    at its site (:func:`jacopy.core.index.meets`)."""
+    the name and is no assumption of a result). They DISPLAY what a claim
+    rests on where its variables are free; a citation is judged from the
+    claim's one record (:meth:`jacopy.proof.theorems.TheoremDefinition.recorded_equality`)."""
     from jacopy.proof.result import Assumption
 
     return tuple(Assumption("index", r.describe(), key=(INDEX_TAG, r))

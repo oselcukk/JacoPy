@@ -630,8 +630,8 @@ class MetricInverseContractionDefinition(Definition):
         if not multiplies_between(factors, inv, val):
             return None  # a derivative between them acts on the second factor (gate r8 adversary S2)
         # the legs are fields of the FRAME of the component g^{as} (T2b L4-3, sweep D03b), and the summation
-        # runs over exactly that frame's index set: the frame itself, a frame or coframe with the same index
-        # set, or an explicit range listing its positions (THE range judgment, jacopy.core.index.same_set)
+        # runs over exactly that frame's index set, written as that frame itself or as an explicit range
+        # listing exactly its positions (THE range judgment, jacopy.core.index.same_set)
         from jacopy.central.objects.frame import frame_of
         from jacopy.core.index import IN, FrameRange, same_set
 

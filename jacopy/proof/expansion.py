@@ -470,9 +470,11 @@ class Definition(ABC, metaclass=_RuleMeta):
         (:class:`~jacopy.core.index.IndexRequirement` records, as a proof
         step carries them) and the variables free in it. The gate then asks
         THE scope check (:func:`jacopy.core.index.usable`) of the record for
-        those variables, as the replay asks it of a recorded step; the trial
-        match covers only the variables outside the record. Read for library
-        rules only (a caller's rule is held to the trial)."""
+        those variables, as the replay asks it of a recorded step, and the
+        firing's step records what that use rests on; the trial match covers
+        only the variables outside the record. ``requirements`` ``None``: the
+        equality is no usable record and the rule does not fire. Read for
+        library rules only (a caller's rule is held to the trial)."""
         return None
 
     def requirements(self, expr: Expr):
@@ -771,12 +773,18 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
     # a trial: the record is one equality, and what it holds for is what its proof established (a binder of
     # the site must range inside the record's requirement; a variable the record has no requirement for is a
     # fact about that one name, which a binder would capture). A name a range was CLAIMED for must be one the
-    # record is a schema in: the claim is recorded on the step as "for every value in the range".
+    # record is a schema in: the claim is recorded on the step as "for every value in the range". The record
+    # is the ONE thing asked about the cited claim's labels: what its use rests on here (``carried``: the
+    # requirements of the variables left free, a position's requirement) is what the citing step records.
     record = rule.recorded_equality() if is_library_rule(rule) else None
     stated, about = record if record is not None else ((), frozenset())
+    carried: tuple = ()
     if record is not None:
+        if stated is None:
+            return None  # no usable record: a hypothesis about a name the claim is a one-name fact about
+        carried = usable(stated, scope, about)
         schema = {r.var for r in stated}
-        if usable(stated, scope, about) is None or any(var in about and var not in schema for var in claimed):
+        if carried is None or any(var in about and var not in schema for var in claimed):
             return None
     # MUST be schemas: the bound variables the firing is about, and the free names it claimed a range for
     must = {var: dummy for var, dummy, _ in bound if var not in about}
@@ -799,8 +807,7 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
         free_schema = ()
     return (tuple(IndexRequirement(var, range_) for var, _, range_ in bound)
             + tuple(IndexRequirement(var, None) for var in free_schema)
-            + tuple(r for r in stated
-                    if scope.binder_of(r.var) is None and (r.var in in_site or r.var in in_after)))
+            + carried)
 
 
 def _alpha_invariant(rule, site: Expr, after: Expr, scope, variables) -> bool:

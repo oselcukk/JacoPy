@@ -693,30 +693,34 @@ def _claim_of(theorem: Theorem) -> tuple:
     requirements are read off the theorem's chain by the kernel's replay (a
     computation about the theorem's own claim: like every computation it
     starts at no site, also when a rule builds the citation while it is
-    asked at one). A chain none of whose steps states a requirement is not
-    replayed for it: its claim has none."""
+    asked at one). THE one record a citation is judged from
+    (:func:`jacopy.core.index.claim_requirements`).
+
+    The requirements are ``None`` when the claim cannot be used as a
+    recorded equality: it is a fact about one name (some step mentions the
+    name with no requirement) under a hypothesis about that same name. A
+    chain that does not replay into the claim states nothing by a replay:
+    the record's own ``index`` requirements stand as written (those of
+    :func:`~jacopy.proof.registry_facts.stated_requirements`, which the
+    record's ``requires`` list) — about a position (the frame alone) or a
+    variable outside the claim; one about a NAME of the claim is again a
+    hypothesis about one name."""
     from jacopy.core.binding import free_vars
     from jacopy.core.index import requirements_among
+    from jacopy.proof.registry_facts import index_requirements_of
 
     about = free_vars(theorem.lhs) | free_vars(theorem.rhs)
     steps = tuple(getattr(theorem.proof, "steps", theorem.proof) or ())
-    if not any(requirements_among(getattr(s, "registry_facts", ())) for s in steps):
-        return (), about
-    from jacopy.proof.replay import chain_shape
+    if any(requirements_among(getattr(s, "registry_facts", ())) for s in steps):
+        from jacopy.proof.replay import chain_shape
 
-    shape = chain_shape(theorem.lhs, theorem.rhs, steps, claim=True)
-    return (shape.claim if shape.ok else ()), about
-
-
-def _label_requirements_met(theorem: Theorem) -> bool:
-    """Does every label requirement of ``theorem`` (its ``index`` records)
-    hold at the site the rules are being asked about? Each is asked of THE
-    membership judgment there; one met by the free-index convention is
-    recorded as a requirement of the citing firing."""
-    from jacopy.core.index import meets
-    from jacopy.proof.registry_facts import index_requirements_of
-
-    return all(meets(r) for r in index_requirements_of(theorem.requires))
+        shape = chain_shape(theorem.lhs, theorem.rhs, steps, claim=True)
+        if shape.ok:
+            return shape.claim, about
+    written = index_requirements_of(theorem.requires)
+    if any(r.position is None and r.var in about for r in written):
+        return None, about
+    return tuple(written), about
 
 
 def unmet_registry_reasons(facts, registry) -> Tuple[str, ...]:
@@ -829,8 +833,12 @@ class TheoremDefinition(Definition):
         be used under a sum ranging inside them, and where the variable is
         free under the convention they record. A variable some step mentions
         with no requirement has none: the claim is a fact about that one
-        name, usable only where the name is free. A chain that does not
-        replay states nothing."""
+        name, usable only where the name is free. The requirements are
+        ``None`` for a claim that is no usable record (:func:`_claim_of`: a
+        hypothesis about a name the claim is a one-name fact about). This is
+        THE record of the citation: the firing gate asks the scope check of
+        it and records what the use rests on; nothing else is asked of the
+        theorem's label requirements."""
         return self._claim
 
     # ---- binding to an engine ------------------------------------------- #
@@ -924,12 +932,10 @@ class TheoremDefinition(Definition):
         if _registry_reasons(self._theorem):
             _pending_take(("modulo", id(self), expr))
             return False
-        # the LABEL requirements are checked per SITE: a record proved for an index c of a frame is cited
-        # where c is free (the requirement becomes the citing step's) or under a binder of c that ranges
-        # inside that frame — THE membership judgment at the citing site (jacopy.core.index.meets)
-        if not _label_requirements_met(self._theorem):
-            _pending_take(("modulo", id(self), expr))
-            return False
+        # the LABEL requirements are checked per SITE, by the firing gate, from the one record of the claim
+        # (recorded_equality): a record proved for an index c of a frame is cited where c is free (the
+        # requirement becomes the citing step's) or under a binder of c that ranges inside that frame — THE
+        # scope check at the citing site (jacopy.core.index.usable), asked once
         return True
 
     def _matches_site(self, expr: Expr) -> bool:

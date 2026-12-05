@@ -137,8 +137,10 @@ See {py:func}`jacopy.hodge`.
 | $\sum_s\langle e^s,X\rangle e_s$ | `indexed_sum(s, e, ce.field("s")(X) * e.field("s"))` | dummy index; range (a frame); body | type of the body | `\sum_{s \in e} \langle e^{s},\, X \rangle \, e_{s}` | Equality is up to renaming of the dummy index |
 
 An index label is a **position** (an integer: `1`, `"1"` and `Integer(1)` are one label, `-1` is the integer $-1$)
-or a **name** (`"a"`). A spelling that looks like a number without being the integer (`"01"`, `"+1"`, `"1.0"`) is
-refused. The indices of a frame are the positions `index_base`, …, `index_base + n - 1`, where $n$ is the rank of its
+or a **name** (`"a"`, `"a1"`, `"μ"`). A name does not start like a number: a label that starts with a digit, a sign
+or a point without being the integer (`"01"`, `"+1"`, `"1.0"`, `"1a"`, `"1_0"`, `"0x1"`, a minus sign U+2212) is
+refused, and so is one with white space around it. A position is a constant, not a variable: no sum binds it and
+nothing is substituted for it. The indices of a frame are the positions `index_base`, …, `index_base + n - 1`, where $n$ is the rank of its
 bundle and `index_base` is `1` unless the frame declares another (`jacopy.frame("e", index_base=0)`); a field or a
 component at another position of a frame of known rank is refused when it is built, and so is one at a position below
 the `index_base` of a frame whose rank is not declared (`jacopy.frame("e").field(0)`: the message names `index_base`).
@@ -147,10 +149,14 @@ The dummy of a sum is a name.
 The Kronecker contraction $\sum_{s\in I}\delta^s_c\,t(s)=t(c)$ fires only when $c$ is in the range $I$, and the
 inverse-metric contraction $\sum_{s}g^{as}g(e_s,e_c)=\delta^a_c$ asks the same question of $a$ and $c$. A position is
 in a frame of known rank when it is one of its positions. In a frame whose rank is not declared (`jacopy.frame("e")`
-on `TM`) a position from the frame's `index_base` on is an index exactly when the rank reaches it: the contraction
+on `TM`) the first position, `index_base`, is an index (a bundle has rank at least 1: nothing is required), and a
+position beyond it is an index exactly when the rank reaches it: the contraction
 fires and the result says so, listing `index: 2 is an index of the frame e of TM: its rank, which is not declared, is
 at least 2 …` under `requires`; a position below the base is in no frame (a `δ`, which carries no frame, is simply not
-contracted there). A label bound by an enclosing sum (the innermost one that binds the name) is in $I$ when
+contracted there). A requirement names the frame or the coframe and its bundle with the rank it declares
+(`the frame e of TM(dim=2)`, `the coframe e of TM`). Two requirements that no label can meet together (an index of
+a frame whose positions are `0 … 0` and of one whose positions are `1 … 2`) are named in the result: under them the
+statement holds vacuously. A label bound by an enclosing sum (the innermost one that binds the name) is in $I$ when
 its binder's range is contained in $I$: the same frame, a frame or coframe of the same bundle with the same
 `index_base`, a subset of an explicit range; over a frame of another bundle the sum stays as written. A name that
 no enclosing sum binds is, by convention, an index of the frame, and the result says so: it lists
@@ -204,7 +210,7 @@ print(jacopy.prove(*over(fr_h), engine=citing, registry=reg).status)
 ```
 
 ```text
-CLOSED ['c is an index of the frame e of TM: one of the positions 1 … 2 (index_base=1, rank 2)']
+CLOSED ['c is an index of the frame e of TM(dim=2): one of the positions 1 … 2 (index_base=1, rank 2)']
 CLOSED []
 RESIDUAL
 ```

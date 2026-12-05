@@ -135,11 +135,12 @@ FAMILIES = {
                                    dict(pi=P2, fr="e", x="a", y="b", z="c"),
                                    dict(pi=Q2, fr="f", x="b", y="a", z="d"), None),
     # K-SAG F26-T fix round 6 (gate r6 S-1, S-2): a component is (frame, index), not its joined
-    # name; an inverse metric records the metric it inverts
-    "FrameField": (lambda fr, i, bundle=TM: Frame(fr, bundle=bundle).field(i), dict(fr="e", i="1_2", bundle=TM),
-                   dict(fr="e_1", i="2", bundle=E), None),
-    "CoframeField": (lambda fr, i, bundle=TM: Coframe(fr, bundle=bundle).field(i), dict(fr="e", i="1^2", bundle=TM),
-                     dict(fr="e^1", i="2", bundle=E), None),
+    # name; an inverse metric records the metric it inverts (fix round 10, item 5 (c): an index label does not
+    # start with a digit, so the index that joins to the other frame's name is "a_2", not "1_2")
+    "FrameField": (lambda fr, i, bundle=TM: Frame(fr, bundle=bundle).field(i), dict(fr="e", i="a_2", bundle=TM),
+                   dict(fr="e_a", i="2", bundle=E), None),
+    "CoframeField": (lambda fr, i, bundle=TM: Coframe(fr, bundle=bundle).field(i), dict(fr="e", i="a^2", bundle=TM),
+                     dict(fr="e^a", i="2", bundle=E), None),
     "InverseMetric": (lambda g, name: g.inverse(name), dict(g=Metric("g"), name="k"),
                       dict(g=Metric("h"), name="j"), None),
 }

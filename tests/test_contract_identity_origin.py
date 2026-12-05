@@ -72,16 +72,21 @@ def _distinct(u, v):
 # --- S-1: a frame component is (frame, index) ---------------------------------------------
 
 
+# (K-SAG F26-T fix round 10, item 5 (c): an index label does not start with a digit, so the rows that joined the
+# frame ``e`` with the index ``1_2`` now join it with the index ``a_2``, against the frame ``e_a`` with the index
+# ``2``: the same two origins that print alike.)
+
+
 def test_two_frame_components_that_print_alike_are_two_sections():
-    u, v = frame("e").field("1_2"), frame("e_1").field("2")
+    u, v = frame("e").field("a_2"), frame("e_a").field("2")
     assert repr(u) == repr(v)  # the display joins frame and index: unchanged
     _distinct(u, v)
-    assert u.base_name == "e" and u.index == "1_2" and v.base_name == "e_1" and v.index == "2"
+    assert u.base_name == "e" and u.index == "a_2" and v.base_name == "e_a" and v.index == "2"
     assert _closed_paths(Interior(u)(_a), Interior(v)(_a)) == []
 
 
 def test_two_coframe_components_that_print_alike_are_two_forms():
-    s, t = coframe("e").field("1^2"), coframe("e^1").field("2")
+    s, t = coframe("e").field("a^2"), coframe("e^a").field("2")
     assert repr(s) == repr(t)
     _distinct(s, t)
     (X,) = jacopy.central.objects.vector_fields("X")
@@ -89,10 +94,10 @@ def test_two_coframe_components_that_print_alike_are_two_forms():
 
 
 def test_a_frame_component_built_twice_from_one_frame_is_one_section():
-    u, w = frame("e").field("1_2"), frame("e").field("1_2")
+    u, w = frame("e").field("a_2"), frame("e").field("a_2")
     assert u == w and hash(u) == hash(w) and structural_key(u) == structural_key(w)
     assert _closed_paths(Interior(u)(_a), Interior(w)(_a)) == list(PATHS)
-    s, t = coframe("e").field("1^2"), coframe("e").field("1^2")
+    s, t = coframe("e").field("a^2"), coframe("e").field("a^2")
     assert s == t and hash(s) == hash(t)
 
 
@@ -105,9 +110,10 @@ def test_a_frame_component_of_another_bundle_is_another_section():
 def test_index_renaming_keeps_the_frame():
     from jacopy.central.objects.frame import FrameIndex
 
-    u = frame("e_1").field("a")
+    u = frame("e_c").field("a")
     w = u.substitute_atom(FrameIndex("a"), FrameIndex("b"))
-    assert w == frame("e_1").field("b") and w != frame("e").field("1_b")
+    assert w == frame("e_c").field("b") and w != frame("e").field("c_b")
+    assert repr(w) == repr(frame("e").field("c_b"))  # the two print alike
 
 
 # --- S-2: the inverse of a metric is determined by that metric ----------------------------

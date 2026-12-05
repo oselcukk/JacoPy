@@ -11,6 +11,42 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Breaking (K-SAG Phase 2.6, lane T fix round 10: an index name does not start like a number)
+
+- An index label that starts with a digit (of any script), a sign or a point without being the canonical decimal of
+  an integer is refused, and so is one with white space around it: `"1a"`, `"1_0"`, `"1_2"`, `"0x1"`, `"-a"`,
+  `"−1"` (the minus sign U+2212), `" a"`, `"a "` — beside the number spellings refused before (`"01"`, `"+1"`,
+  `"1.0"`). Before, only a full number spelling was refused and the others were NAMES: `Σ_{s∈e} δ^s_"−1" = 1`
+  closed under "−1 is an index of the frame e", and `" a"`, `"a "` and `"a"` were three labels that print alike.
+  Write a name that starts with a letter (`"a_2"`, `"a1"`). The label type itself enforces the rules
+  (`IndexLabel(name="1")` built a name spelled like the position 1); an integer too long for a decimal string is
+  refused by the library's own error.
+
+### Fixed (K-SAG Phase 2.6, lane T fix round 10: the chef's rulings of gate r10 and small items)
+
+- A position is a constant, not a variable: `free_vars` no longer counts one (`δ^s_2`, `e_2`), nothing is
+  substituted for one (in a sum or in an indexed atom), and the documentation that said so is now true.
+- A cited claim is judged from ONE record. The firing gate asked the scope check of the claim's record and then
+  discarded what it carried, while the citation's own `matches` asked a second record (the theorem's `index`
+  requirements); the two disagreed on positions (a requirement "2 is an index of e" was missing from the first).
+  `TheoremDefinition.recorded_equality()` is now the only thing asked, the citing step records what its use
+  rests on, and `jacopy.core.index.meets` is removed. A claim that is a fact about one name under a hypothesis
+  about that name has no usable record and is not cited (as before, now said in one place).
+- `FrameIndex` and `KroneckerDelta` are restored (pickle, copy) through their constructors' label check.
+- The first position of a frame is an index of it whatever its rank: "its rank, which is not declared, is at
+  least 1" is no longer listed as an assumption (a bundle of rank 0 does not exist).
+- A requirement names its range fully: `the frame e of TM(dim=2)` / `the coframe e of TM` (a frame of `TM` and one
+  of `TM(dim=2)`, a frame and its coframe, printed one sentence); the index set of a frame of undeclared rank reads
+  `positions 1 … n (index_base=1; n is its rank, which is not declared)` instead of "positions from 1 on".
+- A result closed under two `index` requirements that no label meets together (an index of a frame whose
+  positions are `0 … 0` and of one whose positions are `1 … 2`) says so in its summary: the statement holds
+  vacuously. The closure itself is unchanged.
+- `ComponentInput`: `metric_component((2, 2))`, `gamma((1, 1, 2))`, `anholonomy_value`, `pi_component` read a
+  component by its labels however they are written (before, only the string key the setter had stored found it,
+  and the integer key answered `None`, "not given"). Whether a label is a position of the data set is asked of
+  the one membership judgment (`ComponentInput.positions`), by the setters, the zero defaults and the two rules
+  of the evaluation.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 10: the frame duality reads the frame from the coframe field)
 
 - On a frame declared `index_base=0` the duality `⟨e^a, e_b⟩ = δ^a_b` never fired: the rule rebuilt the coframe's

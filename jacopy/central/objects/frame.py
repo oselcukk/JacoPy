@@ -79,6 +79,12 @@ class FrameIndex(Atom):
     def _key(self) -> Any:
         return ("frame-index", self._index_name)
 
+    def _restored(self) -> None:
+        # the constructor's judgment of the saved label (THE reader of a label's text, the reserved prefix)
+        from jacopy.core.binding import check_label
+
+        check_label(label_of_text(self._index_name).text)
+
     def _repr_inner(self) -> str:
         return self._index_name
 
@@ -159,12 +165,18 @@ def substituted_index_names(
 ) -> Optional[Tuple[str, ...]]:
     """Rename occurrences of a :class:`FrameIndex` dummy in a tuple of
     index-name slots; ``None`` when nothing changes (or when the
-    substitution is not an index renaming)."""
+    substitution is not an index renaming). The dummy is a NAME: a
+    position is a constant, not an occurrence of a variable, and nothing is
+    substituted for it (one reading with
+    :func:`jacopy.core.binding.free_vars` and
+    :func:`jacopy.core.binding.substitute`)."""
+    from jacopy.core.index import name_texts
+
     if not isinstance(dummy, FrameIndex) or not isinstance(
         target, FrameIndex
     ):
         return None
-    if dummy.name not in names:
+    if dummy.name not in name_texts(names):
         return None
     return tuple(
         target.name if n == dummy.name else n for n in names
@@ -370,6 +382,8 @@ class Coframe(_FrameContext):
     """``(e^a)`` — the dual 1-form basis of a frame."""
 
     __slots__ = ()
+    #: a requirement or a refusal about a coframe's indices says "coframe" (jacopy.core.index.FrameRange.describe)
+    noun = "coframe"
 
     def field(self, index: IndexLike) -> CoframeField:
         """``e^a`` — the coframe 1-form with the given upper index."""
@@ -497,6 +511,11 @@ class KroneckerDelta(Atom):
 
     def _key(self):
         return (self._upper, self._lower)
+
+    def _restored(self) -> None:
+        # the constructor's judgment of the two saved labels (THE reader of a label's text)
+        for text in (self._upper, self._lower):
+            _index_str(text)
 
     def _repr_inner(self) -> str:
         return f"δ^{self._upper}_{self._lower}"

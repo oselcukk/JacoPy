@@ -275,9 +275,9 @@ def _classify(steps: Iterable[ProofStep], principal=None):
                 # citation (jacopy.proof.validity.admits)
                 continue
             if kind == "index":
-                # NOT inherited: a label requirement of the cited record is asked again at the citation's
-                # site (jacopy.core.index.meets) — met by a binder there, or recorded on the citing step and
-                # carried to the citing claim by the replay
+                # NOT inherited: the label requirements of the cited record are asked again at the citation's
+                # site (the firing gate, of the record's claim: jacopy.core.index.usable) — met by a binder
+                # there, or recorded on the citing step and carried to the citing claim by the replay
                 continue
             if kind in ASSUMPTION_KINDS:
                 bump(assumptions, kind, a.name, _t_owner_of(a), a.example, _t_key_of(a))
@@ -642,7 +642,9 @@ class ProofResult:
     def summary(self) -> str:
         """``CLOSED`` always reads "under" its assumptions; an instance
         proof says so; a residual is shown as a residual, not as a
-        counterexample."""
+        counterexample. Two ``index`` requirements that no label meets
+        together are named: the statement then holds vacuously
+        (:func:`jacopy.core.index.unmeetable`)."""
         lines = [f"{self.status}: {self.goal}"]
         if self.status == "CLOSED":
             lines[0] += "  — under the assumptions below" if self.requires else "  — assumption-free"
@@ -659,6 +661,12 @@ class ProofResult:
             lines.append(f"  generality: {self.generality}")
         for a in self.requires:
             lines.append(f"  requires {a}")
+        from jacopy.core.index import unmeetable  # noqa: WPS433
+        from jacopy.proof.registry_facts import index_requirements_of  # noqa: WPS433
+
+        for first, second in unmeetable(index_requirements_of(self.requires)):
+            lines.append(f"  note: no label meets both \"{first.describe()}\" and \"{second.describe()}\": "
+                         "under these two requirements the statement holds vacuously")
         for p in self.provenance:
             lines.append(f"  via {p}")
         lines.append(f"  budget: {self.budget}; jacopy {self.version}")

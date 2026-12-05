@@ -204,10 +204,14 @@ def test_a_chain_about_a_free_label_is_replayed_under_a_binder_inside_its_range(
     for binder in (h, (0, 1), ("a", 0), None):  # 0 lies below the frame's base: the range is not inside it
         under = certify(Goal(_sum("c", binder, inner), _sum("c", binder, _F)), free.chain, registry=_REG, engine=eng)
         assert under.status != "CLOSED", binder
-    # the chef's ruling on the round's point (a): on a frame of undeclared rank the positions 1 and 2 are indices
-    # under a requirement each, so the range (1, 2) is inside the frame under those two (was: undecided, open)
-    under = certify(Goal(_sum("c", (1, 2), inner), _sum("c", (1, 2), _F)), free.chain, registry=_REG, engine=eng)
+    # the chef's ruling on the round's point (a): on a frame of undeclared rank a position beyond the first is an
+    # index under a requirement, so the range (2, 3) is inside the frame under those two (was: undecided, open);
+    # the first position is an index of every frame (fix round 10, item 5 (e): the range was (1, 2) with two
+    # requirements, one of them "its rank is at least 1"), so (1, 2) rests on one
+    under = certify(Goal(_sum("c", (2, 3), inner), _sum("c", (2, 3), _F)), free.chain, registry=_REG, engine=eng)
     assert under.status == "CLOSED" and len(_index_requirements(under)) == 2
+    under = certify(Goal(_sum("c", (1, 2), inner), _sum("c", (1, 2), _F)), free.chain, registry=_REG, engine=eng)
+    assert under.status == "CLOSED" and len(_index_requirements(under)) == 1
     e1 = frame("e", bundle=TangentBundle(dim=1))  # a declared rank decides: 2 is no index of it
     inner1 = _sum("s", e1, Product(kronecker_delta("s", "c"), _F))
     free1 = prove(inner1, _F, engine=eng, registry=_REG)

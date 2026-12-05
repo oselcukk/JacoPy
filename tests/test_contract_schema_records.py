@@ -223,6 +223,6 @@ def test_a_step_made_under_a_sum_over_a_frame_is_the_statement_for_a_free_index_
     # made under Σ_{c∈e2}: the same sum is 1 for every index c of e2, and the result says under what
     res = certify(Goal(inner, _ONE), ProofChain(local_steps(_E2, inner)), engine=_engine(), registry=_REG)
     assert res.status == "CLOSED"
-    assert _index_requirements(res) == ["c is an index of the frame e of TM: one of the positions 1 … 2 "
+    assert _index_requirements(res) == ["c is an index of the frame e of TM(dim=2): one of the positions 1 … 2 "
                                         "(index_base=1, rank 2)"]
     assert _closed(inner, _ONE, _engine()) == []

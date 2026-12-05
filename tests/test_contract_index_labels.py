@@ -81,7 +81,18 @@ def test_a_spelling_of_a_number_that_is_not_the_integer_is_refused(label):
         frame("e").field(label)
 
 
-@pytest.mark.parametrize("label", ["a", "a1", "1_2", "1a", "μ", "a'", "-a"])
+@pytest.mark.parametrize("label", ["1_2", "1a", "-a", "0x1", "−1", " a", "a "])
+def test_a_label_that_starts_like_a_number_or_carries_space_is_refused(label):
+    """Fix round 10, item 5 (c): the design refuses every label that starts with a digit, a sign or a point and
+    every label with white space around it; the first implementation refused only full number spellings, and
+    ``"1_2"``, ``"1a"`` and ``"-a"`` stood in the list of names below."""
+    with pytest.raises(ValueError):
+        kronecker_delta("s", label)
+    with pytest.raises(ValueError):
+        frame("e").field(label)
+
+
+@pytest.mark.parametrize("label", ["a", "a1", "a_2", "a-b", "μ", "a'"])
 def test_a_label_that_is_not_a_number_is_a_name(label):
     from jacopy.core.index import index_label
 

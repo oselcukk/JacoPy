@@ -13,12 +13,16 @@ Labels. An :class:`IndexLabel` is a POSITION (an integer) or a NAME (a
 symbol). :func:`index_label` is the one constructor from what a caller
 writes: ``1``, ``"1"`` and ``Integer(1)`` are the position 1, ``-1`` is
 the position −1, ``"a"`` and ``FrameIndex("a")`` are the name ``a``. A
-string that looks like a number without being the canonical decimal of
-an integer (``"01"``, ``"+1"``, ``" 1"``, ``"1.0"``, ``"²"``) is
-refused: it would be a name that reads as a position. An indexed atom
-stores a label as its canonical text (:attr:`IndexLabel.text`);
-:func:`label_of_text` is the one reader of that text. A position is a
-constant: the dummy of a sum is a name (:func:`dummy_label`).
+string that starts like a number — with a digit of any script, a sign or
+a point — without being the canonical decimal of an integer (``"01"``,
+``"+1"``, ``"1.0"``, ``"²"``, ``"1a"``, ``"1_0"``, ``"0x1"``, the minus
+sign U+2212 before a digit) and one with white space around it (``" 1"``,
+``"a "``) is refused: it would be a name that reads as a position, or as
+another name. The label TYPE holds these rules (:class:`IndexLabel`), so
+no path builds a label around them. An indexed atom stores a label as its
+canonical text (:attr:`IndexLabel.text`); :func:`label_of_text` is the
+one reader of that text. A position is a constant: it is no free variable
+of an expression, and the dummy of a sum is a name (:func:`dummy_label`).
 
 Ranges. :func:`index_range` reads the range an
 :class:`~jacopy.core.indexed_sum.IndexedSum` stores as one of four typed
@@ -65,21 +69,76 @@ DEFAULT_INDEX_BASE = 1
 
 _CANONICAL_INTEGER = re.compile(r"0|-?[1-9][0-9]*", re.ASCII)
 
+#: what a number is spelled with beside digits — plus, hyphen-minus, point, and the minus sign, plus-minus and
+#: minus-plus signs (code points 0x2212, 0x00B1, 0x2213): a NAME starts with none of them
+_SIGNS_AND_POINT = "+-." + "".join(map(chr, (0x2212, 0x00B1, 0x2213)))
+
+
+def is_position_text(text: str) -> bool:
+    """Is ``text`` the canonical text of a POSITION (the canonical decimal of an integer: what
+    :func:`label_of_text` reads as one)?"""
+    return _CANONICAL_INTEGER.fullmatch(text) is not None
+
+
+def name_texts(texts) -> Tuple[str, ...]:
+    """The NAMES among the canonical label texts ``texts`` (what indexed atoms store): the variables an
+    expression's labels can be. The texts of positions are left out: a position is a constant."""
+    return tuple(t for t in texts if _CANONICAL_INTEGER.fullmatch(t) is None)
+
+
+def _not_a_name(text: str) -> Optional[str]:
+    """Why ``text`` is not the text of a NAME, or ``None`` when it is one. A name is not empty, is not the
+    decimal of an integer (that is a position), does not START like a number — with a digit of any script, a
+    sign or a point (``"01"``, ``"1a"``, ``"1_0"``, ``"0x1"``, ``"+1"``, ``"-a"``, ``".5"``, the minus sign
+    U+2212) — and has no white space around it: a label that reads as a number, or as another label, is
+    refused instead of being a name nobody can tell from it."""
+    if not text:
+        return "an index label is not empty"
+    if is_position_text(text):
+        return "it is the decimal of an integer: a position, not a name"
+    if text != text.strip():
+        return "it has white space around it"
+    head = unicodedata.normalize("NFKC", text[0])[:1]
+    if unicodedata.category(text[0])[0] == "N" or unicodedata.category(head)[0] == "N":
+        return "it starts with a digit"
+    if head in _SIGNS_AND_POINT or unicodedata.category(text[0]) == "Pd":
+        return "it starts with a sign or a point"
+    return None
+
 
 class IndexLabel:
     """An index label: a position (``position`` an ``int``, ``name``
-    ``None``) or a name (``name`` a ``str``, ``position`` ``None``).
-    Built by :func:`index_label` / :func:`label_of_text` only."""
+    ``None``) or a name (``name`` a ``str``, ``position`` ``None``). The
+    type holds its own rules, whoever builds it (:func:`index_label` and
+    :func:`label_of_text` are the constructors from a caller's value and
+    from a stored text): a position is an ``int`` (not a ``bool``) that
+    can be written in decimal, a name is a text that does not read as a
+    number (:func:`_not_a_name`)."""
 
     __slots__ = ("_value", "_is_position")
 
     def __init__(self, *, position: Optional[int] = None, name: Optional[str] = None) -> None:
         if (position is None) == (name is None):
             raise JacoPyTypeError("an IndexLabel is a position or a name")
-        if position is not None and type(position) is not int:
-            raise JacoPyTypeError("a position is an int")
-        if name is not None and (type(name) is not str or not name):
-            raise JacoPyTypeError("a name is a non-empty str")
+        if position is not None:
+            if type(position) is not int:
+                raise JacoPyTypeError("a position is an int")
+            try:
+                str(position)
+            except ValueError:
+                raise JacoPyValueError(
+                    "a position is an integer that can be written in decimal: this one has more digits than "
+                    "the interpreter converts"
+                ) from None
+        else:
+            if type(name) is not str:
+                raise JacoPyTypeError("a name is a str")
+            why = _not_a_name(name)
+            if why is not None:
+                raise JacoPyValueError(
+                    f"index label {name!r} is not a name: {why}. Write the integer (1, \"1\", -1) for a "
+                    "position, or a name that does not start like a number"
+                )
         self._is_position = position is not None
         self._value = position if self._is_position else name
 
@@ -123,33 +182,20 @@ def _restore_label(position, name) -> IndexLabel:
     return IndexLabel(position=position, name=name)
 
 
-#: a number as it may be spelled: sign, decimal digits of any script, a decimal point, an exponent
-_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
-
-
-def _number_like(text: str) -> bool:
-    """Is ``text`` a spelling of a number once compatibility characters are folded and the space around it is
-    dropped (``"01"``, ``"+1"``, ``" 1"``, ``"1.0"``, a full-width or superscript digit, a digit of another
-    script)? A label
-    that only starts with a digit (``"1_2"``, ``"1a"``) is a name."""
-    folded = unicodedata.normalize("NFKC", text).strip()
-    return not folded or _NUMBER.fullmatch(folded) is not None
-
-
 def label_of_text(text: str) -> IndexLabel:
-    """THE reader of a label's text: the canonical decimal of an integer is that position, a spelling that looks
-    like a number without being one is refused, anything else is a name."""
+    """THE reader of a label's text: the canonical decimal of an integer is that position; anything else is a
+    name, or refused by the label type (a text that starts like a number without being the integer, white
+    space around it: :class:`IndexLabel`)."""
     if type(text) is not str:
         raise JacoPyTypeError(f"an index label's text is a str, got {type(text).__name__}")
-    if not text:
-        raise JacoPyValueError("an index label is not empty")
-    if _CANONICAL_INTEGER.fullmatch(text):
-        return IndexLabel(position=int(text))
-    if _number_like(text):
-        raise JacoPyValueError(
-            f"index label {text!r} is the spelling of a number but not the canonical decimal of an integer: write "
-            "the integer (1, \"1\", -1) for a position, or a name that is not a number"
-        )
+    if is_position_text(text):
+        try:
+            return IndexLabel(position=int(text))
+        except ValueError:  # the interpreter's limit on the digits of an integer text
+            raise JacoPyValueError(
+                "a position is an integer that can be written in decimal: this text has more digits than the "
+                "interpreter converts"
+            ) from None
     return IndexLabel(name=text)
 
 
@@ -210,11 +256,24 @@ class FrameRange:
     def rank(self) -> Optional[int]:
         return self.bundle.dim
 
+    #: what the range is called in a text: a coframe says so (one index set, two objects)
+    noun = "frame"
+
+    def describe(self) -> str:
+        """``the frame e of TM(dim=2)`` — WHICH range a text is about: a frame or a coframe, its name, and its
+        bundle with the rank it declares (``TM`` and ``TM(dim=2)`` are two bundles, their frames two frames)."""
+        rank = self.rank
+        bundle = self.bundle.name if rank is None else f"{self.bundle.name}(dim={rank})"
+        return f"the {self.noun} {self.name} of {bundle}"
+
     def describe_indices(self) -> str:
-        """``positions 1 … 3 (index_base=1, rank 3)`` — what a refusal says of the frame."""
+        """``positions 1 … 3 (index_base=1, rank 3)`` — what a refusal or a requirement says of the frame's
+        index set; with a rank that is not declared, ``positions 1 … n (index_base=1; n is its rank, which is
+        not declared)``: the first position on, as far as the rank goes (not "every position from 1 on")."""
         base, rank = self.index_base, self.rank
         if rank is None:
-            return f"positions from {base} on (index_base={base}, rank not declared)"
+            last = "n" if base == 1 else (f"n+{base - 1}" if base > 1 else f"n−{1 - base}")
+            return f"positions {base} … {last} (index_base={base}; n is its rank, which is not declared)"
         return f"positions {base} … {base + rank - 1} (index_base={base}, rank {rank})"
 
 
@@ -531,14 +590,15 @@ def empty(range_) -> bool:
 
 
 def _position_in_frame(k: int, frame: FrameRange) -> str:
-    """Is the position ``k`` one of ``base … base+rank−1``? With a rank that is not declared nothing is DECIDED
-    from the base on (below it the position is in no frame): the membership judgment then answers under a
-    requirement (:func:`_member`)."""
+    """Is the position ``k`` one of ``base … base+rank−1``? Below the base it is in no frame. The base itself is
+    an index of every frame: a bundle has rank at least 1 (rank 0 is refused when a bundle is built), so "the
+    rank is at least 1" is no hypothesis. Beyond it, with a rank that is not declared, nothing is DECIDED: the
+    membership judgment then answers under a requirement (:func:`_member`)."""
     base, rank = frame.index_base, frame.rank
     if k < base:
         return OUT
     if rank is None:
-        return UNKNOWN
+        return IN if k == base else UNKNOWN
     return IN if k < base + rank else OUT
 
 
@@ -716,12 +776,11 @@ class IndexRequirement:
         who = self.var.key if self.var.sort == "index" else self.var.key._repr_inner()
         target = index_range(self.range_)
         if isinstance(target, FrameRange) and self.position is not None:
-            return (f"{who} is an index of the frame {target.name} of {target.bundle.name}: its rank, which is "
+            return (f"{who} is an index of {target.describe()}: its rank, which is "
                     f"not declared, is at least {self.position - target.index_base + 1} "
                     f"(index_base={target.index_base})")
         if isinstance(target, FrameRange):
-            return (f"{who} is an index of the frame {target.name} of {target.bundle.name}: one of the "
-                    f"{target.describe_indices()}")
+            return f"{who} is an index of {target.describe()}: one of the {target.describe_indices()}"
         if target is UNIVERSE:
             return f"{who} is an index (the unrestricted range)"
         shown = explicit_range_text(self.range_)
@@ -734,9 +793,9 @@ class IndexRequirement:
 
 
 def index_names(variables) -> Tuple:
-    """The index NAMES among ``variables`` (:func:`jacopy.core.binding.free_vars`): the variables of index sort
-    that are names — a position is a constant, never a variable."""
-    return tuple(v for v in variables if v.sort == "index" and label_of_text(v.key).name is not None)
+    """The index NAMES among ``variables``: the variables of index sort. (A position is a constant and never a
+    variable: :func:`jacopy.core.binding.free_vars` does not hold one.)"""
+    return tuple(v for v in variables if v.sort == "index")
 
 
 def requirements_among(facts) -> Tuple[IndexRequirement, ...]:
@@ -811,18 +870,6 @@ def _asked(requirement: IndexRequirement, scope: Scope) -> Optional[Tuple]:
     return rests_on if verdict == IN else None
 
 
-def meets(requirement: IndexRequirement) -> bool:
-    """Does ``requirement`` hold at the current site (the question a citation asks of each requirement of the
-    cited record: :func:`_asked`, the one question :func:`usable` asks)? What the answer rests on is recorded
-    as a requirement of the citing firing."""
-    rests_on = _asked(requirement, site_scope())
-    if rests_on is None:
-        return False
-    for r in rests_on:
-        _note(r)
-    return True
-
-
 def mentioned(requirements, free) -> set:
     """The variables an equality established under ``requirements`` MENTIONS: the free variables of its two
     sides (``free``) and the names the ranges of its requirements list (:func:`listed_names`)."""
@@ -863,27 +910,67 @@ def usable(requirements, scope: Scope, free) -> Optional[Tuple[IndexRequirement,
 
 def new_claim() -> dict:
     """A collector of what a chain, replayed as ONE recorded equality, states of its free variables
-    (:func:`state_claim`, :func:`claim_requirements`)."""
-    return {}
+    (:func:`state_claim`, :func:`claim_requirements`): the requirements its steps state of each, and the
+    variables some step mentions with none."""
+    return {"stated": {}, "facts": set()}
 
 
 def state_claim(claim: dict, requirements, scope: Scope, free) -> None:
     """Record in ``claim`` what one replayed step — established under ``requirements``, used at a site of
     ``scope``, with the free variables ``free`` — states of each variable it mentions or has a requirement
-    about and leaves free: its requirements about the variable, or, once a step mentions the variable with
-    none, that the chain is a fact about that one name (``None``, kept whatever later steps state)."""
+    about and leaves free: its requirements about the variable, or, when it mentions the variable with none,
+    that the chain is a fact about that one name."""
     for var in mentioned(requirements, free) | {r.var for r in requirements}:
-        if scope.binder_of(var) is not None or claim.get(var, ()) is None:
+        if scope.binder_of(var) is not None:
             continue
         asked = tuple(r for r in requirements if r.var == var)
-        claim[var] = claim.get(var, ()) + asked if asked else None
+        if asked:
+            claim["stated"][var] = claim["stated"].get(var, ()) + asked
+        else:
+            claim["facts"].add(var)
 
 
-def claim_requirements(claim: Optional[dict]) -> Tuple[IndexRequirement, ...]:
-    """The requirements a replayed chain was established under as one equality: those of every variable ALL of
-    whose steps state one (the claim holds for every value in their ranges: :func:`usable` lets a binder
-    ranging inside them bind it). A variable some step mentions with none has none (a binder would capture it)."""
-    return tuple(dict.fromkeys(r for asked in (claim or {}).values() for r in asked or ()))
+def claim_requirements(claim: Optional[dict]) -> Optional[Tuple[IndexRequirement, ...]]:
+    """THE record of a replayed chain as one equality: the requirements it was established under — those of
+    every variable ALL of whose steps state one (the claim holds for every value in their ranges:
+    :func:`usable` lets a binder ranging inside them bind it; a position's requirement is about the frame and
+    always kept). A variable some step mentions with none has none: the claim is a fact about that one name,
+    which a binder would capture. ``None`` when such a one-name variable also carries a HYPOTHESIS (some other
+    step assumes it is an index of a frame): the claim then holds for one name under a hypothesis about that
+    name, which no step that used the claim could record — a requirement on a step reads "for every value" —
+    so the claim is not usable as a recorded equality."""
+    if claim is None:
+        return ()
+    stated, facts = claim["stated"], claim["facts"]
+    if any(r.hypothesis for var in facts for r in stated.get(var, ())):
+        return None
+    return tuple(dict.fromkeys(r for var, asked in stated.items() if var not in facts for r in asked))
+
+
+def unmeetable(requirements) -> Tuple[Tuple[IndexRequirement, IndexRequirement], ...]:
+    """The pairs among ``requirements`` that NO label meets together: two requirements about one name, each
+    "an index of a frame", whose index sets are known to have no common position — the positions of one all lie
+    below the other's first position (``{0}`` of a frame of rank 1 and base 0 against ``{1, 2}``; against a
+    frame of undeclared rank and base 1 too, whose indices start at 1 whatever its rank). A statement closed
+    under such a pair holds for no label: vacuously. (Two frames whose ranks leave the question open, and
+    every pair with a common position, are not listed.)"""
+    by_name: dict = {}
+    for r in requirements:
+        target = index_range(r.range_)
+        if isinstance(target, FrameRange) and r.position is None and r.var.sort == "index":
+            by_name.setdefault(r.var, []).append((r, target))
+    out = []
+    for asked in by_name.values():
+        for i, (r1, f1) in enumerate(asked):
+            for r2, f2 in asked[i + 1:]:
+                if _all_below(f1, f2) or _all_below(f2, f1):
+                    out.append((r1, r2))
+    return tuple(out)
+
+
+def _all_below(low: FrameRange, high: FrameRange) -> bool:
+    """Do all the positions of ``low`` (its rank declared) lie below the first position of ``high``?"""
+    return low.rank is not None and low.index_base + low.rank - 1 < high.index_base
 
 
 def same_set(a, b, scope: Optional[Scope] = None) -> str:
@@ -935,13 +1022,14 @@ __all__ = [
     "index_names",
     "index_range",
     "inherit_site",
+    "is_position_text",
     "label_of_text",
     "leave_site",
     "listed_names",
-    "meets",
     "member",
     "mentioned",
     "mute_claims",
+    "name_texts",
     "new_claim",
     "open_claims",
     "refuse_outside",
@@ -952,5 +1040,6 @@ __all__ = [
     "state_claim",
     "subset",
     "substituted_range",
+    "unmeetable",
     "usable",
 ]

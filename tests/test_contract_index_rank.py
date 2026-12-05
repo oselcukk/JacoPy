@@ -121,7 +121,11 @@ def test_a_position_below_the_base_is_in_no_frame():
     assert _closed(_sum("s", _E, kronecker_delta("s", 0)), _ONE) == []
     assert _closed(_sum("s", _E, kronecker_delta("s", -1)), _ONE) == []
     zero_based = frame("e", index_base=0)
+    # the first position of a frame is an index of it whatever its rank (a bundle has rank at least 1): no
+    # requirement (fix round 10, item 5 (e); before, "its rank is at least 1" was listed as an assumption)
     result = prove(_sum("s", zero_based, kronecker_delta("s", 0)), _ONE, engine=_engine(), registry=_REG)
+    assert result.status == "CLOSED" and _index_requirements(result) == []
+    result = prove(_sum("s", zero_based, kronecker_delta("s", 1)), _ONE, engine=_engine(), registry=_REG)
     assert result.status == "CLOSED" and len(_index_requirements(result)) == 1
     assert _closed(_sum("s", zero_based, kronecker_delta("s", -1)), _ONE) == []
 
@@ -134,20 +138,31 @@ def test_a_declared_rank_decides_and_requires_nothing():
 
 
 def test_two_positions_are_two_requirements():
-    lhs = _sum("s", _E, Sum(kronecker_delta("s", 1), kronecker_delta("s", 3)))
+    # (fix round 10, item 5 (e): the positions were 1 and 3; the first position of a frame needs no requirement
+    # any more, so the row uses 2 and 3, and the mixed row below pins that 1 adds none)
+    lhs = _sum("s", _E, Sum(kronecker_delta("s", 2), kronecker_delta("s", 3)))
     result = prove(lhs, Integer(2), engine=_engine(), registry=_REG)
     assert result.status == "CLOSED"
     first, second = _index_requirements(result)
-    assert first.startswith("1 is an index of the frame e") and second.startswith("3 is an index of the frame e")
+    assert first.startswith("2 is an index of the frame e") and second.startswith("3 is an index of the frame e")
     assert _closed(lhs, Integer(2)) == list(PATHS)
     assert _closed(lhs, _ONE) == [] and _closed(lhs, Integer(3)) == []
+    mixed = _sum("s", _E, Sum(kronecker_delta("s", 1), kronecker_delta("s", 3)))
+    result = prove(mixed, Integer(2), engine=_engine(), registry=_REG)
+    assert result.status == "CLOSED"
+    (only,) = _index_requirements(result)
+    assert only.startswith("3 is an index of the frame e")
 
 
 def test_an_explicit_range_of_positions_lies_in_the_frame_under_their_requirements():
     inner = _sum("s", _E, kronecker_delta("s", "c"))
     lhs, rhs = _sum("c", (1, 2), inner), _sum("c", (1, 2), _ONE)
     assert _closed(lhs, rhs) == list(PATHS)
-    assert len(_index_requirements(prove(lhs, rhs, engine=_engine(), registry=_REG))) == 2
+    # one requirement, for the position 2 (fix round 10, item 5 (e): the first position needs none; it was 2)
+    (only,) = _index_requirements(prove(lhs, rhs, engine=_engine(), registry=_REG))
+    assert only.startswith("2 is an index of the frame e")
+    wider = prove(_sum("c", (2, 3), inner), _sum("c", (2, 3), _ONE), engine=_engine(), registry=_REG)
+    assert wider.status == "CLOSED" and len(_index_requirements(wider)) == 2
     # a position below the base in the range: the range is not inside the frame
     assert _closed(_sum("c", (0, 1), inner), _sum("c", (0, 1), _ONE)) == []
     # and the frame is not inside the range (its rank is not known): the other direction stays open

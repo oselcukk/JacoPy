@@ -149,7 +149,7 @@ print(jacopy.to_latex(data.evaluate(MA.curvature_component_formula(nabla, fr, 1,
 |---|---|---|---|---|
 | $R^1{}_{212}$ when $\Gamma^1_{12}=f$ | `data.evaluate(MA.curvature_component_formula(nabla, fr, 1, 2, 1, 2), registry=reg)` | expression, registry | $-e_{2}(f)$ | |
 | $Ric_{22}$ with the same data | `data.evaluate(MA.ricci_component(nabla, fr, 2, 2), registry=reg, engine=eng_dec)` | `engine`: engine with frame completeness declared | $-e_{2}(f)$ | With the default engine the $R$ node stays unexpanded; the `decompositions` declaration is needed |
-| $g_{22}$ | `data2.metric_component(("2", "2"))` | key: the stored texts of an index pair | $h$ | |
+| $g_{22}$ | `data2.metric_component((2, 2))` | key: an index pair, written as for the setters (`(2, 2)`, `("2", "2")`) | $h$ | `None` for a component that was not given |
 | $g(e_2,e_2)$ | `data2.evaluate(g(fr.field(2), fr.field(2)), registry=reg)` | | $h$ | |
 
 An integer index is a **position** of the frame; `2`, `"2"` and `Integer(2)` are one label. A frame's
