@@ -11,6 +11,15 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG F26-MEK, item 5d: an unknown denominator gets an honest verdict)
+
+- The inverse of a compound base nobody shows zero or nonzero closes nothing: `0·J^(−1) = 0` with `J` the declared
+  Poisson Jacobi sum (zero, but no engine proves it) was CLOSED under the false record "J is nonzero". A chain that
+  reaches its goal only under the `b ≠ 0` / `b > 0` condition of a COMPOUND base is now RESIDUAL, with the conditions
+  in `ProofResult.closes_if` and as `closes if:` lines of `summary()`; a PLAIN base (no child, no slot:
+  `power_domain.plain_base`) still closes under its recorded condition. Engineless entries (`certify`,
+  `ProofResult.from_chain`) follow the same rule.
+
 ### Fixed (K-SAG F26-MEK, item 6: every tree pass descends through one edge definition)
 
 - The same statement closed under one naming of its symbols and not under another:

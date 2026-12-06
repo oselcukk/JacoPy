@@ -127,11 +127,17 @@ def test_there_are_at_least_forty_identities_over_three_engines():
 def test_true_identities_with_nonzero_denominators_close(names):
     reg, rows = _rows(names)
     bad = []
+    closed = 0
     for engine_name, label, lhs, rhs, eng in rows:
         r = prove(lhs, rhs, engine=eng, registry=reg, max_steps=4000)
-        if r.status != "CLOSED":
+        closed += r.status == "CLOSED"
+        # a true identity is never refused: its chain reaches the goal. Over a plain denominator it is CLOSED;
+        # over a compound one nobody shows nonzero ((1 + {f,h})^-1, (f + h)^-1, (f^2 + 1)^-1) it closes only under
+        # the recorded condition — a RESIDUAL naming it (K-SAG F26-MEK item 5d)
+        if not (r.status == "CLOSED" or (r.status == "RESIDUAL" and r.closes_if)):
             bad.append((engine_name, label, r.status, (r.reason or "")[:160]))
     assert bad == []
+    assert closed >= 30, closed
 
 
 @pytest.mark.parametrize("names", NAME_SETS, ids=lambda n: n[0].replace(" ", "-"))

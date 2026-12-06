@@ -65,7 +65,40 @@ from jacopy.core.expr import Expr, Power, Product
 from jacopy.core.numeral import Reading, numeral_value, writable
 from jacopy.proof.judgment import FULL, Mode, Status, Verdict
 
-__all__ = ["power_domain", "base_value", "is_zero", "expression_conditions", "non_natural_powers"]
+__all__ = ["power_domain", "base_value", "is_zero", "expression_conditions", "non_natural_powers", "plain_base",
+           "negative_exponent"]
+
+
+def plain_base(b) -> bool:
+    """Is ``b`` a PLAIN base of an inverse (K-SAG F26-MEK item 5d; Oğuzhan's three verdicts of 2026-12-06): a node
+    with no edge at all — no child and no slot (:func:`jacopy.core.fields.edges`): a named function, a slotless
+    atom. THE one criterion between a plain and a compound base, asked of the base's type and edges only (never its
+    name or its text).
+
+    A plain base no judge shows zero is a symbol the caller may take nonzero: its inverse closes under the recorded
+    condition ``b ≠ 0``. A compound base — a sum, a product, a power, an application, a bracket value with slots — may
+    be a zero no judge shows (a Jacobi sum, a commutator that vanishes by a structure's axiom): a proof that rests on
+    its ``b ≠ 0`` condition is not CLOSED, it is RESIDUAL and states that it closes if ``b ≠ 0``
+    (:func:`jacopy.proof.result.compound_base_conditions`)."""
+    from jacopy.core.fields import edges
+
+    if not isinstance(b, Expr):
+        return False
+    try:
+        return not edges(b)
+    except Exception:  # noqa: BLE001 - a node whose edges cannot be read is no plain base
+        return False
+
+
+def negative_exponent(p: Expr, registry) -> bool:
+    """Is ``p`` a library power whose exponent THE library reads as NEGATIVE (exact, or a closed constant with a
+    proved negative sign; FULL mode, :func:`base_value`)? Exactly the powers of a base that has no inverse when it is
+    zero: ``b^(−1)``, ``b^(−1/2)``; never ``0^(1/2)`` (defined) nor a symbolic exponent (its zero base turns the
+    condition into ``e > 0``)."""
+    if type(p) is not Power:
+        return False
+    ev = base_value(p.exp, registry, mode=FULL)
+    return (ev.kind == "exact" and ev.value < 0) or (ev.kind == "unevaluated" and ev.sign == -1)
 
 
 def base_value(b: Expr, registry, *, mode: Mode) -> Reading:

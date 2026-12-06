@@ -106,7 +106,9 @@ def test_the_inner_proof_never_rests_on_the_free_index_convention(k):
     for rng in ((3,), (3, 4)):
         lhs = IndexedSum(FrameIndex(k.c), rng, P(D, inv(D)))
         r = prove(lhs, IndexedSum(FrameIndex(k.c), rng, ONE), engine=eng, registry=k.reg)
-        assert r.status == "CLOSED", (rng, r.status, r.reason)
+        # no INVALID: the chain reaches the goal; D is a compound base nobody shows nonzero, so the goal closes only
+        # under its recorded condition — a RESIDUAL naming it (K-SAG F26-MEK item 5d)
+        assert r.status == "RESIDUAL" and r.closes_if, (rng, r.status, r.reason)
         # the inner proof's records stay out of the outer result
         assert not any(a.kind == "index" for a in r.requires), rng
 

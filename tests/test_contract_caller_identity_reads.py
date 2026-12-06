@@ -657,7 +657,9 @@ def test_a_caller_compound_is_inverted_under_a_recorded_assumption_like_every_ca
             assert any("nonzero" in str(x) for x in r.requires), (path, c)
         assert _status(c, Z, reg, path) != "CLOSED"
     r = prove(Product(Power(MySum(f, g), Integer(-1)), MySum(f, g)), ONE, engine=tangent_engine(registry=reg), registry=reg)
-    assert r.status == "CLOSED" and any("nonzero" in str(x) for x in r.requires)
+    # a compound base nobody shows nonzero closes nothing (K-SAG F26-MEK item 5d): the recorded assumption is what the
+    # goal closes under, as for every compound base
+    assert r.status == "RESIDUAL" and any("nonzero" in str(x) for x in r.closes_if)
 
 
 def test_a_caller_compound_of_numerals_is_no_number():

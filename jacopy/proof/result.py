@@ -558,6 +558,10 @@ class ProofResult:
     #: the auxiliary records the proof established and cited on the way
     #: (a repair loop's bracket identities) — metadata
     lemmas: Tuple[object, ...] = field(default=(), compare=False)
+    #: a RESIDUAL whose chain reaches the goal under conditions no judge discharged: the ``b ≠ 0`` / ``b > 0``
+    #: records of a COMPOUND base's inverse (:func:`compound_base_conditions`; K-SAG F26-MEK item 5d) — the goal
+    #: closes if they hold. Also in ``requires``; empty for every other verdict
+    closes_if: Tuple[Assumption, ...] = ()
 
     def __post_init__(self) -> None:
         if self.chain is None:
@@ -580,6 +584,11 @@ class ProofResult:
             raise ValueError("an UNVERIFIED result states why its chain cannot be replayed (reason)")
         if self.status in ("RESIDUAL", "BUDGET") and self.residual is None:
             raise ValueError(f"a {self.status} result must record its residual")
+        if not isinstance(self.closes_if, tuple) or not all(isinstance(a, Assumption) for a in self.closes_if):
+            raise TypeError("ProofResult.closes_if is a tuple of Assumption records")
+        if self.closes_if and self.status != "RESIDUAL":
+            raise ValueError("only a RESIDUAL result closes under conditions (closes_if); "
+                             f"a {self.status} result carries its records in requires")
 
     # ---- views ------------------------------------------------------- #
 
@@ -652,6 +661,9 @@ class ProofResult:
             lines.append(f"  residual (unreduced, NOT a disproof): {self.residual._repr_inner()}")
         if self.status == "INVALID" or (self.reason and self.status == "RESIDUAL"):
             lines.append(f"  reason: {self.reason}")
+        for a in self.closes_if:
+            # the conditions the reached chain rests on: the goal closes if they hold (K-SAG F26-MEK item 5d)
+            lines.append(f"  closes if: {a}")
         if self.generality == "instance":
             lines.append("  generality: instance — this certificate is not a general theorem")
         else:
@@ -1221,11 +1233,9 @@ def engine_zero_reason(p, registry, engine) -> Optional[str]:
     :func:`~jacopy.proof.kernel.power_domain.base_value`): a zero base has no negative power, while ``0^(1/2)``
     is defined and a zero base of a symbolic exponent turns the condition into ``e > 0``."""
     from jacopy.core.numeral import written
-    from jacopy.proof.judgment import FULL
-    from jacopy.proof.kernel.power_domain import base_value
+    from jacopy.proof.kernel.power_domain import negative_exponent
 
-    ev = base_value(p.exp, registry, mode=FULL)
-    if not ((ev.kind == "exact" and ev.value < 0) or (ev.kind == "unevaluated" and ev.sign == -1)):
+    if not negative_exponent(p, registry):
         return None
     zero = engine_zero(p.base, registry, engine)
     if zero is None:
@@ -1817,6 +1827,21 @@ def certify(
                 status="RESIDUAL", residual=residual if residual is not None else _difference(lhs, rhs),
                 reason="the chain relies on registry declarations the goal's registry does not make: "
                        + "; ".join(unmet_why), **common)
+    if not unverified:
+        # THE third verdict of an inverse (K-SAG F26-MEK item 5d; Oğuzhan, 2026-12-06): a chain that reaches the goal
+        # only under ``b ≠ 0`` for a COMPOUND base no judge showed nonzero (nor zero: that refused the goal above) is
+        # no CLOSED proof — the base may be a zero no judge shows (a Jacobi sum). RESIDUAL, with the conditions it
+        # closes under; with or without the proving engine (an engineless entry included: K2)
+        pending = compound_base_conditions(req, reg)
+        if pending:
+            from jacopy.core.numeral import written
+
+            bases = "; ".join(dict.fromkeys(written(b) for _, b in pending))
+            return ProofResult(
+                status="RESIDUAL", residual=residual if residual is not None else _difference(lhs, rhs),
+                reason=f"the chain reaches the goal only if {bases} is nonzero, and no judge shows that compound base "
+                       "nonzero (nor zero): the goal closes if the conditions below hold",
+                closes_if=tuple(dict.fromkeys(a for a, _ in pending)), **common)
     token = _SEAL.set(goal)
     try:
         if unverified:
@@ -2406,6 +2431,26 @@ def _refuted_requirement(req, registry) -> Optional[str]:
                 if why is not None:
                     return why
     return None
+
+
+def compound_base_conditions(requires, registry) -> Tuple[Tuple["Assumption", Expr], ...]:
+    """The records of ``requires`` that state the condition of an inverse of a COMPOUND base — a caller condition a
+    judge recorded about a power whose exponent THE library reads negative
+    (:func:`~jacopy.proof.kernel.power_domain.negative_exponent`: ``b ≠ 0``, ``b > 0``) and whose base is not plain
+    (:func:`~jacopy.proof.kernel.power_domain.plain_base`) — as ``(record, base)`` pairs (K-SAG F26-MEK item 5d).
+    Read off the record's typed subject (the power), never its text."""
+    from jacopy.core.expr import Power
+    from jacopy.core.trust import UserDeclaration
+    from jacopy.proof.kernel.power_domain import negative_exponent, plain_base
+
+    out = []
+    for a in requires:
+        for fact in user_facts_of((a,)):
+            if (type(fact) is UserDeclaration and fact.attr is None and isinstance(fact.statement, str)
+                    and type(fact.subject) is Power and not plain_base(fact.subject.base)
+                    and negative_exponent(fact.subject, registry)):
+                out.append((a, fact.subject.base))
+    return tuple(out)
 
 
 def step_conditions_step(start: Expr, step_log, steps: Sequence[ProofStep] = ()) -> Optional[ProofStep]:

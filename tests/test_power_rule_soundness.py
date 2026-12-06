@@ -114,6 +114,8 @@ CASE_NAMES = [
     "X(f^(1/2)) = 1/2 f^(-1/2) X(f)", "X(f^(-1)) = -f^(-2) X(f)", "X(f^(3/2)) = 3/2 f^(1/2) X(f)",
     "X(f^(1/3)) = 1/3 f^(-2/3) X(f)", "X(sqrt f) sqrt f = 1/2 X(f)", "(-8)^(1/3) = -2", "2^(-1) = 1/2",
 ]
+#: the cases that invert a power of f (a compound base, K-SAG F26-MEK item 5d): RESIDUAL under their conditions
+COMPOUND_INVERSES = ("(f^(1/2))^(-2) = f^(-1)", "(f^(-1))^(-1) = f")
 
 
 def test_every_case_is_parametrized(env):
@@ -127,7 +129,12 @@ def test_power_rewrite_sound_and_its_conditions_necessary(env, name):
     lhs, rhs, expected = _cases(env)[name]
     f, g, X = env["f"], env["g"], env["X"]
     res = prove(lhs, rhs, engine=env["eng"], registry=env["reg"])
-    assert res.status == "CLOSED", (name, res.status, res.reason)
+    if name in COMPOUND_INVERSES:
+        # the inverse of a power of f is the inverse of a compound base: the chain reaches the goal and closes only
+        # under the recorded conditions — a RESIDUAL naming them (K-SAG F26-MEK item 5d); they are read below as before
+        assert res.status == "RESIDUAL" and res.closes_if, (name, res.status, res.reason)
+    else:
+        assert res.status == "CLOSED", (name, res.status, res.reason)
     codes = _condition_codes(res, f)
     assert codes == expected, (name, codes)
     # (a) every condition satisfied: AGREE, in several random positive models

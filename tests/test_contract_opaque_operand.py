@@ -1183,7 +1183,12 @@ def test_the_placeholder_stands_as_the_twin_where_the_extra_refusals_stood(row):
             reg = make(reg)
         eng = tangent_engine(registry=reg)
         res = _run("prove", *goal, eng=eng, reg=reg)
-        assert _closed(res), (label, goal)
+        if "^-1" in label:
+            # the inverse of the compound f + g closes only under its recorded condition, for the caller's node and
+            # its twin alike: a RESIDUAL naming it (K-SAG F26-MEK item 5d)
+            assert res.status == "RESIDUAL" and res.closes_if, (label, goal, res.status)
+        else:
+            assert _closed(res), (label, goal)
         assert not _has_placeholder(res)
 
 

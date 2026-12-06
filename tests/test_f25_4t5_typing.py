@@ -481,7 +481,12 @@ def test_the_inverse_of_an_undecided_base_is_assumed_nonzero(inverses):
         for lhs, rhs in _goals(P):
             for method in ("expand", "search"):
                 res = prove(lhs, rhs, engine=eng, registry=reg, method=method)
-                assert res.status == CLOSED, (base, lhs, method)
+                # a plain base closes under the assumption; the compound f + g closes only if it holds: a RESIDUAL
+                # naming it (K-SAG F26-MEK item 5d)
+                if base is f:
+                    assert res.status == CLOSED, (base, lhs, method)
+                else:
+                    assert res.status == "RESIDUAL" and res.closes_if, (base, lhs, method, res.status)
                 assert any("is nonzero (invertible)" in str(r) and base._repr_inner() in str(r)
                            for r in res.requires), res.requires
     # a nonzero numeral base needs no assumption
