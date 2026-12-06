@@ -71,7 +71,9 @@ def _run_inside(work, outer_range=(1, 2)):
     seen: dict = {}
     eng = _engine()
     eng.register(_Probe(work, seen))
-    marker = _sum("t", (9,), _F)  # mentions no c
+    # the carrier site: mentions no c, and no rule rewrites it before the probe is asked — its range lists a name
+    # beside a position, so the sum is not counted (fix round 10b: Σ_{t∈(9,)} f is counted to f)
+    marker = _sum("t", ("q", 9), _F)
     eng.expand(_sum("c", outer_range, marker))
     assert seen and seen["site"].binder_of(_C) is not None
     return seen["out"]
@@ -180,7 +182,7 @@ def test_the_site_is_left_as_it_was_found():
     eng = _engine()
     eng.register(_Raises())
     try:
-        eng.expand(_sum("c", (1, 2), _sum("t", (9,), _F)))
+        eng.expand(_sum("c", (1, 2), _sum("t", ("q", 9), _F)))  # a carrier no rule rewrites (not counted)
     except _Boom:
         pass
     else:  # pragma: no cover - the probe must raise

@@ -7,7 +7,8 @@ label:
 
 * is this label in this range? — :func:`member`;
 * is every label of this range in that one? — :func:`subset`;
-* is this range empty? — :func:`empty`.
+* is this range empty, and how many labels does it hold? — :func:`empty`,
+  :func:`count`.
 
 Labels. An :class:`IndexLabel` is a POSITION (an integer) or a NAME (a
 symbol). :func:`index_label` is the one constructor from what a caller
@@ -586,11 +587,34 @@ class inherit_site:
 IN, OUT, UNKNOWN = "in", "out", "unknown"
 
 
-def empty(range_) -> bool:
-    """Is the range known to hold no label? Only an explicit range that lists none: the sum over it is the empty
-    sum, ``0``, whatever is summed. The unrestricted range, a frame and an opaque range are not empty."""
+def count(range_) -> Optional[int]:
+    """THE counting judgment: how many labels does the range hold — the number of terms of a sum over it — or
+    ``None`` when that is not known. An explicit range is a SET of labels (a label is listed once), so its
+    number of labels is the number of DIFFERENT values its labels denote:
+
+    * it lists no label: 0 (the empty sum);
+    * it lists exactly one label: 1 — a position, or a NAME: ``{c}`` has one element whatever ``c`` denotes,
+      free or bound, an index of some frame or not;
+    * it lists positions only: as many as it lists (two positions are two labels);
+    * a name beside another label: not known. ``(c, d)`` has one element where ``c`` and ``d`` denote one
+      position and two otherwise, ``(c, 1)`` one where ``c`` is 1; nothing here says two labels differ, so
+      such a range is not counted (``(c, c)`` cannot be written: the second ``c`` is the same label).
+
+    The unrestricted range and an opaque range hold an unknown number of labels, and a frame is not counted
+    here (its index set is known when its rank is declared; no rule asks)."""
     listed = index_range(range_)
-    return type(listed) is LabelSet and not len(listed)
+    if type(listed) is not LabelSet:
+        return None
+    if len(listed) <= 1 or listed.all_positions:
+        return len(listed)
+    return None
+
+
+def empty(range_) -> bool:
+    """Is the range known to hold no label (:func:`count` 0)? Only an explicit range that lists none: the sum
+    over it is the empty sum, ``0``, whatever is summed. The unrestricted range, a frame and an opaque range
+    are not empty."""
+    return count(range_) == 0
 
 
 def _position_in_frame(k: int, frame: FrameRange) -> str:
@@ -1081,6 +1105,7 @@ __all__ = [
     "UNKNOWN",
     "claim_requirements",
     "close_claims",
+    "count",
     "dummy_label",
     "empty",
     "enter_site",

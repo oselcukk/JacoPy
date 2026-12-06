@@ -11,6 +11,22 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Added (K-SAG Phase 2.6, lane T fix round 10b: a constant term is counted over an explicit range of known size)
+
+- `Σ_{a∈S} t = |S|·t` for a term `t` that does not depend on the bound index, when the number of labels of the
+  explicit range `S` is known: `Σ_{a∈(c)} 1 = 1`, `Σ_{a∈(1,2,3)} f = 3·f`. The indexed-sum linearity rule
+  (`IndexedSumLinearityDefinition`) fires on such a sum; before, a sum of a term free of its index stayed as
+  it was over every range but the empty one, and a true statement that needs the count did not close
+  (`Σ_{c∈h} Σ_{a∈(c)} 1 = Σ_{d∈h} Σ_{a∈(c)} 1`; gate r10's row `Σ_{d∈h} Σ_{a∈(c)} Σ_{s∈e} δ^s_a = Σ_{c∈h} Σ_{a∈(c)} 1`,
+  which now closes under "c is an index of the frame e").
+- The number is asked of one judgment, `jacopy.core.index.count` (`empty` is `count == 0`). A range is a SET of
+  labels: a range that lists exactly one label holds one — a position or a NAME, `{c}` has one element whatever
+  `c` denotes — and a range of positions holds as many as it lists. A name beside another label is not counted:
+  `(c, d)` has one element where `c = d` and two otherwise, `(c, 1)` likewise, so `Σ_{a∈(c,d)} 1 = 2` does not
+  close (nor `= 1`). A frame, the unrestricted range and an opaque range are not counted.
+- Sums over explicit ranges of positions with a term free of the index now normalize to the multiple
+  (`Σ_{c∈(1,2)} f` is `2·f`).
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 10b: the record of a claim does not follow the order of a set)
 
 - The collector of what a replayed chain states of its free variables (`jacopy.core.index.state_claim`) walked the

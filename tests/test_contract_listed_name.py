@@ -278,18 +278,34 @@ def test_a_step_under_a_binder_records_the_binders_its_range_names():
 
 
 def test_a_firing_whose_record_would_name_two_variables_alike_is_not_made():
-    """Σ_{c∈(t,)} Σ_{t∈(1,)} Σ_{s∈e1} δ^s_c = Σ_{c∈(t,)} Σ_{t∈(1,)} 1 needs the OUTER t to be an index of e1 (rank
-    1); the site is under another t. A record names its variables: the hypothesis about the outer t would read
-    as one about the inner t, which the inner binder meets. With the inner sum over u the statement closes
-    under its requirement."""
-    def both(inner_label):
+    """Σ_{c∈(t,)} Σ_{t∈(1,)} Σ_{s∈e1} δ^s_c e_s(e_t f) = Σ_{c∈(t,)} Σ_{t∈(1,)} e_c(e_t f) needs the OUTER t to be an
+    index of e1 (rank 1); the site is under another t, which its summand mentions. A record names its variables:
+    the hypothesis about the outer t would read as one about the inner t, which the inner binder meets. With the
+    inner sum over u the statement closes under its requirement.
+
+    (Fix round 10b: the summand now DEPENDS on the inner index. With a summand that does not — the first form of
+    this test, ``Σ_{s∈e1} δ^s_c`` — the inner sum is counted away, ``Σ_{t∈(1,)} X = X``, before the contraction,
+    which is then under the outer binder alone: that statement closes, under the requirement about the outer
+    t, and never without it.)"""
+    from jacopy.algebra.derivation import Act
+
+    def both(inner_label, depends=True):
         wrap = lambda body: _sum("c", ("t",), _sum(inner_label, (1,), body))  # noqa: E731
-        return wrap(_sum("s", _E1, kronecker_delta("s", "c"))), wrap(_ONE)
+        if not depends:
+            return wrap(_sum("s", _E1, kronecker_delta("s", "c"))), wrap(_ONE)
+        on = lambda label: Act(_E1.field(label), Act(_E1.field(inner_label), _F))  # noqa: E731
+        return wrap(_sum("s", _E1, Product(kronecker_delta("s", "c"), on("s")))), wrap(on("c"))
 
     assert _closed(*both("t")) == []
     res = prove(*both("u"), engine=_engine(), registry=_REG)
     assert res.status == "CLOSED" and len(_index_requirements(res)) == 1
     assert _index_requirements(res)[0].startswith("t is an index of the frame e")
+    # the counted form: closed on every path, each time under the one requirement about the outer t
+    assert _closed(*both("t", depends=False)) == list(PATHS)
+    for inner in ("t", "u"):
+        res = prove(*both(inner, depends=False), engine=_engine(), registry=_REG)
+        assert res.status == "CLOSED" and len(_index_requirements(res)) == 1
+        assert _index_requirements(res)[0].startswith("t is an index of the frame e")
 
 
 def test_a_theorem_about_a_listed_name_is_not_cited_under_another_range():

@@ -7,7 +7,9 @@ these are their definitional semantics:
 
 * :class:`IndexedSumLinearityDefinition` — ``Σ_s (a + b) → Σ_s a +
   Σ_s b``, ``Neg`` pull-out, ``Σ_s 0 → 0``, the sum over the empty
-  range ``→ 0``, and pulling out factors free of the bound index.
+  range ``→ 0``, pulling out factors free of the bound index, and
+  counting a term that does not depend on the bound index over an
+  explicit range of known size (``Σ_{a∈(c)} 1 → 1``).
 * :class:`IndexedSumEvalPushInDefinition` — evaluation commutes with
   the (finite) sum: ``(Σ_s ω_s)(X…) → Σ_s ω_s(X…)`` (guarded: the
   arguments must not capture the bound index).
@@ -32,7 +34,7 @@ from __future__ import annotations
 from typing import Optional
 
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
-from jacopy.core.index import empty
+from jacopy.core.index import count, empty
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing, pairing_roles, with_role_replaced
@@ -96,15 +98,37 @@ class IndexedSumLinearityDefinition(Definition):
     the middle is moved to the front only when it and every factor it
     passes are scalar functions (which commute); e.g.
     ``Σ_s ⟨e^s,v⟩·ρ(w)·B_s`` keeps ``ρ(w)`` inside — pulling it out
-    would make it act on ``⟨e^s,v⟩`` too (a spurious Leibniz term)."""
+    would make it act on ``⟨e^s,v⟩`` too (a spurious Leibniz term).
+
+    A term that does not depend on the bound index at all is counted:
+    ``Σ_{s∈S} t → |S|·t`` when the number of labels of the range is known
+    (THE counting judgment :func:`jacopy.core.index.count`: an explicit
+    range that lists one label, or positions only; ``Σ_{a∈(c)} 1 → 1``,
+    ``Σ_{a∈(1,2,3)} f → 3·f``). Over a range whose number of labels is not
+    known — a frame, the unrestricted range, an explicit range with a name
+    beside another label (``(c, d)`` is one label where ``c = d``) — such a
+    sum stays as it is."""
 
     name = ("indexed sum linearity: Σ_s(a + b) = Σ_s a + Σ_s b, free prefix/suffix factors pull out, "
+            "a term free of the bound index is counted over an explicit range of known size, "
             "the empty sum is 0")
     anchor = IndexedSum
 
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
         self._registry = registry
         self._memo = None  # (expr, split) of the last matches() call
+
+    @staticmethod
+    def _counted(expr: IndexedSum) -> Optional[int]:
+        """How many times the sum adds its body, when the body does not
+        depend on the bound index and the range's number of labels is known
+        and not 0 (the empty sum is 0 whatever the body is); else ``None``."""
+        from jacopy.core.binding import occurs_free
+
+        n = count(expr.range_)
+        if not n or occurs_free(expr.dummy, expr.body):
+            return None
+        return n
 
     def _scalar(self, x: Expr) -> bool:
         from jacopy.central.calculus.scalars import is_scalar_function
@@ -155,6 +179,8 @@ class IndexedSumLinearityDefinition(Definition):
         body = expr.body
         if isinstance(body, (Sum, Neg)) or body == Integer(0) or empty(expr.range_):
             return True
+        if self._counted(expr) is not None:
+            return True
         if isinstance(body, Product):
             split = self._split(expr)
             self._memo = (expr, split)
@@ -175,6 +201,14 @@ class IndexedSumLinearityDefinition(Definition):
             return Sum(*(rebuilt(c) for c in body.children))
         if isinstance(body, Neg):
             return Neg(rebuilt(body.arg))
+        n = self._counted(expr)
+        if n is not None:
+            # the same term, once per label of the range: n·t (n ≥ 1)
+            if n == 1:
+                return body
+            if body == Integer(1):
+                return Integer(n)
+            return Product(Integer(n), *(body.children if isinstance(body, Product) else (body,)))
         split = self._split(expr)
         if split is None:
             return expr
