@@ -11,6 +11,35 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 10b: a step records every free index name it mentions)
+
+- A lemma about two or more free index names proved by the default `prove` could not be cited, not even for its
+  own claim (`Σ_s δ^s_c e_s(f) + Σ_t δ^t_b e_t(h) = e_c(f) + e_b(h)`: the lemma CLOSED, its citation RESIDUAL).
+  The step of the whole expression that restates a rewrite made at one of its sites carried the local step's
+  records only; a name standing in the untouched context (`b`, while the first contraction is about `c`) had no
+  record, which reads "a fact about that one name", and the next step's hypothesis about `b` then left the claim
+  without a usable record. Completeness only: no false statement closed. The same goals of the library proved by
+  the default `prove` (torsion, connection form, curvature, second Cartan equation on a frame) were affected; the
+  library's own proofs of them use local steps and were not.
+- One function now derives a step's index record from its expression, `jacopy.core.index.step_record`: what the
+  producer established of the variables its own equality is about, and a schema record (the unrestricted range:
+  "for every value") for every other free index name the step mentions. It is used wherever an equality is
+  stated as a step of a larger expression, and three places that lost such a name go through it:
+  the whole-expression step (`jacopy.core.index.restated`); the replay of a local step at a site of the running
+  expression, when it collects the record of a chain (a chain of local steps about `c` inside an expression that
+  also mentions `b` was not cited under `Σ_b`; this holds for an object equality, by congruence — an equality
+  that holds only applied to the members of a domain states nothing of the names of the argument it is applied
+  to, as before); and a rule fired on a site whose caller nodes are typed
+  placeholders (a name inside a caller's node had no record, its library twin had one). The pass and identity
+  steps (`schema_records`) are the same derivation.
+- The firing gate tries the free index names of a site together, as before; when the rule is no schema in all of
+  them it now adds them one at a time and keeps those it still fires alike with (what is recorded passed one
+  trial together). Before, one name-dependent name left every other name of the site without a record: a
+  caller's rule about the one name `c` (`e_c(X) = k·X`) made a step that could not be used under a sum over a
+  bystander `b`.
+- `jacopy.core.index.index_names` returns the names in their own order (it returned them in the order of its
+  argument, mostly a set).
+
 ### Breaking (K-SAG Phase 2.6, lane T fix round 10: an index name does not start like a number)
 
 - An index label that starts with a digit (of any script), a sign or a point without being the canonical decimal of

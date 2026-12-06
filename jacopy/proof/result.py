@@ -462,28 +462,31 @@ def _hashable(x):
         return repr(x)
 
 
-def _facts_under(local: ProofStep, scope) -> tuple:
-    """The facts of the local step ``local`` as the step of the WHOLE
-    expression states them, ``scope`` being the binders between the root
-    and the local step's site: every registry fact as it is; of the label
-    requirements (:class:`~jacopy.core.index.IndexRequirement`) only those
-    the binders do not meet — THE scope check
-    (:func:`jacopy.core.index.usable`): a requirement about a variable a
-    binder of the scope binds, with that binder's range inside the
-    requirement's, is discharged; one about a name free in the whole
-    expression is carried on. ``scope`` ``None`` (a caller that does not
-    know the site): the facts as they are."""
+def _facts_under(local: ProofStep, scope, before: Expr, after: Expr) -> tuple:
+    """The facts of the local step ``local`` as the step ``before → after``
+    of the WHOLE expression states them, ``scope`` being the binders between
+    the root and the local step's site: every registry fact as it is, and
+    the index record of the whole step — THE derivation
+    (:func:`jacopy.core.index.restated`): of the local step's label
+    requirements (:class:`~jacopy.core.index.IndexRequirement`) those the
+    binders do not meet (a requirement about a variable a binder of the
+    scope binds, with that binder's range inside the requirement's, is
+    discharged; one about a name free in the whole expression is carried
+    on), and a schema record for every free index name of the whole step
+    the local step does not mention (it stands in the context the rewrite
+    leaves as it is). ``scope`` ``None`` (a caller that does not know the
+    site): the facts as they are."""
     from jacopy.core.binding import free_vars
-    from jacopy.core.index import IndexRequirement, requirements_among, usable
+    from jacopy.core.index import IndexRequirement, requirements_among, restated
 
     facts = tuple(getattr(local, "registry_facts", ()) or ())
-    asked = requirements_among(facts)
-    if scope is None or not asked:
+    if scope is None:
         return facts
-    carried = usable(asked, scope, free_vars(local.before) | free_vars(local.after))
-    if carried is None:  # not reached for a step the gate just admitted at this site: nothing is dropped
+    record = restated(requirements_among(facts), scope, free_vars(local.before) | free_vars(local.after),
+                      free_vars(before) | free_vars(after))
+    if record is None:  # not reached for a step the gate just admitted at this site: nothing is dropped
         return facts
-    return tuple(dict.fromkeys(tuple(f for f in facts if type(f) is not IndexRequirement) + carried))
+    return tuple(dict.fromkeys(tuple(f for f in facts if type(f) is not IndexRequirement) + record))
 
 
 def _whole_step(before: Expr, after: Expr, local: ProofStep, *, at_site: bool = False, scope=None) -> ProofStep:
@@ -500,7 +503,7 @@ def _whole_step(before: Expr, after: Expr, local: ProofStep, *, at_site: bool = 
         before, after, rule=local.rule, justification=local.justification, children=[local],
         provenance_tag=local.provenance_tag, owner=_t_owner_of(local), role=_t_step_role(local),
         cites=getattr(local, "cites", None), key=_t_key_of(local),
-        registry_facts=_facts_under(local, scope),
+        registry_facts=_facts_under(local, scope, before, after),
         source=getattr(local, "source", None),
         validity=local.validity,
     )

@@ -375,18 +375,26 @@ def schema_records(before: Expr, after: Expr, facts=()) -> tuple:
     DECLARED answer among ``facts`` (the answers the producer read) gets no record, the step rests on a
     declaration about that one name. A "nothing declared" answer is the generic case and excludes nothing. The
     firing gate records the same of a rule's firing after trying it on a fresh name; with the record a step
-    may be used under a sum over ``v``, and a claim proved through it is a claim for every ``v``."""
+    may be used under a sum over ``v``, and a claim proved through it is a claim for every ``v``. THE derivation
+    of a step's record from its expression is :func:`jacopy.core.index.step_record`: this producer's own
+    equality is about no name but those of :func:`declared_subjects`."""
     from jacopy.core.binding import free_vars
-    from jacopy.core.index import IndexRequirement, index_names
+    from jacopy.core.index import step_record
 
-    names = index_names(free_vars(before) | free_vars(after))
-    if not names:
-        return ()
+    return step_record(free_vars(before) | free_vars(after), (), declared_subjects(facts))
+
+
+def declared_subjects(facts) -> frozenset:
+    """The variables in the subjects of the DECLARED registry answers among ``facts``: what a producer that
+    reads no label still learned about single names (a declaration about ``e_c`` is about the one name
+    ``c``)."""
+    from jacopy.core.binding import free_vars
+
     about: set = set()
     for f in facts:
         if type(f) is RegistryFact and f.declared:
             about |= free_vars(f.expr)
-    return tuple(IndexRequirement(v, None) for v in sorted(names, key=lambda v: v.key) if v not in about)
+    return frozenset(about)
 
 
 def pass_facts(before: Expr, after: Expr, facts=()) -> tuple:
@@ -427,6 +435,7 @@ __all__ = [
     "RegistryFact",
     "answer",
     "current_context",
+    "declared_subjects",
     "facts_from_log",
     "facts_of",
     "index_records",

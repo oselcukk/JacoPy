@@ -83,29 +83,41 @@ class ChainShape:
         return f"connected ({self.form})" if self.ok else f"not a proof of the claim: {self.reason}"
 
 
-def _used_at(old: Expr, new: Expr, requirements, binders, claim: Optional[dict] = None) -> Optional[tuple]:
+def _used_at(old: Expr, new: Expr, requirements, binders) -> Optional[tuple]:
     """THE scope check of a replayed step (:func:`jacopy.core.index.usable`):
     may the equality ``old = new``, established under ``requirements`` (the
     step's :class:`~jacopy.core.index.IndexRequirement` records), be used at
     a site under ``binders``? ``None`` when it may not — a binder there
     captures a variable the step is not a schema in, or ranges outside the
     step's requirement, or a label free there does not meet it; otherwise
-    the requirements the use carries on to the claim. ``claim`` (a
-    collector, :attr:`ChainShape.claim`): what the use states of each
-    variable it leaves free — its requirements, or ``None`` once a step
-    mentions the variable with none."""
-    from jacopy.core.index import scope_under, state_claim, usable
+    the requirements the use carries on to the claim."""
+    from jacopy.core.index import scope_under, usable
 
     scope = scope_under(binders)
-    if not scope and not requirements and claim is None:
+    if not scope and not requirements:
         return ()
     from jacopy.core.binding import free_vars
 
-    free = free_vars(old) | free_vars(new)
-    carried = usable(requirements, scope, free) if scope or requirements else ()
-    if carried is not None and claim is not None:
-        state_claim(claim, requirements, scope, free)
-    return carried
+    return usable(requirements, scope, free_vars(old) | free_vars(new))
+
+
+def _state(claim: dict, old: Expr, new: Expr, requirements, binders, whole=None) -> None:
+    """Collect in ``claim`` (:attr:`ChainShape.claim`) what the admitted use
+    of ``old = new`` at a site under ``binders`` states of each variable it
+    leaves free — its requirements, or that the chain is a fact about that
+    one name once a step mentions the variable with none
+    (:func:`jacopy.core.index.state_claim`). ``whole``: ``(before, after)``
+    of the running expression when an OBJECT equality was used at a site
+    INSIDE it — the replayed equality is the one of the whole expression,
+    a schema in every name only the context of the site mentions; ``None``
+    when the step restates the whole running expression, and for an
+    applied equality (it holds on its domain only: the names of the
+    argument it is applied to are no mere context)."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.index import scope_under, state_claim
+
+    inside = None if whole is None else free_vars(whole[0]) | free_vars(whole[1])
+    state_claim(claim, requirements, scope_under(binders), free_vars(old) | free_vars(new), inside)
 
 
 def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, requirements=(), carried=None, claim=None):
@@ -121,10 +133,12 @@ def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, requirements
     and one made under a sum over an explicit set is not one about a free
     label (made under a sum over a frame it is the free statement under "c
     is an index of that frame", which the use carries on). The requirements
-    the use carries on are appended to ``carried``."""
+    the use carries on are appended to ``carried``; what the use states of
+    the variables of the whole expression is collected in ``claim``
+    (:func:`_state`)."""
     from jacopy.core.traverse import iter_sites
     from jacopy.proof.registry_facts import current_context
-    from jacopy.proof.validity import UNIVERSAL, apply_at
+    from jacopy.proof.validity import UNIVERSAL, Universal, apply_at
 
     v = UNIVERSAL if validity is None else validity
     ctx = current_context()
@@ -133,12 +147,20 @@ def _replace_first(expr: Expr, old: Expr, new: Expr, validity=None, requirements
         hit = apply_at(v, old, new, site, registry)
         if hit is None:
             continue
-        more = _used_at(old, new, requirements, binders, claim)
+        more = _used_at(old, new, requirements, binders)
         if more is None:
             continue
+        out = rebuild(hit)
+        if claim is not None:
+            # an OBJECT equality used at a site is the equality of the whole expression for every value of a
+            # name only the context mentions (congruence). An applied equality is not: its site is
+            # ``Act(old, a)`` and it holds for the ``a`` of its domain only, so the names of ``a`` are no
+            # mere context and nothing is stated of them
+            inside = (expr, out) if isinstance(v, Universal) else None
+            _state(claim, old, new, requirements, binders, whole=inside)
         if carried is not None:
             carried.extend(more)
-        return rebuild(hit)
+        return out
     return None
 
 
@@ -160,12 +182,14 @@ def replay(start: Expr, steps, carried: Optional[list] = None,
     for i, s in enumerate(steps):
         asked = _requirements(s)
         if same_value(s.before, cur):
-            more = _used_at(s.before, s.after, asked, (), claim)
+            more = _used_at(s.before, s.after, asked, ())
             if more is None:
                 return None, (
                     f"step {i} [{s.rule}] was established under a requirement that does not hold where it is "
                     "used: " + "; ".join(r.describe() for r in asked)[:240]
                 )
+            if claim is not None:
+                _state(claim, s.before, s.after, asked, ())
             if carried is not None:
                 carried.extend(more)
             cur = s.after

@@ -749,9 +749,14 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
       different names (a capture guard α-renames only when names clash):
       both rewrites are equalities, the rule's own responsibility.
     * The other free index names the firing is about are tried in the same
-      renaming (one trial match); a firing that is no schema in them is a
-      fact about those names — admitted where they are free, recorded
-      without them.
+      renaming (one trial match). A firing that is no schema in all of them
+      together is tried again with them added one at a time, in the order
+      of the names: a name stays when the rule still fires alike with it
+      renamed beside those already kept, so what is recorded passed one
+      trial together. A name that does not stay is a fact about that name —
+      admitted where it is free, recorded without it — and takes no other
+      name with it (a rule about the one name ``c`` at a site that also
+      mentions ``b`` is a schema in ``b``).
 
     ``scope`` is the site's :class:`~jacopy.core.index.Scope`: a variable is
     renamed ONCE, at the binder that binds it there (the innermost one; a
@@ -799,12 +804,18 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
               and (var in in_site or var not in in_after)}
     if _alpha_invariant(rule, site, after, scope, {**must, **others}):
         free_schema = tuple(others)
-    elif others and _alpha_invariant(rule, site, after, scope, must):
-        free_schema = ()
-    elif must:
-        return None
     else:
-        free_schema = ()
+        # not a schema in all of them together: the other names are added one at a time, in their fixed order,
+        # and one stays when the rule still fires alike with it renamed beside those already kept. What is
+        # recorded is the last set that passed ONE trial together (a rule about the one name ``c`` at a site
+        # that also mentions ``b`` is a schema in ``b``: ``b`` is kept, ``c`` stays a fact about that name)
+        kept: dict = {}
+        for var, dummy in others.items():
+            if _alpha_invariant(rule, site, after, scope, {**must, **kept, var: dummy}):
+                kept[var] = dummy
+        if must and not kept and not (others and _alpha_invariant(rule, site, after, scope, must)):
+            return None  # no schema in the variables it must be one in: the firing captures
+        free_schema = tuple(kept)
     return (tuple(IndexRequirement(var, range_) for var, _, range_ in bound)
             + tuple(IndexRequirement(var, None) for var in free_schema)
             + carried)
@@ -870,6 +881,26 @@ def _gate_requirements(rule, site: Expr, after: Expr, scope, claims):
     finally:
         close_claims(token)
     return None if recorded is None else claims + recorded
+
+
+def _stated_of(expr: Expr, restored: Expr, site: Expr, after: Expr, recorded, reads) -> tuple:
+    """The record of the step ``expr → restored`` of a caller's site, the
+    firing having been judged on its ABSTRACT site ``site → after`` (the
+    caller's nodes replaced by typed placeholders:
+    :mod:`jacopy.proof.operand_abstraction`) with the record ``recorded``.
+    The firing is about the variables of the abstract site. A name that
+    occurs only inside a caller's node was never before the rule — it read
+    the node's type and order profile, whose registry reads are among
+    ``reads`` — so the step holds for every value of it, unless a DECLARED
+    answer among those reads is about a subject that carries the name (a
+    fact about that one name, as for a normalization pass). THE derivation:
+    :func:`jacopy.core.index.step_record`."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.index import step_record
+    from jacopy.proof.registry_facts import declared_subjects
+
+    about = free_vars(site) | free_vars(after) | declared_subjects(reads)
+    return step_record(free_vars(expr) | free_vars(restored), recorded, about)
 
 
 def _discard_pending(rule, expr: Expr) -> None:
@@ -1362,6 +1393,9 @@ class ExpansionEngine:
                             # citation's per-call state keyed by the abstract site
                             _operand_abstraction.scrub_log(log, start, abstraction)
                             _operand_abstraction.drop_call_state(d, site)
+                    # the firing was judged on the abstract site; its step is stated of the caller's site,
+                    # which also mentions the names inside the caller's nodes
+                    gate = _stated_of(expr, restored, site, after, gate, abstraction.reads + reads)
                     out.append((d, restored, tuple(dict.fromkeys(abstraction.reads + reads + gate)), label))
                     if first_only:
                         break

@@ -722,9 +722,11 @@ class IndexRequirement:
     :attr:`position`). The engine's firing gate, for every variable a firing is about that a binder of the site
     binds — the firing was made for the values that binder gives it — and, with the unrestricted range, for
     every other free name the firing is a schema in. A normalization pass, with the unrestricted range, for the
-    free names of its step. Either way the step is a schema in ``var`` (the gate tried the rule on a fresh
-    name; a pass does not read a label), so the requirement reads "for every ``var`` in ``range_``", whoever
-    wrote it: one statement, one record.
+    free names of its step; and whoever states an equality as a step of a larger expression, for the names the
+    equality itself does not mention (:func:`step_record`). Either way the step is a schema in ``var`` (the
+    gate tried the rule on a fresh name; a pass does not read a label; a name of the context is only carried
+    along), so the requirement reads "for every ``var`` in ``range_``", whoever wrote it: one statement, one
+    record.
 
     A requirement travels with the step (:attr:`jacopy.proof.step.ProofStep.registry_facts`: kept by every
     copy, reversal and pickle of the step) and is asked again wherever the step is used (:func:`usable`), of
@@ -793,9 +795,11 @@ class IndexRequirement:
 
 
 def index_names(variables) -> Tuple:
-    """The index NAMES among ``variables``: the variables of index sort. (A position is a constant and never a
-    variable: :func:`jacopy.core.binding.free_vars` does not hold one.)"""
-    return tuple(v for v in variables if v.sort == "index")
+    """The index NAMES among ``variables``, in the order of the names: the variables of index sort. (A position
+    is a constant and never a variable: :func:`jacopy.core.binding.free_vars` does not hold one.) ``variables``
+    are mostly a set; the answer comes in the names' own order, so nothing built from it follows the order a
+    set happens to be walked in."""
+    return tuple(sorted((v for v in variables if v.sort == "index"), key=lambda v: v.key))
 
 
 def requirements_among(facts) -> Tuple[IndexRequirement, ...]:
@@ -908,6 +912,59 @@ def usable(requirements, scope: Scope, free) -> Optional[Tuple[IndexRequirement,
     return tuple(dict.fromkeys(carried))
 
 
+def step_record(free, stated=(), about=()) -> Tuple[IndexRequirement, ...]:
+    """THE index record of a step ``before = after``, derived from its expression: ``free`` are the free
+    variables of its two sides (:func:`jacopy.core.binding.free_vars`), ``stated`` what its producer
+    established of the variables its OWN equality is about, ``about`` those variables — the ones it examined:
+    one of them with nothing stated is a fact about that one name. Every other free index NAME of the step is
+    only carried along: the producer's equality does not mention it. The step then is the same equality for
+    every value of that name, and says so — one record over the unrestricted range per such name, in the
+    order of the names, after ``stated``.
+
+    Who derives a record here, and why its other names are carried along:
+
+    * the step of a WHOLE expression restating a rewrite made at a site of it (:func:`restated`: the name
+      stands in the context the rewrite leaves as it is — congruence);
+    * the replay of a step at a site of the running expression, collecting what the chain states
+      (:func:`state_claim`: the same congruence, read instead of written — for an object equality; an
+      equality that holds only applied to the members of a domain is no congruence in its argument);
+    * a normalization pass and an identity step (:func:`jacopy.proof.registry_facts.schema_records`: the
+      producer reads no label; ``about`` are the names in the subjects of the declarations it read);
+    * a rule fired on a site whose caller nodes were replaced by typed placeholders, stated of the caller's
+      site (the firing gate: the rule never held the node a name stands in).
+
+    A producer that examines EVERY name it mentions (the firing gate's trial of a rule at its own site) does
+    not come here: there a name with no record is a fact about that name, never a schema by default."""
+    stated = tuple(stated)
+    settled = set(about)
+    settled.update(r.var for r in stated)
+    return stated + tuple(IndexRequirement(var, None) for var in index_names(free) if var not in settled)
+
+
+def _about_at(requirements, scope: Scope, free) -> set:
+    """The variables an equality established under ``requirements`` (free variables ``free``) is about where
+    it is used at a site of ``scope``, as the WHOLE expression sees them: those it mentions
+    (:func:`mentioned`) or has a requirement about, that no binder of the scope binds."""
+    out = mentioned(requirements, free)
+    out.update(r.var for r in requirements)
+    return {var for var in out if scope.binder_of(var) is None}
+
+
+def restated(requirements, scope: Scope, free, whole) -> Optional[Tuple[IndexRequirement, ...]]:
+    """THE record of an equality used INSIDE a larger one: the equality was established under ``requirements``
+    (``free``: the free variables of its two sides) and is used at a site of ``scope`` — the binders between
+    the root of the larger expression and the site — of an expression whose step has the free variables
+    ``whole``. ``None`` when it may not be used there (:func:`usable`); otherwise what the use carries on
+    (the hypotheses the binders do not meet, the schema records of the names left free) and, for every free
+    index name of ``whole`` the equality itself does not mention, a schema record (:func:`step_record`): the
+    larger step is ``C[x] = C[y]`` for the context ``C`` of the site, and holds for every value of a name
+    only ``C`` mentions."""
+    carried = usable(requirements, scope, free)
+    if carried is None:
+        return None
+    return step_record(whole, carried, _about_at(requirements, scope, free))
+
+
 def new_claim() -> dict:
     """A collector of what a chain, replayed as ONE recorded equality, states of its free variables
     (:func:`state_claim`, :func:`claim_requirements`): the requirements its steps state of each, and the
@@ -915,19 +972,24 @@ def new_claim() -> dict:
     return {"stated": {}, "facts": set()}
 
 
-def state_claim(claim: dict, requirements, scope: Scope, free) -> None:
+def state_claim(claim: dict, requirements, scope: Scope, free, whole=None) -> None:
     """Record in ``claim`` what one replayed step — established under ``requirements``, used at a site of
     ``scope``, with the free variables ``free`` — states of each variable it mentions or has a requirement
     about and leaves free: its requirements about the variable, or, when it mentions the variable with none,
-    that the chain is a fact about that one name."""
-    for var in mentioned(requirements, free) | {r.var for r in requirements}:
-        if scope.binder_of(var) is not None:
-            continue
+    that the chain is a fact about that one name. ``whole``: the free variables of the running expression
+    before and after the step, when the step was used at a site INSIDE it — the replayed equality is then the
+    larger one, and of a name only its context mentions it is a schema (:func:`step_record`); ``None`` for a
+    step that restates the whole running expression."""
+    about = _about_at(requirements, scope, free)
+    for var in about:
         asked = tuple(r for r in requirements if r.var == var)
         if asked:
             claim["stated"][var] = claim["stated"].get(var, ()) + asked
         else:
             claim["facts"].add(var)
+    if whole is not None:
+        for r in step_record(whole, (), about):
+            claim["stated"][r.var] = claim["stated"].get(r.var, ()) + (r,)
 
 
 def claim_requirements(claim: Optional[dict]) -> Optional[Tuple[IndexRequirement, ...]]:
@@ -1034,10 +1096,12 @@ __all__ = [
     "open_claims",
     "refuse_outside",
     "requirements_among",
+    "restated",
     "same_set",
     "scope_under",
     "site_scope",
     "state_claim",
+    "step_record",
     "subset",
     "substituted_range",
     "unmeetable",
