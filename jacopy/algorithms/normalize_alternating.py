@@ -339,16 +339,12 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     hold one is left as it is (THE gate
     :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
     """
-    from jacopy.core.fields import edges, rebuild  # noqa: WPS433
-    from jacopy.core.trust import is_library_class, library_rewrite_allowed  # noqa: WPS433
+    from jacopy.algorithms.base import pass_edges  # noqa: WPS433 - THE descent of the tree passes
+    from jacopy.core.fields import rebuild  # noqa: WPS433
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
     from jacopy.core.wedge import Wedge
 
-    try:
-        old = edges(expr)
-    except Exception:  # noqa: BLE001 - a caller's node whose slot accessor fails: left as it is
-        if is_library_class(type(expr)):
-            raise
-        return expr
+    old = pass_edges(expr)  # a caller's node whose slot accessor fails: () — left as it is
     if not old:
         return expr
     rebuilt = rebuild(expr, tuple(normalize_alternating(e, registry) for e in old))

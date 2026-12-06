@@ -11,6 +11,34 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG F26-MEK, item 6: every tree pass descends through one edge definition)
+
+- The same statement closed under one naming of its symbols and not under another:
+  `ι_(ω(q,p)·X)(β) = ι_((−ω(p,q))·X)(β)` (a 2-form `ω`) was CLOSED with the vector fields named `U V` and RESIDUAL
+  with `V U`. Item 3 made the alternating canonical order walk every edge of a node, the `rewritable_slots` (the
+  operand of `ι_X`, `L_X`, `ρ`, a sharp, a bracket of vector fields, a metric value, ...) as the children; there it
+  turned `−ω(V,U)` into `−(−ω(U,V))`, and `simplify`'s canonical form (`canonicalize`), which stopped at a slot,
+  never folded it. The same gap sat in every other pass that rewrites a tree by walking `children`: `flatten`,
+  `distribute`, `collect_terms`, the zero absorption (compound nodes), the vanishing commutators, the graded sort of
+  products, `factor_common`, `collect_pairings`, `product_rule`, the rule rewriter (`apply_bottomup`,
+  `apply_topdown`) and the bracket unfolding of the verifier (`_expand_all_brackets`).
+- Every such pass now reads its edges from ONE place, `jacopy.algorithms.base.pass_edges` (`core.fields.edges`:
+  children, then slots; no reference field, nothing below an opaque identity, a binder's bound marker and an index
+  atom are no edges; a caller's node whose accessor fails is left as it is, a library one raises), and rebuilds
+  with `core.fields.rebuild` (`map_edges` for the plain case). No pass keeps a descent of its own: the operator of
+  an application is a POSITION on an edge (judged in operator position by the zero absorption, left to the product
+  rule by the vanishing commutators), not a separate walk. The final factoring phase of `simplify` measures size
+  over the same edges (`iter_pass_nodes`), and so do the `can_apply` gates of `Flatten`, `Distribute`,
+  `CollectTerms` and `ProductRule`.
+- A slot's operand now has the normal form it has as a child: `ι_((−(−a))·X) → ι_(a·X)`, `ι_((a + a)·X) →
+  ι_(2·a·X)`, `ι_((a + b)·X) → ι_(a·X + b·X)`, `ι_((a − a)·X) → 0`; the slot keeps its type (a vector-field slot
+  holds a vector field, a function slot a function, the zero where the operand cancels).
+- `tests/test_f26_mek_one_descent.py`: every pass × every edge of every library node class (children and slots)
+  under three name sets ("what a pass does in a child it does in every edge"), the slot types after `simplify`,
+  the sign family that split on the names (three true statements and their false twins × seven slot kinds × three
+  name sets), the wedge sign in a Nambu sharp, and a source scan: no library function rewrites a tree by recursing
+  through `.children` alone (the node-level steps that do are listed with their reason).
+
 ### Changed (K-SAG F26-MEK, item 5, K5-m: the definedness gate asks the engine that proves the goal whether a base is zero)
 
 - THE zero judgment of a base reads the central tangent calculus only, so a base zero by a structure's own rule

@@ -51,7 +51,7 @@ from typing import List, Optional, Tuple
 
 from jacopy.algebra.commutator import Commutator, is_certified_derivation, unfolded_commutator
 from jacopy.algebra.derivation import Act, Derivation, degree_of
-from jacopy.algorithms.base import Algorithm
+from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum, library_numeral
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
@@ -70,27 +70,31 @@ def product_rule(
 ) -> Expr:
     """Recursively expand every ``Act`` via graded Leibniz and linearity.
 
-    Bottom-up: children are expanded first, so inner ``Act`` nodes are
-    simplified before their outer enclosing ``Act`` looks at them.
-    Atoms pass through untouched.
+    Bottom-up: the edges are expanded first, so inner ``Act`` nodes are
+    simplified before their outer enclosing ``Act`` looks at them — every
+    edge, the ``rewritable_slots`` as the children (THE descent of the tree
+    passes, :func:`jacopy.algorithms.base.pass_edges`; K-SAG F26-MEK item
+    6: ``ι_(X(f·g)·Y)`` is expanded as ``X(f·g)·Y`` is). A node without
+    edges passes through untouched.
 
     Outside a proof, a rewrite may use generic conditions (e.g. k > 0) that
     are not recorded; only prove/certify results carry recorded requirements.
     """
-    if expr.is_atom:
+    old = pass_edges(expr)
+    if not old:
         return expr
 
-    new_children = tuple(product_rule(c, registry) for c in expr.children)
+    new_edges = tuple(product_rule(e, registry) if isinstance(e, Expr) else e for e in old)
 
     from jacopy.core.trust import library_node  # noqa: WPS433
 
     if isinstance(expr, Act) and library_node(expr):
-        op, arg = new_children
+        op, arg = new_edges
         return _expand_act(op, arg, registry)
 
-    from jacopy.core.fields import library_rebuild  # noqa: WPS433
+    from jacopy.core.fields import rebuild  # noqa: WPS433
 
-    return library_rebuild(expr, new_children)
+    return rebuild(expr, new_edges)
 
 
 # --------------------------------------------------------------------- #
@@ -822,7 +826,7 @@ class ProductRule(Algorithm):
         self._registry = registry
 
     def can_apply(self, expr: Expr) -> bool:
-        for node in expr.walk():
+        for node in iter_pass_nodes(expr):
             if isinstance(node, Act):
                 return True
         return False

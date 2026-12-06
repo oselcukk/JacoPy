@@ -22,8 +22,8 @@ from __future__ import annotations
 
 from typing import Dict, List, Tuple
 
+from jacopy.algorithms.base import map_edges  # THE descent of the tree passes + THE rebuild (F26-MEK 6)
 from jacopy.core.expr import Expr, Neg, Product, Sum
-from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
@@ -52,12 +52,10 @@ def factor_common(expr: Expr) -> Expr:
     Bottom-up over the tree. Terms whose whole body *is* the candidate
     factor (no remaining factors) are left ungrouped — ``f + f·A`` is
     not rewritten to ``f·(1 + A)``, that shape rarely helps and would
-    need a unit literal.
+    need a unit literal. Through every edge, the slots as the children
+    (THE descent of the tree passes, K-SAG F26-MEK item 6).
     """
-    if expr.is_atom:
-        return expr
-    new_children = tuple(factor_common(c) for c in expr.children)
-    rebuilt = library_rebuild(expr, new_children)
+    rebuilt = map_edges(expr, factor_common)
     if not library_instance(rebuilt, Sum):
         return rebuilt
 
@@ -168,10 +166,8 @@ def collect_pairings(expr: Expr, registry=None) -> Expr:
     from jacopy.core.multi_eval import MultiEval
     from jacopy.core.pairing import Pairing
 
-    if expr.is_atom:
-        return expr
-    new_children = tuple(collect_pairings(c, registry) for c in expr.children)
-    rebuilt = library_rebuild(expr, new_children)
+    # every edge, the slots as the children (THE descent of the tree passes, K-SAG F26-MEK item 6)
+    rebuilt = map_edges(expr, lambda e: collect_pairings(e, registry))
     if not library_instance(rebuilt, Sum):
         return rebuilt
 

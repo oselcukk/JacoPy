@@ -361,41 +361,46 @@ def _expand_all_brackets(
     Walks the tree bottom-up; on a :class:`BracketApply` node the
     bracket's own :meth:`~jacopy.brackets.base.GradedBracket.expand`
     produces the defining formula, which is then re-walked so nested
-    bracket nodes inside the expansion get unfolded too. Non-bracket
-    nodes rebuild structurally via :meth:`Expr._rebuild`. A caller's
+    bracket nodes inside the expansion get unfolded too. Every other node
+    is walked through EVERY edge, the ``rewritable_slots`` as the children
+    (THE descent of the tree passes,
+    :func:`jacopy.algorithms.base.pass_edges`; K-SAG F26-MEK item 6: a
+    bracket node in the slot of ``[·,·]_VF`` — what an SN bracket of two
+    vector fields unfolds to — is unfolded as one in a child is), and
+    rebuilt with THE rebuild (:func:`jacopy.core.fields.rebuild`). A caller's
     bracket that unfolds is noted on the open read log (a ``caller``
     requirement) and its class name appended to ``callers``.
     """
+    from jacopy.algorithms.base import pass_edges
+    from jacopy.core.fields import rebuild
+
     if callers is None:
         callers = []
-    if isinstance(expr, BracketApply):
+    bracket = isinstance(expr, BracketApply)
+    if bracket:
         expanded = _unfold_once(expr, registry, callers)
         if not _same(expanded, expr):
             return _expand_all_brackets(expanded, registry, callers)
         # an INERT bracket (unsupported shape: expand() returns the
         # node itself) — re-walking it would never terminate
-        # (RecursionError). Expand its operands; if they
-        # changed, the rebuilt bracket gets ONE more expansion attempt
-        # (its operands may now have a supported shape). Terminates:
-        # every recursive call is on a strictly expanded operand or on
-        # an expansion result, as in the non-inert case.
-        a = _expand_all_brackets(expr.a, registry, callers)
-        b = _expand_all_brackets(expr.b, registry, callers)
-        if _same(a, expr.a) and _same(b, expr.b):
-            return expr
-        rebuilt = BracketApply(expr.bracket, a, b)
+        # (RecursionError). Expand its operands (its edges, as any
+        # node's below); if they changed, the rebuilt bracket gets ONE
+        # more expansion attempt (its operands may now have a supported
+        # shape). Terminates: every recursive call is on a strictly
+        # expanded operand or on an expansion result, as in the
+        # non-inert case.
+    old = pass_edges(expr)
+    if not old:
+        return expr
+    new = tuple(_expand_all_brackets(e, registry, callers) if isinstance(e, Expr) else e for e in old)
+    if all(_same(n, o) for n, o in zip(new, old)):
+        return expr
+    rebuilt = rebuild(expr, new)
+    if bracket:
         again = _unfold_once(rebuilt, registry, callers)
         if not _same(again, rebuilt):
             return _expand_all_brackets(again, registry, callers)
-        return rebuilt
-    if expr.is_atom:
-        return expr
-    new_children = tuple(_expand_all_brackets(c, registry, callers) for c in expr.children)
-    if all(_same(n, o) for n, o in zip(new_children, expr.children)):
-        return expr
-    from jacopy.core.fields import library_rebuild
-
-    return library_rebuild(expr, new_children)
+    return rebuilt
 
 
 def _unfold_once(node: BracketApply, registry, callers: list) -> Expr:

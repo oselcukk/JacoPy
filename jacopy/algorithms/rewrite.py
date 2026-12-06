@@ -46,24 +46,26 @@ Requires = Callable[[Bindings, Optional[PropertyRegistry]], Sequence[object]]
 # --------------------------------------------------------------------- #
 
 
-def _rebuild(old: Expr, new_children: Tuple[Expr, ...]) -> Expr:
-    """Rebuild ``old`` with ``new_children``, preferring smart constructors.
+def _rebuild(old: Expr, new_edges: Tuple[Expr, ...]) -> Expr:
+    """Rebuild ``old`` with ``new_edges`` (its children, then its slots:
+    THE descent of the tree passes, :func:`jacopy.algorithms.base.pass_edges`),
+    preferring smart constructors.
 
     When the underlying class exposes a ``make`` classmethod (Sum,
     Product), use it so a child rewrite that produces, say, a nested
     Product collapses the way it would have if the user had built the
-    expression from scratch with ``*``. For classes without ``make``
-    (Neg, Power), fall back to the direct constructor.
+    expression from scratch with ``*``. Every other node is rebuilt with
+    THE rebuild (:func:`jacopy.core.fields.rebuild`: a child with its
+    ``_rebuild``, a slot with its ``with_slots``; a caller's subclass stays
+    in its class, K-SAG F26 C).
     """
-    from jacopy.core.fields import library_rebuild
+    from jacopy.core.fields import rebuild, slots_of
     from jacopy.core.trust import library_node
 
-    if not library_node(old):
-        return library_rebuild(old, new_children)  # a caller's subclass stays in its class (K-SAG F26 C)
     make = getattr(type(old), "make", None)
-    if make is not None:
-        return make(*new_children)
-    return old._rebuild(new_children)
+    if make is not None and library_node(old) and not slots_of(old):
+        return make(*new_edges)  # a node with children only: its edges are its children
+    return rebuild(old, new_edges)
 
 
 # --------------------------------------------------------------------- #
@@ -172,17 +174,21 @@ def apply_bottomup(
     expr: Expr,
     registry: Optional[PropertyRegistry] = None,
 ) -> Expr:
-    """Rewrite children first, then the node itself, once.
+    """Rewrite the edges first, then the node itself, once.
 
     A single bottom-up pass. No fixed-point iteration, use
-    :func:`normalize` when a rule set may cascade.
+    :func:`normalize` when a rule set may cascade. Every edge is rewritten,
+    the ``rewritable_slots`` as the children (THE descent of the tree
+    passes, :func:`jacopy.algorithms.base.pass_edges`; K-SAG F26-MEK item
+    6: a rule fires on ``a`` inside ``ι_(a·X)`` as inside ``a·X``).
     """
-    if not expr.is_atom:
-        new_children = tuple(
-            apply_bottomup(rules, c, registry) for c in expr.children
-        )
-        if any(a is not b for a, b in zip(new_children, expr.children)):
-            expr = _rebuild(expr, new_children)
+    from jacopy.algorithms.base import pass_edges
+
+    old = pass_edges(expr)
+    if old:
+        new = tuple(apply_bottomup(rules, e, registry) if isinstance(e, Expr) else e for e in old)
+        if any(a is not b for a, b in zip(new, old)):
+            expr = _rebuild(expr, new)
     rewritten = apply_once_at_root(rules, expr, registry)
     return rewritten if rewritten is not None else expr
 
@@ -192,17 +198,20 @@ def apply_topdown(
     expr: Expr,
     registry: Optional[PropertyRegistry] = None,
 ) -> Expr:
-    """Rewrite the node first, then recurse into the (possibly new) children."""
+    """Rewrite the node first, then recurse into the (possibly new) edges —
+    every edge, the slots as the children (THE descent, as
+    :func:`apply_bottomup`)."""
+    from jacopy.algorithms.base import pass_edges
+
     rewritten = apply_once_at_root(rules, expr, registry)
     if rewritten is not None:
         expr = rewritten
-    if expr.is_atom:
+    old = pass_edges(expr)
+    if not old:
         return expr
-    new_children = tuple(
-        apply_topdown(rules, c, registry) for c in expr.children
-    )
-    if any(a is not b for a, b in zip(new_children, expr.children)):
-        expr = _rebuild(expr, new_children)
+    new = tuple(apply_topdown(rules, e, registry) if isinstance(e, Expr) else e for e in old)
+    if any(a is not b for a, b in zip(new, old)):
+        expr = _rebuild(expr, new)
     return expr
 
 
