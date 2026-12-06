@@ -247,7 +247,10 @@ verdict. The verdict is a property of the goal, never of the method:
   `(f + h)**2 - f**2 - 2*f*h - h**2`). The judge reads only a product of
   defined functions (never an operator composition or a wedge), uses the
   free associative algebra when an atom is `NonCommuting`, never calls a
-  polynomial "nonzero", and gives no answer over its monomial budget;
+  polynomial "nonzero", and gives no answer over its monomial budget.
+  `prove`'s final comparison of two normal forms asks the same judge, so
+  a base the zero judgment reads as 0 is also proved 0 (`f**2 = f*f`
+  closes by a `scalar polynomial` step);
 - otherwise the power's condition becomes a `caller` assumption in
   `requires`: `b is nonzero (invertible)` for a negative integer
   exponent, `b ≥ 0` for a real root (`0**(1/2) = 0` needs nothing),

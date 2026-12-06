@@ -382,3 +382,42 @@ def test_the_f25_t2a_wrong_degree_twins_never_close(k):
             (Act(interior(k.W), P(TWO, inv(S(f, N(f))))), Z, eng)]
     for lhs, rhs, e in rows:
         assert prove(lhs, rhs, engine=e, registry=k.reg).status == "INVALID", lhs._repr_inner()
+
+
+# ---- K5-b: prove's final comparison asks the same judge -------------------------------------------------------------
+
+
+def test_prove_closes_every_commutative_polynomial_zero(k):
+    commuting = [(n, e) for n, e in _zeros(k) if "NonCommuting" not in n and "mixed" not in n]
+    bad = [(n, prove(e, Z, engine=k.eng, registry=k.reg).status) for n, e in commuting]
+    assert [b for b in bad if b[1] != "CLOSED"] == []
+
+
+def test_prove_closes_a_power_against_its_product_by_the_judge(k):
+    f, h = k.f, k.h
+    r = prove(sq(f), P(f, f), engine=k.eng, registry=k.reg)
+    assert r.status == "CLOSED"
+    assert any(s.rule == "scalar polynomial" for s in r.chain.steps)
+    # the step rests on the order judgment's reading (no NonCommuting declaration): recorded
+    assert any("NonCommuting" in a.name for a in r.requires)
+    r = prove(sq(S(f, h)), S(sq(f), P(TWO, f, h), sq(h)), engine=k.eng, registry=k.reg)
+    assert r.status == "CLOSED"
+
+
+def test_prove_does_not_close_what_is_not_the_zero_polynomial(k):
+    f, h, p, q = k.f, k.h, k.p, k.q
+    assert prove(sq(S(f, h)), S(sq(f), P(THREE, f, h), sq(h)), engine=k.eng, registry=k.reg).status != "CLOSED"
+    assert prove(P(p, q), P(q, p), engine=k.eng, registry=k.reg).status != "CLOSED"
+    assert prove(sq(S(p, q)), S(sq(p), P(TWO, p, q), sq(q)), engine=k.eng, registry=k.reg).status != "CLOSED"
+    assert prove(P(k.X, k.Y), P(k.Y, k.X), engine=k.eng, registry=k.reg).status != "CLOSED"
+
+
+def test_a_base_the_zero_judgment_reads_as_zero_is_proved_zero(k):
+    """One judge, one answer: the zero judgment saying "D is 0" and prove(D, 0) RESIDUAL cannot both happen (with
+    the engine whose normal form the judgment reads)."""
+    checked = 0
+    for name, D in _zeros(k) + _hidden(k) + _normal_form_family(k):
+        if inverse_base_zero(D, k.reg) is not None:
+            assert prove(D, Z, engine=k.eng, registry=k.reg).status == "CLOSED", name
+            checked += 1
+    assert checked >= 20

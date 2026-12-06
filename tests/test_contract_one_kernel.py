@@ -753,7 +753,9 @@ MINT_SITES = {
     ("proof/result.py", "gate_declarations_step"): (1, "an identity start → start carrying the gate's declarations"),
     ("proof/result.py", "step_conditions_step"):
         (1, "an identity start → start carrying the conditions of the chain's intermediate powers (pilot P1)"),
-    ("proof/result.py", "_prove"): (2, "left → right where simplify(left − right) = 0; the simplification of the difference (a side computation)"),
+    ("proof/result.py", "_prove"): (3, "left → right where simplify(left − right) = 0; left → right where it is the zero "
+                                       "polynomial in its atoms (THE scalar polynomial judge, K-SAG F26-MEK item 5, K5-b); "
+                                       "the simplification of the difference (a side computation)"),
     ("proof/search.py", "_sweep_moves"): (2, "the product-rule and simplify passes on the whole expression"),
     ("proof/strategies.py", "prove"): (2, "agreement on generators (an OnDomain equality) and its per-generator checks"),
     ("proof/strategies.py", "prove_jacobi"): (2, "the base bracket's definition; the canonical-form pipeline"),

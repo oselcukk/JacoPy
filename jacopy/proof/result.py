@@ -2319,6 +2319,17 @@ def _tracked_simplify(expr: Expr, registry):
     return out, facts_from_log(log)
 
 
+def _zero_polynomial_facts(expr: Expr, registry):
+    """The registry facts THE scalar polynomial judge read when it found ``expr`` to be the zero polynomial
+    (:func:`~jacopy.proof.kernel.scalar_polynomial.is_zero_polynomial`: the typing of its atoms, the order
+    judgment), or ``None`` when it did not."""
+    from jacopy.proof.kernel.scalar_polynomial import is_zero_polynomial
+
+    with track_reads() as log:
+        zero = is_zero_polynomial(expr, registry)
+    return facts_from_log(log) if zero else None
+
+
 def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle,
            gate_step=None):
     extra = ()
@@ -2370,6 +2381,19 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         # criterion, lhs − rhs → 0) — a library pass step joins them
         bridge = _mint(ProofStep(left, right, rule="simplify", justification="lhs − rhs cancels under canonical form",
                                  key=("pass", "simplify"), registry_facts=facts))
+        chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
+        return certify(goal, chain, **seal, **closing)
+    poly_facts = _zero_polynomial_facts(diff, registry)
+    if poly_facts is not None:
+        # the normal forms keep natural powers as written (f^2, f·f): their difference is the zero polynomial in
+        # its atoms — THE scalar polynomial judge, the one THE zero judgment asks (K-SAG F26-MEK item 5, K5-b:
+        # a base the zero judgment reads as 0 is proved 0 here too). A library pass step joins them; it carries
+        # the reads the judge (and the simplification of the difference) rested on
+        bridge = _mint(ProofStep(left, right, rule="scalar polynomial",
+                                 justification="lhs − rhs is the zero polynomial in its atoms (natural powers "
+                                               "expanded, monomials collected)",
+                                 key=("pass", "scalar-polynomial"),
+                                 registry_facts=tuple(dict.fromkeys(tuple(facts) + tuple(poly_facts)))))
         chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
         return certify(goal, chain, **seal, **closing)
     # the two normal forms differ: the verdict is the kernel's on the

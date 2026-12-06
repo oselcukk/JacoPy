@@ -11,6 +11,17 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (K-SAG F26-MEK, item 5, K5-b: `prove`'s final comparison asks the scalar polynomial judge)
+
+- `prove(f**2, f*f)` and `prove((f + h)**2 - f**2 - 2*f*h - h**2, 0)` closed nowhere: the two normal forms
+  keep their natural powers as written and differ in shape. When the simplified difference of the two normal
+  forms is the zero polynomial in its atoms (the judge of K5-a, `jacopy.proof.kernel.scalar_polynomial`, the
+  one THE zero judgment asks), `prove` (method `"expand"`) now closes the goal with a library step
+  `scalar polynomial` that joins them and carries the registry reads the judge rested on (the atoms' typing, the
+  absence of a `NonCommuting` declaration). So a base the zero judgment reads as 0 is proved 0 with the engine
+  whose normal form the judgment reads: the two answers no longer disagree. A difference that is not the zero
+  polynomial (`p·q − q·p` with `p`, `q` `NonCommuting`; operators) does not close by it.
+
 ### Fixed (K-SAG F26-MEK, item 5, K5-a: the zero judgment of a base is complete on scalar polynomials)
 
 - A goal holding the inverse of an identically zero function the zero judgment did not recognise closed:
