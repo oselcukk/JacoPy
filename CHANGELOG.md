@@ -11,6 +11,30 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG F26-MEK, item 5, K5-a: the zero judgment of a base is complete on scalar polynomials)
+
+- A goal holding the inverse of an identically zero function the zero judgment did not recognise closed:
+  `D·D^(−1) = 1` with `D = f^2 − f·f` was CLOSED "under the assumption that D is nonzero". The library's normal form
+  keeps a product of natural powers as written (`f^2` next to `f·f`; `(f + h)^2` is not opened), so THE zero judgment
+  of a base (`jacopy.proof.result.library_reading`, which the definedness gate, the step definedness, the record check
+  and the typing ask) read such a base as symbolic. It now reads the base's normal form with a new judge,
+  `jacopy.proof.kernel.scalar_polynomial`: every natural power is bound to the product it is, the polynomial is
+  expanded and its monomials collected, with every other node a defined function (`X(f)`, `ι_X a`, `f^(−1)`) as an
+  opaque indeterminate. A normal form that is the zero polynomial is zero, a constant polynomial is that number:
+  `(f^2 − f·f)^(−1)`, `((f + h)^2 − f^2 − 2fh − h^2)^(−1)`, `(X(f·f·f) − 3f^2·X(f))^(−1)` (a zero the product rule
+  produces) make a goal INVALID, the reason reads "THE library's normal form of it is the zero polynomial in its
+  atoms"; `((f + h)^2 − f^2 − 2fh − h^2 − 1)^(1/2)` is the even root of `−1`. The same zero born in the middle of a
+  chain (a caller's rule `g := f·f`) stops the chain (RESIDUAL), through the step definedness.
+- The judge's class is stated: a product of functions only (an operator composition `f·X − X·f` or a wedge of forms
+  is no answer); an atom that THE order judgment does not let move (`NonCommuting`) is expanded in the free
+  associative algebra (`p^2 − p·p` is zero, `p·q − q·p` is not); an atom must be a value (THE prove gate lets
+  `a = a` run); it never calls a polynomial "nonzero"; over 4096 monomials it gives no answer and the base keeps
+  the recorded condition "b is nonzero" as before. Ordinary denominators (`f^(−1)·f = 1`, `X(f^(−1))`,
+  `(f^2 + 1)^(−1)`) close as before, under the recorded condition.
+- `tests/test_ksag_f26mek_k5_scalar_polynomial.py` (the judge, an independent numerical evaluation of every
+  constant it reads, the gate, three name sets) and `tests/test_ksag_f26mek_k5_nonzero_denominators.py` (48 true
+  identities with nonzero denominators over the tangent, a Poisson and a Nambu engine keep closing).
+
 ### Fixed (K-SAG F26-MEK, item 3: the alternating canonical order reaches every edge, so a verdict no longer depends on the names)
 
 - The canonical ordering pass of `simplify` (`jacopy.algorithms.normalize_alternating.normalize_alternating`) put the

@@ -238,7 +238,16 @@ verdict. The verdict is a property of the goal, never of the method:
   structurally (`0`, `0·g`, `ι_X ι_X ω`) or by its own normal form of the
   base (`jacopy.proof.result.inverse_base_zero`). That normal form uses
   the central tangent calculus and a fixed budget, whatever engine the
-  caller proves with;
+  caller proves with. The normal form keeps natural powers as written
+  (`f**2` next to `f·f`), so it is read by the scalar polynomial judge
+  (`jacopy.proof.kernel.scalar_polynomial`): every natural power is bound
+  to its product, the polynomial is expanded and its monomials collected,
+  with the atoms (`X(f)`, `ι_X a`, `f**-1`) as indeterminates. A base whose
+  normal form is the zero polynomial is zero (`f**2 - f*f`,
+  `(f + h)**2 - f**2 - 2*f*h - h**2`). The judge reads only a product of
+  defined functions (never an operator composition or a wedge), uses the
+  free associative algebra when an atom is `NonCommuting`, never calls a
+  polynomial "nonzero", and gives no answer over its monomial budget;
 - otherwise the power's condition becomes a `caller` assumption in
   `requires`: `b is nonzero (invertible)` for a negative integer
   exponent, `b ≥ 0` for a real root (`0**(1/2) = 0` needs nothing),

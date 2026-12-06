@@ -1117,7 +1117,16 @@ def inverse_base_zero(b: Expr, registry=None) -> Optional[str]:
     if why is not None:
         return why
     r = library_reading(b, registry)
-    return "THE library's normal form of it is 0" if r.kind == "exact" and r.value == 0 else None
+    if r.kind == "exact" and r.value == 0:
+        return library_zero_text(r)
+    return None
+
+
+def library_zero_text(reading) -> str:
+    """Why THE library zero judgment read a base as 0 (:func:`library_reading`'s ``reading``)."""
+    if reading.why == "zero polynomial":
+        return "THE library's normal form of it is the zero polynomial in its atoms"
+    return "THE library's normal form of it is 0"
 
 
 def library_reading(b: Expr, registry=None):
@@ -1126,7 +1135,11 @@ def library_reading(b: Expr, registry=None):
     judgment, K-SAG F25-6 pilot P1 / lead decision K2 S-1: a base the normal
     form reduces to a number IS that number — ``(f − f − 1)`` is ``−1``,
     ``0·g`` is ``0``): a :class:`~jacopy.core.numeral.Reading` — ``"exact"``
-    when the normal form is a closed numeral with a value, else
+    when the normal form is a closed numeral with a value, or when THE scalar
+    polynomial judge reads the normal form as the zero / a constant
+    polynomial in its atoms (:mod:`jacopy.proof.kernel.scalar_polynomial`,
+    K-SAG F26-MEK item 5: ``f^2 − f·f`` is ``0``, ``X(f·f·f) − 3f^2·X(f)`` is
+    ``0`` after the product rule; ``why`` names the polynomial), else
     ``"symbolic"`` (``why`` ``"budget"`` when the fixed budget ran out or the
     base was too deep: no zero and no number is shown, the base is read as
     it stands). Not asked inside the judgment's own normalization
@@ -1154,6 +1167,9 @@ def library_reading(b: Expr, registry=None):
     from jacopy.central.tangent.tangent_expansion import tangent_engine
     from jacopy.proof.normalize import normalize
 
+    from jacopy.proof.kernel.scalar_polynomial import polynomial_reading
+
+    poly = None
     token = _IN_ZERO_JUDGMENT.set(True)
     try:
         with (registry.untracked() if registry is not None else nullcontext()), registry_context(registry):
@@ -1162,9 +1178,17 @@ def library_reading(b: Expr, registry=None):
                                max_steps=ZERO_JUDGMENT_STEPS, passes=("product_rule", "simplify"))
             except RecursionError:
                 nf = None  # a base too deep to normalize shows no zero (the gate types it as it stands)
+            if nf is not None and numeral_value(nf.expr).kind == "symbolic":
+                # the normal form keeps natural powers as written (f^2 next to f·f): THE scalar polynomial
+                # judge decides its zero / constant completely (K-SAG F26-MEK item 5, K5-a). Asked of the
+                # normal form — where the product rule and the cancellations already ran — also when the
+                # budget ran out: every normal-form step is an equality, a polynomial zero there is a zero of b
+                poly = polynomial_reading(nf.expr, registry)
     finally:
         _IN_ZERO_JUDGMENT.reset(token)
-    if nf is None or not nf.converged:
+    if poly is not None:
+        reading = poly
+    elif nf is None or not nf.converged:
         reading = Reading("symbolic", why="budget")
     else:
         value = numeral_value(nf.expr)
@@ -1242,7 +1266,7 @@ def undefined_power_reason(p, code: str, registry=None) -> str:
     if code == "inverse_of_zero":
         from jacopy.proof.kernel.extensionality import zero_reason
 
-        why = zero_reason(b, registry) or "THE library's normal form of it is 0"
+        why = zero_reason(b, registry) or library_zero_text(library_reading(b, registry))
         return f"a negative power of {bs}, which is zero ({why})"
     if code == "undefined_exponent":
         return f"its exponent {written(p.exp)} has no value"

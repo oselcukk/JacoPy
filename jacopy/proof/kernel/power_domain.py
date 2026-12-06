@@ -12,7 +12,9 @@ the product rule's power rule — asks :func:`power_domain` and reads one
 The base and the exponent are read by THE numeral reading
 (:func:`jacopy.core.numeral.numeral_value`); in ``FULL`` mode a base (or an
 exponent) the reading calls symbolic is also read through THE library's
-normal form (:func:`jacopy.proof.result.inverse_base_zero` and its memo), so
+normal form (:func:`jacopy.proof.result.inverse_base_zero` and its memo; the
+normal form is read by THE scalar polynomial judge,
+:mod:`jacopy.proof.kernel.scalar_polynomial`, so ``f^2 − f·f`` is ``0``), so
 ``(f − f − 1)^(1/2)`` is the even root of ``−1``: UNDEFINED, and ``0^(0·g)``
 is ``0^0 = 1``. A recorded condition never contradicts the judgment's own
 normal form (G4-1, the sign case): when the base reads as a number no
