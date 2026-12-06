@@ -449,9 +449,10 @@ class Scope:
         and the range that lists it): a record names its variables, so such a site has no record.
 
         The mapping comes in a FIXED order, whatever order ``variables`` come in (they are a set): the bound
-        variables in their binders' order (outermost first), then the free index names by name, then any
-        other free variable. What a step records and what the trial match renames follow it, so neither
-        changes from one process to the next."""
+        variables in their binders' order (outermost first), then the free index names by name, then the
+        other free variables in the structural order of their atoms (:mod:`jacopy.core.order`). What a step
+        records and what the trial match renames follow it, so neither changes from one process to the
+        next."""
         from jacopy.core.binding import BoundVar  # noqa: WPS433
 
         out: dict = {}
@@ -470,9 +471,12 @@ class Scope:
             out[var] = (depth, self._bindings[depth][1], range_)
             outside = self.below(depth)
             todo.extend((BoundVar("index", name), outside) for name in listed_names(range_))
+        from jacopy.core.order import sorted_structurally  # noqa: WPS433
+
         bound = sorted((var for var, hit in out.items() if hit is not None), key=lambda var: out[var][0])
-        names = sorted((var for var, hit in out.items() if hit is None and var.sort == "index"), key=lambda var: var.key)
-        rest = [var for var, hit in out.items() if hit is None and var.sort != "index"]
+        names = index_names(var for var, hit in out.items() if hit is None)
+        atoms = {var.key: var for var, hit in out.items() if hit is None and var.sort != "index"}
+        rest = [atoms[key] for key in sorted_structurally(atoms)]
         return {var: out[var] for var in (*bound, *names, *rest)}
 
     def renamed(self, renames: dict) -> "Scope":
@@ -979,17 +983,20 @@ def state_claim(claim: dict, requirements, scope: Scope, free, whole=None) -> No
     that the chain is a fact about that one name. ``whole``: the free variables of the running expression
     before and after the step, when the step was used at a site INSIDE it — the replayed equality is then the
     larger one, and of a name only its context mentions it is a schema (:func:`step_record`); ``None`` for a
-    step that restates the whole running expression."""
+    step that restates the whole running expression.
+
+    The collector is filled in the order of the step's own record, then of the names: the variables the step
+    mentions are a SET, and nothing here follows the order a set is walked in (the record of the claim, and
+    the requirements a citation of it lists, come out the same in every process)."""
+    stated = claim["stated"]
+    for r in requirements:
+        if scope.binder_of(r.var) is None:
+            stated[r.var] = stated.get(r.var, ()) + (r,)
     about = _about_at(requirements, scope, free)
-    for var in about:
-        asked = tuple(r for r in requirements if r.var == var)
-        if asked:
-            claim["stated"][var] = claim["stated"].get(var, ()) + asked
-        else:
-            claim["facts"].add(var)
+    claim["facts"].update(about.difference(r.var for r in requirements))
     if whole is not None:
         for r in step_record(whole, (), about):
-            claim["stated"][r.var] = claim["stated"].get(r.var, ()) + (r,)
+            stated[r.var] = stated.get(r.var, ()) + (r,)
 
 
 def claim_requirements(claim: Optional[dict]) -> Optional[Tuple[IndexRequirement, ...]]:

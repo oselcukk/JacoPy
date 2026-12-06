@@ -11,6 +11,17 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 10b: the record of a claim does not follow the order of a set)
+
+- The collector of what a replayed chain states of its free variables (`jacopy.core.index.state_claim`) walked the
+  SET of the variables a step mentions; the order of the record of a cited claim, and of the `index`
+  requirements a result closed by the citation lists, therefore changed with the interpreter's hash seed, from one
+  process to the next (a theorem whose chain is one citation step about four names, cited again: nine different
+  result texts over twenty seeds). The verdict and the steps never changed. The collector now follows the order
+  of the step's own record, then of the names.
+- `Scope.reach` returns the free variables that are no index names in the structural order of their atoms (they
+  came in the order of a set; nothing read that part of the order).
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 10b: a step records every free index name it mentions)
 
 - A lemma about two or more free index names proved by the default `prove` could not be cited, not even for its
