@@ -19,6 +19,15 @@ of commit `0b00e1b` (2026-09-30).
   in `ProofResult.closes_if` and as `closes if:` lines of `summary()`; a PLAIN base (no child, no slot:
   `power_domain.plain_base`) still closes under its recorded condition. Engineless entries (`certify`,
   `ProofResult.from_chain`) follow the same rule.
+- An INVALID that rests on a premise states it: when the proving engine shows a base zero under a `hypothesis`
+  (metric compatibility), a caller's rule, a structure's declaration or a registry answer, those records are in the
+  INVALID result's `requires` and named with their kind in its reason (the gate's reason is a `GateReason`, a `str`
+  carrying them). The kinds an inner zero proof may rest on are unchanged.
+- The definedness gate looks at the theorems the proving engine cites, under the engine's own citation settings:
+  a citation of `b = 0` (the base itself, or α-equal in canonical form: `cited_zero`), or an inner proof `b = 0` that
+  is unverified only by the engine's citations, makes `b^(−1)` INVALID, with the citation's records (an unreplayed
+  record cited with `allow_legacy`, its `scope`) in `requires`. The declared Poisson Jacobi sum is INVALID as a
+  denominator where the caller cited the `prove_poisson_jacobi` record, RESIDUAL (closes if `J ≠ 0`) elsewhere.
 
 ### Fixed (K-SAG F26-MEK, item 6: every tree pass descends through one edge definition)
 

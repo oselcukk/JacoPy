@@ -1247,8 +1247,11 @@ def engine_zero_reason(p, registry, engine) -> Optional[str]:
     rests = "; ".join(f"{_t_record_kind(a)}: {a.name}" for a in zero.requires)
     if len(rests) > 400:
         rests = rests[:400] + " …"
-    return GateReason(f"a negative power of {written(p.base)}, which is zero: the engine proving the goal proves it "
-                      "zero" + (f" (the zero rests on: {rests})" if rests else ""), zero.requires)
+    kinds = ", ".join(dict.fromkeys(_t_record_kind(a) for a in zero.requires))
+    how = "proves it zero" if not isinstance(zero, CitedZero) else "cites a theorem stating it zero"
+    return GateReason(f"a negative power of {written(p.base)}, which is zero: the engine proving the goal {how}"
+                      + (f" (the zero rests on {len(zero.requires)} record(s) of kind {kinds}: {rests})" if rests
+                         else ""), zero.requires)
 
 
 class GateReason(str):
@@ -1269,6 +1272,97 @@ def gate_requires(reason) -> Tuple[Assumption, ...]:
     return tuple(getattr(reason, "requires", ()) or ()) if isinstance(reason, GateReason) else ()
 
 
+@dataclass(frozen=True)
+class CitedZero:
+    """A base shown zero by a theorem the proving engine cites (:func:`cited_zero`): the theorem and the records
+    the zero rests on — the theorem's own requirements and, for a record cited with ``allow_legacy``, the
+    unverified-citation marker the citing proof would carry."""
+
+    theorem: object
+    requires: Tuple[Assumption, ...]
+
+
+def _engine_citations(engine) -> tuple:
+    """The theorem citations the engine holds and may use under its current settings
+    (:class:`~jacopy.proof.theorems.TheoremDefinition`, bound to it at registration: :attr:`citable` is THE
+    citation check against its structures, ``allow_legacy`` as the caller registered it)."""
+    from jacopy.proof.theorems import TheoremDefinition
+
+    return tuple(r for r in (getattr(engine, "definitions", ()) or ()) if type(r) is TheoremDefinition and r.citable)
+
+
+def cited_zero(b: Expr, registry, engine) -> Optional[CitedZero]:
+    """``b`` is zero by a theorem the proving engine cites (K-SAG F26-MEK item 5d; Oğuzhan's decision of 2026-12-06:
+    the definedness gate looks at registered theorems too). A citation of the engine whose theorem states
+    ``X = 0`` (either side the numeral 0), with ``X`` the base itself or its canonical form α-equal to ``b``'s
+    (:func:`~jacopy.algorithms.simplify.simplify`, compared by THE identity of values: bound names are α-equal),
+    shows the zero — only when THE citation rules admit it here: cited under the engine's settings
+    (:func:`_engine_citations`; an unreplayed record only where the caller cited it with ``allow_legacy``), the
+    registry requirements met in ``registry``
+    (:func:`~jacopy.proof.theorems.check_citation`), an object equality (no restricted validity) and no label
+    requirement (the gate asks at no site). ``None`` otherwise."""
+    from jacopy.core.trust import rule_unverified
+
+    canon = []  # b's canonical form, computed once and only when a claim is not b itself
+    for rule in _engine_citations(engine):
+        side = _citable_zero_claim(rule, engine, registry)
+        if side is not None and (_same(side, b) or _same_canonical(side, b, registry, canon)):
+            thm = rule.theorem
+            marker = ()
+            if thm.legacy or rule_unverified(rule):
+                marker = (Assumption("legacy", f"unverified citation: theorem {thm.name}", _t_owner_of(thm)),)
+            return CitedZero(thm, tuple(thm.requires) + marker)
+    return None
+
+
+def _citable_zero_claim(rule, engine, registry) -> Optional[Expr]:
+    """``X`` when the citation ``rule`` states ``X = 0`` (either side the numeral 0) as an object equality with no
+    label requirement and THE citation check admits it in ``registry`` (:func:`cited_zero`), else ``None``."""
+    from jacopy.proof.theorems import check_citation
+    from jacopy.proof.validity import Universal
+
+    thm = rule.theorem
+    side = thm.lhs if _same(thm.rhs, Integer(0)) else thm.rhs if _same(thm.lhs, Integer(0)) else None
+    admitted = (side is not None and isinstance(thm.validity, Universal)
+                and not any(_t_record_kind(a) == "index" for a in thm.requires)
+                and check_citation(thm, engine, allow_legacy=rule.allow_legacy, registry=registry).ok)
+    return side if admitted else None
+
+
+def _same_canonical(x: Expr, b: Expr, registry, memo: list) -> bool:
+    """``x`` and ``b`` have one canonical form (:func:`~jacopy.algorithms.simplify.simplify`; THE identity of
+    values, so bound names are α-equal); ``memo`` keeps ``b``'s."""
+    if not memo:
+        memo.append(simplify(b, registry))
+    return _same(simplify(x, registry), memo[0])
+
+
+def _unverified_by_citations_only(inner: "ProofResult", b: Expr, engine) -> bool:
+    """Is the UNVERIFIED inner proof ``b = 0`` of :func:`engine_zero` a replayed chain that is unverified ONLY
+    because of theorems the engine cites (K-SAG F26-MEK item 5d, path (b))? Its chain must run ``b → 0``
+    (:func:`~jacopy.proof.replay.chain_shape`) and hold at least one citation step — a step of the chain whose
+    ``cites`` IS (by identity) the theorem of one of the engine's citable citations (:func:`_engine_citations`) —
+    and every OTHER step must be a verified one: no hand-built step (:func:`~jacopy.proof.replay.unaccountable_steps`)
+    and no record of a kind the inner query refuses or that unverifies a chain (:data:`_ENGINE_ZERO_REFUSED`,
+    :data:`UNVERIFYING_KINDS`; derived by :func:`_classify`). Decided by step identity and record KINDS only (no
+    record is compared by its text); the inner result's records, the citation's included, all stay on it. An
+    ``index`` record anywhere is never accepted (the query runs at no site)."""
+    theorems = tuple(r.theorem for r in _engine_citations(engine))
+    steps = tuple(inner.chain.steps)
+    if not theorems or not chain_shape(b, Integer(0), steps).ok:
+        return False
+    if any(_t_record_kind(a) == "index" for a in inner.requires):
+        return False
+    cited, own = [], []
+    for s in steps:
+        c = getattr(s, "cites", None)
+        (cited if s.provenance_tag == "theorem" and any(c is t for t in theorems) else own).append(s)
+    if not cited or unaccountable_steps(tuple(own)):
+        return False
+    refused = set(_ENGINE_ZERO_REFUSED) | set(UNVERIFYING_KINDS)
+    return not any(_t_record_kind(a) in refused for a in _classify(tuple(own))[0])
+
+
 def engine_zero(b: Expr, registry, engine):
     """The engine that proves a goal, asked whether the base ``b`` is zero (K-SAG F26-MEK item 5, K5-m;
     Oğuzhan's decision of 2026-12-06): THE library zero judgment reads the central calculus only, so a base zero
@@ -1277,7 +1371,11 @@ def engine_zero(b: Expr, registry, engine):
     The engine's normal form of ``b`` first (THE prove pipeline, :data:`ENGINE_ZERO_STEPS`); only when it is 0 or
     the zero polynomial (:mod:`jacopy.proof.kernel.scalar_polynomial`) is the zero CERTIFIED by an inner
     :func:`prove` ``b = 0`` with the same engine and registry, and that proof's result is returned when it is
-    CLOSED and rests on no record of :data:`_ENGINE_ZERO_REFUSED` (else ``None``: no zero shown). The inner work
+    CLOSED and rests on no record of :data:`_ENGINE_ZERO_REFUSED` (else ``None``: no zero shown). The theorems the
+    engine cites count too (K-SAG F26-MEK item 5d): first a citation of ``b = 0`` itself (:func:`cited_zero`, a
+    :class:`CitedZero`), then an inner proof that is UNVERIFIED only by the engine's citations
+    (:func:`_unverified_by_citations_only`; an unreplayed record cited with ``allow_legacy``): its records, the
+    citation's included, are what the zero rests on. The inner work
     runs at no site (:class:`jacopy.core.index.standalone`: no binder of the goal binds its names, no firing
     collects its requirements), with the registry reads suspended (they do not reach the outer result; what
     the zero rests on is shown in the refusal's reason), the model oracle off, never inside THE library zero
@@ -1307,13 +1405,21 @@ def engine_zero(b: Expr, registry, engine):
     try:
         with (registry.untracked() if registry is not None else nullcontext()), standalone(), \
                 registry_context(registry):
-            nf = normalize(engine, b, registry, rounds=8, inner_rounds=64, max_steps=ENGINE_ZERO_STEPS,
-                           passes=("product_rule", "simplify"))
-            if nf.converged and (_same(nf.expr, Integer(0)) or is_zero_polynomial(nf.expr, registry)):
+            # a registered theorem ``b = 0`` this engine may cite (K-SAG F26-MEK item 5d, path (a))
+            result = cited_zero(b, registry, engine)
+            if result is None:
+                nf = normalize(engine, b, registry, rounds=8, inner_rounds=64, max_steps=ENGINE_ZERO_STEPS,
+                               passes=("product_rule", "simplify"))
+            if result is None and nf.converged and (_same(nf.expr, Integer(0))
+                                                    or is_zero_polynomial(nf.expr, registry)):
                 inner = prove(b, Integer(0), engine=engine, registry=registry, max_steps=ENGINE_ZERO_STEPS,
                               oracle="off")
                 if inner.status == "CLOSED" and not any(_t_record_kind(a) in _ENGINE_ZERO_REFUSED
                                                         for a in inner.requires):
+                    result = inner
+                elif inner.status == "UNVERIFIED" and _unverified_by_citations_only(inner, b, engine):
+                    # the engine's normal form reaches 0 through a theorem it cites (path (b)): the zero rests on
+                    # that citation, every record of it shown
                     result = inner
     except Exception:  # noqa: BLE001 - a query that fails shows no zero; the outer proof meets the engine itself
         result = None
