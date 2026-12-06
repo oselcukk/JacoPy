@@ -229,6 +229,8 @@ ALLOWED_NAME_USES = {
         "a prose from_axioms entry is not repeated when a recorded requirement already carries its text",
     ("proof/theorems.py", "Theorem.unreplayed_reasons", "GeneratorExp"): "collects record names for display",
     ("proof/result.py", "certify", "ListComp"): "the UNVERIFIED verdict's reason names the unverified records (display)",
+    ("proof/result.py", "engine_zero_reason", "GeneratorExp"):
+        "the INVALID reason names what the proving engine's zero proof rests on (display; K-SAG F26-MEK item 5)",
     ("proof/expansion.py", "_rule_raised", "compare"): "the engine boundary's incident log names the rule that raised (display)",
     ("proof/theorems.py", "Theorem.unverified_reasons", "GeneratorExp"): "collects record names for display",
     ("proof/theorems.py", "TheoremBook.add", "compare"): "a theorem book is a catalogue keyed by the theorem's own name",

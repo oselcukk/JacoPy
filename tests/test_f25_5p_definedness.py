@@ -118,7 +118,11 @@ def test_wrong_fix_a_zero_test_outside_the_gate_reopens_show_equal(env, monkeypa
     monkeypatch.setattr(result, "library_reading", lambda b, registry=None: Reading("symbolic"))
     assert result.inverse_base_zero(P.base, reg) == zero_reason(P.base, reg)
     assert certify(Goal(P, P), ProofChain([]), registry=reg).status == "CLOSED"
-    show_equal(P, P, engine=env["eng"], registry=reg)  # closes: no ProofFailure
+    # an engine that cannot show the zero itself (K-SAG F26-MEK item 5, K5-m: the gate also asks the proving
+    # engine, and the tangent engine proves L_X f - X(f) = 0 on its own): the wrong fix reopens show_equal
+    show_equal(P, P, engine=ExpansionEngine([], registry=reg), registry=reg)  # closes: no ProofFailure
+    with pytest.raises(ProofFailure, match="INVALID"):
+        show_equal(P, P, engine=env["eng"], registry=reg)  # the proving engine's own zero still refuses it
 
 
 def test_the_inverse_of_an_undecided_scalar_closes_with_its_condition(env):

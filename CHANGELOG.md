@@ -11,6 +11,39 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (K-SAG F26-MEK, item 5, K5-m: the definedness gate asks the engine that proves the goal whether a base is zero)
+
+- THE zero judgment of a base reads the central tangent calculus only, so a base zero by a structure's own rule
+  was assumed nonzero: with the Poisson engine, `ι_W(2·D^(−1)) = 0` for `D = {f, h·s} − {f, h}·s − h·{f, s}` (zero
+  by the Leibniz rule of the bracket) was CLOSED "under the assumption that D is nonzero". The definedness gate
+  (`goal_gate`, `undefined_goal`) and THE step definedness (`step_definedness`) now take the engine that proves the
+  goal (`engine=`; `prove` passes it to its entry gate and to THE kernel `certify` on every verdict, a strategy's
+  chain and `show_equal` reach `certify` with it). Before a `b ≠ 0` / `b > 0` condition is recorded, the engine's
+  normal form of `b` is computed (budget `ENGINE_ZERO_STEPS = 256`); when it is 0 or the zero polynomial, an inner
+  `prove(b, 0)` with the same engine and registry certifies it (`jacopy.proof.result.engine_zero`). A CLOSED inner
+  proof makes the goal INVALID ("… which is zero: the engine proving the goal proves it zero (the zero rests on:
+  …)"), an intermediate object of a chain undefined (`inverse_of_zero_by_engine`, the chain RESIDUAL).
+- The inner proof runs at no site (`jacopy.core.index.standalone`: no binder of the goal binds its names), with the
+  registry reads suspended (what it rests on is shown in the reason, never added to the outer `requires`), the
+  model oracle off, never inside THE library zero judgment and never nested (`ENGINE_ZERO_DEPTH = 1`). An inner
+  proof that rests on the free-index convention, a restricted validity or an instance scope shows no zero: bound
+  over the positions `{3}` outside a frame of rank 2, `Σ_{s∈e} δ^s_c − 1` is `−1`, while the inner proof, with
+  `c` free, closes it to 0 under "c is an index of e". A computation that raises shows no zero. Not memoized (an
+  engine is no weakly referenced key and may gain rules): asked once per power by each walk.
+- The same goal may get two verdicts with two engines (Oğuzhan, 2026-12-06): INVALID with the Poisson engine,
+  CLOSED under the recorded condition with the tangent engine, which cannot see the zero. A caller's engine rule
+  counts (`h := 0` makes `h·h^(−1) = 1` INVALID, the reason names the rule). Not covered: a zero no engine proves
+  with `prove` — the Jacobi sum of a declared Poisson bracket (the library's proof combines two legs by hand):
+  `D·D^(−1) = 1` with that `D` still closes under the recorded condition.
+- `tests/test_ksag_f26mek_k5_engine_zero.py` (three name sets). Changed:
+  `tests/test_f25_5p_definedness.py::test_wrong_fix_a_zero_test_outside_the_gate_reopens_show_equal` (the wrong
+  fix that lifts the library zero judgment reopens `show_equal` only with an engine that cannot show the zero;
+  with the tangent engine the gate's engine query still refuses it), and two allow lists of the contract
+  ratchets: the unrecorded reads (`tests/test_contract_root_classes.py`: the engine query reads untracked) and the
+  record-name uses (`tests/test_contract_trust_invariant.py`: the reason displays what the zero rests on).
+- The query is asked only of a power whose exponent THE library reads as negative (a zero base has no negative
+  power; `0^(1/2)` is defined; a zero base of a symbolic exponent turns the condition into `e > 0`).
+
 ### Changed (K-SAG F26-MEK, item 5, K5-b: `prove`'s final comparison asks the scalar polynomial judge)
 
 - `prove(f**2, f*f)` and `prove((f + h)**2 - f**2 - 2*f*h - h**2, 0)` closed nowhere: the two normal forms

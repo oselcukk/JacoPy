@@ -231,7 +231,8 @@ only on part of its domain. The goal gate (`jacopy.proof.result.goal_gate`)
 asks this question once for every entry: `prove` with any method and any
 engine, the kernel `certify` with any proposed chain, `show_equal`, a
 strategy's own `prove`, and a theorem record. All of them get one
-verdict. The verdict is a property of the goal, never of the method:
+verdict. The verdict is a property of the goal (and of the engine it is
+proved with, see below), never of the method:
 
 - a negative power of a base the library shows to be zero is `INVALID`,
   and the reason names why the base is zero. The library shows a zero
@@ -257,11 +258,27 @@ verdict. The verdict is a property of the goal, never of the method:
   `b > 0` for a negative root or a symbolic exponent, and `e > 0` for a
   symbolic power of a zero.
 
-The zero test has a stated scope: the record names it ("library zero
-test: the central tangent calculus found no zero"). A base that is zero
-only under a structure's own hypotheses, which a package engine knows and
-the central calculus does not, is assumed nonzero. The assumption sits in
-`requires`, and every method gives the same verdict.
+The library zero test has a stated scope: the record names it ("library
+zero test: the central tangent calculus found no zero"). A base can be
+zero only under a structure's own rules, which a package engine knows and
+the central calculus does not (the Leibniz rule of a Poisson bracket:
+`{f, h·s} - {f, h}·s - h·{f, s}`), or under a caller's rule of the
+engine. So when the gate knows the engine that proves the goal (`prove`,
+whatever method, and the kernel `certify` given its `engine`), it also
+asks that engine before it records `b is nonzero` or `b > 0`: the
+engine's normal form of `b` with a fixed budget, and, when that is zero,
+a certified inner proof of `b = 0`. The inner proof runs at no site (no
+binder of the goal binds its names), its reads do not enter the result,
+and it does not ask an engine again. When it closes, the goal is
+`INVALID` and the reason lists what the zero rests on (a structure's
+declaration, a caller's rule). An inner proof that rests on the free-index
+convention, a restricted validity or an instance scope shows no zero: the
+goal may bind the name over a range where the convention fails. The same
+goal may therefore get two verdicts with two engines: `INVALID` with the
+Poisson engine, `CLOSED` under the recorded condition with the plain
+tangent engine, which cannot see the zero. A zero no engine proves with
+`prove` (the Jacobi sum of a declared Poisson bracket, whose library proof
+combines two legs by hand) stays an assumption in `requires`.
 
 ## Default reject: citing a theorem elsewhere
 

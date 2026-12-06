@@ -1158,6 +1158,10 @@ ALLOWED_UNRECORDED = {
         "power judgment on every entry): a zero or a negative number it finds refuses the goal (INVALID); no "
         "number found leaves the base's condition recorded as a caller assumption -- nothing rests on its "
         "normalization reads (K-SAG F25-5 P, granted by the lead; F25-6 pilot P1 generalized it)",
+    ("proof/result.py", "engine_zero", "untracked"):
+        "the proving engine asked whether a base is zero (K-SAG F26-MEK item 5, K5-m): a zero it proves refuses "
+        "the goal (INVALID, the reason lists what the inner proof rests on); no zero leaves the base's condition "
+        "recorded as before -- nothing that closes rests on its reads",
     ("algorithms/canonicalize.py", "is_value", "untracked"):
         "can only BLOCK x - x -> 0 (an undeclared symbol cancels too): no verdict rests on the read",
     ("central/calculus/scalars.py", "order_profile", "untracked"):

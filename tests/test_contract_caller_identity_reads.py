@@ -546,6 +546,9 @@ MEMBER_ALLOWED = {
     ("proof/result.py", "opaque_node_records", "key not in have"): "key built by identity_key",
     ("proof/result.py", "opaque_node_records", "have.add(key)"): "key built by identity_key",
     ("proof/result.py", "library_reading", "_ZERO_MEMO.setdefault(registry, {})"): "the registry object (library class)",
+    # the proving engine's zero query, remembered for one entry run (K-SAG F26-MEK item 5, K5-m)
+    ("proof/result.py", "engine_zero", "key in run"): "key built by identity_key (and the held objects' identity)",
+    ("proof/result.py", "engine_zero", "run[key]"): "key built by identity_key (and the held objects' identity)",
     ("proof/result.py", "bump", "key in table"): "requirement record keys",
     ("proof/result.py", "bump", "table[key]"): "requirement record keys",
     ("proof/result.py", "_accepts", "name in inspect.signature(method).parameters"): "parameter names",
