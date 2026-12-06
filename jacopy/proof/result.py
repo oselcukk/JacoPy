@@ -1231,7 +1231,11 @@ def engine_zero_reason(p, registry, engine) -> Optional[str]:
     base symbolic — is undefined because the ENGINE that proves the goal proves its base zero
     (:func:`engine_zero`), or ``None``. Asked only of a NEGATIVE exponent (THE library's reading of it,
     :func:`~jacopy.proof.kernel.power_domain.base_value`): a zero base has no negative power, while ``0^(1/2)``
-    is defined and a zero base of a symbolic exponent turns the condition into ``e > 0``."""
+    is defined and a zero base of a symbolic exponent turns the condition into ``e > 0``.
+
+    The reason is a :class:`GateReason`: it carries the records the zero rests on (a ``hypothesis`` the engine was
+    built with, a caller's rule, a structure's declaration, a registry answer …), and its text names each with its
+    kind, so the INVALID verdict built from it states them in ``requires`` (K-SAG F26-MEK item 5d, K3)."""
     from jacopy.core.numeral import written
     from jacopy.proof.kernel.power_domain import negative_exponent
 
@@ -1240,11 +1244,29 @@ def engine_zero_reason(p, registry, engine) -> Optional[str]:
     zero = engine_zero(p.base, registry, engine)
     if zero is None:
         return None
-    rests = "; ".join(a.name for a in zero.requires)
+    rests = "; ".join(f"{_t_record_kind(a)}: {a.name}" for a in zero.requires)
     if len(rests) > 400:
         rests = rests[:400] + " …"
-    return (f"a negative power of {written(p.base)}, which is zero: the engine proving the goal proves it zero"
-            + (f" (the zero rests on: {rests})" if rests else ""))
+    return GateReason(f"a negative power of {written(p.base)}, which is zero: the engine proving the goal proves it "
+                      "zero" + (f" (the zero rests on: {rests})" if rests else ""), zero.requires)
+
+
+class GateReason(str):
+    """The reason of a gate verdict together with the records it rests on (K-SAG F26-MEK item 5d, K3): a zero the
+    proving engine shows under a premise — a ``hypothesis``, a ``caller`` rule, a ``declared`` axiom, a
+    ``structure``, a ``registry`` answer — makes the goal INVALID only under that premise, and the INVALID result
+    states it in ``requires`` (:func:`gate_requires`), as a CLOSED one states its own. A ``str`` everywhere else:
+    the gate's ``(status, reason)`` verdict keeps its shape."""
+
+    def __new__(cls, text: str, requires=()):
+        obj = super().__new__(cls, text)
+        obj.requires = tuple(requires)
+        return obj
+
+
+def gate_requires(reason) -> Tuple[Assumption, ...]:
+    """The records a gate verdict's ``reason`` rests on (:class:`GateReason`), ``()`` for a plain reason."""
+    return tuple(getattr(reason, "requires", ()) or ()) if isinstance(reason, GateReason) else ()
 
 
 def engine_zero(b: Expr, registry, engine):
@@ -1358,7 +1380,9 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, engine=None):
         for side, p, v in pending:
             why = engine_zero_reason(p, registry, engine)
             if why is not None:
-                return ("INVALID", f"the {side}-hand side holds {written(p)}, which is undefined: {why}")
+                # the records the zero rests on ride with the reason (K-SAG F26-MEK item 5d, K3)
+                return ("INVALID", GateReason(f"the {side}-hand side holds {written(p)}, which is undefined: {why}",
+                                              gate_requires(why)))
     for side, p, v in pending:
         note_user_assumption(p, v.condition)
     return None
@@ -1503,7 +1527,8 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None, engine=None):
                 pair = tuple(Integer(0) if _same(side, Integer(0)) else Act(side, g) for side in (lhs, rhs))
                 verdict = goal_gate(pair[0], pair[1], registry, engine=engine)
                 if verdict is not None:
-                    return (verdict[0], f"on the generator {g._repr_inner()}: {verdict[1]}")
+                    return (verdict[0], GateReason(f"on the generator {g._repr_inner()}: {verdict[1]}",
+                                                   gate_requires(verdict[1])))
             return None
         verdict = undefined_goal(lhs, rhs, registry, engine=engine)
         if verdict is not None:
@@ -1726,8 +1751,9 @@ def certify(
         status, why = gate
         # an early exit names the opaque nodes too (whatever the status; MERGE-F26-OC fix round 1, KC M-2)
         if status == "INVALID":
+            # a refusal that rests on a premise states it (K-SAG F26-MEK item 5d, K3)
             return with_opaque_nodes(ProofResult.invalid(
-                goal, why, chain=chain, generality=generality, owner=owner,
+                goal, why, chain=chain, generality=generality, owner=owner, requires=gate_requires(why),
                 budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas)), lhs, rhs)
         return with_opaque_nodes(ProofResult(
             goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), reason=why, chain=chain,
@@ -2108,7 +2134,9 @@ def prove(
         status, reason = gate
         # an early exit names the opaque nodes too (whatever the status; MERGE-F26-OC fix round 1, KC M-2)
         if status == "INVALID":
-            return with_opaque_nodes(ProofResult.invalid(goal, reason, generality=generality, owner=owner), lhs, rhs)
+            # a refusal that rests on a premise states it (K-SAG F26-MEK item 5d, K3)
+            return with_opaque_nodes(ProofResult.invalid(goal, reason, generality=generality, owner=owner,
+                                                         requires=gate_requires(reason)), lhs, rhs)
         # an untyped goal does not run: it cannot close (K-SAG F25, D1); its reason names the conflicting
         # declarations and the failed caller predicates as every RESIDUAL of prove does (gate r3, K1 K-4)
         return with_opaque_nodes(with_order_conflicts(ProofResult(
