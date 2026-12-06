@@ -572,7 +572,9 @@ def test_every_constructor_from_a_chain_carries_the_domain():
                 for n in ast.walk(fn):
                     if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "_classify" and path.name == "result.py":
                         callers.add(fn.name)
-    assert callers == {"certify", "_theorem_requirements"}, callers  # THE kernel (K-SAG F25 round 2)
+    # THE kernel (K-SAG F25 round 2); the gate's reading of an inner zero proof asks the same deriver for the KINDS of
+    # the records its non-citation steps carry and builds no record (K-SAG F26-MEK item 5d, part 2)
+    assert callers == {"certify", "_theorem_requirements", "_unverified_by_citations_only"}, callers
 
 
 def test_an_ill_typed_sharp_jacobi_is_not_an_object_equality():
