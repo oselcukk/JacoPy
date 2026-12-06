@@ -11,6 +11,25 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG F26-MEK, item 3: the alternating canonical order reaches every edge, so a verdict no longer depends on the names)
+
+- The canonical ordering pass of `simplify` (`jacopy.algorithms.normalize_alternating.normalize_alternating`) put the
+  arguments of an alternating evaluation (`ω(Y, X) → −ω(X, Y)`, a wedge's factors) in canonical order only where the
+  evaluation was a child of a node. Below a slot of an operator (the operand of `ι_X`, `L_X`, `ρ`, a sharp `π♯` /
+  `Π♯`, a bracket `[X, Y]_VF`, a metric value, a torsion or curvature argument, ...: 68 of the 96 edges of the
+  library's node classes) it was left as written, and an orientation pair there cancelled only when the spelling a
+  proof produced happened to be the canonical one, which the names decide. The compatibility check
+  `prove_fi_collapses_twisted_compat` (`H(U, R(η, μ)) = 0` under the fundamental identity) closed with the 1-forms
+  named `eta mu` and stopped on the residual `H(U, Y, Π(d(Π(a, b))) + Π(d(Π(b, a))))` with the same forms named
+  `b a`. The pass now walks one edge definition, the node field contract's (`jacopy.core.fields.edges`, rebuilt with
+  `jacopy.core.fields.rebuild`): children and slots alike. Reference fields, a node of opaque identity and a binder's
+  bound marker are no edges and are not entered, as before; nothing but an alternating (or declared symmetric)
+  evaluation and a wedge is reordered, so a symmetric pairing `g(v, u)`, an ordered pair `D_Φ(v, u)` or a bracket
+  `[Y, X]_VF` keeps its written order. A node none of whose edges changes is no longer rebuilt.
+- `tests/test_f26_mek_alternating_every_edge.py` holds the contract: every edge of every library node class is
+  reached, the same proposition gives the same verdict under four name sets (an order-reversing one included), and
+  nothing that does not alternate is swapped.
+
 ### Breaking (K-SAG Phase 2.6, lane T fix round 9: a position below a frame's base is refused when the node is built)
 
 - `jacopy.frame("e").field(0)` — a field, a coframe field, a connection or anholonomy coefficient, an inverse-metric
