@@ -1767,7 +1767,11 @@ def default_engine(
     ``registry`` is the engine's registry (:attr:`ExpansionEngine.registry`):
     the context of its expansions outside a proof.
     """
-    return ExpansionEngine([ActOverSumOpDefinition()], mode=mode, registry=registry)
+    # the value of a Kronecker delta of fixed labels is part of the object, not a calculus (late import: the
+    # central layer imports this module)
+    from jacopy.central.calculus.indexed_rules import KroneckerDeltaValueDefinition  # noqa: WPS433
+
+    return ExpansionEngine([ActOverSumOpDefinition(), KroneckerDeltaValueDefinition()], mode=mode, registry=registry)
 
 
 # the declaration licence builds on Definition (imported last: circular by design)

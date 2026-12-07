@@ -428,3 +428,52 @@ class KroneckerContractionDefinition(Definition):
                 expr.dummy, FrameIndex(other)
             )
         return Neg(out) if sign else out
+
+
+class KroneckerDeltaValueDefinition(Definition):
+    """``δ^p_q → [p = q]`` — a Kronecker delta whose two labels fix its
+    value: ``1`` for one label written twice (``δ^a_a``, ``δ^1_1``), ``0``
+    for two DIFFERENT positions (``δ^1_2``). A position is an integer
+    constant (:class:`~jacopy.core.index.IndexLabel`: its stored text is
+    the canonical decimal), so two position texts that differ are two
+    different integers and the delta of two different integers is ``0``,
+    whatever frame they are read in: the atom carries no frame and the
+    statement needs none (no requirement is recorded). A NAME beside
+    another label decides nothing: two names, or a name and a position,
+    may denote one index.
+
+    The constructor :func:`~jacopy.central.objects.frame.kronecker_delta`
+    already gives ``1`` for one label written twice; this rule also reads
+    the atom built past it (``KroneckerDelta(1, 1)``)."""
+
+    name = "Kronecker delta of fixed labels: δ^p_q = [p = q] (one label twice, or two positions)"
+    anchor = None  # set in __init__ (late import: the frame module imports the calculus layer)
+
+    def __init__(self) -> None:
+        from jacopy.central.objects.frame import KroneckerDelta
+
+        self.anchor = KroneckerDelta
+
+    @staticmethod
+    def _value(expr) -> Optional[int]:
+        from jacopy.central.objects.frame import KroneckerDelta
+        from jacopy.core.index import label_of_text
+
+        if not isinstance(expr, KroneckerDelta):
+            return None
+        if expr.upper == expr.lower:
+            return 1
+        if label_of_text(expr.upper).is_position and label_of_text(expr.lower).is_position:
+            return 0
+        return None
+
+    def requirements(self, expr):
+        return ()  # the value of a delta of fixed labels holds for every frame: nothing to admit
+
+    def matches(self, expr: Expr) -> bool:
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._value(expr) is not None and typed_site(expr)
+
+    def rewrite(self, expr: Expr) -> Expr:
+        return Integer(self._value(expr))

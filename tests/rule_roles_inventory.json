@@ -40,6 +40,7 @@
  "jacopy.central.calculus.indexed_rules.IndexedSumEvalPushInDefinition": "definition",
  "jacopy.central.calculus.indexed_rules.IndexedSumLinearityDefinition": "definition",
  "jacopy.central.calculus.indexed_rules.KroneckerContractionDefinition": "definition",
+ "jacopy.central.calculus.indexed_rules.KroneckerDeltaValueDefinition": "definition",
  "jacopy.central.calculus.indexed_rules.WedgeEvalDefinition": "definition",
  "jacopy.central.calculus.interior_rules.InteriorActDefinition": "definition",
  "jacopy.central.calculus.interior_rules.InteriorEvalDefinition": "definition",

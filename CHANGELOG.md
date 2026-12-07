@@ -11,6 +11,19 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 10d: a Kronecker delta of fixed labels is its value)
+
+- The library could not prove `δ^1_2 = 0` (two different positions): no engine had a rule that reads the value of a
+  delta, so `δ^1_2`, `⟨e^1, e_2⟩`, `ι_{e_2} e^1` and the contractions that leave a delta of two positions stayed
+  RESIDUAL against `0`, and the typing gate read `δ^1_2` as a bare symbol that may be nonzero: `0·(δ^1_2)⁻¹ = 0` and
+  `δ^1_2·(δ^1_2)⁻¹ = 1` closed under the hypothesis "δ^1_2 is nonzero" (finding 5d-B1).
+- New rule `KroneckerDeltaValueDefinition` (`jacopy.central.calculus.indexed_rules`): `δ^p_q → [p = q]` for one label
+  written twice (also an atom built past `kronecker_delta`, e.g. `KroneckerDelta(1, 1)`) and for two positions. A
+  position is an integer constant and the atom carries no frame, so the step records no requirement. A name beside
+  another label decides nothing. Registered in `tangent_engine`, `algebroid_engine` and `default_engine` (the engines
+  built on them — metric-affine, modified, E-connection, E-Cartan, admissible, Drinfeld double, component workflow —
+  inherit it). `0·(δ^1_2)⁻¹ = 0` is now refused as undefined.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 10c: an applied equality is judged where it is applied)
 
 - `certify` closed a capture: with `X = Y` proved by agreement on the generator `Γ^a_bc` (resting on the caller's

@@ -41,6 +41,7 @@ from jacopy.central.calculus.interior_rules import (
     InteriorActDefinition,
     InteriorEvalDefinition,
 )
+from jacopy.central.calculus.indexed_rules import KroneckerDeltaValueDefinition
 from jacopy.central.calculus.symmetrize_rules import SymAltEvalDefinition
 from jacopy.central.algebroid.context import Algebroid
 from jacopy.central.algebroid.declarations import declaration_rules
@@ -130,6 +131,7 @@ def algebroid_engine(
             PairingVectorScalarDefinition(registry),
             SlotNegDefinition(registry),
             SlotZeroDefinition(),
+            KroneckerDeltaValueDefinition(),
             AnchorLinearityDefinition(registry),
             SectionCoefficientOrderDefinition(registry),
             BracketBilinearityDefinition(registry),
