@@ -11,6 +11,20 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 10c: an applied equality is judged where it is applied)
+
+- `certify` closed a capture: with `X = Y` proved by agreement on the generator `Γ^a_bc` (resting on the caller's
+  assumption `X(Γ^a_bc) = Y(Γ^a_bc)`, a fact about that one generator), the chain was accepted for
+  `Σ_b X(Γ^a_bc) = Σ_b Y(Γ^a_bc)` — over a frame, an explicit range, the unrestricted range, nested, with the
+  name also outside the argument. A fresh `prove` of the same goals never closed them (the firing gate holds the
+  whole site); the replay handed the scope check the equality `X = Y`, which mentions no name of the argument.
+  Present in the four earlier trees measured too.
+- The replay now judges, and collects for the claim's record, the equality as it is used at the site: the site and
+  what replaces it — `X(g) = Y(g)` for an applied equality. A name of the argument a binder of the site binds has
+  no record, so the use is refused; in a claim's record the names of the argument are one-name facts (a later
+  schema step no longer makes the claim a schema in them). Sums over a name that is not in the argument close as
+  before.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 10c: the record of a replayed claim says what the use of each step carried)
 
 - A FALSE statement closed by citation, with no assumption (a regression of fix round 10b's "a step records every
