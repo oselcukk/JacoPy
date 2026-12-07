@@ -430,6 +430,26 @@ class KroneckerContractionDefinition(Definition):
         return Neg(out) if sign else out
 
 
+def _bound_outside(name, position) -> bool:
+    """Is the index NAME ``name`` bound, at the site the rule is asked about, by a sum over an EXPLICIT range that
+    does not hold ``position``? THE membership judgment (:func:`jacopy.core.index.member`), asked of the range of
+    the innermost binder of ``name`` where that range stands (outside its binder): "out" is decided only for a
+    range that lists positions alone. A free name, a frame, the unrestricted and an opaque range decide nothing.
+    The firing is about ``name``, which the site's binder binds: the gate records that it was made for the values
+    that binder gives it (the range), so the step is used nowhere a sum gives ``name`` other values."""
+    from jacopy.core.binding import BoundVar
+    from jacopy.core.index import OUT, LabelSet, index_range, member, site_scope
+
+    scope = site_scope()
+    bound = scope.binder_of(BoundVar("index", name.name))
+    if bound is None:
+        return False
+    depth, range_ = bound
+    if type(index_range(range_)) is not LabelSet:
+        return False
+    return member(position, range_, scope.below(depth)) == OUT
+
+
 class KroneckerDeltaValueDefinition(Definition):
     """``δ^p_q → [p = q]`` — a Kronecker delta whose two labels fix its
     value: ``1`` for one label written twice (``δ^a_a``, ``δ^1_1``), ``0``
@@ -440,13 +460,18 @@ class KroneckerDeltaValueDefinition(Definition):
     whatever frame they are read in: the atom carries no frame and the
     statement needs none (no requirement is recorded). A NAME beside
     another label decides nothing: two names, or a name and a position,
-    may denote one index.
+    may denote one index — except a name a sum binds at the site over an
+    EXPLICIT range that does not hold the position (``δ^1_c`` under
+    ``Σ_{c∈(2,3)}``): every value the sum gives the name differs from the
+    position, so the delta is ``0`` there (:func:`_bound_outside`; the step is
+    recorded for the values of that range, by the firing gate).
 
     The constructor :func:`~jacopy.central.objects.frame.kronecker_delta`
     already gives ``1`` for one label written twice; this rule also reads
     the atom built past it (``KroneckerDelta(1, 1)``)."""
 
-    name = "Kronecker delta of fixed labels: δ^p_q = [p = q] (one label twice, or two positions)"
+    name = ("Kronecker delta of fixed labels: δ^p_q = [p = q] (one label twice, two positions, or a position "
+            "outside the explicit range of a bound name)")
     anchor = None  # set in __init__ (late import: the frame module imports the calculus layer)
 
     def __init__(self) -> None:
@@ -463,8 +488,13 @@ class KroneckerDeltaValueDefinition(Definition):
             return None
         if expr.upper == expr.lower:
             return 1
-        if label_of_text(expr.upper).is_position and label_of_text(expr.lower).is_position:
+        up, low = label_of_text(expr.upper), label_of_text(expr.lower)
+        if up.is_position and low.is_position:
             return 0
+        if up.is_position != low.is_position:
+            position, name = (up, low) if up.is_position else (low, up)
+            if _bound_outside(name, position):
+                return 0
         return None
 
     def requirements(self, expr):

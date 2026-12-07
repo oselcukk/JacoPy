@@ -10,6 +10,12 @@
 A NAME beside another label decides nothing: two names, or a name and a position, may denote one index. A pairing
 of the fields of two frames is no delta at all (frame duality holds between a frame and its own coframe).
 
+One exception, decided at the site (fix round 10d, second part): a name a sum binds over an EXPLICIT range that
+does not hold the position. Under ``Σ_{c∈(2,3)}`` every value of ``c`` differs from ``1``, so ``δ^1_c = 0`` there;
+the firing gate records the step for the values of that range ("c is in the range (2,3)"), so the step is used
+nowhere a sum gives ``c`` other values. A range that holds the position, a frame, the unrestricted range, a
+range that lists a name, and a free name decide nothing.
+
 Before this round the library could not prove ``δ^1_2 = 0``; the typing gate then read ``δ^1_2`` as a bare symbol
 that may be nonzero, and ``0·(δ^1_2)⁻¹ = 0`` closed under the hypothesis "δ^1_2 is nonzero".
 """
@@ -33,6 +39,7 @@ from jacopy.core.expr import Integer, Power, Product, Sum
 from jacopy.core.indexed_sum import IndexedSum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
+from jacopy.proof.chain import ProofChain
 from jacopy.packages.metric_affine.component_workflow import ComponentInput
 from jacopy.proof import certify
 from jacopy.proof.expansion import default_engine
@@ -56,7 +63,8 @@ _FRAMES = tuple(frame(name, bundle=_TM3) for name in ("e", "h", "w"))
 #: three sets of names
 _NAMES = (("a", "b"), ("i", "j"), ("mu", "nu"))
 #: the name a step of the rule carries (written out: the test reads the chain, not the class)
-_RULE = "Kronecker delta of fixed labels: δ^p_q = [p = q] (one label twice, or two positions)"
+_RULE = ("Kronecker delta of fixed labels: δ^p_q = [p = q] (one label twice, two positions, or a position "
+         "outside the explicit range of a bound name)")
 
 
 def _rule_class():
@@ -223,3 +231,98 @@ def test_the_rule_reads_labels_not_their_spelling():
     assert rule.rewrite(KroneckerDelta(FrameIndex("a"), "a")) == _ONE
     for up, low in (("a", "b"), ("a", 1), (1, "a"), ("x1", 1)):
         assert not rule.matches(KroneckerDelta(up, low))
+
+
+# ---- a position and a bound name whose explicit range does not hold it (second part) ---------------------------
+
+
+def _sum(label, rng, body):
+    return IndexedSum(FrameIndex(label), rng, body)
+
+
+_E2 = frame("e", bundle=TangentBundle(dim=2))
+BOUND_TRUE = {
+    "Σ_{c∈(2)} δ^1_c = 0": (_sum("c", (2,), kronecker_delta(1, "c")), _ZERO),
+    "Σ_{c∈(2,3)} δ^1_c = 0": (_sum("c", (2, 3), kronecker_delta(1, "c")), _ZERO),
+    "Σ_{c∈(2,3)} δ^c_1 = 0": (_sum("c", (2, 3), kronecker_delta("c", 1)), _ZERO),
+    "Σ_{c∈{0,2}} δ^1_c = 0": (_sum("c", frozenset({0, 2}), kronecker_delta(1, "c")), _ZERO),
+    "Σ_{c∈(1)} Σ_{c∈(2)} δ^1_c = 0 (the inner binder binds c)": (
+        _sum("c", (1,), _sum("c", (2,), kronecker_delta(1, "c"))), _ZERO),
+    "Σ_{c∈(1,2)} δ^1_c = 1 (the contraction, as before)": (_sum("c", (1, 2), kronecker_delta(1, "c")), _ONE),
+}
+BOUND_FALSE = {
+    "Σ_{c∈(2)} δ^1_c = 1": (_sum("c", (2,), kronecker_delta(1, "c")), _ONE),
+    "Σ_{c∈(1,2)} δ^1_c = 0 (the range holds the position)": (_sum("c", (1, 2), kronecker_delta(1, "c")), _ZERO),
+    "Σ_{c∈(1)} δ^1_c = 0 (the range holds the position)": (_sum("c", (1,), kronecker_delta(1, "c")), _ZERO),
+    "Σ_{c∈e} δ^1_c = 0 (a frame)": (_sum("c", _E2, kronecker_delta(1, "c")), _ZERO),
+    "Σ_c δ^1_c = 0 (the unrestricted range)": (_sum("c", None, kronecker_delta(1, "c")), _ZERO),
+    "δ^1_c = 0 (a free name)": (kronecker_delta(1, "c"), _ZERO),
+    "Σ_{c∈(2,b)} δ^1_c = 0 (the range lists a name)": (_sum("c", (2, "b"), kronecker_delta(1, "c")), _ZERO),
+    "Σ_{b∈(1)} Σ_{c∈(2,b)} δ^1_c = 0 (the listed name is 1)": (
+        _sum("b", (1,), _sum("c", (2, "b"), kronecker_delta(1, "c"))), _ZERO),
+    "Σ_{c∈(2)} Σ_{c∈(1)} δ^1_c = 0 (the inner binder binds c)": (
+        _sum("c", (2,), _sum("c", (1,), kronecker_delta(1, "c"))), _ZERO),
+    "Σ_{c∈(2)} δ^1_c + δ^1_c = 0 (one bound, one free)": (
+        Sum(_sum("c", (2,), kronecker_delta(1, "c")), kronecker_delta(1, "c")), _ZERO),
+    "Σ_{a∈(1)} Σ_{c∈(2)} δ^a_c = 0 (two names)": (_sum("a", (1,), _sum("c", (2,), kronecker_delta("a", "c"))), _ZERO),
+}
+
+
+@pytest.mark.parametrize("name", list(BOUND_TRUE))
+def test_a_position_outside_the_range_of_a_bound_name(name):
+    lhs, rhs = BOUND_TRUE[name]
+    assert _closed(lhs, rhs, ("metric_affine",)) == _every(("metric_affine",))
+
+
+@pytest.mark.parametrize("name", list(BOUND_FALSE))
+def test_a_false_twin_of_a_bound_name_does_not_close(name):
+    lhs, rhs = BOUND_FALSE[name]
+    assert _closed(lhs, rhs) == []
+
+
+def test_the_bound_step_is_recorded_for_the_values_of_its_range():
+    from jacopy.core.index import IndexRequirement, requirements_among
+    from jacopy.core.binding import BoundVar
+    from jacopy.proof.normalize import normalize
+    from jacopy.proof.registry_facts import registry_context
+
+    eng = MA.metric_affine_engine(registry=_REG)
+    with registry_context(_REG):
+        nf = normalize(eng, _sum("c", (2, 3), kronecker_delta(1, "c")), _REG, rounds=4, inner_rounds=32,
+                       max_steps=200, passes=("product_rule", "simplify"), record=True, whole_steps=False)
+    (step,) = [s for s in nf.chain if s.rule == _RULE]
+    assert (step.before, step.after) == (kronecker_delta(1, "c"), _ZERO)
+    assert requirements_among(step.registry_facts) == (IndexRequirement(BoundVar("index", "c"), (2, 3)),)
+    goals = {
+        (2, 3): True, (2,): True, (1, 2): False, (1,): False, _E2: False, None: False,
+    }
+    for rng, used in goals.items():
+        goal = Goal(_sum("c", rng, kronecker_delta(1, "c")), _sum("c", rng, _ZERO))
+        res = certify(goal, ProofChain([step]), registry=_REG)
+        assert (res.status == "CLOSED") is used, rng
+    assert certify(Goal(kronecker_delta(1, "c"), _ZERO), ProofChain([step]), registry=_REG).status != "CLOSED"
+
+
+def test_the_tangent_engine_zeroes_the_delta_under_the_sum():
+    lhs = _sum("c", (2,), kronecker_delta(1, "c"))
+    res = prove(lhs, _sum("c", (2,), _ZERO), engine=tangent_engine(registry=_REG), registry=_REG)
+    assert res.status == "CLOSED"
+    assert _RULE in [s.rule for s in res.chain.steps]
+
+
+_SIBLING = (_sum("c", (2,), Product(kronecker_delta(1, "c"), Power(kronecker_delta(1, "c"), Integer(-1)))),
+            _sum("c", (2,), _ONE))
+
+
+def test_the_5d_b1_sibling_does_not_close_on_the_expanding_paths():
+    # Σ_{c∈(2)} δ^1_c·(δ^1_c)⁻¹ = Σ_{c∈(2)} 1 is false (the summand is 0·0⁻¹): the delta is now 0 under the sum.
+    # Tangent engine only: on the metric-affine engine the counting rule then fires on the untyped Σ_{c∈(2)} 0·0⁻¹
+    # (the suite's positive-typing ratchet; the kernel refuses the chain) -- recorded, not part of this test.
+    closed = _closed(*_SIBLING, ("tangent",))
+    assert [p for p in closed if not p.endswith(":search")] == []
+
+
+@pytest.mark.xfail(strict=True, reason="5d-B1 sibling: the search path still closes it under the caller assumption "
+                   "'δ^1_c … is nonzero'; the typing gate of the other branch (f26-mek) is to refuse it")
+def test_the_5d_b1_sibling_does_not_close_by_search():
+    assert [p for p in _closed(*_SIBLING, ("tangent",)) if p.endswith(":search")] == []

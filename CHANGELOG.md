@@ -11,6 +11,16 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 10d: a delta of a position and a name bound outside it is 0)
+
+- Under `Σ_{c∈(2,3)}` every value of `c` differs from `1`, but `δ^1_c` stayed a symbol there: the sum of
+  `δ^1_c·(δ^1_c)⁻¹` over `(2)` closed as `Σ_{c∈(2)} 1` under the hypothesis "δ^1_c is nonzero" (sibling of 5d-B1).
+- `KroneckerDeltaValueDefinition` also gives `0` for a position and a name that a sum binds at the site over an
+  EXPLICIT range that does not hold the position (THE membership judgment answers "out": the range lists positions
+  only and not that one). The firing gate records the step for the values of that range (`c is in the range (2,3)`),
+  so the step is not used where a sum gives `c` other values. A range that holds the position, a frame, the
+  unrestricted range, a range that lists a name, and a free name decide nothing.
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 10d: a Kronecker delta of fixed labels is its value)
 
 - The library could not prove `δ^1_2 = 0` (two different positions): no engine had a rule that reads the value of a
