@@ -29,17 +29,19 @@ from jacopy.core.trust import library_instance  # THE operand class test (K-SAG 
 
 
 def _sort_key(expr: Expr):
-    """THE structural ordering key (:func:`jacopy.core.order.structural_key`):
+    """THE structural ordering key (:func:`jacopy.core.order.order_key`):
     a total order consistent with ``==``; display names decide last
-    (K1-10)."""
-    from jacopy.core.order import structural_key
+    (K1-10); under a binder its bound variable is read by its binding
+    position, not its name (K-SAG F26-MEK item 7)."""
+    from jacopy.core.order import order_key
 
-    return structural_key(expr)
+    return order_key(expr)
 
 
 #: Public name of :func:`_sort_key` — the simplifier's structural ordering key
 #: (used across packages and by the example notebooks); it IS
-#: :func:`jacopy.core.order.structural_key`.
+#: :func:`jacopy.core.order.order_key` (:func:`jacopy.core.order.structural_key`
+#: outside every binder).
 structural_sort_key = _sort_key
 
 
@@ -339,7 +341,7 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     hold one is left as it is (THE gate
     :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
     """
-    from jacopy.algorithms.base import pass_edges  # noqa: WPS433 - THE descent of the tree passes
+    from jacopy.algorithms.base import pass_edges, pass_scope  # noqa: WPS433 - THE descent of the tree passes
     from jacopy.core.fields import rebuild  # noqa: WPS433
     from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
     from jacopy.core.wedge import Wedge
@@ -347,7 +349,9 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     old = pass_edges(expr)  # a caller's node whose slot accessor fails: () — left as it is
     if not old:
         return expr
-    rebuilt = rebuild(expr, tuple(normalize_alternating(e, registry) for e in old))
+    with pass_scope(expr):  # below a binder its variable orders by its binding position (F26-MEK item 7)
+        new = tuple(normalize_alternating(e, registry) for e in old)
+    rebuilt = rebuild(expr, new)
     from jacopy.core.expr import Product  # noqa: WPS433
 
     if library_instance(rebuilt, (Wedge, Product)) and not library_rewrite_allowed(rebuilt):

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from typing import List
 
-from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges
+from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges, pass_scope
 from jacopy.core.expr import Expr, One, Product, Sum, Zero
 from jacopy.core.fields import rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
@@ -39,7 +39,8 @@ def flatten(expr: Expr) -> Expr:
     if not old:
         return expr
 
-    new_edges = tuple(flatten(e) if isinstance(e, Expr) else e for e in old)
+    with pass_scope(expr):
+        new_edges = tuple(flatten(e) if isinstance(e, Expr) else e for e in old)
 
     if library_instance(expr, Sum):
         return _flatten_sum(new_edges)

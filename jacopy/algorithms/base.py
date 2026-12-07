@@ -58,15 +58,29 @@ def pass_edges(expr: Expr) -> Tuple[Expr, ...]:
         return ()
 
 
+def pass_scope(expr: Expr):
+    """``with pass_scope(expr):`` — THE scope a tree pass works on the edges
+    of ``expr`` in (K-SAG F26-MEK item 7): below a binder (an index sum) the
+    order reads the variable it binds by its binding position, not by its
+    name (:class:`jacopy.core.order.in_binder`), so ``Σ_a φ(e_b, e_a)`` and
+    ``Σ_z φ(e_b, e_z)`` get the same normal form. A no-op below any other
+    node. Every pass descends into :func:`pass_edges` inside it."""
+    from jacopy.core.order import in_binder  # noqa: WPS433
+
+    return in_binder(expr)
+
+
 def map_edges(expr: Expr, fn: Callable[[Expr], Expr]) -> Expr:
-    """``expr`` with ``fn`` applied to each of its edges (:func:`pass_edges`),
-    rebuilt with :func:`jacopy.core.fields.rebuild` (a child with the node's
-    ``_rebuild``, a slot with its ``with_slots``; a caller's subclass stays
-    in its own class). ``expr`` itself when no edge changed."""
+    """``expr`` with ``fn`` applied to each of its edges (:func:`pass_edges`,
+    in :func:`pass_scope`), rebuilt with :func:`jacopy.core.fields.rebuild`
+    (a child with the node's ``_rebuild``, a slot with its ``with_slots``; a
+    caller's subclass stays in its own class). ``expr`` itself when no edge
+    changed."""
     old = pass_edges(expr)
     if not old:
         return expr
-    new = tuple(fn(e) if isinstance(e, Expr) else e for e in old)
+    with pass_scope(expr):
+        new = tuple(fn(e) if isinstance(e, Expr) else e for e in old)
     if all(a is b for a, b in zip(new, old)):
         return expr
     from jacopy.core.fields import rebuild  # noqa: WPS433

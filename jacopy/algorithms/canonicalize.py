@@ -40,7 +40,7 @@ from jacopy.core.expr import (
     Zero,
     library_numeral,
 )
-from jacopy.algorithms.base import pass_edges  # THE descent of the tree passes (K-SAG F26-MEK item 6)
+from jacopy.algorithms.base import pass_edges, pass_scope  # THE descent of the tree passes (K-SAG F26-MEK item 6)
 from jacopy.core.fields import library_rebuild, rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
@@ -77,7 +77,8 @@ def canonicalize(expr: Expr) -> Expr:
     if not old:
         return expr
 
-    new_edges = tuple(canonicalize(e) if isinstance(e, Expr) else e for e in old)
+    with pass_scope(expr):
+        new_edges = tuple(canonicalize(e) if isinstance(e, Expr) else e for e in old)
 
     from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
 

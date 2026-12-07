@@ -14,7 +14,7 @@ judgment, ``x − x`` vanishes for a defined ``x`` only).
 
 from __future__ import annotations
 
-from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges
+from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges, pass_scope
 from jacopy.algorithms.canonicalize import like_terms_sum
 from jacopy.core.expr import Expr, Sum
 from jacopy.core.fields import rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
@@ -37,7 +37,8 @@ def collect_terms(expr: Expr) -> Expr:
     if not old:
         return expr
 
-    new_edges = tuple(collect_terms(e) if isinstance(e, Expr) else e for e in old)
+    with pass_scope(expr):
+        new_edges = tuple(collect_terms(e) if isinstance(e, Expr) else e for e in old)
 
     from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
 

@@ -11,6 +11,24 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG F26-MEK, item 7: a verdict does not depend on the name of a bound index)
+
+- The order reads a bound variable by its binding position, never by its name. A sorter working inside an index
+  sum keyed the body's operands on their own, where the bound `e_z` looked free, so `Σ_a φ(e_b, e_a)` and
+  `Σ_z φ(e_b, e_z)` (one expression) got different normal forms: `f·Σ_a φ(e_a,e_b) + f·Σ_d φ(e_b,e_d) = 0` was
+  CLOSED for `d = a` and RESIDUAL for `d = z`. `jacopy.core.order.order_key` (and `structural_order`, `precedes`,
+  `sorted_structurally`) now read the binders the ordering happens under: those enclosing the engine's rewrite
+  site, and those a tree pass has descended through (`jacopy.algorithms.base.pass_scope`, entered by every pass).
+  A variable they bind is read as its binder's nameless marker; free names are read as before, and outside every
+  binder the order is unchanged. The sorters (`normalize_alternating`, `canonicalize`, `sort_product`,
+  `symmetry_canon`, the scalar factor order) use it. Identity (`structural_key`, `==`, `hash`, `identity_key`)
+  does not read the scope.
+- Written forms below a binder change: the bound variable now sorts before the free labels of the same frame
+  (`Σ_z (−φ(e_z, e_b))` instead of `Σ_z φ(e_b, e_z)`).
+- The frame decomposition `[e_a, e_b] → Σ_s γ^s_ab e_s` builds `γ` through `anholonomy_coefficient`, in γ's own
+  canonical label order, whatever order the bracket's legs come in (it relied on the bracket's orientation being
+  the label order, which below a binder it no longer is).
+
 ### Removed (K-SAG F26-MEK, item 6b: package patches the one descent made redundant)
 
 - `jacopy.packages.drinfeld.roytenberg.SharpSlotWedgeNormalizeDefinition` and

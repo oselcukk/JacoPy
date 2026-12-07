@@ -143,8 +143,9 @@ def _factor_key(
     the free swap — :func:`_is_real_constant`), then THE structural
     order (:func:`jacopy.core.order.structural_key`: consistent with
     ``==``, names decide last; K1-10). ``cache`` maps ``id(factor)`` to
-    its key within one sort."""
-    from jacopy.core.order import structural_key
+    its key within one sort. Under a binder a bound variable is read by
+    its binding position (:func:`jacopy.core.order.order_key`)."""
+    from jacopy.core.order import order_key
 
     if cache is not None:
         hit = cache.get(id(factor))
@@ -154,7 +155,7 @@ def _factor_key(
         const = _is_real_constant(factor, registry)
     else:
         const = factor in constants
-    key = (0 if const else 1, structural_key(factor))
+    key = (0 if const else 1, order_key(factor))
     if cache is not None:
         cache[id(factor)] = (factor, key)  # the factor stays alive: its id is not reused
     return key

@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from jacopy.algorithms.base import iter_pass_nodes, pass_edges  # THE descent of the tree passes (F26-MEK 6)
+from jacopy.algorithms.base import iter_pass_nodes, pass_edges, pass_scope  # THE descent of the tree passes (F26-MEK 6)
 from jacopy.algorithms.canonicalize import canonicalize
 from jacopy.algorithms.collect_terms import collect_terms
 from jacopy.algorithms.distribute import distribute
@@ -173,7 +173,8 @@ def _simplify_around(expr: Expr, registry, max_iterations: int) -> Expr:
     old = pass_edges(expr)  # THE descent; a caller node whose accessor fails: () — left as it is
     if not old:
         return expr
-    new = tuple(_simplify(e, registry, max_iterations) if isinstance(e, Expr) else e for e in old)
+    with pass_scope(expr):
+        new = tuple(_simplify(e, registry, max_iterations) if isinstance(e, Expr) else e for e in old)
     out = rebuild(expr, new)
     if library_node(out) and not out.is_atom:
         out = canonicalize(out)
@@ -248,7 +249,8 @@ def _absorb_inside(expr: Expr, old, registry, operator: bool) -> Expr:
     # core.fields.edges); the operator of an application is judged in
     # operator position
     head = _operator_edge(expr)
-    new = tuple(_absorb(x, registry, i == head) if isinstance(x, Expr) else x for i, x in enumerate(old))
+    with pass_scope(expr):
+        new = tuple(_absorb(x, registry, i == head) if isinstance(x, Expr) else x for i, x in enumerate(old))
     out = expr if all(a is b for a, b in zip(new, old)) else rebuild(expr, new)
     if head is not None:
         op, arg = new
@@ -323,7 +325,8 @@ def vanishing_commutators(expr: Expr, registry: PropertyRegistry) -> Expr:
         if not old:
             return e
         head = _operator_edge(e)
-        kids = tuple(walk(x, applied or i == head) if isinstance(x, Expr) else x for i, x in enumerate(old))
+        with pass_scope(e):
+            kids = tuple(walk(x, applied or i == head) if isinstance(x, Expr) else x for i, x in enumerate(old))
         out = e if all(a is b for a, b in zip(kids, old)) else rebuild(e, kids)
         if applied:
             return out  # in the operator of an application: left to the product rule's unfolding
@@ -347,7 +350,9 @@ def _sort_all_products(expr: Expr, registry: PropertyRegistry) -> Expr:
     old = pass_edges(expr)
     if not old:
         return expr
-    rebuilt = rebuild(expr, tuple(_sort_all_products(e, registry) if isinstance(e, Expr) else e for e in old))
+    with pass_scope(expr):
+        new = tuple(_sort_all_products(e, registry) if isinstance(e, Expr) else e for e in old)
+    rebuilt = rebuild(expr, new)
     from jacopy.core.trust import library_instance, library_rewrite_allowed  # noqa: WPS433
 
     if library_instance(rebuilt, Product) and not library_rewrite_allowed(rebuilt):

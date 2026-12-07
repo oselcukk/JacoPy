@@ -4,7 +4,8 @@ Canonical slot order under a declared slot symmetry (J-512 (b)/(d)).
 :func:`canonical_slots` takes slot items and a
 :class:`~jacopy.core.symmetry.SlotSymmetry` and returns the canonical
 representative — items in THE structural order
-(:func:`jacopy.core.order.structural_key`, names decide last) as far as
+(:func:`jacopy.core.order.order_key`, names decide last; under a binder
+the bound variable by its binding position) as far as
 the symmetry allows — with the sign relating it to the input, or the
 structural zero. ONE interface, two engines:
 
@@ -30,7 +31,7 @@ from __future__ import annotations
 from typing import Any, List, Optional, Sequence, Tuple
 
 from jacopy.core.expr import Expr, Integer, Neg
-from jacopy.core.order import structural_key
+from jacopy.core.order import order_key
 from jacopy.core.symmetry import SlotSymmetry, SymmetryView, symmetry_of
 
 #: The structural-zero answer of :func:`canonical_slots`.
@@ -126,7 +127,7 @@ def canonical_order(
         return _general(items, symmetry, table_budget)
     pos = list(symmetry.slots)
     sub = [items[p] for p in pos]
-    keys = [structural_key(x) for x in sub]
+    keys = [order_key(x) for x in sub]
     kind = symmetry.kind
     if kind == "graded":
         if parities is None or len(parities) != symmetry.n:
@@ -205,7 +206,7 @@ def _general(items: List[Expr], symmetry: SlotSymmetry, table_budget: Optional[i
     from jacopy.algorithms.perm_canon import DEFAULT_TABLE_BUDGET, SlotGroup, SlotSymmetry as _Gen, canonicalize_indices
     from jacopy.errors import JacoPyValueError
 
-    keys = [structural_key(x) for x in items]
+    keys = [order_key(x) for x in items]
     n = len(items)
     group = SlotGroup(n, [_Gen(perm, sign) for perm, sign in symmetry.generators])
     free = sorted(range(n), key=lambda i: (keys[i], i))

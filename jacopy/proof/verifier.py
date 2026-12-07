@@ -371,7 +371,7 @@ def _expand_all_brackets(
     bracket that unfolds is noted on the open read log (a ``caller``
     requirement) and its class name appended to ``callers``.
     """
-    from jacopy.algorithms.base import pass_edges
+    from jacopy.algorithms.base import pass_edges, pass_scope
     from jacopy.core.fields import rebuild
 
     if callers is None:
@@ -392,7 +392,8 @@ def _expand_all_brackets(
     old = pass_edges(expr)
     if not old:
         return expr
-    new = tuple(_expand_all_brackets(e, registry, callers) if isinstance(e, Expr) else e for e in old)
+    with pass_scope(expr):
+        new = tuple(_expand_all_brackets(e, registry, callers) if isinstance(e, Expr) else e for e in old)
     if all(_same(n, o) for n, o in zip(new, old)):
         return expr
     rebuilt = rebuild(expr, new)

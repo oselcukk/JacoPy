@@ -51,7 +51,7 @@ from typing import List, Optional, Tuple
 
 from jacopy.algebra.commutator import Commutator, is_certified_derivation, unfolded_commutator
 from jacopy.algebra.derivation import Act, Derivation, degree_of
-from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges
+from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges, pass_scope
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum, library_numeral
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
@@ -84,7 +84,8 @@ def product_rule(
     if not old:
         return expr
 
-    new_edges = tuple(product_rule(e, registry) if isinstance(e, Expr) else e for e in old)
+    with pass_scope(expr):
+        new_edges = tuple(product_rule(e, registry) if isinstance(e, Expr) else e for e in old)
 
     from jacopy.core.trust import library_node  # noqa: WPS433
 

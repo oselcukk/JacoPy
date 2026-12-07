@@ -182,11 +182,12 @@ def apply_bottomup(
     passes, :func:`jacopy.algorithms.base.pass_edges`; K-SAG F26-MEK item
     6: a rule fires on ``a`` inside ``ι_(a·X)`` as inside ``a·X``).
     """
-    from jacopy.algorithms.base import pass_edges
+    from jacopy.algorithms.base import pass_edges, pass_scope
 
     old = pass_edges(expr)
     if old:
-        new = tuple(apply_bottomup(rules, e, registry) if isinstance(e, Expr) else e for e in old)
+        with pass_scope(expr):
+            new = tuple(apply_bottomup(rules, e, registry) if isinstance(e, Expr) else e for e in old)
         if any(a is not b for a, b in zip(new, old)):
             expr = _rebuild(expr, new)
     rewritten = apply_once_at_root(rules, expr, registry)
@@ -201,7 +202,7 @@ def apply_topdown(
     """Rewrite the node first, then recurse into the (possibly new) edges —
     every edge, the slots as the children (THE descent, as
     :func:`apply_bottomup`)."""
-    from jacopy.algorithms.base import pass_edges
+    from jacopy.algorithms.base import pass_edges, pass_scope
 
     rewritten = apply_once_at_root(rules, expr, registry)
     if rewritten is not None:
@@ -209,7 +210,8 @@ def apply_topdown(
     old = pass_edges(expr)
     if not old:
         return expr
-    new = tuple(apply_topdown(rules, e, registry) if isinstance(e, Expr) else e for e in old)
+    with pass_scope(expr):
+        new = tuple(apply_topdown(rules, e, registry) if isinstance(e, Expr) else e for e in old)
     if any(a is not b for a, b in zip(new, old)):
         expr = _rebuild(expr, new)
     return expr
