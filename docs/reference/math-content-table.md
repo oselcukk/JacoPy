@@ -1,6 +1,6 @@
 # Mathematical content table
 
-This page collects the **mathematical content** of each of the 186 Python files under `jacopy/` in a single table. It is written for readers who know the mathematics but do not read code: the answer to "where is $X$ defined, where is it proved?" is found here as a file path.
+This page collects the **mathematical content** of each of the 186 Python files that were under `jacopy/` at commit `9a11e9b` in a single table (there are 221 at commit `0ee257a`; the files added since `9a11e9b` are not described here yet). It is written for readers who know the mathematics but do not read code: the answer to "where is $X$ defined, where is it proved?" is found here as a file path.
 
 ```{note}
 This table describes the repository at commit `9a11e9b`. The file descriptions were written for commit `8b46a5d`; between `8b46a5d` and `9a11e9b` no file under `jacopy/` was added, removed or renamed (63 files were modified). Every name in the "Key items" column was checked to still occur in its file at `9a11e9b`. Line references and numbers in the text may have drifted; the code is authoritative.

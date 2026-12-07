@@ -30,9 +30,9 @@ Yetişmişoğlu (2024); **TW** Çatal-Özer, Doğan & Yetişmişoğlu (2025);
   machine. For $E=TM$ the algebroid calculus *is* the ordinary Cartan
   calculus, as the same object, not just an equal one.
 * **Size.** 303 proof builders (`prove_*` functions: 58 in the core,
-  245 in the packages) and 194 rewrite-rule classes, each with a
-  classified role (144 definitions, 44 assumptions, 6 theorems),
-  measured at commit `9a11e9b`.
+  245 in the packages; measured at commit `9a11e9b`) and 200
+  rewrite-rule classes, each with a classified role (145 definitions,
+  49 assumptions, 6 theorems; measured at commit `0ee257a`).
 * **Sources.** Package results come mainly from the papers MC, ADM, B,
   DD and TW; each proof step records its source, including the equation
   number.

@@ -23,7 +23,7 @@ missing. Install it with `pip install -e ".[test,oracle]"` (or
 ### Wheel run (CI job `wheel`)
 
 In CI (`.github/workflows/tests.yml`, job `wheel`) the fast suite runs
-on Python 3.10, 3.11, 3.12, 3.13 and 3.14 **from the installed wheel**,
+on Python 3.10, 3.11, 3.12, 3.13, 3.14 and 3.15 **from the installed wheel**,
 with only `pytest` next to it (no sympy): the wheel is built with
 `python -m build`, installed into a clean interpreter, and the tests
 are executed from a copy of `tests/` outside the repository so the

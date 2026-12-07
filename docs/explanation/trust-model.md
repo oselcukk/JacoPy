@@ -167,8 +167,9 @@ of one of the kinds in `jacopy.proof.result.ASSUMPTION_KINDS`:
 produces `declared` and `structure` entries; `theorem` (a citation)
 folds in the requirements of the cited theorem, transitively. A rule
 class written outside the library counts as an assumption by default,
-whatever role it claims. The role of each of the 194 rule classes in the
-library (144 definitions, 44 assumptions, 6 theorems) is recorded in
+whatever role it claims. The role of each rule class in the library
+(200 at commit `0ee257a`: 145 definitions, 49 assumptions, 6 theorems)
+is recorded in
 `tests/rule_roles_inventory.json` and checked by the test suite.
 
 **Declarations.** In a general algebroid the bracket is only
@@ -884,8 +885,8 @@ dimension cap.
   proposition and definition numbers) were checked against the cited
   works; labels that could not be verified are marked as such. See the
   [bibliography](../reference/bibliography.md).
-* **Automated tests.** 122 test files run on every change on Python
-  3.10–3.14, and again with the oracle in strict mode as a separate
+* **Automated tests.** The test files under `tests/` (307 at commit
+  `0ee257a`) run on every change on Python 3.10–3.15, and again with the oracle in strict mode as a separate
   job; slow tests and the example notebooks run weekly.
 
 ## References
