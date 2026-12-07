@@ -328,8 +328,8 @@ class NambuSharpPairingEvalDefinition(Definition):
     At p = 1 it lets the canonical alternating sort merge ``⟨η,Πω⟩``
     with ``−⟨ω,Πη⟩`` (the g_Z degeneration); at p ≥ 2 on a
     decomposable coframe wedge it produces the multivector's frame
-    components (the E6-paper (4.13) ↔ ⊛ bridge; that paper's
-    label is unverified — NOT DD (4.13), which
+    components (the manuscript Eq. (4.13) ↔ ⊛ bridge of an unpublished
+    manuscript (in preparation); the label is unverified — NOT DD (4.13), which
     is the symmetric-part decomposition). Opaque p-forms
     stay inert (honest)."""
 

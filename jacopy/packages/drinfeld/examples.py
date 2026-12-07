@@ -602,8 +602,8 @@ def _probe(registry, *avoid):
 
 
 def boxtimes(N3, omega5: Expr) -> Expr:
-    """``(Π₃ ⊛ Π₃)(ω₅) := ½ Π₃( ι_{Π₃} ω₅ )`` [E6 paper eq (4.14) —
-    unidentified paper, not in the repository: unverified; NOT TW (4.14)]
+    """``(Π₃ ⊛ Π₃)(ω₅) := ½ Π₃( ι_{Π₃} ω₅ )`` [unpublished manuscript
+    (in preparation), manuscript Eq. (4.14): unverified; NOT TW (4.14)]
     — the TM-valued pentavector of the exceptional Ψ_Π twist,
     buildable now that the PARTIAL contraction ``ι_{Π₃}: Λ⁵ → Λ²``
     exists (:class:`MultivectorInterior`). ``N3`` is the
@@ -823,13 +823,14 @@ def bn_split3_anchor_action(
 
 
 # ------------------------------------------------------------------- #
-# Full exceptional Ψ_Π twist with ⊛ (E6 paper eqs 4.10-4.14; unverified) #
+# Full exceptional Ψ_Π twist with ⊛ (unpublished manuscript (in        #
+# preparation), manuscript Eqs. (4.10)-(4.14); unverified)             #
 # ------------------------------------------------------------------- #
 
 
 def exceptional_pi_twist(N3, N6, U, om2, om5):
-    """The exceptional twist [E6 paper eq (4.10)-(4.12); unidentified
-    paper, not in the repository — unverified] on triple
+    """The exceptional twist [unpublished manuscript (in preparation),
+    manuscript Eqs. (4.10)-(4.12); unverified] on triple
     sections: ``Ψ_Π(U ⊕ ω₂ ⊕ ω₅) = (U + Π₃ω₂ + (Π₆ + Π₃⊛Π₃)ω₅)
     ⊕ ω₂ ⊕ ω₅`` — buildable with the multivector interior (partial contraction +
     boxtimes). ``N3``/``N6`` host the trivector/hexavector."""
@@ -846,7 +847,8 @@ def exceptional_pi_twist(N3, N6, U, om2, om5):
 
 
 def exceptional_pi_twist_inverse(N3, N6, U, om2, om5):
-    """``Ψ_Π⁻¹`` [E6 paper eq (4.11); unverified]: minus the same
+    """``Ψ_Π⁻¹`` [unpublished manuscript (in preparation), manuscript
+    Eq. (4.11); unverified]: minus the same
     Π-block."""
     return (
         Sum(

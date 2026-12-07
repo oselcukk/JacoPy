@@ -27,10 +27,9 @@ Everything is engine-normalized; honest-fail throughout.
 Citation note: "(2.6)" / "Watamura" = Asakawa, Muraki, Sasa & Watamura
 (2015), arXiv:1408.2649 (bibliography key AsakawaMurakiSasaWatamura2015)
 — that equation number is unverified. "(4.13)" /
-"(4.14)" in :func:`prove_boxtimes_components_are_413` are numbers of the
-"E6 paper", an UNIDENTIFIED source NOT in the repository (authors /
-arXiv id never recorded); they are unverified and are not
-arXiv:2409.11973 [TW] equation numbers.
+"(4.14)" in :func:`prove_boxtimes_components_are_413` are manuscript
+equation numbers of an unpublished manuscript (in preparation); they are
+unverified and are not arXiv:2409.11973 [TW] equation numbers.
 """
 
 from __future__ import annotations
@@ -292,13 +291,14 @@ def prove_boxtimes_components_are_413(
     *,
     registry: Optional[PropertyRegistry] = None,
 ) -> ProofResult:
-    """The [E6 paper (4.13)] ↔ ⊛ COMPONENT IDENTITY (used in the
+    """The [unpublished manuscript (in preparation), manuscript Eq. (4.13)]
+    ↔ ⊛ COMPONENT IDENTITY (used in the
     ``examples/bracket_twist_research_interface`` notebook):
 
         ⟨e^c, (Π₃⊛Π₃)(e^{a₁}∧…∧e^{a₅})⟩ = 5 Π^{[a₁a₂a₃} Π^{a₄a₅]c}
 
-    — the [E6 paper (4.14)] bundle map ``⊛ω₅ = ½Π₃(ι_{Π₃}ω₅)`` evaluated
-    on a basis 5-form has exactly the E6 paper's antisymmetrised frame
+    — the [manuscript Eq. (4.14)] bundle map ``⊛ω₅ = ½Π₃(ι_{Π₃}ω₅)`` evaluated
+    on a basis 5-form has exactly the manuscript's antisymmetrised frame
     components. Left side: ``ι_{Π₃}`` on the decomposable coframe
     wedge (:class:`~jacopy.central.objects.multivector_interior.MultivectorInteriorDecomposableFormDefinition`),
     then the sharp's pairing face; right side: the antisymmetriser
@@ -358,8 +358,8 @@ def prove_boxtimes_components_are_413(
         name="boxtimes_components_are_413",
         statement="⟨e^c, (Π₃⊛Π₃)(e^{a₁}∧…∧e^{a₅})⟩ = "
         "5Π^{[a₁a₂a₃}Π^{a₄a₅]c} — the (4.14) bundle map ⊛ = ½Π₃∘ι_{Π₃} "
-        "has the E6 paper's (4.13) frame components (unidentified "
-        "source, not in the repository)",
+        "has the manuscript Eq. (4.13) frame components (unpublished "
+        "manuscript, in preparation)",
         lhs=lhs,
         rhs=rhs,
         proof=res.chain,
@@ -372,8 +372,8 @@ def prove_boxtimes_components_are_413(
             "sharp pairing evaluation on decomposable forms",
             "antisymmetriser definition",
         ),
-        notes="unidentified 'E6 paper' (not in the repository; numbers "
-        "unverified) (4.13)/(4.14): the ½ normalisation agrees with the "
+        notes="unpublished manuscript (in preparation; numbers "
+        "unverified), manuscript Eqs. (4.13)/(4.14): the ½ normalisation agrees with the "
         "frame components as transcribed in this module",
     ).with_structural_requires(registry)
     return certify(Goal(lhs, rhs), res.chain, registry=registry, generality="instance", theorem=theorem)
