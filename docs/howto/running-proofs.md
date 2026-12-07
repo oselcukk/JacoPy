@@ -62,12 +62,12 @@ engH = tangent_engine(registry=reg, holonomic_frames=(e,))   # + [e_a, e_b] = 0
 engE = algebroid_engine(E, registry=reg)                     # definitions + axioms of E
 engR = algebroid_engine(R, registry=reg, projectors=(Pr,))   # + projector rules
 print(len(eng.definitions), len(engE.definitions), len(engR.definitions))
-print(len(default_engine().definitions))                     # structural rule only
+print(len(default_engine().definitions))                     # structural rules only
 ```
 
 ```text
-31 32 34
-1
+32 33 35
+2
 ```
 
 ## Proving an identity
