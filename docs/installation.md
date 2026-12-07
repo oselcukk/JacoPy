@@ -44,7 +44,7 @@ $ python -m pip install "git+https://github.com/oselcukk/JacoPy"
 
 | Extra | Installs | Used for |
 |---|---|---|
-| `oracle` | sympy | the model oracle (`jacopy.oracle`, `pytest --oracle=...`) |
+| `oracle` | sympy | the model oracle (`jacopy.oracle`) |
 | `rich` | rich | colored proof trees in the terminal (plain text without it) |
 | `test` | pytest | the test suite |
 | `dev` | all of the above and ipykernel | development |
@@ -52,5 +52,11 @@ $ python -m pip install "git+https://github.com/oselcukk/JacoPy"
 SymPy is used only by the model oracle, which checks closed identities
 numerically in random coordinate models. The proof engine itself does
 not import it.
+
+The `oracle` extra installs SymPy and nothing else. The pytest options
+`--oracle`, `--oracle-samples`, `--oracle-seed` and `--oracle-report`
+are not part of the installed package: they are defined by
+`tests/conftest.py` in the repository and exist only when that test
+suite is run (see [Testing](development/testing.md)).
 
 For an editable checkout and the test suite, see the [development guide](development/index.md).
