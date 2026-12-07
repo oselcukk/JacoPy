@@ -127,7 +127,9 @@ class _Encoder:
         return out
 
     def _expr(self, node: Expr, depth: int, env: Dict) -> Tuple:
-        from jacopy.core.binding import BoundVar, binder_var, binds_index_label, canonical_body, is_binder, range_key, reserved_labels
+        from jacopy.core.binding import (
+            BoundVar, binder_var, binds_index_label, canonical_body, is_binder, keying_marked, marker_base, range_key, reserved_labels,
+        )
 
         if type(node) is Integer or type(node) is Rational:
             # the library numerals EXACTLY, read from their own slots: a
@@ -152,11 +154,18 @@ class _Encoder:
             if depth == 0:
                 bad = reserved_labels(node)
                 if bad:
-                    from jacopy.errors import BinderCaptureError
+                    # a node of the binding service's own making, keyed on its own while the service works (an
+                    # operator atom that carries this binder is hashed into a set of free variables): the
+                    # markers it holds are those of the binders it stands under, and its own binders are
+                    # numbered after them. Any other reserved label is a caller's, and refused
+                    base = marker_base(bad)
+                    if base is None:
+                        from jacopy.errors import BinderCaptureError
 
-                    raise BinderCaptureError(
-                        f"index labels {sorted(bad)!r} use the reserved binder-marker prefix"
-                    )
+                        raise BinderCaptureError(
+                            f"index labels {sorted(bad)!r} use the reserved binder-marker prefix"
+                        )
+                    depth = base
             bv = binder_var(node.dummy)
             body = canonical_body(node, depth)
             self._keep.append(body)
@@ -164,12 +173,14 @@ class _Encoder:
             if bv.sort == "atom":
                 inner_env = dict(env)
                 inner_env[bv] = depth  # an inner binder of the same variable shadows the outer one
+            with keying_marked():  # the body holds the marker of this binder
+                inner = self.expr(body, depth + 1, inner_env)
             return (
                 _COMPOUND,
                 _family(type(node)),
                 (),
                 1,
-                (self.expr(body, depth + 1, inner_env),),
+                (inner,),
                 (self.value(range_key(node.range_), depth, env),),
             )
         node_edges = edges(node)
@@ -336,8 +347,12 @@ def _scoped_key(enc: "_Encoder", node: Expr, dummies: Tuple) -> Tuple:
     (an index label: :func:`jacopy.core.binding.index_marker`; an atom:
     its level in the encoder's environment); binders inside ``node`` are
     numbered after them, so no two markers alias and none aliases a
-    caller's label (the reserved prefix)."""
-    from jacopy.core.binding import _MINTING, binder_var, free_vars, index_marker, is_binder, reserved_labels, substitute
+    caller's label (the reserved prefix). A node that holds a binder
+    mentioning two of the bound variables (the operator atom
+    ``∇_{Σ_t γ^t_su e_t}`` below ``Σ_s Σ_u``) is read like any other: the
+    marked node is the binding service's own
+    (:func:`jacopy.core.binding.marker_base`)."""
+    from jacopy.core.binding import _MINTING, binder_var, free_vars, index_marker, is_binder, keying_marked, reserved_labels, substitute
 
     if is_binder(node) and reserved_labels(node):
         return enc.expr(node, 0)  # a caller's marker-prefixed label: refused as structural_key refuses it
@@ -358,7 +373,8 @@ def _scoped_key(enc: "_Encoder", node: Expr, dummies: Tuple) -> Tuple:
                 _MINTING.reset(token)
         else:
             env[var] = i
-    return enc.expr(node, len(dummies), env)
+    with keying_marked():  # the node holds the markers of the binders it is read under
+        return enc.expr(node, len(dummies), env)
 
 
 def order_key(expr: Expr) -> Tuple:

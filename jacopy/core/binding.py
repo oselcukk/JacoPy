@@ -269,15 +269,20 @@ def fresh_vars_in_order(protos: Iterable[Atom], *, avoid: Iterable[Expr] = (), a
     ``{proto: fresh atom}``, each fresh atom of its proto's class, the
     fresh names pairwise distinct and occurring in none of ``avoid``,
     ``avoid_names`` and ``protos``, and handed out so that two protos of
-    one class and their two fresh atoms stand in the same structural order
-    (:mod:`jacopy.core.order`). The result does not depend on the order
-    ``protos`` come in.
+    one class and their two fresh atoms stand in the same order. The order
+    is THE order where the renaming is asked for (:mod:`jacopy.core.order`,
+    the one judgment the orientation rules ask): a dummy a binder of the
+    current site binds is read by its binding position, a free one by its
+    name; the fresh atoms are free there, and are handed out in the order of
+    their names. The result does not depend on the order ``protos`` come in.
 
     A rule may orient by the ORDER of the names it meets (a canonical
     direction: ``[e_u, e_s] → −[e_s, e_u]``) and still hold for every
     value of them; what it may not do is depend on the name itself. A
     renaming that asks "does the rule fire alike on other names" therefore
-    keeps the order (THE trial match of the firing gate)."""
+    keeps the order (THE trial match of the firing gate): among free names
+    the order of the names; a bound variable keeps its binder, so it stands
+    where it stood whatever fresh name it takes."""
     from jacopy.core.order import sorted_structurally  # noqa: WPS433
 
     ordered = sorted_structurally(dict.fromkeys(protos))
@@ -569,6 +574,26 @@ import contextvars as _contextvars  # noqa: E402
 #: set while the binding service itself mints nameless markers
 _MINTING = _contextvars.ContextVar("jacopy_binding_minting_markers", default=False)
 
+#: set while the key encoder works on nodes that carry this module's markers (:class:`keying_marked`)
+_KEYING_MARKED = _contextvars.ContextVar("jacopy_binding_keying_marked", default=False)
+
+
+class keying_marked:
+    """``with keying_marked():`` — the key encoder (:mod:`jacopy.core.order`) is working on nodes this service
+    marked: the body of a binder it keys, a sub-expression it reads under the binders it stands under. A node
+    met there may hold the markers of those binders (:func:`marker_base`). It lets no label be made: only the
+    service's own minting does (:func:`check_label`)."""
+
+    __slots__ = ("_token",)
+
+    def __enter__(self) -> "keying_marked":
+        self._token = _KEYING_MARKED.set(True)
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        _KEYING_MARKED.reset(self._token)
+        return False
+
 
 def check_label(label: str) -> str:
     """``label`` unchanged, or :class:`~jacopy.errors.BinderCaptureError`
@@ -654,6 +679,34 @@ def reserved_labels(expr: Expr) -> FrozenSet[str]:
     )
 
 
+def marker_level(label) -> Optional[int]:
+    """The binder depth of the nameless marker ``label`` (what :func:`index_marker` made it for); ``None`` for
+    any other label."""
+    head = RESERVED_PREFIX + "b"
+    if isinstance(label, str) and label.startswith(head):
+        digits = label[len(head):]
+        if digits.isascii() and digits.isdigit():
+            return int(digits)
+    return None
+
+
+def marker_base(labels: Iterable[str]) -> Optional[int]:
+    """THE binder depth the key of a node starts at when the node holds the reserved labels ``labels`` free and
+    is one this service made: the first depth above every marker among them, so the binders inside the node
+    are numbered after the binders it stands under and no two markers alias. Such a node is asked for its key
+    on its own while the service works: the free variables of a marked body are a set, and an operator atom
+    that carries a binder is hashed into it (``∇_{Σ_t γ^t_su e_t}`` below ``Σ_s Σ_u``: the binder ``Σ_t`` holds
+    the markers of ``s`` and ``u``). ``None`` when the service is not at work (neither minting nor
+    :class:`keying_marked`), or when a label is not one of its markers: a CALLER's label with the reserved
+    prefix, which the key refuses."""
+    if not (_MINTING.get() or _KEYING_MARKED.get()):
+        return None
+    levels = [marker_level(label) for label in labels]
+    if not levels or any(level is None for level in levels):
+        return None
+    return max(levels) + 1
+
+
 def canonical_body(node: Expr, level: int) -> Expr:
     """The body of binder ``node`` keyed at depth ``level``: an
     index-sort dummy's label is replaced by its nameless marker; an
@@ -716,6 +769,9 @@ __all__ = [
     "index_marker",
     "instantiate_binder",
     "is_binder",
+    "keying_marked",
+    "marker_base",
+    "marker_level",
     "occurs_free",
     "push_into_binder",
     "range_key",

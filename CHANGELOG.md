@@ -11,6 +11,29 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, joint branch of lanes T and MEK: one order below a binder)
+
+- The two lanes met at the order below a binder. Lane MEK's order reads a bound name by its binding position, at
+  the engine's rewrite site too; lane T's firing gate orders the free atoms of a site for its record. Below two
+  index binders the order marked the bound names one after another, and a site that holds an operator atom
+  carrying a binder (`∇_{−Σ_t γ^t_su e_t}(e_t)` below `Σ_s Σ_t Σ_u`) raised `BinderCaptureError` while the second
+  name was marked: the atom was hashed into a set of free variables, and its binder, which held the first marker,
+  was refused as if a caller had written a marker label. The engine reported the raise and
+  `prove_ricci_scalar_components` was left with a residual in every process (each lane alone: `CLOSED`).
+- The key of a binder that holds the binding service's own markers is built while the service works
+  (`jacopy.core.binding.marker_base`, `keying_marked`): its binders are numbered after the binders it stands under.
+  A reserved label that is not such a marker, or that is met outside the service's work, is refused as before.
+  The same raise is gone from the identity key: `Σ_s Σ_u ∇_{Σ_t Γ^t_su e_t}(e_s)` has a `structural_key` and a hash
+  (it raised on both lanes).
+- One meaning: an orientation rule, a sorter, the fresh names of the gate's trial match and the order of the
+  variables a step records ask the one judgment of `jacopy.core.order`, which reads a bound name by its binding
+  position and a free name by its name. Below `Σ_u Σ_t Σ_s` the bracket orientation rule turns `[e_s, e_u]`, not
+  `[e_u, e_s]`: the firing below `Σ_s Σ_t Σ_u`, α-renamed. `tests/test_contract_trial_order.py` asked the rule at
+  the root and carried the answer under the binders (the order of the names); it now asks where the gate asks.
+- Not changed: the components `γ^c_ab`, `γ̃_c^{ab}` and `g^{ab}` keep their labels in the order of the label texts
+  (their identity). A verdict does not follow the dummies' names; the written record of a proof that builds such
+  a component from two bound names still does (the Ricci scalar: 59 or 60 steps by the naming).
+
 ### Fixed (K-SAG Phase 2.6, lane T fix round 10d: a delta of a position and a name bound outside it is 0)
 
 - Under `Σ_{c∈(2,3)}` every value of `c` differs from `1`, but `δ^1_c` stayed a symbol there: the sum of
