@@ -3,9 +3,11 @@
 This page lists the test groups that protect JacoPy and the commands
 that run them. A change is ready when all of them pass. The counts
 change as the suite grows and are not the criterion; the commands are.
-For orientation: at version 0.1.0 the fast suite reports 2,572
-passed, 12 skipped and 5 xfailed tests in 122 test files, and the
-notebook smoke run passes 4/4.
+For orientation: at commit `0ee257a` there are 307 test files under
+`tests/`; the pass/skip totals are not repeated here because they
+change with nearly every merge. An earlier record (122 test files) had
+the notebook smoke run passing 4/4; that figure was not re-measured at
+`0ee257a`.
 
 ## 1. Fast suite (every push, every supported Python)
 
