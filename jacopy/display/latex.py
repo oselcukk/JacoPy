@@ -1310,11 +1310,11 @@ def _parencites(cits) -> str:
     order, one entry per cited place (a locator may contain a comma, so
     two places of one work are never merged into one postnote — the
     same rule as :func:`jacopy.bibliography.in_text`)."""
-    from jacopy.bibliography import BIBLIOGRAPHY, _ref_sort_key, apa_locator, work_locators
+    from jacopy.bibliography import _ref_sort_key, apa_locator, reference, work_locators
 
     by_work = work_locators(cits)
     parts = []
-    for k in sorted(by_work, key=lambda k: _ref_sort_key(BIBLIOGRAPHY[k])):
+    for k in sorted(by_work, key=lambda k: _ref_sort_key(reference(k))):
         for note in by_work[k] or [""]:
             note = apa_locator(note)
             parts.append((f"[{_bib_postnote(note)}]" if note else "") + f"{{{k}}}")

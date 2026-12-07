@@ -421,6 +421,16 @@ class Definition(ABC, metaclass=_RuleMeta):
     #: classification reads it. ``None``: the rule names no source.
     source = None
 
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+        # a class-level source is validated where it is declared (a plain-text
+        # source is refused here, not at the first proof step); validation only
+        src = cls.source  # a property (a subclass computing it) is not a declared value
+        if src is not None and not hasattr(type(src), "__get__"):
+            from jacopy.bibliography import check_source
+
+            check_source(src)
+
     #: A LIBRARY theorem the engine cites WITHOUT a derivation to inline (K-SAG
     #: F25-4, C M-2): theorem-tagged, but its general proof is not mechanized
     #: (open completeness work), so it has no :meth:`theorem_proof_builder`. In
@@ -530,6 +540,9 @@ class ExplicitAssumption(Definition):
         self.anchor = type(instance)
         self.name = name or f"explicit assumption: {instance._repr_inner()} = {self._target._repr_inner()}"
         #: the literature source of the assumed law (metadata carried onto the step; no proof reads it)
+        from jacopy.bibliography import check_source
+
+        check_source(source)
         self.source = source
 
     @property

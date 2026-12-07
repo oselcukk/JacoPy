@@ -11,6 +11,17 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Added (K-SAG side lane: a caller's own references)
+
+- `jacopy.register_reference(key, *, authors, title, year, kind=…, …)` (also in `jacopy.bibliography`) registers
+  a work of your own; `jacopy.bibliography.cite(key, locator)` then cites it from your `Definition`,
+  `ExplicitAssumption` or `Theorem`, and it prints like a library reference (step, `references=True` list, LaTeX,
+  biblatex, Jupyter). Library entries are never replaced; the same fields again are a no-op, different fields
+  need `replace=True`. The table is process-wide and kept apart from `BIBLIOGRAPHY`; `unregister_reference` and
+  `reference_scope()` undo registrations. A source stays metadata only: verdict and `requires` are unchanged.
+- An unknown key and a plain-text `source` say how to register a work. A plain-text `source` is now refused where
+  it is declared (rule class definition, `ExplicitAssumption(...)`, `Theorem(...)`), not at the first proof step.
+
 ### Fixed (K-SAG Phase 2.6, joint branch of lanes T and MEK: one order below a binder)
 
 - The two lanes met at the order below a binder. Lane MEK's order reads a bound name by its binding position, at

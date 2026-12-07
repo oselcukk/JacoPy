@@ -317,6 +317,56 @@ Leibniz alone the rule never fires, because $f$ sits in the first slot and the r
 the second. The false identity does not close even with both axioms, and its residual is
 exactly the missing term $-\rho(v)(f)\,u$.
 
+### Citing where your rule comes from
+
+A rule, an `ExplicitAssumption` or a `Theorem` names its literature source with
+`source = cite(key, locator)`. The library knows its own references; a work of your own is
+registered once with `jacopy.register_reference` and is then cited exactly like a library
+reference: next to the step, in the reference list, in LaTeX and in Jupyter.
+
+```python
+from jacopy.bibliography import cite, in_text
+from jacopy.display.ascii import chain_to_ascii
+
+jacopy.register_reference(
+    "Doe2026", authors=(("Doe", "J."),), year=2026,
+    title="Notes on bare algebroids", kind="unpublished", description="Lecture notes")
+
+class CitedRightLeibniz(RightLeibniz):
+    source = cite("Doe2026", "Lemma 2")
+
+S = MyStructure(("right-leibniz", "antisymmetry"))
+engine = algebroid_engine(A, registry=reg)
+engine.register(CitedRightLeibniz(owner=S))
+engine.register(Antisymmetry(owner=S))
+res = prove(lhs, rhs, engine=engine, registry=reg)
+print(res.status)
+for step in res.chain.steps:
+    if step.source:                              # what the transcript prints next to the step
+        print(step.rule, "—", in_text(step.source))
+print(chain_to_ascii(res.chain, references=True).split("\n\n")[-1])   # the reference list
+```
+
+```text
+CLOSED
+right Leibniz: [a, g·b] = ρ(a)(g)·b + g·[a, b] — (Doe, 2026, Lemma 2)
+References
+Doe, J. (2026). Notes on bare algebroids [Lecture notes].
+```
+
+The source is information only: the rule with and without it gives the same verdict and the
+same `requires`. A plain string (`source = "Doe 2026"`) is refused when the class is defined,
+and an unknown key says how to register it. A library key or alias cannot be registered
+again; re-running the registration with the same fields does nothing, different fields need
+`replace=True`. Registrations hold for the whole Python process; undo one with
+`jacopy.bibliography.unregister_reference(key)`, or register inside
+`with jacopy.bibliography.reference_scope():` to have them removed at the end of the block.
+
+Two functions are called `cite`. `jacopy.bibliography.cite` (used above) builds a
+*literature* citation for a `source` attribute. The top-level `jacopy.cite(engine, book,
+name)` is a different function: it cites a theorem you have *proved* into an engine, so that
+the engine may use it as a rewrite rule.
+
 ## Registering your own structure kind
 
 `MyStructure` implements the "provider" protocol: `name`, `declarations`, `declares`,

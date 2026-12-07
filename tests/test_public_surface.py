@@ -214,6 +214,7 @@ _TOP_LEVEL = {
         "display_expr", "display_chain", "display_theorem", "print_expr",
         "print_chain", "to_latex", "to_ascii", "theorem_to_latex_document",
     ],
+    "jacopy.bibliography": ["register_reference"],
 }
 
 
