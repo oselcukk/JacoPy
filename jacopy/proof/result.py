@@ -1388,8 +1388,9 @@ def engine_zero(b: Expr, registry, engine):
     :class:`CitedZero`), then an inner proof that is UNVERIFIED only by the engine's citations
     (:func:`_unverified_by_citations_only`; an unreplayed record cited with ``allow_legacy``): its records, the
     citation's included, are what the zero rests on. The inner work
-    runs at no site (:class:`jacopy.core.index.standalone`: no binder of the goal binds its names, no firing
-    collects its requirements), with the registry reads suspended (they do not reach the outer result; what
+    runs at no site (like every computation, it starts under the empty scope with no collector of an asking
+    firing, :func:`jacopy.core.index.scope_under`: no binder of the goal binds its names, no firing collects its
+    requirements), with the registry reads suspended (they do not reach the outer result; what
     the zero rests on is shown in the refusal's reason), the model oracle off, never inside THE library zero
     judgment, and at most :data:`ENGINE_ZERO_DEPTH` deep. A computation that raises shows no zero (the outer
     proof meets the engine on its own). Remembered for the entry run only (:data:`_ENGINE_ZERO_RUN`, keyed by
@@ -1408,15 +1409,13 @@ def engine_zero(b: Expr, registry, engine):
             return held
     from contextlib import nullcontext
 
-    from jacopy.core.index import standalone
     from jacopy.proof.kernel.scalar_polynomial import is_zero_polynomial
     from jacopy.proof.normalize import normalize
 
     result = None
     level = _ENGINE_ZERO_LEVEL.set(_ENGINE_ZERO_LEVEL.get() + 1)
     try:
-        with (registry.untracked() if registry is not None else nullcontext()), standalone(), \
-                registry_context(registry):
+        with (registry.untracked() if registry is not None else nullcontext()), registry_context(registry):
             # a registered theorem ``b = 0`` this engine may cite (K-SAG F26-MEK item 5d, path (a))
             result = cited_zero(b, registry, engine)
             if result is None:

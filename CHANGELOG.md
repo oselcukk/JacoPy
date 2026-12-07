@@ -326,7 +326,7 @@ of commit `0b00e1b` (2026-09-30).
   `prove(b, 0)` with the same engine and registry certifies it (`jacopy.proof.result.engine_zero`). A CLOSED inner
   proof makes the goal INVALID ("… which is zero: the engine proving the goal proves it zero (the zero rests on:
   …)"), an intermediate object of a chain undefined (`inverse_of_zero_by_engine`, the chain RESIDUAL).
-- The inner proof runs at no site (`jacopy.core.index.standalone`: no binder of the goal binds its names), with the
+- The inner proof runs at no site (`jacopy.core.index.scope_under`: no binder of the goal binds its names), with the
   registry reads suspended (what it rests on is shown in the reason, never added to the outer `requires`), the
   model oracle off, never inside THE library zero judgment and never nested (`ENGINE_ZERO_DEPTH = 1`). An inner
   proof that rests on the free-index convention, a restricted validity or an instance scope shows no zero: bound
