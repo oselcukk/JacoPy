@@ -465,10 +465,9 @@ def register_reference(key, *, authors=None, title=None, year=None, replace: boo
         except TypeError as exc:
             raise TypeError(f"register_reference: {exc}; the fields are those of jacopy.bibliography.Reference") from None
     _check_reference(ref)
-    for name, what in ((ref.key, "key"), (ref.alias, "alias")):
-        if not name:
-            continue
-        lib = BIBLIOGRAPHY.get(name) or (BIBLIOGRAPHY[ALIASES[name]] if name in ALIASES else None)
+    names = ((ref.key, "key"), (ref.alias, "alias")) if ref.alias else ((ref.key, "key"),)
+    for name, what in names:
+        lib =BIBLIOGRAPHY.get(name) or (BIBLIOGRAPHY[ALIASES[name]] if name in ALIASES else None)
         if lib is not None:
             raise ValueError(
                 f"cannot register {what} {name!r}: it names the library reference {_describe(lib)}; "
