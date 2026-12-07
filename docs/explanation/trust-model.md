@@ -42,8 +42,10 @@ composite node is typed from its operands — kind, degree, arity, bundle):
 * a **known type error** anywhere — a 1-form in a vector slot, a 2-form
   where a 1-form belongs, a section of $E$ where a vector field on $M$
   belongs, three arguments for a 2-form, a sum of a vector and a form
-  — makes the goal **`INVALID`**: there is positive evidence that the
-  statement is ill-typed;
+  put in a slot ($\iota_{X+a}$, $(X+a)(f)$) — makes the goal
+  **`INVALID`**: there is positive evidence that the statement is
+  ill-typed. A bare sum of a vector and a form outside any typed slot
+  is not refused: $X + a = a + X$ closes as free algebra;
 * an operand with **no shown type** — an undeclared symbol in a typed
   slot ($\rho(T)$, $\langle T, X\rangle$), an undefined value
   ($0^{-1}$, $(0\cdot g)^{-1}$) anywhere — makes the goal **`RESIDUAL`**
@@ -328,8 +330,18 @@ and the structure that fails to provide it.
 
 `Jacobiator("E", u, v, w)` is built from the algebroid's name only, so the
 node has no identity of its own. The engine of `E` resolves the name to
-`E`, because an engine binds one structure per name and two structures
-of one name in one engine are refused. The resolution is recorded as a
+`E`, because an engine holds one owner per name. Defining a second
+structure of the same name is not refused (`algebroid("E", ...)` twice,
+with other declarations or another bundle, builds both, and each gets
+its own engine). The refusal comes only when two different structures
+of one name meet in one context: registering in `E`'s engine a rule of
+a same-named structure on another bundle, or with a declaration set
+neither contains the other's, raises `AmbiguousOwnerError`
+(`jacopy.proof.ownership.check_owners`). A rule of the same structure
+with fewer or more declarations is accepted: the larger one becomes the
+name's owner. An explicit `OwnerScope.bind` is stricter: it refuses any
+second structure under a bound name that is not equal to the first,
+even one that only adds declarations. The resolution is recorded as a
 step of the chain. `jacobiator(E, u, v, w)` or `Jacobiator(E, u, v, w)`
 records `E`'s identity (name, bundle, anchor) in the node directly.
 A proof that resolved a name-only node lists the resolution in
