@@ -11,6 +11,23 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T fix round 10c: the record of a replayed claim says what the use of each step carried)
+
+- A FALSE statement closed by citation, with no assumption (a regression of fix round 10b's "a step records every
+  free index name it mentions"; a caller's chain of a local step only, never a chain the library builds). A step
+  established for an index `c` of a frame `e`, replayed under `Σ_{c∈(t)}`, holds where `t` is an index of `e`: the
+  scope check answers so and `certify` lists the requirement. The collector of the claim's one record
+  (`jacopy.core.index.state_claim`) did not take that answer and recorded the context name `t` as a schema ("for
+  every value"), so the theorem `Σ_{c∈(t)} Σ_{s∈e} δ^s_c = Σ_{c∈(t)} 1` over a frame of rank 1 was cited under
+  `Σ_{t∈(2)}`: `0 = 1`, CLOSED, assumption-free. The collector now records what the scope check answers for the
+  use, as the step of a whole expression is written (`jacopy.core.index.restated`): what the use carries on, and
+  a schema record only for a context name the use carries nothing about.
+- The same answer was missing where the name stays free (present before round 10b too): the citation of such a
+  claim listed no requirement. It now lists "t is an index of the frame e", and for a sum over explicit positions
+  of a frame of undeclared rank (`Σ_{c∈(1,2,7)}`) "its rank is at least 7" — what `certify` of the same chain
+  lists.
+- A step collected at a site where the scope check refuses its use makes the claim no usable record.
+
 ### Added (K-SAG Phase 2.6, lane T fix round 10b: a constant term is counted over an explicit range of known size)
 
 - `Σ_{a∈S} t = |S|·t` for a term `t` that does not depend on the bound index, when the number of labels of the

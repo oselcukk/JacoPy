@@ -66,9 +66,11 @@ class ChainShape:
     is an index of a frame). ``claim`` (collected on request,
     ``chain_shape(claim=True)``): what the replayed chain as ONE recorded
     equality was established under — for every variable its steps leave
-    free and ALL state a requirement of, those requirements; a variable some
-    step mentions with none is absent (the claim is a fact about that one
-    name); ``None`` when the claim is no usable record
+    free and ALL state a requirement of, those requirements, the ones in
+    ``requires`` among them (what the use of a step under a binder rests
+    on is a hypothesis of the claim: one answer, read twice); a variable
+    some step mentions with none is absent (the claim is a fact about that
+    one name); ``None`` when the claim is no usable record
     (:func:`jacopy.core.index.claim_requirements`). A citation of the claim
     is judged from it, and from nothing else, by THE scope check, as a
     replayed step is from its own (:func:`jacopy.core.index.usable`)."""
@@ -103,13 +105,16 @@ def _used_at(old: Expr, new: Expr, requirements, binders) -> Optional[tuple]:
 
 def _state(claim: dict, old: Expr, new: Expr, requirements, binders, whole=None) -> None:
     """Collect in ``claim`` (:attr:`ChainShape.claim`) what the admitted use
-    of ``old = new`` at a site under ``binders`` states of each variable it
-    leaves free — its requirements, or that the chain is a fact about that
-    one name once a step mentions the variable with none
+    of ``old = new`` at a site under ``binders`` states of each variable the
+    running expression leaves free — what the use carries on (the answer
+    of the scope check :func:`_used_at` got, asked of the same judgment by
+    the collector), or that the chain is a fact about that one name once a
+    step mentions the variable with no requirement
     (:func:`jacopy.core.index.state_claim`). ``whole``: ``(before, after)``
     of the running expression when an OBJECT equality was used at a site
     INSIDE it — the replayed equality is the one of the whole expression,
-    a schema in every name only the context of the site mentions; ``None``
+    a schema in every name only the context of the site mentions and the
+    use carries nothing about; ``None``
     when the step restates the whole running expression, and for an
     applied equality (it holds on its domain only: the names of the
     argument it is applied to are no mere context)."""

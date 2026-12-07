@@ -984,9 +984,11 @@ def restated(requirements, scope: Scope, free, whole) -> Optional[Tuple[IndexReq
     the root of the larger expression and the site — of an expression whose step has the free variables
     ``whole``. ``None`` when it may not be used there (:func:`usable`); otherwise what the use carries on
     (the hypotheses the binders do not meet, the schema records of the names left free) and, for every free
-    index name of ``whole`` the equality itself does not mention, a schema record (:func:`step_record`): the
-    larger step is ``C[x] = C[y]`` for the context ``C`` of the site, and holds for every value of a name
-    only ``C`` mentions."""
+    index name of ``whole`` the equality itself does not mention and the use carries nothing about, a schema
+    record (:func:`step_record`): the larger step is ``C[x] = C[y]`` for the context ``C`` of the site, and
+    holds for every value of a name only ``C`` mentions — unless a binder of ``C`` hands that name's value to
+    the equality (``Σ_{c∈(m)}``: the carried hypothesis about ``m`` is its record). The record a replay READS
+    for the same use is this one (:func:`state_claim`)."""
     carried = usable(requirements, scope, free)
     if carried is None:
         return None
@@ -995,32 +997,47 @@ def restated(requirements, scope: Scope, free, whole) -> Optional[Tuple[IndexReq
 
 def new_claim() -> dict:
     """A collector of what a chain, replayed as ONE recorded equality, states of its free variables
-    (:func:`state_claim`, :func:`claim_requirements`): the requirements its steps state of each, and the
-    variables some step mentions with none."""
-    return {"stated": {}, "facts": set()}
+    (:func:`state_claim`, :func:`claim_requirements`): the requirements its steps state of each, the
+    variables some step mentions with none, and whether a step was collected where it may not be used."""
+    return {"stated": {}, "facts": set(), "refused": False}
 
 
 def state_claim(claim: dict, requirements, scope: Scope, free, whole=None) -> None:
     """Record in ``claim`` what one replayed step — established under ``requirements``, used at a site of
-    ``scope``, with the free variables ``free`` — states of each variable it mentions or has a requirement
-    about and leaves free: its requirements about the variable, or, when it mentions the variable with none,
-    that the chain is a fact about that one name. ``whole``: the free variables of the running expression
-    before and after the step, when the step was used at a site INSIDE it — the replayed equality is then the
-    larger one, and of a name only its context mentions it is a schema (:func:`step_record`); ``None`` for a
-    step that restates the whole running expression.
+    ``scope``, with the free variables ``free`` — states of the variables the running expression leaves free:
+    what THE scope check answers for that use (:func:`usable`, asked here: the collector takes the answer of
+    the one judgment, never a copy its caller holds), i.e. what the use CARRIES ON —
 
-    The collector is filled in the order of the step's own record, then of the names: the variables the step
-    mentions are a SET, and nothing here follows the order a set is walked in (the record of the claim, and
-    the requirements a citation of it lists, come out the same in every process)."""
+    * the step's own requirements about the variables it leaves free;
+    * the hypotheses the use rests on because of a BINDER: under ``Σ_{c∈(m)}`` a step established for an
+      index ``c`` of the frame ``e`` holds where ``m`` is an index of ``e``; under ``Σ_{c∈(1,2,7)}``, with a
+      frame of undeclared rank, where the rank reaches 7. The equality the chain replays there was
+      established for those values of ``m`` and for no others: the claim says so, and a citation of it lists
+      the hypothesis where ``m`` is free and asks it of a sum that binds ``m``.
+
+    A variable the step mentions with no requirement of its own is a fact about that one name. ``whole``: the
+    free variables of the running expression before and after the step, when the step was used at a site
+    INSIDE it — the replayed equality is then the larger one, and its record is the one the step of a whole
+    expression is WRITTEN with (:func:`restated`): what the use carries on and, for a name only the context
+    mentions that the use carries NOTHING about, a schema record. A name is a schema only where the equality
+    was established for all its values: a name a binder's range lists, whose values the use rests on, has
+    the carried hypothesis instead. ``None`` for a step that restates the whole running expression.
+
+    A use the scope check refuses states no claim: collected all the same, it makes the claim no usable
+    record (:func:`claim_requirements`).
+
+    The collector is filled in the order of what the use carries (the step's own record, each requirement
+    with what its answer rests on), then of the names: the variables the step mentions are a SET, and nothing
+    here follows the order a set is walked in (the record of the claim, and the requirements a citation of it
+    lists, come out the same in every process)."""
+    record = usable(requirements, scope, free) if whole is None else restated(requirements, scope, free, whole)
+    if record is None:
+        claim["refused"] = True
+        return
     stated = claim["stated"]
-    for r in requirements:
-        if scope.binder_of(r.var) is None:
-            stated[r.var] = stated.get(r.var, ()) + (r,)
-    about = _about_at(requirements, scope, free)
-    claim["facts"].update(about.difference(r.var for r in requirements))
-    if whole is not None:
-        for r in step_record(whole, (), about):
-            stated[r.var] = stated.get(r.var, ()) + (r,)
+    for r in record:
+        stated[r.var] = stated.get(r.var, ()) + (r,)
+    claim["facts"].update(_about_at(requirements, scope, free).difference(r.var for r in requirements))
 
 
 def claim_requirements(claim: Optional[dict]) -> Optional[Tuple[IndexRequirement, ...]]:
@@ -1029,12 +1046,15 @@ def claim_requirements(claim: Optional[dict]) -> Optional[Tuple[IndexRequirement
     :func:`usable` lets a binder ranging inside them bind it; a position's requirement is about the frame and
     always kept). A variable some step mentions with none has none: the claim is a fact about that one name,
     which a binder would capture. ``None`` when such a one-name variable also carries a HYPOTHESIS (some other
-    step assumes it is an index of a frame): the claim then holds for one name under a hypothesis about that
-    name, which no step that used the claim could record — a requirement on a step reads "for every value" —
-    so the claim is not usable as a recorded equality."""
+    step assumes it is an index of a frame, or the use of a step under a binder rests on it): the claim then
+    holds for one name under a hypothesis about that name, which no step that used the claim could record — a
+    requirement on a step reads "for every value" — so the claim is not usable as a recorded equality.
+    ``None`` too when a step was collected at a site where it may not be used (:func:`state_claim`)."""
     if claim is None:
         return ()
     stated, facts = claim["stated"], claim["facts"]
+    if claim.get("refused"):
+        return None
     if any(r.hypothesis for var in facts for r in stated.get(var, ())):
         return None
     return tuple(dict.fromkeys(r for var, asked in stated.items() if var not in facts for r in asked))
