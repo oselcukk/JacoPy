@@ -244,14 +244,19 @@ proved with, see below), never of the method:
   the central tangent calculus and a fixed budget, whatever engine the
   caller proves with. The normal form keeps natural powers as written
   (`f**2` next to `f·f`), so it is read by the scalar polynomial judge
-  (`jacopy.proof.kernel.scalar_polynomial`): every natural power is bound
-  to its product, the polynomial is expanded and its monomials collected,
-  with the atoms (`X(f)`, `ι_X a`, `f**-1`) as indeterminates. A base whose
-  normal form is the zero polynomial is zero (`f**2 - f*f`,
-  `(f + h)**2 - f**2 - 2*f*h - h**2`). The judge reads only a product of
-  defined functions (never an operator composition or a wedge), uses the
-  free associative algebra when an atom is `NonCommuting`, never calls a
-  polynomial "nonzero", and gives no answer over its monomial budget.
+  (`jacopy.proof.kernel.scalar_polynomial`): every natural power with an
+  exponent up to `EXPONENT_BUDGET` (64) is bound to its product, the
+  polynomial is expanded and its monomials collected, with the atoms
+  (`X(f)`, `ι_X a`, `f**-1`) as indeterminates. A base whose normal form
+  is the zero polynomial is zero (`f**2 - f*f`,
+  `(f + h)**2 - f**2 - 2*f*h - h**2`). The judge is complete only within
+  its budgets: a power with a larger exponent stays an opaque atom, so
+  `f**64 - f**63*f` is read as zero (`prove(..., 0)` is `CLOSED`) but
+  `f**65 - f**64*f` is not (`RESIDUAL`), and an expansion with more than
+  `MONOMIAL_BUDGET` (4,096) monomials gives no answer. The judge reads
+  only a product of defined functions (never an operator composition or
+  a wedge), uses the free associative algebra when an atom is
+  `NonCommuting`, and never calls a polynomial "nonzero".
   `prove`'s final comparison of two normal forms asks the same judge, so
   a base the zero judgment reads as 0 is also proved 0 (`f**2 = f*f`
   closes by a `scalar polynomial` step);

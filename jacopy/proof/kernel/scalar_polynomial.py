@@ -6,8 +6,11 @@ base whose normal form is a polynomial zero — ``f^2 − f·f``,
 ``(f + h)^2 − f^2 − 2fh − h^2``, ``X(f·f·f) − 3f^2·X(f)`` after the product
 rule — was read "symbolic" by THE zero judgment and its inverse passed the
 definedness gate. This module decides the zero (and the constant) of the
-SCALAR POLYNOMIAL subclass completely: it binds every natural power to the
-product it is, expands, and collects monomials.
+SCALAR POLYNOMIAL subclass within two budgets: it binds every natural power
+up to :data:`EXPONENT_BUDGET` to the product it is, expands, and collects
+monomials. It is complete only within those budgets: a larger power is an
+opaque atom (``f^65 − f^64·f`` is not read as zero; ``f^64 − f^63·f`` is),
+and an expansion over :data:`MONOMIAL_BUDGET` monomials gives no answer.
 
 Class (anything else: no answer):
 
