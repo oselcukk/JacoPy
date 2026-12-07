@@ -9,8 +9,9 @@ in the Nambu dialect instead of citing the general Koszul Jacobi theorem.
 
 The bridge is one definitional rule,
 :class:`~jacopy.packages.poisson.nambu.NambuToPoissonSharpDefinition`
-(``Π(ω) → π♯(ω)`` on the same bivector), plus the alternating
-canonicalisation inside Poisson sharp slots. With it:
+(``Π(ω) → π♯(ω)`` on the same bivector); the alternating
+canonicalisation inside sharp slots is the ``simplify`` pipeline's
+(every pass descends into slots). With it:
 
 * :func:`prove_koszul_dialects_agree` — the two Koszul brackets are
   the same 1-form (paired against a probe), declaration-free: the
@@ -33,64 +34,12 @@ from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
-from jacopy.proof.expansion import Definition
 from jacopy.proof.step import ProofStep
 
 from jacopy.proof.theorems import Theorem
 from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
 from jacopy.proof.legs import leg_failed, reached
 from jacopy.packages.generalized._recorded import zero_result
-
-
-class PoissonSharpSlotAlternatingNormalizeDefinition(Definition):
-    """Alternating canonicalisation INSIDE a Poisson sharp's form
-    slot, ``π♯(…π(η,ω)…) → −π♯(…π(ω,η)…)`` — the ``SharpVF`` twin of
-    :class:`jacopy.packages.generalized.r_twisted.SharpSlotAlternatingNormalizeDefinition`
-    (``simplify`` walks children only; an operator atom's slot is
-    reached through the engine's slot protocol)."""
-
-    anchor = None  # SharpVF (set in __init__)
-
-    def __init__(
-        self, registry: Optional[PropertyRegistry] = None
-    ) -> None:
-        from jacopy.packages.poisson.core import SharpVF
-
-        self._registry = registry
-        self.anchor = SharpVF
-        self.name = (
-            "alternating canonicalisation inside a Poisson sharp slot"
-        )
-
-    def _normalized(self, form: Expr) -> Expr:
-        from jacopy.algorithms.normalize_alternating import (
-            normalize_alternating,
-        )
-
-        return normalize_alternating(form, self._registry)
-
-    def matches(self, expr) -> bool:
-        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
-        # fires only on a TYPED site, asked after the shape test
-        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
-
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
-
-    def _matches_shape(self, expr: Expr) -> bool:
-        from jacopy.packages.poisson.core import SharpVF
-
-        return (
-            isinstance(expr, SharpVF)
-            and self._normalized(expr.alpha) != expr.alpha
-        )
-
-    def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.packages.poisson.core import SharpVF
-
-        norm = self._normalized(expr.alpha)
-        if isinstance(norm, Neg):
-            return Neg(SharpVF(expr.pi, norm.arg))
-        return SharpVF(expr.pi, norm)
 
 
 def bridge_engine(N, registry: Optional[PropertyRegistry] = None):
@@ -119,9 +68,6 @@ def bridge_engine(N, registry: Optional[PropertyRegistry] = None):
     eng.register(SharpEvaluationDefinition(P))
     eng.register(SharpActionDefinition(P, registry))
     eng.register(SharpVFLinearityDefinition(P, registry))
-    eng.register(
-        PoissonSharpSlotAlternatingNormalizeDefinition(registry)
-    )
     return eng
 
 

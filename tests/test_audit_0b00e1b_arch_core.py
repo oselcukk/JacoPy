@@ -220,7 +220,9 @@ def test_t2_3_nambu_is_one_registered_kind_and_the_family_order_is_fixed():
     assert tags[-1] == "nambu_sharp" and any(f.cls is NambuSharpVF for f in families())
     assert {"lie_derivative", "interior", "nambu_sharp"} <= additive_slot_tags()
     whys = [r.why for r in family_rules()]
-    # the pre-registry assemble_engine sequence
-    assert whys.index("wedges present") < whys.index("wedges inside sharp slots") < whys.index(
+    # the pre-registry assemble_engine sequence (the "wedges inside sharp slots" rule is gone: every simplify
+    # pass descends into slots)
+    assert "wedges inside sharp slots" not in whys
+    assert whys.index("wedges present") < whys.index(
         "sharp slots present (alternation must reach inside them)"
     ) < whys.index("operator actions present")

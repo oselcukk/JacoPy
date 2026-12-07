@@ -46,7 +46,6 @@ from jacopy.bibliography import cite
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.declarations import DeclaredRule
-from jacopy.proof.expansion import Definition
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.central.tangent.lie_bracket import lie_bracket
@@ -784,7 +783,6 @@ def prove_psi_twisted_fi_consistency(
     eng.register(PsiTwistedFIDeclaration(P, psi_host, registry))
     eng.register(ActExpansionDefinition(registry))
     eng.register(MultiEvalArgLinearityDefinition(registry))
-    eng.register(SharpSlotWedgeNormalizeDefinition(registry))
     from jacopy.packages.poisson.nambu import (
         NambuSharpLinearityDefinition,
     )
@@ -808,64 +806,3 @@ def sn_compat_node(P, psi_host) -> Expr:
     from jacopy.central.tangent.schouten import sn_bracket
 
     return sn_bracket(P.pi, psi_host.pi)
-
-
-class SharpSlotWedgeNormalizeDefinition(Definition):
-    """Slot-reachable wedge canonicalization for a sharp's form
-    slot (delegates to the ``normalize_alternating`` pass — single
-    source of truth): ``ψ♯(η ∧ ω) → −ψ♯(ω ∧ η)`` etc., so
-    alternation cancellations happen INSIDE sharp slots too."""
-
-    name = "sharp-slot wedge normalization (alternating sort)"
-    anchor = None  # any sharp-like atom with a rewritable slot
-
-    def __init__(self, registry=None) -> None:
-        self._registry = registry
-
-    def _pieces(self, expr: Expr):
-        from jacopy.core.wedge import Wedge
-        from jacopy.packages.poisson.nambu import NambuSharpVF
-
-        if not isinstance(expr, NambuSharpVF):
-            return None
-        slot = expr.omega
-        if not isinstance(slot, Wedge):
-            return None
-        from jacopy.algorithms.normalize_alternating import (
-            _normalize_wedge,
-        )
-
-        norm = _normalize_wedge(slot, self._registry)
-        if norm == slot:
-            return None
-        return norm
-
-    def matches(self, expr) -> bool:
-        # positive typing (K-SAG F25-3, F25G2 T1 K-2, ratchet R-7): the rule
-        # fires only on a TYPED site, asked after the shape test
-        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
-
-        return self._matches_shape(expr) and typed_site(expr, getattr(self, "_registry", getattr(self, "_r", None)))
-
-    def _matches_shape(self, expr: Expr) -> bool:
-        return self._pieces(expr) is not None
-
-    def rewrite(self, expr: Expr) -> Expr:
-        from jacopy.core.expr import Product as _Pr
-
-        norm = self._pieces(expr)
-        if norm == Integer(0):
-            return Integer(0)
-        sign = False
-        core = norm
-        if isinstance(core, Neg):
-            sign = True
-            core = core.arg
-        scal = []
-        if isinstance(core, _Pr):
-            scal = list(core.children[:-1])
-            core = core.children[-1]
-        out = expr.with_slots(core)
-        if scal:
-            out = _Pr(*scal, out)
-        return Neg(out) if sign else out

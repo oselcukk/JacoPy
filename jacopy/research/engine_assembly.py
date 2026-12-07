@@ -286,7 +286,7 @@ def _key_repr(key) -> str:
 def _register_central_builtins() -> None:
     """The structure-free node families and family rules. ``order``
     reproduces the pre-registry ``assemble_engine`` sequence; the
-    Nambu-Poisson kind slots its sharp-slot rules in at 35 and 40
+    Nambu-Poisson kind slots its sharp-slot alternation rule in at 40
     (:mod:`jacopy.research.nambu_kind`)."""
     from jacopy.algebra.derivation import Act
     from jacopy.algebra.lie_bracket_vf import LieBracketVF

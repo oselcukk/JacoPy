@@ -11,6 +11,17 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Removed (K-SAG F26-MEK, item 6b: package patches the one descent made redundant)
+
+- `jacopy.packages.drinfeld.roytenberg.SharpSlotWedgeNormalizeDefinition` and
+  `jacopy.packages.generalized.dialect_bridge.PoissonSharpSlotAlternatingNormalizeDefinition`, with their
+  registrations (the ψ-twisted FI consistency engine, `bridge_engine`, the Koszul seed `symD` engine, and the
+  `assemble_engine` family rule "wedges inside sharp slots"). Every `simplify` pass descends into slots (item 6), so
+  the wedge order and the alternation inside a sharp's form slot need no rule of their own; no verdict changes.
+- Kept: `jacopy.packages.generalized.r_twisted.SharpSlotAlternatingNormalizeDefinition`. It still decides verdicts:
+  it pulls the sign that the alternating pass leaves inside the slot out of the sharp, so
+  `Π₃♯(b∧a) + Π₃♯(a∧b) = 0` closes in an engine hosted by another `Π` (no linearity rule for `Π₃♯` there).
+
 ### Fixed (K-SAG F26-MEK, item 5d: an unknown denominator gets an honest verdict)
 
 - The inverse of a compound base nobody shows zero or nonzero closes nothing: `0·J^(−1) = 0` with `J` the declared
