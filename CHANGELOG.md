@@ -23,6 +23,8 @@ of commit `0b00e1b` (2026-09-30).
 - The key of a binder that holds the binding service's own markers is built while the service works
   (`jacopy.core.binding.marker_base`, `keying_marked`): its binders are numbered after the binders it stands under.
   A reserved label that is not such a marker, or that is met outside the service's work, is refused as before.
+  A key built there says where it starts, so it is the key of no expression keyed from the root (a binder keeps
+  the key it was first asked for: `Σ_t e_⟨marker 0⟩` numbered after its marker would otherwise read as `Σ_t e_t`).
   The same raise is gone from the identity key: `Σ_s Σ_u ∇_{Σ_t Γ^t_su e_t}(e_s)` has a `structural_key` and a hash
   (it raised on both lanes).
 - One meaning: an orientation rule, a sorter, the fresh names of the gate's trial match and the order of the

@@ -182,6 +182,26 @@ def test_a_binder_that_holds_a_marker_label_is_refused_outside_the_service():
             order_key(marked)
 
 
+def test_a_key_made_while_the_service_works_is_the_key_of_no_expression_keyed_from_the_root():
+    """``Σ_t e_⟨marker 0⟩``, numbered after the marker it holds, reads like ``Σ_t e_t`` keyed from the root (the
+    dummy of the first is its marker 1 and does not occur; the dummy of the second is its marker 0). A binder
+    keeps the key it was first asked for: the one made inside the service says where it starts, so the two
+    never compare equal, and the identity key of the marked node is refused all the same."""
+    from jacopy.core.binding import keying_marked
+
+    token = binding._MINTING.set(True)
+    try:
+        marked = IndexedSum(FrameIndex("t"), _E, _E.field(index_marker(FrameIndex("s"), 0)))
+    finally:
+        binding._MINTING.reset(token)
+    written = IndexedSum(FrameIndex("t"), _E, _E.field("t"))
+    with keying_marked():
+        assert marked != written and hash(marked) == hash(marked)
+    assert marked != written
+    with pytest.raises(BinderCaptureError):
+        structural_key(marked)
+
+
 # --------------------------------------------------------------------- #
 # One verdict and one record, whatever the dummies and the hash seed    #
 # --------------------------------------------------------------------- #

@@ -151,13 +151,16 @@ class _Encoder:
             if level is not None:
                 return (_MARKER, level)
         if is_binder(node):
+            marked: Tuple = ()
             if depth == 0:
                 bad = reserved_labels(node)
                 if bad:
                     # a node of the binding service's own making, keyed on its own while the service works (an
                     # operator atom that carries this binder is hashed into a set of free variables): the
                     # markers it holds are those of the binders it stands under, and its own binders are
-                    # numbered after them. Any other reserved label is a caller's, and refused
+                    # numbered after them. Any other reserved label is a caller's, and refused. The key says
+                    # where it starts, so it is the key of no expression keyed from the root (a binder keeps
+                    # the key it was first asked for)
                     base = marker_base(bad)
                     if base is None:
                         from jacopy.errors import BinderCaptureError
@@ -166,6 +169,7 @@ class _Encoder:
                             f"index labels {sorted(bad)!r} use the reserved binder-marker prefix"
                         )
                     depth = base
+                    marked = ((_T_NUM, base),)
             bv = binder_var(node.dummy)
             body = canonical_body(node, depth)
             self._keep.append(body)
@@ -181,7 +185,7 @@ class _Encoder:
                 (),
                 1,
                 (inner,),
-                (self.value(range_key(node.range_), depth, env),),
+                (self.value(range_key(node.range_), depth, env),) + marked,
             )
         node_edges = edges(node)
         return (
