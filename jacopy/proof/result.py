@@ -1884,8 +1884,10 @@ def certify(
     # THE step definedness (K-SAG F25-6 pilot P1, design section 5; G5-3 / K2 S-2, T1 K-4): every step's
     # ends, children and side steps included, hold defined objects — judged like the goal (FULL); the
     # conditions of the powers born and dissolved on the way are recorded as a step of the chain
+    stood: dict = {}
     with track_reads() as step_log:
-        bad = step_definedness(steps + tuple(side_steps), reg, engine=engine)
+        bad = step_definedness(steps + tuple(side_steps), reg, engine=engine, goal=(lhs, rhs, len(steps)),
+                               stood=stood)
     if bad is not None:
         from jacopy.proof.judgment import Status
 
@@ -1920,7 +1922,9 @@ def certify(
     # THE record check (K-SAG F25-6 pilot P1 correction round 2, rule (ii) — G4-1 in its record form): every
     # caller condition a judge recorded about a power is read again in FULL mode; one THE library refutes
     # (``e > 0`` of a zero exponent, ``b ≠ 0`` of a zero base, ``b ≥ 0`` of a negative base) makes the goal no
-    # proof — the chain used an object that does not exist — INVALID, whatever the chain says
+    # proof — the chain used an object that does not exist — INVALID, whatever the chain says. Before it: a
+    # condition recorded about a power as written is judged where the power stood (K-SAG F26 round 10e, K2)
+    req, unplaced = standing_requirements(req, stood, lhs, rhs)
     refuted = _refuted_requirement(req, reg)
     if refuted is not None:
         return with_opaque_nodes(ProofResult.invalid(
@@ -1975,16 +1979,32 @@ def certify(
         # only under ``b ≠ 0`` for a COMPOUND base no judge showed nonzero (nor zero: that refused the goal above) is
         # no CLOSED proof — the base may be a zero no judge shows (a Jacobi sum). RESIDUAL, with the conditions it
         # closes under; with or without the proving engine (an engineless entry included: K2)
-        pending = compound_base_conditions(req, reg)
-        if pending:
+        # the same verdict for a condition on a whole FAMILY (a power under binders of a variable it carries, whose
+        # members no judge read one by one) and for a condition about an index name the goal does not leave free
+        # that was judged at no standing (K-SAG F26 round 10e; Oğuzhan's decisions K1, K2 of 2026-12-07)
+        from jacopy.proof.kernel.power_domain import family_power, negative_exponent
+
+        compound = compound_base_conditions(req, reg)
+        loose = tuple((a, p) for a, p in unplaced if negative_exponent(p, reg))
+        if compound or loose:
             from jacopy.core.numeral import written
 
-            bases = "; ".join(dict.fromkeys(written(b) for _, b in pending))
+            bases = "; ".join(dict.fromkeys(written(b) for _, b in compound if family_power(b) is None))
+            families = "; ".join(dict.fromkeys(written(b) for _, b in compound if family_power(b) is not None))
+            names = "; ".join(dict.fromkeys(written(p.base) for _, p in loose))
+            only_if = []
+            if bases:
+                only_if.append(f"{bases} is nonzero, and no judge shows that compound base nonzero (nor zero)")
+            if families:
+                only_if.append(f"every member of {families} is defined, and no judge read the members one by one")
+            if names:
+                only_if.append(f"{names} is nonzero for every value of an index name the goal does not leave free, "
+                               "and the chain does not show the power where it stands")
             return ProofResult(
                 status="RESIDUAL", residual=residual if residual is not None else _difference(lhs, rhs),
-                reason=f"the chain reaches the goal only if {bases} is nonzero, and no judge shows that compound base "
-                       "nonzero (nor zero): the goal closes if the conditions below hold",
-                closes_if=tuple(dict.fromkeys(a for a, _ in pending)), **common)
+                reason=f"the chain reaches the goal only if {'; and only if '.join(only_if)}: the goal closes if the "
+                       "conditions below hold",
+                closes_if=tuple(dict.fromkeys(a for a, _ in compound + loose)), **common)
     token = _SEAL.set(goal)
     try:
         if unverified:
@@ -2513,12 +2533,13 @@ def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
 STEP_DEFINEDNESS_KEY = ("pass", "step-definedness")
 
 
-def step_definedness(steps: Sequence[ProofStep], registry, *, engine=None):
+def step_definedness(steps: Sequence[ProofStep], registry, *, engine=None, goal=None, stood: Optional[dict] = None):
     """THE definedness of a chain's intermediate objects (K-SAG F25-6 pilot
     P1, design section 5): every non-natural power at the ends (``before``,
     ``after``) of every step — children and side steps included — is judged
-    like the goal's (:func:`~jacopy.proof.kernel.power_domain.power_domain`,
-    FULL mode: THE library normal form of the base). A CONDITIONAL verdict is
+    like the goal's (:func:`~jacopy.proof.kernel.power_domain.power_conditions`,
+    FULL mode: THE library normal form of the base; a power under binders of
+    a variable it carries is judged as the family it is). A CONDITIONAL verdict is
     recorded as a caller assumption into the current reads log (the caller
     wraps the call in :func:`~jacopy.core.registry.track_reads`, so the
     conditions become :func:`step_conditions_step`); the first UNDEFINED or
@@ -2529,25 +2550,46 @@ def step_definedness(steps: Sequence[ProofStep], registry, *, engine=None):
     ``engine`` (THE kernel's: the engine of the chain) is asked too before a
     ``b ≠ 0`` / ``b > 0`` condition is recorded (:func:`engine_zero`, K-SAG
     F26-MEK item 5, K5-m): a base it proves zero is UNDEFINED
-    (``inverse_of_zero_by_engine``). ``None`` when every object is defined."""
+    (``inverse_of_zero_by_engine``). ``None`` when every object is defined.
+
+    Where a power stands (K-SAG F26 round 10e). The ends of a step that restates the whole running expression
+    show every binder around a power. A step stated on a SITE does not (``Σ_{c∈(1)} δ^a_c·(δ^a_c)^(−1) → 1^(−1)``
+    used under ``Σ_{a∈(1,2)}``: ``a`` looks free there). ``goal`` — ``(lhs, rhs, n)``: the chain's claim and how
+    many of ``steps``, from the first, are the chain (the rest are side steps) — lets the judgment read the
+    objects the chain passes through: when an end of the chain's steps holds a power and an index name the goal
+    does not leave free, the chain is replayed into the goal and the RUNNING expressions are judged in place of
+    the stated ends (:func:`_running_ends`). A child's ends are a site of its parent's step: a power of theirs
+    that stood in a whole step's end was judged there, and is not judged again as written. ``stood`` is filled
+    with how each power stood in the ends of the whole steps
+    (:func:`~jacopy.proof.kernel.power_domain.power_conditions`), for :func:`standing_requirements`."""
     from jacopy.core.trust import note_user_assumption
     from jacopy.proof.judgment import FULL, Status, Verdict
-    from jacopy.proof.kernel.power_domain import expression_conditions
+    from jacopy.proof.kernel.power_domain import PointVerdict, power_conditions, scoped_powers
 
+    stood = {} if stood is None else stood
     seen: set = set()
-    visited: set = set()  # ids of the nodes walked (a chain's steps share their subtrees: walked once)
+    visited: set = set()  # marks of the nodes walked (a chain's steps share their subtrees: walked once)
+    judged: dict = {}  # the verdicts of a power under binders, by THE identity of the family (α-invariant)
+    listed: list = []  # (number of the whole step, an end of it?, label, the end, its powers), in chain order
 
-    def walk(seq, prefix):
+    def collect(seq, prefix, number):
         for i, s in enumerate(seq):
             label = f"{prefix}{i + 1}"
             for e in (s.before, s.after):
-                if not isinstance(e, Expr):
+                if isinstance(e, Expr):
+                    powers = scoped_powers(e, visited)
+                    if powers:
+                        listed.append((i + 1 if number is None else number, number is None, label, e, powers))
+            collect(s.children, label + ".", i + 1 if number is None else number)
+
+    def walk(entries):
+        for _number, whole, label, _end, powers in entries:
+            for p, v in power_conditions(powers, registry, mode=FULL, judged=judged, stood=stood if whole else None):
+                k = _identity_key(p)  # never a caller's __eq__ / __hash__ (K1 r2 K-1)
+                if k in seen:
                     continue
-                for p, v in expression_conditions(e, registry, mode=FULL, visited=visited):
-                    k = _identity_key(p)  # never a caller's __eq__ / __hash__ (K1 r2 K-1)
-                    if k in seen:
-                        continue
-                    seen.add(k)
+                seen.add(k)
+                if whole or _identity_key(v.power if isinstance(v, PointVerdict) else p) not in stood:
                     if v.status is Status.CONDITIONAL and v.condition is not None:
                         if engine is not None and engine_zero_reason(p, registry, engine) is not None:
                             # the engine of the chain proves the base zero (K5-m): no object
@@ -2557,12 +2599,107 @@ def step_definedness(steps: Sequence[ProofStep], registry, *, engine=None):
                         return (label, p, v)
                     elif v.status is Status.UNRECOGNIZED and v.code not in ("unknown_base_kind", "mismatched_base"):
                         return (label, p, v)
-            bad = walk(s.children, label + ".")
-            if bad is not None:
-                return bad
         return None
 
-    return walk(tuple(steps), "")
+    collect(tuple(steps), "", None)
+    return walk(_running_ends(listed, tuple(steps), goal) if goal is not None else listed)
+
+
+def _running_ends(listed, steps, goal):
+    """``listed`` (:func:`step_definedness`) with the stated ends of the chain's steps replaced by the RUNNING
+    expressions of the chain replayed into its goal — when a stated end that holds a power holds an index name the
+    goal does not leave free: the step is stated on a site, under a binder of the goal, and the power's standing
+    is not in the step. A chain that does not replay keeps its stated ends (it seals nothing), and so does one
+    whose names cannot be read."""
+    from jacopy.core.binding import free_vars
+    from jacopy.proof.kernel.power_domain import scoped_powers
+
+    lhs, rhs, n = goal
+    try:
+        free = {v for side in (lhs, rhs) for v in free_vars(side) if v.sort == "index"}
+        sited = any(whole and number <= n and not {v for v in free_vars(e) if v.sort == "index"} <= free
+                    for number, whole, _label, e, _powers in listed)
+    except JacoPyError:
+        sited = False
+    running = _running_expressions(lhs, rhs, steps[:n]) if sited else None
+    if running is None:
+        return listed
+    out, marks = [], set()
+    for i in range(n):
+        for e in (running[i], running[i + 1]):
+            powers = scoped_powers(e, marks)
+            if powers:
+                out.append((i + 1, True, str(i + 1), e, powers))
+        out.extend(x for x in listed if x[0] == i + 1 and x[1] is False)
+    out.extend(x for x in listed if x[0] > n)
+    return out
+
+
+def _running_expressions(lhs: Expr, rhs: Expr, steps) -> Optional[Tuple[Expr, ...]]:
+    """The expressions the chain passes through when it is replayed into ``lhs = rhs``
+    (:func:`~jacopy.proof.replay.chain_shape`: the endpoint form it matches, then
+    :func:`~jacopy.proof.replay.replay` step by step): the start, then the running expression after each step — a
+    step stated on a site rewritten in place. ``None`` when the chain does not replay into the goal."""
+    shape = chain_shape(lhs, rhs, steps)
+    if not shape.ok:
+        return None
+    if shape.form == "lhs→rhs":
+        start = lhs
+    elif shape.form == "rhs→lhs":
+        start = rhs
+    elif shape.form == "lhs−rhs→0":
+        start = Sum(lhs, Neg(rhs))
+    elif shape.form == "rhs−lhs→0":
+        start = Sum(rhs, Neg(lhs))
+    else:
+        return None
+    out, cur = [start], start
+    for s in steps:
+        cur, _ = replay(cur, (s,))
+        if cur is None:
+            return None
+        out.append(cur)
+    return tuple(out)
+
+
+def standing_requirements(req, stood, lhs: Expr, rhs: Expr):
+    """``(kept, unplaced)`` (K-SAG F26 round 10e; Oğuzhan's decision K2 of 2026-12-07): a condition a rewrite or a
+    cited theorem recorded about a power AS WRITTEN (``δ^1_c ≠ 0``, the names of the power free) is a condition on
+    the PARAMETERS of the result — the names the goal leaves free. Where the result is used under a binder of such
+    a name, the condition is judged again where the power stands:
+
+    * a record whose power stood, in the objects the chain passes through, only under binders of its variables
+      (``stood``: :func:`step_definedness`) is dropped — every standing was judged there (the family), and that
+      judgment's records are the result's;
+    * a record about a power that carries an index name the goal does not leave free, and that did not stand so
+      (the end of a child step or of a side computation, a theorem whose statement does not show the power), has
+      no standing it was judged at: it is kept and returned in ``unplaced`` too, as ``(record, power)`` — the
+      result does not close on it (the third verdict of an inverse, :func:`compound_base_conditions`)."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.expr import Power
+    from jacopy.core.trust import UserDeclaration
+
+    free = None
+    kept, unplaced = [], []
+    for a in req:
+        subject = None
+        for fact in user_facts_of((a,)):
+            if type(fact) is UserDeclaration and fact.attr is None and type(fact.subject) is Power:
+                subject = fact.subject
+        where = stood.get(_identity_key(subject), ()) if subject is not None else (False,)
+        if True in where and False not in where:
+            continue  # the power stood under binders only: judged there
+        kept.append(a)
+        if subject is not None:
+            try:
+                if free is None:
+                    free = {v for side in (lhs, rhs) for v in free_vars(side) if v.sort == "index"}
+                placed = {v for v in free_vars(subject) if v.sort == "index"} <= free
+            except JacoPyError:  # names that cannot be read (an expression too deep to walk): no standing shown
+                placed = False
+            if placed is False:
+                unplaced.append((a, subject))
+    return tuple(kept), tuple(unplaced)
 
 
 def _refuted_requirement(req, registry) -> Optional[str]:
@@ -2586,18 +2723,26 @@ def compound_base_conditions(requires, registry) -> Tuple[Tuple["Assumption", Ex
     judge recorded about a power whose exponent THE library reads negative
     (:func:`~jacopy.proof.kernel.power_domain.negative_exponent`: ``b ≠ 0``, ``b > 0``) and whose base is not plain
     (:func:`~jacopy.proof.kernel.power_domain.plain_base`) — as ``(record, base)`` pairs (K-SAG F26-MEK item 5d).
-    Read off the record's typed subject (the power), never its text."""
+    Read off the record's typed subject (the power), never its text. A record about a FAMILY — its subject a
+    negative power inside binders of a variable it carries
+    (:func:`~jacopy.proof.kernel.power_domain.family_power`; K-SAG F26 round 10e) — is one too, whatever the
+    base: a family is no plain symbol (``δ^1_c`` under ``Σ_c`` has the member ``δ^1_2 = 0``); its pair is
+    ``(record, family)``."""
     from jacopy.core.expr import Power
     from jacopy.core.trust import UserDeclaration
-    from jacopy.proof.kernel.power_domain import negative_exponent, plain_base
+    from jacopy.proof.kernel.power_domain import family_power, negative_exponent, plain_base
 
     out = []
     for a in requires:
         for fact in user_facts_of((a,)):
-            if (type(fact) is UserDeclaration and fact.attr is None and isinstance(fact.statement, str)
-                    and type(fact.subject) is Power and not plain_base(fact.subject.base)
-                    and negative_exponent(fact.subject, registry)):
-                out.append((a, fact.subject.base))
+            if type(fact) is UserDeclaration and fact.attr is None and isinstance(fact.statement, str):
+                subject = fact.subject
+                member = family_power(subject)
+                if member is not None:
+                    if negative_exponent(member, registry):
+                        out.append((a, subject))
+                elif type(subject) is Power and not plain_base(subject.base) and negative_exponent(subject, registry):
+                    out.append((a, subject.base))
     return tuple(out)
 
 

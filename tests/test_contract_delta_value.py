@@ -322,7 +322,7 @@ def test_the_5d_b1_sibling_does_not_close_on_the_expanding_paths():
     assert [p for p in closed if not p.endswith(":search")] == []
 
 
-@pytest.mark.xfail(strict=True, reason="5d-B1 sibling: the search path still closes it under the caller assumption "
-                   "'δ^1_c … is nonzero'; the typing gate of the other branch (f26-mek) is to refuse it")
 def test_the_5d_b1_sibling_does_not_close_by_search():
+    # the search cancels δ^1_c·(δ^1_c)⁻¹ before the delta is read; the inverse stands under the sum over c, so its
+    # condition is one on every member of the family, not on a symbol (K-SAG F26 round 10e): no path closes
     assert [p for p in _closed(*_SIBLING, ("tangent",)) if p.endswith(":search")] == []

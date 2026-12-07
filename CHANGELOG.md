@@ -11,6 +11,28 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, joint branch, fix round 10e: a power is judged where it stands)
+
+- `Σ_{c∈R} F(c)` is an object only if `F(v)` is one for every `v` in `R`. The definedness judgment read a power in
+  the body of a sum without the sum: `(δ^1_c)⁻¹` under `Σ_{c∈(1,2)}` was "a symbol that may be nonzero", the
+  recorded condition "δ^1_c is nonzero" was a condition on every member (false at `c = 2`), and
+  `Σ_{c∈(1,2)} δ^1_c·(δ^1_c)⁻¹ = 1` closed on the ordinary `prove` path of the metric-affine engine (the
+  contraction swallowed the undefined term). The same held for every base that carries the bound name: a pairing
+  `⟨e^1, e_c⟩`, `γ^1_{1c}`, `δ^1_c − 1`.
+- The walk of the judgment (`jacopy.proof.kernel.power_domain`) now carries the binders it descends through. A
+  power under binders of a variable it carries (`family_of`: by variable, transitively through a range that lists
+  an outer name; the innermost binder of a name binds it) is a family, not a symbol: its condition is ONE
+  condition on the whole family, "for every c in R: …", whose subject is the family node, and a proof that rests
+  on it is `RESIDUAL` and says what it closes under (`closes_if`). The goal gate, the step definedness and the
+  proving engine's zero query read the same pairs. A base that does not carry the bound name, and a name no
+  binder binds (a parameter: `δ^1_c·(δ^1_c)⁻¹ = 1` for a free `c`), are judged as before.
+- A condition recorded about a power as written is judged where the power stands when the result is used under a
+  binder (`jacopy.proof.result.standing_requirements`): the cancellation rule's own record and a cited theorem's
+  condition "δ^1_c is nonzero" no longer travel as a condition on a bound name. A chain whose steps are stated
+  on sites (the expanding strategy's) is replayed into its goal for this judgment, so a binder the step does not
+  show is read. A condition about an index name the goal does not leave free that was judged at no standing does
+  not close a goal.
+
 ### Fixed (K-SAG Phase 2.6, joint branch of lanes T and MEK: one order below a binder)
 
 - The two lanes met at the order below a binder. Lane MEK's order reads a bound name by its binding position, at

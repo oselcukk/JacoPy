@@ -55,18 +55,28 @@ not the library's ``Power`` class                 UNRECOGNIZED  ``foreign_node``
 A ``FULL`` reading whose normal form ran out of budget appends ``:budget``
 to a CONDITIONAL code (the base is then assumed nonzero and the assumption
 recorded, as before).
+
+Where a power stands (K-SAG F26 round 10e). :func:`power_domain` judges ONE
+object. A power inside an expression is judged where it stands
+(:func:`expression_conditions`): under binders of a variable it carries —
+``(δ^1_c)^(−1)`` in the body of ``Σ_{c∈R}`` — it is not one object but a
+family, one member for every value of ``c`` in ``R``, and the sum is an
+object only if every member is. A name no enclosing binder binds is a
+parameter: the power is judged as written, and its condition is the caller's.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Optional, Tuple
 
 from jacopy.core.expr import Expr, Power, Product
-from jacopy.core.numeral import Reading, numeral_value, writable
+from jacopy.core.numeral import Reading, numeral_value, writable, written
+from jacopy.errors import JacoPyError
 from jacopy.proof.judgment import FULL, Mode, Status, Verdict
 
 __all__ = ["power_domain", "base_value", "is_zero", "expression_conditions", "non_natural_powers", "plain_base",
-           "negative_exponent"]
+           "negative_exponent", "PointVerdict", "family_of", "family_power", "power_conditions", "scoped_powers"]
 
 
 def plain_base(b) -> bool:
@@ -341,8 +351,196 @@ def non_natural_powers(e: Expr, visited: Optional[set] = None):
     return iter(order)
 
 
-def expression_conditions(e: Expr, registry, *, mode: Mode,
-                          visited: Optional[set] = None) -> Tuple[Tuple[Power, Verdict], ...]:
-    """``(power, verdict)`` for every non-natural power of ``e``
-    (:func:`non_natural_powers`, with its ``visited`` set), in walk order."""
-    return tuple((p, power_domain(p, registry, mode=mode)) for p in non_natural_powers(e, visited))
+@dataclass(frozen=True)
+class PointVerdict(Verdict):
+    """The verdict of a power that stands under binders of a variable it carries (``(δ^1_c)^(−1)`` under
+    ``Σ_{c∈R}``): ``power`` is the power as it stands in the expression, ``family`` the power inside the binders
+    its verdict depends on (:func:`family_of`), as one node. The verdict of the family as a whole is a condition
+    on every member, and its subject is the family node."""
+
+    power: Optional[Expr] = None
+    family: Optional[Expr] = None
+
+
+def family_power(subject) -> Optional[Power]:
+    """The power a FAMILY condition is about, when ``subject`` is a family — a library power inside one or more
+    binders, the subject :func:`power_conditions` records the condition of a whole family with — else ``None``.
+    Read off the subject's nodes (never a text): a family is no plain base and no single power, so the reader of
+    a record (:func:`jacopy.proof.result.compound_base_conditions`) asks here."""
+    from jacopy.core.binding import is_binder
+
+    node, depth = subject, 0
+    while isinstance(node, Expr) and is_binder(node):
+        node, depth = node.body, depth + 1
+    return node if depth and type(node) is Power else None
+
+
+def family_of(p: Expr, binders) -> Tuple[Expr, ...]:
+    """The binders among ``binders`` (the binders enclosing ``p`` in an expression, outermost first) the
+    definedness of ``p`` depends on, INNERMOST first: those that bind a variable occurring free in ``p``
+    (:func:`jacopy.core.binding.free_vars`: by variable, never by the spelling of a name; the innermost binder
+    of a name is the one that binds it), and, transitively, those that bind a name the range of such a binder
+    lists (``Σ_{a∈(1,2)} Σ_{c∈(a)}``: the values of ``c`` depend on ``a``). Under them ``p`` is not one object
+    but a family, one member for every value of those variables; with none, ``p`` is judged as it stands."""
+    from jacopy.core.binding import BoundVar, binder_var, free_vars
+    from jacopy.core.index import listed_names
+
+    if not binders:
+        return ()
+    need = set(free_vars(p))
+    keep = []
+    for b in reversed(tuple(binders)):
+        var = binder_var(b.dummy)
+        if var in need:
+            keep.append(b)
+            need.discard(var)  # an outer binder of the same name is shadowed here
+            rng = b.range_
+            need.update(free_vars(rng) if isinstance(rng, Expr)
+                        else (BoundVar("index", name) for name in listed_names(rng)))
+    return tuple(keep)
+
+
+def _family_node(p: Expr, keep) -> Expr:
+    """``p`` inside the binders ``keep`` (innermost first): the family, as one node. Its identity is α-invariant
+    (the binders' own), so it is THE key of the family's judgment whatever its dummies are called."""
+    from jacopy.core.fields import rebuild
+
+    node = p
+    for b in keep:
+        node = rebuild(b, (node,))
+    return node
+
+
+def _range_text(range_) -> str:
+    from jacopy.core.index import UNIVERSE, FrameRange, explicit_range_text, index_range
+
+    shown = explicit_range_text(range_)
+    if shown is not None:
+        return shown
+    target = index_range(range_)
+    if isinstance(target, FrameRange):
+        return target.describe()
+    return "the unrestricted range" if target is UNIVERSE else "a range the library does not read"
+
+
+def _quantifier(keep) -> str:
+    """``a in (1,2), c in (a)`` — the binders of a family, outermost first."""
+    return ", ".join(f"{written(b.dummy)} in {_range_text(b.range_)}" for b in reversed(tuple(keep)))
+
+
+def _standing(verdict: Verdict, **where) -> PointVerdict:
+    """``verdict`` as the verdict of a power under binders: every field of it kept, where it stands added."""
+    return PointVerdict(verdict.status, verdict.code, verdict.condition, verdict.subject, **where)
+
+
+def _family_conditions(p: Power, keep, family: Expr, registry, mode: Mode):
+    """THE verdicts of a power ``p`` that stands under the binders ``keep`` (:func:`family_of`, innermost first;
+    ``family``: :func:`_family_node`): ``Σ_{c∈R} … b(c)^e …`` is an object only if ``b(v)^e`` is one for EVERY
+    ``v`` in ``R``; a cancellation, a zero factor or a contraction elsewhere in the summand rescues no member
+    (``0·0^(−1)`` is no object).
+
+    The family is judged as written: defined, undefined or not recognized as the power with its names free is
+    (THE zero judgment reads the base for every value of a free name), and a CONDITIONAL one becomes ONE
+    condition on the whole family, "for every c in R: …", whose subject is the family node — no plain base, so a
+    proof that rests on it is RESIDUAL and closes if the condition holds (Oğuzhan's decision K1 of 2026-12-07:
+    a family is no plain symbol; ``δ^1_c`` under ``Σ_{c∈(1,2)}`` has the member ``δ^1_2 = 0``)."""
+    generic = power_domain(p, registry, mode=mode)
+    here = _standing(generic, power=p, family=family)
+    if generic.status is not Status.CONDITIONAL or generic.condition is None:
+        return ((p, here),)
+    whole = replace(here, condition=f"for every {_quantifier(keep)}: {generic.condition}", subject=family)
+    return ((family, whole),)
+
+
+def scoped_powers(e: Expr, visited: Optional[set] = None):
+    """``(power, binders)`` for every power :func:`non_natural_powers` lists in ``e``, in the same order (inner
+    powers first), each with the binders that enclose it in ``e`` (outermost first; the body of a binder stands
+    under it, its other edges do not).
+
+    ``visited`` (shared by a caller scanning many expressions that share subtrees — a chain's steps) remembers
+    what needs no second walk: a node walked under NO binder (its powers were reported as they stand, and stand
+    so wherever the node is met under no binder again), and a subtree that holds no such power at all, under any
+    binder. A node that holds one and is met under a binder is walked again: the same ``(δ^1_c)^(−1)`` under two
+    sums is two judgments. The marks are ids, so the expressions must stay alive while ``visited`` is used."""
+    from jacopy.core.binding import is_binder
+    from jacopy.core.fields import edges
+
+    order, stack = [], [(e, (), None)]
+    seen = visited if visited is not None else set()
+    while stack:
+        n, binders, own = stack.pop()
+        if own is not None:  # after its edges: a node is emitted, and marked, when they are done
+            if isinstance(n, Power) and n.exponent_class() not in ("natural", "zero"):
+                # a caller's Power subclass is collected too: the judgment says UNRECOGNIZED (foreign_node), the
+                # gate RESIDUAL — a node that may be undefined never closes (S-D)
+                order.append((n, binders))
+            elif all((id(x),) in seen for x in own if isinstance(x, Expr)):
+                seen.add((id(n),))  # no such power below: nothing to judge here, under any binder
+            continue
+        if not isinstance(n, Expr) or (id(n),) in seen:
+            continue
+        mark = (id(n), *map(id, binders)) if binders else id(n)
+        if mark in seen:
+            continue
+        seen.add(mark)
+        try:
+            own = edges(n)
+        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            continue
+        stack.append((n, binders, own))
+        if is_binder(n):
+            body = n.body
+            stack.extend((x, binders + (n,) if x is body else binders, None) for x in reversed(own))
+        else:
+            stack.extend((x, binders, None) for x in reversed(own))
+    return order
+
+
+def power_conditions(found, registry, *, mode: Mode, judged: Optional[dict] = None,
+                     stood: Optional[dict] = None) -> Tuple[Tuple[Expr, Verdict], ...]:
+    """``(subject, verdict)`` for the powers ``found`` — ``(power, the binders that enclose it, outermost
+    first)`` pairs (:func:`scoped_powers`) — in their order, each judged WHERE IT STANDS:
+
+    * a power no enclosing binder binds a variable of (:func:`family_of`) is one object: its own
+      :func:`power_domain` verdict, the power the subject. A name free in the expression is a parameter: a
+      condition on it is the caller's (``δ^1_c ≠ 0`` for a free ``c``);
+    * a power under binders of a variable it carries is a family (:func:`_family_conditions`): the subject is the
+      power, or the family node for a condition on the whole family; the verdict is a :class:`PointVerdict`. A
+      power whose variables cannot be read (an expression too deep to walk) is not recognized.
+
+    The three readers — the goal gate, the step definedness, the proving engine's zero query — read the pairs
+    alike: an UNDEFINED verdict refuses, a CONDITIONAL one is recorded about its subject. ``judged`` (shared by a
+    caller that judges many expressions) keeps the verdicts of a family by THE identity of its node, which is
+    α-invariant: one judgment per family, whatever its dummies are called and however often a chain restates
+    it. ``stood`` is filled with how each power stood: ``{identity of the power: {True (under binders of its
+    variables), False (as written)}}``."""
+    from jacopy.core.trust import identity_key
+
+    out: list = []
+    memo = judged if judged is not None else {}
+    for p, binders in found:
+        try:
+            keep = family_of(p, binders)
+            family = _family_node(p, keep) if keep else None
+        except JacoPyError:
+            out.append((p, Verdict(Status.UNRECOGNIZED, "binders_not_read")))
+            continue
+        if stood is not None:
+            stood.setdefault(identity_key(p), set()).add(family is not None)
+        if family is None:
+            out.append((p, power_domain(p, registry, mode=mode)))
+        else:
+            key = identity_key(family)
+            if key not in memo:
+                memo[key] = _family_conditions(p, keep, family, registry, mode)
+            out.extend(memo[key])
+    return tuple(out)
+
+
+def expression_conditions(e: Expr, registry, *, mode: Mode, visited: Optional[set] = None,
+                          judged: Optional[dict] = None, stood: Optional[dict] = None
+                          ) -> Tuple[Tuple[Expr, Verdict], ...]:
+    """``(subject, verdict)`` for every non-natural power of ``e`` (:func:`non_natural_powers`), in walk order —
+    THE definedness of the powers of an expression, each judged where it stands (K-SAG F26 round 10e):
+    :func:`power_conditions` of :func:`scoped_powers` (``visited``: the walk's marks)."""
+    return power_conditions(scoped_powers(e, visited), registry, mode=mode, judged=judged, stood=stood)
