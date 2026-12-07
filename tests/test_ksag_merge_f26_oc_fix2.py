@@ -364,7 +364,9 @@ def test_the_round_two_classes_left_undeclared_rules():
               "jacopy.packages.generalized.general_twist.PsiLinearityDefinition",
               "jacopy.packages.metric_affine.rules.ConnectionDirectionLinearityDefinition"):
         assert q not in UNDECLARED_RULES, q
-    assert len(UNDECLARED_RULES) == 161
+    # 159: item 6b of F26-MEK removed two listed package rules (SharpSlotWedgeNormalizeDefinition,
+    # PoissonSharpSlotAlternatingNormalizeDefinition) with their classes
+    assert len(UNDECLARED_RULES) == 159
 
 
 # -------------------------------------------------------------------------------------- item 4: K-5
