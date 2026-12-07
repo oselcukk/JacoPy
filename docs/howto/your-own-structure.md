@@ -354,8 +354,27 @@ References
 Doe, J. (2026). Notes on bare algebroids [Lecture notes].
 ```
 
-The source is information only: the rule with and without it gives the same verdict and the
-same `requires`. A plain string (`source = "Doe 2026"`) is refused when the class is defined,
+A structure of your own may name a `source` too. Every step of one of its rules that names
+no source of its own then shows the structure's (a rule's own `source` wins):
+
+```python
+class CitedStructure(MyStructure):
+    source = cite("Doe2026", "Definition 1")
+
+S = CitedStructure(("right-leibniz", "antisymmetry"))
+engine = algebroid_engine(A, registry=reg)
+for rule in S.engine_rules(reg):
+    engine.register(rule)
+res = prove(lhs, rhs, engine=engine, registry=reg)
+print(res.status, sorted({in_text(s.source) for s in res.chain.steps if s.source}))
+```
+
+```text
+CLOSED ['(Doe, 2026, Definition 1)']
+```
+
+The source is information only: the rule or structure with and without it gives the same
+verdict and the same `requires`. A plain string (`source = "Doe 2026"`) is refused when the class is defined,
 and an unknown key says how to register it. A library key or alias cannot be registered
 again; re-running the registration with the same fields does nothing, different fields need
 `replace=True`. Registrations hold for the whole Python process; undo one with

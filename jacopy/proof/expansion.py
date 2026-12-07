@@ -33,6 +33,7 @@ from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.registry_facts import current_context
 from jacopy.proof.step import ProofStep, _mint, classification_label
 from jacopy.core.trust import rule_owner as _trust_rule_owner
+from jacopy.bibliography import rule_source as _rule_source
 
 
 
@@ -1528,7 +1529,8 @@ class ExpansionEngine:
             role=role,
             cites=(getattr(d, "theorem", None) if tag == "theorem" else None),
             key=_t_key_of(d),
-            source=getattr(d, "source", None),
+            # the rule's own source, else its owning structure's (display metadata only)
+            source=_rule_source(getattr(d, "source", None), _trust_rule_owner(d)),
         )
         # a rule's recorded side derivation (a modulo citation's
         # normalization) is ALWAYS attached:

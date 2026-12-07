@@ -21,6 +21,9 @@ of commit `0b00e1b` (2026-09-30).
   `reference_scope()` undo registrations. A source stays metadata only: verdict and `requires` are unchanged.
 - An unknown key and a plain-text `source` say how to register a work. A plain-text `source` is now refused where
   it is declared (rule class definition, `ExplicitAssumption(...)`, `Theorem(...)`), not at the first proof step.
+- A structure of your own (provider protocol) may name an optional `source`: a step of one of its rules that has
+  no source of its own shows the structure's. It enters no identity, key, requirement or verdict; a plain-text
+  structure source is refused (`require_provider`, or at the first step of a hand-built engine).
 
 ### Fixed (K-SAG Phase 2.6, joint branch of lanes T and MEK: one order below a binder)
 

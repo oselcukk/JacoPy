@@ -620,6 +620,38 @@ def _short_repr(value) -> str:
     return text if len(text) <= 80 else text[:77] + "..."
 
 
+def _is_citation_source(value) -> bool:
+    return isinstance(value, Citation) or (
+        isinstance(value, tuple) and bool(value) and all(isinstance(c, Citation) for c in value))
+
+
+def rule_source(own, owner=None):
+    """The source a fired rule's step carries: the rule's own ``source``,
+    else the ``source`` of the structure that owns it (a caller's
+    provider may name one: the default of all its axiom rules). An
+    owner attribute of that name that is not a citation (a section map's
+    source bundle) is not a literature source and is ignored. Display
+    metadata only: no verdict, requirement or key reads it."""
+    if own is not None and as_citations(own):
+        return own
+    if owner is not None:
+        inherited = getattr(owner, "source", None)
+        if _is_citation_source(inherited):
+            return inherited
+        if isinstance(inherited, str):
+            check_source(inherited)  # a plain-text structure source: refused with the same guidance
+    return own
+
+
+def check_structure_source(structure) -> None:
+    """Validate the optional ``source`` of a caller's structure (provider
+    protocol): ``None``, a :class:`Citation` or a tuple of them; plain
+    text is refused with the guidance of :func:`check_source`."""
+    src = getattr(structure, "source", None)
+    if isinstance(src, (str, bytes, tuple, list, Citation)):
+        check_source(src)
+
+
 def check_source(source) -> None:
     """Validate a ``source`` attribute when it is DECLARED (a rule class,
     an explicit assumption, a theorem), so that a plain-text source is
@@ -1019,6 +1051,7 @@ __all__ = [
     "REFERENCE_KINDS",
     "chain_sources",
     "check_source",
+    "check_structure_source",
     "cite",
     "cited_references",
     "in_text",
@@ -1026,6 +1059,7 @@ __all__ = [
     "reference_scope",
     "references_block",
     "register_reference",
+    "rule_source",
     "step_sources",
     "unregister_reference",
     "user_references",
