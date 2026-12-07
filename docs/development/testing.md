@@ -57,13 +57,16 @@ variable and the expected time):
 
 ```sh
 JACOPY_RUN_SLOW=1 .venv/bin/python -m pytest tests -q          # ~1–2 min closures
-JACOPY_RUN_VERY_SLOW=1 .venv/bin/python -m pytest tests -q     # the ~14 min rotated metric invariance
+JACOPY_RUN_VERY_SLOW=1 .venv/bin/python -m pytest tests -q     # the rotated metric invariance (see below)
 ```
 
 CI runs the `JACOPY_RUN_SLOW=1` set in the `slow` job on the weekly
 schedule and on a manual `workflow_dispatch` with `slow = true`. The
-`JACOPY_RUN_VERY_SLOW=1` closure (about fourteen minutes) is not run
-by CI; run it locally before a release.
+`JACOPY_RUN_VERY_SLOW=1` closure is not run by CI; run it locally
+before a release. Its one dated measurement: about fourteen minutes
+(1-form component 65 s, 4-form component 765 s), recorded on
+9 September 2026 with the commit that added the test; the time depends
+on the machine and on the code version.
 
 ## 3. The model oracle
 

@@ -222,7 +222,9 @@ step it produces.
 The engine also closes computations that would take hours by hand. Two
 recorded runs: DD (D.19) for the Nambu double with $p=3$ closes in 913
 steps (about 6 seconds), and metric invariance for the exceptional
-bracket rotated by $\Psi_\Pi$ closes in 10,184 steps (about 21 minutes),
-with intermediate expressions of up to 77,498 nodes.
+bracket rotated by $\Psi_\Pi$ closes in 10,184 steps, with intermediate
+expressions of up to 77,498 nodes. Its running time depends on the
+machine and the code version; the one dated measurement is in the
+[testing guide](../development/testing.md) (section 2).
 
 What JacoPy cannot do yet is collected in [Limitations](limitations.md).
