@@ -8,14 +8,15 @@ yet is marked *planned*. The trust model (assumption tracking, citation
 checks, the model oracle) has its own page: [Trust model](trust-model.md).
 
 ```{note}
-**Measured on commit `9a11e9b` (14 October 2026).** 186 Python modules
-and 70,799 lines under `jacopy/` (a scan of every file with Python's own
-`ast` module); 122 test files under `tests/`; the fast test suite
-(`pytest tests -q`) gives 2,572 passed, 12 skipped (slow tests) and 5
-expected failures that document a known open issue. These numbers change
-with every merge. The layer boundaries and the trust model are the parts
-of this page that are meant to stay true. The four diagrams on this page
-were generated from the code at the same commit, not drawn by hand.
+**Counts measured on commit `0ee257a`.** 221 Python modules and
+107,650 lines under `jacopy/` (a scan of every file with Python's own
+`ast` module); 307 test files under `tests/`. These numbers change with
+every merge; the test totals are not repeated here because they change
+fastest (run `pytest tests -q` for today's). The layer boundaries and
+the trust model are the parts of this page that are meant to stay true.
+The four diagrams on this page were generated from the code at an
+earlier commit, `9a11e9b` (14 October 2026), not drawn by hand; their
+module counts and edges are those of that commit, not of `0ee257a`.
 ```
 
 ## Layers
@@ -29,15 +30,15 @@ lemmas proved earlier.
 | Tier | Layer (folder) | Modules | Lines | Role |
 |--:|---|--:|--:|---|
 | 7 | `jacopy/__init__.py` | 1 | 255 | The public face: 66 stable names |
-| 6 | `display/` | 5 | 2,423 | Renders terms and proofs as text, LaTeX and Jupyter output; changes nothing |
-| 5 | `research/` | 9 | 2,436 | Builds the engine a user question needs; axiom-suite checks |
-| 4 | `packages/` (4 packages and a facade) | 60 | 31,099 | Concrete geometries: Poisson/Nambu, Drinfel'd doubles and twists, Courant, metric-affine |
-| 3 | `central/` | 48 | 14,454 | Objects and calculus shared by $TM$ and an algebroid $E$ ($d$, $\mathcal{L}$, $\iota$, brackets) |
-| 2 | `proof/` | 16 | 6,248 | Proof engine: rules, strategies, derivations, results, theorems, citation |
-| 1 | `algebra/`, `algorithms/`, `brackets/`, `bibliography.py` | 21 | 5,005 | Graded algebra, simplification passes (Leibniz rule, Koszul signs), abstract brackets, bibliography |
-| 0 | `core/` | 15 | 3,996 | Expression tree, properties, registry, pattern matching |
-| side | `oracle/` (with `models/`) | 11 | 4,883 | Tests closed identities numerically on concrete coordinate models |
-| | **Total** | **186** | **70,799** | |
+| 6 | `display/` | 5 | 2,427 | Renders terms and proofs as text, LaTeX and Jupyter output; changes nothing |
+| 5 | `research/` | 9 | 2,580 | Builds the engine a user question needs; axiom-suite checks |
+| 4 | `packages/` (4 packages, a facade and a shared rule-registry helper) | 62 | 34,211 | Concrete geometries: Poisson/Nambu, Drinfel'd doubles and twists, Courant, metric-affine |
+| 3 | `central/` | 51 | 24,320 | Objects and calculus shared by $TM$ and an algebroid $E$ ($d$, $\mathcal{L}$, $\iota$, brackets) |
+| 2 | `proof/` (with `kernel/`) | 27 | 16,266 | Proof engine: rules, strategies, derivations, results, theorems, citation |
+| 1 | `algebra/`, `algorithms/`, `brackets/`, `bibliography.py` | 27 | 7,769 | Graded algebra, simplification passes (Leibniz rule, Koszul signs), abstract brackets, bibliography |
+| 0 | `core/`, `errors.py` | 27 | 14,098 | Expression tree, properties, registry, pattern matching; the library's exception classes |
+| side | `oracle/` (with `models/`) | 12 | 5,724 | Tests closed identities numerically on concrete coordinate models |
+| | **Total** | **221** | **107,650** | |
 
 ```{figure} ../_static/diagrams/layers.svg
 :alt: Layer-level dependency graph of JacoPy
@@ -73,53 +74,67 @@ In compact form:
 
 ### Measured import structure
 
-A module uses another module through an `import` statement. Inside
-`jacopy/` there are 2,418 import statements that target `jacopy`
-modules: 1,344 run when the file is loaded, 1,068 only when the
-enclosing function is called (*deferred*), and 6 only for type
-checking. Together they give 1,841 distinct module-to-module links.
+Measured on commit `0ee257a` (a static scan of every file with `ast`;
+the load checks below were run in a fresh interpreter). A module uses
+another module through an `import` statement. Inside `jacopy/` there
+are 4,438 import statements that target `jacopy` modules: 1,658 run
+when the file is loaded, 2,774 only when the enclosing function is
+called (*deferred*), and 6 only for type checking. Together they give
+2,601 distinct module-to-module links.
 
-* **No module-level import points up.** Importing `jacopy.proof` loads
-  `core`, `algebra`, `algorithms`, `brackets`, `proof` and
-  `jacopy.oracle.hook`; it does not load `central`, the packages or
-  SymPy.
-* **29 deferred import statements point up.** They run only inside a
-  function body, so the load order is intact, but conceptually the
-  dependency order is not completely clean. They are the known
-  exceptions:
+* **Two module-level imports point up**, both from `proof` into
+  `central`: `proof/result.py` imports `kind_of` from
+  `central/objects/kind.py`, and `proof/kernel/extensionality.py`
+  imports `ProbeFunction` from `central/objects/probe.py`. So
+  importing `jacopy.proof` loads `core`, `errors`, `algebra`,
+  `algorithms`, `brackets`, `proof`, part of `central` (17 modules)
+  and `jacopy.oracle.hook`; it does not load the packages or SymPy.
+  The "arrows point down" rule above is therefore not met at module
+  level between `proof` and `central`.
+* **284 deferred import statements point up.** They run only inside a
+  function body, so they do not change what a module loads when it is
+  imported, but the dependency order is not clean:
 
   | From → to | Count | Where |
   |---|--:|---|
-  | `core` → `algebra` | 1 | `core/multi_eval.py` |
-  | `algebra` → `central` | 4 | `algebra/derivation.py`, `algebra/grading.py`, `algebra/lie_bracket_vf.py` |
-  | `algorithms` → `central` | 9 | `algorithms/product_rule.py`, `algorithms/sort_product.py`, `algorithms/factor_terms.py` |
+  | `core` → `algebra` | 8 | `core/multi_eval.py`, `core/registry.py` |
+  | `core` → `algorithms` | 1 | `core/multi_eval.py` |
+  | `core` → `proof` | 20 | `core/expr.py`, `core/pairing.py`, `core/registry.py`, `core/trust.py` |
+  | `core` → `central` | 39 | `core/multi_eval.py`, `core/order.py`, `core/pairing.py`, `core/properties.py`, `core/registry.py`, `core/trust.py`, `core/wedge.py`, `core/wildcards.py` |
+  | `core` → `jacopy` | 1 | `core/trust.py` |
+  | `algebra` → `proof` | 2 | `algebra/commutator.py` |
+  | `algebra` → `central` | 15 | `algebra/commutator.py`, `algebra/derivation.py`, `algebra/grading.py`, `algebra/lie_bracket_vf.py` |
+  | `algorithms` → `proof` | 25 | `algorithms/canonicalize.py`, `algorithms/product_rule.py`, `algorithms/rewrite.py`, `algorithms/simplify.py`, `algorithms/symmetry_canon.py` |
+  | `algorithms` → `central` | 32 | `algorithms/canonicalize.py`, `algorithms/factor_terms.py`, `algorithms/normalize_alternating.py`, `algorithms/product_rule.py`, `algorithms/simplify.py`, `algorithms/sort_product.py`, `algorithms/symmetry_canon.py` |
+  | `brackets` → `proof` | 1 | `brackets/derived.py` |
   | `brackets` → `central` | 2 | `brackets/derived.py` |
   | `bibliography` → `display` | 1 | `bibliography.py` |
-  | `proof` → `central` | 7 | `proof/strategies.py`, `proof/diagnostic_rules.py`, `proof/result.py` |
-  | `proof` → `jacopy` | 1 | `proof/result.py` (version fallback) |
+  | `proof` → `central` | 130 | 15 modules of `proof/`, among them `result.py`, `expansion.py`, `theorems.py`, `strategies.py` and `kernel/extensionality.py` |
+  | `proof` → `packages` | 1 | `proof/kernel/extensionality.py` (`packages.poisson.core`) |
+  | `proof` → `jacopy` | 2 | `proof/result.py` |
   | `central.objects` → `packages.metric_affine` | 1 | `central/objects/metric.py` (recognizes the metric-affine `Metric`) |
   | `packages` → `research` | 3 | `packages/drinfeld/examples.py`, `packages/generalized/frame_evaluation.py`, `packages/generalized/exceptional_double.py` |
 
 * **Sideways edges inside a tier.** Among the packages, `drinfeld`
   imports `poisson` at module level, and `generalized` imports
   `drinfeld` and `poisson` at module level; the reverse directions
-  (`poisson` → `drinfeld`/`generalized`, `drinfeld` → `generalized`,
+  that exist (`poisson` → `drinfeld`, `drinfeld` → `generalized`,
   `metric_affine` → `poisson`, `generalized` → `metric_affine`) are
   deferred only, so the cycles between packages close only through
   deferred imports. Inside `central` (order `objects` → `calculus` →
   `tangent` → `algebroid`, upper imports lower), the edges against that
-  order, `objects` → `calculus` and `calculus` → `tangent`, are
-  deferred only; `algebroid` → `tangent` is deferred as well, so
-  loading the algebroid layer does not load the tangent one.
-* **Oracle edges.** The proof layer (`proof/result.py`, `search.py`,
-  `strategies.py`, `verifier.py`) imports `oracle.hook` at module
-  level; two more modules call the hook: `research/axiom_suite.py`
-  (module level) and `packages/poisson/koszul_jacobi.py` (deferred).
-  All of them reach only `jacopy/oracle/hook.py`, which imports no
-  engine code. The rest of `oracle/` imports `core`, `algebra`,
-  `brackets`, `central` and `packages.poisson` at module level to build
-  its models, and is never imported by the library itself. The oracle
-  is therefore not a tier but a separate checker standing beside the
+  order (`objects` → `calculus`, `objects` → `tangent`, `objects` →
+  `algebroid`, `calculus` → `tangent`) are deferred only;
+  `algebroid` → `tangent` is deferred as well, so loading the
+  algebroid layer does not load the tangent one.
+* **Oracle edges.** Two modules of the proof layer, `proof/result.py`
+  and `proof/verifier.py`, import `oracle.hook` at module level
+  (`proof/result.py` also once more inside a function). They reach
+  only `jacopy/oracle/hook.py`, which imports no engine code. The rest
+  of `oracle/` imports `core`, `errors`, `algebra`, `brackets`,
+  `central` and `packages.poisson` at module level to build its
+  models, and is never imported by the library itself. The oracle is
+  therefore not a tier but a separate checker standing beside the
   engine; it computes terms in its own way, through coordinate
   formulas.
 * There is **no automated layering test yet** (*planned*: an import
@@ -131,53 +146,57 @@ Repository root:
 
 ```text
 JacoPy/
-├── jacopy/              186 .py files: the library itself (below)
-├── tests/               122 test_*.py files, the oracle pytest plugin, rule_roles_inventory.json
+├── jacopy/              221 .py files: the library itself (below)
+├── tests/               307 test_*.py files, the oracle pytest plugin, rule_roles_inventory.json
 ├── examples/            4 Jupyter notebooks
 ├── docs/                this documentation (Sphinx and MyST Markdown)
 ├── scripts/             run_notebooks.py (runs the notebooks in order)
-├── .github/workflows/   automated tests (Python 3.10–3.14, oracle job, weekly slow tests)
+├── .github/workflows/   automated tests (Python 3.10–3.15, oracle job, weekly slow tests)
 ├── README.md, CHANGELOG.md, CITATION.cff, LICENSE
 └── pyproject.toml, requirements.txt, Makefile
 ```
 
 The library itself, folder by folder (modules and lines measured at
-`9a11e9b`):
+`0ee257a`):
 
 ```text
-jacopy/                                  root: public API (__init__.py, 255) + bibliography.py (770)
-├── core/            15 modules  3,996   terms (expr.py), properties, registry,
+jacopy/                                  root: public API (__init__.py, 255) + bibliography.py (771) + errors.py (402)
+├── core/            26 modules 13,696   terms (expr.py), properties, registry,
 │                                        pattern matching; ⟨α,X⟩, ω(Y₁…Y_k), ∧, ⊗, Sym/Alt, ⋆ nodes
-├── algebra/          5 modules    758   derivations and the application D(x), degree, graded commutator
-├── algorithms/      12 modules  2,459   simplification pipeline: flatten, canonicalize, distribute, collect,
-│                                        sort_product (Koszul sign), product_rule (Leibniz)
-├── brackets/         3 modules  1,018   abstract graded bracket, derived bracket
-├── proof/           16 modules  6,248   engine (expansion.py), strategies, ProofStep/ProofChain,
-│                                        ProofResult (result.py), Theorem/cite (theorems.py), replay
-├── central/          1 module      21   facade
-│   ├── objects/     17 modules  4,001   bundle, function, vector field, form, p-vector, tensor,
+├── algebra/          5 modules    999   derivations and the application D(x), degree, graded commutator
+├── algorithms/      14 modules  4,377   simplification pipeline: flatten, canonicalize, distribute, collect,
+│   │                                    sort_product (Koszul sign), product_rule (Leibniz)
+│   └── _perm/        4 modules    560   permutation-group machinery (Schreier–Sims, double cosets)
+├── brackets/         3 modules  1,062   abstract graded bracket, derived bracket
+├── proof/           21 modules 12,807   engine (expansion.py), strategies, ProofStep/ProofChain,
+│   │                                    ProofResult (result.py), Theorem/cite (theorems.py), replay
+│   └── kernel/       6 modules  3,459   derivation kernel: inference records, generic-object preconditions
+├── central/          1 module      20   facade
+│   ├── objects/     20 modules  9,914   bundle, function, vector field, form, p-vector, tensor,
 │   │                                    metric, Hodge, connection, frame, interior product, musical maps
-│   ├── calculus/     9 modules  2,758   calculus of an (anchor, bracket) pair: d, L; rule sets
-│   ├── tangent/     10 modules  2,759   TM: Lie bracket, d, L, Cartan relations, Schouten–Nijenhuis
-│   └── algebroid/   11 modules  4,915   algebroid E: declarations, Jacobiator/Derivator, locality
-├── packages/         1 module      25   facade
-│   ├── poisson/      9 modules  5,163   Poisson, Koszul bracket and its Jacobi identity, tilde calculus, Nambu
-│   ├── drinfeld/    11 modules  6,353   Drinfel'd doubles, π/B/H/R/m twists, Roytenberg bracket
-│   ├── generalized/ 19 modules 11,775   Courant/Dorfman axioms, twisted Courant, Bourbaki, exceptional
-│   └── metric_affine/ 20 modules 7,783  torsion, curvature, Bianchi, Koszul formula, E-connections
-├── research/         9 modules  2,436   engine assembly, AxiomSuite, structure-kind registry, block matrices
-├── display/          5 modules  2,423   ascii, latex, jupyter, terminal
-└── oracle/           8 modules  3,776   hook, checking, model building, report
-    └── models/       3 modules  1,107   concrete coordinate models: TM and algebroid
+│   ├── calculus/     9 modules  5,014   calculus of an (anchor, bracket) pair: d, L; rule sets
+│   ├── tangent/     10 modules  3,122   TM: Lie bracket, d, L, Cartan relations, Schouten–Nijenhuis
+│   └── algebroid/   11 modules  6,250   algebroid E: declarations, Jacobiator/Derivator, locality
+├── packages/         2 modules     49   facade and the shared rule-registry helper (_registry.py)
+│   ├── poisson/      9 modules  5,740   Poisson, Koszul bracket and its Jacobi identity, tilde calculus, Nambu
+│   ├── drinfeld/    11 modules  6,338   Drinfel'd doubles, π/B/H/R/m twists, Roytenberg bracket
+│   ├── generalized/ 20 modules 13,386   Courant/Dorfman axioms, twisted Courant, Bourbaki, exceptional
+│   └── metric_affine/ 20 modules 8,698  torsion, curvature, Bianchi, Koszul formula, E-connections
+├── research/         9 modules  2,580   engine assembly, AxiomSuite, structure-kind registry, block matrices
+├── display/          5 modules  2,427   ascii, latex, jupyter, terminal
+└── oracle/           9 modules  4,607   hook, checking, model building, report
+    └── models/       3 modules  1,117   concrete coordinate models: TM and algebroid
 ```
 
 Five files are 13-line compatibility aliases that keep old module paths
 importable (`poisson/koszul.py`, `metric_affine/koszul.py`,
 `metric_affine/engine.py`, `central/tangent/engine.py`,
 `central/algebroid/engine.py`); each alias *is* the renamed module.
-Eight modules exceed 1,000 lines (see [Limitations](limitations.md)).
-Every module is described, file by file, in the
-[mathematical content table](../reference/math-content-table.md).
+Twenty-three modules exceed 1,000 lines at `0ee257a` (see
+[Limitations](limitations.md)).
+The [mathematical content table](../reference/math-content-table.md)
+describes the modules file by file as of commit `9a11e9b`; modules
+added since then are not in it yet.
 
 ```{figure} ../_static/diagrams/file-map-core.svg
 :alt: File map of the core, foundation, proof, research, display and oracle folders
@@ -368,7 +387,8 @@ at the bottom was produced by running the code at `9a11e9b`.
    `tangent_engine()`, `algebroid_engine(E)`, a package engine, or
    `research.assemble_engine(expr, structures=…)`. An engine is a list
    of `Definition` rules. The base engine contains no geometry; each
-   layer registers its own rules (`tangent_engine()` has 25).
+   layer registers its own rules (`tangent_engine()` has 32 at commit
+   `0ee257a`).
 4. **Run a strategy** (`proof/expansion.py`, `proof/strategies.py`).
    The engine finds the leftmost-innermost matching subterm, applies
    the rule and repeats. `ExpandAndSimplify` expands both sides,
