@@ -7,7 +7,11 @@ anchor morphism; on 1-forms the Lie theorem). Here the failures are
 QUANTIFIED: each broken Cartan relation equals an exact combination
 of the
 predator ``𝒫_ρ(u,v) = [ρu, ρv]_Lie − ρ([u,v])`` and the Jacobiator
-``𝒥(u,v,w)`` — the two diagnosis nodes of the algebroid layer become the
+``𝒥(u,v,w)`` (**sign:** this ``𝒫`` follows the source's convention, according
+to the source's definition as recorded here; it is the NEGATIVE of the
+library's :class:`~jacopy.central.algebroid.operators.Predator` node
+``P_ρ(u,v) = ρ([u,v]) − [ρu, ρv]_Lie``, and every builder below states
+``𝒫`` as ``−P_ρ``, see :func:`_P`) — the two diagnosis nodes of the algebroid layer become the
 CURVATURE of the calculus. On functions (A.7):
 
     ℒ_u ℒ_v f − ℒ_v ℒ_u f − ℒ_{[u,v]} f = 𝒫(u,v)(f),

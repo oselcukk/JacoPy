@@ -312,7 +312,11 @@ These are called after `import jacopy.central.algebroid as ag` and
 given in parentheses in the "Arguments" column (for example "anchor-morphism must be
 declared"). If the hypothesis is missing, the builder raises `ProofFailure` or `ValueError`
 instead of assuming it. The `df.` builders compute the defects of the Cartan calculus on an
-algebroid with no axioms, in terms of the Predator $\mathcal P$ and related tensors.
+algebroid with no axioms, in terms of the Predator $\mathcal P$ and related tensors. Their
+$\mathcal P_\rho(u,v)=[\rho u,\rho v]-\rho([u,v])$ is the negative of the library's
+`Predator` node $P_\rho(u,v)=\rho([u,v])-[\rho u,\rho v]$ (`anchor_predator`): the module
+follows its source's sign convention, according to the source's definition as the module
+records it (see [Algebroids](algebroids.md)).
 
 | Mathematics | In code | Arguments | Returns |
 |---|---|---|---|

@@ -644,6 +644,13 @@ class Predator(Derivation):
     Lie-morphism defect of ``Φ: E → TM``. ``Φ = ρ`` gives
     the pre-Leibniz defect: ``P^E_ρ ≡ 0 ⟺ anchor-morphism``.
 
+    Sign convention: the defect formulas of
+    :mod:`jacopy.central.algebroid.defect_formulas` use the opposite sign,
+    ``𝒫_ρ(u,v) = [ρu, ρv]_Lie − ρ([u,v]) = −P^E_ρ(u,v)``, which that
+    module's comment gives as the convention of its source (according to
+    the source's definition as the module records it). A formula read
+    from the source is therefore stated with ``−P^E_ρ`` here.
+
     ``phi`` is a :class:`SectionMap`, a bare map name, or — built only by
     :func:`anchor_predator` — the algebroid's :class:`AlgebroidCarrier`,
     which means the anchor ITSELF. A section map is never the anchor,
