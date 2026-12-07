@@ -178,9 +178,13 @@ def test_wrong_fix_without_the_application_typing_reopens_the_value_zeros(monkey
     # the closing half is due to the application rule: switch it off and
     # every case is RESIDUAL again (a zero term of a sum is no longer
     # dropped without the judgment either: MERGE2 §9)
+    import jacopy.proof.result as R
     from jacopy.proof.kernel import extensionality as K
 
     monkeypatch.setattr(K, "_typed_application", lambda c, reg: False)
+    # prove's final comparison reads 0·A(g) (A(g) a typed value) as the zero polynomial too (THE scalar polynomial
+    # judge, K-SAG F26-MEK item 5, K5-b): the wrong fix switches that second path off as well
+    monkeypatch.setattr(R, "_zero_polynomial_facts", lambda *a, **k: None)
     reopened = {n for n, e in _CLOSES.items() if not _closed(e) and simplify(e, _R) != Z}
     assert reopened == set(_CLOSES), sorted(set(_CLOSES) - reopened)
 

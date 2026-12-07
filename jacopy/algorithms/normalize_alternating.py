@@ -25,22 +25,23 @@ from __future__ import annotations
 
 from jacopy.core.expr import Expr, Integer, Neg
 from jacopy.core.multi_eval import MultiEval
-from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
 def _sort_key(expr: Expr):
-    """THE structural ordering key (:func:`jacopy.core.order.structural_key`):
+    """THE structural ordering key (:func:`jacopy.core.order.order_key`):
     a total order consistent with ``==``; display names decide last
-    (K1-10)."""
-    from jacopy.core.order import structural_key
+    (K1-10); under a binder its bound variable is read by its binding
+    position, not its name (K-SAG F26-MEK item 7)."""
+    from jacopy.core.order import order_key
 
-    return structural_key(expr)
+    return order_key(expr)
 
 
 #: Public name of :func:`_sort_key` — the simplifier's structural ordering key
 #: (used across packages and by the example notebooks); it IS
-#: :func:`jacopy.core.order.structural_key`.
+#: :func:`jacopy.core.order.order_key` (:func:`jacopy.core.order.structural_key`
+#: outside every binder).
 structural_sort_key = _sort_key
 
 
@@ -320,25 +321,37 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     :class:`~jacopy.core.wedge.Wedge` (graded-commutative by exterior
     parity) to canonical slot order.
 
-    Bottom-up: children first, so nested evaluations are canonical
-    before their parents are inspected. ``registry`` (optional) only
-    sharpens scalar-factor detection inside wedges.
+    Bottom-up through EVERY edge (THE node field contract,
+    :func:`jacopy.core.fields.edges`: the children and the
+    ``rewritable_slots`` alike, rebuilt with
+    :func:`jacopy.core.fields.rebuild`), so nested evaluations are
+    canonical before their parents are inspected — the operand of ``ι_X``,
+    ``L_X``, ``ρ``, a sharp or a bracket of vector fields included. An
+    evaluation the walk did not reach kept the orientation it was written
+    in, and an orientation pair there cancelled only when the names happened
+    to order it (K-SAG F26-MEK item 3: compat JC1 closed with the 1-forms
+    named ``eta mu`` and not with ``b a``). Reference fields, a node of
+    opaque identity and a binder's bound marker are no edges: never
+    entered. ``registry`` (optional) only sharpens scalar-factor detection
+    inside wedges.
 
     A caller's subclass of a concrete library class (``MyPairing``,
-    ``MyMultiEval``, ``MyWedge``) is rebuilt with its normalized children,
+    ``MyMultiEval``, ``MyWedge``) is rebuilt with its normalized edges,
     never put in the library's normal form, and a node whose read operands
     hold one is left as it is (THE gate
     :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
     """
+    from jacopy.algorithms.base import pass_edges, pass_scope  # noqa: WPS433 - THE descent of the tree passes
+    from jacopy.core.fields import rebuild  # noqa: WPS433
     from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
     from jacopy.core.wedge import Wedge
 
-    if expr.is_atom:
+    old = pass_edges(expr)  # a caller's node whose slot accessor fails: () — left as it is
+    if not old:
         return expr
-    new_children = tuple(
-        normalize_alternating(c, registry) for c in expr.children
-    )
-    rebuilt = library_rebuild(expr, new_children)
+    with pass_scope(expr):  # below a binder its variable orders by its binding position (F26-MEK item 7)
+        new = tuple(normalize_alternating(e, registry) for e in old)
+    rebuilt = rebuild(expr, new)
     from jacopy.core.expr import Product  # noqa: WPS433
 
     if library_instance(rebuilt, (Wedge, Product)) and not library_rewrite_allowed(rebuilt):

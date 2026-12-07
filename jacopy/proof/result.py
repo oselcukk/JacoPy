@@ -562,6 +562,10 @@ class ProofResult:
     #: the auxiliary records the proof established and cited on the way
     #: (a repair loop's bracket identities) — metadata
     lemmas: Tuple[object, ...] = field(default=(), compare=False)
+    #: a RESIDUAL whose chain reaches the goal under conditions no judge discharged: the ``b ≠ 0`` / ``b > 0``
+    #: records of a COMPOUND base's inverse (:func:`compound_base_conditions`; K-SAG F26-MEK item 5d) — the goal
+    #: closes if they hold. Also in ``requires``; empty for every other verdict
+    closes_if: Tuple[Assumption, ...] = ()
 
     def __post_init__(self) -> None:
         if self.chain is None:
@@ -584,6 +588,11 @@ class ProofResult:
             raise ValueError("an UNVERIFIED result states why its chain cannot be replayed (reason)")
         if self.status in ("RESIDUAL", "BUDGET") and self.residual is None:
             raise ValueError(f"a {self.status} result must record its residual")
+        if not isinstance(self.closes_if, tuple) or not all(isinstance(a, Assumption) for a in self.closes_if):
+            raise TypeError("ProofResult.closes_if is a tuple of Assumption records")
+        if self.closes_if and self.status != "RESIDUAL":
+            raise ValueError("only a RESIDUAL result closes under conditions (closes_if); "
+                             f"a {self.status} result carries its records in requires")
 
     # ---- views ------------------------------------------------------- #
 
@@ -658,6 +667,9 @@ class ProofResult:
             lines.append(f"  residual (unreduced, NOT a disproof): {self.residual._repr_inner()}")
         if self.status == "INVALID" or (self.reason and self.status == "RESIDUAL"):
             lines.append(f"  reason: {self.reason}")
+        for a in self.closes_if:
+            # the conditions the reached chain rests on: the goal closes if they hold (K-SAG F26-MEK item 5d)
+            lines.append(f"  closes if: {a}")
         if self.generality == "instance":
             lines.append("  generality: instance — this certificate is not a general theorem")
         else:
@@ -1129,7 +1141,16 @@ def inverse_base_zero(b: Expr, registry=None) -> Optional[str]:
     if why is not None:
         return why
     r = library_reading(b, registry)
-    return "THE library's normal form of it is 0" if r.kind == "exact" and r.value == 0 else None
+    if r.kind == "exact" and r.value == 0:
+        return library_zero_text(r)
+    return None
+
+
+def library_zero_text(reading) -> str:
+    """Why THE library zero judgment read a base as 0 (:func:`library_reading`'s ``reading``)."""
+    if reading.why == "zero polynomial":
+        return "THE library's normal form of it is the zero polynomial in its atoms"
+    return "THE library's normal form of it is 0"
 
 
 def library_reading(b: Expr, registry=None):
@@ -1138,7 +1159,11 @@ def library_reading(b: Expr, registry=None):
     judgment, K-SAG F25-6 pilot P1 / lead decision K2 S-1: a base the normal
     form reduces to a number IS that number — ``(f − f − 1)`` is ``−1``,
     ``0·g`` is ``0``): a :class:`~jacopy.core.numeral.Reading` — ``"exact"``
-    when the normal form is a closed numeral with a value, else
+    when the normal form is a closed numeral with a value, or when THE scalar
+    polynomial judge reads the normal form as the zero / a constant
+    polynomial in its atoms (:mod:`jacopy.proof.kernel.scalar_polynomial`,
+    K-SAG F26-MEK item 5: ``f^2 − f·f`` is ``0``, ``X(f·f·f) − 3f^2·X(f)`` is
+    ``0`` after the product rule; ``why`` names the polynomial), else
     ``"symbolic"`` (``why`` ``"budget"`` when the fixed budget ran out or the
     base was too deep: no zero and no number is shown, the base is read as
     it stands). Not asked inside the judgment's own normalization
@@ -1166,6 +1191,9 @@ def library_reading(b: Expr, registry=None):
     from jacopy.central.tangent.tangent_expansion import tangent_engine
     from jacopy.proof.normalize import normalize
 
+    from jacopy.proof.kernel.scalar_polynomial import polynomial_reading
+
+    poly = None
     token = _IN_ZERO_JUDGMENT.set(True)
     try:
         with (registry.untracked() if registry is not None else nullcontext()), registry_context(registry):
@@ -1174,9 +1202,17 @@ def library_reading(b: Expr, registry=None):
                                max_steps=ZERO_JUDGMENT_STEPS, passes=("product_rule", "simplify"))
             except RecursionError:
                 nf = None  # a base too deep to normalize shows no zero (the gate types it as it stands)
+            if nf is not None and numeral_value(nf.expr).kind == "symbolic":
+                # the normal form keeps natural powers as written (f^2 next to f·f): THE scalar polynomial
+                # judge decides its zero / constant completely (K-SAG F26-MEK item 5, K5-a). Asked of the
+                # normal form — where the product rule and the cancellations already ran — also when the
+                # budget ran out: every normal-form step is an equality, a polynomial zero there is a zero of b
+                poly = polynomial_reading(nf.expr, registry)
     finally:
         _IN_ZERO_JUDGMENT.reset(token)
-    if nf is None or not nf.converged:
+    if poly is not None:
+        reading = poly
+    elif nf is None or not nf.converged:
         reading = Reading("symbolic", why="budget")
     else:
         value = numeral_value(nf.expr)
@@ -1187,7 +1223,226 @@ def library_reading(b: Expr, registry=None):
     return reading
 
 
-def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
+#: the budget of the proving engine's zero query (:func:`engine_zero`; fixed, like THE library zero judgment's)
+ENGINE_ZERO_STEPS = 256
+#: how deep the proving engine's zero query nests: the inner proof's own gate does not ask the engine again
+#: (a denominator inside the base is asked by the outer gate itself: it walks the innermost power first)
+ENGINE_ZERO_DEPTH = 1
+#: the kinds of record an inner zero proof may NOT rest on: it runs at no site, so a free name it took for an index
+#: of a frame may be bound over another range in the goal; a restricted validity or an instance proof is no zero
+_ENGINE_ZERO_REFUSED = ("index", "domain", "scope", "legacy", "unreplayed", "textual")
+_ENGINE_ZERO_LEVEL: contextvars.ContextVar = contextvars.ContextVar("jacopy_engine_zero_level", default=0)
+#: the answers of :func:`engine_zero` during ONE entry run (:func:`_typing_run`: ``prove`` / ``certify``, the
+#: outermost one opens it): ``{key: (engine, registry, result)}``, the objects held for the run and compared by
+#: identity on a hit (an id is never trusted alone)
+_ENGINE_ZERO_RUN: contextvars.ContextVar = contextvars.ContextVar("jacopy_engine_zero_run", default=None)
+
+
+def engine_zero_reason(p, registry, engine) -> Optional[str]:
+    """Why the power ``p`` — a CONDITIONAL verdict of THE power judgment: THE library zero judgment left its
+    base symbolic — is undefined because the ENGINE that proves the goal proves its base zero
+    (:func:`engine_zero`), or ``None``. Asked only of a NEGATIVE exponent (THE library's reading of it,
+    :func:`~jacopy.proof.kernel.power_domain.base_value`): a zero base has no negative power, while ``0^(1/2)``
+    is defined and a zero base of a symbolic exponent turns the condition into ``e > 0``.
+
+    The reason is a :class:`GateReason`: it carries the records the zero rests on (a ``hypothesis`` the engine was
+    built with, a caller's rule, a structure's declaration, a registry answer …), and its text names each with its
+    kind, so the INVALID verdict built from it states them in ``requires`` (K-SAG F26-MEK item 5d, K3)."""
+    from jacopy.core.numeral import written
+    from jacopy.proof.kernel.power_domain import negative_exponent
+
+    if not negative_exponent(p, registry):
+        return None
+    zero = engine_zero(p.base, registry, engine)
+    if zero is None:
+        return None
+    rests = "; ".join(f"{_t_record_kind(a)}: {a.name}" for a in zero.requires)
+    if len(rests) > 400:
+        rests = rests[:400] + " …"
+    kinds = ", ".join(dict.fromkeys(_t_record_kind(a) for a in zero.requires))
+    how = "proves it zero" if not isinstance(zero, CitedZero) else "cites a theorem stating it zero"
+    return GateReason(f"a negative power of {written(p.base)}, which is zero: the engine proving the goal {how}"
+                      + (f" (the zero rests on {len(zero.requires)} record(s) of kind {kinds}: {rests})" if rests
+                         else ""), zero.requires)
+
+
+class GateReason(str):
+    """The reason of a gate verdict together with the records it rests on (K-SAG F26-MEK item 5d, K3): a zero the
+    proving engine shows under a premise — a ``hypothesis``, a ``caller`` rule, a ``declared`` axiom, a
+    ``structure``, a ``registry`` answer — makes the goal INVALID only under that premise, and the INVALID result
+    states it in ``requires`` (:func:`gate_requires`), as a CLOSED one states its own. A ``str`` everywhere else:
+    the gate's ``(status, reason)`` verdict keeps its shape."""
+
+    def __new__(cls, text: str, requires=()):
+        obj = super().__new__(cls, text)
+        obj.requires = tuple(requires)
+        return obj
+
+
+def gate_requires(reason) -> Tuple[Assumption, ...]:
+    """The records a gate verdict's ``reason`` rests on (:class:`GateReason`), ``()`` for a plain reason."""
+    return tuple(getattr(reason, "requires", ()) or ()) if isinstance(reason, GateReason) else ()
+
+
+@dataclass(frozen=True)
+class CitedZero:
+    """A base shown zero by a theorem the proving engine cites (:func:`cited_zero`): the theorem and the records
+    the zero rests on — the theorem's own requirements and, for a record cited with ``allow_legacy``, the
+    unverified-citation marker the citing proof would carry."""
+
+    theorem: object
+    requires: Tuple[Assumption, ...]
+
+
+def _engine_citations(engine) -> tuple:
+    """The theorem citations the engine holds and may use under its current settings
+    (:class:`~jacopy.proof.theorems.TheoremDefinition`, bound to it at registration: :attr:`citable` is THE
+    citation check against its structures, ``allow_legacy`` as the caller registered it)."""
+    from jacopy.proof.theorems import TheoremDefinition
+
+    return tuple(r for r in (getattr(engine, "definitions", ()) or ()) if type(r) is TheoremDefinition and r.citable)
+
+
+def cited_zero(b: Expr, registry, engine) -> Optional[CitedZero]:
+    """``b`` is zero by a theorem the proving engine cites (K-SAG F26-MEK item 5d; Oğuzhan's decision of 2026-12-06:
+    the definedness gate looks at registered theorems too). A citation of the engine whose theorem states
+    ``X = 0`` (either side the numeral 0), with ``X`` the base itself or its canonical form α-equal to ``b``'s
+    (:func:`~jacopy.algorithms.simplify.simplify`, compared by THE identity of values: bound names are α-equal),
+    shows the zero — only when THE citation rules admit it here: cited under the engine's settings
+    (:func:`_engine_citations`; an unreplayed record only where the caller cited it with ``allow_legacy``), the
+    registry requirements met in ``registry``
+    (:func:`~jacopy.proof.theorems.check_citation`), an object equality (no restricted validity) and no label
+    requirement (the gate asks at no site). ``None`` otherwise."""
+    from jacopy.core.trust import rule_unverified
+
+    canon = []  # b's canonical form, computed once and only when a claim is not b itself
+    for rule in _engine_citations(engine):
+        side = _citable_zero_claim(rule, engine, registry)
+        if side is not None and (_same(side, b) or _same_canonical(side, b, registry, canon)):
+            thm = rule.theorem
+            marker = ()
+            if thm.legacy or rule_unverified(rule):
+                marker = (Assumption("legacy", f"unverified citation: theorem {thm.name}", _t_owner_of(thm)),)
+            return CitedZero(thm, tuple(thm.requires) + marker)
+    return None
+
+
+def _citable_zero_claim(rule, engine, registry) -> Optional[Expr]:
+    """``X`` when the citation ``rule`` states ``X = 0`` (either side the numeral 0) as an object equality with no
+    label requirement and THE citation check admits it in ``registry`` (:func:`cited_zero`), else ``None``."""
+    from jacopy.proof.theorems import check_citation
+    from jacopy.proof.validity import Universal
+
+    thm = rule.theorem
+    side = thm.lhs if _same(thm.rhs, Integer(0)) else thm.rhs if _same(thm.lhs, Integer(0)) else None
+    admitted = (side is not None and isinstance(thm.validity, Universal)
+                and not any(_t_record_kind(a) == "index" for a in thm.requires)
+                and check_citation(thm, engine, allow_legacy=rule.allow_legacy, registry=registry).ok)
+    return side if admitted else None
+
+
+def _same_canonical(x: Expr, b: Expr, registry, memo: list) -> bool:
+    """``x`` and ``b`` have one canonical form (:func:`~jacopy.algorithms.simplify.simplify`; THE identity of
+    values, so bound names are α-equal); ``memo`` keeps ``b``'s."""
+    if not memo:
+        memo.append(simplify(b, registry))
+    return _same(simplify(x, registry), memo[0])
+
+
+def _unverified_by_citations_only(inner: "ProofResult", b: Expr, engine) -> bool:
+    """Is the UNVERIFIED inner proof ``b = 0`` of :func:`engine_zero` a replayed chain that is unverified ONLY
+    because of theorems the engine cites (K-SAG F26-MEK item 5d, path (b))? Its chain must run ``b → 0``
+    (:func:`~jacopy.proof.replay.chain_shape`) and hold at least one citation step — a step of the chain whose
+    ``cites`` IS (by identity) the theorem of one of the engine's citable citations (:func:`_engine_citations`) —
+    and every OTHER step must be a verified one: no hand-built step (:func:`~jacopy.proof.replay.unaccountable_steps`)
+    and no record of a kind the inner query refuses or that unverifies a chain (:data:`_ENGINE_ZERO_REFUSED`,
+    :data:`UNVERIFYING_KINDS`; derived by :func:`_classify`). Decided by step identity and record KINDS only (no
+    record is compared by its text); the inner result's records, the citation's included, all stay on it. An
+    ``index`` record anywhere is never accepted (the query runs at no site)."""
+    theorems = tuple(r.theorem for r in _engine_citations(engine))
+    steps = tuple(inner.chain.steps)
+    if not theorems or not chain_shape(b, Integer(0), steps).ok:
+        return False
+    if any(_t_record_kind(a) == "index" for a in inner.requires):
+        return False
+    cited, own = [], []
+    for s in steps:
+        c = getattr(s, "cites", None)
+        (cited if s.provenance_tag == "theorem" and any(c is t for t in theorems) else own).append(s)
+    if not cited or unaccountable_steps(tuple(own)):
+        return False
+    refused = set(_ENGINE_ZERO_REFUSED) | set(UNVERIFYING_KINDS)
+    return not any(_t_record_kind(a) in refused for a in _classify(tuple(own))[0])
+
+
+def engine_zero(b: Expr, registry, engine):
+    """The engine that proves a goal, asked whether the base ``b`` is zero (K-SAG F26-MEK item 5, K5-m;
+    Oğuzhan's decision of 2026-12-06): THE library zero judgment reads the central calculus only, so a base zero
+    by a structure's own rule (the Leibniz rule of a Poisson bracket) or by a caller's rule was assumed nonzero.
+
+    The engine's normal form of ``b`` first (THE prove pipeline, :data:`ENGINE_ZERO_STEPS`); only when it is 0 or
+    the zero polynomial (:mod:`jacopy.proof.kernel.scalar_polynomial`) is the zero CERTIFIED by an inner
+    :func:`prove` ``b = 0`` with the same engine and registry, and that proof's result is returned when it is
+    CLOSED and rests on no record of :data:`_ENGINE_ZERO_REFUSED` (else ``None``: no zero shown). The theorems the
+    engine cites count too (K-SAG F26-MEK item 5d): first a citation of ``b = 0`` itself (:func:`cited_zero`, a
+    :class:`CitedZero`), then an inner proof that is UNVERIFIED only by the engine's citations
+    (:func:`_unverified_by_citations_only`; an unreplayed record cited with ``allow_legacy``): its records, the
+    citation's included, are what the zero rests on. The inner work
+    runs at no site (:class:`jacopy.core.index.standalone`: no binder of the goal binds its names, no firing
+    collects its requirements), with the registry reads suspended (they do not reach the outer result; what
+    the zero rests on is shown in the refusal's reason), the model oracle off, never inside THE library zero
+    judgment, and at most :data:`ENGINE_ZERO_DEPTH` deep. A computation that raises shows no zero (the outer
+    proof meets the engine on its own). Remembered for the entry run only (:data:`_ENGINE_ZERO_RUN`, keyed by
+    the engine's and the registry's versions and THE identity key of ``b``): an engine is no weakly referenced
+    key and may gain rules, so nothing is kept across entries."""
+    if engine is None or _IN_ZERO_JUDGMENT.get() or _ENGINE_ZERO_LEVEL.get() >= ENGINE_ZERO_DEPTH:
+        return None
+    if not isinstance(b, Expr):
+        return None
+    run = _ENGINE_ZERO_RUN.get()
+    key = (id(engine), getattr(engine, "version", None), id(registry), getattr(registry, "version", None),
+           _identity_key(b))
+    if run is not None and key in run:
+        held_engine, held_registry, held = run[key]
+        if held_engine is engine and held_registry is registry:
+            return held
+    from contextlib import nullcontext
+
+    from jacopy.core.index import standalone
+    from jacopy.proof.kernel.scalar_polynomial import is_zero_polynomial
+    from jacopy.proof.normalize import normalize
+
+    result = None
+    level = _ENGINE_ZERO_LEVEL.set(_ENGINE_ZERO_LEVEL.get() + 1)
+    try:
+        with (registry.untracked() if registry is not None else nullcontext()), standalone(), \
+                registry_context(registry):
+            # a registered theorem ``b = 0`` this engine may cite (K-SAG F26-MEK item 5d, path (a))
+            result = cited_zero(b, registry, engine)
+            if result is None:
+                nf = normalize(engine, b, registry, rounds=8, inner_rounds=64, max_steps=ENGINE_ZERO_STEPS,
+                               passes=("product_rule", "simplify"))
+            if result is None and nf.converged and (_same(nf.expr, Integer(0))
+                                                    or is_zero_polynomial(nf.expr, registry)):
+                inner = prove(b, Integer(0), engine=engine, registry=registry, max_steps=ENGINE_ZERO_STEPS,
+                              oracle="off")
+                if inner.status == "CLOSED" and not any(_t_record_kind(a) in _ENGINE_ZERO_REFUSED
+                                                        for a in inner.requires):
+                    result = inner
+                elif inner.status == "UNVERIFIED" and _unverified_by_citations_only(inner, b, engine):
+                    # the engine's normal form reaches 0 through a theorem it cites (path (b)): the zero rests on
+                    # that citation, every record of it shown
+                    result = inner
+    except Exception:  # noqa: BLE001 - a query that fails shows no zero; the outer proof meets the engine itself
+        result = None
+    finally:
+        _ENGINE_ZERO_LEVEL.reset(level)
+    if run is not None:
+        run[key] = (engine, registry, result)
+    return result
+
+
+def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, engine=None):
     """THE definedness judgment of a goal's non-natural powers (K-SAG F25-4
     T5, F25-5 P; Oğuzhan's defined-object rule of 2026-10-29). ``b^e`` with
     ``e`` no natural number is an operation of the SCALARS on its domain
@@ -1210,8 +1465,14 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
 
     A base of UNKNOWN kind is not judged here: the power is then untyped
     (:func:`untyped_goal`). Asked before any method runs, inside
-    :func:`goal_gate`: one verdict for every method, every engine and every
-    entry, :func:`certify` included."""
+    :func:`goal_gate`: one verdict for every method and every entry,
+    :func:`certify` included. ``engine`` — the engine that proves the goal,
+    given by THE kernel and the prove entry — is asked too before a ``b ≠ 0``
+    / ``b > 0`` condition is recorded (:func:`engine_zero_reason`, K-SAG
+    F26-MEK item 5, K5-m): a base that engine proves zero makes the goal
+    INVALID, so the verdict on such a goal depends on the engine (Oğuzhan,
+    2026-12-06: the Poisson engine refuses what the plain tangent engine
+    records as a condition)."""
     from jacopy.core.numeral import written
     from jacopy.core.trust import note_user_assumption
     from jacopy.proof.judgment import FULL, Status
@@ -1230,9 +1491,18 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None):
                 return ("RESIDUAL", f"the {side}-hand side holds {written(p)}, whose definedness is not "
                                     f"recognized ({v.code})")
             if v.status is Status.CONDITIONAL:
-                pending.append((p, v.condition))
-    for p, cond in pending:
-        note_user_assumption(p, cond)
+                pending.append((side, p, v))
+    if engine is not None:
+        # THE engine that proves the goal is asked too (K-SAG F26-MEK item 5, K5-m): a base zero by a rule only
+        # that engine knows (a structure's own axiom, a caller's rule) has no inverse either
+        for side, p, v in pending:
+            why = engine_zero_reason(p, registry, engine)
+            if why is not None:
+                # the records the zero rests on ride with the reason (K-SAG F26-MEK item 5d, K3)
+                return ("INVALID", GateReason(f"the {side}-hand side holds {written(p)}, which is undefined: {why}",
+                                              gate_requires(why)))
+    for side, p, v in pending:
+        note_user_assumption(p, v.condition)
     return None
 
 
@@ -1254,7 +1524,7 @@ def undefined_power_reason(p, code: str, registry=None) -> str:
     if code == "inverse_of_zero":
         from jacopy.proof.kernel.extensionality import zero_reason
 
-        why = zero_reason(b, registry) or "THE library's normal form of it is 0"
+        why = zero_reason(b, registry) or library_zero_text(library_reading(b, registry))
         return f"a negative power of {bs}, which is zero ({why})"
     if code == "undefined_exponent":
         return f"its exponent {written(p.exp)} has no value"
@@ -1335,7 +1605,7 @@ def applied_generators(steps) -> Optional[Tuple[Expr, ...]]:
     return None
 
 
-def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
+def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None, engine=None):
     """THE prove gate (every prove entry and THE kernel :func:`certify`
     ask it): ``("INVALID", reason)`` for an ill-typed goal
     (:func:`check_goal`) or one holding the inverse of a zero
@@ -1349,6 +1619,12 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
     ``lhs(g) = rhs(g)`` for every generator ``g`` (``L_X = X`` on
     functions: ``L_X(f)`` and ``X(f)`` are both functions), not the
     operators against each other (K-SAG F25 round 2, F25G K1 M-1).
+
+    ``engine`` (THE kernel's and the prove entry's: the engine that proves
+    the goal) is asked whether a base the library zero judgment leaves
+    symbolic is zero (:func:`undefined_goal`, K-SAG F26-MEK item 5, K5-m);
+    without it the gate is the library's alone, as every other asker (the
+    canonical form's :func:`~jacopy.algorithms.canonicalize.is_value`) reads it.
 
     The gate is inside THE engine boundary (F25G2 K2 K-1): a goal it cannot
     type because typing raised — an expression too deep for the recursive
@@ -1367,11 +1643,12 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None):
                 return ("RESIDUAL", "an operator equation on no generators states nothing that can be typed")
             for g in gens:
                 pair = tuple(Integer(0) if _same(side, Integer(0)) else Act(side, g) for side in (lhs, rhs))
-                verdict = goal_gate(pair[0], pair[1], registry)
+                verdict = goal_gate(pair[0], pair[1], registry, engine=engine)
                 if verdict is not None:
-                    return (verdict[0], f"on the generator {g._repr_inner()}: {verdict[1]}")
+                    return (verdict[0], GateReason(f"on the generator {g._repr_inner()}: {verdict[1]}",
+                                                   gate_requires(verdict[1])))
             return None
-        verdict = undefined_goal(lhs, rhs, registry)
+        verdict = undefined_goal(lhs, rhs, registry, engine=engine)
         if verdict is not None:
             return verdict
         reason = check_goal(lhs, rhs, registry)
@@ -1441,7 +1718,7 @@ def _exc_text(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
-def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None):
+def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None, engine=None):
     """THE gate of a prove entry (:func:`prove`, every strategy's gated
     ``prove``): the strategy's operator-equation generators
     (:meth:`~jacopy.proof.strategies.Strategy.gate_generators`, possibly a
@@ -1452,7 +1729,7 @@ def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None):
     except Exception as exc:  # noqa: BLE001 - THE engine boundary covers the strategy's gate
         return ("RESIDUAL", f"the goal could not be typed: {type(strategy).__name__}.gate_generators raised "
                             f"{_exc_text(exc)}")
-    return goal_gate(lhs, rhs, registry, on=on)
+    return goal_gate(lhs, rhs, registry, on=on, engine=engine)
 
 
 def _difference(lhs: Expr, rhs: Expr) -> Expr:
@@ -1512,8 +1789,15 @@ def _typing_run(fn):
     def wrapper(*args, **kwargs):
         from jacopy.central.objects.kind import typing_run  # noqa: WPS433 - the typing sits above the kernel
 
-        with typing_run():
-            return fn(*args, **kwargs)
+        # the run's answers of the proving engine's zero query (engine_zero): the entry gate, THE kernel's gate and
+        # the step definedness of one entry ask one engine once per base
+        token = _ENGINE_ZERO_RUN.set({}) if _ENGINE_ZERO_RUN.get() is None else None
+        try:
+            with typing_run():
+                return fn(*args, **kwargs)
+        finally:
+            if token is not None:
+                _ENGINE_ZERO_RUN.reset(token)
 
     return wrapper
 
@@ -1580,13 +1864,14 @@ def certify(
     reg = _context_registry(registry)
     steps = tuple(chain.steps)
     with track_reads() as gate_log:
-        gate = goal_gate(lhs, rhs, reg, on=applied_generators(steps))
+        gate = goal_gate(lhs, rhs, reg, on=applied_generators(steps), engine=engine)
     if gate is not None:
         status, why = gate
         # an early exit names the opaque nodes too (whatever the status; MERGE-F26-OC fix round 1, KC M-2)
         if status == "INVALID":
+            # a refusal that rests on a premise states it (K-SAG F26-MEK item 5d, K3)
             return with_opaque_nodes(ProofResult.invalid(
-                goal, why, chain=chain, generality=generality, owner=owner,
+                goal, why, chain=chain, generality=generality, owner=owner, requires=gate_requires(why),
                 budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas)), lhs, rhs)
         return with_opaque_nodes(ProofResult(
             goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), reason=why, chain=chain,
@@ -1601,7 +1886,7 @@ def certify(
     # ends, children and side steps included, hold defined objects — judged like the goal (FULL); the
     # conditions of the powers born and dissolved on the way are recorded as a step of the chain
     with track_reads() as step_log:
-        bad = step_definedness(steps + tuple(side_steps), reg)
+        bad = step_definedness(steps + tuple(side_steps), reg, engine=engine)
     if bad is not None:
         from jacopy.proof.judgment import Status
 
@@ -1686,6 +1971,21 @@ def certify(
                 status="RESIDUAL", residual=residual if residual is not None else _difference(lhs, rhs),
                 reason="the chain relies on registry declarations the goal's registry does not make: "
                        + "; ".join(unmet_why), **common)
+    if not unverified:
+        # THE third verdict of an inverse (K-SAG F26-MEK item 5d; Oğuzhan, 2026-12-06): a chain that reaches the goal
+        # only under ``b ≠ 0`` for a COMPOUND base no judge showed nonzero (nor zero: that refused the goal above) is
+        # no CLOSED proof — the base may be a zero no judge shows (a Jacobi sum). RESIDUAL, with the conditions it
+        # closes under; with or without the proving engine (an engineless entry included: K2)
+        pending = compound_base_conditions(req, reg)
+        if pending:
+            from jacopy.core.numeral import written
+
+            bases = "; ".join(dict.fromkeys(written(b) for _, b in pending))
+            return ProofResult(
+                status="RESIDUAL", residual=residual if residual is not None else _difference(lhs, rhs),
+                reason=f"the chain reaches the goal only if {bases} is nonzero, and no judge shows that compound base "
+                       "nonzero (nor zero): the goal closes if the conditions below hold",
+                closes_if=tuple(dict.fromkeys(a for a, _ in pending)), **common)
     token = _SEAL.set(goal)
     try:
         if unverified:
@@ -1947,12 +2247,14 @@ def prove(
     # proposed chain: one function, one answer — its definedness judgment is
     # THE library's, never this entry's engine: one verdict for every method)
     with track_reads() as gate_log:
-        gate = entry_gate(lhs, rhs, registry, strategy=strategy)
+        gate = entry_gate(lhs, rhs, registry, strategy=strategy, engine=engine)
     if gate is not None:
         status, reason = gate
         # an early exit names the opaque nodes too (whatever the status; MERGE-F26-OC fix round 1, KC M-2)
         if status == "INVALID":
-            return with_opaque_nodes(ProofResult.invalid(goal, reason, generality=generality, owner=owner), lhs, rhs)
+            # a refusal that rests on a premise states it (K-SAG F26-MEK item 5d, K3)
+            return with_opaque_nodes(ProofResult.invalid(goal, reason, generality=generality, owner=owner,
+                                                         requires=gate_requires(reason)), lhs, rhs)
         # an untyped goal does not run: it cannot close (K-SAG F25, D1); its reason names the conflicting
         # declarations and the failed caller predicates as every RESIDUAL of prove does (gate r3, K1 K-4)
         return with_opaque_nodes(with_order_conflicts(ProofResult(
@@ -2212,7 +2514,7 @@ def gate_declarations_step(start: Expr, gate_log) -> Optional[ProofStep]:
 STEP_DEFINEDNESS_KEY = ("pass", "step-definedness")
 
 
-def step_definedness(steps: Sequence[ProofStep], registry):
+def step_definedness(steps: Sequence[ProofStep], registry, *, engine=None):
     """THE definedness of a chain's intermediate objects (K-SAG F25-6 pilot
     P1, design section 5): every non-natural power at the ends (``before``,
     ``after``) of every step — children and side steps included — is judged
@@ -2225,9 +2527,12 @@ def step_definedness(steps: Sequence[ProofStep], registry):
     chain passes through no object, the result is RESIDUAL (not INVALID: the
     goal may hold; Oğuzhan's defined-object rule). An untyped or ill-typed
     base is the typing's business (the gate's), not reported here.
-    ``None`` when every object is defined."""
+    ``engine`` (THE kernel's: the engine of the chain) is asked too before a
+    ``b ≠ 0`` / ``b > 0`` condition is recorded (:func:`engine_zero`, K-SAG
+    F26-MEK item 5, K5-m): a base it proves zero is UNDEFINED
+    (``inverse_of_zero_by_engine``). ``None`` when every object is defined."""
     from jacopy.core.trust import note_user_assumption
-    from jacopy.proof.judgment import FULL, Status
+    from jacopy.proof.judgment import FULL, Status, Verdict
     from jacopy.proof.kernel.power_domain import expression_conditions
 
     seen: set = set()
@@ -2245,6 +2550,9 @@ def step_definedness(steps: Sequence[ProofStep], registry):
                         continue
                     seen.add(k)
                     if v.status is Status.CONDITIONAL and v.condition is not None:
+                        if engine is not None and engine_zero_reason(p, registry, engine) is not None:
+                            # the engine of the chain proves the base zero (K5-m): no object
+                            return (label, p, Verdict(Status.UNDEFINED, "inverse_of_zero_by_engine"))
                         note_user_assumption(p, v.condition)
                     elif v.status is Status.UNDEFINED:
                         return (label, p, v)
@@ -2272,6 +2580,26 @@ def _refuted_requirement(req, registry) -> Optional[str]:
                 if why is not None:
                     return why
     return None
+
+
+def compound_base_conditions(requires, registry) -> Tuple[Tuple["Assumption", Expr], ...]:
+    """The records of ``requires`` that state the condition of an inverse of a COMPOUND base — a caller condition a
+    judge recorded about a power whose exponent THE library reads negative
+    (:func:`~jacopy.proof.kernel.power_domain.negative_exponent`: ``b ≠ 0``, ``b > 0``) and whose base is not plain
+    (:func:`~jacopy.proof.kernel.power_domain.plain_base`) — as ``(record, base)`` pairs (K-SAG F26-MEK item 5d).
+    Read off the record's typed subject (the power), never its text."""
+    from jacopy.core.expr import Power
+    from jacopy.core.trust import UserDeclaration
+    from jacopy.proof.kernel.power_domain import negative_exponent, plain_base
+
+    out = []
+    for a in requires:
+        for fact in user_facts_of((a,)):
+            if (type(fact) is UserDeclaration and fact.attr is None and isinstance(fact.statement, str)
+                    and type(fact.subject) is Power and not plain_base(fact.subject.base)
+                    and negative_exponent(fact.subject, registry)):
+                out.append((a, fact.subject.base))
+    return tuple(out)
 
 
 def step_conditions_step(start: Expr, step_log, steps: Sequence[ProofStep] = ()) -> Optional[ProofStep]:
@@ -2310,6 +2638,17 @@ def _tracked_simplify(expr: Expr, registry):
     return out, facts_from_log(log)
 
 
+def _zero_polynomial_facts(expr: Expr, registry):
+    """The registry facts THE scalar polynomial judge read when it found ``expr`` to be the zero polynomial
+    (:func:`~jacopy.proof.kernel.scalar_polynomial.is_zero_polynomial`: the typing of its atoms, the order
+    judgment), or ``None`` when it did not."""
+    from jacopy.proof.kernel.scalar_polynomial import is_zero_polynomial
+
+    with track_reads() as log:
+        zero = is_zero_polynomial(expr, registry)
+    return facts_from_log(log) if zero else None
+
+
 def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simplify_normal_forms, oracle,
            gate_step=None):
     extra = ()
@@ -2323,7 +2662,9 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     from jacopy.proof.normalize import normalize
 
     passes = ("product_rule", "simplify") if simplify_normal_forms else ("product_rule",)
-    seal = dict(registry=registry, max_steps=max_steps, generality=generality, owner=owner, extra=extra)
+    # THE kernel knows the engine on every verdict (K5-m: its gate and step definedness ask it about zero bases)
+    seal = dict(registry=registry, max_steps=max_steps, generality=generality, owner=owner, extra=extra,
+                engine=engine)
 
     def run(expr: Expr, cap: int):
         nf = normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=cap,
@@ -2346,7 +2687,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
             goal, ProofChain(lsteps), exhausted=True, side_steps=rsteps,
             reason=f"the right-hand side's normalization exhausted the budget at {right._repr_inner()}", **seal,
         )
-    closing = dict(oracle=oracle, engine=engine, oracle_kw={"source": "prove"})
+    closing = dict(oracle=oracle, oracle_kw={"source": "prove"})
     if _same(left, right):
         chain = ProofChain(lsteps + [_reversed_step(s) for s in reversed(rsteps)])
         return certify(goal, chain, **seal, **closing)
@@ -2361,6 +2702,19 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         # criterion, lhs − rhs → 0) — a library pass step joins them
         bridge = _mint(ProofStep(left, right, rule="simplify", justification="lhs − rhs cancels under canonical form",
                                  key=("pass", "simplify"), registry_facts=pass_facts(left, right, facts)))
+        chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
+        return certify(goal, chain, **seal, **closing)
+    poly_facts = _zero_polynomial_facts(diff, registry)
+    if poly_facts is not None:
+        # the normal forms keep natural powers as written (f^2, f·f): their difference is the zero polynomial in
+        # its atoms — THE scalar polynomial judge, the one THE zero judgment asks (K-SAG F26-MEK item 5, K5-b:
+        # a base the zero judgment reads as 0 is proved 0 here too). A library pass step joins them; it carries
+        # the reads the judge (and the simplification of the difference) rested on
+        bridge = _mint(ProofStep(left, right, rule="scalar polynomial",
+                                 justification="lhs − rhs is the zero polynomial in its atoms (natural powers "
+                                               "expanded, monomials collected)",
+                                 key=("pass", "scalar-polynomial"),
+                                 registry_facts=tuple(dict.fromkeys(tuple(facts) + tuple(poly_facts)))))
         chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
         return certify(goal, chain, **seal, **closing)
     # the two normal forms differ: the verdict is the kernel's on the

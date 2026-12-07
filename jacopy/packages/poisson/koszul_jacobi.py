@@ -660,13 +660,8 @@ class _SeedProvers:
 
     def zero_sym(self, expr) -> Theorem:
         def build():
-            from jacopy.packages.generalized.dialect_bridge import (
-                PoissonSharpSlotAlternatingNormalizeDefinition,
-            )
-
             reg = self._registry
             eng = _rich_engine(self._P, reg, declare=False)
-            eng.register(PoissonSharpSlotAlternatingNormalizeDefinition(reg))
             return _theorem(
                 "koszul seed symD: π(a,b) + π(b,a) = 0 in a sharp slot",
                 expr, Integer(0), eng, reg,

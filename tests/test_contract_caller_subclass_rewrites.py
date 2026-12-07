@@ -347,6 +347,9 @@ GATED_SITES = {
     # K-SAG lane E: the abstract site must pass THE deep gate (every caller node replaced by a library
     # placeholder) before a library rule is given it; a site that does not stays inert
     ("proof/operand_abstraction.py", "abstract_site"),
+    # K-SAG F26-MEK item 5 (K5-a): THE scalar polynomial judge reads an atom only when it is a library object all
+    # the way down (a caller's node is no indeterminate of the polynomial: no answer)
+    ("proof/kernel/scalar_polynomial.py", "_atom_class"),
 }
 #: (file, function) asking THE predicate library_node itself for a rewrite decision (two-way)
 NODE_SITES = {

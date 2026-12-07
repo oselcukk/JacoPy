@@ -89,7 +89,10 @@ def test_the_twins_of_the_one_power_are_unchanged():
     # a condition the gate records: the pilot's leniency on a general condition stays
     for e in (Power(f, M1), Power(f - g, M1), Power(f, Rational(1, 2)), X(f)):
         assert simplify(Power(O, e), reg) == O, e
-        assert _status(Power(O, e), O, reg, "expand") == "CLOSED", e
+        # the inverse of the compound f − g closes only under its recorded condition: a RESIDUAL that says so
+        # (K-SAG F26-MEK item 5d); the folding itself is unchanged
+        want = "RESIDUAL" if e == Power(f - g, M1) else "CLOSED"
+        assert _status(Power(O, e), O, reg, "expand") == want, e
     # the library's undefined exponent: neither folded nor proved
     assert simplify(Power(O, Power(Z, M1)), reg) != O
     assert _status(Power(O, Power(Z, M1)), O, reg, "expand") == "INVALID"

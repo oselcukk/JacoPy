@@ -239,6 +239,168 @@ of commit `0b00e1b` (2026-09-30).
   from process to process, and the Ricci scalar proof closed or was left with a residual by the run's hash seed.
   A free name only the result of a firing mentions gets no schema record (as before the round).
 
+### Fixed (K-SAG F26-MEK, item 7: a verdict does not depend on the name of a bound index)
+
+- The order reads a bound variable by its binding position, never by its name. A sorter working inside an index
+  sum keyed the body's operands on their own, where the bound `e_z` looked free, so `Σ_a φ(e_b, e_a)` and
+  `Σ_z φ(e_b, e_z)` (one expression) got different normal forms: `f·Σ_a φ(e_a,e_b) + f·Σ_d φ(e_b,e_d) = 0` was
+  CLOSED for `d = a` and RESIDUAL for `d = z`. `jacopy.core.order.order_key` (and `structural_order`, `precedes`,
+  `sorted_structurally`) now read the binders the ordering happens under: those enclosing the engine's rewrite
+  site, and those a tree pass has descended through (`jacopy.algorithms.base.pass_scope`, entered by every pass).
+  A variable they bind is read as its binder's nameless marker; free names are read as before, and outside every
+  binder the order is unchanged. The sorters (`normalize_alternating`, `canonicalize`, `sort_product`,
+  `symmetry_canon`, the scalar factor order) use it. Identity (`structural_key`, `==`, `hash`, `identity_key`)
+  does not read the scope.
+- Written forms below a binder change: the bound variable now sorts before the free labels of the same frame
+  (`Σ_z (−φ(e_z, e_b))` instead of `Σ_z φ(e_b, e_z)`).
+- The frame decomposition `[e_a, e_b] → Σ_s γ^s_ab e_s` builds `γ` through `anholonomy_coefficient`, in γ's own
+  canonical label order, whatever order the bracket's legs come in (it relied on the bracket's orientation being
+  the label order, which below a binder it no longer is).
+
+### Removed (K-SAG F26-MEK, item 6b: package patches the one descent made redundant)
+
+- `jacopy.packages.drinfeld.roytenberg.SharpSlotWedgeNormalizeDefinition` and
+  `jacopy.packages.generalized.dialect_bridge.PoissonSharpSlotAlternatingNormalizeDefinition`, with their
+  registrations (the ψ-twisted FI consistency engine, `bridge_engine`, the Koszul seed `symD` engine, and the
+  `assemble_engine` family rule "wedges inside sharp slots"). Every `simplify` pass descends into slots (item 6), so
+  the wedge order and the alternation inside a sharp's form slot need no rule of their own; no verdict changes.
+- Kept: `jacopy.packages.generalized.r_twisted.SharpSlotAlternatingNormalizeDefinition`. It still decides verdicts:
+  it pulls the sign that the alternating pass leaves inside the slot out of the sharp, so
+  `Π₃♯(b∧a) + Π₃♯(a∧b) = 0` closes in an engine hosted by another `Π` (no linearity rule for `Π₃♯` there).
+
+### Fixed (K-SAG F26-MEK, item 5d: an unknown denominator gets an honest verdict)
+
+- The inverse of a compound base nobody shows zero or nonzero closes nothing: `0·J^(−1) = 0` with `J` the declared
+  Poisson Jacobi sum (zero, but no engine proves it) was CLOSED under the false record "J is nonzero". A chain that
+  reaches its goal only under the `b ≠ 0` / `b > 0` condition of a COMPOUND base is now RESIDUAL, with the conditions
+  in `ProofResult.closes_if` and as `closes if:` lines of `summary()`; a PLAIN base (no child, no slot:
+  `power_domain.plain_base`) still closes under its recorded condition. Engineless entries (`certify`,
+  `ProofResult.from_chain`) follow the same rule.
+- An INVALID that rests on a premise states it: when the proving engine shows a base zero under a `hypothesis`
+  (metric compatibility), a caller's rule, a structure's declaration or a registry answer, those records are in the
+  INVALID result's `requires` and named with their kind in its reason (the gate's reason is a `GateReason`, a `str`
+  carrying them). The kinds an inner zero proof may rest on are unchanged.
+- The definedness gate looks at the theorems the proving engine cites, under the engine's own citation settings:
+  a citation of `b = 0` (the base itself, or α-equal in canonical form: `cited_zero`), or an inner proof `b = 0` that
+  is unverified only by the engine's citations, makes `b^(−1)` INVALID, with the citation's records (an unreplayed
+  record cited with `allow_legacy`, its `scope`) in `requires`. The declared Poisson Jacobi sum is INVALID as a
+  denominator where the caller cited the `prove_poisson_jacobi` record, RESIDUAL (closes if `J ≠ 0`) elsewhere.
+
+### Fixed (K-SAG F26-MEK, item 6: every tree pass descends through one edge definition)
+
+- The same statement closed under one naming of its symbols and not under another:
+  `ι_(ω(q,p)·X)(β) = ι_((−ω(p,q))·X)(β)` (a 2-form `ω`) was CLOSED with the vector fields named `U V` and RESIDUAL
+  with `V U`. Item 3 made the alternating canonical order walk every edge of a node, the `rewritable_slots` (the
+  operand of `ι_X`, `L_X`, `ρ`, a sharp, a bracket of vector fields, a metric value, ...) as the children; there it
+  turned `−ω(V,U)` into `−(−ω(U,V))`, and `simplify`'s canonical form (`canonicalize`), which stopped at a slot,
+  never folded it. The same gap sat in every other pass that rewrites a tree by walking `children`: `flatten`,
+  `distribute`, `collect_terms`, the zero absorption (compound nodes), the vanishing commutators, the graded sort of
+  products, `factor_common`, `collect_pairings`, `product_rule`, the rule rewriter (`apply_bottomup`,
+  `apply_topdown`) and the bracket unfolding of the verifier (`_expand_all_brackets`).
+- Every such pass now reads its edges from ONE place, `jacopy.algorithms.base.pass_edges` (`core.fields.edges`:
+  children, then slots; no reference field, nothing below an opaque identity, a binder's bound marker and an index
+  atom are no edges; a caller's node whose accessor fails is left as it is, a library one raises), and rebuilds
+  with `core.fields.rebuild` (`map_edges` for the plain case). No pass keeps a descent of its own: the operator of
+  an application is a POSITION on an edge (judged in operator position by the zero absorption, left to the product
+  rule by the vanishing commutators), not a separate walk. The final factoring phase of `simplify` measures size
+  over the same edges (`iter_pass_nodes`), and so do the `can_apply` gates of `Flatten`, `Distribute`,
+  `CollectTerms` and `ProductRule`.
+- A slot's operand now has the normal form it has as a child: `ι_((−(−a))·X) → ι_(a·X)`, `ι_((a + a)·X) →
+  ι_(2·a·X)`, `ι_((a + b)·X) → ι_(a·X + b·X)`, `ι_((a − a)·X) → 0`; the slot keeps its type (a vector-field slot
+  holds a vector field, a function slot a function, the zero where the operand cancels).
+- `tests/test_f26_mek_one_descent.py`: every pass × every edge of every library node class (children and slots)
+  under three name sets ("what a pass does in a child it does in every edge"), the slot types after `simplify`,
+  the sign family that split on the names (three true statements and their false twins × seven slot kinds × three
+  name sets), the wedge sign in a Nambu sharp, and a source scan: no library function rewrites a tree by recursing
+  through `.children` alone (the node-level steps that do are listed with their reason).
+
+### Changed (K-SAG F26-MEK, item 5, K5-m: the definedness gate asks the engine that proves the goal whether a base is zero)
+
+- THE zero judgment of a base reads the central tangent calculus only, so a base zero by a structure's own rule
+  was assumed nonzero: with the Poisson engine, `ι_W(2·D^(−1)) = 0` for `D = {f, h·s} − {f, h}·s − h·{f, s}` (zero
+  by the Leibniz rule of the bracket) was CLOSED "under the assumption that D is nonzero". The definedness gate
+  (`goal_gate`, `undefined_goal`) and THE step definedness (`step_definedness`) now take the engine that proves the
+  goal (`engine=`; `prove` passes it to its entry gate and to THE kernel `certify` on every verdict, a strategy's
+  chain and `show_equal` reach `certify` with it). Before a `b ≠ 0` / `b > 0` condition is recorded, the engine's
+  normal form of `b` is computed (budget `ENGINE_ZERO_STEPS = 256`); when it is 0 or the zero polynomial, an inner
+  `prove(b, 0)` with the same engine and registry certifies it (`jacopy.proof.result.engine_zero`). A CLOSED inner
+  proof makes the goal INVALID ("… which is zero: the engine proving the goal proves it zero (the zero rests on:
+  …)"), an intermediate object of a chain undefined (`inverse_of_zero_by_engine`, the chain RESIDUAL).
+- The inner proof runs at no site (`jacopy.core.index.standalone`: no binder of the goal binds its names), with the
+  registry reads suspended (what it rests on is shown in the reason, never added to the outer `requires`), the
+  model oracle off, never inside THE library zero judgment and never nested (`ENGINE_ZERO_DEPTH = 1`). An inner
+  proof that rests on the free-index convention, a restricted validity or an instance scope shows no zero: bound
+  over the positions `{3}` outside a frame of rank 2, `Σ_{s∈e} δ^s_c − 1` is `−1`, while the inner proof, with
+  `c` free, closes it to 0 under "c is an index of e". A computation that raises shows no zero. Not memoized (an
+  engine is no weakly referenced key and may gain rules): asked once per power by each walk.
+- The same goal may get two verdicts with two engines (Oğuzhan, 2026-12-06): INVALID with the Poisson engine,
+  CLOSED under the recorded condition with the tangent engine, which cannot see the zero. A caller's engine rule
+  counts (`h := 0` makes `h·h^(−1) = 1` INVALID, the reason names the rule). Not covered: a zero no engine proves
+  with `prove` — the Jacobi sum of a declared Poisson bracket (the library's proof combines two legs by hand):
+  `D·D^(−1) = 1` with that `D` still closes under the recorded condition.
+- `tests/test_ksag_f26mek_k5_engine_zero.py` (three name sets). Changed:
+  `tests/test_f25_5p_definedness.py::test_wrong_fix_a_zero_test_outside_the_gate_reopens_show_equal` (the wrong
+  fix that lifts the library zero judgment reopens `show_equal` only with an engine that cannot show the zero;
+  with the tangent engine the gate's engine query still refuses it), and two allow lists of the contract
+  ratchets: the unrecorded reads (`tests/test_contract_root_classes.py`: the engine query reads untracked) and the
+  record-name uses (`tests/test_contract_trust_invariant.py`: the reason displays what the zero rests on).
+- The query is asked only of a power whose exponent THE library reads as negative (a zero base has no negative
+  power; `0^(1/2)` is defined; a zero base of a symbolic exponent turns the condition into `e > 0`).
+
+### Changed (K-SAG F26-MEK, item 5, K5-b: `prove`'s final comparison asks the scalar polynomial judge)
+
+- `prove(f**2, f*f)` and `prove((f + h)**2 - f**2 - 2*f*h - h**2, 0)` closed nowhere: the two normal forms
+  keep their natural powers as written and differ in shape. When the simplified difference of the two normal
+  forms is the zero polynomial in its atoms (the judge of K5-a, `jacopy.proof.kernel.scalar_polynomial`, the
+  one THE zero judgment asks), `prove` (method `"expand"`) now closes the goal with a library step
+  `scalar polynomial` that joins them and carries the registry reads the judge rested on (the atoms' typing, the
+  absence of a `NonCommuting` declaration). So a base the zero judgment reads as 0 is proved 0 with the engine
+  whose normal form the judgment reads: the two answers no longer disagree. A difference that is not the zero
+  polynomial (`p·q − q·p` with `p`, `q` `NonCommuting`; operators) does not close by it.
+
+### Fixed (K-SAG F26-MEK, item 5, K5-a: the zero judgment of a base is complete on scalar polynomials)
+
+- A goal holding the inverse of an identically zero function the zero judgment did not recognise closed:
+  `D·D^(−1) = 1` with `D = f^2 − f·f` was CLOSED "under the assumption that D is nonzero". The library's normal form
+  keeps a product of natural powers as written (`f^2` next to `f·f`; `(f + h)^2` is not opened), so THE zero judgment
+  of a base (`jacopy.proof.result.library_reading`, which the definedness gate, the step definedness, the record check
+  and the typing ask) read such a base as symbolic. It now reads the base's normal form with a new judge,
+  `jacopy.proof.kernel.scalar_polynomial`: every natural power is bound to the product it is, the polynomial is
+  expanded and its monomials collected, with every other node a defined function (`X(f)`, `ι_X a`, `f^(−1)`) as an
+  opaque indeterminate. A normal form that is the zero polynomial is zero, a constant polynomial is that number:
+  `(f^2 − f·f)^(−1)`, `((f + h)^2 − f^2 − 2fh − h^2)^(−1)`, `(X(f·f·f) − 3f^2·X(f))^(−1)` (a zero the product rule
+  produces) make a goal INVALID, the reason reads "THE library's normal form of it is the zero polynomial in its
+  atoms"; `((f + h)^2 − f^2 − 2fh − h^2 − 1)^(1/2)` is the even root of `−1`. The same zero born in the middle of a
+  chain (a caller's rule `g := f·f`) stops the chain (RESIDUAL), through the step definedness.
+- The judge's class is stated: a product of functions only (an operator composition `f·X − X·f` or a wedge of forms
+  is no answer); an atom that THE order judgment does not let move (`NonCommuting`) is expanded in the free
+  associative algebra (`p^2 − p·p` is zero, `p·q − q·p` is not); an atom must be a value (THE prove gate lets
+  `a = a` run); it never calls a polynomial "nonzero"; over 4096 monomials it gives no answer and the base keeps
+  the recorded condition "b is nonzero" as before. Ordinary denominators (`f^(−1)·f = 1`, `X(f^(−1))`,
+  `(f^2 + 1)^(−1)`) close as before, under the recorded condition.
+- `tests/test_ksag_f26mek_k5_scalar_polynomial.py` (the judge, an independent numerical evaluation of every
+  constant it reads, the gate, three name sets) and `tests/test_ksag_f26mek_k5_nonzero_denominators.py` (48 true
+  identities with nonzero denominators over the tangent, a Poisson and a Nambu engine keep closing).
+
+### Fixed (K-SAG F26-MEK, item 3: the alternating canonical order reaches every edge, so a verdict no longer depends on the names)
+
+- The canonical ordering pass of `simplify` (`jacopy.algorithms.normalize_alternating.normalize_alternating`) put the
+  arguments of an alternating evaluation (`ω(Y, X) → −ω(X, Y)`, a wedge's factors) in canonical order only where the
+  evaluation was a child of a node. Below a slot of an operator (the operand of `ι_X`, `L_X`, `ρ`, a sharp `π♯` /
+  `Π♯`, a bracket `[X, Y]_VF`, a metric value, a torsion or curvature argument, ...: 68 of the 96 edges of the
+  library's node classes) it was left as written, and an orientation pair there cancelled only when the spelling a
+  proof produced happened to be the canonical one, which the names decide. The compatibility check
+  `prove_fi_collapses_twisted_compat` (`H(U, R(η, μ)) = 0` under the fundamental identity) closed with the 1-forms
+  named `eta mu` and stopped on the residual `H(U, Y, Π(d(Π(a, b))) + Π(d(Π(b, a))))` with the same forms named
+  `b a`. The pass now walks one edge definition, the node field contract's (`jacopy.core.fields.edges`, rebuilt with
+  `jacopy.core.fields.rebuild`): children and slots alike. Reference fields, a node of opaque identity and a binder's
+  bound marker are no edges and are not entered, as before; nothing but an alternating (or declared symmetric)
+  evaluation and a wedge is reordered, so a symmetric pairing `g(v, u)`, an ordered pair `D_Φ(v, u)` or a bracket
+  `[Y, X]_VF` keeps its written order. A node none of whose edges changes is no longer rebuilt.
+- `tests/test_f26_mek_alternating_every_edge.py` holds the contract: every edge of every library node class is
+  reached, the same proposition gives the same verdict under four name sets (an order-reversing one included), and
+  nothing that does not alternate is swapped.
+
 ### Breaking (K-SAG Phase 2.6, lane T fix round 9: a position below a frame's base is refused when the node is built)
 
 - `jacopy.frame("e").field(0)` — a field, a coframe field, a connection or anholonomy coefficient, an inverse-metric

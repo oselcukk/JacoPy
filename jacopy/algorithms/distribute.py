@@ -22,9 +22,9 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
-from jacopy.algorithms.base import Algorithm
+from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges, pass_scope
 from jacopy.core.expr import Expr, One, Product, Sum
-from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.fields import rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
@@ -32,25 +32,30 @@ def distribute(expr: Expr) -> Expr:
     """Fully distribute products over sums, bottom-up.
 
     Idempotent on results: once every Product contains no Sum factor,
-    :func:`distribute` returns the input.
+    :func:`distribute` returns the input. Through EVERY edge, the
+    ``rewritable_slots`` as the children (THE descent of the tree passes,
+    :func:`jacopy.algorithms.base.pass_edges`; K-SAG F26-MEK item 6):
+    ``ι_((a + b)·X)`` is ``ι_(a·X + b·X)``.
     """
-    if expr.is_atom:
+    old = pass_edges(expr)
+    if not old:
         return expr
 
-    new_children = tuple(distribute(c) for c in expr.children)
+    with pass_scope(expr):
+        new_edges = tuple(distribute(e) if isinstance(e, Expr) else e for e in old)
 
     if library_instance(expr, Product):
-        return _distribute_product(new_children)
+        return _distribute_product(new_edges)
     from jacopy.core.wedge import Wedge
 
     if library_instance(expr, Wedge) and any(
-        library_instance(c, Sum) for c in new_children
+        library_instance(c, Sum) for c in new_edges
     ):
         # Wedge multilinearity (sign-free): (a+b) ∧ c = a∧c + b∧c —
         # needed for SN graded
         # antisymmetry at p, q ≥ 2.
-        return _distribute_wedge(new_children)
-    return library_rebuild(expr, new_children)
+        return _distribute_wedge(new_edges)
+    return rebuild(expr, new_edges)
 
 
 def _distribute_wedge(factors: Tuple[Expr, ...]) -> Expr:
@@ -125,7 +130,7 @@ class Distribute(Algorithm):
     """:class:`Algorithm` wrapper around :func:`distribute`."""
 
     def can_apply(self, expr: Expr) -> bool:
-        for node in expr.walk():
+        for node in iter_pass_nodes(expr):
             if library_instance(node, Product):
                 if any(library_instance(c, Sum) for c in node.children):
                     return True

@@ -40,7 +40,8 @@ from jacopy.core.expr import (
     Zero,
     library_numeral,
 )
-from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.algorithms.base import pass_edges, pass_scope  # THE descent of the tree passes (K-SAG F26-MEK item 6)
+from jacopy.core.fields import library_rebuild, rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.trust import library_instance  # THE operand class test (K-SAG F26 C, KC S-2 / M-2)
 
 
@@ -64,27 +65,37 @@ def canonicalize(expr: Expr) -> Expr:
     canonicalized and it is rebuilt in its own class, never read or rewritten
     as the library class (``MyPower(f, −1)·f`` stays; THE gate
     :func:`jacopy.core.trust.library_rewrite_allowed`, K-SAG F26 C).
+
+    Bottom-up through EVERY edge (THE descent of the tree passes,
+    :func:`jacopy.algorithms.base.pass_edges`: the children and the
+    ``rewritable_slots`` alike): ``ι_((−(−a))·X)`` is ``ι_(a·X)`` as
+    ``(−(−a))·X`` is ``a·X``. A double negation the alternating order
+    produced in a slot stayed there, and a statement closed under one
+    naming of its symbols and not under the other (K-SAG F26-MEK item 6).
     """
-    if expr.is_atom:
+    old = pass_edges(expr)
+    if not old:
         return expr
 
-    new_children = tuple(canonicalize(c) for c in expr.children)
+    with pass_scope(expr):
+        new_edges = tuple(canonicalize(e) if isinstance(e, Expr) else e for e in old)
 
     from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
 
-    if library_instance(expr, (Neg, Sum, Product, Power)) and not library_rewrite_allowed(expr, new_children):
-        return library_rebuild(expr, new_children)
-    if library_instance(expr, Neg):
-        return _canon_neg(new_children[0])
-    if library_instance(expr, Sum):
-        return _canon_sum(new_children)
-    if library_instance(expr, Product):
-        return _canon_product(new_children)
-    if library_instance(expr, Power):
-        return _canon_power(new_children[0], new_children[1])
+    if library_instance(expr, (Neg, Sum, Product, Power)):
+        # the arithmetic nodes have children only: their new edges are their new children
+        if not library_rewrite_allowed(expr, new_edges):
+            return library_rebuild(expr, new_edges)
+        if library_instance(expr, Neg):
+            return _canon_neg(new_edges[0])
+        if library_instance(expr, Sum):
+            return _canon_sum(new_edges)
+        if library_instance(expr, Product):
+            return _canon_product(new_edges)
+        return _canon_power(new_edges[0], new_edges[1])
 
-    # Unknown compound, rebuild preserving structure.
-    return library_rebuild(expr, new_children)
+    # Any other node: rebuilt with its canonical edges, structure preserved.
+    return rebuild(expr, new_edges)
 
 
 # --------------------------------------------------------------------- #

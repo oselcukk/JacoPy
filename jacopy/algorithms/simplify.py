@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from jacopy.algorithms.base import iter_pass_nodes, pass_edges, pass_scope  # THE descent of the tree passes (F26-MEK 6)
 from jacopy.algorithms.canonicalize import canonicalize
 from jacopy.algorithms.collect_terms import collect_terms
 from jacopy.algorithms.distribute import distribute
@@ -38,12 +39,14 @@ from jacopy.algorithms.flatten import flatten
 from jacopy.algorithms.normalize_alternating import normalize_alternating
 from jacopy.algorithms.sort_product import apply_sign, sort_product
 from jacopy.core.expr import Expr, Integer, Product, library_numeral
-from jacopy.core.fields import library_rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
+from jacopy.core.fields import rebuild  # THE rebuild (K-SAG F26 C, KC S-3)
 from jacopy.core.registry import PropertyRegistry
 
 
 def _node_count(expr: Expr) -> int:
-    return sum(1 for _ in expr.walk())
+    # the size of the tree the passes rewrite (THE descent: a slot counted as a child, K-SAG F26-MEK
+    # item 6 — factoring inside ``ι_(f·A + f·B)`` makes it smaller, as it does outside a slot)
+    return sum(1 for _ in iter_pass_nodes(expr))
 
 
 def simplify(
@@ -165,17 +168,13 @@ def _simplify_around(expr: Expr, registry, max_iterations: int) -> Expr:
     never read or rewritten as the library class — and a library node around a
     caller's node gets only the gated canonical form at its own level (the
     caller's node an opaque operand: ``MyFlat(g)(X) + a`` is ordered)."""
-    from jacopy.core.fields import edges, rebuild  # noqa: WPS433
-    from jacopy.core.trust import is_library_class, library_node  # noqa: WPS433
+    from jacopy.core.trust import library_node  # noqa: WPS433
 
-    if is_library_class(type(expr)):
-        old = edges(expr)
-    else:
-        try:
-            old = edges(expr)
-        except Exception:  # noqa: BLE001 - a caller node whose accessor fails: left as it is
-            return expr
-    new = tuple(_simplify(e, registry, max_iterations) if isinstance(e, Expr) else e for e in old)
+    old = pass_edges(expr)  # THE descent; a caller node whose accessor fails: () — left as it is
+    if not old:
+        return expr
+    with pass_scope(expr):
+        new = tuple(_simplify(e, registry, max_iterations) if isinstance(e, Expr) else e for e in old)
     out = rebuild(expr, new)
     if library_node(out) and not out.is_atom:
         out = canonicalize(out)
@@ -223,44 +222,44 @@ def _ill_typed(expr: Expr, registry) -> bool:
 
 
 def _absorb(expr: Expr, registry, operator: bool) -> Expr:
-    if expr.is_atom and not getattr(expr, "rewritable_slots", None):
+    old = pass_edges(expr)  # THE descent of the tree passes (K-SAG F26-MEK item 6)
+    if not old:
         return expr
-    out = _absorb_inside(expr, registry, operator)
+    out = _absorb_inside(expr, old, registry, operator)
     if out is not expr and _ill_typed(expr, registry):
         return expr  # an ill-typed node keeps its operands (checked only when something was absorbed)
     return out
 
 
-def _absorb_inside(expr: Expr, registry, operator: bool) -> Expr:
-    from jacopy.core.fields import edges, rebuild  # noqa: WPS433
-    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
-
-    if expr.is_atom:
-        # the operand slots of a parametric node (ρ(0·u), [0·u, v]_E): a
-        # typed zero there is absorbed like a child's — the node is typed, so
-        # the zero fits its slot (K-SAG F25: THE traversal, core.fields.edges)
-        try:
-            old = edges(expr)
-        except Exception:  # noqa: BLE001 - a failing slot accessor: leave the node
-            return expr
-        new = tuple(_absorb(x, registry, False) if isinstance(x, Expr) else x for x in old)
-        out = expr if all(a is b for a, b in zip(new, old)) else rebuild(expr, new)
-        if _zero_linear_node(out, registry, operator):
-            return Integer(0)
-        return out
+def _operator_edge(expr: Expr):
+    """The index of the edge of ``expr`` that stands in OPERATOR position —
+    the operator of an application ``D(a)`` (edge 0 of an ``Act``) — or
+    ``None``. A position, not a descent: every edge is descended alike."""
     from jacopy.algebra.derivation import Act  # noqa: WPS433
 
-    if isinstance(expr, Act):
-        op = _absorb(expr.op, registry, True)
-        arg = _absorb(expr.arg, registry, False)
+    return 0 if isinstance(expr, Act) else None
+
+
+def _absorb_inside(expr: Expr, old, registry, operator: bool) -> Expr:
+    from jacopy.core.trust import library_rewrite_allowed  # noqa: WPS433
+
+    # every edge, the operand slots of a parametric node (ρ(0·u), [0·u, v]_E)
+    # as a child: a typed zero there is absorbed like a child's — the node is
+    # typed, so the zero fits its slot (K-SAG F25: THE traversal,
+    # core.fields.edges); the operator of an application is judged in
+    # operator position
+    head = _operator_edge(expr)
+    with pass_scope(expr):
+        new = tuple(_absorb(x, registry, i == head) if isinstance(x, Expr) else x for i, x in enumerate(old))
+    out = expr if all(a is b for a, b in zip(new, old)) else rebuild(expr, new)
+    if head is not None:
+        op, arg = new
         if op == Integer(0):
             from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
 
             if library_rewrite_allowed(expr, (op, arg)) and zero_by_linearity(op, "operator", ((arg, "any"),), registry):
                 return Integer(0)  # the zero operator on a typed argument (as in algorithms.product_rule)
-        return expr if (op is expr.op and arg is expr.arg) else library_rebuild(expr, (op, arg))
-    kids = tuple(_absorb(c, registry, False) for c in expr.children)
-    out = expr if all(a is b for a, b in zip(kids, expr.children)) else library_rebuild(expr, kids)
+        return out
     if _has_zero_factor(out) and library_rewrite_allowed(out) and is_zero_product(out, registry, operator=operator):
         return Integer(0)
     if _zero_linear_node(out, registry, operator):
@@ -315,19 +314,20 @@ def vanishing_commutators(expr: Expr, registry: PropertyRegistry) -> Expr:
     the paths that simplify before they unfold and leave it open on the
     others — two verdicts for one statement."""
     from jacopy.algebra.commutator import Commutator  # noqa: WPS433 - the algebra layer
-    from jacopy.algebra.derivation import Act  # noqa: WPS433
     from jacopy.central.calculus.scalars import commutator_vanishes  # noqa: WPS433 - THE order judgment
     from jacopy.core.trust import library_instance  # noqa: WPS433 - a caller's commutator is no library one
 
     # (the pipeline runs on a tree of library nodes only: _simplify's gate, library_rewrite_allowed(pipeline=True))
+    # Every edge (THE descent, K-SAG F26-MEK item 6: ``ρ([D, E]·u)`` as ``[D, E]·u``); the operator of an
+    # application and everything below it, its slots included, is "applied".
     def walk(e: Expr, applied: bool) -> Expr:
-        if e.is_atom:
+        old = pass_edges(e)
+        if not old:
             return e
-        if library_instance(e, Act):
-            kids = (walk(e.op, True), walk(e.arg, applied))
-        else:
-            kids = tuple(walk(c, applied) for c in e.children)
-        out = e if all(a is b for a, b in zip(kids, e.children)) else library_rebuild(e, kids)
+        head = _operator_edge(e)
+        with pass_scope(e):
+            kids = tuple(walk(x, applied or i == head) if isinstance(x, Expr) else x for i, x in enumerate(old))
+        out = e if all(a is b for a, b in zip(kids, old)) else rebuild(e, kids)
         if applied:
             return out  # in the operator of an application: left to the product rule's unfolding
         if library_instance(out, Commutator) and commutator_vanishes(out.a, out.b, registry):
@@ -344,14 +344,15 @@ def _sort_all_products(expr: Expr, registry: PropertyRegistry) -> Expr:
     cannot fold an unknown ``(-1)^{|α||β|}`` into the tree without a
     dedicated representation, and silently dropping it would be
     wrong. :func:`sort_product` still gets called so grading is
-    validated even in that case.
+    validated even in that case. Through every edge, the slots as the
+    children (THE descent, K-SAG F26-MEK item 6).
     """
-    if expr.is_atom:
+    old = pass_edges(expr)
+    if not old:
         return expr
-    new_children = tuple(
-        _sort_all_products(c, registry) for c in expr.children
-    )
-    rebuilt = library_rebuild(expr, new_children) if new_children else expr
+    with pass_scope(expr):
+        new = tuple(_sort_all_products(e, registry) if isinstance(e, Expr) else e for e in old)
+    rebuilt = rebuild(expr, new)
     from jacopy.core.trust import library_instance, library_rewrite_allowed  # noqa: WPS433
 
     if library_instance(rebuilt, Product) and not library_rewrite_allowed(rebuilt):

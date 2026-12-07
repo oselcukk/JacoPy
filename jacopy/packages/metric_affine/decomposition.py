@@ -42,7 +42,7 @@ from jacopy.core.pairing import Pairing
 from jacopy.proof.expansion import Definition
 from jacopy.central.objects.connection import Connection, CovariantOp
 from jacopy.central.objects.frame import Frame, FrameField, FrameIndex
-from jacopy.central.tangent.anholonomy import AnholonomyCoefficient
+from jacopy.central.tangent.anholonomy import anholonomy_coefficient
 from jacopy.packages.metric_affine.metric import MetricValue
 from jacopy.packages.metric_affine.frame_components import (
     ConnectionCoefficient,
@@ -160,14 +160,13 @@ class BracketFrameDecompositionDefinition(Definition):
         a = expr.X.index
         b = expr.Y.index
         s = _fresh_label(expr)
+        # γ^s_ab in ITS canonical index order (anholonomy_coefficient), whatever order the bracket's legs
+        # come in: the bracket's orientation is THE structural order, which below a binder reads the bound
+        # label by its position (K-SAG F26-MEK item 7), not the label order γ is canonical in
         return IndexedSum(
             FrameIndex(s),
             self._frame,
-            Product(
-                AnholonomyCoefficient(self._frame.name, s, a, b, bundle=self._frame.bundle,
-                                      index_base=self._frame.index_base),
-                self._frame.field(s),
-            ),
+            Product(anholonomy_coefficient(self._frame, s, a, b), self._frame.field(s)),
         )
 
 

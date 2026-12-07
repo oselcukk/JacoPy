@@ -380,8 +380,6 @@ NUMERAL_ALLOWED = {
                                           "(cls is Rational: a caller's subclass keeps its class, KC r2 K-7)",
     ("core/expr.py", "Neg.make"): "the library numerals exactly (type is), a caller's numeral gets a Neg node",
     ("algorithms/canonicalize.py", "_as_fraction"): "after library_numeral: which of the two library classes",
-    ("algorithms/product_rule.py", "_zero_leibniz_term"): "== Integer(0) is type-exact: a caller's numeral is never "
-                                                          "the library's 0 (lane-shared function, no line granted)",
 }
 
 
@@ -521,14 +519,21 @@ def test_twins_keep_their_verdicts():
     assert _result(Product(Power(Sum(f, Neg(f)), Integer(-1)), Sum(f, Neg(f))), ONE, reg).status == "INVALID"
     for c in (MySum(f, g), MyProduct(f, g), MyNeg(f), MyProduct(ONE)):
         r = _result(Product(Power(c, Integer(-1)), c), ONE, reg)
-        assert r.status == "CLOSED" and any("nonzero" in str(x) for x in r.requires), c
+        # every twin is a compound base nobody shows zero: it closes under its recorded ``≠ 0`` condition only, a
+        # RESIDUAL naming the condition (K-SAG F26-MEK item 5d); the record is written, as for the library node
+        assert r.status == "RESIDUAL" and any("nonzero" in str(x) for x in r.closes_if), c
+        assert all(x in r.requires for x in r.closes_if), c
 
 
 def test_wrong_fix_without_the_library_twin_the_record_is_written(monkeypatch):
-    monkeypatch.setattr(trust, "library_twin", lambda x, deep=True: None)
     reg, f, g, h, X, Y, a, b = _base()
     c = MySum(f, Neg(f))
-    assert _result(Product(Power(c, Integer(-1)), c), ONE, reg).status == "CLOSED"
+    assert _result(Product(Power(c, Integer(-1)), c), ONE, reg).closes_if == ()  # the library twin reads its zero
+    monkeypatch.setattr(trust, "library_twin", lambda x, deep=True: None)
+    # without the twin the zero is not read and a ``≠ 0`` record is written over it (K-SAG F26-MEK item 5d: the
+    # compound base then closes nothing, but the false record is still there)
+    r = _result(Product(Power(c, Integer(-1)), c), ONE, reg)
+    assert r.status == "RESIDUAL" and any("nonzero" in str(x) for x in r.closes_if)
 
 
 # ------------------------------------------------------------ K1 r3 K-4: the verifier's identity

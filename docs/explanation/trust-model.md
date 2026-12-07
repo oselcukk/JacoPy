@@ -231,25 +231,54 @@ only on part of its domain. The goal gate (`jacopy.proof.result.goal_gate`)
 asks this question once for every entry: `prove` with any method and any
 engine, the kernel `certify` with any proposed chain, `show_equal`, a
 strategy's own `prove`, and a theorem record. All of them get one
-verdict. The verdict is a property of the goal, never of the method:
+verdict. The verdict is a property of the goal (and of the engine it is
+proved with, see below), never of the method:
 
 - a negative power of a base the library shows to be zero is `INVALID`,
   and the reason names why the base is zero. The library shows a zero
   structurally (`0`, `0·g`, `ι_X ι_X ω`) or by its own normal form of the
   base (`jacopy.proof.result.inverse_base_zero`). That normal form uses
   the central tangent calculus and a fixed budget, whatever engine the
-  caller proves with;
+  caller proves with. The normal form keeps natural powers as written
+  (`f**2` next to `f·f`), so it is read by the scalar polynomial judge
+  (`jacopy.proof.kernel.scalar_polynomial`): every natural power is bound
+  to its product, the polynomial is expanded and its monomials collected,
+  with the atoms (`X(f)`, `ι_X a`, `f**-1`) as indeterminates. A base whose
+  normal form is the zero polynomial is zero (`f**2 - f*f`,
+  `(f + h)**2 - f**2 - 2*f*h - h**2`). The judge reads only a product of
+  defined functions (never an operator composition or a wedge), uses the
+  free associative algebra when an atom is `NonCommuting`, never calls a
+  polynomial "nonzero", and gives no answer over its monomial budget.
+  `prove`'s final comparison of two normal forms asks the same judge, so
+  a base the zero judgment reads as 0 is also proved 0 (`f**2 = f*f`
+  closes by a `scalar polynomial` step);
 - otherwise the power's condition becomes a `caller` assumption in
   `requires`: `b is nonzero (invertible)` for a negative integer
   exponent, `b ≥ 0` for a real root (`0**(1/2) = 0` needs nothing),
   `b > 0` for a negative root or a symbolic exponent, and `e > 0` for a
   symbolic power of a zero.
 
-The zero test has a stated scope: the record names it ("library zero
-test: the central tangent calculus found no zero"). A base that is zero
-only under a structure's own hypotheses, which a package engine knows and
-the central calculus does not, is assumed nonzero. The assumption sits in
-`requires`, and every method gives the same verdict.
+The library zero test has a stated scope: the record names it ("library
+zero test: the central tangent calculus found no zero"). A base can be
+zero only under a structure's own rules, which a package engine knows and
+the central calculus does not (the Leibniz rule of a Poisson bracket:
+`{f, h·s} - {f, h}·s - h·{f, s}`), or under a caller's rule of the
+engine. So when the gate knows the engine that proves the goal (`prove`,
+whatever method, and the kernel `certify` given its `engine`), it also
+asks that engine before it records `b is nonzero` or `b > 0`: the
+engine's normal form of `b` with a fixed budget, and, when that is zero,
+a certified inner proof of `b = 0`. The inner proof runs at no site (no
+binder of the goal binds its names), its reads do not enter the result,
+and it does not ask an engine again. When it closes, the goal is
+`INVALID` and the reason lists what the zero rests on (a structure's
+declaration, a caller's rule). An inner proof that rests on the free-index
+convention, a restricted validity or an instance scope shows no zero: the
+goal may bind the name over a range where the convention fails. The same
+goal may therefore get two verdicts with two engines: `INVALID` with the
+Poisson engine, `CLOSED` under the recorded condition with the plain
+tangent engine, which cannot see the zero. A zero no engine proves with
+`prove` (the Jacobi sum of a declared Poisson bracket, whose library proof
+combines two legs by hand) stays an assumption in `requires`.
 
 ## Default reject: citing a theorem elsewhere
 

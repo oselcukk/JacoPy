@@ -294,8 +294,6 @@ ALLOWED_ZERO_DROPS = {
     ("algorithms/canonicalize.py", "like_terms_sum", "drop: not terms"): _EMPTY,
     ("algorithms/flatten.py", "_flatten_sum", "drop: not flat"): _EMPTY,
     ("algorithms/product_rule.py", "_expand_leibniz", "drop: not factors"): _EMPTY + " (D(1) of the empty product)",
-    ("algorithms/product_rule.py", "_zero_leibniz_term", "filter: isinstance(x, Integer) and x == Integer(0)"):
-        "locates the zero factor; the drop is decided right after by THE multilinear zero (zero_by_linearity)",
     ("algorithms/simplify.py", "_absorb_inside", "drop: op == Integer(0)"):
         "asks zero_by_linearity about the zero operator AND its argument -- the two parts of the Act it drops "
         "(the function's parameter is the whole node)",
@@ -398,8 +396,6 @@ ALLOWED_ZERO_DROPS = {
     ("packages/drinfeld/poisson_bialgebroid.py", "_cite_compat_instances", "drop: lifted == Integer(0)"): _CITE,
     ("packages/drinfeld/poisson_bialgebroid.py", "_cite_compat_instances", "drop: lifted == Integer(0) #2"): _CITE,
     ("packages/drinfeld/poisson_bialgebroid.py", "_cite_compat_instances", "drop: lifted == Integer(0) #3"): _CITE,
-    ("packages/drinfeld/roytenberg.py", "SharpSlotWedgeNormalizeDefinition.rewrite", "drop: norm == Integer(0)"):
-        _SINGLE + " (the sharp of a wedge the alternation judgment found to be 0)",
     ("packages/drinfeld/tilde_calculus.py", "_cite_fi_instances", "drop: lifted == Integer(0)"): _CITE,
     ("packages/generalized/bourbaki_precalculus.py", "BDFirstOrderDefinition", "rule: matches a zero operand, rewrites to 0"): _SINGLE + " (d(0))",
     ("packages/generalized/bourbaki_precalculus.py", "BDFirstOrderDefinition.rewrite", "drop: r == Integer(0)"): _SINGLE + " (d(0))",

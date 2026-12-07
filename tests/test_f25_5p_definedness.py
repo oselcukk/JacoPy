@@ -117,20 +117,39 @@ def test_wrong_fix_a_zero_test_outside_the_gate_reopens_show_equal(env, monkeypa
 
     monkeypatch.setattr(result, "library_reading", lambda b, registry=None: Reading("symbolic"))
     assert result.inverse_base_zero(P.base, reg) == zero_reason(P.base, reg)
-    assert certify(Goal(P, P), ProofChain([]), registry=reg).status == "CLOSED"
-    show_equal(P, P, engine=env["eng"], registry=reg)  # closes: no ProofFailure
+    # the wrong fix writes "L_X f − X(f) is nonzero" over a zero: no longer INVALID but a goal that closes under that
+    # false condition. Since K-SAG F26-MEK item 5d a compound base's condition closes nothing (RESIDUAL naming it),
+    # so the wrong fix shows as the false condition, not as a CLOSED verdict
+    res = certify(Goal(P, P), ProofChain([]), registry=reg)
+    assert res.status == "RESIDUAL" and any("is nonzero" in a.name for a in res.closes_if), (res.status, res.reason)
+    # an engine that cannot show the zero itself (K-SAG F26-MEK item 5, K5-m: the gate also asks the proving
+    # engine, and the tangent engine proves L_X f - X(f) = 0 on its own): the wrong fix turns show_equal's INVALID
+    # into that conditional RESIDUAL
+    with pytest.raises(ProofFailure) as info:
+        show_equal(P, P, engine=ExpansionEngine([], registry=reg), registry=reg)
+    assert "INVALID" not in str(info.value)
+    with pytest.raises(ProofFailure, match="INVALID"):
+        show_equal(P, P, engine=env["eng"], registry=reg)  # the proving engine's own zero still refuses it
 
 
 def test_the_inverse_of_an_undecided_scalar_closes_with_its_condition(env):
     reg, f, g = env["reg"], env["f"], env["g"]
     P = Power(Sum(f, g), Integer(-1))
+    # f + g is a compound base nobody shows zero or nonzero: every entry reaches the goal and closes it only under
+    # the recorded condition — a RESIDUAL naming it (K-SAG F26-MEK item 5d); the plain f closes under it
     for name, eng in _engines(env).items():
         res = prove(P, P, engine=eng, registry=reg)
-        assert res.closed, (name, res.status, res.reason)
-        assert any("is nonzero (invertible)" in a.name for a in res.requires), res.requires
+        assert res.status == "RESIDUAL" and res.closes_if, (name, res.status, res.reason)
+        assert any("is nonzero (invertible)" in a.name for a in res.closes_if), res.closes_if
+        assert all(a in res.requires for a in res.closes_if)
     res = certify(Goal(P, P), ProofChain([]), registry=reg)
+    assert res.status == "RESIDUAL" and any("is nonzero" in a.name for a in res.closes_if)
+    with pytest.raises(ProofFailure):
+        show_equal(P, P, engine=env["eng"], registry=reg)
+    Pf = Power(f, Integer(-1))
+    res = certify(Goal(Pf, Pf), ProofChain([]), registry=reg)
     assert res.closed and any("is nonzero" in a.name for a in res.requires)
-    show_equal(P, P, engine=env["eng"], registry=reg)
+    show_equal(Pf, Pf, engine=env["eng"], registry=reg)
 
 
 def test_one_gate_ratchet_no_entry_hands_the_gate_a_zero_test():
@@ -433,7 +452,6 @@ def test_the_identities_of_an_inverse_function_close_and_their_twins_do_not(env)
         (Product(inv, f), Integer(1), "nonzero"),
         (Product(g, f, inv), g, "nonzero"),
         (Product(Power(f, Integer(2)), inv), f, "nonzero"),
-        (Power(inv, Integer(-1)), f, "nonzero"),
         (Act(X, inv), Neg(Product(Power(f, Integer(-2)), Act(X, f))), "nonzero"),
         (Power(root, Integer(2)), f, "≥ 0"),
         (Power(Product(Z, f), Rational(1, 2)), Z, None),
@@ -443,6 +461,10 @@ def test_the_identities_of_an_inverse_function_close_and_their_twins_do_not(env)
         assert res.closed, (lhs, rhs, res.status, res.reason)
         if cond is not None:
             assert any(cond in r.name for r in res.requires), (lhs, [r.name for r in res.requires])
+    # (f^(-1))^(-1) = f inverts the compound base f^(-1): its chain reaches f and closes only under the recorded
+    # conditions — a RESIDUAL naming them (K-SAG F26-MEK item 5d)
+    res = prove(Power(inv, Integer(-1)), f, engine=eng, registry=reg)
+    assert res.status == "RESIDUAL" and any("nonzero" in r.name for r in res.closes_if), (res.status, res.reason)
     false = [
         (Product(f, inv), Z),
         (Act(X, inv), Product(Power(f, Integer(-2)), Act(X, f))),

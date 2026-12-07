@@ -310,4 +310,6 @@ builders. They live in submodules and are not exported by the facade.
 | `InteriorAnticommuteDefinition` | $\iota_X\iota_Y x\to-\iota_Y\iota_X x$ (canonical order; alternation of forms) |
 | `FISharpPairingSwapDefinition` | consequence of FI, used as a theorem: $\Pi(d(\iota_{\Pi a}b))\to-\Pi(d(\iota_{\Pi b}a))$ (only under the Cartan $d$ of $TM$) |
 | `NambuSharpPairingEvalDefinition` | $\langle\beta,\Pi\omega\rangle\to\Pi(\alpha_1,\dots,\alpha_p,\beta)$ for $\omega=\alpha_1\wedge\dots\wedge\alpha_p$ |
-| `SharpSlotWedgeNormalizeDefinition` | canonical wedge order in the form slot of sharp: $\psi^\sharp(\eta\wedge\omega)\to-\psi^\sharp(\omega\wedge\eta)$ |
+
+The canonical wedge order inside the form slot of a sharp ($\psi^\sharp(\eta\wedge\omega)=-\psi^\sharp(\omega\wedge\eta)$)
+needs no rule: every `simplify` pass descends into slots.

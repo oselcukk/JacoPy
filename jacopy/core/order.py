@@ -30,6 +30,12 @@ The order is STRUCTURAL; names decide last. The key of a node is
    keys) — the only component in which display names appear, i.e.
    the final tie-breaker.
 
+Below a binder the ORDER (:func:`order_key`, :func:`structural_order`,
+:func:`precedes`, :func:`sorted_structurally`) reads the variable the
+binder binds by its binding position, never by its name: a sorter
+working inside ``Σ_z φ(e_b, e_z)`` orders as inside ``Σ_a φ(e_b, e_a)``
+(K-SAG F26-MEK item 7; :func:`bound_scope`).
+
 Numerals order by value (``-1 < 1/2 < 2``). A payload object that is
 not an Expr is encoded by value: numbers, strings, tuples, frozensets,
 ``Degree``, enums, types, and objects exposing ``_key()`` (bundles,
@@ -261,6 +267,120 @@ def structural_key(expr: Expr) -> Tuple:
         raise JacoPyValueError("structural_key: expression nested too deeply for the recursion limit") from None
 
 
+# --------------------------------------------------------------------- #
+# The order below a binder (K-SAG F26-MEK item 7)                       #
+# --------------------------------------------------------------------- #
+#
+# The key of a whole binder is nameless (its body is keyed with the
+# bound variable's marker). A sorter that works INSIDE a body (the
+# operands of ``φ(e_b, e_z)`` under ``Σ_z``) keys a sub-expression on its
+# own, where the bound ``e_z`` looks free and its NAME decided the order:
+# ``Σ_a φ(e_b, e_a)`` and ``Σ_z φ(e_b, e_z)`` got different normal forms
+# and a verdict depended on the dummy's name. The ORDER therefore reads the
+# binders it happens under: those enclosing the engine's rewrite site
+# (``jacopy.core.index.site_scope``, set by the firing gate) and those a
+# tree pass has descended through (:class:`in_binder`). A variable they
+# bind is read by its binding position, the nameless marker of its level;
+# free names are read as before. IDENTITY (``structural_key``, ``==``,
+# ``hash``, ``identity_key``) does not read this scope: a hash is kept on
+# the node and a cache key is read elsewhere.
+
+import contextvars as _contextvars  # noqa: E402
+
+#: the dummies of the binders whose bodies a tree pass is in, outermost first (:class:`in_binder`)
+_PASS_BINDERS = _contextvars.ContextVar("jacopy_order_pass_binders", default=())
+_SITE_SCOPE = []  # [jacopy.core.index.site_scope], imported on first use (core.index sits above this module)
+
+
+class in_binder:
+    """``with in_binder(node):`` — the edges of ``node`` are worked on in its
+    scope: below a binder, the order reads the variable it binds by its
+    binding position (a no-op for any other node). THE descent of the tree
+    passes enters it (:func:`jacopy.algorithms.base.pass_scope`)."""
+
+    __slots__ = ("_node", "_token")
+
+    def __init__(self, node: Expr) -> None:
+        self._node = node
+        self._token = None
+
+    def __enter__(self) -> "in_binder":
+        from jacopy.core.binding import is_binder
+
+        if is_binder(self._node):
+            self._token = _PASS_BINDERS.set(_PASS_BINDERS.get() + (self._node.dummy,))
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        if self._token is not None:
+            _PASS_BINDERS.reset(self._token)
+            self._token = None
+        return False
+
+
+def bound_scope() -> Tuple:
+    """The dummies of the binders the current ordering happens under,
+    outermost first: those enclosing the engine's current rewrite site,
+    then those a tree pass has descended through (:class:`in_binder`)."""
+    if not _SITE_SCOPE:
+        from jacopy.core.index import site_scope
+
+        _SITE_SCOPE.append(site_scope)
+    return _SITE_SCOPE[0]().dummies() + _PASS_BINDERS.get()
+
+
+def _scoped_key(enc: "_Encoder", node: Expr, dummies: Tuple) -> Tuple:
+    """The key of ``node`` read under the binders of ``dummies`` (outermost
+    first; the innermost binder of a variable binds it): a bound variable
+    occurring free in ``node`` is read as the marker of its binder's level
+    (an index label: :func:`jacopy.core.binding.index_marker`; an atom:
+    its level in the encoder's environment); binders inside ``node`` are
+    numbered after them, so no two markers alias and none aliases a
+    caller's label (the reserved prefix)."""
+    from jacopy.core.binding import _MINTING, binder_var, free_vars, index_marker, is_binder, reserved_labels, substitute
+
+    if is_binder(node) and reserved_labels(node):
+        return enc.expr(node, 0)  # a caller's marker-prefixed label: refused as structural_key refuses it
+    level = {}
+    for i, d in enumerate(dummies):
+        level[binder_var(d)] = (i, d)
+    free = free_vars(node)
+    env = {}
+    for var, (i, d) in level.items():
+        if var not in free:
+            continue
+        if var.sort == "index":
+            marker = index_marker(d, i)
+            token = _MINTING.set(True)  # the labelled atoms are rebuilt with the marker
+            try:
+                node = substitute(node, d, marker)
+            finally:
+                _MINTING.reset(token)
+        else:
+            env[var] = i
+    return enc.expr(node, len(dummies), env)
+
+
+def order_key(expr: Expr) -> Tuple:
+    """THE ORDER key of ``expr`` where it stands: :func:`structural_key`,
+    except that a variable bound by a binder the ordering happens under
+    (:func:`bound_scope`) is read by its binding position, not by its name
+    (``φ(e_b, e_z)`` under ``Σ_z`` orders its operands as ``φ(e_b, e_a)``
+    under ``Σ_a``). Outside every binder it IS :func:`structural_key`.
+    An order key, never an identity key."""
+    if not isinstance(expr, Expr):
+        raise JacoPyTypeError("order_key expects an Expr")
+    dummies = bound_scope()
+    try:
+        if not dummies:
+            return _Encoder().expr(expr, 0)
+        return _scoped_key(_Encoder(), expr, dummies)
+    except RecursionError:
+        from jacopy.errors import JacoPyValueError
+
+        raise JacoPyValueError("order_key: expression nested too deeply for the recursion limit") from None
+
+
 def _cmp(x, y) -> int:
     return (x > y) - (x < y)
 
@@ -300,10 +420,15 @@ def _lazy_order(a: Expr, b: Expr, enc: "_Encoder") -> int:
 def structural_order(a: Expr, b: Expr) -> int:
     """``-1`` / ``0`` / ``1`` as ``a`` sorts before / equal to / after
     ``b``; ``0`` exactly when ``a == b`` (the order of the full keys,
-    compared lazily: :func:`_lazy_order`)."""
+    compared lazily: :func:`_lazy_order`). Under a binder (:func:`bound_scope`)
+    the order of :func:`order_key`."""
     if not isinstance(a, Expr) or not isinstance(b, Expr):
         raise JacoPyTypeError("structural_order expects Exprs")
     try:
+        dummies = bound_scope()
+        if dummies:
+            enc = _Encoder()
+            return 0 if a is b else _cmp(_scoped_key(enc, a, dummies), _scoped_key(enc, b, dummies))
         return _lazy_order(a, b, _Encoder())
     except RecursionError:
         from jacopy.errors import JacoPyValueError
@@ -312,9 +437,13 @@ def structural_order(a: Expr, b: Expr) -> int:
 
 
 def sorted_structurally(items: Iterable[Expr]) -> List[Expr]:
-    """``items`` in structural order (stable for equal items)."""
+    """``items`` in structural order (stable for equal items); under a
+    binder (:func:`bound_scope`) the order of :func:`order_key`."""
     items = list(items)
     enc = _Encoder()
+    dummies = bound_scope()
+    if dummies:
+        return sorted(items, key=lambda e: _scoped_key(enc, e, dummies))
     return sorted(items, key=lambda e: enc.expr(e, 0))
 
 
@@ -446,4 +575,4 @@ def same_identity(a: Tuple, b: Tuple) -> bool:
     return len(a) == len(b) and identity_fields_key(*a) == identity_fields_key(*b)
 
 
-__all__ = ["callable_identity", "identity_fields_key", "precedes", "same_identity", "sorted_structurally", "structural_key", "structural_order"]
+__all__ = ["bound_scope", "callable_identity", "identity_fields_key", "in_binder", "order_key", "precedes", "same_identity", "sorted_structurally", "structural_key", "structural_order"]

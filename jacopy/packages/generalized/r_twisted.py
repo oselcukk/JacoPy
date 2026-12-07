@@ -235,12 +235,12 @@ class SharpSlotAlternatingNormalizeDefinition(Definition):
     """Alternating canonicalization INSIDE a Nambu sharp's form
     slot: ``θ♯(…θ(η,ω)…) → θ♯(…−θ(ω,η)…)``.
 
-    ``simplify``'s :func:`normalize_alternating` walks children
-    only; an operator atom's slot content is reached by the ENGINE's
-    slot protocol, so without this rule ``θ♯(dθ(η,ω))`` and
-    ``θ♯(dθ(ω,η))`` stay distinct atoms and never cancel (the
-    operator-atom slot-opacity theme; precedent: the free-ψ
-    ``SharpSlotWedgeNormalizeDefinition``)."""
+    ``simplify``'s :func:`normalize_alternating` now descends into
+    slots too, but it leaves the sign it produces INSIDE the slot
+    (``Π₃♯(−(a∧b))``); this rule also pulls it out, which matters for
+    the sharp of a structure whose own linearity rules are not in the
+    engine (``Π₃♯(b∧a) + Π₃♯(a∧b) = 0`` in an engine hosted by another
+    ``Π``)."""
 
     def __init__(
         self, registry: Optional[PropertyRegistry] = None

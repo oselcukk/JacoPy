@@ -134,14 +134,26 @@ def test_power_law_folds_integer_and_odd_denominator_exponents_only():
     f = env["f"]
     assert _prove(env, Power(Power(f, Integer(3)), Rational(1, 3)), f) == ("CLOSED", [])  # K3c K-2
     assert _prove(env, Power(Power(f, H), Integer(2)), f)[0] == "CLOSED"
-    assert _prove(env, Power(Power(f, Integer(-1)), Integer(-1)), f)[0] == "CLOSED"
+    # the law folds an inverse of a power too; the power is a compound base, so the goal closes only under the
+    # recorded conditions: a RESIDUAL whose chain reaches the goal and names them (K-SAG F26-MEK item 5d)
+    from jacopy.proof import prove
+
+    for lhs, rhs in ((Power(Power(f, Integer(-1)), Integer(-1)), f),
+                     (Power(Power(f, H), Integer(-2)), Power(f, Integer(-1)))):
+        res = prove(lhs, rhs, engine=env["eng"], registry=env["reg"])
+        assert res.status == "RESIDUAL" and res.closes_if, (lhs, res.status, res.reason)
     status, conds = _prove(env, Power(Power(f, H), Integer(-2)), Power(f, Integer(-1)))
-    assert status == "CLOSED" and any("≥ 0" in c for c in conds) and any("nonzero" in c for c in conds), conds
+    assert any("≥ 0" in c for c in conds) and any("nonzero" in c for c in conds), conds
     # the even root of a power is |f|: never folded
     assert _prove(env, Power(Power(f, Integer(2)), H), f)[0] == "RESIDUAL"
     assert _prove(env, Power(Power(f, Integer(2)), Neg(H)), Power(f, Integer(-1)))[0] == "RESIDUAL"
     assert _prove(env, Power(Power(f, Rational(2, 3)), Rational(3, 2)), f)[0] == "RESIDUAL"
     assert _prove(env, Power(Power(f, Integer(-2)), H), Power(f, Integer(-1)))[0] == "RESIDUAL"
+    # ... and RESIDUAL because the chain does not reach the goal, not because it closes under a condition (item 5d)
+    for lhs, rhs in ((Power(Power(f, Integer(2)), H), f), (Power(Power(f, Integer(2)), Neg(H)), Power(f, Integer(-1))),
+                     (Power(Power(f, Rational(2, 3)), Rational(3, 2)), f),
+                     (Power(Power(f, Integer(-2)), H), Power(f, Integer(-1)))):
+        assert prove(lhs, rhs, engine=env["eng"], registry=env["reg"]).closes_if == (), lhs
 
 
 def test_numeral_powers_fold_by_the_reading():
@@ -305,14 +317,20 @@ def test_s_c_a_hidden_noncommuting_symbol_is_never_passed():
         assert _declared_noncommuting(Sum(f, s), env["reg"]) and _declared_noncommuting(Act(X, s), env["reg"])
         assert _declared_noncommuting(Power(Sum(f, s), Integer(-1)), env["reg"])
     assert not _declared_noncommuting(Sum(f, g), env["reg"]) and not _declared_noncommuting(Act(X, f), env["reg"])
+    from jacopy.proof import prove
+
     inv = Power(Sum(f, nc), Integer(-1))
     for lhs, rhs in ((Product(inv, h, Sum(f, nc)), h), (Product(Sum(f, nc), h, inv), h),
                      (Product(f, Sum(nc, g), Power(f, Integer(-1))), Sum(nc, g)),
                      (Product(f, Act(X, nc), Power(f, Integer(-1))), Act(X, nc)),
                      (Act(X, inv), Neg(Product(Power(Sum(f, nc), Integer(-2)), Act(X, Sum(f, nc)))))):
         assert _prove(env, lhs, rhs)[0] == "RESIDUAL", lhs
-    # the twins with a plain function in the way close
-    assert _prove(env, Product(Power(Sum(f, g), Integer(-1)), h, Sum(f, g)), h)[0] == "CLOSED"
+        # never passed: the chain does not reach the goal (not a goal reached under a condition, item 5d)
+        assert prove(lhs, rhs, engine=env["eng"], registry=env["reg"]).closes_if == (), lhs
+    # the twins with a plain function in the way reach the goal; the compound base f + g closes only under its
+    # recorded condition (K-SAG F26-MEK item 5d): a RESIDUAL naming it
+    res = prove(Product(Power(Sum(f, g), Integer(-1)), h, Sum(f, g)), h, engine=env["eng"], registry=env["reg"])
+    assert res.status == "RESIDUAL" and res.closes_if, (res.status, res.reason)
 
 
 def test_k1_k1_the_power_rule_declares_the_lowered_power_itself():
@@ -666,11 +684,14 @@ def test_s_r4_every_implied_definedness_rests_on_a_recorded_input_condition(path
     for b in _domain_preserving_bases(env):
         lhs, rhs = Power(Integer(0), b), Integer(1)
         inputs.clear()
+        # the chain reaches the goal: CLOSED, or — when an input inverts a compound base such as f^(1/2) — a
+        # RESIDUAL that closes under its recorded conditions (K-SAG F26-MEK item 5d); requires holds them either way
         res = prove(lhs, rhs, engine=env["eng"], registry=env["reg"], method="search")
-        assert res.status == "CLOSED", (lhs, res.status, res.reason)
+        assert res.status == "CLOSED" or (res.status == "RESIDUAL" and res.closes_if), (lhs, res.status, res.reason)
         if path == "certify":
             res = certify(Goal(lhs, rhs), res.chain, registry=env["reg"])
-            assert res.status == "CLOSED", (lhs, res.status, res.reason)
+            assert res.status == "CLOSED" or (res.status == "RESIDUAL" and res.closes_if), \
+                (lhs, res.status, res.reason)
         names = [a.name for a in res.requires]
         assert inputs, (lhs, "the domain-preserving law was not used")
         for p in set(inputs):

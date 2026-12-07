@@ -51,7 +51,7 @@ from typing import List, Optional, Tuple
 
 from jacopy.algebra.commutator import Commutator, is_certified_derivation, unfolded_commutator
 from jacopy.algebra.derivation import Act, Derivation, degree_of
-from jacopy.algorithms.base import Algorithm
+from jacopy.algorithms.base import Algorithm, iter_pass_nodes, pass_edges, pass_scope
 from jacopy.core.expr import Expr, Integer, Neg, Product, Rational, Sum, library_numeral
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
@@ -70,27 +70,32 @@ def product_rule(
 ) -> Expr:
     """Recursively expand every ``Act`` via graded Leibniz and linearity.
 
-    Bottom-up: children are expanded first, so inner ``Act`` nodes are
-    simplified before their outer enclosing ``Act`` looks at them.
-    Atoms pass through untouched.
+    Bottom-up: the edges are expanded first, so inner ``Act`` nodes are
+    simplified before their outer enclosing ``Act`` looks at them — every
+    edge, the ``rewritable_slots`` as the children (THE descent of the tree
+    passes, :func:`jacopy.algorithms.base.pass_edges`; K-SAG F26-MEK item
+    6: ``ι_(X(f·g)·Y)`` is expanded as ``X(f·g)·Y`` is). A node without
+    edges passes through untouched.
 
     Outside a proof, a rewrite may use generic conditions (e.g. k > 0) that
     are not recorded; only prove/certify results carry recorded requirements.
     """
-    if expr.is_atom:
+    old = pass_edges(expr)
+    if not old:
         return expr
 
-    new_children = tuple(product_rule(c, registry) for c in expr.children)
+    with pass_scope(expr):
+        new_edges = tuple(product_rule(e, registry) if isinstance(e, Expr) else e for e in old)
 
     from jacopy.core.trust import library_node  # noqa: WPS433
 
     if isinstance(expr, Act) and library_node(expr):
-        op, arg = new_children
+        op, arg = new_edges
         return _expand_act(op, arg, registry)
 
-    from jacopy.core.fields import library_rebuild  # noqa: WPS433
+    from jacopy.core.fields import rebuild  # noqa: WPS433
 
-    return library_rebuild(expr, new_children)
+    return rebuild(expr, new_edges)
 
 
 # --------------------------------------------------------------------- #
@@ -740,31 +745,24 @@ def _expand_leibniz(
 
 
 def _zero_leibniz_term(new_factors: List[Expr], i: int, registry) -> bool:
-    """Is the Leibniz term ``a_1⋯D(a_i)⋯a_n`` the zero? Only when one of
-    its factors is the numeral 0 (``D(a_i) = 0``, or a factor ``0`` of the
-    product itself: ``d(0·η)``) and every other factor is typed — THE
-    multilinear zero (``D(1)·0^(−1)`` is not 0). The term is then the zero
-    OF ITS DEGREE; written as ``0·(the others)`` it would carry the degree of
-    the others alone (``ι_U(f)·dη``).
-
-    ``D(a_i)`` is moreover a zero when THE typing decides it is the zero of a
-    trivial space (kind ``"zero"`` after every slot check: ``ι_U(f)`` of a
-    function, the zero of Ω^{-1}) — THE single zero rule (K-SAG F25-5 Z): a
-    typed zero carries its type, so ``ι_U(f)·dη`` folded to ``0·dη`` would be
-    a zero of the WRONG degree in its slot."""
-    zeros = [j for j, x in enumerate(new_factors) if isinstance(x, Integer) and x == Integer(0)]
-    from jacopy.proof.kernel.extensionality import zero_by_linearity  # noqa: WPS433
-
-    if zeros:
-        z = zeros[0]
-        others = tuple((x, "any") for j, x in enumerate(new_factors) if j != z)
-        return zero_by_linearity(new_factors[z], "any", others, registry)
+    """Is the Leibniz term ``a_1⋯D(a_i)⋯a_n`` the zero? THE typing
+    (:func:`~jacopy.central.objects.kind.kind_of`) answers about the TERM
+    itself: the zero's type is read where it stands (K-SAG F26-MEK, MEK-1:
+    one judge; the slot typing of the zero judgment answered this before and
+    disagreed with it, ``dt∧ds + t·0`` a 2-form to one and untyped to the
+    other). The term is the zero when THE typing reads it as a typed zero: a
+    zero factor (``D(a_i) = 0``, a factor ``0`` of the product itself, or the
+    zero of a trivial space, ``ι_U(f)`` of a function) beside factors of a
+    known type. An ill-typed, undefined or unknown neighbour makes the term a
+    mismatch or unknown (``D(1)·0^(−1)``, ``0·(X + u)``): it is kept and
+    stays visible. A dropped term is the zero OF ITS DEGREE; written as
+    ``0·(the others)`` it would carry the degree of the others alone
+    (``ι_U(f)·dη``, K-SAG F25-5 Z)."""
     from jacopy.central.objects.kind import kind_of  # noqa: WPS433 - layering: the typing lives in central
 
-    if kind_of(new_factors[i], registry).kind != "zero":
-        return False
-    others = tuple((x, "any") for j, x in enumerate(new_factors) if j != i)
-    return zero_by_linearity(Integer(0), "any", others, registry)
+    term = Product(*new_factors) if len(new_factors) > 1 else new_factors[0]
+    k = kind_of(term, registry)
+    return k.known and (k.zero or k.kind == "zero")
 
 
 def _leibniz_term(
@@ -829,7 +827,7 @@ class ProductRule(Algorithm):
         self._registry = registry
 
     def can_apply(self, expr: Expr) -> bool:
-        for node in expr.walk():
+        for node in iter_pass_nodes(expr):
             if isinstance(node, Act):
                 return True
         return False

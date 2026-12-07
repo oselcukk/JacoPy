@@ -1116,6 +1116,10 @@ def _no_zero_ever_absorbed(monkeypatch):  # W16: no zero term is ever dropped (n
     S = importlib.import_module("jacopy.algorithms.simplify")
 
     monkeypatch.setattr(S, "is_zero_product", lambda *a, **k: False)
+    # prove's final comparison reads a typed zero multiple of a function (0·A(g)) as the zero polynomial too
+    # (THE scalar polynomial judge, K-SAG F26-MEK item 5, K5-b): the wrong fix switches that path off as well
+    R = importlib.import_module("jacopy.proof.result")
+    monkeypatch.setattr(R, "_zero_polynomial_facts", lambda *a, **k: None)
 
 
 def _every_zero_absorbed(monkeypatch):  # W17: every 0·x is dropped (the judgment bypassed)

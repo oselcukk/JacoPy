@@ -8,8 +8,9 @@ structures, now registered through the generic protocol of
 
 * the node family ``"nambu_sharp"`` (:class:`NambuSharpVF`, owned by
   its ``Π``; an operator with additive direction slots);
-* the sharp-slot family rules (wedges inside sharp slots; alternation
-  inside sharp slots);
+* the sharp-slot family rule (alternation inside sharp slots; wedges
+  inside sharp slots need no rule of their own, every ``simplify``
+  pass descends into slots);
 * the kind itself: keyed by ``Π``, hosting the tilde-calculus engine
   (Cartan calculus + Koszul/tilde rules) and reporting the
   fundamental-identity declaration.
@@ -22,7 +23,7 @@ from __future__ import annotations
 
 # imported at load time, as the pre-registry assemble_engine did on
 # every call (module import side effects unchanged)
-from jacopy.packages.drinfeld.roytenberg import SharpSlotWedgeNormalizeDefinition
+import jacopy.packages.drinfeld.roytenberg  # noqa: F401
 from jacopy.packages.drinfeld.tilde_calculus import nambu_tilde_engine
 from jacopy.packages.poisson.nambu import NambuPoissonStructure, NambuSharpVF
 from jacopy.research.structure_kinds import (
@@ -86,12 +87,6 @@ def register() -> None:
     ``order`` values place the rules exactly where the pre-registry
     ``assemble_engine`` added them — see ``engine_assembly``)."""
     register_family(NambuSharpVF, "nambu_sharp", owner_key=lambda n: n.pi, additive_slots=True)
-    register_family_rule(
-        {"wedge", "nambu_sharp"},
-        SharpSlotWedgeNormalizeDefinition,
-        "wedges inside sharp slots",
-        order=35,
-    )
     register_family_rule(
         "nambu_sharp",
         _sharp_slot_alternation,

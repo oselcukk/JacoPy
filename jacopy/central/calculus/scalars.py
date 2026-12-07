@@ -990,7 +990,7 @@ def order_sorted_factors(items, symmetry=None, parities=None, registry: Optional
     not asked :func:`~jacopy.algorithms.symmetry_canon.zero_admitted`).
     A move or a zero records what it rests on."""
     from jacopy.algorithms.symmetry_canon import ZERO, canonical_order, canonical_slots, zero_admitted
-    from jacopy.core.order import structural_key
+    from jacopy.core.order import order_key
 
     items = list(items)
     if order_permits_permutation(items, registry):
@@ -1001,7 +1001,7 @@ def order_sorted_factors(items, symmetry=None, parities=None, registry: Optional
         else:
             r = canonical_order(items, symmetry, parities=parities)
     else:
-        keys = [structural_key(x) for x in items]
+        keys = [order_key(x) for x in items]
         order = list(range(len(items)))
         sign = 0
         for i in range(1, len(order)):
