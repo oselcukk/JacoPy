@@ -314,15 +314,22 @@ _SIBLING = (_sum("c", (2,), Product(kronecker_delta(1, "c"), Power(kronecker_del
             _sum("c", (2,), _ONE))
 
 
+_THREE = ("tangent", "metric_affine", "default")
+
+
 def test_the_5d_b1_sibling_does_not_close_on_the_expanding_paths():
-    # Σ_{c∈(2)} δ^1_c·(δ^1_c)⁻¹ = Σ_{c∈(2)} 1 is false (the summand is 0·0⁻¹): the delta is now 0 under the sum.
-    # Tangent engine only: on the metric-affine engine the counting rule then fires on the untyped Σ_{c∈(2)} 0·0⁻¹
-    # (the suite's positive-typing ratchet; the kernel refuses the chain) -- recorded, not part of this test.
-    closed = _closed(*_SIBLING, ("tangent",))
+    # Σ_{c∈(2)} δ^1_c·(δ^1_c)⁻¹ = Σ_{c∈(2)} 1 is false (the summand is 0·0⁻¹): the delta is 0 under the sum. The
+    # goal gate reads the member c = 2 and refuses the goal before an engine runs (K-SAG F26 round 10e), so the
+    # three engines are asked (before, the metric-affine engine's sum linearity fired on the untyped Σ 0·0⁻¹)
+    closed = _closed(*_SIBLING, _THREE)
     assert [p for p in closed if not p.endswith(":search")] == []
 
 
 def test_the_5d_b1_sibling_does_not_close_by_search():
-    # the search cancels δ^1_c·(δ^1_c)⁻¹ before the delta is read; the inverse stands under the sum over c, so its
-    # condition is one on every member of the family, not on a symbol (K-SAG F26 round 10e): no path closes
-    assert [p for p in _closed(*_SIBLING, ("tangent",)) if p.endswith(":search")] == []
+    # the search cancelled δ^1_c·(δ^1_c)⁻¹ before the delta was read and closed the goal under "δ^1_c is nonzero";
+    # the inverse stands under the sum over c and is judged at its member c = 2: INVALID on every engine
+    assert [p for p in _closed(*_SIBLING, _THREE) if p.endswith(":search")] == []
+    for name, build in ENGINES.items():
+        if name in _THREE:
+            res = prove(*_SIBLING, engine=build(), registry=_REG, method="search", prefer="shortest")
+            assert res.status == "INVALID" and "c = 2" in res.reason, (name, res.status, res.reason)

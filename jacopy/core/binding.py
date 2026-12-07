@@ -543,6 +543,56 @@ def instantiate_binder(node: Expr, value: Expr) -> Expr:
     return substitute(node.body, node.dummy, value)
 
 
+def instances(node: Expr, depth: int, limit: int):
+    """THE instances of what stands under the ``depth`` outermost binders of ``node`` (``node`` is a binder whose
+    body is a binder, ``depth`` deep): ``(instances, complete)``. An instance is ``(assignment, expr)`` — the
+    body with every one of those bound variables replaced by a label its range is known to hold
+    (:func:`jacopy.core.index.members`), and ``assignment`` the ``(dummy, label)`` pairs that give it, outermost
+    first (the dummies as ``node`` writes them). The binders are instantiated from the outermost in
+    (:func:`instantiate_binder`, capture-avoiding), so a range that lists the name of an enclosing binder is read
+    with that name's label (``Σ_{a∈(1,2)} Σ_{c∈(a)}``: ``c`` is 1 under ``a = 1`` and 2 under ``a = 2``); a name
+    no binder binds stays the free name it is. ``complete``: every range was enumerated whole, so the instances
+    are ALL of them. A binder of atom sort has no label to put, and a family of more than ``limit`` instances is
+    not enumerated: then no instance is returned and the answer is not complete."""
+    if depth < 0 or limit < 0:
+        raise JacoPyValueError("instances: depth and limit are not negative")
+    dummies = []
+    cur = node
+    for _ in range(depth):
+        if not is_binder(cur):
+            raise JacoPyTypeError("instances expects a binder nested as deep as asked")
+        dummies.append(cur.dummy)
+        cur = cur.body
+    out: list = []
+    try:
+        complete = _instances(node, tuple(dummies), (), limit, out)
+    except _TooMany:
+        return (), False
+    return tuple(out), complete
+
+
+class _TooMany(Exception):
+    """More instances than the caller's limit (:func:`instances`)."""
+
+
+def _instances(node: Expr, dummies: tuple, assignment: tuple, limit: int, out: list) -> bool:
+    if len(dummies) == len(assignment):
+        if len(out) >= limit:
+            raise _TooMany
+        out.append((assignment, node))
+        return True
+    from jacopy.core.index import members  # noqa: WPS433 - THE enumeration of a range
+
+    if binder_var(node.dummy).sort != "index":
+        return False
+    labels, complete = members(node.range_, limit + 1)
+    for label in labels:
+        inner = instantiate_binder(node, renamed_atom(node.dummy, label.text))
+        if _instances(inner, dummies, assignment + ((dummies[len(assignment)], label),), limit, out) is False:
+            complete = False
+    return complete
+
+
 def push_into_binder(node: Expr, outer: Sequence[Expr], build: Callable[[Expr], Expr]) -> Expr:
     """Move context INTO a binder: ``C[Σ_d body] → Σ_d C[body]`` where
     ``build(body)`` produces ``C[body]`` and ``outer`` are the operands
@@ -767,6 +817,7 @@ __all__ = [
     "fresh_var",
     "fresh_vars_in_order",
     "index_marker",
+    "instances",
     "instantiate_binder",
     "is_binder",
     "keying_marked",

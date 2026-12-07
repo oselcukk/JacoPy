@@ -1,14 +1,16 @@
 """
 Index labels, summation ranges and THE membership judgments.
 
-One module answers the three questions every rule about an indexed sum
-asks, and answers them from typed data, never from the spelling of a
-label:
+One module answers the questions every rule and every judgment about an
+indexed sum asks, and answers them from typed data, never from the
+spelling of a label:
 
 * is this label in this range? — :func:`member`;
 * is every label of this range in that one? — :func:`subset`;
 * is this range empty, and how many labels does it hold? — :func:`empty`,
-  :func:`count`.
+  :func:`count`;
+* which labels is this range known to hold, and are they all of them? —
+  :func:`members`.
 
 Labels. An :class:`IndexLabel` is a POSITION (an integer) or a NAME (a
 symbol). :func:`index_label` is the one constructor from what a caller
@@ -617,6 +619,34 @@ def empty(range_) -> bool:
     return count(range_) == 0
 
 
+def members(range_, limit: Optional[int] = None) -> Tuple[Tuple[IndexLabel, ...], bool]:
+    """THE enumeration judgment: ``(labels, complete)`` — the labels the range is KNOWN to hold, and whether they
+    are all of them. What a statement "for every label of the range" is checked on, one label at a time (the
+    definedness of a power under a sum: :mod:`jacopy.proof.kernel.power_domain`):
+
+    * an explicit range holds the labels it lists, all of them — positions and NAMES alike: a listed name is one
+      label whatever it denotes (two names may denote one position; a statement about every label is asked of
+      each all the same, only the NUMBER of labels is then unknown: :func:`count`);
+    * a frame of declared rank holds the positions ``base … base+rank−1``, all of them;
+    * a frame of undeclared rank is known to hold its first position (a bundle has rank at least 1), and that is
+      not all of them;
+    * the unrestricted range and an opaque range are known to hold no particular label, and nothing is all of
+      them.
+
+    ``limit``: at most that many labels are returned; a range that holds more is not complete."""
+    listed = index_range(range_)
+    if type(listed) is LabelSet:
+        shown = len(listed) if limit is None else min(len(listed), limit)
+        return listed.labels[:shown], shown == len(listed)
+    if isinstance(listed, FrameRange):
+        base, rank = listed.index_base, listed.rank
+        if rank is None:
+            return (IndexLabel(position=base),), False
+        shown = rank if limit is None else min(rank, limit)
+        return tuple(IndexLabel(position=k) for k in range(base, base + shown)), shown == rank
+    return (), False
+
+
 def _position_in_frame(k: int, frame: FrameRange) -> str:
     """Is the position ``k`` one of ``base … base+rank−1``? Below the base it is in no frame. The base itself is
     an index of every frame: a bundle has rank at least 1 (rank 0 is refused when a bundle is built), so "the
@@ -1141,6 +1171,7 @@ __all__ = [
     "leave_site",
     "listed_names",
     "member",
+    "members",
     "mentioned",
     "mute_claims",
     "name_texts",

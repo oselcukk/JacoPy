@@ -26,6 +26,17 @@ of commit `0b00e1b` (2026-09-30).
   on it is `RESIDUAL` and says what it closes under (`closes_if`). The goal gate, the step definedness and the
   proving engine's zero query read the same pairs. A base that does not carry the bound name, and a name no
   binder binds (a parameter: `δ^1_c·(δ^1_c)⁻¹ = 1` for a free `c`), are judged as before.
+- Where the range can be enumerated the family is judged at its members
+  (`jacopy.core.index.members`: an explicit range holds the labels it lists, a frame of declared rank its
+  positions, a frame of undeclared rank its first position for certain; `jacopy.core.binding.instances`
+  instantiates the binders from the outermost in, so `Σ_{a∈(1,2)} Σ_{c∈(a)}` is read with `a`'s value). A member
+  that is zero makes the goal `INVALID` and the reason names it ("the member c = 2 of Σ_c∈(1,2) (δ^1_c**-1)");
+  members that are all defined need no condition (`Σ_{c∈(1)} δ^1_c·(δ^1_c)⁻¹ = Σ_{c∈(1)} 1` closes with none; it
+  closed under "δ^1_c is nonzero"); a member that is a plain symbol is a condition on that member (`g^11`, `g^22`);
+  a compound member is a condition the goal closes under. A family of more than 64 members
+  (`power_domain.INSTANCE_BUDGET`) is not enumerated. Changed verdicts: a sum over the unrestricted range or a
+  frame of undeclared rank whose summand inverts a plain indexed atom (`Σ_{c∈e} g^{cc}·(g^{cc})⁻¹`) closed under
+  one condition and is now `RESIDUAL` with `closes_if` (owner decision: such a family is no plain symbol).
 - A condition recorded about a power as written is judged where the power stands when the result is used under a
   binder (`jacopy.proof.result.standing_requirements`): the cancellation rule's own record and a cited theorem's
   condition "δ^1_c is nonzero" no longer travel as a condition on a bound name. A chain whose steps are stated

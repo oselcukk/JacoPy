@@ -61,8 +61,11 @@ object. A power inside an expression is judged where it stands
 (:func:`expression_conditions`): under binders of a variable it carries —
 ``(δ^1_c)^(−1)`` in the body of ``Σ_{c∈R}`` — it is not one object but a
 family, one member for every value of ``c`` in ``R``, and the sum is an
-object only if every member is. A name no enclosing binder binds is a
-parameter: the power is judged as written, and its condition is the caller's.
+object only if every member is: the members of a range that can be
+enumerated are judged one by one (``c = 2: δ^1_2 is zero``), a family over
+any other range carries one condition on all its members. A name no
+enclosing binder binds is a parameter: the power is judged as written, and
+its condition is the caller's.
 """
 from __future__ import annotations
 
@@ -76,7 +79,8 @@ from jacopy.errors import JacoPyError
 from jacopy.proof.judgment import FULL, Mode, Status, Verdict
 
 __all__ = ["power_domain", "base_value", "is_zero", "expression_conditions", "non_natural_powers", "plain_base",
-           "negative_exponent", "PointVerdict", "family_of", "family_power", "power_conditions", "scoped_powers"]
+           "negative_exponent", "INSTANCE_BUDGET", "PointVerdict", "family_of", "family_power", "member_text",
+           "power_conditions", "scoped_powers"]
 
 
 def plain_base(b) -> bool:
@@ -351,15 +355,32 @@ def non_natural_powers(e: Expr, visited: Optional[set] = None):
     return iter(order)
 
 
+#: how many members ONE power under binders is judged at (the product of the sizes of its binders' ranges). A
+#: family with more members is not enumerated: it is judged as a family (no member is taken for defined)
+INSTANCE_BUDGET = 64
+
+
 @dataclass(frozen=True)
 class PointVerdict(Verdict):
     """The verdict of a power that stands under binders of a variable it carries (``(δ^1_c)^(−1)`` under
     ``Σ_{c∈R}``): ``power`` is the power as it stands in the expression, ``family`` the power inside the binders
-    its verdict depends on (:func:`family_of`), as one node. The verdict of the family as a whole is a condition
-    on every member, and its subject is the family node."""
+    its verdict depends on (:func:`family_of`), as one node. With ``at`` — ``(dummy, label)`` texts, outermost
+    first — the verdict is the one of the MEMBER the power is there, and the subject the judgment returns it with
+    is that member, a closed power (``(δ^1_2)^(−1)`` at ``c = 2``); without, it is the verdict of the family as a
+    whole, a condition on every member, and its subject is the family node."""
 
     power: Optional[Expr] = None
     family: Optional[Expr] = None
+    at: Tuple[Tuple[str, str], ...] = ()
+
+
+def member_text(verdict) -> str:
+    """Where a verdict was read, for a reason's text: ``" (the member c = 2 of Σ_c∈(1,2) (δ^1_c**-1))"`` for the
+    verdict of a member of a power under binders (:class:`PointVerdict`), ``""`` for any other verdict."""
+    if not isinstance(verdict, PointVerdict) or len(verdict.at) < 1:
+        return ""
+    where = ", ".join(f"{name} = {label}" for name, label in verdict.at)
+    return f" (the member {where} of {written(verdict.family)})"
 
 
 def family_power(subject) -> Optional[Power]:
@@ -439,12 +460,53 @@ def _family_conditions(p: Power, keep, family: Expr, registry, mode: Mode):
     ``v`` in ``R``; a cancellation, a zero factor or a contraction elsewhere in the summand rescues no member
     (``0·0^(−1)`` is no object).
 
-    The family is judged as written: defined, undefined or not recognized as the power with its names free is
-    (THE zero judgment reads the base for every value of a free name), and a CONDITIONAL one becomes ONE
-    condition on the whole family, "for every c in R: …", whose subject is the family node — no plain base, so a
-    proof that rests on it is RESIDUAL and closes if the condition holds (Oğuzhan's decision K1 of 2026-12-07:
-    a family is no plain symbol; ``δ^1_c`` under ``Σ_{c∈(1,2)}`` has the member ``δ^1_2 = 0``)."""
+    The members the ranges are known to hold are judged one by one, each a closed object, by
+    :func:`power_domain` (:func:`jacopy.core.binding.instances`: the outermost binder first, at most
+    :data:`INSTANCE_BUDGET` of them):
+
+    * a member that is UNDEFINED makes the power undefined: its verdict is returned alone, naming the member
+      (``at``) — the first one in the order of the ranges;
+    * else a member that is not recognized is returned alone;
+    * when the members are ALL the members (every range enumerated: an explicit range, a frame of declared
+      rank), each CONDITIONAL member's verdict is returned with the member as its subject: the record is about
+      ``g^{11}``, ``g^{22}``, and what reads a record (a plain base, a compound one, the proving engine's zero
+      query) reads a closed object. A family whose range is empty has no member and no condition;
+    * when they are not (the unrestricted range, an opaque one, a frame of undeclared rank beyond its first
+      position, a binder of atom sort, more members than the budget), the family is judged as written: defined,
+      undefined or not recognized as the power with its names free is (THE zero judgment reads the base for
+      every value of a free name), and a CONDITIONAL one becomes ONE condition on the whole family, "for every c
+      in R: …", whose subject is the family node — no plain base, so a proof that rests on it is RESIDUAL and
+      closes if the condition holds (Oğuzhan's decision K1 of 2026-12-07: a family is no plain symbol;
+      ``γ^1_{2c}`` over a frame of undeclared rank has the member ``γ^1_{22} = 0`` when the rank reaches 2)."""
+    from jacopy.core.binding import instances
+    from jacopy.core.index import empty
+
+    if any(empty(b.range_) for b in keep):
+        return ()  # the empty sum: the family has no member
+    try:
+        found, complete = instances(family, len(keep), INSTANCE_BUDGET)
+    except JacoPyError:  # a member that cannot be written (a name held where no substitution reaches): no member
+        found, complete = (), False
+    pending, unrecognized = [], None
+    for assignment, q in found:
+        at = tuple((written(dummy), label.text) for dummy, label in assignment)
+        verdicts = ((q, power_domain(q, registry, mode=mode)),) if isinstance(q, Power) \
+            else expression_conditions(q, registry, mode=mode)
+        for member, verdict in verdicts:
+            here = _standing(verdict, power=p, family=family, at=at)
+            if here.status is Status.UNDEFINED:
+                return ((member, here),)
+            if here.status is Status.UNRECOGNIZED:
+                unrecognized = unrecognized or (member, here)
+            elif here.status is Status.CONDITIONAL:
+                pending.append((member, here))
+    if unrecognized is not None:
+        return (unrecognized,)
+    if complete:
+        return tuple(pending)
     generic = power_domain(p, registry, mode=mode)
+    if generic.status is Status.DEFINED:
+        return tuple(pending)
     here = _standing(generic, power=p, family=family)
     if generic.status is not Status.CONDITIONAL or generic.condition is None:
         return ((p, here),)
@@ -504,9 +566,11 @@ def power_conditions(found, registry, *, mode: Mode, judged: Optional[dict] = No
     * a power no enclosing binder binds a variable of (:func:`family_of`) is one object: its own
       :func:`power_domain` verdict, the power the subject. A name free in the expression is a parameter: a
       condition on it is the caller's (``δ^1_c ≠ 0`` for a free ``c``);
-    * a power under binders of a variable it carries is a family (:func:`_family_conditions`): the subject is the
-      power, or the family node for a condition on the whole family; the verdict is a :class:`PointVerdict`. A
-      power whose variables cannot be read (an expression too deep to walk) is not recognized.
+    * a power under binders of a variable it carries is a family, judged at its members
+      (:func:`_family_conditions`): the verdicts of its members (subject: the member, a closed power; verdict: a
+      :class:`PointVerdict` naming it), or one condition on the whole family (subject: the family node), or
+      nothing when every member is defined. A power whose variables cannot be read (an expression too deep to
+      walk) is not recognized.
 
     The three readers — the goal gate, the step definedness, the proving engine's zero query — read the pairs
     alike: an UNDEFINED verdict refuses, a CONDITIONAL one is recorded about its subject. ``judged`` (shared by a

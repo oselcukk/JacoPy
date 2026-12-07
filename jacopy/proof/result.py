@@ -1475,20 +1475,22 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, engine=None):
     from jacopy.core.numeral import written
     from jacopy.core.trust import note_user_assumption
     from jacopy.proof.judgment import FULL, Status
-    from jacopy.proof.kernel.power_domain import expression_conditions
+    from jacopy.proof.kernel.power_domain import expression_conditions, member_text
 
     pending = []
     for side, e in (("left", lhs), ("right", rhs)):
+        # each power judged where it stands (K-SAG F26 round 10e): under binders of a variable it carries, p is a
+        # MEMBER of the family (a closed power, named by member_text) or the family node
         for p, v in expression_conditions(e, registry, mode=FULL):
             # the reason's text converts no literal over THE literal budget (correction round 5, K-r24)
             if v.status is Status.UNDEFINED:
-                return ("INVALID", f"the {side}-hand side holds {written(p)}, which is undefined: "
+                return ("INVALID", f"the {side}-hand side holds {written(p)}{member_text(v)}, which is undefined: "
                                    f"{undefined_power_reason(p, v.code, registry)}")
             if v.status is Status.UNRECOGNIZED:
                 if v.code in ("unknown_base_kind", "mismatched_base"):
                     continue  # untyped (untyped_goal) or ill-typed (check_goal): judged there
-                return ("RESIDUAL", f"the {side}-hand side holds {written(p)}, whose definedness is not "
-                                    f"recognized ({v.code})")
+                return ("RESIDUAL", f"the {side}-hand side holds {written(p)}{member_text(v)}, whose definedness "
+                                    f"is not recognized ({v.code})")
             if v.status is Status.CONDITIONAL:
                 pending.append((side, p, v))
     if engine is not None:
@@ -1498,8 +1500,8 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, engine=None):
             why = engine_zero_reason(p, registry, engine)
             if why is not None:
                 # the records the zero rests on ride with the reason (K-SAG F26-MEK item 5d, K3)
-                return ("INVALID", GateReason(f"the {side}-hand side holds {written(p)}, which is undefined: {why}",
-                                              gate_requires(why)))
+                return ("INVALID", GateReason(f"the {side}-hand side holds {written(p)}{member_text(v)}, which is "
+                                              f"undefined: {why}", gate_requires(why)))
     for side, p, v in pending:
         note_user_assumption(p, v.condition)
     return None
@@ -1890,11 +1892,12 @@ def certify(
                                stood=stood)
     if bad is not None:
         from jacopy.proof.judgment import Status
+        from jacopy.proof.kernel.power_domain import member_text
 
         where, p, verdict = bad
         return with_opaque_nodes(ProofResult(
             goal=goal, status="RESIDUAL", residual=_difference(lhs, rhs), chain=chain,
-            reason=f"step {where} holds {p._repr_inner()}, which is "
+            reason=f"step {where} holds {p._repr_inner()}{member_text(verdict)}, which is "
                    f"{'undefined' if verdict.status is Status.UNDEFINED else 'not recognized'} "
                    f"({verdict.code}): the chain passes through no object",
             budget=Budget(len(chain), max_steps), generality=generality, owner=owner,
@@ -2539,7 +2542,7 @@ def step_definedness(steps: Sequence[ProofStep], registry, *, engine=None, goal=
     ``after``) of every step — children and side steps included — is judged
     like the goal's (:func:`~jacopy.proof.kernel.power_domain.power_conditions`,
     FULL mode: THE library normal form of the base; a power under binders of
-    a variable it carries is judged as the family it is). A CONDITIONAL verdict is
+    a variable it carries is judged at its members). A CONDITIONAL verdict is
     recorded as a caller assumption into the current reads log (the caller
     wraps the call in :func:`~jacopy.core.registry.track_reads`, so the
     conditions become :func:`step_conditions_step`); the first UNDEFINED or
@@ -2593,6 +2596,9 @@ def step_definedness(steps: Sequence[ProofStep], registry, *, engine=None, goal=
                     if v.status is Status.CONDITIONAL and v.condition is not None:
                         if engine is not None and engine_zero_reason(p, registry, engine) is not None:
                             # the engine of the chain proves the base zero (K5-m): no object
+                            if isinstance(v, PointVerdict):  # of a member: the verdict keeps naming it
+                                return (label, p, PointVerdict(Status.UNDEFINED, "inverse_of_zero_by_engine",
+                                                               power=v.power, family=v.family, at=v.at))
                             return (label, p, Verdict(Status.UNDEFINED, "inverse_of_zero_by_engine"))
                         note_user_assumption(p, v.condition)
                     elif v.status is Status.UNDEFINED:
@@ -2669,8 +2675,8 @@ def standing_requirements(req, stood, lhs: Expr, rhs: Expr):
     a name, the condition is judged again where the power stands:
 
     * a record whose power stood, in the objects the chain passes through, only under binders of its variables
-      (``stood``: :func:`step_definedness`) is dropped — every standing was judged there (the family), and that
-      judgment's records are the result's;
+      (``stood``: :func:`step_definedness`) is dropped — every standing was judged there (its members, or the
+      family), and that judgment's records are the result's;
     * a record about a power that carries an index name the goal does not leave free, and that did not stand so
       (the end of a child step or of a side computation, a theorem whose statement does not show the power), has
       no standing it was judged at: it is kept and returned in ``unplaced`` too, as ``(record, power)`` — the

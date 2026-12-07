@@ -7,8 +7,12 @@ Before this round the definedness judgment read ``δ^1_c`` as a bare symbol that
 "δ^1_c is nonzero" — a condition on every member, plainly false — and the false twins closed on the ordinary
 ``prove`` path (``Σ_{c∈(1,2)} δ^1_c·(δ^1_c)⁻¹ = 1``, metric-affine engine).
 
-* A power under binders of a variable it carries never closes a goal on a condition about a symbol: its condition
-  is one on the whole family, and the goal is RESIDUAL and says what it closes under.
+* A power under binders of a variable it carries never closes a goal on a condition about a symbol. Over a range
+  that can be enumerated (an explicit range, a frame of declared rank) it is judged at every member: a member
+  that is zero makes the goal INVALID and the reason names it; members that are all defined need no condition;
+  a member that is a plain symbol is a condition on that member; a compound member is a condition the goal
+  closes under. Over any other range its condition is one on the whole family, and the goal is RESIDUAL and says
+  what it closes under (a member the range holds for certain is still judged).
 * A name the goal leaves free is a parameter: ``δ^1_c·(δ^1_c)⁻¹ = 1`` closes under "δ^1_c is nonzero" as before.
   Where that result is used under a sum over ``c`` — cited, or as the cancellation rule's own record — the
   condition is judged again where the power stands.
@@ -146,20 +150,146 @@ def _family(c):
     }
 
 
+def _true(c, a):
+    """True statements over ranges that are enumerated: every member is defined, nothing is assumed."""
+    d = kronecker_delta(1, c)
+    return {
+        "Σ_{c∈(1)} δ^1_c·(δ^1_c)⁻¹ = Σ 1": (_sum(c, (1,), _bb(d)), _sum(c, (1,), _ONE)),
+        "Σ_{a∈(1)} Σ_{c∈(1)} δ^a_c·(δ^a_c)⁻¹": (
+            _sum(a, (1,), _sum(c, (1,), _bb(kronecker_delta(a, c)))), _sum(a, (1,), _sum(c, (1,), _ONE))),
+        "Σ_{a∈(1)} Σ_{c∈(a)} δ^1_c·(δ^1_c)⁻¹": (
+            _sum(a, (1,), _sum(c, (a,), _bb(d))), _sum(a, (1,), _sum(c, (a,), _ONE))),
+        "Σ_{c∈(1,2)} (δ^1_c + 1)·(δ^1_c + 1)⁻¹ = Σ 1": (
+            _sum(c, (1, 2), _bb(Sum(d, _ONE))), _sum(c, (1, 2), _ONE)),
+        "the innermost binder of a name binds it: Σ_{c∈(2,3)} Σ_{c∈(1)}": (
+            _sum(c, (2, 3), _sum(c, (1,), _bb(d))), _sum(c, (2, 3), _sum(c, (1,), _ONE))),
+    }
+
+
 _FALSE_TAGS = tuple(_false("c", "a"))
 _FAMILY_TAGS = tuple(_family("c"))
-#: the twins whose sum does not hold the position 1: there the delta is read as 0 under the sum, and on the
-#: metric-affine engine the sum-linearity rule then fires on the untyped ``Σ_{c∈(2)} 0·0⁻¹`` (the suite's
-#: positive-typing ratchet; the kernel refuses the chain). Asked of the two other engines
-_UNTYPED_ON_THE_WAY = ("over (2)", "over (2,3)", "Σ_{c∈(2)} f·δ^1_c·(δ^1_c)⁻¹ = Σ f")
+_TRUE_TAGS = tuple(_true("c", "a"))
 
 
 @pytest.mark.parametrize("names", NAMES, ids=lambda n: "".join(n))
 @pytest.mark.parametrize("tag", _FALSE_TAGS)
 def test_a_false_twin_under_a_binder_closes_on_no_path(tag, names):
     lhs, rhs, _ = _false(*names)[tag]
-    engines = ("tangent", "default") if tag in _UNTYPED_ON_THE_WAY else tuple(ENGINES)
-    assert _closed(lhs, rhs, engines) == []
+    assert _closed(lhs, rhs) == []
+
+
+@pytest.mark.parametrize("names", NAMES, ids=lambda n: "".join(n))
+@pytest.mark.parametrize("tag", _FALSE_TAGS)
+def test_a_false_twin_is_invalid_and_names_the_member(tag, names):
+    lhs, rhs, member = _false(*names)[tag]
+    for key, res in _results(lhs, rhs).items():
+        assert res.status == "INVALID", (key, res.status, res.reason)
+        assert f"the member {member} of " in res.reason, (key, res.reason)
+
+
+@pytest.mark.parametrize("names", NAMES, ids=lambda n: "".join(n))
+@pytest.mark.parametrize("tag", _TRUE_TAGS)
+def test_a_true_statement_over_an_enumerated_range_closes_with_no_condition(tag, names):
+    lhs, rhs = _true(*names)[tag]
+    for key, res in _results(lhs, rhs).items():
+        assert res.status == "CLOSED" and _nonzero(res) == [], (key, res.status, res.reason, _nonzero(res))
+    assert len(_closed(lhs, rhs)) == 15
+
+
+@pytest.mark.parametrize("name", [n[0] for n in NAMES])
+def test_a_plain_member_is_a_condition_on_that_member(name):
+    # every member defined or a plain symbol: the goal closes, and each record is about one member
+    gcc = MA.inverse_metric_component(_G2, _E2, name, name)
+    gam = anholonomy_coefficient(_E2, 1, 1, name)
+    for lhs, rhs, members in (
+            (_sum(name, _E2, _bb(gcc)), _sum(name, _E2, _ONE), ("g^11", "g^22")),
+            (_sum(name, (2,), _bb(gam)), _sum(name, (2,), _ONE), ("γ^1_12",)),
+            # a range that lists a name: the member c = 1 is defined, the member c = n is the parameter's
+            (_sum(name, (1, "n"), _bb(kronecker_delta(1, name))), _sum(name, (1, "n"), _ONE), ("δ^1_n",))):
+        for key, res in _results(lhs, rhs, ("tangent", "default")).items():
+            assert res.status == "CLOSED", (key, res.status, res.reason)
+            assert [any(f"{m} is nonzero" in text for text in _nonzero(res)) for m in members] == [True] * len(members)
+            assert len(_nonzero(res)) == len(members), (key, _nonzero(res))
+
+
+@pytest.mark.parametrize("name", [n[0] for n in NAMES])
+def test_a_compound_member_is_a_condition_the_goal_closes_under(name):
+    # e_c(f), g(e_c, e_c), ⟨e^c, X⟩ may be zeros no judge shows: one condition per member, RESIDUAL
+    from jacopy.central.objects.metric import metric
+
+    e = _E2.field(name)
+    for base in (e(_F), metric("g", bundle=_TB2)(e, e), Pairing(_E2.dual().field(name), _X)):
+        lhs, rhs = _sum(name, _E2, _bb(base)), _sum(name, _E2, _ONE)
+        assert _closed(lhs, rhs) == []
+        for key, res in _results(lhs, rhs).items():
+            assert res.status == "RESIDUAL" and len(res.closes_if) == 2, (key, res.status, len(res.closes_if))
+
+
+@pytest.mark.parametrize("name", [n[0] for n in NAMES])
+def test_ranges_and_their_members(name):
+    d = kronecker_delta(1, name)
+    six = frame("e", bundle=TangentBundle(dim=6))
+    zero_based = frame("w", bundle=_TB2, index_base=0)
+
+    def status(lhs, rhs):
+        return prove(lhs, rhs, engine=tangent_engine(registry=_REG), registry=_REG)
+
+    # a frame of undeclared rank holds its first position for certain: a zero there is refused
+    res = status(_sum(name, _EN, _bb(Sum(d, Integer(-1)))), _sum(name, _EN, _ONE))
+    assert res.status == "INVALID" and f"the member {name} = 1 of " in res.reason
+    # the declared index base is read: the members of a frame of rank 2 and base 0 are 0 and 1
+    res = status(_sum(name, zero_based, _bb(kronecker_delta(0, name))), _sum(name, zero_based, _ONE))
+    assert res.status == "INVALID" and f"the member {name} = 1 of " in res.reason
+    # the empty range has no member: nothing is refused, whatever the base
+    zero = Sum(d, Product(Integer(-1), d))
+    assert status(_sum(name, (), _inv(zero)), _sum(name, (), _inv(zero))).status != "INVALID"
+    # more members than the budget: not enumerated, judged as a family (36 members are, 216 are not)
+    a, b = ("p", "q") if name not in ("p", "q") else ("r", "s")
+    nest = lambda body: _sum(a, six, _sum(b, six, _sum(name, six, body)))  # noqa: E731
+    res = status(nest(_bb(kronecker_delta(a, name))), nest(_ONE))
+    assert res.status == "INVALID" and f"the member {a} = 1, {name} = 2 of " in res.reason
+    res = status(nest(_bb(Sum(kronecker_delta(a, name), kronecker_delta(b, name)))), nest(_ONE))
+    assert res.status == "RESIDUAL" and len(res.closes_if) == 1 and "for every " in res.closes_if[0].name
+
+
+def test_the_enumeration_judgment():
+    from jacopy.core.index import IndexLabel, members
+
+    pos, nm = (lambda k: IndexLabel(position=k)), (lambda s: IndexLabel(name=s))
+    assert members((1, 2)) == ((pos(1), pos(2)), True)
+    assert members(()) == ((), True)
+    assert members((1, "n")) == ((pos(1), nm("n")), True)  # a listed name is a label of the range
+    assert members(_E2) == ((pos(1), pos(2)), True)
+    assert members(frame("w", bundle=_TB2, index_base=0)) == ((pos(0), pos(1)), True)
+    assert members(_EN) == ((pos(1),), False)  # the first position is certain, the rank is not declared
+    assert members(None) == ((), False) and members(object()) == ((), False)
+    assert members((1, 2, 3), limit=2) == ((pos(1), pos(2)), False)
+    assert members(frame("e", bundle=TangentBundle(dim=6)), limit=2) == ((pos(1), pos(2)), False)
+
+
+def test_instances_are_taken_from_the_outermost_binder_in():
+    from jacopy.core.binding import instances
+
+    body = Product(kronecker_delta("a", "c"), kronecker_delta(1, "c"))
+    node = _sum("a", (1, 2), _sum("c", ("a",), body))
+    got, complete = instances(node, 2, 64)
+    assert complete and [tuple((d.name, lab.text) for d, lab in at) for at, _ in got] == [
+        (("a", "1"), ("c", "1")), (("a", "2"), ("c", "2"))]
+    assert [x for _, x in got] == [Product(_ONE, _ONE), Product(_ONE, kronecker_delta(1, 2))]
+    assert instances(node, 1, 64)[0][0][1] == _sum("c", (1,), Product(kronecker_delta(1, "c"), kronecker_delta(1, "c")))
+    assert instances(node, 2, 1) == ((), False)  # over the limit: not enumerated
+    assert instances(_sum("c", _EN, body), 1, 64)[1] is False
+    assert instances(_sum("c", (), body), 1, 64) == ((), True)
+    # a listed name no binder binds stays the free name it is
+    (at, inst), = instances(_sum("c", ("n",), kronecker_delta(1, "c")), 1, 64)[0]
+    assert inst == kronecker_delta(1, "n")
+
+
+@pytest.mark.xfail(strict=True, reason="the anholonomy coefficient's substitution builds the raw atom γ^1_11 (value 0) "
+                   "past its constructor: the member c = 1 reads as a symbol (K-SAG F26 round 10e, next commit)")
+def test_a_member_is_the_object_the_constructor_builds():
+    gam = anholonomy_coefficient(_E2, 1, 1, "c")
+    assert _closed(_sum("c", (1, 2), _bb(gam)), _sum("c", (1, 2), _ONE)) == []
 
 
 @pytest.mark.parametrize("names", NAMES, ids=lambda n: "".join(n))
@@ -225,11 +355,19 @@ def _citing_engines(theorem):
 @pytest.mark.parametrize("name", [n[0] for n in NAMES])
 def test_a_theorem_about_a_free_name_cited_under_a_sum_over_it_closes_no_false_twin(name):
     lhs, rhs, _, theorem = _inverse_theorem(name)
-    for rng in ((1, 2), (2,), _E2, _EN, None):
+    for rng, verdict in (((1, 2), "INVALID"), ((2,), "INVALID"), (_E2, "INVALID"), (_EN, "RESIDUAL"), (None, "RESIDUAL")):
         for en, eng in _citing_engines(theorem).items():
             for p, kw in METHODS.items():
                 res = prove(_sum(name, rng, lhs), _sum(name, rng, rhs), engine=eng, registry=_REG, **kw)
-                assert res.status != "CLOSED", (rng, en, p)
+                assert res.status == verdict, (rng, en, p, res.status)
+                if verdict == "RESIDUAL":  # the family's condition, not the theorem's about a bound name
+                    assert len(res.closes_if) == 1 and _nonzero(res) == [res.closes_if[0].name]
+    # over a range whose every member is defined the citation closes the goal, and the theorem's condition on
+    # its parameter is not carried under the binder
+    for en, eng in _citing_engines(theorem).items():
+        for p, kw in METHODS.items():
+            res = prove(_sum(name, (1,), lhs), _sum(name, (1,), rhs), engine=eng, registry=_REG, **kw)
+            assert res.status == "CLOSED" and _nonzero(res) == [], (en, p, res.status, _nonzero(res))
     # its own statement still closes, under the condition on the parameter
     for en, eng in _citing_engines(theorem).items():
         res = prove(lhs, rhs, engine=eng, registry=_REG)
@@ -295,9 +433,50 @@ def test_the_step_definedness_reads_a_chain_stated_on_sites_in_the_running_expre
             with track_reads() as log:
                 assert step_definedness(steps, _REG, goal=goal) is None
             subjects[how] = [x.subject for x in facts_from_log(log) if isinstance(x, UserDeclaration)]
-    # as stated the family is the power under the sum over c alone (a looks free); in the goal it stands under both
-    assert subjects["as stated"] == [_sum(c, (1,), power)]
-    assert subjects["in the goal"] == [_sum(a, (1,), _sum(c, (1,), power))]
+    # as stated the power stands under the sum over c alone (a looks free): its member c = 1 is (δ^a_1)⁻¹, a
+    # condition on a "parameter" a. In the goal it stands under both sums: the one member is 1⁻¹, nothing to record
+    assert subjects["as stated"] == [_inv(kronecker_delta(a, 1))]
+    assert subjects["in the goal"] == []
+    # a member that is undefined is returned with its name: a step that passes through the same sum with a over
+    # (1,2) holds (δ^2_1)⁻¹ at a = 2, c = 1
+    from jacopy.proof.step import ProofStep
+
+    wide = _sum(a, (1, 2), inner)
+    with registry_context(_REG):
+        _, member, verdict = step_definedness(
+            (ProofStep(wide, wide, rule="restated", justification="the same object"),), _REG, goal=(wide, wide, 1))
+    assert member == _inv(kronecker_delta(2, 1)) and verdict.at == ((a, "2"), (c, "1"))
+
+
+@pytest.mark.parametrize("name", [n[0] for n in NAMES])
+def test_the_proving_engines_zero_query_reads_a_member(name):
+    # a caller's rule makes g^22 zero: only the engine that holds it knows. The query is asked of the member, a
+    # closed object, and the goal is refused naming it; without the rule each member is a condition of its own
+    from jacopy.packages.metric_affine.metric import InverseMetricComponent
+    from jacopy.proof.expansion import Definition
+
+    class G22Vanishes(Definition):
+        name = "caller: g^22 = 0"
+        role = "assumption"
+        anchor = InverseMetricComponent
+
+        def matches(self, expr):
+            return isinstance(expr, InverseMetricComponent) and expr.index_names == ("2", "2")
+
+        def rewrite(self, expr):
+            return _ZERO
+
+    lhs = _sum(name, _E2, _bb(MA.inverse_metric_component(_G2, _E2, name, name)))
+    rhs = _sum(name, _E2, _ONE)
+    for kw in METHODS.values():
+        plain = MA.metric_affine_engine(registry=_REG)
+        res = prove(lhs, rhs, engine=plain, registry=_REG, **kw)
+        assert res.status == "CLOSED" and len(_nonzero(res)) == 2
+        knowing = MA.metric_affine_engine(registry=_REG)
+        knowing.register(G22Vanishes())
+        res = prove(lhs, rhs, engine=knowing, registry=_REG, **kw)
+        assert res.status == "INVALID" and f"the member {name} = 2 of " in res.reason, (res.status, res.reason)
+        assert "the engine proving the goal proves it zero" in res.reason
 
 
 def test_the_cancellation_rules_own_record_is_judged_where_the_power_stands():
