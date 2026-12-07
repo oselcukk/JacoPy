@@ -84,9 +84,13 @@ class SNBivectorExactEvalDefinition(Definition):
     """``[π,π](df, dg, dh) → 2·Σ_cyc π(df, d π(dg, dh))`` — the
     evaluation view of the Schouten square of an atomic bivector on
     EXACT 1-forms (guarded; the general version has extra ``dα``
-    terms)."""
+    terms).
+
+    Source: McMillan (2011), a doctoral dissertation (not a refereed
+    journal), Sect. 3.1.1, p. 15."""
 
     anchor = MultiEval
+    source = bib_cite("McMillan2011", "Sect. 3.1.1, p. 15")
 
     def __init__(self, structure: PoissonStructure) -> None:
         self._structure = structure
@@ -527,7 +531,10 @@ def prove_poisson_jacobi(
             f"Poisson ({P.pi._repr_inner()}): [π, π]_SN = 0",
         ),
         notes="Jacobi ⟺ [π,π]_SN = 0, mechanized on the generators",
-        source=bib_cite("Math595Midterm2026", "Question 2(h)"),
+        source=(
+            bib_cite("KosmannSchwarzbach2008", "Proposition 1"),
+            bib_cite("Marle2008", "Prop. 6.1.2"),
+        ),
     ).with_structural_requires(registry)
     return certify(goal, chain, registry=registry, theorem=theorem,
                    oracle_kw={"source": "prove_poisson_jacobi"})

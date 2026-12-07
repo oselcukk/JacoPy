@@ -275,7 +275,7 @@ class TestEdgeCaseAudit:
 
 
 class TestQ3TildeIdentities:
-    """Midterm Q3, tilde half (5.D.2): Cartan relations for a vector
+    """Calculus identities, tilde half (5.D.2): Cartan relations for a vector
     field + the three algebroid-calculus identities in the tilde
     world. Magic and [L̃, ι̃] are definitional (general 1-forms); the
     three displayed identities carry the Jacobi obstruction and close
@@ -416,7 +416,7 @@ class TestMixedWorldTypeGuards:
 class TestGeneralSNEval:
     """Phase 5.E.2: the general (anchor-defect) evaluation view of
     [π,π] — consistency with the exact Σ_cyc view, and the general
-    Q3 tilde identities it unlocks."""
+    tilde calculus identities it unlocks."""
 
     def test_views_agree_on_exacts(self, setup):
         """2⟨dh, [π♯df,π♯dg] − π♯[df,dg]⟩ = 2Σ_cyc π(df, dπ(dg,dh)),

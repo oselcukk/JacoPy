@@ -105,7 +105,9 @@ def test_incomplete_fields_are_refused_by_name():
     with pytest.raises(TypeError, match="family name, initials"):
         register_reference("Doe2026", authors=("Doe",), title="T", year="2026", kind="unpublished")
     with pytest.raises(TypeError, match="fields are those of"):
-        register_reference("Doe2026", **DOE, publisher="X")
+        register_reference("Doe2026", **DOE, isbn="X")  # not a Reference field ("publisher" is, for kind "book")
+    with pytest.raises(ValueError, match="needs publisher"):
+        register_reference("Doe2027", authors=(("Doe", "J."),), title="T", year="2027", kind="book")
     assert user_references() == ()
 
 

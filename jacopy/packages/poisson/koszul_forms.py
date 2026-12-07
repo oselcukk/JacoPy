@@ -162,7 +162,10 @@ class KoszulBracketDefinition(Definition):
     canonical definition."""
 
     anchor = KoszulBracket
-    source = cite("Math595Midterm2026", "Question 2")
+    source = (
+        cite("KosmannSchwarzbach2008", "Eq. (1.2)"),
+        cite("CatalOzerDoganYetismisoglu2024", "Eqs. (6.7)–(6.8) with (6.23), p = 1"),
+    )
 
     def __init__(self, structure: PoissonStructure) -> None:
         self._structure = structure

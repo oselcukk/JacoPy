@@ -11,6 +11,22 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (K-SAG side lane: course-material citations replaced by publications)
+
+- The Poisson, symplectic and tilde rules no longer cite course material: they cite Kosmann-Schwarzbach (2008),
+  Marle (2008), Cannas da Silva (2006), McMillan (2011, a doctoral dissertation) and Çatal-Özer et al. (2024) at
+  the place checked against the work. Two of them state a convention difference: the declared `π = ω⁻¹` (opposite
+  sign convention for ω in Kosmann-Schwarzbach (2008), Sect. 7.4) and the decomposable multivector interior (reverse
+  composition order in Marle (2008), Sect. 4.2.3). `ι̃_α f → 0` is marked as a library convention. The derivator
+  keeps its Çatal-Özer et al. (2024) citation only. The SN evaluation on exact forms and the decomposable
+  multivector interior now carry a source. A source stays metadata only: no verdict changes.
+- The two course-material entries are removed from `BIBLIOGRAPHY`;
+  `KosmannSchwarzbach2004` gains its last page and DOI. New reference kind `"book"` (`publisher`, `series`,
+  `series_number`).
+- Equation numbers of an unpublished manuscript in the exceptional-twist modules are written "manuscript Eq. (…)"
+  and the manuscript is named "unpublished manuscript (in preparation)".
+- The tangent calculus-identity tests now live in `tests/test_tangent_calculus_identities.py` (file renamed).
+
 ### Added (K-SAG side lane: a caller's own references)
 
 - `jacopy.register_reference(key, *, authors, title, year, kind=…, …)` (also in `jacopy.bibliography`) registers
@@ -1189,8 +1205,8 @@ subclasses"):
 - The package pull-outs of the Poisson pairing, the Nambu sharp and the Koszul bracket are THE
   `scalar_split`: a function declared `NonCommuting` is never moved past a form (T5-D2, merge).
 - The tilde calculus grades an application of any other operator by THE typing (`X(g)` is a tilde
-  0-form), so `L̃_{df} d̃(X(g))` is no longer the ill-typed Koszul bracket `[df, d̃(X(g))]_π`; the Q3
-  tilde provers reach their cited Jacobi instance again (merge).
+  0-form), so `L̃_{df} d̃(X(g))` is no longer the ill-typed Koszul bracket `[df, d̃(X(g))]_π`; the
+  tilde calculus-identity provers reach their cited Jacobi instance again (merge).
 - The Koszul bracket's typing unifies both operands' bundles; a numeral head of a partial
   evaluation is the zero of the space its fixed values give it (merge).
 - `LieDCommutationDefinition`'s foundational derivation no longer raises `TypeError`; package

@@ -197,7 +197,7 @@ class SymplecticHamiltonianDefinition(Definition):
       slots the FIRST fires (deterministic)."""
 
     anchor = (Act, MultiEval)
-    source = bib_cite("Math595Midterm2026", "Question 2")
+    source = bib_cite("CannasDaSilva2006", "Sect. 18.1, Definition 18.1")
 
     def __init__(self, structure: SymplecticStructure, registry=None) -> None:
         self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
@@ -272,7 +272,7 @@ class SymplecticClosedDeclaration(Definition):
     (node form and evaluated head form)."""
 
     role = "assumption"  # a declared axiom, not a definition
-    source = bib_cite("Math595Midterm2026", "Question 2")
+    source = bib_cite("CannasDaSilva2006", "Sect. 1.3, Definition 1.5")
 
     anchor = (Act, MultiEval)
 
@@ -323,10 +323,23 @@ class SymplecticClosedDeclaration(Definition):
 
 class SharpFlatIdentityDeclaration(Definition):
     """``π♯(ι_X ω) → X`` — the primitive face of the DECLARED
-    compatibility ``π = ω⁻¹`` (sharp ∘ flat = id)."""
+    compatibility ``π = ω⁻¹`` (sharp ∘ flat = id).
+
+    Convention: JacoPy's π = ω⁻¹ means π♯(ι_X ω) = X with
+    (ι_X ω)(Y) = ω(X,Y) and ⟨β, π♯α⟩ = π(α,β); this is the convention
+    of Kosmann-Schwarzbach (2008), Sect. 7.4, with ω replaced by −ω
+    (there ι_X ω = −ω♭(X), ω♭ = (π♯)⁻¹)."""
 
     role = "assumption"  # a declared axiom, not a definition
-    source = bib_cite("Math595Midterm2026", "Question 2")
+    source = bib_cite(
+        "KosmannSchwarzbach2008",
+        "Sect. 7.4 (opposite sign convention for ω)",
+        note=(
+            "JacoPy's π = ω⁻¹ means π♯(ι_X ω) = X with (ι_X ω)(Y) = ω(X,Y) and ⟨β, π♯α⟩ = π(α,β); "
+            "this is the convention of Kosmann-Schwarzbach (2008), Sect. 7.4, with ω replaced by −ω "
+            "(there ι_X ω = −ω♭(X), ω♭ = (π♯)⁻¹)."
+        ),
+    )
 
     anchor = SharpVF
 

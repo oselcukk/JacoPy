@@ -218,10 +218,14 @@ def lie_tilde(P: PoissonStructure, alpha: Expr):
 class TildeInteriorActDefinition(Definition):
     """``ι̃_α`` on the degenerate tilde degrees: scalars die,
     tilde-1-forms (vector fields) evaluate —
-    ``ι̃_α f → 0``, ``ι̃_α X → ⟨X, α⟩``."""
+    ``ι̃_α f → 0``, ``ι̃_α X → ⟨X, α⟩``.
+
+    The degree-1 part is the cited place (``ι̃_ω V = ι_V ω``); the
+    degree-0 part ``ι̃_α f → 0`` is a library convention (no source
+    states it)."""
 
     anchor = Act
-    source = bib_cite("Math595Midterm2026", "Question 3")
+    source = bib_cite("CatalOzerDoganYetismisoglu2024", "Eq. (6.7)")
 
     def __init__(
         self,

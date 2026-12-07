@@ -1,4 +1,4 @@
-"""Audit 0b00e1b-FULL — proof trust (guideline 15e: re-using proven
+"""Audit 0b00e1b-FULL — proof trust (project specification item 15e: re-using proven
 results is only as good as the cited record).
 
 * P0-3 ≡ M1X-2 (with K2-16): registry declarations are requirements of

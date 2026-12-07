@@ -601,7 +601,6 @@ class DerivatorExpansionDefinition(Definition):
 
     anchor = Derivator
     source = (
-        cite("Math595Midterm2026", "Question 3"),
         cite("CatalOzerDoganYetismisoglu2024", "Eq. (4.39)"),
     )
 

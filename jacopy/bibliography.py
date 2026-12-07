@@ -55,8 +55,10 @@ class Reference:
 
     ``authors`` is a tuple of ``(family name, initials)`` pairs, e.g.
     ``("Liu", "Z.-J.")``. ``kind`` selects the APA template:
-    ``"article"``, ``"preprint"``, ``"thesis"`` or ``"unpublished"``
-    (material without a publisher).
+    ``"article"``, ``"preprint"``, ``"thesis"``, ``"book"`` (a published
+    book or lecture-note volume: ``publisher``, optionally ``series`` and
+    ``series_number``) or ``"unpublished"`` (material without a
+    publisher).
     """
 
     key: str
@@ -88,6 +90,12 @@ class Reference:
     in_text_title: str = ""
     #: an open question about the identification (shown in the docs)
     caveat: str = ""
+    #: book: the publisher
+    publisher: str = ""
+    #: book: the series it appears in ("Lecture Notes in Mathematics")
+    series: str = ""
+    #: book: its number in that series
+    series_number: str = ""
 
     @property
     def has_pdf(self) -> bool:
@@ -242,10 +250,14 @@ BIBLIOGRAPHY = {
             kind="article",
             journal="Letters in Mathematical Physics",
             volume="69",
-            pages="61",
+            pages="61–87",
+            doi="10.1007/s11005-004-0608-8",
             arxiv="math/0312524",
-            secondary="Çatal-Özer et al. (2025) ref. [67]; Çatal-Özer et al. (2024) ref. [90] (no local PDF)",
-            missing=("issue", "last page", "doi"),
+            secondary=(
+                "Çatal-Özer et al. (2025) ref. [67]; Çatal-Özer et al. (2024) ref. [90]; last page and DOI "
+                "from the arXiv abstract page of math/0312524 (journal reference, DOI) (no local PDF)"
+            ),
+            missing=("issue",),
             caveat=(
                 "AMBIGUOUS: the code cites 'Kosmann-Schwarzbach 1996' (derived "
                 "brackets); no local source lists a 1996 work, only this 2004 one"
@@ -277,31 +289,72 @@ BIBLIOGRAPHY = {
             secondary="Çatal-Özer et al. (2022) ref. [16] (no local PDF)",
         ),
         _r(
-            key="Math595Midterm2026",
-            alias="Midterm",
-            authors=(),
-            year="2026",
-            title="Math 595 midterm, Spring 2026",
-            in_text_title="Math 595 Midterm, Spring 2026",
-            kind="unpublished",
-            description="Unpublished course examination, Gebze Technical University",
-            pdf="Math 595 - Midterm Spring 2026 GTU.pdf",
-            # the PDF names no author; the institution is from the file name
-            missing=("author",),
+            key="KosmannSchwarzbach2008",
+            authors=(("Kosmann-Schwarzbach", "Y."),),
+            year="2008",
+            title="Poisson manifolds, Lie algebroids, modular classes: A survey",
+            kind="article",
+            journal="SIGMA",
+            volume="4",
+            article_number="005",
+            doi="10.3842/SIGMA.2008.005",
+            arxiv="0710.3098",
+            secondary=(
+                "arXiv:0710.3098v3 (16 Jan 2008), first page; DOI from the arXiv abstract page "
+                "(no local PDF)"
+            ),
         ),
         _r(
-            key="Math595Guideline",
-            alias="Guideline",
-            authors=(),
-            year="n.d.",
-            # the PDF has no title page, author or date (its metadata title
-            # is a Google Docs template name); title from the file name
-            title="Math 595 – JacoPy",
-            in_text_title="Math 595 – JacoPy",
-            kind="unpublished",
-            description="Unpublished course project guidelines",
-            pdf="Math 595 -JacoPy.pdf",
-            missing=("author", "date", "title (taken from the file name)"),
+            key="Marle2008",
+            authors=(("Marle", "C.-M."),),
+            year="2008",
+            title="Calculus on Lie algebroids, Lie groupoids and Poisson manifolds",
+            kind="article",
+            journal="Dissertationes Mathematicae",
+            volume="457",
+            arxiv="0806.0919",
+            secondary=(
+                "arXiv:0806.0919v3 (29 Sep 2008); journal reference from the arXiv abstract page: "
+                "'Dissertationes Mathematicae 457, Institute of mathematics, Polish Academy of Sciences, "
+                "Warszawa 2008' (no local PDF)"
+            ),
+            missing=("pages", "doi"),
+            caveat=(
+                "the journal reference is the author-supplied one of the arXiv abstract page; the "
+                "page and section numbers cited from this work are those of arXiv v3"
+            ),
+        ),
+        _r(
+            key="McMillan2011",
+            authors=(("McMillan", "A. F."),),
+            year="2011",
+            title="On embedding singular Poisson spaces",
+            kind="thesis",
+            description="Doctoral dissertation",
+            institution="University of California, Berkeley",
+            arxiv="1108.2207",
+            secondary="arXiv:1108.2207v1 (10 Aug 2011); title page: Spring 2011 (no local PDF)",
+        ),
+        _r(
+            key="CannasDaSilva2006",
+            authors=(("Cannas da Silva", "A."),),
+            year="2006",
+            title="Lectures on symplectic geometry",
+            kind="book",
+            publisher="Springer-Verlag",
+            series="Lecture Notes in Mathematics",
+            series_number="1764",
+            description="Author's revision of January 2006",
+            secondary=(
+                "author's revision hosted at math.mit.edu (cover: 'revised January 2006', 'Published by "
+                "Springer-Verlag as number 1764 of the series Lecture Notes in Mathematics') (no local PDF)"
+            ),
+            missing=("ISBN", "doi", "printed page numbers"),
+            caveat=(
+                "read in the author's revision of January 2006; the printed Lecture Notes edition "
+                "(year, ISBN, DOI, page numbers) was not seen, so it is cited by section and "
+                "definition number only"
+            ),
         ),
     )
 }
@@ -332,7 +385,7 @@ _USER_REFERENCES: dict = {}
 _USER_ALIASES: dict = {}
 
 #: the APA templates a :class:`Reference` may select
-REFERENCE_KINDS = ("article", "preprint", "thesis", "unpublished")
+REFERENCE_KINDS = ("article", "preprint", "thesis", "book", "unpublished")
 
 _REGISTER_HINT = ("register it with jacopy.register_reference(key, authors=((family, initials), ...), "
                   "title=..., year=..., kind=...) and cite it with jacopy.bibliography.cite(key, locator)")
@@ -397,10 +450,11 @@ def _check_reference(ref: Reference) -> None:
         "pages": ref.pages, "article_number": ref.article_number, "doi": ref.doi, "arxiv": ref.arxiv,
         "institution": ref.institution, "description": ref.description, "pdf": ref.pdf,
         "pdf_version": ref.pdf_version, "secondary": ref.secondary, "alias": ref.alias,
-        "in_text_title": ref.in_text_title, "caveat": ref.caveat,
+        "in_text_title": ref.in_text_title, "caveat": ref.caveat, "publisher": ref.publisher,
+        "series": ref.series, "series_number": ref.series_number,
     }
     needed = {"article": ("journal",), "preprint": ("arxiv",),
-              "thesis": ("institution", "description"), "unpublished": ()}[ref.kind]
+              "thesis": ("institution", "description"), "book": ("publisher",), "unpublished": ()}[ref.kind]
     lacking = [f for f in needed if not values[f]]
     if lacking:
         raise ValueError(
@@ -422,7 +476,9 @@ def register_reference(key, *, authors=None, title=None, year=None, replace: boo
     initials)`` pairs, ``title`` in sentence case, ``year`` (``"2026"``;
     an ``int`` is accepted), ``kind`` (``"article"`` — the default, needs
     ``journal`` — ``"preprint"`` (needs ``arxiv``), ``"thesis"`` (needs
-    ``institution`` and ``description``) or ``"unpublished"``), and
+    ``institution`` and ``description``), ``"book"`` (needs
+    ``publisher``; optionally ``series`` and ``series_number``) or
+    ``"unpublished"``), and
     optionally ``journal``, ``volume``, ``issue``, ``pages``,
     ``article_number``, ``doi``, ``arxiv``, ``alias`` … A ready
     :class:`Reference` may be passed instead of ``key`` and the fields.
@@ -921,6 +977,19 @@ def apa_reference(key_or_ref, style: str = "plain") -> str:
         desc = f"[{ref.description}, {ref.institution}]"
         tail = f" arXiv. {url}" if url else ""
         return f"{head}{it(esc(ref.title))} {esc(desc)}.{tail}"
+    if ref.kind == "book":
+        # APA 7 book in a series: Title (Series, Vol. n) [description]. Publisher.
+        series = ""
+        if ref.series:
+            series = f" ({ref.series}, Vol. {ref.series_number})" if ref.series_number else f" ({ref.series})"
+        desc = f" [{ref.description}]" if ref.description else ""
+        body = f"{head}{it(esc(ref.title))}{esc(series)}{esc(desc)}. {esc(_end(ref.publisher))}"
+        if gaps:
+            names = ", ".join("DOI" if g == "doi" else g for g in gaps)
+            body += " " + esc(f"[{names} not in source]")
+        if ref.doi:
+            body += f" https://doi.org/{ref.doi}"
+        return body
     # unpublished material with an author
     desc = f" [{ref.description}]" if ref.description else ""
     return f"{head}{it(esc(ref.title))}{esc(desc)}."
@@ -1018,6 +1087,15 @@ def bibtex_entry(key_or_ref) -> str:
         etype = "thesis"
         fields.append(("type", "phdthesis"))
         fields.append(("institution", ref.institution))
+    elif ref.kind == "book":
+        etype = "book"
+        fields.append(("publisher", ref.publisher))
+        if ref.series:
+            fields.append(("series", ref.series))
+        if ref.series_number:
+            fields.append(("number", ref.series_number))
+        if ref.description:
+            fields.append(("note", ref.description))
     else:
         etype = "unpublished"
         if ref.description:
