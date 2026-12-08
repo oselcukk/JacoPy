@@ -506,7 +506,7 @@ True None
 
 | What is read | In code | Note |
 |---|---|---|
-| status | `res2.status` | `CLOSED`, `RESIDUAL`, `BUDGET` or `INVALID`. A residual term is not a refutation |
+| status | `res2.status` | `CLOSED`, `RESIDUAL`, `BUDGET`, `INVALID` or `ERROR` (the library raised; no verdict). A residual term is not a refutation |
 | proof steps | `[s.rule for s in res2.chain.steps]` | Each step carries the rule that justifies it |
 | assumptions used | `res2.requires` | Records with `kind` and `name`; kinds include `caller` (an axiom you wrote), `declared`, `structure`, `registry` |
 | only the declared axioms | `res2.declared` | |

@@ -15,7 +15,9 @@ keeps the answers apart:
   difference — NOT a disproof, see below), ``BUDGET`` (the step budget
   ran out before a fix-point) or ``INVALID`` (the goal is ill-typed:
   a 1-form equated to a 2-form, a vector to a function …; nothing was
-  run). There is no ``DISPROVED``: an unreduced residual is never a
+  run) or ``ERROR`` (the library's own code raised while the proof ran:
+  no verdict at all — the result names the exception, :class:`RaisedError`).
+  There is no ``DISPROVED``: an unreduced residual is never a
   certificate of non-zero.
 * WHAT IT DEPENDS ON — ``requires``: the :class:`Assumption` records.
   ``declared`` — a declared axiom of a structure that actually fired
@@ -79,7 +81,11 @@ from jacopy.oracle.hook import on_closed
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.step import ProofStep, _mint, is_minted
 
-STATUSES = ("CLOSED", "UNVERIFIED", "RESIDUAL", "BUDGET", "INVALID")
+#: ``ERROR`` (K-SAG F26 core round, mk-A2; the owner's decision of 2026-12-08): the library's own code raised
+#: while the proof ran — a library bug or a refusal the library did not turn into a verdict, the model oracle's
+#: strict refutation of a closure. Not a verdict on the goal: never cited, never "closes if", never counted
+#: as a residual or a budget. A caller's code that raised stays a RESIDUAL (:func:`caller_code_failure`).
+STATUSES = ("CLOSED", "UNVERIFIED", "RESIDUAL", "BUDGET", "INVALID", "ERROR")
 #: requirement kinds that make a chain that reaches its goal UNVERIFIED,
 #: not CLOSED: a record the chain does not account for (a hand-built
 #: step, an unlicensed assumption, an unverified citation) and a cited
@@ -179,6 +185,25 @@ class Budget:
     def __str__(self) -> str:
         cap = f"/{self.max_steps}" if self.max_steps is not None else ""
         return f"{self.steps}{cap} steps" + (" (exhausted)" if self.exhausted else "")
+
+
+@dataclass(frozen=True)
+class RaisedError:
+    """What an ``ERROR`` result carries: the exception the library's own code raised while the proof ran — its
+    type (``type_name``: the class name; ``module``: where the class is defined) and its message (the first line,
+    at most 300 characters)."""
+
+    type_name: str
+    message: str = ""
+    module: str = ""
+
+    @classmethod
+    def of(cls, exc: BaseException) -> "RaisedError":
+        text = str(exc).splitlines()[0][:300] if str(exc) else ""
+        return cls(type(exc).__name__, text, type(exc).__module__ or "")
+
+    def __str__(self) -> str:
+        return f"{self.type_name}: {self.message}" if self.message else self.type_name
 
 
 # ------------------------------------------------------------------ #
@@ -566,6 +591,10 @@ class ProofResult:
     #: records of a COMPOUND base's inverse (:func:`compound_base_conditions`; K-SAG F26-MEK item 5d) — the goal
     #: closes if they hold. Also in ``requires``; empty for every other verdict
     closes_if: Tuple[Assumption, ...] = ()
+    #: an ``ERROR`` result: the exception the library's own code raised (its type and message; K-SAG F26 core
+    #: round, mk-A2). ``None`` for every other status (a builder's ``ERROR`` copied from a leg may name it only
+    #: in its reason)
+    error: Optional[RaisedError] = None
 
     def __post_init__(self) -> None:
         if self.chain is None:
@@ -592,6 +621,13 @@ class ProofResult:
             raise ValueError("an UNVERIFIED result states why its chain cannot be replayed (reason)")
         if self.status in ("RESIDUAL", "BUDGET") and self.residual is None:
             raise ValueError(f"a {self.status} result must record its residual")
+        if self.status == "ERROR" and not self.reason:
+            raise ValueError("an ERROR result states what the library raised (reason)")
+        if self.error is not None and not isinstance(self.error, RaisedError):
+            raise TypeError("ProofResult.error is a RaisedError")
+        if self.error is not None and self.status != "ERROR":
+            raise ValueError(f"only an ERROR result carries the exception the library raised; a {self.status} "
+                             "result does not")
         if not isinstance(self.closes_if, tuple) or not all(isinstance(a, Assumption) for a in self.closes_if):
             raise TypeError("ProofResult.closes_if is a tuple of Assumption records")
         if self.closes_if and self.status != "RESIDUAL":
@@ -667,10 +703,15 @@ class ProofResult:
         if self.status == "UNVERIFIED":
             lines[0] += "  — NOT a proof: the chain cannot be replayed"
             lines.append(f"  reason: {self.reason}")
+        if self.status == "ERROR":
+            lines[0] += "  — NO verdict: the library raised an error while the proof ran"
         if self.status in ("RESIDUAL", "BUDGET"):
             lines.append(f"  residual (unreduced, NOT a disproof): {self.residual._repr_inner()}")
-        if self.status == "INVALID" or (self.reason and self.status == "RESIDUAL"):
+        if self.status in ("INVALID", "ERROR") or (self.reason and self.status == "RESIDUAL"):
             lines.append(f"  reason: {self.reason}")
+        if self.error is not None:
+            where = f"{self.error.module}." if self.error.module and self.error.module != "builtins" else ""
+            lines.append(f"  error: {where}{self.error}")
         for a in self.closes_if:
             # the conditions the reached chain rests on: the goal closes if they hold (K-SAG F26-MEK item 5d)
             lines.append(f"  closes if: {a}")
@@ -2310,10 +2351,14 @@ def prove(
     falsifier on CLOSED results; default off, :mod:`jacopy.oracle`).
 
     Statuses: ``INVALID`` (ill-typed goal, nothing run), ``RESIDUAL``
-    (untyped goal, or the surviving difference; a rule that raised is a
-    RESIDUAL with its reason, never an escaped exception), ``BUDGET``
-    (``max_steps`` ran out), ``UNVERIFIED`` (the proposed chain reaches
-    the goal but cannot be replayed), ``CLOSED``."""
+    (untyped goal, or the surviving difference; a CALLER's rule or
+    strategy that raised is a RESIDUAL with its reason, never an escaped
+    exception), ``BUDGET`` (``max_steps`` ran out), ``UNVERIFIED`` (the proposed chain reaches the goal but
+    cannot be replayed), ``CLOSED``, and ``ERROR``: the library's own code
+    raised while the proof ran (a rule of the library, the model oracle's
+    strict refutation …) — no verdict; ``result.error`` names the
+    exception (:func:`engine_failure`, :func:`with_incidents`). The
+    caller's interrupt (a time limit, ``KeyboardInterrupt``) is re-raised."""
     from jacopy.oracle.hook import oracle_mode
     from jacopy.proof.kernel.form_agreement import with_form_agreement
     from jacopy.proof.strategies import Strategy
@@ -2371,13 +2416,15 @@ def prove(
 
                     strategy = SearchStrategy(prefer=prefer or "shortest")
                 result = _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle)
-        except Exception as exc:  # noqa: BLE001 - THE engine boundary: a rule that raised is a reported residual
+        except Exception as exc:  # noqa: BLE001 - THE engine boundary: what raised is named, never a residual
             inner = strategy_cause(exc)
             if caller_interrupt(inner):
                 raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, sayım-C-zaman)
             kw = {"generality": generality, "owner": owner, "max_steps": max_steps}
-            # a caller's code that raised: THE named boundary, as certify and show_equal report it
-            result = caller_code_failure(goal, exc, **kw) if raised_in_callers_code(exc) else \
+            # a caller's code that raised: THE named boundary, as certify and show_equal report it (a strategy's
+            # boundary converts what its prove raised into ProofFailure: the exception it carries is judged);
+            # the library's own exception: ERROR (engine_failure; K-SAG F26 core round, mk-A2)
+            result = caller_code_failure(goal, inner, **kw) if raised_in_callers_code(inner) else \
                 engine_failure(goal, exc, **kw)
     return with_opaque_nodes(with_order_conflicts(with_incidents(result, incidents), lhs, rhs, registry), lhs, rhs)
 
@@ -2410,13 +2457,27 @@ def incidents_text(incidents) -> str:
 def with_incidents(result: "ProofResult", incidents) -> "ProofResult":
     """``result`` with the engine boundary's events added to the reason of
     a goal that did not close (a rule that raised was not applied — that
-    may be why). A CLOSED / UNVERIFIED verdict is the kernel's and stays."""
+    may be why). A CLOSED / UNVERIFIED verdict is the kernel's and stays.
+    A RESIDUAL one of whose rules raised in the LIBRARY's own code (not a
+    caller's rule, :func:`raised_in_callers_code`) is ``ERROR``: the
+    surviving difference may be the library's failure, not the goal's
+    (K-SAG F26 core round, mk-A2); the first such exception is its
+    ``error``."""
     import dataclasses
 
     text = incidents_text(incidents)
     if not text or result.status not in ("RESIDUAL", "BUDGET"):
         return result
-    return dataclasses.replace(result, reason=(result.reason + "; " if result.reason else "") + text)
+    reason = (result.reason + "; " if result.reason else "") + text
+    if result.status == "RESIDUAL":
+        raised = next((exc for _, exc in incidents if not raised_in_callers_code(exc)), None)
+        if raised is not None:
+            name = next(n for n, exc in incidents if exc is raised)
+            return dataclasses.replace(
+                result, status="ERROR", error=RaisedError.of(raised), closes_if=(),
+                reason=f"the library raised {_exc_text(raised)} in the rule {name}, which was not applied; "
+                       f"the difference that survived is no verdict ({reason})")
+    return dataclasses.replace(result, reason=reason)
 
 
 def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofResult":
@@ -2541,15 +2602,24 @@ def with_opaque_nodes(result: "ProofResult", lhs, rhs) -> "ProofResult":
 def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-function", owner=None, max_steps=None):
     """THE engine boundary's verdict on an exception raised while a proof
     ran (K-SAG F25 round 2, item 5): never CLOSED, never an escaped
-    exception. A strategy that gave up (:class:`~jacopy.errors.ProofFailure`)
-    leaves its residual and its message; any other exception — a rule that
-    could not build its result, a constructor that refused a rewritten
-    node — is a ``RESIDUAL`` stating it; an exhausted normalization
-    (:class:`~jacopy.errors.NormalizationBudgetExceeded`) is ``BUDGET``. The
+    exception. An exhausted normalization or expansion
+    (:class:`~jacopy.errors.NormalizationBudgetExceeded`,
+    :class:`~jacopy.errors.ExpansionBudgetExceeded`) is ``BUDGET``; a
+    strategy that gave up (:class:`~jacopy.errors.ProofFailure` of its own)
+    leaves its residual and its message, a ``RESIDUAL``; an exception a
+    CALLER's code raised (:func:`raised_in_callers_code`: a caller's rule,
+    node class, strategy) is a ``RESIDUAL`` stating it. Any other exception
+    — raised in the library's own code: a rule that could not build its
+    result, a constructor that refused a rewritten node, the model oracle's
+    strict refutation of a closure (``OracleDisagreement``) — is ``ERROR``
+    (K-SAG F26 core round, mk-A2): no verdict, the exception named in
+    ``reason`` and ``error``. An exception the strategy boundary converted
+    into ``ProofFailure`` (:func:`strategy_cause`) is judged as itself. The
     caller's interrupt (:func:`~jacopy.proof.expansion.caller_interrupt`: a
     time limit, ``KeyboardInterrupt``, a caller's signal handler) is no
     verdict: it is re-raised."""
-    from jacopy.errors import ProofFailure
+    from jacopy.errors import ExpansionBudgetExceeded, ProofFailure
+    from jacopy.oracle.hook import OracleDisagreement
     from jacopy.proof.normalize import NormalizationBudgetExceeded
 
     inner = strategy_cause(exc)
@@ -2558,16 +2628,26 @@ def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-functi
     residual = getattr(exc, "residual", None)
     if not isinstance(residual, Expr):
         residual = _difference(goal.lhs, goal.rhs)
-    from jacopy.errors import ExpansionBudgetExceeded
-
-    status = "BUDGET" if isinstance(exc, (NormalizationBudgetExceeded, ExpansionBudgetExceeded)) else "RESIDUAL"
-    if isinstance(exc, ProofFailure):
+    budget = (NormalizationBudgetExceeded, ExpansionBudgetExceeded)
+    common = dict(goal=goal, chain=ProofChain([]), generality=generality, owner=owner)
+    if isinstance(exc, budget) or isinstance(inner, budget):
         reason = str(exc).split("\n\n")[0][:600]
+        return ProofResult(status="BUDGET", residual=residual, reason=reason, budget=Budget(0, max_steps, True),
+                           **common)
+    if inner is exc and isinstance(exc, ProofFailure):
+        return ProofResult(status="RESIDUAL", residual=residual, reason=str(exc).split("\n\n")[0][:600],
+                           budget=Budget(0, max_steps), **common)
+    text = str(inner).splitlines()[0][:300] if str(inner) else ""
+    if raised_in_callers_code(inner):
+        return ProofResult(status="RESIDUAL", residual=residual, budget=Budget(0, max_steps),
+                           reason=f"the engine raised {type(inner).__name__}: {text}", **common)
+    if isinstance(inner, OracleDisagreement):
+        # the model oracle refuted the closure in strict mode: named as such, never "did not close"
+        reason = f"the model oracle refuted the closure (oracle='strict'): {type(inner).__name__}: {text}"
     else:
-        text = str(exc).splitlines()[0][:300] if str(exc) else ""
-        reason = f"the engine raised {type(exc).__name__}: {text}"
-    return ProofResult(goal=goal, status=status, residual=residual, chain=ProofChain([]), reason=reason,
-                       budget=Budget(0, max_steps, status == "BUDGET"), generality=generality, owner=owner)
+        reason = f"the library raised {type(inner).__name__}: {text}"
+    return ProofResult(status="ERROR", reason=reason, error=RaisedError.of(inner), budget=Budget(0, max_steps),
+                       **common)
 
 
 def _accepts(method, name: str) -> bool:
@@ -3013,6 +3093,7 @@ __all__ = [
     "PROVENANCE_KINDS",
     "ProofResult",
     "Provenance",
+    "RaisedError",
     "STATUSES",
     "FROM_CONTEXT",
     "certified_chain",

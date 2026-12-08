@@ -79,7 +79,7 @@ goal's typing and replays the chain before it says `CLOSED`.
 
 | Way | Pattern | Returns | When |
 |---|---|---|---|
-| {py:func}`jacopy.prove` | `jacopy.prove(lhs, rhs, registry=reg, engine=eng)` | `ProofResult` with `status` (`CLOSED`, `UNVERIFIED`, `RESIDUAL`, `BUDGET`, `INVALID`), `requires`, `residual`, `chain` and `.summary()` | Always. `method="expand"` (default) normalizes both sides (definitions, product rule, simplifier) and compares; `method="search", prefer="shortest" \| "readable" \| "elementary"` searches several proofs and keeps the best; `method=<Strategy>` runs that strategy. If `rhs` is omitted it defaults to zero; pass `jacopy.Zero`, not the Python `0`. |
+| {py:func}`jacopy.prove` | `jacopy.prove(lhs, rhs, registry=reg, engine=eng)` | `ProofResult` with `status` (`CLOSED`, `UNVERIFIED`, `RESIDUAL`, `BUDGET`, `INVALID`, `ERROR`), `requires`, `residual`, `chain` and `.summary()` | Always. `method="expand"` (default) normalizes both sides (definitions, product rule, simplifier) and compares; `method="search", prefer="shortest" \| "readable" \| "elementary"` searches several proofs and keeps the best; `method=<Strategy>` runs that strategy. If `rhs` is omitted it defaults to zero; pass `jacopy.Zero`, not the Python `0`. |
 | {py:func}`jacopy.show_equal` | `jacopy.show_equal(lhs, rhs, registry=reg, engine=eng)` | `ProofChain`; raises `ProofFailure` (with `.residual`) if the kernel does not say `CLOSED` | The assertion form, with the `ExpandAndSimplify` strategy by default (`strategy=` to change it). `res.require()` is the same assertion on a `ProofResult`. |
 
 **`show_equal`: a chain if it closes, `ProofFailure` if it does not.** A residual is the
@@ -211,7 +211,7 @@ axiom
 
 ## Reading the result
 
-- `ProofResult.status` takes five values:
+- `ProofResult.status` takes six values:
   - `CLOSED`: the proof closed, under the assumptions listed in `requires`: the goal is well
     typed and the proof kernel replayed the chain, every step produced by the library.
   - `UNVERIFIED`: a chain reaches the goal but cannot be replayed (a hand-written or narrative
@@ -220,6 +220,10 @@ axiom
     **not** a refutation, only a difference that could not be expanded further.
   - `BUDGET`: the step limit was reached.
   - `INVALID`: the types or degrees of the two sides do not match.
+  - `ERROR`: the library's own code raised an exception while the proof ran (a library rule,
+    or the model oracle refuting a closure under `oracle="strict"`). **No** verdict;
+    `res.error` gives the exception's type and message, `reason` says where. An exception
+    raised by your own rule or strategy is a `RESIDUAL` naming it instead.
 - `res.requires` lists everything the proof relies on: declared axioms, declarations read
   from the registry and cited theorems. `res.summary()` prints them in readable form.
 - `ProofChain.steps` is the list of steps. Each `ProofStep` carries `rule`, `role` and

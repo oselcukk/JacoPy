@@ -33,6 +33,19 @@ of commit `0b00e1b` (2026-09-30).
   engine's rule boundary; `prove` and `show_equal` also re-raise such an interrupt when the strategy boundary
   converted it into `ProofFailure`. New: `jacopy.proof.expansion.caller_interrupt`,
   `jacopy.proof.result.strategy_cause`.
+- **New status `ERROR`: the library's own exception is no residual** (mk-A2, the owner's decision of 2026-12-08).
+  `prove` turned every exception raised while the proof ran into a 0-step `RESIDUAL` "the engine raised …": the
+  model oracle's strict refutation of a closure (`OracleDisagreement`) read as "not closed", and a library bug
+  read like a goal the engine could not reduce. Now an exception raised in the library's own code is `ERROR`:
+  `reason` names it ("the library raised …"; "the model oracle refuted the closure (oracle='strict'): …") and
+  the new field `ProofResult.error` (a `jacopy.proof.result.RaisedError`: type, message, module) carries it;
+  `summary()` says there is no verdict. A `RESIDUAL` one of whose library rules raised and was therefore not
+  applied (the rule boundary's incident) is `ERROR` too. Unchanged: an exception a caller's code raised (a
+  caller's rule, strategy or node class) is a `RESIDUAL` naming it; a budget exception is `BUDGET`; a strategy
+  that gave up (`ProofFailure`) is a `RESIDUAL`. `ERROR` is no verdict: never closed, never cited, no
+  `closes_if`; `require()` raises. `STATUSES` has six values; code that enumerates the five old ones sees the
+  new one (in the library: `proof/legs.py` `leg_failed` copies it; `packages/drinfeld/twist.py` and
+  `packages/drinfeld/examples.py` still compare against the old names).
 
 ### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
 

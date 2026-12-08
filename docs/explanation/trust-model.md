@@ -32,6 +32,7 @@ result.
 | `RESIDUAL` | The reduction finished, but the difference is not zero; the remaining term is shown. Also: the goal **cannot be typed** (see below) — then nothing is run and `reason` says what has no type. | "No proof found." This is **not a refutation**: there is no `DISPROVED` state. |
 | `BUDGET` | The step budget was exhausted (1,024 steps by default; raised for large proofs). | The computation stopped before it finished. |
 | `INVALID` | The goal is **known to be ill-typed** (see below), or the proof record is inconsistent; nothing is run. | The statement has no meaning as written; `reason` points at the node. |
+| `ERROR` | The library's own code raised an exception while the proof ran: a library rule that could not build its result, a library function that failed, or the model oracle's strict refutation of a closure (`OracleDisagreement`). `reason` and `error` (type and message) name it. An exception raised by **your** code (your rule, your strategy, your node class) is a `RESIDUAL` that names it instead; a time limit or `KeyboardInterrupt` is not caught at all. | **No verdict.** Neither "no proof found" nor a step budget: the run did not finish its work. Never cited, never "closes if". |
 
 **Typed goals only.** Before any rule runs, every prove entry point
 (`jacopy.prove` and every strategy's `prove`) and the kernel itself ask one gate,
