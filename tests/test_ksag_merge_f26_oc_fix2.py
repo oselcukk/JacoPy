@@ -366,7 +366,8 @@ def test_the_round_two_classes_left_undeclared_rules():
         assert q not in UNDECLARED_RULES, q
     # 159: item 6b of F26-MEK removed two listed package rules (SharpSlotWedgeNormalizeDefinition,
     # PoissonSharpSlotAlternatingNormalizeDefinition) with their classes
-    assert len(UNDECLARED_RULES) == 159
+    # 158: MEK-instance fix 1 (579cad9) removed FISharpPairingSwapDefinition from the list
+    assert len(UNDECLARED_RULES) == 158
 
 
 # -------------------------------------------------------------------------------------- item 4: K-5
