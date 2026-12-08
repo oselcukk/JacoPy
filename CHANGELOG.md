@@ -11,6 +11,28 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, lane T: a bound index inside a caller's node does not leave its sum)
+
+- **A sum rule no longer reads a caller's node as free of the bound index.** The firing gate gives a rule a site
+  that holds a caller's node (a caller's subclass of a concrete library class, `class MySum(Sum)`) with a typed
+  placeholder in the node's place. The gate refused a node that holds a variable bound by a binder ENCLOSING the
+  site, not one bound by a binder of the site itself. With `N(s) = MySum(⟨e^s, X⟩, f)` the counting rule read the
+  body of `Σ_{s∈(1,2)} N(s)` as free of `s` and `Σ_{s∈(1,2)} N(s) = 2·N(s)` closed; the linearity rule closed
+  `Σ_{s∈e} N(s)·T(s) = N(s)·Σ_{s∈e} T(s)`; the Kronecker contraction closed `Σ_{s∈e} δ^s_a·N(s) = N(s)`. These
+  were false `CLOSED` results on every engine that holds the sum rules (`metric_affine_engine`, the modified, E-Cartan
+  and admissible engines, the component engine), for a caller's subclass of `Sum`, `Product`, `Neg`, `Power`,
+  `Pairing`, `Wedge`, `IndexedSum`, of a frame field, a coframe field or a Kronecker delta, under one binder or two,
+  with the index at any depth below the node. `jacopy.proof.operand_abstraction.abstract_site` now refuses a site
+  in which a caller's node stands in the body of a binder of the site and holds the variable that binder binds, or
+  is of an opaque identity there (its content is not walked). The site stays inert (`RESIDUAL`), as it was before
+  the placeholder abstraction. A caller's node free of the bound variable is abstracted as before
+  (`Σ_{s∈(1,2)} N(1) = 2·N(1)`, `Σ_{t∈(1,2)} N(s) = 2·N(s)`, a node whose own sum binds `s`).
+  Known limits, true statements that are `RESIDUAL`: `Σ_{s∈e} δ^s_a·N(s) = N(a)` (the substitution does not enter
+  a caller's node; unchanged), and three that closed before this change: `Σ_s Σ_t N(t) = 2·Σ_t N(t)` and
+  `Σ_s Σ_s N(s) = 2·Σ_s N(s)` (the site of the outer sum holds the inner binder and the node that holds its
+  variable), and `Σ_{s∈(1,2)} P = 2·P` for a node `P` of an opaque identity. New contract test:
+  `tests/test_contract_caller_node_bound_index.py`.
+
 ### Fixed (K-SAG Phase 2.6, core round: small kernel defects from the paper findings)
 
 - **A chain a verdict was read from no longer changes** (mk-A1). `show_equal` returned a mutable
