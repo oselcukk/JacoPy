@@ -67,6 +67,7 @@ class SymplecticHamiltonianVF(Derivation):
     identify them, definitions stay separate (policy §1)."""
 
     __slots__ = ("_omega", "_f")
+    linear_edges = ((0, "any"),)
     #: a vector field on M when its value typing says so (kernel grant condition, K-SAG F25)
     acts_as_tangent_vector_field = "typed-tm-vector"
 

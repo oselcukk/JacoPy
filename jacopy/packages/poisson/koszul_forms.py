@@ -53,6 +53,7 @@ class KoszulBracket(Atom):
     1-form (degree 1, slot protocol)."""
 
     __slots__ = ("_pi", "_alpha", "_beta")
+    linear_edges = ((0, ("form", "TM")), (1, ("form", "TM")))  # bilinear in 1-forms OF TM (not an E-form)
 
     #: The owner structure's bivector: identity, never walked nor
     #: substituted (field contract, K1-16).

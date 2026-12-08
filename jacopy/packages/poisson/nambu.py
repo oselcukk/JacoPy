@@ -243,6 +243,7 @@ class NambuSharpVF(Derivation):
     degree 1 — the SharpVF pattern at arity p)."""
 
     __slots__ = ("_pi", "_omega")
+    linear_edges = ((0, "any"),)
     #: a vector field on M when its value typing says so (kernel grant condition, K-SAG F25)
     acts_as_tangent_vector_field = "typed-tm-vector"
 
