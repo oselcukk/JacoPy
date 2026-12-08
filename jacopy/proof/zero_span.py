@@ -447,7 +447,7 @@ def certify_zero_combination(
     ).with_structural_requires(registry)
     if residual != combination:
         once = ExpansionEngine([TheoremDefinition(reduction, allow_legacy=reduction.legacy)] + declared
-                               + _slot_zero_rules())
+                               + _slot_zero_rules(), registry=registry)
         with registry_context(registry):
             after, step = once.expand_once(residual)
         if step is None or after != combination or step.before != residual:
@@ -461,7 +461,7 @@ def certify_zero_combination(
             continue
         seen.add(id(cand))
         records.append(TheoremDefinition(cand.theorem, allow_legacy=cand.legacy, unverified=cand.legacy))
-    final = ExpansionEngine(records + declared + _slot_zero_rules())
+    final = ExpansionEngine(records + declared + _slot_zero_rules(), registry=registry)
     result = prove(combination, Integer(0), engine=final, registry=registry, max_steps=max_steps)
     if result.status not in ("CLOSED", "UNVERIFIED"):
         leg = ("zero combination (" + labels[:300] + ": the cited candidate records"

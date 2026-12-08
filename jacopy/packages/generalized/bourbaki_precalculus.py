@@ -1228,8 +1228,11 @@ def prove_standard_metric_invariance(
                                         record=record, legacy=True))
     result, _solution = prove_zero_by_span(diff, candidates, engine=engine, registry=registry)
     if result.status not in ("CLOSED", "UNVERIFIED"):
-        # no combination of the declared instances: THE combiner's verdict
-        return result
+        # no combination of the declared instances: the builder's verdict on
+        # its goal keeps the combiner's status and residual (named leg)
+        from jacopy.proof.legs import leg_failed
+
+        return leg_failed(Goal(diff, Integer(0)), "declared (9.15) zero combination", result)
     chain = result.chain
     theorem = Theorem(
         name="bourbaki_standard_metric_invariance",
