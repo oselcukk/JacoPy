@@ -297,7 +297,11 @@ def _zero_linear_node(expr: Expr, registry, operator: bool) -> bool:
         return False  # sums / negations of zeros are the canonical form's (collect_terms)
     try:
         es = edges(expr)
-    except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+    except Exception as exc:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise
         return False
     if not any(library_numeral(x) and x == Integer(0) for x in es):
         return False

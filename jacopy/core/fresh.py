@@ -203,7 +203,11 @@ def _answered_for(registry, atom: Expr) -> bool:
     only a class or a predicate declaration can)? Unrecorded."""
     try:
         return atom in registry  # the store's own visibility question (all_for, unrecorded)
-    except Exception:  # noqa: BLE001 - a predicate that cannot answer may claim the atom
+    except Exception as exc:  # noqa: BLE001 - a predicate that cannot answer may claim the atom
+        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise
         return True
 
 

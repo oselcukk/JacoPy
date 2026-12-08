@@ -31,7 +31,7 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.registry_facts import in_registry_context
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
-from jacopy.proof.expansion import ExpansionEngine, default_engine
+from jacopy.proof.expansion import ExpansionEngine, caller_interrupt, default_engine
 from jacopy.proof.step import ProofStep, _mint
 
 
@@ -72,6 +72,8 @@ def gated_prove(method):
         except ProofFailure:
             raise
         except Exception as exc:  # noqa: BLE001 - THE engine boundary: a strategy raises only ProofFailure
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt is no failure of the strategy: it reaches the caller as itself
             if isinstance(exc, TypeError) and not _binds(method, self, lhs, rhs, args, kwargs):
                 raise  # a call that does not match the strategy's signature is the caller's error
             residual = lhs if same_value(rhs, Integer(0)) else Sum(lhs, Neg(rhs))

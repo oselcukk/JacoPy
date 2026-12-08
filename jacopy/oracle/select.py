@@ -257,7 +257,9 @@ def _children(e):
     for attr in ("pi", "form", "vector", "multivector", "section", "function"):
         try:
             s = getattr(e, attr, None)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            if isinstance(exc, TimeoutError):
+                raise  # the caller's time limit passes (no engine import in the oracle)
             s = None
         if isinstance(s, Expr):
             yield s

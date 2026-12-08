@@ -1244,7 +1244,11 @@ def _caller_safe_edges(node):
         return edges(node)
     try:
         return edges(node)
-    except Exception:  # noqa: BLE001 - a CALLER's failing slot accessor holds nothing we can see
+    except Exception as exc:  # noqa: BLE001 - a CALLER's failing slot accessor holds nothing we can see
+        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise
         return ()
 
 
@@ -3215,7 +3219,11 @@ def _declared_function_valued(bracket, a, b, registry) -> bool:
         try:
             decl = _declared_attr(bracket, "function_valued", False, call=(a, b, registry),
                                   statement="is function-valued here")
-        except Exception:  # noqa: BLE001 - a broken declaration certifies nothing
+        except Exception as exc:  # noqa: BLE001 - a broken declaration certifies nothing
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+            if caller_interrupt(exc):
+                raise
             return False
     else:
         decl = _declared_attr(bracket, "function_valued", False, statement="is function-valued")

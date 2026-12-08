@@ -147,7 +147,11 @@ def writable(e: Expr) -> bool:
             continue
         try:
             stack.extend(edges(node))
-        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+        except Exception as exc:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+            if caller_interrupt(exc):
+                raise
             stack.extend(node.children)
     return True
 

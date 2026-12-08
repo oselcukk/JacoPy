@@ -50,10 +50,11 @@ def pass_edges(expr: Expr) -> Tuple[Expr, ...]:
 
     try:
         return edges(expr)
-    except Exception:  # noqa: BLE001 - a caller's node whose accessor fails: left as it is
+    except Exception as exc:  # noqa: BLE001 - a caller's node whose accessor fails: left as it is
         from jacopy.core.trust import is_library_class  # noqa: WPS433
+        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
 
-        if is_library_class(type(expr)):
+        if is_library_class(type(expr)) or caller_interrupt(exc):
             raise
         return ()
 

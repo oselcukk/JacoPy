@@ -91,7 +91,9 @@ def _handler_codes() -> frozenset:
     for sig in _interrupt_signals():
         try:
             handler = signal.getsignal(sig)
-        except (ValueError, OSError):  # pragma: no cover - a signal the platform does not know
+        except (ValueError, OSError) as exc:  # pragma: no cover - a signal the platform does not know
+            if isinstance(exc, TimeoutError):
+                raise  # an alarm that lands here is the caller's (TimeoutError is an OSError)
             continue
         code = getattr(getattr(handler, "__func__", handler), "__code__", None)
         if code is not None:
