@@ -205,7 +205,9 @@ class _Encoder:
 
         try:
             d = getattr(node, "degree", None)
-        except Exception:  # noqa: BLE001 - a failing degree accessor carries no ordering information
+        except Exception as exc:  # noqa: BLE001 - a failing degree accessor carries no ordering information
+            if isinstance(exc, TimeoutError):
+                raise  # a time limit passes (the model oracle's readers reach this: no engine import here)
             return ()
         if isinstance(d, Degree):
             return (self.value(d, 0, {}),)

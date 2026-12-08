@@ -95,7 +95,9 @@ def _subexprs(e):
     for attr in ("pi", "form", "vector", "multivector"):
         try:
             s = getattr(e, attr, None)
-        except Exception:  # noqa: BLE001 — a property may refuse
+        except Exception as exc:  # noqa: BLE001 — a property may refuse
+            if isinstance(exc, TimeoutError):
+                raise  # the caller's time limit passes (no engine import in the oracle)
             s = None
         if isinstance(s, Expr):
             yield s
@@ -553,7 +555,9 @@ def _fixed_tm_dims(exprs) -> set:
         for holder in (e, getattr(e, "carrier", None), getattr(e, "range_", None)):
             try:
                 b = getattr(holder, "bundle", None)
-            except Exception:  # noqa: BLE001 — a property may refuse
+            except Exception as exc:  # noqa: BLE001 — a property may refuse
+                if isinstance(exc, TimeoutError):
+                    raise  # the caller's time limit passes (no engine import in the oracle)
                 b = None
             if is_tangent_bundle(b) and b.dim is not None:
                 dims.add(b.dim)

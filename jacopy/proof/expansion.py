@@ -91,7 +91,9 @@ def _handler_codes() -> frozenset:
     for sig in _interrupt_signals():
         try:
             handler = signal.getsignal(sig)
-        except (ValueError, OSError):  # pragma: no cover - a signal the platform does not know
+        except (ValueError, OSError) as exc:  # pragma: no cover - a signal the platform does not know
+            if isinstance(exc, TimeoutError):
+                raise  # an alarm that lands here is the caller's (TimeoutError is an OSError)
             continue
         code = getattr(getattr(handler, "__func__", handler), "__code__", None)
         if code is not None:
@@ -132,6 +134,36 @@ def _rule_raised(d, exc: BaseException) -> None:
     log = _INCIDENTS.get()
     if log is not None and len(log) < 64:
         log.append((getattr(d, "name", None) or type(d).__name__, exc))
+
+
+def _no_expression(d, value) -> BaseException:
+    """THE firing gate's refusal of a rewrite that is no :class:`~jacopy.core.expr.Expr` (a ``str``, ``None``):
+    a :class:`~jacopy.errors.JacoPyTypeError` naming the rule and the type it returned, raised right after the
+    rule returned it. When ``d`` is a CALLER's rule (not one of the library's rule classes,
+    :func:`is_library_rule`) the exception carries ``callers_rewrite`` = (the rule's name, the type's name): the
+    caller's code took part in the failure, though no frame of it is on the traceback (K-SAG F26 package
+    follow-up round, item 4: before, the proof entry read the gate frame's local variables to tell). A library
+    rule's value is the library's failure (no mark)."""
+    from jacopy.errors import JacoPyTypeError  # noqa: WPS433
+
+    name = getattr(d, "name", None) or type(d).__name__
+    exc = JacoPyTypeError(f"the rule {name} returned a {type(value).__name__}, not an expression")
+    if not is_library_rule(d):
+        exc.callers_rewrite = (str(name), type(value).__name__)
+    return exc
+
+
+def callers_rewrite(exc: BaseException):
+    """``(rule name, type name)`` when ``exc`` is THE firing gate's refusal of a CALLER's rule's rewrite that is
+    no expression (:func:`_no_expression`), else ``None``."""
+    from jacopy.errors import JacoPyTypeError  # noqa: WPS433
+
+    if not isinstance(exc, JacoPyTypeError):
+        return None
+    mark = getattr(exc, "callers_rewrite", None)
+    if isinstance(mark, tuple) and len(mark) == 2:
+        return mark
+    return None
 
 
 def _one_shot(init):
@@ -1532,6 +1564,9 @@ class ExpansionEngine:
                         _rule_raised(d, exc)
                         _discard_side(d, expr)
                         continue
+                    if not isinstance(after, Expr):
+                        # a rewrite that is no expression: refused here, naming the rule (and marking a caller's)
+                        raise _no_expression(d, after)
                     # THE capture check: the firing is a schema in every variable the scope binds and in every
                     # free name it claimed a range for; the gate records what it was established under
                     gate = _gate_requirements(d, expr, after, scope, claims[claimed:])

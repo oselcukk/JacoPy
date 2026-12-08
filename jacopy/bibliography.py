@@ -703,7 +703,11 @@ def rule_source(own, owner=None):
     if owner is not None:
         try:
             inherited = getattr(owner, "source", None)
-        except Exception:  # an unrelated attribute of the caller's object: not a citation
+        except Exception as exc:  # an unrelated attribute of the caller's object: not a citation
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+            if caller_interrupt(exc):
+                raise
             inherited = None
         if isinstance(inherited, list):
             inherited = tuple(inherited)  # the forms check_structure_source accepts

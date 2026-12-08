@@ -233,11 +233,13 @@ def on_closed(lhs, rhs, *, registry=None, source: str = "", engine=None, owners=
                 source=source, nodeid=_context["nodeid"],
             )
         except Exception as exc:  # noqa: BLE001
-            if m == "strict":
-                raise  # an oracle bug must be loud in strict mode
+            if m == "strict" or isinstance(exc, TimeoutError):
+                raise  # an oracle bug must be loud in strict mode; the caller's time limit passes
             try:
                 lt, rt = lhs._repr_inner(), rhs._repr_inner()
-            except Exception:  # noqa: BLE001
+            except Exception as inner:  # noqa: BLE001
+                if isinstance(inner, TimeoutError):
+                    raise  # the caller's time limit passes (no engine import in the oracle)
                 lt = rt = "?"
             report = OracleReport(UNSUPPORTED, lhs=lt, rhs=rt, unsupported_type=f"oracle-error:{type(exc).__name__}",
                                   unsupported_path=(), detail=str(exc)[:300], source=source, nodeid=_context["nodeid"])

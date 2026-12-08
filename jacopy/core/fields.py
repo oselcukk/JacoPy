@@ -208,14 +208,18 @@ def library_rebuild(node: Expr, new_children):
     if owner is not None and owner.__name__ != "Expr":
         try:
             return rebuilt_as(node, method(node, new_children))
-        except Exception:  # noqa: BLE001 - the library method on a caller's node: the node stays
+        except Exception as exc:  # noqa: BLE001 - the library method on a caller's node: the node stays
+            if isinstance(exc, TimeoutError):
+                raise  # a time limit passes (the model oracle's readers reach this: no engine import here)
             return node
     lib = next((k for k in type(node).__mro__ if _is_library(k)), None)
     if lib is None or getattr(lib, "__abstractmethods__", None):
         return node
     try:
         return rebuilt_as(node, lib(*new_children))  # Expr's default rebuild, spelled with the library class
-    except Exception:  # noqa: BLE001 - the library class cannot hold these children: the node stays
+    except Exception as exc:  # noqa: BLE001 - the library class cannot hold these children: the node stays
+        if isinstance(exc, TimeoutError):
+            raise  # a time limit passes (the model oracle's readers reach this: no engine import here)
         return node
 
 
@@ -232,7 +236,9 @@ def library_with_slots(node: Expr, *new_slots):
         return node
     try:
         return rebuilt_as(node, method(node, *new_slots))
-    except Exception:  # noqa: BLE001 - the library method on a caller's node: the node stays
+    except Exception as exc:  # noqa: BLE001 - the library method on a caller's node: the node stays
+        if isinstance(exc, TimeoutError):
+            raise  # a time limit passes (the model oracle's readers reach this: no engine import here)
         return node
 
 
@@ -744,6 +750,10 @@ def _check_node(node: Expr) -> Tuple[Violation, ...]:
             if r != node or repr(r) != shown:
                 out.append(Violation(cls, "rebuild-children", f"{shown} -> {r!r}"))
         except Exception as exc:  # noqa: BLE001 - any failure is a violation
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+            if caller_interrupt(exc):
+                raise
             out.append(Violation(cls, "rebuild-children", f"{type(exc).__name__}: {exc}"))
     slots = slots_of(node)
     if slots:
@@ -752,6 +762,10 @@ def _check_node(node: Expr) -> Tuple[Violation, ...]:
             if r != node or repr(r) != shown:
                 out.append(Violation(cls, "rebuild-slots", f"{shown} -> {r!r}"))
         except Exception as exc:  # noqa: BLE001
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+            if caller_interrupt(exc):
+                raise
             out.append(Violation(cls, "rebuild-slots", f"{type(exc).__name__}: {exc}"))
 
     # (3) a non-identity display name stays out of the key
@@ -770,6 +784,10 @@ def _check_node(node: Expr) -> Tuple[Violation, ...]:
         if back != node or type(back) is not type(node):
             out.append(Violation(cls, "pickle", "round-trip changes the node"))
     except Exception as exc:  # noqa: BLE001
+        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise
         out.append(Violation(cls, "pickle", f"{type(exc).__name__}: {exc}"))
     for fn, label in ((copy.copy, "copy"), (copy.deepcopy, "deepcopy")):
         try:
@@ -778,6 +796,10 @@ def _check_node(node: Expr) -> Tuple[Violation, ...]:
                 out.append(Violation(cls, "copy", f"{label} changes the node"))
                 break
         except Exception as exc:  # noqa: BLE001
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+            if caller_interrupt(exc):
+                raise
             out.append(Violation(cls, "copy", f"{label}: {type(exc).__name__}: {exc}"))
             break
     return tuple(out)

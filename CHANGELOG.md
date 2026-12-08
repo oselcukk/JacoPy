@@ -98,6 +98,37 @@ of commit `0b00e1b` (2026-09-30).
   `str` are refused with a `TypeError` that says what to write. `docs/howto/pitfalls.md` and
   `docs/howto/running-proofs.md` say so.
 
+### Fixed (K-SAG Phase 2.6, package follow-up round: the core round's interrupt and `ERROR` outside the kernel)
+
+- **The caller's interrupt passes the rest of the library.** The core round made the proof kernel re-raise the
+  caller's interrupt; 53 other broad `except` handlers still swallowed it: a time limit whose alarm landed while a
+  pairing typed its slots (`core/pairing._slot_class`, where the caller's handler frame read as "the caller's code
+  raised") or while a caller's predicate, a degree, an edge or a declaration was read was taken for a failed read,
+  and the proof ran on (`prove_nambu_double_jacobi_via_twist` swallowed 12 s and 20 s alarms). 41 of them now
+  re-raise it (`caller_interrupt`; in the model oracle, which may not import the proof engine, and in the trust
+  readers it calls: a `TimeoutError`), as does `expansion._handler_codes`. A direct `strategy.prove` call now sees
+  the interrupt itself, not a `ProofFailure`. The 12 handlers in `proof/operand_abstraction.py` and
+  `proof/kernel/` are listed in `tests/test_contract_caller_interrupt_package.py` and change in a later round.
+  Python itself ignores an exception raised inside a weak-reference callback: an alarm landing there is lost.
+- **A builder's `ERROR` names the exception.** A multi-leg builder whose leg was `ERROR` copied the status and
+  named the exception in its reason only; `result.error` was `None`. `jacopy.proof.legs.leg_failed` now carries
+  the leg's `error`.
+- **`show_equal` and a direct `strategy.prove` call give `prove`'s verdict.** The strategy boundary
+  (`gated_prove`) turned every exception into `ProofFailure("RESIDUAL: the engine raised …")`, also the library's
+  own exception that `prove` reports as `ERROR`: it now raises `ProofFailure("ERROR: the library raised <type>:
+  <message>")` from the exception (a caller's code and a documented refusal keep their `RESIDUAL` message). A
+  caller's strategy whose `prove` returns no `ProofChain` raised a bare `TypeError` under `show_equal` and
+  returned `None` to a direct call: both now raise `ProofFailure("the caller's strategy proposed no chain: …")`,
+  the `RESIDUAL` `prove` gives; the library's own strategy is `ERROR`. Not changed: `show_equal` still reports
+  a library rule that raised (an incident of the rule boundary) beside the strategy's own message, where `prove`
+  says `ERROR`.
+- **A caller's rule whose rewrite is no expression is told by the engine.** The firing gate of the expansion
+  engine now refuses a rewrite that is no `Expr` right after the rule returned it, with a `JacoPyTypeError`
+  naming the rule and the type ("the rule … returned a str, not an expression"), and marks a caller's rule's
+  value on it (`jacopy.proof.expansion.callers_rewrite`). `prove` no longer reads the gate frame's local
+  variables to tell (a renamed or re-built gate lost the attribution silently). The verdicts are the same: a
+  caller's rule `RESIDUAL`, a library rule `ERROR`; the reason's text changed (it named `free_vars`).
+
 ### Changed (K-SAG F26 MEK-instance: an instance of an identity is derived, never stamped)
 
 - New `jacopy.proof.instances`: `proved`, `normal_form_record`, `zero_in_face`, `negated`. A builder names the

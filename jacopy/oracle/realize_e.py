@@ -639,7 +639,9 @@ def free_index_labels(expr, cache) -> frozenset:
         for attr in ("pi", "form", "vector", "multivector", "section", "function"):
             try:
                 v = getattr(expr, attr, None)
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                if isinstance(exc, TimeoutError):
+                    raise  # the caller's time limit passes (no engine import in the oracle)
                 v = None
             if isinstance(v, Expr):
                 kids.append(v)

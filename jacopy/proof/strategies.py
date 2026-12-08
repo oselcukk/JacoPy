@@ -31,7 +31,7 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.registry_facts import in_registry_context
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
-from jacopy.proof.expansion import ExpansionEngine, default_engine
+from jacopy.proof.expansion import ExpansionEngine, caller_interrupt, default_engine
 from jacopy.proof.step import ProofStep, _mint
 
 
@@ -72,16 +72,20 @@ def gated_prove(method):
         except ProofFailure:
             raise
         except Exception as exc:  # noqa: BLE001 - THE engine boundary: a strategy raises only ProofFailure
+            if caller_interrupt(exc):
+                raise  # the caller's interrupt is no failure of the strategy: it reaches the caller as itself
             if isinstance(exc, TypeError) and not _binds(method, self, lhs, rhs, args, kwargs):
                 raise  # a call that does not match the strategy's signature is the caller's error
             residual = lhs if same_value(rhs, Integer(0)) else Sum(lhs, Neg(rhs))
-            raise ProofFailure(f"RESIDUAL: the engine raised {type(exc).__name__}: {exc}", residual=residual) from exc
+            raise ProofFailure(_boundary_verdict(lhs, rhs, exc), residual=residual) from exc
+        if not isinstance(chain, ProofChain):
+            _proposed_no_chain(self, lhs, rhs, chain)
         # the caller declarations the gate typed by: THE gate step first in the
         # transcript, where every record built from the chain sees it
         # (K-SAG F25-R, MERGE25 §8.1)
-        start = chain.initial if isinstance(chain, ProofChain) and len(chain) else lhs
+        start = chain.initial if len(chain) else lhs
         step = gate_declarations_step(start, gate_log)
-        if step is None or not isinstance(chain, ProofChain):
+        if step is None:
             return chain
         return ProofChain([step, *chain.steps])
 
@@ -110,6 +114,37 @@ def _binds(method, *args) -> bool:
     except TypeError:
         return False
     return True
+
+
+def _boundary_verdict(lhs, rhs, exc: BaseException) -> str:
+    """The message of the :class:`ProofFailure` the strategy boundary raises for ``exc``: ``prove``'s own verdict
+    on it (:func:`jacopy.proof.result.engine_failure`), as ``"<STATUS>: <reason>"`` — the library's own exception
+    is ``ERROR: the library raised <type>: <message>``, a caller's code and a documented refusal ``RESIDUAL: the
+    engine raised …`` (K-SAG F26 package follow-up round, item 3: ``show_equal`` and a direct ``strategy.prove``
+    call show what ``prove`` shows)."""
+    from jacopy.proof.result import Goal, engine_failure  # noqa: WPS433 - result imports this module
+
+    try:
+        goal = Goal(lhs, rhs)
+    except (TypeError, ValueError):  # sides no goal holds (a direct call's own argument): the exception named
+        return f"RESIDUAL: the engine raised {type(exc).__name__}: {exc}"
+    verdict = engine_failure(goal, exc)
+    return f"{verdict.status}: {verdict.reason}"
+
+
+def _proposed_no_chain(strategy, lhs, rhs, value) -> None:
+    """Raise the strategy boundary's :class:`ProofFailure` for a ``prove`` that returned ``value``, no
+    :class:`ProofChain` — the verdict :func:`jacopy.proof.result.prove` gives (K-SAG F26 package follow-up round,
+    item 3; audit finding cd1-show-equal-none): a caller's strategy proposed no chain (``RESIDUAL``); the library's
+    own strategy is a library bug (``ERROR``, a ``TypeError``)."""
+    from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+    text = f"{type(strategy).__name__}.prove must return a ProofChain, got {type(value).__name__}"
+    residual = lhs if same_value(rhs, Integer(0)) else Sum(lhs, Neg(rhs))
+    if is_library_class(type(strategy)):
+        bug = TypeError(text)
+        raise ProofFailure(_boundary_verdict(lhs, rhs, bug), residual=residual) from bug
+    raise ProofFailure(f"the caller's strategy proposed no chain: {text}", residual=residual)
 
 
 class Strategy(ABC):

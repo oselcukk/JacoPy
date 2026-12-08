@@ -126,12 +126,20 @@ def tangent_dimension_clash(exprs: Iterable[Expr]) -> Optional[str]:
         for node in iter_identity_nodes(e):
             try:
                 holders = (node,) + tuple(references(node))
-            except Exception:  # noqa: BLE001 - a node whose references cannot be read holds none here
+            except Exception as exc:  # noqa: BLE001 - a node whose references cannot be read holds none here
+                from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+                if caller_interrupt(exc):
+                    raise
                 holders = (node,)
             for h in holders:
                 try:
                     b = getattr(h, "bundle", None)
-                except Exception:  # noqa: BLE001 - a caller attribute that raises states no bundle
+                except Exception as exc:  # noqa: BLE001 - a caller attribute that raises states no bundle
+                    from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+                    if caller_interrupt(exc):
+                        raise
                     continue
                 if isinstance(b, Bundle) and is_tangent_bundle(b) and b.dim is not None:
                     dims.setdefault(b.dim, node)

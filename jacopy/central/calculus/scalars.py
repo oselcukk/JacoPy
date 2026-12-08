@@ -321,7 +321,11 @@ def order_profile(c: Expr, registry: Optional[PropertyRegistry]) -> OrderProfile
                     noncommuting.append(n)
         except RecursionError:
             budget = True
-        except Exception:  # noqa: BLE001 - a tree the walk cannot read is not read: never a permission
+        except Exception as exc:  # noqa: BLE001 - a tree the walk cannot read is not read: never a permission
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+            if caller_interrupt(exc):
+                raise
             budget = True
     profile = OrderProfile(conflicting, noncommuting, hidden, budget, ambiguous)
     if not profile.declared:
@@ -392,8 +396,11 @@ def record_order_scan(c: Expr, registry: Optional[PropertyRegistry]) -> None:
             if count > ORDER_SCAN_BUDGET:
                 break  # the verdict itself refused a tree this large (budget): nothing was accepted on it
             registry.lookup(n, NonCommuting, record=True)
-    except Exception:  # noqa: BLE001 - the profile read the same graph; a failing accessor read nothing
-        pass
+    except Exception as exc:  # noqa: BLE001 - the profile read the same graph; a failing accessor read nothing
+        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise
     from jacopy.core.opaque_operand import abstraction_open  # noqa: WPS433
 
     if abstraction_open():
@@ -829,7 +836,11 @@ def written_before_slot(evaluation: Expr, slot: int, registry: Optional[Property
         return passed
     try:
         view = symmetry_of(evaluation, registry)
-    except Exception:  # noqa: BLE001 - a declaration the reading refuses frees nothing
+    except Exception as exc:  # noqa: BLE001 - a declaration the reading refuses frees nothing
+        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise
         return passed
     if view is not None and view.symmetry.kind in ("symmetric", "alternating") and \
             tuple(view.symmetry.slots) == tuple(range(len(evaluation.args))):
@@ -851,7 +862,11 @@ def written_before_fixed_slot(partial: Expr, position: int, registry: Optional[P
         return passed
     try:
         full = partial(*(fixed[position] for _ in range(partial.n_open)))
-    except Exception:  # noqa: BLE001 - an evaluation that cannot be built frees nothing
+    except Exception as exc:  # noqa: BLE001 - an evaluation that cannot be built frees nothing
+        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise
         return passed
     if written_before_slot(full, position, registry) == (full.head,):
         return (partial.head,)
@@ -932,7 +947,11 @@ def _degree_law_parity(a: Expr, b: Expr, registry: Optional[PropertyRegistry]):
 
     try:
         return (_degree_of(a, registry) * _degree_of(b, registry)).parity()
-    except Exception:  # noqa: BLE001 - an unreadable degree shows no parity (never a permission)
+    except Exception as exc:  # noqa: BLE001 - an unreadable degree shows no parity (never a permission)
+        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise
         return None
 
 

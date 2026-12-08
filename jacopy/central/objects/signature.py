@@ -588,6 +588,10 @@ def shadow_act(expr, legacy, registry=None):
         shadow, case, code = check_signature(sig, expr, registry)
         legacy_seen = legacy
     except Exception as exc:  # noqa: BLE001 - the shadow never raises into the typing
+        from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the caller's interrupt passes
+
+        if caller_interrupt(exc):
+            raise
         with _LOCK:
             _STATS["raised"] += 1
             _LOG.append({"node": repr(expr), "op": sig.node, "legacy": _describe(legacy), "shadow": None,
