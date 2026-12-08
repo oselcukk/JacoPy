@@ -54,6 +54,11 @@ of commit `0b00e1b` (2026-09-30).
   (p = 2), `prove_r22_reduces_to_lifted_cross_term`, `prove_twisted_fi_kills_r_twist_h` (p = 2). A structure that
   does not declare the FI gets no swap record. At p = 2 a tilde condition now runs twice (first attempt, then
   with the records): about twice the time.
+- **`roytenberg.prove_fi_collapses_twisted_compat` takes the shared tilde path.** It proved on the FI-declaring
+  tilde engine directly, so the pairing-swap records were never cited for it: at p = 2 its verdict depended on
+  the argument order (one order `CLOSED`, the swapped one `RESIDUAL`; which one depended on the names). It now
+  proves through `tilde_calculus.tilde_zero_result`, like the other builders above: both orders `CLOSED`, the
+  declared FI the only declaration in `requires`.
 
 ### Fixed (K-SAG Phase 2.6, joint branch, fix round 10f: an index atom never follows a name)
 

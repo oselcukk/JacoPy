@@ -316,13 +316,15 @@ def prove_fi_collapses_twisted_compat(
 
         H(U, R(η,μ)) = 0        (FI declared).
 
-    Evaluated on the given slots."""
-    from jacopy.proof.strategies import ExpandAndSimplify
+    Evaluated on the given slots. The FI pairing swap enters as records
+    derived from the declared FI where the residual shows it
+    (:func:`~jacopy.packages.drinfeld.tilde_calculus.tilde_zero_result`)."""
+    from jacopy.packages.drinfeld.tilde_calculus import tilde_zero_result
 
     node = _ev_forms(
         h_term(H, U, r_twist(N, eta, mu)), slots
     )
-    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=nambu_tilde_engine(N, registry, declare_fi=True), max_steps=max_steps)
+    return tilde_zero_result(N, node, registry=registry, declare_fi=True, max_steps=max_steps)
 
 
 def _ev_forms(expr: Expr, slots) -> Expr:
