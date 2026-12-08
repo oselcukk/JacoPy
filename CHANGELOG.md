@@ -121,6 +121,47 @@ of commit `0b00e1b` (2026-09-30).
   the general Koszul Jacobi stays `CLOSED`. A component no combination closes is now returned as its `RESIDUAL`
   instead of raising. The instance lists carry one sign per seed and no repeated seed.
 
+### Changed (K-SAG side lane: course-material citations replaced by publications)
+
+- The Poisson, symplectic and tilde rules no longer cite course material: they cite Kosmann-Schwarzbach (2008),
+  Marle (2008), Cannas da Silva (2006), McMillan (2011, a doctoral dissertation) and Çatal-Özer et al. (2024) at
+  the place checked against the work. Two of them state a convention difference: the declared `π = ω⁻¹` (opposite
+  sign convention for ω in Kosmann-Schwarzbach (2008), Sect. 7.4) and the decomposable multivector interior (reverse
+  composition order in Marle (2008), Sect. 4.2.3). `ι̃_α f → 0` is marked as a library convention. The derivator
+  keeps its Çatal-Özer et al. (2024) citation only. The SN evaluation on exact forms and the decomposable
+  multivector interior now carry a source. A source stays metadata only: no verdict changes.
+- The two course-material entries are removed from `BIBLIOGRAPHY`;
+  `KosmannSchwarzbach2004` gains its last page and DOI. New reference kind `"book"` (`publisher`, `series`,
+  `series_number`).
+- Equation numbers of an unpublished manuscript in the exceptional-twist modules are written "manuscript Eq. (…)"
+  and the manuscript is named "unpublished manuscript (in preparation)".
+- The tangent calculus-identity tests now live in `tests/test_tangent_calculus_identities.py` (file renamed).
+- The Cannas da Silva (2006) entry says in its APA and biblatex forms that 2006 is the year of the author's
+  revision and that the printed edition's year is not in the source (listed in `missing`); the two bracket-twist
+  notebooks write the manuscript numbers "manuscript Eq. (…)"; with `cite_style="biblatex"` /
+  `references="biblatex"` a citation whose user reference is no longer registered is shown by its key and
+  `[no longer registered]` (no `.bib` entry) instead of raising `KeyError`. No verdict changes.
+
+### Added (K-SAG side lane: a caller's own references)
+
+- `jacopy.register_reference(key, *, authors, title, year, kind=…, …)` (also in `jacopy.bibliography`) registers
+  a work of your own; `jacopy.bibliography.cite(key, locator)` then cites it from your `Definition`,
+  `ExplicitAssumption` or `Theorem`, and it prints like a library reference (step, `references=True` list, LaTeX,
+  biblatex, Jupyter). Library entries are never replaced; the same fields again are a no-op, different fields
+  need `replace=True`. The table is process-wide and kept apart from `BIBLIOGRAPHY`; `unregister_reference` and
+  `reference_scope()` undo registrations. A source stays metadata only: verdict and `requires` are unchanged.
+- An unknown key and a plain-text `source` say how to register a work. A plain-text `source` is now refused where
+  it is declared (rule class definition, `ExplicitAssumption(...)`, `Theorem(...)`), not at the first proof step.
+- A structure of your own (provider protocol) may name an optional `source`: a step of one of its rules that has
+  no source of its own shows the structure's. It enters no identity, key, requirement or verdict; a plain-text
+  structure source is refused where the structure is declared (`require_provider`). A list of citations is
+  accepted and shown like a tuple.
+- A `source` attribute of a rule's owner that is not a citation (plain text, a field with another meaning, a
+  property that raises) is ignored at the proof step: a hand-built engine gives the verdict it gave before user
+  references (it no longer turns `CLOSED` into `RESIDUAL`). A citation whose user reference was registered in a
+  `reference_scope()` that has closed is displayed by its key and `[no longer registered]` instead of raising
+  `KeyError`.
+
 ### Fixed (K-SAG Phase 2.6, joint branch of lanes T and MEK: one order below a binder)
 
 - The two lanes met at the order below a binder. Lane MEK's order reads a bound name by its binding position, at
@@ -1285,8 +1326,8 @@ subclasses"):
 - The package pull-outs of the Poisson pairing, the Nambu sharp and the Koszul bracket are THE
   `scalar_split`: a function declared `NonCommuting` is never moved past a form (T5-D2, merge).
 - The tilde calculus grades an application of any other operator by THE typing (`X(g)` is a tilde
-  0-form), so `L̃_{df} d̃(X(g))` is no longer the ill-typed Koszul bracket `[df, d̃(X(g))]_π`; the Q3
-  tilde provers reach their cited Jacobi instance again (merge).
+  0-form), so `L̃_{df} d̃(X(g))` is no longer the ill-typed Koszul bracket `[df, d̃(X(g))]_π`; the
+  tilde calculus-identity provers reach their cited Jacobi instance again (merge).
 - The Koszul bracket's typing unifies both operands' bundles; a numeral head of a partial
   evaluation is the zero of the space its fixed values give it (merge).
 - `LieDCommutationDefinition`'s foundational derivation no longer raises `TypeError`; package

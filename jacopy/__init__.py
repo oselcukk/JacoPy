@@ -161,6 +161,8 @@ _LAZY: dict[str, str] = {
     "to_latex": _DISPLAY,
     "to_ascii": _DISPLAY,
     "theorem_to_latex_document": _DISPLAY,
+    # bibliography: a caller's own works for ``source=`` citations
+    "register_reference": "jacopy.bibliography",
 }
 
 __all__ = [
@@ -196,6 +198,7 @@ def __dir__() -> list[str]:
 
 if TYPE_CHECKING:  # static view of the lazy names (py.typed consumers)
     from jacopy.algebra import Act, Derivation
+    from jacopy.bibliography import register_reference
     from jacopy.central.objects import (
         TM,
         Bundle,

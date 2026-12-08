@@ -138,7 +138,8 @@ class TestMultivectorInterior:
 
     def test_decomposable_eval_consistency(self):
         """ι_{X∧Y∧Z}ω₅ evaluated on 2 slots == ω₅(X,Y,Z,·,·) —
-        the E6-paper (4.13) convention (unverified label) closes
+        the manuscript Eq. (4.13) convention (unpublished manuscript (in
+        preparation); unverified label) closes
         mechanically."""
         from jacopy.algebra.derivation import Act
         from jacopy.core.expr import Integer, Neg, Sum
@@ -176,7 +177,7 @@ class TestMultivectorInterior:
         assert chain.steps
 
     def test_boxtimes_buildable_and_typed(self):
-        """(Π₃⊛Π₃)(ω₅) = ½Π₃(ι_{Π₃}ω₅) — the E6-paper (4.14) bundle map now
+        """(Π₃⊛Π₃)(ω₅) = ½Π₃(ι_{Π₃}ω₅) — the manuscript Eq. (4.14) bundle map now
         exists as an expression (atomic Π₃: inert, honest)."""
         from jacopy.core.expr import Product, Rational
 

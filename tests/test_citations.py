@@ -102,8 +102,33 @@ def test_apa_in_text_order_folds_accents_and_joins_years():
 
 
 def test_apa_no_author_work_is_cited_by_italic_title():
-    assert in_text(cite("Midterm", "Problem 2"), "markdown") == "(*Math 595 Midterm, Spring 2026*, 2026, Problem 2)"
-    assert in_text(cite("Guideline", "item 1"), "latex") == r"(\textit{Math 595 -- JacoPy}, n.d., item 1)"
+    # the library has no work without an author: two registered ones
+    from jacopy.bibliography import reference_scope, register_reference
+
+    with reference_scope():
+        register_reference("NoAuthorNotes2026", authors=(), year="2026", kind="unpublished",
+                           title="Notes on brackets, spring 2026", in_text_title="Notes on Brackets, Spring 2026",
+                           alias="NoAuthorNotes")
+        register_reference("NoAuthorSpec", authors=(), year="n.d.", kind="unpublished",
+                           title="Bracket – specification", in_text_title="Bracket – Specification")
+        assert in_text(cite("NoAuthorNotes", "Problem 2"), "markdown") == (
+            "(*Notes on Brackets, Spring 2026*, 2026, Problem 2)")
+        assert in_text(cite("NoAuthorSpec", "item 1"), "latex") == r"(\textit{Bracket -- Specification}, n.d., item 1)"
+
+
+def test_apa_book_in_a_series():
+    """A lecture-note volume of a series (kind "book"): series and number
+    as seen, the description in brackets, a field no source gives marked."""
+    assert apa_reference("CannasDaSilva2006") == (
+        "Cannas da Silva, A. (2006). Lectures on symplectic geometry (Lecture Notes in Mathematics, "
+        "Vol. 1764) [Year of the author's revision of January 2006; year of the printed edition not in source]. Springer-Verlag. [DOI not in source]"
+    )
+    from jacopy.bibliography import bibtex_entry
+
+    bib = bibtex_entry("CannasDaSilva2006")
+    assert bib.startswith("@book{CannasDaSilva2006,")
+    assert "publisher = {Springer-Verlag}" in bib and "series = {Lecture Notes in Mathematics}" in bib
+    assert "number = {1764}" in bib and "isbn" not in bib and "doi" not in bib
 
 
 def test_apa_et_al_disambiguation_and_initials(monkeypatch):
@@ -178,9 +203,6 @@ def test_every_reference_records_its_provenance():
         as_citations(("not a citation",))
 
 
-DOC_EXCLUDED_KEYS = frozenset({"Math595Guideline", "Math595Midterm2026"})
-
-
 def test_citations_doc_reference_list_is_generated():
     """docs/development/citations.md carries the APA list generated from
     the table (single source of truth)."""
@@ -189,9 +211,7 @@ def test_citations_doc_reference_list_is_generated():
         pytest.skip("docs/development/citations.md is not next to the tests (wheel run)")
     doc = path.read_text(encoding="utf-8")
     block = doc.split("<!-- references:begin -->")[1].split("<!-- references:end -->")[0]
-    # Course materials are cited in the code but are not listed in the
-    # public documentation.
-    keys = [k for k in BIBLIOGRAPHY if k not in DOC_EXCLUDED_KEYS]
+    keys = list(BIBLIOGRAPHY)
     expected = "\n\n".join(apa_reference(r, "markdown") for r in cited_references([cite(k) for k in keys]))
     assert block.strip() == expected.strip()
 

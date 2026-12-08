@@ -17,8 +17,8 @@ Inverses are computed exactly for UNIPOTENT block matrices
 the UNIPOTENT twists of TW §7 [arXiv:2409.11973] — the B-type (lower)
 and Π/β-type (upper) shapes Ψ_B, Ψ_Π of TW (7.11) and products of
 shapes on the SAME side (a mixed product Ψ_Π Ψ_B has diagonal 1 + ΠB
-and is not unipotent) — and the E₆ rotation [E6 paper (4.10)–(4.12);
-unidentified paper, not in the repository, unverified]. It does NOT cover every
+and is not unipotent) — and the E₆ rotation [unpublished manuscript
+(in preparation), manuscript Eqs. (4.10)–(4.12); unverified]. It does NOT cover every
 twist of TW §7: the frame change Ψ_m = diag(m, m̃) of TW (7.11) and a
 general Ψ of TW (7.4) are not unipotent; such a matrix must be
 inverted by the user (``inverse=``).

@@ -1,6 +1,6 @@
 """Poisson package — Phase 5.E.1: the symplectic special case.
 
-Midterm Q2 (a)-(b): ``ι_{X_f}ω = df`` canonical, ``dω = 0`` declared,
+(a) flow invariance and (b) the bracket chain: ``ι_{X_f}ω = df`` canonical, ``dω = 0`` declared,
 ``π = ω⁻¹`` a declared bridge; flow invariance + the bracket chain."""
 
 import pytest
@@ -94,7 +94,7 @@ class TestStructure:
 
 class TestFlowInvariance:
     def test_closes_with_declaration(self, setup):
-        """Q2(a): (L_{X_f}ω)(Y,Z) = 0, theorem-tagged closedness
+        """(a): (L_{X_f}ω)(Y,Z) = 0, theorem-tagged closedness
         citation inside."""
         reg, f, _, _, Y, Z, _, S = setup
         res = prove_hamiltonian_flow_invariance(S, f, Y, Z, registry=reg)
@@ -124,7 +124,7 @@ class TestFlowInvariance:
 
 
 class TestBracketChain:
-    """Q2(b) under the first-slot interior convention:
+    """(b) under the first-slot interior convention:
     {f,g} = ω(X_g, X_f) = X_f(g) = ι_{X_f}dg = ι_{X_f}ι_{X_g}ω."""
 
     def test_via_omega(self, setup):

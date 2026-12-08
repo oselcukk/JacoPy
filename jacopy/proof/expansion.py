@@ -33,6 +33,7 @@ from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.registry_facts import current_context
 from jacopy.proof.step import ProofStep, _mint, classification_label
 from jacopy.core.trust import rule_owner as _trust_rule_owner
+from jacopy.bibliography import rule_source as _rule_source
 
 
 
@@ -421,6 +422,16 @@ class Definition(ABC, metaclass=_RuleMeta):
     #: classification reads it. ``None``: the rule names no source.
     source = None
 
+    def __init_subclass__(cls, **kw):
+        super().__init_subclass__(**kw)
+        # a class-level source is validated where it is declared (a plain-text
+        # source is refused here, not at the first proof step); validation only
+        src = cls.source  # a property (a subclass computing it) is not a declared value
+        if src is not None and not hasattr(type(src), "__get__"):
+            from jacopy.bibliography import check_source
+
+            check_source(src)
+
     #: A LIBRARY theorem the engine cites WITHOUT a derivation to inline (K-SAG
     #: F25-4, C M-2): theorem-tagged, but its general proof is not mechanized
     #: (open completeness work), so it has no :meth:`theorem_proof_builder`. In
@@ -530,6 +541,9 @@ class ExplicitAssumption(Definition):
         self.anchor = type(instance)
         self.name = name or f"explicit assumption: {instance._repr_inner()} = {self._target._repr_inner()}"
         #: the literature source of the assumed law (metadata carried onto the step; no proof reads it)
+        from jacopy.bibliography import check_source
+
+        check_source(source)
         self.source = source
 
     @property
@@ -1521,7 +1535,8 @@ class ExpansionEngine:
             role=role,
             cites=(getattr(d, "theorem", None) if tag == "theorem" else None),
             key=_t_key_of(d),
-            source=getattr(d, "source", None),
+            # the rule's own source, else its owning structure's (display metadata only)
+            source=_rule_source(getattr(d, "source", None), _trust_rule_owner(d)),
         )
         # a rule's recorded side derivation (a modulo citation's
         # normalization) is ALWAYS attached:

@@ -36,7 +36,7 @@ def _setup(p):
 @pytest.mark.parametrize("p", [1, 2])
 class TestPiTwist:
     """Ψ_Π = [[1,Π],[0,1]]: the tilde calculus is BORN from the
-    twist — the exam scenario's mechanical content."""
+    twist — the scenario's mechanical content."""
 
     def test_form_component_is_nambu_double(self, p):
         reg, h, U, V, om, et, B, slots, N = _setup(p)

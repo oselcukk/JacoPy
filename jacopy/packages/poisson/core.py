@@ -433,7 +433,7 @@ class PoissonBracketDefinition(Definition):
     """``{f, g} → π(df, dg)`` — the canonical definition."""
 
     anchor = PoissonBracketValue
-    source = cite("Math595Midterm2026", "Question 2")
+    source = cite("KosmannSchwarzbach2008", "Sect. 1.1")
 
     def __init__(self, structure: PoissonStructure, registry=None) -> None:
         self._registry = registry  # THE typing's registry (positive site typing, K-SAG F25G)
@@ -535,7 +535,7 @@ class SharpEvaluationDefinition(Definition):
     sharp vector field."""
 
     anchor = Pairing
-    source = cite("Math595Midterm2026", "Question 2")
+    source = cite("Marle2008", "Thm. 6.2.1(ii)")
 
     def __init__(self, structure: PoissonStructure) -> None:
         self._structure = structure

@@ -218,6 +218,9 @@ class Theorem:
             raise TypeError("Theorem.statement must be a string")
         if not isinstance(self.lhs, Expr) or not isinstance(self.rhs, Expr):
             raise TypeError("Theorem.lhs / Theorem.rhs must be Exprs")
+        from jacopy.bibliography import check_source  # validation only: a plain-text source is refused here
+
+        check_source(self.source)
         # the statement says no more than the goal: a goal that is an
         # operator identity APPLIED to one function says so (appended, from
         # the goal, idempotent; K-SAG F25-5 lane R, lane C sweep)

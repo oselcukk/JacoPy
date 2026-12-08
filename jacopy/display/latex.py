@@ -1309,16 +1309,29 @@ def _parencites(cits) -> str:
     """ONE ``\\parencites`` group for all works of a source: works in APA
     order, one entry per cited place (a locator may contain a comma, so
     two places of one work are never merged into one postnote — the
-    same rule as :func:`jacopy.bibliography.in_text`)."""
-    from jacopy.bibliography import BIBLIOGRAPHY, _ref_sort_key, apa_locator, work_locators
+    same rule as :func:`jacopy.bibliography.in_text`).
+
+    A work whose user reference is no longer registered (a closed
+    ``reference_scope()``) has no ``.bib`` entry to cite: it follows as
+    plain text, by its key and ``[no longer registered]``, like the APA
+    form."""
+    from jacopy.bibliography import _GONE_MARK, _lookup, _ref_sort_key, apa_locator, reference, work_locators
 
     by_work = work_locators(cits)
+    gone = sorted(k for k in by_work if _lookup(k) is None)
     parts = []
-    for k in sorted(by_work, key=lambda k: _ref_sort_key(BIBLIOGRAPHY[k])):
+    for k in sorted((k for k in by_work if k not in gone), key=lambda k: _ref_sort_key(reference(k))):
         for note in by_work[k] or [""]:
             note = apa_locator(note)
             parts.append((f"[{_bib_postnote(note)}]" if note else "") + f"{{{k}}}")
-    return "\\parencites" + "".join(parts)
+    out = "\\parencites" + "".join(parts) if parts else ""
+    shown = []
+    for k in gone:
+        head = f"{_bib_postnote(k)} {_bib_postnote(_GONE_MARK)}"
+        shown.extend([f"{head}, {_bib_postnote(apa_locator(loc))}" for loc in by_work[k]] or [head])
+    if shown:
+        out += (" " if out else "") + "(" + "; ".join(shown) + ")"
+    return out
 
 
 #: line budget of TEXT rows (rule names, citations, justifications),

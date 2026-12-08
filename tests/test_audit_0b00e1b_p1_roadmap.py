@@ -3,7 +3,7 @@ scope of ``FISharpPairingSwapDefinition``.
 
 * M7-4: the two-fold E-Cartan structure equations [ADM Prop 3.9,
   (3.48)] and the non-metricity 1-forms ``Q_ab`` [ADM (2.12)-(2.13);
-  guideline item 11l] — mechanical, replayed, wrong variants refused.
+  project specification item 11l] — mechanical, replayed, wrong variants refused.
 * M4-3: the Nambu double's Leibniz-Jacobi (form component) via the
   Π-twist (SLOW: ``JACOPY_RUN_SLOW=1``).
 * FI pairing swap: fires under the TM Cartan ``d`` only.

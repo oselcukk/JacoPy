@@ -59,8 +59,8 @@ itself. Planned work is collected in the [roadmap](roadmap.md).
   (`CLOSED` / `RESIDUAL` / `FAILED`), not a `ProofResult` with
   requirements.
 * **Sources that could not be verified.**
-  * Some code comments cite a source referred to as "the E6 paper"
-    whose bibliographic data has not yet been identified; the equation
+  * Some code comments cite an unpublished manuscript (in
+    preparation) as "manuscript Eq. (…)"; the equation
     numbers (4.10)–(4.15) cited from it are unverified, and they are not
     the numbers of TW.
   * The equation and section numbers cited from Asakawa, Muraki, Sasa

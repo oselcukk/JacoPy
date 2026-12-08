@@ -1,8 +1,7 @@
 """
 Interior product by a MULTIVECTOR — the primitive the
-exceptional twist needs [E6 paper eqs (4.13)-(4.14) — an exceptional-
-geometry paper that is NOT in the repository and is not identified
-(no author / arXiv number recorded): labels unverified. Not
+exceptional twist needs [unpublished manuscript (in preparation),
+manuscript Eqs. (4.13)-(4.14): labels unverified. Not
 arXiv:2409.11973, whose (4.13)/(4.14) are the calculus linearity and
 Jacobi-compatibility conditions]:
 
@@ -33,6 +32,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from jacopy.algebra.derivation import Act, Derivation, degree_of
+from jacopy.bibliography import cite
 from jacopy.core.expr import Expr, Integer, Neg, Product, Sum
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
@@ -309,10 +309,24 @@ class MultivectorInteriorLinearityDefinition(Definition):
 
 
 class MultivectorInteriorDecomposableDefinition(Definition):
-    """The DECOMPOSABLE case [E6 paper eq (4.13); unverified]:
+    """The DECOMPOSABLE case [unpublished manuscript (in preparation),
+    manuscript Eq. (4.13); unverified]:
     ``ι_{X₁∧…∧X_p}(ω) → ι_{X_p}(⋯ ι_{X₁}(ω) ⋯)`` — nested ordinary
     interiors (rightmost factor contracts first). Fires when every
-    wedge factor is a wedge-degree-1 vector."""
+    wedge factor is a wedge-degree-1 vector.
+
+    Source: Marle (2008), Sect. 4.2.3(iv)–(vi), with an order/sign
+    note: Marle uses i(P₁∧…∧P_p) = i(P₁)∘…∘i(P_p); JacoPy uses the
+    reverse order, differing by (−1)^{p(p−1)/2}."""
+
+    source = cite(
+        "Marle2008",
+        "Sect. 4.2.3(iv)–(vi)",
+        note=(
+            "Marle uses i(P₁∧…∧P_p) = i(P₁)∘…∘i(P_p); JacoPy uses the reverse order, "
+            "differing by (−1)^{p(p−1)/2}"
+        ),
+    )
 
     name = (
         "multivector interior on decomposables: "
@@ -401,8 +415,8 @@ class MultivectorInteriorDecomposableFormDefinition(Definition):
     = ι_{X_p}∘⋯∘ι_{X₁}``): the two routes agree mechanically on every
     ``(p, q)`` tested (``tests/test_multivector_interior_forms.py``).
     This is the rule that evaluates ``ι_{Π₃}`` on a basis 5-form — the
-    E6-paper (4.13) ↔ ⊛ component bridge (unverified
-    label)."""
+    manuscript Eq. (4.13) ↔ ⊛ component bridge (unpublished
+    manuscript (in preparation); unverified label)."""
 
     name = (
         "multivector interior on a decomposable form: "
