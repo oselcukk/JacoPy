@@ -2353,7 +2353,8 @@ def prove(
     Statuses: ``INVALID`` (ill-typed goal, nothing run), ``RESIDUAL``
     (untyped goal, or the surviving difference; a CALLER's rule or
     strategy that raised is a RESIDUAL with its reason, never an escaped
-    exception), ``BUDGET`` (``max_steps`` ran out), ``UNVERIFIED`` (the proposed chain reaches the goal but
+    exception), ``BUDGET`` (``max_steps`` ran out; the search's label
+    budget ran out before it found a proof), ``UNVERIFIED`` (the proposed chain reaches the goal but
     cannot be replayed), ``CLOSED``, and ``ERROR``: the library's own code
     raised while the proof ran (a rule of the library, the model oracle's
     strict refutation …) — no verdict; ``result.error`` names the
@@ -2426,7 +2427,29 @@ def prove(
             # the library's own exception: ERROR (engine_failure; K-SAG F26 core round, mk-A2)
             result = caller_code_failure(goal, inner, **kw) if raised_in_callers_code(inner) else \
                 engine_failure(goal, exc, **kw)
+            if inner is exc and result.status == "RESIDUAL":
+                result = _search_budget(result, strategy, exc)
     return with_opaque_nodes(with_order_conflicts(with_incidents(result, incidents), lhs, rhs, registry), lhs, rhs)
+
+
+def _search_budget(result: "ProofResult", strategy, exc) -> "ProofResult":
+    """A library search that gave up BECAUSE its label budget ran out (its ``last_stats["budget_exhausted"]``)
+    is ``BUDGET``, not ``RESIDUAL`` (K-SAG F26 core round, mk-A4): the search stopped before it finished. A
+    search that explored every state its depth allows and found no proof stays ``RESIDUAL``."""
+    import dataclasses
+
+    from jacopy.errors import ProofFailure  # noqa: WPS433
+    from jacopy.proof.search import SearchStrategy  # noqa: WPS433
+
+    if not isinstance(strategy, SearchStrategy) or not isinstance(exc, ProofFailure):
+        return result
+    stats = getattr(strategy, "last_stats", None)
+    if not isinstance(stats, dict) or stats.get("budget_exhausted") is not True:
+        return result
+    created = stats.get("labels_created")
+    return dataclasses.replace(
+        result, status="BUDGET", budget=dataclasses.replace(result.budget, exhausted=True),
+        reason=f"the search's label budget ran out ({created} labels): {result.reason}")
 
 
 def strategy_cause(exc: BaseException) -> BaseException:

@@ -46,6 +46,12 @@ of commit `0b00e1b` (2026-09-30).
   `closes_if`; `require()` raises. `STATUSES` has six values; code that enumerates the five old ones sees the
   new one (in the library: `proof/legs.py` `leg_failed` copies it; `packages/drinfeld/twist.py` and
   `packages/drinfeld/examples.py` still compare against the old names).
+- **A search that ran out of its label budget is `BUDGET`** (mk-A4). `prove(…, method=SearchStrategy(max_states=1,
+  max_depth=1))` on a goal it did not prove returned `RESIDUAL` while the search's own record said
+  `budget_exhausted=True`. A library search that gives up after its label budget ran out is now `BUDGET`
+  (`budget.exhausted`; the reason says "the search's label budget ran out"); one that gave up without touching
+  it stays `RESIDUAL`. The depth limit (`max_depth`) is not read as a budget here (the search does not record
+  whether it cut a route at that depth).
 
 ### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
 

@@ -218,7 +218,8 @@ axiom
     step, a cited record that is itself not replayed). **Not** a proof; `reason` says why.
   - `RESIDUAL`: both sides were brought to normal form and a difference remained. This is
     **not** a refutation, only a difference that could not be expanded further.
-  - `BUDGET`: the step limit was reached.
+  - `BUDGET`: the step limit was reached, or a search ran out of its label budget
+    (`max_states`) before it found a proof.
   - `INVALID`: the types or degrees of the two sides do not match.
   - `ERROR`: the library's own code raised an exception while the proof ran (a library rule,
     or the model oracle refuting a closure under `oracle="strict"`). **No** verdict;
