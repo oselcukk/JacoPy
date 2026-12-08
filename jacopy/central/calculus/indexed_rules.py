@@ -8,8 +8,8 @@ these are their definitional semantics:
 * :class:`IndexedSumLinearityDefinition` — ``Σ_s (a + b) → Σ_s a +
   Σ_s b``, ``Neg`` pull-out, ``Σ_s 0 → 0``, the sum over the empty
   range ``→ 0``, pulling out factors free of the bound index, and
-  counting a term that does not depend on the bound index over an
-  explicit range of known size (``Σ_{a∈(c)} 1 → 1``).
+  counting a term that does not depend on the bound index over a range
+  of known size (``Σ_{a∈(c)} 1 → 1``; a frame of declared rank).
 * :class:`IndexedSumEvalPushInDefinition` — evaluation commutes with
   the (finite) sum: ``(Σ_s ω_s)(X…) → Σ_s ω_s(X…)`` (guarded: the
   arguments must not capture the bound index).
@@ -22,6 +22,10 @@ these are their definitional semantics:
   Kronecker delta via the name-based substitution protocol, when the
   range holds ``c`` (:func:`index_in_range`, THE membership judgment of
   :mod:`jacopy.core.index`).
+* :class:`KroneckerDeltaValueDefinition` — ``δ^p_q → [p = q]`` where the
+  two labels (and the sums that bind them at the site) fix the value.
+* :class:`KroneckerDeltaIdempotenceDefinition` — ``δ^a_b·δ^a_b → δ^a_b``,
+  ``(δ^a_b)^n → δ^a_b``, ``δ^a_p·δ^a_q → 0`` for two positions ``p ≠ q``.
 
 Which occurrence is bound is decided ONCE, by
 :mod:`jacopy.core.binding` (free variables, capture-avoiding
@@ -103,14 +107,15 @@ class IndexedSumLinearityDefinition(Definition):
     A term that does not depend on the bound index at all is counted:
     ``Σ_{s∈S} t → |S|·t`` when the number of labels of the range is known
     (THE counting judgment :func:`jacopy.core.index.count`: an explicit
-    range that lists one label, or positions only; ``Σ_{a∈(c)} 1 → 1``,
-    ``Σ_{a∈(1,2,3)} f → 3·f``). Over a range whose number of labels is not
-    known — a frame, the unrestricted range, an explicit range with a name
-    beside another label (``(c, d)`` is one label where ``c = d``) — such a
-    sum stays as it is."""
+    range that lists one label, or positions only, and a frame of declared
+    rank; ``Σ_{a∈(c)} 1 → 1``, ``Σ_{a∈(1,2,3)} f → 3·f``, ``Σ_{a∈e} f →
+    n·f`` for a frame ``e`` of rank ``n``). Over a range whose number of
+    labels is not known — a frame of undeclared rank, the unrestricted
+    range, an explicit range with a name beside another label (``(c, d)``
+    is one label where ``c = d``) — such a sum stays as it is."""
 
     name = ("indexed sum linearity: Σ_s(a + b) = Σ_s a + Σ_s b, free prefix/suffix factors pull out, "
-            "a term free of the bound index is counted over an explicit range of known size, "
+            "a term free of the bound index is counted over a range of known size, "
             "the empty sum is 0")
     anchor = IndexedSum
 
@@ -431,23 +436,50 @@ class KroneckerContractionDefinition(Definition):
 
 
 def _bound_outside(name, position) -> bool:
-    """Is the index NAME ``name`` bound, at the site the rule is asked about, by a sum over an EXPLICIT range that
-    does not hold ``position``? THE membership judgment (:func:`jacopy.core.index.member`), asked of the range of
-    the innermost binder of ``name`` where that range stands (outside its binder): "out" is decided only for a
-    range that lists positions alone. A free name, a frame, the unrestricted and an opaque range decide nothing.
-    The firing is about ``name``, which the site's binder binds: the gate records that it was made for the values
-    that binder gives it (the range), so the step is used nowhere a sum gives ``name`` other values."""
+    """Is the index NAME ``name`` bound, at the site the rule is asked about, by a sum over a range that does not
+    hold ``position``? THE membership judgment (:func:`jacopy.core.index.member`), asked of the range of the
+    innermost binder of ``name`` where that range stands (outside its binder): "out" is decided for an explicit
+    range that lists positions alone, and for a frame the position is below the base of or beyond the declared
+    rank of (a position from the base on of a frame of undeclared rank is not decided). A free name, the
+    unrestricted and an opaque range decide nothing. The firing is about ``name``, which the site's binder
+    binds: the gate records that it was made for the values that binder gives it (the range), so the step is
+    used nowhere a sum gives ``name`` other values."""
     from jacopy.core.binding import BoundVar
-    from jacopy.core.index import OUT, LabelSet, index_range, member, site_scope
+    from jacopy.core.index import OUT, member, site_scope
 
     scope = site_scope()
     bound = scope.binder_of(BoundVar("index", name.name))
     if bound is None:
         return False
     depth, range_ = bound
-    if type(index_range(range_)) is not LabelSet:
-        return False
     return member(position, range_, scope.below(depth)) == OUT
+
+
+#: how many labels of a range :func:`_bound_apart` reads (a frame of a larger declared rank is not compared)
+_APART_LIMIT = 64
+
+
+def _bound_apart(up, low) -> bool:
+    """Are the two index NAMES ``up`` and ``low`` bound, at the site the rule is asked about, by two sums whose
+    ranges are known completely (THE enumeration judgment :func:`jacopy.core.index.members`), hold positions
+    only and share none (``δ^a_b`` under ``Σ_{a∈(1,2)} Σ_{b∈(3,4)}``)? Then no value the first sum gives its
+    name is a value the second gives its name: the delta is ``0`` there. A free name, a range that lists a
+    name, a frame of undeclared rank, the unrestricted and an opaque range decide nothing. As for
+    :func:`_bound_outside`, the gate records the firing for the values the two binders give."""
+    from jacopy.core.binding import BoundVar
+    from jacopy.core.index import members, site_scope
+
+    scope = site_scope()
+    positions = []
+    for label in (up, low):
+        bound = scope.binder_of(BoundVar("index", label.name))
+        if bound is None:
+            return False
+        labels, complete = members(bound[1], _APART_LIMIT)
+        if not complete or not all(x.is_position for x in labels):
+            return False
+        positions.append({x.position for x in labels})
+    return positions[0].isdisjoint(positions[1])
 
 
 class KroneckerDeltaValueDefinition(Definition):
@@ -460,18 +492,22 @@ class KroneckerDeltaValueDefinition(Definition):
     whatever frame they are read in: the atom carries no frame and the
     statement needs none (no requirement is recorded). A NAME beside
     another label decides nothing: two names, or a name and a position,
-    may denote one index — except a name a sum binds at the site over an
-    EXPLICIT range that does not hold the position (``δ^1_c`` under
-    ``Σ_{c∈(2,3)}``): every value the sum gives the name differs from the
-    position, so the delta is ``0`` there (:func:`_bound_outside`; the step is
-    recorded for the values of that range, by the firing gate).
+    may denote one index — except where the sums that bind them at the
+    site say otherwise: a name a sum binds over a range that does not hold
+    the position (``δ^1_c`` under ``Σ_{c∈(2,3)}``; ``δ^s_7`` under a sum
+    over a frame of declared rank 3; ``δ^s_0`` under a sum over a frame
+    whose first position is 1), and two names two sums bind over ranges of
+    positions that share none (``δ^a_b`` under ``Σ_{a∈(1,2)} Σ_{b∈(3,4)}``).
+    Every value the sums give differs, so the delta is ``0`` there
+    (:func:`_bound_outside`, :func:`_bound_apart`; the step is recorded for
+    the values of those ranges, by the firing gate).
 
     The constructor :func:`~jacopy.central.objects.frame.kronecker_delta`
     already gives ``1`` for one label written twice; this rule also reads
     the atom built past it (``KroneckerDelta(1, 1)``)."""
 
-    name = ("Kronecker delta of fixed labels: δ^p_q = [p = q] (one label twice, two positions, or a position "
-            "outside the explicit range of a bound name)")
+    name = ("Kronecker delta of fixed labels: δ^p_q = [p = q] (one label twice, two positions, a position "
+            "outside the range of a bound name, or two bound names over disjoint ranges of positions)")
     anchor = None  # set in __init__ (late import: the frame module imports the calculus layer)
 
     def __init__(self) -> None:
@@ -495,6 +531,8 @@ class KroneckerDeltaValueDefinition(Definition):
             position, name = (up, low) if up.is_position else (low, up)
             if _bound_outside(name, position):
                 return 0
+        if not up.is_position and not low.is_position and _bound_apart(up, low):
+            return 0
         return None
 
     def requirements(self, expr):
@@ -507,3 +545,87 @@ class KroneckerDeltaValueDefinition(Definition):
 
     def rewrite(self, expr: Expr) -> Expr:
         return Integer(self._value(expr))
+
+
+class KroneckerDeltaIdempotenceDefinition(Definition):
+    """``δ^a_b·δ^a_b → δ^a_b`` and ``(δ^a_b)^n → δ^a_b`` (``n ≥ 2``): the
+    delta takes the values 0 and 1 only. Two deltas of one NAME opposite
+    two different POSITIONS multiply to ``0`` (``δ^a_1·δ^a_2``: ``a`` is
+    not both positions). The two deltas of a product are brought together
+    only past factors that act by multiplication
+    (:func:`multiplies_between`); the other factors of the product stay as
+    they stand (a ``0`` written among them is the typed zero judgment's to
+    read, not this rule's).
+
+    ``δ^a_b`` and ``δ^b_a`` are one object
+    (:class:`~jacopy.central.objects.frame.KroneckerDelta`), so
+    ``δ^a_b·δ^b_a → δ^a_b`` is the same firing."""
+
+    name = ("Kronecker delta idempotence: δ^a_b·δ^a_b = δ^a_b, (δ^a_b)^n = δ^a_b (n ≥ 2), "
+            "δ^a_p·δ^a_q = 0 for two positions p ≠ q")
+    anchor = None  # set in __init__ (late import, as for the value rule)
+
+    def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
+        from jacopy.core.expr import Power
+
+        self._registry = registry
+        self.anchor = (Product, Power)
+
+    def requirements(self, expr):
+        return ()  # a statement about the integer delta: nothing to admit
+
+    @staticmethod
+    def _power(expr) -> bool:
+        from jacopy.central.objects.frame import KroneckerDelta
+        from jacopy.core.expr import Power
+
+        return (type(expr) is Power and type(expr.base) is KroneckerDelta and type(expr.exp) is Integer
+                and expr.exp.value >= 2)
+
+    def _pair(self, expr):
+        """``(i, j, value)``: the factors ``i < j`` of the product are two deltas that multiply to the delta
+        itself (``value`` 1: one delta written twice) or to ``0`` (``value`` 0: one name opposite two
+        different positions); ``None`` when the product holds no such pair."""
+        from jacopy.central.objects.frame import KroneckerDelta
+        from jacopy.core.index import label_of_text
+
+        seen = []
+        for j, c in enumerate(expr.children):
+            if type(c) is not KroneckerDelta:
+                continue
+            for i, other in seen:
+                if other == c:
+                    if multiplies_between(expr.children, i, j, self._registry):
+                        return i, j, 1
+                    continue
+                shared = {other.upper, other.lower} & {c.upper, c.lower}
+                if len(shared) != 1:
+                    continue
+                (name,) = shared
+                (p,) = {other.upper, other.lower} - shared
+                (q,) = {c.upper, c.lower} - shared
+                if label_of_text(name).is_position:
+                    continue
+                if not (label_of_text(p).is_position and label_of_text(q).is_position):
+                    continue
+                # p ≠ q (two different texts of positions are two different integers)
+                if multiplies_between(expr.children, i, j, self._registry):
+                    return i, j, 0
+            seen.append((j, c))
+        return None
+
+    def matches(self, expr: Expr) -> bool:
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        if not (self._power(expr) or (type(expr) is Product and self._pair(expr) is not None)):
+            return False
+        return typed_site(expr)
+
+    def rewrite(self, expr: Expr) -> Expr:
+        if self._power(expr):
+            return expr.base
+        i, j, value = self._pair(expr)
+        kids = list(expr.children)
+        kids[i] = Integer(value) if value != 1 else kids[i]  # the two deltas' product, where the first stood
+        del kids[j]
+        return kids[0] if len(kids) == 1 else Product(*kids)

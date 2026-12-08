@@ -9,8 +9,9 @@ holds is known (:func:`jacopy.core.index.count`) when
 * it lists positions only (as many as it lists: two positions are two labels).
 
 It is NOT known when a name stands beside another label: ``(c, d)`` has one element where ``c = d`` and two
-otherwise, ``(c, 1)`` likewise (``(c, c)`` cannot be written: a range lists a label once). No frame is counted
-here, and the unrestricted and opaque ranges have no known number of labels.
+otherwise, ``(c, 1)`` likewise (``(c, c)`` cannot be written: a range lists a label once). A frame of DECLARED
+rank ``n`` holds ``n`` labels (the delta object round: ``Σ_{a∈e} f = n·f``); a frame of undeclared rank, the
+unrestricted and opaque ranges have no known number of labels.
 """
 
 from __future__ import annotations
@@ -138,7 +139,8 @@ def test_the_lost_row_of_round_10_closes_under_its_requirement():
 @pytest.mark.parametrize("rng, expected", [
     ((), 0), ((1,), 1), (("c",), 1), ((1, 2, 3), 3), (frozenset({1, 2}), 2), (frozenset({"c"}), 1),
     (("c", "d"), None), (("c", 1), None), (frozenset({"c", 2}), None),
-    (_E2, None), (frame("e"), None), (None, None), (object(), None),
+    (_E2, 2), (_E2.dual(), 2), (_H3, 3), (frame("e"), None), (frame("e").dual(), None), (None, None),
+    (object(), None),
 ])
 def test_the_number_of_labels_of_a_range(rng, expected):
     from jacopy.core.index import count, empty
@@ -170,8 +172,11 @@ def test_the_rule_counts_only_where_the_number_is_known():
     rule = IndexedSumLinearityDefinition(_REG)
     assert rule.matches(_sum("a", ("c",), _F)) and rule.rewrite(_sum("a", ("c",), _F)) == _F
     assert rule.rewrite(_sum("a", (1, 2, 3), _e("b"))) == Product(Integer(3), _e("b"))
-    for rng in (("c", "d"), ("c", 1), _E2, _H3, None):
+    for rng in (("c", "d"), ("c", 1), frame("e"), None):
         assert not rule.matches(_sum("a", rng, _F)), rng
         assert not rule.matches(_sum("a", rng, Product(_F, _H))), rng
+    # a frame of declared rank holds as many labels as its rank
+    assert rule.matches(_sum("a", _E2, _F)) and rule.rewrite(_sum("a", _E2, _F)) == Product(Integer(2), _F)
+    assert rule.rewrite(_sum("a", _H3, Product(_F, _H))) == Product(Integer(3), _F, _H)
     # a term that depends on the bound index is not a constant term
     assert not rule.matches(_sum("a", (1, 2), _e("a")))
