@@ -215,6 +215,10 @@ def replay(start: Expr, steps, carried: Optional[list] = None,
         try:
             nxt = _replace_first(cur, s.before, s.after, s.validity, asked, carried, claim)
         except Exception as exc:  # a rebuild refused the substitution
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the engine imports the kernel's modules
+
+            if caller_interrupt(exc):
+                raise
             return None, f"step {i} [{s.rule}] could not be replayed: {type(exc).__name__}: {exc}"
         if nxt is None:
             return None, (

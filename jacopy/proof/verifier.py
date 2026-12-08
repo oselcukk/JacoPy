@@ -100,6 +100,12 @@ def show_equal(
             # boundary, jacopy.proof.strategies.gated_prove)
             chain = strat.prove(lhs, rhs, registry=registry, engine=engine)
         except ProofFailure as exc:
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433
+            from jacopy.proof.result import strategy_cause  # noqa: WPS433
+
+            inner = strategy_cause(exc)
+            if caller_interrupt(inner):
+                raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, sayım-C-zaman)
             text = incidents_text(incidents)
             if text:
                 raise ProofFailure(f"{exc}\n{text}", report=exc.report, residual=exc.residual) from exc

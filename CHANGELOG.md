@@ -23,6 +23,16 @@ of commit `0b00e1b` (2026-09-30).
   holds a sealed copy of the caller's steps; the caller's own chain stays mutable and changing it changes nothing
   that was read from the copy. Build `ProofChain(chain.steps)` to extend a transcript. No verdict changes: a
   changed chain never produced a wrong `CLOSED` (the kernel judged a reused chain again).
+- **The caller's interrupt reaches the caller** (sayım-C-zaman). A time limit set with `signal.alarm` whose
+  handler raised `TimeoutError` was caught by the engine boundary of `prove` (a `RESIDUAL` "the engine raised
+  TimeoutError") or by the rule boundary (an incident; the proof went on): one builder ran 2587 s past a 300 s
+  limit and returned `CLOSED`. `TimeoutError`, every `BaseException` that is not an `Exception` and an exception
+  raised by a caller's signal handler (`SIGALRM`, `SIGVTALRM`, `SIGPROF`, `SIGINT`, `SIGTERM`, `SIGHUP`,
+  `SIGUSR1`, `SIGUSR2`; any type) now pass through every broad `except` of the proof kernel (`prove`, `certify`,
+  `show_equal`, `engine_failure`, `caller_code_failure`, the goal gate, the chain replay) and of the expansion
+  engine's rule boundary; `prove` and `show_equal` also re-raise such an interrupt when the strategy boundary
+  converted it into `ProofFailure`. New: `jacopy.proof.expansion.caller_interrupt`,
+  `jacopy.proof.result.strategy_cause`.
 
 ### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
 

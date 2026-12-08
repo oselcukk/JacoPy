@@ -67,7 +67,7 @@ from jacopy.central.objects.kind import kind_of
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry, track_reads
 from jacopy.errors import JacoPyError
-from jacopy.proof.expansion import is_library_engine
+from jacopy.proof.expansion import caller_interrupt, is_library_engine
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
 from jacopy.proof.registry_facts import index_records, is_structure_declaration, stated_requirements, user_facts_of
@@ -884,7 +884,9 @@ def _registry_of_requirements(requires):
         for f in facts:
             cls, payload = f.value
             reg.declare(f.expr, cls(**dict(payload)))
-    except Exception:  # noqa: BLE001 - a fact whose property cannot be rebuilt: no registry
+    except Exception as exc:  # noqa: BLE001 - a fact whose property cannot be rebuilt: no registry
+        if caller_interrupt(exc):
+            raise
         return None
     return reg
 
@@ -925,8 +927,9 @@ def _walk(e: Expr):
         yield n
         try:
             stack.extend(reversed(edges(n)))
-        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
-            pass
+        except Exception as exc:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            if caller_interrupt(exc):
+                raise
 
 
 def _deepest(e: Expr, registry, want) -> Optional[Expr]:
@@ -1436,7 +1439,9 @@ def engine_zero(b: Expr, registry, engine):
                     # the engine's normal form reaches 0 through a theorem it cites (path (b)): the zero rests on
                     # that citation, every record of it shown
                     result = inner
-    except Exception:  # noqa: BLE001 - a query that fails shows no zero; the outer proof meets the engine itself
+    except Exception as exc:  # noqa: BLE001 - a query that fails shows no zero; the outer proof meets the engine itself
+        if caller_interrupt(exc):
+            raise
         result = None
     finally:
         _ENGINE_ZERO_LEVEL.reset(level)
@@ -1730,8 +1735,8 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None, engine=None):
         # typing (a conflicting declaration …): a RESIDUAL naming it
         return ("RESIDUAL", f"the goal could not be typed: the gate raised {_exc_text(exc)}")
     except Exception as exc:  # noqa: BLE001 - narrowed below: only an exception a caller's code raised
-        if not raised_in_callers_code(exc):
-            raise  # a library typing bug is never a verdict: seen, not swallowed
+        if not raised_in_callers_code(exc) or caller_interrupt(exc):
+            raise  # a library typing bug is never a verdict: seen, not swallowed; nor is the caller's interrupt
         # THE named caller boundary's verdict (K-SAG F26-T T0.0 gate r1, KT K-6 / K1 r4 K-1: a caller's
         # ``degree`` that raises while the judge reads it is the caller's code failing, named as such)
         return ("RESIDUAL", caller_code_failure(Goal(lhs, rhs), exc).reason)
@@ -1794,6 +1799,8 @@ def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None, engine=Non
     try:
         on = strategy.gate_generators(lhs, rhs) if strategy is not None else None
     except Exception as exc:  # noqa: BLE001 - THE engine boundary covers the strategy's gate
+        if caller_interrupt(exc):
+            raise
         return ("RESIDUAL", f"the goal could not be typed: {type(strategy).__name__}.gate_generators raised "
                             f"{_exc_text(exc)}")
     return goal_gate(lhs, rhs, registry, on=on, engine=engine)
@@ -1825,8 +1832,8 @@ def caller_code_failure(goal: Goal, exc: BaseException, **kw) -> "ProofResult":
     :func:`certify` returns it, :func:`~jacopy.proof.verifier.show_equal`
     raises it as its :class:`~jacopy.errors.ProofFailure`. An exception raised
     in library code alone is a library bug and propagates (re-raised)."""
-    if not raised_in_callers_code(exc):
-        raise exc
+    if not raised_in_callers_code(exc) or caller_interrupt(exc):
+        raise exc  # the caller's interrupt is never a verdict either (K-SAG F26 core round, sayım-C-zaman)
     return with_opaque_nodes(engine_failure(goal, exc, **kw), goal.lhs, goal.rhs)
 
 
@@ -1839,7 +1846,7 @@ def _caller_code_boundary(fn):
         try:
             return fn(goal, chain, *args, **kwargs)
         except Exception as exc:  # noqa: BLE001 - narrowed by caller_code_failure: the caller's code only
-            if not isinstance(goal, Goal):
+            if not isinstance(goal, Goal) or caller_interrupt(exc):
                 raise
             return caller_code_failure(goal, exc, generality=kwargs.get("generality", "generic-function"),
                                        owner=kwargs.get("owner"), max_steps=kwargs.get("max_steps"))
@@ -2365,11 +2372,26 @@ def prove(
                     strategy = SearchStrategy(prefer=prefer or "shortest")
                 result = _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle)
         except Exception as exc:  # noqa: BLE001 - THE engine boundary: a rule that raised is a reported residual
+            inner = strategy_cause(exc)
+            if caller_interrupt(inner):
+                raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, sayım-C-zaman)
             kw = {"generality": generality, "owner": owner, "max_steps": max_steps}
             # a caller's code that raised: THE named boundary, as certify and show_equal report it
             result = caller_code_failure(goal, exc, **kw) if raised_in_callers_code(exc) else \
                 engine_failure(goal, exc, **kw)
     return with_opaque_nodes(with_order_conflicts(with_incidents(result, incidents), lhs, rhs, registry), lhs, rhs)
+
+
+def strategy_cause(exc: BaseException) -> BaseException:
+    """The exception a strategy's boundary (:func:`jacopy.proof.strategies.gated_prove`: "a strategy raises
+    only ProofFailure") converted into the :class:`~jacopy.errors.ProofFailure` ``exc`` — its ``__cause__`` —
+    else ``exc`` itself. A strategy that gave up raises a ProofFailure of its own, without such a cause."""
+    from jacopy.errors import ProofFailure  # noqa: WPS433
+
+    cause = getattr(exc, "__cause__", None)
+    if isinstance(exc, ProofFailure) and isinstance(cause, BaseException) and not isinstance(cause, ProofFailure):
+        return cause
+    return exc
 
 
 def incidents_text(incidents) -> str:
@@ -2523,10 +2545,16 @@ def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-functi
     leaves its residual and its message; any other exception — a rule that
     could not build its result, a constructor that refused a rewritten
     node — is a ``RESIDUAL`` stating it; an exhausted normalization
-    (:class:`~jacopy.errors.NormalizationBudgetExceeded`) is ``BUDGET``."""
+    (:class:`~jacopy.errors.NormalizationBudgetExceeded`) is ``BUDGET``. The
+    caller's interrupt (:func:`~jacopy.proof.expansion.caller_interrupt`: a
+    time limit, ``KeyboardInterrupt``, a caller's signal handler) is no
+    verdict: it is re-raised."""
     from jacopy.errors import ProofFailure
     from jacopy.proof.normalize import NormalizationBudgetExceeded
 
+    inner = strategy_cause(exc)
+    if caller_interrupt(inner):
+        raise inner
     residual = getattr(exc, "residual", None)
     if not isinstance(residual, Expr):
         residual = _difference(goal.lhs, goal.rhs)
