@@ -115,7 +115,9 @@ Docstrings and step sources refer to the works by short aliases:
   `central/objects/multivector_interior.py`, `research/block_matrix.py`,
   `packages/drinfeld/examples.py` and
   `packages/generalized/exceptional_double.py`,
-  `exceptional_rotation.py`, `frame_evaluation.py`) cite equations
+  `exceptional_rotation.py`, `frame_evaluation.py`) and the example
+  notebooks `bracket_twist_walkthrough.ipynb` and
+  `bracket_twist_research_interface.ipynb` cite equations
   (4.10)–(4.15) of an unpublished manuscript (in preparation), written
   "manuscript Eq. (…)". It has no entry above, and these equation
   numbers are unverified; they are not those of Çatal-Özer, Doğan and
