@@ -131,6 +131,7 @@ def evidence_reads():
 EVIDENCE_SCOPE_CALLERS = (
     "jacopy.proof.theorems.TheoremDefinition._matches_modulo",
     "jacopy.packages.generalized._cited_rule.CitedTheoremMixin._cited",
+    "jacopy.proof.result.conditions_refuted",
 )
 
 Predicate = Callable[[Expr], bool]
