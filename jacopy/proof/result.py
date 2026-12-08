@@ -1956,7 +1956,7 @@ def caller_code_failure(goal: Goal, exc: BaseException, **kw) -> "ProofResult":
     raises it as its :class:`~jacopy.errors.ProofFailure`. An exception raised
     in library code alone is a library bug and propagates (re-raised)."""
     if not raised_in_callers_code(exc) or caller_interrupt(exc):
-        raise exc  # the caller's interrupt is never a verdict either (K-SAG F26 core round, sayım-C-zaman)
+        raise exc  # the caller's interrupt is never a verdict either (K-SAG F26 core round, caller-interrupt)
     return with_opaque_nodes(engine_failure(goal, exc, **kw), goal.lhs, goal.rhs)
 
 
@@ -2508,7 +2508,7 @@ def prove(
         except Exception as exc:  # noqa: BLE001 - THE engine boundary: what raised is named, never a residual
             inner = strategy_cause(exc)
             if caller_interrupt(inner):
-                raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, sayım-C-zaman)
+                raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, caller-interrupt)
             kw = {"generality": generality, "owner": owner, "max_steps": max_steps}
             # a caller's code that raised: THE named boundary, as certify and show_equal report it (a strategy's
             # boundary converts what its prove raised into ProofFailure: the exception it carries is judged);

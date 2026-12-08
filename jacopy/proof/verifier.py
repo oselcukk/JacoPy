@@ -105,7 +105,7 @@ def show_equal(
 
             inner = strategy_cause(exc)
             if caller_interrupt(inner):
-                raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, sayım-C-zaman)
+                raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, caller-interrupt)
             text = incidents_text(incidents)
             if text:
                 raise ProofFailure(f"{exc}\n{text}", report=exc.report, residual=exc.residual) from exc

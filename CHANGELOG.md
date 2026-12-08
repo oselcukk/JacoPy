@@ -23,7 +23,7 @@ of commit `0b00e1b` (2026-09-30).
   holds a sealed copy of the caller's steps; the caller's own chain stays mutable and changing it changes nothing
   that was read from the copy. Build `ProofChain(chain.steps)` to extend a transcript. No verdict changes: a
   changed chain never produced a wrong `CLOSED` (the kernel judged a reused chain again).
-- **The caller's interrupt reaches the caller** (sayım-C-zaman). A time limit set with `signal.alarm` whose
+- **The caller's interrupt reaches the caller** (caller-interrupt). A time limit set with `signal.alarm` whose
   handler raised `TimeoutError` was caught by the engine boundary of `prove` (a `RESIDUAL` "the engine raised
   TimeoutError") or by the rule boundary (an incident; the proof went on): one builder ran 2587 s past a 300 s
   limit and returned `CLOSED`. `TimeoutError`, every `BaseException` that is not an `Exception` and an exception

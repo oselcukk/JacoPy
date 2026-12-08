@@ -1,4 +1,4 @@
-"""The caller's interrupt reaches the caller (K-SAG F26 core round, finding sayım-C-zaman).
+"""The caller's interrupt reaches the caller (K-SAG F26 core round, finding caller-interrupt).
 
 A measurement wrapper bounded every builder with ``signal.alarm`` and a handler that raised ``TimeoutError``.
 The library caught it: the engine boundary (``prove``'s ``except Exception``, the rule boundary that records a

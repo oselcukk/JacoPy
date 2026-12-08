@@ -101,7 +101,7 @@ def _handler_codes() -> frozenset:
 
 def caller_interrupt(exc: BaseException) -> bool:
     """Is ``exc`` the CALLER's interrupt — never a rule's failure, never a verdict, never swallowed by a boundary
-    of the library (K-SAG F26 core round, sayım-C-zaman: a measurement wrapper's ``SIGALRM`` timeout was caught by
+    of the library (K-SAG F26 core round, caller-interrupt: a measurement wrapper's ``SIGALRM`` timeout was caught by
     the engine boundary, and the proof ran on for 2587 s past its 300 s limit)? It is:
 
     * every :class:`BaseException` that is not an :class:`Exception` (``KeyboardInterrupt``, ``SystemExit``,
