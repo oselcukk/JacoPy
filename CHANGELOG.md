@@ -19,7 +19,8 @@ of commit `0b00e1b` (2026-09-30).
   requirements were derived kept the caller's chain, so a step appended to it afterwards left the record's cached
   `chain_replayed` true while `ProofResult.from_theorem` said `UNVERIFIED`. The `CertifiedChain`, the chain of
   every `ProofResult` and the proof of a derived `Theorem` are now a `jacopy.proof.replay.SealedChain`: `append`
-  and `extend` raise `JacoPyValueError`, `CertifiedChain.requires` is read-only. A result or a derived record
+  and `extend` raise `JacoPyValueError` (the base class's `ProofChain.append(chain, step)` called on a sealed chain
+  too), `CertifiedChain.requires` is read-only. A result or a derived record
   holds a sealed copy of the caller's steps; the caller's own chain stays mutable and changing it changes nothing
   that was read from the copy. Build `ProofChain(chain.steps)` to extend a transcript. No verdict changes: a
   changed chain never produced a wrong `CLOSED` (the kernel judged a reused chain again).
@@ -29,7 +30,8 @@ of commit `0b00e1b` (2026-09-30).
   limit and returned `CLOSED`. `TimeoutError`, every `BaseException` that is not an `Exception` and an exception
   raised by a caller's signal handler (`SIGALRM`, `SIGVTALRM`, `SIGPROF`, `SIGINT`, `SIGTERM`, `SIGHUP`,
   `SIGUSR1`, `SIGUSR2`; any type) now pass through every broad `except` of the proof kernel (`prove`, `certify`,
-  `show_equal`, `engine_failure`, `caller_code_failure`, the goal gate, the chain replay) and of the expansion
+  `show_equal`, `engine_failure`, `caller_code_failure`, the goal gate, the chain replay, the package-version read
+  of every result's record) and of the expansion
   engine's rule boundary; `prove` and `show_equal` also re-raise such an interrupt when the strategy boundary
   converted it into `ProofFailure`. New: `jacopy.proof.expansion.caller_interrupt`,
   `jacopy.proof.result.strategy_cause`.
@@ -41,15 +43,19 @@ of commit `0b00e1b` (2026-09-30).
   the new field `ProofResult.error` (a `jacopy.proof.result.RaisedError`: type, message, module) carries it;
   `summary()` says there is no verdict. A `RESIDUAL` one of whose library rules raised and was therefore not
   applied (the rule boundary's incident) is `ERROR` too. Unchanged: an exception a caller's code raised (a
-  caller's rule, strategy or node class) is a `RESIDUAL` naming it; a budget exception is `BUDGET`; a strategy
+  caller's rule, strategy or node class) is a `RESIDUAL` naming it, and so is the library's refusal of a value
+  the caller's code returned (a caller's rule whose rewrite is no expression, a caller's strategy whose `prove`
+  proposes no chain: `jacopy.proof.result.CallerResultError`); a budget exception is `BUDGET`; a strategy
   that gave up (`ProofFailure`) is a `RESIDUAL`; a documented refusal about the caller's declarations or the
   goal's depth (`ConflictingDeclarationError`, `MultiEvalSlotError`, `ScalarContractError`,
   `UnknownDeclarationError`, `AmbiguousOwnerError`, `UngradedFactorError`, `RecursionError` /
   `ExpressionDepthError`: `jacopy.proof.result.documented_refusal`) is a `RESIDUAL` naming it, as each class's
   contract says. `ERROR` is no verdict: never closed, never cited, no
   `closes_if`; `require()` raises. `STATUSES` has six values; code that enumerates the five old ones sees the
-  new one (in the library: `proof/legs.py` `leg_failed` copies it; `packages/drinfeld/twist.py` and
-  `packages/drinfeld/examples.py` still compare against the old names). `prove_jacobi` keeps its documented
+  new one (in the library: `proof/legs.py` `leg_failed` copies it; an `ERROR` leg of
+  `prove_nambu_double_jacobi_via_twist` makes the builder's verdict `ERROR` and `prove_top_slot_jacobi` keeps an
+  `ERROR` Dorfman leg as `ERROR`; `packages/drinfeld/tilde_calculus.py` still compares against the old names).
+  `prove_jacobi` keeps its documented
   answer when the Jacobi goal itself cannot be stated (undeterminable Koszul signs): a `RESIDUAL` on the cyclic
   sum naming why, whatever raised — no proof ran.
 - **A search that ran out of its label budget is `BUDGET`** (mk-A4). `prove(…, method=SearchStrategy(max_states=1,
