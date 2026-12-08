@@ -49,7 +49,9 @@ of commit `0b00e1b` (2026-09-30).
   contract says. `ERROR` is no verdict: never closed, never cited, no
   `closes_if`; `require()` raises. `STATUSES` has six values; code that enumerates the five old ones sees the
   new one (in the library: `proof/legs.py` `leg_failed` copies it; `packages/drinfeld/twist.py` and
-  `packages/drinfeld/examples.py` still compare against the old names).
+  `packages/drinfeld/examples.py` still compare against the old names). `prove_jacobi` keeps its documented
+  answer when the Jacobi goal itself cannot be stated (undeterminable Koszul signs): a `RESIDUAL` on the cyclic
+  sum naming why, whatever raised — no proof ran.
 - **A search that ran out of its label budget is `BUDGET`** (mk-A4). `prove(…, method=SearchStrategy(max_states=1,
   max_depth=1))` on a goal it did not prove returned `RESIDUAL` while the search's own record said
   `budget_exhausted=True`. A library search that gives up after its label budget ran out is now `BUDGET`

@@ -192,12 +192,17 @@ def _jacobi_goal(bracket, a, b, c, registry):
     except Exception as exc:  # noqa: BLE001 - THE engine boundary (prove's)
         cyclic = Sum(*(BracketApply(bracket, x, BracketApply(bracket, y, z)) for x, y, z in ((a, b, c), (b, c, a), (c, a, b))))
         goal = Goal(cyclic, Integer(0))
-        failure = engine_failure(goal, exc)
+        failure = engine_failure(goal, exc)  # re-raises the caller's interrupt
         import dataclasses
 
+        # the goal could not be STATED (its signs): no proof ran, and the documented answer is a RESIDUAL on the
+        # Jacobi statement naming why — an exception of the library's own code keeps that answer here (the
+        # ERROR status of K-SAG F26 core round, mk-A2, is for an exception raised while a proof RUNS)
         return goal, dataclasses.replace(
-            failure, reason=f"the cyclic Jacobi sum on ({a._repr_inner()}, {b._repr_inner()}, {c._repr_inner()}) "
-                            f"could not be built with its Koszul signs (its terms are shown unsigned): {failure.reason}")
+            failure, status="RESIDUAL", error=None, residual=failure.residual if failure.residual is not None
+            else cyclic,
+            reason=f"the cyclic Jacobi sum on ({a._repr_inner()}, {b._repr_inner()}, {c._repr_inner()}) "
+                   f"could not be built with its Koszul signs (its terms are shown unsigned): {failure.reason}")
 
 
 def _jacobi_chain(bracket, obstruction, registry, engine, strategy) -> ProofChain:
