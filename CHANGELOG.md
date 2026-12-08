@@ -73,6 +73,17 @@ of commit `0b00e1b` (2026-09-30).
   the membership rests on no requirement; a conditional "in" is `"unknown"` (`holds` still records the
   requirement and answers the conditional question). No library caller read `== IN` (they ask `== OUT`), so no
   verdict changes.
+- **`max_steps` means one thing, and a `CLOSED` result never counts above it** (mk-A3). `prove(f+0, 0+f,
+  max_steps=1)` was `CLOSED` with the record `2/1 steps`: the record counted the transcript's steps (the gate
+  step, the simplifier's pass steps, the right-hand side's steps read backwards), while `max_steps` is
+  documented as the number of rule applications for both sides together, and the right-hand side (and the
+  difference) always got at least one rule application even when the left had used them all. Now THE meaning is
+  stated once (`jacopy.proof.result.Budget`): for `prove`'s own pipeline a step is a rule application of the
+  expansion engine, both sides and their difference together; `budget.steps` counts exactly that (the kernel
+  takes it as `certify(..., spent=...)`), and a side gets only what the other left, so a proof that needs more
+  is `BUDGET`. `prove(f+0, 0+f, max_steps=1)` is `CLOSED` with `0/1 steps` (the simplifier closes it; its two
+  pass steps are in the transcript). With a strategy, `prove` hands `max_steps` to the strategy as its own
+  budget and records no `max_steps` on the kernel's verdict.
 
 ### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
 

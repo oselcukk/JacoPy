@@ -232,8 +232,12 @@ axiom
   `chain.initial` and `chain.final` are the two ends of the chain.
 
 `jacopy.prove` takes `max_steps=1024`, the number of rule applications allowed for both sides
-together. When it runs out the result is `BUDGET`, which, like `RESIDUAL`, is not a
-refutation:
+together (rules of the expansion engine; the simplifier's passes are not rule applications).
+`res.budget.steps` counts the same thing, so a `CLOSED` result never counts more than
+`max_steps`; the transcript `res.chain` can be longer (it also holds the passes). When the
+rule applications run out the result is `BUDGET`, which, like `RESIDUAL`, is not a
+refutation. With a strategy (`method=<Strategy>`) `max_steps` is handed to the strategy as its
+own budget and the result records no `max_steps`:
 
 ```python
 for budget in (1, 1024):

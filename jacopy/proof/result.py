@@ -178,6 +178,18 @@ class Provenance:
 
 @dataclass(frozen=True)
 class Budget:
+    """The step record of a result: ``steps`` used of ``max_steps`` allowed, and whether the budget ran out.
+
+    THE meaning of a step (K-SAG F26 core round, mk-A3): for :func:`prove`'s own pipeline (``method="expand"``)
+    a step is one RULE APPLICATION of the expansion engine — both sides and their difference together, as the
+    documentation of ``max_steps`` says; the normalization passes (the simplifier, the polynomial judge), the gate
+    step and the right-hand side's steps read backwards in the transcript are not rule applications, so the
+    transcript can be longer than ``steps``. ``prove`` never lets ``steps`` exceed ``max_steps``: a proof that
+    needs more is ``BUDGET``. For a chain another producer proposes (a strategy, a package prover, a theorem
+    record) ``steps`` is the number of its steps; ``prove`` with a strategy records no ``max_steps`` on a verdict
+    the kernel reached (the bound it hands the strategy is the strategy's own: ``ExpandAndSimplify`` reads it per
+    expansion pass), so no record compares a count with a bound of another meaning."""
+
     steps: int
     max_steps: Optional[int] = None
     exhausted: bool = False
@@ -1930,6 +1942,7 @@ def certify(
     owner=None,
     max_steps: Optional[int] = None,
     exhausted: bool = False,
+    spent: Optional[int] = None,
     reason: str = "",
     derived=None,
     oracle: Optional[str] = None,
@@ -2055,7 +2068,9 @@ def certify(
         req = req + (Assumption("scope", "instance proof — the certificate is not generalized"),)
     # a node of an OPAQUE identity in the goal: visible in requires (lead decision, MERGE-F26-OC)
     req = req + opaque_node_records(lhs, rhs, req)
-    budget = Budget(len(chain) + len(side_steps), max_steps, exhausted)
+    # ``spent``: the producer's count of what ``max_steps`` bounds (prove's rule applications; Budget), else the
+    # number of steps it proposed
+    budget = Budget(len(chain) + len(side_steps) if spent is None else spent, max_steps, exhausted)
     common = dict(goal=goal, requires=req, provenance=prov, chain=chain, budget=budget,
                   generality=generality, owner=owner, theorem=theorem, lemmas=tuple(lemmas))
     if exhausted:
@@ -2652,7 +2667,9 @@ def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-functi
     strategy that gave up (:class:`~jacopy.errors.ProofFailure` of its own)
     leaves its residual and its message, a ``RESIDUAL``; an exception a
     CALLER's code raised (:func:`raised_in_callers_code`: a caller's rule,
-    node class, strategy) is a ``RESIDUAL`` stating it. Any other exception
+    node class, strategy) is a ``RESIDUAL`` stating it, and so is a
+    documented refusal about the caller's declarations or the goal's depth
+    (:func:`documented_refusal`). Any other exception
     — raised in the library's own code: a rule that could not build its
     result, a constructor that refused a rewritten node, the model oracle's
     strict refutation of a closure (``OracleDisagreement``) — is ``ERROR``
@@ -2713,7 +2730,9 @@ def _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, or
     chain = strategy.prove(goal.lhs, goal.rhs, registry=registry, engine=engine, **kwargs)
     if not isinstance(chain, ProofChain):
         raise TypeError(f"{type(strategy).__name__}.prove must return a ProofChain, got {type(chain).__name__}")
-    return certify(goal, chain, registry=registry, generality=generality, owner=owner, max_steps=max_steps,
+    # no max_steps on the kernel's record: the bound above is the strategy's own (ExpandAndSimplify reads it per
+    # expansion pass), not a count of the proposed chain's steps (Budget; K-SAG F26 core round, mk-A3)
+    return certify(goal, chain, registry=registry, generality=generality, owner=owner,
                    oracle=oracle, engine=engine, oracle_kw={"source": f"prove:{type(strategy).__name__}"})
 
 
@@ -3045,31 +3064,34 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     seal = dict(registry=registry, max_steps=max_steps, generality=generality, owner=owner, extra=extra,
                 engine=engine)
 
-    def run(expr: Expr, cap: int):
-        nf = normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=cap,
+    def run(expr: Expr, allowed: int):
+        # ``max_steps`` is THE number of rule applications of both sides and their difference together (Budget;
+        # K-SAG F26 core round, mk-A3): a side is held to what the other left, the right-hand side included (no
+        # extra step when the left used them all). normalize takes a positive cap per expansion pass
+        nf = normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=max(allowed, 1),
                        passes=passes, record=True, whole_steps=True)
-        exhausted = not nf.converged or nf.steps > cap
+        exhausted = not nf.converged or nf.steps > allowed
         return nf.expr, list(nf.chain), exhausted, nf.steps
 
     left, lsteps, lexh, lused = run(lhs, max_steps)
     if gate_step is not None:
         lsteps = [gate_step] + lsteps  # the transcript starts with THE gate step
     if lexh:
-        return certify(goal, ProofChain(lsteps), exhausted=True, **seal)
-    remaining = max(max_steps - lused, 1)
-    right, rsteps, rexh, rused = run(rhs, remaining)
+        return certify(goal, ProofChain(lsteps), exhausted=True, spent=lused, **seal)
+    right, rsteps, rexh, rused = run(rhs, max_steps - lused)
     if rexh:
         # the right-hand side ran out of budget: the goal is unchanged, the
         # left computation is the transcript, the right one a side
         # computation whose assumptions still count
         return certify(
-            goal, ProofChain(lsteps), exhausted=True, side_steps=rsteps,
+            goal, ProofChain(lsteps), exhausted=True, side_steps=rsteps, spent=lused + rused,
             reason=f"the right-hand side's normalization exhausted the budget at {right._repr_inner()}", **seal,
         )
+    spent = lused + rused
     closing = dict(oracle=oracle, oracle_kw={"source": "prove"})
     if _same(left, right):
         chain = ProofChain(lsteps + [_reversed_step(s) for s in reversed(rsteps)])
-        return certify(goal, chain, **seal, **closing)
+        return certify(goal, chain, spent=spent, **seal, **closing)
 
     diff = Sum(left, Neg(right)) if not _same(right, Integer(0)) else left
     facts = ()
@@ -3082,7 +3104,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         bridge = _mint(ProofStep(left, right, rule="simplify", justification="lhs − rhs cancels under canonical form",
                                  key=("pass", "simplify"), registry_facts=pass_facts(left, right, facts)))
         chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
-        return certify(goal, chain, **seal, **closing)
+        return certify(goal, chain, spent=spent, **seal, **closing)
     poly_facts = _zero_polynomial_facts(diff, registry)
     if poly_facts is not None:
         # the normal forms keep natural powers as written (f^2, f·f): their difference is the zero polynomial in
@@ -3095,7 +3117,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
                                  key=("pass", "scalar-polynomial"),
                                  registry_facts=tuple(dict.fromkeys(tuple(facts) + tuple(poly_facts)))))
         chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
-        return certify(goal, chain, **seal, **closing)
+        return certify(goal, chain, spent=spent, **seal, **closing)
     # the two normal forms differ: the verdict is the kernel's on the
     # left transcript ``lhs → left`` alone. The difference is REPORTED as
     # the result's residual, never recorded as a step: ``left → diff`` is
@@ -3111,22 +3133,26 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     # [u,u]_E = ½ g⁻¹Dg(u,u)). The chain runs ``lhs − rhs → 0`` (an endpoint form
     # the kernel replays), inside the remaining budget; a run that exhausts it or
     # recurses too deep proves nothing and the goal keeps its residual.
-    if not _same(rhs, Integer(0)):
-        budget_left = max(max_steps - lused - rused, 1)
+    budget_left = max_steps - spent  # the difference is held to what both sides left (no extra step)
+    if not _same(rhs, Integer(0)) and budget_left >= 1:
         try:
             dnf = normalize(engine, _difference(lhs, rhs), registry, rounds=8, inner_rounds=64, max_steps=budget_left,
                             passes=passes, record=True, whole_steps=True)
         except RecursionError:
             dnf = None
+        if dnf is not None:
+            # an attempt that ran past what was left is counted at its allowance: it proves nothing, and the
+            # verdict stays the comparison of the two sides, which finished inside the budget
+            spent += min(dnf.steps, budget_left)
         if dnf is not None and dnf.converged and dnf.steps <= budget_left and _same(dnf.expr, Integer(0)):
-            return certify(goal, ProofChain(list(dnf.chain)), **seal, **closing)
+            return certify(goal, ProofChain(list(dnf.chain)), spent=spent, **seal, **closing)
     side = list(rsteps)
     if not _same(diff, _difference(left, right)) or facts:
         side.append(_mint(ProofStep(_difference(left, right), diff, rule="simplify",
                                     justification="canonical-form pipeline on the difference of the normal forms",
                                     key=("pass", "simplify"),
                                     registry_facts=pass_facts(_difference(left, right), diff, facts))))
-    return certify(goal, ProofChain(lsteps), side_steps=side, residual=diff, **seal)
+    return certify(goal, ProofChain(lsteps), side_steps=side, residual=diff, spent=spent, **seal)
 
 
 __all__ = [
