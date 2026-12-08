@@ -17,7 +17,9 @@ is C∞-TENSORIAL and ANTISYMMETRIC in ``U, V``; consequently:
 * [C'5] invariance — the two H-contributions cancel
   (``ι_W ι_V ι_U H + ι_V ι_W ι_U H = 0``),
 * [C'1] Leibniz-Jacobi — the ONLY axiom that sees ``H``: the defect
-  is exactly ``−ι_W ι_V ι_U dH`` (proved degree-generally in
+  ``[x,[y,z]_H]_H − [[x,y]_H,z]_H − [y,[x,z]_H]_H`` (form component)
+  is exactly ``+ι_W ι_V ι_U dH`` (the sign
+  :func:`prove_twisted_jacobi_dh_defect` closes with; proved degree-generally in
   :mod:`~jacopy.packages.drinfeld.roytenberg`;
   here instantiated concretely at p = 1), so the twisted bracket is
   Courant ⟺ ``dH = 0``, and ``H = dB`` (a Ševera B-transform)
