@@ -84,6 +84,11 @@ of commit `0b00e1b` (2026-09-30).
   is `BUDGET`. `prove(f+0, 0+f, max_steps=1)` is `CLOSED` with `0/1 steps` (the simplifier closes it; its two
   pass steps are in the transcript). With a strategy, `prove` hands `max_steps` to the strategy as its own
   budget and records no `max_steps` on the kernel's verdict.
+- **A plain exact number is a goal side** (mk-40). `prove(f - f, 0)` raised `TypeError: Goal sides must be
+  Exprs` (a documented pitfall). A Python `int` or `fractions.Fraction` side of `Goal` / `prove` is now read as
+  the library's number (`Integer` / `Rational`; `jacopy.proof.result.goal_side`); a `bool`, a `float` and a
+  `str` are refused with a `TypeError` that says what to write. `docs/howto/pitfalls.md` and
+  `docs/howto/running-proofs.md` say so.
 
 ### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
 

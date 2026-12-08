@@ -117,14 +117,43 @@ def package_version() -> str:
         return getattr(jacopy, "__version__", "unknown")
 
 
+def goal_side(side, name: str = "side") -> Expr:
+    """A side of a :class:`Goal` as an :class:`~jacopy.core.expr.Expr`: an ``Expr`` as it is; a Python ``int`` as
+    :class:`~jacopy.core.expr.Integer`; a ``fractions.Fraction`` as :class:`~jacopy.core.expr.Rational`. A
+    ``bool`` (not a number here), a ``float`` (not exact) and anything else raise ``TypeError``."""
+    import fractions
+
+    from jacopy.core.expr import Rational  # noqa: WPS433
+
+    if isinstance(side, Expr):
+        return side
+    if isinstance(side, bool):
+        raise TypeError(f"Goal sides must be Exprs or exact numbers: the {name} is a bool ({side!r}), which is no "
+                        "number here; write jacopy.One / jacopy.Zero or an int")
+    if isinstance(side, int):
+        return Integer(int(side))
+    if isinstance(side, fractions.Fraction):
+        return Rational(side.numerator, side.denominator)
+    if isinstance(side, float):
+        raise TypeError(f"Goal sides must be Exprs or exact numbers: the {name} is a float ({side!r}), which is not "
+                        "exact; write an int, a fractions.Fraction or jacopy.Rational(p, q)")
+    raise TypeError(f"Goal sides must be Exprs or exact numbers (int, fractions.Fraction): the {name} is a "
+                    f"{type(side).__name__}")
+
+
 @dataclass(frozen=True)
 class Goal:
+    """``lhs = rhs``. A side is an :class:`~jacopy.core.expr.Expr`, or an exact Python number — an ``int`` or a
+    ``fractions.Fraction`` — which is read as the library's number (``Integer`` / ``Rational``; K-SAG F26 core
+    round, mk-40: ``prove(f - f, 0)``). A ``bool``, a ``float`` and a ``str`` are refused with a ``TypeError``
+    naming the side and what to write instead."""
+
     lhs: Expr
     rhs: Expr
 
     def __post_init__(self) -> None:
-        if not isinstance(self.lhs, Expr) or not isinstance(self.rhs, Expr):
-            raise TypeError("Goal sides must be Exprs")
+        for name in ("lhs", "rhs"):
+            object.__setattr__(self, name, goal_side(getattr(self, name), name))
 
     def __str__(self) -> str:
         return f"{self.lhs._repr_inner()} = {self.rhs._repr_inner()}"
@@ -2339,7 +2368,9 @@ def prove(
     """THE proof entry (K-SAG F25 round 2, "one prove, one kernel"): try
     to prove ``lhs = rhs`` and return a :class:`ProofResult` — always,
     never a bare chain and never a raise for a goal that does not close
-    (its transcript is ``result.chain``).
+    (its transcript is ``result.chain``). A side may be a plain ``int`` or
+    ``fractions.Fraction`` (``prove(f - f, 0)``): it is the library's number
+    (:func:`goal_side`); a ``bool``, a ``float`` or a ``str`` is a ``TypeError``.
 
     ``method`` chooses who PROPOSES the chain; THE kernel
     (:func:`certify`) decides:
@@ -2380,6 +2411,7 @@ def prove(
     from jacopy.proof.strategies import Strategy
 
     goal = Goal(lhs, rhs)
+    lhs, rhs = goal.lhs, goal.rhs  # a plain int / Fraction side is the library's number from here on (mk-40)
     if isinstance(method, Strategy):
         strategy = method
     elif method in METHODS:
@@ -3165,6 +3197,7 @@ __all__ = [
     "Provenance",
     "RaisedError",
     "STATUSES",
+    "goal_side",
     "FROM_CONTEXT",
     "certified_chain",
     "certified_premise",
