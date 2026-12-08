@@ -31,7 +31,13 @@ keeps the answers apart:
   (prose is not a trust boundary; the structural record is). Also a
   theorem record whose chain does not literally run ``lhs → rhs``.
   Legacy entries are kept, never dropped (the citation check decides
-  what may cite them).
+  what may cite them). ``accepted`` — a theorem the library states as a
+  rewrite rule and accepts without deriving it
+  (:attr:`~jacopy.proof.expansion.Definition.accepted_theorem`), listed
+  where its rule fired and carried through a citation: the result relies
+  on it, this chain does not prove it. Not an assumption of the caller
+  and NOT a verification input (no citation check, gate or kernel reads
+  it; it never changes a verdict).
 * HOW it was derived — ``provenance``: cited theorems, definitional
   unfoldings, canonicalizations, plain engine steps, computations.
   These are not assumptions: a definition assumes nothing.
@@ -98,7 +104,7 @@ _SEAL = contextvars.ContextVar("jacopy_proof_kernel_seal", default=None)
 #: "the registry of the current proof context" (a keyword default)
 FROM_CONTEXT = object()
 ASSUMPTION_KINDS = ("declared", "hypothesis", "caller", "structure", "scope", "legacy", "textual", "registry", "unreplayed", "domain",
-                    "index")
+                    "index", "accepted")
 PROVENANCE_KINDS = ("theorem", "definition", "canonicalization", "engine-step", "computation")
 
 _CANONICAL_RULES = ("simplify", "canonicalize", "normalize", "collect", "sort", "flatten", "distribute")
@@ -353,10 +359,17 @@ def _classify(steps: Iterable[ProofStep], principal=None):
                 bump(assumptions, "legacy", f"unrecognized requirement kind {kind!r} of theorem "
                      f"{getattr(cited, 'name', '?')}: {getattr(a, 'name', a)!r}", _t_owner_of(a))
 
+    from jacopy.proof.expansion import accepted_theorem_note  # noqa: WPS433
+
     def visit(seq):
         for s in seq:
             tag, role = s.provenance_tag, _t_step_role(s)
             owner = _t_owner_of(s)
+            accepted = accepted_theorem_note(s)
+            if accepted is not None:
+                # a theorem the library accepts without deriving it (K-SAG F26 labelling round): recorded where
+                # its rule fired, never a verification input (no citation check, gate or kernel reads the kind)
+                bump(assumptions, "accepted", accepted, None, s.before, ("accepted", _t_key_of(s)[0]))
             if role == "assumption":
                 declared_or_legacy(s, owner)
                 if tag == "theorem":
@@ -742,7 +755,16 @@ class ProofResult:
         (:func:`jacopy.core.index.unmeetable`)."""
         lines = [f"{self.status}: {self.goal}"]
         if self.status == "CLOSED":
-            lines[0] += "  — under the assumptions below" if self.requires else "  — assumption-free"
+            # an accepted library theorem is not an assumption of the caller: named apart (K-SAG F26 labelling round)
+            from jacopy.proof.expansion import ACCEPTED_NO_CALLER_TEXT, ACCEPTED_SUMMARY_TEXT  # noqa: WPS433
+
+            accepted = {_t_key_of(a) for a in self.requires if _t_record_kind(a) == "accepted"}
+            others = any(_t_record_kind(a) != "accepted" for a in self.requires)
+            if not accepted:
+                lines[0] += "  — under the assumptions below" if self.requires else "  — assumption-free"
+            else:
+                lines[0] += ("  — under the assumptions below; " if others else f"  — {ACCEPTED_NO_CALLER_TEXT}; ") + \
+                    ACCEPTED_SUMMARY_TEXT.format(n=len(accepted))
         if self.status == "UNVERIFIED":
             lines[0] += "  — NOT a proof: the chain cannot be replayed"
             lines.append(f"  reason: {self.reason}")

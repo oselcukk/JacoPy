@@ -487,6 +487,9 @@ class SNOrientationDefinition(Definition):
     rewrite is order-canonical); inert when the degrees do not decide
     the sign."""
 
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
+
     anchor = BracketApply
 
     def __init__(self, registry: Optional[PropertyRegistry] = None) -> None:
