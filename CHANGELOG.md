@@ -67,6 +67,12 @@ of commit `0b00e1b` (2026-09-30).
   unused …") and is still listed. The one dead exemption of the suite is removed:
   `tests/test_oracle_hook.py::test_show_equal_uses_the_strategy_engine` asserts that the kernel refuses the
   bogus chain before any oracle runs, so it refutes nothing.
+- **`jacopy.core.index.member` never drops its requirement** (mk-36). On a frame whose rank is not declared,
+  `member(5, e)` and `member('a', e)` answered `"in"`: the judgment's "in" rests on a requirement ("the rank is
+  at least 5", the free-index convention), and the public answer dropped it. `member` is now `"in"` only when
+  the membership rests on no requirement; a conditional "in" is `"unknown"` (`holds` still records the
+  requirement and answers the conditional question). No library caller read `== IN` (they ask `== OUT`), so no
+  verdict changes.
 
 ### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
 
