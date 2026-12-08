@@ -29,7 +29,6 @@ alone — are declaration-free.
 
 from __future__ import annotations
 from jacopy.core.order import precedes
-from jacopy.core.trust import key_of as _t_key_of
 from jacopy.core.trust import owner_of as _t_owner_of
 from jacopy.core.trust import same_value as _same_value
 
@@ -43,7 +42,6 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
 from jacopy.proof.strategies import ProofFailure
-from jacopy.proof.theorems import Theorem
 from jacopy.central.objects.interior import Interior
 from jacopy.central.tangent.exterior import d
 from jacopy.packages.drinfeld.double import lie_tilde_nambu
@@ -420,102 +418,87 @@ def _tilde_engine(N, registry, *, declare_fi: bool = False):
 nambu_tilde_engine = _tilde_engine
 
 
-def _fi_key(engine, N):
-    """The key of the declared FI rule registered on ``engine`` for
-    ``N`` (the licensing rule of every FI instance step); ``None`` when
-    the FI is not declared there — the instance is then a legacy
-    record, not a verified assumption."""
+def _fi_rule(engine, N):
+    """The declared FI rule registered on ``engine`` for ``N``, or ``None``
+    when ``N`` does not declare the fundamental identity there (then no FI
+    instance exists: none is built)."""
     for r in engine.definitions:
         owner = _t_owner_of(r)
         if isinstance(r, NambuMorphismDeclaration) and _same_value(getattr(owner, "pi", None), N.pi):
-            return _t_key_of(r)
+            return r
     return None
 
 
-def _cite_fi_instances(engine, N, omega, eta, W, h, registry):
-    """Register DECLARED-FI instances in their composed-action face
-    (the two-normal-form technique): the defect
+def fi_composed_face(engine, N, omega, eta, s, registry):
+    """The DECLARED fundamental identity at ``(ω, η)`` in its
+    composed-action face on the scalar ``s``,
 
-        Π(ω)(Π(η)(s)) − Π(η)(Π(ω)(s)) − Π([ω,η]_Kos)(s)
+        S = Π(ω)(Π(η)(s)) − Π(η)(Π(ω)(s)) − Π([ω,η]_Kos)(s),
 
-    for the probe scalars ``s ∈ {h, W(h)}``, each also W-lifted and
-    in both signs, normalized BY THE CITING ENGINE and registered as
-    Sum-subset citations with rhs 0. Provenance: axiom instance (the
-    FI is a declaration — the instance chain records the congruence,
-    it does not pretend a proof)."""
-    from jacopy.proof.step import ProofStep
-    from jacopy.proof.theorems import (
-        Theorem,
-        TheoremBook,
-        TheoremDefinition,
-    )
-    from jacopy.packages.poisson.tilde import normalized_by
+    DERIVED by the engine (:mod:`jacopy.proof.instances`): the Lie
+    bracket action ``[Πω,Πη](s) = Πω(Πη s) − Πη(Πω s)`` (the definition,
+    fired at that one node) read backwards, then the declared rule fired at
+    the one bracket ``[Πω,Πη]``. Returns ``(S, theorem S = 0)``, or ``None``
+    when ``N`` does not declare the FI on ``engine``."""
+    from jacopy.central.calculus.bracket_calculus import SlotZeroDefinition
+    from jacopy.central.tangent.lie_bracket import LieBracketActionDefinition
+    from jacopy.packages.poisson.koszul_jacobi import _InstanceOf
+    from jacopy.proof.instances import citing_rules, proved
+    from jacopy.proof.theorems import TheoremDefinition
 
-    fi_key = _fi_key(engine, N)
-    # metadata of the licensing declaration (copied, never hand-typed)
-    fi_source = NambuMorphismDeclaration.source if fi_key is not None else None
-    book = TheoremBook()
-    names = []
-    Pw = N.sharp_vf(omega)
-    Pe = N.sharp_vf(eta)
+    fi = _fi_rule(engine, N)
+    if fi is None:
+        return None
+    source = NambuMorphismDeclaration.source
+    Pw, Pe = N.sharp_vf(omega), N.sharp_vf(eta)
     kos = N.sharp_vf(nambu_koszul_bracket(N, omega, eta))
+    br = LieBracketVF(Pw, Pe)
+    at_bracket = proved("declared FI at [Πω,Πη] (bracket face)", Sum(Act(br, s), Neg(Act(kos, s))), Integer(0),
+                        [_InstanceOf(fi, br)], registry=registry, source=source)
+    action = proved("Lie bracket action at [Πω,Πη](s)", Act(br, s),
+                    Sum(Act(Pw, Act(Pe, s)), Neg(Act(Pe, Act(Pw, s)))),
+                    [_InstanceOf(LieBracketActionDefinition(registry), Act(br, s))], registry=registry)
+    S = Sum(Act(Pw, Act(Pe, s)), Neg(Act(Pe, Act(Pw, s))), Neg(Act(kos, s)))
+    zero = proved("declared FI instance (composed-action face)", S, Integer(0),
+                  [TheoremDefinition(action, reverse=True), TheoremDefinition(at_bracket)]
+                  + citing_rules(engine) + [SlotZeroDefinition()], registry=registry, source=source)
+    return S, zero
+
+
+def _cite_fi_instances(engine, N, omega, eta, W, h, registry):
+    """Register DECLARED-FI instances in their composed-action face: the
+    defect ``S`` of :func:`fi_composed_face` for the probe scalars
+    ``s ∈ {h, W(h)}``, each also W-lifted and in both signs, normalized BY
+    THE CITING ENGINE and registered as Sum-subset citations with rhs 0.
+    Every record is DERIVED (:func:`jacopy.proof.instances.zero_in_face`:
+    the normalization cited backwards, then the derived ``S = 0``) and
+    replays; its requirements name the declaration. ``N`` not declaring the
+    FI on ``engine``: nothing is registered. A lift the derivation does not
+    reach is not registered (never a hand-built record)."""
+    from jacopy.proof.instances import normal_form_record, zero_in_face
+    from jacopy.proof.theorems import TheoremDefinition
+
     for s_expr, stag in ((h, "h"), (Act(W, h), "Wh")):
-        S = Sum(
-            Act(Pw, Act(Pe, s_expr)),
-            Neg(Act(Pe, Act(Pw, s_expr))),
-            Neg(Act(kos, s_expr)),
-        )
+        face = fi_composed_face(engine, N, omega, eta, s_expr, registry)
+        if face is None:
+            return
+        S, zero = face
         for lift, ltag in ((None, "flat"), (W, "Wlift")):
             for sgn, gtag in (((lambda x: x), "p"), (Neg, "n")):
                 seed = S if lift is None else Act(lift, S)
                 seed = sgn(seed)
-                lifted = normalized_by(engine, seed, registry)
+                nm = f"fi_inst_{stag}_{ltag}_{gtag}"
+                recorded = normal_form_record(engine, seed, registry, name=f"{nm}: recorded normal form")
+                lifted = recorded.rhs
                 if lifted == Integer(0):
                     continue
-                nm = f"fi_inst_{stag}_{ltag}_{gtag}"
-                book.add(
-                    Theorem(
-                        name=nm,
-                        statement=(
-                            "declared FI instance "
-                            "(composed-action face)"
-                        ),
-                        lhs=lifted,
-                        rhs=Integer(0),
-                        proof=ProofChain(
-                            [
-                                ProofStep(
-                                    seed,
-                                    Integer(0),
-                                    rule=(
-                                        "declared FI: [Πω,Πη] = "
-                                        "Π[ω,η]_Kos (instance + "
-                                        "congruence)"
-                                    ),
-                                    justification=(
-                                        "axiom instance of the "
-                                        "opt-in fundamental identity"
-                                    ),
-                                    provenance_tag="axiom",
-                                    owner=N,
-                                    role="assumption",
-                                    key=fi_key,
-                                    source=fi_source,
-                                )
-                            ]
-                        ),
-                        generality="instance",
-                        source=fi_source,
-                    ).with_structural_requires(registry),
-                    # a hand-built axiom-instance step (+ congruence) whose
-                    # endpoints are not the record's sides: not a proof
-                    # record — an
-                    # explicit unverified assumption, visible when cited
-                    unverified=True,
-                )
-                names.append(nm)
-    for nm in names:
-        engine.register(TheoremDefinition(book.get(nm), allow_legacy=True, unverified=True))  # legacy records: explicit
+                try:
+                    record = zero_in_face(nm, seed, [zero], engine=engine, registry=registry, face=recorded,
+                                          statement="declared FI instance (composed-action face)",
+                                          source=NambuMorphismDeclaration.source)
+                except ProofFailure:
+                    continue  # not derivable in this face: not cited
+                engine.register(TheoremDefinition(record))
 
 
 def _prove_condition(
@@ -549,9 +532,9 @@ def _prove_condition(
     # Fallback (the p = 1 face): THE zero combination
     # (jacopy.proof.zero_span) of the deep-instance families — the exact
     # ℚ-linear solve, then a chain the kernel replays; the instance
-    # records are hand-built (axiom instances), cited with allow_legacy,
-    # so THE kernel says UNVERIFIED. No combination: the combiner's
-    # RESIDUAL (it names the candidates it considered).
+    # records are DERIVED (jacopy.proof.instances) and replay too. No
+    # combination: the combiner's RESIDUAL (it names the candidates it
+    # considered, and any whose record could not be derived).
     if not (declare_fi and instance_args is not None and N.p == 1):
         return res
     from jacopy.proof.zero_span import prove_zero_by_span
@@ -566,9 +549,7 @@ def _prove_condition(
     return result
 
 
-@prover(unverified=(
-    "the declared fundamental identity enters as hand-built axiom-instance records (composed-action face, "
-    "and at p = 1 the deep-instance records cited by the zero combination): not replayable"))
+@prover()
 def prove_tilde_calculus_condition_one(
     N,
     omega: Expr,
@@ -613,9 +594,7 @@ def prove_tilde_calculus_condition_one(
     )
 
 
-@prover(unverified=(
-    "the declared fundamental identity enters as hand-built axiom-instance records (composed-action face, "
-    "and at p = 1 the deep-instance records cited by the zero combination): not replayable"))
+@prover()
 def prove_tilde_calculus_condition_two(
     N,
     omega: Expr,
@@ -659,9 +638,7 @@ def prove_tilde_calculus_condition_two(
     )
 
 
-@prover(unverified=(
-    "the declared fundamental identity enters as hand-built axiom-instance records (composed-action face, "
-    "and at p = 1 the deep-instance records cited by the zero combination): not replayable"))
+@prover()
 def prove_tilde_calculus_condition_three(
     N,
     omega: Expr,
@@ -981,19 +958,19 @@ def prove_jacobi_compat_d10(
 # ------------------------------------------------------------------- #
 
 
-def instance_candidate(engine, registry, label: str, seed: Expr, chain: ProofChain, *, owner=None,
-                       source=None, seen=None):
-    """ONE zero candidate for :mod:`jacopy.proof.zero_span` from a
-    hand-built instance record: ``seed = 0`` by ``chain`` (an axiom /
-    theorem instance step, possibly lifted by congruence). The candidate's
-    expression is ``NF(seed)`` under the citing ``engine`` and its record a
-    LEGACY theorem ``NF(seed) = 0`` carrying ``chain`` (the chain does not
-    replay into it: cited with ``allow_legacy``, the citing verdict is
-    UNVERIFIED and names it). ``None`` when the instance normalizes to 0,
-    or when ``seen`` (a set of structural keys) already holds ``seed``. One
-    sign per seed: the combiner finds the sign."""
+def instance_candidate(engine, registry, label: str, seed: Expr, zeros, *, extra=(), source=None, seen=None):
+    """ONE zero candidate for :mod:`jacopy.proof.zero_span` from DERIVED
+    zero records: ``seed`` is an instance (possibly lifted: ``d``, a vector
+    field, a pairing, a sign) of the identities ``zeros`` (theorems
+    ``Z_i = 0`` whose chains replay). The candidate's expression is
+    ``NF(seed)`` under the citing ``engine``; its record ``NF(seed) = 0`` is
+    derived on first use (:func:`jacopy.proof.instances.zero_in_face`; a
+    seed the zeros do not reach raises there and the combiner drops it).
+    ``None`` when the instance normalizes to 0, or when ``seen`` (a set of
+    structural keys) already holds ``seed``. One sign per seed: the
+    combiner finds the sign."""
     from jacopy.core.order import structural_key
-    from jacopy.packages.poisson.tilde import normalized_by
+    from jacopy.proof.instances import normal_form_record, zero_in_face
     from jacopy.proof.zero_span import ZeroCandidate
 
     if seen is not None:
@@ -1001,34 +978,85 @@ def instance_candidate(engine, registry, label: str, seed: Expr, chain: ProofCha
         if k in seen:
             return None
         seen.add(k)
-    nf = normalized_by(engine, seed, registry)
+    face = normal_form_record(engine, seed, registry, name=f"instance {label}: recorded normal form")
+    nf = face.rhs
     if nf == Integer(0):
         return None
-    record = Theorem(
-        name=f"instance {label}",
-        statement=f"instance {label} = 0 (hand-built instance record, normalized)",
-        lhs=nf,
-        rhs=Integer(0),
-        proof=chain,
-        generality="instance",
-        source=source,
-    ).with_structural_requires(registry)
-    return ZeroCandidate(label=label, expr=nf, normal_form=nf, record=record, legacy=True)
+    zeros = tuple(zeros)
+
+    def record():
+        return zero_in_face(f"instance {label}", seed, zeros, engine=engine, registry=registry, face=face,
+                            extra=extra, source=source, statement=f"instance {label} = 0 (derived, normalized)")
+
+    return ZeroCandidate(label=label, expr=nf, normal_form=nf, record=record)
+
+
+def s_bridge(engine, N, a, b, W, registry):
+    """The p = 1 s-BRIDGE at ``(a, b, W)`` — NOT a declaration: the node
+    ``Q = ⟨L_W b, Πa⟩`` read two ways by DEFINITIONS (the intrinsic ``L``
+    on a pairing: ``Q = W⟨b,Πa⟩ − ⟨b,[W,Πa]⟩``; Cartan magic then the sharp
+    pairing evaluation: ``Q = Π(a, dι_W b) + Π(a, ι_W db)``). Returns
+    ``(D, theorem D = 0)`` with ``D`` the difference of the two faces (its
+    normal form is the hand-written bridge
+    ``Π(d⟨b,W⟩, a) + Π(ι_W db, a) − ⟨b,[W,Πa]⟩ + W(Π(a,b))`` up to sign);
+    every record replays (:mod:`jacopy.proof.instances`). ``None`` when the
+    engine lacks one of the definitions."""
+    from jacopy.core.pairing import Pairing
+    from jacopy.central.calculus.bracket_calculus import HeadSumDefinition, IntrinsicLDefinition, SlotZeroDefinition
+    from jacopy.central.calculus.interior_rules import InteriorActDefinition
+    from jacopy.central.calculus.slot_rules import PairingArgSplitDefinition
+    from jacopy.central.calculus.tensor_calculus import TensorLieEvalDefinition
+    from jacopy.central.tangent.cartan_rules import MagicFormulaDefinition
+    from jacopy.central.tangent.exterior import CARTAN_TM
+    from jacopy.packages.poisson.koszul_jacobi import _InstanceOf
+    from jacopy.proof.expansion import ExpansionEngine
+    from jacopy.proof.instances import normal_form_record, proved
+    from jacopy.proof.theorems import TheoremDefinition
+
+    rules = list(engine.definitions)
+
+    def one(cls):
+        return next((r for r in rules if isinstance(r, cls)), None)
+
+    magic, interior, head, split = (one(MagicFormulaDefinition), one(InteriorActDefinition),
+                                    one(HeadSumDefinition), one(PairingArgSplitDefinition))
+    sharp = next((r for r in rules if isinstance(r, NambuSharpPairingEvalDefinition)
+                  and _same_value(getattr(_t_owner_of(r), "pi", None), N.pi)), None)
+    if None in (magic, interior, head, split, sharp) or one(IntrinsicLDefinition) is None:
+        return None
+    LWb = Act(CARTAN_TM.lie(W), b)
+    Q = Pairing(LWb, N.sharp_vf(a))
+    intrinsic = normal_form_record(
+        ExpansionEngine([r for r in rules if not isinstance(r, (MagicFormulaDefinition, TensorLieEvalDefinition))],
+                        registry=registry), Q, registry, name="s-bridge: intrinsic-L face of <L_W b, Πa>")
+    magic_face = normal_form_record(
+        ExpansionEngine([_InstanceOf(magic, LWb), interior, SlotZeroDefinition()], registry=registry), Q, registry,
+        name="s-bridge: Cartan-magic face of <L_W b, Πa>")
+    q2 = magic_face.rhs
+    x1, x2 = d(Pairing(b, W)), Act(Interior(W), d(b))
+    sharp_face = normal_form_record(
+        ExpansionEngine([head, split, _InstanceOf(sharp, Pairing(x1, N.sharp_vf(a))),
+                         _InstanceOf(sharp, Pairing(x2, N.sharp_vf(a))), SlotZeroDefinition()], registry=registry),
+        q2, registry, name="s-bridge: sharp-evaluation face")
+    D = Sum(sharp_face.rhs, Neg(intrinsic.rhs))
+    zero = proved("s-bridge (two faces of <L_W b, Πa>)", D, Integer(0),
+                  [TheoremDefinition(sharp_face, reverse=True), TheoremDefinition(magic_face, reverse=True),
+                   TheoremDefinition(intrinsic, reverse=True), SlotZeroDefinition()], registry=registry)
+    return D, zero
 
 
 def _p1_deep_instances(engine, N, omega, eta, W, h, registry, *, role: str = "", seen=None):
     """The p = 1 deep-instance zero candidates: the s-BRIDGE
-    (⟨b,[W,Πa]⟩ = W(Π(a,b)) + Π-legs — the general-Koszul-Jacobi family, derivable
-    from the pairing Leibniz + magic, packaged as a declared-FI /
-    congruence instance) and the FI-ON-EXACTS family (θ = d(Wh)),
-    each in its d-, W- and Π-PAIRED lifts, normalized by the CITING
-    engine (:func:`instance_candidate`). Labels are built from ROLES
-    (``role`` prefix, family, lift, which orientation of the two forms),
-    never from names. Returns ``[ZeroCandidate]``."""
+    (:func:`s_bridge`: two definitional faces of ``⟨L_W b, Πa⟩``, no
+    declaration) and the declared FI on the scalar ``W(h)``
+    (:func:`fi_composed_face`; the FI-on-exacts face ``θ = d(Wh)``), each in
+    its d-, W- and Π-PAIRED lifts, normalized by the CITING engine
+    (:func:`instance_candidate`; the records are derived and replay). The FI
+    family is absent when ``N`` does not declare the FI on ``engine``.
+    Labels are built from ROLES (``role`` prefix, family, lift, which
+    orientation of the two forms), never from names. Returns
+    ``[ZeroCandidate]``."""
     from jacopy.core.multi_eval import MultiEval
-    from jacopy.core.pairing import Pairing
-    from jacopy.central.tangent.lie_bracket import lie_bracket
-    from jacopy.proof.step import ProofStep
 
     def ME(*a):
         return MultiEval(
@@ -1037,30 +1065,14 @@ def _p1_deep_instances(engine, N, omega, eta, W, h, registry, *, role: str = "",
 
     book = []
     for orient, (a, b) in (("ab", (omega, eta)), ("ba", (eta, omega))):
-        book.append((f"sbridge[{orient}]", Sum(
-            ME(d(Pairing(b, W)), a),
-            ME(Act(Interior(W), d(b)), a),
-            Neg(Pairing(b, lie_bracket(W, N.sharp_vf(a)))),
-            Act(W, ME(a, b)),
-        )))
-        theta = d(Act(W, h))
-        book.append((f"fiexact[{orient}]", Sum(
-            ME(theta, nambu_koszul_bracket(N, a, b)),
-            ME(d(ME(theta, b)), a),
-            Neg(ME(d(ME(theta, a)), b)),
-        )))
+        bridge = s_bridge(engine, N, a, b, W, registry)
+        if bridge is not None:
+            book.append((f"sbridge[{orient}]",) + bridge)
+        face = fi_composed_face(engine, N, a, b, Act(W, h), registry)
+        if face is not None:
+            book.append((f"fiexact[{orient}]",) + face)
     out = []
-    for tag, S in book:
-        chain = ProofChain([ProofStep(
-            S,
-            Integer(0),
-            rule=(
-                "p=1 deep instance: declared FI / pairing-bridge "
-                "(+ congruence lifts d, W, Π-pairing)"
-            ),
-            justification="axiom instance + congruence",
-            provenance_tag="axiom",
-        )])
+    for tag, S, zero in book:
         lifts = (
             ("", S),
             ("_d", d(S)),
@@ -1069,7 +1081,7 @@ def _p1_deep_instances(engine, N, omega, eta, W, h, registry, *, role: str = "",
             ("_pdWh", ME(d(S), d(Act(W, h)))),
         )
         for ltag, base_seed in lifts:
-            cand = instance_candidate(engine, registry, f"{role}{tag}{ltag}", base_seed, chain, seen=seen)
+            cand = instance_candidate(engine, registry, f"{role}{tag}{ltag}", base_seed, (zero,), seen=seen)
             if cand is not None:
                 out.append(cand)
     return out

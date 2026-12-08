@@ -80,9 +80,9 @@ class TestCalculusConditionsClosed:
             3: tc.prove_tilde_calculus_condition_three,
         }[cond]
         res = prover(N, om, et, W, f, h, registry=reg)
-        # the declared FI enters as hand-built axiom-instance records:
-        # UNVERIFIED, not CLOSED (K-SAG F25 round 2)
-        assert res.status == "UNVERIFIED", res.summary()
+        # the declared FI instance records are DERIVED by the engine and
+        # replay: CLOSED (K-SAG F26 MEK-örnek; UNVERIFIED before)
+        assert res.status == "CLOSED", res.summary()
         assert res.chain.steps
 
 
@@ -94,8 +94,8 @@ class TestCalculusConditionsP1Closed:
     a chain the kernel replays; K-SAG F26-MEK item 4 replaced the greedy
     node-size loop). No new axioms: the FI declaration (as before) plus
     congruence lifts of proven/declared instances; the instance records
-    are hand-built, so the verdict is UNVERIFIED. FI withheld still
-    honest-fails."""
+    are derived by the engine (K-SAG F26 MEK-örnek), so the verdict is
+    CLOSED. FI withheld still honest-fails."""
 
     @pytest.mark.parametrize("cond", [1, 2, 3])
     def test_p1_closes(self, cond):
@@ -106,9 +106,10 @@ class TestCalculusConditionsP1Closed:
             3: tc.prove_tilde_calculus_condition_three,
         }[cond]
         res = prover(N, om, et, W, f, h, registry=reg)
-        # the declared FI enters as hand-built axiom-instance records:
-        # UNVERIFIED, not CLOSED (K-SAG F25 round 2)
-        assert res.status == "UNVERIFIED", res.summary()
+        # the deep-instance and FI records are DERIVED (the s-bridge from
+        # definitions, the FI from its declaration) and replay: CLOSED
+        # (K-SAG F26 MEK-örnek; UNVERIFIED before)
+        assert res.status == "CLOSED", res.summary()
         assert res.chain.steps
 
     def test_p1_without_fi_still_fails(self):

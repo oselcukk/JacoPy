@@ -65,9 +65,7 @@ from jacopy.core.registry import PropertyRegistry
 from jacopy.core.multi_eval import MultiEval
 from jacopy.proof.result import Goal, ProofResult, certify, prover
 from jacopy.packages.generalized._recorded import component_results
-from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
-from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ProofFailure
 from jacopy.proof.theorems import Theorem
 from jacopy.central.tangent.exterior import d
@@ -421,47 +419,42 @@ def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
     Returns ``[ZeroCandidate]`` (:mod:`jacopy.proof.zero_span`), one sign
     per seed, a seed met twice taken once, labels built from ROLES (which
     lift vector, which ordered pair of forms, which paired form, family,
-    lift), never from names; the record's provenance tag separates axiom
-    instances from theorem instances."""
+    lift), never from names. Every record is DERIVED by the engine
+    (:mod:`jacopy.proof.instances`): the FI families from the declared rule
+    fired at the one bracket ``[θa, θb]`` (absent when ``N`` does not
+    declare the FI on ``engine``), the vector-field Jacobi identity by
+    agreement on a certified generic function; each replays and names what
+    it rests on."""
     import itertools
 
     from jacopy.core.pairing import Pairing
+    from jacopy.central.tangent.lie_bracket import LieBracketZeroDefinition
+    from jacopy.central.tangent.tangent_expansion import tangent_engine
     from jacopy.packages.drinfeld.tilde_calculus import (
+        NambuMorphismDeclaration,
         _cite_fi_instances,
+        _fi_rule,
         _p1_deep_instances,
+        fi_composed_face,
         instance_candidate,
     )
     from jacopy.packages.drinfeld.twist import r_twist
-    from jacopy.packages.poisson.nambu import nambu_koszul_bracket
+    from jacopy.packages.poisson.koszul_jacobi import _InstanceOf
+    from jacopy.central.calculus.bracket_calculus import SlotZeroDefinition
+    from jacopy.proof.instances import proved
+    from jacopy.proof.result import certified_chain
+    from jacopy.proof.theorems import TheoremDefinition
+    from jacopy.proof.strategies import AgreementOnGenerators
+    from jacopy.proof.validity import GenericFunctions
 
-    def ME(*a):
-        return MultiEval(
-            N.pi, *a, alternating=True, slot_kind="covector"
-        )
-
-    from jacopy.packages.drinfeld.tilde_calculus import _fi_key
-
-    fi_key = _fi_key(engine, N)
     seen = set()
+    fi = _fi_rule(engine, N)
+    bracket_zero = [r for r in engine.definitions if isinstance(r, LieBracketZeroDefinition)]
 
-    def inst(tag, S, rule, prov, lifts):
-        chain = ProofChain(
-            [
-                ProofStep(
-                    S,
-                    Integer(0),
-                    rule=rule,
-                    justification="instance + congruence",
-                    provenance_tag=prov,
-                    owner=N,
-                    role=("assumption" if prov == "axiom" else None),
-                    key=(fi_key if prov == "axiom" else None),
-                )
-            ]
-        )
+    def cands(tag, zero, lifts, extra=()):
         out = []
         for ltag, seed in lifts:
-            cand = instance_candidate(engine, registry, f"{tag}{ltag}", seed, chain, seen=seen)
+            cand = instance_candidate(engine, registry, f"{tag}{ltag}", seed, (zero,), extra=extra, seen=seen)
             if cand is not None:
                 out.append(cand)
         return out
@@ -480,48 +473,41 @@ def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
             deep.extend(
                 _p1_deep_instances(engine, N, a, b, X, h, registry, role=role, seen=seen)
             )
+            Pa, Pb = N.sharp_vf(a), N.sharp_vf(b)
+            R = r_twist(N, a, b)
+            # the declared FI as the vector R′(a,b) = [θa,θb] − θ[a,b]_θ = 0
+            r_zero = None if fi is None else proved(
+                "declared FI: R′(a,b) = [θa,θb] − θ[a,b]_θ = 0", R, Integer(0),
+                [_InstanceOf(fi, lie_bracket(Pa, Pb))], registry=registry, source=NambuMorphismDeclaration.source)
+            # the vector-field Jacobi identity on (X, θa, θb): a theorem, by
+            # agreement on a certified generic function (an object equality)
+            JV = Sum(
+                lie_bracket(X, lie_bracket(Pa, Pb)),
+                Neg(lie_bracket(lie_bracket(X, Pa), Pb)),
+                Neg(lie_bracket(Pa, lie_bracket(X, Pb))),
+            )
+            jv_zero = Theorem(
+                name="vector-field Jacobi identity on (X, θa, θb)", statement="vector-field Jacobi identity = 0",
+                lhs=JV, rhs=Integer(0), generality="instance",
+                proof=certified_chain(AgreementOnGenerators(GenericFunctions(avoid=(JV,), registry=registry)),
+                                      JV, Integer(0), registry=registry, engine=tangent_engine(registry=registry)),
+            ).with_structural_requires(registry)
             for ci, c in enumerate(forms3):
                 role_c = f"{role}c{ci}:"
-                theta = d(Pairing(c, X))
-                S = Sum(
-                    ME(theta, nambu_koszul_bracket(N, a, b)),
-                    ME(d(ME(theta, b)), a),
-                    Neg(ME(d(ME(theta, a)), b)),
-                )
-                deep += inst(
-                    role_c + "fiexact_pair",
-                    S,
-                    "declared FI on the exact form d⟨c,X⟩ "
-                    "(+ congruence lifts)",
-                    "axiom",
-                    (("", S), ("_d", d(S)), ("_X", Act(X, S))),
-                )
-                R = r_twist(N, a, b)
-                deep += inst(
-                    role_c + "rprime_pair",
-                    Pairing(c, lie_bracket(X, R)),
-                    "declared FI: R′(a,b) = [θa,θb] − θ[a,b]_θ = 0, "
-                    "[X,·]-lifted and paired",
-                    "axiom",
-                    (
-                        ("", Pairing(c, lie_bracket(X, R))),
-                        ("_flat", Pairing(c, R)),
-                    ),
-                )
-                Pa, Pb = N.sharp_vf(a), N.sharp_vf(b)
-                JV = Sum(
-                    lie_bracket(X, lie_bracket(Pa, Pb)),
-                    Neg(lie_bracket(lie_bracket(X, Pa), Pb)),
-                    Neg(lie_bracket(Pa, lie_bracket(X, Pb))),
-                )
-                deep += inst(
-                    role_c + "vfjacobi_pair",
-                    Pairing(c, JV),
-                    "vector-field Jacobi identity (theorem) on "
-                    "(X, θa, θb), paired",
-                    "theorem",
-                    (("", Pairing(c, JV)),),
-                )
+                # FI on the exact form d⟨c,X⟩: the composed-action face on ⟨c,X⟩
+                face = fi_composed_face(engine, N, a, b, Pairing(c, X), registry)
+                if face is not None:
+                    S, zero = face
+                    deep += cands(role_c + "fiexact_pair", zero, (("", S), ("_d", d(S)), ("_X", Act(X, S))))
+                if r_zero is not None:
+                    deep += cands(role_c + "rprime_pair", r_zero,
+                                  (("", Pairing(c, lie_bracket(X, R))), ("_flat", Pairing(c, R))),
+                                  extra=bracket_zero)
+                # paired with c by citation alone (no declaration in that engine: the declared FI
+                # would rewrite [θa,θb] inside JV first)
+                pair_zero = proved("vector-field Jacobi identity on (X, θa, θb), paired", Pairing(c, JV),
+                                   Integer(0), [TheoremDefinition(jv_zero), SlotZeroDefinition()], registry=registry)
+                deep += cands(role_c + "vfjacobi_pair", pair_zero, (("", Pairing(c, JV)),))
     return deep
 
 
@@ -534,10 +520,7 @@ THETA_JACOBI_SOURCE = (
 )
 
 
-@prover(unverified=(
-    "the zero combination (jacopy.proof.zero_span) cites the declared-FI instance records, which are "
-    "hand-built axiom-instance steps (+ congruence lifts): not replayable"
-))
+@prover()
 def prove_theta_jacobi(
     N: NambuPoissonStructure,
     U: Expr,
@@ -565,7 +548,9 @@ def prove_theta_jacobi(
     Poisson condition, by THE zero combination
     (:func:`jacopy.proof.zero_span.prove_zero_by_span`: exact ℚ-linear
     solve, chain replayed by the kernel) of the instance families of
-    :func:`_theta_jacobi_instances`. Honest fail without the
+    :func:`_theta_jacobi_instances`, whose records the engine derives
+    (:mod:`jacopy.proof.instances`; the requirements name the declared
+    fundamental identity) — CLOSED. Honest fail without the
     declaration. Returns ``(vector_result, form_result)`` (one goal per
     component; a component no combination closes is its RESIDUAL, the
     reason naming the candidates). ``max_rounds`` is kept for the

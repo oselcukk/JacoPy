@@ -11,6 +11,23 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (K-SAG F26 MEK-örnek: an instance of an identity is derived, never stamped)
+
+- New `jacopy.proof.instances`: `proved`, `normal_form_record`, `zero_in_face`, `negated`. A builder names the
+  identity and the arguments; the instance record (`NF(seed) = 0` in the citing engine's face) comes from
+  library producers — the identity's rule fired at one node, the definition that changes the face read
+  backwards, the recorded normalization cited backwards — and the kernel replays it. Its requirements name the
+  declaration by the declaration rule's own name. No new step kind, no new replay rule.
+- The declared fundamental identity (`tilde_calculus.fi_composed_face`, `_cite_fi_instances`, the p = 1 deep
+  instances, the θ-double families) is derived: `prove_tilde_calculus_condition_one/two/three` are `CLOSED` (were
+  `UNVERIFIED`) at p = 1 and p = 2, and so is `prove_theta_jacobi` (both components; the vector-field Jacobi
+  candidates are derived by agreement on a generic function and paired by citation alone); their `unverified=`
+  declarations are removed. The p = 1 s-bridge
+  (`tilde_calculus.s_bridge`) is not a declaration: two definitional faces of `⟨L_W b, Πa⟩`. A structure that
+  does not declare the FI gets no instance (before, a hand-built record with no key was registered).
+  `instance_candidate` takes derived zero records (its record is built on first use); `prove_zero_by_span` drops
+  a candidate whose record cannot be derived and solves again (the reason names it).
+
 ### Fixed (K-SAG Phase 2.6, joint branch, fix round 10f: an index atom never follows a name)
 
 - **Changed return form of `anholonomy_coefficient` and `tilde_anholonomy_coefficient` for names.** The factories
