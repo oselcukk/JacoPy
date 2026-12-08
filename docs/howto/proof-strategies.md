@@ -161,8 +161,10 @@ print(len(chain.steps), s.last_stats["engine"], s.last_stats["budget_exhausted"]
 3 beam True
 ```
 
-When no proof is found, `SearchStrategy.prove` raises {py:class}`jacopy.ProofFailure` (and
-`jacopy.prove` returns a `RESIDUAL` result with that message as its `reason`). The message
+When no proof is found, `SearchStrategy.prove` raises {py:class}`jacopy.ProofFailure`, and
+`jacopy.prove` returns a result with that message in its `reason`: `BUDGET` when the label
+budget ran out (`last_stats["budget_exhausted"]` is `True`: the search stopped before it
+finished), `RESIDUAL` otherwise (every route of at most `max_depth` moves was tried). The message
 states the depth and the state budget, and whether the beam fallback was tried. Unlike the
 default strategy, the search does not attach a residual (`residual` is `None`).
 

@@ -249,7 +249,7 @@ Gray italic entries are compatibility aliases.
 | `expansion.py` | `Definition` (one rewrite rule: `matches` / `rewrite`, `anchor`, `role`, `owner`, `identity`, `source`) and `ExpansionEngine` (registers rules, fires the leftmost-innermost match, records each firing as a `ProofStep`). |
 | `strategies.py` | `ExpandAndSimplify`, `AgreementOnGenerators`, `UnrollToFoundations`, `PortfolioStrategy`; `ProofFailure` carries the surviving residual. |
 | `verifier.py`, `search.py` | `show_equal` (the assertion form), `prove_operator_equation`, `prove_jacobi`, `prove_equivalence`; `SearchStrategy` (`prefer="shortest"`, `"readable"` or `"elementary"`). |
-| `result.py` | `ProofResult` (`CLOSED` / `UNVERIFIED` / `RESIDUAL` / `BUDGET` / `INVALID`), `Goal`, `Assumption`, `Provenance`; THE proof entry `prove(lhs, rhs, engine=…, method=…)` and THE proof kernel `certify` (goal gate + chain replay), the only place a `CLOSED` result is built. |
+| `result.py` | `ProofResult` (`CLOSED` / `UNVERIFIED` / `RESIDUAL` / `BUDGET` / `INVALID` / `ERROR`), `Goal`, `Assumption`, `Provenance`; THE proof entry `prove(lhs, rhs, engine=…, method=…)` and THE proof kernel `certify` (goal gate + chain replay), the only place a `CLOSED` result is built. |
 | `theorems.py` | `Theorem`, `TheoremBook`, `TheoremDefinition`, `cite`, `check_citation`. |
 | `step.py`, `chain.py` | `ProofStep` / `ProofChain`; minting of library-produced steps. |
 | `replay.py` | Chain-shape replay: does a theorem's chain really run from `lhs` to `rhs`? |

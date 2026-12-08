@@ -15,7 +15,9 @@ keeps the answers apart:
   difference — NOT a disproof, see below), ``BUDGET`` (the step budget
   ran out before a fix-point) or ``INVALID`` (the goal is ill-typed:
   a 1-form equated to a 2-form, a vector to a function …; nothing was
-  run). There is no ``DISPROVED``: an unreduced residual is never a
+  run) or ``ERROR`` (the library's own code raised while the proof ran:
+  no verdict at all — the result names the exception, :class:`RaisedError`).
+  There is no ``DISPROVED``: an unreduced residual is never a
   certificate of non-zero.
 * WHAT IT DEPENDS ON — ``requires``: the :class:`Assumption` records.
   ``declared`` — a declared axiom of a structure that actually fired
@@ -67,19 +69,23 @@ from jacopy.central.objects.kind import kind_of
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry, track_reads
 from jacopy.errors import JacoPyError
-from jacopy.proof.expansion import is_library_engine
+from jacopy.proof.expansion import ExpansionEngine, caller_interrupt, is_library_engine, is_library_rule
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
 from jacopy.proof.registry_facts import index_records, is_structure_declaration, stated_requirements, user_facts_of
 from jacopy.proof.registry_facts import pass_facts, schema_records
-from jacopy.proof.replay import chain_shape, chain_verdict, replay, unaccountable_steps
+from jacopy.proof.replay import SealedChain, chain_shape, chain_verdict, replay, sealed, unaccountable_steps
 from jacopy.proof.theorems import GENERALITY_TAGS, Theorem
 from jacopy.proof.validity import OnDomain, derive_validity
 from jacopy.oracle.hook import on_closed
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.step import ProofStep, _mint, is_minted
 
-STATUSES = ("CLOSED", "UNVERIFIED", "RESIDUAL", "BUDGET", "INVALID")
+#: ``ERROR`` (K-SAG F26 core round, mk-A2; the owner's decision of 2026-12-08): the library's own code raised
+#: while the proof ran — a library bug or a refusal the library did not turn into a verdict, the model oracle's
+#: strict refutation of a closure. Not a verdict on the goal: never cited, never "closes if", never counted
+#: as a residual or a budget. A caller's code that raised stays a RESIDUAL (:func:`caller_code_failure`).
+STATUSES = ("CLOSED", "UNVERIFIED", "RESIDUAL", "BUDGET", "INVALID", "ERROR")
 #: requirement kinds that make a chain that reaches its goal UNVERIFIED,
 #: not CLOSED: a record the chain does not account for (a hand-built
 #: step, an unlicensed assumption, an unverified citation) and a cited
@@ -105,20 +111,51 @@ def package_version() -> str:
         from importlib.metadata import version
 
         return version("jacopy")
-    except Exception:  # pragma: no cover - not installed as a distribution
+    except Exception as exc:  # noqa: BLE001 - not installed as a distribution
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt is never swallowed here (K-SAG F26 core fix 1, ck-alarm-114)
         import jacopy
 
         return getattr(jacopy, "__version__", "unknown")
 
 
+def goal_side(side, name: str = "side") -> Expr:
+    """A side of a :class:`Goal` as an :class:`~jacopy.core.expr.Expr`: an ``Expr`` as it is; a Python ``int`` as
+    :class:`~jacopy.core.expr.Integer`; a ``fractions.Fraction`` as :class:`~jacopy.core.expr.Rational`. A
+    ``bool`` (not a number here), a ``float`` (not exact) and anything else raise ``TypeError``."""
+    import fractions
+
+    from jacopy.core.expr import Rational  # noqa: WPS433
+
+    if isinstance(side, Expr):
+        return side
+    if isinstance(side, bool):
+        raise TypeError(f"Goal sides must be Exprs or exact numbers: the {name} is a bool ({side!r}), which is no "
+                        "number here; write jacopy.One / jacopy.Zero or an int")
+    if isinstance(side, int):
+        return Integer(int(side))
+    if isinstance(side, fractions.Fraction):
+        return Rational(side.numerator, side.denominator)
+    if isinstance(side, float):
+        raise TypeError(f"Goal sides must be Exprs or exact numbers: the {name} is a float ({side!r}), which is not "
+                        "exact; write an int, a fractions.Fraction or jacopy.Rational(p, q)")
+    raise TypeError(f"Goal sides must be Exprs or exact numbers (int, fractions.Fraction): the {name} is a "
+                    f"{type(side).__name__}")
+
+
 @dataclass(frozen=True)
 class Goal:
+    """``lhs = rhs``. A side is an :class:`~jacopy.core.expr.Expr`, or an exact Python number — an ``int`` or a
+    ``fractions.Fraction`` — which is read as the library's number (``Integer`` / ``Rational``; K-SAG F26 core
+    round, mk-40: ``prove(f - f, 0)``). A ``bool``, a ``float`` and a ``str`` are refused with a ``TypeError``
+    naming the side and what to write instead."""
+
     lhs: Expr
     rhs: Expr
 
     def __post_init__(self) -> None:
-        if not isinstance(self.lhs, Expr) or not isinstance(self.rhs, Expr):
-            raise TypeError("Goal sides must be Exprs")
+        object.__setattr__(self, "lhs", goal_side(self.lhs, "lhs"))
+        object.__setattr__(self, "rhs", goal_side(self.rhs, "rhs"))
 
     def __str__(self) -> str:
         return f"{self.lhs._repr_inner()} = {self.rhs._repr_inner()}"
@@ -172,6 +209,18 @@ class Provenance:
 
 @dataclass(frozen=True)
 class Budget:
+    """The step record of a result: ``steps`` used of ``max_steps`` allowed, and whether the budget ran out.
+
+    THE meaning of a step (K-SAG F26 core round, mk-A3): for :func:`prove`'s own pipeline (``method="expand"``)
+    a step is one RULE APPLICATION of the expansion engine — both sides and their difference together, as the
+    documentation of ``max_steps`` says; the normalization passes (the simplifier, the polynomial judge), the gate
+    step and the right-hand side's steps read backwards in the transcript are not rule applications, so the
+    transcript can be longer than ``steps``. ``prove`` never lets ``steps`` exceed ``max_steps``: a proof that
+    needs more is ``BUDGET``. For a chain another producer proposes (a strategy, a package prover, a theorem
+    record) ``steps`` is the number of its steps; ``prove`` with a strategy records no ``max_steps`` on a verdict
+    the kernel reached (the bound it hands the strategy is the strategy's own: ``ExpandAndSimplify`` reads it per
+    expansion pass), so no record compares a count with a bound of another meaning."""
+
     steps: int
     max_steps: Optional[int] = None
     exhausted: bool = False
@@ -179,6 +228,25 @@ class Budget:
     def __str__(self) -> str:
         cap = f"/{self.max_steps}" if self.max_steps is not None else ""
         return f"{self.steps}{cap} steps" + (" (exhausted)" if self.exhausted else "")
+
+
+@dataclass(frozen=True)
+class RaisedError:
+    """What an ``ERROR`` result carries: the exception the library's own code raised while the proof ran — its
+    type (``type_name``: the class name; ``module``: where the class is defined) and its message (the first line,
+    at most 300 characters)."""
+
+    type_name: str
+    message: str = ""
+    module: str = ""
+
+    @classmethod
+    def of(cls, exc: BaseException) -> "RaisedError":
+        text = str(exc).splitlines()[0][:300] if str(exc) else ""
+        return cls(type(exc).__name__, text, type(exc).__module__ or "")
+
+    def __str__(self) -> str:
+        return f"{self.type_name}: {self.message}" if self.message else self.type_name
 
 
 # ------------------------------------------------------------------ #
@@ -566,11 +634,19 @@ class ProofResult:
     #: records of a COMPOUND base's inverse (:func:`compound_base_conditions`; K-SAG F26-MEK item 5d) — the goal
     #: closes if they hold. Also in ``requires``; empty for every other verdict
     closes_if: Tuple[Assumption, ...] = ()
+    #: an ``ERROR`` result: the exception the library's own code raised (its type and message; K-SAG F26 core
+    #: round, mk-A2). ``None`` for every other status (a builder's ``ERROR`` copied from a leg may name it only
+    #: in its reason)
+    error: Optional[RaisedError] = None
 
     def __post_init__(self) -> None:
         if self.chain is None:
             # every result has a transcript (empty when nothing ran)
-            object.__setattr__(self, "chain", ProofChain([]))
+            object.__setattr__(self, "chain", SealedChain([]))
+        elif isinstance(self.chain, ProofChain) and not isinstance(self.chain, SealedChain):
+            # the verdict was read from this transcript: it no longer changes (K-SAG F26 core round, mk-A1); the
+            # chain the caller passed stays the caller's
+            object.__setattr__(self, "chain", sealed(self.chain))
         if self.status not in STATUSES:
             raise ValueError(f"ProofResult.status must be one of {STATUSES}, got {self.status!r}")
 
@@ -588,6 +664,13 @@ class ProofResult:
             raise ValueError("an UNVERIFIED result states why its chain cannot be replayed (reason)")
         if self.status in ("RESIDUAL", "BUDGET") and self.residual is None:
             raise ValueError(f"a {self.status} result must record its residual")
+        if self.status == "ERROR" and not self.reason:
+            raise ValueError("an ERROR result states what the library raised (reason)")
+        if self.error is not None and not isinstance(self.error, RaisedError):
+            raise TypeError("ProofResult.error is a RaisedError")
+        if self.error is not None and self.status != "ERROR":
+            raise ValueError(f"only an ERROR result carries the exception the library raised; a {self.status} "
+                             "result does not")
         if not isinstance(self.closes_if, tuple) or not all(isinstance(a, Assumption) for a in self.closes_if):
             raise TypeError("ProofResult.closes_if is a tuple of Assumption records")
         if self.closes_if and self.status != "RESIDUAL":
@@ -663,10 +746,15 @@ class ProofResult:
         if self.status == "UNVERIFIED":
             lines[0] += "  — NOT a proof: the chain cannot be replayed"
             lines.append(f"  reason: {self.reason}")
+        if self.status == "ERROR":
+            lines[0] += "  — NO verdict: the library raised an error while the proof ran"
         if self.status in ("RESIDUAL", "BUDGET"):
             lines.append(f"  residual (unreduced, NOT a disproof): {self.residual._repr_inner()}")
-        if self.status == "INVALID" or (self.reason and self.status == "RESIDUAL"):
+        if self.status in ("INVALID", "ERROR") or (self.reason and self.status == "RESIDUAL"):
             lines.append(f"  reason: {self.reason}")
+        if self.error is not None:
+            where = f"{self.error.module}." if self.error.module and self.error.module != "builtins" else ""
+            lines.append(f"  error: {where}{self.error}")
         for a in self.closes_if:
             # the conditions the reached chain rests on: the goal closes if they hold (K-SAG F26-MEK item 5d)
             lines.append(f"  closes if: {a}")
@@ -880,7 +968,9 @@ def _registry_of_requirements(requires):
         for f in facts:
             cls, payload = f.value
             reg.declare(f.expr, cls(**dict(payload)))
-    except Exception:  # noqa: BLE001 - a fact whose property cannot be rebuilt: no registry
+    except Exception as exc:  # noqa: BLE001 - a fact whose property cannot be rebuilt: no registry
+        if caller_interrupt(exc):
+            raise
         return None
     return reg
 
@@ -921,8 +1011,9 @@ def _walk(e: Expr):
         yield n
         try:
             stack.extend(reversed(edges(n)))
-        except Exception:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
-            pass
+        except Exception as exc:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+            if caller_interrupt(exc):
+                raise
 
 
 def _deepest(e: Expr, registry, want) -> Optional[Expr]:
@@ -1432,7 +1523,9 @@ def engine_zero(b: Expr, registry, engine):
                     # the engine's normal form reaches 0 through a theorem it cites (path (b)): the zero rests on
                     # that citation, every record of it shown
                     result = inner
-    except Exception:  # noqa: BLE001 - a query that fails shows no zero; the outer proof meets the engine itself
+    except Exception as exc:  # noqa: BLE001 - a query that fails shows no zero; the outer proof meets the engine itself
+        if caller_interrupt(exc):
+            raise
         result = None
     finally:
         _ENGINE_ZERO_LEVEL.reset(level)
@@ -1461,6 +1554,11 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, engine=None):
       ``b ≠ 0`` for a negative integer, ``b ≥ 0`` for a real root (``0^(1/2) =
       0`` needs nothing), ``b > 0`` for a negative root or a symbolic
       exponent, ``e > 0`` for a symbolic power of a zero.
+
+    Before the conditions are recorded they are read TOGETHER (:func:`conditions_refuted`, K-SAG F26 round 10g):
+    those that share a free index name are conditions on one value of it, and when no value of the name's range
+    satisfies them all — ``(γ^1_n1)^(−1)`` and ``(γ^1_n2)^(−1)`` on a frame of rank 2 — the goal is about no
+    object: ``("INVALID", reason)``, the reason naming the power that falls at each member.
 
     A base of UNKNOWN kind is not judged here: the power is then untyped
     (:func:`untyped_goal`). Asked before any method runs, inside
@@ -1502,9 +1600,66 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, engine=None):
                 # the records the zero rests on ride with the reason (K-SAG F26-MEK item 5d, K3)
                 return ("INVALID", GateReason(f"the {side}-hand side holds {written(p)}{member_text(v)}, which is "
                                               f"undefined: {why}", gate_requires(why)))
+    # THE set judgment (K-SAG F26 round 10g; Oğuzhan's decision of 2026-12-08): each condition alone is the
+    # caller's, but the conditions that share a free index name are conditions on ONE value of it. They are read
+    # together at the members of the name's range: a set no member satisfies refuses the goal, and a set that
+    # could not be read (a range that is not known, more members than the budget) is recorded as such
+    untested: list = []
+    together = conditions_refuted(tuple(p for _side, p, _v in pending), registry, engine, untested,
+                                  lambda member, v: undefined_power_reason(member, v.code, registry))
+    if together is not None:
+        return ("INVALID", together)
     for side, p, v in pending:
         note_user_assumption(p, v.condition)
+    for found in untested:
+        note_user_assumption(found.powers, f"are defined together for some value of {', '.join(found.names)}: "
+                                           f"not tested ({found.untested})")
     return None
+
+
+#: how many members the reason of a refuted set of conditions names (the rest are counted)
+TOGETHER_SHOWN = 4
+
+
+def conditions_refuted(powers, registry, engine, untested: list, reason_of) -> Optional["GateReason"]:
+    """THE set judgment of the conditions a goal's powers carry (K-SAG F26 round 10g;
+    :func:`~jacopy.proof.kernel.power_domain.conditions_together`, FULL mode, the proving engine's zero query
+    asked of a member as :func:`undefined_goal` asks it of a power as written): the reason of the first set of
+    ``powers`` that no value of the free index names they share satisfies — at every member of the names' range
+    one of them is undefined, and the reason names it member by member (the first :data:`TOGETHER_SHOWN`) — or
+    ``None``. A :class:`GateReason`: it carries the records an engine's zero rests on. ``reason_of(member,
+    verdict)`` words why a member is undefined. ``untested`` is filled with the sets that were not read: their
+    verdict stays, and the gate records why.
+
+    Only the goal's own powers are read together. A condition born in the chain, or inherited from a cited
+    theorem, is a record of the result and is judged alone (:func:`_refuted_requirement`): the names of an
+    inherited record are the cited statement's."""
+    from jacopy.core.numeral import written
+    from jacopy.proof.judgment import FULL
+    from jacopy.proof.kernel.power_domain import conditions_together
+
+    by_engine = None if engine is None else (lambda member: engine_zero_reason(member, registry, engine))
+    refuted = None
+    for found in conditions_together(powers, registry, mode=FULL, zero_by_engine=by_engine):
+        if found.refuted:
+            refuted = refuted or found
+        else:
+            untested.append(found)
+    if refuted is None:
+        return None
+    parts, rests = [], []
+    for at, power, member, verdict, why in refuted.witnesses:
+        rests.extend(gate_requires(why))
+        if len(parts) < TOGETHER_SHOWN:
+            where = ", ".join(f"{name} = {label}" for name, label in at)
+            parts.append(f"at {where}, {written(power)} is {written(member)}: "
+                         + (why if why is not None else reason_of(member, verdict)))
+    if len(refuted.witnesses) > len(parts):
+        parts.append(f"… ({len(refuted.witnesses)} members in all, a power undefined at each)")
+    held = " and ".join(dict.fromkeys(written(p) for p in refuted.powers))
+    defined = "are defined together" if len(refuted.powers) > 1 else "is defined"
+    return GateReason(f"the goal holds {held}, which {defined} for no value of {', '.join(refuted.names)}: "
+                      f"{'; '.join(parts)}", tuple(dict.fromkeys(rests)))
 
 
 def undefined_power_reason(p, code: str, registry=None) -> str:
@@ -1664,8 +1819,8 @@ def goal_gate(lhs: Expr, rhs: Expr, registry=None, *, on=None, engine=None):
         # typing (a conflicting declaration …): a RESIDUAL naming it
         return ("RESIDUAL", f"the goal could not be typed: the gate raised {_exc_text(exc)}")
     except Exception as exc:  # noqa: BLE001 - narrowed below: only an exception a caller's code raised
-        if not raised_in_callers_code(exc):
-            raise  # a library typing bug is never a verdict: seen, not swallowed
+        if not raised_in_callers_code(exc) or caller_interrupt(exc):
+            raise  # a library typing bug is never a verdict: seen, not swallowed; nor is the caller's interrupt
         # THE named caller boundary's verdict (K-SAG F26-T T0.0 gate r1, KT K-6 / K1 r4 K-1: a caller's
         # ``degree`` that raises while the judge reads it is the caller's code failing, named as such)
         return ("RESIDUAL", caller_code_failure(Goal(lhs, rhs), exc).reason)
@@ -1695,10 +1850,15 @@ def raised_in_callers_code(exc: BaseException) -> bool:
     package (``site-packages``: SymPy under the oracle, a numeric library) is
     not the caller's either (K-SAG F26 C, K4 A-2): a third-party error under
     library code is the library's and propagates; one under a caller's hook
-    still has the caller's frame above it."""
+    still has the caller's frame above it. A caller's code also took part
+    when the value the library refused was RETURNED by it: a caller's rule
+    whose rewrite is no expression (:func:`_callers_rewrite`; K-SAG F26 core
+    fix 1, the caller's returned value)."""
     import os
     import sysconfig
 
+    if _callers_rewrite(exc) is not None:
+        return True
     roots = _library_roots()
     paths = sysconfig.get_paths()
     third = tuple(os.path.abspath(p).rstrip(os.sep) + os.sep
@@ -1712,6 +1872,31 @@ def raised_in_callers_code(exc: BaseException) -> bool:
             return True
         tb = tb.tb_next
     return False
+
+
+#: the code of THE firing gate of the expansion engine, read when this module is imported: a wrapper installed
+#: around the method later (the test suite's typing ratchet) leaves this code's frame below its own
+_FIRING_GATE = ExpansionEngine._firings.__code__
+
+
+def _callers_rewrite(exc: BaseException):
+    """``(rule, value)`` when ``exc`` was raised while THE firing gate of the expansion engine
+    (:meth:`~jacopy.proof.expansion.ExpansionEngine._firings`) handled the rewrite of a CALLER's rule (not one of
+    the library's rule classes, :func:`~jacopy.proof.expansion.is_library_rule`) that is no
+    :class:`~jacopy.core.expr.Expr` (a ``str``, ``None``): the library refused the caller's returned value, no
+    frame of the caller's code is on the traceback. Else ``None``. Read from the gate frame's ``d`` (the rule)
+    and ``after`` (its rewrite); a library rule's value that is no expression stays the library's."""
+    tb = exc.__traceback__
+    while tb is not None:
+        frame = tb.tb_frame
+        if frame.f_code is _FIRING_GATE:
+            seen = frame.f_locals
+            if "d" in seen and "after" in seen:
+                rule, value = seen["d"], seen["after"]
+                if not isinstance(value, Expr) and not is_library_rule(rule):
+                    return rule, value
+        tb = tb.tb_next
+    return None
 
 
 def _exc_text(exc: BaseException) -> str:
@@ -1728,6 +1913,8 @@ def entry_gate(lhs: Expr, rhs: Expr, registry=None, *, strategy=None, engine=Non
     try:
         on = strategy.gate_generators(lhs, rhs) if strategy is not None else None
     except Exception as exc:  # noqa: BLE001 - THE engine boundary covers the strategy's gate
+        if caller_interrupt(exc):
+            raise
         return ("RESIDUAL", f"the goal could not be typed: {type(strategy).__name__}.gate_generators raised "
                             f"{_exc_text(exc)}")
     return goal_gate(lhs, rhs, registry, on=on, engine=engine)
@@ -1759,8 +1946,8 @@ def caller_code_failure(goal: Goal, exc: BaseException, **kw) -> "ProofResult":
     :func:`certify` returns it, :func:`~jacopy.proof.verifier.show_equal`
     raises it as its :class:`~jacopy.errors.ProofFailure`. An exception raised
     in library code alone is a library bug and propagates (re-raised)."""
-    if not raised_in_callers_code(exc):
-        raise exc
+    if not raised_in_callers_code(exc) or caller_interrupt(exc):
+        raise exc  # the caller's interrupt is never a verdict either (K-SAG F26 core round, caller-interrupt)
     return with_opaque_nodes(engine_failure(goal, exc, **kw), goal.lhs, goal.rhs)
 
 
@@ -1773,7 +1960,7 @@ def _caller_code_boundary(fn):
         try:
             return fn(goal, chain, *args, **kwargs)
         except Exception as exc:  # noqa: BLE001 - narrowed by caller_code_failure: the caller's code only
-            if not isinstance(goal, Goal):
+            if not isinstance(goal, Goal) or caller_interrupt(exc):
                 raise
             return caller_code_failure(goal, exc, generality=kwargs.get("generality", "generic-function"),
                                        owner=kwargs.get("owner"), max_steps=kwargs.get("max_steps"))
@@ -1816,6 +2003,7 @@ def certify(
     owner=None,
     max_steps: Optional[int] = None,
     exhausted: bool = False,
+    spent: Optional[int] = None,
     reason: str = "",
     derived=None,
     oracle: Optional[str] = None,
@@ -1941,7 +2129,9 @@ def certify(
         req = req + (Assumption("scope", "instance proof — the certificate is not generalized"),)
     # a node of an OPAQUE identity in the goal: visible in requires (lead decision, MERGE-F26-OC)
     req = req + opaque_node_records(lhs, rhs, req)
-    budget = Budget(len(chain) + len(side_steps), max_steps, exhausted)
+    # ``spent``: the producer's count of what ``max_steps`` bounds (prove's rule applications; Budget), else the
+    # number of steps it proposed
+    budget = Budget(len(chain) + len(side_steps) if spent is None else spent, max_steps, exhausted)
     common = dict(goal=goal, requires=req, provenance=prov, chain=chain, budget=budget,
                   generality=generality, owner=owner, theorem=theorem, lemmas=tuple(lemmas))
     if exhausted:
@@ -2210,7 +2400,9 @@ def prove(
     """THE proof entry (K-SAG F25 round 2, "one prove, one kernel"): try
     to prove ``lhs = rhs`` and return a :class:`ProofResult` — always,
     never a bare chain and never a raise for a goal that does not close
-    (its transcript is ``result.chain``).
+    (its transcript is ``result.chain``). A side may be a plain ``int`` or
+    ``fractions.Fraction`` (``prove(f - f, 0)``): it is the library's number
+    (:func:`goal_side`); a ``bool``, a ``float`` or a ``str`` is a ``TypeError``.
 
     ``method`` chooses who PROPOSES the chain; THE kernel
     (:func:`certify`) decides:
@@ -2237,15 +2429,21 @@ def prove(
     falsifier on CLOSED results; default off, :mod:`jacopy.oracle`).
 
     Statuses: ``INVALID`` (ill-typed goal, nothing run), ``RESIDUAL``
-    (untyped goal, or the surviving difference; a rule that raised is a
-    RESIDUAL with its reason, never an escaped exception), ``BUDGET``
-    (``max_steps`` ran out), ``UNVERIFIED`` (the proposed chain reaches
-    the goal but cannot be replayed), ``CLOSED``."""
+    (untyped goal, or the surviving difference; a CALLER's rule or
+    strategy that raised is a RESIDUAL with its reason, never an escaped
+    exception), ``BUDGET`` (``max_steps`` ran out; the search's label
+    budget ran out before it found a proof), ``UNVERIFIED`` (the proposed chain reaches the goal but
+    cannot be replayed), ``CLOSED``, and ``ERROR``: the library's own code
+    raised while the proof ran (a rule of the library, the model oracle's
+    strict refutation …) — no verdict; ``result.error`` names the
+    exception (:func:`engine_failure`, :func:`with_incidents`). The
+    caller's interrupt (a time limit, ``KeyboardInterrupt``) is re-raised."""
     from jacopy.oracle.hook import oracle_mode
     from jacopy.proof.kernel.form_agreement import with_form_agreement
     from jacopy.proof.strategies import Strategy
 
     goal = Goal(lhs, rhs)
+    lhs, rhs = goal.lhs, goal.rhs  # a plain int / Fraction side is the library's number from here on (mk-40)
     if isinstance(method, Strategy):
         strategy = method
     elif method in METHODS:
@@ -2298,12 +2496,71 @@ def prove(
 
                     strategy = SearchStrategy(prefer=prefer or "shortest")
                 result = _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, oracle)
-        except Exception as exc:  # noqa: BLE001 - THE engine boundary: a rule that raised is a reported residual
+        except Exception as exc:  # noqa: BLE001 - THE engine boundary: what raised is named, never a residual
+            inner = strategy_cause(exc)
+            if caller_interrupt(inner):
+                raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, caller-interrupt)
             kw = {"generality": generality, "owner": owner, "max_steps": max_steps}
-            # a caller's code that raised: THE named boundary, as certify and show_equal report it
-            result = caller_code_failure(goal, exc, **kw) if raised_in_callers_code(exc) else \
+            # a caller's code that raised: THE named boundary, as certify and show_equal report it (a strategy's
+            # boundary converts what its prove raised into ProofFailure: the exception it carries is judged);
+            # the library's own exception: ERROR (engine_failure; K-SAG F26 core round, mk-A2)
+            result = caller_code_failure(goal, inner, **kw) if raised_in_callers_code(inner) else \
                 engine_failure(goal, exc, **kw)
+            if inner is exc and result.status == "RESIDUAL":
+                result = _search_budget(result, strategy, exc)
     return with_opaque_nodes(with_order_conflicts(with_incidents(result, incidents), lhs, rhs, registry), lhs, rhs)
+
+
+def _search_budget(result: "ProofResult", strategy, exc) -> "ProofResult":
+    """A library search that gave up BECAUSE its label budget ran out (its ``last_stats["budget_exhausted"]``)
+    is ``BUDGET``, not ``RESIDUAL`` (K-SAG F26 core round, mk-A4): the search stopped before it finished. A
+    search that explored every state its depth allows and found no proof stays ``RESIDUAL``."""
+    import dataclasses
+
+    from jacopy.errors import ProofFailure  # noqa: WPS433
+    from jacopy.proof.search import SearchStrategy  # noqa: WPS433
+
+    if not isinstance(strategy, SearchStrategy) or not isinstance(exc, ProofFailure):
+        return result
+    stats = getattr(strategy, "last_stats", None)
+    if not isinstance(stats, dict) or stats.get("budget_exhausted") is not True:
+        return result
+    created = stats.get("labels_created")
+    return dataclasses.replace(
+        result, status="BUDGET", budget=dataclasses.replace(result.budget, exhausted=True),
+        reason=f"the search's label budget ran out ({created} labels): {result.reason}")
+
+
+def documented_refusal(exc: BaseException) -> bool:
+    """Is ``exc`` one of the library's DOCUMENTED refusals about the caller's declarations or the size of the
+    goal — not a failure of the library (K-SAG F26 core round, mk-A2)? Such an exception keeps the verdict it
+    had, a ``RESIDUAL`` naming it, as each class's own contract says: two declarations that contradict each
+    other (:class:`~jacopy.errors.ConflictingDeclarationError`: "a goal that needs them stays open on this
+    named contradiction"; the slot kinds of :class:`~jacopy.errors.MultiEvalSlotError`, a
+    :class:`~jacopy.errors.ScalarContractError` declaration), a declaration key outside the vocabulary
+    (:class:`~jacopy.errors.UnknownDeclarationError`), two structures under one name
+    (:class:`~jacopy.errors.AmbiguousOwnerError`), a factor with no grading
+    (:class:`~jacopy.errors.UngradedFactorError`), a goal nested beyond the recursion limit
+    (``RecursionError``, :class:`~jacopy.errors.ExpressionDepthError`: "the proof entries report such a goal
+    RESIDUAL"). Every other exception of the library's own code is ``ERROR``."""
+    from jacopy.errors import (  # noqa: WPS433
+        AmbiguousOwnerError, ConflictingDeclarationError, MultiEvalSlotError, ScalarContractError,
+        UngradedFactorError, UnknownDeclarationError)
+
+    return isinstance(exc, (RecursionError, ConflictingDeclarationError, MultiEvalSlotError, ScalarContractError,
+                            UnknownDeclarationError, AmbiguousOwnerError, UngradedFactorError))
+
+
+def strategy_cause(exc: BaseException) -> BaseException:
+    """The exception a strategy's boundary (:func:`jacopy.proof.strategies.gated_prove`: "a strategy raises
+    only ProofFailure") converted into the :class:`~jacopy.errors.ProofFailure` ``exc`` — its ``__cause__`` —
+    else ``exc`` itself. A strategy that gave up raises a ProofFailure of its own, without such a cause."""
+    from jacopy.errors import ProofFailure  # noqa: WPS433
+
+    cause = getattr(exc, "__cause__", None)
+    if isinstance(exc, ProofFailure) and isinstance(cause, BaseException) and not isinstance(cause, ProofFailure):
+        return cause
+    return exc
 
 
 def incidents_text(incidents) -> str:
@@ -2322,13 +2579,28 @@ def incidents_text(incidents) -> str:
 def with_incidents(result: "ProofResult", incidents) -> "ProofResult":
     """``result`` with the engine boundary's events added to the reason of
     a goal that did not close (a rule that raised was not applied — that
-    may be why). A CLOSED / UNVERIFIED verdict is the kernel's and stays."""
+    may be why). A CLOSED / UNVERIFIED verdict is the kernel's and stays.
+    A RESIDUAL one of whose rules raised in the LIBRARY's own code (not a
+    caller's rule, :func:`raised_in_callers_code`) is ``ERROR``: the
+    surviving difference may be the library's failure, not the goal's
+    (K-SAG F26 core round, mk-A2); the first such exception is its
+    ``error``."""
     import dataclasses
 
     text = incidents_text(incidents)
     if not text or result.status not in ("RESIDUAL", "BUDGET"):
         return result
-    return dataclasses.replace(result, reason=(result.reason + "; " if result.reason else "") + text)
+    reason = (result.reason + "; " if result.reason else "") + text
+    if result.status == "RESIDUAL":
+        raised = next((exc for _, exc in incidents
+                       if not raised_in_callers_code(exc) and not documented_refusal(exc)), None)
+        if raised is not None:
+            name = next(n for n, exc in incidents if exc is raised)
+            return dataclasses.replace(
+                result, status="ERROR", error=RaisedError.of(raised), closes_if=(),
+                reason=f"the library raised {_exc_text(raised)} in the rule {name}, which was not applied; "
+                       f"the difference that survived is no verdict ({reason})")
+    return dataclasses.replace(result, reason=reason)
 
 
 def with_order_conflicts(result: "ProofResult", lhs, rhs, registry) -> "ProofResult":
@@ -2453,27 +2725,61 @@ def with_opaque_nodes(result: "ProofResult", lhs, rhs) -> "ProofResult":
 def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-function", owner=None, max_steps=None):
     """THE engine boundary's verdict on an exception raised while a proof
     ran (K-SAG F25 round 2, item 5): never CLOSED, never an escaped
-    exception. A strategy that gave up (:class:`~jacopy.errors.ProofFailure`)
-    leaves its residual and its message; any other exception — a rule that
-    could not build its result, a constructor that refused a rewritten
-    node — is a ``RESIDUAL`` stating it; an exhausted normalization
-    (:class:`~jacopy.errors.NormalizationBudgetExceeded`) is ``BUDGET``."""
-    from jacopy.errors import ProofFailure
+    exception. An exhausted normalization or expansion
+    (:class:`~jacopy.errors.NormalizationBudgetExceeded`,
+    :class:`~jacopy.errors.ExpansionBudgetExceeded`) is ``BUDGET``; a
+    strategy that gave up (:class:`~jacopy.errors.ProofFailure` of its own)
+    leaves its residual and its message, a ``RESIDUAL``; an exception a
+    CALLER's code raised (:func:`raised_in_callers_code`: a caller's rule,
+    node class, strategy) is a ``RESIDUAL`` stating it, and so is a
+    documented refusal about the caller's declarations or the goal's depth
+    (:func:`documented_refusal`). Any other exception
+    — raised in the library's own code: a rule that could not build its
+    result, a constructor that refused a rewritten node, the model oracle's
+    strict refutation of a closure (``OracleDisagreement``) — is ``ERROR``
+    (K-SAG F26 core round, mk-A2): no verdict, the exception named in
+    ``reason`` and ``error``. An exception the strategy boundary converted
+    into ``ProofFailure`` (:func:`strategy_cause`) is judged as itself. The
+    caller's interrupt (:func:`~jacopy.proof.expansion.caller_interrupt`: a
+    time limit, ``KeyboardInterrupt``, a caller's signal handler) is no
+    verdict: it is re-raised."""
+    from jacopy.errors import ExpansionBudgetExceeded, ProofFailure
+    from jacopy.oracle.hook import OracleDisagreement
     from jacopy.proof.normalize import NormalizationBudgetExceeded
 
+    inner = strategy_cause(exc)
+    if caller_interrupt(inner):
+        raise inner
     residual = getattr(exc, "residual", None)
     if not isinstance(residual, Expr):
         residual = _difference(goal.lhs, goal.rhs)
-    from jacopy.errors import ExpansionBudgetExceeded
-
-    status = "BUDGET" if isinstance(exc, (NormalizationBudgetExceeded, ExpansionBudgetExceeded)) else "RESIDUAL"
-    if isinstance(exc, ProofFailure):
+    budget = (NormalizationBudgetExceeded, ExpansionBudgetExceeded)
+    common = dict(goal=goal, chain=ProofChain([]), generality=generality, owner=owner)
+    if isinstance(exc, budget) or isinstance(inner, budget):
         reason = str(exc).split("\n\n")[0][:600]
+        return ProofResult(status="BUDGET", residual=residual, reason=reason, budget=Budget(0, max_steps, True),
+                           **common)
+    if inner is exc and isinstance(exc, ProofFailure):
+        return ProofResult(status="RESIDUAL", residual=residual, reason=str(exc).split("\n\n")[0][:600],
+                           budget=Budget(0, max_steps), **common)
+    text = str(inner).splitlines()[0][:300] if str(inner) else ""
+    if raised_in_callers_code(inner) or documented_refusal(inner):
+        returned = _callers_rewrite(inner)
+        where = ""
+        if returned is not None:
+            # a caller's rule whose rewrite the library refused is named with the value it returned
+            rule, value = returned
+            where = (f" (the rule {getattr(rule, 'name', type(rule).__name__)} returned a {type(value).__name__}, "
+                     "not an expression)")
+        return ProofResult(status="RESIDUAL", residual=residual, budget=Budget(0, max_steps),
+                           reason=f"the engine raised {type(inner).__name__}: {text}{where}", **common)
+    if isinstance(inner, OracleDisagreement):
+        # the model oracle refuted the closure in strict mode: named as such, never "did not close"
+        reason = f"the model oracle refuted the closure (oracle='strict'): {type(inner).__name__}: {text}"
     else:
-        text = str(exc).splitlines()[0][:300] if str(exc) else ""
-        reason = f"the engine raised {type(exc).__name__}: {text}"
-    return ProofResult(goal=goal, status=status, residual=residual, chain=ProofChain([]), reason=reason,
-                       budget=Budget(0, max_steps, status == "BUDGET"), generality=generality, owner=owner)
+        reason = f"the library raised {type(inner).__name__}: {text}"
+    return ProofResult(status="ERROR", reason=reason, error=RaisedError.of(inner), budget=Budget(0, max_steps),
+                       **common)
 
 
 def _accepts(method, name: str) -> bool:
@@ -2494,8 +2800,19 @@ def _prove_by(strategy, goal, registry, engine, max_steps, generality, owner, or
         kwargs["max_steps"] = max_steps  # the strategy's own step budget (ExpandAndSimplify)
     chain = strategy.prove(goal.lhs, goal.rhs, registry=registry, engine=engine, **kwargs)
     if not isinstance(chain, ProofChain):
-        raise TypeError(f"{type(strategy).__name__}.prove must return a ProofChain, got {type(chain).__name__}")
-    return certify(goal, chain, registry=registry, generality=generality, owner=owner, max_steps=max_steps,
+        from jacopy.core.trust import is_library_class  # noqa: WPS433
+
+        text = f"{type(strategy).__name__}.prove must return a ProofChain, got {type(chain).__name__}"
+        if is_library_class(type(strategy)):
+            raise TypeError(text)  # the library's own strategy: a library bug (ERROR)
+        # a caller's strategy that proposes no chain: the caller's code failed, a RESIDUAL naming it, as an
+        # exception the caller's strategy raised is (K-SAG F26 core fix 1, the caller's returned value)
+        return ProofResult(goal=goal, status="RESIDUAL", residual=_difference(goal.lhs, goal.rhs),
+                           reason=f"the caller's strategy proposed no chain: {text}", chain=ProofChain([]),
+                           budget=Budget(0, max_steps), generality=generality, owner=owner)
+    # no max_steps on the kernel's record: the bound above is the strategy's own (ExpandAndSimplify reads it per
+    # expansion pass), not a count of the proposed chain's steps (Budget; K-SAG F26 core round, mk-A3)
+    return certify(goal, chain, registry=registry, generality=generality, owner=owner,
                    oracle=oracle, engine=engine, oracle_kw={"source": f"prove:{type(strategy).__name__}"})
 
 
@@ -2827,31 +3144,34 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     seal = dict(registry=registry, max_steps=max_steps, generality=generality, owner=owner, extra=extra,
                 engine=engine)
 
-    def run(expr: Expr, cap: int):
-        nf = normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=cap,
+    def run(expr: Expr, allowed: int):
+        # ``max_steps`` is THE number of rule applications of both sides and their difference together (Budget;
+        # K-SAG F26 core round, mk-A3): a side is held to what the other left, the right-hand side included (no
+        # extra step when the left used them all). normalize takes a positive cap per expansion pass
+        nf = normalize(engine, expr, registry, rounds=8, inner_rounds=64, max_steps=max(allowed, 1),
                        passes=passes, record=True, whole_steps=True)
-        exhausted = not nf.converged or nf.steps > cap
+        exhausted = not nf.converged or nf.steps > allowed
         return nf.expr, list(nf.chain), exhausted, nf.steps
 
     left, lsteps, lexh, lused = run(lhs, max_steps)
     if gate_step is not None:
         lsteps = [gate_step] + lsteps  # the transcript starts with THE gate step
     if lexh:
-        return certify(goal, ProofChain(lsteps), exhausted=True, **seal)
-    remaining = max(max_steps - lused, 1)
-    right, rsteps, rexh, rused = run(rhs, remaining)
+        return certify(goal, ProofChain(lsteps), exhausted=True, spent=lused, **seal)
+    right, rsteps, rexh, rused = run(rhs, max_steps - lused)
     if rexh:
         # the right-hand side ran out of budget: the goal is unchanged, the
         # left computation is the transcript, the right one a side
         # computation whose assumptions still count
         return certify(
-            goal, ProofChain(lsteps), exhausted=True, side_steps=rsteps,
+            goal, ProofChain(lsteps), exhausted=True, side_steps=rsteps, spent=lused + rused,
             reason=f"the right-hand side's normalization exhausted the budget at {right._repr_inner()}", **seal,
         )
+    spent = lused + rused
     closing = dict(oracle=oracle, oracle_kw={"source": "prove"})
     if _same(left, right):
         chain = ProofChain(lsteps + [_reversed_step(s) for s in reversed(rsteps)])
-        return certify(goal, chain, **seal, **closing)
+        return certify(goal, chain, spent=spent, **seal, **closing)
 
     diff = Sum(left, Neg(right)) if not _same(right, Integer(0)) else left
     facts = ()
@@ -2864,7 +3184,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
         bridge = _mint(ProofStep(left, right, rule="simplify", justification="lhs − rhs cancels under canonical form",
                                  key=("pass", "simplify"), registry_facts=pass_facts(left, right, facts)))
         chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
-        return certify(goal, chain, **seal, **closing)
+        return certify(goal, chain, spent=spent, **seal, **closing)
     poly_facts = _zero_polynomial_facts(diff, registry)
     if poly_facts is not None:
         # the normal forms keep natural powers as written (f^2, f·f): their difference is the zero polynomial in
@@ -2877,7 +3197,7 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
                                  key=("pass", "scalar-polynomial"),
                                  registry_facts=tuple(dict.fromkeys(tuple(facts) + tuple(poly_facts)))))
         chain = ProofChain(lsteps + [bridge] + [_reversed_step(s) for s in reversed(rsteps)])
-        return certify(goal, chain, **seal, **closing)
+        return certify(goal, chain, spent=spent, **seal, **closing)
     # the two normal forms differ: the verdict is the kernel's on the
     # left transcript ``lhs → left`` alone. The difference is REPORTED as
     # the result's residual, never recorded as a step: ``left → diff`` is
@@ -2893,22 +3213,26 @@ def _prove(engine, goal, lhs, rhs, registry, max_steps, generality, owner, simpl
     # [u,u]_E = ½ g⁻¹Dg(u,u)). The chain runs ``lhs − rhs → 0`` (an endpoint form
     # the kernel replays), inside the remaining budget; a run that exhausts it or
     # recurses too deep proves nothing and the goal keeps its residual.
-    if not _same(rhs, Integer(0)):
-        budget_left = max(max_steps - lused - rused, 1)
+    budget_left = max_steps - spent  # the difference is held to what both sides left (no extra step)
+    if not _same(rhs, Integer(0)) and budget_left >= 1:
         try:
             dnf = normalize(engine, _difference(lhs, rhs), registry, rounds=8, inner_rounds=64, max_steps=budget_left,
                             passes=passes, record=True, whole_steps=True)
         except RecursionError:
             dnf = None
+        if dnf is not None:
+            # an attempt that ran past what was left is counted at its allowance: it proves nothing, and the
+            # verdict stays the comparison of the two sides, which finished inside the budget
+            spent += min(dnf.steps, budget_left)
         if dnf is not None and dnf.converged and dnf.steps <= budget_left and _same(dnf.expr, Integer(0)):
-            return certify(goal, ProofChain(list(dnf.chain)), **seal, **closing)
+            return certify(goal, ProofChain(list(dnf.chain)), spent=spent, **seal, **closing)
     side = list(rsteps)
     if not _same(diff, _difference(left, right)) or facts:
         side.append(_mint(ProofStep(_difference(left, right), diff, rule="simplify",
                                     justification="canonical-form pipeline on the difference of the normal forms",
                                     key=("pass", "simplify"),
                                     registry_facts=pass_facts(_difference(left, right), diff, facts))))
-    return certify(goal, ProofChain(lsteps), side_steps=side, residual=diff, **seal)
+    return certify(goal, ProofChain(lsteps), side_steps=side, residual=diff, spent=spent, **seal)
 
 
 __all__ = [
@@ -2919,7 +3243,9 @@ __all__ = [
     "PROVENANCE_KINDS",
     "ProofResult",
     "Provenance",
+    "RaisedError",
     "STATUSES",
+    "goal_side",
     "FROM_CONTEXT",
     "certified_chain",
     "certified_premise",

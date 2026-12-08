@@ -560,7 +560,7 @@ def prove_top_slot_jacobi(
         )
         if not dorf.closed:
             return ProofResult(
-                goal=goal, status="BUDGET" if dorf.status == "BUDGET" else "RESIDUAL",
+                goal=goal, status=dorf.status if dorf.status in ("BUDGET", "ERROR") else "RESIDUAL",
                 residual=dorf.residual if dorf.residual is not None else J_exc,
                 reason=f"top-slot Jacobi: the Dorfman leg did not close ({dorf.status}: {dorf.reason or dorf.goal})",
                 chain=dorf.chain,

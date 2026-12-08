@@ -676,9 +676,16 @@ def member(label: IndexLabel, range_, scope: Optional[Scope] = None) -> str:
     * a NAME bound by a sum enclosing the site is in the range when its binder's whole range is
       (:func:`subset`; the binder's range is read outside that binder), unknown otherwise;
     * a NAME no enclosing sum binds is an index of a frame — the free-index convention, a REQUIREMENT of
-      whatever rests on the answer (:func:`holds` records it, :func:`usable` carries it); unknown otherwise."""
+      whatever rests on the answer (:func:`holds` records it, :func:`usable` carries it); unknown otherwise.
+
+    This answer carries no requirement, so it is :data:`IN` only when the membership rests on none: an "in"
+    under a requirement (a position beyond the base of a frame of undeclared rank, a free name and the
+    free-index convention) is :data:`UNKNOWN` here (K-SAG F26 core round, mk-36: a caller reading ``== IN`` would
+    otherwise close on a condition it never saw). Ask :func:`holds` (it records the requirement) or
+    :func:`usable` for the conditional answer."""
     scope = site_scope() if scope is None else scope
-    return _member(label, scope, range_, scope)[0]
+    verdict, rests_on = _member(label, scope, range_, scope)
+    return UNKNOWN if verdict == IN and rests_on else verdict
 
 
 def _one_variable(var, a: Scope, b: Scope) -> bool:

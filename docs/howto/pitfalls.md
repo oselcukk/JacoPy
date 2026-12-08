@@ -12,10 +12,13 @@ returns it or raises `ProofFailure`. The old `jacopy.proof.search.prove` (a `Pro
 the old positional `prove(engine, lhs, rhs)` are gone. `prefer=` needs `method="search"`.
 See [Running proofs](running-proofs.md).
 
-## The right-hand side zero must be an expression
+## A plain number as a side must be exact
 
-`jacopy.prove(lhs, 0, engine=eng)` raises `TypeError` ("Goal sides must be Exprs").
-Write `jacopy.Zero`, or omit the right-hand side, which defaults to zero.
+`jacopy.prove(lhs, 0, engine=eng)` is the same as `jacopy.prove(lhs, jacopy.Zero, engine=eng)`:
+a Python `int` or `fractions.Fraction` side is read as the library's number. A `bool`, a
+`float` (not exact) or a string raises `TypeError` ("Goal sides must be Exprs or exact
+numbers …"); write an `int`, a `Fraction` or `jacopy.Rational(p, q)`. Omitting the right-hand
+side gives zero.
 
 ## Some heads are not callable
 

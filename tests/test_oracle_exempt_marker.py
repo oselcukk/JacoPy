@@ -4,7 +4,9 @@ Under ``--oracle=strict`` a deliberately false closure ``X = Y`` must
 fail an unmarked test, while a test marked
 ``@pytest.mark.oracle_exempt(reason=...)`` passes and its refutation is
 counted as ``EXEMPT`` in the report (never silently dropped, never
-counted as DISAGREE). A marker without a reason is refused.
+counted as DISAGREE). A marker without a reason is refused. A marked
+test that refuted nothing fails (an unused exemption fails the run;
+K-SAG F26 core round, mk-A7) and is listed under ``exempt_unused``.
 
 The plugin lives in ``tests/conftest.py``; it is run in a subprocess on a
 throw-away test directory (no ``pytester``: ``pytest_plugins`` is not
@@ -95,7 +97,10 @@ def test_strict_exempts_marked_and_fails_unmarked(tmp_path):
     assert outcomes.get("test_marked") == "PASSED", proc.stdout + proc.stderr
     assert outcomes.get("test_unmarked") == "FAILED", proc.stdout + proc.stderr
     assert "OracleDisagreement" in proc.stdout
-    assert outcomes.get("test_marked_unused") == "PASSED", proc.stdout
+    # an exemption that refuted nothing fails the run (K-SAG F26 core round, mk-A7): an ERROR at its teardown
+    assert outcomes.get("test_marked_unused") == "ERROR", proc.stdout
+    assert "oracle_exempt is unused" in proc.stdout
+    assert proc.returncode != 0
     # a marker without a reason is an error, not a silent exemption
     assert outcomes.get("test_marked_without_reason") in ("FAILED", "ERROR"), proc.stdout
 

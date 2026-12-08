@@ -53,6 +53,7 @@ from typing import Optional, Tuple
 
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.trust import same_value
+from jacopy.proof.chain import ProofChain
 
 ENDPOINT_FORMS = ("reflexive", "lhs→rhs", "rhs→lhs", "lhs−rhs→0", "rhs−lhs→0")
 
@@ -214,6 +215,10 @@ def replay(start: Expr, steps, carried: Optional[list] = None,
         try:
             nxt = _replace_first(cur, s.before, s.after, s.validity, asked, carried, claim)
         except Exception as exc:  # a rebuild refused the substitution
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433 - the engine imports the kernel's modules
+
+            if caller_interrupt(exc):
+                raise
             return None, f"step {i} [{s.rule}] could not be replayed: {type(exc).__name__}: {exc}"
         if nxt is None:
             return None, (
@@ -362,3 +367,42 @@ def chain_verdict(lhs: Expr, rhs: Expr, chain) -> ChainVerdict:
 
 
 __all__ += ["ChainVerdict", "accountable", "chain_verdict", "unaccountable_steps"]
+
+
+# ------------------------------------------------------------------ #
+# the sealed transcript                                              #
+# ------------------------------------------------------------------ #
+
+
+class SealedChain(ProofChain):
+    """A transcript that no longer changes once it is built (K-SAG F26,
+    core round, mk-A1): the chain of a :class:`~jacopy.proof.result.ProofResult`,
+    the :class:`~jacopy.proof.verifier.CertifiedChain` of
+    :func:`~jacopy.proof.verifier.show_equal` and the proof of a
+    :class:`~jacopy.proof.theorems.Theorem` whose requirements were derived.
+    A verdict read from a chain (THE kernel's status, a record's
+    ``chain_replayed``) is read once; a chain that could grow a step
+    afterwards would carry a verdict it was never judged by. ``append`` /
+    ``extend`` raise :class:`~jacopy.errors.JacoPyValueError` (a chain has no
+    item assignment); build a new :class:`ProofChain` from ``chain.steps`` to
+    extend a transcript (it is judged again wherever it is used). The seal is
+    checked by :class:`ProofChain`'s own ``append`` / ``extend``, so the base
+    class's method called on a sealed chain refuses too (K-SAG F26 core fix 1)."""
+
+    __slots__ = ("_sealed",)
+
+    def __init__(self, steps=()) -> None:
+        super().__init__(steps)
+        self._sealed = True
+
+
+def sealed(chain) -> "SealedChain":
+    """``chain`` itself when it is sealed, else a :class:`SealedChain` of its
+    steps (the caller's chain stays as it is: changing it later changes
+    nothing that was read from the sealed copy)."""
+    if isinstance(chain, SealedChain):
+        return chain
+    return SealedChain(getattr(chain, "steps", chain))
+
+
+__all__ += ["SealedChain", "sealed"]

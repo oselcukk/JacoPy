@@ -11,7 +11,9 @@ mathematics). Under ``--oracle=strict`` such a test runs with the oracle
 in ``warn`` mode, so its refuting verdicts do not fail it; they are
 NOT dropped: the report counts them as ``EXEMPT`` (each record keeps its
 original verdict and the reason), and an exemption that refuted nothing
-is listed as unused. A test-local ``oracle_mode("strict")`` still wins.
+is listed as unused AND fails that test (a dead exemption does not pile
+up; K-SAG F26 core round, mk-A7). A test-local ``oracle_mode("strict")``
+still wins.
 """
 
 import json
@@ -121,6 +123,12 @@ def _oracle_context(request):
         _STATE["records"].append(rec)
     hook.REPORTS.clear()
     hook.set_context(nodeid="")
+    if exempt is not None and not _STATE["exempt"][request.node.nodeid]["refuting"]:
+        # an exemption that refuted nothing is stale: it fails the run, so dead exemptions do not pile up
+        # (K-SAG F26 core round, mk-A7); it is still listed under ``exempt_unused`` in the report
+        pytest.fail(f"@pytest.mark.oracle_exempt is unused: under --oracle the test refuted nothing "
+                    f"(reason given: {reason!r}); remove the marker or make the test close its false equation",
+                    pytrace=False)
 
 
 def pytest_sessionfinish(session, exitstatus):

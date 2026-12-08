@@ -11,6 +11,119 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, core round: small kernel defects from the paper findings)
+
+- **A chain a verdict was read from no longer changes** (mk-A1). `show_equal` returned a mutable
+  `CertifiedChain`: a step could be appended and its `requires` replaced after the kernel sealed it, and
+  `prove(...).chain.append(...)` left a `CLOSED` result holding a step the kernel never judged. A `Theorem` whose
+  requirements were derived kept the caller's chain, so a step appended to it afterwards left the record's cached
+  `chain_replayed` true while `ProofResult.from_theorem` said `UNVERIFIED`. The `CertifiedChain`, the chain of
+  every `ProofResult` and the proof of a derived `Theorem` are now a `jacopy.proof.replay.SealedChain`: `append`
+  and `extend` raise `JacoPyValueError` (the base class's `ProofChain.append(chain, step)` called on a sealed chain
+  too), `CertifiedChain.requires` is read-only. A result or a derived record
+  holds a sealed copy of the caller's steps; the caller's own chain stays mutable and changing it changes nothing
+  that was read from the copy. Build `ProofChain(chain.steps)` to extend a transcript. No verdict changes: a
+  changed chain never produced a wrong `CLOSED` (the kernel judged a reused chain again).
+- **The caller's interrupt reaches the caller** (caller-interrupt). A time limit set with `signal.alarm` whose
+  handler raised `TimeoutError` was caught by the engine boundary of `prove` (a `RESIDUAL` "the engine raised
+  TimeoutError") or by the rule boundary (an incident; the proof went on): one builder ran 2587 s past a 300 s
+  limit and returned `CLOSED`. `TimeoutError`, every `BaseException` that is not an `Exception` and an exception
+  raised by a caller's signal handler (`SIGALRM`, `SIGVTALRM`, `SIGPROF`, `SIGINT`, `SIGTERM`, `SIGHUP`,
+  `SIGUSR1`, `SIGUSR2`; any type) now pass through every broad `except` of the proof kernel (`prove`, `certify`,
+  `show_equal`, `engine_failure`, `caller_code_failure`, the goal gate, the chain replay, the package-version read
+  of every result's record) and of the expansion
+  engine's rule boundary; `prove` and `show_equal` also re-raise such an interrupt when the strategy boundary
+  converted it into `ProofFailure`. New: `jacopy.proof.expansion.caller_interrupt`,
+  `jacopy.proof.result.strategy_cause`.
+- **New status `ERROR`: the library's own exception is no residual** (mk-A2, the owner's decision of 2026-12-08).
+  `prove` turned every exception raised while the proof ran into a 0-step `RESIDUAL` "the engine raised …": the
+  model oracle's strict refutation of a closure (`OracleDisagreement`) read as "not closed", and a library bug
+  read like a goal the engine could not reduce. Now an exception raised in the library's own code is `ERROR`:
+  `reason` names it ("the library raised …"; "the model oracle refuted the closure (oracle='strict'): …") and
+  the new field `ProofResult.error` (a `jacopy.proof.result.RaisedError`: type, message, module) carries it;
+  `summary()` says there is no verdict. A `RESIDUAL` one of whose library rules raised and was therefore not
+  applied (the rule boundary's incident) is `ERROR` too. Unchanged: an exception a caller's code raised (a
+  caller's rule, strategy or node class) is a `RESIDUAL` naming it, and so is the library's refusal of a value
+  the caller's code returned (a caller's rule whose rewrite is no expression, a caller's strategy whose `prove`
+  proposes no chain); a budget exception is `BUDGET`; a strategy
+  that gave up (`ProofFailure`) is a `RESIDUAL`; a documented refusal about the caller's declarations or the
+  goal's depth (`ConflictingDeclarationError`, `MultiEvalSlotError`, `ScalarContractError`,
+  `UnknownDeclarationError`, `AmbiguousOwnerError`, `UngradedFactorError`, `RecursionError` /
+  `ExpressionDepthError`: `jacopy.proof.result.documented_refusal`) is a `RESIDUAL` naming it, as each class's
+  contract says. `ERROR` is no verdict: never closed, never cited, no
+  `closes_if`; `require()` raises. `STATUSES` has six values; code that enumerates the five old ones sees the
+  new one (in the library: `proof/legs.py` `leg_failed` copies it; an `ERROR` leg of
+  `prove_nambu_double_jacobi_via_twist` makes the builder's verdict `ERROR` and `prove_top_slot_jacobi` keeps an
+  `ERROR` Dorfman leg as `ERROR`; `packages/drinfeld/tilde_calculus.py` still compares against the old names).
+  `prove_jacobi` keeps its documented
+  answer when the Jacobi goal itself cannot be stated (undeterminable Koszul signs): a `RESIDUAL` on the cyclic
+  sum naming why, whatever raised — no proof ran.
+- **A search that ran out of its label budget is `BUDGET`** (mk-A4). `prove(…, method=SearchStrategy(max_states=1,
+  max_depth=1))` on a goal it did not prove returned `RESIDUAL` while the search's own record said
+  `budget_exhausted=True`. A library search that gives up after its label budget ran out is now `BUDGET`
+  (`budget.exhausted`; the reason says "the search's label budget ran out"); one that gave up without touching
+  it stays `RESIDUAL`. The depth limit (`max_depth`) is not read as a budget here (the search does not record
+  whether it cut a route at that depth).
+- **The copy-permutation limit of the slot canonicalization warns** (mk-A6). Beyond `REPEAT_BUDGET` (5040 copy
+  permutations; eight copies of one item need 8! = 40320) `jacopy.algorithms.symmetry_canon` left the node as it
+  is without a word, while the table budget's overflow (the same outcome) warns. Both now raise a
+  `RuntimeWarning` "slot canonicalization skipped: …"; the node is still left as it is and no equality is
+  concluded from it.
+- **An unused oracle exemption fails the run** (mk-A7). Under `--oracle`, a test marked
+  `@pytest.mark.oracle_exempt` that refuted nothing was only listed under `exempt_unused` in the report; the
+  run passed and dead exemptions could pile up. Such a test now fails at its teardown ("oracle_exempt is
+  unused …") and is still listed. The one dead exemption of the suite is removed:
+  `tests/test_oracle_hook.py::test_show_equal_uses_the_strategy_engine` asserts that the kernel refuses the
+  bogus chain before any oracle runs, so it refutes nothing.
+- **`jacopy.core.index.member` never drops its requirement** (mk-36). On a frame whose rank is not declared,
+  `member(5, e)` and `member('a', e)` answered `"in"`: the judgment's "in" rests on a requirement ("the rank is
+  at least 5", the free-index convention), and the public answer dropped it. `member` is now `"in"` only when
+  the membership rests on no requirement; a conditional "in" is `"unknown"` (`holds` still records the
+  requirement and answers the conditional question). No library caller read `== IN` (they ask `== OUT`), so no
+  verdict changes.
+- **`max_steps` means one thing, and a `CLOSED` result never counts above it** (mk-A3). `prove(f+0, 0+f,
+  max_steps=1)` was `CLOSED` with the record `2/1 steps`: the record counted the transcript's steps (the gate
+  step, the simplifier's pass steps, the right-hand side's steps read backwards), while `max_steps` is
+  documented as the number of rule applications for both sides together, and the right-hand side (and the
+  difference) always got at least one rule application even when the left had used them all. Now THE meaning is
+  stated once (`jacopy.proof.result.Budget`): for `prove`'s own pipeline a step is a rule application of the
+  expansion engine, both sides and their difference together; `budget.steps` counts exactly that (the kernel
+  takes it as `certify(..., spent=...)`), and a side gets only what the other left, so a proof that needs more
+  is `BUDGET`. `prove(f+0, 0+f, max_steps=1)` is `CLOSED` with `0/1 steps` (the simplifier closes it; its two
+  pass steps are in the transcript). With a strategy, `prove` hands `max_steps` to the strategy as its own
+  budget and records no `max_steps` on the kernel's verdict.
+- **A plain exact number is a goal side** (mk-40). `prove(f - f, 0)` raised `TypeError: Goal sides must be
+  Exprs` (a documented pitfall). A Python `int` or `fractions.Fraction` side of `Goal` / `prove` is now read as
+  the library's number (`Integer` / `Rational`; `jacopy.proof.result.goal_side`); a `bool`, a `float` and a
+  `str` are refused with a `TypeError` that says what to write. `docs/howto/pitfalls.md` and
+  `docs/howto/running-proofs.md` say so.
+
+### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
+
+- **A goal whose denominator conditions hold together for no value of a free index name is `INVALID`.** A name
+  a goal leaves free is a parameter, and the condition of a power that carries it is the caller's record:
+  `γ^1_n1·(γ^1_n1)⁻¹ = 1` closes under "γ^1_n1 is nonzero". Two such records were never read together. On a frame
+  of rank 2, `γ^1_n1·(γ^1_n1)⁻¹·γ^1_n2·(γ^1_n2)⁻¹ = 1` closed with the records "γ^1_n1 is nonzero" and "γ^1_n2
+  is nonzero", although the first is false at `n = 1` and the second at `n = 2` (two equal alternating labels are
+  the value 0): the goal is about no object, whatever `n`. The same held for `Σ_{b∈e} γ^1_nb·(γ^1_nb)⁻¹ = Σ 1`,
+  for `Σ_{b∈e} δ^b_n·γ^1_nb·(γ^1_nb)⁻¹ = 1`, for `γ̃`, and for a caller's own indexed atom with a zero diagonal.
+  The goal gate now reads the conditional powers that share free index names at every member of the names' range
+  — the positions of the frames of declared rank whose objects a name labels — before it records their
+  conditions. When at every member one of the powers is undefined the goal is `INVALID`, on every entry and
+  with every method, and the reason names the power that falls at each member (`at n = 1, (γ^1_n1**-1) is
+  (0**-1): …`). The zero at a member is the library's zero judgment or the proving engine's (a caller's rule
+  counts where its engine proves the goal; the records that zero rests on are in `requires`).
+- One condition is read the same way: `γ^1_n1·(γ^1_n1)⁻¹ = 1` on a frame of rank 2 still closes under its record
+  (it holds at `n = 2`); on a frame of rank 1, or with a caller's rule `γ^1_12 = 0` in the proving engine, no
+  value of `n` is left and the goal is `INVALID`.
+- Nothing changes where some member lets every power stand (`γ^1_n1` and `γ^1_n2` on a frame of rank 3: `n = 3`),
+  and where the range is not read: a frame of undeclared rank, a name only a `δ` carries, or more members than the
+  64 the member judgment reads. Two or more conditions that share a name and were not read together add one
+  `caller` record that says so and why ("… are defined together for some value of n: not tested (…)").
+- Only the goal's own powers are read together; a condition born in the chain or inherited from a cited theorem
+  is judged alone, as before.
+- New: `jacopy.proof.kernel.power_domain.conditions_together` (and its result type `Together`).
+
 ### Fixed (K-SAG Phase 2.6, joint branch, fix round 10f: an index atom never follows a name)
 
 - **Changed return form of `anholonomy_coefficient` and `tilde_anholonomy_coefficient` for names.** The factories

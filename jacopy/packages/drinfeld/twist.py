@@ -1060,7 +1060,9 @@ def prove_nambu_double_jacobi_via_twist(
         engine=bridge_engine,
         max_steps=max_steps,
     )
-    if bridge_res.status in ("RESIDUAL", "BUDGET", "INVALID"):
+    # every status but CLOSED / UNVERIFIED did not reach the leg's goal (ERROR included: K-SAG F26 core
+    # round, ck-S1)
+    if bridge_res.status not in ("CLOSED", "UNVERIFIED"):
         return _leg_failed(goal, "bridge (Jac_N = Jac_Dorf(Ψ_Π e))", bridge_res, owner=N)
     bridge_chain = bridge_res.chain
     bridge = Theorem(
@@ -1085,7 +1087,7 @@ def prove_nambu_double_jacobi_via_twist(
         registry=registry,
         max_steps=max_steps,
     )
-    if dorf_res.status in ("RESIDUAL", "BUDGET", "INVALID"):
+    if dorf_res.status not in ("CLOSED", "UNVERIFIED"):
         return _leg_failed(goal, "Dorfman Jacobi at Ψ_Π e", dorf_res, owner=N)
     dorf_chain, dorf_used = dorf_res.chain, dorf_res.lemmas
     dorfman = Theorem(

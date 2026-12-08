@@ -30,6 +30,7 @@ from jacopy.core.trust import same_value as _same  # THE Expr identity (never a 
 from jacopy.oracle.hook import oracle_mode
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import ExpansionEngine
+from jacopy.proof.replay import SealedChain
 from jacopy.proof.step import ProofStep, _mint
 from jacopy.proof.strategies import (
     AgreementOnGenerators,
@@ -40,20 +41,27 @@ from jacopy.proof.strategies import (
 )
 
 
-class CertifiedChain(ProofChain):
+class CertifiedChain(SealedChain):
     """The chain :func:`show_equal` returns: THE kernel's sealed CLOSED
     transcript, carrying the conditions the verdict rests on — its
     ``requires`` (registry declarations, caller assumptions such as the
     equation a symbolic ``Graded`` declaration states), exactly the
     :class:`~jacopy.proof.result.ProofResult` ``requires`` of the same
     certification (K-SAG F26-T T0.0 gate r1, K1 K-6: every verdict path
-    exposes its recorded conditions). Still a :class:`ProofChain`."""
+    exposes its recorded conditions). Still a :class:`ProofChain`, but
+    sealed (:class:`~jacopy.proof.replay.SealedChain`; K-SAG F26 core round,
+    mk-A1): no step is appended after the verdict, and ``requires`` is
+    read-only."""
 
-    __slots__ = ("requires",)
+    __slots__ = ("_requires",)
 
     def __init__(self, steps=(), requires=()) -> None:
+        self._requires = tuple(requires)
         super().__init__(steps)
-        self.requires = tuple(requires)
+
+    @property
+    def requires(self) -> tuple:
+        return self._requires
 
 
 def show_equal(
@@ -92,6 +100,12 @@ def show_equal(
             # boundary, jacopy.proof.strategies.gated_prove)
             chain = strat.prove(lhs, rhs, registry=registry, engine=engine)
         except ProofFailure as exc:
+            from jacopy.proof.expansion import caller_interrupt  # noqa: WPS433
+            from jacopy.proof.result import strategy_cause  # noqa: WPS433
+
+            inner = strategy_cause(exc)
+            if caller_interrupt(inner):
+                raise inner  # the caller's interrupt reaches the caller (K-SAG F26 core round, caller-interrupt)
             text = incidents_text(incidents)
             if text:
                 raise ProofFailure(f"{exc}\n{text}", report=exc.report, residual=exc.residual) from exc
@@ -178,12 +192,17 @@ def _jacobi_goal(bracket, a, b, c, registry):
     except Exception as exc:  # noqa: BLE001 - THE engine boundary (prove's)
         cyclic = Sum(*(BracketApply(bracket, x, BracketApply(bracket, y, z)) for x, y, z in ((a, b, c), (b, c, a), (c, a, b))))
         goal = Goal(cyclic, Integer(0))
-        failure = engine_failure(goal, exc)
+        failure = engine_failure(goal, exc)  # re-raises the caller's interrupt
         import dataclasses
 
+        # the goal could not be STATED (its signs): no proof ran, and the documented answer is a RESIDUAL on the
+        # Jacobi statement naming why — an exception of the library's own code keeps that answer here (the
+        # ERROR status of K-SAG F26 core round, mk-A2, is for an exception raised while a proof RUNS)
         return goal, dataclasses.replace(
-            failure, reason=f"the cyclic Jacobi sum on ({a._repr_inner()}, {b._repr_inner()}, {c._repr_inner()}) "
-                            f"could not be built with its Koszul signs (its terms are shown unsigned): {failure.reason}")
+            failure, status="RESIDUAL", error=None, residual=failure.residual if failure.residual is not None
+            else cyclic,
+            reason=f"the cyclic Jacobi sum on ({a._repr_inner()}, {b._repr_inner()}, {c._repr_inner()}) "
+                   f"could not be built with its Koszul signs (its terms are shown unsigned): {failure.reason}")
 
 
 def _jacobi_chain(bracket, obstruction, registry, engine, strategy) -> ProofChain:
