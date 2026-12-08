@@ -37,6 +37,7 @@ class EndoVF(Derivation):
     vector field itself: degree-0 derivation, wedge degree 1."""
 
     __slots__ = ("_endo_name", "_arg", "_inverted")
+    linear_edges = ((0, "any"),)
 
     #: Parametric value: (endomorphism, X, inverted) is the identity, the
     #: display is spelled from it (K1-16).
@@ -96,6 +97,7 @@ class EndoForm(Atom):
     Degree follows the argument."""
 
     __slots__ = ("_endo_name", "_arg", "_inverted", "_degree_cache")
+    linear_edges = ((0, "any"),)
 
     def __init__(
         self, name: str, omega: Expr, *, inverted: bool = False

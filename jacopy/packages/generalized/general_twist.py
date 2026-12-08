@@ -170,6 +170,7 @@ class PsiSec(_SlotAtom):
     its bundle (K-SAG F25-4R bq)."""
 
     __slots__ = ("_psi",)
+    linear_edges = ((0, "any"),)
 
     def __init__(self, psi: TwistMorphism, u: Expr) -> None:
         psi = _bound_twist(psi, "PsiSec")
@@ -205,6 +206,7 @@ class PsiInvSec(_SlotAtom):
     (:class:`TwistMorphism`, REQUIRED; identity)."""
 
     __slots__ = ("_psi",)
+    linear_edges = ((0, "any"),)
 
     def __init__(self, psi: TwistMorphism, u: Expr) -> None:
         psi = _bound_twist(psi, "PsiInvSec")

@@ -83,6 +83,7 @@ class CovariantOp(Derivation):
     """
 
     __slots__ = ("_connection_name", "_vector", "_bundle", "_structure")
+    linear_edges = ((0, "any"),)
 
     #: Parametric operator: (connection, X, bundle) is the identity, the name only displays it (K1-16).
     display_name_is_identity = False

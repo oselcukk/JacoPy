@@ -54,6 +54,7 @@ class PoissonBracketValue(Atom):
     (canonical definition ``{f,g} = π(df, dg)``)."""
 
     __slots__ = ("_pi", "_f", "_g")
+    linear_edges = ((0, "function"), (1, "function"))  # bilinear in the FUNCTIONS f, g
 
     #: The owner structure's bivector: identity, never walked nor
     #: substituted (field contract, K1-16).
@@ -119,6 +120,7 @@ class HamiltonianVF(Derivation):
     derivation, wedge degree 1); canonical action ``X_f(g) = {f,g}``."""
 
     __slots__ = ("_pi", "_f")
+    linear_edges = ((0, "any"),)
     #: a vector field on M when its value typing says so (kernel grant condition, K-SAG F25)
     acts_as_tangent_vector_field = "typed-tm-vector"
 

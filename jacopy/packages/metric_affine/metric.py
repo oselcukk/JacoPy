@@ -51,6 +51,7 @@ class MetricValue(Atom):
     (degree-0 atom, NOT a derivation; slot protocol on ``X, Y``)."""
 
     __slots__ = ("_metric_name", "_X", "_Y", "_bundle")
+    linear_edges = ((0, "any"), (1, "any"))
 
     def __init__(self, metric_name: str, X: Expr, Y: Expr, *, bundle: Optional[Bundle] = None) -> None:
         for s in (X, Y):

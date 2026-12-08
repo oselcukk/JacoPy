@@ -44,6 +44,7 @@ class HodgeStar(Expr):
     """
 
     __slots__ = ("_arg", "_dim", "_metric")
+    linear_edges = ((0, "any"),)  # the form only: NOT the metric (edge 1), ⋆_0 is undefined
 
     def __init__(
         self,

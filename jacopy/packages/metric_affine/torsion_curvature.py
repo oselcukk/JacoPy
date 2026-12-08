@@ -142,6 +142,7 @@ class Curvature(Derivation):
     itself a section (degree-0 atom, wedge degree 1)."""
 
     __slots__ = ("_connection_name", "_bundle", "_X", "_Y", "_Z", "_structure")
+    linear_edges = ((0, "any"), (1, "any"), (2, "any"))
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).

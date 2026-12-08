@@ -1303,36 +1303,33 @@ def _zero_why(e, reg):
             r = library_reading(twin, reg)
             if r.kind == "exact" and r.value == 0:
                 return ("its library content's normal form is 0", False)
-    own = [x for x in edges(e) if isinstance(x, Expr)]
-    whys = [(x, w) for x, w in ((x, _zero_why(x, reg)) for x in own) if w is not None]
+    every = tuple(edges(e))
+    own = [(i, x) for i, x in enumerate(every) if isinstance(x, Expr)]
+    whys = [(i, w) for i, w in ((i, _zero_why(x, reg)) for i, x in own) if w is not None]
     if whys:
         # a zero FOR CERTAIN only where the node is the library's own (THE predicate
         # jacopy.core.trust.library_node: a caller's subclass may mean anything) and LINEAR in
-        # that operand: THE table _zero_operands, or a multilinear library node (the wedge,
-        # an evaluation, a pairing, the Hodge star, a partial evaluation, an operator of the
-        # library acting). Anything else over a zero operand only MAY be a zero (the cautious
-        # side of definedness; K-SAG F26 C, K3a K-2: "every library operation is linear" was
-        # said of caller nodes and of nodes not linear in that operand)
+        # that operand: THE table _zero_operands (its hand rows and the classes' linear-edge
+        # declarations: an evaluation, a pairing, a partial evaluation, the Hodge star in its
+        # FORM only, …; K-SAG F26 K5-c), or the two multilinear library nodes outside the table
+        # (the wedge, an operator of the library acting). A zero in an edge the node is NOT
+        # linear in (the Hodge star's metric: ⋆_0 is undefined) leaves only MAY. Anything else
+        # over a zero operand only MAY be a zero (the cautious side of definedness; K-SAG F26 C,
+        # K3a K-2: "every library operation is linear" was said of caller nodes and of nodes not
+        # linear in that operand)
         from jacopy.algebra.derivation import Act
-        from jacopy.central.objects.partial_eval import PartialEval
-        from jacopy.core.hodge import HodgeStar
-        from jacopy.core.multi_eval import MultiEval
-        from jacopy.core.pairing import Pairing
         from jacopy.core.trust import library_node
         from jacopy.core.wedge import Wedge
 
-        linear: tuple = ()
+        linear = (False,) * len(every)  # per edge: is the node linear in it?
         if library_node(e):
-            entry = _zero_operands().get(t)
-            if entry is not None:
-                try:
-                    linear = tuple(entry[0](e))
-                except Exception:  # noqa: BLE001 - an operand accessor that fails grants nothing
-                    linear = ()
-            elif t in (Wedge, MultiEval, Pairing, HodgeStar, PartialEval) or (t is Act and library_node(e.op)):
-                linear = tuple(own)
-        sure = [w for x, w in whys if w[1] and any(x is y for y in linear)]
-        if sure:
+            flags = _zero_operands().linear_flags(e, every)
+            if flags is not None:
+                linear = flags
+            elif t is Wedge or (t is Act and library_node(e.op)):
+                linear = (True,) * len(every)
+        sure = [w for i, w in whys if w[1] and linear[i]]
+        if sure and all(linear[i] for i, _ in whys):
             return (f"linear in a zero operand ({sure[0][0]})", True)
         return (f"a node over a zero operand ({whys[0][1][0]})", False)
     from jacopy.core.trust import library_node as _library_node
@@ -1774,7 +1771,9 @@ def zero_node(expr, registry=None) -> bool:
     entry = _zero_operands().get(type(expr))
     if entry is None:
         return False
-    return any(_zero_kind(expr, s, reg) is not None for s in entry[2])
+    # a row typed by THE typing (_typed_as: a declared row) is asked in every zero slot
+    slots = ZERO_SLOTS if callable(entry[2]) else entry[2]
+    return any(_zero_kind(expr, s, reg) is not None for s in slots)
 
 
 def _is_zero_of(x, slot, reg) -> bool:
@@ -1787,8 +1786,159 @@ def _is_zero_of(x, slot, reg) -> bool:
     return _zero_kind(x, slot, reg) is not None
 
 
-@_functools.cache
+class _ZeroTable:
+    """THE zero table (:func:`_zero_operands`): library class -> (its linear
+    operands, their slots, the slots the node is an element of, an extra
+    condition). Its rows are the HAND rows (:attr:`hand`: the bundle and
+    tangent conditions of ρ, ι_X, [X, Y]_VF, [u, v]_E, …) and, for a library
+    class without one, the row its ``linear_edges`` declaration gives
+    (:func:`_declared_row`; K-SAG F26 K5-c; a LIBRARY class's only, as every
+    class grant of the kernel: a caller's subclass declares nothing). One
+    reader for every caller: the structural zero (the simplifier's zero
+    absorption, every engine and the engineless ``prove``), :func:`zero_node`
+    and the definedness judgment's certain zero (:func:`_zero_why`)."""
+
+    __slots__ = ("hand", "_declared")
+
+    def __init__(self, hand):
+        self.hand = hand
+        self._declared = {}
+
+    def get(self, cls, default=None):
+        row = self.hand.get(cls)
+        if row is not None:
+            return row
+        if getattr(cls, "linear_edges", None) is None:
+            return default
+        if cls not in self._declared:
+            if not is_library_class(cls):
+                return default  # a caller's class (a subclass of a declared one) declares nothing; not cached
+            self._declared[cls] = _declared_row(cls)
+        row = self._declared[cls]
+        return default if row is None else row
+
+    def __getitem__(self, cls):
+        row = self.get(cls)
+        if row is None:
+            raise KeyError(cls)
+        return row
+
+    def __contains__(self, cls):
+        return self.get(cls) is not None
+
+    def linear_flags(self, node, every):
+        """Per edge of ``node`` (``every``: :func:`~jacopy.core.fields.edges`):
+        is the node linear in it? ``None`` without a row. A declared row
+        answers by edge POSITION (two equal zeros in a linear and a
+        non-linear edge stay apart); a hand row by its operands."""
+        cls = type(node)
+        row = self.get(cls)
+        if row is None:
+            return None
+        if cls not in self.hand:
+            named, rest = _declared_pairs(getattr(cls, "linear_edges"))
+            return tuple(i in named or rest is not None for i in range(len(every)))
+        try:
+            ops = tuple(row[0](node))
+        except Exception:  # noqa: BLE001 - an operand accessor that fails grants nothing
+            return (False,) * len(every)
+        return tuple(any(x is y for y in ops) for x in every)
+
+
+#: the slot names a ``linear_edges`` declaration may give an edge, beside ``(name, "TM")``
+_DECLARED_SLOTS = ("any",) + ZERO_SLOTS + ("vector",)
+
+
+def _declared_pairs(decl):
+    """``linear_edges`` read as ``({edge index: slot}, slot of every other edge or None)``; ``None`` when the
+    declaration is malformed (it grants nothing)."""
+    from jacopy.central.objects.bundle import TM
+
+    if type(decl) is not tuple or not decl:
+        return None
+    named, rest = {}, None
+    for pair in decl:
+        if type(pair) is not tuple or len(pair) != 2:
+            return None
+        edge, slot = pair
+        if type(slot) is tuple:
+            if len(slot) != 2 or slot[0] not in ZERO_SLOTS or slot[1] != "TM":
+                return None
+            slot = (slot[0], TM)
+        elif slot not in _DECLARED_SLOTS:
+            return None
+        if edge == "*" and rest is None:
+            rest = slot
+        elif type(edge) is int and edge >= 0 and edge not in named:
+            named[edge] = slot
+        else:
+            return None
+    return named, rest
+
+
+def _declared_row(cls):
+    """The zero-table row of a library class's ``linear_edges``, or ``None``.
+
+    ``linear_edges`` is a tuple of ``(edge, slot)``: ``edge`` an index into
+    :func:`jacopy.core.fields.edges` (children, then slots) or ``"*"`` (every
+    edge no index names: the arguments of an n-ary node), ``slot`` the slot
+    the operand is typed for where THE typing alone is not enough — ``"any"``
+    (the typing decides), a slot name, or ``(name, "TM")`` (of the tangent
+    bundle: ``[0, μ_E]_π`` with an E-form is no Koszul bracket of TM forms).
+    Only the LINEAR edges are declared. The row: the declared edges are the
+    operands, each zero in some slot; the node's own slot is THE typing's
+    (:func:`_typed_as`: a mismatch is no zero); every non-zero operand is typed
+    for its declared slot; and every edge the node is NOT linear in (the Hodge
+    star's metric: ``⋆_0`` is undefined) is a DEFINED value that is not even
+    possibly a zero."""
+    if not is_library_class(cls):
+        return None
+    pairs = _declared_pairs(getattr(cls, "linear_edges", None))
+    if pairs is None:
+        return None
+    named, rest = pairs
+
+    def split(n):
+        """``(linear (edge, slot) pairs, the other edges)``, by edge position."""
+        lin, other = [], []
+        for i, x in enumerate(edges(n)):
+            if i in named or rest is not None:
+                lin.append((x, named[i] if i in named else rest))
+            else:
+                other.append(x)
+        return lin, other
+
+    def operands(n):
+        return tuple(x for x, _ in split(n)[0])
+
+    def slots(n):
+        return ("any",) * len(split(n)[0])
+
+    def cond(n, reg=None):
+        lin, other = split(n)
+        for x, slot in lin:
+            if slot != "any" and not (type(x) is Integer and x.value == 0) and not _typed(x, slot, reg):
+                return False
+        known = _UNKNOWN_REGISTRY if reg is None else reg
+        return all(_defined(x, reg) and _zero_why(x, known) is None for x in other)
+
+    if rest == "any" and all(slot == "any" for slot in named.values()):
+        return (operands, slots, _typed_as, None)  # every edge linear, the typing decides each slot
+    return (operands, slots, _typed_as, cond)
+
+
 def _zero_operands():
+    """THE zero table (:class:`_ZeroTable`): the hand rows and the rows of
+    the classes' linear-edge declarations."""
+    return _zero_table()
+
+
+@_functools.cache
+def _zero_table():
+    return _ZeroTable(_hand_zero_operands())
+
+
+def _hand_zero_operands():
     """Library class -> (its linear operands, their slots, the slots the
     node is an element of, an extra condition). With one operand the zero
     of its slot (and the others typed) the node IS zero: ρ(0), ι_0, L_0

@@ -85,6 +85,7 @@ class BMetric(_SlotAtom):
     (K-SAG F25-4R bq)."""
 
     __slots__ = ("_alg",)
+    linear_edges = ((0, "any"), (1, "any"))
 
     def __init__(self, alg: BourbakiAlgebroid, u: Expr, v: Expr) -> None:
         super().__init__(
@@ -138,6 +139,7 @@ class BDop(_SlotAtom):
     coboundary of the algebroid ``alg`` (REQUIRED; identity)."""
 
     __slots__ = ("_alg",)
+    linear_edges = ((0, "any"),)
 
     def __init__(self, alg: BourbakiAlgebroid, r: Expr) -> None:
         super().__init__(f"𝔻({r._repr_inner()})", r)
@@ -173,6 +175,7 @@ class BSymbolL(_SlotAtom):
     identity); C∞-bilinear in ``r``."""
 
     __slots__ = ("_alg",)
+    linear_edges = ((0, "any"), (1, "any"))
 
     def __init__(self, alg: BourbakiAlgebroid, f: Expr, r: Expr) -> None:
         super().__init__(
@@ -216,6 +219,7 @@ class BLieRE(_SlotAtom):
     section of THAT algebroid, ``ρ`` is ITS anchor."""
 
     __slots__ = ("_alg",)
+    linear_edges = ((0, "any"), (1, "any"))
 
     def __init__(self, alg: BourbakiAlgebroid, u: Expr, r: Expr) -> None:
         super().__init__(

@@ -123,6 +123,7 @@ class PhiSec(_SlotAtom):
     (another name), never a second ``φ`` of this one."""
 
     __slots__ = ("_alg",)
+    linear_edges = ((0, "any"),)
 
     def __init__(self, alg: BourbakiAlgebroid, U: Expr) -> None:
         super().__init__(f"φ({U._repr_inner()})", U)
@@ -164,6 +165,7 @@ class ChiSec(_SlotAtom):
     identity)."""
 
     __slots__ = ("_alg",)
+    linear_edges = ((0, "any"),)
 
     def __init__(self, alg: BourbakiAlgebroid, z: Expr) -> None:
         super().__init__(f"χ({z._repr_inner()})", z)

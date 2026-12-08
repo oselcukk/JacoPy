@@ -684,6 +684,7 @@ class CoboundaryForm(_RestoredOnCarrier, Atom):
     """
 
     __slots__ = ("_algebroid_name", "_function", "_bundle", "_carrier")
+    linear_edges = ((0, "any"),)
 
     def __init__(
         self, algebroid, f: Expr, bundle: Optional[Bundle] = None
@@ -1023,6 +1024,7 @@ class MetricSharp(_RestoredOnCarrier, Derivation):
     section_value = True
 
     __slots__ = ("_algebroid_name", "_metric_name", "_form", "_algebroid", "_carrier")
+    linear_edges = ((0, "any"),)
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
