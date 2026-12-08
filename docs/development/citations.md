@@ -53,7 +53,7 @@ marks a field that no source gives.
 
 Asakawa, T., Muraki, H., Sasa, S., & Watamura, S. (2015). Poisson-generalized geometry and R-flux. *International Journal of Modern Physics A*, *30*, Article 1550097. [issue, DOI not in source] arXiv:1408.2649
 
-Cannas da Silva, A. (2006). *Lectures on symplectic geometry* (Lecture Notes in Mathematics, Vol. 1764) [Author's revision of January 2006]. Springer-Verlag. [DOI not in source]
+Cannas da Silva, A. (2006). *Lectures on symplectic geometry* (Lecture Notes in Mathematics, Vol. 1764) [Year of the author's revision of January 2006; year of the printed edition not in source]. Springer-Verlag. [DOI not in source]
 
 Çatal-Özer, A., Dereli, T., & Doğan, K. (2022). *Pre-metric-Bourbaki algebroids: Cartan calculus for M-theory* (arXiv:2210.00548). arXiv. https://doi.org/10.48550/arXiv.2210.00548
 
@@ -90,7 +90,7 @@ Uchino, K. (2002). *Remarks on the definition of a Courant algebroid* (arXiv:mat
 | key | alias | fields taken from | missing fields | caveat |
 |---|---|---|---|---|
 | `AsakawaMurakiSasaWatamura2015` | Watamura | Çatal-Özer et al. (2024) ref. [56]; Çatal-Özer et al. (2025) ref. [95] | issue, doi | secondary source only: equation numbers cited from it are unverified |
-| `CannasDaSilva2006` | — | cover of the author's revision hosted at math.mit.edu ("revised January 2006"; "Published by Springer-Verlag as number 1764 of the series Lecture Notes in Mathematics") | ISBN, doi, printed page numbers | the printed Lecture Notes edition was not seen: cited by section and definition number only |
+| `CannasDaSilva2006` | — | cover of the author's revision hosted at math.mit.edu ("revised January 2006"; "Published by Springer-Verlag as number 1764 of the series Lecture Notes in Mathematics") | year of the printed edition, ISBN, doi, printed page numbers | the printed Lecture Notes edition was not seen: cited by section and definition number only |
 | `CatalOzerDereliDogan2022` | B | title page (arXiv v1, 2 Oct 2022) | — | — |
 | `CatalOzerDoganYetismisoglu2024` | DD | title page (journal version) | — | — |
 | `CatalOzerDoganYetismisoglu2025` | TW | title page (journal version) | — | — |

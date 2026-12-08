@@ -121,7 +121,7 @@ def test_apa_book_in_a_series():
     as seen, the description in brackets, a field no source gives marked."""
     assert apa_reference("CannasDaSilva2006") == (
         "Cannas da Silva, A. (2006). Lectures on symplectic geometry (Lecture Notes in Mathematics, "
-        "Vol. 1764) [Author's revision of January 2006]. Springer-Verlag. [DOI not in source]"
+        "Vol. 1764) [Year of the author's revision of January 2006; year of the printed edition not in source]. Springer-Verlag. [DOI not in source]"
     )
     from jacopy.bibliography import bibtex_entry
 

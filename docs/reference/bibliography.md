@@ -11,7 +11,7 @@ A field that none of the available sources provides is printed as
 
 Asakawa, T., Muraki, H., Sasa, S., & Watamura, S. (2015). Poisson-generalized geometry and R-flux. *International Journal of Modern Physics A*, *30*, Article 1550097. [issue, DOI not in source] arXiv:1408.2649
 
-Cannas da Silva, A. (2006). *Lectures on symplectic geometry* (Lecture Notes in Mathematics, Vol. 1764) [Author's revision of January 2006]. Springer-Verlag. [DOI not in source]
+Cannas da Silva, A. (2006). *Lectures on symplectic geometry* (Lecture Notes in Mathematics, Vol. 1764) [Year of the author's revision of January 2006; year of the printed edition not in source]. Springer-Verlag. [DOI not in source]
 
 Çatal-Özer, A., Dereli, T., & Doğan, K. (2022). *Pre-metric-Bourbaki algebroids: Cartan calculus for M-theory* (arXiv:2210.00548). arXiv. https://doi.org/10.48550/arXiv.2210.00548
 
@@ -102,7 +102,8 @@ Docstrings and step sources refer to the works by short aliases:
   section numbers that the code cites from this paper have not been
   verified.
 * **Cannas da Silva (2006).** Read in the author's revision of January
-  2006; the printed Lecture Notes in Mathematics edition (its year,
+  2006; the year 2006 is that of this revision, not of the printed
+  edition. The printed Lecture Notes in Mathematics edition (its year,
   ISBN, DOI and page numbers) was not seen, so it is cited by section
   and definition number only.
 * **Marle (2008).** The journal reference is the author-supplied one on

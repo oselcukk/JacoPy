@@ -344,16 +344,19 @@ BIBLIOGRAPHY = {
             publisher="Springer-Verlag",
             series="Lecture Notes in Mathematics",
             series_number="1764",
-            description="Author's revision of January 2006",
+            # the year is that of the author's revision, not of the printed
+            # Springer-Verlag edition: the description says so in the APA
+            # entry and the biblatex note, and "missing" lists the other year
+            description="Year of the author's revision of January 2006; year of the printed edition not in source",
             secondary=(
                 "author's revision hosted at math.mit.edu (cover: 'revised January 2006', 'Published by "
                 "Springer-Verlag as number 1764 of the series Lecture Notes in Mathematics') (no local PDF)"
             ),
-            missing=("ISBN", "doi", "printed page numbers"),
+            missing=("year of the printed edition", "ISBN", "doi", "printed page numbers"),
             caveat=(
-                "read in the author's revision of January 2006; the printed Lecture Notes edition "
-                "(year, ISBN, DOI, page numbers) was not seen, so it is cited by section and "
-                "definition number only"
+                "read in the author's revision of January 2006, and 2006 is the year of that revision; "
+                "the printed Lecture Notes edition (year, ISBN, DOI, page numbers) was not seen, so it "
+                "is cited by section and definition number only"
             ),
         ),
     )
