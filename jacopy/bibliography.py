@@ -390,6 +390,10 @@ REFERENCE_KINDS = ("article", "preprint", "thesis", "book", "unpublished")
 _REGISTER_HINT = ("register it with jacopy.register_reference(key, authors=((family, initials), ...), "
                   "title=..., year=..., kind=...) and cite it with jacopy.bibliography.cite(key, locator)")
 
+#: shown after the key of a citation whose user reference is no longer
+#: registered (registered inside a reference_scope that has closed)
+_GONE_MARK = "[no longer registered]"
+
 
 def _lookup(key: str) -> Optional[Reference]:
     """The entry under ``key`` or alias, library first, else ``None``."""
@@ -684,24 +688,32 @@ def rule_source(own, owner=None):
     """The source a fired rule's step carries: the rule's own ``source``,
     else the ``source`` of the structure that owns it (a caller's
     provider may name one: the default of all its axiom rules). An
-    owner attribute of that name that is not a citation (a section map's
-    source bundle) is not a literature source and is ignored. Display
+    owner attribute of that name that is not a citation, a tuple or a
+    list of them (a section map's source bundle, plain text, a field
+    with another meaning, a property that raises) is not a literature
+    source and is ignored here: a plain-text structure source is refused
+    where the caller DECLARES the structure (:func:`check_structure_source`,
+    run by ``require_provider``), never at a proof step. Display
     metadata only: no verdict, requirement or key reads it."""
     if own is not None and as_citations(own):
         return own
     if owner is not None:
-        inherited = getattr(owner, "source", None)
+        try:
+            inherited = getattr(owner, "source", None)
+        except Exception:  # an unrelated attribute of the caller's object: not a citation
+            inherited = None
+        if isinstance(inherited, list):
+            inherited = tuple(inherited)  # the forms check_structure_source accepts
         if _is_citation_source(inherited):
             return inherited
-        if isinstance(inherited, str):
-            check_source(inherited)  # a plain-text structure source: refused with the same guidance
     return own
 
 
 def check_structure_source(structure) -> None:
     """Validate the optional ``source`` of a caller's structure (provider
-    protocol): ``None``, a :class:`Citation` or a tuple of them; plain
-    text is refused with the guidance of :func:`check_source`."""
+    protocol): ``None``, a :class:`Citation`, a tuple or a list of them
+    (a step shows a list as a tuple); plain text is refused with the
+    guidance of :func:`check_source`."""
     src = getattr(structure, "source", None)
     if isinstance(src, (str, bytes, tuple, list, Citation)):
         check_source(src)
@@ -764,7 +776,11 @@ def in_text(source, style: str = "plain") -> str:
         return ""
     by_work = work_locators(cits)
     groups: dict = {}
+    gone = []  # keys whose user reference is no longer registered (a closed reference_scope)
     for k in by_work:
+        if _lookup(k) is None:
+            gone.append(k)
+            continue
         groups.setdefault(_in_text_authors(reference(k)), []).append(k)
     parts = []
     for authors in sorted(groups, key=_fold):
@@ -786,6 +802,9 @@ def in_text(source, style: str = "plain") -> str:
             for loc in by_work[k]:
                 parts.append(f"{head}, {year}, {esc(apa_locator(loc))}")
         flush()
+    for k in sorted(gone):
+        head = f"{esc(k)} {esc(_GONE_MARK)}"
+        parts.extend([f"{head}, {esc(apa_locator(loc))}" for loc in by_work[k]] or [head])
     return "(" + "; ".join(parts) + ")"
 
 
@@ -1023,17 +1042,25 @@ def chain_sources(steps: Iterable, *, recurse: bool = True) -> Tuple[Citation, .
 
 def cited_references(citations: Iterable[Citation]) -> Tuple[Reference, ...]:
     """The distinct references behind ``citations``, APA-ordered
-    (alphabetical by first author, then year)."""
-    refs = {c.key: c.reference for c in citations}
-    return tuple(sorted(refs.values(), key=_ref_sort_key))
+    (alphabetical by first author, then year). A citation whose user
+    reference is no longer registered (a closed :class:`reference_scope`)
+    has no reference to list and is skipped."""
+    refs = {c.key: _lookup(c.key) for c in citations}
+    return tuple(sorted((r for r in refs.values() if r is not None), key=_ref_sort_key))
 
 
 def references_block(citations: Iterable[Citation], style: str = "plain") -> str:
-    """A ``References`` block (APA list) for ``citations``."""
+    """A ``References`` block (APA list) for ``citations``; a citation
+    whose user reference is no longer registered is listed by its key
+    and ``[no longer registered]``."""
+    citations = tuple(citations)
     refs = cited_references(citations)
-    if not refs:
+    gone = sorted({c.key for c in citations if _lookup(c.key) is None})
+    if not refs and not gone:
         return ""
-    return "References\n" + "\n".join(apa_reference(r, style) for r in refs)
+    _, esc = _fmt(style)
+    lines = [apa_reference(r, style) for r in refs] + [f"{esc(k)} {esc(_GONE_MARK)}" for k in gone]
+    return "References\n" + "\n".join(lines)
 
 
 # --------------------------------------------------------------------- #

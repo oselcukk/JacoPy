@@ -39,7 +39,13 @@ of commit `0b00e1b` (2026-09-30).
   it is declared (rule class definition, `ExplicitAssumption(...)`, `Theorem(...)`), not at the first proof step.
 - A structure of your own (provider protocol) may name an optional `source`: a step of one of its rules that has
   no source of its own shows the structure's. It enters no identity, key, requirement or verdict; a plain-text
-  structure source is refused (`require_provider`, or at the first step of a hand-built engine).
+  structure source is refused where the structure is declared (`require_provider`). A list of citations is
+  accepted and shown like a tuple.
+- A `source` attribute of a rule's owner that is not a citation (plain text, a field with another meaning, a
+  property that raises) is ignored at the proof step: a hand-built engine gives the verdict it gave before user
+  references (it no longer turns `CLOSED` into `RESIDUAL`). A citation whose user reference was registered in a
+  `reference_scope()` that has closed is displayed by its key and `[no longer registered]` instead of raising
+  `KeyError`.
 
 ### Fixed (K-SAG Phase 2.6, joint branch of lanes T and MEK: one order below a binder)
 
