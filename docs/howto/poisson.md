@@ -114,7 +114,7 @@ are multivectors (functions have degree 0, vector fields degree 1).
 | $\tilde{\mathcal L}_\alpha X$ | `Act(lie_tilde(P, alpha), X)` | alpha: 1-form; X: multivector | $\tilde{\mathcal{L}}_{\alpha}(X)$ | |
 | $\tilde\iota_\alpha X$ | `Act(TildeInterior(alpha), X)` | alpha: 1-form | $\tilde{\iota}_{\alpha}(X)$ | `TildeInterior` is imported from `jacopy.central.objects.tilde_interior` |
 | $\langle\tilde df,\alpha\rangle$ expanded | `E_t.expand(pairing(d_tilde(P, f), alpha))[0]` | | $\pi(\alpha,\, d(f))$ | |
-| $\tilde\gamma_c{}^{ab}=\langle[e^a,e^b]_\pi,e_c\rangle$ | `tilde_anholonomy_coefficient(P, jacopy.frame("e"), "a", "b", "c")` | frame; indices a, b, c | $\tilde{\gamma}_{c}^{ab}$ | `"b", "a", "c"` gives $-\tilde{\gamma}_{c}^{ab}$; `"a", "a", "c"` gives 0 |
+| $\tilde\gamma_c{}^{ab}=\langle[e^a,e^b]_\pi,e_c\rangle$ | `tilde_anholonomy_coefficient(P, jacopy.frame("e"), "a", "b", "c")` | frame; indices a, b, c | $\tilde{\gamma}_{c}^{ab}$ | `2, 1, "c"` gives $-\tilde{\gamma}_{c}^{12}$; `"b", "a", "c"` gives the atom $\tilde{\gamma}_{c}^{ba}$, which `simplify` writes as $-\tilde{\gamma}_{c}^{ab}$; `"a", "a", "c"` gives 0 |
 | tilde degree $\lvert\tilde dX\rvert$ | `tilde_multivector_degree(P, d_tilde(P, X), reg)` | Poisson structure (or `tilde_calculus(P)`); expression; registry | `2` | $\lvert\tilde d x\rvert=\lvert x\rvert+1$, $\lvert\tilde\iota x\rvert=\lvert x\rvert-1$ |
 
 ## Nambu–Poisson structures and the higher Koszul bracket

@@ -160,9 +160,11 @@ class BracketFrameDecompositionDefinition(Definition):
         a = expr.X.index
         b = expr.Y.index
         s = _fresh_label(expr)
-        # γ^s_ab in ITS canonical index order (anholonomy_coefficient), whatever order the bracket's legs
-        # come in: the bracket's orientation is THE structural order, which below a binder reads the bound
-        # label by its position (K-SAG F26-MEK item 7), not the label order γ is canonical in
+        # γ^s_ab from anholonomy_coefficient, legs in the bracket's order: the factory puts two positions
+        # (or labels a sum binds) into its canonical order, with the sign, and keeps a pair of free names as
+        # written (the simplifier orders that pair where it stands). The bracket's orientation is THE
+        # structural order, which below a binder reads the bound label by its position (K-SAG F26-MEK
+        # item 7), not by its text
         return IndexedSum(
             FrameIndex(s),
             self._frame,

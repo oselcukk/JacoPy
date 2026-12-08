@@ -173,9 +173,12 @@ class ComponentInput:
         is ANTISYMMETRIC in its two lower indices because
         the bracket is, so both orders are written together
         (``γ^c_{ba} := −value``, as :meth:`set_pi` does) and either order
-        may be given. The canonical atom :func:`anholonomy_coefficient`
-        looks up the ``a < b`` key, which a non-canonical call used to
-        leave unset (``total=True`` then read it as ``0``).
+        may be given. The lookup reads the key of the atom as it stands
+        (``(upper,) + lower``): :func:`anholonomy_coefficient` puts two
+        positions into their canonical order but keeps a pair of free
+        names as written, so either key can be asked for; writing one
+        order only used to leave the other unset (``total=True`` then
+        read it as ``0``).
         Like the other setters a later call OVERWRITES — both
         orders at once, so the pair stays antisymmetric.
         ``first == second`` forces ``value == 0`` (:class:`ValueError`

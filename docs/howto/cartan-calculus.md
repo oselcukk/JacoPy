@@ -116,7 +116,7 @@ The derived bracket $\{a,b\}_Q=[[a,Q],b]$ is built from a base bracket and a gen
 | $\nabla_Xf=X(f)$ | `nabla(X, f)` | X; f | function | `\nabla_{X}\!\left(f\right)` | |
 | $\nabla_X(fY)$ | `nabla(X, f*Y)` | | vector field | `\nabla_{X}\!\left(f \, Y\right)` | Expanded by the Leibniz rule |
 | $[e_a,e_b]$ | `jacopy.lie_bracket(ea, eb)` | frame fields | vector field | `\left[e_{a},\, e_{b}\right]` | |
-| $\gamma^c_{ab}$ | `anholonomy_coefficient(e, "c", "a", "b")` | frame; upper, lower, lower index | function | `\gamma^{c}_{ab}` | Gives $-\gamma^c_{ba}$ if $a>b$ and 0 if $a=b$ |
+| $\gamma^c_{ab}$ | `anholonomy_coefficient(e, "c", "a", "b")` | frame; upper, lower, lower index | function | `\gamma^{c}_{ab}` | Two frame positions out of order give the sign: `(e, "c", 2, 1)` is $-\gamma^c_{12}$; equal labels give 0; two free names stay as written: `(e, "c", "b", "a")` is the atom $\gamma^c_{ba}$, which `simplify` writes as $-\gamma^c_{ab}$ |
 | $\langle e^c,[e_a,e_b]\rangle=\gamma^c_{ab}$ | `jacopy.pairing(ce.field("c"), jacopy.lie_bracket(ea, eb))` | | function | `\langle e^{c},\, \left[e_{a},\, e_{b}\right] \rangle` | The engine reduces it to $\gamma^c_{ab}$ |
 
 See {py:func}`jacopy.connection` and {py:func}`jacopy.covariant_derivative`.
