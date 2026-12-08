@@ -112,6 +112,7 @@ class MappedSection(Derivation):
     passed in (K-60)."""
 
     __slots__ = ("_map_name", "_section", "_map")
+    linear_edges = ((0, "any"),)
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -333,6 +334,7 @@ class Jacobiator(Derivation):
     # through ρ. Tangency is read from the carrier's bundle (K-60), never
     # passed in; a bare-name node is not tangent (default reject).
     __slots__ = ("_algebroid_name", "_u", "_v", "_w", "_carrier")
+    linear_edges = ((0, "any"), (1, "any"), (2, "any"))
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -475,6 +477,7 @@ class Derivator(Derivation):
     # a vector field); otherwise a section of E. Tangency is read from the
     # SectionMap (K-60), the one source of Φ's target.
     __slots__ = ("_algebroid_name", "_map_name", "_u", "_v", "_carrier", "_map")
+    linear_edges = ((0, "any"), (1, "any"))
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
@@ -659,6 +662,7 @@ class Predator(Derivation):
     # targets TM by definition): then P_Φ(u,v) is a vector field. A bare
     # Predator(...) of a bare-name map is NOT certified — default reject.
     __slots__ = ("_algebroid_name", "_map_name", "_u", "_v", "_carrier", "_map")
+    linear_edges = ((0, "any"), (1, "any"))
 
     #: Parametric operator: its parameters are the identity, the name only
     #: displays them (field contract, K1-16).
