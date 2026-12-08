@@ -751,9 +751,11 @@ def _schema_requirements(rule, site: Expr, after: Expr, scope, claimed=()):
     * The other free index names the firing is about are tried in the same
       renaming (one trial match). A firing that is no schema in all of them
       together is tried again with them added one at a time, in the order
-      of the names: a name stays when the rule still fires alike with it
-      renamed beside those already kept, so what is recorded passed one
-      trial together. A name that does not stay is a fact about that name —
+      of the names (these are FREE names; a bound variable is ordered by its
+      binding position and was renamed above): a name stays when the rule
+      still fires alike with it renamed beside those already kept, so what
+      is recorded passed one trial together. A name that does not stay is a
+      fact about that name —
       admitted where it is free, recorded without it — and takes no other
       name with it (a rule about the one name ``c`` at a site that also
       mentions ``b`` is a schema in ``b``).
@@ -829,13 +831,17 @@ def _alpha_invariant(rule, site: Expr, after: Expr, scope, variables) -> bool:
     bound variable keeps its binder's range, and a range that lists a
     renamed variable lists its new name).
 
-    The renaming KEEPS THE ORDER of the names
-    (:func:`jacopy.core.binding.fresh_vars_in_order`): a canonical-direction
-    rule (``[e_u, e_s] → −[e_s, e_u]``) fires by the order of the names it
-    meets and holds for every value of them, so it fires alike exactly on
-    names in the same order; the answer does not depend on the order
-    ``variables`` come in. A fresh name is fresh for the scope too (its
-    dummies, the names its ranges list)."""
+    The renaming KEEPS THE ORDER the variables stand in
+    (:func:`jacopy.core.binding.fresh_vars_in_order`; THE order judgment,
+    :mod:`jacopy.core.order`): a canonical-direction rule
+    (``[e_u, e_s] → −[e_s, e_u]``) fires by the order of what it meets and
+    holds for every value of it, so it fires alike exactly on variables in
+    the same order. A variable a binder of the scope binds is ordered by its
+    binding position, never by its name: it keeps its binder, so it stands
+    where it stood whatever fresh name it takes. Free names are ordered by
+    their names, and their fresh names are handed out in that order. The
+    answer does not depend on the order ``variables`` come in. A fresh name
+    is fresh for the scope too (its dummies, the names its ranges list)."""
     from jacopy.core.binding import canonical_binder_key, fresh_vars_in_order, substitute
     from jacopy.core.index import enter_site, leave_site
 

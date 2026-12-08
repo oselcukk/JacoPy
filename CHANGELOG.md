@@ -43,6 +43,23 @@ of commit `0b00e1b` (2026-09-30).
   on sites (the expanding strategy's) is replayed into its goal for this judgment, so a binder the step does not
   show is read. A condition about an index name the goal does not leave free that was judged at no standing does
   not close a goal.
+- The index atoms `γ^c_ab`, `γ̃_c^{ab}` (alternating in two labels) and `g^{ab}` (symmetric):
+  - the value. Two equal alternating labels are `0` whoever builds the atom. The substitution of a bound label
+    built the raw atom `γ^1_11` past the constructor (`γ^1_11·(γ^1_11)⁻¹ = 1` closed under "γ^1_11 is nonzero";
+    the raw `γ^1_11 = 0` did not close). `TildeAnholonomyCoefficient` had no `substitute_atom` at all: a bound
+    label of a `γ̃` under a sum was renamed by nothing (a silent no-op of `substitute`, α-renaming and
+    instantiation). A position put for a name is the object the constructor builds; a name put for a name
+    renames a variable, which keeps its slot;
+  - the order. The canonical order of the two labels was the order of the label texts, so under a sum the
+    written form, and with it a verdict, followed the dummy's name
+    (`Σ_a ⟨e^t,[e_a,e_b]⟩ + Σ_z ⟨e^t,[e_b,e_z]⟩ = 0` closed with the second dummy named `a`, not `z`; the Ricci
+    scalar's proof had 59 or 60 steps by the naming). It is the order judgment's order (`jacopy.core.order`):
+    a label a sum binds is read by its binding position. The constructors read it where they are called, the
+    three atoms declare their slot symmetry (`slot_symmetry`), and the simplifier's slot-order pass
+    (`jacopy.algorithms.normalize_alternating`) puts a leaf that declares one in order where it stands — the
+    same declaration and the same judgment as for every other node — so an atom built outside a sum and put
+    under it is ordered too. Two labels no sum binds stand in the order of their texts, as before. Written
+    forms under a binder change (a bound label stands first); `g^{ab}` keeps every verdict.
 
 ### Fixed (K-SAG Phase 2.6, joint branch of lanes T and MEK: one order below a binder)
 

@@ -22,11 +22,20 @@ decomposition (an :class:`~jacopy.core.indexed_sum.IndexedSum` over
 ``c``) is the component-layer view and lives with the metric-affine
 frame components.
 
-**Canonical index order.** ``γ^c_{ab}`` with ``a > b`` (string order)
-is normalized to ``−γ^c_{ba}``, and ``γ^c_{aa} = 0``. This bakes in
-bracket antisymmetry — a *theorem* — as a canonical form;
+**Canonical index order.** ``γ^c_{aa} = 0``, and ``γ^c_{ab}`` with its
+two lower labels out of order is normalized to ``−γ^c_{ba}``. This bakes
+in bracket antisymmetry — a *theorem* — as a canonical form;
 :func:`prove_gamma_antisymmetry` exhibits the mechanical proof that
-sanctions it.
+sanctions it. The order is THE order judgment's (:mod:`jacopy.core.order`,
+read where the coefficient is built): two labels no sum binds stand in the
+order of their texts, and a label a sum binds is read by its binding
+position, never by its name, so ``Σ_a γ^t_{ab}`` and ``Σ_z γ^t_{zb}`` are one
+written form. The value ``0`` is the coefficient's own: no atom with two
+equal lower labels exists, whoever builds it (the constructor, a
+substitution). The order is a normal form: the coefficient declares its
+slot symmetry (:meth:`AnholonomyCoefficient.slot_symmetry`), and the
+simplifier's slot-order pass puts an atom built elsewhere in order where it
+stands (:func:`jacopy.algorithms.normalize_alternating.normalize_alternating`).
 
 **Holonomic frames.** A coordinate frame has ``[∂_i, ∂_j] = 0``;
 declaring a frame holonomic registers
@@ -52,6 +61,7 @@ from jacopy.central.objects.frame import (
     CoframeField,
     Frame,
     FrameField,
+    FrameIndex,
     IndexLike,
     frame_index_str,
     frame_of,
@@ -144,8 +154,29 @@ class AnholonomyCoefficient(Atom):
     def index_names(self) -> Tuple[str, ...]:
         return (self._upper, self._first, self._second)
 
+    def slot_symmetry(self, registry=None):
+        """THE slot-symmetry declaration (:mod:`jacopy.core.symmetry`): ``γ^c_ab`` is alternating in its two
+        lower labels (bracket antisymmetry, :func:`prove_gamma_antisymmetry`). The items are the two labels as
+        index atoms, so the canonical slot order is THE order judgment's, read where the atom stands. (An atom
+        of the key encoder's own, with a nameless marker for a label, is no object to reorder: no view.)"""
+        from jacopy.core.binding import marker_level
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        if marker_level(self._first) is not None or marker_level(self._second) is not None:
+            return None
+        return SymmetryView(
+            SlotSymmetry("alternating", 2), (FrameIndex(self._first), FrameIndex(self._second)),
+            lambda items: AnholonomyCoefficient(self._frame_name, self._upper, items[0].name, items[1].name,
+                                                bundle=self._bundle, index_base=self._index_base))
+
     def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
+        """``self[dummy := target]`` for an index dummy. Two equal lower labels are the value 0, here as in
+        the constructor: no atom ``γ^1_11`` exists. A POSITION put for a name is an instance, and the instance
+        is the object the constructor builds (:func:`_canonical`: its sign and order). A name (or the key
+        encoder's marker) put for a name renames a variable, which stands where it stood: the labels keep
+        their slots, and the slot-order pass orders them where the atom stands."""
         from jacopy.central.objects.frame import substituted_index_names
+        from jacopy.core.index import is_position_text
 
         if self == dummy:
             return target
@@ -154,8 +185,27 @@ class AnholonomyCoefficient(Atom):
         )
         if renamed is None:
             return self
-        return AnholonomyCoefficient(self._frame_name, *renamed, bundle=self._bundle,
+        upper, first, second = renamed
+        if first == second:
+            return Integer(0)
+        if is_position_text(target.name):
+            return _canonical(self._frame_name, upper, first, second, self._bundle, self._index_base)
+        return AnholonomyCoefficient(self._frame_name, upper, first, second, bundle=self._bundle,
                                      index_base=self._index_base)
+
+
+def _canonical(frame_name: str, c: str, a: str, b: str, bundle, index_base) -> Expr:
+    """THE canonical form of ``γ^c_ab`` from its labels: ``0`` for two equal lower labels, ``−γ^c_ba`` when
+    ``b`` stands before ``a`` in THE order judgment read where the coefficient is built
+    (:func:`jacopy.core.order.precedes` of the two labels as index atoms: a label a binder of the site binds
+    by its binding position, any other by its text)."""
+    from jacopy.core.order import precedes
+
+    if a == b:
+        return Integer(0)
+    if precedes(FrameIndex(b), FrameIndex(a)):
+        return Neg(AnholonomyCoefficient(frame_name, c, b, a, bundle=bundle, index_base=index_base))
+    return AnholonomyCoefficient(frame_name, c, a, b, bundle=bundle, index_base=index_base)
 
 
 def anholonomy_coefficient(
@@ -163,21 +213,16 @@ def anholonomy_coefficient(
 ) -> Expr:
     """``γ^c_ab`` in canonical form.
 
-    ``a == b`` gives ``0``; ``a > b`` (string order) gives
-    ``−γ^c_{ba}`` — the antisymmetry inherited from the bracket
-    (theorem-backed canonical form; see
+    ``a == b`` gives ``0``; ``b`` before ``a`` in THE order judgment
+    (module docstring: the order of the label texts for two labels no sum
+    binds) gives ``−γ^c_{ba}`` — the antisymmetry inherited from the
+    bracket (theorem-backed canonical form; see
     :func:`prove_gamma_antisymmetry`).
     """
     if not isinstance(fr, Frame):
         raise TypeError("anholonomy_coefficient expects a Frame")
-    c = frame_index_str(upper)
-    a = frame_index_str(first)
-    b = frame_index_str(second)
-    if a == b:
-        return Integer(0)
-    if a > b:
-        return Neg(AnholonomyCoefficient(fr.name, c, b, a, bundle=fr.bundle, index_base=fr.index_base))
-    return AnholonomyCoefficient(fr.name, c, a, b, bundle=fr.bundle, index_base=fr.index_base)
+    return _canonical(fr.name, frame_index_str(upper), frame_index_str(first), frame_index_str(second),
+                      fr.bundle, fr.index_base)
 
 
 # --------------------------------------------------------------------- #

@@ -315,6 +315,32 @@ def _normalize_wedge(node: Expr, registry=None) -> Expr:
     return Neg(core) if sign else core
 
 
+#: ``id(class) -> (class, does it declare a slot symmetry)`` for the LIBRARY classes of the leaves the pass met
+#: (bounded by the library's classes; a caller's class is never entered: its claim grants nothing)
+_SYMMETRIC_LEAF: dict = {}
+
+
+def _leaf_slot_order(expr: Expr, registry) -> Expr:
+    """A leaf in canonical slot order by its class's declared slot symmetry
+    (:func:`jacopy.core.symmetry.symmetry_of`: a LIBRARY class's declaration only), or the leaf itself: THE
+    canonical order of :func:`~jacopy.algorithms.symmetry_canon.canonicalize_by_symmetry`, read where the leaf
+    stands (below a binder the bound variable orders by its binding position). The leaves that declare one are
+    the atoms that carry index labels: the labels are their slots."""
+    cls = type(expr)
+    known = _SYMMETRIC_LEAF.get(id(cls))
+    if known is None or known[0] is not cls:
+        from jacopy.core.trust import class_grant, is_library_class  # noqa: WPS433
+
+        if not is_library_class(cls):
+            return expr
+        known = _SYMMETRIC_LEAF[id(cls)] = (cls, class_grant(expr, "slot_symmetry") is not None)
+    if known[1] is False:
+        return expr
+    from jacopy.algorithms.symmetry_canon import canonicalize_by_symmetry
+
+    return canonicalize_by_symmetry(expr, registry)
+
+
 def normalize_alternating(expr: Expr, registry=None) -> Expr:
     """Rewrite every :class:`MultiEval` with a declared slot symmetry
     (:func:`jacopy.core.symmetry.symmetry_of`) and every
@@ -335,6 +361,17 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     entered. ``registry`` (optional) only sharpens scalar-factor detection
     inside wedges.
 
+    A LEAF that declares a slot symmetry is put in slot order too, by the
+    same declaration and the same order judgment as every other node
+    (:func:`_leaf_slot_order`; K-SAG F26 round 10e): an atom that carries
+    index labels — ``γ^c_ab`` and ``γ̃_c^{ab}``, alternating in two labels,
+    ``g^{ab}``, symmetric — keeps the labels in THE order judgment's order
+    where it stands. Its constructor writes that order where it is called;
+    an atom built outside a sum and then put under it (``γ^t_{bz}`` under
+    ``Σ_z``, where ``z`` is read by its binding position and stands first)
+    is put in order here, so the written form, and with it a verdict, does
+    not follow the dummy's name.
+
     A caller's subclass of a concrete library class (``MyPairing``,
     ``MyMultiEval``, ``MyWedge``) is rebuilt with its normalized edges,
     never put in the library's normal form, and a node whose read operands
@@ -348,7 +385,7 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
 
     old = pass_edges(expr)  # a caller's node whose slot accessor fails: () — left as it is
     if not old:
-        return expr
+        return _leaf_slot_order(expr, registry)
     with pass_scope(expr):  # below a binder its variable orders by its binding position (F26-MEK item 7)
         new = tuple(normalize_alternating(e, registry) for e in old)
     rebuilt = rebuild(expr, new)

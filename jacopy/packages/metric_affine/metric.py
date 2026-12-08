@@ -450,6 +450,23 @@ class InverseMetricComponent(Atom):
     def index_names(self) -> Tuple[str, ...]:
         return (self._first, self._second)
 
+    def slot_symmetry(self, registry=None):
+        """THE slot-symmetry declaration (:mod:`jacopy.core.symmetry`): ``g^{ab}`` is symmetric in its two
+        labels. The items are the labels as index atoms, so the simplifier's slot-order pass writes them in THE
+        order judgment's order where the atom stands (a label a sum binds by its binding position; no view for
+        an atom of the key encoder's own, with a nameless marker for a label)."""
+        from jacopy.central.objects.frame import FrameIndex, stored_index_base
+        from jacopy.core.binding import marker_level
+        from jacopy.core.symmetry import SlotSymmetry, SymmetryView
+
+        if marker_level(self._first) is not None or marker_level(self._second) is not None:
+            return None
+        return SymmetryView(
+            SlotSymmetry("symmetric", 2), (FrameIndex(self._first), FrameIndex(self._second)),
+            lambda items: InverseMetricComponent(
+                self._metric_name, self._frame_name, items[0].name, items[1].name, bundle=self._bundle,
+                frame_bundle=self._frame_bundle, index_base=stored_index_base(self)))
+
     def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
         from jacopy.central.objects.frame import stored_index_base, substituted_index_names
 

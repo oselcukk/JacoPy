@@ -297,9 +297,13 @@ def test_one_record_from_one_process_to_the_next(by_seed):
 
 
 def test_one_record_for_every_naming_of_the_dummies(by_seed):
-    """The orientation rule's goal: the record does not change with the names, read without them. (The Ricci
-    scalar's record still follows the names: the components ``γ^c_ab`` and ``g^{ab}`` keep their labels in the
-    order of the label texts, which is their identity and not an order question of this judgment.)"""
+    """The orientation rule's goal: the record does not change with the names, read without them. The Ricci
+    scalar's proof has one LENGTH under every naming (K-SAG F26 round 10e): the components ``γ^c_ab`` and
+    ``g^{ab}`` are written in THE order judgment's order where they stand, a bound label by its binding position,
+    so no naming needs a step another does not (59 or 60 steps by the naming before; the digest of the Ricci
+    record is not compared: it still differs between namings)."""
     for seed, rows in by_seed.items():
         texts = {text for (goal, _), (_, text) in rows.items() if goal == "bracket"}
         assert len(texts) == 1, (seed, rows)
+        lengths = {text.split(":")[0] for (goal, _), (_, text) in rows.items() if goal == "ricci"}
+        assert len(lengths) == 1, (seed, rows)

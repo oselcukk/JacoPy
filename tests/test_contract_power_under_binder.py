@@ -285,11 +285,15 @@ def test_instances_are_taken_from_the_outermost_binder_in():
     assert inst == kronecker_delta(1, "n")
 
 
-@pytest.mark.xfail(strict=True, reason="the anholonomy coefficient's substitution builds the raw atom γ^1_11 (value 0) "
-                   "past its constructor: the member c = 1 reads as a symbol (K-SAG F26 round 10e, next commit)")
-def test_a_member_is_the_object_the_constructor_builds():
-    gam = anholonomy_coefficient(_E2, 1, 1, "c")
-    assert _closed(_sum("c", (1, 2), _bb(gam)), _sum("c", (1, 2), _ONE)) == []
+@pytest.mark.parametrize("name", [n[0] for n in NAMES])
+def test_a_member_is_the_object_the_constructor_builds(name):
+    # γ^1_{1c} at c = 1 is γ^1_11 = 0 (the constructor's value): the member is 0⁻¹, not the inverse of a symbol.
+    # Its substitution built the raw atom γ^1_11 past the constructor, and the twin closed under "γ^1_11 is nonzero"
+    gam = anholonomy_coefficient(_E2, 1, 1, name)
+    lhs, rhs = _sum(name, (1, 2), _bb(gam)), _sum(name, (1, 2), _ONE)
+    assert _closed(lhs, rhs) == []
+    for key, res in _results(lhs, rhs).items():
+        assert res.status == "INVALID" and f"the member {name} = 1 of " in res.reason, (key, res.status, res.reason)
 
 
 @pytest.mark.parametrize("names", NAMES, ids=lambda n: "".join(n))
