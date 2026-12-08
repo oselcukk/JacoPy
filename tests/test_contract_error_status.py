@@ -11,7 +11,9 @@ rule that raised as "not applied" and the surviving difference was a RESIDUAL as
 * The model oracle's strict refutation is ``ERROR`` naming the refutation, never "did not close".
 * A RESIDUAL one of whose library rules raised (the rule boundary's incident) is ``ERROR``.
 * Unchanged: a CALLER's code that raised (a caller's rule, strategy) is a RESIDUAL naming it; a budget exception
-  is ``BUDGET``; a strategy that gave up (``ProofFailure``) is a RESIDUAL; CLOSED / UNVERIFIED are the kernel's.
+  is ``BUDGET``; a strategy that gave up (``ProofFailure``) is a RESIDUAL; a DOCUMENTED refusal about the caller's
+  declarations or the goal's depth (``ConflictingDeclarationError`` and its kin, ``RecursionError``) is a RESIDUAL
+  naming it, as each class's contract says; CLOSED / UNVERIFIED are the kernel's.
 * ``ERROR`` is no verdict: not closed, no residual required, no ``closes_if``, no theorem, ``require()`` raises.
 """
 
@@ -24,7 +26,9 @@ import pytest
 import jacopy as j
 from jacopy.algebra.derivation import Act
 from jacopy.core.expr import Integer
-from jacopy.errors import ExpansionBudgetExceeded, ProofFailure
+from jacopy.errors import (AmbiguousOwnerError, BinderCaptureError, ConflictingDeclarationError,
+                           ExpansionBudgetExceeded, ExpressionDepthError, JacoPyTypeError, MultiEvalSlotError,
+                           ProofFailure, ScalarContractError, UngradedFactorError, UnknownDeclarationError)
 from jacopy.proof import expansion as E
 from jacopy.proof.result import STATUSES, Goal, ProofResult, engine_failure
 from jacopy.proof.strategies import Strategy
@@ -126,6 +130,37 @@ def test_budget_and_gave_up_keep_their_status(setting):
     goal = Goal(f, h)
     assert engine_failure(goal, ExpansionBudgetExceeded("ran out")).status == "BUDGET"
     assert engine_failure(goal, ProofFailure("no proof found")).status == "RESIDUAL"
+
+
+@pytest.mark.parametrize("make", [
+    lambda: ConflictingDeclarationError("the declarations contradict each other"),
+    lambda: MultiEvalSlotError("slot kinds contradict the head"),
+    lambda: ScalarContractError("Scalar with Graded(1)"),
+    lambda: UnknownDeclarationError("no such key"),
+    lambda: AmbiguousOwnerError("two structures named E"),
+    lambda: UngradedFactorError("an ungraded factor"),
+    lambda: ExpressionDepthError("too deep"),
+    lambda: RecursionError("maximum recursion depth exceeded"),
+])
+def test_a_documented_refusal_about_the_callers_declarations_stays_a_residual(setting, make):
+    # each class's own contract: the goal stays open on the named refusal (a RESIDUAL that names it)
+    _, f, h = setting
+    exc = make()
+    r = engine_failure(Goal(f, h), exc)
+    assert r.status == "RESIDUAL" and type(exc).__name__ in r.reason, (r.status, r.reason)
+
+
+@pytest.mark.parametrize("make", [
+    lambda: BinderCaptureError("a rename would capture j"),
+    lambda: JacoPyTypeError("a rule built an ill-typed node"),
+    lambda: KeyError("missing"),
+    lambda: AttributeError("no attribute"),
+])
+def test_any_other_library_exception_is_error(setting, make):
+    _, f, h = setting
+    exc = make()
+    r = engine_failure(Goal(f, h), exc)
+    assert r.status == "ERROR" and r.error.type_name == type(exc).__name__, (r.status, r.reason)
 
 
 def test_an_error_result_is_no_verdict(setting):

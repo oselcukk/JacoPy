@@ -2452,6 +2452,26 @@ def _search_budget(result: "ProofResult", strategy, exc) -> "ProofResult":
         reason=f"the search's label budget ran out ({created} labels): {result.reason}")
 
 
+def documented_refusal(exc: BaseException) -> bool:
+    """Is ``exc`` one of the library's DOCUMENTED refusals about the caller's declarations or the size of the
+    goal — not a failure of the library (K-SAG F26 core round, mk-A2)? Such an exception keeps the verdict it
+    had, a ``RESIDUAL`` naming it, as each class's own contract says: two declarations that contradict each
+    other (:class:`~jacopy.errors.ConflictingDeclarationError`: "a goal that needs them stays open on this
+    named contradiction"; the slot kinds of :class:`~jacopy.errors.MultiEvalSlotError`, a
+    :class:`~jacopy.errors.ScalarContractError` declaration), a declaration key outside the vocabulary
+    (:class:`~jacopy.errors.UnknownDeclarationError`), two structures under one name
+    (:class:`~jacopy.errors.AmbiguousOwnerError`), a factor with no grading
+    (:class:`~jacopy.errors.UngradedFactorError`), a goal nested beyond the recursion limit
+    (``RecursionError``, :class:`~jacopy.errors.ExpressionDepthError`: "the proof entries report such a goal
+    RESIDUAL"). Every other exception of the library's own code is ``ERROR``."""
+    from jacopy.errors import (  # noqa: WPS433
+        AmbiguousOwnerError, ConflictingDeclarationError, MultiEvalSlotError, ScalarContractError,
+        UngradedFactorError, UnknownDeclarationError)
+
+    return isinstance(exc, (RecursionError, ConflictingDeclarationError, MultiEvalSlotError, ScalarContractError,
+                            UnknownDeclarationError, AmbiguousOwnerError, UngradedFactorError))
+
+
 def strategy_cause(exc: BaseException) -> BaseException:
     """The exception a strategy's boundary (:func:`jacopy.proof.strategies.gated_prove`: "a strategy raises
     only ProofFailure") converted into the :class:`~jacopy.errors.ProofFailure` ``exc`` — its ``__cause__`` —
@@ -2493,7 +2513,8 @@ def with_incidents(result: "ProofResult", incidents) -> "ProofResult":
         return result
     reason = (result.reason + "; " if result.reason else "") + text
     if result.status == "RESIDUAL":
-        raised = next((exc for _, exc in incidents if not raised_in_callers_code(exc)), None)
+        raised = next((exc for _, exc in incidents
+                       if not raised_in_callers_code(exc) and not documented_refusal(exc)), None)
         if raised is not None:
             name = next(n for n, exc in incidents if exc is raised)
             return dataclasses.replace(
@@ -2661,7 +2682,7 @@ def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-functi
         return ProofResult(status="RESIDUAL", residual=residual, reason=str(exc).split("\n\n")[0][:600],
                            budget=Budget(0, max_steps), **common)
     text = str(inner).splitlines()[0][:300] if str(inner) else ""
-    if raised_in_callers_code(inner):
+    if raised_in_callers_code(inner) or documented_refusal(inner):
         return ProofResult(status="RESIDUAL", residual=residual, budget=Budget(0, max_steps),
                            reason=f"the engine raised {type(inner).__name__}: {text}", **common)
     if isinstance(inner, OracleDisagreement):

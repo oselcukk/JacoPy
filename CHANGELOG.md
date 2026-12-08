@@ -42,7 +42,11 @@ of commit `0b00e1b` (2026-09-30).
   `summary()` says there is no verdict. A `RESIDUAL` one of whose library rules raised and was therefore not
   applied (the rule boundary's incident) is `ERROR` too. Unchanged: an exception a caller's code raised (a
   caller's rule, strategy or node class) is a `RESIDUAL` naming it; a budget exception is `BUDGET`; a strategy
-  that gave up (`ProofFailure`) is a `RESIDUAL`. `ERROR` is no verdict: never closed, never cited, no
+  that gave up (`ProofFailure`) is a `RESIDUAL`; a documented refusal about the caller's declarations or the
+  goal's depth (`ConflictingDeclarationError`, `MultiEvalSlotError`, `ScalarContractError`,
+  `UnknownDeclarationError`, `AmbiguousOwnerError`, `UngradedFactorError`, `RecursionError` /
+  `ExpressionDepthError`: `jacopy.proof.result.documented_refusal`) is a `RESIDUAL` naming it, as each class's
+  contract says. `ERROR` is no verdict: never closed, never cited, no
   `closes_if`; `require()` raises. `STATUSES` has six values; code that enumerates the five old ones sees the
   new one (in the library: `proof/legs.py` `leg_failed` copies it; `packages/drinfeld/twist.py` and
   `packages/drinfeld/examples.py` still compare against the old names).
