@@ -44,7 +44,6 @@ from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import Definition
-from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
 from jacopy.central.tangent.exterior import CARTAN_TM, d
 from jacopy.central.tangent.schouten import SN
@@ -411,9 +410,7 @@ def _cyclic_jacobi_sum(P: PoissonStructure, f, g, h) -> Expr:
     )
 
 
-@prover(unverified=(
-    "two-leg narrative: the legs [π,π](df,dg,dh) = 2·Σ_cyc {f,{g,h}} and [π,π](df,dg,dh) = 0 are "
-    "engine-proved, but 'combine the two legs; divide by 2' is a hand-built step"))
+@prover()
 def prove_poisson_jacobi(
     P: PoissonStructure,
     f: Expr,
@@ -431,10 +428,12 @@ def prove_poisson_jacobi(
     3. hence the cyclic sum vanishes.
 
     Returns THE kernel's :class:`~jacopy.proof.result.ProofResult` for
-    ``Σ_cyc {f,{g,h}} = 0``: ``UNVERIFIED`` (step 3 combines the legs by
-    hand; ``result.chain`` is the three-step record), with the citable
-    instance Theorem as ``result.theorem``. A leg that does not close
-    makes the result that leg's RESIDUAL / BUDGET.
+    ``Σ_cyc {f,{g,h}} = 0``: ``CLOSED`` — step 3 cites the two legs as
+    records (``Σ → ½·[π,π](df,dg,dh) → 0``,
+    :mod:`jacopy.proof.instances`; no hand-built step) and the
+    requirements name the declaration — with the citable instance Theorem
+    (its side the citing engine's normal form) as ``result.theorem``. A leg
+    that does not close makes the result that leg's RESIDUAL / BUDGET.
     """
     from jacopy.proof.result import Goal, certify
     from jacopy.proof.theorems import Theorem
@@ -454,25 +453,17 @@ def prove_poisson_jacobi(
     eng_no_decl = showcase_engine(
         P, registry=registry, declare_poisson=False
     )
-    target = Product(Integer(2), _cyclic_jacobi_sum(P, f, g, h))
-    goal = Goal(_cyclic_jacobi_sum(P, f, g, h), Integer(0))
+    jac = _cyclic_jacobi_sum(P, f, g, h)
+    goal = Goal(jac, Integer(0))
     leg1 = _kernel_prove(
-        sn_eval,
-        target,
+        jac,
+        Product(Rational(1, 2), sn_eval),
         method=ExpandAndSimplify(),
         registry=registry,
         engine=eng_no_decl,
     )
     if not reached(leg1):
         return _leg_failed(goal, "SN evaluation", leg1)
-    step1 = ProofStep(
-        sn_eval,
-        target,
-        rule="SN evaluation on exact forms",
-        justification="[π,π](df,dg,dh) = 2·Σ_cyc {f,{g,h}}",
-    )
-    for s in leg1.chain:
-        step1.add_child(s)
 
     # Leg 2: the declaration kills the head.
     eng_decl = showcase_engine(P, registry=registry)
@@ -485,31 +476,34 @@ def prove_poisson_jacobi(
     )
     if not reached(leg2):
         return _leg_failed(goal, "declared [π,π] = 0", leg2)
-    step2 = ProofStep(
-        sn_eval,
-        Integer(0),
-        rule="declared Poisson structure",
-        justification="[π,π]_SN = 0, so its evaluation vanishes",
-    )
-    for s in leg2.chain:
-        step2.add_child(s)
+    # Step 3 is DERIVED (jacopy.proof.instances): the two legs are cited as
+    # records — Σ_cyc → ½·[π,π](df,dg,dh) → ½·0 — the declaration is the
+    # one the second leg fired, named in the requirements.
+    from jacopy.central.calculus.bracket_calculus import SlotZeroDefinition
+    from jacopy.proof.instances import citing_rules, proved, zero_in_face
+    from jacopy.proof.theorems import TheoremDefinition
 
-    step3 = ProofStep(
-        _cyclic_jacobi_sum(P, f, g, h),
-        Integer(0),
-        rule="combine the two legs",
-        justification=(
-            "2·Σ_cyc {f,{g,h}} = [π,π](df,dg,dh) = 0; divide by 2"
-        ),
-    )
-    chain = ProofChain([step1, step2, step3])
+    half = Theorem(name="[π,π] evaluation view of the cyclic sum", statement="Σ_cyc {f,{g,h}} = ½·[π,π](df,dg,dh)",
+                   lhs=jac, rhs=Product(Rational(1, 2), sn_eval), proof=leg1.chain,
+                   generality="instance").with_structural_requires(registry)
+    kill = Theorem(name="declared [π,π]_SN = 0 at (df,dg,dh)", statement="[π,π](df,dg,dh) = 0", lhs=sn_eval,
+                   rhs=Integer(0), proof=leg2.chain, generality="instance").with_structural_requires(registry)
+    declared = citing_rules(eng_decl)
+    try:
+        zero = proved("Poisson-Jacobi instance (cited legs)", jac, Integer(0),
+                      [TheoremDefinition(half), TheoremDefinition(kill)] + declared + [SlotZeroDefinition()],
+                      registry=registry)
+        # The citable lhs must match the CITING engine's normal form
+        # (the π-evaluation shape), not the pretty bracket-value nodes.
+        record = zero_in_face("Poisson-Jacobi instance", jac, [zero], engine=eng_no_decl, registry=registry,
+                              extra=declared)
+    except ProofFailure as exc:
+        return ProofResult(goal=goal, status="RESIDUAL", residual=jac, chain=ProofChain([]),
+                           reason="the two legs do not combine by citation: " + " ".join(str(exc).split())[:300])
+    chain = zero.proof
+    # (a degenerate instance whose normal form is 0 already keeps the goal as its side)
+    normalized, record_proof = (jac, chain) if record is None else (record.lhs, record.proof)
     names = tuple(x._repr_inner() for x in (f, g, h))
-    # The citable lhs must match the CITING engine's normal form
-    # (the π-evaluation shape), not the pretty bracket-value nodes.
-    from jacopy.proof.normalize import normalize
-
-    normalized = normalize(eng_no_decl, _cyclic_jacobi_sum(P, f, g, h), registry, rounds=8).require(
-        "poisson Jacobi theorem lhs").expr
     theorem = Theorem(
         name="poisson_jacobi_"
         + P.pi._repr_inner()
@@ -525,7 +519,7 @@ def prove_poisson_jacobi(
         ),
         lhs=normalized,
         rhs=Integer(0),
-        proof=chain,
+        proof=record_proof,
         generality="instance",
         from_axioms=(
             f"Poisson ({P.pi._repr_inner()}): [π, π]_SN = 0",
@@ -604,9 +598,7 @@ def prove_sn_eval_views_agree_on_exacts(
     return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
-@prover(unverified=(
-    "cites the Poisson-Jacobi instance record of prove_poisson_jacobi (a two-leg narrative whose "
-    "'combine the two legs' step is hand-built)"))
+@prover()
 def prove_hamiltonian_morphism(
     P: PoissonStructure,
     f: Expr,
@@ -620,31 +612,44 @@ def prove_hamiltonian_morphism(
     declared Poisson structure. Mechanical: both sides reduce to
     nested brackets and the difference is the Jacobi combination,
     killed by the cited instance theorem."""
-    from jacopy.proof.result import negated_chain
-    from jacopy.proof.theorems import Theorem, TheoremBook, cite
+    from jacopy.proof.theorems import TheoremBook, cite
 
     lhs = Act(P.hamiltonian(P.bracket(f, g)), h)
     rhs = Act(LieBracketVF(P.hamiltonian(f), P.hamiltonian(g)), h)
     cited = prove_poisson_jacobi(P, f, g, h, registry=registry)
-    if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
-        # the cited instance does not reach its goal: the verdict on THIS goal
+    if cited.status != "CLOSED" or cited.theorem is None:
+        # the cited instance is not proved: the verdict on THIS goal
         return _leg_failed(Goal(lhs, rhs), "cited Poisson-Jacobi instance", cited)
     thm = cited.theorem
     book = TheoremBook()
     book.add(thm)
-    # the residual may surface with the opposite overall sign: the
-    # recorded negation of the instance (no hand-written step)
-    neg_lhs, neg_chain = negated_chain(thm.lhs, thm.proof, registry)
-    thm_neg = Theorem(
-        name=thm.name + "_neg",
-        statement=f"−({thm.statement})",
-        lhs=neg_lhs,
-        rhs=Integer(0),
-        proof=neg_chain,
-        generality="instance",
-        from_axioms=thm.from_axioms,
-    ).with_structural_requires(registry)
-    book.add(thm_neg)
     engine = showcase_engine(P, registry=registry)
-    cite(engine, book, thm.name, thm_neg.name, allow_legacy=True)
+    # the residual may surface with the opposite overall sign: the
+    # derived negation of the instance (no hand-written step)
+    names = [thm.name]
+    thm_neg = negated_instance(thm, engine, registry)
+    if thm_neg is not None:
+        book.add(thm_neg)
+        names.append(thm_neg.name)
+    cite(engine, book, *names)
     return _kernel_prove(lhs, rhs, method=ExpandAndSimplify(), registry=registry, engine=engine)
+
+
+def negated_instance(thm, engine, registry):
+    """``−lhs = 0`` from the instance record ``thm`` (``lhs = 0``), DERIVED
+    (:func:`jacopy.proof.instances.negated`: the simplification of ``−lhs``
+    read backwards, ``thm`` cited inside the negation) for citation on
+    ``engine`` (whose declarations the citation needs); ``None`` when not
+    derivable (then only ``thm`` is cited)."""
+    from jacopy.proof.instances import citing_rules, negated
+    from jacopy.proof.theorems import Theorem
+
+    try:
+        rec = negated(thm, registry=registry, declared=citing_rules(engine))
+    except ProofFailure:
+        return None
+    if rec is None:
+        return None
+    return Theorem(name=thm.name + "_neg", statement=f"−({thm.statement})", lhs=rec.lhs, rhs=Integer(0),
+                   proof=rec.proof, generality="instance",
+                   from_axioms=thm.from_axioms).with_structural_requires(registry)

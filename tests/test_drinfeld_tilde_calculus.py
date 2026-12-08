@@ -81,7 +81,7 @@ class TestCalculusConditionsClosed:
         }[cond]
         res = prover(N, om, et, W, f, h, registry=reg)
         # the declared FI instance records are DERIVED by the engine and
-        # replay: CLOSED (K-SAG F26 MEK-örnek; UNVERIFIED before)
+        # replay: CLOSED (K-SAG F26 MEK-instance; UNVERIFIED before)
         assert res.status == "CLOSED", res.summary()
         assert res.chain.steps
 
@@ -94,7 +94,7 @@ class TestCalculusConditionsP1Closed:
     a chain the kernel replays; K-SAG F26-MEK item 4 replaced the greedy
     node-size loop). No new axioms: the FI declaration (as before) plus
     congruence lifts of proven/declared instances; the instance records
-    are derived by the engine (K-SAG F26 MEK-örnek), so the verdict is
+    are derived by the engine (K-SAG F26 MEK-instance), so the verdict is
     CLOSED. FI withheld still honest-fails."""
 
     @pytest.mark.parametrize("cond", [1, 2, 3])
@@ -108,7 +108,7 @@ class TestCalculusConditionsP1Closed:
         res = prover(N, om, et, W, f, h, registry=reg)
         # the deep-instance and FI records are DERIVED (the s-bridge from
         # definitions, the FI from its declaration) and replay: CLOSED
-        # (K-SAG F26 MEK-örnek; UNVERIFIED before)
+        # (K-SAG F26 MEK-instance; UNVERIFIED before)
         assert res.status == "CLOSED", res.summary()
         assert res.chain.steps
 

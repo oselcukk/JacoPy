@@ -178,7 +178,7 @@ def test_theta_jacobi_c1_closes(setup):
     )
     # vector + form components: one goal each (J-019); the cited instance
     # records are derived by the engine and replay: CLOSED (K-SAG F26
-    # MEK-örnek; UNVERIFIED while they were hand-built)
+    # MEK-instance; UNVERIFIED while they were hand-built)
     assert len(results) == 2
     assert all(r.status == "CLOSED" for r in results), [r.summary() for r in results]
     assert all(r.chain.steps for r in results)

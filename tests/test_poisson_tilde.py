@@ -32,10 +32,12 @@ from jacopy.packages.poisson.tilde import (
 )
 
 
-def _unverified(res):
-    """K-SAG F25 round 2: a builder citing a narrative (two-leg) record is
-    UNVERIFIED, not CLOSED; its chain is the record."""
-    assert res.status == "UNVERIFIED", res.summary()
+def _closed(res):
+    """K-SAG F26 MEK-instance: the cited Poisson-Jacobi / SN-evaluation instance
+    records are derived by the engine and replay, so a builder citing them is
+    CLOSED (it was UNVERIFIED while the records were two-leg narratives); its
+    chain is the record."""
+    assert res.status == "CLOSED", res.summary()
     return res.chain
 
 
@@ -111,7 +113,7 @@ class TestTildeDSquared:
         """(d̃d̃f)(dg,dh) = 0 — the conditional Cartan of 3.F in the
         tilde world: Poisson declaration + cited Jacobi instances."""
         reg, f, g, h, _, _, _, P = setup
-        chain = _unverified(prove_d_tilde_squared_on_exacts(
+        chain = _closed(prove_d_tilde_squared_on_exacts(
             P, f, g, h, registry=reg
         ))
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
@@ -314,7 +316,7 @@ class TestQ3TildeIdentities:
         )
 
         reg, f, g, h, _, _, X, P = setup
-        chain = _unverified(prove_lie_tilde_commutator_on_exacts(
+        chain = _closed(prove_lie_tilde_commutator_on_exacts(
             P, f, g, X, h, registry=reg
         ))
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
@@ -325,7 +327,7 @@ class TestQ3TildeIdentities:
         )
 
         reg, f, g, h, _, _, X, P = setup
-        assert _unverified(prove_lie_tilde_d_iota_commutation_on_exacts(
+        assert _closed(prove_lie_tilde_d_iota_commutation_on_exacts(
             P, f, g, X, h, registry=reg
         )).steps
 
@@ -335,7 +337,7 @@ class TestQ3TildeIdentities:
         )
 
         reg, f, g, h, _, _, X, P = setup
-        assert _unverified(prove_lie_tilde_d_iota_exact_on_exacts(
+        assert _closed(prove_lie_tilde_d_iota_exact_on_exacts(
             P, f, g, X, h, registry=reg
         )).steps
 
@@ -444,7 +446,7 @@ class TestGeneralSNEval:
 
         reg, _, _, _, alpha, beta, X, P = setup
         (gamma,) = forms("γ", degree=1)
-        chain = _unverified(prove_lie_tilde_d_iota_commutation_general(
+        chain = _closed(prove_lie_tilde_d_iota_commutation_general(
             P, alpha, beta, X, gamma, registry=reg
         ))
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
@@ -456,7 +458,7 @@ class TestGeneralSNEval:
 
         reg, _, _, _, alpha, beta, X, P = setup
         (gamma,) = forms("γ", degree=1)
-        assert _unverified(prove_lie_tilde_d_iota_exact_general(
+        assert _closed(prove_lie_tilde_d_iota_exact_general(
             P, alpha, beta, X, gamma, registry=reg
         )).steps
 

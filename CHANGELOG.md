@@ -11,7 +11,7 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
-### Changed (K-SAG F26 MEK-örnek: an instance of an identity is derived, never stamped)
+### Changed (K-SAG F26 MEK-instance: an instance of an identity is derived, never stamped)
 
 - New `jacopy.proof.instances`: `proved`, `normal_form_record`, `zero_in_face`, `negated`. A builder names the
   identity and the arguments; the instance record (`NF(seed) = 0` in the citing engine's face) comes from
@@ -27,6 +27,18 @@ of commit `0b00e1b` (2026-09-30).
   does not declare the FI gets no instance (before, a hand-built record with no key was registered).
   `instance_candidate` takes derived zero records (its record is built on first use); `prove_zero_by_span` drops
   a candidate whose record cannot be derived and solves again (the reason names it).
+- `[π,π]_SN = 0` and `dω = 0`: `prove_poisson_jacobi` cites its two legs as records (no "combine the two legs;
+  divide by 2" step); the general SN evaluation and the closedness instances likewise
+  (`poisson.tilde._declared_face_zero`); the d/X-lift of a Poisson-Jacobi instance is cited inside the lifter.
+  `prove_poisson_jacobi`, `prove_hamiltonian_morphism`, `prove_hamiltonian_flow_invariance`,
+  `prove_d_tilde_squared_on_exacts`, `prove_lie_tilde_commutator_on_exacts`,
+  `prove_lie_tilde_d_iota_commutation_on_exacts`, `prove_lie_tilde_d_iota_exact_on_exacts`,
+  `prove_lie_tilde_d_iota_commutation_general`, `prove_lie_tilde_d_iota_exact_general` are `CLOSED` (were
+  `UNVERIFIED`); their `unverified=` declarations are removed. The negated record of an instance is derived
+  (`showcase.negated_instance`): `negated_chain`'s chain does not replay over a derived record whose last step
+  is a simplification. A builder citing a Poisson-Jacobi instance cites it only when it is `CLOSED`.
+- Note: `showcase_engine(P)` (`declare_poisson=True`) declares `P` in the call, as before; the declaration now
+  shows as the requirement of a `CLOSED` result where a hand-built step used to make it `UNVERIFIED`.
 
 ### Fixed (K-SAG Phase 2.6, joint branch, fix round 10f: an index atom never follows a name)
 

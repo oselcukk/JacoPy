@@ -508,7 +508,7 @@ def prove_zero_by_span(
             break
         # a record built on first use (a derived instance) that the derivation
         # does not reach is DROPPED and the system solved again without it —
-        # never replaced by a hand-built record (K-SAG F26 MEK-örnek)
+        # never replaced by a hand-built record (K-SAG F26 MEK-instance)
         failed = []
         for _c, cand in solution.coefficients:
             try:

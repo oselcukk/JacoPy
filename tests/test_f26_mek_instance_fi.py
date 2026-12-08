@@ -1,4 +1,4 @@
-"""K-SAG F26 MEK-örnek: an instance of an identity is DERIVED by the engine, never stamped.
+"""K-SAG F26 MEK-instance: an instance of an identity is DERIVED by the engine, never stamped.
 
 A builder says WHICH identity and WHICH arguments; the instance record comes from library producers
 (:mod:`jacopy.proof.instances`) and THE kernel replays it, so the builder's verdict is CLOSED and its
@@ -6,7 +6,7 @@ requirements name the declaration by the declaration rule's own name. A structur
 identity yields no instance (no CLOSED by any route); a face the derivation does not reach is not forced.
 
 This file: the declared fundamental identity (tilde calculus (D.5)-(D.7), the p = 1 s-bridge, the θ-double
-families). ``[π,π]_SN = 0`` and ``dω = 0``: ``test_f26_mek_ornek_declared_faces.py``.
+families). ``[π,π]_SN = 0`` and ``dω = 0``: ``test_f26_mek_instance_declared_faces.py``.
 """
 
 from __future__ import annotations

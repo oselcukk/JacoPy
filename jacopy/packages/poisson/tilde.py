@@ -40,10 +40,8 @@ from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
 from jacopy.proof.chain import ProofChain
-from jacopy.proof.result import certified_chain
 from jacopy.proof.expansion import Definition
-from jacopy.proof.step import ProofStep
-from jacopy.proof.strategies import ExpandAndSimplify
+from jacopy.proof.strategies import ExpandAndSimplify, ProofFailure
 from jacopy.central.calculus import BracketCalculus
 from jacopy.central.calculus.scalars import is_scalar_function
 from jacopy.central.objects.frame import (
@@ -754,8 +752,7 @@ def prove_tilde_magic_on_functions(
     return _kernel_prove(Act(lie_tilde(P, alpha), f), rhs, method=ExpandAndSimplify(), registry=registry, engine=tilde_engine(P, registry=registry))
 
 
-@prover(unverified=(
-    "cites the Poisson-Jacobi instance records of prove_poisson_jacobi (a two-leg narrative whose 'combine the two legs' step is hand-built)"))
+@prover()
 def prove_d_tilde_squared_on_exacts(
     P: PoissonStructure,
     f: Expr,
@@ -768,10 +765,8 @@ def prove_d_tilde_squared_on_exacts(
     conditional ``d² = 0`` of the abstract calculus: closes under the DECLARED
     Poisson structure via the cited Poisson-Jacobi instances; fails
     honestly without."""
-    from jacopy.proof.result import negated_chain
     from jacopy.proof.theorems import TheoremBook, cite
-    from jacopy.proof.theorems import Theorem
-    from jacopy.packages.poisson.showcase import prove_poisson_jacobi
+    from jacopy.packages.poisson.showcase import negated_instance, prove_poisson_jacobi
 
     lhs = MultiEval(
         d_tilde(P, d_tilde(P, f)),
@@ -781,8 +776,8 @@ def prove_d_tilde_squared_on_exacts(
         slot_kind="covector",
     )
     cited = prove_poisson_jacobi(P, f, g, h, registry=registry)
-    if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
-        # the cited instance does not reach its goal: the verdict on THIS goal
+    if cited.status != "CLOSED" or cited.theorem is None:
+        # the cited instance is not proved: the verdict on THIS goal
         from jacopy.proof.legs import leg_failed
         from jacopy.proof.result import Goal
 
@@ -790,19 +785,13 @@ def prove_d_tilde_squared_on_exacts(
     thm = cited.theorem
     book = TheoremBook()
     book.add(thm)
-    neg_lhs, neg_chain = negated_chain(thm.lhs, thm.proof, registry)
-    neg = Theorem(
-        name=thm.name + "_neg",
-        statement=f"−({thm.statement})",
-        lhs=neg_lhs,
-        rhs=Integer(0),
-        proof=neg_chain,
-        generality="instance",
-        from_axioms=thm.from_axioms,
-    ).with_structural_requires(registry)
-    book.add(neg)
     engine = tilde_engine(P, registry=registry)
-    cite(engine, book, thm.name, neg.name, allow_legacy=True)
+    names = [thm.name]
+    neg = negated_instance(thm, engine, registry)
+    if neg is not None:
+        book.add(neg)
+        names.append(neg.name)
+    cite(engine, book, *names)
     return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
@@ -879,11 +868,13 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
     ``(a, b, c)`` scalar triple, plus — for triples tagged with
     ``d_lift=True`` — the d-LIFTED instances ``±d(Jacobiator) = 0``
     (the differential of a proven-zero scalar is zero; the lift is
-    recorded as an explicit synthetic step over the cited chain)."""
-    from jacopy.proof.result import negated_chain
+    derived by citing the instance inside the lifter,
+    :func:`jacopy.proof.instances.zero_in_face`)."""
+    from jacopy.proof.instances import zero_in_face
     from jacopy.proof.theorems import Theorem, TheoremBook, cite
     from jacopy.packages.poisson.showcase import (
         _cyclic_jacobi_sum,
+        negated_instance,
         prove_poisson_jacobi,
     )
 
@@ -891,65 +882,46 @@ def _cite_jacobi_instances(engine, P, triples, registry) -> None:
     names = []
     for (a, b, c), d_lift in triples:
         cited = prove_poisson_jacobi(P, a, b, c, registry=registry)
-        if cited.status not in ("CLOSED", "UNVERIFIED") or cited.theorem is None:
-            continue  # an instance that does not reach its goal is not cited (the citing rule stays inert)
+        if cited.status != "CLOSED" or cited.theorem is None:
+            continue  # an instance that is not proved is not cited (the citing rule stays inert)
         thm = cited.theorem
         if thm.name not in book:
             book.add(thm)
             names.append(thm.name)
         neg_name = thm.name + "_neg"
         if neg_name not in book:
-            neg_lhs, neg_chain = negated_chain(thm.lhs, thm.proof, registry)
-            book.add(
-                Theorem(
-                    name=neg_name,
-                    statement=f"−({thm.statement})",
-                    lhs=neg_lhs,
-                    rhs=Integer(0),
-                    proof=neg_chain,
-                    generality="instance",
-                    from_axioms=thm.from_axioms,
-                ).with_structural_requires(registry)
-            )
-            names.append(neg_name)
+            neg = negated_instance(thm, engine, registry)
+            if neg is not None:
+                book.add(neg)
+                names.append(neg_name)
         if not d_lift:
             continue
         jac = _cyclic_jacobi_sum(P, a, b, c)
         lifter = CARTAN_TM.d if d_lift is True else d_lift
-        lift = ProofStep(
-            Act(lifter, jac),
-            Integer(0),
-            rule="differential of a proven-zero scalar" if d_lift is True else "a vector field on a proven-zero scalar",
-            justification="Jacobiator = 0 (cited), hence d(Jac) = 0" if d_lift is True
-            else "Jacobiator = 0 (cited), hence X(Jac) = 0",
-        )
-        for s in thm.proof:
-            lift.add_child(s)
-        lift_chain = ProofChain([lift])
+        # the lift is DERIVED (jacopy.proof.instances): the cited instance's
+        # own chain (Σ_cyc = 0) is cited inside the lifter, d(0) / X(0) → 0
+        jac_zero = Theorem(name=f"{thm.name} (goal side)", statement=thm.statement, lhs=jac, rhs=Integer(0),
+                           proof=cited.chain, generality="instance").with_structural_requires(registry)
         for sign, tag in (((lambda x: x), "pos"), (Neg, "neg")):
             name = f"{thm.name}_d_lift_{tag}"
             if name in book:
                 continue
-            book.add(
-                Theorem(
-                    name=name,
-                    statement=f"{'-' if tag == 'neg' else ''}"
-                    "d(Jacobiator) = 0",
-                    lhs=_normalized_by(
-                        engine, sign(Act(lifter, jac)), registry
-                    ),
-                    rhs=Integer(0),
-                    proof=lift_chain,
-                    generality="instance",
-                    from_axioms=thm.from_axioms,
-                ).with_structural_requires(registry)
-            )
+            try:
+                record = zero_in_face(name, sign(Act(lifter, jac)), [jac_zero], engine=engine, registry=registry,
+                                      statement=f"{'-' if tag == 'neg' else ''}d(Jacobiator) = 0" if d_lift is True
+                                      else f"{'-' if tag == 'neg' else ''}X(Jacobiator) = 0")
+            except ProofFailure:
+                continue  # not derivable in this face: not cited (never a hand-built record)
+            if record is None:
+                continue
+            book.add(Theorem(name=name, statement=record.statement, lhs=record.lhs, rhs=Integer(0),
+                             proof=record.proof, generality="instance",
+                             from_axioms=thm.from_axioms).with_structural_requires(registry))
             names.append(name)
-    cite(engine, book, *names, allow_legacy=True)
+    cite(engine, book, *names)
 
 
-@prover(unverified=(
-    "cites the Poisson-Jacobi instance records of prove_poisson_jacobi (a two-leg narrative whose 'combine the two legs' step is hand-built)"))
+@prover()
 def prove_lie_tilde_commutator_on_exacts(
     P: PoissonStructure,
     f: Expr,
@@ -997,8 +969,7 @@ def prove_lie_tilde_commutator_on_exacts(
     return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
-@prover(unverified=(
-    "cites the Poisson-Jacobi instance records of prove_poisson_jacobi (a two-leg narrative whose 'combine the two legs' step is hand-built)"))
+@prover()
 def prove_lie_tilde_d_iota_commutation_on_exacts(
     P: PoissonStructure,
     f: Expr,
@@ -1054,8 +1025,7 @@ def prove_lie_tilde_d_iota_commutation_on_exacts(
     return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
-@prover(unverified=(
-    "cites the Poisson-Jacobi instance records of prove_poisson_jacobi (a two-leg narrative whose 'combine the two legs' step is hand-built)"))
+@prover()
 def prove_lie_tilde_d_iota_exact_on_exacts(
     P: PoissonStructure,
     f: Expr,
@@ -1092,10 +1062,12 @@ def _cite_sn_general_instances(engine, P, triples, registry) -> None:
     DECLARED ``[π,π]_SN = 0`` on GENERAL 1-form triples, via the
     general evaluation view. Two legs per instance: the bare
     expansion (declaration withheld, the anchor-defect view fires)
-    and the declared kill — combined explicitly."""
+    and the declared kill — cited as records
+    (:func:`_declared_face_zero`), every instance derived and replayed."""
     from jacopy.core.expr import Rational, Product
     from jacopy.core.multi_eval import MultiEval
     from jacopy.central.tangent.schouten import sn_bracket
+    from jacopy.proof.instances import citing_rules, normal_form_record, zero_in_face
     from jacopy.proof.theorems import Theorem, TheoremBook, cite
     from jacopy.packages.poisson.showcase import showcase_engine
 
@@ -1116,42 +1088,24 @@ def _cite_sn_general_instances(engine, P, triples, registry) -> None:
         N = _normalized_by(bare, node, registry)
         if N == Integer(0):
             continue
-        leg1 = certified_chain(ExpandAndSimplify(), 
-            node, N, registry=registry, engine=bare
-        )
-        step1 = ProofStep(
-            node,
-            N,
-            rule="general SN evaluation (anchor-defect view)",
-            justification="declaration withheld",
-        )
-        for s in leg1:
-            step1.add_child(s)
-        leg2 = certified_chain(ExpandAndSimplify(), 
-            node, Integer(0), registry=registry, engine=declared
-        )
-        step2 = ProofStep(
-            node,
-            Integer(0),
-            rule="declared Poisson structure",
-            justification="[π,π]_SN = 0, so its evaluation vanishes",
-        )
-        for s in leg2:
-            step2.add_child(s)
-        step3 = ProofStep(
-            N,
-            Integer(0),
-            rule="combine the two legs",
-            justification="the expanded view equals [π,π](·,·,·) = 0",
-        )
-        chain = ProofChain([step1, step2, step3])
+        try:
+            zero = _declared_face_zero(node, N, bare, declared, registry,
+                                       "the general SN evaluation of the declared [π,π]_SN = 0")
+        except ProofFailure:
+            continue  # the declaration does not kill the node here: no instance
         for j, seed in enumerate((N, Product(Rational(1, 2), N))):
             for sign, tag in (((lambda x: x), "pos"), (Neg, "neg")):
-                lhs = _normalized_by(engine, sign(seed), registry)
+                name = f"sn_general_inst_{i}_{j}_{tag}"
+                recorded = normal_form_record(engine, sign(seed), registry, name=f"{name}: recorded normal form")
+                lhs = recorded.rhs
                 if lhs == Integer(0) or lhs in seen:
                     continue
                 seen.add(lhs)
-                name = f"sn_general_inst_{i}_{j}_{tag}"
+                try:
+                    record = zero_in_face(name, sign(seed), [zero], engine=engine, registry=registry, face=recorded,
+                                          extra=citing_rules(declared))
+                except ProofFailure:
+                    continue  # not derivable in this face: not cited (never a hand-built record)
                 book.add(
                     Theorem(
                         name=name,
@@ -1160,7 +1114,7 @@ def _cite_sn_general_instances(engine, P, triples, registry) -> None:
                         ),
                         lhs=lhs,
                         rhs=Integer(0),
-                        proof=chain,
+                        proof=record.proof,
                         generality="instance",
                         from_axioms=(
                             f"Poisson ({P.pi._repr_inner()}): "
@@ -1170,11 +1124,29 @@ def _cite_sn_general_instances(engine, P, triples, registry) -> None:
                 )
                 names.append(name)
     if names:
-        cite(engine, book, *names, allow_legacy=True)
+        cite(engine, book, *names)
 
 
-@prover(unverified=(
-    "cites the general SN-evaluation instance records (a two-leg narrative: hand-built 'general SN evaluation' and 'combine the two legs' steps)"))
+def _declared_face_zero(node, face, bare, declared, registry, what):
+    """``face = 0`` for the expanded ``face`` of a DECLARED zero ``node``
+    (``[π,π](·,·,·)``, ``dω(U,V,W)``): the two legs — ``node = face`` by the
+    ``bare`` engine (declaration withheld), ``node = 0`` by the ``declared``
+    engine — are cited as records (``face → node → 0``), never combined by a
+    hand-built step (:mod:`jacopy.proof.instances`). Raises
+    :class:`~jacopy.proof.strategies.ProofFailure` when a leg does not
+    close."""
+    from jacopy.central.calculus.bracket_calculus import SlotZeroDefinition
+    from jacopy.proof.instances import citing_rules, proved
+    from jacopy.proof.theorems import TheoremDefinition
+
+    view = proved(f"{what}: expanded view", node, face, bare.definitions, registry=registry)
+    kill = proved(f"{what}: declared kill", node, Integer(0), declared.definitions, registry=registry)
+    return proved(what, face, Integer(0),
+                  [TheoremDefinition(view, reverse=True), TheoremDefinition(kill)] + citing_rules(declared)
+                  + [SlotZeroDefinition()], registry=registry)
+
+
+@prover()
 def prove_lie_tilde_d_iota_commutation_general(
     P: PoissonStructure,
     alpha: Expr,
@@ -1233,8 +1205,7 @@ def prove_lie_tilde_d_iota_commutation_general(
     return _kernel_prove(lhs, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=engine)
 
 
-@prover(unverified=(
-    "cites the general SN-evaluation instance records (a two-leg narrative: hand-built 'general SN evaluation' and 'combine the two legs' steps)"))
+@prover()
 def prove_lie_tilde_d_iota_exact_general(
     P: PoissonStructure,
     alpha: Expr,

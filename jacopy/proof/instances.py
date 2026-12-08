@@ -1,5 +1,5 @@
 """
-THE derived instance of an identity at given arguments (K-SAG F26 MEK-örnek).
+THE derived instance of an identity at given arguments (K-SAG F26 MEK-instance).
 
 A builder often needs an identity ``L = R`` at arguments it chooses, in a
 FACE the identity's rule does not fire on: the declared fundamental identity

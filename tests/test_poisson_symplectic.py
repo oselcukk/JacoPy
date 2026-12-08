@@ -87,8 +87,8 @@ class TestStructure:
         A, B = vector_fields("A B")
         S2 = symplectic_structure("Ω")
         res = prove_hamiltonian_flow_invariance(S2, H, A, B, registry=reg)
-        # cites the narrative closedness records (K-SAG F25 round 2)
-        assert res.status == "UNVERIFIED"
+        # cites the derived closedness records: CLOSED (K-SAG F26 MEK-instance)
+        assert res.status == "CLOSED", res.summary()
         assert res.chain.steps
 
 
@@ -98,8 +98,8 @@ class TestFlowInvariance:
         citation inside."""
         reg, f, _, _, Y, Z, _, S = setup
         res = prove_hamiltonian_flow_invariance(S, f, Y, Z, registry=reg)
-        # cites the narrative closedness records (K-SAG F25 round 2)
-        assert res.status == "UNVERIFIED"
+        # cites the derived closedness records: CLOSED (K-SAG F26 MEK-instance)
+        assert res.status == "CLOSED", res.summary()
         chain = res.chain
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
 

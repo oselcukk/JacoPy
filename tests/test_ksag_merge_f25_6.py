@@ -537,4 +537,5 @@ def test_the_q3_tilde_provers_reach_their_cited_jacobi_instance(name):
     f, g, h = functions("f g h", registry=reg)
     (X,) = vector_fields("X")
     r = getattr(tilde, name)(poisson_structure("pi"), f, g, X, h, registry=reg)
-    assert r.status == "UNVERIFIED", (r.status, r.reason)  # the cited instance's record is hand-built (honest)
+    # the cited instance's record is derived and replays (K-SAG F26 MEK-instance; hand-built and UNVERIFIED before)
+    assert r.status == "CLOSED", (r.status, r.reason)

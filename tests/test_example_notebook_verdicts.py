@@ -521,7 +521,7 @@ class TestBracketTwistWalkthrough:
                                              "prove_tilde_calculus_condition_three"])
     def test_tilde_calculus_condition_declared(self, w, prover_name):
         """(D.5)-(D.7): the declared Poisson condition enters as instance records the engine derives
-        (K-SAG F26 MEK-örnek; hand-built and UNVERIFIED before)."""
+        (K-SAG F26 MEK-instance; hand-built and UNVERIFIED before)."""
         import jacopy.packages.drinfeld.tilde_calculus as tc
 
         prover = getattr(tc, prover_name)
@@ -815,7 +815,7 @@ class TestBracketTwistResearchInterface:
                                              "prove_tilde_calculus_condition_three"])
     def test_tilde_calculus_conditions_need_the_declared_poisson_condition(self, r, prover_name):
         """(D.5)-(D.7) under the declared Poisson condition: CLOSED (derived instance records,
-        K-SAG F26 MEK-örnek; UNVERIFIED before)."""
+        K-SAG F26 MEK-instance; UNVERIFIED before)."""
         import jacopy.packages.drinfeld.tilde_calculus as tc
 
         prover = getattr(tc, prover_name)
@@ -900,7 +900,7 @@ class TestBracketTwistResearchInterface:
         return suite_rows(rep), ident, {label: status_of(thunk()) for label, thunk in checks}
 
     #: the Appendix-D rows of §1.5: D.5-D.7 carry the declared Poisson condition (derived instance
-    #: records: CLOSED since K-SAG F26 MEK-örnek)
+    #: records: CLOSED since K-SAG F26 MEK-instance)
     _D_STATUS = {"(D.5)": "CLOSED", "(D.6)": "CLOSED", "(D.7)": "CLOSED",
                  **{k: "CLOSED" for k in ("(D.8)", "(D.9)", "(D.10)", "(D.11)", "(D.12)", "(D.13)",
                                           "(D.14)", "(D.16)", "(D.17)", "(D.18)", "(D.19)", "(4.19)")}}
