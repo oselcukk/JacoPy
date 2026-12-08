@@ -182,7 +182,7 @@ def canonical_order(
 
 
 #: bound on the copy permutations tried for the zero test of repeated
-#: items in the general path (beyond it: no canonical form, ``None``)
+#: items in the general path (beyond it: no canonical form, ``None``, and a ``RuntimeWarning``)
 REPEAT_BUDGET = 5040
 
 
@@ -193,7 +193,7 @@ def _general(items: List[Expr], symmetry: SlotSymmetry, table_budget: Optional[i
     Repeated items (K-SAG gate 3 M-4): the copies of one item get
     CONSECUTIVE ranks and every permutation ``d`` of the copies is tried
     (at most :data:`REPEAT_BUDGET`; beyond it the node is left as it
-    is). For the ``d`` whose copies appear in increasing rank order in
+    is and a ``RuntimeWarning`` says so, as for the table budget). For the ``d`` whose copies appear in increasing rank order in
     the least item sequence, the kernel's least labelling IS that
     sequence, so the least read-back over all ``d`` is the canonical
     item sequence. The node is zero exactly when a slot symmetry of sign
@@ -219,8 +219,15 @@ def _general(items: List[Expr], symmetry: SlotSymmetry, table_budget: Optional[i
     for i, k in enumerate(keys):
         classes.setdefault(k, []).append(i)
     copies = [c for c in classes.values() if len(c) > 1]
-    if copies and math.prod(math.factorial(len(c)) for c in copies) > REPEAT_BUDGET:
-        return None  # too many copy permutations to decide: left as it is
+    tries = math.prod(math.factorial(len(c)) for c in copies) if copies else 1
+    if tries > REPEAT_BUDGET:
+        import warnings
+
+        # too many copy permutations to decide: left as it is (no equality is concluded from it); the overflow
+        # is reported like the table budget's below, never silent (K-SAG F26 core round, mk-A6)
+        warnings.warn(f"slot canonicalization skipped: the repeated items need {tries} copy permutations, more "
+                      f"than REPEAT_BUDGET = {REPEAT_BUDGET}", RuntimeWarning, stacklevel=3)
+        return None
     choices = itertools.product(*(itertools.permutations(c) for c in copies)) if copies else [()]
     seen: dict = {}
     best = None

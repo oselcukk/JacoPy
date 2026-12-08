@@ -56,6 +56,11 @@ of commit `0b00e1b` (2026-09-30).
   (`budget.exhausted`; the reason says "the search's label budget ran out"); one that gave up without touching
   it stays `RESIDUAL`. The depth limit (`max_depth`) is not read as a budget here (the search does not record
   whether it cut a route at that depth).
+- **The copy-permutation limit of the slot canonicalization warns** (mk-A6). Beyond `REPEAT_BUDGET` (5040 copy
+  permutations; eight copies of one item need 8! = 40320) `jacopy.algorithms.symmetry_canon` left the node as it
+  is without a word, while the table budget's overflow (the same outcome) warns. Both now raise a
+  `RuntimeWarning` "slot canonicalization skipped: …"; the node is still left as it is and no equality is
+  concluded from it.
 
 ### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
 
