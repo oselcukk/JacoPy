@@ -568,7 +568,6 @@ LEGACY_ASSUMPTION_RULES = frozenset(
         "jacopy.central.algebroid.declarations.RightLeibnizDeclaration",
         "jacopy.central.algebroid.declarations.SymmetricPartDeclaration",
         "jacopy.central.tangent.anholonomy.HolonomicFrameDefinition",
-        "jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition",
         "jacopy.packages.drinfeld.tilde_calculus.NambuMorphismDeclaration",
         "jacopy.packages.generalized.bourbaki_exact.IsotropyDeclaration",
         "jacopy.packages.generalized.bourbaki_exact.SymPartChiSwapDeclaration",
@@ -734,7 +733,6 @@ LEGACY_LICENCES = {
     "jacopy.central.algebroid.declarations.SymmetricPartDeclaration": "symmetric-part",
     "jacopy.packages.poisson.core.PoissonSNDeclaration": "poisson",
     "jacopy.packages.drinfeld.tilde_calculus.NambuMorphismDeclaration": "fundamental-identity",
-    "jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition": "fundamental-identity",
     "jacopy.packages.poisson.nambu.NambuFIDeclaration": "fundamental-identity",
     "jacopy.packages.generalized.courant_axioms.CourantInvarianceDeclaration": "courant-invariance",
     # the composite-slot swap is the structure's declared antisymmetry at another

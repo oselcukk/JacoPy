@@ -96,7 +96,6 @@ UNDECLARED_RULES = frozenset({
     "jacopy.central.tangent.schouten.SNOrientationDefinition",
     "jacopy.packages.drinfeld.roytenberg.PsiTwistedFIDeclaration",
     "jacopy.packages.drinfeld.roytenberg.TwistedFIDeclaration",
-    "jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition",
     "jacopy.packages.drinfeld.tilde_calculus.InteriorAnticommuteDefinition",
     "jacopy.packages.drinfeld.tilde_calculus.NambuMorphismDeclaration",
     "jacopy.packages.drinfeld.tilde_calculus.NambuSharpPairingEvalDefinition",

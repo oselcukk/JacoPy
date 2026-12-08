@@ -39,6 +39,21 @@ of commit `0b00e1b` (2026-09-30).
   is a simplification. A builder citing a Poisson-Jacobi instance cites it only when it is `CLOSED`.
 - Note: `showcase_engine(P)` (`declare_poisson=True`) declares `P` in the call, as before; the declaration now
   shows as the requirement of a `CLOSED` result where a hand-built step used to make it `UNVERIFIED`.
+- **Removed `tilde_calculus.FISharpPairingSwapDefinition`.** The FI pairing swap `Π(dι_{Πa}b) = −Π(dι_{Πb}a)`
+  is a consequence of the fundamental identity (both orderings, Lie antisymmetry, the Koszul symmetric part),
+  but it was a rule of role `assumption` whose proof was one hand-built step, and a Nambu structure declaring
+  the FI added it to every engine next to the FI rule (`engine_rules(phase="declared")`): a result resting on it
+  listed "theorem (FI consequence)" in `requires` as a second declaration (under the twisted FI of
+  `prove_twisted_fi_kills_r_twist_h`, as a hypothesis). The consequence is now a derived record
+  (`tilde_calculus.fi_pairing_swap`, `pairing_swap_record`: the declaration fired at both brackets, the
+  recorded normalization read backwards, Lie antisymmetry), cited where a residual shows the site
+  (`cite_pairing_swaps`; `pairing_swap_site` is the old rule's site test; `retry_with_pairing_swaps` retries a
+  proof whose residual shows a site on a fresh engine holding the records). The only declaration left is the FI
+  (or the twisted FI). The builders that used the rule stay `CLOSED`: `prove_tilde_calculus_condition_one/two/three`
+  (p = 2), `prove_z_metric_invariance`, `prove_phi_z_is_morphism`, `prove_total_anchor_is_bracket_morphism`
+  (p = 2), `prove_r22_reduces_to_lifted_cross_term`, `prove_twisted_fi_kills_r_twist_h` (p = 2). A structure that
+  does not declare the FI gets no swap record. At p = 2 a tilde condition now runs twice (first attempt, then
+  with the records): about twice the time.
 
 ### Fixed (K-SAG Phase 2.6, joint branch, fix round 10f: an index atom never follows a name)
 

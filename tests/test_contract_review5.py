@@ -17,7 +17,7 @@ from jacopy.core.expr import Integer, Neg, Product, Rational, Sum, Symbol
 from jacopy.core.trust import rule_key, rule_owner, same_value
 from jacopy.errors import JacoPyAttributeError, JacoPyError
 from jacopy.oracle.check import check_equal
-from jacopy.packages.drinfeld.tilde_calculus import FISharpPairingSwapDefinition, NambuMorphismDeclaration
+from jacopy.packages.drinfeld.tilde_calculus import NambuMorphismDeclaration
 from jacopy.packages.poisson.core import PoissonSNDeclaration, poisson_structure
 from jacopy.packages.poisson.nambu import NambuFIDeclaration, nambu_structure
 from jacopy.proof.chain import ProofChain

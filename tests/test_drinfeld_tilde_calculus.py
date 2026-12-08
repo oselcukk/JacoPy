@@ -68,8 +68,9 @@ class TestCalculusConditionsClosed:
     """DD (D.5)-(D.7) at p ≥ 2: CLOSED 2026-08-05 — the "g_Z family"
     residual turned out to be a DERIVABLE consequence of the FI
     itself (both orientations + Lie antisymmetry force
-    Π(d g_Z) = 0, the FISharpPairingSwap rule), discovered via the
-    twisted-FI consistency residual in 6.F.3."""
+    Π(d g_Z) = 0), discovered via the twisted-FI consistency residual
+    in 6.F.3. The consequence is a record DERIVED from the declared FI
+    (tilde_calculus.fi_pairing_swap), cited where the residual shows it."""
 
     @pytest.mark.parametrize("cond", [1, 2, 3])
     def test_d5_d6_d7_close_at_p2(self, cond):

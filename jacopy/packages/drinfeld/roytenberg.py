@@ -516,18 +516,30 @@ def prove_twisted_fi_kills_r_twist_h(
     (At H = 0 this is the statement "FI kills the R-twist".)"""
     from jacopy.proof.strategies import ExpandAndSimplify
 
-    from jacopy.packages.drinfeld.tilde_calculus import (
-        FISharpPairingSwapDefinition,
-    )
+    from jacopy.packages.drinfeld.tilde_calculus import retry_with_pairing_swaps
 
-    eng = nambu_tilde_engine(N, registry, declare_fi=False)
-    eng.register(TwistedFIDeclaration(N, H, registry))
-    # The pairing-swap consequence holds under the TWISTED FI too:
-    # the H-parts are antisymmetric and cancel in the symmetric
-    # combination, leaving Π(d g_Z) = 0 unchanged.
-    eng.register(FISharpPairingSwapDefinition(N))
     node = Act(r_twist_h(N, H, omega, eta), h)
-    return _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng, max_steps=max_steps)
+
+    def make_engine():
+        eng = nambu_tilde_engine(N, registry, declare_fi=False)
+        eng.register(TwistedFIDeclaration(N, H, registry))
+        return eng
+
+    def twisted(eng):
+        return next(r for r in eng.definitions if isinstance(r, TwistedFIDeclaration))
+
+    # The pairing-swap consequence holds under the TWISTED FI too (the
+    # H-parts are antisymmetric and cancel in the symmetric combination,
+    # leaving Π(d g_Z) = 0): it enters as records DERIVED from the
+    # declared twisted FI at the sites the residual shows, never as a rule
+    # of its own.
+    return retry_with_pairing_swaps(
+        N,
+        lambda eng: _kernel_prove(node, Integer(0), method=ExpandAndSimplify(), registry=registry, engine=eng,
+                                  max_steps=max_steps),
+        make_engine=make_engine, registry=registry, declaration=twisted,
+        source=TwistedFIDeclaration.source,
+    )
 
 
 @prover()

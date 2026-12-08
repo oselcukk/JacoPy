@@ -82,7 +82,6 @@
  "jacopy.central.tangent.schouten.SNOrientationDefinition": "definition",
  "jacopy.packages.drinfeld.roytenberg.PsiTwistedFIDeclaration": "assumption",
  "jacopy.packages.drinfeld.roytenberg.TwistedFIDeclaration": "assumption",
- "jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition": "assumption",
  "jacopy.packages.drinfeld.tilde_calculus.InteriorAnticommuteDefinition": "definition",
  "jacopy.packages.drinfeld.tilde_calculus.NambuMorphismDeclaration": "assumption",
  "jacopy.packages.drinfeld.tilde_calculus.NambuSharpPairingEvalDefinition": "definition",
