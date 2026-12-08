@@ -152,8 +152,8 @@ class Goal:
     rhs: Expr
 
     def __post_init__(self) -> None:
-        for name in ("lhs", "rhs"):
-            object.__setattr__(self, name, goal_side(getattr(self, name), name))
+        object.__setattr__(self, "lhs", goal_side(self.lhs, "lhs"))
+        object.__setattr__(self, "rhs", goal_side(self.rhs, "rhs"))
 
     def __str__(self) -> str:
         return f"{self.lhs._repr_inner()} = {self.rhs._repr_inner()}"

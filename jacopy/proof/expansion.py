@@ -68,19 +68,27 @@ def rule_incidents():
         _INCIDENTS.reset(token)
 
 
-#: the signals whose Python-level handler is read by :func:`caller_interrupt` (an alarm, a profiler or
-#: timer signal, an interrupt or termination request, the two user signals)
-_INTERRUPT_SIGNALS = ("SIGALRM", "SIGVTALRM", "SIGPROF", "SIGINT", "SIGTERM", "SIGHUP", "SIGUSR1", "SIGUSR2")
+def _interrupt_signals() -> tuple:
+    """The signals whose Python-level handler is read by :func:`caller_interrupt` (an alarm, a profiler or timer
+    signal, an interrupt or termination request, the two user signals) that this platform has; each read by its
+    own attribute (no attribute read by a computed name)."""
+    import signal
+
+    found = []
+    for read in (lambda: signal.SIGALRM, lambda: signal.SIGVTALRM, lambda: signal.SIGPROF, lambda: signal.SIGINT,
+                 lambda: signal.SIGTERM, lambda: signal.SIGHUP, lambda: signal.SIGUSR1, lambda: signal.SIGUSR2):
+        try:
+            found.append(read())
+        except AttributeError:  # pragma: no cover - a signal the platform does not have (Windows)
+            continue
+    return tuple(found)
 
 
 def _handler_codes() -> frozenset:
     import signal
 
     codes = set()
-    for name in _INTERRUPT_SIGNALS:
-        sig = getattr(signal, name, None)
-        if sig is None:
-            continue
+    for sig in _interrupt_signals():
         try:
             handler = signal.getsignal(sig)
         except (ValueError, OSError):  # pragma: no cover - a signal the platform does not know
@@ -99,7 +107,7 @@ def caller_interrupt(exc: BaseException) -> bool:
     * every :class:`BaseException` that is not an :class:`Exception` (``KeyboardInterrupt``, ``SystemExit``,
       ``GeneratorExit``);
     * a :class:`TimeoutError` (the exception a time limit raises, wherever it was raised);
-    * an exception raised by a Python-level signal handler installed for one of :data:`_INTERRUPT_SIGNALS` (a
+    * an exception raised by a Python-level signal handler installed for one of :func:`_interrupt_signals` (a
       caller's alarm of its own exception type): a frame of the handler's code is on its traceback.
 
     Every broad ``except`` of the proof kernel and the engine boundary re-raises it."""
