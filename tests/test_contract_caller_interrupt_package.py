@@ -46,7 +46,7 @@ ALLOWED = {
     ("proof/operand_abstraction.py", "holds_placeholder"): (1, _NEXT_ROUND),
     ("proof/operand_abstraction.py", "leaks_into_step"): (1, _NEXT_ROUND),
     ("proof/operand_abstraction.py", "restore"): (1, _NEXT_ROUND),
-    ("proof/kernel/extensionality.py", "_zero_why"): (1, _NEXT_ROUND),
+    ("proof/kernel/extensionality.py", "linear_flags"): (1, _NEXT_ROUND),
     ("proof/kernel/extensionality.py", "generic_pairing_factor_cancel_conditions"): (2, _NEXT_ROUND),
     ("proof/kernel/form_agreement.py", "with_form_agreement"): (1, _NEXT_ROUND),
     ("proof/kernel/power_domain.py", "_free_label_sites"): (1, _NEXT_ROUND),
