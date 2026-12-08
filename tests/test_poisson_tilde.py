@@ -162,9 +162,16 @@ class TestTildeAnholonomy:
         assert tilde_anholonomy_coefficient(
             P, fr, "a", "a", "c"
         ) == Integer(0)
+        # two positions are ordered by the constructor, with the sign of the exchange; two names no sum binds
+        # stand as the caller wrote them (K-SAG F26 round 10f), and the slot-order pass gives their normal form
+        from jacopy.algorithms.simplify import simplify
+
         assert tilde_anholonomy_coefficient(
-            P, fr, "b", "a", "c"
-        ) == Neg(TildeAnholonomyCoefficient(P.pi, "e", "a", "b", "c"))
+            P, fr, 2, 1, "c"
+        ) == Neg(TildeAnholonomyCoefficient(P.pi, "e", "1", "2", "c"))
+        flipped = tilde_anholonomy_coefficient(P, fr, "b", "a", "c")
+        assert flipped == TildeAnholonomyCoefficient(P.pi, "e", "b", "a", "c")
+        assert simplify(flipped, reg) == Neg(TildeAnholonomyCoefficient(P.pi, "e", "a", "b", "c"))
 
     def test_antisymmetry_mechanical(self, setup):
         reg, _, _, _, _, _, _, P = setup

@@ -462,13 +462,25 @@ def tilde_engine(
 class TildeAnholonomyCoefficient(Atom):
     """``γ̃_c^{ab}`` — a tilde anholonomy coefficient: the Koszul
     bracket of two coframe fields decomposed against the frame
-    (a genuine function, degree 0)."""
+    (a genuine function, degree 0). Two equal upper labels are the value
+    ``0``: the class call gives it, as the factory
+    :func:`tilde_anholonomy_coefficient` and a substitution do, so no atom
+    ``γ̃_1^{22}`` exists; any other pair of labels is the atom the caller
+    names."""
 
     __slots__ = ("_pi", "_frame_name", "_first", "_second", "_lower", "_bundle", "_index_base")
 
     #: The owner structure's bivector: identity, never walked nor
     #: substituted (field contract, K1-16).
     reference_fields = ("_pi",)
+
+    def __new__(cls, pi=None, frame_name=None, first=None, second=None, lower=None, *, bundle=None,
+                index_base=None):
+        # THE value of two equal upper labels (:func:`_canonical_tilde`), for the open class too. The restoration
+        # of a saved node builds the instance with no argument (``_restored`` then asks the same question)
+        if first is not None and second is not None and frame_index_str(first) == frame_index_str(second):
+            return Integer(0)
+        return super().__new__(cls)
 
     def __init__(
         self, pi, frame_name: str, first: str, second: str, lower: str, *, bundle=None, index_base=None
@@ -519,8 +531,14 @@ class TildeAnholonomyCoefficient(Atom):
 
     def _restored(self) -> None:
         from jacopy.central.objects.frame import restored_on_frame
+        from jacopy.errors import JacoPyValueError
 
         restored_on_frame(self)
+        if self._first == self._second:
+            raise JacoPyValueError(
+                f"a tilde anholonomy coefficient with two equal upper labels ({self._first!r}) is the value 0: "
+                "no atom is restored with them"
+            )
 
     @property
     def index_names(self) -> Tuple[str, ...]:
@@ -560,11 +578,11 @@ class TildeAnholonomyCoefficient(Atom):
                                                      index_base=stored_index_base(self)))
 
     def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
-        """``self[dummy := target]`` for an index dummy (the class had none: the labels of a ``γ̃`` under a sum
-        were renamed by nothing). Two equal upper labels are the value 0, here as in the constructor. A POSITION
-        put for a name is an instance: the object the constructor builds (:func:`_canonical_tilde`: its sign
-        and order). A name (or the key encoder's marker) put for a name renames a variable, which stands where
-        it stood: the labels keep their slots, and the slot-order pass orders them where the atom stands."""
+        """``self[dummy := target]`` for an index dummy: the object :func:`_canonical_tilde` builds from the new
+        labels, as the factory does. Two equal upper labels are the value 0. A POSITION put for a name is an
+        instance, with the constructor's sign and order. A name (or the key encoder's marker) put for a name
+        renames a variable, which stands where it stood: the labels keep their slots, and the slot-order pass
+        orders them where the atom stands."""
         from jacopy.central.objects.frame import stored_index_base, substituted_index_names
         from jacopy.core.index import is_position_text
 
@@ -574,26 +592,24 @@ class TildeAnholonomyCoefficient(Atom):
         if renamed is None:
             return self
         first, second, lower = renamed
-        if first == second:
-            return Integer(0)
-        if is_position_text(target.name):
-            return _canonical_tilde(self._pi, self._frame_name, first, second, lower, self._bundle,
-                                    stored_index_base(self))
-        return TildeAnholonomyCoefficient(self._pi, self._frame_name, first, second, lower, bundle=self._bundle,
-                                          index_base=stored_index_base(self))
+        return _canonical_tilde(self._pi, self._frame_name, first, second, lower, self._bundle,
+                                stored_index_base(self), as_written=not is_position_text(target.name))
 
 
-def _canonical_tilde(pi, frame_name: str, a: str, b: str, c: str, bundle, index_base) -> Expr:
-    """THE canonical form of ``γ̃_c^{ab}`` from its labels: ``0`` for two equal upper labels, ``−γ̃_c^{ba}``
-    when ``b`` stands before ``a`` in THE order judgment read where the coefficient is built
-    (:func:`jacopy.core.order.precedes` of the two labels as index atoms: a label a binder of the site binds
-    by its binding position, any other by its text)."""
+def _canonical_tilde(pi, frame_name: str, a: str, b: str, c: str, bundle, index_base, *,
+                     as_written: bool = False) -> Expr:
+    """THE canonical form of ``γ̃_c^{ab}`` from its labels, the one place the factory, the open class and a
+    substitution read it: ``0`` for two equal upper labels; ``−γ̃_c^{ba}`` when the two labels stand out of the
+    order the STRUCTURE gives them where the coefficient is built (:func:`jacopy.core.binding.out_of_order`: two
+    positions, a label a binder of the site binds — never the text of a name no binder binds); else the atom
+    ``γ̃_c^{ab}``. ``as_written``: a variable is being renamed, and stands where it stood (only the value 0 is
+    read)."""
     from jacopy.central.objects.frame import FrameIndex
-    from jacopy.core.order import precedes
+    from jacopy.core.binding import out_of_order
 
     if a == b:
         return Integer(0)
-    if precedes(FrameIndex(b), FrameIndex(a)):
+    if not as_written and out_of_order(FrameIndex(a), FrameIndex(b)):
         return Neg(TildeAnholonomyCoefficient(pi, frame_name, b, a, c, bundle=bundle, index_base=index_base))
     return TildeAnholonomyCoefficient(pi, frame_name, a, b, c, bundle=bundle, index_base=index_base)
 
@@ -605,11 +621,14 @@ def tilde_anholonomy_coefficient(
     second: IndexLike,
     lower: IndexLike,
 ) -> Expr:
-    """``γ̃_c^{ab}`` in canonical form (``a == b`` gives 0, ``b`` before
-    ``a`` in THE order judgment — the order of the label texts for two labels
-    no sum binds, the binding position for a bound one — normalizes to
-    ``−γ̃_c^{ba}``: the Koszul antisymmetry as a canonical form, theorem-backed by
-    :func:`~jacopy.packages.poisson.koszul_forms.prove_koszul_antisymmetry`)."""
+    """``γ̃_c^{ab}`` in canonical form (``a == b`` gives 0; two labels the
+    structure puts the other way round — two positions, a label a sum of the
+    site binds, read by its binding position — normalize to ``−γ̃_c^{ba}``:
+    the Koszul antisymmetry as a canonical form, theorem-backed by
+    :func:`~jacopy.packages.poisson.koszul_forms.prove_koszul_antisymmetry`).
+    A pair that holds a name no sum binds is the atom as named: the text of
+    a name decides nothing, and the simplifier's slot-order pass gives the
+    normal form where the atom stands."""
     return _canonical_tilde(P.pi, fr.name, frame_index_str(first), frame_index_str(second), frame_index_str(lower),
                             fr.bundle, fr.index_base)
 

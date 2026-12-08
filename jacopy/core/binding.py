@@ -773,6 +773,36 @@ def canonical_body(node: Expr, level: int) -> Expr:
     return node.body
 
 
+def out_of_order(first: Atom, second: Atom) -> bool:
+    """Do two index labels that an atom's slot symmetry lets exchange stand OUT of their order where the atom
+    is built: must its constructor write them the other way round (K-SAG F26 round 10f)? ``first`` and
+    ``second`` are the two labels as index atoms, in the order the caller gave them.
+
+    Only an order that is a fact of the STRUCTURE is read, and it is THE order judgment's
+    (:func:`jacopy.core.order.precedes`):
+
+    * two positions are constants;
+    * a name a binder of the current scope binds (:func:`jacopy.core.order.bound_scope`: the binders of the
+      engine's rewrite site, those a tree pass has descended through) is read by its binding position, never by
+      its text, and stands before a position and before a name no binder binds.
+
+    A name no binder binds is a variable whose text the caller chose. Compared with another such name, or with
+    a position, its TEXT would decide — and two writings of one statement that differ only in the names they
+    use would be two objects (``γ^1_{ca}`` built as ``−γ^1_{ac}``, ``γ^1_{ac}`` as itself), with two verdicts.
+    Such a pair is never out of order: it stands as the caller wrote it, whatever the texts are. Its order
+    normal form is the slot-order pass's, where the atom stands
+    (:func:`jacopy.algorithms.normalize_alternating.normalize_alternating`: the same judgment, asked by the
+    simplifier of both sides of a statement alike)."""
+    from jacopy.core.index import is_position_text  # noqa: WPS433 - THE reading of a stored label text
+    from jacopy.core.order import bound_scope, precedes  # noqa: WPS433
+
+    labels = (_label(first), _label(second))
+    bound = {_label(d) for d in bound_scope() if binds_index_label(d)}
+    if not any(text in bound for text in labels) and not all(is_position_text(text) for text in labels):
+        return False  # a name no binder binds, and no bound label to stand before it: as written
+    return precedes(second, first)
+
+
 def range_key(range_: Any) -> Any:
     """The identity of a binder range: the object itself (hashable,
     with its own ``==``); ``None`` for an unbounded range. An
@@ -823,6 +853,7 @@ __all__ = [
     "marker_base",
     "marker_level",
     "occurs_free",
+    "out_of_order",
     "push_into_binder",
     "range_key",
     "rename_binder",

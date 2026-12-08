@@ -26,16 +26,22 @@ frame components.
 two lower labels out of order is normalized to ``−γ^c_{ba}``. This bakes
 in bracket antisymmetry — a *theorem* — as a canonical form;
 :func:`prove_gamma_antisymmetry` exhibits the mechanical proof that
-sanctions it. The order is THE order judgment's (:mod:`jacopy.core.order`,
-read where the coefficient is built): two labels no sum binds stand in the
-order of their texts, and a label a sum binds is read by its binding
-position, never by its name, so ``Σ_a γ^t_{ab}`` and ``Σ_z γ^t_{zb}`` are one
-written form. The value ``0`` is the coefficient's own: no atom with two
-equal lower labels exists, whoever builds it (the constructor, a
-substitution). The order is a normal form: the coefficient declares its
-slot symmetry (:meth:`AnholonomyCoefficient.slot_symmetry`), and the
-simplifier's slot-order pass puts an atom built elsewhere in order where it
-stands (:func:`jacopy.algorithms.normalize_alternating.normalize_alternating`).
+sanctions it. The order the constructor writes is read from the STRUCTURE
+only (:func:`jacopy.core.binding.out_of_order`, THE order judgment of
+:mod:`jacopy.core.order` read where the coefficient is built): two
+positions are constants and stand in order, and a label a sum of the site
+binds is read by its binding position, never by its name, so
+``Σ_a γ^t_{ab}`` and ``Σ_z γ^t_{zb}`` are one written form. A name no sum
+binds is never compared by its text: ``γ^c_{ba}`` with two such names is the
+atom the caller named, not ``−γ^c_{ab}`` (two writings of one statement
+that differ only in their names are one object up to the renaming, and get
+one verdict; K-SAG F26 round 10f). The value ``0`` is the coefficient's
+own: no atom with two equal lower labels exists, whoever builds it (the
+factory, the open class, a substitution). The order is a normal form: the
+coefficient declares its slot symmetry
+(:meth:`AnholonomyCoefficient.slot_symmetry`), and the simplifier's
+slot-order pass puts an atom in order where it stands, free names included
+(:func:`jacopy.algorithms.normalize_alternating.normalize_alternating`).
 
 **Holonomic frames.** A coordinate frame has ``[∂_i, ∂_j] = 0``;
 declaring a frame holonomic registers
@@ -77,9 +83,21 @@ class AnholonomyCoefficient(Atom):
     A genuine **function** on the base (degree 0, *not* constant):
     derivations act on it nontrivially — ``e_d(γ^c_ab)`` terms are what
     the frame Jacobi identity is made of.
+
+    Two equal lower labels are the value ``0``: the class call gives it, as
+    the factory :func:`anholonomy_coefficient` and a substitution do, so no
+    atom ``γ^1_11`` exists (its inverse would close under "γ^1_11 is
+    nonzero"). Any other pair of labels is the atom the caller names.
     """
 
     __slots__ = ("_frame_name", "_upper", "_first", "_second", "_bundle", "_index_base")
+
+    def __new__(cls, frame_name=None, upper=None, first=None, second=None, *, bundle=None, index_base=None):
+        # THE value of two equal lower labels (:func:`_canonical`), for the open class too. The restoration of
+        # a saved node builds the instance with no argument (``_restored`` then asks the same question)
+        if first is not None and second is not None and frame_index_str(first) == frame_index_str(second):
+            return Integer(0)
+        return super().__new__(cls)
 
     def __init__(
         self, frame_name: str, upper: str, first: str, second: str, *, bundle=None, index_base=None
@@ -147,8 +165,14 @@ class AnholonomyCoefficient(Atom):
 
     def _restored(self) -> None:
         from jacopy.central.objects.frame import restored_on_frame
+        from jacopy.errors import JacoPyValueError
 
         restored_on_frame(self)
+        if self._first == self._second:
+            raise JacoPyValueError(
+                f"an anholonomy coefficient with two equal lower labels ({self._first!r}) is the value 0: "
+                "no atom is restored with them"
+            )
 
     @property
     def index_names(self) -> Tuple[str, ...]:
@@ -170,9 +194,9 @@ class AnholonomyCoefficient(Atom):
                                                 bundle=self._bundle, index_base=self._index_base))
 
     def substitute_atom(self, dummy: Expr, target: Expr) -> Expr:
-        """``self[dummy := target]`` for an index dummy. Two equal lower labels are the value 0, here as in
-        the constructor: no atom ``γ^1_11`` exists. A POSITION put for a name is an instance, and the instance
-        is the object the constructor builds (:func:`_canonical`: its sign and order). A name (or the key
+        """``self[dummy := target]`` for an index dummy: the object :func:`_canonical` builds from the new
+        labels, as the factory does. Two equal lower labels are the value 0: no atom ``γ^1_11`` exists. A
+        POSITION put for a name is an instance, with the constructor's sign and order. A name (or the key
         encoder's marker) put for a name renames a variable, which stands where it stood: the labels keep
         their slots, and the slot-order pass orders them where the atom stands."""
         from jacopy.central.objects.frame import substituted_index_names
@@ -186,24 +210,22 @@ class AnholonomyCoefficient(Atom):
         if renamed is None:
             return self
         upper, first, second = renamed
-        if first == second:
-            return Integer(0)
-        if is_position_text(target.name):
-            return _canonical(self._frame_name, upper, first, second, self._bundle, self._index_base)
-        return AnholonomyCoefficient(self._frame_name, upper, first, second, bundle=self._bundle,
-                                     index_base=self._index_base)
+        return _canonical(self._frame_name, upper, first, second, self._bundle, self._index_base,
+                          as_written=not is_position_text(target.name))
 
 
-def _canonical(frame_name: str, c: str, a: str, b: str, bundle, index_base) -> Expr:
-    """THE canonical form of ``γ^c_ab`` from its labels: ``0`` for two equal lower labels, ``−γ^c_ba`` when
-    ``b`` stands before ``a`` in THE order judgment read where the coefficient is built
-    (:func:`jacopy.core.order.precedes` of the two labels as index atoms: a label a binder of the site binds
-    by its binding position, any other by its text)."""
-    from jacopy.core.order import precedes
+def _canonical(frame_name: str, c: str, a: str, b: str, bundle, index_base, *, as_written: bool = False) -> Expr:
+    """THE canonical form of ``γ^c_ab`` from its labels, the one place the factory, the open class and a
+    substitution read it: ``0`` for two equal lower labels; ``−γ^c_ba`` when the two labels stand out of the
+    order the STRUCTURE gives them where the coefficient is built (:func:`jacopy.core.binding.out_of_order`: two
+    positions, a label a binder of the site binds — never the text of a name no binder binds); else the atom
+    ``γ^c_ab``. ``as_written``: a variable is being renamed, and stands where it stood (only the value 0 is
+    read)."""
+    from jacopy.core.binding import out_of_order
 
     if a == b:
         return Integer(0)
-    if precedes(FrameIndex(b), FrameIndex(a)):
+    if not as_written and out_of_order(FrameIndex(a), FrameIndex(b)):
         return Neg(AnholonomyCoefficient(frame_name, c, b, a, bundle=bundle, index_base=index_base))
     return AnholonomyCoefficient(frame_name, c, a, b, bundle=bundle, index_base=index_base)
 
@@ -213,11 +235,13 @@ def anholonomy_coefficient(
 ) -> Expr:
     """``γ^c_ab`` in canonical form.
 
-    ``a == b`` gives ``0``; ``b`` before ``a`` in THE order judgment
-    (module docstring: the order of the label texts for two labels no sum
-    binds) gives ``−γ^c_{ba}`` — the antisymmetry inherited from the
-    bracket (theorem-backed canonical form; see
-    :func:`prove_gamma_antisymmetry`).
+    ``a == b`` gives ``0``; two labels the structure puts the other way
+    round (module docstring: two positions, ``γ^c_{21}``; a label a sum of
+    the site binds) give ``−γ^c_{ba}`` — the antisymmetry inherited from
+    the bracket (theorem-backed canonical form; see
+    :func:`prove_gamma_antisymmetry`). A pair that holds a name no sum
+    binds is the atom as named: ``γ^c_{ba}`` is not rewritten to
+    ``−γ^c_{ab}`` here (the simplifier does that, where the atom stands).
     """
     if not isinstance(fr, Frame):
         raise TypeError("anholonomy_coefficient expects a Frame")

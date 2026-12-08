@@ -11,6 +11,26 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, joint branch, fix round 10f: an index atom never follows a name)
+
+- **Changed return form of `anholonomy_coefficient` and `tilde_anholonomy_coefficient` for names.** The factories
+  ordered two labels by their TEXTS and wrote the sign of the exchange: `anholonomy_coefficient(e, c, "b", "a")`
+  was `−γ^c_ab`. Two writings of one statement that differ only in the names they use were then two different
+  objects, and their verdicts differed (`Σ_A Σ_C γ^1_{AC}·(γ^1_{AC})⁻¹ = ΣΣ 1` closed with the dummies named
+  `a, c` and was `RESIDUAL` with `c, a`; `γ^1_{ab}·(γ^1_{ab})⁻¹ = 1` closed and `γ^1_{ba}·(γ^1_{ba})⁻¹ = 1` did
+  not). The constructor now reads only an order that is a fact of the structure
+  (`jacopy.core.binding.out_of_order`): two positions (`γ^c_21` is `−γ^c_12`, as before) and a name a sum of the
+  site binds (its binding position, as before). A pair that holds a name no sum binds stands as the caller wrote
+  it: `anholonomy_coefficient(e, c, "b", "a")` is the atom `γ^c_ba`, and a position put for a name next to a free
+  name stays where the name stood. The simplifier's slot-order pass still gives the normal form (`simplify` of it
+  is `−γ^c_ab`), so `γ^c_ab + γ^c_ba = 0` closes as before; code that compared the factory's raw result with
+  `Neg(...)` for two names must compare the simplified form.
+- Two equal alternating labels are the value `0` through the open classes too: `AnholonomyCoefficient("e", "1",
+  "1", "1")` and `TildeAnholonomyCoefficient(π, "e", "2", "2", "1")` built an atom whose value is 0, and
+  `γ^1_11·(γ^1_11)⁻¹ = 1` closed under the record "γ^1_11 is nonzero". The class call now gives `Integer(0)`, as
+  the factory and a substitution do (one place: `_canonical` / `_canonical_tilde`), and a saved node with two
+  equal alternating labels is not restored.
+
 ### Fixed (K-SAG Phase 2.6, joint branch, fix round 10e: a power is judged where it stands)
 
 - `Σ_{c∈R} F(c)` is an object only if `F(v)` is one for every `v` in `R`. The definedness judgment read a power in

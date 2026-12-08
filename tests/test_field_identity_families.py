@@ -133,7 +133,9 @@ FAMILIES = {
     "KoszulBracket": (lambda pi, a, b: KoszulBracket(pi, a, b), dict(pi=P2, a=a1, b=b1), dict(pi=Q2, a=b1, b=a1), None),
     "TildeAnholonomyCoefficient": (lambda pi, fr, x, y, z: TildeAnholonomyCoefficient(pi, fr, x, y, z),
                                    dict(pi=P2, fr="e", x="a", y="b", z="c"),
-                                   dict(pi=Q2, fr="f", x="b", y="a", z="d"), None),
+                                   # the alternatives of the two upper labels are other labels: two equal upper
+                                   # labels are the value 0, no atom (K-SAG F26 round 10f)
+                                   dict(pi=Q2, fr="f", x="p", y="q", z="d"), None),
     # K-SAG F26-T fix round 6 (gate r6 S-1, S-2): a component is (frame, index), not its joined
     # name; an inverse metric records the metric it inverts (fix round 10, item 5 (c): an index label does not
     # start with a digit, so the index that joins to the other frame's name is "a_2", not "1_2")

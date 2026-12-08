@@ -14,7 +14,9 @@ symmetric. Three things were wrong, and one object rule answers them:
   for an atom built elsewhere, by the atom's declared slot symmetry — the same pass and the same judgment as for
   every other node. A variable that is only renamed stands where it stood.
 
-Two labels no sum binds stand in the order of their texts, as before.
+Two positions stand in the order judgment's order. A pair that holds a name no sum binds stands as the caller
+wrote it: the constructor does not compare a free name by its text (round 10f,
+``tests/test_contract_index_atom_names.py``; until then such a pair stood in the order of the texts).
 """
 
 from __future__ import annotations
@@ -156,11 +158,17 @@ def test_the_twins_of_the_raw_atom_do_not_close():
 
 
 def test_two_labels_no_sum_binds_stand_in_the_order_of_their_texts():
-    assert _gam("t", "a", "b").index_names == ("t", "a", "b")
-    assert _gam("t", "b", "a") == Neg(_gam("t", "a", "b"))
+    # (the test keeps its name; since round 10f it holds of two POSITIONS only.) Two positions are constants: they
+    # stand in the order judgment's order, with the sign of the exchange. A pair that holds a NAME no sum binds
+    # stands as the caller wrote it — the constructor does not compare a free name by its text — and its normal
+    # form is the slot-order pass's
     assert _gam("t", 1, 2).index_names == ("t", "1", "2") and _gam("t", 2, 1) == Neg(_gam("t", 1, 2))
-    assert _gam("t", 1, "a").index_names == ("t", "1", "a")
-    assert _gt("a", "b", "t").index_names == ("a", "b", "t") and _gt("b", "a", "t") == Neg(_gt("a", "b", "t"))
+    assert _gt(1, 2, "t").index_names == ("1", "2", "t") and _gt(2, 1, "t") == Neg(_gt(1, 2, "t"))
+    assert _gam("t", "a", "b").index_names == ("t", "a", "b") and _gam("t", "b", "a").index_names == ("t", "b", "a")
+    assert _gam("t", 1, "a").index_names == ("t", "1", "a") and _gam("t", "a", 1).index_names == ("t", "a", "1")
+    assert _gt("a", "b", "t").index_names == ("a", "b", "t") and _gt("b", "a", "t").index_names == ("b", "a", "t")
+    assert simplify(_gam("t", "b", "a"), _REG) == Neg(_gam("t", "a", "b"))
+    assert simplify(_gt("b", "a", "t"), _REG) == Neg(_gt("a", "b", "t"))
     assert _gi("b", "a") == _gi("a", "b") and _gi("a", "b").index_names == ("a", "b")
     # and the pass leaves an atom that stands under no sum as it is
     for atom in (_gam("t", "a", "b"), _gt("a", "b", "t"), _gi("a", "b")):
