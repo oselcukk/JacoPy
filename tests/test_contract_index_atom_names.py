@@ -16,6 +16,11 @@ closed the substitution path; the acceptance review of that round left findings 
   (:func:`jacopy.core.binding.out_of_order`). Two writings that differ only in names are then one object up to
   the renaming, and get one verdict. The order normal form of a free name is the simplifier's slot-order pass,
   as for every other node.
+* THE SIGN. A sign a label substitution makes under a sign the caller wrote is folded, so a member that is a
+  plain atom is judged as one; and a sign over an alternating atom that is the base of an INTEGER power leaves
+  the power in the simplifier's normal form (``(−x)^n = (−1)^n·x^n``, declared to the central judgment as a
+  domain-preserving law), so the pass's order of two free names does not turn a plain base into a compound one
+  for one of two name sets, and a base that is zero through an exchange is shown zero under every name.
 
 Three name sets (one swaps the order of the texts, one is ``kedi``, ``kopek``); three engines.
 """
@@ -298,6 +303,129 @@ def test_a_member_that_is_a_plain_atom_closes_under_its_condition(kind):
         else:
             # a member with the sign of an exchange (x_21 = −x_12) is a compound base: closes if it is nonzero
             assert res.status == "RESIDUAL" and res.closes_if, (lhs, res.status, res.reason)
+
+
+# ------------------------------------------------------------------ #
+# the sign                                                            #
+# ------------------------------------------------------------------ #
+#
+# The sign of an exchange is the constructor's and the slot-order pass's own writing. Where it lands decides
+# whether the base of an inverse is a plain atom or a compound node (``−x`` has an edge), so it must not land
+# by accident: a sign a substitution makes over a sign the caller wrote is folded (10e-B2: the member
+# ``(−γ^1_{2c})[c := 1]`` is ``γ^1_12``, not ``−(−γ^1_12)``), and a sign over an alternating atom that is the
+# base of an integer power leaves the power in the normal form (``(γ^1_{ba})⁻¹`` is ``−(γ^1_{ab})⁻¹``).
+
+
+@_atoms
+def test_a_sign_a_substitution_makes_over_a_sign_is_folded(kind):
+    from jacopy.core.binding import instances
+
+    build, cls = ATOMS[kind]
+    x = FrameIndex("x")
+    assert substitute(Neg(build(2, "x")), x, FrameIndex("1")) == build(1, 2)       # −(−x_12) is x_12
+    assert substitute(Neg(build("x", 2)), x, FrameIndex("1")) == Neg(build(1, 2))  # a sign the caller wrote stays
+    assert substitute(Product(_F, Neg(build(2, "x"))), x, FrameIndex("1")) == Product(_F, build(1, 2))
+    # a sign over a sign the CALLER wrote is the caller's: a substitution that passes through it folds nothing
+    twice = Neg(Neg(Product(_F, build("x", 2))))
+    assert substitute(twice, x, FrameIndex("1")) == Neg(Neg(Product(_F, build(1, 2))))
+    # so does the substitution of an atom for an atom (no label is renamed, no atom's own sign is made)
+    assert substitute(Neg(_F), _F, Neg(_H)) == Neg(Neg(_H))
+    # the identity of a sum does not see it: the key encoder renames a name by a name, which makes no sign
+    assert _sum("c", (1,), Neg(Neg(build("c", 2)))) != _sum("c", (1,), build("c", 2))
+    # the members of a sum are read through the substitution
+    body = _inv(Neg(build(2, "c")))
+    found, complete = instances(_sum("c", (1,), body), 1, 8)
+    assert complete and [member for _assignment, member in found] == [_inv(build(1, 2))]
+
+
+@_names
+@_atoms
+def test_a_written_sign_over_a_member_is_read_at_the_member(kind, names):
+    # Σ_{c∈(2)} (−x_{c1})·(−x_{c1})⁻¹: the member is −(x_21) = −(−x_12) = x_12, a plain atom. The gate records
+    # the condition about x_12 (it was "(−(−x_12)) is nonzero", a compound base)
+    from jacopy.proof.result import undefined_goal
+
+    build, _ = ATOMS[kind]
+    inner = names[1]
+    lhs, rhs = _sum(inner, (2,), _bb(Neg(build(inner, 1)))), _sum(inner, (2,), _ONE)
+    assert undefined_goal(lhs, rhs, _REG) is None
+    for engine, res in _prove(lhs, rhs).items():
+        assert res.status != "INVALID" and not any("(-(-" in text for text in _nonzero(res)), (engine, _nonzero(res))
+        assert any(f"{build(1, 2)!r} is nonzero" in text for text in _nonzero(res)), (engine, _nonzero(res))
+
+
+@_atoms
+def test_the_sign_of_a_slot_exchange_leaves_an_integer_power(kind):
+    from jacopy.core.expr import Rational
+
+    build, _ = ATOMS[kind]
+    low, high = build("a", "b"), build("b", "a")
+    assert normalize_alternating(_inv(high), _REG) == Neg(_inv(low))
+    assert normalize_alternating(_inv(high, -2), _REG) == _inv(low, -2)
+    assert normalize_alternating(Power(high, Integer(3)), _REG) == Neg(Power(low, Integer(3)))
+    assert normalize_alternating(_inv(low), _REG) == _inv(low)
+    # under a sum the bound label stands first: the same rule, read where the power stands
+    assert normalize_alternating(_sum("z", None, _inv(build("m", "z"))), _REG) == \
+        _sum("z", None, Neg(_inv(build("z", "m"))))
+    # the sign over the alternating atom is the exchange whoever wrote it: the constructor's order of two
+    # positions (x_21 is −x_12), a caller's own sign
+    assert normalize_alternating(_inv(build(2, 1)), _REG) == Neg(_inv(build(1, 2)))
+    assert normalize_alternating(_inv(Neg(low)), _REG) == Neg(_inv(low))
+    assert normalize_alternating(_inv(Neg(low), -2), _REG) == _inv(low, -2)
+    # the law is the INTEGER one: a fractional or a symbolic exponent leaves the power as it is
+    assert normalize_alternating(Power(high, Rational(1, 2)), _REG) == Power(Neg(low), Rational(1, 2))
+    assert normalize_alternating(Power(high, Rational(-1, 3)), _REG) == Power(Neg(low), Rational(-1, 3))
+    assert normalize_alternating(Power(high, _F), _REG) == Power(Neg(low), _F)
+    # a sign over anything else is not an exchange: the inverse of the compound base it is written as
+    assert normalize_alternating(_inv(Neg(_F)), _REG) == _inv(Neg(_F))
+    assert normalize_alternating(_inv(Neg(Product(_F, low))), _REG) == _inv(Neg(Product(_F, low)))
+
+
+@_names
+@_atoms
+def test_a_verdict_about_an_exchanged_inverse_does_not_follow_the_names(kind, names):
+    build, _ = ATOMS[kind]
+    outer, inner, _third, _free = names
+    # x_AC·(x_CA)⁻¹ = −1 and its even twin: one of the two writings is out of the pass's order under every
+    # name set, and the goal closes under the caller's condition all the same
+    for lhs, rhs in ((Product(build(outer, inner), _inv(build(inner, outer))), Neg(_ONE)),
+                     (Product(build(inner, outer), _inv(build(outer, inner))), Neg(_ONE)),
+                     (Product(_inv(build(outer, inner), -2), Power(build(inner, outer), Integer(2))), _ONE),
+                     (Product(_inv(build(inner, outer), -2), Power(build(outer, inner), Integer(2))), _ONE)):
+        for engine, res in _prove(lhs, rhs).items():
+            assert res.status == "CLOSED" and res.closes_if == () and _nonzero(res), \
+                (kind, names, engine, lhs, res.status, res.reason)
+    # the false twins: the sign, the value
+    for lhs, rhs in ((Product(build(outer, inner), _inv(build(inner, outer))), _ONE),
+                     (Product(build(inner, outer), _inv(build(outer, inner))), _ONE),
+                     (Product(_inv(build(outer, inner), -2), Power(build(inner, outer), Integer(2))), Neg(_ONE))):
+        for engine, res in _prove(lhs, rhs).items():
+            assert res.status == "RESIDUAL" and res.closes_if == (), (kind, names, engine, lhs, res.status)
+
+
+@_names
+@_atoms
+def test_a_base_that_is_zero_through_an_exchanged_inverse_is_invalid_under_every_name_set(kind, names):
+    # (x_CA)⁻¹·x_AC + 1 is 0: the zero judgment's own normal form reads through the exchange (the law is declared
+    # domain-preserving), so the inverse of that base is INVALID whichever of the two writings is out of the
+    # order under the names at hand — not INVALID under one name set and RESIDUAL under another
+    build, _ = ATOMS[kind]
+    outer, inner, _third, _free = names
+    for first, second in ((outer, inner), (inner, outer)):
+        base = Sum(Product(_inv(build(second, first)), build(first, second)), _ONE)
+        for lhs, rhs in ((Product(_H, _inv(base)), Product(_H, _inv(base))), (_bb(base), _ONE)):
+            for engine, res in _prove(lhs, rhs).items():
+                assert res.status == "INVALID", (kind, names, engine, lhs, res.status, res.reason)
+    # under two sums the member is ((−x_12)⁻¹·x_12 + 1): there the sign is the constructor's order of two
+    # positions, and it leaves the power as the pass's own does — the member is shown zero, the goal is INVALID
+    # (not a RESIDUAL whose body the engine then reads as 0·0⁻¹)
+    base = Sum(Product(_inv(build(inner, outer)), build(outer, inner)), _ONE)
+    lhs, rhs = _sums(outer, (1,), inner, (2,), _bb(base)), _sums(outer, (1,), inner, (2,), _ONE)
+    for engine, res in _prove(lhs, rhs).items():
+        assert res.status == "INVALID" and "the member " in res.reason, (kind, names, engine, res.status, res.reason)
+    closed = Sum(Product(_inv(build(2, 1)), build(1, 2)), _ONE)
+    for engine, res in _prove(Product(_H, _inv(closed)), Product(_H, _inv(closed))).items():
+        assert res.status == "INVALID", (kind, engine, res.status, res.reason)
 
 
 # ------------------------------------------------------------------ #

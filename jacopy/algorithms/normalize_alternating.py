@@ -341,6 +341,49 @@ def _leaf_slot_order(expr: Expr, registry) -> Expr:
     return canonicalize_by_symmetry(expr, registry)
 
 
+def _exchange_sign_out(old: Expr, new: Expr, registry) -> Expr:
+    """``new`` — the library power ``old`` with its edges in slot order — with the sign of a slot exchange out of
+    the power. When the base of ``new`` is a sign over a LEAF that declares an ALTERNATING slot symmetry
+    (``−γ^t_{ab}``: the coefficient ``γ^t_{ba}`` in slot order, whoever wrote the sign — this pass a moment ago
+    (:func:`_leaf_slot_order`), the constructor's order of two positions, a caller) and the exponent is an
+    integer numeral ``n`` (THE numeral reading), ``(−x)^n`` is ``(−1)^n·x^n``: ``−(x^n)`` for an odd ``n``,
+    ``x^n`` for an even one. The two are one value and are defined together; what changes is that the base is
+    the atom, and a judgment that reads a base by its edges (a plain base against a compound one:
+    :func:`jacopy.proof.kernel.power_domain.plain_base`) reads the same thing whichever of two exchangeable
+    labels the order judgment puts first.
+
+    The rewrite builds a power, so it DECLARES what it needs to THE central judgment, as every power rewrite of
+    the library does (:func:`jacopy.algorithms.canonicalize._admit`): the power as written (``old``) and the
+    power it creates are defined. The law is domain-preserving for an integer ``n`` — ``x^n`` is defined exactly
+    where ``(−x)^n`` is, and the written base is ``−x`` — so the created power's definedness is declared implied
+    by the written one's (:data:`jacopy.proof.judgment.IMPLIED_DEFINEDNESS_LAWS`): THE zero judgment's own
+    normal form reads through the exchange as the simplifier's step does, and a base that is zero by it is
+    shown zero under every name. Where the judgment admits nothing (an undefined power) the sign stays on the
+    base. Any other power is ``new`` itself: a sign over anything else (``(−f)^(−1)`` is the inverse of the
+    compound base it is written as), an exponent that is no integer numeral (a fractional or a symbolic one: the
+    law is not stated for it)."""
+    from jacopy.algorithms.base import pass_edges  # noqa: WPS433
+    from jacopy.algorithms.canonicalize import _admit, _PowerDefined  # noqa: WPS433 - THE judgment of a power rewrite
+    from jacopy.core.expr import Power  # noqa: WPS433
+    from jacopy.core.numeral import numeral_value  # noqa: WPS433
+    from jacopy.core.symmetry import symmetry_of  # noqa: WPS433
+
+    base = new.base
+    if type(base) is not Neg or pass_edges(base.arg):
+        return new
+    view = symmetry_of(base.arg, registry)  # a LIBRARY class's declaration only
+    if view is None or view.symmetry.kind != "alternating":
+        return new
+    exponent = numeral_value(new.exp)
+    if exponent.kind != "exact" or exponent.value.denominator != 1:
+        return new
+    core = Power(base.arg, new.exp)
+    if not _admit([_PowerDefined(old), _PowerDefined(core, implied_by=old)],
+                  "normalize_alternating._exchange_sign_out", within=(old,)):
+        return new
+    return Neg(core) if exponent.value.numerator % 2 else core
+
+
 def normalize_alternating(expr: Expr, registry=None) -> Expr:
     """Rewrite every :class:`MultiEval` with a declared slot symmetry
     (:func:`jacopy.core.symmetry.symmetry_of`) and every
@@ -366,11 +409,21 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     (:func:`_leaf_slot_order`; K-SAG F26 round 10e): an atom that carries
     index labels — ``γ^c_ab`` and ``γ̃_c^{ab}``, alternating in two labels,
     ``g^{ab}``, symmetric — keeps the labels in THE order judgment's order
-    where it stands. Its constructor writes that order where it is called;
-    an atom built outside a sum and then put under it (``γ^t_{bz}`` under
-    ``Σ_z``, where ``z`` is read by its binding position and stands first)
-    is put in order here, so the written form, and with it a verdict, does
-    not follow the dummy's name.
+    where it stands. Its constructor writes only the order the structure
+    gives (two positions, a label a sum of the site binds:
+    :func:`jacopy.core.binding.out_of_order`); an atom built outside a sum
+    and then put under it (``γ^t_{bz}`` under ``Σ_z``, where ``z`` is read
+    by its binding position and stands first), and an atom with two names
+    no sum binds (``γ^t_{ba}``), is put in order here, so the written form,
+    and with it a verdict, does not follow a name.
+
+    The sign of such an exchange does not stay on the base of an integer
+    power: ``(γ^t_{ba})⁻¹`` is ``−(γ^t_{ab})⁻¹``, and so is ``(−γ^t_{ab})⁻¹``
+    whoever wrote the sign over the alternating atom (the constructor's
+    order of two positions, a caller) (:func:`_exchange_sign_out`; K-SAG F26
+    round 10f). Left on the base it would turn a plain base into a compound
+    one — for one of two writings that differ only in their names — and
+    hide a base that is zero through the exchange from the zero judgment.
 
     A caller's subclass of a concrete library class (``MyPairing``,
     ``MyMultiEval``, ``MyWedge``) is rebuilt with its normalized edges,
@@ -389,8 +442,10 @@ def normalize_alternating(expr: Expr, registry=None) -> Expr:
     with pass_scope(expr):  # below a binder its variable orders by its binding position (F26-MEK item 7)
         new = tuple(normalize_alternating(e, registry) for e in old)
     rebuilt = rebuild(expr, new)
-    from jacopy.core.expr import Product  # noqa: WPS433
+    from jacopy.core.expr import Power, Product  # noqa: WPS433
 
+    if type(expr) is Power and type(rebuilt) is Power:
+        return _exchange_sign_out(expr, rebuilt, registry)
     if library_instance(rebuilt, (Wedge, Product)) and not library_rewrite_allowed(rebuilt):
         return rebuilt
     # an evaluation's slot order reads the head's RECORDED symmetry only (a registry declaration;

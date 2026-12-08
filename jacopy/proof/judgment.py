@@ -120,6 +120,7 @@ class PowerDefined(Requirement):
 #:   it declares (its requirements are the written factors only).
 IMPLIED_DEFINEDNESS_LAWS = {
     "canonicalize._canon_power": "(b^m)^n = b^(m*n), n an integer or with an odd denominator",
+    "normalize_alternating._exchange_sign_out": "(-b)^n = (-1)^n * b^n, n an integer: b^n is defined exactly where (-b)^n is",
 }
 
 

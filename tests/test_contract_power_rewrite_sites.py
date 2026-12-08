@@ -31,6 +31,8 @@ POWER_REWRITE_SITES = {
     ("algorithms/canonicalize.py", "_zero_power_admitted"),
     ("algorithms/canonicalize.py", "_merge_scalar_powers.flush"),
     ("algorithms/product_rule.py", "_power_rule"),
+    # the sign of a slot exchange leaves an integer power, (−x)^n = (−1)^n·x^n (K-SAG F26 round 10f)
+    ("algorithms/normalize_alternating.py", "_exchange_sign_out"),
 }
 #: sites that build a Power only as a PROBE for THE judgment (no rewrite). Empty since the correction round:
 #: the typing hands a caller's Power subclass to the judgment as it is (UNRECOGNIZED -> UNKNOWN, S-D)
@@ -736,7 +738,44 @@ def _check_nested_power_law():
     return checked
 
 
-_LAW_CHECKS = {"canonicalize._canon_power": _check_nested_power_law}
+def _check_exchange_sign_law():
+    """``(−b)^n`` against ``(−1)^n·b^n`` for an INTEGER ``n``, negative ones and ``b = 0`` included: the two
+    sides are defined at the same points (both undefined at ``b = 0`` for a negative ``n``) and are one value
+    there."""
+    import sympy
+
+    from jacopy.oracle.pointwise import real_power
+
+    checked = undefined = 0
+    for n in (Fraction(k) for k in range(-5, 6)):
+        for b in (sympy.Integer(-8), sympy.Integer(-1), sympy.Rational(-1, 4), sympy.Integer(0),
+                  sympy.Rational(1, 4), sympy.Integer(1), sympy.Integer(8)):
+            written, created = real_power(-b, n), real_power(b, n)
+            assert (written is None) == (created is None), (b, n)  # defined together, in both directions
+            if written is None:
+                assert b == 0 and n < 0, (b, n)
+                undefined += 1
+                continue
+            assert sympy.simplify(written - sympy.Integer(-1) ** int(n) * created) == 0, (b, n)
+            checked += 1
+    assert undefined == 5  # the five negative exponents at b = 0
+    return checked
+
+
+_LAW_CHECKS = {"canonicalize._canon_power": _check_nested_power_law,
+               "normalize_alternating._exchange_sign_out": _check_exchange_sign_law}
+
+
+def test_the_exchange_sign_law_is_not_stated_for_a_fractional_exponent():
+    """The law the slot-order pass uses is the integer one. For a fractional exponent the two sides are not
+    defined together (``(−b)^(1/2)`` at ``b = −1`` against ``b^(1/2)``), so the pass leaves such a power — and
+    one with a symbolic exponent — as it is (``tests/test_contract_index_atom_names.py``)."""
+    import sympy
+
+    from jacopy.oracle.pointwise import real_power
+
+    b, half = sympy.Integer(-1), Fraction(1, 2)
+    assert real_power(-b, half) is not None and real_power(b, half) is None
 
 
 def test_every_implied_definedness_law_is_sound_on_the_pointwise_oracle():

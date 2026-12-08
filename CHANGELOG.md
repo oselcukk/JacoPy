@@ -30,6 +30,21 @@ of commit `0b00e1b` (2026-09-30).
   `γ^1_11·(γ^1_11)⁻¹ = 1` closed under the record "γ^1_11 is nonzero". The class call now gives `Integer(0)`, as
   the factory and a substitution do (one place: `_canonical` / `_canonical_tilde`), and a saved node with two
   equal alternating labels is not restored.
+- The sign of an exchange no longer lands on the base of an inverse by accident. A sign a label substitution
+  makes under a sign the caller wrote is folded (`(−γ^1_{2c})[c := 1]` is `γ^1_12`, not `−(−γ^1_12)`:
+  `jacopy.core.binding.substitute`), so a member of a sum that is a plain atom is judged as one. In the
+  simplifier's normal form a sign over an alternating index atom that is the base of an integer power leaves the
+  power, whoever wrote it — the slot-order pass, the constructor's order of two positions, a caller
+  (`(γ^c_{ba})⁻¹` and `(−γ^c_{ab})⁻¹` are `−(γ^c_{ab})⁻¹`: `jacopy.algorithms.normalize_alternating`), so
+  `γ^c_{ab}·(γ^c_{ba})⁻¹ = −1` closes under the caller's condition whichever of the two names the order puts
+  first. A goal that WRITES the inverse of `−γ^c_12` still states the condition on that compound base
+  (`RESIDUAL`, closes if). The rewrite is a power rewrite like the
+  others: it declares the written and the created power to the central judgment, and the law
+  `(−b)^n = (−1)^n·b^n` for an integer `n` is listed as domain-preserving
+  (`jacopy.proof.judgment.IMPLIED_DEFINEDNESS_LAWS`, checked on the pointwise oracle with negative exponents and
+  `b = 0`), so the zero judgment reads through it too: the inverse of `(γ^c_{ba})⁻¹·γ^c_{ab} + 1` is `INVALID`
+  under every name. It does not fire for a fractional or a symbolic exponent, nor for a sign over anything but
+  an alternating index atom: `(−f)⁻¹` is still the inverse of a compound base.
 
 ### Fixed (K-SAG Phase 2.6, joint branch, fix round 10e: a power is judged where it stands)
 

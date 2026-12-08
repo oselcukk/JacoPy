@@ -388,7 +388,12 @@ def substitute(expr: Expr, var: Atom, value: Expr) -> Expr:
     nothing changes — in particular when ``var`` carries a POSITION: a
     position is a constant, it is no variable of any expression
     (:func:`free_vars`), so nothing is substituted for it (the indexed
-    atoms' own renaming reads it the same way)."""
+    atoms' own renaming reads it the same way).
+
+    A label put for a name may turn an indexed atom into its signed
+    canonical form (``γ^1_{2c}[c := 1]`` is ``−γ^1_12``). Under a sign the
+    caller wrote, the two signs are the atom itself: ``(−γ^1_{2c})[c := 1]``
+    is ``γ^1_12``, not ``−(−γ^1_12)`` (:func:`_signed_under_a_sign`)."""
     if not isinstance(expr, Expr) or not isinstance(value, Expr):
         raise JacoPyTypeError("substitute expects Exprs")
     bv = binder_var(var)
@@ -452,8 +457,26 @@ def _subst(node, var, bv, value, value_free, memo):
             # idempotent, so its slot walk repeating the rename is harmless)
             out = out.substitute_atom(var, value)
         return out
-    new_edges = tuple(_subst(e, var, bv, value, value_free, memo) for e in edges(node))
+    old_edges = edges(node)
+    new_edges = tuple(_subst(e, var, bv, value, value_free, memo) for e in old_edges)
+    if bv.sort == "index" and len(old_edges) == 1:
+        folded = _signed_under_a_sign(node, old_edges[0], new_edges[0])
+        if folded is not None:
+            return folded
     return rebuild(node, new_edges)
+
+
+def _signed_under_a_sign(node: Expr, old: Expr, new: Expr) -> Optional[Expr]:
+    """``x`` for ``node = −old`` when the renaming of a label turned ``old`` into ``new = −x``: the sign the
+    substitution made (an indexed atom's canonical sign: ``γ^1_{2c}[c := 1]`` is ``−γ^1_12``) under the sign
+    that stood over it is the atom itself. ``None`` for anything else — in particular for a sign over a sign the
+    CALLER wrote (``old`` is a sign already: the substitution made none, and ``−(−f)`` and ``f`` stay the two
+    nodes they are, for the identity of a sum too) and for a caller's own sign class."""
+    from jacopy.core.expr import Neg  # noqa: WPS433
+
+    if type(node) is Neg and type(new) is Neg and type(old) is not Neg:
+        return new.arg
+    return None
 
 
 def substitute_pattern(node: Expr, pattern: Expr, value: Expr) -> Expr:
