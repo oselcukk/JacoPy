@@ -388,6 +388,10 @@ ALLOWED_ZERO_DROPS = {
         "Σ_a 0 = 0: the body is the numeral 0, only the binder is dropped",
     ("central/calculus/indexed_rules.py", "IndexedSumLinearityDefinition.rewrite", "drop: body == Integer(0)"):
         "Σ_a 0 = 0: the body is the numeral 0, only the binder is dropped",
+    ("central/calculus/indexed_rules.py", "KroneckerDeltaValueDefinition._value",
+     "drop: not up.is_position and (not low.is_position) and _bound_apart(up, low)"):
+        "δ^a_b = 0 for two names bound over disjoint ranges of positions: the VALUE of the delta, read from its "
+        "two labels (the test asks whether a label is a position; no term beside a numeric zero is dropped)",
     ("central/calculus/slot_rules.py", "TrivialZeroSumDefinition", "rule: matches a zero operand, rewrites to 0"):
         _NUMERAL + ": a sum of numeral zeros (up to Neg)",
     ("central/objects/endomorphism.py", "EndoLinearityDefinition.rewrite", "drop: arg == Integer(0)"): _SINGLE + " (A(0))",

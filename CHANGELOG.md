@@ -11,6 +11,67 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Changed (K-SAG Phase 2.6, lane T, the delta object round: the Kronecker delta and the indexed sum are the same in every engine)
+
+- **`δ^a_b` and `δ^b_a` are one object.** `KroneckerDelta` is the delta of the unordered pair of its labels
+  (equal, one hash); each is shown as it was written. Their equality is no rule and no proof step:
+  `prove(δ^a_b, δ^b_a)` closes with an empty chain on every engine.
+- **The rules of the index objects are registered in one place.**
+  `jacopy.central.calculus.indexed_rules.index_object_rules(registry)` is the one list — the delta's value
+  (`KroneckerDeltaValueDefinition`), its idempotence (new: `KroneckerDeltaIdempotenceDefinition`:
+  `δ·δ = δ`, `δ^n = δ` for `n ≥ 2`, `δ^a_1·δ^a_2 = 0`), the sum's linearity
+  (`IndexedSumLinearityDefinition`), the contraction `Σ_s δ^s_c·t(s) = t(c)`
+  (`KroneckerContractionDefinition`) and the evaluation of a sum (`IndexedSumEvalPushInDefinition`) — and the
+  three root engines register it (`default_engine`, `tangent_engine`, `algebroid_engine`), together with
+  frame duality `⟨e^a, e_b⟩ = δ^a_b` (`FrameDualityDefinition`; new in the default and the algebroid engine).
+  Every engine built from a root holds all of it; the metric-affine package no longer registers the sum
+  rules by hand (`metric_affine_engine`, the modified / E-Cartan / admissibility engines). Before, the
+  identities of the delta closed or not according to the engine: `Σ_{s∈e} δ^s_a·T(s) = T(a)` only on the
+  metric-affine family, `⟨e^1, e_2⟩ = 0` not without an engine. An `ExpansionEngine([])` built from nothing
+  still holds nothing. Rule order of an engine changes accordingly (in `metric_affine_engine` the three sum
+  rules stand right after the value rule, before the package's own rules).
+- **A frame of declared rank is counted.** `jacopy.core.index.count(Frame(dim=n))` is `n` (it was `None`: "a
+  frame is not counted"), so `Σ_{a∈e} f = n·f`, `Σ_{a∈e} δ^a_a = n` and `Σ_{a∈e} 1 = n` close. A frame whose
+  rank is not declared is still not counted.
+- **The delta's value reads more of what the sums around it say.** A position outside the range of the sum
+  that binds the other label — also a frame: below its first position, or beyond its declared rank
+  (`Σ_{s∈e} δ^s_7 = 0` for rank 3) — and two labels bound over disjoint ranges of positions
+  (`Σ_{a∈(1,2)} Σ_{b∈(3,4)} δ^a_b = 0`) give `0`. The rule's name (the text of its proof step) says so.
+- **The sum rules fire on typed sites only**, like every library rule (they were exempt as "structural"):
+  `Σ_{j∈()} ⟨e^1, e^2⟩` (a pairing of two 1-forms) is not rewritten.
+- **The contraction leaves a conditional family alone.** `Σ_s δ^s_c·t(s) → t(c)` does not fire where `t`
+  holds a negative or symbolic power that depends on `s`: `Σ_{c∈(1,n)} δ^1_c·(δ^1_c)⁻¹ = Σ_{c∈(1,n)} 1`
+  closes under its recorded condition by expansion too on the metric-affine engine (it closed only by
+  search there).
+- **A sum over the unrestricted range** (`IndexedSum(dummy, None, body)`: no range given, it may be a series):
+  `Σ_s 0 = 0` closes on every engine (it closed only on the metric-affine family); nothing else is read of
+  such a sum. The linearity rule no longer splits it (`Σ_s (a + b)`), negates it or pulls a factor out of
+  it, which it did on the metric-affine family.
+- **A zero factor is not pulled out of a sum.** `Σ_s 0·t(s)` stays as it is (a finite sum of typed zeros,
+  read by the kernel's zero judgment); the linearity rule made it `0·Σ_s t(s)` on the metric-affine family.
+- **The kernel's zero judgment reads a sum over an explicit range as a finite sum**
+  (`Σ_{s∈(1,3)} 0` is `0` on every path and engine); the unrestricted range is still not judged there.
+- **`ComponentInput.evaluate` asks the definitional rules first.** The delta's value rule, the Kronecker
+  contraction and the inverse-metric contraction stand before the data set's own rules (unroll, substitute,
+  "concrete basis positions"): `δ^1_2 = 0` no longer records the data set's assumption, and
+  `Σ_s δ^s_a·T(s)`, `Σ_s g^{as} g(e_s, e_b)` are contracted instead of unrolled.
+- `KroneckerDelta(a, a)` (the atom built past the constructor) keeps its class under a renaming of its name,
+  so its value is read under a sum too (`Σ_{a∈e} KroneckerDelta(a, a) = n`).
+
+### Fixed (K-SAG Phase 2.6, lane T, the delta object round)
+
+- **The library zero judgment never rests on the free-index convention.** With the contraction in the
+  tangent engine, `jacopy.proof.result.library_reading` read `Σ_{s∈e} δ^s_c` as the number `1` for a name `c`
+  the base leaves free (the contraction takes such a name for an index of the frame and records that as a
+  requirement of its step; the judgment's reads are no requirement). A normalization step that rests on a
+  hypothesis about an index the base leaves free now shows no number: the base is read as it stands, as
+  before this round.
+- **A free name of a caller's node is not captured by a sum.** A caller's subclass of a library class that
+  stands beside a sum and holds, free, the name the sum binds was shown to the rules as a placeholder free of
+  that name; the evaluation push-in moved it into the sum without renaming the sum apart
+  (`⟨Σ_s ω_s, MyE_s⟩ = Σ_s ⟨ω_s, MyE_s⟩` closed on the engines that held the rule). The placeholder
+  abstraction refuses such a site (`jacopy.proof.operand_abstraction`); it stays inert.
+
 ### Fixed (K-SAG Phase 2.6, core round: small kernel defects from the paper findings)
 
 - **A chain a verdict was read from no longer changes** (mk-A1). `show_equal` returned a mutable
