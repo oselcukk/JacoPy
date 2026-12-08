@@ -346,6 +346,12 @@ def _rebuild_unsealed(cls, state):
     return new
 
 
+#: class name -> the classes of that name marked :attr:`Definition.accepted_theorem`
+#: or :attr:`Definition.cited_theorem` (filled by ``Definition.__init_subclass__``;
+#: the lookup honours a LIBRARY class only)
+_ACCEPTED_THEOREMS: dict = {}
+
+
 class Definition(ABC, metaclass=_RuleMeta):
     """A single rewrite rule keyed to a local pattern.
 
@@ -491,6 +497,11 @@ class Definition(ABC, metaclass=_RuleMeta):
             from jacopy.bibliography import check_source
 
             check_source(src)
+        if cls.accepted_theorem is True or cls.cited_theorem is True:
+            mod = cls.__module__
+            if isinstance(mod, str) and (mod == "jacopy" or mod.startswith("jacopy.")):
+                # a candidate only: the lookup honours a verified LIBRARY class (accepted_theorem_note)
+                _ACCEPTED_THEOREMS.setdefault(cls.__name__, []).append(cls)
 
     #: A LIBRARY theorem the engine cites WITHOUT a derivation to inline (K-SAG
     #: F25-4, C M-2): theorem-tagged, but its general proof is not mechanized
@@ -500,6 +511,25 @@ class Definition(ABC, metaclass=_RuleMeta):
     #: reads as derived from foundations. Honoured on library classes only (a
     #: caller's class states its theorem with a builder).
     cited_theorem = False
+
+    #: A LIBRARY rule that states a THEOREM the library accepts without
+    #: deriving it (K-SAG F26 labelling round): written as a rewrite rule, but
+    #: mathematically a theorem. Every result whose chain fires it lists an
+    #: ``accepted`` requirement naming the rule (:func:`accepted_theorem_note`):
+    #: the result relies on it; the chain does not prove it. Display and record
+    #: only: the verdict, the step's tag and role, the kernel and every citation
+    #: check are unchanged. A rule with :attr:`cited_theorem` is an accepted
+    #: theorem too. Honoured on library classes only. A rule may name the cases
+    #: the library derives separately (:meth:`accepted_case`).
+    accepted_theorem = False
+
+    @classmethod
+    def accepted_case(cls, site):
+        """``None``, or the library prover that derives the case at ``site``
+        separately (an accepted theorem the library proves for some cases):
+        named in the ``accepted`` requirement's text, never a verification
+        input."""
+        return None
 
     @property
     def key(self):
@@ -1069,6 +1099,52 @@ def cited_theorem_note(d) -> str:
     else:
         cited = "none recorded"
     return f"cited theorem, no derivation inlined: {d.name}; literature citation: {cited}"
+
+
+#: The user-visible text of an accepted theorem (K-SAG F26 labelling round), kept
+#: in ONE place: the ``accepted`` requirement reads ``accepted: <rule name>
+#: (ACCEPTED_THEOREM_TEXT[; ACCEPTED_CASE_TEXT][; literature: …])``; the summary's
+#: first line adds ACCEPTED_SUMMARY_TEXT — after ACCEPTED_NO_CALLER_TEXT when the
+#: result lists nothing else (an accepted theorem is not an assumption of the
+#: caller: the caller declared nothing).
+ACCEPTED_THEOREM_TEXT = "a theorem the library accepts; not derived in this chain"
+ACCEPTED_CASE_TEXT = "this case is proved separately by {prover}"
+ACCEPTED_NO_CALLER_TEXT = "no assumptions of the caller"
+ACCEPTED_SUMMARY_TEXT = "rests on {n} accepted library theorem(s), not derived in this chain"
+
+
+def accepted_theorem_note(step) -> Optional[str]:
+    """The ``accepted`` requirement's text for a step fired by a LIBRARY rule
+    marked :attr:`Definition.accepted_theorem` (or :attr:`Definition.cited_theorem`),
+    else ``None``. Recognised by the step's SEALED rule key, whose first element
+    is the rule's class name (a caller's rule's key names the caller's class: it
+    never matches); never by a display name."""
+    from jacopy.core.trust import is_library_class
+    from jacopy.core.trust import key_of
+
+    key = key_of(step)
+    if type(key) is not tuple or not key or type(key[0]) is not str:
+        return None
+    for cls in _ACCEPTED_THEOREMS.get(key[0], ()):
+        if is_library_class(cls):
+            break
+    else:
+        return None
+    text = f"{step.rule} ({ACCEPTED_THEOREM_TEXT}"
+    try:
+        prover = cls.accepted_case(step.before)
+    except Exception as exc:  # noqa: BLE001 - reading the case decides nothing: no case named
+        if caller_interrupt(exc):
+            raise
+        prover = None
+    if prover:
+        text += "; " + ACCEPTED_CASE_TEXT.format(prover=prover)
+    source = cls.source
+    if source is not None and not hasattr(type(source), "__get__"):
+        from jacopy.bibliography import in_text
+
+        text += f"; literature: {in_text(source)}"
+    return text + ")"
 
 
 def _step_role(d: Definition, tag: str) -> str:
