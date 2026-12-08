@@ -645,7 +645,7 @@ def negated_instance(thm, engine, registry):
     from jacopy.proof.theorems import Theorem
 
     try:
-        rec = negated(thm, registry=registry, declared=citing_rules(engine))
+        rec = negated(thm, name=thm.name + "_neg", registry=registry, declared=citing_rules(engine))
     except ProofFailure:
         return None
     if rec is None:

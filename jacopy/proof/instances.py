@@ -156,16 +156,17 @@ def _at_root(name, face, zero, rules, *, registry=None, statement=None, source=N
                    generality="instance", source=source).with_structural_requires(registry)
 
 
-def negated(theorem, *, registry=None, declared: Sequence = (), name: Optional[str] = None):
+def negated(theorem, *, name: str, registry=None, declared: Sequence = ()):
     """``−lhs = 0`` (``−lhs`` simplified) from ``theorem`` (``lhs = 0``), by
     :func:`zero_in_face` over the simplifier alone: the simplification
     cited backwards, ``theorem`` inside the negation, ``−0 → 0``.
-    ``declared``: the declaration rules the theorem's citation needs (those
-    of the engine that will cite the result). ``None`` when ``−lhs``
-    simplifies to 0."""
+    ``name``: the caller's name for the new record (a record's name is
+    only displayed here). ``declared``: the declaration rules the theorem's
+    citation needs (those of the engine that will cite the result).
+    ``None`` when ``−lhs`` simplifies to 0."""
     from jacopy.core.expr import Neg
     from jacopy.proof.expansion import ExpansionEngine
 
-    return zero_in_face(name or f"{theorem.name}_neg", Neg(theorem.lhs), [theorem],
+    return zero_in_face(name, Neg(theorem.lhs), [theorem],
                         engine=ExpansionEngine([], registry=registry), registry=registry, extra=declared,
                         statement=f"−({theorem.statement})", source=theorem.source)
