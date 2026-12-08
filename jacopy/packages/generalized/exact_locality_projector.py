@@ -375,7 +375,7 @@ def _check_section_inputs(U, V, omega, eta, h, g, registry) -> None:
 
 _STATEMENT_LINEAR_LOCALITY_PROJECTOR_FAMILY = (
     "P_C(U,ω) = (0, ω + C(U,·)), for the bundle map C: TM → T*M ((0,2)-tensor) given "
-    "(an opaque C stands for any, a concrete C only for itself), passes the six "
+    "(an opaque C stands for every bundle map, a concrete C only for itself), passes the six "
     "locality-projector checks on TM ⊕ T*M with ρ(U,ω) = U: C∞-linear, image in "
     "ker ρ, absorbs coboundary values, idempotent, identity on ker ρ"
 )
@@ -423,7 +423,7 @@ def prove_linear_projector_is_a_locality_projector(
 
 
 _STATEMENT_B_FIELD_LOCALITY_PROJECTOR = (
-    "P_B(U,ω) = (0, ω + ι_U B), for the 2-form B given (an opaque B stands for any, "
+    "P_B(U,ω) = (0, ω + ι_U B), for the 2-form B given (an opaque B stands for every 2-form, "
     "a concrete B only for itself), passes the six locality-projector checks on "
     "TM ⊕ T*M with ρ(U,ω) = U (C∞-linear, im ⊂ ker ρ, absorbs coboundary values, "
     "idempotent, identity on ker ρ) — the antisymmetric subfamily of the P_C family"
