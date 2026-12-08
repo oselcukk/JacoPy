@@ -114,9 +114,48 @@ of commit `0b00e1b` (2026-09-30).
   and where the range is not read: a frame of undeclared rank, a name only a `δ` carries, or more members than the
   64 the member judgment reads. Two or more conditions that share a name and were not read together add one
   `caller` record that says so and why ("… are defined together for some value of n: not tested (…)").
-- Only the goal's own powers are read together; a condition born in the chain or inherited from a cited theorem
-  is judged alone, as before.
+- The gate reads the goal's own powers together; a condition born in the chain or inherited from a cited theorem
+  is read with them by the kernel (fix round 10h, below).
 - New: `jacopy.proof.kernel.power_domain.conditions_together` (and its result type `Together`).
+
+### Fixed (K-SAG Phase 2.6, fix round 10h: the conditions a result carries are read together)
+
+- **A result whose denominator conditions hold together for no value of a free index name is `INVALID`, also when
+  the conditions are born in the chain or inherited from a cited theorem.** Round 10g reads the powers the goal
+  itself holds. With a caller's rule `ia_nk := (γ^1_nk)⁻¹` the goal `ia_n1·γ^1_n1·ia_n2·γ^1_n2 = 1` holds no
+  power: the two inverses appear where the rule is opened, and on a frame of rank 2 the goal closed with the
+  records "γ^1_n1 is nonzero" and "γ^1_n2 is nonzero" side by side. The same held for a condition that reaches
+  the result as the record of a cited theorem (`u_n1 = 1`, proved under "γ^1_n1 is nonzero", cited in
+  `u_n1·γ^1_n2·(γ^1_n2)⁻¹ = 1`), where the verdict also depended on whether the theorem or the rule was
+  registered first. The kernel (`certify`) now reads the records of the result together, with the kernel of
+  round 10g (`conditions_together`, unchanged): a set no value of the names it shares satisfies makes the result
+  `INVALID` ("the proof rests on (γ^1_n1**-1) and (γ^1_n2**-1), which are defined together for no value of n:
+  at n = 1, …"). One record is read the same way (a condition born in the chain on a frame of rank 1).
+- **Which records are conditions on one variable is read off the structure, never off the text of a name.** A
+  record is read when every index name of its power is free in the goal, no binder of the goal or of an object
+  the chain passes through binds one of them, and — for a record only a cited theorem carries — the cited
+  statement leaves them free (a citation matches its site without renaming). A set of records that share a name
+  and hold a record this rule leaves out is not refused; the result gets one `caller` record that says the set
+  was not read together, and why.
+- **The condition of a theorem cited under a sum is about the bound variable, whatever the goal's free index is
+  called.** `γ^1_n2·(γ^1_n2)⁻¹·Σ_{n∈e} u_n1 = γ^1_n2·(γ^1_n2)⁻¹·Σ_{n∈e} 1` closed (the member `n = 1` of the sum
+  is `u_11`, no object), and the same goal with the free index written `m` did not: the inherited record
+  "γ^1_n1 is nonzero" was taken for a condition on the goal's own `n` because the two names are one text. Where
+  a citation stands is now read off the chain (`standing_requirements`): a record cited under a binder of one of
+  its names, or about a name the cited statement does not hold, has no standing it was judged at, and the
+  result closes only under it (`RESIDUAL`, `closes_if`), under every naming. A citation that stands free keeps
+  its verdict, also beside a sum that binds a variable of the same name.
+- The record of a set that was not read together (a frame of undeclared rank, more members than the 64 that are
+  read) names its powers and its names in an order no renaming changes; before, the order followed the order
+  the powers were written in, and the record changed with the names.
+- Reading a member leaves no record about the member: after round 10g a closed result about a caller's atom
+  (`kedi_n1·(kedi_n1)⁻¹ = 1`) carried the class declarations of `kedi_2,1`, an object the goal does not hold.
+  The members are now read in an evidence scope (`jacopy.core.registry.EVIDENCE_SCOPE_CALLERS` lists
+  `conditions_refuted`).
+- Not covered: a chain that never opens the definition that carries the power meets no condition (a search that
+  closes `h·ia_n1·ia_n2 = ia_n2·h·ia_n1` by the order of the factors); the names of a record inherited through
+  two citations are checked against the statement the chain cites, not against the one that theorem cited.
+- New: `jacopy.proof.result.records_refuted`.
 
 ### Fixed (K-SAG Phase 2.6, joint branch, fix round 10f: an index atom never follows a name)
 

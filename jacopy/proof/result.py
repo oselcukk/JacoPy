@@ -1610,8 +1610,7 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, engine=None):
     for side, p, v in pending:
         note_user_assumption(p, v.condition)
     for found in untested:
-        note_user_assumption(found.powers, f"are defined together for some value of {', '.join(found.names)}: "
-                                           f"not tested ({found.untested})")
+        note_user_assumption(found.powers, _untested_statement(found.names, found.untested))
     return None
 
 
@@ -1619,30 +1618,44 @@ def undefined_goal(lhs: Expr, rhs: Expr, registry=None, *, engine=None):
 TOGETHER_SHOWN = 4
 
 
-def conditions_refuted(powers, registry, engine, untested: list, reason_of) -> Optional["GateReason"]:
-    """THE set judgment of the conditions a goal's powers carry (K-SAG F26 round 10g;
+def conditions_refuted(powers, registry, engine, untested: list, reason_of,
+                       held: str = "the goal holds") -> Optional["GateReason"]:
+    """THE set judgment of the conditions a set of powers carries (K-SAG F26 round 10g;
     :func:`~jacopy.proof.kernel.power_domain.conditions_together`, FULL mode, the proving engine's zero query
     asked of a member as :func:`undefined_goal` asks it of a power as written): the reason of the first set of
     ``powers`` that no value of the free index names they share satisfies — at every member of the names' range
     one of them is undefined, and the reason names it member by member (the first :data:`TOGETHER_SHOWN`) — or
     ``None``. A :class:`GateReason`: it carries the records an engine's zero rests on. ``reason_of(member,
     verdict)`` words why a member is undefined. ``untested`` is filled with the sets that were not read: their
-    verdict stays, and the gate records why.
+    verdict stays, and the caller records why. ``held`` words whose powers they are.
 
-    Only the goal's own powers are read together. A condition born in the chain, or inherited from a cited
-    theorem, is a record of the result and is judged alone (:func:`_refuted_requirement`): the names of an
-    inherited record are the cited statement's."""
+    Two readers (K-SAG F26 round 10h): the gate reads the goal's own powers (:func:`undefined_goal`), the kernel
+    the records of the result — a condition born in the chain, or inherited from a cited theorem
+    (:func:`records_refuted`).
+
+    The members are read in an EVIDENCE scope (:func:`~jacopy.core.registry.evidence_reads`; round 10h): what
+    the reading of a member asks — the declarations of ``kedi_2,1``, a member of ``kedi_n1`` the claim does not
+    hold — is no requirement of the claim. A reading that refutes nothing changes no verdict, and one that
+    refutes carries what it rests on in its reason (:func:`gate_requires`).
+
+    A set that was not read is named in an order no renaming changes (:func:`_structural_order`): its record
+    is the same record under every naming of the free indices."""
     from jacopy.core.numeral import written
+    from jacopy.core.registry import evidence_reads
     from jacopy.proof.judgment import FULL
     from jacopy.proof.kernel.power_domain import conditions_together
 
     by_engine = None if engine is None else (lambda member: engine_zero_reason(member, registry, engine))
     refuted = None
-    for found in conditions_together(powers, registry, mode=FULL, zero_by_engine=by_engine):
-        if found.refuted:
-            refuted = refuted or found
-        else:
-            untested.append(found)
+    with evidence_reads():
+        for found in conditions_together(powers, registry, mode=FULL, zero_by_engine=by_engine):
+            if found.refuted:
+                refuted = refuted or found
+            else:
+                # read again in the structural order: the kernel names a set in the order its powers come
+                again = conditions_together(_structural_order(found.powers), registry, mode=FULL,
+                                            zero_by_engine=by_engine)
+                untested.extend(again if len(again) == 1 and again[0].untested is not None else (found,))
     if refuted is None:
         return None
     parts, rests = [], []
@@ -1654,10 +1667,210 @@ def conditions_refuted(powers, registry, engine, untested: list, reason_of) -> O
                          + (why if why is not None else reason_of(member, verdict)))
     if len(refuted.witnesses) > len(parts):
         parts.append(f"… ({len(refuted.witnesses)} members in all, a power undefined at each)")
-    held = " and ".join(dict.fromkeys(written(p) for p in refuted.powers))
+    shown = " and ".join(dict.fromkeys(written(p) for p in refuted.powers))
     defined = "are defined together" if len(refuted.powers) > 1 else "is defined"
-    return GateReason(f"the goal holds {held}, which {defined} for no value of {', '.join(refuted.names)}: "
+    return GateReason(f"{held} {shown}, which {defined} for no value of {', '.join(refuted.names)}: "
                       f"{'; '.join(parts)}", tuple(dict.fromkeys(rests)))
+
+
+def _untested_statement(names, why: str) -> str:
+    """The statement of the record of a set of conditions that was not read together (K-SAG F26 rounds 10g,
+    10h): one wording for the gate's record and the kernel's."""
+    return f"are defined together for some value of {', '.join(names)}: not tested ({why})"
+
+
+def _structural_order(powers) -> tuple:
+    """``powers`` — conditional powers that share free index names — in an order no renaming of those names
+    changes (K-SAG F26 round 10h). A name is ranked by where it stands: the class of every node that carries it
+    free and its place among that node's labels, a position read as itself and every other name as one name. A
+    power is then placed by the nodes that carry its names, each name read as its rank. Nothing reads the text
+    of a name, and nothing the order the powers were met in — that order follows how the expression is written
+    and sorted. Powers this reading does not tell apart are placed by their text."""
+    from jacopy.core.binding import _index_labels  # noqa: WPS450 - THE reading of labels
+    from jacopy.core.index import name_texts
+    from jacopy.core.numeral import written
+    from jacopy.proof.kernel.power_domain import _free_label_sites  # noqa: WPS450 - the free labels of a power
+
+    powers = tuple(powers)
+    try:
+        sites = [tuple(_free_label_sites(p)) for p in powers]
+    except JacoPyError:  # names that cannot be read (an expression too deep to walk): the order they came in
+        return powers
+    free: dict = {}  # id of a node -> the names it carries free
+    carried: dict = {}  # a name -> the nodes that carry it free
+    for found in sites:
+        for name, node in found:
+            free.setdefault(id(node), set()).update((name,))
+            carried.setdefault(str(name), []).append(node)
+
+    def shape(node, read):
+        # a node: its class and its labels — a position as its text, a free name through ``read``, a bound name
+        labels = _index_labels(node)
+        bound = set(name_texts(labels)) - free[id(node)]
+        return (type(node).__module__, type(node).__qualname__,
+                tuple((1, read(x)) if str(x) in free[id(node)] else (2, 0) if str(x) in bound else (0, x)
+                      for x in labels))
+
+    def alone(name):
+        mine = {name: 0}
+        return lambda x: mine.get(str(x), 1)
+
+    standing = {name: tuple(sorted(shape(node, alone(name)) for node in nodes)) for name, nodes in carried.items()}
+    levels = sorted(set(standing.values()))
+    rank = {name: levels.index(where) for name, where in standing.items()}
+    placed = [tuple(sorted({id(node): shape(node, lambda x: rank[str(x)]) for _name, node in found}.values()))
+              for found in sites]
+    # powers the reading does not tell apart (two exponents of one base): by their text, so that one set has one
+    # order wherever it is read
+    return tuple(powers[i] for i in sorted(range(len(powers)), key=lambda i: (placed[i], written(powers[i]), i)))
+
+
+def _power_condition(fact) -> bool:
+    """Is ``fact`` a caller condition a judge recorded about a power — as written, a member, or a family (the
+    subjects :func:`~jacopy.proof.kernel.power_domain.power_conditions` records a condition with)?"""
+    from jacopy.core.expr import Power
+    from jacopy.core.trust import UserDeclaration
+    from jacopy.proof.kernel.power_domain import family_power
+
+    return (type(fact) is UserDeclaration and fact.attr is None and isinstance(fact.statement, str)
+            and (type(fact.subject) is Power or family_power(fact.subject) is not None))
+
+
+def _bound_index_names(expressions) -> set:
+    """The index variables some binder binds anywhere in ``expressions`` (read off the binder nodes)."""
+    from jacopy.core.binding import binder_var, is_binder
+
+    out: set = set()
+    for e in expressions:
+        if isinstance(e, Expr):
+            out.update(binder_var(n.dummy) for n in _walk(e) if is_binder(n))
+    return {v for v in out if v.sort == "index"}
+
+
+def _chain_objects(lhs: Expr, rhs: Expr, steps) -> list:
+    """The two sides of a claim and the ends of every step of ``steps``, children included: the objects a chain
+    passes through, as stated."""
+    out = [lhs, rhs]
+
+    def collect(seq):
+        for s in seq:
+            out.extend((s.before, s.after))
+            collect(s.children)
+
+    collect(steps)
+    return out
+
+
+def records_refuted(req, unplaced, steps, lhs: Expr, rhs: Expr, registry, engine, gate_facts, reason_of):
+    """``(reason, notes)`` — THE set judgment of the conditions a RESULT carries (K-SAG F26 round 10h; Oğuzhan's
+    decision of 2026-12-08: a set of conditions no value satisfies refuses the goal).
+
+    The gate reads the goal's own powers together (:func:`undefined_goal`, round 10g). A condition can also be
+    BORN in the chain — a caller's rule ``ia_nk := (γ^1_nk)^(−1)`` turns ``ia_n1·γ^1_n1·ia_n2·γ^1_n2`` into
+    two inverses no ``n`` of a frame of rank 2 lets exist together — or INHERITED from a cited theorem whose
+    statement does not show the power. The records of ``req`` (after :func:`standing_requirements`) about a power
+    or a family are read together here, by the same kernel (:func:`conditions_refuted`), when they are
+    conditions on the PARAMETERS of the result. That is decided by structure, never by the text of a name:
+
+    * every index name free in the record's power is free in the goal (a record of ``unplaced`` is about a name
+      the goal does not leave free: the result does not close on it, and it is not read here);
+    * no binder of the goal or of an object the chain passes through (the ends of ``steps``, children and side
+      steps included) binds one of them. The name is then one variable in every step, and every record is about
+      one value of it. A name some binder binds too may stand for the bound variable in one record and for the
+      free one in another (a theorem cited under ``Σ_n`` in a goal that leaves its own ``n`` free);
+    * the record is a step's own (the gate's, the step definedness's, a rewrite's), or it comes from a cited
+      theorem whose STATEMENT leaves its names free: a citation matches its site by structure, without renaming,
+      so a name free in the statement is the name at the site. A name only the cited theorem's own chain holds
+      is that chain's.
+
+    ``reason``: a :class:`GateReason` when a set of them holds together for no value of the names it shares —
+    the proof rests on no object: INVALID. ``notes``: the ``caller`` records to add to the result, one for
+    every set of records that share a name and were not read together — a range that is not known or more
+    members than the budget (the gate's own record when the gate recorded the same set), a record the rule
+    above leaves out — saying why. ``gate_facts`` are the facts the gate of this run recorded: when every
+    record is one of them the gate read exactly this set, and nothing is read again. ``reason_of(member,
+    verdict)`` words why a member is undefined.
+
+    Limits. A chain that never opens the definition that carries the power meets no condition (a search that
+    closes ``h·ia_n1·ia_n2 = ia_n2·h·ia_n1`` by the order of the factors): nothing is read. The names of a record
+    inherited through two citations are checked against the statement of the theorem the chain cites, not
+    against the statement that theorem cited."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.numeral import written
+    from jacopy.core.trust import UserDeclaration
+    from jacopy.proof.kernel.power_domain import _components, _parameter_frames  # noqa: WPS450 - THE grouping
+    from jacopy.proof.registry_facts import USER_TAG
+
+    held = [(a, f) for a in req for f in user_facts_of((a,)) if _power_condition(f)]
+    if {_t_key_of(a) for a, _f in held} <= {(USER_TAG, f) for f in gate_facts}:
+        return None, ()  # no record about a power, or the gate of this run read exactly these together
+
+    def names_of(e):
+        return {v for v in free_vars(e) if v.sort == "index"}
+
+    try:
+        free = names_of(lhs) | names_of(rhs)
+        named = [(a, f.subject, names_of(f.subject)) for a, f in held]
+    except JacoPyError:  # names that cannot be read (an expression too deep to walk): nothing is read together
+        return None, ()
+    steps = tuple(steps)
+    parameters = free - _bound_index_names(_chain_objects(lhs, rhs, steps))
+    own = {(USER_TAG, f) for f in step_facts(steps)}
+    sources: dict = {}  # the key of a cited record -> (the theorem that carries it, the names its statement shows)
+
+    def cited(seq):
+        for s in seq:
+            record = getattr(s, "cites", None)
+            if record is not None:
+                who = f"the cited theorem {getattr(record, 'name', '?')}"
+                sides = [x for x in (getattr(record, "lhs", None), getattr(record, "rhs", None))
+                         if isinstance(x, Expr)]
+                try:
+                    shown = names_of(sides[0]) | names_of(sides[1]) if len(sides) == 2 else set()
+                except JacoPyError:  # a statement whose names cannot be read shows none
+                    shown = set()
+                for x in getattr(record, "requires", ()) or ():
+                    for _f in user_facts_of((x,)):
+                        sources.setdefault(_t_key_of(x), []).append((who, shown))
+            cited(s.children)
+
+    cited(steps)
+    loose = {_t_key_of(a) for a, _p in unplaced}
+    read: list = []  # the powers of the records read together
+    left: dict = {}  # the identity of the power of a record that is not read -> why
+    seen: list = []  # the powers of every record about parameters of the goal
+    for a, power, names in named:
+        if names and names <= free and _t_key_of(a) not in loose:
+            seen.append(power)
+            carriers = sources.get(_t_key_of(a), ())
+            if names <= parameters and (_t_key_of(a) in own or any(names <= shown for _who, shown in carriers)):
+                read.append(power)
+            elif names <= parameters and carriers:
+                left[_identity_key(power)] = (f"the condition of {written(power)} is {carriers[0][0]}'s, whose "
+                                              "statement does not leave its names free")
+            elif names <= parameters:
+                left[_identity_key(power)] = f"no step of the chain carries the condition of {written(power)}"
+            else:
+                left[_identity_key(power)] = f"a binder of the chain binds a name of {written(power)}"
+    untested: list = []
+    reason = conditions_refuted(tuple(read), registry, engine, untested, reason_of, held="the proof rests on")
+    if reason is not None:
+        return reason, ()
+    unread = {_identity_key(found.powers[0]): found.untested for found in untested}
+    notes = []
+    for group, shared in _components(tuple(seen)):
+        ordered = _structural_order(group)
+        whys = [left[_identity_key(p)] for p in ordered if _identity_key(p) in left]
+        whys += [unread[_identity_key(p)] for p in ordered if _identity_key(p) in unread]
+        if whys and len(ordered) > 1:
+            try:
+                names = tuple(_parameter_frames(ordered))
+            except JacoPyError:
+                names = ()
+            notes.append(UserDeclaration(ordered, None, None, None, _untested_statement(
+                names or tuple(sorted(shared)), "; ".join(dict.fromkeys(whys))), cls=tuple))
+    have = {_t_key_of(a) for a in req if user_facts_of((a,))}
+    return None, tuple(a for a in requirement_records(notes) if _t_key_of(a) not in have)
 
 
 def undefined_power_reason(p, code: str, registry=None) -> str:
@@ -2083,12 +2296,25 @@ def certify(
     # (``e > 0`` of a zero exponent, ``b ≠ 0`` of a zero base, ``b ≥ 0`` of a negative base) makes the goal no
     # proof — the chain used an object that does not exist — INVALID, whatever the chain says. Before it: a
     # condition recorded about a power as written is judged where the power stood (K-SAG F26 round 10e, K2)
-    req, unplaced = standing_requirements(req, stood, lhs, rhs)
+    req, unplaced = standing_requirements(req, stood, lhs, rhs, steps, tuple(side_steps))
     refuted = _refuted_requirement(req, reg)
     if refuted is not None:
         return with_opaque_nodes(ProofResult.invalid(
             goal, refuted, chain=chain, generality=generality, owner=owner,
             budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas)), lhs, rhs)
+    # THE set judgment of the records (K-SAG F26 round 10h; Oğuzhan's decision of 2026-12-08): the conditions born
+    # in the chain or inherited from a cited theorem are read TOGETHER with the goal's own, as the gate reads the
+    # goal's (round 10g). A set no value of the names it shares satisfies is no proof either — INVALID; a set
+    # that was not read is recorded as such
+    together, unread = records_refuted(
+        req, unplaced, steps + tuple(side_steps), lhs, rhs, reg, engine,
+        gate_step.registry_facts if gate_step is not None else (),
+        lambda member, v: undefined_power_reason(member, v.code, reg))
+    if together is not None:
+        return with_opaque_nodes(ProofResult.invalid(
+            goal, together, chain=chain, generality=generality, owner=owner, requires=gate_requires(together),
+            budget=Budget(len(chain), max_steps), theorem=theorem, lemmas=tuple(lemmas)), lhs, rhs)
+    req = req + unread
     # a caller declaration already recorded by a step is one record (its key)
     have = {(_t_record_kind(a), _t_key_of(a)) for a in req if user_facts_of((a,))}
     req = req + tuple(a for a in extra
@@ -2948,7 +3174,104 @@ def _running_expressions(lhs: Expr, rhs: Expr, steps) -> Optional[Tuple[Expr, ..
     return tuple(out)
 
 
-def standing_requirements(req, stood, lhs: Expr, rhs: Expr):
+def _standings(whole: Expr, site: Expr) -> list:
+    """How ``site`` stands in ``whole``: for every occurrence of it (THE identity, :func:`same_value`), the index
+    variables the binders around that occurrence bind (the body of a binder stands under it, its range does
+    not)."""
+    from jacopy.core.binding import binder_var, is_binder
+    from jacopy.core.fields import edges
+
+    out, stack = [], [(whole, frozenset())]
+    while stack:
+        n, bound = stack.pop()
+        if isinstance(n, Expr):
+            if _same(n, site):
+                out.append(bound)
+            else:
+                try:
+                    own = edges(n)
+                except Exception as exc:  # noqa: BLE001 - a failing slot accessor holds nothing we can see
+                    if caller_interrupt(exc):
+                        raise
+                    own = ()
+                inner = bound
+                if is_binder(n):
+                    var = binder_var(n.dummy)
+                    inner = bound.union((var,)) if var.sort == "index" else bound
+                stack.extend((x, inner if is_binder(n) and x is n.body else bound) for x in own)
+    return out
+
+
+def _cited_standing(lhs: Expr, rhs: Expr, steps, sides=()):
+    """``(cited, unshown)`` for the conditions a chain inherits from the theorems it cites (K-SAG F26 round
+    10h): the keys of the records about a power that a cited record carries, and those among them the chain
+    shows at no free standing. A citation matches its site by structure, without renaming, so a name free in
+    the cited statement is the name at the site; the inherited condition is a condition on the goal's
+    parameter only when the site stands under no binder of that name. ``unshown`` holds a record when
+
+    * one of its names is not free in the cited statement (the name is the cited theorem's own chain's), or
+    * a site of the citation stands under a binder that binds one of its names — read in the running
+      expression of the chain replayed into its goal (a step may be stated on a site), else in the stated end
+      of the top-level step that holds the citing step —, or
+    * the site is found in neither, and some binder of the goal or of the chain's objects binds one of its
+      names: nothing shows which variable the record is about."""
+    from jacopy.core.binding import free_vars
+
+    def names_of(e):
+        return {v for v in free_vars(e) if v.sort == "index"}
+
+    steps, sides = tuple(steps), tuple(sides)
+    cited: set = set()
+    unshown: set = set()
+    memo: dict = {}
+
+    def whole_of(top, place):
+        if place is not None:
+            if "running" not in memo:
+                memo["running"] = _running_expressions(lhs, rhs, steps)
+            if memo["running"] is not None:
+                return memo["running"][place]
+        return top.before
+
+    def bound_somewhere():
+        if "bound" not in memo:
+            memo["bound"] = _bound_index_names(_chain_objects(lhs, rhs, steps + sides))
+        return memo["bound"]
+
+    def visit(seq, top, place):
+        for i, s in enumerate(seq):
+            first, at = (s, i if place is True else None) if top is None else (top, place)
+            record = getattr(s, "cites", None)
+            held = [x for x in (getattr(record, "requires", ()) or ())
+                    if any(_power_condition(f) for f in user_facts_of((x,)))]
+            if held:
+                whole = whole_of(first, at)
+                stands = _standings(whole, s.before) if isinstance(whole, Expr) else []
+                if len(stands) < 1 and isinstance(first.before, Expr):
+                    stands = _standings(first.before, s.before)
+                ends = [x for x in (getattr(record, "lhs", None), getattr(record, "rhs", None))
+                        if isinstance(x, Expr)]
+                for x in held:
+                    cited.add(_t_key_of(x))
+                    try:
+                        names = set().union(*(names_of(f.subject) for f in user_facts_of((x,))))
+                        shown = names <= names_of(ends[0]) | names_of(ends[1]) if len(ends) == 2 else False
+                    except JacoPyError:  # names that cannot be read: no standing is shown
+                        shown = False
+                    if shown and stands:
+                        shown = all(names.isdisjoint(around) for around in stands)
+                    elif shown:
+                        shown = names.isdisjoint(bound_somewhere())
+                    if shown is False:
+                        unshown.add(_t_key_of(x))
+            visit(s.children, first, at)
+
+    visit(steps, None, True)
+    visit(sides, None, False)
+    return cited, unshown
+
+
+def standing_requirements(req, stood, lhs: Expr, rhs: Expr, steps=(), sides=()):
     """``(kept, unplaced)`` (K-SAG F26 round 10e; Oğuzhan's decision K2 of 2026-12-07): a condition a rewrite or a
     cited theorem recorded about a power AS WRITTEN (``δ^1_c ≠ 0``, the names of the power free) is a condition on
     the PARAMETERS of the result — the names the goal leaves free. Where the result is used under a binder of such
@@ -2960,12 +3283,24 @@ def standing_requirements(req, stood, lhs: Expr, rhs: Expr):
     * a record about a power that carries an index name the goal does not leave free, and that did not stand so
       (the end of a child step or of a side computation, a theorem whose statement does not show the power), has
       no standing it was judged at: it is kept and returned in ``unplaced`` too, as ``(record, power)`` — the
-      result does not close on it (the third verdict of an inverse, :func:`compound_base_conditions`)."""
+      result does not close on it (the third verdict of an inverse, :func:`compound_base_conditions`).
+
+    A name the goal leaves free is not the goal's parameter everywhere (K-SAG F26 round 10h): a binder of the
+    goal, or of an object the chain passes through, may bind a variable of the same name, and the text of a
+    name decides nothing. ``steps`` are the chain's steps and ``sides`` the side steps:
+
+    * the condition of a theorem cited under ``Σ_n`` is about the bound ``n``, also when the goal has a free
+      ``n`` of its own (and its own record of the same power). Where the citation stands is read off the chain
+      (:func:`_cited_standing`); a record it shows at no free standing is ``unplaced``, like a record about a
+      name the goal does not hold at all;
+    * a record no citation brings whose power stood NOWHERE in the ends of the whole steps (the end of a child
+      step, of a side computation) and that carries a name some binder of those objects binds shows no
+      standing either: ``unplaced``."""
     from jacopy.core.binding import free_vars
     from jacopy.core.expr import Power
     from jacopy.core.trust import UserDeclaration
 
-    free = None
+    free = bound = cited = unshown = None
     kept, unplaced = [], []
     for a in req:
         subject = None
@@ -2980,7 +3315,18 @@ def standing_requirements(req, stood, lhs: Expr, rhs: Expr):
             try:
                 if free is None:
                     free = {v for side in (lhs, rhs) for v in free_vars(side) if v.sort == "index"}
-                placed = {v for v in free_vars(subject) if v.sort == "index"} <= free
+                names = {v for v in free_vars(subject) if v.sort == "index"}
+                placed = names <= free
+                if placed and names:
+                    # a name the goal leaves free is no parameter under a binder of the same name (round 10h)
+                    if cited is None:
+                        cited, unshown = _cited_standing(lhs, rhs, steps, sides)
+                    if _t_key_of(a) in unshown:
+                        placed = False  # a cited theorem's condition, and the citation stands under a binder
+                    elif len(where) < 1 and _t_key_of(a) not in cited:
+                        if bound is None:
+                            bound = _bound_index_names(_chain_objects(lhs, rhs, tuple(steps) + tuple(sides)))
+                        placed = names.isdisjoint(bound)  # the power stood nowhere: nothing shows which variable
             except JacoPyError:  # names that cannot be read (an expression too deep to walk): no standing shown
                 placed = False
             if placed is False:
