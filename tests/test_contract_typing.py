@@ -120,7 +120,6 @@ ALLOWED = {
     ("packages/generalized/bourbaki_structure.py", "BMetricSymmetryDefinition", "symmetry rule"): _SYM,
     ("packages/metric_affine/metric.py", "MetricValueSymmetryDefinition", "symmetry rule"): _SYM,
     ("central/algebroid/declarations.py", "SymmetricPartDeclaration", "symmetry rule"): _AXIOM + " (T2a S3, lane R)",
-    ("packages/drinfeld/tilde_calculus.py", "FISharpPairingSwapDefinition", "symmetry rule"): _AXIOM,
     ("packages/generalized/bourbaki_exact.py", "SymPartChiSwapDeclaration", "symmetry rule"): _AXIOM,
     ("packages/generalized/courant_axioms.py", "SkewSwapCompositeDefinition", "symmetry rule"): _AXIOM,
     ("proof/diagnostic_rules.py", "_is_derivation_combination", "type predicate"):

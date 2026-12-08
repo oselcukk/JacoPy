@@ -262,6 +262,6 @@ def test_theta_jacobi_one_verdict_under_renaming(names):
     U, V, W = vector_fields(names[1])
     (X,) = vector_fields(names[2])
     results = prove_theta_jacobi(poisson_base(), U, om, V, et, W, ze, h, X, registry=reg)
-    # the cited declared-FI instance records are hand-built: UNVERIFIED (as declared), in every naming
-    assert [r.status for r in results] == ["UNVERIFIED", "UNVERIFIED"], [r.summary() for r in results]
+    # the cited instance records are derived by the engine (K-SAG F26 MEK-instance): CLOSED, in every naming
+    assert [r.status for r in results] == ["CLOSED", "CLOSED"], [r.summary() for r in results]
     assert all(any(s.rule.startswith("theorem zero combination") for s in r.chain.steps) for r in results)

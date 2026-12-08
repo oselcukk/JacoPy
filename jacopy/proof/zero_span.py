@@ -499,10 +499,33 @@ def prove_zero_by_span(
         return (ProofResult(goal=goal, status="BUDGET", residual=nf.expr, chain=ProofChain(list(nf.chain)),
                             reason="zero combination: the normalization of the goal did not reach a fixpoint"),
                 SpanSolution(False, (), {}, 0, ()))
-    solution = solve_zero_span(nf.expr, candidates)
+    from jacopy.proof.strategies import ProofFailure
+
+    candidates, dropped = list(candidates), []
+    while True:
+        solution = solve_zero_span(nf.expr, candidates)
+        if not solution.closes:
+            break
+        # a record built on first use (a derived instance) that the derivation
+        # does not reach is DROPPED and the system solved again without it —
+        # never replaced by a hand-built record (K-SAG F26 MEK-instance)
+        failed = []
+        for _c, cand in solution.coefficients:
+            try:
+                cand.theorem
+            except ProofFailure as exc:
+                failed.append((cand, " ".join(str(exc).split())[:160]))
+        if not failed:
+            break
+        dropped.extend(failed)
+        gone = {id(c) for c, _ in failed}
+        candidates = [c for c in candidates if id(c) not in gone]
+    lost = ("; candidate(s) whose record could not be derived, dropped: "
+            + "; ".join(f"[{c.label}] {why}" for c, why in dropped[:4])
+            + (f" … ({len(dropped)} in all)" if len(dropped) > 4 else "")) if dropped else ""
     if not solution.closes:
         return (ProofResult(goal=goal, status="RESIDUAL", residual=nf.expr, chain=ProofChain(list(nf.chain)),
-                            reason="zero combination: " + solution.describe()), solution)
+                            reason="zero combination: " + solution.describe() + lost), solution)
     result = certify_zero_combination(node, solution.coefficients, engine=engine, registry=registry,
                                       citing_rules=citing_rules, max_steps=max_steps, normal_form=nf,
                                       oracle_kw=oracle_kw)

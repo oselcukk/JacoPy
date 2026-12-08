@@ -520,11 +520,12 @@ class TestBracketTwistWalkthrough:
                                              "prove_tilde_calculus_condition_two",
                                              "prove_tilde_calculus_condition_three"])
     def test_tilde_calculus_condition_declared(self, w, prover_name):
-        """(D.5)-(D.7): the declared Poisson condition enters as hand-built axiom-instance records."""
+        """(D.5)-(D.7): the declared Poisson condition enters as instance records the engine derives
+        (K-SAG F26 MEK-instance; hand-built and UNVERIFIED before)."""
         import jacopy.packages.drinfeld.tilde_calculus as tc
 
         prover = getattr(tc, prover_name)
-        assert checked(lambda: prover(w.N, w.om, w.et, w.W, w.f, w.h, registry=w.reg)) == "UNVERIFIED"
+        assert checked(lambda: prover(w.N, w.om, w.et, w.W, w.f, w.h, registry=w.reg)) == "CLOSED"
 
     def test_tilde_calculus_condition_one_without_the_declaration(self, w):
         """Withholding the Poisson declaration is an honest RESIDUAL, not a proof."""
@@ -813,12 +814,13 @@ class TestBracketTwistResearchInterface:
                                              "prove_tilde_calculus_condition_two",
                                              "prove_tilde_calculus_condition_three"])
     def test_tilde_calculus_conditions_need_the_declared_poisson_condition(self, r, prover_name):
-        """(D.5)-(D.7) under the declared Poisson condition: UNVERIFIED."""
+        """(D.5)-(D.7) under the declared Poisson condition: CLOSED (derived instance records,
+        K-SAG F26 MEK-instance; UNVERIFIED before)."""
         import jacopy.packages.drinfeld.tilde_calculus as tc
 
         prover = getattr(tc, prover_name)
         assert checked(lambda: prover(r.N, r.om, r.et, r.W, r.f, r.h, registry=r.reg,
-                                      declare_fi=True)) == "UNVERIFIED"
+                                      declare_fi=True)) == "CLOSED"
 
     def test_dialect_bridge_koszul_agreement(self, r):
         from jacopy.packages.generalized.dialect_bridge import prove_koszul_dialects_agree
@@ -897,8 +899,9 @@ class TestBracketTwistResearchInterface:
         ]
         return suite_rows(rep), ident, {label: status_of(thunk()) for label, thunk in checks}
 
-    #: the Appendix-D rows of §1.5: D.5-D.7 carry the declared Poisson condition (UNVERIFIED)
-    _D_STATUS = {"(D.5)": "UNVERIFIED", "(D.6)": "UNVERIFIED", "(D.7)": "UNVERIFIED",
+    #: the Appendix-D rows of §1.5: D.5-D.7 carry the declared Poisson condition (derived instance
+    #: records: CLOSED since K-SAG F26 MEK-instance)
+    _D_STATUS = {"(D.5)": "CLOSED", "(D.6)": "CLOSED", "(D.7)": "CLOSED",
                  **{k: "CLOSED" for k in ("(D.8)", "(D.9)", "(D.10)", "(D.11)", "(D.12)", "(D.13)",
                                           "(D.14)", "(D.16)", "(D.17)", "(D.18)", "(D.19)", "(4.19)")}}
 

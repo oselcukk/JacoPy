@@ -33,14 +33,16 @@ from jacopy.proof import result as R
 ROOT = pathlib.Path(jacopy.__file__).resolve().parent
 
 #: declared-UNVERIFIED builders per package (the start of the ratchet,
-#: K-SAG F25 round 2; may only decrease)
+#: K-SAG F25 round 2; may only decrease; K-SAG F26 MEK-instance: drinfeld 7 → 4 (tilde (D.5)-(D.7)),
+#: generalized 16 → 15 (θ-double Jacobi): the declared-FI instances are derived; poisson 9 → 0: the
+#: [π,π]_SN = 0 / dω = 0 instances are derived)
 CEILING = {
     "central/algebroid": 5,
     "central/tangent": 0,
-    "packages/drinfeld": 7,
-    "packages/generalized": 16,
+    "packages/drinfeld": 4,
+    "packages/generalized": 15,
     "packages/metric_affine": 5,
-    "packages/poisson": 9,
+    "packages/poisson": 0,
 }
 
 

@@ -49,10 +49,7 @@ from jacopy.core.multi_eval import MultiEval
 from jacopy.core.pairing import Pairing
 from jacopy.core.registry import PropertyRegistry
 from jacopy.core.symbolic_degree import Degree
-from jacopy.proof.chain import ProofChain
-from jacopy.proof.result import certified_chain
 from jacopy.proof.expansion import Definition, ExpansionEngine
-from jacopy.proof.step import ProofStep
 from jacopy.proof.strategies import ExpandAndSimplify
 from jacopy.central.objects import forms
 from jacopy.central.objects.interior import Interior
@@ -484,8 +481,12 @@ def _cite_closedness_instances(
     """Register ``±`` evaluated-closedness instance theorems for each
     vector-field triple ``(U, V, W)``: the Palais expansion of
     ``dω(U, V, W)`` vanishes. Two legs — the expansion with the
-    declaration WITHHELD, the declared kill — combined explicitly
-    (the poisson_jacobi tactic pattern)."""
+    declaration WITHHELD, the declared kill — cited as records
+    (:func:`jacopy.packages.poisson.tilde._declared_face_zero`), every
+    instance derived and replayed (the poisson_jacobi pattern)."""
+    from jacopy.packages.poisson.tilde import _declared_face_zero
+    from jacopy.proof.instances import citing_rules, normal_form_record, zero_in_face
+    from jacopy.proof.strategies import ProofFailure
     from jacopy.proof.theorems import Theorem, TheoremBook, cite
 
     book = TheoremBook()
@@ -509,54 +510,33 @@ def _cite_closedness_instances(
             S, registry=registry, declare_closed=False
         )
         pal = _normalized_by(bare, eval_node, registry)
-        leg1 = certified_chain(ExpandAndSimplify(), 
-            eval_node, pal, registry=registry, engine=bare
-        )
-        step1 = ProofStep(
-            eval_node,
-            pal,
-            rule="Palais expansion of dω(U,V,W)",
-            justification="declaration withheld",
-        )
-        for s in leg1:
-            step1.add_child(s)
         declared = symplectic_engine(S, registry=registry)
-        leg2 = certified_chain(ExpandAndSimplify(), 
-            eval_node,
-            Integer(0),
-            registry=registry,
-            engine=declared,
-        )
-        step2 = ProofStep(
-            eval_node,
-            Integer(0),
-            rule="declared closed symplectic structure",
-            justification="dω = 0, so its evaluation vanishes",
-        )
-        for s in leg2:
-            step2.add_child(s)
-        step3 = ProofStep(
-            pal,
-            Integer(0),
-            rule="combine the two legs",
-            justification="the Palais form equals dω(U,V,W) = 0",
-        )
-        chain = ProofChain([step1, step2, step3])
+        try:
+            zero = _declared_face_zero(eval_node, pal, bare, declared, registry,
+                                       "the Palais expansion of the declared dω = 0")
+        except ProofFailure:
+            continue  # the declaration does not kill dω(U,V,W) here: no instance
         tag = "_".join(x._repr_inner() for x in (U, V, W))
         for sign, sfx in (((lambda x: x), "pos"), (Neg, "neg")):
             name = f"closedness_{S.omega._repr_inner()}_{tag}_{sfx}"
             if name in book:
                 continue
-            lhs = _normalized_by(engine, sign(pal), registry)
+            recorded = normal_form_record(engine, sign(pal), registry, name=f"{name}: recorded normal form")
+            lhs = recorded.rhs
             if lhs == Integer(0):
                 continue  # degenerate instance; nothing to cite
+            try:
+                record = zero_in_face(name, sign(pal), [zero], engine=engine, registry=registry, face=recorded,
+                                      extra=citing_rules(declared))
+            except ProofFailure:
+                continue  # not derivable in this face: not cited (never a hand-built record)
             book.add(
                 Theorem(
                     name=name,
                     statement="dω(U,V,W)-Palais = 0 (closedness)",
                     lhs=lhs,
                     rhs=Integer(0),
-                    proof=chain,
+                    proof=record.proof,
                     generality="instance",
                     from_axioms=(
                         f"closed symplectic "
@@ -566,12 +546,10 @@ def _cite_closedness_instances(
             )
             names.append(name)
     if names:
-        cite(engine, book, *names, allow_legacy=True)
+        cite(engine, book, *names)
 
 
-@prover(unverified=(
-    "cites the closedness instance records (a two-leg narrative: the Palais expansion of dω and the "
-    "declared dω = 0, combined by a hand-built step)"))
+@prover()
 def prove_hamiltonian_flow_invariance(
     S: SymplecticStructure,
     f: Expr,

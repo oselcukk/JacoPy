@@ -77,7 +77,7 @@ Poisson).
   ω₂∧η₂``) — declaration-free; hence the Drinfel'd conditions force
   ``Π D′⟨ω,η⟩ = 0``, the exceptional face of the ``g_Z``-family
   consequence of the fundamental identity
-  (:class:`jacopy.packages.drinfeld.tilde_calculus.FISharpPairingSwapDefinition`).
+  (:func:`jacopy.packages.drinfeld.tilde_calculus.fi_pairing_swap`).
 
 Citation note: every bare (4.10)–(4.15) in this module is a manuscript
 equation number of an unpublished manuscript (in preparation), so these
@@ -275,7 +275,8 @@ def _engine(N3, N6, registry, *, declare_fi: bool = False):
     slot additivity + multivector-interior and sharp linearities for
     both structures + concrete-degree wedge order); ``declare_fi``
     adds the DECLARED fundamental identity of ``Π₃`` (bracket-
-    morphism face and its ``g_Z`` consequence)."""
+    morphism face; its ``g_Z`` consequence is a derived record the
+    builder cites, ``tilde_calculus.retry_with_pairing_swaps``)."""
     from jacopy.central.calculus import (
         OperatorSlotAdditivityDefinition,
     )
@@ -460,34 +461,42 @@ def prove_r22_reduces_to_lifted_cross_term(
             "R′₂₂ − Π̂(η₂∧dω₂) is the Nambu derived twist of Π₃, "
             "which does not vanish for an arbitrary trivector"
         )
-    engine = _engine(N3, N6, registry, declare_fi=True)
+    from jacopy.packages.drinfeld.tilde_calculus import retry_with_pairing_swaps
+
     parts = exceptional_r_twist_components(
         N3, N6, om2, Integer(0), et2, Integer(0)
     )
     diff = Sum(
         parts["22"], Neg(pi_hat(N3, N6, Wedge(et2, d(om2))))
     )
-    return _zero_theorem(
-        "r22_reduces_to_lifted_cross_term",
-        "R′₂₂(ω₂,η₂) = (Π₆ + Π₃⊛Π₃)(η₂∧dω₂) under the declared "
-        "fundamental identity of Π₃ — the Nambu derived twist of Π₃ "
-        "vanishes and the cross-term lifted by the Λ⁵ → TM block "
-        "remains",
-        [Act(diff, h)],
-        engine,
-        registry,
-        from_axioms=_DEFS
-        + (
-            "declared fundamental identity of Π₃ (bracket-morphism "
-            "face) and its g_Z consequence",
-        ),
-        notes="a Nambu-Poisson Π₃ turns the first Drinfel'd condition "
-        "into Π̂(η₂∧dω₂) = 0 for all 2-forms",
-        labels=(
-            "R′₂₂ − Π̂(η₂∧dω₂) on the probe normalizes to 0 "
-            "(declared FI of Π₃)",
-        ),
-    )[0]
+
+    def attempt(engine):
+        return _zero_theorem(
+            "r22_reduces_to_lifted_cross_term",
+            "R′₂₂(ω₂,η₂) = (Π₆ + Π₃⊛Π₃)(η₂∧dω₂) under the declared "
+            "fundamental identity of Π₃ — the Nambu derived twist of Π₃ "
+            "vanishes and the cross-term lifted by the Λ⁵ → TM block "
+            "remains",
+            [Act(diff, h)],
+            engine,
+            registry,
+            from_axioms=_DEFS
+            + (
+                "declared fundamental identity of Π₃ (bracket-morphism "
+                "face) and its g_Z consequence (a derived record)",
+            ),
+            notes="a Nambu-Poisson Π₃ turns the first Drinfel'd condition "
+            "into Π̂(η₂∧dω₂) = 0 for all 2-forms",
+            labels=(
+                "R′₂₂ − Π̂(η₂∧dω₂) on the probe normalizes to 0 "
+                "(declared FI of Π₃)",
+            ),
+        )[0]
+
+    # the g_Z consequence of the FI enters as records derived from the
+    # declared FI of Π₃ where the residual shows it, never as a rule
+    return retry_with_pairing_swaps(
+        N3, attempt, make_engine=lambda: _engine(N3, N6, registry, declare_fi=True), registry=registry)
 
 
 @prover()

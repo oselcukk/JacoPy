@@ -34,7 +34,8 @@ double and Roytenberg modules closes the metric-invariance axis of the bialgebro
   see :func:`double_metric`) and ``[·,·]`` the Nambu double. The
   declared FI enters exactly where the paper's derivation invokes
   the bracket morphism (sharp-sharp brackets in the cross terms); the
-  FISharpPairingSwap consequence handles the ``Π(d g_Z)`` faces.
+  FI pairing-swap consequence, a record derived from the declared FI
+  (``tilde_calculus.fi_pairing_swap``), handles the ``Π(d g_Z)`` faces.
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ from jacopy.packages.drinfeld.tilde_calculus import (
     nambu_tilde_engine,
     g_z_pairing,
     kappa_tilde_nambu,
+    tilde_zero_result,
 )
 from jacopy.packages.poisson.nambu import nambu_koszul_bracket
 
@@ -76,14 +78,9 @@ def _maybe_ev(node: Expr, slots) -> Expr:
 
 
 def _prove(N, node, registry, declare_fi, max_steps):
-    return _kernel_prove(
-        node,
-        Integer(0),
-        method=ExpandAndSimplify(),
-        registry=registry,
-        engine=nambu_tilde_engine(N, registry, declare_fi=declare_fi),
-        max_steps=max_steps,
-    )
+    # the FI pairing swap enters as records derived from the declared FI
+    # (tilde_zero_result), never as a rule of its own
+    return tilde_zero_result(N, node, registry=registry, declare_fi=declare_fi, max_steps=max_steps)
 
 
 @prover()

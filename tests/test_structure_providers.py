@@ -63,7 +63,7 @@ def test_each_structure_contributes_its_own_rules(world):
     assert not any(isinstance(r, NambuMorphismDeclaration) for r in r2)
     assert all(r.owner is N1 for r in r1) and all(r.owner is N2 for r in r2)
     assert all(r.identity == (type(r).__name__, "Π₁") for r in r1)
-    assert [type(r).__name__ for r in structure_rules(N1, reg, phase="declared")] == ["NambuMorphismDeclaration", "FISharpPairingSwapDefinition"]
+    assert [type(r).__name__ for r in structure_rules(N1, reg, phase="declared")] == ["NambuMorphismDeclaration"]
     assert structure_rules(N2, reg, phase="declared") == []
     with pytest.raises(ValueError):
         structure_rules(N1, reg, phase="magic")

@@ -63,20 +63,23 @@ class TestPoissonJacobi:
     def test_closes_under_declaration(self, setup):
         reg, f, g, h, _, _, _, P = setup
         res = prove_poisson_jacobi(P, f, g, h, registry=reg)
-        # the two-leg narrative is not replayable (K-SAG F25 round 2)
-        assert res.status == "UNVERIFIED"
+        # the two legs are cited as records: CLOSED (K-SAG F26 MEK-instance; a
+        # hand-built "combine the two legs" step made it UNVERIFIED before)
+        assert res.status == "CLOSED", res.summary()
         chain, thm = res.chain, res.theorem
-        assert len(chain.steps) == 3
+        assert chain.steps and thm.chain_replayed and not thm.legacy
         assert "Poisson (" in thm.from_axioms[0]
 
     def test_two_legs_recorded(self, setup):
         reg, f, g, h, _, _, _, P = setup
         res = prove_poisson_jacobi(P, f, g, h, registry=reg)
-        assert res.status == "UNVERIFIED"
-        chain = res.chain
-        rules = [s.rule for s in chain.steps]
-        assert "SN evaluation on exact forms" in rules
-        assert "declared Poisson structure" in rules
+        assert res.status == "CLOSED"
+        rules = [s.rule for s in res.chain.steps]
+        # the evaluation-view leg cited as a record, then the declaration itself
+        assert any("[π,π] evaluation view of the cyclic sum" in r for r in rules), rules
+        assert any("[π, π]_SN = 0" in r for r in rules), rules
+        assert not any("combine the two legs" in r for r in rules)
+        assert any(a.kind == "declared" and "[π, π]_SN = 0" in a.name for a in res.requires)
 
     def test_honest_without_declaration(self, setup):
         """The cyclic sum is NOT provable without [π,π]_SN = 0."""
@@ -98,8 +101,8 @@ class TestHamiltonianMorphism:
         axiom on exact generators, via the cited Jacobi instance."""
         reg, f, g, h, _, _, _, P = setup
         res = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
-        # cites the narrative Poisson-Jacobi record (K-SAG F25 round 2)
-        assert res.status == "UNVERIFIED"
+        # cites the derived Poisson-Jacobi record: CLOSED (K-SAG F26 MEK-instance)
+        assert res.status == "CLOSED", res.summary()
         chain = res.chain
         assert any(s.provenance_tag == "theorem" for s in chain.steps)
 
@@ -132,7 +135,7 @@ class TestHamiltonianMorphism:
         f, g, h = functions("H K W", registry=reg)
         P = poisson_structure("Π")
         res = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
-        # cites the narrative Poisson-Jacobi record (K-SAG F25 round 2)
-        assert res.status == "UNVERIFIED"
+        # cites the derived Poisson-Jacobi record: CLOSED (K-SAG F26 MEK-instance)
+        assert res.status == "CLOSED", res.summary()
         chain = res.chain
         assert chain.steps

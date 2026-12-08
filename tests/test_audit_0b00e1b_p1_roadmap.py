@@ -1,5 +1,5 @@
 """Audit 0b00e1b-FULL, P1 roadmap lane: M7-4, M4-3 and the calculus
-scope of ``FISharpPairingSwapDefinition``.
+scope of the FI pairing swap (``tilde_calculus.pairing_swap_site``).
 
 * M7-4: the two-fold E-Cartan structure equations [ADM Prop 3.9,
   (3.48)] and the non-metricity 1-forms ``Q_ab`` [ADM (2.12)-(2.13);
@@ -422,7 +422,7 @@ def test_nambu_double_jacobi_bridge_honestly_fails_without_fi():
 
 
 # --------------------------------------------------------------------- #
-# FISharpPairingSwapDefinition — calculus scope (M3-1/2 family)          #
+# FI pairing swap — calculus scope (M3-1/2 family)                       #
 # --------------------------------------------------------------------- #
 
 
@@ -433,19 +433,17 @@ class TestFISwapScope:
         inner = Act(Interior(N.sharp_vf(b)), a)
         return N.sharp_vf(Act(dop, inner))
 
-    def _rule(self, N):
-        from jacopy.packages.drinfeld.tilde_calculus import (
-            FISharpPairingSwapDefinition,
-        )
+    def _site(self, N, node):
+        from jacopy.packages.drinfeld.tilde_calculus import pairing_swap_site
 
-        return FISharpPairingSwapDefinition(N)
+        return pairing_swap_site(N, node) is not None
 
     def test_fires_under_the_cartan_tm_d(self):
         from jacopy.central.tangent.exterior import CARTAN_TM
         from jacopy.packages.poisson.nambu import nambu_structure
 
         N = nambu_structure(p=1, declare=("fundamental-identity",))
-        assert self._rule(N).matches(self._node(N, CARTAN_TM.d))
+        assert self._site(N, self._node(N, CARTAN_TM.d))
 
     def test_not_under_an_algebroid_d(self):
         from jacopy.central.algebroid.calculus import algebroid_calculus
@@ -453,7 +451,7 @@ class TestFISwapScope:
 
         N = nambu_structure(p=1, declare=("fundamental-identity",))
         E = algebroid("E", Bundle("E"))
-        assert not self._rule(N).matches(self._node(N, algebroid_calculus(E).d))
+        assert not self._site(N, self._node(N, algebroid_calculus(E).d))
 
     def test_not_under_a_foreign_calculus_d(self):
         from jacopy.central.calculus.bracket_calculus import BracketCalculus
@@ -462,7 +460,7 @@ class TestFISwapScope:
 
         N = nambu_structure(p=1, declare=("fundamental-identity",))
         foreign = BracketCalculus("Foreign-TM", anchor=lambda X: X, bracket=lie_bracket)
-        assert not self._rule(N).matches(self._node(N, foreign.d))
+        assert not self._site(N, self._node(N, foreign.d))
 
     def test_not_under_a_non_skew_namesake(self):
         from jacopy.central.calculus.bracket_calculus import ExteriorDerivative
@@ -474,28 +472,35 @@ class TestFISwapScope:
             ExteriorDerivative("Cartan-TM", skew=False)
         # an ownerless look-alike under another name is refused too
         fake = ExteriorDerivative("Cartan-TM'", skew=True)
-        assert not self._rule(N).matches(self._node(N, fake))
+        assert not self._site(N, self._node(N, fake))
 
     def test_engine_leaves_the_foreign_d_alone(self):
-        """In the FI-declaring tilde engine, a foreign-d node is not
-        rewritten by the swap (it stays a different node from its
-        Cartan counterpart)."""
+        """In the FI-declaring tilde engine, a foreign-d node gets no
+        derived swap record (it stays a different node from its Cartan
+        counterpart, which gets one)."""
         from jacopy.central.algebroid.calculus import algebroid_calculus
+        from jacopy.central.tangent.exterior import CARTAN_TM
         from jacopy.packages.drinfeld.tilde_calculus import (
-            FISharpPairingSwapDefinition,
             _tilde_engine,
+            cite_pairing_swaps,
+            fi_pairing_swap,
         )
         from jacopy.packages.poisson.nambu import nambu_structure
 
         N = nambu_structure(p=1, declare=("fundamental-identity",))
         E = algebroid("E", Bundle("E"))
         node = self._node(N, algebroid_calculus(E).d)
-        eng = _tilde_engine(N, PropertyRegistry())
+        reg = PropertyRegistry()
+        eng = _tilde_engine(N, reg)
+
+        def derive(a, b):
+            return fi_pairing_swap(eng, N, a, b, reg)
+
+        assert cite_pairing_swaps(eng, N, [node], reg, derive=derive) == []
         _, steps = eng.expand(node)
-        assert not any(
-            "FI consequence" in getattr(s, "rule", "") for s in steps
-        )
-        assert any(isinstance(r, FISharpPairingSwapDefinition) for r in eng.definitions)
+        assert not any("pairing swap" in getattr(s, "rule", "") for s in steps)
+        cartan = cite_pairing_swaps(eng, N, [self._node(N, CARTAN_TM.d)], reg, derive=derive)
+        assert len(cartan) == 1 and cartan[0].chain_replayed and not cartan[0].legacy
 
 
 # --------------------------------------------------------------------- #

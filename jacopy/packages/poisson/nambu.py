@@ -176,14 +176,15 @@ class NambuPoissonStructure:
         * phase ``"sharp"`` — the definitional sharp rules (action,
           linearity);
         * phase ``"pairing"`` — the sharp pairing evaluation;
-        * phase ``"declared"`` — the fundamental-identity rules, ONLY
-          when the structure declares ``"fundamental-identity"``.
+        * phase ``"declared"`` — the fundamental-identity rule, ONLY
+          when the structure declares ``"fundamental-identity"`` (its
+          pairing-swap consequence is no rule: a builder cites the derived
+          record, :func:`~jacopy.packages.drinfeld.tilde_calculus.fi_pairing_swap`).
 
         ``phase=None`` returns all three in that order. Structure-free
         rules (the Cartan base, wedge/slot laws) are not the
         structure's business — the engine builders add them once."""
         from jacopy.packages.drinfeld.tilde_calculus import (
-            FISharpPairingSwapDefinition,
             NambuMorphismDeclaration,
             NambuSharpPairingEvalDefinition,
         )
@@ -192,7 +193,7 @@ class NambuPoissonStructure:
             "sharp": lambda: [NambuSharpActionDefinition(self, registry), NambuSharpLinearityDefinition(self, registry)],
             "pairing": lambda: [NambuSharpPairingEvalDefinition(self, registry)],
             "declared": lambda: (
-                [NambuMorphismDeclaration(self), FISharpPairingSwapDefinition(self)]
+                [NambuMorphismDeclaration(self)]
                 if self.declares("fundamental-identity") else []
             ),
         }

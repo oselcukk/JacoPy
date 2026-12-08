@@ -254,24 +254,40 @@ def test_library_citation_keeps_transitive_requirements_under_the_oracle():
     f, g, h = functions("f g h", registry=reg)
     P = poisson_structure()
     thm = prove_poisson_jacobi(P, f, g, h, registry=reg).theorem
-    assert thm.requirements_derived and not thm.chain_replayed
+    # K-SAG F26 MEK-instance: the record is derived (its two legs cited as records), so it replays and is
+    # cited without allow_legacy; a narrative copy of it (the old hand-combined chain shape) is still refused
+    assert thm.requirements_derived and thm.chain_replayed and not thm.legacy
+    from jacopy.central.tangent.exterior import d as ext_d
+    from jacopy.central.tangent.schouten import sn_bracket
+    from jacopy.packages.poisson.showcase import _cyclic_jacobi_sum
+
+    sn = MultiEval(sn_bracket(P.pi, P.pi), ext_d(f), ext_d(g), ext_d(h), alternating=True, slot_kind="covector")
+    kill = prove(sn, Integer(0), method=ExpandAndSimplify(), registry=reg, engine=showcase_engine(P, registry=reg))
+    leg = ProofStep(sn, Integer(0), rule="declared Poisson structure", justification="[π,π]_SN = 0")
+    for x in kill.chain:
+        leg.add_child(x)
+    narrative = Theorem(thm.name + "_narrative", thm.statement, thm.lhs, thm.rhs, ProofChain([
+        leg, ProofStep(_cyclic_jacobi_sum(P, f, g, h), Integer(0), rule="combine the two legs",
+                       justification="hand-built")])).with_structural_requires(reg)
+    assert narrative.legacy or not narrative.chain_replayed
     book = TheoremBook()
     book.add(thm)
+    book.add(narrative, unverified=True)
     with pytest.raises(LegacyTheoremError):
-        cite(showcase_engine(P, registry=reg), book, thm.name)       # never silently
+        cite(showcase_engine(P, registry=reg), book, narrative.name)       # never silently
+    cite(showcase_engine(P, registry=reg), book, thm.name)
     lhs = Act(P.hamiltonian(P.bracket(f, g)), h)
     rhs = Act(LieBracketVF(P.hamiltonian(f), P.hamiltonian(g)), h)
     REPORTS.clear()
     with oracle_mode("strict"):                    # raises on DISAGREE / ASSUMPTION_LEAK
         ham = prove_hamiltonian_morphism(P, f, g, h, registry=reg)
-        assert ham.status == "UNVERIFIED"  # it cites the narrative poisson_jacobi record
+        assert ham.status == "CLOSED", ham.summary()  # it cites the derived poisson_jacobi record
         chain = ham.chain
         t = Theorem("ham_morphism", "X_{f,g} h = [X_f, X_g] h", lhs, rhs, chain).with_structural_requires(reg)
         res = ProofResult.from_theorem(t, registry=reg, owners=showcase_engine(P, registry=reg).owners)
-    # the cited poisson_jacobi record is a narrative: the verdict is UNVERIFIED (K-SAG F25 round 2)
-    assert res.status == "UNVERIFIED" and res.theorems_cited
-    assert t.chain_replayed is False                                                   # inherits the marker
-    assert any(a.kind == "unreplayed" and "poisson_jacobi" in a.name for a in res.requires)
+    assert res.status == "CLOSED" and res.theorems_cited
+    assert t.chain_replayed is True
+    assert not any(a.kind in ("unreplayed", "legacy") for a in res.requires)
     assert any(a.kind == "declared" and "Poisson" in a.name for a in res.requires)     # transitive axiom
     assert REPORTS and not any(r.refutes for r in REPORTS)
 

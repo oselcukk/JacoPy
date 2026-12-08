@@ -1,8 +1,9 @@
 """The definedness gate looks at the theorems the proving engine cites (K-SAG F26-MEK item 5d, part 2).
 
 No engine proves the declared Poisson Jacobi sum ``J = {f,{h,s}} + {h,{s,f}} + {s,{f,h}}`` zero with ``prove``;
-``prove_poisson_jacobi`` establishes it with two legs combined by hand and returns the record as an UNVERIFIED
-theorem (its chain is not replayed). Without that record ``0·J^(−1) = 0`` is RESIDUAL and says it closes if
+``prove_poisson_jacobi`` established it with two legs combined by hand and returned the record as an UNVERIFIED
+theorem (its chain is not replayed). Since K-SAG F26 MEK-instance the library derives that record (it replays);
+this file rebuilds the old narrative record (``_narrative``) to keep testing the gate on an unreplayed citation. Without that record ``0·J^(−1) = 0`` is RESIDUAL and says it closes if
 ``J ≠ 0`` (part 1). The gate uses only theorems the engine is allowed to cite under its current settings — no
 permission of its own: an unreplayed record is citable only where the caller cited it with ``allow_legacy=True``.
 Cited so, the gate sees the zero two ways:
@@ -43,8 +44,41 @@ def _ctx(names):
     PS = poisson_structure(pn, declare=("poisson",))
     br = PS.bracket
     J = S(br(f, br(h, s)), br(h, br(s, f)), br(s, br(f, h)))
-    thm = prove_poisson_jacobi(PS, f, h, s, registry=reg).theorem
-    return SimpleNamespace(reg=reg, f=f, h=h, s=s, X=X, PS=PS, J=J, thm=thm)
+    derived = prove_poisson_jacobi(PS, f, h, s, registry=reg).theorem
+    thm = _narrative(PS, f, h, s, reg, derived)
+    return SimpleNamespace(reg=reg, f=f, h=h, s=s, X=X, PS=PS, J=J, thm=thm, derived=derived)
+
+
+def _narrative(PS, f, h, s, reg, derived):
+    """The UNREPLAYED record this file tests the gate with: the two-leg narrative ``prove_poisson_jacobi``
+    returned before K-SAG F26 MEK-instance (both legs engine-proved as children, the hand-built 'combine the two
+    legs' step), on the derived record's side. The library now derives the record (it replays); the gate's
+    handling of an unreplayed citation is still what is tested here."""
+    from jacopy.central.tangent.exterior import d
+    from jacopy.central.tangent.schouten import sn_bracket
+    from jacopy.core.multi_eval import MultiEval
+    from jacopy.packages.poisson.showcase import _cyclic_jacobi_sum, showcase_engine
+    from jacopy.proof.chain import ProofChain
+    from jacopy.proof.result import prove as kernel_prove
+    from jacopy.proof.step import ProofStep
+    from jacopy.proof.strategies import ExpandAndSimplify
+
+    sn = MultiEval(sn_bracket(PS.pi, PS.pi), d(f), d(h), d(s), alternating=True, slot_kind="covector")
+    target = P(I(2), _cyclic_jacobi_sum(PS, f, h, s))
+    leg1 = kernel_prove(sn, target, method=ExpandAndSimplify(), registry=reg,
+                        engine=showcase_engine(PS, registry=reg, declare_poisson=False))
+    leg2 = kernel_prove(sn, I(0), method=ExpandAndSimplify(), registry=reg, engine=showcase_engine(PS, registry=reg))
+    step1 = ProofStep(sn, target, rule="SN evaluation on exact forms", justification="[π,π](df,dg,dh) = 2·Σ_cyc")
+    for x in leg1.chain:
+        step1.add_child(x)
+    step2 = ProofStep(sn, I(0), rule="declared Poisson structure", justification="[π,π]_SN = 0")
+    for x in leg2.chain:
+        step2.add_child(x)
+    step3 = ProofStep(_cyclic_jacobi_sum(PS, f, h, s), I(0), rule="combine the two legs",
+                      justification="2·Σ_cyc = [π,π](df,dg,dh) = 0; divide by 2")
+    return Theorem(name=derived.name, statement=derived.statement, lhs=derived.lhs, rhs=I(0),
+                   proof=ProofChain([step1, step2, step3]), generality="instance",
+                   from_axioms=derived.from_axioms).with_structural_requires(reg)
 
 
 _CTX: dict = {}

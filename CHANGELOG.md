@@ -98,6 +98,55 @@ of commit `0b00e1b` (2026-09-30).
   `str` are refused with a `TypeError` that says what to write. `docs/howto/pitfalls.md` and
   `docs/howto/running-proofs.md` say so.
 
+### Changed (K-SAG F26 MEK-instance: an instance of an identity is derived, never stamped)
+
+- New `jacopy.proof.instances`: `proved`, `normal_form_record`, `zero_in_face`, `negated`. A builder names the
+  identity and the arguments; the instance record (`NF(seed) = 0` in the citing engine's face) comes from
+  library producers — the identity's rule fired at one node, the definition that changes the face read
+  backwards, the recorded normalization cited backwards — and the kernel replays it. Its requirements name the
+  declaration by the declaration rule's own name. No new step kind, no new replay rule.
+- The declared fundamental identity (`tilde_calculus.fi_composed_face`, `_cite_fi_instances`, the p = 1 deep
+  instances, the θ-double families) is derived: `prove_tilde_calculus_condition_one/two/three` are `CLOSED` (were
+  `UNVERIFIED`) at p = 1 and p = 2, and so is `prove_theta_jacobi` (both components; the vector-field Jacobi
+  candidates are derived by agreement on a generic function and paired by citation alone); their `unverified=`
+  declarations are removed. The p = 1 s-bridge
+  (`tilde_calculus.s_bridge`) is not a declaration: two definitional faces of `⟨L_W b, Πa⟩`. A structure that
+  does not declare the FI gets no instance (before, a hand-built record with no key was registered).
+  `instance_candidate` takes derived zero records (its record is built on first use); `prove_zero_by_span` drops
+  a candidate whose record cannot be derived and solves again (the reason names it).
+- `[π,π]_SN = 0` and `dω = 0`: `prove_poisson_jacobi` cites its two legs as records (no "combine the two legs;
+  divide by 2" step); the general SN evaluation and the closedness instances likewise
+  (`poisson.tilde._declared_face_zero`); the d/X-lift of a Poisson-Jacobi instance is cited inside the lifter.
+  `prove_poisson_jacobi`, `prove_hamiltonian_morphism`, `prove_hamiltonian_flow_invariance`,
+  `prove_d_tilde_squared_on_exacts`, `prove_lie_tilde_commutator_on_exacts`,
+  `prove_lie_tilde_d_iota_commutation_on_exacts`, `prove_lie_tilde_d_iota_exact_on_exacts`,
+  `prove_lie_tilde_d_iota_commutation_general`, `prove_lie_tilde_d_iota_exact_general` are `CLOSED` (were
+  `UNVERIFIED`); their `unverified=` declarations are removed. The negated record of an instance is derived
+  (`showcase.negated_instance`): `negated_chain`'s chain does not replay over a derived record whose last step
+  is a simplification. A builder citing a Poisson-Jacobi instance cites it only when it is `CLOSED`.
+- Note: `showcase_engine(P)` (`declare_poisson=True`) declares `P` in the call, as before; the declaration now
+  shows as the requirement of a `CLOSED` result where a hand-built step used to make it `UNVERIFIED`.
+- **Removed `tilde_calculus.FISharpPairingSwapDefinition`.** The FI pairing swap `Π(dι_{Πa}b) = −Π(dι_{Πb}a)`
+  is a consequence of the fundamental identity (both orderings, Lie antisymmetry, the Koszul symmetric part),
+  but it was a rule of role `assumption` whose proof was one hand-built step, and a Nambu structure declaring
+  the FI added it to every engine next to the FI rule (`engine_rules(phase="declared")`): a result resting on it
+  listed "theorem (FI consequence)" in `requires` as a second declaration (under the twisted FI of
+  `prove_twisted_fi_kills_r_twist_h`, as a hypothesis). The consequence is now a derived record
+  (`tilde_calculus.fi_pairing_swap`, `pairing_swap_record`: the declaration fired at both brackets, the
+  recorded normalization read backwards, Lie antisymmetry), cited where a residual shows the site
+  (`cite_pairing_swaps`; `pairing_swap_site` is the old rule's site test; `retry_with_pairing_swaps` retries a
+  proof whose residual shows a site on a fresh engine holding the records). The only declaration left is the FI
+  (or the twisted FI). The builders that used the rule stay `CLOSED`: `prove_tilde_calculus_condition_one/two/three`
+  (p = 2), `prove_z_metric_invariance`, `prove_phi_z_is_morphism`, `prove_total_anchor_is_bracket_morphism`
+  (p = 2), `prove_r22_reduces_to_lifted_cross_term`, `prove_twisted_fi_kills_r_twist_h` (p = 2). A structure that
+  does not declare the FI gets no swap record. At p = 2 a tilde condition now runs twice (first attempt, then
+  with the records): about twice the time.
+- **`roytenberg.prove_fi_collapses_twisted_compat` takes the shared tilde path.** It proved on the FI-declaring
+  tilde engine directly, so the pairing-swap records were never cited for it: at p = 2 its verdict depended on
+  the argument order (one order `CLOSED`, the swapped one `RESIDUAL`; which one depended on the names). It now
+  proves through `tilde_calculus.tilde_zero_result`, like the other builders above: both orders `CLOSED`, the
+  declared FI the only declaration in `requires`.
+
 ### Fixed (K-SAG Phase 2.6, lane T: a bound index inside a caller's node does not leave its sum)
 
 - **A sum rule no longer reads a caller's node as free of the bound index.** The firing gate gives a rule a site
