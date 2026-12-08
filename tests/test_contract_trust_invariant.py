@@ -232,6 +232,8 @@ ALLOWED_NAME_USES = {
     ("proof/result.py", "engine_zero_reason", "GeneratorExp"):
         "the INVALID reason names what the proving engine's zero proof rests on (display; K-SAG F26-MEK item 5)",
     ("proof/expansion.py", "_rule_raised", "compare"): "the engine boundary's incident log names the rule that raised (display)",
+    ("proof/expansion.py", "_no_expression", "compare"):
+        "the firing gate's refusal names the rule whose rewrite is no expression (display; K-SAG F26 package round)",
     ("proof/theorems.py", "Theorem.unverified_reasons", "GeneratorExp"): "collects record names for display",
     ("proof/theorems.py", "TheoremBook.add", "compare"): "a theorem book is a catalogue keyed by the theorem's own name",
     ("proof/theorems.py", "TheoremBook.add", "subscript"): "a theorem book is a catalogue keyed by the theorem's own name",
