@@ -179,6 +179,9 @@ class TildeInteriorAnticommuteDefinition(Definition):
     mirror of the untwisted interior anticommutation, strictly
     order-reducing hence terminating."""
 
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
+
     anchor = Act
 
     name = (
@@ -734,6 +737,9 @@ class ThetaEvalOfContractionInteriorDefinition(Definition):
     vector ``v = ι̃…V`` — derived from ``θ(a,b) = ⟨b, θ♯a⟩``, interior
     evaluation ``(ι_v β)(Y) = β(v, Y)`` and alternation (``θ(ι_v β,
     a)`` carries the opposite sign)."""
+
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
 
     def __init__(self, N: NambuPoissonStructure, registry=None) -> None:
         from jacopy.core.multi_eval import MultiEval

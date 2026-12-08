@@ -132,6 +132,16 @@ class MagicFormulaDefinition(Definition):
     #: prove_cartan_magic_*); the general p-form derivation is open work
     cited_theorem = True
 
+    @classmethod
+    def accepted_case(cls, site):
+        """The rule fires on forms of degree ≥ 1: the library proves the 1-form case separately (the
+        accepted theorem's record names it; K-SAG F26 labelling round)."""
+        from jacopy.central.objects.kind import kind_of
+
+        if kind_of(site.arg, None).concrete_degree == 1:
+            return "jacopy.central.tangent.cartan.prove_cartan_magic_on_one_forms"
+        return None
+
 
 class LieIotaCommutatorDefinition(Definition):
     """Cartan relation (role ``definition``; theorem-tagged) ``ι_{[X,Y]} = ℒ_X ι_Y −
@@ -183,6 +193,16 @@ class LieIotaCommutatorDefinition(Definition):
     #: proves the 1-form case only (prove_L_iota_commutator); the general
     #: derivation is open work
     cited_theorem = True
+
+    @classmethod
+    def accepted_case(cls, site):
+        """The library proves the 1-form case separately (named in the accepted theorem's record; K-SAG F26
+        labelling round)."""
+        from jacopy.central.objects.kind import kind_of
+
+        if kind_of(site.arg, None).concrete_degree == 1:
+            return "jacopy.central.tangent.cartan.prove_L_iota_commutator"
+        return None
 
 
 class DSquaredZeroDefinition(Definition):
@@ -243,6 +263,19 @@ class DSquaredZeroDefinition(Definition):
     #: (symbolic degree) derivation is open work
     cited_theorem = True
 
+    @classmethod
+    def accepted_case(cls, site):
+        """The library proves ``d(d(x)) = 0`` for a function and a 1-form ``x`` separately (named in the
+        accepted theorem's record; K-SAG F26 labelling round). The operator spelling (``d·d``, ``d**k``) is a
+        statement for every degree: no case named."""
+        from jacopy.central.objects.kind import kind_of
+
+        if not (isinstance(site, Act) and isinstance(site.arg, Act)):
+            return None
+        return {0: "jacopy.central.tangent.exterior.prove_d_squared_zero_on_functions",
+                1: "jacopy.central.tangent.cartan.prove_d_squared_zero_on_one_forms"}.get(
+                    kind_of(site.arg.arg, None).concrete_degree)
+
 
 class DSquaredZeroTypedDefinition(Definition):
     """``d(d(f)) → 0`` for ``f`` TYPED a function of TM, the de Rham ``d``
@@ -302,6 +335,9 @@ class DWedgeLeibnizDefinition(Definition):
     (the algorithm-level twin in ``product_rule`` cannot reach
     operator-atom SLOTS; the engine's slot protocol can — e.g.
     the ``ι_Π(d(dF∧dG))`` shapes)."""
+
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
 
     anchor = Act
 

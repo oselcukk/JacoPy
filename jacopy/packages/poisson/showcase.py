@@ -88,6 +88,9 @@ class SNBivectorExactEvalDefinition(Definition):
     Source: McMillan (2011), a doctoral dissertation (not a refereed
     journal), Sect. 3.1.1, p. 15."""
 
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
+
     anchor = MultiEval
     source = bib_cite("McMillan2011", "Sect. 3.1.1, p. 15")
 
@@ -152,6 +155,9 @@ class SNBivectorGeneralEvalDefinition(Definition):
     least one argument is NOT exact. Consistency of the two views on
     exact arguments is a mechanical theorem
     (:func:`prove_sn_eval_views_agree_on_exacts`)."""
+
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
 
     anchor = MultiEval
 

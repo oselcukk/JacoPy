@@ -141,6 +141,9 @@ class InteriorAnticommuteDefinition(Definition):
     rewrite so composed interiors reach one normal form (strictly
     order-reducing, hence terminating)."""
 
+    #: a theorem written as a rule, accepted without a derivation (K-SAG F26 labelling round)
+    accepted_theorem = True
+
     name = "interior anticommutation: ι_X ι_Y = −ι_Y ι_X (canonical order)"
     anchor = Act
 
