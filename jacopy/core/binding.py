@@ -564,21 +564,18 @@ def instances(node: Expr, depth: int, limit: int):
         dummies.append(cur.dummy)
         cur = cur.body
     out: list = []
-    try:
-        complete = _instances(node, tuple(dummies), (), limit, out)
-    except _TooMany:
+    complete = _instances(node, tuple(dummies), (), limit, out)
+    if complete is None:
         return (), False
     return tuple(out), complete
 
 
-class _TooMany(Exception):
-    """More instances than the caller's limit (:func:`instances`)."""
-
-
-def _instances(node: Expr, dummies: tuple, assignment: tuple, limit: int, out: list) -> bool:
+def _instances(node: Expr, dummies: tuple, assignment: tuple, limit: int, out: list) -> Optional[bool]:
+    """Fill ``out`` with the instances below ``assignment``; were they all of them? ``None``: more than
+    ``limit`` (:func:`instances` then returns none)."""
     if len(dummies) == len(assignment):
         if len(out) >= limit:
-            raise _TooMany
+            return None
         out.append((assignment, node))
         return True
     from jacopy.core.index import members  # noqa: WPS433 - THE enumeration of a range
@@ -588,8 +585,10 @@ def _instances(node: Expr, dummies: tuple, assignment: tuple, limit: int, out: l
     labels, complete = members(node.range_, limit + 1)
     for label in labels:
         inner = instantiate_binder(node, renamed_atom(node.dummy, label.text))
-        if _instances(inner, dummies, assignment + ((dummies[len(assignment)], label),), limit, out) is False:
-            complete = False
+        deeper = _instances(inner, dummies, assignment + ((dummies[len(assignment)], label),), limit, out)
+        if deeper is None:
+            return None
+        complete = complete and deeper
     return complete
 
 

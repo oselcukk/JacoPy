@@ -2630,14 +2630,25 @@ def _running_ends(listed, steps, goal):
     running = _running_expressions(lhs, rhs, steps[:n]) if sited else None
     if running is None:
         return listed
-    out, marks = [], set()
-    for i in range(n):
-        for e in (running[i], running[i + 1]):
-            powers = scoped_powers(e, marks)
-            if powers:
-                out.append((i + 1, True, str(i + 1), e, powers))
-        out.extend(x for x in listed if x[0] == i + 1 and x[1] is False)
-    out.extend(x for x in listed if x[0] > n)
+    out, marks, done = [], set(), 0
+
+    def ends_through(number):
+        # the running ends of the chain's steps not yet written, up to step ``number``: before that step's children
+        nonlocal done
+        while done < min(number, n):
+            done += 1
+            for e in (running[done - 1], running[done]):
+                powers = scoped_powers(e, marks)
+                if powers:
+                    out.append((done, True, str(done), e, powers))
+
+    for entry in listed:  # in chain order: a step's ends, then its children; the side steps last
+        number, whole = entry[0], entry[1]
+        ends_through(number)
+        if whole and number <= n:
+            continue  # a stated end of the chain: read in the running expressions
+        out.append(entry)
+    ends_through(n)
     return out
 
 
