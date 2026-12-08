@@ -594,11 +594,6 @@ def _engine(
     *,
     projectors=(),
 ):
-    from jacopy.central.calculus.indexed_rules import (
-        IndexedSumEvalPushInDefinition,
-        IndexedSumLinearityDefinition,
-        KroneckerContractionDefinition,
-    )
     from jacopy.packages.metric_affine.decomposition import (
         IndexedSumOperatorPushDefinition,
     )
@@ -606,13 +601,12 @@ def _engine(
         e_connection_engine,
     )
 
+    # the rules of the indexed sum and of the Kronecker delta are the algebroid engine's own
+    # (jacopy.central.calculus.indexed_rules.index_object_rules)
     engine = e_connection_engine(
         alg, registry=registry, projectors=projectors
     )
     engine.register(CoframeRecombinationDefinition(alg, fr, registry))
-    engine.register(IndexedSumLinearityDefinition(registry))
-    engine.register(IndexedSumEvalPushInDefinition())
-    engine.register(KroneckerContractionDefinition())
     engine.register(IndexedSumOperatorPushDefinition())
     return engine
 

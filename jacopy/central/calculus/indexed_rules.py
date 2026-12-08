@@ -112,7 +112,12 @@ class IndexedSumLinearityDefinition(Definition):
     n·f`` for a frame ``e`` of rank ``n``). Over a range whose number of
     labels is not known — a frame of undeclared rank, the unrestricted
     range, an explicit range with a name beside another label (``(c, d)``
-    is one label where ``c = d``) — such a sum stays as it is."""
+    is one label where ``c = d``) — such a sum stays as it is.
+
+    A sum over the UNRESTRICTED range (``range_`` ``None``) is not known
+    to be finite: it may be a series. The one thing read of it is ``Σ_s 0
+    → 0`` (a sum of zeros is 0 over any range); it is not split and no
+    factor is pulled out of it."""
 
     name = ("indexed sum linearity: Σ_s(a + b) = Σ_s a + Σ_s b, free prefix/suffix factors pull out, "
             "a term free of the bound index is counted over a range of known size, "
@@ -153,6 +158,10 @@ class IndexedSumLinearityDefinition(Definition):
         from jacopy.core.binding import occurs_free
 
         kids = list(expr.body.children)
+        if any(type(c) is Integer and c.value == 0 for c in kids):
+            # a zero factor stays beside what it multiplies: Σ_s 0·t(s) is the typed zero judgment's to read
+            # (a finite sum of typed zeros); 0·Σ_s t(s) would part the zero from the term it is the zero of
+            return None
         free = [not occurs_free(expr.dummy, c) for c in kids]
         if all(free) or not any(free):
             # all-free needs the symbolic dimension (stays inert)
@@ -189,6 +198,10 @@ class IndexedSumLinearityDefinition(Definition):
         if not isinstance(expr, IndexedSum):
             return False
         body = expr.body
+        if expr.range_ is None:
+            # the unrestricted range: not known to be finite (the sum may be a series). A sum of zeros is 0
+            # over any range; nothing else is read of such a sum (it is not split, nothing is pulled out)
+            return body == Integer(0)
         if isinstance(body, (Sum, Neg)) or body == Integer(0) or empty(expr.range_):
             return True
         if self._counted(expr) is not None:
@@ -663,3 +676,22 @@ class KroneckerDeltaIdempotenceDefinition(Definition):
         kids[i] = Integer(value) if value != 1 else kids[i]  # the two deltas' product, where the first stood
         del kids[j]
         return kids[0] if len(kids) == 1 else Product(*kids)
+
+
+def index_object_rules(registry: Optional[PropertyRegistry] = None) -> list:
+    """THE rules of the Kronecker delta and of the indexed sum as OBJECTS — what they are, whatever calculus,
+    frame or metric an engine is about: the delta's value and idempotence, the sum's linearity, the contraction
+    of a sum against a delta, and the evaluation of a sum. ONE list in ONE order, registered by the three root
+    engines (:func:`jacopy.proof.expansion.default_engine`,
+    :func:`jacopy.central.tangent.tangent_expansion.tangent_engine`,
+    :func:`jacopy.central.algebroid.algebroid_expansion.algebroid_engine`) and so held by every engine built
+    from one of them; no package registers one of these rules on its own. (The symmetry of the delta is no
+    rule: ``δ^a_b`` and ``δ^b_a`` are one object.) Fresh instances on every call: a rule keeps state of its
+    last match."""
+    return [
+        KroneckerDeltaValueDefinition(),
+        KroneckerDeltaIdempotenceDefinition(registry),
+        IndexedSumLinearityDefinition(registry),
+        KroneckerContractionDefinition(),
+        IndexedSumEvalPushInDefinition(),
+    ]

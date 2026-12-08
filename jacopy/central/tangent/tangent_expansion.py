@@ -32,7 +32,7 @@ from jacopy.central.calculus import (
     ValuedHeadEvaluationDefinition,
     FormTensorValueDefinition,
 )
-from jacopy.central.calculus.indexed_rules import KroneckerDeltaValueDefinition, WedgeEvalDefinition
+from jacopy.central.calculus.indexed_rules import WedgeEvalDefinition, index_object_rules
 from jacopy.central.calculus.symmetrize_rules import SymAltEvalDefinition
 from jacopy.central.calculus.partial_eval_rules import (
     AlternatingPartialEvalAsInteriorDefinition,
@@ -96,7 +96,8 @@ def tangent_engine(
             ScalarActAsMultiplicationDefinition(registry),
             CovariantScalarActionDefinition(registry),
             FrameDualityDefinition(),
-            KroneckerDeltaValueDefinition(),
+            # the Kronecker delta and the indexed sum as objects (one list, held by every root engine)
+            *index_object_rules(registry),
             IntrinsicDDefinition(CARTAN_TM, registry),
             IntrinsicLDefinition(CARTAN_TM, registry),
             InteriorActDefinition(registry),

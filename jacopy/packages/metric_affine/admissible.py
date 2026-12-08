@@ -622,9 +622,6 @@ def prove_admissible_implies_metric_compatible(
     combine / congruence / chaining steps are synthetic); a leg that does
     not close makes the verdict on that goal (its status, the leg named in
     the reason: :func:`jacopy.proof.legs.leg_failed`)."""
-    from jacopy.central.tangent.definitions import (
-        FrameDualityDefinition,
-    )
     from jacopy.proof.result import Goal, certify
     e_dir = fr.field(direction)
     target_lhs = Act(alg.anchor(e_dir), alg.metric(u, v))
@@ -708,8 +705,7 @@ def prove_admissible_implies_metric_compatible(
         step5.add_child(s)
 
     eng4 = _engine(alg, fr, registry)
-    eng4.register(CourantLocalityDefinition(alg))
-    eng4.register(FrameDualityDefinition())
+    eng4.register(CourantLocalityDefinition(alg))  # (frame duality is the algebroid engine's own)
     res4 = _kernel_prove(
         rhs_paired, target_rhs, method=ExpandAndSimplify(), registry=registry, engine=eng4
     )

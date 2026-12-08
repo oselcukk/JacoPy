@@ -100,16 +100,10 @@ def metric_affine_engine(
     engine.register(FrameConnectionCoefficientDefinition())
     engine.register(FramePairingSplitDefinition())
     engine.register(FramePairingScalarDefinition(registry))
-    from jacopy.central.calculus.indexed_rules import (
-        IndexedSumEvalPushInDefinition,
-        IndexedSumLinearityDefinition,
-        KroneckerContractionDefinition,
-        WedgeEvalDefinition,
-    )
+    from jacopy.central.calculus.indexed_rules import WedgeEvalDefinition
 
-    engine.register(IndexedSumEvalPushInDefinition())
-    engine.register(IndexedSumLinearityDefinition(registry))
-    engine.register(KroneckerContractionDefinition())
+    # (the rules of the indexed sum and of the Kronecker delta are the tangent engine's own:
+    # jacopy.central.calculus.indexed_rules.index_object_rules)
     engine.register(WedgeEvalDefinition(registry))
     engine.register(MetricValueSymmetryDefinition(registry))
     engine.register(MetricValueBilinearityDefinition(registry))

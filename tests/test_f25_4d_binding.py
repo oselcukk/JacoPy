@@ -128,21 +128,42 @@ def test_a_body_nonzero_for_some_index_does_not_close():
         assert prove(IndexedSum(FrameIndex("a"), FR, body), Integer(0), engine=eng, registry=reg).status != "CLOSED"
 
 
-def test_a_sum_over_an_undeclared_range_is_not_judged_zero():
+def test_over_an_undeclared_range_a_sum_of_zeros_is_zero_and_nothing_else_is_read():
+    # the delta object round, the owner's decision K3: a sum over the unrestricted range may be a series. A sum
+    # of zeros is 0 over any range (the sum's rule, held by every engine since that round); the kernel's zero
+    # judgment still does not read such a sum, and the rule does not split it
+    import jacopy.proof.kernel.extensionality as ext
+
     FR, CO, reg, eng = _frame_world()
+    a = FrameIndex("a")
     x = Product(CO.field("a"), FR.field("a"))
+    y = Product(CO.field("a"), FR.field("b"))
     body = Sum(x, Product(Integer(-1), CO.field("a"), FR.field("a")))
-    assert prove(IndexedSum(FrameIndex("a"), None, body), Integer(0), engine=eng, registry=reg).status != "CLOSED"
+    # the body cancels to 0 where it stands; Σ_a 0 = 0
+    assert prove(IndexedSum(a, None, body), Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    assert prove(IndexedSum(a, None, Integer(0)), Integer(0), engine=eng, registry=reg).status == "CLOSED"
+    assert prove(IndexedSum(a, None, Integer(0)), Integer(1), engine=eng, registry=reg).status != "CLOSED"
+    assert not ext.structurally_zero(IndexedSum(a, None, Integer(0)), reg, "function")
+    # not split over the unrestricted range; split over a frame
+    for rng, split in ((None, False), (FR, True)):
+        res = prove(IndexedSum(a, rng, Sum(x, y)), Sum(IndexedSum(a, rng, x), IndexedSum(a, rng, y)),
+                    engine=tangent_engine(registry=reg), registry=reg)
+        assert (res.status == "CLOSED") is split, (rng, res.status)
 
 
 def test_wrong_fix_without_the_finite_frame_sum_case_the_cancellation_stays_open(monkeypatch):
+    # asked of an engine that holds no rule: the kernel's zero judgment alone. (The tangent engine holds the sum's
+    # linearity rule since the delta object round and closes the goal by it, whatever the kernel reads.)
     import jacopy.proof.kernel.extensionality as ext
+    from jacopy.proof.expansion import ExpansionEngine
 
-    monkeypatch.setattr(ext, "_finite_frame_sum", lambda e: False)
-    FR, CO, reg, eng = _frame_world()
+    FR, CO, reg, _eng = _frame_world()
     x = Product(CO.field("a"), FR.field("a"))
     body = Sum(x, Product(Integer(-1), CO.field("a"), FR.field("a")))
-    assert prove(IndexedSum(FrameIndex("a"), FR, body), Integer(0), engine=eng, registry=reg).status == "RESIDUAL"
+    goal = IndexedSum(FrameIndex("a"), FR, body)
+    assert prove(goal, Integer(0), engine=ExpansionEngine([], registry=reg), registry=reg).status == "CLOSED"
+    monkeypatch.setattr(ext, "_finite_frame_sum", lambda e: False)
+    assert prove(goal, Integer(0), engine=ExpansionEngine([], registry=reg), registry=reg).status == "RESIDUAL"
 
 
 # ---- F M-1 / M-2 ----------------------------------------------------------

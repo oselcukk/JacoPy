@@ -115,12 +115,10 @@ def _e_cartan():
 
 def _admissible():
     """The engine of the admissibility side evaluation (``admissible.py``: ``eng4``)."""
-    from jacopy.central.tangent.definitions import FrameDualityDefinition
     from jacopy.packages.metric_affine.admissible import CourantLocalityDefinition
 
     eng = _modified()
     eng.register(CourantLocalityDefinition(ALG))
-    eng.register(FrameDualityDefinition())
     return eng
 
 
@@ -246,9 +244,12 @@ def _normalized(text: str, names) -> str:
 
 
 def verdict(lhs, rhs, engine: str, path: str, names=()):
-    """``(status, number of steps, name-normalized requirements, name-normalized closes_if)`` of ``lhs = rhs`` on
+    """``(status, number of steps, name-normalized conditions, name-normalized closes_if)`` of ``lhs = rhs`` on
     one engine and one path. A refusal of the library (:class:`~jacopy.errors.JacoPyError`) is the status
-    ``"REFUSED"``."""
+    ``"REFUSED"``. The conditions are the HYPOTHESES among the result's requirements (an index requirement, a
+    nonzero condition, a declaration); the two kinds of reading logs are left out — ``registry`` (which
+    undeclared properties were looked up) and ``caller`` (which declarations of a caller's class were read):
+    they list what a computation happened to look at, in the order and under the names it met them."""
     eng = ENGINES[engine]()
     try:
         if path == "prove":
@@ -269,7 +270,8 @@ def verdict(lhs, rhs, engine: str, path: str, names=()):
     status = getattr(res, "status", "CLOSED")
     chain = getattr(res, "chain", None)
     steps = len(chain.steps) if status == "CLOSED" and chain is not None else None
-    requires = tuple(sorted(_normalized(a.name, names) for a in (getattr(res, "requires", ()) or ())))
+    requires = tuple(sorted(_normalized(a.name, names) for a in (getattr(res, "requires", ()) or ())
+                            if getattr(a, "kind", None) not in ("registry", "caller")))
     closes_if = tuple(sorted(_normalized(a.name, names) for a in (getattr(res, "closes_if", ()) or ())))
     return status, steps, requires, closes_if
 
