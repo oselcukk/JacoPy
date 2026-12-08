@@ -87,3 +87,24 @@ def test_an_error_in_the_dorfman_leg_is_the_builders_error(nambu_args, monkeypat
     assert "Dorfman" in r.reason and INJECTED in r.reason
     assert INJECTED in r.summary()
     assert len(calls) == 1  # the bridge leg ran; the citing proof after the failed leg did not
+
+
+def test_an_error_in_the_top_slot_dorfman_leg_stays_an_error(monkeypatch):
+    import jacopy.packages.drinfeld.double as DM
+    from jacopy.packages.drinfeld.examples import prove_top_slot_jacobi
+    from jacopy.packages.poisson import nambu_structure
+
+    def dorfman(*a, **kw):
+        return _error(Integer(1), Integer(1), "Dorfman")
+
+    monkeypatch.setattr(DM, "prove_dorfman_jacobi_form", dorfman)
+    p = 2
+    reg = j.PropertyRegistry()
+    U, V, W = j.vector_fields("U V W")
+    a, b, c = j.forms("α β γ", degree=p)
+    A, B, C = j.forms("A B C", degree=2 * p + 1)
+    slots = j.vector_fields(" ".join(f"Y{i}" for i in range(2 * p + 1)))
+    r, _ = prove_top_slot_jacobi(nambu_structure("Π", p=p), U, a, A, V, b, B, W, c, C, slots, registry=reg)
+    assert r.status == "ERROR" and not r.closed
+    assert "Dorfman" in r.reason and INJECTED in r.reason and "KeyError" in r.reason
+    assert INJECTED in r.summary()
