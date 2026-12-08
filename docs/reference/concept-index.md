@@ -1,6 +1,6 @@
 # Concept index
 
-For the question "where is the thing I am looking for?": 81 concepts, in alphabetical order. Each concept has a one-line mathematical definition and the full paths of the files in which it occurs; the folder names link to the corresponding section of [mathematical content table](math-content-table.md). A detailed explanation of the concepts and the reading notes (two notions of degree, Koszul sign, conventions) can be found in the introduction of that page. Like the table, this index describes the repository at commit `9a11e9b` (file list unchanged since `8b46a5d`).
+For the question "where is the thing I am looking for?": 81 concepts, in alphabetical order. Each concept has a one-line mathematical definition and the full paths of the files in which it occurs; the folder names link to the corresponding section of [mathematical content table](math-content-table.md). A detailed explanation of the concepts and the reading notes (two notions of degree, Koszul sign, conventions) can be found in the introduction of that page. Like the table, this index describes the repository at commit `9a11e9b` (file list unchanged since `8b46a5d`); files added under `jacopy/` since then are not listed.
 
 ## A
 

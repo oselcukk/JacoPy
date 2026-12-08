@@ -98,8 +98,11 @@ not its name: two algebroids called `"E"` with another anchor or bundle have dif
 $\mathcal L^E$, and an equation between them is never closed by identification. A declared copy of one
 algebroid (`E.with_declarations(...)`) has the same calculus operators, except that $d_E$ is alternating
 only under `antisymmetric`. The intrinsic $d_E$ / $\mathcal L^E$ rules are owned by the algebroid: their proof
-steps record it, and registering another same-named algebroid's calculus rule in an engine of `E` raises
-`AmbiguousOwnerError`.
+steps record it. Registering another same-named algebroid's calculus rule in an engine of `E` raises
+`AmbiguousOwnerError` when the two are different structures: another bundle or anchor, or declaration
+sets neither of which contains the other. A rule of the same algebroid with fewer or more declarations
+is accepted, and the one with more declarations becomes the owner of the name (see
+[Trust model](../explanation/trust-model.md)).
 
 ## Jacobiator, Derivator, Predator
 

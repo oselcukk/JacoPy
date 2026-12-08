@@ -66,8 +66,9 @@ which the two sides differ and returns a witness.
 | `--oracle`, `--oracle-samples`, `--oracle-seed`, `--oracle-report` | pytest options of the JacoPy test suite | `off` (or `JACOPY_ORACLE`), `2`, `0`, `.oracle/report.json` | see the [testing guide](../development/testing.md) |
 
 The precedence is: the `oracle=` keyword, then an enclosing `oracle_mode`, then
-`JACOPY_ORACLE`. `jacopy.prove` and the strategy classes have no `oracle=` keyword; wrap the
-call in `oracle_mode` instead. In `warn` mode a refutation emits `OracleWarning`; in `strict`
+`JACOPY_ORACLE`. `jacopy.show_equal` and `jacopy.prove` take the `oracle=` keyword; the
+strategy classes have none: wrap their call in `oracle_mode` instead, which also sets the mode
+for every call in a block, as below. In `warn` mode a refutation emits `OracleWarning`; in `strict`
 mode it raises `OracleDisagreement`.
 
 ```python

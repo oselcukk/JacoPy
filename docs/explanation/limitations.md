@@ -55,9 +55,13 @@ itself. Planned work is collected in the [roadmap](roadmap.md).
   one third of the closures (`UNSUPPORTED`); abstract structures defined
   by the user belong to this group. For those closures the correct
   statement is "not numerically tested".
-* **Research results.** `AxiomSuite` reports its own `CheckResult`
-  (`CLOSED` / `RESIDUAL` / `FAILED`), not a `ProofResult` with
-  requirements.
+* **Research results.** `AxiomSuite` returns a `SuiteReport`, not a
+  `ProofResult`. Each row of the report is a `CheckResult` whose
+  `result` is the proof kernel's `ProofResult` for that component and
+  whose `requires` are that result's requirements; a check that raised
+  is reported as `FAILED` and carries no `ProofResult`. The report
+  itself has no combined `requires`: the assumptions are read row by
+  row.
 * **Sources that could not be verified.**
   * Some code comments cite an unpublished manuscript (in
     preparation) as "manuscript Eq. (…)"; the equation

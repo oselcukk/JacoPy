@@ -161,7 +161,10 @@ CLOSED ['Leibniz-Jacobi (E): J(u,v,w) = 0']
 | transport the whole structure | `twisted = std.transport(Psi)` | block matrix | `AlgebroidData` | $\rho'=\rho\circ\Psi$, $\langle\cdot,\cdot\rangle'=\langle\Psi\cdot,\Psi\cdot\rangle$, $D'=\Psi^{-1}D$ |
 
 Each row of a report is a `CheckResult` with the fields `axiom`, `component`, `status`,
-`seconds`, `steps`, `residual` and `note`:
+`seconds`, `steps`, `residual`, `note`, `result` and `goal`. `result` is the proof kernel's
+`ProofResult` for the component's goal `goal` (`None` for a check that raised, reported as
+`FAILED`), and `r.requires` is `r.result.requires`. The `SuiteReport` itself has no
+`requires`:
 
 ```python
 rep = suite.run(e1, e2, f)

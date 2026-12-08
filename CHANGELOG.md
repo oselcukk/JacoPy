@@ -124,6 +124,19 @@ of commit `0b00e1b` (2026-09-30).
   is judged alone, as before.
 - New: `jacopy.proof.kernel.power_domain.conditions_together` (and its result type `Together`).
 
+### Changed (K-SAG F26 documentation round 2: record texts say what was certified)
+
+- The theorem records of `prove_linear_projector_is_a_locality_projector` and
+  `prove_b_field_projector_is_a_locality_projector` said "for every bundle map C" / "for every 2-form B"
+  whatever `C` or `B` was passed (`C = 0` included). The statement now says the claim is for the `C` or `B`
+  given (an opaque one stands for any, a concrete one only for itself) and that it passes the six hand-written
+  locality-projector checks. Verdicts, goals and requirements are unchanged; only the statement text differs.
+- Docstrings and pages brought in line with the code: the `twisted_courant` module docstring gives the dH
+  defect the sign its prover closes with (`+ι_W ι_V ι_U dH`; agreement with the cited literature not
+  checked); `Closed` is an annotation no engine rule reads; `canonicalize` also merges like terms and orders
+  sums; the tangent engine evaluates wedges itself; `jacopy.prove` takes `oracle=`; an `AxiomSuite` row
+  carries the kernel's `ProofResult`; the γ factories keep a pair of free names as written.
+
 ### Fixed (K-SAG Phase 2.6, joint branch, fix round 10f: an index atom never follows a name)
 
 - **Changed return form of `anholonomy_coefficient` and `tilde_anholonomy_coefficient` for names.** The factories

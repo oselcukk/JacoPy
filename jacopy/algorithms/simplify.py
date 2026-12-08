@@ -13,10 +13,12 @@ change. Afterwards two collecting phases run outside the loop,
 ``factor_common`` and then ``collect_pairings``; each result is kept
 only when it makes the tree smaller.
 
-The canonicalize step handles per-node normalizations that the other
-passes skip: Neg folding (``−(−x) → x``, ``−(a + b) → (−a) + (−b)``),
-Power trivialities, numeric-coefficient consolidation in Products.
-The Neg-over-Sum distribution in particular is what allows
+The canonicalize step (:mod:`jacopy.algorithms.canonicalize`) folds
+constants and Neg (``−(−x) → x``, ``−(a + b) → (−a) + (−b)``),
+collapses Power trivialities, moves numeric factors of a Product to
+the front, merges like terms in a Sum (``x + x → 2·x``) and sorts the
+children of a Sum into the structural term order; ``collect_terms``
+at the end of the round is its narrowest slice. The Neg-over-Sum distribution in particular is what allows
 cancellations trapped inside a ``Neg(Sum(...))`` envelope to reach
 ``collect_terms``, without it, identities like Lie Jacobi fail to
 close even after full expansion.

@@ -28,9 +28,10 @@ side gives zero.
 
 ## What the tangent engine does not expand by default
 
-- $(\alpha\wedge\beta)(X,Y)$ and $\iota_{X\wedge Y}\omega$ need optional rules
-  (`WedgeEvalDefinition`, `MultivectorInteriorDecomposableDefinition`); see
-  [Running proofs](running-proofs.md).
+- $\iota_{X\wedge Y}\omega$ needs the optional rule
+  `MultivectorInteriorDecomposableDefinition`; see [Running proofs](running-proofs.md) for
+  how to register it. The tangent engine evaluates $(\alpha\wedge\beta)(X,Y)$ itself (it
+  registers `WedgeEvalDefinition`); `jacopy.prove` without `engine=` does not.
 - A commutator node applied to a function, `jacopy.Act(commutator(L_X, L_Y), f)`, is left
   as it is. Write $\mathcal L_X\mathcal L_Yf-\mathcal L_Y\mathcal L_Xf$ explicitly (this is
   what `tg.prove_L_L_commutator_on_functions` does).
