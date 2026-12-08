@@ -415,10 +415,12 @@ def test_the_goal_gate_reads_the_family(names):
 
 @pytest.mark.parametrize("names", NAMES, ids=lambda n: "".join(n))
 def test_the_step_definedness_reads_a_chain_stated_on_sites_in_the_running_expressions(names):
-    # the metric-affine engine contracts Σ_c on a SITE: the step Σ_{c∈(1)} δ^a_c·(δ^a_c)⁻¹ → 1⁻¹ does not show the
-    # sum over a. Replayed into the goal, the power stands under both binders
+    # a rule that contracts Σ_c on a SITE: the step Σ_{c∈(1)} δ^a_c·(δ^a_c)⁻¹ → 1⁻¹ does not show the sum over a.
+    # Replayed into the goal, the power stands under both binders. (The library's own contraction made this
+    # step until it left a conditional family alone, the delta object round; the step is a caller's rule's now.)
     from jacopy.core.registry import track_reads
     from jacopy.core.trust import UserDeclaration
+    from jacopy.proof.expansion import Definition
     from jacopy.proof.normalize import normalize
     from jacopy.proof.registry_facts import facts_from_log, registry_context
     from jacopy.proof.result import step_definedness
@@ -427,8 +429,24 @@ def test_the_step_definedness_reads_a_chain_stated_on_sites_in_the_running_expre
     power = _inv(kronecker_delta(a, c))
     inner = _sum(c, (1,), Product(kronecker_delta(a, c), power))
     lhs = _sum(a, (1,), inner)
+
+    class ContractsTheFamily(Definition):
+        name = "a caller's contraction of the family: Σ_c δ^a_c·(δ^a_c)⁻¹ = 1⁻¹"
+        anchor = IndexedSum
+
+        def matches(self, expr):
+            # by shape (the gate tries a rule on the site with its bound names renamed): Σ_·∈(1) δ·δ⁻¹
+            body = expr.body
+            return (type(expr) is IndexedSum and expr.range_ == (1,) and type(body) is Product
+                    and len(body.children) == 2 and body.children[1] == _inv(body.children[0]))
+
+        def rewrite(self, expr):
+            return _inv(_ONE)
+
+    engine = MA.metric_affine_engine(registry=_REG)
+    engine.register(ContractsTheFamily())
     with registry_context(_REG):
-        nf = normalize(MA.metric_affine_engine(registry=_REG), lhs, _REG, rounds=4, inner_rounds=32, max_steps=200,
+        nf = normalize(engine, lhs, _REG, rounds=4, inner_rounds=32, max_steps=200,
                        passes=("product_rule", "simplify"), record=True, whole_steps=False)
         steps = tuple(nf.chain)
         assert steps[0].before == inner, "the first step is stated on the site of the inner sum"

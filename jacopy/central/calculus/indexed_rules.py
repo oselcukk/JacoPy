@@ -179,6 +179,13 @@ class IndexedSumLinearityDefinition(Definition):
         return prefix, inner, suffix
 
     def matches(self, expr: Expr) -> bool:
+        # positive typing (ratchet R-7): the rule is registered in every engine and meets every body, so it
+        # fires only on a TYPED site, asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return self._matches_shape(expr) and typed_site(expr, self._registry)
+
+    def _matches_shape(self, expr: Expr) -> bool:
         if not isinstance(expr, IndexedSum):
             return False
         body = expr.body
@@ -375,9 +382,33 @@ class WedgeEvalDefinition(Definition):
         return Sum(*terms)
 
 
+def _conditional_on(x: Expr, dummy: Expr) -> bool:
+    """Does ``x`` hold, on any edge, a power that is not a natural power (a negative, rational or symbolic
+    exponent) and depends on the bound ``dummy``? Such a power is defined only where its base is nonzero, for
+    EVERY value the sum gives ``dummy``: a sum over it is a FAMILY with a condition on every member
+    (``Σ_c δ^1_c·(δ^1_c)⁻¹``)."""
+    from jacopy.core.binding import occurs_free
+    from jacopy.core.expr import Power
+    from jacopy.core.traverse import iter_nodes
+
+    for node in iter_nodes(x):
+        if isinstance(node, Power) and occurs_free(dummy, node):
+            if not (type(node.exp) is Integer and node.exp.value >= 0):
+                return True
+    return False
+
+
 class KroneckerContractionDefinition(Definition):
     """``Σ_s δ^s_c · t(s) → t(c)`` — the bound index contracts against
-    a Kronecker delta (name-based substitution)."""
+    a Kronecker delta (name-based substitution).
+
+    The contraction reads ``t`` at ONE member of the sum. It does not fire
+    where ``t`` holds a power that is defined only where its base is
+    nonzero and depends on the bound index (:func:`_conditional_on`): there
+    every member of the sum carries a condition, and reading one member
+    would drop the conditions of the others (``Σ_{c∈(1,n)} δ^1_c·(δ^1_c)⁻¹``
+    is ``Σ_{c∈(1,n)} 1`` under "δ^1_c is nonzero for every c", not
+    ``(δ^1_1)⁻¹``). The power's own simplification comes first."""
 
     name = "Kronecker contraction: Σ_s δ^s_c · t(s) = t(c)"
     anchor = IndexedSum
@@ -408,17 +439,20 @@ class KroneckerContractionDefinition(Definition):
                 other = c.upper
             else:
                 continue
+            rest = factors[:k] + factors[k + 1 :]
+            if any(_conditional_on(x, expr.dummy) for x in rest):
+                # a family with a condition on every member: left as it is (:func:`_conditional_on`)
+                continue
             if not index_in_range(other, expr.range_):
                 continue  # Σ_{s∈R} δ^s_b F(s) is F(b) only for b in R (gate r7 adversary S4)
-            rest = factors[:k] + factors[k + 1 :]
             return sign, rest, other
         return None
 
     def matches(self, expr: Expr) -> bool:
-        return (
-            isinstance(expr, IndexedSum)
-            and self._delta_split(expr) is not None
-        )
+        # positive typing (ratchet R-7), asked after the shape test
+        from jacopy.proof.kernel.extensionality import typed_site  # noqa: WPS433
+
+        return isinstance(expr, IndexedSum) and self._delta_split(expr) is not None and typed_site(expr)
 
     def rewrite(self, expr: Expr) -> Expr:
         from jacopy.core.expr import One  # singleton instance
@@ -619,7 +653,7 @@ class KroneckerDeltaIdempotenceDefinition(Definition):
 
         if not (self._power(expr) or (type(expr) is Product and self._pair(expr) is not None)):
             return False
-        return typed_site(expr)
+        return typed_site(expr, self._registry)
 
     def rewrite(self, expr: Expr) -> Expr:
         if self._power(expr):
