@@ -26,13 +26,18 @@ each certified on its own):
 
   is ``C^∞``-linear (both slots, sums and scalars), has image in
   ``ker ρ``, absorbs coboundary values, is idempotent and is the
-  identity on ``ker ρ`` — every requirement of [MC Def 3.10] and of
-  [ADM Def 3.8] (DereliDogan2023, the extra condition ``P|ker ρ = id``). The ``B``-field family
+  identity on ``ker ρ``: the six checks this module reads from
+  [MC Def 3.10] and [ADM Def 3.8] (DereliDogan2023, the extra
+  condition ``P|ker ρ = id``). The list of six is written by hand
+  (``_projector_checks``); it is not derived from the definitions, and
+  its completeness against them has not been checked. The ``B``-field family
   ``C(U, ·) = ι_U B`` (:func:`b_field_projector`) is the ANTISYMMETRIC
   subfamily; in dimension one every 2-form vanishes while
   ``C(u∂ₓ) = u dx`` still works, so the freedom is NOT only a
-  ``B``-transform. This result holds for ``C = 0``
-  too — it certifies "is a locality projector", nothing more.
+  ``B``-transform. Each call certifies the ``C`` it is given: an opaque
+  ``(0,2)``-tensor stands for any ``C``, a concrete one (``C = 0``, for
+  example) only for itself — it certifies "is a locality projector",
+  nothing more.
 * :func:`prove_projector_differs_from_pr2_on_a_frame` — the
   NON-uniqueness, certified by a concrete WITNESS instead of a
   residual the engine failed to reduce (a non-zero normal form is
@@ -52,6 +57,13 @@ and depends on the splitting ``τ``. Under an extra isotropy
 condition on the complement one would expect ``C`` to be forced
 antisymmetric (a ``B``-field); the definitions examined carry no such
 condition.
+
+"Exact" names the setting, not an object the engine builds: no
+Courant structure ``(ρ, D)`` is constructed (the two membership
+provers run :func:`~jacopy.packages.drinfeld.double.double_engine`
+with two linearity rules). ``ρ`` and ``D`` enter only through the checks:
+"image in ``ker ρ``" is "the vector component is ``0``", and
+"absorbs coboundary values" is ``P(0, dg) = (0, dg)``.
 
 Every input is TYPE-CHECKED (a 2-form ``B``, a ``(0,2)``-tensor
 ``C``, a 1-form ``ω``, a vector ``U``, scalar functions ``h, g``):
@@ -362,8 +374,9 @@ def _check_section_inputs(U, V, omega, eta, h, g, registry) -> None:
 
 
 _STATEMENT_LINEAR_LOCALITY_PROJECTOR_FAMILY = (
-    "P_C(U,ω) = (0, ω + C(U,·)) is a locality projector on the exact Courant "
-    "algebroid for every bundle map C: TM → T*M ((0,2)-tensor): C∞-linear, image in "
+    "P_C(U,ω) = (0, ω + C(U,·)), for the bundle map C: TM → T*M ((0,2)-tensor) given "
+    "(an opaque C stands for any, a concrete C only for itself), passes the six "
+    "locality-projector checks on TM ⊕ T*M with ρ(U,ω) = U: C∞-linear, image in "
     "ker ρ, absorbs coboundary values, idempotent, identity on ker ρ"
 )
 
@@ -380,12 +393,14 @@ def prove_linear_projector_is_a_locality_projector(
     *,
     registry: Optional[PropertyRegistry] = None,
 ) -> Tuple[ProofResult, ...]:
-    """``P_C(U, ω) = (0, ω + C(U, ·))``, for ANY ``(0,2)``-tensor ``C``,
-    satisfies every requirement of a locality projector on the exact
-    Courant algebroid — six mechanical checks (linearity in scalars,
+    """``P_C(U, ω) = (0, ω + C(U, ·))``, for the ``(0,2)``-tensor ``C``
+    given (an opaque ``C`` stands for any ``C``; a concrete one, such as
+    ``C = 0``, only for itself), passes the six hand-written checks of a
+    locality projector on ``TM ⊕ T*M`` (linearity in scalars,
     additivity on two different sections, image in ``ker ρ``,
     absorption of coboundary values, idempotence, identity on
-    ``ker ρ``). This certifies "is a locality projector" and nothing
+    ``ker ρ``; see the module docstring for what they stand for and
+    what they leave out). This certifies "is a locality projector" and nothing
     about ``P_C ≠ pr₂`` (true for ``C = 0`` as well); the
     non-uniqueness is a separate, witnessed theorem. Returns one result
     per requirement and component (twelve goals)."""
@@ -408,8 +423,9 @@ def prove_linear_projector_is_a_locality_projector(
 
 
 _STATEMENT_B_FIELD_LOCALITY_PROJECTOR = (
-    "P_B(U,ω) = (0, ω + ι_U B) is a locality projector on the exact Courant "
-    "algebroid for every 2-form B (C∞-linear, im ⊂ ker ρ, absorbs coboundary values, "
+    "P_B(U,ω) = (0, ω + ι_U B), for the 2-form B given (an opaque B stands for any, "
+    "a concrete B only for itself), passes the six locality-projector checks on "
+    "TM ⊕ T*M with ρ(U,ω) = U (C∞-linear, im ⊂ ker ρ, absorbs coboundary values, "
     "idempotent, identity on ker ρ) — the antisymmetric subfamily of the P_C family"
 )
 
@@ -427,8 +443,8 @@ def prove_b_field_projector_is_a_locality_projector(
     registry: Optional[PropertyRegistry] = None,
 ) -> Tuple[ProofResult, ...]:
     """The antisymmetric subfamily: ``P_B(U, ω) = (0, ω + ι_U B)`` for a
-    2-form ``B`` satisfies every requirement of a locality projector
-    (six checks; additivity is tested on two DIFFERENT sections,
+    2-form ``B`` (opaque: any ``B``; concrete: only that one) passes
+    the six hand-written checks of a locality projector (additivity is tested on two DIFFERENT sections,
     fresh ones when ``V``/``η`` are not given). Certifies membership
     only — see :func:`prove_projector_differs_from_pr2_on_a_frame` for
     the non-uniqueness. Returns one result per requirement and component
