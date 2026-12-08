@@ -87,13 +87,15 @@ class TestCalculusConditionsClosed:
 
 
 class TestCalculusConditionsP1Closed:
-    """The p = 1 face of DD (D.5)-(D.7): CLOSED 2026-09-07 by the 6.J
-    stall-time difference-test citation — the s-bridge (the 5.E.2b
-    bracket-pairing family) and the FI-on-exacts family enter as
-    ±/d/W/Π-paired instance lifts subtracted at stall points under a
-    strictly-decreasing node-size metric. No new axioms: the FI
-    declaration (as before) plus congruence lifts of proven/declared
-    instances. FI withheld still honest-fails."""
+    """The p = 1 face of DD (D.5)-(D.7): reached 2026-09-07 by citing deep
+    instances — the s-bridge (the 5.E.2b bracket-pairing family) and the
+    FI-on-exacts family enter as d/W/Π-paired instance lifts, combined by
+    THE zero combination (jacopy.proof.zero_span: exact ℚ-linear solve,
+    a chain the kernel replays; K-SAG F26-MEK item 4 replaced the greedy
+    node-size loop). No new axioms: the FI declaration (as before) plus
+    congruence lifts of proven/declared instances; the instance records
+    are hand-built, so the verdict is UNVERIFIED. FI withheld still
+    honest-fails."""
 
     @pytest.mark.parametrize("cond", [1, 2, 3])
     def test_p1_closes(self, cond):

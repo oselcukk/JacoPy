@@ -531,7 +531,6 @@ def _prove_condition(
     from jacopy.central.tangent.cartan import (
         prove_with_bracket_identities,
     )
-    from jacopy.proof.result import Goal, certify
 
     engine = _tilde_engine(N, registry, declare_fi=declare_fi)
     if declare_fi and instance_args is not None:
@@ -547,29 +546,29 @@ def _prove_condition(
     )
     if res.status in ("CLOSED", "UNVERIFIED", "INVALID"):
         return res
-    # Fallback (the p = 1 face): stall-time difference-test citation
-    # with the deep-instance families (axiom-instance steps: the chain
-    # is not replayable, so THE kernel says UNVERIFIED). Honest: a
-    # residual that survives keeps the repair loop's RESIDUAL result.
+    # Fallback (the p = 1 face): THE zero combination
+    # (jacopy.proof.zero_span) of the deep-instance families — the exact
+    # ℚ-linear solve, then a chain the kernel replays; the instance
+    # records are hand-built (axiom instances), cited with allow_legacy,
+    # so THE kernel says UNVERIFIED. No combination: the combiner's
+    # RESIDUAL (it names the candidates it considered).
     if not (declare_fi and instance_args is not None and N.p == 1):
         return res
+    from jacopy.proof.zero_span import prove_zero_by_span
+
     omega, eta, W, h = instance_args
     deep = _p1_deep_instances(
-        engine, N, omega, eta, W, h, registry
+        engine, N, omega, eta, W, h, registry, seen=set()
     )
-    try:
-        chain = _stall_difference_prove(
-            engine, node, deep, registry
-        )
-    except ProofFailure:
-        return res
-    return certify(Goal(node, Integer(0)), chain, registry=registry,
-                   oracle_kw={"source": "tilde_calculus._prove_condition"})
+    result, _solution = prove_zero_by_span(
+        node, deep, engine=engine, registry=registry,
+        oracle_kw={"source": "tilde_calculus._prove_condition"})
+    return result
 
 
 @prover(unverified=(
     "the declared fundamental identity enters as hand-built axiom-instance records (composed-action face, "
-    "and at p = 1 the stall-time difference citation of deep instances): not replayable"))
+    "and at p = 1 the deep-instance records cited by the zero combination): not replayable"))
 def prove_tilde_calculus_condition_one(
     N,
     omega: Expr,
@@ -616,7 +615,7 @@ def prove_tilde_calculus_condition_one(
 
 @prover(unverified=(
     "the declared fundamental identity enters as hand-built axiom-instance records (composed-action face, "
-    "and at p = 1 the stall-time difference citation of deep instances): not replayable"))
+    "and at p = 1 the deep-instance records cited by the zero combination): not replayable"))
 def prove_tilde_calculus_condition_two(
     N,
     omega: Expr,
@@ -662,7 +661,7 @@ def prove_tilde_calculus_condition_two(
 
 @prover(unverified=(
     "the declared fundamental identity enters as hand-built axiom-instance records (composed-action face, "
-    "and at p = 1 the stall-time difference citation of deep instances): not replayable"))
+    "and at p = 1 the deep-instance records cited by the zero combination): not replayable"))
 def prove_tilde_calculus_condition_three(
     N,
     omega: Expr,
@@ -978,35 +977,57 @@ def prove_jacobi_compat_d10(
 
 
 # ------------------------------------------------------------------- #
-# Stall-time difference-test citation (closes the p = 1 face)          #
+# Zero candidates of the p = 1 face (combined by jacopy.proof.zero_span) #
 # ------------------------------------------------------------------- #
 
 
-def _node_size(x: Expr) -> int:
-    if x.is_atom:
-        n = 1
-        slots = getattr(x, "rewritable_slots", None)
-        if slots:
-            for sl in slots:
-                n += _node_size(sl)
-        return n
-    n = 1
-    for c in x.children:
-        n += _node_size(c)
-    return n
+def instance_candidate(engine, registry, label: str, seed: Expr, chain: ProofChain, *, owner=None,
+                       source=None, seen=None):
+    """ONE zero candidate for :mod:`jacopy.proof.zero_span` from a
+    hand-built instance record: ``seed = 0`` by ``chain`` (an axiom /
+    theorem instance step, possibly lifted by congruence). The candidate's
+    expression is ``NF(seed)`` under the citing ``engine`` and its record a
+    LEGACY theorem ``NF(seed) = 0`` carrying ``chain`` (the chain does not
+    replay into it: cited with ``allow_legacy``, the citing verdict is
+    UNVERIFIED and names it). ``None`` when the instance normalizes to 0,
+    or when ``seen`` (a set of structural keys) already holds ``seed``. One
+    sign per seed: the combiner finds the sign."""
+    from jacopy.core.order import structural_key
+    from jacopy.packages.poisson.tilde import normalized_by
+    from jacopy.proof.zero_span import ZeroCandidate
+
+    if seen is not None:
+        k = structural_key(seed)
+        if k in seen:
+            return None
+        seen.add(k)
+    nf = normalized_by(engine, seed, registry)
+    if nf == Integer(0):
+        return None
+    record = Theorem(
+        name=f"instance {label}",
+        statement=f"instance {label} = 0 (hand-built instance record, normalized)",
+        lhs=nf,
+        rhs=Integer(0),
+        proof=chain,
+        generality="instance",
+        source=source,
+    ).with_structural_requires(registry)
+    return ZeroCandidate(label=label, expr=nf, normal_form=nf, record=record, legacy=True)
 
 
-def _p1_deep_instances(engine, N, omega, eta, W, h, registry):
-    """The p = 1 deep-instance normal forms: the s-BRIDGE
+def _p1_deep_instances(engine, N, omega, eta, W, h, registry, *, role: str = "", seen=None):
+    """The p = 1 deep-instance zero candidates: the s-BRIDGE
     (⟨b,[W,Πa]⟩ = W(Π(a,b)) + Π-legs — the general-Koszul-Jacobi family, derivable
     from the pairing Leibniz + magic, packaged as a declared-FI /
     congruence instance) and the FI-ON-EXACTS family (θ = d(Wh)),
-    each in ±, d-, W- and Π-PAIRED lifts, normalized by the CITING
-    engine. Returns ``[(name, lhs_nf, proof_chain)]``."""
+    each in its d-, W- and Π-PAIRED lifts, normalized by the CITING
+    engine (:func:`instance_candidate`). Labels are built from ROLES
+    (``role`` prefix, family, lift, which orientation of the two forms),
+    never from names. Returns ``[ZeroCandidate]``."""
     from jacopy.core.multi_eval import MultiEval
     from jacopy.core.pairing import Pairing
     from jacopy.central.tangent.lie_bracket import lie_bracket
-    from jacopy.packages.poisson.tilde import normalized_by
     from jacopy.proof.step import ProofStep
 
     def ME(*a):
@@ -1015,15 +1036,15 @@ def _p1_deep_instances(engine, N, omega, eta, W, h, registry):
         )
 
     book = []
-    for (a, b) in ((omega, eta), (eta, omega)):
-        book.append(("sbridge", Sum(
+    for orient, (a, b) in (("ab", (omega, eta)), ("ba", (eta, omega))):
+        book.append((f"sbridge[{orient}]", Sum(
             ME(d(Pairing(b, W)), a),
             ME(Act(Interior(W), d(b)), a),
             Neg(Pairing(b, lie_bracket(W, N.sharp_vf(a)))),
             Act(W, ME(a, b)),
         )))
         theta = d(Act(W, h))
-        book.append(("fiexact", Sum(
+        book.append((f"fiexact[{orient}]", Sum(
             ME(theta, nambu_koszul_bracket(N, a, b)),
             ME(d(ME(theta, b)), a),
             Neg(ME(d(ME(theta, a)), b)),
@@ -1048,72 +1069,7 @@ def _p1_deep_instances(engine, N, omega, eta, W, h, registry):
             ("_pdWh", ME(d(S), d(Act(W, h)))),
         )
         for ltag, base_seed in lifts:
-            for sgn, gtag in (
-                ((lambda x: x), "p"),
-                (Neg, "n"),
-            ):
-                nf = normalized_by(
-                    engine, sgn(base_seed), registry
-                )
-                if nf != Integer(0):
-                    out.append(
-                        (f"{tag}{ltag}_{gtag}", nf, chain)
-                    )
+            cand = instance_candidate(engine, registry, f"{role}{tag}{ltag}", base_seed, chain, seen=seen)
+            if cand is not None:
+                out.append(cand)
     return out
-
-
-def _stall_difference_prove(
-    engine, node, instances, registry, *, max_rounds: int = 10
-):
-    """Stall-time citation: normalize ``node`` to its stall
-    residual, then repeatedly subtract instance lhs's whenever the
-    result is STRICTLY SMALLER (node-size metric ⟹ termination).
-    Soundness: each accepted step rewrites
-    ``R → NF(R − lhs)`` with ``lhs = 0`` a cited instance and NF a
-    chain of registered-rule applications. Returns a
-    :class:`ProofChain` or raises :class:`ProofFailure`."""
-    from jacopy.packages.poisson.tilde import normalized_by
-    from jacopy.proof.step import ProofStep
-    from jacopy.proof.strategies import ProofFailure
-
-    steps = []
-    residual = normalized_by(engine, node, registry)
-    if residual != node:
-        steps.append(ProofStep(
-            node, residual,
-            rule="normalize (engine fixpoint + simplify)",
-            justification="registered rules",
-        ))
-    rounds = 0
-    while residual != Integer(0) and rounds < max_rounds:
-        rounds += 1
-        progressed = False
-        for name, lhs, chain in instances:
-            cand = normalized_by(
-                engine, Sum(residual, Neg(lhs)), registry
-            )
-            if _node_size(cand) < _node_size(residual):
-                step = ProofStep(
-                    residual, cand,
-                    rule=f"cite instance {name}: subtract lhs = 0",
-                    justification=(
-                        "instance + normalization (6.J "
-                        "stall-time difference test)"
-                    ),
-                    provenance_tag="axiom",
-                )
-                for sub in chain:
-                    step.add_child(sub)
-                steps.append(step)
-                residual = cand
-                progressed = True
-                if residual == Integer(0):
-                    break
-        if not progressed:
-            break
-    if residual != Integer(0):
-        raise ProofFailure(
-            "stall-difference citation left residual "
-            f"{residual._repr_inner()}"
-        )
-    return ProofChain(steps)

@@ -96,6 +96,31 @@ of commit `0b00e1b` (2026-09-30).
     under it is ordered too. Two labels no sum binds stand in the order of their texts, as before. Written
     forms under a binder change (a bound label stands first); `g^{ab}` keeps every verdict.
 
+### Fixed (K-SAG F26-MEK item 4: zero candidates are combined by an exact linear solve)
+
+- `prove_theta_jacobi` (paper supplement B02 #8) stopped with a residual for the forms `omega eta zeta` and
+  closed for `ω η ζ`. Three builders combined the zero instances they offer (declared-axiom and theorem
+  instances, lifted and paired) by a greedy loop: try an instance, keep it when the residual's node count gets
+  smaller. The criterion depended on how the normal form prints (a wrong-sign instance was taken, the right one
+  refused) and so on the names, the order of the instances decided, and two instances needed together were never
+  found. The loops are gone: `drinfeld.tilde_calculus._stall_difference_prove` (used by the p = 1 face of the
+  tilde-calculus conditions and by `prove_theta_jacobi`), the greedy phase of
+  `poisson.koszul_jacobi.koszul_jacobi_certificate` and the loop of
+  `generalized.bourbaki_precalculus.prove_standard_metric_invariance`.
+- New `jacopy.proof.zero_span`, THE combination: `solve_zero_span(R, candidates)` solves
+  `R + Σ c_i·NF(S_i) = 0` exactly over ℚ on the term vectors (terms keyed by `structural_key`); the solution is the
+  one supported on the first independent candidates in the caller's order, and callers label their candidates by
+  roles, never by names. `certify_zero_combination` turns a solution into a chain of library steps only (the
+  recorded normalization, a reduction record `R = Σ (−c_i)·S_i` proved by the engine and cited at the root, one
+  engine citation of each candidate's `S_i = 0` record) and THE kernel replays it: a wrong coefficient is refused
+  by the engine, not trusted; no solution is a `RESIDUAL` whose reason names the candidates considered.
+  `prove_zero_by_span` does both. `koszul_jacobi._to_vec` / `_gauss_solve` now read and solve through it (one
+  reader, one solver).
+- Verdicts: the θ-Jacobi components, the p = 1 tilde conditions and the Bourbaki metric invariance stay
+  `UNVERIFIED` (their instance records are hand-built axiom instances, cited explicitly), now in every naming;
+  the general Koszul Jacobi stays `CLOSED`. A component no combination closes is now returned as its `RESIDUAL`
+  instead of raising. The instance lists carry one sign per seed and no repeated seed.
+
 ### Fixed (K-SAG Phase 2.6, joint branch of lanes T and MEK: one order below a binder)
 
 - The two lanes met at the order below a binder. Lane MEK's order reads a bound name by its binding position, at

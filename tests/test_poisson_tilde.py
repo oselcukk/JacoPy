@@ -462,8 +462,9 @@ class TestGeneralSNEval:
 
     def test_general_koszul_jacobi_CLOSED(self, setup):
         """5.E.2b CLOSED (2026-09-07): the general Koszul Jacobi
-        identity closes via the greedy stall-difference + exact
-        ℚ-linear certificate search (packages/poisson/koszul_jacobi.py).
+        identity closes via the exact ℚ-linear certificate search
+        (packages/poisson/koszul_jacobi.py over jacopy.proof.zero_span;
+        the greedy phase is gone, K-SAG F26-MEK item 4).
         The target is built HERE; the returned chain must prove exactly
         it, replay from cited records only, and name the declared
         ``[π,π] = 0`` (audit 0B00E1B-FULL M3-3). ~1 min — runs with
