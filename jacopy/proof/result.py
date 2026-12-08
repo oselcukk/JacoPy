@@ -72,7 +72,7 @@ from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
 from jacopy.proof.registry_facts import index_records, is_structure_declaration, stated_requirements, user_facts_of
 from jacopy.proof.registry_facts import pass_facts, schema_records
-from jacopy.proof.replay import chain_shape, chain_verdict, replay, unaccountable_steps
+from jacopy.proof.replay import SealedChain, chain_shape, chain_verdict, replay, sealed, unaccountable_steps
 from jacopy.proof.theorems import GENERALITY_TAGS, Theorem
 from jacopy.proof.validity import OnDomain, derive_validity
 from jacopy.oracle.hook import on_closed
@@ -570,7 +570,11 @@ class ProofResult:
     def __post_init__(self) -> None:
         if self.chain is None:
             # every result has a transcript (empty when nothing ran)
-            object.__setattr__(self, "chain", ProofChain([]))
+            object.__setattr__(self, "chain", SealedChain([]))
+        elif isinstance(self.chain, ProofChain) and not isinstance(self.chain, SealedChain):
+            # the verdict was read from this transcript: it no longer changes (K-SAG F26 core round, mk-A1); the
+            # chain the caller passed stays the caller's
+            object.__setattr__(self, "chain", sealed(self.chain))
         if self.status not in STATUSES:
             raise ValueError(f"ProofResult.status must be one of {STATUSES}, got {self.status!r}")
 

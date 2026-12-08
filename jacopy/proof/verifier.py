@@ -30,6 +30,7 @@ from jacopy.core.trust import same_value as _same  # THE Expr identity (never a 
 from jacopy.oracle.hook import oracle_mode
 from jacopy.proof.chain import ProofChain
 from jacopy.proof.expansion import ExpansionEngine
+from jacopy.proof.replay import SealedChain
 from jacopy.proof.step import ProofStep, _mint
 from jacopy.proof.strategies import (
     AgreementOnGenerators,
@@ -40,20 +41,27 @@ from jacopy.proof.strategies import (
 )
 
 
-class CertifiedChain(ProofChain):
+class CertifiedChain(SealedChain):
     """The chain :func:`show_equal` returns: THE kernel's sealed CLOSED
     transcript, carrying the conditions the verdict rests on — its
     ``requires`` (registry declarations, caller assumptions such as the
     equation a symbolic ``Graded`` declaration states), exactly the
     :class:`~jacopy.proof.result.ProofResult` ``requires`` of the same
     certification (K-SAG F26-T T0.0 gate r1, K1 K-6: every verdict path
-    exposes its recorded conditions). Still a :class:`ProofChain`."""
+    exposes its recorded conditions). Still a :class:`ProofChain`, but
+    sealed (:class:`~jacopy.proof.replay.SealedChain`; K-SAG F26 core round,
+    mk-A1): no step is appended after the verdict, and ``requires`` is
+    read-only."""
 
-    __slots__ = ("requires",)
+    __slots__ = ("_requires",)
 
     def __init__(self, steps=(), requires=()) -> None:
+        self._requires = tuple(requires)
         super().__init__(steps)
-        self.requires = tuple(requires)
+
+    @property
+    def requires(self) -> tuple:
+        return self._requires
 
 
 def show_equal(

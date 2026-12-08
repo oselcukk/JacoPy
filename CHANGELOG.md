@@ -11,6 +11,19 @@ of commit `0b00e1b` (2026-09-30).
 
 ## [Unreleased]
 
+### Fixed (K-SAG Phase 2.6, core round: small kernel defects from the paper findings)
+
+- **A chain a verdict was read from no longer changes** (mk-A1). `show_equal` returned a mutable
+  `CertifiedChain`: a step could be appended and its `requires` replaced after the kernel sealed it, and
+  `prove(...).chain.append(...)` left a `CLOSED` result holding a step the kernel never judged. A `Theorem` whose
+  requirements were derived kept the caller's chain, so a step appended to it afterwards left the record's cached
+  `chain_replayed` true while `ProofResult.from_theorem` said `UNVERIFIED`. The `CertifiedChain`, the chain of
+  every `ProofResult` and the proof of a derived `Theorem` are now a `jacopy.proof.replay.SealedChain`: `append`
+  and `extend` raise `JacoPyValueError`, `CertifiedChain.requires` is read-only. A result or a derived record
+  holds a sealed copy of the caller's steps; the caller's own chain stays mutable and changing it changes nothing
+  that was read from the copy. Build `ProofChain(chain.steps)` to extend a transcript. No verdict changes: a
+  changed chain never produced a wrong `CLOSED` (the kernel judged a reused chain again).
+
 ### Fixed (K-SAG Phase 2.6, fix round 10g: conditions that share a free index name are read together)
 
 - **A goal whose denominator conditions hold together for no value of a free index name is `INVALID`.** A name

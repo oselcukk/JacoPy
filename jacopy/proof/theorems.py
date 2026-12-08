@@ -302,9 +302,14 @@ class Theorem:
         not replay is an ``unreplayed`` record (:attr:`chain_replayed`
         False). Marks ``requires_verified``; the record is still
         ``legacy`` if a legacy entry survives — that is the honest
-        state."""
+        state. The record's ``proof`` is then SEALED
+        (:class:`~jacopy.proof.replay.SealedChain`, the steps it was judged
+        on; K-SAG F26 core round, mk-A1): a step appended later to the chain
+        the record was built from changes neither the record nor its
+        :attr:`chain_replayed`."""
         import dataclasses
 
+        from jacopy.proof.replay import sealed
         from jacopy.proof.result import FROM_CONTEXT, structural_requires
 
         derived = structural_requires(self, FROM_CONTEXT if registry is None else registry)
@@ -312,7 +317,7 @@ class Theorem:
         # in __post_init__; any other tuple is checked
         token = _JUST_DERIVED.set(derived)
         try:
-            return dataclasses.replace(self, requires=derived, requires_verified=True)
+            return dataclasses.replace(self, proof=sealed(self.proof), requires=derived, requires_verified=True)
         finally:
             _JUST_DERIVED.reset(token)
 
