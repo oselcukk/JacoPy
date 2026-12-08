@@ -28,10 +28,12 @@ def leg_failed(goal: Goal, leg: str, sub: Optional[ProofResult], *, owner=None) 
     own goal: ``sub`` is the leg's result (``None``: the leg is a declared rule
     that does not fire where the argument applies it). ``INVALID`` stays
     ``INVALID`` (the builder's goal rests on an ill-typed leg); every other
-    outcome (RESIDUAL, BUDGET) is that status on the builder's goal, with the
-    leg's surviving difference as residual (the goal's own difference when
-    the leg has none) and the leg named in the reason. A leg that reached its
-    goal (:func:`reached`) is refused: the builder continues with it."""
+    outcome (RESIDUAL, BUDGET, ERROR) is that status on the builder's goal,
+    with the leg's surviving difference as residual (the goal's own difference
+    when the leg has none) and the leg named in the reason; an ``ERROR`` leg's
+    ``error`` (the exception the library raised) is the builder's ``error``
+    (K-SAG F26 package follow-up round, item 2). A leg that reached its goal
+    (:func:`reached`) is refused: the builder continues with it."""
     if not isinstance(goal, Goal):
         raise TypeError("leg_failed expects the builder's Goal")
     if sub is None:
@@ -47,8 +49,9 @@ def leg_failed(goal: Goal, leg: str, sub: Optional[ProofResult], *, owner=None) 
     if sub.status == "INVALID":
         return ProofResult.invalid(goal, why, owner=owner)
     residual = sub.residual if sub.residual is not None else Sum(goal.lhs, Neg(goal.rhs))
+    error = sub.error if sub.status == "ERROR" else None
     return ProofResult(goal=goal, status=sub.status, residual=residual, reason=why, chain=sub.chain,
-                       budget=sub.budget, owner=owner)
+                       budget=sub.budget, owner=owner, error=error)
 
 
 __all__ = ["leg_failed", "reached"]

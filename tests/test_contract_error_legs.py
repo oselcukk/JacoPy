@@ -8,6 +8,8 @@ vanished from the builder's verdict (its reason and ``summary()``).
 * A leg that did not reach its goal (any status but ``CLOSED`` / ``UNVERIFIED``) makes the builder's verdict
   (:func:`jacopy.proof.legs.leg_failed`): an ``ERROR`` leg makes an ``ERROR`` verdict naming the exception.
 * A builder that rebuilds a failed leg's verdict by hand keeps ``ERROR`` as ``ERROR`` (never ``RESIDUAL``).
+* The builder's ``ERROR`` carries the leg's ``error`` (the exception's type, message and module; K-SAG F26 package
+  follow-up round, item 2): before, only the reason named it, and ``result.error`` was ``None``.
 """
 
 from __future__ import annotations
@@ -108,3 +110,30 @@ def test_an_error_in_the_top_slot_dorfman_leg_stays_an_error(monkeypatch):
     assert r.status == "ERROR" and not r.closed
     assert "Dorfman" in r.reason and INJECTED in r.reason and "KeyError" in r.reason
     assert INJECTED in r.summary()
+
+
+def test_the_builders_error_carries_the_legs_exception():
+    from jacopy.proof.legs import leg_failed
+
+    reg = j.PropertyRegistry()
+    f, h = j.functions("f h", registry=reg)
+    goal = Goal(f, h)
+    sub = _error(f, h, "bridge")
+    r = leg_failed(goal, "bridge", sub)
+    assert r.status == "ERROR" and r.goal == goal
+    assert r.error is not None and r.error == sub.error and r.error.type_name == "KeyError"
+    assert INJECTED in r.error.message
+    assert "error: KeyError" in r.summary()
+    # every other failed leg carries no exception (unchanged)
+    residual = j.prove(f, h, registry=reg)
+    assert residual.status == "RESIDUAL" and leg_failed(goal, "bridge", residual).error is None
+
+
+def test_a_builder_whose_leg_raised_names_the_exception_in_its_error(nambu_args, monkeypatch):
+    import jacopy.packages.drinfeld.twist as TW
+    from jacopy.packages.drinfeld import prove_nambu_double_jacobi_via_twist
+
+    monkeypatch.setattr(TW, "_kernel_prove", lambda lhs, rhs, **kw: _error(lhs, rhs, "bridge"))
+    args, reg = nambu_args
+    r = prove_nambu_double_jacobi_via_twist(*args, registry=reg)
+    assert r.status == "ERROR" and r.error is not None and r.error.type_name == "KeyError", (r.status, r.error)
