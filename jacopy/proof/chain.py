@@ -36,13 +36,26 @@ class ProofChain:
             self.append(s)
 
     def append(self, step: ProofStep) -> None:
+        self._refuse_if_sealed()
         if not isinstance(step, ProofStep):
             raise TypeError("ProofChain.append expects a ProofStep")
         self._steps.append(step)
 
     def extend(self, steps: Iterable[ProofStep]) -> None:
+        self._refuse_if_sealed()
         for s in steps:
             self.append(s)
+
+    def _refuse_if_sealed(self) -> None:
+        """A sealed transcript (:class:`~jacopy.proof.replay.SealedChain`, its seal set once its constructor
+        has run) takes no step, whichever class's ``append`` / ``extend`` is called on it (K-SAG F26 core fix 1:
+        ``ProofChain.append(sealed_chain, step)`` changed a chain a verdict had been read from)."""
+        if getattr(self, "_sealed", False):
+            from jacopy.errors import JacoPyValueError  # noqa: WPS433
+
+            raise JacoPyValueError(
+                f"a {type(self).__name__} is sealed: its verdict was read from it as it is; "
+                "build a new ProofChain(chain.steps) to extend the transcript")
 
     @property
     def steps(self) -> Tuple[ProofStep, ...]:

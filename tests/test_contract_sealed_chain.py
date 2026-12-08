@@ -159,3 +159,24 @@ def test_sealed_is_idempotent(setting):
     plain = ProofChain(c.steps)
     s = sealed(plain)
     assert s is not plain and isinstance(s, SealedChain) and s.steps == plain.steps
+
+
+@pytest.mark.parametrize("method", ["append", "extend"])
+def test_the_base_class_method_does_not_open_the_seal(setting, method):
+    # ``ProofChain.append(sealed_chain, step)`` (the base class's method called on a sealed chain) changed it: a
+    # derived theorem kept chain_replayed True while from_theorem said UNVERIFIED (K-SAG F26 core fix 1)
+    reg, f, _ = setting
+    plain = ProofChain(list(j.show_equal(j.Sum(f, j.Zero), f, registry=reg).steps))
+    t = Theorem("ok", "f+0 = f", j.Sum(f, j.Zero), f, plain).with_structural_requires(reg)
+    r = j.prove(j.Sum(f, j.Zero), f, registry=reg)
+    c = j.show_equal(j.Sum(f, j.Zero), f, registry=reg)
+    for chain in (t.proof, r.chain, c):
+        n = len(chain)
+        with pytest.raises(JacoPyValueError, match="sealed"):
+            if method == "append":
+                ProofChain.append(chain, _false_step())
+            else:
+                ProofChain.extend(chain, [_false_step()])
+        assert len(chain) == n
+    assert t.chain_replayed and ProofResult.from_theorem(t, registry=reg).status == "CLOSED"
+    assert r.closed

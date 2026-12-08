@@ -385,22 +385,15 @@ class SealedChain(ProofChain):
     afterwards would carry a verdict it was never judged by. ``append`` /
     ``extend`` raise :class:`~jacopy.errors.JacoPyValueError` (a chain has no
     item assignment); build a new :class:`ProofChain` from ``chain.steps`` to
-    extend a transcript (it is judged again wherever it is used)."""
+    extend a transcript (it is judged again wherever it is used). The seal is
+    checked by :class:`ProofChain`'s own ``append`` / ``extend``, so the base
+    class's method called on a sealed chain refuses too (K-SAG F26 core fix 1)."""
 
     __slots__ = ("_sealed",)
 
     def __init__(self, steps=()) -> None:
         super().__init__(steps)
         self._sealed = True
-
-    def append(self, step) -> None:
-        if getattr(self, "_sealed", False):
-            from jacopy.errors import JacoPyValueError  # noqa: WPS433
-
-            raise JacoPyValueError(
-                f"a {type(self).__name__} is sealed: its verdict was read from it as it is; "
-                "build a new ProofChain(chain.steps) to extend the transcript")
-        super().append(step)
 
 
 def sealed(chain) -> "SealedChain":
