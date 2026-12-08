@@ -39,7 +39,7 @@ R-valued structure, not its scalar shadow).
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Tuple
+from typing import Any, Optional, Tuple
 
 from jacopy.algebra.derivation import Act, Derivation
 from jacopy.core.expr import (
@@ -63,7 +63,7 @@ from jacopy.central.objects.kind import Kind, typed_from_operands
 from jacopy.central.objects.vector_field import vector_fields
 from jacopy.central.tangent.lie_bracket import lie_bracket
 from jacopy.proof.result import Goal, ProofResult, certify, prove as _kernel_prove, prover
-from jacopy.packages.generalized._recorded import component_results, recorded_normal_form
+from jacopy.packages.generalized._recorded import component_results
 
 
 # ------------------------------------------------------------------ #
@@ -1159,7 +1159,7 @@ def prove_standard_symmetric_part(
 
 
 @prover(unverified=(
-    "the declared (9.15) instances are cited as hand-built 'subtract a declared zero instance' steps "
+    "the declared (9.15) instance records cited by the zero combination are hand-built steps "
     "(the engine has no rule for them)"
 ))
 def prove_standard_metric_invariance(
@@ -1194,61 +1194,43 @@ def prove_standard_metric_invariance(
         standard_metric(V, y, bv2, bz2, base=b),
     )
     diff = Sum(lhs, Neg(rhs))
-    # (9.14) opens ℒ^R; bilinearity — the RECORDED normalization
-    first = recorded_normal_form(engine, diff, registry).require("Thm 9.1 metric invariance")
-    residual = first.expr
-    steps: List[ProofStep] = list(first.chain)
-    if residual != Integer(0):
-        from jacopy.packages.poisson.koszul_jacobi import (
-            _node_size,
-        )
+    # (9.14) opens ℒ^R; bilinearity — the recorded normalization; the
+    # (9.15) instances close the rest by THE zero combination
+    # (jacopy.proof.zero_span): exact ℚ-linear solve, then the chain
+    # normalization → reduction record → one citation per instance
+    from jacopy.proof.zero_span import ZeroCandidate, prove_zero_by_span
 
-        seeds = []
-        for (A, B, s) in (
-            (U, V, z),
-            (U, W, z),
-            (U, V, y),
-            (U, W, x),
-            (V, W, z),
-        ):
-            inst = axiom_915_instance(A, B, s, base=b)
-            for sgn in ((lambda e: e), Neg):
-                nf = _normalize(engine, sgn(inst), registry)
-                if nf != Integer(0):
-                    seeds.append(nf)
-        for _round in range(12):
-            if residual == Integer(0):
-                break
-            progressed = False
-            for seed in seeds:
-                cand = _normalize(
-                    engine,
-                    Sum(residual, Neg(seed)),
-                    registry,
-                )
-                if _node_size(cand) < _node_size(residual):
-                    steps.append(
-                        ProofStep(
-                            residual,
-                            cand,
-                            rule="cite declared axiom (9.15)",
-                            justification=(
-                                "subtracting a declared zero "
-                                "instance"
-                            ),
-                            provenance_tag="axiom",
-                            source=AXIOM_915_SOURCE,
-                        )
-                    )
-                    residual = cand
-                    progressed = True
-                    break
-            if not progressed:
-                break
-    chain = ProofChain(steps)
-    if residual != Integer(0):
-        # the surviving residual: THE kernel's RESIDUAL verdict
-        return certify(Goal(diff, Integer(0)), chain, registry=registry)
+    candidates = []
+    for i, (A, B, s) in enumerate((
+        (U, V, z),
+        (U, W, z),
+        (U, V, y),
+        (U, W, x),
+        (V, W, z),
+    )):
+        inst = axiom_915_instance(A, B, s, base=b)
+        # every instance is offered (one whose normal form is 0 is an empty
+        # column the solve never uses); the declared (9.15) instance: a hand-built record (the engine has
+        # no rule for the declaration), cited explicitly as legacy
+        record = Theorem(
+            name=f"declared (9.15) instance {i}",
+            statement="ι_A(ℒ^Z_B s − dι_B s) + ι_B(ℒ^Z_A s − dι_A s) = 0 (declared (9.15), instance)",
+            lhs=inst,
+            rhs=Integer(0),
+            proof=ProofChain([ProofStep(
+                inst, Integer(0), rule="cite declared axiom (9.15)",
+                justification="a declared zero instance", provenance_tag="axiom", source=AXIOM_915_SOURCE)]),
+            generality="instance",
+            source=AXIOM_915_SOURCE,
+        ).with_structural_requires(registry)
+        candidates.append(ZeroCandidate(label=f"(9.15) instance {i}", expr=inst,
+                                        normal_form=_normalize(engine, inst, registry),
+                                        record=record, legacy=True))
+    result, _solution = prove_zero_by_span(diff, candidates, engine=engine, registry=registry)
+    if result.status not in ("CLOSED", "UNVERIFIED"):
+        # no combination of the declared instances: THE combiner's verdict
+        return result
+    chain = result.chain
     theorem = Theorem(
         name="bourbaki_standard_metric_invariance",
         statement=(

@@ -349,6 +349,12 @@ ALLOWED_ZERO_DROPS = {
     ("packages/poisson/koszul_jacobi.py", "KoszulJacobiCertificate.combination", "drop: not self.terms"): _EMPTY,
     ("packages/poisson/tilde.py", "_cite_jacobi_instances", "drop: not d_lift"): _CITE,
     ("proof/diagnostic_rules.py", "symbol_vector_field", "drop: not offenders"): _NOT_ZERO + " (a diagnostic)",
+    # K-SAG F26-MEK item 4, THE zero combination (jacopy.proof.zero_span): a reader and a linear solve
+    ("proof/zero_span.py", "term_vector", "drop: library_numeral(e) and e == Integer(0)"):
+        _NUMERAL + " (the library's numeral 0 contributes no term; a kept 0·u or any other zero node is read as a term)",
+    ("proof/zero_span.py", "_clean", "filter: x != 0"):
+        "rational coefficients of a term vector (Fractions), not expression terms: no operand is dropped",
+    ("proof/zero_span.py", "SpanSolution.combination", "drop: not self.coefficients"): _EMPTY,
     ("proof/registry_facts.py", "requirement_records", "filter: not f.declared"): _NOT_ZERO,
     ("central/calculus/scalars.py", "scalar_split", "filter: not ok"):
         "the factors the pullability judgment refused (a zero among them) STAY in the slot: nothing is dropped",

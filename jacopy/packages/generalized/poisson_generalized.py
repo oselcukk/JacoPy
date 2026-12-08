@@ -405,8 +405,8 @@ def prove_theta_symmetric_part(
 
 def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
     """The declared-FI instance families that close the Leibniz–Jacobi
-    identity of ``(TM)₀ ⊕ (T*M)_θ`` by the stall-time difference
-    test, for THREE 1-forms, the lift ``vectors`` (the three section
+    identity of ``(TM)₀ ⊕ (T*M)_θ`` by THE zero combination
+    (:mod:`jacopy.proof.zero_span`), for THREE 1-forms, the lift ``vectors`` (the three section
     vectors for the vector component, the evaluation vector for the
     form component) and the probe ``h``:
 
@@ -418,18 +418,21 @@ def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
     * the vector-field Jacobi identity (a THEOREM) on ``(X, θa, θb)``
       paired with ``c``.
 
-    Returns ``[(name, normalized lhs, proof chain)]`` with provenance
-    tags separating axiom instances from theorem instances."""
+    Returns ``[ZeroCandidate]`` (:mod:`jacopy.proof.zero_span`), one sign
+    per seed, a seed met twice taken once, labels built from ROLES (which
+    lift vector, which ordered pair of forms, which paired form, family,
+    lift), never from names; the record's provenance tag separates axiom
+    instances from theorem instances."""
     import itertools
 
     from jacopy.core.pairing import Pairing
     from jacopy.packages.drinfeld.tilde_calculus import (
         _cite_fi_instances,
         _p1_deep_instances,
+        instance_candidate,
     )
     from jacopy.packages.drinfeld.twist import r_twist
     from jacopy.packages.poisson.nambu import nambu_koszul_bracket
-    from jacopy.packages.poisson.tilde import normalized_by
 
     def ME(*a):
         return MultiEval(
@@ -439,6 +442,7 @@ def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
     from jacopy.packages.drinfeld.tilde_calculus import _fi_key
 
     fi_key = _fi_key(engine, N)
+    seen = set()
 
     def inst(tag, S, rule, prov, lifts):
         chain = ProofChain(
@@ -457,25 +461,27 @@ def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
         )
         out = []
         for ltag, seed in lifts:
-            for sgn, g in (((lambda x: x), "p"), (Neg, "n")):
-                nf = normalized_by(engine, sgn(seed), registry)
-                if nf != Integer(0):
-                    out.append((f"{tag}{ltag}_{g}", nf, chain))
+            cand = instance_candidate(engine, registry, f"{tag}{ltag}", seed, chain, seen=seen)
+            if cand is not None:
+                out.append(cand)
         return out
 
     deep = []
-    pairs = list(itertools.permutations(forms3, 2))
-    for X in vectors:
-        for a, b in pairs:
+    pairs = list(itertools.permutations(range(len(forms3)), 2))
+    for xi, X in enumerate(vectors):
+        for ai, bi in pairs:
+            a, b = forms3[ai], forms3[bi]
+            role = f"X{xi}:({ai},{bi}):"
             _cite_fi_instances(engine, N, a, b, X, h, registry)
             for c in forms3:
                 _cite_fi_instances(
                     engine, N, a, b, X, Pairing(c, X), registry
                 )
             deep.extend(
-                _p1_deep_instances(engine, N, a, b, X, h, registry)
+                _p1_deep_instances(engine, N, a, b, X, h, registry, role=role, seen=seen)
             )
-            for c in forms3:
+            for ci, c in enumerate(forms3):
+                role_c = f"{role}c{ci}:"
                 theta = d(Pairing(c, X))
                 S = Sum(
                     ME(theta, nambu_koszul_bracket(N, a, b)),
@@ -483,7 +489,7 @@ def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
                     Neg(ME(d(ME(theta, a)), b)),
                 )
                 deep += inst(
-                    "fiexact_pair",
+                    role_c + "fiexact_pair",
                     S,
                     "declared FI on the exact form d⟨c,X⟩ "
                     "(+ congruence lifts)",
@@ -492,7 +498,7 @@ def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
                 )
                 R = r_twist(N, a, b)
                 deep += inst(
-                    "rprime_pair",
+                    role_c + "rprime_pair",
                     Pairing(c, lie_bracket(X, R)),
                     "declared FI: R′(a,b) = [θa,θb] − θ[a,b]_θ = 0, "
                     "[X,·]-lifted and paired",
@@ -509,7 +515,7 @@ def _theta_jacobi_instances(engine, N, forms3, vectors, h, registry):
                     Neg(lie_bracket(Pa, lie_bracket(X, Pb))),
                 )
                 deep += inst(
-                    "vfjacobi_pair",
+                    role_c + "vfjacobi_pair",
                     Pairing(c, JV),
                     "vector-field Jacobi identity (theorem) on "
                     "(X, θa, θb), paired",
@@ -529,8 +535,8 @@ THETA_JACOBI_SOURCE = (
 
 
 @prover(unverified=(
-    "the stall-time difference test cites the declared-FI instances by hand-built "
-    "'subtract lhs = 0' steps (drinfeld.tilde_calculus._stall_difference_prove)"
+    "the zero combination (jacopy.proof.zero_span) cites the declared-FI instance records, which are "
+    "hand-built axiom-instance steps (+ congruence lifts): not replayable"
 ))
 def prove_theta_jacobi(
     N: NambuPoissonStructure,
@@ -556,14 +562,18 @@ def prove_theta_jacobi(
     Dorfman-type Jacobi of the tilde calculus ``(ℒ̃, ι̃, d̃)``, i.e. the
     (D.5)–(D.7) family), the FORM component evaluated on ``X`` (the
     Koszul Jacobi identity in the Nambu language) — under the DECLARED
-    Poisson condition, by the stall-time difference test against
-    the instance families of :func:`_theta_jacobi_instances`. Honest
-    fail without the declaration. Returns ``(vector_result,
-    form_result)`` (one goal per component)."""
+    Poisson condition, by THE zero combination
+    (:func:`jacopy.proof.zero_span.prove_zero_by_span`: exact ℚ-linear
+    solve, chain replayed by the kernel) of the instance families of
+    :func:`_theta_jacobi_instances`. Honest fail without the
+    declaration. Returns ``(vector_result, form_result)`` (one goal per
+    component; a component no combination closes is its RESIDUAL, the
+    reason naming the candidates). ``max_rounds`` is kept for the
+    signature (the solve has no rounds)."""
     from jacopy.core.pairing import Pairing
-    from jacopy.packages.drinfeld.tilde_calculus import (
-        _stall_difference_prove,
-    )
+    from jacopy.proof.zero_span import prove_zero_by_span
+
+    del max_rounds
 
     _require_poisson(N)
     x, y, z = (U, omega), (V, eta), (W, zeta)
@@ -607,9 +617,11 @@ def prove_theta_jacobi(
         instances = _theta_jacobi_instances(
             engine, N, (omega, eta, zeta), lifts, h, registry
         )
-        chain = _stall_difference_prove(
-            engine, node, instances, registry, max_rounds=max_rounds
-        )
+        result, _solution = prove_zero_by_span(node, instances, engine=engine, registry=registry)
+        if result.status not in ("CLOSED", "UNVERIFIED"):
+            out.append(result)
+            continue
+        chain = result.chain
         theorem = Theorem(
             name="poisson_generalized_leibniz_jacobi" + suffix,
             statement=statement + ("" if not suffix else f" [component 2: {label}]"),

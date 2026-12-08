@@ -5,10 +5,10 @@ The GENERAL Koszul Jacobi identity:
 
 on GENERAL (non-exact) 1-forms, under the declared ``[π,π]_SN = 0``.
 
-Mechanism: a GREEDY stall-time
-difference-test over a rich instance-seed space, followed by an
-exact ℚ-LINEAR phase (Gaussian elimination over the monomial
-vectorization) for the multi-seed combinations greedy cannot reach.
+Mechanism: THE exact ℚ-linear solve of
+:mod:`jacopy.proof.zero_span` over a rich instance-seed space (the
+term vectors of the normal forms; no greedy phase, so the certificate
+does not depend on the order seeds are tried or on the names chosen).
 Soundness: every seed is a proven/declared zero —
 
 * ``S_br`` — pairing-Leibniz bridges
@@ -78,20 +78,6 @@ from jacopy.packages.poisson.koszul_forms import (
 )
 
 
-def _node_size(x: Expr) -> int:
-    if x.is_atom:
-        n = 1
-        slots = getattr(x, "rewritable_slots", None)
-        if slots:
-            for sl in slots:
-                n += _node_size(sl)
-        return n
-    n = 1
-    for c in x.children:
-        n += _node_size(c)
-    return n
-
-
 def _rich_engine(P, registry, *, declare: bool):
     from jacopy.central.calculus import (
         ActExpansionDefinition,
@@ -122,152 +108,25 @@ def _normalize(engine, seed: Expr, registry) -> Expr:
 
 
 def _to_vec(expr: Expr, acc=None, coeff=Fraction(1)):
-    """Monomial vectorization with multilinearity bookkeeping. A monomial
-    is keyed by its STRUCTURAL identity (``core.order.structural_key``):
-    two different terms that print alike are two unknowns."""
-    if acc is None:
-        acc = {}
-    if expr == Integer(0):
-        return acc
-    if isinstance(expr, Sum):
-        for c in expr.children:
-            _to_vec(c, acc, coeff)
-        return acc
-    if isinstance(expr, Neg):
-        return _to_vec(expr.arg, acc, -coeff)
-    if isinstance(expr, Product) and expr.children:
-        head = expr.children[0]
-        num = None
-        if type(head) is Integer:
-            num = Fraction(head.value)
-        elif type(head) is Rational:
-            num = Fraction(head.p, head.q)
-        if num is not None:
-            rest = expr.children[1:]
-            core = (
-                rest[0] if len(rest) == 1 else Product(*rest)
-            )
-            return _to_vec(core, acc, coeff * num)
-        # Distribute a Sum/Neg factor (multilinearity of the
-        # monomial reading) — collect passes fold common scalar
-        # factors back into ``f·(a + b)``, which would otherwise
-        # be one opaque monomial (needed e.g. for the Bourbaki
-        # left-Leibniz).
-        for k, c in enumerate(expr.children):
-            if isinstance(c, Sum):
-                for t in c.children:
-                    _to_vec(
-                        Product(
-                            *expr.children[:k],
-                            t,
-                            *expr.children[k + 1 :],
-                        ),
-                        acc,
-                        coeff,
-                    )
-                return acc
-            if isinstance(c, Neg):
-                return _to_vec(
-                    Product(
-                        *expr.children[:k],
-                        c.arg,
-                        *expr.children[k + 1 :],
-                    ),
-                    acc,
-                    -coeff,
-                )
-    if isinstance(expr, Pairing):
-        if isinstance(expr.X, Sum):
-            for t in expr.X.children:
-                _to_vec(Pairing(expr.alpha, t), acc, coeff)
-            return acc
-        if isinstance(expr.X, Neg):
-            return _to_vec(
-                Pairing(expr.alpha, expr.X.arg), acc, -coeff
-            )
-        if isinstance(expr.alpha, Sum):
-            for t in expr.alpha.children:
-                _to_vec(Pairing(t, expr.X), acc, coeff)
-            return acc
-        if isinstance(expr.alpha, Neg):
-            return _to_vec(
-                Pairing(expr.alpha.arg, expr.X), acc, -coeff
-            )
-    if isinstance(expr, MultiEval):
-        for k, sl in enumerate(expr.args):
-            if isinstance(sl, (Sum, Neg)):
-                if isinstance(sl, Neg):
-                    new_args = (
-                        expr.args[:k]
-                        + (sl.arg,)
-                        + expr.args[k + 1 :]
-                    )
-                    return _to_vec(
-                        expr.with_args(*new_args), acc, -coeff
-                    )
-                for t in sl.children:
-                    new_args = (
-                        expr.args[:k]
-                        + (t,)
-                        + expr.args[k + 1 :]
-                    )
-                    _to_vec(
-                        expr.with_args(*new_args), acc, coeff
-                    )
-                return acc
-    if isinstance(expr, Act):
-        if isinstance(expr.arg, Sum):
-            for t in expr.arg.children:
-                _to_vec(Act(expr.op, t), acc, coeff)
-            return acc
-        if isinstance(expr.arg, Neg):
-            return _to_vec(
-                Act(expr.op, expr.arg.arg), acc, -coeff
-            )
-    from jacopy.core.order import structural_key
+    """The term reading of :func:`jacopy.proof.zero_span.term_vector`
+    (THE reading; this name stays for its callers)."""
+    from jacopy.proof.zero_span import term_vector
 
-    key = structural_key(expr)
-    acc[key] = acc.get(key, Fraction(0)) + coeff
-    return acc
+    return term_vector(expr, acc, coeff)
 
 
 def _gauss_solve(rows, target, keys):
-    m = len(rows)
-    A = [
-        [rows[i].get(k, Fraction(0)) for i in range(m)]
-        + [target.get(k, Fraction(0))]
-        for k in keys
-    ]
-    piv_cols = []
-    r = 0
-    for col in range(m):
-        p = None
-        for rr in range(r, len(A)):
-            if A[rr][col] != 0:
-                p = rr
-                break
-        if p is None:
-            continue
-        A[r], A[p] = A[p], A[r]
-        pv = A[r][col]
-        A[r] = [x / pv for x in A[r]]
-        for rr in range(len(A)):
-            if rr != r and A[rr][col] != 0:
-                fac = A[rr][col]
-                A[rr] = [
-                    x - fac * y for x, y in zip(A[rr], A[r])
-                ]
-        piv_cols.append(col)
-        r += 1
-        if r == len(A):
-            break
-    for row in A:
-        if all(x == 0 for x in row[:m]) and row[m] != 0:
-            return None
-    coeffs = [Fraction(0)] * m
-    for ridx, col in enumerate(piv_cols):
-        coeffs[col] = A[ridx][m]
-    return coeffs
+    """``Σ x_i·rows[i] = target`` over ℚ by THE solver
+    (:func:`jacopy.proof.zero_span.solve_columns`): the coefficient list
+    (zeros outside the solution), or ``None`` when no solution exists.
+    ``keys`` is the historical signature (the solver reads the terms)."""
+    from jacopy.proof.zero_span import solve_columns
+
+    del keys
+    x, _rem, _rank, _comp = solve_columns(rows, target)
+    if x is None:
+        return None
+    return [x.get(i, Fraction(0)) for i in range(len(rows))]
 
 
 # --------------------------------------------------------------------- #
@@ -322,7 +181,7 @@ class ZeroSeed:
     * ``family`` / ``origin`` — which identity it instantiates, and why
       it vanishes;
     * ``normal_form`` — ``NF(S)`` under the search engine (the vector
-      the greedy / ℚ-linear phases work with);
+      the ℚ-linear solve works with);
     * :attr:`theorem` — the ``S = 0`` record, built on first use by
       library producers (engine rewrites, normalization passes,
       strategies) so its chain replays; its :attr:`requires` carry
@@ -817,50 +676,39 @@ def koszul_jacobi_certificate(
     max_rounds: int = 40,
 ) -> KoszulJacobiCertificate:
     """SEARCH for a certificate ``target = Σ c_i S_i`` (default target:
-    the paired Koszul Jacobiator) — greedy stall-difference over the
-    seed space, then an exact ℚ-linear phase. The search only FINDS the
-    coefficients; nothing it computes is evidence —
+    the paired Koszul Jacobiator): THE exact ℚ-linear solve over the seed
+    space (:func:`jacopy.proof.zero_span.solve_zero_span`; the seeds in
+    the order the seed space builds them, by roles). The search only
+    FINDS the coefficients; nothing it computes is evidence —
     :func:`prove_koszul_zero_by_certificate` checks them.
-    :class:`ProofFailure` when no certificate is found."""
+    :class:`ProofFailure` when no certificate is found. ``max_rounds`` is
+    kept for the signature (the solve has no rounds)."""
+    from jacopy.proof.zero_span import ZeroCandidate, solve_zero_span
+
+    del max_rounds
     if target is None:
         target = _koszul_jacobiator(P, alpha, beta, gamma, X)
     engine = _rich_engine(P, registry, declare=True)
     vectors, _ = _seed_records(
         P, engine, alpha, beta, gamma, X, f, registry
     )
-    coeff: dict = {}
-
-    def credit(seed, c):
-        coeff[seed] = coeff.get(seed, Fraction(0)) + c
-
+    candidates = [
+        ZeroCandidate(label=f"{i}:{seed.family}:{sign:+d}", expr=seed.expr, normal_form=lhs,
+                      record=(lambda seed=seed: _checked_zero(seed)))
+        for i, (sign, seed, lhs) in enumerate(vectors)
+    ]
     residual = _normalize(engine, target, registry)
-    for _ in range(max_rounds):
-        if residual == Integer(0):
-            break
-        progressed = False
-        for sign, seed, lhs in vectors:
-            cand = _normalize(engine, Sum(residual, Neg(lhs)), registry)
-            if _node_size(cand) < _node_size(residual):
-                credit(seed, Fraction(sign))
-                residual = cand
-                progressed = True
-                break
-        if not progressed:
-            break
-    if residual != Integer(0):
-        # ℚ-LINEAR phase.
-        tvec = _to_vec(residual)
-        rows = [_to_vec(lhs) for _, _, lhs in vectors]
-        keys = sorted(set(tvec) | {k for row in rows for k in row})
-        coeffs = _gauss_solve(rows, tvec, keys)
-        if coeffs is None:
-            raise ProofFailure(
-                "Koszul certificate search: residual survives — "
-                f"{residual._repr_inner()[:140]}"
-            )
-        for (sign, seed, _), c in zip(vectors, coeffs):
-            if c != 0:
-                credit(seed, c * sign)
+    solution = solve_zero_span(residual, candidates)
+    if not solution.closes:
+        raise ProofFailure(
+            "Koszul certificate search: residual survives — "
+            f"{residual._repr_inner()[:140]} ({solution.describe()[:200]})"
+        )
+    # residual + Σ c_j·NF(sign_j·S_j) = 0, i.e. target = Σ (−c_j·sign_j)·S_j
+    coeff: dict = {}
+    for c, cand in solution.coefficients:
+        sign, seed, _ = vectors[candidates.index(cand)]
+        coeff[seed] = coeff.get(seed, Fraction(0)) - c * sign
     terms = tuple((c, s) for s, c in coeff.items() if c != 0)
     return KoszulJacobiCertificate(terms)
 
@@ -917,51 +765,24 @@ def prove_koszul_zero_by_certificate(
     KoszulJacobiCertificate, a bad coefficient, a seed that is not a
     replayed zero record, a reduction not citable at the root) still
     raises :class:`ProofFailure`."""
-    from jacopy.proof.registry_facts import registry_context
-    from jacopy.proof.result import Goal, certify, prove
+    from jacopy.proof.zero_span import ZeroCandidate, certify_zero_combination
 
     if type(certificate) is not KoszulJacobiCertificate:
         raise ProofFailure("not a KoszulJacobiCertificate")
     engine = _rich_engine(P, registry, declare=True)
-    declared = _declared_rules(engine)
-    zeros = []
-    seen = set()
+    terms = []
     for c, seed in certificate.terms:
         if not isinstance(c, Fraction) or c == 0:
             raise ProofFailure(f"certificate coefficient {c!r} is not a nonzero rational")
-        if id(seed) not in seen:
-            seen.add(id(seed))
-            zeros.append(_checked_zero(seed))
-    combination = certificate.combination()
-    steps = []
-    if combination != target:
-        reduction = _theorem(
-            "Koszul Jacobi reduction to the certificate",
-            target, combination, engine, registry, max_steps=max_steps,
-        )
-        once = _cite_engine((reduction,), declared)
-        with registry_context(registry):
-            after, step = once.expand_once(target)
-        if step is None or after != combination or step.before != target:
-            raise ProofFailure(
-                "Koszul certificate: the reduction is not citable at the root"
-                + ("; " + "; ".join(once.assembly_report[:3]) if once.assembly_report else "")
-            )
-        steps.append(step)
-    final = _cite_engine(zeros, declared)
-    result = prove(combination, Integer(0), engine=final, registry=registry, max_steps=max_steps)
-    goal = Goal(target, Integer(0))
-    if result.status not in ("CLOSED", "UNVERIFIED"):
-        # the certificate's combination did not close: the verdict on the
-        # TARGET keeps that leg's status and residual (named in the reason)
-        from jacopy.proof.legs import leg_failed
-
-        leg = ("Koszul certificate combination (the cited zeros"
-               + ("; " + "; ".join(final.assembly_report[:3]) if final.assembly_report else "") + ")")
-        return leg_failed(goal, leg, result)
-    chain = ProofChain(steps + list(result.chain.steps))
-    return certify(goal, chain, registry=registry, max_steps=max_steps, engine=final,
-                   oracle_kw={"source": "prove_koszul_zero_by_certificate"})
+        zero = _checked_zero(seed)
+        # the certificate reads target = Σ c_i S_i; THE combiner reads
+        # target + Σ (−c_i)·S_i = 0
+        terms.append((-c, ZeroCandidate(label=seed.family, expr=seed.expr, normal_form=seed.normal_form,
+                                        record=zero)))
+    return certify_zero_combination(
+        target, terms, engine=engine, registry=registry, citing_rules=_declared_rules(engine),
+        max_steps=max_steps, normalize_first=False,
+        oracle_kw={"source": "prove_koszul_zero_by_certificate"})
 
 
 @prover()
