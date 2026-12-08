@@ -1290,9 +1290,17 @@ def library_reading(b: Expr, registry=None):
         with (registry.untracked() if registry is not None else nullcontext()), registry_context(registry):
             try:
                 nf = normalize(tangent_engine(registry=registry), b, registry, rounds=8, inner_rounds=64,
-                               max_steps=ZERO_JUDGMENT_STEPS, passes=("product_rule", "simplify"))
+                               max_steps=ZERO_JUDGMENT_STEPS, passes=("product_rule", "simplify"), record=True)
             except RecursionError:
                 nf = None  # a base too deep to normalize shows no zero (the gate types it as it stands)
+            if nf is not None and _rests_on_an_index_hypothesis(nf.chain, b):
+                # a step took a name the base leaves free for an index of a frame: the normal form is the
+                # base's only under that hypothesis, which nobody records here. The base is read as it stands
+                reading = Reading("symbolic")
+                if len(memo) > 4096:
+                    memo.clear()
+                memo[key] = reading
+                return reading
             if nf is not None and numeral_value(nf.expr).kind == "symbolic":
                 # the normal form keeps natural powers as written (f^2 next to f·f): THE scalar polynomial
                 # judge decides its zero / constant completely (K-SAG F26-MEK item 5, K5-a). Asked of the
@@ -1312,6 +1320,29 @@ def library_reading(b: Expr, registry=None):
         memo.clear()
     memo[key] = reading
     return reading
+
+
+def _rests_on_an_index_hypothesis(steps, b: Expr) -> bool:
+    """Does a step of THE library zero judgment's normalization of ``b`` rest on a hypothesis about an index
+    ``b`` leaves free: a free name taken for an index of a frame (the free-index convention; the contraction
+    ``Σ_s δ^s_c·t(s) = t(c)`` asks it of ``c``), or a position taken for an index of a frame of undeclared rank?
+    The judgment reads the base at no site and its reads are no requirement: a name the base leaves free may be
+    bound over another range where the base stands, so "the base IS this number" would rest on a requirement
+    nobody records (the refusal of the proving engine's zero query, :data:`_ENGINE_ZERO_REFUSED`, for the same
+    reason). A requirement about a variable a sum of ``b`` itself binds is met inside ``b``; one over the
+    unrestricted range restricts nothing."""
+    from jacopy.core.binding import free_vars
+    from jacopy.core.index import requirements_among
+
+    free = free_vars(b)
+    stack = list(steps)
+    while stack:
+        step = stack.pop()
+        for requirement in requirements_among(step.registry_facts):
+            if requirement.hypothesis and (requirement.position is not None or requirement.var in free):
+                return True
+        stack.extend(step.children)
+    return False
 
 
 #: the budget of the proving engine's zero query (:func:`engine_zero`; fixed, like THE library zero judgment's)
