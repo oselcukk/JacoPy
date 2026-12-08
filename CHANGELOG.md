@@ -43,10 +43,10 @@ of commit `0b00e1b` (2026-09-30).
   holds a negative or symbolic power that depends on `s`: `Σ_{c∈(1,n)} δ^1_c·(δ^1_c)⁻¹ = Σ_{c∈(1,n)} 1`
   closes under its recorded condition by expansion too on the metric-affine engine (it closed only by
   search there).
-- **A sum over the unrestricted range** (`IndexedSum(dummy, None, body)`: no range given, it may be a series):
-  `Σ_s 0 = 0` closes on every engine (it closed only on the metric-affine family); nothing else is read of
-  such a sum. The linearity rule no longer splits it (`Σ_s (a + b)`), negates it or pulls a factor out of
-  it, which it did on the metric-affine family.
+- **A sum over the unrestricted range** (`IndexedSum(dummy, None, body)`: no range given): `Σ_s 0 = 0` closes
+  on every engine (it closed only on the metric-affine family). The linearity of a sum does not read its
+  range, so such a sum is split, and a `Neg` or a factor free of the bound index leaves it, on every engine
+  as on the metric-affine family before. What needs a range is not done there: the sum is not counted.
 - **A zero factor is not pulled out of a sum.** `Σ_s 0·t(s)` stays as it is (a finite sum of typed zeros,
   read by the kernel's zero judgment); the linearity rule made it `0·Σ_s t(s)` on the metric-affine family.
 - **The kernel's zero judgment reads a sum over an explicit range as a finite sum**

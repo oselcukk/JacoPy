@@ -114,10 +114,11 @@ class IndexedSumLinearityDefinition(Definition):
     range, an explicit range with a name beside another label (``(c, d)``
     is one label where ``c = d``) — such a sum stays as it is.
 
-    A sum over the UNRESTRICTED range (``range_`` ``None``) is not known
-    to be finite: it may be a series. The one thing read of it is ``Σ_s 0
-    → 0`` (a sum of zeros is 0 over any range); it is not split and no
-    factor is pulled out of it."""
+    The linearity itself — splitting, the ``Neg`` pull-out, a factor free
+    of the bound index, ``Σ_s 0 → 0`` — does not read the range: it holds
+    over the UNRESTRICTED range (``range_`` ``None``) as over any other.
+    What needs a range is not done there: such a sum is not counted (its
+    number of labels is not known)."""
 
     name = ("indexed sum linearity: Σ_s(a + b) = Σ_s a + Σ_s b, free prefix/suffix factors pull out, "
             "a term free of the bound index is counted over a range of known size, "
@@ -198,10 +199,6 @@ class IndexedSumLinearityDefinition(Definition):
         if not isinstance(expr, IndexedSum):
             return False
         body = expr.body
-        if expr.range_ is None:
-            # the unrestricted range: not known to be finite (the sum may be a series). A sum of zeros is 0
-            # over any range; nothing else is read of such a sum (it is not split, nothing is pulled out)
-            return body == Integer(0)
         if isinstance(body, (Sum, Neg)) or body == Integer(0) or empty(expr.range_):
             return True
         if self._counted(expr) is not None:

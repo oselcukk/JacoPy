@@ -103,9 +103,9 @@ MORE_ENGINES = {
 _ALL_ENGINES = {**{k: v for k, v in D.ENGINES.items() if k != "none"}, **MORE_ENGINES}
 
 
-def _holds_the_list(engine) -> bool:
-    """Does ``engine`` hold the whole list, its first copies standing together in the list's order, and frame
-    duality?"""
+def _holds_the_list(engine, *, together: bool = True) -> bool:
+    """Does ``engine`` hold the whole list and frame duality — and, with ``together``, do the first copies of
+    the list's rules stand together in the list's order (as a root registers them)?"""
     kinds = [type(d) for d in engine.definitions]
     if FrameDualityDefinition not in kinds:
         return False
@@ -114,13 +114,23 @@ def _holds_the_list(engine) -> bool:
         if cls not in kinds:
             return False
         first.append(kinds.index(cls))
-    return first == list(range(first[0], first[0] + len(first)))
+    return not together or first == list(range(first[0], first[0] + len(first)))
 
 
 @pytest.mark.parametrize("name", list(_ALL_ENGINES))
 def test_every_engine_holds_the_whole_list(name):
     engine = _ALL_ENGINES[name]()
-    assert _holds_the_list(engine), [type(d).__name__ for d in engine.definitions]
+    kinds = [type(d).__name__ for d in engine.definitions]
+    if name == "component":
+        # the layered engine of ComponentInput.evaluate moves two rules of the list (the delta's value, the
+        # contraction) before the data set's own rules (test_contract_component_rule_order): the whole list
+        # is held, the rest of it in the list's order
+        assert _holds_the_list(engine, together=False), kinds
+        assert kinds[:2] == ["KroneckerDeltaValueDefinition", "KroneckerContractionDefinition"], kinds
+        rest = [k for k in kinds if k in _LIST and k not in kinds[:2]]
+        assert rest == [k for k in _LIST if k not in kinds[:2]], kinds
+        return
+    assert _holds_the_list(engine), kinds
 
 
 def test_the_engine_of_a_proof_without_an_engine_holds_the_list():
@@ -261,28 +271,54 @@ def test_the_contraction_and_the_count_close_on_an_engine_that_did_not_hold_them
                 assert (status == "CLOSED") is truth, (label, engine, path, names, status)
 
 
-def test_of_a_sum_over_the_unrestricted_range_only_a_sum_of_zeros_is_read():
-    """The owner's decision K3: a sum with no range may be a series. ``Σ_s 0 = 0`` (a sum of zeros is 0 over any
-    range) is the one thing the sum's rule reads of it; it is not split, negated or counted, and no factor is
-    pulled out of it. Over a frame the same bodies are read."""
-    from jacopy.core.expr import Neg, Product, Sum
+_NO_RANGE_ENGINES = ("tangent", "metric_affine", "default", "none", "algebroid", "modified", "courant", "poisson")
 
-    fr, _frx, vec = D.context("tangent")
-    rule = IR.IndexedSumLinearityDefinition(D.REG)
+
+@pytest.mark.parametrize("engine", _NO_RANGE_ENGINES)
+def test_a_sum_over_the_unrestricted_range_is_linear_and_nothing_that_needs_a_range_is_read(engine):
+    """The owner's decision K3. The linearity of a sum does not read its range: over the unrestricted range
+    (no range given) a sum is split, a ``Neg`` and a factor free of the bound index leave it, and a sum of zeros
+    is 0, on every engine (the metric-affine family did all of this before the rules were registered
+    centrally). What NEEDS a range is not done there: the sum is not counted (its number of labels is not
+    known), so no trace and no ``Σ_s g = n·g`` closes; a delta opposite a position is not 0 under it."""
+    from jacopy.central.objects.frame import KroneckerDelta
+    from jacopy.core.expr import Integer, Neg, Product, Sum
+
+    fr, _frx, vec = D.context(engine)
 
     def T(i):
         return Pairing(fr.dual().field(i), vec)
 
-    for s in ("s", "kedi", "z"):
-        bodies = (Sum(T(s), T(1)), Neg(T(s)), Product(T(1), T(s)), T(1))
-        assert rule.matches(D.index_sum(s, None, D.ZERO))
-        for body in bodies:
-            assert not rule.matches(D.index_sum(s, None, body)), body
-            assert rule.matches(D.index_sum(s, fr, body)), body
-    for engine in ("tangent", "metric_affine", "default", "algebroid"):
-        for path in D.PATHS:
-            assert D.verdict(D.index_sum("s", None, D.ZERO), D.ZERO, engine, path)[0] == "CLOSED", (engine, path)
-            assert D.verdict(D.index_sum("s", None, D.ZERO), D.ONE, engine, path)[0] != "CLOSED", (engine, path)
+    g = T(1)
+    for _a, b, c, s, _t in D.NAME_SETS.values():
+        def sm(body, s=s):
+            return D.index_sum(s, None, body)
+
+        true = {
+            "Σ_s 0 = 0": (sm(D.ZERO), D.ZERO),
+            "Σ_s (T(s) + g) = Σ_s T(s) + Σ_s g": (sm(Sum(T(s), g)), Sum(sm(T(s)), sm(g))),
+            "Σ_s (−T(s)) = −Σ_s T(s)": (sm(Neg(T(s))), Neg(sm(T(s)))),
+            "Σ_s g·T(s) = g·Σ_s T(s)": (sm(Product(g, T(s))), Product(g, sm(T(s)))),
+        }
+        false = {
+            "Σ_s 0 = 1": (sm(D.ZERO), D.ONE),
+            "the count: Σ_s g = g": (sm(g), g),
+            "the count: Σ_s g = 2·g": (sm(g), Product(Integer(2), g)),
+            "the count: Σ_s g = 3·g": (sm(g), Product(Integer(3), g)),
+            "the count: Σ_s 1 = 3": (sm(D.ONE), Integer(3)),
+            "the trace: Σ_s δ^s_s = 3": (sm(KroneckerDelta(s, s)), Integer(3)),
+            "a position: Σ_s δ^s_7 = 0": (sm(D.kd(s, 7)), D.ZERO),
+            "the contraction: Σ_s δ^s_c·T(s) = T(b)": (sm(Product(D.kd(s, c), T(s))), T(b)),
+            "the contraction: Σ_s δ^s_c·T(s) = 2·T(c)": (sm(Product(D.kd(s, c), T(s))), Product(Integer(2), T(c))),
+            "the contraction counted: Σ_s δ^s_c·T(c) = 3·T(c)": (
+                sm(Product(D.kd(s, c), T(c))), Product(Integer(3), T(c))),
+        }
+        for label, (lhs, rhs) in true.items():
+            for path in ("prove", "search"):
+                assert D.verdict(lhs, rhs, engine, path)[0] == "CLOSED", (label, engine, path, s)
+        for label, (lhs, rhs) in false.items():
+            for path in ("prove", "search"):
+                assert D.verdict(lhs, rhs, engine, path)[0] != "CLOSED", (label, engine, path, s)
 
 
 def test_a_zero_factor_is_not_pulled_out_of_a_sum():

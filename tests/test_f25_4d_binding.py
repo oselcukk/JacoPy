@@ -128,10 +128,11 @@ def test_a_body_nonzero_for_some_index_does_not_close():
         assert prove(IndexedSum(FrameIndex("a"), FR, body), Integer(0), engine=eng, registry=reg).status != "CLOSED"
 
 
-def test_over_an_undeclared_range_a_sum_of_zeros_is_zero_and_nothing_else_is_read():
-    # the delta object round, the owner's decision K3: a sum over the unrestricted range may be a series. A sum
-    # of zeros is 0 over any range (the sum's rule, held by every engine since that round); the kernel's zero
-    # judgment still does not read such a sum, and the rule does not split it
+def test_over_an_undeclared_range_a_sum_of_zeros_is_zero_and_what_needs_a_range_is_not_read():
+    # the delta object round, the owner's decision K3: a sum of zeros is 0 over any range, the unrestricted one
+    # too (the sum's rule, held by every engine since that round). The linearity of a sum does not read its
+    # range; what needs a range (the count of a term free of the index) is not done over the unrestricted
+    # one, and the kernel's zero judgment still does not read such a sum
     import jacopy.proof.kernel.extensionality as ext
 
     FR, CO, reg, eng = _frame_world()
@@ -144,11 +145,16 @@ def test_over_an_undeclared_range_a_sum_of_zeros_is_zero_and_nothing_else_is_rea
     assert prove(IndexedSum(a, None, Integer(0)), Integer(0), engine=eng, registry=reg).status == "CLOSED"
     assert prove(IndexedSum(a, None, Integer(0)), Integer(1), engine=eng, registry=reg).status != "CLOSED"
     assert not ext.structurally_zero(IndexedSum(a, None, Integer(0)), reg, "function")
-    # not split over the unrestricted range; split over a frame
-    for rng, split in ((None, False), (FR, True)):
+    # split over the unrestricted range as over a frame (linearity); never counted over the unrestricted range
+    for rng in (None, FR):
         res = prove(IndexedSum(a, rng, Sum(x, y)), Sum(IndexedSum(a, rng, x), IndexedSum(a, rng, y)),
                     engine=tangent_engine(registry=reg), registry=reg)
-        assert (res.status == "CLOSED") is split, (rng, res.status)
+        assert res.status == "CLOSED", (rng, res.status)
+    free = Product(CO.field("b"), FR.field("b"))  # does not hold the bound name a
+    for n in (1, 2, 3):
+        counted = free if n == 1 else Product(Integer(n), free)
+        res = prove(IndexedSum(a, None, free), counted, engine=tangent_engine(registry=reg), registry=reg)
+        assert res.status != "CLOSED", (n, res.status)
 
 
 def test_wrong_fix_without_the_finite_frame_sum_case_the_cancellation_stays_open(monkeypatch):
