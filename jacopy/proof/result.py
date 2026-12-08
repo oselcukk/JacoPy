@@ -69,7 +69,7 @@ from jacopy.central.objects.kind import kind_of
 from jacopy.core.expr import Expr, Integer, Neg, Sum
 from jacopy.core.registry import PropertyRegistry, track_reads
 from jacopy.errors import JacoPyError
-from jacopy.proof.expansion import ExpansionEngine, caller_interrupt, is_library_engine, is_library_rule
+from jacopy.proof.expansion import caller_interrupt, callers_rewrite, is_library_engine
 from jacopy.proof.ownership import chain_owners, owner_name
 from jacopy.proof.registry_facts import facts_from_log, facts_of, registry_context, requirement_records, step_facts
 from jacopy.proof.registry_facts import index_records, is_structure_declaration, stated_requirements, user_facts_of
@@ -2065,12 +2065,14 @@ def raised_in_callers_code(exc: BaseException) -> bool:
     library code is the library's and propagates; one under a caller's hook
     still has the caller's frame above it. A caller's code also took part
     when the value the library refused was RETURNED by it: a caller's rule
-    whose rewrite is no expression (:func:`_callers_rewrite`; K-SAG F26 core
-    fix 1, the caller's returned value)."""
+    whose rewrite is no expression (K-SAG F26 core fix 1, the caller's
+    returned value), which THE firing gate refuses and marks on the exception
+    it raises (:func:`~jacopy.proof.expansion.callers_rewrite`; K-SAG F26
+    package follow-up round, item 4)."""
     import os
     import sysconfig
 
-    if _callers_rewrite(exc) is not None:
+    if callers_rewrite(exc) is not None:
         return True
     roots = _library_roots()
     paths = sysconfig.get_paths()
@@ -2085,31 +2087,6 @@ def raised_in_callers_code(exc: BaseException) -> bool:
             return True
         tb = tb.tb_next
     return False
-
-
-#: the code of THE firing gate of the expansion engine, read when this module is imported: a wrapper installed
-#: around the method later (the test suite's typing ratchet) leaves this code's frame below its own
-_FIRING_GATE = ExpansionEngine._firings.__code__
-
-
-def _callers_rewrite(exc: BaseException):
-    """``(rule, value)`` when ``exc`` was raised while THE firing gate of the expansion engine
-    (:meth:`~jacopy.proof.expansion.ExpansionEngine._firings`) handled the rewrite of a CALLER's rule (not one of
-    the library's rule classes, :func:`~jacopy.proof.expansion.is_library_rule`) that is no
-    :class:`~jacopy.core.expr.Expr` (a ``str``, ``None``): the library refused the caller's returned value, no
-    frame of the caller's code is on the traceback. Else ``None``. Read from the gate frame's ``d`` (the rule)
-    and ``after`` (its rewrite); a library rule's value that is no expression stays the library's."""
-    tb = exc.__traceback__
-    while tb is not None:
-        frame = tb.tb_frame
-        if frame.f_code is _FIRING_GATE:
-            seen = frame.f_locals
-            if "d" in seen and "after" in seen:
-                rule, value = seen["d"], seen["after"]
-                if not isinstance(value, Expr) and not is_library_rule(rule):
-                    return rule, value
-        tb = tb.tb_next
-    return None
 
 
 def _exc_text(exc: BaseException) -> str:
@@ -2990,15 +2967,10 @@ def engine_failure(goal: Goal, exc: BaseException, *, generality="generic-functi
                            budget=Budget(0, max_steps), **common)
     text = str(inner).splitlines()[0][:300] if str(inner) else ""
     if raised_in_callers_code(inner) or documented_refusal(inner):
-        returned = _callers_rewrite(inner)
-        where = ""
-        if returned is not None:
-            # a caller's rule whose rewrite the library refused is named with the value it returned
-            rule, value = returned
-            where = (f" (the rule {getattr(rule, 'name', type(rule).__name__)} returned a {type(value).__name__}, "
-                     "not an expression)")
+        # a caller's rule whose rewrite the library refused: the engine's message names the rule and the type it
+        # returned (expansion.callers_rewrite)
         return ProofResult(status="RESIDUAL", residual=residual, budget=Budget(0, max_steps),
-                           reason=f"the engine raised {type(inner).__name__}: {text}{where}", **common)
+                           reason=f"the engine raised {type(inner).__name__}: {text}", **common)
     if isinstance(inner, OracleDisagreement):
         # the model oracle refuted the closure in strict mode: named as such, never "did not close"
         reason = f"the model oracle refuted the closure (oracle='strict'): {type(inner).__name__}: {text}"

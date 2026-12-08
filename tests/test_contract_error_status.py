@@ -170,6 +170,53 @@ def test_a_library_rule_that_returns_no_expression_is_error(setting, monkeypatch
     assert r.status == "ERROR" and r.reason.startswith("the library raised"), (r.status, r.reason)
 
 
+# the engine itself refuses a rewrite that is no expression, right after the rule returned it, and marks a
+# CALLER's rule's value on the exception: the attribution no longer reads the firing gate's frame (its local
+# variables), which a renamed or re-built gate would silently lose (K-SAG F26 package follow-up round, item 4;
+# audit finding cd1-attribution-çerçeve)
+
+
+def _rebuilt_gate(gate):
+    """The firing gate's function with a code object of its own (another name): the same body, another code."""
+    import types
+
+    code = gate.__code__.replace(co_name="_firings_rebuilt")
+    out = types.FunctionType(code, gate.__globals__, "_firings", gate.__defaults__, gate.__closure__)
+    out.__kwdefaults__ = gate.__kwdefaults__
+    out.__qualname__ = "ExpansionEngine._firings"
+    return out
+
+
+def test_a_callers_rule_that_returns_no_expression_is_named_whatever_the_gates_code(setting, monkeypatch,
+                                                                                    bare_firing_gate):
+    reg, f, _ = setting
+
+    class ReturnsText(E.Definition):
+        name, anchor = "caller: returns text", type(f)
+
+        def matches(self, e):
+            return e == f
+
+        def rewrite(self, e):
+            return "oops"
+
+    monkeypatch.setattr(E.ExpansionEngine, "_firings", _rebuilt_gate(E.ExpansionEngine.__dict__["_firings"]))
+    eng = E.default_engine(registry=reg)
+    eng.register(ReturnsText())
+    r = j.prove(f, Integer(0), engine=eng, registry=reg)
+    assert r.status == "RESIDUAL" and getattr(r, "error", None) is None, (r.status, r.reason)
+    assert "caller: returns text" in r.reason and "returned a str" in r.reason
+
+
+def test_the_attribution_reads_no_frame():
+    import inspect
+
+    from jacopy.proof import result as RES
+
+    assert not hasattr(RES, "_FIRING_GATE")
+    assert "f_locals" not in inspect.getsource(RES)
+
+
 def test_a_callers_strategy_that_returns_no_chain_stays_a_residual(setting):
     reg, f, h = setting
 
