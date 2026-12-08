@@ -155,6 +155,42 @@ def test_a_strategy_that_fails_otherwise_is_still_a_residual(setting):
         j.show_equal(f, h, registry=reg, strategy=_Interrupted(RuntimeError("gave up")))
 
 
+@needs_alarm
+@pytest.mark.parametrize("exc_type", [TimeoutError, CallerAlarm])
+def test_reading_the_package_version_does_not_swallow_the_interrupt(monkeypatch, exc_type):
+    # every result's record reads the package version: an alarm that lands in that read reaches the caller
+    # (K-SAG F26 core fix 1, ck-alarm-114: 46 of 111 swallowed alarms landed here)
+    import importlib.metadata
+
+    from jacopy.proof.result import package_version
+
+    def handler(signum, frame):
+        raise exc_type("caller alarm")
+
+    def version(name):
+        handler(signal.SIGALRM, None)  # the handler's frame on the traceback, as a signal leaves it
+
+    old = signal.signal(signal.SIGALRM, handler)
+    monkeypatch.setattr(importlib.metadata, "version", version)
+    try:
+        with pytest.raises(exc_type, match="caller alarm"):
+            package_version()
+    finally:
+        signal.signal(signal.SIGALRM, old)
+
+
+def test_a_package_version_that_cannot_be_read_falls_back(monkeypatch):
+    import importlib.metadata
+
+    from jacopy.proof.result import package_version
+
+    def version(name):
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", version)
+    assert package_version() == getattr(j, "__version__", "unknown")
+
+
 def test_the_interrupt_predicate():
     from jacopy.proof.expansion import caller_interrupt
 

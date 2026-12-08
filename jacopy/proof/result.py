@@ -111,7 +111,9 @@ def package_version() -> str:
         from importlib.metadata import version
 
         return version("jacopy")
-    except Exception:  # pragma: no cover - not installed as a distribution
+    except Exception as exc:  # noqa: BLE001 - not installed as a distribution
+        if caller_interrupt(exc):
+            raise  # the caller's interrupt is never swallowed here (K-SAG F26 core fix 1, ck-alarm-114)
         import jacopy
 
         return getattr(jacopy, "__version__", "unknown")
